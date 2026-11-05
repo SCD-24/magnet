@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -166,10 +166,11 @@ impl Drop for VmSlot {
     }
 }
 
-/// A tunnel's slot plus whether the budget cut it.
+/// A tunnel's slot plus whether the budget or the gate cut it.
 pub struct TunnelMeter {
     slot: VmSlot,
     cut: AtomicBool,
+    severed: OnceLock<&'static str>,
 }
 
 impl TunnelMeter {
@@ -179,7 +180,23 @@ impl TunnelMeter {
         Self {
             slot,
             cut: AtomicBool::new(false),
+            severed: OnceLock::new(),
         }
+    }
+
+    /// Fails every later read and write, which ends the tunnel with its byte counts intact.
+    pub fn sever(&self, cause: &'static str) {
+        let _ = self.severed.set(cause);
+    }
+
+    /// Why the tunnel was severed, if it was.
+    #[must_use]
+    pub fn severed(&self) -> Option<&'static str> {
+        self.severed.get().copied()
+    }
+
+    fn severed_error(&self) -> Option<io::Error> {
+        self.severed().map(io::Error::other)
     }
 
     /// True once a read was refused because the budget is spent.
@@ -209,6 +226,9 @@ impl<S: AsyncRead + Unpin> AsyncRead for Metered<S> {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        if let Some(e) = self.meter.severed_error() {
+            return Poll::Ready(Err(e));
+        }
         let before = buf.filled().len();
         let polled = Pin::new(&mut self.inner).poll_read(cx, buf);
         let read = u64::try_from(buf.filled().len() - before).unwrap_or(u64::MAX);
@@ -226,6 +246,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Metered<S> {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
+        if let Some(e) = self.meter.severed_error() {
+            return Poll::Ready(Err(e));
+        }
         Pin::new(&mut self.inner).poll_write(cx, buf)
     }
 

@@ -69,8 +69,9 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
         requested_by: string;
         workflow_id: string;
         goal: string;
+        run_id: string | null;
       }>(
-        'SELECT id, status, requested_by, workflow_id, goal FROM runtime.task WHERE user_id = $1',
+        'SELECT id, status, requested_by, workflow_id, goal, run_id FROM runtime.task WHERE user_id = $1',
         [userId],
       );
       return res.rows;
@@ -98,6 +99,8 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
         requested_by: 'scheduler',
         goal: 'do the thing',
       });
+      // A firing starts its own run, named by its task.
+      expect(rows[0]?.run_id).toBe(rows[0]?.id);
       expect(start).toHaveBeenCalledTimes(1);
       const [name, opts] = start.mock.calls[0] as [
         string,

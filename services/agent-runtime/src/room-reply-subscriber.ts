@@ -4,6 +4,8 @@ import {
   DEFAULT_AGENT_MESSAGE_LIMITS,
   EVENT_TYPES,
   effectiveRoomHops,
+  originField,
+  originFieldSchema,
 } from '@magnet/runtime-contracts';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
@@ -19,11 +21,15 @@ import {
 import type { AgentWake, WakeVerdict } from './agent-wake.js';
 import { forEachConcurrently } from './concurrently.js';
 import { alertsOf } from './guard-error.js';
+import { heldWakeStale } from './room-held-wake-stale.js';
 import { loadRoom, resolveReplyTargets } from './room-routing.js';
 import { orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
+
+export { staleCheckOf } from './room-held-wake-stale.js';
+export type { StaleCheck } from './room-held-wake-stale.js';
 
 /** Default cursor name of the room-reply router. */
 export const ROOM_REPLY_CURSOR_NAME = 'room-reply-router';
@@ -38,6 +44,8 @@ export const replySchema = z.object({
   text: z.string(),
   // The replying round's taint labels; absent on events from before the field existed.
   taint: z.array(z.string()).optional(),
+  // Where that round read its content; display only, so a malformed value reads as absent.
+  origin: originFieldSchema,
   // Set on a room post, which is routed like a reply but is never its task's answer.
   via: z.literal(AGENT_REPLY_VIA_ROOM_POST).optional(),
 });
@@ -116,8 +124,10 @@ export function wakeOf(
   return {
     ...{ via: 'mention', row, hop, correlationId, recipientAgentId: agentId },
     ...{ senderAgentId: reply.agentId, threadId: reply.threadId, text: reply.text },
+    senderTaskId: reply.taskId,
     senderHandle: opts.senderHandle,
     taint: reply.taint ?? [],
+    ...originField(reply.origin),
     wakeCap: { limit: maxWakes, dropped: droppedPayload(row, reply, target, wakeLimit) },
   };
 }
@@ -309,44 +319,6 @@ async function approvedWakeCleared(
   const why = { event: 'room.held_wake_not_cleared', eventId: row.id, reason: verdict.reason };
   deps.logger.warn({ ...why, recipientAgentId: target.agentId }, 'approved wake not cleared');
   return false;
-}
-
-/** Why an approved held wake no longer applies; undefined while it still does. */
-export type StaleCheck = 'room_gone' | 'room_archived' | 'not_member' | 'agent_gone';
-
-/**
- * Whether the room and the recipient a held wake was for still stand: approvals can wait a day,
- * and the room may since have been deleted or archived, or the member removed or deleted. The
- * checks match a live reply's routing (loadRoom, then membership as resolveReplyTargets reads it)
- * and an agent message's delivery (the registry's getAgent, NotFound meaning gone).
- */
-export async function staleCheckOf(
-  deps: RoutingDeps,
-  row: EventRow,
-  reply: Reply,
-  recipientAgentId: string,
-): Promise<StaleCheck | undefined> {
-  const room = await loadRoom(deps, row.user_id, reply.threadId);
-  if (room === undefined) return 'room_gone';
-  if (room.archived) return 'room_archived';
-  if (!room.members.some((m) => m.agentId === recipientAgentId)) return 'not_member';
-  const agent = { userId: row.user_id, agentId: recipientAgentId };
-  if ((await orSkip(deps.agents.getAgent(agent))) === undefined) return 'agent_gone';
-  return undefined;
-}
-
-/** Whether a held wake is stale (logged): then nobody is woken and the Guard is not asked. */
-async function heldWakeStale(
-  deps: RoutingDeps,
-  row: EventRow,
-  reply: Reply,
-  recipientAgentId: string,
-): Promise<boolean> {
-  const check = await staleCheckOf(deps, row, reply, recipientAgentId);
-  if (check === undefined) return false;
-  const what = { event: 'room.held_wake_stale', eventId: row.id, recipientAgentId, check };
-  deps.logger.warn(what, 'approved wake no longer applies');
-  return true;
 }
 
 /**

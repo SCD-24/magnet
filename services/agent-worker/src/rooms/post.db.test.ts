@@ -81,7 +81,12 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     const rows = (sql: string, id: string) =>
       inTenant(async (c) => (await c.query<Row>(sql, [id])).rows);
     const scope = (
-      over: Partial<{ requestId: string; threadId: string; taint: string[] }> = {},
+      over: Partial<{
+        requestId: string;
+        threadId: string;
+        taint: string[];
+        origin: { host: string; firstSeen: string; via: string }[];
+      }> = {},
     ) => ({
       ...{ taskId, threadId: soloThread, requestId: ulid(), taint: [] as string[] },
       maxPerTask: CAP,
@@ -97,6 +102,27 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     const turns = (roomId: string) => rows(TURNS_SQL, roomId);
     return { userId, a, b, taskId, soloThread, inTenant, room, post, events, turns };
   }
+
+  it('stores the round taint and origin on the event and on the turn', async () => {
+    const s = await seed();
+    const room = await s.room([s.a, s.b]);
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const res = await s.post(room, { taint: ['web'], origin });
+    if (!res.ok) throw new Error(res.text);
+    expect((await s.events())[0]?.payload).toMatchObject({ taint: ['web'], origin });
+    const stored = await s.inTenant(
+      async (c) =>
+        (
+          await c.query<Row>(
+            'SELECT taint, origin FROM history.interaction_turn WHERE thread_id = $1',
+            [room],
+          )
+        ).rows,
+    );
+    expect(stored).toEqual([{ taint: ['web'], origin }]);
+  });
 
   it('writes a normal agent.reply and a turn without a task id, and the room shows the post', async () => {
     const s = await seed();
@@ -207,6 +233,19 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     expect(other).toMatchObject({ ok: true });
   });
 
+  it('caps tainted posts per task too: the post cap does not depend on the Guard lifting the hold', async () => {
+    const s = await seed();
+    const room = await s.room([s.a]);
+    const tainted = { taint: ['web'] };
+    for (let i = 0; i < CAP; i += 1)
+      expect(await s.post(room, tainted)).toMatchObject({ ok: true });
+    expect(await s.post(room, tainted)).toEqual({
+      ok: false,
+      text: `limit_reached: this task already posted ${CAP} messages to rooms`,
+    });
+    expect(await s.events()).toHaveLength(CAP);
+  });
+
   it('answers a retried post from its first write, without a second row or a cap slot', async () => {
     const s = await seed();
     const room = await s.room([s.a]);
@@ -294,7 +333,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     const ctx: ToolContext = {
       ...{ taskId: s.taskId, userId: s.userId, agentId: s.a, threadId: s.soloThread },
       ...{ definitionVersion: '1', tools: [postTool], guardFor: () => guard, newRequestId: ulid },
-      ...{ pool: worker, taint: ['web'] },
+      ...{ pool: worker, taint: ['web'], gateEnforced: () => Promise.resolve(false) },
     };
     const use = {
       type: 'tool_use',

@@ -33,7 +33,7 @@ const IDLE_GUARD: Duration = Duration::from_secs(10);
 /// Body larger than the service cap (5 MiB).
 const BIG: usize = 6 * 1024 * 1024;
 
-async fn vm_harness(tweak: impl FnOnce(&mut ProxyConfig)) -> Harness {
+pub(super) async fn vm_harness(tweak: impl FnOnce(&mut ProxyConfig)) -> Harness {
     let (upstream, log) = fake_server(default_reply).await;
     launch(upstream, log, true, move |c| {
         c.lookup = MapLookup::of(&[(UP, PUBLIC_IP)]);
@@ -78,7 +78,7 @@ async fn open_tunnel(vm: SocketAddr) -> (TcpStream, String) {
     (s, String::from_utf8(head).unwrap())
 }
 
-async fn echo_harness(tweak: impl FnOnce(&mut ProxyConfig)) -> Harness {
+pub(super) async fn echo_harness(tweak: impl FnOnce(&mut ProxyConfig)) -> Harness {
     let echo = echo_server().await;
     vm_harness(move |c| {
         c.vm_test_route = Some((UP.into(), echo));

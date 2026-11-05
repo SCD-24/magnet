@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { originFieldSchema } from './provenance.js';
 import { ulid } from './ulid.js';
 
 /** Max UTF-8 size in bytes of an agent message's text. */
@@ -91,6 +92,8 @@ export const agentMessageEventPayloadSchema = agentMessageSchema
     messageId: ulid,
     /** Guard taint labels of the sender's turn, carried to the woken task; absent = []. */
     taint: z.array(z.string()).optional(),
+    /** Where the sender's turn read its content; display only, absent on older events. */
+    origin: originFieldSchema,
     /** Thread of the sender's task; the recipient's answer is returned there. Absent on older events. */
     senderThreadId: ulid.optional(),
     /** Message kind; absent on older events = 'message'. */

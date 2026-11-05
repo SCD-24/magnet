@@ -36,6 +36,8 @@ export interface ProposeInput {
   destination: string;
   credentialHandle: string;
   taint?: string[];
+  /** Display-only origin as JSON text; the Guard stores it and never reads it for a decision. */
+  originJson?: string;
   justification?: string;
   /** True for routine runs: the Guard denies high-risk actions. */
   unattended?: boolean;
@@ -44,8 +46,12 @@ export interface ProposeInput {
 /** Client for the Policy Guard. */
 export interface GuardClient {
   proposeAction(input: ProposeInput): Promise<ActionOutcome>;
+  /** The Guard's destination gate mode, as it spells it. */
+  getGateMode(): Promise<string>;
 }
 
+/** Deadline of one gate mode read: a step waits on it. */
+export const GATE_MODE_TIMEOUT_MS = 5_000;
 /** Max per-agent Guard clients kept in the LRU cache. */
 export const MAX_CACHED_GUARD_CLIENTS = 64;
 const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -128,15 +134,17 @@ export function createAgentGuardClients(
 function spireBackedClient(options: SpireAgentGuardOptions, agentId: string): GuardClient {
   const make = options.create ?? createGuardClient;
   let built: { svid: AgentSvid; client: GuardClient } | undefined;
+  const current = async (): Promise<GuardClient> => {
+    const svid = await options.svids.svidFor(agentId);
+    if (built?.svid !== svid) {
+      const tls = { cert: svid.cert, key: svid.key, ca: options.ca };
+      built = { svid, client: make({ url: options.url, tls }) };
+    }
+    return built.client;
+  };
   return {
-    proposeAction: async (input) => {
-      const svid = await options.svids.svidFor(agentId);
-      if (built?.svid !== svid) {
-        const tls = { cert: svid.cert, key: svid.key, ca: options.ca };
-        built = { svid, client: make({ url: options.url, tls }) };
-      }
-      return built.client.proposeAction(input);
-    },
+    proposeAction: async (input) => (await current()).proposeAction(input),
+    getGateMode: async () => (await current()).getGateMode(),
   };
 }
 
@@ -189,7 +197,7 @@ function buildTransport(options: GuardClientOptions): Transport {
  * re-proposes under the same id and the Guard replays its recorded decision; send_agent_message
  * and non-object inputs use a fresh id. Arguments and justification are never logged.
  * @param options - Guard URL and mTLS material (or an injected transport).
- * @returns a client exposing proposeAction.
+ * @returns a client exposing proposeAction and getGateMode.
  */
 export function createGuardClient(options: GuardClientOptions): GuardClient {
   const rpc = createClient(PolicyGuard, buildTransport(options));
@@ -208,9 +216,12 @@ export function createGuardClient(options: GuardClientOptions): GuardClient {
           destination: input.destination,
           credentialHandle: input.credentialHandle,
           taint: input.taint ?? [],
+          originJson: input.originJson,
           justification: input.justification ?? '',
           unattended: input.unattended ?? false,
         }),
       ),
+    getGateMode: async () =>
+      (await rpc.getGateMode({}, { timeoutMs: GATE_MODE_TIMEOUT_MS })).gateMode,
   };
 }

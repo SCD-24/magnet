@@ -2,7 +2,7 @@
 # Interaction: Platform API → Policy Guard
 
 - **Participants:** `platform-api` → `policy-engine`
-- **Transport:** `gRPC (approval decisions, policy rules)`
+- **Transport:** `gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)`
 <!-- generated:end edge:platform-api→policy-engine -->
 
 ## Contract

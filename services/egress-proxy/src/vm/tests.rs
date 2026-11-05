@@ -15,6 +15,8 @@ use super::*;
 use crate::addr::{HostLookup, PublicResolver};
 use crate::decision::{self, CallerKind, Decision, Verdict};
 
+mod agent;
+
 struct Stub {
     map: HashMap<String, Vec<IpAddr>>,
     calls: AtomicUsize,

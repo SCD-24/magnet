@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Agent } from './api';
+import { fakeGate } from './gate/gateTestKit';
 import { baseAppApi, makeAuth, renderApp } from './test/appHarness';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
@@ -90,5 +91,37 @@ describe('settings deep link', () => {
     open('/');
     await screen.findByLabelText('Conversation with @atlas');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('the destination gate in the app', () => {
+  const withGate = (gate: ReturnType<typeof fakeGate>) => ({ ...makeApi(), gate });
+
+  it('opens settings at the skip-all question after its step-up returns', async () => {
+    const resume = { approvalId: '', threadId: '', returnTo: 'settings', skipAll: true };
+    renderApp({ api: withGate(fakeGate('enforce')), auth: makeAuth('tok'), resume });
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await screen.findByRole('group', { name: 'Turn on skip all approvals?' });
+    expect(screen.getByText(/verified/i)).toBeInTheDocument();
+  });
+
+  it('the banner link opens settings at the switch', async () => {
+    renderApp({ api: withGate(fakeGate('enforce', true)), auth: makeAuth('tok') });
+    fireEvent.click(await screen.findByRole('link', { name: 'Change this setting' }));
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await waitFor(() =>
+      expect(document.getElementById('skip-all')).toHaveAttribute('data-highlighted'),
+    );
+  });
+
+  it('shows nothing new when the Guard says off', async () => {
+    const gate = fakeGate('off', true);
+    window.history.replaceState({}, '', '/settings#account');
+    renderApp({ api: withGate(gate), auth: makeAuth('tok') });
+    await screen.findByRole('dialog', { name: 'Settings' });
+    await waitFor(() => expect(gate.status).toHaveBeenCalled());
+    expect(document.getElementById('skip-all')).toBeNull();
+    expect(document.getElementById('destination-allowlist')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Change this setting' })).toBeNull();
   });
 });

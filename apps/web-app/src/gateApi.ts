@@ -1,0 +1,102 @@
+import { send, type ApiConfig } from './api';
+
+/** The Guard's destination gate mode. Unknown or unreadable counts as off. */
+export type GateMode = 'off' | 'shadow' | 'enforce';
+
+/** GET /v1/gate/status. */
+export interface GateStatus {
+  mode: GateMode;
+  skipAll: boolean;
+  overrideAgentIds: string[];
+}
+
+/** One tool of an agent that can reach outside Magnet. */
+export interface OutboundTool {
+  toolId: string;
+  name: string;
+  /** True for anything but a built-in tool. */
+  connector: boolean;
+  /** The exact hosts the catalogue names; a run grant can cover these. */
+  hosts: string[];
+  /** True when the catalogue names no fixed list of sites, so each new one asks. */
+  anySite: boolean;
+}
+
+/** One agent with its outbound tools. */
+export interface OutboundAgent {
+  agentId: string;
+  handle: string;
+  tools: OutboundTool[];
+}
+
+/** One allowlist entry. */
+export interface AllowEntry {
+  id: string;
+  /** Null for all of the user's agents. */
+  agentId: string | null;
+  host: string;
+  source: string;
+}
+
+/** A user's named list of exact hosts. */
+export interface Bundle {
+  id: string;
+  name: string;
+  hosts: string[];
+  /** True while allowlist rows written for this bundle exist. */
+  allowed: boolean;
+}
+
+/** GET /v1/gate/tasks/:id/run. */
+export interface TaskRun {
+  runId: string | null;
+  agentId: string;
+  open: boolean;
+}
+
+/** Calls of the gate settings API (`/v1/gate`). */
+export interface GateApi {
+  status(): Promise<GateStatus>;
+  outbound(): Promise<{ agents: OutboundAgent[] }>;
+  setSkipAll(enabled: boolean): Promise<{ enabled: boolean }>;
+  setOverride(agentId: string, enabled: boolean): Promise<{ enabled: boolean }>;
+  listAllow(): Promise<{ entries: AllowEntry[] }>;
+  addAllow(host: string, agentId?: string): Promise<unknown>;
+  removeAllow(id: string): Promise<void>;
+  listBundles(): Promise<{ bundles: Bundle[] }>;
+  addBundle(name: string, hosts: string[]): Promise<Bundle>;
+  editBundle(id: string, name: string, hosts: string[]): Promise<Bundle>;
+  removeBundle(id: string): Promise<void>;
+  setBundleAllowed(id: string, allowed: boolean): Promise<Bundle>;
+  taskRun(taskId: string): Promise<TaskRun>;
+  grantRun(taskId: string, hosts: string[]): Promise<unknown>;
+}
+
+/**
+ * The calls of `/v1/gate`.
+ * @param config - base URLs and token getter.
+ * @returns the client.
+ */
+export function gateApi(config: ApiConfig): GateApi {
+  const base = `${config.apiUrl}/v1/gate`;
+  const id = (value: string): string => encodeURIComponent(value);
+  return {
+    status: () => send(config, `${base}/status`),
+    outbound: () => send(config, `${base}/outbound`),
+    setSkipAll: (enabled) => send(config, `${base}/skip-all`, { enabled }, 'PUT'),
+    setOverride: (agentId, enabled) =>
+      send(config, `${base}/agents/${id(agentId)}/override`, { enabled }, 'PUT'),
+    listAllow: () => send(config, `${base}/allowlist`),
+    addAllow: (host, agentId) => send(config, `${base}/allowlist`, { host, agentId }),
+    removeAllow: (entry) => send(config, `${base}/allowlist/${id(entry)}`, undefined, 'DELETE'),
+    listBundles: () => send(config, `${base}/bundles`),
+    addBundle: (name, hosts) => send(config, `${base}/bundles`, { name, hosts }),
+    editBundle: (bundle, name, hosts) =>
+      send(config, `${base}/bundles/${id(bundle)}`, { name, hosts }, 'PUT'),
+    removeBundle: (bundle) => send(config, `${base}/bundles/${id(bundle)}`, undefined, 'DELETE'),
+    setBundleAllowed: (bundle, allowed) =>
+      send(config, `${base}/bundles/${id(bundle)}/allowed`, { allowed }, 'PUT'),
+    taskRun: (taskId) => send(config, `${base}/tasks/${id(taskId)}/run`),
+    grantRun: (taskId, hosts) => send(config, `${base}/run-grants`, { taskId, hosts }),
+  };
+}

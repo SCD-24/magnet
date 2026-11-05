@@ -329,9 +329,9 @@ function droppedOf(s: { events: { params: unknown[] }[] }) {
 describe('sendAgentMessage caps', () => {
   const { maxHops, maxFanOutPerTask, maxPerUserPerHour } = DEFAULT_AGENT_MESSAGE_LIMITS;
 
-  it('refuses a send over the hop limit before the Guard, writing only a dropped event', async () => {
+  it('refuses a tainted send over the hop limit before the Guard, writing only a dropped event', async () => {
     const s = setup({ task: { hop: maxHops, correlation_id: CORR } });
-    const res = await s.send(input());
+    const res = await s.send({ ...input(), taint: ['web'] });
     expect(res).toEqual({
       status: 'rejected',
       error: `hop_limit: agent message limit of ${String(maxHops)} reached`,

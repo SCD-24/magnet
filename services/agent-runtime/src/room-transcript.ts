@@ -1,3 +1,6 @@
+import { mergeOrigins, originField } from '@magnet/runtime-contracts';
+import type { OriginEntry } from '@magnet/runtime-contracts';
+
 /** How many recent turns of a room's transcript a woken task receives. */
 export const ROOM_TRANSCRIPT_TURNS = 50;
 
@@ -10,12 +13,33 @@ export interface TranscriptTurn {
   authorAgentId?: string;
   /** That agent's handle, without @. */
   authorHandle?: string;
+  /** Taint labels of the turn; marks the reader only under GATE_MODE=enforce. */
+  taint?: string[];
+  /** Where the turn's content came from; display only. */
+  origin?: OriginEntry[];
+}
+
+/**
+ * A history turn without its empty provenance fields, so an untainted turn stays as it was.
+ * @param turn - a turn as the memory engine returned it.
+ * @returns the turn, with `taint` and `origin` only when they hold something.
+ */
+export function compactTurn(turn: TranscriptTurn): TranscriptTurn {
+  const { taint, origin, ...rest } = turn;
+  return {
+    ...rest,
+    ...(taint === undefined || taint.length === 0 ? {} : { taint: [...taint] }),
+    ...originField(mergeOrigins(origin)),
+  };
 }
 
 /** An agent.reply as read from the event log: who wrote it and what. */
 export interface AgentReplyRow {
   agentId: string;
   text: string;
+  /** The labels and origin the event carries; a turn from before 0096 only has them here. */
+  taint?: string[];
+  origin?: OriginEntry[];
 }
 
 const TAG = 'untrusted_agent_message';
@@ -24,6 +48,12 @@ const TAG_PATTERN = /<(\/?)untrusted_agent_message/gi;
 /** Keep a handle usable inside a double-quoted attribute. */
 function attributeValue(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]/g, '');
+}
+
+/** The turn with the taint and origin of the reply it matched added to its own. */
+function withReplyProvenance(turn: TranscriptTurn, reply: AgentReplyRow): TranscriptTurn {
+  const taint = [...new Set([...(turn.taint ?? []), ...(reply.taint ?? [])])];
+  return compactTurn({ ...turn, taint, origin: mergeOrigins(turn.origin, reply.origin) });
 }
 
 /**
@@ -50,7 +80,7 @@ export function attributeTurns(
     if (reply === undefined) continue;
     const handle = handles.get(reply.agentId);
     out[i] = {
-      ...turn,
+      ...withReplyProvenance(turn, reply),
       authorAgentId: reply.agentId,
       ...(handle === undefined ? {} : { authorHandle: handle }),
     };

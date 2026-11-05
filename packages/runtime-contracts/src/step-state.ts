@@ -1,5 +1,6 @@
 /** Model conversation messages and the JSON-safe state of a suspended agent step. */
 import { z } from 'zod';
+import { originEntrySchema, type OriginEntry } from './provenance.js';
 import { stepModelUsageSchema, type StepModelUsage } from './task-events.js';
 
 /** One piece of structured tool-result content: text, or a base64 image (e.g. a screenshot). */
@@ -19,6 +20,8 @@ export type ModelBlock =
       parts?: ToolResultPart[];
       /** Taint labels the result brings into the conversation (e.g. VM output); see the worker's taintOf. */
       taint?: string[];
+      /** Where the result's content came from; display only, see provenance.ts. */
+      origin?: OriginEntry[];
     };
 
 /** One model conversation turn. */
@@ -100,6 +103,7 @@ const toolResultBlockSchema = z.object({
   isError: z.boolean(),
   parts: z.array(toolResultPartSchema).optional(),
   taint: z.array(z.string()).optional(),
+  origin: z.array(originEntrySchema).optional(),
 });
 
 const modelBlockSchema = z.discriminatedUnion('type', [

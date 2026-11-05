@@ -41,6 +41,29 @@ describe.skipIf(!process.env['DATABASE_URL'])('runAgentStep (integration)', () =
     expect(await count(userId, eventsSql, taskId)).toBe(2);
   });
 
+  it('stores the turn taint and origin as the worker role, for a later reader', async () => {
+    const [userId, agentId, threadId, taskId] = [ulid(), ulid(), ulid(), ulid()] as const;
+    const generate = vi.fn(() =>
+      Promise.resolve({ text: 'hello', model: 'm', inputTokens: 1, outputTokens: 2 }),
+    );
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const acts = createActivities({ model: { generate }, pool: worker });
+    await acts.runAgentStep({
+      ...{ ...input, userId, agentId, threadId, taskId },
+      ...{ taint: ['web'], origin },
+    });
+    const rows = await withUserContext(admin, userId, async (c) => {
+      const sql = 'SELECT role, taint, origin FROM history.interaction_turn WHERE task_id = $1';
+      return (await c.query(`${sql} ORDER BY role`, [taskId])).rows;
+    });
+    expect(rows).toEqual([
+      { role: 'agent', taint: ['web'], origin },
+      { role: 'user', taint: ['web'], origin },
+    ]);
+  });
+
   it('records the summed cost and pricing flag on the step.model_call event row', async () => {
     const [userId, agentId, threadId, taskId] = [ulid(), ulid(), ulid(), ulid()] as const;
     const generate = vi.fn(() =>

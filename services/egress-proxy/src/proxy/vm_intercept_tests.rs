@@ -36,12 +36,12 @@ fn store_pinned_to(host: Option<&str>) -> FakeStore {
     FakeStore::new(UP, HANDLE, FAKE_SECRET, host)
 }
 
-struct Rig {
-    vm: SocketAddr,
+pub(super) struct Rig {
+    pub(super) vm: SocketAddr,
     log: Log,
     store: Arc<FakeStore>,
     /// Trusted by the guest for intercepted connections.
-    proxy_root: String,
+    pub(super) proxy_root: String,
     /// The upstream's own root: what a guest sees through an opaque tunnel.
     upstream_root: String,
 }
@@ -84,7 +84,7 @@ async fn rig() -> Rig {
     rig_with(default_reply(), store_pinned_to(Some(UP)), |_| {}).await
 }
 
-async fn rig_cfg(tweak: impl FnOnce(&mut ProxyConfig)) -> Rig {
+pub(super) async fn rig_cfg(tweak: impl FnOnce(&mut ProxyConfig)) -> Rig {
     rig_with(default_reply(), store_pinned_to(Some(UP)), tweak).await
 }
 

@@ -1,10 +1,11 @@
 import { withUserContext } from '@magnet/db';
-import { EVENT_TYPES } from '@magnet/runtime-contracts';
+import { EVENT_TYPES, originField } from '@magnet/runtime-contracts';
 import type { RunAgentStepInput, StepModelCallPayload } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { withAttachmentMarker } from './attachment-refs.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
+import type { Provenance } from './taint.js';
 import { hasUsage, modelUsageOf } from './usage.js';
 import type { StepOutcome, UsageTotal } from './usage.js';
 
@@ -44,14 +45,23 @@ async function insertTurns(
   input: RunAgentStepInput,
   result: StepOutcome,
   ids: Ids,
+  provenance: Provenance,
 ): Promise<boolean> {
   const { userId, agentId, taskId, threadId } = input;
   const content = withAttachmentMarker(input.userText, input.attachments);
   const turns = await client.query<{ role: string }>(
-    `INSERT INTO history.interaction_turn (id, user_id, thread_id, agent_id, role, content, task_id)
-     VALUES ($1, $2, $3, $4, 'user', $5, $6), ($7, $2, $3, $4, 'agent', $8, $6)
+    `INSERT INTO history.interaction_turn
+       (id, user_id, thread_id, agent_id, role, content, task_id, taint, origin)
+     VALUES ($1, $2, $3, $4, 'user', $5, $6, $9::text[], $10::jsonb),
+            ($7, $2, $3, $4, 'agent', $8, $6, $11::text[], $12::jsonb)
      ON CONFLICT DO NOTHING RETURNING role`,
-    [ids.userTurnId, userId, threadId, agentId, content, taskId, ids.replyId, result.text],
+    [
+      ...[ids.userTurnId, userId, threadId, agentId, content, taskId, ids.replyId],
+      result.text,
+      // The user turn holds what woke the task; the agent turn what its replying round ran under.
+      ...[input.taint ?? [], JSON.stringify(input.origin ?? [])],
+      ...[provenance.taint, JSON.stringify(provenance.origin)],
+    ],
   );
   return turns.rows.some((r) => r.role === 'agent');
 }
@@ -62,13 +72,13 @@ export async function persist(
   input: RunAgentStepInput,
   result: StepOutcome,
   ids: Ids,
-  taint: readonly string[] = [],
+  provenance: Provenance = { taint: [], origin: [] },
 ): Promise<string> {
   const { taskId } = input;
-  if (!(await insertTurns(client, input, result, ids))) {
+  if (!(await insertTurns(client, input, result, ids, provenance))) {
     return (await findAgentTurn(client, taskId)) ?? ids.replyId;
   }
-  await appendEvents(client, input, result, ids, taint);
+  await appendEvents(client, input, result, ids, provenance);
   return ids.replyId;
 }
 
@@ -115,13 +125,17 @@ async function appendEvents(
   input: RunAgentStepInput,
   result: StepOutcome,
   ids: Ids,
-  taint: readonly string[],
+  { taint, origin }: Provenance,
 ): Promise<void> {
   const { userId, agentId, taskId, threadId } = input;
   const { text } = result;
   const call = modelCallPayload(input, result);
   // The replying round's taint rides on the reply so a room @mention wake can carry it on.
-  const reply = { taskId, threadId, agentId, text, ...(taint.length === 0 ? {} : { taint }) };
+  const reply = {
+    ...{ taskId, threadId, agentId, text },
+    ...(taint.length === 0 ? {} : { taint }),
+    ...originField(origin),
+  };
   const shared = [agentId, taskId, userId, EVENT_SOURCE, EVENT_TRUST];
   const first = [ids.callId, EVENT_TYPES.stepModelCall, JSON.stringify(call)];
   const second = [ids.replyId, EVENT_TYPES.agentReply, JSON.stringify(reply)];

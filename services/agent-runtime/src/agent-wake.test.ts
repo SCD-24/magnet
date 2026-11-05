@@ -6,7 +6,13 @@ import { createLogger } from '@magnet/service-kit';
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
 import type { GuardClient, MessageProposal } from './agent-message-guard.js';
-import { guardAgentWake, guardAgentWakeClosed, recordWakeHeld, wakeAgent } from './agent-wake.js';
+import {
+  createDelegatedTask,
+  guardAgentWake,
+  guardAgentWakeClosed,
+  recordWakeHeld,
+  wakeAgent,
+} from './agent-wake.js';
 import type { AgentWake, WakeProposal } from './agent-wake.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import type { RoutingDeps } from './routing.js';
@@ -80,7 +86,63 @@ function fakeDeps() {
 const wake = (taint: readonly string[]): AgentWake => ({
   ...{ via: 'mention', row: { id: EVENT, user_id: USER, payload: {} }, hop: 1 },
   ...{ senderAgentId: SENDER, recipientAgentId: RECIPIENT, correlationId: 'C', threadId: 'TH' },
+  senderTaskId: 'T',
   ...{ text: 'hi', taint, wakeCap: { limit: 5, dropped: {} as AgentWake['wakeCap']['dropped'] } },
+});
+
+describe('wakeAgent run id', () => {
+  /** Wakes with a spy on the task insert; `parentRun` is what the sender task's run lookup returns. */
+  async function wakeWith(parentRun: unknown[]): Promise<unknown[]> {
+    const calls: unknown[][] = [];
+    const t = fakeDeps();
+    const base = (t.deps.pool as unknown as { query: (s: string, p?: unknown[]) => unknown }).query;
+    const spy = (sql: string, params: unknown[] = []): unknown => {
+      if (sql.startsWith('SELECT run_id')) {
+        expect(params).toEqual(['SENDER_TASK']);
+        return Promise.resolve({ rows: parentRun });
+      }
+      if (sql.startsWith('INSERT INTO runtime.task')) calls.push(params);
+      return base(sql, params);
+    };
+    const client = { query: spy, release: vi.fn() };
+    const pool = { query: spy, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
+    await wakeAgent({ ...t.deps, pool }, { ...wake([]), senderTaskId: 'SENDER_TASK' });
+    expect(calls).toHaveLength(1);
+    return calls[0] ?? [];
+  }
+
+  it('continues the sender task run, leaving hop and correlation id as given', async () => {
+    const params = await wakeWith([{ run_id: 'RUN' }]);
+    expect(params.slice(7, 9)).toEqual([1, 'C']);
+    expect(params[10]).toBe('RUN');
+  });
+
+  it('stays null when the sender task has no run (created before run ids)', async () => {
+    expect((await wakeWith([{ run_id: null }]))[10]).toBeNull();
+    expect((await wakeWith([]))[10]).toBeNull();
+  });
+});
+
+describe('createDelegatedTask run id', () => {
+  it('copies the run of the parent task, correlation id untouched', async () => {
+    const seen: { sql: string; params: unknown[] }[] = [];
+    const c = {
+      query: (sql: string, params: unknown[] = []) => {
+        if (sql.startsWith('INSERT INTO runtime.task')) seen.push({ sql, params });
+        const isRunLookup = sql.startsWith('SELECT run_id');
+        return Promise.resolve({ rows: [isRunLookup ? { run_id: 'RUN' } : { id: 'CHILD' }] });
+      },
+    } as unknown as pg.PoolClient;
+    const d = {
+      ...{ row: { id: EVENT, user_id: USER, payload: {} }, senderAgentId: SENDER },
+      ...{ recipientAgentId: RECIPIENT, parentTaskId: 'PARENT', delegationDepth: 1, hop: 2 },
+      ...{ correlationId: 'C', threadId: 'TH', definitionVersion: 3 },
+    };
+    await createDelegatedTask(c, { newId: () => 'ID' }, d);
+    const insert = seen[0];
+    expect(insert?.params.slice(8, 11)).toEqual([2, 'C', 3]);
+    expect(insert?.params.slice(11)).toEqual(['PARENT', 'RUN']);
+  });
 });
 
 describe('guardAgentWake', () => {
@@ -90,12 +152,22 @@ describe('guardAgentWake', () => {
     expect(g.proposals[0]).toMatchObject({ destination: `agent:${RECIPIENT}`, taint: ['web'] });
   });
 
-  it('holds a tainted ASK as taint_held and an untainted ASK as guard_denied', async () => {
+  it('holds an ASK that names an approval as taint_held, tainted or not (a rule ASK resumes too)', async () => {
     const g = fakeGuard(outcome(Outcome.ASK, 'ap'));
-    expect(await guardAgentWake(g.guard, proposal(['web']))).toMatchObject({
-      ...{ allowed: false, reason: 'taint_held' },
-    });
-    expect(await guardAgentWake(g.guard, proposal([]))).toMatchObject({ reason: 'guard_denied' });
+    for (const taint of [['web'], []]) {
+      expect(await guardAgentWake(g.guard, proposal(taint))).toMatchObject({
+        ...{ allowed: false, reason: 'taint_held' },
+      });
+    }
+  });
+
+  it('holds an ASK with no approval as guard_denied: nothing could resume it, tainted or not', async () => {
+    const g = fakeGuard(outcome(Outcome.ASK));
+    for (const taint of [['web'], []]) {
+      expect(await guardAgentWake(g.guard, proposal(taint))).toMatchObject({
+        ...{ allowed: false, reason: 'guard_denied' },
+      });
+    }
   });
 
   it('holds BLOCK as guard_denied', async () => {
@@ -172,6 +244,17 @@ describe('wakeAgent', () => {
     const f = fakeDeps();
     await wakeAgent(f.deps, wake([]));
     expect(f.starts[0]).not.toHaveProperty('taint');
+  });
+});
+
+describe('wakeAgent origin', () => {
+  it('keeps taint and origin together on the woken task input (ALLOW lifts the hold, not the taint)', async () => {
+    const f = fakeDeps();
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    await wakeAgent(f.deps, { ...wake(['web']), origin });
+    expect(f.starts[0]).toMatchObject({ ownerAgentId: RECIPIENT, taint: ['web'], origin });
   });
 });
 

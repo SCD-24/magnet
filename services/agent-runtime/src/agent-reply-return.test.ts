@@ -45,6 +45,7 @@ interface Opts {
   /** Fields over SOURCE; null: the task was not woken by an agent message (a user task). */
   source?: Record<string, unknown> | null;
   taint?: string[];
+  origin?: unknown;
   guard?: GuardClient;
   /** The task already sent a message in reply to the source. */
   answered?: boolean;
@@ -91,6 +92,7 @@ function eventRow(opts: Opts) {
   const payload = {
     ...base,
     ...(opts.taint === undefined ? {} : { taint: opts.taint }),
+    ...(opts.origin === undefined ? {} : { origin: opts.origin }),
     ...(opts.via === undefined ? {} : { via: opts.via }),
   };
   return { type: 'agent.reply', row: { id: REPLY, user_id: USER, payload } };
@@ -205,6 +207,16 @@ describe('agent reply return', () => {
     const r = await run({ guard: g.guard, taint: ['web'] });
     expect(g.proposals[0]).toMatchObject({ taint: ['web'] });
     expect(r.sent[0]).toMatchObject({ taint: ['web'] });
+  });
+
+  it('carries the reply origin onto the returned message, and not to the Guard', async () => {
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const g = guardOf(Outcome.ALLOW);
+    const r = await run({ guard: g.guard, taint: ['web'], origin });
+    expect(r.sent[0]).toMatchObject({ taint: ['web'], origin });
+    expect(JSON.stringify(g.proposals)).not.toContain('a.example');
   });
 
   it.each<[string, Opts]>([

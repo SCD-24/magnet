@@ -40,6 +40,7 @@ interface CatalogRow {
   name: string | null;
   description: string | null;
   schema: unknown;
+  risk_classes: unknown;
 }
 
 interface Want {
@@ -119,7 +120,7 @@ async function fetchRows(pool: pg.Pool, userId: string, wants: Want[]): Promise<
   if (wants.length === 0) return [];
   return withUserContext(pool, userId, async (c) => {
     const res = await c.query<CatalogRow>(
-      `SELECT v.tool_id, v.version, t.name, v.description, v.schema
+      `SELECT v.tool_id, v.version, t.name, v.description, v.schema, v.risk_classes
        FROM unnest($1::text[], $2::int[]) AS u(tool_id, version)
        JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version
        JOIN tools.tool t ON t.id = v.tool_id
@@ -149,6 +150,7 @@ function describeAction(row: CatalogRow, action: string, def: Obj, used: Set<str
     destination: str(def.destination),
     destinationArg: str(def.destination_arg),
     credentialHandle: str(def.credential_handle),
+    risk: isObj(row.risk_classes) ? str(row.risk_classes[action]) : '',
   };
   return out;
 }

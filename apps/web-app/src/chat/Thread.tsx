@@ -3,8 +3,9 @@ import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './AgentMessageCard';
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
-import { ApprovalCard, approvalDomId } from './ApprovalCard';
-import { IDLE, type Approvals } from './approvals';
+import { approvalDomId } from './ApprovalCard';
+import { ApprovalCards } from './ApprovalCards';
+import type { Approvals } from './approvals';
 import { resendArgs, STALLED_ID, type PendingView, type Turn } from './chatState';
 import { isContinuablePause } from './droppedNotes';
 import { FailureCard, PendingRow } from './PendingTurns';
@@ -26,6 +27,8 @@ import { ReplyActions } from './ReplyActions';
 import { dayBreaks, type DayLabel } from './dayDivider';
 import { timeOf } from './turnTime';
 import { entryKey, ScrollChrome, useThreadScrolling } from './ThreadScrollChrome';
+import { OriginBadge } from '../gate/OriginBadge';
+import { SkipAllBanner } from '../gate/SkipAllBanner';
 import { InlineError } from '../states/InlineError';
 import { ThreadSkeleton } from './ThreadSkeleton';
 
@@ -68,6 +71,8 @@ export interface ThreadProps {
   onCancel?: () => void;
   /** Resumes a room's hop_limit pause (its notes' Continue); unset outside an active room. */
   onResumePause?: ResumePause;
+  /** The pre-flight cards of this thread, as list items. */
+  preflight?: ReactNode;
 }
 
 /** The props the thread renders from: the turns with resumed pauses, and their Continue control. */
@@ -103,11 +108,6 @@ function useFocusMessage(focusMessageId: string | undefined, turns: Turn[]): voi
 function authorOf(turn: Turn, agents: Agent[]): string {
   const agent = agents.find((candidate) => candidate.id === turn.agentId);
   return agent ? formatHandle(agent.handle) : 'Agent';
-}
-
-function handleOf(agentId: string, agents: Agent[]): string {
-  const agent = agents.find((candidate) => candidate.id === agentId);
-  return agent ? formatHandle(agent.handle) : 'the agent';
 }
 
 function turnAgent(turn: Turn, agents: Agent[]): Pick<Agent, 'id' | 'handle'> | undefined {
@@ -166,6 +166,7 @@ function AgentTurn({ turn, agents, latest }: { turn: Turn; agents: Agent[]; late
         <div className="turn-bubble">
           <AgentText text={turn.text} />
         </div>
+        <OriginBadge origin={turn.origin} />
         <ReplyActions text={turn.text} latest={latest} />
       </div>
     </li>
@@ -295,24 +296,6 @@ function DayDivider({ day }: { day: DayLabel }) {
   );
 }
 
-function ApprovalCards({ approvals, agents }: { approvals?: Approvals; agents: Agent[] }) {
-  return (
-    <>
-      {approvals?.state.approvals.map((approval) => (
-        <ApprovalCard
-          key={approval.id}
-          approval={approval}
-          ui={approvals.state.ui[approval.id] ?? IDLE}
-          handle={handleOf(approval.agentId, agents)}
-          onDecide={(approve, always) => approvals.decide(approval, approve, always)}
-          onVerify={() => approvals.verify(approval)}
-          onDismiss={() => approvals.dismiss(approval.id)}
-        />
-      ))}
-    </>
-  );
-}
-
 function ThreadList(props: ThreadView) {
   const entries = groupTurns(props.turns);
   const days = dayBreaks(entries.map(stampOf));
@@ -329,6 +312,7 @@ function ThreadList(props: ThreadView) {
       })}
       <PendingEntry {...props} />
       <ApprovalCards approvals={props.approvals} agents={props.agents} />
+      {props.preflight}
     </ol>
   );
 }
@@ -349,6 +333,8 @@ function ThreadBody(props: ThreadView) {
 /** The props with each pause resumed through Continue shown resumed, and the Continue control. */
 function useThreadView(props: ThreadProps): ThreadView {
   const resumes = usePauseResume(props.turns, props.onResumePause);
+  useFocusApproval(props.focusId, props.approvals);
+  useFocusMessage(props.focusMessageId, resumes.turns);
   return { ...props, turns: resumes.turns, pause: resumes.control };
 }
 
@@ -362,12 +348,11 @@ function useThreadView(props: ThreadProps): ThreadView {
  */
 export function Thread(props: ThreadProps) {
   const view = useThreadView(props);
-  useFocusApproval(view.focusId, view.approvals);
-  useFocusMessage(view.focusMessageId, view.turns);
   const ready = (view.status ?? 'ready') === 'ready';
   const scroll = useThreadScrolling(view);
   return (
     <div className="thread-frame">
+      <SkipAllBanner />
       <div
         className="thread"
         role="region"

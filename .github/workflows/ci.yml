@@ -18,6 +18,12 @@ concurrency:
 permissions:
   contents: read
 
+# Test binaries are linked per integration-test file; full debug info put the Rust job at ~12 GB
+# of target dir and ran the runner out of disk. Line tables keep backtrace line numbers (~4.8 GB).
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
 jobs:
   conflict-markers:
     name: Conflict markers

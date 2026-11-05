@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file registry/v1/tool_catalog.proto.
  */
 export const file_registry_v1_tool_catalog: GenFile = /*@__PURE__*/
-  fileDesc("Ch5yZWdpc3RyeS92MS90b29sX2NhdGFsb2cucHJvdG8SC3JlZ2lzdHJ5LnYxIksKFERlc2NyaWJlVG9vbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSIgoEcmVmcxgCIAMoCzIULnJlZ2lzdHJ5LnYxLlRvb2xSZWYiPAoHVG9vbFJlZhIPCgd0b29sX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSDwoHYWN0aW9ucxgDIAMoCSJEChVEZXNjcmliZVRvb2xzUmVzcG9uc2USKwoFdG9vbHMYASADKAsyHC5yZWdpc3RyeS52MS5Ub29sRGVzY3JpcHRpb24i4gEKD1Rvb2xEZXNjcmlwdGlvbhISCgptb2RlbF9uYW1lGAEgASgJEg8KB3Rvb2xfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoBRIOCgZhY3Rpb24YBCABKAkSEAoIdG9vbF9yZWYYBSABKAkSEwoLZGVzY3JpcHRpb24YBiABKAkSGQoRaW5wdXRfc2NoZW1hX2pzb24YByABKAkSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkSFwoPZGVzdGluYXRpb25fYXJnGAogASgJMmUKC1Rvb2xDYXRhbG9nElYKDURlc2NyaWJlVG9vbHMSIS5yZWdpc3RyeS52MS5EZXNjcmliZVRvb2xzUmVxdWVzdBoiLnJlZ2lzdHJ5LnYxLkRlc2NyaWJlVG9vbHNSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("Ch5yZWdpc3RyeS92MS90b29sX2NhdGFsb2cucHJvdG8SC3JlZ2lzdHJ5LnYxIksKFERlc2NyaWJlVG9vbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSIgoEcmVmcxgCIAMoCzIULnJlZ2lzdHJ5LnYxLlRvb2xSZWYiPAoHVG9vbFJlZhIPCgd0b29sX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSDwoHYWN0aW9ucxgDIAMoCSJEChVEZXNjcmliZVRvb2xzUmVzcG9uc2USKwoFdG9vbHMYASADKAsyHC5yZWdpc3RyeS52MS5Ub29sRGVzY3JpcHRpb24i8AEKD1Rvb2xEZXNjcmlwdGlvbhISCgptb2RlbF9uYW1lGAEgASgJEg8KB3Rvb2xfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoBRIOCgZhY3Rpb24YBCABKAkSEAoIdG9vbF9yZWYYBSABKAkSEwoLZGVzY3JpcHRpb24YBiABKAkSGQoRaW5wdXRfc2NoZW1hX2pzb24YByABKAkSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkSFwoPZGVzdGluYXRpb25fYXJnGAogASgJEgwKBHJpc2sYCyABKAkyZQoLVG9vbENhdGFsb2cSVgoNRGVzY3JpYmVUb29scxIhLnJlZ2lzdHJ5LnYxLkRlc2NyaWJlVG9vbHNSZXF1ZXN0GiIucmVnaXN0cnkudjEuRGVzY3JpYmVUb29sc1Jlc3BvbnNlYgZwcm90bzM");
 
 /**
  * DescribeToolsRequest lists the tool refs to describe for a user.
@@ -153,6 +153,13 @@ export type ToolDescription = Message<"registry.v1.ToolDescription"> & {
    * @generated from field: string destination_arg = 10;
    */
   destinationArg: string;
+
+  /**
+   * Risk class of the action ('read', 'write-reversible', ...); empty when none is recorded.
+   *
+   * @generated from field: string risk = 11;
+   */
+  risk: string;
 };
 
 /**

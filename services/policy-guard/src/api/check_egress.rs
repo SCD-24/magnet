@@ -1,0 +1,138 @@
+//! `CheckEgress`: whether an agent's outbound action to a host may proceed without an approval.
+//!
+//! The egress proxy names the user. The Agent Registry, which reads under the user's row-level
+//! security, confirms the agent is theirs; any other agent is refused, never answered
+//! `approval_required`. Bundles are not read here: a bundle takes effect through the allowlist rows
+//! written for its hosts.
+
+use guard_proto::guard::v1::{
+    CheckEgressRequest, CheckEgressResponse, EgressAllowReason, EgressDecision,
+    GetAgentPrincipalRequest,
+};
+use service_kit::host::normalize_host;
+use service_kit::mtls::SpiffeId;
+use tonic::Status;
+
+use super::convert::{is_ulid, is_user_id, store_err};
+use super::gate_switches::load_gate_switches;
+use super::Deps;
+use crate::clients::ClientError;
+use crate::config::GateMode;
+
+/// Workload path of the only service allowed to call `CheckEgress`.
+const EGRESS_PROXY_WORKLOAD: &str = "/egress-proxy";
+/// Byte Postgres text cannot hold; a host carrying it would fail as a database error.
+const NUL: char = '\0';
+
+/// Refuses every workload except the egress proxy.
+pub fn check_egress_proxy(peer: &SpiffeId) -> Result<(), Status> {
+    if peer.workload() == EGRESS_PROXY_WORKLOAD {
+        Ok(())
+    } else {
+        Err(Status::permission_denied("caller_not_allowed"))
+    }
+}
+
+pub(super) fn principal_status(e: &ClientError) -> Status {
+    match e {
+        ClientError::Unavailable(_) => Status::unavailable("dependency_unavailable"),
+        _ => Status::not_found("agent_not_found"),
+    }
+}
+
+/// The normalized host, refused unless it is exact by `policy.is_exact_host`.
+pub(super) async fn exact_host(d: &Deps, host: &str) -> Result<String, Status> {
+    let host = normalize_host(host);
+    let exact = !host.contains(NUL)
+        && d.store
+            .is_exact_host(&host)
+            .await
+            .map_err(|e| store_err(&e))?;
+    if exact {
+        Ok(host)
+    } else {
+        Err(Status::invalid_argument("host_not_exact"))
+    }
+}
+
+/// The normalized host of a proxy request, after the ids and the agent's ownership are checked.
+pub(super) async fn checked_host(
+    d: &Deps,
+    user_id: &str,
+    agent_id: &str,
+    host: &str,
+) -> Result<String, Status> {
+    if !is_user_id(user_id) {
+        return Err(Status::invalid_argument("user_id_must_be_ulid"));
+    }
+    if !is_ulid(agent_id) {
+        return Err(Status::invalid_argument("agent_id_must_be_ulid"));
+    }
+    let lookup = GetAgentPrincipalRequest {
+        user_id: user_id.to_string(),
+        agent_id: agent_id.to_string(),
+    };
+    let found = d.principals.get_agent_principal(lookup).await;
+    found.map_err(|e| principal_status(&e))?;
+    exact_host(d, host).await
+}
+
+/// Whether the user holds the agent's computer lock. Only enforce mode lets it allow, so other
+/// modes do not read the lock at all.
+async fn user_holds_lock(d: &Deps, user_id: &str, agent_id: &str) -> Result<bool, Status> {
+    if d.gate_mode != GateMode::Enforce {
+        return Ok(false);
+    }
+    d.store
+        .control_held_by_user(user_id, agent_id)
+        .await
+        .map_err(|e| store_err(&e))
+}
+
+/// Why a host that no row allows may still be reached in enforce mode: the user holds the agent's
+/// lock, or a switch lifts the gate. A failed read of the switches answers none, so the proxy asks.
+async fn lift_reason(
+    d: &Deps,
+    user_id: &str,
+    agent_id: &str,
+) -> Result<Option<EgressAllowReason>, Status> {
+    if user_holds_lock(d, user_id, agent_id).await? {
+        return Ok(Some(EgressAllowReason::UserControl));
+    }
+    let switches = load_gate_switches(d, user_id, agent_id).await;
+    Ok(if switches.skip_all {
+        Some(EgressAllowReason::SkipAll)
+    } else if switches.agent_override {
+        Some(EgressAllowReason::AgentOverride)
+    } else {
+        None
+    })
+}
+
+/// Answers `allow` or `approval_required` for `req.host`, after the agent's ownership check. An
+/// allow for a user-held computer lock carries reason `user_control`, one a switch made carries
+/// `skip_all` or `agent_override`; neither writes a grant.
+pub async fn handle(d: &Deps, req: CheckEgressRequest) -> Result<CheckEgressResponse, Status> {
+    let host = checked_host(d, &req.user_id, &req.agent_id, &req.host).await?;
+    let allowed = d
+        .store
+        .egress_allowed(&req.user_id, &req.agent_id, &host)
+        .await
+        .map_err(|e| store_err(&e))?;
+    let lifted = if allowed {
+        Some(EgressAllowReason::Unspecified)
+    } else {
+        lift_reason(d, &req.user_id, &req.agent_id).await?
+    };
+    let (decision, reason) = match lifted {
+        Some(reason) => (EgressDecision::Allow, reason),
+        None => (
+            EgressDecision::ApprovalRequired,
+            EgressAllowReason::Unspecified,
+        ),
+    };
+    Ok(CheckEgressResponse {
+        decision: decision as i32,
+        reason: reason as i32,
+    })
+}

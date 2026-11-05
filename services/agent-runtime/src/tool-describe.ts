@@ -19,6 +19,7 @@ export interface DescribedTool {
   destination: string;
   credentialHandle: string;
   destinationArg?: string; // input property carrying the destination; empty when unused
+  risk?: string; // the action's risk class; empty when none is recorded
 }
 
 /** The tool catalog client (tool-mcp-registry DescribeTools). */

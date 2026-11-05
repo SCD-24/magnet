@@ -20,6 +20,8 @@ import { attachmentsInput, goalOfMessage, userTextOfMessage } from './attachment
 import type { WakeRetryLimits } from './config.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
+import { runIdOf } from './run-id.js';
+import type { RunOrigin } from './run-id.js';
 import { resolveRoomTargets } from './room-routing.js';
 import type { RoomWakeContext } from './room-routing.js';
 
@@ -112,18 +114,20 @@ export interface TaskSeed {
    * seed's own, idempotent one), no task is created and `dropped` is recorded instead.
    */
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
+  /** Stored in runtime.task.run_id: a new run at its root, else the run of the waking task. */
+  run: RunOrigin;
   /** Workflow input minus the ids derived from the row and the new task. */
   input: Omit<ChannelTaskInput, 'taskId' | 'userId' | 'ownerAgentId' | 'sourceEventId'>;
 }
 
 const INSERT_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, run_id)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, $7, $8, $9, $10, $11)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
 const INSERT_DELEGATED_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, parent_task_id)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, parent_task_id, run_id)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12, $13)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
 const INSERT_CREATED_EVENT = `INSERT INTO event_log.event
@@ -245,16 +249,16 @@ async function insertOrFind(
   const { row, agentId } = seed;
   const newTaskId = deps.newId();
   const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
-  params.push(workflowIdFor(newTaskId), row.user_id, row.id);
   const version = await activeVersionOf(deps, row.user_id, agentId);
-  params.push(seed.requestedBy, seed.hop, seed.correlationId, version);
+  params.push(workflowIdFor(newTaskId), row.user_id, row.id, seed.requestedBy, seed.hop);
+  params.push(seed.correlationId, version);
   return withUserContext(deps.pool, row.user_id, async (c) => {
     if (await wakeCapped(c, seed)) {
       const { wakeCap } = seed;
       if (wakeCap !== undefined) await recordDropped(c, deps.newId, wakeCap.dropped);
       return undefined;
     }
-    const res = await c.query<{ id: string }>(INSERT_TASK, params);
+    const res = await c.query<{ id: string }>(INSERT_TASK, [...params, await runIdOf(c, seed.run)]);
     if (res.rows[0] !== undefined) {
       await recordTaskCreated(c, deps, seed, newTaskId);
       return { taskId: res.rows[0].id, inserted: true };
@@ -305,7 +309,7 @@ export async function insertDelegatedTask(
   const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
   params.push(workflowIdFor(newTaskId), row.user_id, seed.delegationDepth, row.id);
   params.push(seed.requestedBy, seed.hop, seed.correlationId, seed.definitionVersion);
-  params.push(seed.parentTaskId);
+  params.push(seed.parentTaskId, await runIdOf(c, { parentTaskId: seed.parentTaskId }));
   const res = await c.query<{ id: string }>(INSERT_DELEGATED_TASK, params);
   if (res.rows[0] !== undefined) {
     await recordTaskCreated(c, deps, seed, newTaskId);
@@ -384,6 +388,7 @@ export async function createTask(
     requestedBy: 'user',
     hop: 0,
     correlationId,
+    run: { root: row.id },
     input: {
       threadId: payload.threadId,
       mode: 'normal',

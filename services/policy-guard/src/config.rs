@@ -18,6 +18,12 @@ pub const AGENT_MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
 pub const DELEGATE_TOOL_REF: &str = "magnet.delegate";
 /// Deepest a delegated task may sit below the user's own task.
 pub const MAX_DELEGATION_DEPTH: i32 = 2;
+/// Tool ref of the approval raised for a host the egress proxy refused.
+pub const EGRESS_TOOL_REF: &str = "magnet.egress";
+/// Action kind of that approval.
+pub const EGRESS_ACTION_KIND: &str = "EGRESS";
+/// Destination prefix of that approval. Not a URL, so the approval never converts to a rule.
+pub const EGRESS_DESTINATION_PREFIX: &str = "egress:";
 /// Workload path of the channel gateway, allowed to relay channel approvals.
 pub const CHANNEL_GATEWAY_WORKLOAD: &str = "/channel-gateway";
 /// Default lifetime of a pending approval in seconds.
@@ -25,6 +31,8 @@ pub const APPROVAL_TTL_SECS: i64 = 86_400;
 /// Lifetime of a pending approval for an unattended (routine) run: always 24 h, so an
 /// unanswered approval expires and fails the task instead of waiting on a human.
 pub const UNATTENDED_APPROVAL_TTL_SECS: i64 = 86_400;
+/// Seconds a run grant stays valid at most; it also ends when its run has no unfinished task.
+pub const RUN_GRANT_TTL_SECS: i64 = 86_400;
 /// Default `acr` value that counts as a step-up authentication.
 pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
 /// Default maximum age of `auth_time` for a step-up, in seconds.
@@ -53,6 +61,43 @@ pub const RESIGNAL_TIMEOUT: Duration = Duration::from_secs(60);
 pub const RESIGNAL_BACKOFF_MIN: Duration = Duration::from_secs(5);
 /// Largest retry delay after failed sweeps.
 pub const RESIGNAL_BACKOFF_MAX: Duration = Duration::from_secs(120);
+
+/// Environment variable selecting the destination gate mode.
+const GATE_MODE_VAR: &str = "GATE_MODE";
+
+/// What the destination gate does with a tool call to a host that is not allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GateMode {
+    /// The gate does not run: no query, no log, no effect on any decision.
+    #[default]
+    Off,
+    /// The gate only logs what it would decide.
+    Shadow,
+    /// The gate decides.
+    Enforce,
+}
+
+impl GateMode {
+    /// The name `GATE_MODE` spells this mode with.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Shadow => "shadow",
+            Self::Enforce => "enforce",
+        }
+    }
+
+    /// Reads `GATE_MODE`; unset or empty is off and any other unknown value is an error.
+    fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        match get(GATE_MODE_VAR).as_deref() {
+            None | Some("" | "off") => Ok(Self::Off),
+            Some("shadow") => Ok(Self::Shadow),
+            Some("enforce") => Ok(Self::Enforce),
+            Some(_) => Err(ConfigError(GATE_MODE_VAR.to_string())),
+        }
+    }
+}
 
 /// A required environment variable is missing or malformed.
 #[derive(Debug)]
@@ -109,6 +154,8 @@ pub struct Config {
     pub temporal_namespace: String,
     /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`): an older, never-executed ALLOW is superseded by a fresh proposal.
     pub computer_decision_ttl_secs: i64,
+    /// Destination gate mode (`GATE_MODE`).
+    pub gate_mode: GateMode,
 }
 
 impl Config {
@@ -119,6 +166,7 @@ impl Config {
 
     /// Reads the configuration through `get` (an environment lookup).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let gate_mode = GateMode::from_lookup(&get)?;
         let req = |k: &str| get(k).ok_or_else(|| ConfigError(k.to_string()));
         let or = |k: &str, d: &str| get(k).unwrap_or_else(|| d.to_string());
         let max_age = match get("STEP_UP_MAX_AGE_SECS") {
@@ -168,6 +216,7 @@ impl Config {
             temporal_address: req("TEMPORAL_ADDRESS")?,
             temporal_namespace: req("TEMPORAL_NAMESPACE")?,
             computer_decision_ttl_secs: computer_ttl,
+            gate_mode,
         })
     }
 }
@@ -232,6 +281,24 @@ mod tests {
         let over = (exec_token::MAX_ACTION_TOKEN_TTL_SECS + 1).to_string();
         let err = parse(&env(&[("COMPUTER_DECISION_TTL_SECS", &over)])).unwrap_err();
         assert_eq!(err.0, "COMPUTER_DECISION_TTL_SECS");
+    }
+
+    #[test]
+    fn gate_mode_defaults_to_off_and_an_unknown_value_is_an_error() {
+        assert_eq!(parse(&env(&[])).unwrap().gate_mode, GateMode::Off);
+        for (value, want) in [
+            ("", GateMode::Off),
+            ("off", GateMode::Off),
+            ("shadow", GateMode::Shadow),
+            ("enforce", GateMode::Enforce),
+        ] {
+            let cfg = parse(&env(&[("GATE_MODE", value)])).unwrap();
+            assert_eq!(cfg.gate_mode, want, "{value}");
+        }
+        for bad in ["on", "ENFORCE", "enforce "] {
+            let err = parse(&env(&[("GATE_MODE", bad)])).unwrap_err();
+            assert_eq!(err.0, "GATE_MODE", "{bad}");
+        }
     }
 
     #[test]

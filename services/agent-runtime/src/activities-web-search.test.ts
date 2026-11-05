@@ -167,6 +167,21 @@ describe('buildContext web_search gating', () => {
     expect(hasCredentials).not.toHaveBeenCalled();
   });
 
+  it('copies the risk class from the catalog only when non-empty', async () => {
+    const { out } = await run({
+      extra: {
+        webSearchProvider: 'brave',
+        providerConnections: { hasCredentials: hasCreds(['web-search']) },
+      },
+      catalog: [
+        { ...fetchTool, risk: 'read' },
+        { ...searchTool, risk: '' },
+      ],
+    });
+    expect(out.tools[0]?.risk).toBe('read');
+    expect(out.tools[1]).not.toHaveProperty('risk');
+  });
+
   it('copies destinationArg from the catalog only when non-empty', async () => {
     const { out } = await run({
       extra: {

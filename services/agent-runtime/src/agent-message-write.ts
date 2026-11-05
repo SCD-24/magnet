@@ -1,5 +1,9 @@
 import { withUserContext } from '@magnet/db';
-import { EVENT_TYPES, agentMessageEventPayloadSchema } from '@magnet/runtime-contracts';
+import {
+  EVENT_TYPES,
+  agentMessageEventPayloadSchema,
+  originField,
+} from '@magnet/runtime-contracts';
 import type { AGENT_MESSAGE_KINDS, SendAgentMessageInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
@@ -72,6 +76,14 @@ function kindField(w: WriteArgs): { kind?: AgentMessageKind } {
   return w.kind === undefined || w.kind === DEFAULT_KIND ? {} : { kind: w.kind };
 }
 
+/** The event's taint and origin fields: absent when empty. */
+function provenanceOf({ taint, origin }: SendAgentMessageInput) {
+  return {
+    ...(taint === undefined || taint.length === 0 ? {} : { taint }),
+    ...originField(origin),
+  };
+}
+
 async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Promise<void> {
   const { input, recipientId, priority, ids, roomId } = w;
   const { userId, senderAgentId, taskId, requestId } = input;
@@ -89,7 +101,7 @@ async function insertEvent(client: pg.PoolClient, w: WriteArgs, l: Lineage): Pro
     senderTaskId: taskId,
     priority,
     // The woken task starts with the sender turn's taint; an untainted event stays unchanged.
-    ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
+    ...provenanceOf(input),
     // Where the sender's task runs, so the recipient's answer can come back to it.
     ...(input.threadId === undefined ? {} : { senderThreadId: input.threadId }),
     ...kindField(w),

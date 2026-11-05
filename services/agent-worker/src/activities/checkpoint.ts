@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ObjectStoreError, type SharedFilesStore } from '@magnet/db';
-import { stepUsageSchema } from '@magnet/runtime-contracts';
+import { originEntrySchema, originField, stepUsageSchema } from '@magnet/runtime-contracts';
 import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
 import { Context } from '@temporalio/activity';
 import { z } from 'zod';
@@ -74,6 +74,7 @@ const storedResultSchema = z.object({
   content: z.string().optional(),
   ref: z.string().optional(),
   taint: z.array(z.string()).optional(),
+  origin: z.array(originEntrySchema).optional(),
 });
 const storedRoundSchema = z.object({
   roundIndex: z.number().int().nonnegative(),
@@ -95,6 +96,11 @@ interface Backend {
   write(details: unknown): void;
 }
 
+/** The taint and origin fields of a result, absent when it has none. */
+function labelsOf({ taint, origin }: Pick<ToolResultBlock, 'taint' | 'origin'>) {
+  return { ...(taint === undefined ? {} : { taint }), ...originField(origin) };
+}
+
 async function toStoredRound(
   round: CheckpointRound,
   key: string,
@@ -103,8 +109,8 @@ async function toStoredRound(
   const results: StoredRound['results'] = [];
   for (const r of round.results) {
     // Image bytes never enter the checkpoint; a restored screenshot reads as detached.
-    const { toolUseId, isError, content, taint } = detachImages(r);
-    const labels = taint === undefined ? {} : { taint };
+    const { toolUseId, isError, content, ...rest } = detachImages(r);
+    const labels = labelsOf(rest);
     if (Buffer.byteLength(content) <= CHECKPOINT_INLINE_LIMIT_BYTES) {
       results.push({ toolUseId, isError, content, ...labels });
       continue;
@@ -124,7 +130,7 @@ async function fromStoredRound(
   for (const r of round.results) {
     const content = r.ref === undefined ? (r.content ?? '') : await store.get(r.ref);
     if (content === undefined) return undefined;
-    const labels = r.taint === undefined ? {} : { taint: r.taint };
+    const labels = labelsOf(r);
     results.push({
       type: 'tool_result',
       toolUseId: r.toolUseId,

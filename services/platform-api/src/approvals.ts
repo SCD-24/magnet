@@ -7,6 +7,13 @@ import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/se
 import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
+import {
+  SCOPES,
+  guardScope,
+  normalizeOrigin,
+  runIdsByTask,
+  toAgentApproval,
+} from './approval-fields.js';
 
 /** Dependencies of the approvals endpoints. */
 export interface ApprovalsDeps {
@@ -35,7 +42,16 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const STATUSES = new Set(['pending', 'approved', 'denied', 'expired', 'consumed']);
-const CONFLICTS = new Set(['approval_expired', 'already_decided', 'action_hash_mismatch']);
+const CONFLICTS = new Set([
+  'approval_expired',
+  'already_decided',
+  'action_hash_mismatch',
+  'run_scope_not_enforcing',
+  'run_scope_high_risk',
+  'run_scope_needs_host',
+  'run_scope_needs_run',
+  'host_not_exact',
+]);
 
 /** Upper bound on an action hash string (hex SHA-256 is 64). */
 const MAX_ACTION_HASH_LEN = 256;
@@ -44,6 +60,7 @@ const decisionBody = z.object({
   approve: z.boolean(),
   actionHash: z.string().min(1).max(MAX_ACTION_HASH_LEN),
   alwaysAllow: z.boolean().optional(),
+  scope: z.enum(SCOPES).optional(),
 });
 
 interface ApprovalRow {
@@ -59,12 +76,17 @@ interface ApprovalRow {
   decided_at: Date | null;
   convertible: boolean | null;
   not_convertible_reason: string | null;
+  origin: unknown;
+  /** Absent reads as unmarked. */
+  destination_gate?: boolean | undefined;
+  run_id: string | null;
 }
 
 const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS thread_id, a.action,
     a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at,
-    a.convertible, a.not_convertible_reason
+    a.convertible, a.not_convertible_reason, a.origin, a.destination_gate, t.run_id
   FROM policy.approval a
+  LEFT JOIN runtime.task t ON t.id = a.task_id
   LEFT JOIN LATERAL (
     SELECT ev.payload FROM event_log.event ev
     WHERE ev.task_id = a.task_id AND ev.type = 'task.created'
@@ -74,6 +96,14 @@ const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS 
     AND ($3::text IS NULL OR a.id > $3)
   ORDER BY a.id LIMIT $4`;
 
+function actionOf(r: ApprovalRow): Record<string, unknown> {
+  return {
+    toolRef: r.action?.tool_ref ?? null,
+    destination: r.action?.destination ?? null,
+    arguments: r.action?.arguments ?? null,
+  };
+}
+
 /**
  * Shape one policy.approval row for the API. The guard records `convertible` and
  * `notConvertibleReason` when it asks; rows from before that carry NULL and omit both.
@@ -81,22 +111,20 @@ const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS 
  * @returns the API approval.
  */
 export function toApproval(r: ApprovalRow): Record<string, unknown> {
-  const action = {
-    toolRef: r.action?.tool_ref ?? null,
-    destination: r.action?.destination ?? null,
-    arguments: r.action?.arguments ?? null,
-  };
   return {
     id: r.id,
     taskId: r.task_id,
     agentId: r.agent_id,
     threadId: r.thread_id,
-    action,
+    action: actionOf(r),
     riskClass: r.risk_class,
     actionHash: r.action_hash,
     status: r.status,
     expiresAt: r.expires_at,
     decidedAt: r.decided_at,
+    origin: normalizeOrigin(r.origin),
+    destinationGate: r.destination_gate === true,
+    runId: r.run_id,
     ...(r.convertible === null ? {} : { convertible: r.convertible }),
     ...(r.not_convertible_reason === null
       ? {}
@@ -141,49 +169,6 @@ export async function listApprovals(
   const last = out.rows[out.rows.length - 1];
   const nextAfter = out.rows.length === limit && last !== undefined ? last.id : null;
   sendJson(res, HTTP_OK, { approvals: out.rows.map(toApproval), nextAfter });
-}
-
-type GuardApproval = Awaited<
-  ReturnType<Client<typeof PolicyGuard>['listAgentApprovals']>
->['approvals'][number];
-
-const MS_PER_SECOND = 1000;
-const NS_PER_MS = 1_000_000;
-
-function isoOf(ts: { seconds: bigint; nanos: number } | undefined): string | null {
-  if (ts === undefined) return null;
-  return new Date(
-    Number(ts.seconds) * MS_PER_SECOND + Math.floor(ts.nanos / NS_PER_MS),
-  ).toISOString();
-}
-
-function parseArguments(json: string): unknown {
-  if (json === '') return null;
-  try {
-    return JSON.parse(json) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-function toAgentApproval(a: GuardApproval): Record<string, unknown> {
-  return {
-    id: a.id,
-    taskId: a.taskId,
-    agentId: a.agentId,
-    action: {
-      toolRef: a.toolRef === '' ? null : a.toolRef,
-      destination: a.destination === '' ? null : a.destination,
-      arguments: parseArguments(a.argumentsJson),
-    },
-    riskClass: a.riskClass,
-    actionHash: a.actionHash,
-    status: a.status,
-    expiresAt: isoOf(a.expiresAt),
-    decidedAt: isoOf(a.decidedAt),
-    convertible: a.convertible,
-    notConvertibleReason: a.notConvertibleReason,
-  };
 }
 
 type Failure = { status: number; code: string };
@@ -251,9 +236,25 @@ function parseAgentQuery(
   return { agentId, status: status ?? '', pageToken: pageToken ?? '', pageSize };
 }
 
+type GuardPage = Awaited<ReturnType<Client<typeof PolicyGuard>['listAgentApprovals']>>;
+
+/** Shape a guard page, adding run ids from one task lookup for the whole page. */
+async function agentPage(pool: pg.Pool, userId: string, page: GuardPage): Promise<object> {
+  const runs = await runIdsByTask(
+    pool,
+    userId,
+    page.approvals.map((a) => a.taskId),
+  );
+  return {
+    approvals: page.approvals.map((a) => toAgentApproval(a, runs.get(a.taskId))),
+    nextPageToken: page.nextPageToken === '' ? null : page.nextPageToken,
+  };
+}
+
 /**
  * List one page of an agent's approvals via Policy Guard (tenant = the caller's validated token).
- * @param deps - guard client.
+ * @param deps - guard client and pool.
+ * @param userId - tenant ULID, scoping the run id lookup.
  * @param agentId - agent id from the path.
  * @param req - request (bearer is forwarded to the guard unchanged).
  * @param q - query string: status, pageToken, limit.
@@ -261,6 +262,7 @@ function parseAgentQuery(
  */
 export async function listAgentApprovals(
   deps: ApprovalsDeps,
+  userId: string,
   agentId: string,
   req: IncomingMessage,
   q: URLSearchParams,
@@ -271,17 +273,16 @@ export async function listAgentApprovals(
   const { guard } = deps;
   if (guard === undefined) return guardUnavailable(res);
   const userOidcToken = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  let page: GuardPage;
   try {
-    const page = await guard.listAgentApprovals({ ...query, userOidcToken });
-    sendJson(res, HTTP_OK, {
-      approvals: page.approvals.map(toAgentApproval),
-      nextPageToken: page.nextPageToken === '' ? null : page.nextPageToken,
-    });
+    page = await guard.listAgentApprovals({ ...query, userOidcToken });
   } catch (err) {
     logGuardFailure(deps.logger, 'list_agent', { agentId }, err);
     const { status: code, code: error } = guardFailure(err);
-    sendError(res, code, error, error.replace(/_/g, ' '));
+    return sendError(res, code, error, error.replace(/_/g, ' '));
   }
+  // A database failure is not the guard's: it propagates like listApprovals' and answers 500.
+  sendJson(res, HTTP_OK, await agentPage(deps.pool, userId, page));
 }
 
 /** Conversion refusals (not_convertible, not_approved, ...) keep the guard's own reason. */
@@ -317,6 +318,23 @@ async function readBody(req: IncomingMessage): Promise<z.infer<typeof decisionBo
   return parsed.success ? parsed.data : undefined;
 }
 
+async function decideAndConvert(
+  deps: ApprovalsDeps,
+  guard: Client<typeof PolicyGuard>,
+  approvalId: string,
+  body: z.infer<typeof decisionBody>,
+  userOidcToken: string,
+): Promise<Record<string, unknown>> {
+  const { approve, actionHash, scope } = body;
+  const req = { approvalId, approve, actionHash, userOidcToken, scope: guardScope(scope) };
+  const d = await guard.decideApproval(req);
+  if (!d.approved || body.alwaysAllow !== true) return { approved: d.approved, ruleId: null };
+  return {
+    approved: d.approved,
+    ...(await convert(guard, deps.logger, approvalId, userOidcToken)),
+  };
+}
+
 /**
  * Record a user's decision on an approval via Policy Guard; optionally convert to a rule.
  * @param deps - guard client.
@@ -336,13 +354,7 @@ export async function decideApproval(
   if (guard === undefined) return guardUnavailable(res);
   const userOidcToken = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
   try {
-    const { approve, actionHash } = body;
-    const d = await guard.decideApproval({ approvalId, approve, actionHash, userOidcToken });
-    const rule =
-      d.approved && body.alwaysAllow === true
-        ? await convert(guard, deps.logger, approvalId, userOidcToken)
-        : { ruleId: null };
-    sendJson(res, HTTP_OK, { approved: d.approved, ...rule });
+    sendJson(res, HTTP_OK, await decideAndConvert(deps, guard, approvalId, body, userOidcToken));
   } catch (err) {
     logGuardFailure(deps.logger, 'decide', { approvalId }, err);
     const { status, code } = guardFailure(err);

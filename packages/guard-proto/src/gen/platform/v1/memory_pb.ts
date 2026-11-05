@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/memory.proto.
  */
 export const file_platform_v1_memory: GenFile = /*@__PURE__*/
-  fileDesc("ChhwbGF0Zm9ybS92MS9tZW1vcnkucHJvdG8SC3BsYXRmb3JtLnYxIl4KE0J1aWxkQ29udGV4dFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIRCgl0aHJlYWRfaWQYAyABKAkSEQoJbWF4X3R1cm5zGAQgASgFIj0KC0NvbnRleHRUdXJuEgwKBHJvbGUYASABKAkSDAoEdGV4dBgCIAEoCRISCgpjcmVhdGVkX2F0GAMgASgJIjoKCk1lbW9yeUl0ZW0SDAoEa2luZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEg0KBXNjb3BlGAMgASgJIm4KFEJ1aWxkQ29udGV4dFJlc3BvbnNlEicKBXR1cm5zGAEgAygLMhgucGxhdGZvcm0udjEuQ29udGV4dFR1cm4SLQoMbWVtb3J5X2l0ZW1zGAIgAygLMhcucGxhdGZvcm0udjEuTWVtb3J5SXRlbSKyAQoMTWVtb3J5UmVjb3JkEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg0KBXNjb3BlGAMgASgJEgwKBGtpbmQYBCABKAkSDwoHY29udGVudBgFIAEoCRINCgV0cnVzdBgGIAEoCRIOCgZzb3VyY2UYByABKAkSDwoHdmVyc2lvbhgIIAEoBRISCgpjcmVhdGVkX2F0GAkgASgJEhIKCnVwZGF0ZWRfYXQYCiABKAkiXwoTTGlzdE1lbW9yaWVzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoBRISCgpwYWdlX3Rva2VuGAQgASgJIlkKFExpc3RNZW1vcmllc1Jlc3BvbnNlEigKBWl0ZW1zGAEgAygLMhkucGxhdGZvcm0udjEuTWVtb3J5UmVjb3JkEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJXChNDcmVhdGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEa2luZBgDIAEoCRIPCgdjb250ZW50GAQgASgJIqMBChNVcGRhdGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbWVtb3J5X2lkGAIgASgJEhgKEGV4cGVjdGVkX3ZlcnNpb24YAyABKAUSEQoEa2luZBgEIAEoCUgAiAEBEhQKB2NvbnRlbnQYBSABKAlIAYgBARIQCghhZ2VudF9pZBgGIAEoCUIHCgVfa2luZEIKCghfY29udGVudCJLChNEZWxldGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbWVtb3J5X2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJIhYKFERlbGV0ZU1lbW9yeVJlc3BvbnNlMmQKDU1lbW9yeUNvbnRleHQSUwoMQnVpbGRDb250ZXh0EiAucGxhdGZvcm0udjEuQnVpbGRDb250ZXh0UmVxdWVzdBohLnBsYXRmb3JtLnYxLkJ1aWxkQ29udGV4dFJlc3BvbnNlMtECCgtNZW1vcnlBZG1pbhJTCgxMaXN0TWVtb3JpZXMSIC5wbGF0Zm9ybS52MS5MaXN0TWVtb3JpZXNSZXF1ZXN0GiEucGxhdGZvcm0udjEuTGlzdE1lbW9yaWVzUmVzcG9uc2USSwoMQ3JlYXRlTWVtb3J5EiAucGxhdGZvcm0udjEuQ3JlYXRlTWVtb3J5UmVxdWVzdBoZLnBsYXRmb3JtLnYxLk1lbW9yeVJlY29yZBJLCgxVcGRhdGVNZW1vcnkSIC5wbGF0Zm9ybS52MS5VcGRhdGVNZW1vcnlSZXF1ZXN0GhkucGxhdGZvcm0udjEuTWVtb3J5UmVjb3JkElMKDERlbGV0ZU1lbW9yeRIgLnBsYXRmb3JtLnYxLkRlbGV0ZU1lbW9yeVJlcXVlc3QaIS5wbGF0Zm9ybS52MS5EZWxldGVNZW1vcnlSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChhwbGF0Zm9ybS92MS9tZW1vcnkucHJvdG8SC3BsYXRmb3JtLnYxIl4KE0J1aWxkQ29udGV4dFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIRCgl0aHJlYWRfaWQYAyABKAkSEQoJbWF4X3R1cm5zGAQgASgFInUKC0NvbnRleHRUdXJuEgwKBHJvbGUYASABKAkSDAoEdGV4dBgCIAEoCRISCgpjcmVhdGVkX2F0GAMgASgJEg0KBXRhaW50GAQgAygJEicKBm9yaWdpbhgFIAMoCzIXLnBsYXRmb3JtLnYxLlR1cm5PcmlnaW4iOwoKVHVybk9yaWdpbhIMCgRob3N0GAEgASgJEhIKCmZpcnN0X3NlZW4YAiABKAkSCwoDdmlhGAMgASgJIjoKCk1lbW9yeUl0ZW0SDAoEa2luZBgBIAEoCRIPCgdjb250ZW50GAIgASgJEg0KBXNjb3BlGAMgASgJIm4KFEJ1aWxkQ29udGV4dFJlc3BvbnNlEicKBXR1cm5zGAEgAygLMhgucGxhdGZvcm0udjEuQ29udGV4dFR1cm4SLQoMbWVtb3J5X2l0ZW1zGAIgAygLMhcucGxhdGZvcm0udjEuTWVtb3J5SXRlbSKyAQoMTWVtb3J5UmVjb3JkEgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg0KBXNjb3BlGAMgASgJEgwKBGtpbmQYBCABKAkSDwoHY29udGVudBgFIAEoCRINCgV0cnVzdBgGIAEoCRIOCgZzb3VyY2UYByABKAkSDwoHdmVyc2lvbhgIIAEoBRISCgpjcmVhdGVkX2F0GAkgASgJEhIKCnVwZGF0ZWRfYXQYCiABKAkiXwoTTGlzdE1lbW9yaWVzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoBRISCgpwYWdlX3Rva2VuGAQgASgJIlkKFExpc3RNZW1vcmllc1Jlc3BvbnNlEigKBWl0ZW1zGAEgAygLMhkucGxhdGZvcm0udjEuTWVtb3J5UmVjb3JkEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJXChNDcmVhdGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEa2luZBgDIAEoCRIPCgdjb250ZW50GAQgASgJIqMBChNVcGRhdGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbWVtb3J5X2lkGAIgASgJEhgKEGV4cGVjdGVkX3ZlcnNpb24YAyABKAUSEQoEa2luZBgEIAEoCUgAiAEBEhQKB2NvbnRlbnQYBSABKAlIAYgBARIQCghhZ2VudF9pZBgGIAEoCUIHCgVfa2luZEIKCghfY29udGVudCJLChNEZWxldGVNZW1vcnlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbWVtb3J5X2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJIhYKFERlbGV0ZU1lbW9yeVJlc3BvbnNlMmQKDU1lbW9yeUNvbnRleHQSUwoMQnVpbGRDb250ZXh0EiAucGxhdGZvcm0udjEuQnVpbGRDb250ZXh0UmVxdWVzdBohLnBsYXRmb3JtLnYxLkJ1aWxkQ29udGV4dFJlc3BvbnNlMtECCgtNZW1vcnlBZG1pbhJTCgxMaXN0TWVtb3JpZXMSIC5wbGF0Zm9ybS52MS5MaXN0TWVtb3JpZXNSZXF1ZXN0GiEucGxhdGZvcm0udjEuTGlzdE1lbW9yaWVzUmVzcG9uc2USSwoMQ3JlYXRlTWVtb3J5EiAucGxhdGZvcm0udjEuQ3JlYXRlTWVtb3J5UmVxdWVzdBoZLnBsYXRmb3JtLnYxLk1lbW9yeVJlY29yZBJLCgxVcGRhdGVNZW1vcnkSIC5wbGF0Zm9ybS52MS5VcGRhdGVNZW1vcnlSZXF1ZXN0GhkucGxhdGZvcm0udjEuTWVtb3J5UmVjb3JkElMKDERlbGV0ZU1lbW9yeRIgLnBsYXRmb3JtLnYxLkRlbGV0ZU1lbW9yeVJlcXVlc3QaIS5wbGF0Zm9ybS52MS5EZWxldGVNZW1vcnlSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * BuildContextRequest identifies the thread.
@@ -66,6 +66,20 @@ export type ContextTurn = Message<"platform.v1.ContextTurn"> & {
    * @generated from field: string created_at = 3;
    */
   createdAt: string;
+
+  /**
+   * taint holds the Guard taint labels stored with the turn; empty on an untainted turn.
+   *
+   * @generated from field: repeated string taint = 4;
+   */
+  taint: string[];
+
+  /**
+   * origin says where the turn's content came from. Display only: it decides nothing.
+   *
+   * @generated from field: repeated platform.v1.TurnOrigin origin = 5;
+   */
+  origin: TurnOrigin[];
 };
 
 /**
@@ -74,6 +88,39 @@ export type ContextTurn = Message<"platform.v1.ContextTurn"> & {
  */
 export const ContextTurnSchema: GenMessage<ContextTurn> = /*@__PURE__*/
   messageDesc(file_platform_v1_memory, 1);
+
+/**
+ * TurnOrigin is one host a turn read content from.
+ *
+ * @generated from message platform.v1.TurnOrigin
+ */
+export type TurnOrigin = Message<"platform.v1.TurnOrigin"> & {
+  /**
+   * @generated from field: string host = 1;
+   */
+  host: string;
+
+  /**
+   * first_seen is the RFC 3339 time the run first read from this host.
+   *
+   * @generated from field: string first_seen = 2;
+   */
+  firstSeen: string;
+
+  /**
+   * via is the model-facing name of the tool that read it.
+   *
+   * @generated from field: string via = 3;
+   */
+  via: string;
+};
+
+/**
+ * Describes the message platform.v1.TurnOrigin.
+ * Use `create(TurnOriginSchema)` to create a new message.
+ */
+export const TurnOriginSchema: GenMessage<TurnOrigin> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 2);
 
 /**
  * MemoryItem is one recalled memory.
@@ -102,7 +149,7 @@ export type MemoryItem = Message<"platform.v1.MemoryItem"> & {
  * Use `create(MemoryItemSchema)` to create a new message.
  */
 export const MemoryItemSchema: GenMessage<MemoryItem> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 2);
+  messageDesc(file_platform_v1_memory, 3);
 
 /**
  * BuildContextResponse is the assembled context.
@@ -126,7 +173,7 @@ export type BuildContextResponse = Message<"platform.v1.BuildContextResponse"> &
  * Use `create(BuildContextResponseSchema)` to create a new message.
  */
 export const BuildContextResponseSchema: GenMessage<BuildContextResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 3);
+  messageDesc(file_platform_v1_memory, 4);
 
 /**
  * MemoryRecord is one stored memory item.
@@ -194,7 +241,7 @@ export type MemoryRecord = Message<"platform.v1.MemoryRecord"> & {
  * Use `create(MemoryRecordSchema)` to create a new message.
  */
 export const MemoryRecordSchema: GenMessage<MemoryRecord> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 4);
+  messageDesc(file_platform_v1_memory, 5);
 
 /**
  * ListMemoriesRequest selects one agent's private memories.
@@ -230,7 +277,7 @@ export type ListMemoriesRequest = Message<"platform.v1.ListMemoriesRequest"> & {
  * Use `create(ListMemoriesRequestSchema)` to create a new message.
  */
 export const ListMemoriesRequestSchema: GenMessage<ListMemoriesRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 5);
+  messageDesc(file_platform_v1_memory, 6);
 
 /**
  * ListMemoriesResponse is one page of memories.
@@ -256,7 +303,7 @@ export type ListMemoriesResponse = Message<"platform.v1.ListMemoriesResponse"> &
  * Use `create(ListMemoriesResponseSchema)` to create a new message.
  */
 export const ListMemoriesResponseSchema: GenMessage<ListMemoriesResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 6);
+  messageDesc(file_platform_v1_memory, 7);
 
 /**
  * CreateMemoryRequest adds a private memory to an agent.
@@ -290,7 +337,7 @@ export type CreateMemoryRequest = Message<"platform.v1.CreateMemoryRequest"> & {
  * Use `create(CreateMemoryRequestSchema)` to create a new message.
  */
 export const CreateMemoryRequestSchema: GenMessage<CreateMemoryRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 7);
+  messageDesc(file_platform_v1_memory, 8);
 
 /**
  * UpdateMemoryRequest edits kind and/or content of a memory.
@@ -337,7 +384,7 @@ export type UpdateMemoryRequest = Message<"platform.v1.UpdateMemoryRequest"> & {
  * Use `create(UpdateMemoryRequestSchema)` to create a new message.
  */
 export const UpdateMemoryRequestSchema: GenMessage<UpdateMemoryRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 8);
+  messageDesc(file_platform_v1_memory, 9);
 
 /**
  * DeleteMemoryRequest removes a memory.
@@ -368,7 +415,7 @@ export type DeleteMemoryRequest = Message<"platform.v1.DeleteMemoryRequest"> & {
  * Use `create(DeleteMemoryRequestSchema)` to create a new message.
  */
 export const DeleteMemoryRequestSchema: GenMessage<DeleteMemoryRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 9);
+  messageDesc(file_platform_v1_memory, 10);
 
 /**
  * DeleteMemoryResponse is empty.
@@ -383,7 +430,7 @@ export type DeleteMemoryResponse = Message<"platform.v1.DeleteMemoryResponse"> &
  * Use `create(DeleteMemoryResponseSchema)` to create a new message.
  */
 export const DeleteMemoryResponseSchema: GenMessage<DeleteMemoryResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 10);
+  messageDesc(file_platform_v1_memory, 11);
 
 /**
  * MemoryContext is hosted by memory-engine.

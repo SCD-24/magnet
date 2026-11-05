@@ -97,6 +97,7 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
       pool: worker,
       model: { generate: () => Promise.resolve(replies.shift() ?? done) },
       guardClientFor: () => ({
+        getGateMode: () => Promise.resolve('off'),
         proposeAction: () =>
           Promise.resolve({ outcome: Outcome.ALLOW, result: new Uint8Array() } as ActionOutcome),
       }),

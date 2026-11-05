@@ -223,6 +223,7 @@ function applyReply(state: ChatState, event: ApiEvent, threadId: string): ChatSt
   const body = text(payload, 'text');
   const turn: Turn = { id: event.id, role: 'agent', text: body, agentId: text(payload, 'agentId') };
   if (event.occurred_at) turn.at = event.occurred_at;
+  if (payload.origin !== undefined) turn.origin = payload.origin;
   const next = body ? { ...state, turns: [...state.turns, turn] } : state;
   return closeTask(next, text(payload, 'taskId'), null);
 }

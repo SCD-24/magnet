@@ -10,6 +10,7 @@ import { prepareDelegation } from './delegation.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
+const ORIGIN = [{ host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' }];
 const TASK_TEXT = 'compare the two vendor quotes';
 const CRITERIA = 'a table with prices';
 const REPLY_TEXT = 'vendor B is cheaper by 12%';
@@ -27,6 +28,7 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
     ulid(),
   ];
   const correlationId = ulid();
+  const runId = ulid();
   const proposeAction = vi.fn(() =>
     Promise.resolve({ outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome),
   );
@@ -48,7 +50,7 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
   const collect = collectDelegationResult({ pool: runtime, agents, newId: ulid });
   const request: PrepareDelegationInput = {
     ...{ userId, taskId: parentTaskId, senderAgentId: leadId, definitionVersion: '1' },
-    ...{ requestId: ulid(), threadId: parentThread, taint: ['web'] },
+    ...{ requestId: ulid(), threadId: parentThread, taint: ['web'], origin: ORIGIN },
     input: { recipient: '@worker', task: TASK_TEXT, acceptance_criteria: CRITERIA },
   };
 
@@ -68,9 +70,9 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
     await withUserContext(runtime, userId, (c) =>
       c.query(
         `INSERT INTO runtime.task (id, owner_agent_id, goal, status, workflow_id, user_id, mode,
-           delegation_depth, source_event_id, requested_by, hop, correlation_id)
-         VALUES ($1, $2, 'coordinate', 'running', $3, $4, 'normal', 0, $5, 'user', 1, $6)`,
-        [parentTaskId, leadId, `wf-${parentTaskId}`, userId, ulid(), correlationId],
+           delegation_depth, source_event_id, requested_by, hop, correlation_id, run_id)
+         VALUES ($1, $2, 'coordinate', 'running', $3, $4, 'normal', 0, $5, 'user', 1, $6, $7)`,
+        [parentTaskId, leadId, `wf-${parentTaskId}`, userId, ulid(), correlationId, runId],
       ),
     );
   }, TIMEOUT_MS);
@@ -115,11 +117,12 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
         kind: 'delegation',
         senderThreadId: parentThread,
         taint: ['web'],
+        origin: ORIGIN,
       });
       expect(JSON.stringify(event?.payload)).not.toContain('vendor');
       const tasks = await query<Record<string, unknown>>(
         `SELECT id, owner_agent_id, parent_task_id, delegation_depth, requested_by, source_event_id,
-                definition_version, goal, hop, correlation_id
+                definition_version, goal, hop, correlation_id, run_id
            FROM runtime.task WHERE parent_task_id = $1`,
         [parentTaskId],
       );
@@ -135,12 +138,13 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
             goal: `Complete a task delegated by agent ${leadId}`,
             hop: 2,
             correlation_id: correlationId,
+            run_id: runId,
           },
         },
       ]);
       expect(first.childInput).toMatchObject({
         ...{ taskId: first.childTaskId, userId, ownerAgentId: workerId, threadId: first.messageId },
-        ...{ mode: 'normal', taint: ['web'] },
+        ...{ mode: 'normal', taint: ['web'], origin: ORIGIN },
       });
       expect(first.childInput.userText).toContain('@lead delegated this task to you.');
       expect(first.childInput.userText).toContain(CRITERIA);
@@ -159,6 +163,7 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
         agentId: workerId,
         text: REPLY_TEXT,
         taint: ['web'],
+        origin: ORIGIN,
       };
       await query(
         `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -182,7 +187,7 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
       );
       const first = await collect(input);
       expect(await collect(input)).toEqual(first);
-      expect(first).toMatchObject({ isError: false, taint: ['web'] });
+      expect(first).toMatchObject({ isError: false, taint: ['web'], origin: ORIGIN });
       expect(first.content).not.toContain('posted to a room');
       expect(first.content).toContain("This is @worker's result for the task you delegated.");
       expect(first.content).toContain(REPLY_TEXT);

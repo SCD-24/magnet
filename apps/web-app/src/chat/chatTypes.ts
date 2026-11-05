@@ -172,6 +172,8 @@ export interface Turn {
   /** 'failure' turns: how often that message was already retried. */
   retryCount?: number;
   text: string;
+  /** 'agent' turns: agent.reply's origin. Untrusted, unchecked display data. */
+  origin?: unknown;
   agentId?: string;
   /** Sender of an 'agent-message' turn. */
   senderAgentId?: string;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Agent, Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { ComputerAccess } from '../computerApi';
+import { PreflightCards } from '../gate/PreflightCards';
 import type { StreamFactory } from '../stream';
 import type { AgentChatLink } from './AgentMessageCard';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
@@ -11,6 +12,7 @@ import { formatHandle } from './handle';
 import { PackageOfferCard } from './PackageOfferCard';
 import { SecretRequests } from './SecretRequestCard';
 import { Thread } from './Thread';
+import { historyProps } from './historyProps';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
 
 /** The ChatViewProps a conversation uses. */
@@ -70,8 +72,7 @@ function ConversationThread(props: ConversationThreadProps) {
       focusId={focusId}
       focusMessageId={props.focusMessageId}
       onOpenAgentChat={props.onOpenAgentChat}
-      status={chat.history === 'idle' ? 'ready' : chat.history}
-      onRetry={chat.retryHistory}
+      {...historyProps(chat)}
       errorMessage="Could not load this conversation."
       streaming={state.working ? agent : undefined}
       pending={chat.pending}
@@ -80,6 +81,7 @@ function ConversationThread(props: ConversationThreadProps) {
       onCancel={chat.cancel}
       onResend={send}
       resendDisabled={posting}
+      preflight={<PreflightCards state={state} />}
       empty={<EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />}
     />
   );

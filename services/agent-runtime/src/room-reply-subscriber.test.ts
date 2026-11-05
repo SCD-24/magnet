@@ -53,6 +53,41 @@ describe('room reply mentions', () => {
     expect(r.start).toHaveBeenCalledTimes(1);
   });
 
+  it('an old reply without origin still wakes, with no origin on the task input', async () => {
+    const r = await route('over to @a', { taint: ['web'], guard: guardOf(Outcome.ALLOW).guard });
+    expect(r.inputs[0]).toMatchObject({ taint: ['web'] });
+    expect(r.inputs[0]).not.toHaveProperty('origin');
+  });
+
+  it('carries a reply origin onto the woken task input, and never to the Guard', async () => {
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const g = guardOf(Outcome.ALLOW);
+    const r = await route('over to @a', { taint: ['web'], origin, guard: g.guard });
+    expect(r.inputs[0]).toMatchObject({ taint: ['web'], origin });
+    expect(JSON.stringify(g.proposals)).not.toContain('a.example');
+  });
+
+  it('over-long origin fields cannot skip the reply and do not ride into the wake', async () => {
+    const long = 'h'.repeat(5000);
+    const origin = Array.from({ length: 16 }, (_, i) => ({
+      host: `${String(i)}${long}`,
+      firstSeen: `2026-01-01T00:00:${String(i).padStart(2, '0')}.000Z`,
+      via: long,
+    }));
+    const r = await route('over to @a', { origin });
+    const woken = r.inputs[0]?.origin ?? [];
+    expect(woken).toHaveLength(16);
+    expect(Math.max(...woken.flatMap((e) => [e.host.length, e.via.length]))).toBe(253);
+  });
+
+  it('a malformed origin cannot skip the reply: origin decides nothing', async () => {
+    const r = await route('over to @a', { origin: 'nope' });
+    expect(r.tasks.map((t) => t.agentId)).toEqual([A]);
+    expect(r.inputs[0]).not.toHaveProperty('origin');
+  });
+
   it('routes a room post like a reply: a mention wakes through the Guard, no mention wakes nobody', async () => {
     const g = guardOf(Outcome.ALLOW);
     const woke = await route('over to @a please', { via: 'room_post', guard: g.guard });

@@ -6,7 +6,8 @@
  */
 import { ROOMS_READ_DEFAULT_LIMIT, ROOMS_READ_MAX_LIMIT } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import type { ModelBlock } from '@magnet/runtime-contracts';
+import { mergeOrigins, originField, originFieldSchema } from '@magnet/runtime-contracts';
+import type { ModelBlock, OriginEntry } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { DEFAULT_ROOM_POST_MAX_PER_TASK } from '../config.js';
 import { VM_OUTPUT_TAINT, wrapUntrusted } from '../activities/untrusted-output.js';
@@ -41,7 +42,8 @@ export interface RoomsCall {
 }
 
 /** A rooms result (JSON-serialisable) or a tool error text. */
-export type RoomsOutcome = { ok: true; result: unknown } | { ok: false; text: string };
+export type RoomsOutcome =
+  { ok: true; result: unknown; origin?: OriginEntry[] } | { ok: false; text: string };
 
 /** True for a tool ref of the `rooms` tool. */
 export function isRoomsTool(toolRef: string): boolean {
@@ -88,7 +90,8 @@ async function read(c: pg.PoolClient, call: RoomsCall): Promise<RoomsOutcome> {
   if (rows === undefined) return refused(BAD_BEFORE_TEXT);
   const { kept, older } = fitPage(rows.slice(0, ROOMS_READ_FETCH_ROWS), limit);
   const handles = await roomsQueries.authorHandles(c, kept);
-  return { ok: true, result: buildPage(kept, older, handles) };
+  const origin = mergeOrigins(...kept.map((row) => originFieldSchema.parse(row.origin)));
+  return { ok: true, result: buildPage(kept, older, handles), ...originField(origin) };
 }
 
 type Handler = (c: pg.PoolClient, call: RoomsCall) => Promise<RoomsOutcome>;
@@ -126,6 +129,8 @@ export interface RoomsScope {
   threadId?: string;
   /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); the default applies when unset. */
   roomPostMaxPerTask?: number | undefined;
+  /** Where the current round read its content; a post and the built-in calls carry it. */
+  origin?: readonly OriginEntry[];
 }
 
 /** What runRoomsCall needs from the step. */
@@ -153,9 +158,9 @@ export interface RoomsUse {
 /** The scope of a post in this step; undefined without a thread, which refuses the post. */
 function postScope(step: RoomsStep, use: RoomsUse): { post?: RoomPostScope } {
   if (step.threadId === undefined) return {};
-  const { taskId, threadId, taint = [] } = step;
+  const { taskId, threadId, taint = [], origin = [] } = step;
   const maxPerTask = step.roomPostMaxPerTask ?? DEFAULT_ROOM_POST_MAX_PER_TASK;
-  return { post: { taskId, threadId, requestId: use.requestId, taint, maxPerTask } };
+  return { post: { taskId, threadId, requestId: use.requestId, taint, origin, maxPerTask } };
 }
 
 /**
@@ -183,5 +188,5 @@ export async function runRoomsCall(
   if (use.action === 'post') step.executed = true;
   const content = wrapUntrusted(use.modelName, JSON.stringify(res.result));
   const taint = use.action === 'read' ? { taint: [VM_OUTPUT_TAINT] } : {};
-  return { result: { ...block, content, isError: false, ...taint } };
+  return { result: { ...block, content, isError: false, ...taint, ...originField(res.origin) } };
 }

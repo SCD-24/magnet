@@ -19,6 +19,7 @@ interface Job {
   steps?: Step[];
 }
 interface Workflow {
+  env?: Record<string, unknown>;
   on: { pull_request?: Record<string, unknown> | null };
   jobs: Record<string, Job>;
 }
@@ -84,6 +85,13 @@ describe('ci.yml Integration job', () => {
   it('has the root script and README docs', () => {
     expect(pkg.scripts['test:integration']).toBeTruthy();
     expect(read('../README.md')).toContain('pnpm test:integration');
+  });
+});
+
+describe('ci.yml Rust disk use', () => {
+  it('builds test binaries with line tables only, so runners keep free disk', () => {
+    expect(ci.env?.['CARGO_PROFILE_DEV_DEBUG']).toBe('line-tables-only');
+    expect(ci.env?.['CARGO_PROFILE_TEST_DEBUG']).toBe('line-tables-only');
   });
 });
 

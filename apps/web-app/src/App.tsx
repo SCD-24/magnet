@@ -22,6 +22,7 @@ import { useDeepLink, type DeepLink } from './deepLink';
 import { useSharedRoute, type SharedRoute } from './files/useSharedRoute';
 import type { ComputerAccess } from './computerApi';
 import type { SharedFilesApi } from './sharedFilesApi';
+import { GateProvider } from './gate/GateContext';
 import { ChannelsSettings } from './settings/ChannelsSettings';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
@@ -278,11 +279,13 @@ function Ready(props: BodyProps) {
   return (
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
       <SharedImageProvider value={sharedImages}>
-        <div className="view" hidden={pageShown(props)}>
-          <Chat {...props} />
-        </div>
-        <PageViews {...props} onOpenAgent={openAgentFor(props)} />
-        <Overlays {...props} />
+        <GateProvider gate={props.api.gate}>
+          <div className="view" hidden={pageShown(props)}>
+            <Chat {...props} />
+          </div>
+          <PageViews {...props} onOpenAgent={openAgentFor(props)} />
+          <Overlays {...props} />
+        </GateProvider>
       </SharedImageProvider>
     </SettingsOpenerProvider>
   );
@@ -298,6 +301,7 @@ function SettingsBody(props: BodyProps) {
       stepUp={auth.stepUp}
       onUnauthorized={onUnauthorized}
       linkCode={resume?.linkCode}
+      resumeSkipAll={resume?.skipAll}
       onProvidersChanged={onProvidersChanged}
       target={props.settingsTarget}
     />

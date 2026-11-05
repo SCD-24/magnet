@@ -25,6 +25,58 @@ service PolicyGuard {
   // Platform API only, after the user's explicit take-over; the user is taken from the relayed
   // OIDC token and must own the agent.
   rpc IssueControlToken(IssueControlTokenRequest) returns (IssueControlTokenResponse);
+  // CheckEgress answers whether an agent's outbound action to a host may proceed without an
+  // approval. Egress proxy only. An ALLOW names its reason. An agent the user does not own is
+  // refused with NOT_FOUND, a host that is not exact after normalizing with INVALID_ARGUMENT.
+  rpc CheckEgress(CheckEgressRequest) returns (CheckEgressResponse);
+  // RaiseEgressApproval raises an approval card for a host the proxy refused, at most one pending
+  // per agent, run and host. Egress proxy only. The run is that of the agent's most recent
+  // unfinished task; the answer says when no card was raised. Refusals as CheckEgress.
+  rpc RaiseEgressApproval(RaiseEgressApprovalRequest) returns (RaiseEgressApprovalResponse);
+  // SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.
+  // It lifts only the destination gate, for that agent, in enforce mode. Platform API only; the
+  // user is taken from the relayed OIDC token and must own the agent. Turning it off clears that
+  // agent's run grants.
+  rpc SetAgentOverride(SetAgentOverrideRequest) returns (SetAgentOverrideResponse);
+  // SetSkipAll turns the user's skip-all switch on or off. In enforce mode it lifts the destination
+  // gate, a judge ask and a plain rule ask; hard rules, spend limits, grant-level approve, deny and
+  // always-ask rules, built-in always-ask, the taint ask and audit all stay. Platform API only; the
+  // user is taken from the relayed OIDC token. Turning it on needs a step-up; turning it off clears
+  // the user's run grants.
+  rpc SetSkipAll(SetSkipAllRequest) returns (SetSkipAllResponse);
+  // GetGateSwitches reads the calling user's switches. Platform API only; the user is taken from
+  // the relayed OIDC token.
+  rpc GetGateSwitches(GetGateSwitchesRequest) returns (GetGateSwitchesResponse);
+  // GetGateMode reads the Guard's destination gate mode, which the worker's new taint sources
+  // follow. Agent SVIDs only (the identity the worker holds); no arguments and no user data.
+  rpc GetGateMode(GetGateModeRequest) returns (GetGateModeResponse);
+  // ListDestinationAllow lists the calling user's allowlist. Platform API only; the user is taken
+  // from the relayed OIDC token, here and in every RPC below.
+  rpc ListDestinationAllow(ListDestinationAllowRequest) returns (ListDestinationAllowResponse);
+  // AddDestinationAllow allows one exact host for one agent the user owns, or for all of them. A
+  // wildcard is refused with INVALID_ARGUMENT `host_not_exact`. A repeat changes nothing.
+  rpc AddDestinationAllow(AddDestinationAllowRequest) returns (DestinationAllow);
+  // RemoveDestinationAllow revokes one allowlist entry: its host in its scope, from every source
+  // that holds it. An unknown id is NOT_FOUND.
+  rpc RemoveDestinationAllow(RemoveDestinationAllowRequest) returns (RemoveDestinationAllowResponse);
+  // ListDestinationBundles lists the calling user's bundles. None is shipped by default.
+  rpc ListDestinationBundles(ListDestinationBundlesRequest) returns (ListDestinationBundlesResponse);
+  // AddDestinationBundle stores a named list of exact hosts. It allows nothing by itself. A name
+  // already in use is ALREADY_EXISTS `bundle_name_taken`.
+  rpc AddDestinationBundle(AddDestinationBundleRequest) returns (DestinationBundle);
+  // EditDestinationBundle replaces a bundle's name and hosts. While the bundle is allowed, its
+  // allowlist rows follow the new hosts in the same transaction.
+  rpc EditDestinationBundle(EditDestinationBundleRequest) returns (DestinationBundle);
+  // RemoveDestinationBundle removes a bundle and the allowlist rows it wrote.
+  rpc RemoveDestinationBundle(RemoveDestinationBundleRequest) returns (RemoveDestinationBundleResponse);
+  // SetDestinationBundleAllowed writes the allowlist rows for a bundle's hosts, for all of the
+  // user's agents, or removes the rows it wrote. A host the user already allowed keeps its entry.
+  rpc SetDestinationBundleAllowed(SetDestinationBundleAllowedRequest) returns (DestinationBundle);
+  // GrantRunDestinations is the pre-flight: run grants for exact hosts, for the agent and run of
+  // one of the user's live tasks. Enforce mode only (FAILED_PRECONDITION
+  // `run_scope_not_enforcing`, `run_scope_needs_run`, `run_ended`). A high-risk action never uses
+  // a grant, so its approval and step-up stay.
+  rpc GrantRunDestinations(GrantRunDestinationsRequest) returns (GrantRunDestinationsResponse);
 }
 
 // ActionKind is the kind of action proposed.
@@ -75,6 +127,11 @@ message ActionRequest {
   // decision: high-risk actions are denied (unattended_high_risk) and ASK keeps its
   // 24 h approval expiry. The caller must set it from the task's trusted origin.
   bool unattended = 12;
+  // UNTRUSTED (worker-supplied), display only: JSON array of {host, firstSeen, via} naming where
+  // the content behind the proposal came from. Kept out of the action hash; no decision reads it.
+  // Absent means the proposer recorded none (the approval reads as unknown); "[]" means a proposal
+  // with no origin. Capped and normalised by the Guard; a malformed value is stored as absent.
+  optional string origin_json = 13;
 }
 
 // ActionBatch groups actions of one task and agent.
@@ -121,6 +178,17 @@ message ActionOutcome {
   bool replayed = 8;
 }
 
+// ApprovalScope is how far an approve decision reaches.
+enum ApprovalScope {
+  // Same as ONCE: what a client that does not know scopes means.
+  APPROVAL_SCOPE_UNSPECIFIED = 0;
+  // Only the approved action, bound to its action hash.
+  APPROVAL_SCOPE_ONCE = 1;
+  // Also lets this agent reach the action's host for the rest of the run. Refused for high-risk
+  // actions, for actions without a host or a run, and unless the gate mode is enforce.
+  APPROVAL_SCOPE_RUN = 2;
+}
+
 // DecideApprovalRequest carries a user decision.
 message DecideApprovalRequest {
   string approval_id = 1;
@@ -130,6 +198,8 @@ message DecideApprovalRequest {
   string action_hash = 3;
   // User OIDC token, validated by the guard itself.
   string user_oidc_token = 4;
+  // Ignored on a denial. Unset means once.
+  ApprovalScope scope = 5;
 }
 
 // DecideChannelApprovalRequest carries a decision from a linked channel identity.
@@ -197,6 +267,13 @@ message AgentApproval {
   bool convertible = 12;
   // Why the action cannot be converted; empty when convertible.
   string not_convertible_reason = 13;
+  // UNTRUSTED display data: JSON array of {host, firstSeen, via} the proposal was based on.
+  // Absent means unknown (no record: older approvals, proxy-raised cards, runtime hand-offs);
+  // "[]" means the proposal had no origin. Never read by any decision.
+  optional string origin_json = 14;
+  // True when the destination gate asked for this approval, or the egress proxy raised it. Display
+  // only: never read by any decision. False for every other approval and for rows from before.
+  bool destination_gate = 15;
 }
 
 // ListAgentApprovalsResponse is one page of approvals.
@@ -220,4 +297,262 @@ message IssueControlTokenResponse {
   string control_token = 1;
   // When the token expires.
   google.protobuf.Timestamp expires_at = 2;
+}
+
+// EgressDecision is the guard's answer to CheckEgress.
+enum EgressDecision {
+  EGRESS_DECISION_UNSPECIFIED = 0;
+  // The host is on the user's allowlist, has a live run grant, the user holds the agent's computer
+  // input lock (enforce mode only, with reason USER_CONTROL), or a user switch lifts the gate
+  // (enforce mode only, with reason SKIP_ALL or AGENT_OVERRIDE).
+  EGRESS_DECISION_ALLOW = 1;
+  // Neither applies: the user must approve the destination first.
+  EGRESS_DECISION_APPROVAL_REQUIRED = 2;
+}
+
+// EgressAllowReason says why CheckEgress allowed. Unspecified is the normal answer.
+enum EgressAllowReason {
+  EGRESS_ALLOW_REASON_UNSPECIFIED = 0;
+  // The user holds the agent's computer input lock, so the user is driving the desktop. Not an
+  // allowlist or grant match.
+  EGRESS_ALLOW_REASON_USER_CONTROL = 1;
+  // The user's skip-all switch lifts the gate. Not an allowlist or grant match.
+  EGRESS_ALLOW_REASON_SKIP_ALL = 2;
+  // The user's switch for this agent lifts the gate. Not an allowlist or grant match.
+  EGRESS_ALLOW_REASON_AGENT_OVERRIDE = 3;
+}
+
+// CheckEgressRequest names who is reaching which host.
+message CheckEgressRequest {
+  // ULID of the user.
+  string user_id = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+  // Destination host; lowercased and stripped of one trailing dot before matching.
+  string host = 3;
+}
+
+// CheckEgressResponse carries the decision.
+message CheckEgressResponse {
+  EgressDecision decision = 1;
+  // Set with ALLOW; unspecified for a normal allow and for APPROVAL_REQUIRED.
+  EgressAllowReason reason = 2;
+}
+
+// RaiseEgressApprovalRequest names who was refused which host.
+message RaiseEgressApprovalRequest {
+  // ULID of the user.
+  string user_id = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+  // Refused host; lowercased and stripped of one trailing dot before use.
+  string host = 3;
+}
+
+// EgressApprovalResult says what RaiseEgressApproval did.
+enum EgressApprovalResult {
+  EGRESS_APPROVAL_RESULT_UNSPECIFIED = 0;
+  // A new card was raised.
+  EGRESS_APPROVAL_RESULT_RAISED = 1;
+  // A card for this agent, run and host is already pending.
+  EGRESS_APPROVAL_RESULT_ALREADY_PENDING = 2;
+  // No card: the agent has no unfinished task with a run.
+  EGRESS_APPROVAL_RESULT_NO_RUN = 3;
+  // No card: the host is allowed now.
+  EGRESS_APPROVAL_RESULT_ALLOWED = 4;
+  // No card: the Guard's gate mode is not enforce.
+  EGRESS_APPROVAL_RESULT_NOT_ENFORCING = 5;
+  // No card: the user denied this host for this agent and run.
+  EGRESS_APPROVAL_RESULT_DENIED = 6;
+  // No card: nobody attends the agent's task, so the refusal is final and an event says so.
+  EGRESS_APPROVAL_RESULT_UNATTENDED = 7;
+}
+
+// RaiseEgressApprovalResponse carries the result.
+message RaiseEgressApprovalResponse {
+  EgressApprovalResult result = 1;
+  // The raised or pending approval; empty when there is no card.
+  string approval_id = 2;
+}
+
+// SetAgentOverrideRequest turns one agent's switch on or off.
+message SetAgentOverrideRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+  // True to turn the switch on.
+  bool enabled = 3;
+}
+
+// SetAgentOverrideResponse carries the switch as stored.
+message SetAgentOverrideResponse {
+  bool enabled = 1;
+}
+
+// SetSkipAllRequest turns the user's skip-all switch on or off.
+message SetSkipAllRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // True to turn the switch on.
+  bool enabled = 2;
+}
+
+// SetSkipAllResponse carries the switch as stored.
+message SetSkipAllResponse {
+  bool enabled = 1;
+}
+
+// GetGateSwitchesRequest names the user by token.
+message GetGateSwitchesRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+}
+
+// GetGateSwitchesResponse carries the user's switches; an absent row is off.
+message GetGateSwitchesResponse {
+  bool skip_all = 1;
+  // ULIDs of the user's agents whose switch is on.
+  repeated string override_agent_ids = 2;
+  // The Guard's destination gate mode: `off`, `shadow` or `enforce`.
+  string gate_mode = 3;
+}
+
+// GetGateModeRequest takes no arguments: the mode is the Guard's own, not any user's.
+message GetGateModeRequest {}
+
+// GetGateModeResponse carries the Guard's destination gate mode.
+message GetGateModeResponse {
+  // `off`, `shadow` or `enforce`.
+  string gate_mode = 1;
+}
+
+// DestinationAllow is one allowlist entry.
+message DestinationAllow {
+  // UUID of the entry.
+  string id = 1;
+  // ULID of the agent; empty for all of the user's agents.
+  string agent_id = 2;
+  // Exact lowercase hostname.
+  string host = 3;
+  // What wrote the entry: `user`, or `bundle:<bundle id>`.
+  string source = 4;
+}
+
+// DestinationBundle is a named list of exact hosts, owned by one user.
+message DestinationBundle {
+  // UUID of the bundle.
+  string id = 1;
+  // Name, unique per user.
+  string name = 2;
+  // Exact lowercase hostnames.
+  repeated string hosts = 3;
+  // True while allowlist rows written for this bundle exist.
+  bool allowed = 4;
+}
+
+// ListDestinationAllowRequest names the user by token.
+message ListDestinationAllowRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+}
+
+// ListDestinationAllowResponse carries the user's allowlist, sorted by host.
+message ListDestinationAllowResponse {
+  repeated DestinationAllow entries = 1;
+}
+
+// AddDestinationAllowRequest allows one host.
+message AddDestinationAllowRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // ULID of an agent the user owns; empty for all of the user's agents.
+  string agent_id = 2;
+  // The host; normalized, and refused unless exact.
+  string host = 3;
+}
+
+// RemoveDestinationAllowRequest revokes one entry.
+message RemoveDestinationAllowRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // UUID of the entry.
+  string id = 2;
+}
+
+// RemoveDestinationAllowResponse is empty: the entry is gone.
+message RemoveDestinationAllowResponse {}
+
+// ListDestinationBundlesRequest names the user by token.
+message ListDestinationBundlesRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+}
+
+// ListDestinationBundlesResponse carries the user's bundles, sorted by name.
+message ListDestinationBundlesResponse {
+  repeated DestinationBundle bundles = 1;
+}
+
+// AddDestinationBundleRequest stores a new bundle.
+message AddDestinationBundleRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // 1 to 64 characters after trimming.
+  string name = 2;
+  // At least one host; each normalized, and refused unless exact.
+  repeated string hosts = 3;
+}
+
+// EditDestinationBundleRequest replaces a bundle's name and hosts.
+message EditDestinationBundleRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // UUID of the bundle.
+  string id = 2;
+  // 1 to 64 characters after trimming.
+  string name = 3;
+  // At least one host; each normalized, and refused unless exact.
+  repeated string hosts = 4;
+}
+
+// RemoveDestinationBundleRequest removes one bundle.
+message RemoveDestinationBundleRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // UUID of the bundle.
+  string id = 2;
+}
+
+// RemoveDestinationBundleResponse is empty: the bundle is gone.
+message RemoveDestinationBundleResponse {}
+
+// SetDestinationBundleAllowedRequest turns a bundle's allowlist rows on or off.
+message SetDestinationBundleAllowedRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // UUID of the bundle.
+  string id = 2;
+  // True to write the rows, false to remove the rows the bundle wrote.
+  bool allowed = 3;
+}
+
+// GrantRunDestinationsRequest asks for run grants from the pre-flight.
+message GrantRunDestinationsRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // ULID of a live task of the user: it names the one agent and the one run.
+  string task_id = 2;
+  // Exact hosts, one grant each; at least one and at most 200.
+  repeated string hosts = 3;
+}
+
+// GrantRunDestinationsResponse says what was granted.
+message GrantRunDestinationsResponse {
+  // ULID of the agent the grants are for.
+  string agent_id = 1;
+  // The run the grants are limited to.
+  string run_id = 2;
+  // The normalized hosts granted.
+  repeated string hosts = 3;
 }

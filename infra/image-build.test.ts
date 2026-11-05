@@ -330,6 +330,12 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(session).toContain('--hide-crash-restore-bubble');
   });
 
+  it('turns off Chromium background traffic to cut request noise', () => {
+    // Noise reduction only, not a security control: 292 of 430 observed requests were this traffic.
+    expect(session).toContain('--disable-background-networking');
+    expect(session).toContain('--disable-component-update');
+  });
+
   it('keeps each agent profile under its own 0700 home', () => {
     expect(session).toContain('--user-data-dir="$profile"');
     expect(session).toContain('profile="${HOME:?}/.config/chromium-profile"');

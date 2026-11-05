@@ -27,6 +27,7 @@ import './routineDialog.css';
 import './computer.css';
 import './chat/markdown.css';
 import './chat/attachments.css';
+import './gate.css';
 import { App } from './App';
 import {
   CALLBACK_PATH,

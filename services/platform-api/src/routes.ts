@@ -272,7 +272,7 @@ function dispatchRead(
   if (path === MODELS_PATH) return listModels(deps, c.userId, res);
   const agentApprovals = AGENT_APPROVALS_PATH.exec(path);
   if (agentApprovals !== null) {
-    return listAgentApprovals(deps, agentApprovals[1] ?? '', req, q, res);
+    return listAgentApprovals(deps, c.userId, agentApprovals[1] ?? '', req, q, res);
   }
   const threads = AGENT_THREADS_PATH.exec(path);
   if (threads !== null) return agentThreads(deps, c, threads[1] ?? '', q, res);

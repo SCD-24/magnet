@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import type { Approval } from '../api';
+import { useGate } from '../gate/GateContext';
 import type { CardUi } from './approvals';
+import { OriginLine } from './OriginLine';
+import { formatRelative } from './relativeTime';
 
 /** Rows of arguments shown before the rest collapses. */
 export const MAX_ARGUMENT_ROWS = 12;
-const MS_PER_MINUTE = 60000;
-const MINUTES_PER_HOUR = 60;
-const HOURS_PER_DAY = 24;
 const JSON_INDENT = 2;
 const RULE_ERROR_NOTE =
   "Approved once. Always allow couldn't be saved, so you'll be asked again next time.";
@@ -33,11 +33,13 @@ export function approvalDomId(approvalId: string): string {
   return `approval-${approvalId}`;
 }
 
-function titleDomId(approvalId: string): string {
+/** DOM id of the title of an approval card. */
+export function titleDomId(approvalId: string): string {
   return `${approvalDomId(approvalId)}-title`;
 }
 
-function summaryDomId(approvalId: string): string {
+/** DOM id of the one-line summary of an approval, which names it for its buttons. */
+export function summaryDomId(approvalId: string): string {
   return `${approvalDomId(approvalId)}-summary`;
 }
 
@@ -55,15 +57,6 @@ export interface ApprovalCardProps {
   now?: number;
 }
 
-function formatExpiry(expiresAt: string, now: number): string {
-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-  const minutes = Math.round((Date.parse(expiresAt) - now) / MS_PER_MINUTE);
-  if (Math.abs(minutes) < MINUTES_PER_HOUR) return formatter.format(minutes, 'minute');
-  const hours = Math.round(minutes / MINUTES_PER_HOUR);
-  if (Math.abs(hours) < HOURS_PER_DAY) return formatter.format(hours, 'hour');
-  return formatter.format(Math.round(hours / HOURS_PER_DAY), 'day');
-}
-
 function ArgumentValue({ value }: { value: unknown }) {
   if (value !== null && typeof value === 'object') {
     return <pre className="approval-pre">{JSON.stringify(value, null, JSON_INDENT)}</pre>;
@@ -75,7 +68,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function Arguments({ args }: { args: unknown }) {
+/** The arguments of an action as plain text: React text nodes and JSON, never markup or links. */
+export function Arguments({ args }: { args: unknown }) {
   if (!isPlainObject(args)) {
     return <pre className="approval-pre">{JSON.stringify(args, null, JSON_INDENT)}</pre>;
   }
@@ -107,7 +101,8 @@ function ArgumentRows({ args }: { args: Record<string, unknown> }) {
   );
 }
 
-function statusText(ui: CardUi): string {
+/** The status sentence of a card state. */
+export function statusText(ui: CardUi): string {
   if (ui.phase === 'step_up_required') return "Confirm it's you to approve this action";
   if (ui.phase === 'verified') return 'Verified. You can approve now.';
   if (ui.phase === 'error') return ui.reason ?? '';
@@ -132,7 +127,8 @@ const RESOLVED_TITLES: Record<NonNullable<CardUi['outcome']>, string> = {
   decided: 'Already decided',
 };
 
-function titleText(ui: CardUi): string {
+/** The title of a card state. */
+export function titleText(ui: CardUi): string {
   if (ui.phase !== 'resolved' || !ui.outcome) return PENDING_TITLE;
   return RESOLVED_TITLES[ui.outcome];
 }
@@ -228,7 +224,8 @@ function DecideControls({ approval, busy, handle, onDecide, titleId, summaryId }
   );
 }
 
-function VerifyButton({ summaryId, onVerify }: { summaryId: string; onVerify: () => void }) {
+/** The step-up button, described by the action summary. */
+export function VerifyButton({ summaryId, onVerify }: { summaryId: string; onVerify: () => void }) {
   return (
     <button
       type="button"
@@ -267,21 +264,33 @@ interface DetailsProps {
 
 function Details({ approval, handle, now, summaryId }: DetailsProps) {
   const { action } = approval;
+  const { status } = useGate();
   return (
     <>
       <p id={summaryId} className="approval-row">
         {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
       </p>
+      {status.mode === 'enforce' && (
+        <OriginLine origin={approval.origin} now={now} sayUnknown={false} />
+      )}
       <Arguments args={action.arguments} />
-      <p className="approval-row approval-meta">
-        Risk: {RISK_WORDS[approval.riskClass] ?? 'Unknown'}. Expires{' '}
-        {formatExpiry(approval.expiresAt, now)}.
-      </p>
+      <RiskMeta approval={approval} now={now} />
     </>
   );
 }
 
-function StatusRow({ ui, onDismiss }: { ui: CardUi; onDismiss?: () => void }) {
+/** The "Risk: …. Expires …." line of an approval. */
+export function RiskMeta({ approval, now }: { approval: Approval; now: number }) {
+  return (
+    <p className="approval-row approval-meta">
+      Risk: {RISK_WORDS[approval.riskClass] ?? 'Unknown'}. Expires{' '}
+      {formatRelative(approval.expiresAt, now)}.
+    </p>
+  );
+}
+
+/** The live region showing a card's status, with Dismiss when its rule failed to save. */
+export function StatusRow({ ui, onDismiss }: { ui: CardUi; onDismiss?: () => void }) {
   return (
     <div aria-live="polite" className="approval-row approval-status">
       {statusText(ui)}

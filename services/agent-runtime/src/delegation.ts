@@ -6,6 +6,7 @@ import {
   MAX_AGENT_MESSAGE_TEXT_BYTES,
   MAX_DELEGATION_DEPTH,
   delegateToolInputSchema,
+  originField,
 } from '@magnet/runtime-contracts';
 import type {
   AgentMessageLimits,
@@ -204,6 +205,7 @@ function writeArgsOf(deps: DelegationDeps, plan: Plan): WriteArgs {
       ...{ userId: input.userId, taskId: input.taskId, senderAgentId: input.senderAgentId },
       ...{ definitionVersion: input.definitionVersion, requestId: input.requestId, input: {} },
       ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
+      ...originField(input.origin),
       // The coordinator's thread, where the delegation and its result are shown.
       ...(threadId === undefined ? {} : { threadId }),
     },
@@ -242,6 +244,7 @@ function childInputOf(plan: Plan, w: Written, childTaskId: string): TaskWorkflow
     ...{ taskId: childTaskId, userId: input.userId, ownerAgentId: recipientId },
     ...{ threadId: w.messageId, sourceEventId: w.eventId, mode: 'normal', userText },
     ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: [...input.taint] }),
+    ...originField(input.origin),
   };
 }
 

@@ -59,6 +59,31 @@ describe('buildContext room members and authors', () => {
     return acts.buildContext({ userId: USER, agentId: self, threadId: TASK });
   };
 
+  it('reads taint and origin from the reply event, leaving the turn text as it is', async () => {
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const plain = await run('ID-a');
+    const { context } = await run('ID-a', [
+      { agent_id: 'ID-b', text: 'from b', taint: ['web'], origin },
+      { agent_id: 'ID-a', text: 'from a', taint: null, origin: null },
+    ]);
+    const fromB = context.turns.find((t) => t.authorAgentId === 'ID-b');
+    expect(fromB).toMatchObject({ taint: ['web'], origin });
+    expect(context.turns.find((t) => t.authorAgentId === 'ID-a')).not.toHaveProperty('taint');
+    expect(context.turns.map((t) => t.text)).toEqual(plain.context.turns.map((t) => t.text));
+    expect(context.turns.map((t) => t.role)).toEqual(plain.context.turns.map((t) => t.role));
+  });
+
+  it('a malformed origin on a reply row reads as none and keeps the taint', async () => {
+    const { context } = await run('ID-a', [
+      { agent_id: 'ID-b', text: 'from b', taint: ['web'], origin: 'nope' },
+    ]);
+    const fromB = context.turns.find((t) => t.authorAgentId === 'ID-b');
+    expect(fromB?.taint).toEqual(['web']);
+    expect(fromB).not.toHaveProperty('origin');
+  });
+
   it('lists the room members in join order with self and lead marked, apart from teammates', async () => {
     const { context } = await run('ID-a');
     expect(context.roomMembers).toEqual([
@@ -149,5 +174,36 @@ describe('buildContext room members and authors', () => {
     const acts = createRuntimeActivities({ pool, memory, agents, tools });
     const out = await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK });
     expect(out.context.roomMembers).toBeUndefined();
+  });
+});
+
+describe('buildContext history provenance', () => {
+  const build = async (turns: object[]) => {
+    const acts = createRuntimeActivities({
+      pool: fakePool().pool,
+      memory: { buildContext: vi.fn().mockResolvedValue({ turns, memoryItems: [] }) },
+      agents,
+      tools,
+    });
+    return (await acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK })).context;
+  };
+
+  it('a re-read solo turn keeps its taint and origin, without wire-only keys', async () => {
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const wire = origin.map((o) => ({ ...o, $typeName: 'platform.v1.TurnOrigin' }));
+    const row = { role: 'agent', text: 'x', createdAt: 't', taint: ['web'], origin: wire };
+    const context = await build([row]);
+    expect(context.turns).toEqual([
+      { role: 'agent', text: 'x', createdAt: 't', taint: ['web'], origin },
+    ]);
+  });
+
+  it('an untainted turn carries no provenance keys, as before', async () => {
+    const context = await build([
+      { role: 'user', text: 'x', createdAt: 't', taint: [], origin: [] },
+    ]);
+    expect(context.turns).toEqual([{ role: 'user', text: 'x', createdAt: 't' }]);
   });
 });

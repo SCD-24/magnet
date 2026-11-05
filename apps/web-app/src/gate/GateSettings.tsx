@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Agent, Api } from '../api';
+import type { StepUpState } from '../auth';
+import type { AllowEntry, Bundle, GateApi } from '../gateApi';
+import { AllowlistSection } from './AllowlistSection';
+import { BundlesSection } from './BundlesSection';
+import { useGate } from './GateContext';
+import { SkipAllSection } from './SkipAllSection';
+
+/** Props of GateSettings. */
+export interface GateSettingsProps {
+  api: Api;
+  stepUp: (state: StepUpState) => Promise<void>;
+  onUnauthorized: () => void;
+  /** Back from a step-up that skip-all asked for. */
+  resumeSkipAll?: boolean;
+}
+
+/** The allowlist and bundles, read together: allowing a bundle changes the allowlist. */
+function useDestinations(gate: GateApi) {
+  const [entries, setEntries] = useState<AllowEntry[]>([]);
+  const [bundles, setBundles] = useState<Bundle[]>([]);
+  const reload = useCallback(async () => {
+    const [allow, listed] = await Promise.all([gate.listAllow(), gate.listBundles()]);
+    setEntries(allow.entries);
+    setBundles(listed.bundles);
+  }, [gate]);
+  useEffect(() => {
+    reload().catch(() => undefined);
+  }, [reload]);
+  return { entries, bundles, reload };
+}
+
+function useAgents(api: Api): Agent[] {
+  const [agents, setAgents] = useState<Agent[]>([]);
+  useEffect(() => {
+    api
+      .listAgents()
+      .then((page) => setAgents(page.agents))
+      .catch(() => undefined);
+  }, [api]);
+  return agents;
+}
+
+function Destinations({ api, gate, onUnauthorized }: GateSettingsProps & { gate: GateApi }) {
+  const { entries, bundles, reload } = useDestinations(gate);
+  const agents = useAgents(api);
+  const common = { gate, reload, onUnauthorized };
+  return (
+    <>
+      <AllowlistSection {...common} entries={entries} agents={agents} />
+      <BundlesSection {...common} bundles={bundles} entries={entries} />
+    </>
+  );
+}
+
+/**
+ * The gate's settings: nothing while off, the allowlist and bundles in shadow so a person can
+ * prepare before flipping, and skip-all too in enforce.
+ * @param props - backend, step-up trigger and unauthorized handler.
+ * @returns the sections for the current mode.
+ */
+export function GateSettings(props: GateSettingsProps) {
+  const { status, gate } = useGate();
+  if (status.mode === 'off' || !gate) return null;
+  return (
+    <>
+      <Destinations {...props} gate={gate} />
+      {status.mode === 'enforce' && (
+        <SkipAllSection
+          stepUp={props.stepUp}
+          onUnauthorized={props.onUnauthorized}
+          resumed={props.resumeSkipAll === true}
+        />
+      )}
+    </>
+  );
+}

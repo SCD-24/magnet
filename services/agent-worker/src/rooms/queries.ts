@@ -18,7 +18,7 @@ const LIST_SQL = `SELECT r.id, r.title FROM runtime.room r
 const MEMBER_SQL = `SELECT 1 FROM runtime.room r
   JOIN runtime.room_member m ON m.room_id = r.id AND m.user_id = r.user_id
   WHERE r.user_id = $1 AND m.agent_id = $2 AND r.id = $3 AND r.archived_at IS NULL`;
-const TURN_COLUMNS = 't.id, t.agent_id, t.role, t.content, t.created_at';
+const TURN_COLUMNS = 't.id, t.agent_id, t.role, t.content, t.created_at, t.origin';
 /** Newest first, as services/memory-engine/src/context.ts orders a thread. */
 const TURN_ORDER = `ORDER BY t.created_at DESC, (t.role = 'user') ASC, t.id DESC`;
 const LATEST_SQL = `SELECT ${TURN_COLUMNS} FROM history.interaction_turn t

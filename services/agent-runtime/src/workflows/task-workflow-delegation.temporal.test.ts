@@ -13,6 +13,8 @@ import {
   startDelegationHarness,
 } from './task-workflow-delegation-harness.js';
 
+const ORIGIN = [{ host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' }];
+
 describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
   let h: DelegationHarness;
   let tag = 0;
@@ -32,14 +34,17 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       Promise.resolve({
         content: `${i.outcome}:${i.childTaskId}`,
         isError: i.outcome !== 'completed',
-        ...(i.outcome === 'completed' ? { taint: ['web'] } : {}),
+        ...(i.outcome === 'completed' ? { taint: ['web'], origin: ORIGIN } : {}),
       });
   });
 
   const STATE = { messages: [], pending: [] };
   /** Child task id of request `rq` in this test; unique so REJECT_DUPLICATE never trips. */
   const child = (rq: string): string => `C${String(tag)}-${rq}`;
-  const call = (rq: string) => ({ toolUseId: `TU-${rq}`, requestId: rq, input: { task: 't' } });
+  const call = (rq: string) => ({
+    ...{ toolUseId: `TU-${rq}`, requestId: rq, input: { task: 't' } },
+    origin: ORIGIN,
+  });
   const delegated = (rq: string): PrepareDelegationResult => ({
     status: 'delegated',
     messageId: `M-${rq}`,
@@ -47,7 +52,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
     recipientAgentId: `B-${rq}`,
     childInput: {
       ...{ taskId: child(rq), userId: 'U', ownerAgentId: `B-${rq}`, threadId: `M-${rq}` },
-      ...{ sourceEventId: `EV-${rq}`, mode: 'normal', userText: 'framed task' },
+      ...{ sourceEventId: `EV-${rq}`, mode: 'normal', userText: 'framed task', origin: ORIGIN },
     },
   });
   const byRequest = (i: PrepareDelegationInput): Promise<PrepareDelegationResult> =>
@@ -102,6 +107,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
           },
           ...['RQ1', 'RQ2'].map((rq) => ({
             ...{ type: 'tool_result', toolUseId: `TU-${rq}`, isError: false, taint: ['web'] },
+            origin: ORIGIN,
             content: `completed:${child(rq)}`,
           })),
         ],
@@ -111,12 +117,16 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
         senderAgentId: 'A',
         threadId: 'TH',
       });
-      expect(h.prepare.inputs[0]).toMatchObject({ definitionVersion: '7', requestId: 'RQ1' });
+      expect(h.prepare.inputs[0]).toMatchObject({
+        ...{ definitionVersion: '7', requestId: 'RQ1' },
+        origin: ORIGIN,
+      });
       const childStep = h.step.inputs.find((i) => i.taskId === child('RQ1'));
       expect(childStep).toMatchObject({
         agentId: 'B-RQ1',
         threadId: 'M-RQ1',
         userText: 'framed task',
+        origin: ORIGIN,
       });
       const first = h.collect.inputs.find((i) => i.childTaskId === child('RQ1'));
       expect(first).toMatchObject({ messageId: 'M-RQ1', recipientAgentId: 'B-RQ1' });

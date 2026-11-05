@@ -27,6 +27,19 @@ pub const TUNNEL_CAP: ReasonCode = ReasonCode("tunnel_cap");
 pub const VM_CONNECTION_CAP: ReasonCode = ReasonCode("vm_connection_cap");
 /// This VM spent its byte budget for the rolling 24 h window.
 pub const VM_BYTE_BUDGET: ReasonCode = ReasonCode("vm_byte_budget");
+/// The destination needs the user's approval; a card exists or was raised.
+pub const APPROVAL_REQUIRED: ReasonCode = ReasonCode("approval_required");
+/// The destination needs approval but the agent has no active run, so no card exists.
+pub const NO_ACTIVE_RUN: ReasonCode = ReasonCode("no_active_run");
+/// The user denied the destination for this agent and run, so no new card is raised.
+pub const APPROVAL_DENIED: ReasonCode = ReasonCode("approval_denied");
+/// The destination needs approval but nobody attends the task, so no card exists or is coming.
+pub const UNATTENDED_DESTINATION_NOT_ALLOWED: ReasonCode =
+    ReasonCode("unattended_destination_not_allowed");
+/// The Guard gave no usable answer while the gate enforces.
+pub const GATE_UNAVAILABLE: ReasonCode = ReasonCode("gate_unavailable");
+/// The connection names no agent and no user while the gate enforces.
+pub const NO_AGENT_IDENTITY: ReasonCode = ReasonCode("no_agent_identity");
 
 /// Who sent the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +107,12 @@ pub struct Decision {
 
 /// Logs one `egress.decision` info line.
 pub fn emit(d: &Decision) {
+    emit_attributed(d, None, false);
+}
+
+/// [`emit`] plus the agent behind a VM request: `agent_id` is the agent's
+/// ULID and `system` marks root system traffic. Empty and false when unknown.
+pub fn emit_attributed(d: &Decision, agent_id: Option<&str>, system: bool) {
     tracing::info!(
         target: "egress.decision",
         decision = d.decision.as_str(),
@@ -104,7 +123,73 @@ pub fn emit(d: &Decision) {
         status = d.status,
         caller = d.caller.as_str(),
         vm_id = d.vm_id.as_deref().unwrap_or(""),
+        agent_id = agent_id.unwrap_or(""),
+        system,
         cred = d.cred.as_deref().unwrap_or(""),
+    );
+}
+
+/// What the Guard's egress check answered for one VM request, or why it did not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GateOutcome {
+    /// The Guard would let the request through without an approval.
+    WouldAllow,
+    /// The Guard would ask the user to approve the destination first.
+    WouldAsk,
+    /// No answer: the Guard errored, timed out or the check was not run.
+    CheckFailed,
+}
+
+impl GateOutcome {
+    /// Stable log value.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WouldAllow => "would_allow",
+            Self::WouldAsk => "would_ask",
+            Self::CheckFailed => "check_failed",
+        }
+    }
+}
+
+/// One shadow-gate observation. Refuses nothing; carries no path, query,
+/// header or token field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateEvent {
+    /// The Guard's answer, or `CheckFailed`.
+    pub outcome: GateOutcome,
+    /// Why: `allow`, `approval_required`, `no_agent_identity`, or the failure code.
+    pub reason: &'static str,
+    /// Agent ULID the check was for; empty when the connection named none.
+    pub agent_id: String,
+    /// Normalized destination host.
+    pub host: String,
+}
+
+/// Logs one shadow-gate `egress.decision` info line.
+pub fn emit_gate(e: &GateEvent) {
+    tracing::info!(
+        target: "egress.decision",
+        decision = e.outcome.as_str(),
+        reason = e.reason,
+        host = %e.host,
+        agent_id = %e.agent_id,
+        caller = CallerKind::Vm.as_str(),
+        gate = "shadow",
+    );
+}
+
+/// Logs what the enforcing gate alone knows: a `user_control` allow or why a check failed. The
+/// request's own `egress.decision` line carries the status.
+pub fn emit_enforce(decision: &str, reason: &str, agent_id: &str, host: &str) {
+    tracing::info!(
+        target: "egress.decision",
+        decision = %decision,
+        reason = %reason,
+        host = %host,
+        agent_id = %agent_id,
+        caller = CallerKind::Vm.as_str(),
+        gate = "enforce",
     );
 }
 

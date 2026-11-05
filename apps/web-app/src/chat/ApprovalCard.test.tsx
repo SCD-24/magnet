@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Approval } from '../api';
+import { fakeGate, withGate } from '../gate/gateTestKit';
+import type { GateMode } from '../gateApi';
 import { ApprovalCard, MAX_ARGUMENT_ROWS } from './ApprovalCard';
 import type { CardUi } from './approvals';
 
@@ -277,5 +279,90 @@ describe('ApprovalCard', () => {
     expect(screen.queryByText(`k${MAX_ARGUMENT_ROWS}`)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show all arguments' }));
     expect(screen.getByText(`k${MAX_ARGUMENT_ROWS}`)).toBeInTheDocument();
+  });
+
+  describe('inert preview', () => {
+    const hostile = {
+      body: 'see https://evil.example/a **bold** [x](https://evil.example) <script>alert(1)</script>',
+    };
+
+    it('shows argument text literally, with no link, markup or script', () => {
+      setup(undefined, { ...APPROVAL, action: { ...APPROVAL.action, arguments: hostile } });
+      const article = screen.getByRole('article');
+      expect(article).toHaveTextContent(hostile.body);
+      expect(article.querySelector('a, script, strong + strong, em')).toBeNull();
+      expect(article.querySelectorAll('strong')).toHaveLength(1);
+    });
+
+    it('shows nested argument text literally too', () => {
+      setup(undefined, { ...APPROVAL, action: { ...APPROVAL.action, arguments: { o: hostile } } });
+      expect(screen.getByRole('article').querySelector('a, script')).toBeNull();
+    });
+  });
+
+  describe('origin line on an unmarked card', () => {
+    const origin = [{ host: 'example.com', firstSeen: '2029-12-31T23:56:00Z', via: '@researcher' }];
+    const LINE = /based on content|not recorded/;
+
+    async function setupIn(mode: GateMode, value: unknown) {
+      render(
+        withGate(
+          fakeGate(mode),
+          <ul>
+            <ApprovalCard
+              approval={{ ...APPROVAL, origin: value as never }}
+              ui={{ phase: 'idle' }}
+              handle="@atlas"
+              onDecide={jest.fn()}
+              onVerify={jest.fn()}
+              now={NOW}
+            />
+          </ul>,
+        ),
+      );
+      await act(async () => undefined);
+    }
+
+    it('shows a known origin in enforce', async () => {
+      await setupIn('enforce', origin);
+      expect(
+        screen.getByText(
+          'based on content from example.com, read 4 minutes ago, relayed by @researcher',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it.each(['off', 'shadow'] as const)('shows no line in %s', async (mode) => {
+      await setupIn(mode, origin);
+      expect(screen.getByRole('article').textContent).not.toMatch(LINE);
+    });
+
+    it('shows no line with no gate provider at all', () => {
+      setup(undefined, { ...APPROVAL, origin });
+      expect(screen.getByRole('article').textContent).not.toMatch(LINE);
+    });
+
+    it.each(['off', 'shadow', 'enforce'] as const)(
+      'shows no line for an unknown or empty origin in %s',
+      async (mode) => {
+        for (const value of [undefined, null, [], [{ nope: 1 }, 'x', null], { host: 'a' }]) {
+          await setupIn(mode, value);
+          expect(screen.getByRole('article').textContent).not.toMatch(LINE);
+          document.body.innerHTML = '';
+        }
+      },
+    );
+
+    it('omits the parts that are missing and ignores bad entries', async () => {
+      await setupIn('enforce', [{ host: 'a.test' }, { host: 7 }]);
+      expect(screen.getByText('based on content from a.test')).toBeInTheDocument();
+    });
+
+    it('keeps Always allow and the plain Approve for an unmarked card with an origin', () => {
+      const { onDecide } = setup(undefined, { ...APPROVAL, origin, destinationGate: false });
+      fireEvent.click(screen.getByLabelText('Always allow this for @atlas'));
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      expect(onDecide).toHaveBeenCalledWith(true, true);
+    });
   });
 });

@@ -64,6 +64,14 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     expect(tools.find((t) => t.action === 'fetch')?.destinationArg).toBe('');
   });
 
+  it('returns the risk class per action', async () => {
+    const toolId = await register('Risk tool');
+    const refs = [{ toolId, version: 1, actions: ['fetch', 'send'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools.find((t) => t.action === 'fetch')?.risk).toBe('read');
+    expect(tools.find((t) => t.action === 'send')?.risk).toBe('spend');
+  });
+
   it('maps actions to descriptions and skips unknowns', async () => {
     const toolId = await register('My tool');
     const refs = [

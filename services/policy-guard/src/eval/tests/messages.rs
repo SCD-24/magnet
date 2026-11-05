@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::GateMode;
 use crate::eval::room_chain::{ChainScope, RoomChainFacts, TaskRoom, REASON_ROOM_CHAIN_APPROVED};
 
 const MSG_TOOL: &str = "magnet.send_agent_message";
@@ -267,4 +268,74 @@ fn room_chain_scope_does_not_reach_a_tainted_delegation() {
         ..msg_ctx(&c, (&taint, AgentMode::Normal, false), false)
     };
     assert_taint_ask(&evaluate_delegate(&ctx, &r, &["OTHER".to_string()], 0));
+}
+
+/// A tainted message in `mode`, as the guard decides it: the evaluation, then the lift.
+fn tainted_msg_in(
+    gate: GateMode,
+    c: &Case,
+    r: &Recipient<'_>,
+    agent_mode: AgentMode,
+    chain: Option<&RoomChainFacts<'_>>,
+) -> Decision {
+    let taint = vec!["web".to_string()];
+    let ctx = msg_ctx(c, (&taint, agent_mode, false), false);
+    lift_handoff(gate, evaluate_message(&ctx, r, chain))
+}
+
+#[test]
+fn enforce_lifts_the_taint_ask_on_a_message_in_a_room_and_a_direct_chat() {
+    let (c, r) = (Case::new(), Recipient::Owned("OTHER"));
+    let m = members();
+    let mut no_scope = chain_facts(&m);
+    no_scope.scope = None;
+    for chain in [None, Some(&no_scope)] {
+        let d = tainted_msg_in(GateMode::Enforce, &c, &r, AgentMode::Normal, chain);
+        assert_eq!(stage_of(&d), (Outcome::Allow, "taint"));
+        assert_eq!(d.reason, REASON_HANDOFF_LIFTED);
+    }
+}
+
+#[test]
+fn off_and_shadow_keep_the_taint_ask_and_the_room_chain_scope_on_a_message() {
+    let (c, r) = (Case::new(), Recipient::Owned("OTHER"));
+    let m = members();
+    let live = chain_facts(&m);
+    for gate in [GateMode::Off, GateMode::Shadow] {
+        assert_taint_ask(&tainted_msg_in(gate, &c, &r, AgentMode::Normal, None));
+        let d = tainted_msg_in(gate, &c, &r, AgentMode::Normal, Some(&live));
+        assert_eq!(d.reason, REASON_ROOM_CHAIN_APPROVED);
+    }
+}
+
+#[test]
+fn enforce_keeps_rules_mode_and_hard_rules_on_a_tainted_message() {
+    let r = Recipient::Owned("OTHER");
+    let gate = GateMode::Enforce;
+    let mut c = Case::new();
+    c.rules = vec![rule(RuleMode::Ask, Scope::Tool, Some(MSG_TOOL))];
+    let d = tainted_msg_in(gate, &c, &r, AgentMode::Normal, None);
+    assert_eq!(stage_of(&d), (Outcome::Ask, "user_rules"));
+    c.rules = vec![rule(RuleMode::Deny, Scope::Tool, Some(MSG_TOOL))];
+    let d = tainted_msg_in(gate, &c, &r, AgentMode::Normal, None);
+    assert_eq!(stage_of(&d), (Outcome::Block, "user_rules"));
+    let mut always = rule(RuleMode::Allow, Scope::Tool, Some(MSG_TOOL));
+    always.always_ask = true;
+    c.rules = vec![always];
+    let d = tainted_msg_in(gate, &c, &r, AgentMode::Normal, None);
+    assert_eq!(stage_of(&d), (Outcome::Ask, "always_ask"));
+    let c = Case::new();
+    let d = tainted_msg_in(gate, &c, &r, AgentMode::Proactive, None);
+    assert_eq!(stage_of(&d), (Outcome::Block, "mode"));
+    let sender = Recipient::Owned("SENDER");
+    let d = tainted_msg_in(gate, &c, &sender, AgentMode::Normal, None);
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+}
+
+#[test]
+fn the_judge_sees_taint_except_when_the_gate_enforces() {
+    let taint = vec!["web".to_string(), "email".to_string()];
+    assert_eq!(judge_taint(GateMode::Off, &taint), taint);
+    assert_eq!(judge_taint(GateMode::Shadow, &taint), taint);
+    assert_eq!(judge_taint(GateMode::Enforce, &taint), Vec::<String>::new());
 }

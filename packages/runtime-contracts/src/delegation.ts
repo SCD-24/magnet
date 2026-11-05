@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { MAX_AGENT_HANDLE_LENGTH, agentMessageSchema } from './agent-message.js';
 import type { TaskWorkflowInput } from './index.js';
+import type { OriginEntry } from './provenance.js';
 import type { JsonValue } from './step-state.js';
 
 /** Tool ref of the built-in delegate_task tool (the Guard rule scope and `tool_ref`). */
@@ -72,6 +73,8 @@ export interface DelegateCall {
   input: { [key: string]: JsonValue };
   /** Guard taint labels of the coordinator's round; absent = []. */
   taint?: string[];
+  /** Where the coordinator's round read its content; display only. */
+  origin?: OriginEntry[];
 }
 
 /** Input of the prepareDelegation activity. */
@@ -86,6 +89,8 @@ export interface PrepareDelegationInput {
   /** Model-written tool input (untrusted); validated by the activity. */
   input: unknown;
   taint?: string[];
+  /** Where the coordinator's round read its content; display only. */
+  origin?: OriginEntry[];
   threadId?: string;
 }
 
@@ -127,4 +132,6 @@ export interface CollectDelegationResultResult {
   isError: boolean;
   /** Guard taint labels of the child's reply; absent = []. */
   taint?: string[];
+  /** Where the child's reply read its content; display only. */
+  origin?: OriginEntry[];
 }

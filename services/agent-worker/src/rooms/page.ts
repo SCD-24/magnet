@@ -26,6 +26,8 @@ export interface TurnRow {
   role: string;
   content: string;
   created_at: Date;
+  /** Stored provenance; never shown to the model. Absent in a row selected without it. */
+  origin?: unknown;
 }
 
 /** One message as the model sees it. */

@@ -190,6 +190,7 @@ describe('tools.ts dispatch of secrets@1', () => {
       ...{ taskId: 't1', userId: 'u1', agentId: 'a1', definitionVersion: 'v1', pool },
       ...{ tools: [tool], newRequestId: () => 'req1' },
       guardFor: () => ({ proposeAction }) as unknown as GuardClient,
+      gateEnforced: () => Promise.resolve(false),
     };
     const use = { type: 'tool_use', id: 'u1', name: 'secrets_request', input: REQUEST } as const;
     const batch = await runToolUses(ctx, [use]);

@@ -21,6 +21,8 @@ export interface StepUpState {
   returnTo?: 'settings';
   /** Link code being confirmed when the redirect started, so it can be re-entered. */
   linkCode?: string;
+  /** Set when the redirect started at the skip-all switch, so its question opens again. */
+  skipAll?: boolean;
 }
 
 /** Settings for the OIDC client. */

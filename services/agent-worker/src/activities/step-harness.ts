@@ -65,11 +65,14 @@ export type OutcomeInit = MessageInitShape<typeof ActionOutcomeSchema>;
 /** A harness response: a model reply, or an error the gateway call fails with. */
 export type Response = GenerateResult | Error;
 
+/** Deps to override, plus what the fake Guard answers GetGateMode with (default `off`). */
+export type HarnessExtra = Partial<ActivityDeps> & { gateMode?: () => Promise<string> };
+
 export function harness(
   responses: Response[],
   outcomes: (OutcomeInit | Error)[],
   computer?: ComputerClient,
-  extra: Partial<ActivityDeps> = {},
+  { gateMode = () => Promise.resolve('off'), ...extra }: HarnessExtra = {},
 ) {
   const { pool, queries } = fakePool();
   const requests: GenerateRequest[] = [];
@@ -95,6 +98,7 @@ export function harness(
         if (o instanceof Error) return Promise.reject(o);
         return Promise.resolve(create(ActionOutcomeSchema, o));
       },
+      getGateMode: gateMode,
     }),
     // Last, so a test can replace (or unset) the default Guard client.
     ...extra,

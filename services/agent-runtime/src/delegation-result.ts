@@ -1,8 +1,9 @@
 import { withUserContext } from '@magnet/db';
-import { DELEGATION_WAIT_MINUTES, EVENT_TYPES } from '@magnet/runtime-contracts';
+import { DELEGATION_WAIT_MINUTES, EVENT_TYPES, originField } from '@magnet/runtime-contracts';
 import type {
   CollectDelegationResultInput,
   CollectDelegationResultResult,
+  OriginEntry,
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
@@ -25,6 +26,7 @@ export interface DelegationResultDeps {
 interface ChildReply {
   text: string;
   taint: string[];
+  origin?: OriginEntry[];
 }
 
 /** The delegation row the result answers. */
@@ -85,9 +87,9 @@ async function loadReply(
   });
   const parsed = replySchema.safeParse(payload);
   if (!parsed.success) return undefined;
-  const { taskId, agentId, text, taint } = parsed.data;
+  const { taskId, agentId, text, taint, origin } = parsed.data;
   if (taskId !== input.childTaskId || agentId !== input.recipientAgentId) return undefined;
-  return { text: clipped(text), taint: taint ?? [] };
+  return { text: clipped(text), taint: taint ?? [], ...originField(origin) };
 }
 
 /** The coordinator's delegation row to this delegate; undefined when there is none. */
@@ -136,6 +138,7 @@ function writeArgsOf(
       // The child thread (the delegation message id) is where the delegate ran.
       threadId: input.messageId,
       ...(reply.taint.length === 0 ? {} : { taint: reply.taint }),
+      ...originField(reply.origin),
     },
     msg: { text: reply.text, in_reply_to: input.messageId },
     ...{ recipientId: input.senderAgentId, priority: 'normal', roomId: null },
@@ -169,6 +172,6 @@ export function collectDelegationResult(
       ...{ senderAgentId: input.recipientAgentId, senderHandle: handle, hop: lineage.hop },
       ...{ text: reply.text, messageId: written.messageId, kind: 'delegation_result' },
     });
-    return { content, isError: false, taint: reply.taint };
+    return { content, isError: false, taint: reply.taint, ...originField(reply.origin) };
   };
 }

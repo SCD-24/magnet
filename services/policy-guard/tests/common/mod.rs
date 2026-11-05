@@ -1,8 +1,11 @@
 //! Shared fakes and database seeding for the integration tests.
 #![allow(dead_code)]
 
+pub mod gate;
 pub mod room;
+pub mod settings;
 pub mod stub;
+pub mod switches;
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -155,6 +158,8 @@ pub struct FakeRisk {
     pub read: AtomicBool,
     /// Report `write_irreversible` instead of `write_reversible`.
     pub irreversible: AtomicBool,
+    /// Report `spend` instead of `write_reversible`.
+    pub spend: AtomicBool,
     /// Refs answered with `NOT_FOUND`.
     pub unknown: Mutex<HashSet<String>>,
     pub outage: AtomicBool,
@@ -173,6 +178,8 @@ impl FakeRisk {
             RiskClass::Read
         } else if self.irreversible.load(Ordering::SeqCst) {
             RiskClass::WriteIrreversible
+        } else if self.spend.load(Ordering::SeqCst) {
+            RiskClass::Spend
         } else {
             RiskClass::WriteReversible
         };
@@ -194,6 +201,10 @@ impl FakeRisk {
             risk_class: class as i32,
             allowed_domains: vec![if tool_id == "files" {
                 "internal:files".into()
+            } else if tool_id == "rooms" {
+                "internal:rooms".into()
+            } else if tool_id == "routines" {
+                "internal:routines".into()
             } else if tool_id == "computer" && self.computer_internal.load(Ordering::SeqCst) {
                 "internal:computer".into()
             } else if tool_id == "web_search" {
@@ -263,6 +274,8 @@ impl Executor for FakeExec {
 #[derive(Default)]
 pub struct FakeJudge {
     pub down: AtomicBool,
+    /// The verdict to answer instead of allow.
+    pub verdict: Mutex<Option<JudgeVerdict>>,
     /// Number of judge calls received.
     pub calls: AtomicUsize,
     /// Last request received.
@@ -277,7 +290,7 @@ impl IntentJudge for FakeJudge {
         if self.down.load(Ordering::SeqCst) {
             return Err(ClientError::Unavailable("judge down".into()));
         }
-        Ok(JudgeVerdict::Allow)
+        Ok(self.verdict.lock().unwrap().unwrap_or(JudgeVerdict::Allow))
     }
 }
 
@@ -401,6 +414,7 @@ impl Harness {
             },
             users: users.clone(),
             signals: signals.clone(),
+            gate_mode: policy_guard::config::GateMode::Off,
         };
         Self {
             deps,
@@ -624,6 +638,8 @@ impl Seed {
             "policy.approval",
             "policy.execution_token",
             "policy.policy_rule",
+            "policy.user_skip_all",
+            "policy.agent_gate_override",
             "runtime.task",
         ] {
             let mut tx = self.tx().await;
@@ -766,8 +782,41 @@ impl Seed {
             taint: vec![],
             justification: String::new(),
             unattended: false,
+            origin_json: None,
         }
     }
+}
+
+/// Parks the agent's computer input lock in `state` (`user` hands the desktop to the user).
+pub async fn set_control_lock(seed: &Seed, state: &str) {
+    let mut tx = seed.tx().await;
+    // The lock's RLS check requires the agent to be a registry agent of this user.
+    for sql in [
+        "INSERT INTO registry.\"user\" (id, username) VALUES ($1::public.ulid, $1) \
+         ON CONFLICT DO NOTHING",
+        "INSERT INTO registry.agent (id, owner_id) VALUES ($2::public.ulid, $1::public.ulid) \
+         ON CONFLICT DO NOTHING",
+    ] {
+        sqlx::query(sql)
+            .bind(&seed.user)
+            .bind(&seed.agent)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO computer.control_lock (user_id, agent_id, state, holder) \
+         VALUES ($1::public.ulid, $2::public.ulid, $3, \
+                 CASE WHEN $3 IN ('user', 'handoff_pending') THEN $1::public.ulid ELSE $2::public.ulid END) \
+         ON CONFLICT (user_id, agent_id) DO UPDATE SET state = $3, holder = EXCLUDED.holder",
+    )
+    .bind(&seed.user)
+    .bind(&seed.agent)
+    .bind(state)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// A store whose pool never connects (for tests that must not reach the database).

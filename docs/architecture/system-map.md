@@ -55,7 +55,7 @@ graph TD
     agent-worker -->|gRPC (retrieve / propose memory)| memory-engine
     agent-worker -->|gRPC (model calls)| model-gateway
     agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)| operational-store
-    agent-worker -->|gRPC / protobuf (action request; TS→Rust trust boundary)| policy-engine
+    agent-worker -->|gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)| policy-engine
     agent-worker -->|Temporal activities| temporal
     agent-worker -->|SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)| workload-identity
     channel-gateway -->|gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)| agent-registry
@@ -63,7 +63,7 @@ graph TD
     channel-gateway -->|Linked channel identity lookup (is sender a verified user?)| identity-provider
     channel-gateway -->|gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)| policy-engine
     code-tool-sandbox -->|HTTPS (proxied)| egress-proxy
-    computer-runtime -->|mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise| egress-proxy
+    computer-runtime -->|mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise| egress-proxy
     computer-runtime -->|SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only| event-log
     computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only| operational-store
     connected-apps -->|HTTPS webhooks| event-ingestion
@@ -72,6 +72,7 @@ graph TD
     connector-runner -->|ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)| workload-identity
     egress-proxy -->|HTTPS (task-scoped presigned URLs only)| artifact-store
     egress-proxy -->|HTTPS| connected-apps
+    egress-proxy -->|gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)| policy-engine
     egress-proxy -->|HTTPS| search-providers
     egress-proxy -->|Credential read (injection)| secrets-vault
     egress-proxy -->|MCP Streamable HTTP| user-mcp-servers
@@ -104,7 +105,7 @@ graph TD
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
     platform-api -->|gRPC (ListModels per user; ProviderConnections, platform-api peer only)| model-gateway
     platform-api -->|SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id)| operational-store
-    platform-api -->|gRPC (approval decisions, policy rules)| policy-engine
+    platform-api -->|gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)| policy-engine
     platform-api -->|gRPC (tool & MCP registration)| tool-mcp-registry
     policy-engine -->|gRPC (grants & principals)| agent-registry
     policy-engine -->|Sandbox RPC (authorized action + Execution Token)| code-tool-sandbox
@@ -186,7 +187,7 @@ graph TD
 - [agent-worker → memory-engine](interactions/agent-worker--memory-engine.md) via `gRPC (retrieve / propose memory)`
 - [agent-worker → model-gateway](interactions/agent-worker--model-gateway.md) via `gRPC (model calls)`
 - [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)`
-- [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request; TS→Rust trust boundary)`
+- [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)`
 - [agent-worker → temporal](interactions/agent-worker--temporal.md) via `Temporal activities`
 - [agent-worker → workload-identity](interactions/agent-worker--workload-identity.md) via `SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)`
 - [channel-gateway → agent-registry](interactions/channel-gateway--agent-registry.md) via `gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)`
@@ -194,7 +195,7 @@ graph TD
 - [channel-gateway → identity-provider](interactions/channel-gateway--identity-provider.md) via `Linked channel identity lookup (is sender a verified user?)`
 - [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
 - [code-tool-sandbox → egress-proxy](interactions/code-tool-sandbox--egress-proxy.md) via `HTTPS (proxied)`
-- [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
+- [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
 - [computer-runtime → event-log](interactions/computer-runtime--event-log.md) via `SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only`
 - [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only`
 - [connected-apps → event-ingestion](interactions/connected-apps--event-ingestion.md) via `HTTPS webhooks`
@@ -203,6 +204,7 @@ graph TD
 - [connector-runner → workload-identity](interactions/connector-runner--workload-identity.md) via `ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)`
 - [egress-proxy → artifact-store](interactions/egress-proxy--artifact-store.md) via `HTTPS (task-scoped presigned URLs only)`
 - [egress-proxy → connected-apps](interactions/egress-proxy--connected-apps.md) via `HTTPS`
+- [egress-proxy → policy-engine](interactions/egress-proxy--policy-engine.md) via `gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)`
 - [egress-proxy → search-providers](interactions/egress-proxy--search-providers.md) via `HTTPS`
 - [egress-proxy → secrets-vault](interactions/egress-proxy--secrets-vault.md) via `Credential read (injection)`
 - [egress-proxy → user-mcp-servers](interactions/egress-proxy--user-mcp-servers.md) via `MCP Streamable HTTP`
@@ -235,7 +237,7 @@ graph TD
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
 - [platform-api → model-gateway](interactions/platform-api--model-gateway.md) via `gRPC (ListModels per user; ProviderConnections, platform-api peer only)`
 - [platform-api → operational-store](interactions/platform-api--operational-store.md) via `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id)`
-- [platform-api → policy-engine](interactions/platform-api--policy-engine.md) via `gRPC (approval decisions, policy rules)`
+- [platform-api → policy-engine](interactions/platform-api--policy-engine.md) via `gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)`
 - [platform-api → tool-mcp-registry](interactions/platform-api--tool-mcp-registry.md) via `gRPC (tool & MCP registration)`
 - [policy-engine → agent-registry](interactions/policy-engine--agent-registry.md) via `gRPC (grants & principals)`
 - [policy-engine → code-tool-sandbox](interactions/policy-engine--code-tool-sandbox.md) via `Sandbox RPC (authorized action + Execution Token)`

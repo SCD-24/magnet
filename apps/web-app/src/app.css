@@ -905,6 +905,32 @@ img.agent-avatar {
   white-space: pre-wrap;
 }
 
+.approval-requests {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.approval-request + .approval-request {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-approval-border);
+}
+
+.approval-request:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+.approval-origin {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.approval-risk {
+  font-weight: var(--weight-semibold);
+}
+
 .approval-actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,3 +1,5 @@
+import type { OriginEntry } from './provenance.js';
+
 /** Conversation context returned by buildContext. */
 export interface RunContext {
   turns: RunContextTurn[];
@@ -73,6 +75,10 @@ export interface RunContextTurn {
   authorAgentId?: string;
   /** Room transcripts: that agent's handle (no @), when known. */
   authorHandle?: string;
+  /** Taint labels stored with the turn; marks the reader only under GATE_MODE=enforce. */
+  taint?: string[];
+  /** Where the turn's content came from; display only. */
+  origin?: OriginEntry[];
 }
 
 /** One member of the room a turn runs in. */

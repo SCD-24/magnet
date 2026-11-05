@@ -2,15 +2,23 @@
 //! parsing and destination resolution. Pure pieces; serving is wired elsewhere.
 
 pub mod ca;
+pub mod gate;
 pub mod policy;
 pub mod preamble;
 pub mod quota;
+pub mod shadow;
 pub mod target;
 
 #[cfg(test)]
 pub(crate) mod ca_tests;
 #[cfg(test)]
+pub(crate) mod gate_tests;
+#[cfg(test)]
+mod gate_watch_tests;
+#[cfg(test)]
 mod quota_tests;
+#[cfg(test)]
+mod shadow_tests;
 #[cfg(test)]
 mod tests;
 
@@ -20,7 +28,9 @@ use std::time::Duration;
 use crate::decision::ReasonCode;
 use crate::proxy::CONNECT_TIMEOUT_ENV;
 use ca::VmCa;
+use gate::EnforceGate;
 use policy::HostList;
+use shadow::ShadowChecker;
 
 /// Env var with the VM listener port; unset disables the listener.
 pub const VM_PORT_ENV: &str = "EGRESS_VM_PROXY_PORT";
@@ -44,6 +54,10 @@ pub const VM_CA_CERT_ENV: &str = "EGRESS_VM_CA_CERT";
 pub const VM_CA_KEY_ENV: &str = "EGRESS_VM_CA_KEY";
 /// Env var with the largest request body forwarded on an intercepted connection.
 pub const VM_MAX_REQUEST_ENV: &str = "EGRESS_VM_MAX_REQUEST_BYTES";
+/// Env var with the Guard egress-check mode: `off` (default), `shadow` or `enforce`.
+pub const VM_GATE_MODE_ENV: &str = "EGRESS_VM_GATE_MODE";
+/// Env var with the only hosts root system traffic may reach while the gate enforces.
+pub const VM_SYSTEM_ALLOWLIST_ENV: &str = "EGRESS_VM_SYSTEM_ALLOWLIST";
 /// Default intercepted request body cap (1 GiB).
 pub const DEFAULT_MAX_REQUEST_BYTES: u64 = 1_073_741_824;
 /// Default tunnel idle timeout (5 minutes).
@@ -56,6 +70,30 @@ pub const DEFAULT_MAX_CONNS_PER_VM: usize = 64;
 pub const DEFAULT_DAILY_BYTES_PER_VM: u64 = 20 * 1024 * 1024 * 1024;
 /// Default connect timeout; same value as the service-side default in `proxy`.
 pub const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 5_000;
+
+/// How the proxy uses the Guard's `CheckEgress` answer for VM requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GateMode {
+    /// No Guard call, no client.
+    Off,
+    /// Ask the Guard off the connection's path and log the answer; refuse nothing.
+    Shadow,
+    /// Refuse a host the Guard does not allow, and cut tunnels whose grant ended.
+    Enforce,
+}
+
+impl GateMode {
+    fn parse(get: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+        match get(VM_GATE_MODE_ENV).as_deref() {
+            None | Some("off") => Ok(Self::Off),
+            Some("shadow") => Ok(Self::Shadow),
+            Some("enforce") => Ok(Self::Enforce),
+            Some(_) => Err(format!(
+                "{VM_GATE_MODE_ENV} must be one of off, shadow, enforce"
+            )),
+        }
+    }
+}
 
 /// Settings for the guest-VM listener.
 #[derive(Debug, Clone)]
@@ -82,6 +120,14 @@ pub struct VmConfig {
     pub ca: Option<Arc<VmCa>>,
     /// Largest request body forwarded on an intercepted connection.
     pub max_request_bytes: u64,
+    /// Guard egress-check mode.
+    pub gate_mode: GateMode,
+    /// The Guard checker; set by the binary only when `gate_mode` is not `Off`.
+    pub shadow: Option<Arc<ShadowChecker>>,
+    /// Hosts system traffic may reach in `enforce`; read in no other mode.
+    pub system_allowlist: HostList,
+    /// The enforcing gate; set by the binary only in `enforce`. Unset there refuses all.
+    pub gate: Option<Arc<EnforceGate>>,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -143,6 +189,10 @@ impl VmConfig {
             daily_bytes_per_vm: positive(get, VM_DAILY_BYTES_ENV, DEFAULT_DAILY_BYTES_PER_VM)?,
             ca: VmCa::from_vars(get)?.map(Arc::new),
             max_request_bytes: positive(get, VM_MAX_REQUEST_ENV, DEFAULT_MAX_REQUEST_BYTES)?,
+            gate_mode: GateMode::parse(get)?,
+            shadow: None,
+            system_allowlist: parse_list(get, VM_SYSTEM_ALLOWLIST_ENV)?,
+            gate: None,
         })
     }
 

@@ -1,6 +1,7 @@
 /** Untrusted tool output: the model-facing wrapper and the mapping of fresh VM and attachment results. */
 import type { PendingToolUse } from '@magnet/runtime-contracts';
 import { formatComputerResult, isFilesTool } from '../computer/client.js';
+import type { GateScope } from '../guard/gate-mode.js';
 import type { ToolResultBlock } from './tools.js';
 
 /** Max characters of a tool result passed back to the model. */
@@ -188,18 +189,27 @@ function isErrorBody(bytes: Uint8Array): boolean {
 /**
  * Taint a settled files@1 result that read the shared root. The shared root holds web text other
  * agents saved, so a successful read or list of a path or prefix starting with '/' carries the web
- * taint. An {error} body is not content, and every other call keeps its result unchanged.
+ * taint. An {error} body is not content. A computer result that reaches here has an empty content
+ * type: it comes from the VM all the same, so it carries the taint when the Guard's gate is in
+ * enforce only.
+ * Every other call keeps its result unchanged.
  * @param settled - the settled outcome of the call.
  * @param a - the allowed call: its tool and its model input.
- * @param bytes - the runtime result of the call.
+ * @param res - the runtime result of the call.
+ * @param gate - the gate mode.
  * @returns the settled outcome, with the taint added when it reads the shared root.
  */
-export function taintFiles(
+export async function taintFiles(
   settled: Settled,
   a: { tool: { toolRef: string; action: string }; call: { input: unknown } },
-  bytes: Uint8Array,
-): Settled {
+  { result: bytes }: { result: Uint8Array },
+  gate: GateScope,
+): Promise<Settled> {
   if (!('result' in settled)) return settled;
+  const fromVm = !isFilesTool(a.tool.toolRef) && !settled.result.isError;
+  if (fromVm && (await gate.gateEnforced())) {
+    return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
+  }
   if (!readsSharedRoot(a.tool, a.call.input) || isErrorBody(bytes)) return settled;
   return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
 }

@@ -13,6 +13,7 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import type { ComputerClient } from '../computer/client.js';
 import type { GuardClient } from '../guard/client.js';
+import { createGateModeCache, type GateCache } from '../guard/gate-mode.js';
 import { createStepBudget } from './budget.js';
 import type { CatalogueModel } from './budget.js';
 import type { ResultStore, StepCheckpoint } from './checkpoint.js';
@@ -29,14 +30,12 @@ import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines } from '../routines/executor.js';
-import { mergedTaint } from './taint.js';
+import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
-import { toBlockInit } from './block-init.js';
-import type { BlockInit } from './block-init.js';
+import { toBlockInit, type BlockInit } from './block-init.js';
 import { wrapUpReply } from './step-wrapup.js';
-import { suspensionOf } from './step-suspend.js';
-import type { Suspended } from './step-suspend.js';
+import { suspensionOf, type Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
@@ -175,9 +174,10 @@ export function buildGenerateRequest(
   };
 }
 
-export type Loop = { kind: 'final'; result: StepOutcome; taint: string[] } | Suspended;
+export type Loop = ({ kind: 'final'; result: StepOutcome } & Provenance) | Suspended;
 
-function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext {
+function toolContext(deps: ActivityDeps, input: RunAgentStepInput, gate: GateCache): ToolContext {
+  const guardFor = deps.guardClientFor ?? guardNotConfigured;
   return {
     taskId: input.taskId,
     userId: input.userId,
@@ -186,7 +186,8 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput): ToolContext 
     roomPostMaxPerTask: deps.roomPostMaxPerTask,
     definitionVersion: input.definitionVersion,
     tools: input.tools,
-    guardFor: deps.guardClientFor ?? guardNotConfigured,
+    guardFor,
+    gateEnforced: () => gate(input.agentId, () => guardFor(input.agentId).getGateMode()),
     ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
@@ -199,7 +200,7 @@ async function startMessages(ctx: ToolContext, input: RunAgentStepInput): Promis
   if (input.resume === undefined) return initialMessages(input);
   const messages = [...input.resume.messages];
   ctx.round = messages.length;
-  ctx.taint = mergedTaint(messages, ctx.tools, input.taint);
+  Object.assign(ctx, await roundProvenance(messages, ctx, input));
   const results = [
     ...(await resumePending(ctx, input.resume.pending)),
     ...(input.resume.completed ?? []),
@@ -337,9 +338,9 @@ async function budgetedCall(
 }
 
 /** The final loop result with the taint the replying round ran under. */
-function finalLoop(ctx: ToolContext, s: RoundState, input: RunAgentStepInput, text: string): Loop {
-  const taint = mergedTaint(s.messages, ctx.tools, input.taint);
-  return { kind: 'final', result: { ...s.total, text }, taint };
+async function finalLoop(ctx: ToolContext, s: RoundState, input: RunAgentStepInput, text: string) {
+  const provenance = await roundProvenance(s.messages, ctx, input);
+  return { kind: 'final' as const, result: { ...s.total, text }, ...provenance };
 }
 
 /** A suspension as returned to the workflow: with the usage so far and image bytes left in this run. */
@@ -361,7 +362,7 @@ async function rounds(
     if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text);
     const before = messages.length;
     ctx.round = before;
-    ctx.taint = mergedTaint(messages, ctx.tools, input.taint);
+    Object.assign(ctx, await roundProvenance(messages, ctx, input));
     const waiting = await toolRound(ctx, messages, turn.blocks, turn.uses);
     if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
@@ -382,13 +383,14 @@ async function rounds(
  * @returns the activity implementations.
  */
 export function createActivities(deps: ActivityDeps): WorkerActivities {
+  const gate = createGateModeCache(deps.logger);
   return {
     async runAgentStep(input) {
       const existing = await withUserContext(deps.pool, input.userId, (c) =>
         findAgentTurn(c, input.taskId),
       );
       if (existing !== undefined) return { kind: 'replied', replyEventId: existing };
-      const ctx = toolContext(deps, input);
+      const ctx = toolContext(deps, input, gate);
       const checkpoint = checkpointFor(deps, input);
       return guarded(ctx, async () =>
         finish(deps, input, await loop(ctx, deps, input, checkpoint), checkpoint),

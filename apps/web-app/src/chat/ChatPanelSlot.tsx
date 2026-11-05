@@ -6,6 +6,7 @@ import { DangerZoneSection, DefaultAgentSection } from '../agents/DangerZoneSect
 import { ProfileSection } from '../agents/ProfileSection';
 import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
+import { ReachOutsideSection } from '../gate/ReachOutsideSection';
 import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection } from '../settings/ModelSection';
 import { NotificationsSection } from '../settings/NotificationsSection';
@@ -154,6 +155,7 @@ function OverviewTab(props: ChatPanelProps) {
         onUnauthorized={onUnauthorized}
         onAgentChanged={onAgentChanged}
       />
+      <ReachOutsideSection agentId={agent.id} onUnauthorized={onUnauthorized} />
       <AgentDelegates {...props} />
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />

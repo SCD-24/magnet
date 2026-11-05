@@ -7,10 +7,19 @@ use std::sync::{Arc, Mutex};
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
-    ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, ConvertApprovalToRuleRequest,
-    ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
-    DecideChannelApprovalRequest, IssueControlTokenRequest, IssueControlTokenResponse,
-    ListAgentApprovalsRequest, ListAgentApprovalsResponse,
+    ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, AddDestinationAllowRequest,
+    AddDestinationBundleRequest, CheckEgressRequest, CheckEgressResponse,
+    ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
+    DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
+    EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
+    GetGateSwitchesResponse, GrantRunDestinationsRequest, GrantRunDestinationsResponse,
+    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
+    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
+    ListDestinationBundlesRequest, ListDestinationBundlesResponse, RaiseEgressApprovalRequest,
+    RaiseEgressApprovalResponse, RemoveDestinationAllowRequest, RemoveDestinationAllowResponse,
+    RemoveDestinationBundleRequest, RemoveDestinationBundleResponse, SetAgentOverrideRequest,
+    SetAgentOverrideResponse, SetDestinationBundleAllowedRequest, SetSkipAllRequest,
+    SetSkipAllResponse,
 };
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
@@ -69,6 +78,110 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<IssueControlTokenRequest>,
     ) -> Result<Response<IssueControlTokenResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+    async fn check_egress(
+        &self,
+        _: Request<CheckEgressRequest>,
+    ) -> Result<Response<CheckEgressResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn raise_egress_approval(
+        &self,
+        _: Request<RaiseEgressApprovalRequest>,
+    ) -> Result<Response<RaiseEgressApprovalResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn set_agent_override(
+        &self,
+        _: Request<SetAgentOverrideRequest>,
+    ) -> Result<Response<SetAgentOverrideResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn set_skip_all(
+        &self,
+        _: Request<SetSkipAllRequest>,
+    ) -> Result<Response<SetSkipAllResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn get_gate_switches(
+        &self,
+        _: Request<GetGateSwitchesRequest>,
+    ) -> Result<Response<GetGateSwitchesResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn get_gate_mode(
+        &self,
+        _: Request<GetGateModeRequest>,
+    ) -> Result<Response<GetGateModeResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn list_destination_allow(
+        &self,
+        _: Request<ListDestinationAllowRequest>,
+    ) -> Result<Response<ListDestinationAllowResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn add_destination_allow(
+        &self,
+        _: Request<AddDestinationAllowRequest>,
+    ) -> Result<Response<DestinationAllow>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn remove_destination_allow(
+        &self,
+        _: Request<RemoveDestinationAllowRequest>,
+    ) -> Result<Response<RemoveDestinationAllowResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn list_destination_bundles(
+        &self,
+        _: Request<ListDestinationBundlesRequest>,
+    ) -> Result<Response<ListDestinationBundlesResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn add_destination_bundle(
+        &self,
+        _: Request<AddDestinationBundleRequest>,
+    ) -> Result<Response<DestinationBundle>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn edit_destination_bundle(
+        &self,
+        _: Request<EditDestinationBundleRequest>,
+    ) -> Result<Response<DestinationBundle>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn remove_destination_bundle(
+        &self,
+        _: Request<RemoveDestinationBundleRequest>,
+    ) -> Result<Response<RemoveDestinationBundleResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn set_destination_bundle_allowed(
+        &self,
+        _: Request<SetDestinationBundleAllowedRequest>,
+    ) -> Result<Response<DestinationBundle>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn grant_run_destinations(
+        &self,
+        _: Request<GrantRunDestinationsRequest>,
+    ) -> Result<Response<GrantRunDestinationsResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
 }

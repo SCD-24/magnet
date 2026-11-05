@@ -8,7 +8,8 @@
 //! - **vsock**: health on `127.0.0.1:<PORT>` only, gRPC on vsock port 4231, the sync dials host
 //!   vsock port 4241 (`VM_DAEMON_SYNC_URL` is not used), object-store requests go through a
 //!   root-only unix socket relayed to host vsock port 4243, and `127.0.0.1:3128` relays the
-//!   agent desktops' proxy traffic to the Egress Proxy on host vsock port 4212.
+//!   agent desktops' proxy traffic to the Egress Proxy on host vsock port 4212, each connection
+//!   headed by the line naming who connected (see [`crate::peer_uid`]).
 //!
 //! mTLS is the same in both modes. The `start_*` and `serve_*` functions are the binary's
 //! wiring, so `main` stays a short list of them.
@@ -25,7 +26,8 @@ use tokio::net::TcpListener;
 use tonic::transport::server::Router;
 use tonic::transport::Channel;
 
-use crate::relay::{self, MAX_CONNECTIONS};
+use crate::peer_uid::{EgressIdentity, ProcTables};
+use crate::relay::{self, RelayTarget, MAX_CONNECTIONS};
 use crate::sync::{self, HttpObjectStore, SyncConfig};
 use crate::vsock::{self, VsockDial};
 
@@ -228,7 +230,7 @@ pub async fn serve_grpc(
 }
 
 /// Starts the Egress Proxy relay, `addr` ([`EGRESS_PROXY_ADDR`] in the daemon) to host vsock
-/// port 4212, until `shutdown` resolves.
+/// port 4212, until `shutdown` resolves. Every connection is headed by its identity line.
 ///
 /// # Errors
 /// When `addr` cannot be bound, naming it. The daemon stops on this: a port another process
@@ -243,11 +245,14 @@ pub async fn start_egress_relay(
             format!("cannot bind the egress relay on {addr}: {e}"),
         )
     })?;
-    let dial = Arc::new(VsockDial::new(vsock::EGRESS_PORT));
-    tokio::spawn(relay::serve(
-        "egress",
+    let target = RelayTarget {
+        name: "egress",
+        dial: Arc::new(VsockDial::new(vsock::EGRESS_PORT)),
+        head: Arc::new(EgressIdentity::new(ProcTables)),
+    };
+    tokio::spawn(relay::serve_with_head(
+        target,
         listener,
-        dial,
         MAX_CONNECTIONS,
         shutdown,
     ));

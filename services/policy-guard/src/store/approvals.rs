@@ -30,6 +30,10 @@ pub struct NewApproval<'a> {
     pub channel_code: &'a str,
     /// Why the action can never become a standing rule; `None` when it can.
     pub not_convertible_reason: Option<&'a str>,
+    /// Display-only origin of the proposal; `None` when there is no record (unknown).
+    pub origin: Option<&'a Value>,
+    /// Whether the destination gate asked for it (or the egress proxy raised it); display only.
+    pub destination_gate: bool,
 }
 
 /// An approval's channel code, for matching.
@@ -75,29 +79,6 @@ pub struct ApprovalDetail {
     pub risk_class: String,
     /// Action snapshot.
     pub action: Value,
-}
-
-/// An approval as listed for one agent.
-#[derive(Debug, Clone)]
-pub struct AgentApprovalRow {
-    /// Approval id.
-    pub id: String,
-    /// Task the approval belongs to.
-    pub task_id: String,
-    /// Proposing agent.
-    pub agent_id: String,
-    /// Action snapshot.
-    pub action: Value,
-    /// Risk class name.
-    pub risk_class: String,
-    /// Hex-encoded action hash.
-    pub action_hash: String,
-    /// Status.
-    pub status: String,
-    /// Expiry, microseconds since the Unix epoch.
-    pub expires_micros: Option<i64>,
-    /// Decision time, microseconds since the Unix epoch.
-    pub decided_micros: Option<i64>,
 }
 
 /// An execution token row to persist.
@@ -155,53 +136,6 @@ impl Store {
             })
         })
         .transpose()
-    }
-
-    /// Up to `limit` of the user's approvals for `agent_id`, oldest id first, optionally
-    /// restricted to `status` and to ids after `after`.
-    pub async fn list_agent_approvals(
-        &self,
-        user_id: &str,
-        agent_id: &str,
-        status: Option<&str>,
-        after: Option<&str>,
-        limit: i64,
-    ) -> Result<Vec<AgentApprovalRow>, sqlx::Error> {
-        let mut tx = self.begin(user_id).await?;
-        let rows = sqlx::query(
-            "SELECT id::text AS id, COALESCE(task_id::text, '') AS task_id, \
-             COALESCE(agent_id::text, '') AS agent_id, COALESCE(action, '{}'::jsonb) AS action, \
-             COALESCE(risk_class, '') AS risk_class, \
-             COALESCE(encode(action_hash, 'hex'), '') AS action_hash, \
-             COALESCE(status, 'pending') AS status, \
-             (extract(epoch FROM expires_at) * 1000000)::bigint AS expires_micros, \
-             (extract(epoch FROM decided_at) * 1000000)::bigint AS decided_micros \
-             FROM policy.approval WHERE agent_id = $1::text \
-             AND ($2::text IS NULL OR COALESCE(status, 'pending') = $2::text) \
-             AND ($3::text IS NULL OR id > $3::text) ORDER BY id LIMIT $4",
-        )
-        .bind(agent_id)
-        .bind(status)
-        .bind(after)
-        .bind(limit)
-        .fetch_all(&mut *tx)
-        .await?;
-        tx.rollback().await?;
-        rows.iter()
-            .map(|r| {
-                Ok(AgentApprovalRow {
-                    id: r.try_get("id")?,
-                    task_id: r.try_get("task_id")?,
-                    agent_id: r.try_get("agent_id")?,
-                    action: r.try_get("action")?,
-                    risk_class: r.try_get("risk_class")?,
-                    action_hash: r.try_get("action_hash")?,
-                    status: r.try_get("status")?,
-                    expires_micros: r.try_get("expires_micros")?,
-                    decided_micros: r.try_get("decided_micros")?,
-                })
-            })
-            .collect()
     }
 
     /// The user's pending, unexpired approvals that carry a channel code (large safety bound).
@@ -275,8 +209,9 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     sqlx::query(
         "INSERT INTO policy.approval (id, task_id, agent_id, action, status, expires_at, \
          user_id, action_hash, risk_class, request_id, channel_code, convertible, \
-         not_convertible_reason) VALUES ($1::text, $2::text, $3::text, $4, 'pending', \
-         now() + make_interval(secs => $5::bigint), $6::text, $7, $8, $9::text, $10, $11, $12)",
+         not_convertible_reason, origin, destination_gate) VALUES ($1::text, $2::text, $3::text, $4, 'pending', \
+         now() + make_interval(secs => $5::bigint), $6::text, $7, $8, $9::text, $10, $11, $12, \
+         $13, $14)",
     )
     .bind(a.id)
     .bind(a.task_id)
@@ -290,6 +225,8 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     .bind(a.channel_code)
     .bind(a.not_convertible_reason.is_none())
     .bind(a.not_convertible_reason)
+    .bind(a.origin)
+    .bind(a.destination_gate)
     .execute(&mut **tx)
     .await?;
     Ok(())

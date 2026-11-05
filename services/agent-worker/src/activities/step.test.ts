@@ -295,6 +295,7 @@ describe('runAgentStep failure after execution', () => {
       },
       guardClientFor: () => ({
         proposeAction: () => Promise.resolve(create(ActionOutcomeSchema, allow('ok'))),
+        getGateMode: () => Promise.resolve('off'),
       }),
     });
   };
@@ -336,6 +337,7 @@ describe('runAgentStep failure after execution', () => {
       model: { generate: () => Promise.resolve(responses[m++] as GenerateResult) },
       guardClientFor: () => ({
         proposeAction: () => Promise.resolve(create(ActionOutcomeSchema, allow('ok'))),
+        getGateMode: () => Promise.resolve('off'),
       }),
     });
     const err: unknown = await acts.runAgentStep(base).catch((e: unknown) => e);

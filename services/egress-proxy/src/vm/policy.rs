@@ -28,8 +28,7 @@ pub struct HostList {
 /// Lower-cases `host` and strips one trailing dot.
 #[must_use]
 pub fn normalize_host(host: &str) -> String {
-    let h = host.to_ascii_lowercase();
-    h.strip_suffix('.').map_or(h.clone(), str::to_owned)
+    service_kit::host::normalize_host(host)
 }
 
 fn valid_name(name: &str) -> bool {
@@ -129,5 +128,25 @@ pub fn check_connect_port(port: u16) -> Result<(), ReasonCode> {
         Ok(())
     } else {
         Err(PORT_NOT_ALLOWED)
+    }
+}
+
+#[cfg(test)]
+mod normalize_tests {
+    use super::normalize_host;
+
+    #[test]
+    fn normalize_host_keeps_its_results() {
+        let cases = [
+            ("Example.COM", "example.com"),
+            ("example.com.", "example.com"),
+            ("EXAMPLE.com.", "example.com"),
+            ("example.com..", "example.com."),
+            ("*.Example.com.", "*.example.com"),
+            ("", ""),
+        ];
+        for (input, want) in cases {
+            assert_eq!(normalize_host(input), want, "{input}");
+        }
     }
 }

@@ -545,6 +545,8 @@ services:
       EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
       EGRESS_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       EGRESS_VM_CA_KEY: '/var/run/magnet/vm-ca/ca.key'
+      EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org'
+      GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       VAULT_ADDR: 'http://vault:8200'
     secretEnv:

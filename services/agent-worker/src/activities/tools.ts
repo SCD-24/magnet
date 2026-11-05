@@ -5,6 +5,7 @@ import type {
   AgentTool,
   DelegateCall,
   ModelBlock,
+  OriginEntry,
   PendingToolUse,
 } from '@magnet/runtime-contracts';
 import { ConnectError } from '@connectrpc/connect';
@@ -16,9 +17,10 @@ import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
 import { isRoomsTool, isWorkerExecutedTool, runRooms, type RoomsScope } from './worker-tools.js';
 import type { GuardClient } from '../guard/client.js';
+import type { GateScope } from '../guard/gate-mode.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
 import { computerRequestId, connectorRequestId } from './request-id.js';
-import { destinationOf, normaliseInput } from './taint.js';
+import { destinationOf, markConnectorResult, normaliseInput, originJson } from './taint.js';
 import { inputError } from './arguments.js';
 import { collectBuiltinCall, isJsonObject } from './builtin-calls.js';
 import {
@@ -56,7 +58,7 @@ export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
 export type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
 
 /** What the tool executor needs from the step. */
-export interface ToolContext extends RoomsScope {
+export interface ToolContext extends RoomsScope, GateScope {
   taskId: string;
   userId: string;
   agentId: string;
@@ -75,6 +77,8 @@ export interface ToolContext extends RoomsScope {
   unattended?: boolean;
   /** Taint labels sent on every proposal of the current round; see {@link taintOf}. */
   taint?: string[];
+  /** Origin of the current round, sent to the Guard as display-only data beside the taint. */
+  origin?: OriginEntry[];
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
   /** User-context pool; the worker runs ALLOWed routines actions on it. */
@@ -132,12 +136,7 @@ function settle(
  * A connector ALLOW the Guard replayed ran in an earlier attempt, so the result is not here: the
  * model gets an error instead of an empty result. An absent `replayed` (older Guard) is false.
  */
-function connectorSettle(
-  call: Call,
-  requestId: string,
-  out: ActionOutcome,
-  resumed: boolean,
-): Settled {
+function connectorSettle({ call, requestId, out, resumed }: ComputerAllow): Settled {
   if (out.replayed === true) return { result: errorResult(call.toolUseId, ALREADY_EXECUTED_TEXT) };
   return settle(call, requestId, out, resumed);
 }
@@ -166,6 +165,7 @@ function proposeToGuard(
     destination,
     credentialHandle: tool.credentialHandle,
     taint: ctx.taint ?? [],
+    originJson: originJson(ctx.origin),
   });
 }
 
@@ -216,7 +216,7 @@ function settleAllowed(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | S
     return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
   if (isRoomsTool(a.tool.toolRef)) return runRooms(ctx, a);
   if (!isComputerTool(a.tool.toolRef) && !isFilesTool(a.tool.toolRef)) {
-    return connectorSettle(a.call, a.requestId, a.out, a.resumed);
+    return markConnectorResult(ctx, a.tool, a.call.input, connectorSettle(a));
   }
   // The Guard only decided; the Computer Runtime re-checks the decision and carries it out.
   return executeComputer(ctx, a);
@@ -296,7 +296,7 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
       return { result: computerResult(a.call, res.result, res.contentType) };
     }
     if (files && a.tool.action === VIEW_ACTION) return await settleView(ctx, a, res);
-    return taintFiles(settle(a.call, a.requestId, a.out, a.resumed, res.result), a, res.result);
+    return await taintFiles(settle(a.call, a.requestId, a.out, a.resumed, res.result), a, res, ctx);
   } catch (err) {
     return executeFailed(ctx, a, err, files);
   }

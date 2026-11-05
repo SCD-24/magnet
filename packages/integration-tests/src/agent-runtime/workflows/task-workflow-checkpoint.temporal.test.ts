@@ -103,6 +103,7 @@ async function startRig(): Promise<Rig> {
       },
     },
     guardClientFor: () => ({
+      getGateMode: () => Promise.resolve('off'),
       proposeAction: () =>
         Promise.resolve({
           outcome: Outcome.ALLOW,

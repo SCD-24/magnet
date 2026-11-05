@@ -8,11 +8,13 @@ import type {
   CollectDelegationResultResult,
 } from './delegation.js';
 import type { RunContext } from './run-context.js';
+import type { OriginEntry } from './provenance.js';
 import type { JsonValue, StepState } from './step-state.js';
 
 export * from './agent-message.js';
 export * from './control.js';
 export * from './delegation.js';
+export * from './provenance.js';
 export * from './room-events.js';
 export * from './run-context.js';
 export * from './step-state.js';
@@ -211,6 +213,8 @@ export interface AgentTool {
   destination: string;
   credentialHandle: string;
   destinationArg?: string;
+  /** The action's risk class ('read', 'spend', ...) from the catalog; absent means not a read. */
+  risk?: string;
 }
 
 /** A send_agent_message call the worker hands to the task workflow (never proposed by the worker). */
@@ -222,6 +226,8 @@ export interface AgentMessageCall {
   input: { [key: string]: JsonValue };
   /** Guard taint labels of the sender's round (e.g. ["web"]); absent on old payloads = []. */
   taint?: string[];
+  /** Where the sender's round read its content; display only. */
+  origin?: OriginEntry[];
 }
 
 /** Result of a runAgentStep activity. */
@@ -262,6 +268,8 @@ export interface TaskWorkflowInput {
   unattended?: boolean;
   /** Guard taint labels inherited from the waking agent turn, kept for the whole run; absent = []. */
   taint?: string[];
+  /** Where the waking agent turn read its content; display only. */
+  origin?: OriginEntry[];
   /** Pinned attachment references of the waking message; optional for in-flight replay. */
   attachments?: AttachmentRef[];
 }
@@ -279,6 +287,8 @@ export interface SendAgentMessageInput {
   input: unknown;
   /** Guard taint labels of the sender's round (e.g. ["web"]); absent on old payloads = []. */
   taint?: string[];
+  /** Where the sender's round read its content; display only. */
+  origin?: OriginEntry[];
   threadId?: string;
 }
 
@@ -344,6 +354,8 @@ export interface RunAgentStepInput {
   model?: { provider: string; id: string };
   unattended?: boolean;
   taint?: string[]; // inherited from the waking agent turn; merged into every proposal's taint
+  /** Inherited from the waking agent turn; display only. */
+  origin?: OriginEntry[];
   /** Present when resuming a step suspended on approvals. */
   resume?: StepState;
   /** Pinned attachment references of the waking message; optional so in-flight workflows replay. */

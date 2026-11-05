@@ -223,6 +223,17 @@ describe('approving a held room wake', () => {
     expect(r.inputs[0]?.userText).toContain('<untrusted_agent_message');
   });
 
+  it('a card pending when the gate mode flips to enforce still wakes its agent when approved', async () => {
+    // HELD was recorded under off/shadow (ASK); the Guard now answers ALLOW for the same request.
+    const flipped = guardOf(Outcome.ALLOW);
+    const r = await route([decided(APPROVAL, true)], 1, { guard: flipped });
+    expect(flipped.proposals).toHaveLength(1);
+    expect([...r.tasks]).toEqual([`${REPLY}:${A}`]);
+    expect(r.start).toHaveBeenCalledTimes(1);
+    expect(r.inputs[0]).toMatchObject({ ownerAgentId: A, taint: ['web'] });
+    expect(r.notes).toEqual([]);
+  });
+
   it('a repeated decision or a replayed drain does not wake twice', async () => {
     const twice = [decided(APPROVAL, true), decided(APPROVAL, true, '01ARZ3NDEKTSV4RRFFQ69G5FC1')];
     const r = await route(twice, 2);

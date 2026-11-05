@@ -61,6 +61,7 @@ async fn approved_as(seed: &Seed, h: &Harness, req: &ActionRequest, token: &str)
         approve: true,
         action_hash: hash,
         user_oidc_token: token.into(),
+        ..Default::default()
     };
     decide_approval(&h.deps, decide).await.unwrap();
     out.approval_id

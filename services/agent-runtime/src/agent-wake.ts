@@ -2,7 +2,12 @@ import { ConnectError } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import type { AgentMessageDroppedPayload, AttachmentRef } from '@magnet/runtime-contracts';
+import { originField } from '@magnet/runtime-contracts';
+import type {
+  AgentMessageDroppedPayload,
+  AttachmentRef,
+  OriginEntry,
+} from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { logCapped, recordDropped } from './agent-message-dropped.js';
@@ -55,9 +60,15 @@ const DEFAULT_PRIORITY = 'normal';
 
 const GUARD_DENIED: WakeVerdict = { allowed: false, reason: 'guard_denied', outcome: undefined };
 
-/** The reason a non-ALLOW outcome is recorded under: ASK on a tainted turn is a taint hold. */
-export function holdReasonOf(out: ActionOutcome, taint: readonly string[]): WakeHoldReason {
-  return out.outcome === Outcome.ASK && taint.length > 0 ? 'taint_held' : 'guard_denied';
+/**
+ * The reason a non-ALLOW outcome is recorded under: an ASK that names an approval is a hold
+ * (`taint_held`), because approving that card can resume the wake, whether the card came from the
+ * turn's taint or from a rule. It does not key on taint: when the Guard lifts the taint hold
+ * (ALLOW) no outcome reaches here, and an ASK with no approval has nothing to resume, so it is
+ * `guard_denied`.
+ */
+export function holdReasonOf(out: ActionOutcome): WakeHoldReason {
+  return out.outcome === Outcome.ASK && out.approvalId !== '' ? 'taint_held' : 'guard_denied';
 }
 
 /**
@@ -91,7 +102,7 @@ export async function guardAgentWake(
     throw error;
   });
   if (out.outcome === Outcome.ALLOW) return { allowed: true };
-  return { allowed: false, reason: holdReasonOf(out, p.taint), outcome: out };
+  return { allowed: false, reason: holdReasonOf(out), outcome: out };
 }
 
 /**
@@ -157,6 +168,8 @@ export interface AgentWake {
   /** The source event row; (row.id, recipientAgentId) is the idempotency key of the task. */
   row: EventRow;
   senderAgentId: string;
+  /** The sender's task: the woken task continues its run. */
+  senderTaskId: string;
   recipientAgentId: string;
   hop: number;
   correlationId: string;
@@ -171,6 +184,8 @@ export interface AgentWake {
   kind?: 'message' | 'reply';
   /** The sender turn's taint; the woken task starts with it and keeps it. */
   taint: readonly string[];
+  /** Where the sender's turn read its content; display only, the woken task carries it on. */
+  origin?: readonly OriginEntry[];
   /** The chain's source message references (read from that event, never from the text). */
   attachments?: readonly AttachmentRef[];
   /** Per-conversation wake cap and the dropped event recorded when it is reached. */
@@ -220,11 +235,13 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
     hop,
     correlationId: w.correlationId,
     wakeCap: w.wakeCap,
+    run: { parentTaskId: w.senderTaskId },
     input: {
       threadId: w.threadId,
       mode: 'normal',
       userText: framedUserText(w),
       ...(w.taint.length === 0 ? {} : { taint: [...w.taint] }),
+      ...originField(w.origin),
       ...attachmentsInput(w.attachments),
     },
   });

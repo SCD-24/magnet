@@ -1,4 +1,5 @@
 import { createPool, withUserContext } from '@magnet/db';
+import type { PoolClient } from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
 import { useApprovalsServer } from './approvals-harness.js';
@@ -16,10 +17,19 @@ afterAll(async () => {
 
 const ACTION = { tool_ref: 't', destination: 'https://d', arguments: { k: 1 } };
 
-async function seed(userId: string, threadId: string, status = 'pending'): Promise<string> {
+/** Optional columns of a seeded approval: its origin JSON and the run of its task. */
+type Extras = { origin?: unknown; runId?: string; destinationGate?: boolean };
+
+async function seed(
+  userId: string,
+  threadId: string,
+  status = 'pending',
+  extras: Extras = {},
+): Promise<string> {
   const id = ulid();
   const taskId = ulid();
   await withUserContext(pool, userId, async (c) => {
+    if (extras.runId !== undefined) await seedTask(c, userId, taskId, extras.runId);
     await c.query(
       `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, task_id, source, trust)
        VALUES ($1, 'task.created', $2, now(), $3, $4, 'agent-runtime', 'system')`,
@@ -27,12 +37,38 @@ async function seed(userId: string, threadId: string, status = 'pending'): Promi
     );
     await c.query(
       `INSERT INTO policy.approval (id, task_id, agent_id, action, status, expires_at, user_id,
-         action_hash, risk_class)
-       VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', $6, '\\x0a0b', 'write')`,
-      [id, taskId, ulid(), JSON.stringify(ACTION), status, userId],
+         action_hash, risk_class, origin, destination_gate)
+       VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', $6, '\\x0a0b', 'write', $7, $8)`,
+      [
+        id,
+        taskId,
+        ulid(),
+        JSON.stringify(ACTION),
+        status,
+        userId,
+        originParam(extras),
+        extras.destinationGate ?? false,
+      ],
     );
   });
   return id;
+}
+
+const originParam = (e: Extras): string | null =>
+  e.origin === undefined ? null : JSON.stringify(e.origin);
+
+async function seedTask(
+  c: PoolClient,
+  userId: string,
+  taskId: string,
+  runId: string,
+): Promise<void> {
+  await c.query(
+    `INSERT INTO runtime.task (id, owner_agent_id, goal, status, workflow_id, user_id, mode,
+       delegation_depth, run_id)
+     VALUES ($1, $2, 'g', 'running', $3, $4, 'normal', 0, $5)`,
+    [taskId, ulid(), `wf-${taskId}`, userId, runId],
+  );
 }
 
 /** Like seed(), but omits `status` so the column default applies. */
@@ -62,9 +98,24 @@ type Page = {
     actionHash: string;
     action: unknown;
     status: string;
+    origin: unknown;
+    destinationGate: boolean;
+    runId: string | null;
   }[];
   nextAfter: string | null;
 };
+
+describe.skipIf(!hasDb)('GET /v1/gate/tasks/:id/run (requires DATABASE_URL)', () => {
+  it('reads the run under the caller, so another user sees nothing', async () => {
+    const taskId = ulid();
+    const runId = ulid();
+    await withUserContext(pool, USER_A, (c) => seedTask(c, USER_A, taskId, runId));
+    const res = await get(`/v1/gate/tasks/${taskId}/run`);
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ runId, open: true });
+    expect((await get(`/v1/gate/tasks/${taskId}/run`, 'b')).status).toBe(404);
+  });
+});
 
 describe.skipIf(!hasDb)('GET /v1/approvals (requires DATABASE_URL)', () => {
   it('lists pending only, filters by thread, paginates and isolates users', async () => {
@@ -91,6 +142,29 @@ describe.skipIf(!hasDb)('GET /v1/approvals (requires DATABASE_URL)', () => {
     const approved = await get(`/v1/approvals?threadId=${thread}&status=approved`);
     const done = (await approved.json()) as Page;
     expect(done.approvals).toHaveLength(1);
+  });
+
+  it('returns origin and run id, keeping known, empty and unknown distinct', async () => {
+    const thread = ulid();
+    const run = ulid();
+    const known = [{ host: 'a.example', firstSeen: '2026-01-01T00:00:00Z', via: 'fetch' }];
+    const a = await seed(USER_A, thread, 'pending', { origin: known, runId: run });
+    const b = await seed(USER_A, thread, 'pending', { origin: [] });
+    const c = await seed(USER_A, thread);
+    const body = (await (await get(`/v1/approvals?threadId=${thread}`)).json()) as Page;
+    const by = new Map(body.approvals.map((x) => [x.id, x]));
+    expect([by.get(a)?.origin, by.get(a)?.runId]).toEqual([known, run]);
+    expect([by.get(b)?.origin, by.get(b)?.runId]).toEqual([[], null]);
+    expect([by.get(c)?.origin, by.get(c)?.runId]).toEqual([null, null]);
+  });
+
+  it('returns destinationGate true for a marked row and false for an unmarked one', async () => {
+    const thread = ulid();
+    const marked = await seed(USER_A, thread, 'pending', { destinationGate: true });
+    const plain = await seed(USER_A, thread);
+    const body = (await (await get(`/v1/approvals?threadId=${thread}`)).json()) as Page;
+    const by = new Map(body.approvals.map((x) => [x.id, x.destinationGate]));
+    expect([by.get(marked), by.get(plain)]).toEqual([true, false]);
   });
 
   it('returns one row per approval even with duplicate task.created events', async () => {

@@ -4,11 +4,13 @@ import {
   EVENT_TYPES,
   MAX_AGENT_MESSAGE_TEXT_BYTES,
   agentMessageEventPayloadSchema,
+  originField,
   taskFailedPayloadSchema,
 } from '@magnet/runtime-contracts';
 import type {
   AgentMessageDroppedPayload,
   AgentMessageEventPayload,
+  OriginEntry,
   SendAgentMessageInput,
 } from '@magnet/runtime-contracts';
 import { deriveRequestId } from './agent-message-recipients.js';
@@ -45,6 +47,8 @@ interface Answer {
   agentId: string;
   /** The answering round's taint labels; empty for an untainted round or a failed task. */
   taint: readonly string[];
+  /** Where the answering round read its content; display only. */
+  origin?: readonly OriginEntry[];
   /** The reply text; undefined for a failed task, which returns a fixed notice instead. */
   text?: string;
 }
@@ -63,8 +67,8 @@ interface Return {
 function replyAnswer(row: EventRow): Answer | undefined {
   const parsed = replySchema.safeParse(row.payload);
   if (!parsed.success || parsed.data.via !== undefined) return undefined;
-  const { taskId, agentId, text, taint } = parsed.data;
-  return { taskId, agentId, text, taint: taint ?? [] };
+  const { taskId, agentId, text, taint, origin } = parsed.data;
+  return { taskId, agentId, text, taint: taint ?? [], ...originField(origin) };
 }
 
 /** The answer a task.failed event stands for; undefined when it names no owner agent. */
@@ -235,6 +239,7 @@ function writeArgsOf(deps: RoutingDeps, r: Return): WriteArgs {
     // The thread the answering task ran in: the source message's thread woke it.
     threadId: source.threadId,
     ...(answer.taint.length === 0 ? {} : { taint: [...answer.taint] }),
+    ...originField(answer.origin),
   };
   const messageId = deps.newId();
   return {

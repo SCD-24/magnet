@@ -10,6 +10,8 @@ use common::room::{delegation, tainted_message, DelegatingPrincipals, Room};
 use common::{connect, new_id, Harness, Seed};
 use guard_proto::guard::v1::{ActionOutcome, ActionRequest, Outcome};
 use policy_guard::api::propose_action;
+use policy_guard::config::GateMode;
+use policy_guard::eval::REASON_HANDOFF_LIFTED;
 use policy_guard::store::Store;
 use sqlx::PgPool;
 
@@ -185,6 +187,35 @@ async fn tainted_delegation_in_the_chain_still_asks() {
         &propose(&h, &b, delegation(&b, &room.agents[2], true)).await,
     )
     .await;
+    room.cleanup(&a).await;
+}
+
+#[tokio::test]
+async fn enforce_passes_a_tainted_hand_off_in_a_room_with_no_card_or_scope() {
+    let Some(pool) = connect().await else { return };
+    let room = Room::new(pool.clone()).await;
+    let mut h = Harness::new(Store::from_pool(pool));
+    h.deps.gate_mode = GateMode::Enforce;
+    h.deps.principals = Arc::new(DelegatingPrincipals {
+        targets: room.agents.clone(),
+    });
+    let a = room.task(&room.agents[0], &new_id()).await;
+    for req in [
+        tainted_message(&a, &room.agents[1]),
+        delegation(&a, &room.agents[1], true),
+    ] {
+        let out = propose(&h, &a, req).await;
+        assert_eq!(out.outcome(), Outcome::Allow);
+        assert_eq!(out.reason, REASON_HANDOFF_LIFTED);
+        assert_eq!(out.approval_id, "");
+        let (outcome, reason) = recorded(&a, &out.decision_id).await;
+        assert_eq!(
+            (outcome.as_str(), reason.as_str()),
+            ("allow", REASON_HANDOFF_LIFTED)
+        );
+    }
+    assert_eq!(a.count_rows("policy.approval").await, 0);
+    assert_eq!(a.count_rows(SCOPE_TABLE).await, 0);
     room.cleanup(&a).await;
 }
 

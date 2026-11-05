@@ -183,3 +183,51 @@ impl Call<'_> {
         self.record(&ev, None).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ULID: &str = "01HZX0000000000000000000AA";
+
+    fn request(origin_json: Option<&str>) -> ActionRequest {
+        ActionRequest {
+            request_id: ULID.into(),
+            task_id: ULID.into(),
+            agent_id: ULID.into(),
+            kind: ActionKind::ToolCall as i32,
+            tool_ref: "t@1:run".into(),
+            arguments: br#"{"a":1}"#.to_vec(),
+            origin_json: origin_json.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    fn principal() -> TaskPrincipal {
+        TaskPrincipal {
+            user_id: ULID.into(),
+            owner_agent_id: Some(ULID.into()),
+            mode: "normal".into(),
+            definition_version: Some(1),
+            goal: None,
+            hop: 0,
+            delegation_depth: 0,
+            requested_by: None,
+            routine_id: None,
+        }
+    }
+
+    #[test]
+    fn origin_never_reaches_the_action_hash() {
+        let tp = principal();
+        let (_, bare) = hash_request(&tp, &request(None)).unwrap();
+        for origin in [
+            Some("[]"),
+            Some(r#"[{"host":"a","firstSeen":"t","via":"v"}]"#),
+            Some("junk"),
+        ] {
+            let (_, with) = hash_request(&tp, &request(origin)).unwrap();
+            assert_eq!(with, bare, "{origin:?}");
+        }
+    }
+}

@@ -79,6 +79,7 @@ describe.skipIf(!DATABASE_URL)('routed tasks pin the agent definition version (p
         const correlationId = ulid();
         await wakeAgent(deps(), {
           ...{ via, row, senderAgentId: senderId, recipientAgentId: agentId },
+          senderTaskId: ulid(),
           ...{ hop: 1, correlationId, threadId, text: 'hello', taint: [] },
           wakeCap: {
             limit: 10,

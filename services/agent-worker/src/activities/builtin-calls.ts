@@ -3,6 +3,7 @@ import {
   AGENT_MESSAGE_TOOL_REF,
   DELEGATE_TOOL_NAME,
   DELEGATE_TOOL_REF,
+  originField,
 } from '@magnet/runtime-contracts';
 import type { AgentMessageCall, DelegateCall, JsonValue } from '@magnet/runtime-contracts';
 import type { ToolBatch, ToolContext, ToolUseBlock } from './tools.js';
@@ -25,7 +26,8 @@ function messageCall(
   toolUseId: string,
   input: { [key: string]: JsonValue },
 ): AgentMessageCall {
-  return { toolUseId, requestId: ctx.newRequestId(), input, taint: ctx.taint ?? [] };
+  const taint = ctx.taint ?? [];
+  return { toolUseId, requestId: ctx.newRequestId(), input, taint, ...originField(ctx.origin) };
 }
 
 /** A delegate call carrying the round's taint, which the runtime puts on its Guard proposal. */
@@ -34,7 +36,8 @@ function delegateCall(
   toolUseId: string,
   input: { [key: string]: JsonValue },
 ): DelegateCall {
-  return { toolUseId, requestId: ctx.newRequestId(), input, taint: ctx.taint ?? [] };
+  const taint = ctx.taint ?? [];
+  return { toolUseId, requestId: ctx.newRequestId(), input, taint, ...originField(ctx.origin) };
 }
 
 /**

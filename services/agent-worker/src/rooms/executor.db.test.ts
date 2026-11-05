@@ -211,6 +211,32 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeRooms (integration)', () =
     }
   });
 
+  it('a read result carries the stored origin of its turns, which the model never sees', async () => {
+    const s = await seed();
+    const room = await s.room('R', [s.a]);
+    const id = await s.turn(room, 'agent', 'from the web', s.b);
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    await s.inTenant((c) =>
+      c.query('UPDATE history.interaction_turn SET origin = $1 WHERE id = $2', [
+        JSON.stringify(origin),
+        id,
+      ]),
+    );
+    const step = { pool: worker, userId: s.userId, agentId: s.a, taskId: ulid() };
+    const use = {
+      toolUseId: 't1',
+      modelName: 'rooms__read',
+      input: { room_id: room },
+      action: 'read',
+      requestId: ulid(),
+    };
+    const { result } = await runRoomsCall(step, use);
+    expect(result.origin).toEqual(origin);
+    expect(String(result.content)).not.toContain('a.example');
+  });
+
   it('wraps a read as untrusted and taints it, and wraps a list without taint', async () => {
     const s = await seed();
     const room = await s.room('R', [s.a]);

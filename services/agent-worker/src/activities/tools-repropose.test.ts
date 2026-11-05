@@ -49,6 +49,7 @@ function setup(later: () => Promise<never>): ToolContext {
     computer,
     newRequestId: () => 'req1',
     pool: fakePool().pool,
+    gateEnforced: () => Promise.resolve(false),
   };
 }
 

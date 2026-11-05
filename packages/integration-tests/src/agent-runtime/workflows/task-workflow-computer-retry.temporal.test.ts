@@ -118,6 +118,7 @@ async function startRig(): Promise<Rig> {
       },
     },
     guardClientFor: () => ({
+      getGateMode: () => Promise.resolve('off'),
       proposeAction: (i) => {
         guardCalls.push(i);
         const key = i.requestId ?? '';

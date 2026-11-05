@@ -1,0 +1,50 @@
+import { gateApi } from './gateApi';
+
+const API = 'https://api.test';
+
+function client() {
+  const fetchMock = jest.fn<Promise<unknown>, [string, RequestInit]>(() =>
+    Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }),
+  );
+  global.fetch = fetchMock as unknown as typeof fetch;
+  const gate = gateApi({ apiUrl: API, ingestionUrl: '', getToken: () => 'tok' });
+  const last = () => {
+    const [url, init] = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+    return { url, method: init.method, body: init.body && JSON.parse(init.body as string) };
+  };
+  return { gate, last };
+}
+
+describe('gateApi', () => {
+  it.each([
+    ['status', (g) => g.status(), 'GET', '/status', undefined],
+    ['outbound', (g) => g.outbound(), 'GET', '/outbound', undefined],
+    ['skip-all', (g) => g.setSkipAll(true), 'PUT', '/skip-all', { enabled: true }],
+    ['override', (g) => g.setOverride('A', false), 'PUT', '/agents/A/override', { enabled: false }],
+    ['add allow', (g) => g.addAllow('h'), 'POST', '/allowlist', { host: 'h' }],
+    ['remove allow', (g) => g.removeAllow('e'), 'DELETE', '/allowlist/e', undefined],
+    [
+      'edit bundle',
+      (g) => g.editBundle('b', 'n', ['h']),
+      'PUT',
+      '/bundles/b',
+      { name: 'n', hosts: ['h'] },
+    ],
+    [
+      'allow bundle',
+      (g) => g.setBundleAllowed('b', true),
+      'PUT',
+      '/bundles/b/allowed',
+      { allowed: true },
+    ],
+    ['task run', (g) => g.taskRun('T'), 'GET', '/tasks/T/run', undefined],
+    ['grants', (g) => g.grantRun('T', ['h']), 'POST', '/run-grants', { taskId: 'T', hosts: ['h'] }],
+  ] as [string, (g: ReturnType<typeof gateApi>) => Promise<unknown>, string, string, unknown][])(
+    '%s',
+    async (_name, call, method, path, body) => {
+      const { gate, last } = client();
+      await call(gate);
+      expect(last()).toEqual({ url: `${API}/v1/gate${path}`, method, body });
+    },
+  );
+});

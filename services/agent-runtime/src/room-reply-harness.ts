@@ -57,6 +57,8 @@ export interface RouteOpts {
   /** Agents in the room (default 4: the sender, A, B and C). */
   members?: number;
   taint?: string[];
+  /** The payload's origin field; any shape, as the worker is not trusted. */
+  origin?: unknown;
   /** The event is a room post. */
   via?: 'room_post';
   guard?: GuardClient;
@@ -91,6 +93,7 @@ export async function route(text: string, opts: RouteOpts = {}) {
   const base = {
     ...{ taskId: TASK, threadId: ROOM, agentId: SENDER, text },
     ...(opts.via === undefined ? {} : { via: opts.via }),
+    ...(opts.origin === undefined ? {} : { origin: opts.origin }),
   };
   const payload = opts.taint === undefined ? base : { ...base, taint: opts.taint };
   const rows = [{ id: REPLY, user_id: USER, payload }];

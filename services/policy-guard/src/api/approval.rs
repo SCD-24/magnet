@@ -10,6 +10,7 @@ use guard_proto::guard::v1::{
 use serde_json::{json, Value};
 use tonic::Status;
 
+use super::approval_scope::{card_needs_grant, is_run_scope, settle_for_run};
 use super::convert::{is_ulid, new_ulid, store_err};
 use super::convertible::{rule_conditions, INSTALL_NO_RULE, NOT_CONVERTIBLE};
 use super::Deps;
@@ -133,7 +134,7 @@ pub(super) async fn sweep(d: &Deps, actor: &Actor, ap: &ApprovalDetail) {
     }
 }
 
-async fn append_decided(
+pub(super) async fn append_decided(
     tx: &mut store::Tx,
     actor: &Actor,
     ap: &ApprovalDetail,
@@ -153,7 +154,7 @@ async fn append_decided(
 }
 
 /// Another call decided concurrently: succeed if it decided the same way.
-async fn reconcile(
+pub(super) async fn reconcile(
     d: &Deps,
     actor: &Actor,
     ap: &ApprovalDetail,
@@ -273,6 +274,7 @@ pub async fn decide(
     req: DecideApprovalRequest,
 ) -> Result<DecideApprovalResponse, Status> {
     require_ulid(&req.approval_id)?;
+    let run_scope = is_run_scope(req.scope)? && req.approve;
     if req.action_hash.trim().is_empty() {
         return Err(Status::invalid_argument("action_hash_required"));
     }
@@ -280,7 +282,9 @@ pub async fn decide(
     let ap = load(d, &actor, &req.approval_id).await?;
     let needs = pending(d, &actor, &ap, req.approve).await?;
     check_hash(&ap, &req.action_hash)?;
-    if needs {
+    if run_scope || (req.approve && card_needs_grant(d, &ap)) {
+        settle_for_run(d, &actor, &ap, needs).await?;
+    } else if needs {
         settle(d, &actor, &ap, req.approve).await?;
     }
     signal(d, &actor, &ap, req.approve).await;

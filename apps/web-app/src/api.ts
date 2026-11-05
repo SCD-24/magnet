@@ -2,6 +2,8 @@ import type { AgentMessageItem, AgentThreadList } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import type { PostMessageInput } from './messageInput';
 import { channelsApi } from './channelsApi';
+import { gateApi, type GateApi } from './gateApi';
+import type { ApprovalsPage, ApprovalsQuery, DecisionInput, DecisionResult } from './approvalTypes';
 import type { ChannelsApi } from './channelTypes';
 import { modelProvidersApi } from './modelProvidersApi';
 import type { ModelProvidersApi } from './modelProviderTypes';
@@ -137,61 +139,17 @@ export interface AgentThreadsQuery {
   limit?: number;
 }
 
-/** Lifecycle state of an approval. */
-export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'consumed';
-
-/** Action an agent wants to perform. */
-export interface ApprovalAction {
-  toolRef: string;
-  destination: string;
-  arguments: Record<string, unknown>;
-}
-
-/** Approval as returned by GET /v1/approvals. */
-export interface Approval {
-  id: string;
-  taskId: string;
-  agentId: string;
-  threadId: string;
-  action: ApprovalAction;
-  riskClass: string;
-  actionHash: string;
-  status: ApprovalStatus;
-  expiresAt: string;
-  decidedAt: string | null;
-  /** Whether "Always allow" can save a rule for this action. */
-  convertible?: boolean;
-  /** The Guard's reason when "Always allow" cannot save a rule. */
-  notConvertibleReason?: string;
-}
-
-/** Page of approvals. */
-export interface ApprovalsPage {
-  approvals: Approval[];
-  nextAfter: string | null;
-}
-
-/** Filters of GET /v1/approvals. */
-export interface ApprovalsQuery {
-  threadId?: string;
-  status?: ApprovalStatus;
-  after?: string;
-  limit?: number;
-}
-
-/** Body of POST /v1/approvals/:id/decision. */
-export interface DecisionInput {
-  approve: boolean;
-  actionHash: string;
-  alwaysAllow?: boolean;
-}
-
-/** Result of a decision. */
-export interface DecisionResult {
-  approved: boolean;
-  ruleId: string | null;
-  ruleError?: string;
-}
+export type {
+  Approval,
+  ApprovalAction,
+  ApprovalOrigin,
+  ApprovalStatus,
+  ApprovalsPage,
+  ApprovalsQuery,
+  DecisionInput,
+  DecisionResult,
+  DecisionScope,
+} from './approvalTypes';
 
 export type {
   ChannelIdentitiesPage,
@@ -231,6 +189,8 @@ export interface Api
   decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
   /** Always set by createApi; optional so partial Api fakes need no secrets client. */
   secrets?: SecretsApi;
+  /** Always set by createApi; without it the destination gate reads as off. */
+  gate?: GateApi;
 }
 
 /** Where to reach the backends and how to get the bearer token. */
@@ -371,6 +331,7 @@ export function createApi(config: ApiConfig): Api {
     ...roomsApi(config),
     ...routinesApi(config),
     secrets: secretsApi(config),
+    gate: gateApi(config),
   };
 }
 

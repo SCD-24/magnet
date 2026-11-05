@@ -30,6 +30,11 @@ describe('validateSpec', () => {
     expect(codeOf(() => validateSpec({ ...base, model: 'm' }))).toBe(Code.InvalidArgument);
     expect(codeOf(() => validateSpec({ ...base, extra: 1 }))).toBe(Code.InvalidArgument);
   });
+  it('has no key that could set a gate switch', () => {
+    for (const key of ['permissions', 'skip_all', 'skipAll', 'agent_override', 'agentOverride']) {
+      expect(codeOf(() => validateSpec({ ...base, [key]: true }))).toBe(Code.InvalidArgument);
+    }
+  });
   it('rejects a tool with no actions or version 0', () => {
     const tools = [{ tool_id: 't1', version: 0, actions: [] }];
     expect(codeOf(() => validateSpec({ ...base, tools }))).toBe(Code.InvalidArgument);

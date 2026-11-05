@@ -189,6 +189,46 @@ pub async fn insert_event(
     payload: &Value,
 ) -> Result<(), sqlx::Error> {
     let (event_id, user_id, agent_id, task_id) = ids;
+    let ids = (event_id, user_id, Some(agent_id), Some(task_id));
+    append_event(tx, ids, event_type, payload).await
+}
+
+/// Whether this task already holds a `event_type` event naming `host`.
+pub async fn task_has_host_event(
+    tx: &mut Tx,
+    task_id: &str,
+    event_type: &str,
+    host: &str,
+) -> Result<bool, sqlx::Error> {
+    let (found,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM event_log.event \
+         WHERE task_id = $1::text AND type = $2 AND payload->>'host' = $3)",
+    )
+    .bind(task_id)
+    .bind(event_type)
+    .bind(host)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(found)
+}
+
+/// Appends a system-trust event about the user or one of their agents, with no task.
+pub async fn insert_user_event(
+    tx: &mut Tx,
+    (event_id, user_id, agent_id): (&str, &str, Option<&str>),
+    event_type: &str,
+    payload: &Value,
+) -> Result<(), sqlx::Error> {
+    let ids = (event_id, user_id, agent_id, None);
+    append_event(tx, ids, event_type, payload).await
+}
+
+async fn append_event(
+    tx: &mut Tx,
+    (event_id, user_id, agent_id, task_id): (&str, &str, Option<&str>, Option<&str>),
+    event_type: &str,
+    payload: &Value,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
          user_id, source, trust) VALUES ($1::text, $2::text, $3::text, $4, $5, clock_timestamp(), \

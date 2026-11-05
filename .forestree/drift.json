@@ -76,7 +76,11 @@
     "c6e20e24",
     "f72b80e4",
     "2bed7b38:595515d6",
-    "02f4f6e6:544432c0"
+    "02f4f6e6:544432c0",
+    "a3e2022c",
+    "cb5b3c66:7678c0e0",
+    "bf7d4ee8",
+    "d78c7094"
   ],
   "dismissals": [],
   "decisions": [
@@ -904,6 +908,50 @@
         "at": "2026-11-04T18:36:20.099Z",
         "verified": false
       }
+    },
+    {
+      "id": "a3e2022c",
+      "title": "Egress Proxy calls Policy Guard over gRPC with no declared edge",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T02:31:37.275Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "cb5b3c66:7678c0e0",
+      "title": "Agent VM traffic now carries an agent identity line to the proxy",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T02:31:38.813Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "bf7d4ee8",
+      "title": "Agent Worker reads the gate mode from Policy Guard",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T02:31:40.326Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "d78c7094",
+      "title": "Platform API relays gate settings to Policy Guard under new /v1/gate routes",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-05T07:40:58.122Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1581,6 +1629,74 @@
           "from": "computer-runtime",
           "to": "operational-store",
           "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only"
+        }
+      }
+    },
+    {
+      "id": "a3e2022c",
+      "title": "Egress Proxy calls Policy Guard over gRPC with no declared edge",
+      "target": {
+        "type": "connection",
+        "from": "egress-proxy",
+        "to": "policy-engine"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "egress-proxy",
+          "to": "policy-engine",
+          "protocol": "gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)"
+        }
+      }
+    },
+    {
+      "id": "cb5b3c66:7678c0e0",
+      "title": "Agent VM traffic now carries an agent identity line to the proxy",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "egress-proxy"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "computer-runtime",
+          "to": "egress-proxy",
+          "protocol": "mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise"
+        }
+      }
+    },
+    {
+      "id": "bf7d4ee8",
+      "title": "Agent Worker reads the gate mode from Policy Guard",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "policy-engine"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "policy-engine",
+          "protocol": "gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)"
+        }
+      }
+    },
+    {
+      "id": "d78c7094",
+      "title": "Platform API relays gate settings to Policy Guard under new /v1/gate routes",
+      "target": {
+        "type": "connection",
+        "from": "platform-api",
+        "to": "policy-engine"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "platform-api",
+          "to": "policy-engine",
+          "protocol": "gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)"
         }
       }
     }

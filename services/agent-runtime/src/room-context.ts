@@ -1,5 +1,7 @@
 import { withUserContext } from '@magnet/db';
+import { originField, originFieldSchema } from '@magnet/runtime-contracts';
 import type { RunContext } from '@magnet/runtime-contracts';
+import { z } from 'zod';
 import type { RuntimeActivityDeps } from './activities.js';
 import type { RoomInfo } from './room-routing.js';
 import { attributeTurns, markUntrusted, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
@@ -21,12 +23,31 @@ export interface RosterRow {
   description?: string;
 }
 
-const SELECT_ROOM_REPLIES = `SELECT payload->>'agentId' AS agent_id, payload->>'text' AS text
+const SELECT_ROOM_REPLIES = `SELECT payload->>'agentId' AS agent_id, payload->>'text' AS text,
+    payload->'taint' AS taint, payload->'origin' AS origin
   FROM event_log.event WHERE type = 'agent.reply' AND payload->>'threadId' = $1
   ORDER BY id DESC LIMIT $2`;
 /** agent.reply rows read per transcript turn: more than one, as replies need not map 1:1. */
 const REPLIES_PER_TURN = 2;
 const ROOM_REPLIES_READ = ROOM_TRANSCRIPT_TURNS * REPLIES_PER_TURN;
+
+/** The labels of a reply row; a malformed value reads as none, as in the reply router. */
+const replyTaint = z.array(z.string()).catch([]);
+
+/** A reply row with the provenance it carries; untainted rows stay as they were. */
+function replyRow(r: {
+  agent_id: string;
+  text: string;
+  taint?: unknown;
+  origin?: unknown;
+}): AgentReplyRow {
+  const taint = r.taint === undefined || r.taint === null ? [] : replyTaint.parse(r.taint);
+  return {
+    ...{ agentId: r.agent_id, text: r.text },
+    ...(taint.length === 0 ? {} : { taint }),
+    ...originField(originFieldSchema.parse(r.origin ?? undefined)),
+  };
+}
 
 /** The room's recent agent.reply rows, newest first; empty (turns stay unattributed) on failure. */
 async function readRoomReplies(
@@ -36,13 +57,18 @@ async function readRoomReplies(
 ): Promise<AgentReplyRow[]> {
   try {
     return await withUserContext(deps.pool, userId, async (c) => {
-      const res = await c.query<{ agent_id: string | null; text: string | null }>(
-        SELECT_ROOM_REPLIES,
-        [roomId, ROOM_REPLIES_READ],
-      );
-      return res.rows.flatMap((r) =>
-        r.agent_id === null || r.text === null ? [] : [{ agentId: r.agent_id, text: r.text }],
-      );
+      const res = await c.query<{
+        agent_id: string | null;
+        text: string | null;
+        taint?: unknown;
+        origin?: unknown;
+      }>(SELECT_ROOM_REPLIES, [roomId, ROOM_REPLIES_READ]);
+      return res.rows.flatMap((r) => {
+        const { agent_id: agentId, text } = r;
+        return agentId === null || text === null
+          ? []
+          : [replyRow({ ...r, agent_id: agentId, text })];
+      });
     });
   } catch {
     return [];

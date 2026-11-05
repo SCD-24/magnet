@@ -1,3 +1,4 @@
+import { PreflightCards } from '../gate/PreflightCards';
 import { useMemo } from 'react';
 import type { Room } from '@magnet/api-contract';
 import type { RoomDetail } from '../roomsApi';
@@ -14,6 +15,7 @@ import { SecretRequests } from './SecretRequestCard';
 import { Thread } from './Thread';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
+import { historyProps } from './historyProps';
 import { useChat } from './useChat';
 import type { RailDrawer } from './useRailDrawer';
 import { useRoomMembership } from './useRoomMembership';
@@ -86,12 +88,12 @@ function RoomThread({
       turns={chat.state.turns}
       agents={agents}
       approvals={chat.approvals}
-      status={chat.history === 'idle' ? 'ready' : chat.history}
-      onRetry={chat.retryHistory}
+      {...historyProps(chat)}
       errorMessage="Could not load this room."
       onResend={room.archived_at === null ? chat.send : undefined}
       onRetryTurn={room.archived_at === null ? chat.retry : undefined}
       resendDisabled={chat.posting}
+      preflight={<PreflightCards state={chat.state} />}
       agentPending={placeholders(chat, agents)}
       onCancelTask={chat.cancelTask}
       onResumePause={active ? (c) => api.resumeRoomPause(room.id, c) : undefined}

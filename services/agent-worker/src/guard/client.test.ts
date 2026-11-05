@@ -43,6 +43,10 @@ async function clientFor(fail = false) {
           if (fail) throw new ConnectError('boom', Code.Unavailable);
           return create(ActionOutcomeSchema, { outcome: Outcome.ALLOW, stage: 'rules' });
         },
+        getGateMode: () => {
+          if (fail) throw new ConnectError('boom', Code.Unavailable);
+          return { gateMode: 'shadow' };
+        },
       }),
   });
   const transport = createGrpcTransport({ baseUrl: `http://127.0.0.1:${server.port}` });
@@ -62,6 +66,11 @@ const input: ProposeInput = {
   justification: 'because',
 };
 
+const unusedGuard: GuardClient = {
+  proposeAction: () => Promise.reject(new Error('unused')),
+  getGateMode: () => Promise.reject(new Error('unused')),
+};
+
 describe('createAgentGuardClients', () => {
   const A = '01HZ0000000000000000000000';
   const B = '01HZ0000000000000000000001';
@@ -76,7 +85,7 @@ describe('createAgentGuardClients', () => {
     const made: string[] = [];
     const create = (o: { tls?: { cert: string | Buffer } }): GuardClient => {
       made.push(String(o.tls?.cert));
-      return { proposeAction: () => Promise.reject(new Error('unused')) };
+      return unusedGuard;
     };
     const f = createAgentGuardClients({ url: 'https://g', ca: 'ca', dir, maxCached: max, create });
     return { f, made, dir };
@@ -123,7 +132,20 @@ describe('createGuardClient', () => {
     expect(seen?.credentialHandle).toBe('cred');
     expect(seen?.taint).toEqual(['web']);
     expect(seen?.justification).toBe('because');
+    expect(seen?.originJson).toBeUndefined();
     expect(seen?.arguments).toEqual(canonicalize(input.arguments));
+  });
+
+  it('reads the gate mode, and a Guard error rejects', async () => {
+    expect(await (await clientFor()).getGateMode()).toBe('shadow');
+    await server?.close();
+    await expect((await clientFor(true)).getGateMode()).rejects.toThrow(/boom/);
+  });
+
+  it('sends the origin as optional JSON text, absent when none', async () => {
+    const client = await clientFor();
+    await client.proposeAction({ ...input, originJson: '[]' });
+    expect(seen?.originJson).toBe('[]');
   });
 
   it('sends unattended only when set', async () => {

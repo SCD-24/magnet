@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { OriginEntry } from './provenance.js';
 
 /** Payload of task.created. */
 export interface TaskCreatedPayload {
@@ -155,6 +156,8 @@ export interface AgentReplyPayload {
   text: string;
   /** Guard taint labels of the replying round (e.g. ["web"]); absent on old events = []. */
   taint?: string[];
+  /** Where the replying round read its content; display only, absent on old events. */
+  origin?: OriginEntry[];
   /**
    * Set on a message a task posted to a room on its way: it is shown and routed in the room, but
    * it is not the task's answer and does not end the task. Absent on a task's own reply.

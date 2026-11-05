@@ -84,7 +84,7 @@ stop_supervised() {
 # wait and stop_supervised can kill them; a foreground child would delay the trap and be orphaned.
 run_chromium() {
   chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage --hide-crash-restore-bubble \
-    --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 about:blank &
+    --disable-background-networking --disable-component-update --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 about:blank &
   supervised=$!
   status=0
   wait "$supervised" || status=$?

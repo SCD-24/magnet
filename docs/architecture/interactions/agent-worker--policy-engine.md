@@ -2,7 +2,7 @@
 # Interaction: Agent Instances & Ephemeral Workers → Policy Guard
 
 - **Participants:** `agent-worker` → `policy-engine`
-- **Transport:** `gRPC / protobuf (action request; TS→Rust trust boundary)`
+- **Transport:** `gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)`
 <!-- generated:end edge:agent-worker→policy-engine -->
 
 ## Contract

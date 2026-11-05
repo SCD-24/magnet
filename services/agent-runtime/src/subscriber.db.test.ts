@@ -47,6 +47,15 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
       return r.rowCount ?? 0;
     });
 
+  const runIdsOfTasks = (): Promise<(string | null)[]> =>
+    withUserContext(runtime, userId, async (c) => {
+      const r = await c.query<{ run_id: string | null }>(
+        'SELECT run_id FROM runtime.task WHERE source_event_id = $1',
+        [eventId],
+      );
+      return r.rows.map((row) => row.run_id);
+    });
+
   const countCreated = (): Promise<number> =>
     withUserContext(runtime, userId, async (c) => {
       // runtime_service may read every tenant's events, so scope to this tenant explicitly.
@@ -79,6 +88,9 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
       });
       await sub.drain();
       expect(await countTasks()).toBe(1);
+      // The stored run is the user message's event id: event_log.event.id and runtime.task.run_id
+      // are both public.ulid, so the insert would fail if an event id could not be a run id.
+      expect(await runIdsOfTasks()).toEqual([eventId]);
       expect(await countCreated()).toBe(1);
       await resetCursor();
       await sub.drain();

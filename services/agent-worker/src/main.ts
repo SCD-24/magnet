@@ -11,6 +11,7 @@ import { createComputerClient } from './computer/client.js';
 import type { ComputerClient } from './computer/client.js';
 import { createAgentGuardClients, createSpireAgentGuardClients } from './guard/client.js';
 import type { GuardClient } from './guard/client.js';
+import { logGateModeUnread } from './guard/gate-mode.js';
 import { createSpireSvidSource, spireAdminTransport } from './guard/spire-svids.js';
 import { sharedFilesResultStore } from './activities/checkpoint.js';
 import type { ResultStore } from './activities/checkpoint.js';
@@ -228,6 +229,7 @@ export async function start(
     );
     return health;
   }
+  logGateModeUnread(logger, config.GUARD_URL !== undefined);
   return withWorker(health, config, config.DATABASE_URL, config.MODEL_GATEWAY_URL, onFatal);
 }
 

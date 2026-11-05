@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/policy_guard.proto.
  */
 export const file_guard_v1_policy_guard: GenFile = /*@__PURE__*/
-  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIpUCCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkSEgoKdW5hdHRlbmRlZBgMIAEoCCI3CgtBY3Rpb25CYXRjaBIoCgdhY3Rpb25zGAEgAygLMhcuZ3VhcmQudjEuQWN0aW9uUmVxdWVzdCI9ChJBY3Rpb25CYXRjaE91dGNvbWUSJwoHcmVzdWx0cxgBIAMoCzIWLmd1YXJkLnYxLkFjdGlvblJlc3VsdCKAAQoMQWN0aW9uUmVzdWx0EhIKCnJlcXVlc3RfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoCzIXLmd1YXJkLnYxLkFjdGlvbk91dGNvbWVIABImCgVlcnJvchgDIAEoCzIVLmd1YXJkLnYxLkFjdGlvbkVycm9ySABCCAoGcmVzdWx0IiwKC0FjdGlvbkVycm9yEgwKBGNvZGUYASABKAUSDwoHbWVzc2FnZRgCIAEoCSK3AQoNQWN0aW9uT3V0Y29tZRITCgtkZWNpc2lvbl9pZBgBIAEoCRIiCgdvdXRjb21lGAIgASgOMhEuZ3VhcmQudjEuT3V0Y29tZRINCgVzdGFnZRgDIAEoCRIOCgZyZWFzb24YBCABKAkSEwoLYXBwcm92YWxfaWQYBSABKAkSDgoGcmVzdWx0GAYgASgMEhcKD2V4ZWN1dGlvbl90b2tlbhgHIAEoCRIQCghyZXBsYXllZBgIIAEoCCJrChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkiwQEKHERlY2lkZUNoYW5uZWxBcHByb3ZhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIUCgxjaGFubmVsX2tpbmQYAiABKAkSFQoNYXBwcm92YWxfY29kZRgDIAEoCRIPCgdhcHByb3ZlGAQgASgIEhgKC2FwcHJvdmFsX2lkGAUgASgJSACIAQESGAoLYWN0aW9uX2hhc2gYBiABKAlIAYgBAUIOCgxfYXBwcm92YWxfaWRCDgoMX2FjdGlvbl9oYXNoIj8KFkRlY2lkZUFwcHJvdmFsUmVzcG9uc2USEwoLYXBwcm92YWxfaWQYASABKAkSEAoIYXBwcm92ZWQYAiABKAgiTAocQ29udmVydEFwcHJvdmFsVG9SdWxlUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YAiABKAkiMAodQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USDwoHcnVsZV9pZBgBIAEoCSJ9ChlMaXN0QWdlbnRBcHByb3ZhbHNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg4KBnN0YXR1cxgCIAEoCRISCgpwYWdlX3Rva2VuGAMgASgJEhEKCXBhZ2Vfc2l6ZRgEIAEoBRIXCg91c2VyX29pZGNfdG9rZW4YBSABKAki3wIKDUFnZW50QXBwcm92YWwSCgoCaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIQCgh0b29sX3JlZhgEIAEoCRITCgtkZXN0aW5hdGlvbhgFIAEoCRIWCg5hcmd1bWVudHNfanNvbhgGIAEoCRISCgpyaXNrX2NsYXNzGAcgASgJEhMKC2FjdGlvbl9oYXNoGAggASgJEg4KBnN0YXR1cxgJIAEoCRIuCgpleHBpcmVzX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIzCgpkZWNpZGVkX2F0GAsgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAiAEBEhMKC2NvbnZlcnRpYmxlGAwgASgIEh4KFm5vdF9jb252ZXJ0aWJsZV9yZWFzb24YDSABKAlCDQoLX2RlY2lkZWRfYXQiYQoaTGlzdEFnZW50QXBwcm92YWxzUmVzcG9uc2USKgoJYXBwcm92YWxzGAEgAygLMhcuZ3VhcmQudjEuQWdlbnRBcHByb3ZhbBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiRQoYSXNzdWVDb250cm9sVG9rZW5SZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJiChlJc3N1ZUNvbnRyb2xUb2tlblJlc3BvbnNlEhUKDWNvbnRyb2xfdG9rZW4YASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAq6gEKCkFjdGlvbktpbmQSGwoXQUNUSU9OX0tJTkRfVU5TUEVDSUZJRUQQABIZChVBQ1RJT05fS0lORF9UT09MX0NBTEwQARIYChRBQ1RJT05fS0lORF9ERUxFR0FURRACEhcKE0FDVElPTl9LSU5EX01FU1NBR0UQAxIeChpBQ1RJT05fS0lORF9SRVFVRVNUX1JFVklFVxAEEhcKE0FDVElPTl9LSU5EX0hBTkRPRkYQBRIZChVBQ1RJT05fS0lORF9CUk9BRENBU1QQBhIdChlBQ1RJT05fS0lORF9BR0VOVF9SRVFVRVNUEAcqgAEKB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhEKDU9VVENPTUVfQUxMT1cQARIPCgtPVVRDT01FX0FTSxACEhEKDU9VVENPTUVfQkxPQ0sQAxIQCgxPVVRDT01FX0RFTlkQBBITCg9PVVRDT01FX0VYUElSRUQQBTL4BAoLUG9saWN5R3VhcmQSQQoNUHJvcG9zZUFjdGlvbhIXLmd1YXJkLnYxLkFjdGlvblJlcXVlc3QaFy5ndWFyZC52MS5BY3Rpb25PdXRjb21lEkUKDlByb3Bvc2VBY3Rpb25zEhUuZ3VhcmQudjEuQWN0aW9uQmF0Y2gaHC5ndWFyZC52MS5BY3Rpb25CYXRjaE91dGNvbWUSUwoORGVjaWRlQXBwcm92YWwSHy5ndWFyZC52MS5EZWNpZGVBcHByb3ZhbFJlcXVlc3QaIC5ndWFyZC52MS5EZWNpZGVBcHByb3ZhbFJlc3BvbnNlEmEKFURlY2lkZUNoYW5uZWxBcHByb3ZhbBImLmd1YXJkLnYxLkRlY2lkZUNoYW5uZWxBcHByb3ZhbFJlcXVlc3QaIC5ndWFyZC52MS5EZWNpZGVBcHByb3ZhbFJlc3BvbnNlEmgKFUNvbnZlcnRBcHByb3ZhbFRvUnVsZRImLmd1YXJkLnYxLkNvbnZlcnRBcHByb3ZhbFRvUnVsZVJlcXVlc3QaJy5ndWFyZC52MS5Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXNwb25zZRJfChJMaXN0QWdlbnRBcHByb3ZhbHMSIy5ndWFyZC52MS5MaXN0QWdlbnRBcHByb3ZhbHNSZXF1ZXN0GiQuZ3VhcmQudjEuTGlzdEFnZW50QXBwcm92YWxzUmVzcG9uc2USXAoRSXNzdWVDb250cm9sVG9rZW4SIi5ndWFyZC52MS5Jc3N1ZUNvbnRyb2xUb2tlblJlcXVlc3QaIy5ndWFyZC52MS5Jc3N1ZUNvbnRyb2xUb2tlblJlc3BvbnNlYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIr8CCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkSEgoKdW5hdHRlbmRlZBgMIAEoCBIYCgtvcmlnaW5fanNvbhgNIAEoCUgAiAEBQg4KDF9vcmlnaW5fanNvbiI3CgtBY3Rpb25CYXRjaBIoCgdhY3Rpb25zGAEgAygLMhcuZ3VhcmQudjEuQWN0aW9uUmVxdWVzdCI9ChJBY3Rpb25CYXRjaE91dGNvbWUSJwoHcmVzdWx0cxgBIAMoCzIWLmd1YXJkLnYxLkFjdGlvblJlc3VsdCKAAQoMQWN0aW9uUmVzdWx0EhIKCnJlcXVlc3RfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoCzIXLmd1YXJkLnYxLkFjdGlvbk91dGNvbWVIABImCgVlcnJvchgDIAEoCzIVLmd1YXJkLnYxLkFjdGlvbkVycm9ySABCCAoGcmVzdWx0IiwKC0FjdGlvbkVycm9yEgwKBGNvZGUYASABKAUSDwoHbWVzc2FnZRgCIAEoCSK3AQoNQWN0aW9uT3V0Y29tZRITCgtkZWNpc2lvbl9pZBgBIAEoCRIiCgdvdXRjb21lGAIgASgOMhEuZ3VhcmQudjEuT3V0Y29tZRINCgVzdGFnZRgDIAEoCRIOCgZyZWFzb24YBCABKAkSEwoLYXBwcm92YWxfaWQYBSABKAkSDgoGcmVzdWx0GAYgASgMEhcKD2V4ZWN1dGlvbl90b2tlbhgHIAEoCRIQCghyZXBsYXllZBgIIAEoCCKTAQoVRGVjaWRlQXBwcm92YWxSZXF1ZXN0EhMKC2FwcHJvdmFsX2lkGAEgASgJEg8KB2FwcHJvdmUYAiABKAgSEwoLYWN0aW9uX2hhc2gYAyABKAkSFwoPdXNlcl9vaWRjX3Rva2VuGAQgASgJEiYKBXNjb3BlGAUgASgOMhcuZ3VhcmQudjEuQXBwcm92YWxTY29wZSLBAQocRGVjaWRlQ2hhbm5lbEFwcHJvdmFsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhQKDGNoYW5uZWxfa2luZBgCIAEoCRIVCg1hcHByb3ZhbF9jb2RlGAMgASgJEg8KB2FwcHJvdmUYBCABKAgSGAoLYXBwcm92YWxfaWQYBSABKAlIAIgBARIYCgthY3Rpb25faGFzaBgGIAEoCUgBiAEBQg4KDF9hcHByb3ZhbF9pZEIOCgxfYWN0aW9uX2hhc2giPwoWRGVjaWRlQXBwcm92YWxSZXNwb25zZRITCgthcHByb3ZhbF9pZBgBIAEoCRIQCghhcHByb3ZlZBgCIAEoCCJMChxDb252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0EhMKC2FwcHJvdmFsX2lkGAEgASgJEhcKD3VzZXJfb2lkY190b2tlbhgCIAEoCSIwCh1Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXNwb25zZRIPCgdydWxlX2lkGAEgASgJIn0KGUxpc3RBZ2VudEFwcHJvdmFsc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDgoGc3RhdHVzGAIgASgJEhIKCnBhZ2VfdG9rZW4YAyABKAkSEQoJcGFnZV9zaXplGAQgASgFEhcKD3VzZXJfb2lkY190b2tlbhgFIAEoCSKjAwoNQWdlbnRBcHByb3ZhbBIKCgJpZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEhAKCHRvb2xfcmVmGAQgASgJEhMKC2Rlc3RpbmF0aW9uGAUgASgJEhYKDmFyZ3VtZW50c19qc29uGAYgASgJEhIKCnJpc2tfY2xhc3MYByABKAkSEwoLYWN0aW9uX2hhc2gYCCABKAkSDgoGc3RhdHVzGAkgASgJEi4KCmV4cGlyZXNfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjMKCmRlY2lkZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQESEwoLY29udmVydGlibGUYDCABKAgSHgoWbm90X2NvbnZlcnRpYmxlX3JlYXNvbhgNIAEoCRIYCgtvcmlnaW5fanNvbhgOIAEoCUgBiAEBEhgKEGRlc3RpbmF0aW9uX2dhdGUYDyABKAhCDQoLX2RlY2lkZWRfYXRCDgoMX29yaWdpbl9qc29uImEKGkxpc3RBZ2VudEFwcHJvdmFsc1Jlc3BvbnNlEioKCWFwcHJvdmFscxgBIAMoCzIXLmd1YXJkLnYxLkFnZW50QXBwcm92YWwSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIkUKGElzc3VlQ29udHJvbFRva2VuUmVxdWVzdBIXCg91c2VyX29pZGNfdG9rZW4YASABKAkSEAoIYWdlbnRfaWQYAiABKAkiYgoZSXNzdWVDb250cm9sVG9rZW5SZXNwb25zZRIVCg1jb250cm9sX3Rva2VuGAEgASgJEi4KCmV4cGlyZXNfYXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkUKEkNoZWNrRWdyZXNzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGhvc3QYAyABKAkibgoTQ2hlY2tFZ3Jlc3NSZXNwb25zZRIqCghkZWNpc2lvbhgBIAEoDjIYLmd1YXJkLnYxLkVncmVzc0RlY2lzaW9uEisKBnJlYXNvbhgCIAEoDjIbLmd1YXJkLnYxLkVncmVzc0FsbG93UmVhc29uIk0KGlJhaXNlRWdyZXNzQXBwcm92YWxSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEaG9zdBgDIAEoCSJiChtSYWlzZUVncmVzc0FwcHJvdmFsUmVzcG9uc2USLgoGcmVzdWx0GAEgASgOMh4uZ3VhcmQudjEuRWdyZXNzQXBwcm92YWxSZXN1bHQSEwoLYXBwcm92YWxfaWQYAiABKAkiVQoXU2V0QWdlbnRPdmVycmlkZVJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2VuYWJsZWQYAyABKAgiKwoYU2V0QWdlbnRPdmVycmlkZVJlc3BvbnNlEg8KB2VuYWJsZWQYASABKAgiPQoRU2V0U2tpcEFsbFJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEg8KB2VuYWJsZWQYAiABKAgiJQoSU2V0U2tpcEFsbFJlc3BvbnNlEg8KB2VuYWJsZWQYASABKAgiMQoWR2V0R2F0ZVN3aXRjaGVzUmVxdWVzdBIXCg91c2VyX29pZGNfdG9rZW4YASABKAkiWgoXR2V0R2F0ZVN3aXRjaGVzUmVzcG9uc2USEAoIc2tpcF9hbGwYASABKAgSGgoSb3ZlcnJpZGVfYWdlbnRfaWRzGAIgAygJEhEKCWdhdGVfbW9kZRgDIAEoCSIUChJHZXRHYXRlTW9kZVJlcXVlc3QiKAoTR2V0R2F0ZU1vZGVSZXNwb25zZRIRCglnYXRlX21vZGUYASABKAkiTgoQRGVzdGluYXRpb25BbGxvdxIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIMCgRob3N0GAMgASgJEg4KBnNvdXJjZRgEIAEoCSJNChFEZXN0aW5hdGlvbkJ1bmRsZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWhvc3RzGAMgAygJEg8KB2FsbG93ZWQYBCABKAgiNgobTGlzdERlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCSJLChxMaXN0RGVzdGluYXRpb25BbGxvd1Jlc3BvbnNlEisKB2VudHJpZXMYASADKAsyGi5ndWFyZC52MS5EZXN0aW5hdGlvbkFsbG93IlUKGkFkZERlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIMCgRob3N0GAMgASgJIkQKHVJlbW92ZURlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIKCgJpZBgCIAEoCSIgCh5SZW1vdmVEZXN0aW5hdGlvbkFsbG93UmVzcG9uc2UiOAodTGlzdERlc3RpbmF0aW9uQnVuZGxlc1JlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJIk4KHkxpc3REZXN0aW5hdGlvbkJ1bmRsZXNSZXNwb25zZRIsCgdidW5kbGVzGAEgAygLMhsuZ3VhcmQudjEuRGVzdGluYXRpb25CdW5kbGUiUwobQWRkRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWhvc3RzGAMgAygJImAKHEVkaXREZXN0aW5hdGlvbkJ1bmRsZVJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFaG9zdHMYBCADKAkiRQoeUmVtb3ZlRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIKCgJpZBgCIAEoCSIhCh9SZW1vdmVEZXN0aW5hdGlvbkJ1bmRsZVJlc3BvbnNlIloKIlNldERlc3RpbmF0aW9uQnVuZGxlQWxsb3dlZFJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEgoKAmlkGAIgASgJEg8KB2FsbG93ZWQYAyABKAgiVgobR3JhbnRSdW5EZXN0aW5hdGlvbnNSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg0KBWhvc3RzGAMgAygJIk8KHEdyYW50UnVuRGVzdGluYXRpb25zUmVzcG9uc2USEAoIYWdlbnRfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEg0KBWhvc3RzGAMgAygJKuoBCgpBY3Rpb25LaW5kEhsKF0FDVElPTl9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVQUNUSU9OX0tJTkRfVE9PTF9DQUxMEAESGAoUQUNUSU9OX0tJTkRfREVMRUdBVEUQAhIXChNBQ1RJT05fS0lORF9NRVNTQUdFEAMSHgoaQUNUSU9OX0tJTkRfUkVRVUVTVF9SRVZJRVcQBBIXChNBQ1RJT05fS0lORF9IQU5ET0ZGEAUSGQoVQUNUSU9OX0tJTkRfQlJPQURDQVNUEAYSHQoZQUNUSU9OX0tJTkRfQUdFTlRfUkVRVUVTVBAHKoABCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIRCg1PVVRDT01FX0FMTE9XEAESDwoLT1VUQ09NRV9BU0sQAhIRCg1PVVRDT01FX0JMT0NLEAMSEAoMT1VUQ09NRV9ERU5ZEAQSEwoPT1VUQ09NRV9FWFBJUkVEEAUqYAoNQXBwcm92YWxTY29wZRIeChpBUFBST1ZBTF9TQ09QRV9VTlNQRUNJRklFRBAAEhcKE0FQUFJPVkFMX1NDT1BFX09OQ0UQARIWChJBUFBST1ZBTF9TQ09QRV9SVU4QAipzCg5FZ3Jlc3NEZWNpc2lvbhIfChtFR1JFU1NfREVDSVNJT05fVU5TUEVDSUZJRUQQABIZChVFR1JFU1NfREVDSVNJT05fQUxMT1cQARIlCiFFR1JFU1NfREVDSVNJT05fQVBQUk9WQUxfUkVRVUlSRUQQAiqoAQoRRWdyZXNzQWxsb3dSZWFzb24SIwofRUdSRVNTX0FMTE9XX1JFQVNPTl9VTlNQRUNJRklFRBAAEiQKIEVHUkVTU19BTExPV19SRUFTT05fVVNFUl9DT05UUk9MEAESIAocRUdSRVNTX0FMTE9XX1JFQVNPTl9TS0lQX0FMTBACEiYKIkVHUkVTU19BTExPV19SRUFTT05fQUdFTlRfT1ZFUlJJREUQAyrIAgoURWdyZXNzQXBwcm92YWxSZXN1bHQSJgoiRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9VTlNQRUNJRklFRBAAEiEKHUVHUkVTU19BUFBST1ZBTF9SRVNVTFRfUkFJU0VEEAESKgomRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9BTFJFQURZX1BFTkRJTkcQAhIhCh1FR1JFU1NfQVBQUk9WQUxfUkVTVUxUX05PX1JVThADEiIKHkVHUkVTU19BUFBST1ZBTF9SRVNVTFRfQUxMT1dFRBAEEigKJEVHUkVTU19BUFBST1ZBTF9SRVNVTFRfTk9UX0VORk9SQ0lORxAFEiEKHUVHUkVTU19BUFBST1ZBTF9SRVNVTFRfREVOSUVEEAYSJQohRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9VTkFUVEVOREVEEAcyhRAKC1BvbGljeUd1YXJkEkEKDVByb3Bvc2VBY3Rpb24SFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0GhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZRJFCg5Qcm9wb3NlQWN0aW9ucxIVLmd1YXJkLnYxLkFjdGlvbkJhdGNoGhwuZ3VhcmQudjEuQWN0aW9uQmF0Y2hPdXRjb21lElMKDkRlY2lkZUFwcHJvdmFsEh8uZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJhChVEZWNpZGVDaGFubmVsQXBwcm92YWwSJi5ndWFyZC52MS5EZWNpZGVDaGFubmVsQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJoChVDb252ZXJ0QXBwcm92YWxUb1J1bGUSJi5ndWFyZC52MS5Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0GicuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USXwoSTGlzdEFnZW50QXBwcm92YWxzEiMuZ3VhcmQudjEuTGlzdEFnZW50QXBwcm92YWxzUmVxdWVzdBokLmd1YXJkLnYxLkxpc3RBZ2VudEFwcHJvdmFsc1Jlc3BvbnNlElwKEUlzc3VlQ29udHJvbFRva2VuEiIuZ3VhcmQudjEuSXNzdWVDb250cm9sVG9rZW5SZXF1ZXN0GiMuZ3VhcmQudjEuSXNzdWVDb250cm9sVG9rZW5SZXNwb25zZRJKCgtDaGVja0VncmVzcxIcLmd1YXJkLnYxLkNoZWNrRWdyZXNzUmVxdWVzdBodLmd1YXJkLnYxLkNoZWNrRWdyZXNzUmVzcG9uc2USYgoTUmFpc2VFZ3Jlc3NBcHByb3ZhbBIkLmd1YXJkLnYxLlJhaXNlRWdyZXNzQXBwcm92YWxSZXF1ZXN0GiUuZ3VhcmQudjEuUmFpc2VFZ3Jlc3NBcHByb3ZhbFJlc3BvbnNlElkKEFNldEFnZW50T3ZlcnJpZGUSIS5ndWFyZC52MS5TZXRBZ2VudE92ZXJyaWRlUmVxdWVzdBoiLmd1YXJkLnYxLlNldEFnZW50T3ZlcnJpZGVSZXNwb25zZRJHCgpTZXRTa2lwQWxsEhsuZ3VhcmQudjEuU2V0U2tpcEFsbFJlcXVlc3QaHC5ndWFyZC52MS5TZXRTa2lwQWxsUmVzcG9uc2USVgoPR2V0R2F0ZVN3aXRjaGVzEiAuZ3VhcmQudjEuR2V0R2F0ZVN3aXRjaGVzUmVxdWVzdBohLmd1YXJkLnYxLkdldEdhdGVTd2l0Y2hlc1Jlc3BvbnNlEkoKC0dldEdhdGVNb2RlEhwuZ3VhcmQudjEuR2V0R2F0ZU1vZGVSZXF1ZXN0Gh0uZ3VhcmQudjEuR2V0R2F0ZU1vZGVSZXNwb25zZRJlChRMaXN0RGVzdGluYXRpb25BbGxvdxIlLmd1YXJkLnYxLkxpc3REZXN0aW5hdGlvbkFsbG93UmVxdWVzdBomLmd1YXJkLnYxLkxpc3REZXN0aW5hdGlvbkFsbG93UmVzcG9uc2USVwoTQWRkRGVzdGluYXRpb25BbGxvdxIkLmd1YXJkLnYxLkFkZERlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0GhouZ3VhcmQudjEuRGVzdGluYXRpb25BbGxvdxJrChZSZW1vdmVEZXN0aW5hdGlvbkFsbG93EicuZ3VhcmQudjEuUmVtb3ZlRGVzdGluYXRpb25BbGxvd1JlcXVlc3QaKC5ndWFyZC52MS5SZW1vdmVEZXN0aW5hdGlvbkFsbG93UmVzcG9uc2USawoWTGlzdERlc3RpbmF0aW9uQnVuZGxlcxInLmd1YXJkLnYxLkxpc3REZXN0aW5hdGlvbkJ1bmRsZXNSZXF1ZXN0GiguZ3VhcmQudjEuTGlzdERlc3RpbmF0aW9uQnVuZGxlc1Jlc3BvbnNlEloKFEFkZERlc3RpbmF0aW9uQnVuZGxlEiUuZ3VhcmQudjEuQWRkRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0GhsuZ3VhcmQudjEuRGVzdGluYXRpb25CdW5kbGUSXAoVRWRpdERlc3RpbmF0aW9uQnVuZGxlEiYuZ3VhcmQudjEuRWRpdERlc3RpbmF0aW9uQnVuZGxlUmVxdWVzdBobLmd1YXJkLnYxLkRlc3RpbmF0aW9uQnVuZGxlEm4KF1JlbW92ZURlc3RpbmF0aW9uQnVuZGxlEiguZ3VhcmQudjEuUmVtb3ZlRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0GikuZ3VhcmQudjEuUmVtb3ZlRGVzdGluYXRpb25CdW5kbGVSZXNwb25zZRJoChtTZXREZXN0aW5hdGlvbkJ1bmRsZUFsbG93ZWQSLC5ndWFyZC52MS5TZXREZXN0aW5hdGlvbkJ1bmRsZUFsbG93ZWRSZXF1ZXN0GhsuZ3VhcmQudjEuRGVzdGluYXRpb25CdW5kbGUSZQoUR3JhbnRSdW5EZXN0aW5hdGlvbnMSJS5ndWFyZC52MS5HcmFudFJ1bkRlc3RpbmF0aW9uc1JlcXVlc3QaJi5ndWFyZC52MS5HcmFudFJ1bkRlc3RpbmF0aW9uc1Jlc3BvbnNlYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * ActionRequest is an agent-proposed action.
@@ -97,6 +97,16 @@ export type ActionRequest = Message<"guard.v1.ActionRequest"> & {
    * @generated from field: bool unattended = 12;
    */
   unattended: boolean;
+
+  /**
+   * UNTRUSTED (worker-supplied), display only: JSON array of {host, firstSeen, via} naming where
+   * the content behind the proposal came from. Kept out of the action hash; no decision reads it.
+   * Absent means the proposer recorded none (the approval reads as unknown); "[]" means a proposal
+   * with no origin. Capped and normalised by the Guard; a malformed value is stored as absent.
+   *
+   * @generated from field: optional string origin_json = 13;
+   */
+  originJson?: string | undefined;
 };
 
 /**
@@ -302,6 +312,13 @@ export type DecideApprovalRequest = Message<"guard.v1.DecideApprovalRequest"> & 
    * @generated from field: string user_oidc_token = 4;
    */
   userOidcToken: string;
+
+  /**
+   * Ignored on a denial. Unset means once.
+   *
+   * @generated from field: guard.v1.ApprovalScope scope = 5;
+   */
+  scope: ApprovalScope;
 };
 
 /**
@@ -557,6 +574,23 @@ export type AgentApproval = Message<"guard.v1.AgentApproval"> & {
    * @generated from field: string not_convertible_reason = 13;
    */
   notConvertibleReason: string;
+
+  /**
+   * UNTRUSTED display data: JSON array of {host, firstSeen, via} the proposal was based on.
+   * Absent means unknown (no record: older approvals, proxy-raised cards, runtime hand-offs);
+   * "[]" means the proposal had no origin. Never read by any decision.
+   *
+   * @generated from field: optional string origin_json = 14;
+   */
+  originJson?: string | undefined;
+
+  /**
+   * True when the destination gate asked for this approval, or the egress proxy raised it. Display
+   * only: never read by any decision. False for every other approval and for rows from before.
+   *
+   * @generated from field: bool destination_gate = 15;
+   */
+  destinationGate: boolean;
 };
 
 /**
@@ -647,6 +681,786 @@ export type IssueControlTokenResponse = Message<"guard.v1.IssueControlTokenRespo
  */
 export const IssueControlTokenResponseSchema: GenMessage<IssueControlTokenResponse> = /*@__PURE__*/
   messageDesc(file_guard_v1_policy_guard, 15);
+
+/**
+ * CheckEgressRequest names who is reaching which host.
+ *
+ * @generated from message guard.v1.CheckEgressRequest
+ */
+export type CheckEgressRequest = Message<"guard.v1.CheckEgressRequest"> & {
+  /**
+   * ULID of the user.
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * ULID of the agent; must be owned by the user.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * Destination host; lowercased and stripped of one trailing dot before matching.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+};
+
+/**
+ * Describes the message guard.v1.CheckEgressRequest.
+ * Use `create(CheckEgressRequestSchema)` to create a new message.
+ */
+export const CheckEgressRequestSchema: GenMessage<CheckEgressRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 16);
+
+/**
+ * CheckEgressResponse carries the decision.
+ *
+ * @generated from message guard.v1.CheckEgressResponse
+ */
+export type CheckEgressResponse = Message<"guard.v1.CheckEgressResponse"> & {
+  /**
+   * @generated from field: guard.v1.EgressDecision decision = 1;
+   */
+  decision: EgressDecision;
+
+  /**
+   * Set with ALLOW; unspecified for a normal allow and for APPROVAL_REQUIRED.
+   *
+   * @generated from field: guard.v1.EgressAllowReason reason = 2;
+   */
+  reason: EgressAllowReason;
+};
+
+/**
+ * Describes the message guard.v1.CheckEgressResponse.
+ * Use `create(CheckEgressResponseSchema)` to create a new message.
+ */
+export const CheckEgressResponseSchema: GenMessage<CheckEgressResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 17);
+
+/**
+ * RaiseEgressApprovalRequest names who was refused which host.
+ *
+ * @generated from message guard.v1.RaiseEgressApprovalRequest
+ */
+export type RaiseEgressApprovalRequest = Message<"guard.v1.RaiseEgressApprovalRequest"> & {
+  /**
+   * ULID of the user.
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * ULID of the agent; must be owned by the user.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * Refused host; lowercased and stripped of one trailing dot before use.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+};
+
+/**
+ * Describes the message guard.v1.RaiseEgressApprovalRequest.
+ * Use `create(RaiseEgressApprovalRequestSchema)` to create a new message.
+ */
+export const RaiseEgressApprovalRequestSchema: GenMessage<RaiseEgressApprovalRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 18);
+
+/**
+ * RaiseEgressApprovalResponse carries the result.
+ *
+ * @generated from message guard.v1.RaiseEgressApprovalResponse
+ */
+export type RaiseEgressApprovalResponse = Message<"guard.v1.RaiseEgressApprovalResponse"> & {
+  /**
+   * @generated from field: guard.v1.EgressApprovalResult result = 1;
+   */
+  result: EgressApprovalResult;
+
+  /**
+   * The raised or pending approval; empty when there is no card.
+   *
+   * @generated from field: string approval_id = 2;
+   */
+  approvalId: string;
+};
+
+/**
+ * Describes the message guard.v1.RaiseEgressApprovalResponse.
+ * Use `create(RaiseEgressApprovalResponseSchema)` to create a new message.
+ */
+export const RaiseEgressApprovalResponseSchema: GenMessage<RaiseEgressApprovalResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 19);
+
+/**
+ * SetAgentOverrideRequest turns one agent's switch on or off.
+ *
+ * @generated from message guard.v1.SetAgentOverrideRequest
+ */
+export type SetAgentOverrideRequest = Message<"guard.v1.SetAgentOverrideRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * ULID of the agent; must be owned by the user.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * True to turn the switch on.
+   *
+   * @generated from field: bool enabled = 3;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message guard.v1.SetAgentOverrideRequest.
+ * Use `create(SetAgentOverrideRequestSchema)` to create a new message.
+ */
+export const SetAgentOverrideRequestSchema: GenMessage<SetAgentOverrideRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 20);
+
+/**
+ * SetAgentOverrideResponse carries the switch as stored.
+ *
+ * @generated from message guard.v1.SetAgentOverrideResponse
+ */
+export type SetAgentOverrideResponse = Message<"guard.v1.SetAgentOverrideResponse"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message guard.v1.SetAgentOverrideResponse.
+ * Use `create(SetAgentOverrideResponseSchema)` to create a new message.
+ */
+export const SetAgentOverrideResponseSchema: GenMessage<SetAgentOverrideResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 21);
+
+/**
+ * SetSkipAllRequest turns the user's skip-all switch on or off.
+ *
+ * @generated from message guard.v1.SetSkipAllRequest
+ */
+export type SetSkipAllRequest = Message<"guard.v1.SetSkipAllRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * True to turn the switch on.
+   *
+   * @generated from field: bool enabled = 2;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message guard.v1.SetSkipAllRequest.
+ * Use `create(SetSkipAllRequestSchema)` to create a new message.
+ */
+export const SetSkipAllRequestSchema: GenMessage<SetSkipAllRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 22);
+
+/**
+ * SetSkipAllResponse carries the switch as stored.
+ *
+ * @generated from message guard.v1.SetSkipAllResponse
+ */
+export type SetSkipAllResponse = Message<"guard.v1.SetSkipAllResponse"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+};
+
+/**
+ * Describes the message guard.v1.SetSkipAllResponse.
+ * Use `create(SetSkipAllResponseSchema)` to create a new message.
+ */
+export const SetSkipAllResponseSchema: GenMessage<SetSkipAllResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 23);
+
+/**
+ * GetGateSwitchesRequest names the user by token.
+ *
+ * @generated from message guard.v1.GetGateSwitchesRequest
+ */
+export type GetGateSwitchesRequest = Message<"guard.v1.GetGateSwitchesRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+};
+
+/**
+ * Describes the message guard.v1.GetGateSwitchesRequest.
+ * Use `create(GetGateSwitchesRequestSchema)` to create a new message.
+ */
+export const GetGateSwitchesRequestSchema: GenMessage<GetGateSwitchesRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 24);
+
+/**
+ * GetGateSwitchesResponse carries the user's switches; an absent row is off.
+ *
+ * @generated from message guard.v1.GetGateSwitchesResponse
+ */
+export type GetGateSwitchesResponse = Message<"guard.v1.GetGateSwitchesResponse"> & {
+  /**
+   * @generated from field: bool skip_all = 1;
+   */
+  skipAll: boolean;
+
+  /**
+   * ULIDs of the user's agents whose switch is on.
+   *
+   * @generated from field: repeated string override_agent_ids = 2;
+   */
+  overrideAgentIds: string[];
+
+  /**
+   * The Guard's destination gate mode: `off`, `shadow` or `enforce`.
+   *
+   * @generated from field: string gate_mode = 3;
+   */
+  gateMode: string;
+};
+
+/**
+ * Describes the message guard.v1.GetGateSwitchesResponse.
+ * Use `create(GetGateSwitchesResponseSchema)` to create a new message.
+ */
+export const GetGateSwitchesResponseSchema: GenMessage<GetGateSwitchesResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 25);
+
+/**
+ * GetGateModeRequest takes no arguments: the mode is the Guard's own, not any user's.
+ *
+ * @generated from message guard.v1.GetGateModeRequest
+ */
+export type GetGateModeRequest = Message<"guard.v1.GetGateModeRequest"> & {
+};
+
+/**
+ * Describes the message guard.v1.GetGateModeRequest.
+ * Use `create(GetGateModeRequestSchema)` to create a new message.
+ */
+export const GetGateModeRequestSchema: GenMessage<GetGateModeRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 26);
+
+/**
+ * GetGateModeResponse carries the Guard's destination gate mode.
+ *
+ * @generated from message guard.v1.GetGateModeResponse
+ */
+export type GetGateModeResponse = Message<"guard.v1.GetGateModeResponse"> & {
+  /**
+   * `off`, `shadow` or `enforce`.
+   *
+   * @generated from field: string gate_mode = 1;
+   */
+  gateMode: string;
+};
+
+/**
+ * Describes the message guard.v1.GetGateModeResponse.
+ * Use `create(GetGateModeResponseSchema)` to create a new message.
+ */
+export const GetGateModeResponseSchema: GenMessage<GetGateModeResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 27);
+
+/**
+ * DestinationAllow is one allowlist entry.
+ *
+ * @generated from message guard.v1.DestinationAllow
+ */
+export type DestinationAllow = Message<"guard.v1.DestinationAllow"> & {
+  /**
+   * UUID of the entry.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * ULID of the agent; empty for all of the user's agents.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * Exact lowercase hostname.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+
+  /**
+   * What wrote the entry: `user`, or `bundle:<bundle id>`.
+   *
+   * @generated from field: string source = 4;
+   */
+  source: string;
+};
+
+/**
+ * Describes the message guard.v1.DestinationAllow.
+ * Use `create(DestinationAllowSchema)` to create a new message.
+ */
+export const DestinationAllowSchema: GenMessage<DestinationAllow> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 28);
+
+/**
+ * DestinationBundle is a named list of exact hosts, owned by one user.
+ *
+ * @generated from message guard.v1.DestinationBundle
+ */
+export type DestinationBundle = Message<"guard.v1.DestinationBundle"> & {
+  /**
+   * UUID of the bundle.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Name, unique per user.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Exact lowercase hostnames.
+   *
+   * @generated from field: repeated string hosts = 3;
+   */
+  hosts: string[];
+
+  /**
+   * True while allowlist rows written for this bundle exist.
+   *
+   * @generated from field: bool allowed = 4;
+   */
+  allowed: boolean;
+};
+
+/**
+ * Describes the message guard.v1.DestinationBundle.
+ * Use `create(DestinationBundleSchema)` to create a new message.
+ */
+export const DestinationBundleSchema: GenMessage<DestinationBundle> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 29);
+
+/**
+ * ListDestinationAllowRequest names the user by token.
+ *
+ * @generated from message guard.v1.ListDestinationAllowRequest
+ */
+export type ListDestinationAllowRequest = Message<"guard.v1.ListDestinationAllowRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+};
+
+/**
+ * Describes the message guard.v1.ListDestinationAllowRequest.
+ * Use `create(ListDestinationAllowRequestSchema)` to create a new message.
+ */
+export const ListDestinationAllowRequestSchema: GenMessage<ListDestinationAllowRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 30);
+
+/**
+ * ListDestinationAllowResponse carries the user's allowlist, sorted by host.
+ *
+ * @generated from message guard.v1.ListDestinationAllowResponse
+ */
+export type ListDestinationAllowResponse = Message<"guard.v1.ListDestinationAllowResponse"> & {
+  /**
+   * @generated from field: repeated guard.v1.DestinationAllow entries = 1;
+   */
+  entries: DestinationAllow[];
+};
+
+/**
+ * Describes the message guard.v1.ListDestinationAllowResponse.
+ * Use `create(ListDestinationAllowResponseSchema)` to create a new message.
+ */
+export const ListDestinationAllowResponseSchema: GenMessage<ListDestinationAllowResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 31);
+
+/**
+ * AddDestinationAllowRequest allows one host.
+ *
+ * @generated from message guard.v1.AddDestinationAllowRequest
+ */
+export type AddDestinationAllowRequest = Message<"guard.v1.AddDestinationAllowRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * ULID of an agent the user owns; empty for all of the user's agents.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * The host; normalized, and refused unless exact.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+};
+
+/**
+ * Describes the message guard.v1.AddDestinationAllowRequest.
+ * Use `create(AddDestinationAllowRequestSchema)` to create a new message.
+ */
+export const AddDestinationAllowRequestSchema: GenMessage<AddDestinationAllowRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 32);
+
+/**
+ * RemoveDestinationAllowRequest revokes one entry.
+ *
+ * @generated from message guard.v1.RemoveDestinationAllowRequest
+ */
+export type RemoveDestinationAllowRequest = Message<"guard.v1.RemoveDestinationAllowRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * UUID of the entry.
+   *
+   * @generated from field: string id = 2;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message guard.v1.RemoveDestinationAllowRequest.
+ * Use `create(RemoveDestinationAllowRequestSchema)` to create a new message.
+ */
+export const RemoveDestinationAllowRequestSchema: GenMessage<RemoveDestinationAllowRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 33);
+
+/**
+ * RemoveDestinationAllowResponse is empty: the entry is gone.
+ *
+ * @generated from message guard.v1.RemoveDestinationAllowResponse
+ */
+export type RemoveDestinationAllowResponse = Message<"guard.v1.RemoveDestinationAllowResponse"> & {
+};
+
+/**
+ * Describes the message guard.v1.RemoveDestinationAllowResponse.
+ * Use `create(RemoveDestinationAllowResponseSchema)` to create a new message.
+ */
+export const RemoveDestinationAllowResponseSchema: GenMessage<RemoveDestinationAllowResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 34);
+
+/**
+ * ListDestinationBundlesRequest names the user by token.
+ *
+ * @generated from message guard.v1.ListDestinationBundlesRequest
+ */
+export type ListDestinationBundlesRequest = Message<"guard.v1.ListDestinationBundlesRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+};
+
+/**
+ * Describes the message guard.v1.ListDestinationBundlesRequest.
+ * Use `create(ListDestinationBundlesRequestSchema)` to create a new message.
+ */
+export const ListDestinationBundlesRequestSchema: GenMessage<ListDestinationBundlesRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 35);
+
+/**
+ * ListDestinationBundlesResponse carries the user's bundles, sorted by name.
+ *
+ * @generated from message guard.v1.ListDestinationBundlesResponse
+ */
+export type ListDestinationBundlesResponse = Message<"guard.v1.ListDestinationBundlesResponse"> & {
+  /**
+   * @generated from field: repeated guard.v1.DestinationBundle bundles = 1;
+   */
+  bundles: DestinationBundle[];
+};
+
+/**
+ * Describes the message guard.v1.ListDestinationBundlesResponse.
+ * Use `create(ListDestinationBundlesResponseSchema)` to create a new message.
+ */
+export const ListDestinationBundlesResponseSchema: GenMessage<ListDestinationBundlesResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 36);
+
+/**
+ * AddDestinationBundleRequest stores a new bundle.
+ *
+ * @generated from message guard.v1.AddDestinationBundleRequest
+ */
+export type AddDestinationBundleRequest = Message<"guard.v1.AddDestinationBundleRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * 1 to 64 characters after trimming.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * At least one host; each normalized, and refused unless exact.
+   *
+   * @generated from field: repeated string hosts = 3;
+   */
+  hosts: string[];
+};
+
+/**
+ * Describes the message guard.v1.AddDestinationBundleRequest.
+ * Use `create(AddDestinationBundleRequestSchema)` to create a new message.
+ */
+export const AddDestinationBundleRequestSchema: GenMessage<AddDestinationBundleRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 37);
+
+/**
+ * EditDestinationBundleRequest replaces a bundle's name and hosts.
+ *
+ * @generated from message guard.v1.EditDestinationBundleRequest
+ */
+export type EditDestinationBundleRequest = Message<"guard.v1.EditDestinationBundleRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * UUID of the bundle.
+   *
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * 1 to 64 characters after trimming.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * At least one host; each normalized, and refused unless exact.
+   *
+   * @generated from field: repeated string hosts = 4;
+   */
+  hosts: string[];
+};
+
+/**
+ * Describes the message guard.v1.EditDestinationBundleRequest.
+ * Use `create(EditDestinationBundleRequestSchema)` to create a new message.
+ */
+export const EditDestinationBundleRequestSchema: GenMessage<EditDestinationBundleRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 38);
+
+/**
+ * RemoveDestinationBundleRequest removes one bundle.
+ *
+ * @generated from message guard.v1.RemoveDestinationBundleRequest
+ */
+export type RemoveDestinationBundleRequest = Message<"guard.v1.RemoveDestinationBundleRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * UUID of the bundle.
+   *
+   * @generated from field: string id = 2;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message guard.v1.RemoveDestinationBundleRequest.
+ * Use `create(RemoveDestinationBundleRequestSchema)` to create a new message.
+ */
+export const RemoveDestinationBundleRequestSchema: GenMessage<RemoveDestinationBundleRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 39);
+
+/**
+ * RemoveDestinationBundleResponse is empty: the bundle is gone.
+ *
+ * @generated from message guard.v1.RemoveDestinationBundleResponse
+ */
+export type RemoveDestinationBundleResponse = Message<"guard.v1.RemoveDestinationBundleResponse"> & {
+};
+
+/**
+ * Describes the message guard.v1.RemoveDestinationBundleResponse.
+ * Use `create(RemoveDestinationBundleResponseSchema)` to create a new message.
+ */
+export const RemoveDestinationBundleResponseSchema: GenMessage<RemoveDestinationBundleResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 40);
+
+/**
+ * SetDestinationBundleAllowedRequest turns a bundle's allowlist rows on or off.
+ *
+ * @generated from message guard.v1.SetDestinationBundleAllowedRequest
+ */
+export type SetDestinationBundleAllowedRequest = Message<"guard.v1.SetDestinationBundleAllowedRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * UUID of the bundle.
+   *
+   * @generated from field: string id = 2;
+   */
+  id: string;
+
+  /**
+   * True to write the rows, false to remove the rows the bundle wrote.
+   *
+   * @generated from field: bool allowed = 3;
+   */
+  allowed: boolean;
+};
+
+/**
+ * Describes the message guard.v1.SetDestinationBundleAllowedRequest.
+ * Use `create(SetDestinationBundleAllowedRequestSchema)` to create a new message.
+ */
+export const SetDestinationBundleAllowedRequestSchema: GenMessage<SetDestinationBundleAllowedRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 41);
+
+/**
+ * GrantRunDestinationsRequest asks for run grants from the pre-flight.
+ *
+ * @generated from message guard.v1.GrantRunDestinationsRequest
+ */
+export type GrantRunDestinationsRequest = Message<"guard.v1.GrantRunDestinationsRequest"> & {
+  /**
+   * User OIDC token, validated by the guard itself.
+   *
+   * @generated from field: string user_oidc_token = 1;
+   */
+  userOidcToken: string;
+
+  /**
+   * ULID of a live task of the user: it names the one agent and the one run.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * Exact hosts, one grant each; at least one and at most 200.
+   *
+   * @generated from field: repeated string hosts = 3;
+   */
+  hosts: string[];
+};
+
+/**
+ * Describes the message guard.v1.GrantRunDestinationsRequest.
+ * Use `create(GrantRunDestinationsRequestSchema)` to create a new message.
+ */
+export const GrantRunDestinationsRequestSchema: GenMessage<GrantRunDestinationsRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 42);
+
+/**
+ * GrantRunDestinationsResponse says what was granted.
+ *
+ * @generated from message guard.v1.GrantRunDestinationsResponse
+ */
+export type GrantRunDestinationsResponse = Message<"guard.v1.GrantRunDestinationsResponse"> & {
+  /**
+   * ULID of the agent the grants are for.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * The run the grants are limited to.
+   *
+   * @generated from field: string run_id = 2;
+   */
+  runId: string;
+
+  /**
+   * The normalized hosts granted.
+   *
+   * @generated from field: repeated string hosts = 3;
+   */
+  hosts: string[];
+};
+
+/**
+ * Describes the message guard.v1.GrantRunDestinationsResponse.
+ * Use `create(GrantRunDestinationsResponseSchema)` to create a new message.
+ */
+export const GrantRunDestinationsResponseSchema: GenMessage<GrantRunDestinationsResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 43);
 
 /**
  * ActionKind is the kind of action proposed.
@@ -749,6 +1563,182 @@ export const OutcomeSchema: GenEnum<Outcome> = /*@__PURE__*/
   enumDesc(file_guard_v1_policy_guard, 1);
 
 /**
+ * ApprovalScope is how far an approve decision reaches.
+ *
+ * @generated from enum guard.v1.ApprovalScope
+ */
+export enum ApprovalScope {
+  /**
+   * Same as ONCE: what a client that does not know scopes means.
+   *
+   * @generated from enum value: APPROVAL_SCOPE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Only the approved action, bound to its action hash.
+   *
+   * @generated from enum value: APPROVAL_SCOPE_ONCE = 1;
+   */
+  ONCE = 1,
+
+  /**
+   * Also lets this agent reach the action's host for the rest of the run. Refused for high-risk
+   * actions, for actions without a host or a run, and unless the gate mode is enforce.
+   *
+   * @generated from enum value: APPROVAL_SCOPE_RUN = 2;
+   */
+  RUN = 2,
+}
+
+/**
+ * Describes the enum guard.v1.ApprovalScope.
+ */
+export const ApprovalScopeSchema: GenEnum<ApprovalScope> = /*@__PURE__*/
+  enumDesc(file_guard_v1_policy_guard, 2);
+
+/**
+ * EgressDecision is the guard's answer to CheckEgress.
+ *
+ * @generated from enum guard.v1.EgressDecision
+ */
+export enum EgressDecision {
+  /**
+   * @generated from enum value: EGRESS_DECISION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The host is on the user's allowlist, has a live run grant, the user holds the agent's computer
+   * input lock (enforce mode only, with reason USER_CONTROL), or a user switch lifts the gate
+   * (enforce mode only, with reason SKIP_ALL or AGENT_OVERRIDE).
+   *
+   * @generated from enum value: EGRESS_DECISION_ALLOW = 1;
+   */
+  ALLOW = 1,
+
+  /**
+   * Neither applies: the user must approve the destination first.
+   *
+   * @generated from enum value: EGRESS_DECISION_APPROVAL_REQUIRED = 2;
+   */
+  APPROVAL_REQUIRED = 2,
+}
+
+/**
+ * Describes the enum guard.v1.EgressDecision.
+ */
+export const EgressDecisionSchema: GenEnum<EgressDecision> = /*@__PURE__*/
+  enumDesc(file_guard_v1_policy_guard, 3);
+
+/**
+ * EgressAllowReason says why CheckEgress allowed. Unspecified is the normal answer.
+ *
+ * @generated from enum guard.v1.EgressAllowReason
+ */
+export enum EgressAllowReason {
+  /**
+   * @generated from enum value: EGRESS_ALLOW_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The user holds the agent's computer input lock, so the user is driving the desktop. Not an
+   * allowlist or grant match.
+   *
+   * @generated from enum value: EGRESS_ALLOW_REASON_USER_CONTROL = 1;
+   */
+  USER_CONTROL = 1,
+
+  /**
+   * The user's skip-all switch lifts the gate. Not an allowlist or grant match.
+   *
+   * @generated from enum value: EGRESS_ALLOW_REASON_SKIP_ALL = 2;
+   */
+  SKIP_ALL = 2,
+
+  /**
+   * The user's switch for this agent lifts the gate. Not an allowlist or grant match.
+   *
+   * @generated from enum value: EGRESS_ALLOW_REASON_AGENT_OVERRIDE = 3;
+   */
+  AGENT_OVERRIDE = 3,
+}
+
+/**
+ * Describes the enum guard.v1.EgressAllowReason.
+ */
+export const EgressAllowReasonSchema: GenEnum<EgressAllowReason> = /*@__PURE__*/
+  enumDesc(file_guard_v1_policy_guard, 4);
+
+/**
+ * EgressApprovalResult says what RaiseEgressApproval did.
+ *
+ * @generated from enum guard.v1.EgressApprovalResult
+ */
+export enum EgressApprovalResult {
+  /**
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A new card was raised.
+   *
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_RAISED = 1;
+   */
+  RAISED = 1,
+
+  /**
+   * A card for this agent, run and host is already pending.
+   *
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_ALREADY_PENDING = 2;
+   */
+  ALREADY_PENDING = 2,
+
+  /**
+   * No card: the agent has no unfinished task with a run.
+   *
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_NO_RUN = 3;
+   */
+  NO_RUN = 3,
+
+  /**
+   * No card: the host is allowed now.
+   *
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_ALLOWED = 4;
+   */
+  ALLOWED = 4,
+
+  /**
+   * No card: the Guard's gate mode is not enforce.
+   *
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_NOT_ENFORCING = 5;
+   */
+  NOT_ENFORCING = 5,
+
+  /**
+   * No card: the user denied this host for this agent and run.
+   *
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_DENIED = 6;
+   */
+  DENIED = 6,
+
+  /**
+   * No card: nobody attends the agent's task, so the refusal is final and an event says so.
+   *
+   * @generated from enum value: EGRESS_APPROVAL_RESULT_UNATTENDED = 7;
+   */
+  UNATTENDED = 7,
+}
+
+/**
+ * Describes the enum guard.v1.EgressApprovalResult.
+ */
+export const EgressApprovalResultSchema: GenEnum<EgressApprovalResult> = /*@__PURE__*/
+  enumDesc(file_guard_v1_policy_guard, 5);
+
+/**
  * PolicyGuard is the single authority for agent actions and approvals.
  *
  * @generated from service guard.v1.PolicyGuard
@@ -828,6 +1818,178 @@ export const PolicyGuard: GenService<{
     methodKind: "unary";
     input: typeof IssueControlTokenRequestSchema;
     output: typeof IssueControlTokenResponseSchema;
+  },
+  /**
+   * CheckEgress answers whether an agent's outbound action to a host may proceed without an
+   * approval. Egress proxy only. An ALLOW names its reason. An agent the user does not own is
+   * refused with NOT_FOUND, a host that is not exact after normalizing with INVALID_ARGUMENT.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.CheckEgress
+   */
+  checkEgress: {
+    methodKind: "unary";
+    input: typeof CheckEgressRequestSchema;
+    output: typeof CheckEgressResponseSchema;
+  },
+  /**
+   * RaiseEgressApproval raises an approval card for a host the proxy refused, at most one pending
+   * per agent, run and host. Egress proxy only. The run is that of the agent's most recent
+   * unfinished task; the answer says when no card was raised. Refusals as CheckEgress.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.RaiseEgressApproval
+   */
+  raiseEgressApproval: {
+    methodKind: "unary";
+    input: typeof RaiseEgressApprovalRequestSchema;
+    output: typeof RaiseEgressApprovalResponseSchema;
+  },
+  /**
+   * SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.
+   * It lifts only the destination gate, for that agent, in enforce mode. Platform API only; the
+   * user is taken from the relayed OIDC token and must own the agent. Turning it off clears that
+   * agent's run grants.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.SetAgentOverride
+   */
+  setAgentOverride: {
+    methodKind: "unary";
+    input: typeof SetAgentOverrideRequestSchema;
+    output: typeof SetAgentOverrideResponseSchema;
+  },
+  /**
+   * SetSkipAll turns the user's skip-all switch on or off. In enforce mode it lifts the destination
+   * gate, a judge ask and a plain rule ask; hard rules, spend limits, grant-level approve, deny and
+   * always-ask rules, built-in always-ask, the taint ask and audit all stay. Platform API only; the
+   * user is taken from the relayed OIDC token. Turning it on needs a step-up; turning it off clears
+   * the user's run grants.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.SetSkipAll
+   */
+  setSkipAll: {
+    methodKind: "unary";
+    input: typeof SetSkipAllRequestSchema;
+    output: typeof SetSkipAllResponseSchema;
+  },
+  /**
+   * GetGateSwitches reads the calling user's switches. Platform API only; the user is taken from
+   * the relayed OIDC token.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.GetGateSwitches
+   */
+  getGateSwitches: {
+    methodKind: "unary";
+    input: typeof GetGateSwitchesRequestSchema;
+    output: typeof GetGateSwitchesResponseSchema;
+  },
+  /**
+   * GetGateMode reads the Guard's destination gate mode, which the worker's new taint sources
+   * follow. Agent SVIDs only (the identity the worker holds); no arguments and no user data.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.GetGateMode
+   */
+  getGateMode: {
+    methodKind: "unary";
+    input: typeof GetGateModeRequestSchema;
+    output: typeof GetGateModeResponseSchema;
+  },
+  /**
+   * ListDestinationAllow lists the calling user's allowlist. Platform API only; the user is taken
+   * from the relayed OIDC token, here and in every RPC below.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.ListDestinationAllow
+   */
+  listDestinationAllow: {
+    methodKind: "unary";
+    input: typeof ListDestinationAllowRequestSchema;
+    output: typeof ListDestinationAllowResponseSchema;
+  },
+  /**
+   * AddDestinationAllow allows one exact host for one agent the user owns, or for all of them. A
+   * wildcard is refused with INVALID_ARGUMENT `host_not_exact`. A repeat changes nothing.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.AddDestinationAllow
+   */
+  addDestinationAllow: {
+    methodKind: "unary";
+    input: typeof AddDestinationAllowRequestSchema;
+    output: typeof DestinationAllowSchema;
+  },
+  /**
+   * RemoveDestinationAllow revokes one allowlist entry: its host in its scope, from every source
+   * that holds it. An unknown id is NOT_FOUND.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.RemoveDestinationAllow
+   */
+  removeDestinationAllow: {
+    methodKind: "unary";
+    input: typeof RemoveDestinationAllowRequestSchema;
+    output: typeof RemoveDestinationAllowResponseSchema;
+  },
+  /**
+   * ListDestinationBundles lists the calling user's bundles. None is shipped by default.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.ListDestinationBundles
+   */
+  listDestinationBundles: {
+    methodKind: "unary";
+    input: typeof ListDestinationBundlesRequestSchema;
+    output: typeof ListDestinationBundlesResponseSchema;
+  },
+  /**
+   * AddDestinationBundle stores a named list of exact hosts. It allows nothing by itself. A name
+   * already in use is ALREADY_EXISTS `bundle_name_taken`.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.AddDestinationBundle
+   */
+  addDestinationBundle: {
+    methodKind: "unary";
+    input: typeof AddDestinationBundleRequestSchema;
+    output: typeof DestinationBundleSchema;
+  },
+  /**
+   * EditDestinationBundle replaces a bundle's name and hosts. While the bundle is allowed, its
+   * allowlist rows follow the new hosts in the same transaction.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.EditDestinationBundle
+   */
+  editDestinationBundle: {
+    methodKind: "unary";
+    input: typeof EditDestinationBundleRequestSchema;
+    output: typeof DestinationBundleSchema;
+  },
+  /**
+   * RemoveDestinationBundle removes a bundle and the allowlist rows it wrote.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.RemoveDestinationBundle
+   */
+  removeDestinationBundle: {
+    methodKind: "unary";
+    input: typeof RemoveDestinationBundleRequestSchema;
+    output: typeof RemoveDestinationBundleResponseSchema;
+  },
+  /**
+   * SetDestinationBundleAllowed writes the allowlist rows for a bundle's hosts, for all of the
+   * user's agents, or removes the rows it wrote. A host the user already allowed keeps its entry.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.SetDestinationBundleAllowed
+   */
+  setDestinationBundleAllowed: {
+    methodKind: "unary";
+    input: typeof SetDestinationBundleAllowedRequestSchema;
+    output: typeof DestinationBundleSchema;
+  },
+  /**
+   * GrantRunDestinations is the pre-flight: run grants for exact hosts, for the agent and run of
+   * one of the user's live tasks. Enforce mode only (FAILED_PRECONDITION
+   * `run_scope_not_enforcing`, `run_scope_needs_run`, `run_ended`). A high-risk action never uses
+   * a grant, so its approval and step-up stay.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.GrantRunDestinations
+   */
+  grantRunDestinations: {
+    methodKind: "unary";
+    input: typeof GrantRunDestinationsRequestSchema;
+    output: typeof GrantRunDestinationsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_guard_v1_policy_guard, 0);

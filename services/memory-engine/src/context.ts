@@ -22,11 +22,17 @@ const userIdSchema = z.string().superRefine((id, ctx) => {
   });
 });
 const requestSchema = z.object({ userId: userIdSchema, agentId: ulid, threadId: ulid });
+/** The stored origin column; a malformed value reads as none: origin is display data only. */
+const storedOrigin = z
+  .array(z.object({ host: z.string(), firstSeen: z.string(), via: z.string() }))
+  .catch([]);
 
 interface TurnRow {
   role: string;
   content: string;
   created_at: Date;
+  taint: string[];
+  origin: unknown;
 }
 
 interface ItemRow {
@@ -56,7 +62,7 @@ function parseRequest(req: Request): z.infer<typeof requestSchema> & { limit: nu
 
 async function selectTurns(c: pg.PoolClient, threadId: string, limit: number): Promise<TurnRow[]> {
   const res = await c.query<TurnRow>(
-    `SELECT role, content, created_at FROM history.interaction_turn
+    `SELECT role, content, created_at, taint, origin FROM history.interaction_turn
      WHERE thread_id = $1 ORDER BY created_at DESC, (role = 'user') ASC, id DESC LIMIT $2`,
     [threadId, limit],
   );
@@ -92,6 +98,8 @@ export function createContextHandlers(pool: pg.Pool) {
           role: t.role,
           text: t.content,
           createdAt: t.created_at.toISOString(),
+          taint: t.taint,
+          origin: storedOrigin.parse(t.origin),
         })),
         memoryItems: items.map((i) => ({ kind: i.kind, content: i.content ?? '', scope: i.scope })),
       };

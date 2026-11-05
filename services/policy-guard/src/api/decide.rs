@@ -16,7 +16,7 @@ use crate::clients::ClientError;
 use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
 use crate::eval::{
     self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
-    GrantMode, JudgeResult, Recipient, RiskClass, Stage,
+    GrantMode, JudgeResult, Recipient, RiskClass,
 };
 
 /// Stage name for failures of a dependency lookup.
@@ -151,7 +151,7 @@ impl Call<'_> {
         let facts = chain.as_ref().map(|c| c.facts(&self.tp.user_id));
         let ctx = self.agent_ctx(AGENT_MESSAGE_TOOL_REF, &rules, approved);
         let d = eval::evaluate_message(&ctx, &recipient, facts.as_ref());
-        Ok(Self::agent_evaluated(d))
+        Ok(self.agent_evaluated(d))
     }
 
     /// Evaluates a delegation to another agent; the task text never reaches the guard, only its
@@ -162,14 +162,12 @@ impl Call<'_> {
         let rules = self.load_rules().await?;
         let ctx = self.agent_ctx(DELEGATE_TOOL_REF, &rules, approved);
         let (targets, depth) = (&sender.can_delegate_to, self.tp.delegation_depth);
-        Ok(Self::agent_evaluated(eval::evaluate_delegate(
-            &ctx, &recipient, targets, depth,
-        )))
+        Ok(self.agent_evaluated(eval::evaluate_delegate(&ctx, &recipient, targets, depth)))
     }
 
-    fn agent_evaluated(decision: Decision) -> Evaluated {
+    fn agent_evaluated(&self, decision: Decision) -> Evaluated {
         Evaluated {
-            decision,
+            decision: eval::lift_handoff(self.d.gate_mode, decision),
             risk: Some(RiskClass::WriteReversible),
             redirects: None,
         }
@@ -332,10 +330,8 @@ impl Call<'_> {
             control_held_by_user,
             unattended: self.req.unattended,
         };
-        let decision = match eval::run_stages(&ctx) {
-            Stage::Done(d) => d,
-            Stage::NeedsJudge(base) => eval::finish(&ctx, base, self.judge().await),
-        };
+        let decision = self.staged_decision(&ctx).await?;
+        let decision = eval::lift_room_post(self.d.gate_mode, &ctx, decision);
         let wildcard = eval::has_wildcard(&facts.domains);
         let redirects = (wildcard && self.req.credential_handle.is_empty())
             .then(|| u8::try_from(facts.max_redirects.min(MAX_WILDCARD_REDIRECTS)).unwrap_or(0));
@@ -346,7 +342,7 @@ impl Call<'_> {
         })
     }
 
-    async fn judge(&self) -> JudgeResult {
+    pub(super) async fn judge(&self) -> JudgeResult {
         let mut summary = format!(
             "{} -> {}\nargs: {}",
             self.req.tool_ref, self.req.destination, self.args
@@ -360,7 +356,7 @@ impl Call<'_> {
             action_summary: summary,
             destination: self.req.destination.clone(),
             justification: self.req.justification.clone(),
-            taint: self.req.taint.clone(),
+            taint: eval::judge_taint(self.d.gate_mode, &self.req.taint),
             task_goal: judge_goal(self.tp.goal.as_deref()),
             task_goal_trusted: self.tp.goal_trusted(),
         };

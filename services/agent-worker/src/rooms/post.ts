@@ -7,8 +7,8 @@
  * (task_id, role) identifies the task's own reply (findAgentTurn).
  */
 import { ROOMS_POST_MAX_CHARS } from '@magnet/api-contract';
-import { AGENT_REPLY_VIA_ROOM_POST, EVENT_TYPES } from '@magnet/runtime-contracts';
-import type { AgentReplyPayload } from '@magnet/runtime-contracts';
+import { AGENT_REPLY_VIA_ROOM_POST, EVENT_TYPES, originField } from '@magnet/runtime-contracts';
+import type { AgentReplyPayload, OriginEntry } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { encodeTime } from 'ulid';
 import { EVENT_SOURCE, EVENT_TRUST } from '../activities/step-events.js';
@@ -30,7 +30,8 @@ const POSTED_SQL = `SELECT id FROM history.interaction_turn
     AND substr(id, ${ULID_TIME_CHARS + 1}) = $4`;
 const COUNT_SQL = 'SELECT event_log.room_post_count($1) AS n';
 const INSERT_TURN_SQL = `INSERT INTO history.interaction_turn
-  (id, user_id, thread_id, agent_id, role, content) VALUES ($1, $2, $3, $4, 'agent', $5)`;
+  (id, user_id, thread_id, agent_id, role, content, taint, origin)
+  VALUES ($1, $2, $3, $4, 'agent', $5, $6::text[], $7::jsonb)`;
 const INSERT_EVENT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
@@ -44,6 +45,8 @@ export interface RoomPostScope {
   requestId: string;
   /** Guard taint labels of the round; they ride on the event. */
   taint: readonly string[];
+  /** Where the round read its content; display only, it rides next to the taint. */
+  origin?: readonly OriginEntry[];
   maxPerTask: number;
 }
 
@@ -86,13 +89,15 @@ async function write(
 ): Promise<void> {
   const { id, roomId, text } = post;
   const { userId, agentId } = call;
-  const { taskId, taint } = scope;
+  const { taskId, taint, origin = [] } = scope;
   const payload: AgentReplyPayload = {
     ...{ taskId, threadId: roomId, agentId, text, via: AGENT_REPLY_VIA_ROOM_POST },
     ...(taint.length === 0 ? {} : { taint: [...taint] }),
+    ...originField(origin),
   };
   await c.query(WRITER_ROLE_SQL);
-  await c.query(INSERT_TURN_SQL, [id, userId, roomId, agentId, text]);
+  const provenance = [[...taint], JSON.stringify(origin)];
+  await c.query(INSERT_TURN_SQL, [id, userId, roomId, agentId, text, ...provenance]);
   const row = [id, agentId, taskId, EVENT_TYPES.agentReply, JSON.stringify(payload), userId];
   await c.query(INSERT_EVENT_SQL, [...row, EVENT_SOURCE, EVENT_TRUST]);
 }

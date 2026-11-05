@@ -81,6 +81,7 @@ describe.skipIf(databaseUrl === undefined)(
                 result: new TextEncoder().encode('done'),
               }),
             ),
+          getGateMode: () => Promise.resolve('off'),
         }),
       });
     /** The step.model_call payloads recorded for a task, oldest first. */

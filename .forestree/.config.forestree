@@ -3161,11 +3161,6 @@
       "to": "connector-runner"
     },
     {
-      "from": "agent-worker",
-      "protocol": "gRPC / protobuf (action request; TS→Rust trust boundary)",
-      "to": "policy-engine"
-    },
-    {
       "from": "mobile-apps",
       "protocol": "HTTPS / WebSocket",
       "to": "event-ingestion"
@@ -3259,11 +3254,6 @@
       "from": "channel-gateway",
       "protocol": "Linked channel identity lookup (is sender a verified user?)",
       "to": "identity-provider"
-    },
-    {
-      "from": "platform-api",
-      "protocol": "gRPC (approval decisions, policy rules)",
-      "to": "policy-engine"
     },
     {
       "from": "channel-gateway",
@@ -3451,11 +3441,6 @@
       "to": "secrets-vault"
     },
     {
-      "from": "computer-runtime",
-      "protocol": "mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id); TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise",
-      "to": "egress-proxy"
-    },
-    {
       "from": "agent-worker",
       "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)",
       "to": "operational-store"
@@ -3474,6 +3459,26 @@
       "from": "computer-runtime",
       "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer); read of runtime.task columns via SECURITY DEFINER computer.task_source_attachments only",
       "to": "operational-store"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise",
+      "to": "egress-proxy"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)",
+      "to": "policy-engine"
     }
   ],
   "definitions": [

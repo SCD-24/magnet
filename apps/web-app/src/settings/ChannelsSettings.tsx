@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { SettingsTabId, SettingsTarget } from '../settingsLink';
+import { GateSettings } from '../gate/GateSettings';
 import { AboutSection } from './AboutSection';
 import { AppearanceSection } from './AppearanceSection';
 import { IdentitiesSection } from './IdentitiesSection';
@@ -21,6 +22,8 @@ export interface ChannelsSettingsProps {
   onUnauthorized: () => void;
   /** Link code to re-enter after a step-up redirect. */
   linkCode?: string;
+  /** Back from a step-up that the skip-all switch asked for. */
+  resumeSkipAll?: boolean;
   /** Called after a model provider is connected or disconnected. */
   onProvidersChanged?: (ready?: boolean) => void;
   /** Deep-link target: the tab to open and optionally a row to reveal. */
@@ -42,6 +45,7 @@ function accountPanel(props: ChannelsSettingsProps, identities: ReturnType<typeo
         initialCode={linkCode}
       />
       <IdentitiesSection identities={identities} />
+      <GateSettings {...{ api, stepUp, onUnauthorized }} resumeSkipAll={props.resumeSkipAll} />
     </>
   );
 }

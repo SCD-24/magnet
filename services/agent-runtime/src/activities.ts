@@ -15,7 +15,8 @@ import { readRosterPage, rosterOf } from './context-roster.js';
 import { roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
-import { ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import { compactTurn, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import type { TranscriptTurn } from './room-transcript.js';
 import type { SpireEntries } from './spire-entries.js';
 import type { WebSearchDeps } from './web-search-gate.js';
 import { turnSetup } from './turn-setup.js';
@@ -38,7 +39,7 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       /** Turns to read; the engine's default applies when unset. */
       maxTurns?: number;
     }): Promise<{
-      turns: { role: string; text: string; createdAt: string }[];
+      turns: TranscriptTurn[];
       memoryItems: { kind: string; content: string; scope: string }[];
     }>;
   };
@@ -134,7 +135,7 @@ async function readThread(
     ...req,
     ...(room === undefined ? {} : { maxTurns: ROOM_TRANSCRIPT_TURNS }),
   });
-  return { room, turns: ctx.turns, memoryItems: ctx.memoryItems };
+  return { room, turns: ctx.turns.map(compactTurn), memoryItems: ctx.memoryItems };
 }
 
 /** The turns of the context: a room's attributed transcript and members, or the plain turns. */

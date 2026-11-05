@@ -148,6 +148,17 @@ describe('sendAgentMessage taint', () => {
     expect(s.events).toHaveLength(0);
   });
 
+  it('puts the round origin on the event, next to the taint, never on the proposal', async () => {
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const s = setup(() => outcomeOf(Outcome.ALLOW));
+    await s.send(input({ taint: ['web'], origin }));
+    const payload = JSON.parse(s.events[0]?.[4] as string) as Record<string, unknown>;
+    expect(payload).toMatchObject({ taint: ['web'], origin });
+    expect(s.proposals[0]).not.toHaveProperty('origin');
+  });
+
   it('an untainted send is ALLOWed and delivered', async () => {
     const s = setup();
     const res = await s.send(input({ taint: [] }));

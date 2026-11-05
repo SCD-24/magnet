@@ -2,9 +2,11 @@
 
 use serde_json::{json, Value};
 
-use super::super::{AgentMode, Outcome, RiskClass, Rule, RuleMode, Scope};
+use super::super::{
+    lift_handoff, AgentMode, Outcome, RiskClass, Rule, RuleMode, Scope, REASON_HANDOFF_LIFTED,
+};
 use super::*;
-use crate::config::DELEGATE_TOOL_REF;
+use crate::config::{GateMode, DELEGATE_TOOL_REF};
 
 const SENDER: &str = "SENDER";
 const TARGET: &str = "TARGET";
@@ -122,4 +124,52 @@ fn always_ask_rule_asks() {
     });
     let d = c.eval(&Recipient::Owned(TARGET));
     assert_eq!(verdict(&d), (Outcome::Ask, "always_ask", "always_ask_rule"));
+}
+
+fn tool_rule(mode: RuleMode, always_ask: bool) -> Rule {
+    Rule {
+        scope: Scope::Tool,
+        scope_ref: Some(DELEGATE_TOOL_REF.to_string()),
+        conditions: json!({}),
+        mode,
+        always_ask,
+        expired: false,
+    }
+}
+
+/// A tainted delegation with the changes `f` makes, in `gate`: the evaluation, then the lift.
+fn tainted_in(gate: GateMode, f: impl FnOnce(&mut Case)) -> Decision {
+    let mut c = Case::new();
+    c.taint = vec!["web".to_string()];
+    f(&mut c);
+    lift_handoff(gate, c.eval(&Recipient::Owned(TARGET)))
+}
+
+#[test]
+fn enforce_lifts_the_taint_ask_and_off_and_shadow_do_not() {
+    let d = tainted_in(GateMode::Enforce, |_| {});
+    let lifted = (Outcome::Allow, "taint", REASON_HANDOFF_LIFTED);
+    assert_eq!(verdict(&d), lifted);
+    for gate in [GateMode::Off, GateMode::Shadow] {
+        let d = tainted_in(gate, |_| {});
+        assert_eq!(verdict(&d), (Outcome::Ask, "taint", "tainted_input"));
+    }
+}
+
+#[test]
+fn enforce_keeps_rules_and_collaboration_limits_on_a_tainted_delegation() {
+    let gate = GateMode::Enforce;
+    let d = tainted_in(gate, |c| c.rules = vec![tool_rule(RuleMode::Ask, false)]);
+    assert_eq!((d.outcome, d.stage.as_str()), (Outcome::Ask, "user_rules"));
+    let d = tainted_in(gate, |c| c.rules = vec![tool_rule(RuleMode::Deny, false)]);
+    assert_eq!(
+        (d.outcome, d.stage.as_str()),
+        (Outcome::Block, "user_rules")
+    );
+    let d = tainted_in(gate, |c| c.rules = vec![tool_rule(RuleMode::Allow, true)]);
+    assert_eq!((d.outcome, d.stage.as_str()), (Outcome::Ask, "always_ask"));
+    let d = tainted_in(gate, |c| c.targets.clear());
+    assert_eq!(d.reason, "delegate_target_not_allowed");
+    let d = tainted_in(gate, |c| c.depth = MAX_DELEGATION_DEPTH);
+    assert_eq!(d.reason, "delegation_depth_exceeded");
 }

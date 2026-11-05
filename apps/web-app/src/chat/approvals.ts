@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
-import { ApiError, HTTP_FORBIDDEN, type Api, type Approval, type DecisionInput } from '../api';
+import {
+  ApiError,
+  HTTP_FORBIDDEN,
+  type Api,
+  type Approval,
+  type DecisionInput,
+  type DecisionScope,
+} from '../api';
 import type { StepUpState } from '../auth';
 import { approvalDomId } from './ApprovalCard';
+import { isEgressApproval } from './runScope';
 
 /** Stream event types that mean the approval list changed. */
 export const APPROVAL_EVENT_PREFIX = 'approval.';
@@ -16,6 +24,18 @@ const MESSAGE_EXPIRED = 'This request expired. Ask the agent to try again.';
 const MESSAGE_CHANGED = 'This request changed. Review it and try again.';
 const MESSAGE_FAILED = 'Could not record your decision. Try again.';
 const MESSAGE_FORBIDDEN = 'You are not allowed to decide this request.';
+const MESSAGE_ONCE_ONLY = 'This approval can only be once. Use Approve once.';
+/** An egress card has no approve but the run grant, so after a refusal only Deny is left. */
+const MESSAGE_RUN_GONE = 'This approval is no longer available. Ask the agent to try again.';
+/** Guard refusals of a run-scoped decision: a tool's approval can still be given once. */
+const RUN_REFUSALS = new Set([
+  'run_scope_high_risk',
+  'run_scope_needs_host',
+  'run_scope_needs_run',
+  'run_scope_not_enforcing',
+  'host_not_exact',
+]);
+const ROW_SELECTOR = '[data-approval-row]';
 
 /** Phase of one approval card. */
 export type CardPhase =
@@ -32,6 +52,8 @@ export interface CardUi {
   outcome?: CardOutcome;
   /** Why 'Always allow' could not be saved, when the approval itself succeeded. */
   ruleError?: string;
+  /** Set when the Guard refused a run-scoped decision, so only 'once' is offered. */
+  onlyOnce?: boolean;
 }
 
 /** State of the approvals of one thread. */
@@ -77,14 +99,40 @@ function lingers(ui: CardUi | undefined): boolean {
  * @param following - ids of the cards after it, in display order.
  */
 export function moveFocusFromCard(id: string, following: string[]): void {
-  const card = document.getElementById(approvalDomId(id));
+  const card = document.getElementById(approvalDomId(id))?.closest('article');
   if (!card?.contains(document.activeElement)) return;
+  if (card.querySelectorAll(ROW_SELECTOR).length > 1) return;
   const actions = following.map((next) =>
-    document.getElementById(approvalDomId(next))?.querySelector<HTMLElement>(ACTION_SELECTOR),
+    document
+      .getElementById(approvalDomId(next))
+      ?.closest('article')
+      ?.querySelector<HTMLElement>(ACTION_SELECTOR),
   );
   const target =
     actions.find((action) => action) ?? document.querySelector<HTMLElement>(COMPOSER_SELECTOR);
   target?.focus();
+}
+
+/**
+ * Groups approvals into cards: marked approvals of one run share a card, placed where the first
+ * of them is; every other approval stands alone.
+ * @param approvals - approvals in display order.
+ * @returns the cards, each a non-empty list of approvals.
+ */
+export function groupApprovals(approvals: Approval[]): Approval[][] {
+  const groups: Approval[][] = [];
+  const byRun = new Map<string, Approval[]>();
+  for (const approval of approvals) {
+    const run = approval.destinationGate === true ? approval.runId : null;
+    const group = run ? byRun.get(run) : undefined;
+    if (group) group.push(approval);
+    else {
+      const created = [approval];
+      groups.push(created);
+      if (run) byRun.set(run, created);
+    }
+  }
+  return groups;
 }
 
 /**
@@ -106,7 +154,7 @@ export function approvalsReducer(state: ApprovalsState, action: ApprovalsAction)
 }
 
 /** Translates a failed decision into the next card state; null means the session ended. */
-export function cardAfterError(error: unknown): CardUi | null {
+export function cardAfterError(error: unknown, approval: Approval): CardUi | null {
   if (!(error instanceof ApiError)) return { phase: 'error', reason: MESSAGE_FAILED };
   if (error.code === 'unauthorized') return null;
   if (error.code === 'step_up_required') return { phase: 'step_up_required' };
@@ -115,6 +163,10 @@ export function cardAfterError(error: unknown): CardUi | null {
   }
   if (error.code === 'conflict' && error.reason === REASON_DECIDED) {
     return { phase: 'resolved', outcome: 'decided' };
+  }
+  if (error.code === 'conflict' && RUN_REFUSALS.has(error.reason)) {
+    const reason = isEgressApproval(approval) ? MESSAGE_RUN_GONE : MESSAGE_ONCE_ONLY;
+    return { phase: 'error', reason, onlyOnce: true };
   }
   if (error.code === 'conflict') return { phase: 'error', reason: MESSAGE_CHANGED };
   if (error.code === 'not_found') {
@@ -148,7 +200,12 @@ export interface Approvals {
   state: ApprovalsState;
   /** Re-fetches the pending approvals of the thread. */
   refresh: () => void;
-  decide: (approval: Approval, approve: boolean, alwaysAllow: boolean) => void;
+  decide: (
+    approval: Approval,
+    approve: boolean,
+    alwaysAllow: boolean,
+    scope?: DecisionScope,
+  ) => void;
   /** Starts the step-up redirect for an approval. */
   verify: (approval: Approval) => void;
   /** Marks an approval as verified after returning from the step-up redirect. */
@@ -184,8 +241,14 @@ function useApprovalLoader(
   return refresh;
 }
 
-function decisionInput(approval: Approval, approve: boolean, alwaysAllow: boolean): DecisionInput {
+function decisionInput(
+  approval: Approval,
+  approve: boolean,
+  alwaysAllow: boolean,
+  scope?: DecisionScope,
+): DecisionInput {
   const { actionHash } = approval;
+  if (approval.destinationGate === true && scope) return { approve, actionHash, scope };
   return approve ? { approve, actionHash, alwaysAllow } : { approve: false, actionHash };
 }
 
@@ -202,14 +265,14 @@ function useApprovalDecide(
   refresh: () => void,
 ): Approvals['decide'] {
   return useCallback(
-    (approval: Approval, approve: boolean, alwaysAllow: boolean) => {
-      const input = decisionInput(approval, approve, alwaysAllow);
+    (approval: Approval, approve: boolean, alwaysAllow: boolean, scope?: DecisionScope) => {
+      const input = decisionInput(approval, approve, alwaysAllow, scope);
       card(approval.id, { phase: 'submitting' });
       api
         .decideApproval(approval.id, input)
         .then((res) => card(approval.id, resolvedCard(res)))
         .catch((error: unknown) => {
-          const next = cardAfterError(error);
+          const next = cardAfterError(error, approval);
           if (next === null) return onUnauthorized();
           card(approval.id, next);
           if (next.phase !== 'step_up_required') refresh();

@@ -46,4 +46,6 @@ message ToolDescription {
   string credential_handle = 9;
   // Name of the input argument carrying the destination URL (empty if none).
   string destination_arg = 10;
+  // Risk class of the action ('read', 'write-reversible', ...); empty when none is recorded.
+  string risk = 11;
 }

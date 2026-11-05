@@ -44,6 +44,19 @@ describe.skipIf(!temporalEnabled)('taskWorkflow send_agent_message taint', () =>
   );
 
   it(
+    'the call origin reaches sendAgentMessage',
+    async () => {
+      const origin = [
+        { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+      ];
+      h.step.impl = messagesThenReply({ taint: ['web'], origin });
+      await h.run(false);
+      expect(h.send.inputs[0]).toMatchObject({ taint: ['web'], origin });
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
     'sends an untainted call with an empty taint and an old payload without the key',
     async () => {
       h.step.impl = messagesThenReply({ taint: [] });

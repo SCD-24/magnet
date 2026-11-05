@@ -75,6 +75,25 @@ describe('attributeTurns', () => {
     expect(out[2]).toBe(turns[2]);
   });
 
+  it('adds the matched reply taint and origin to the turn, whose own survive', () => {
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const mine = [{ host: 'b.example', firstSeen: '2026-01-02T00:00:00.000Z', via: 'crm__lookup' }];
+    const stored = { ...turn('hi'), taint: ['stored'], origin: mine };
+    const replies = [{ agentId: 'A', text: 'hi', taint: ['web'], origin }];
+    const [out] = attributeTurns([stored], replies, handles);
+    expect(out?.taint).toEqual(['stored', 'web']);
+    expect(out?.origin).toEqual([...origin, ...mine]);
+    expect(markUntrusted(out as NonNullable<typeof out>).taint).toEqual(['stored', 'web']);
+  });
+
+  it('adds no provenance keys to a turn when neither side has any', () => {
+    const [out] = attributeTurns([turn('hi')], [{ agentId: 'A', text: 'hi' }], handles);
+    expect(out).not.toHaveProperty('taint');
+    expect(out).not.toHaveProperty('origin');
+  });
+
   it('leaves a turn without a reply unattributed', () => {
     const out = attributeTurns([turn('lost')], [], handles);
     expect(out[0]?.authorAgentId).toBeUndefined();

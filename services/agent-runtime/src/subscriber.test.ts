@@ -68,6 +68,7 @@ function setup(
     get sql(): string[] {
       return calls.map((c) => c.sql);
     },
+    taskInsert: () => calls.find((c) => c.sql.startsWith('INSERT INTO runtime.task')),
   };
 }
 
@@ -172,6 +173,18 @@ describe('subscriber routing', () => {
     const t = setup({ threadId: THREAD, text: 'hi' }, undefined, { defaultAgent: true });
     await t.sub.drain();
     expect(t.start).not.toHaveBeenCalled();
+  });
+
+  it('starts a direct-chat run at the message event and leaves correlation, hop and cap alone', async () => {
+    const t = setup({ threadId: THREAD, text: 'hi' });
+    await t.sub.drain();
+    const params = t.taskInsert()?.params ?? [];
+    // [..., requestedBy, hop, correlationId, definitionVersion, runId]
+    expect(params.slice(6, 8)).toEqual(['user', 0]);
+    expect(params[8]).toBeNull();
+    expect(params[10]).toBe(EVENT);
+    expect(t.sql.some((s) => s.includes('pg_advisory_xact_lock'))).toBe(false);
+    expect(t.sql.some((s) => s.startsWith('SELECT run_id'))).toBe(false);
   });
 
   it('skips invalid payloads without starting workflows', async () => {

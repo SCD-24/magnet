@@ -14,6 +14,13 @@ const USER_B = ulid();
 const AGENT = ulid();
 const listAgentApprovals = vi.fn();
 const guard = { listAgentApprovals } as unknown as Client<typeof PolicyGuard>;
+const query = vi.fn();
+const release = vi.fn();
+const pool = {
+  connect: () => Promise.resolve({ query, release }),
+} as unknown as pg.Pool;
+const taskRunQueries = (): unknown[][] =>
+  query.mock.calls.filter((c) => String(c[0]).includes('runtime.task'));
 const warn = vi.fn();
 const logger = { warn } as unknown as Logger;
 let server: HttpServer;
@@ -29,7 +36,7 @@ const serve = (withGuard: boolean): Promise<HttpServer> =>
       verifier: stubVerifier,
       userDirectory: stubDirectory({ a: USER_A, b: USER_B }),
       agents: stubAgents(() => ({})),
-      pool: {} as pg.Pool,
+      pool,
       webOrigin: 'https://app.example',
       guard: withGuard ? guard : undefined,
       logger,
@@ -70,6 +77,8 @@ afterAll(async () => {
 beforeEach(() => {
   listAgentApprovals.mockReset();
   warn.mockReset();
+  query.mockReset();
+  query.mockResolvedValue({ rows: [] });
 });
 
 describe('GET /v1/agents/:id/approvals', () => {
@@ -122,9 +131,73 @@ describe('GET /v1/agents/:id/approvals', () => {
       decidedAt: '2023-11-14T22:15:00.000Z',
       convertible: true,
       notConvertibleReason: '',
+      origin: null,
+      destinationGate: false,
+      runId: null,
     });
     expect(body.approvals[1]).toMatchObject({ decidedAt: null, action: { arguments: null } });
     expect(body.approvals[0]).not.toHaveProperty('threadId');
+  });
+
+  it('returns run ids from one task lookup per page, scoped to the caller', async () => {
+    const run = ulid();
+    query.mockImplementation((sql: string) =>
+      Promise.resolve({ rows: sql.includes('runtime.task') ? [{ id: 't1', run_id: run }] : [] }),
+    );
+    listAgentApprovals.mockResolvedValue({
+      approvals: [row, { ...row, id: 'ap2' }, { ...row, id: 'ap3', taskId: 't2' }],
+      nextPageToken: '',
+    });
+    const body = (await (await get(path())).json()) as { approvals: Record<string, unknown>[] };
+    expect(body.approvals.map((a) => a.runId)).toEqual([run, run, null]);
+    const lookups = taskRunQueries();
+    expect(lookups).toHaveLength(1);
+    expect(lookups[0]?.[1]).toEqual([['t1', 't2']]);
+    expect(query).toHaveBeenCalledWith("SELECT set_config('app.user_id', $1, true)", [USER_A]);
+  });
+
+  it('reports a database failure after the guard answered as 500 internal, not guard_unavailable', async () => {
+    query.mockRejectedValue(new Error('pool down'));
+    listAgentApprovals.mockResolvedValue({ approvals: [row], nextPageToken: '' });
+    const res = await get(path());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ code: 'internal_error', message: 'internal server error' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps origin known, empty and unknown distinct, and malformed as unknown', async () => {
+    const known = [{ host: 'a.example', firstSeen: '2026-01-01T00:00:00Z', via: 'fetch' }];
+    listAgentApprovals.mockResolvedValue({
+      approvals: [
+        { ...row, id: 'k', originJson: JSON.stringify(known) },
+        { ...row, id: 'e', originJson: '[]' },
+        { ...row, id: 'u' },
+        { ...row, id: 'm', originJson: '{nope' },
+        { ...row, id: 'o', originJson: '{"host":"x"}' },
+      ],
+      nextPageToken: '',
+    });
+    const body = (await (await get(path())).json()) as { approvals: Record<string, unknown>[] };
+    expect(body.approvals.map((a) => a.origin)).toEqual([known, [], null, null, null]);
+  });
+
+  it('returns destinationGate as a boolean, false when the guard sends none', async () => {
+    listAgentApprovals.mockResolvedValue({
+      approvals: [
+        { ...row, id: 'g', destinationGate: true },
+        { ...row, id: 'n', destinationGate: false },
+        { ...row, id: 'u', destinationGate: undefined },
+      ],
+      nextPageToken: '',
+    });
+    const body = (await (await get(path())).json()) as { approvals: Record<string, unknown>[] };
+    expect(body.approvals.map((a) => a.destinationGate)).toEqual([true, false, false]);
+  });
+
+  it('does not look up runs for an empty page', async () => {
+    listAgentApprovals.mockResolvedValue({ approvals: [], nextPageToken: '' });
+    await get(path());
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('passes a not-convertible reason through unchanged', async () => {

@@ -1,3 +1,4 @@
+import { ApprovalScope } from '@magnet/guard-proto';
 import type { PolicyGuard } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer, Logger } from '@magnet/service-kit';
@@ -72,8 +73,49 @@ describe('POST /v1/approvals/:id/decision', () => {
       approve: true,
       actionHash: 'abc',
       userOidcToken: 'good-a',
+      scope: ApprovalScope.ONCE,
     });
     expect(convertApprovalToRule).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['once', ApprovalScope.ONCE],
+    ['run', ApprovalScope.RUN],
+  ])('passes scope %s to the guard', async (scope, expected) => {
+    decideApproval.mockResolvedValue({ approved: true });
+    expect((await post('ap1', { ...ok, scope })).status).toBe(200);
+    expect(decideApproval).toHaveBeenCalledWith(expect.objectContaining({ scope: expected }));
+  });
+
+  it.each(['forever', 1, null, 'RUN'])(
+    'refuses unknown scope %j with invalid_body',
+    async (scope) => {
+      const res = await post('ap1', { ...ok, scope });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ code: 'invalid_body', message: expect.any(String) });
+      expect(decideApproval).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    'run_scope_not_enforcing',
+    'run_scope_high_risk',
+    'run_scope_needs_host',
+    'run_scope_needs_run',
+    'host_not_exact',
+  ])('surfaces a guard refusal of run scope (%s) as a 409, not a success', async (reason) => {
+    decideApproval.mockImplementation(() => fail(Code.FailedPrecondition, reason));
+    const res = await post('ap1', { ...ok, scope: 'run' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ code: reason, message: expect.any(String) });
+    expect(decideApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: ApprovalScope.RUN }),
+    );
+  });
+
+  it('maps the guard unknown_scope refusal to 400', async () => {
+    decideApproval.mockImplementation(() => fail(Code.InvalidArgument, 'unknown_scope'));
+    expect((await post('ap1', { ...ok, scope: 'run' })).status).toBe(400);
   });
 
   it('denies', async () => {
@@ -223,6 +265,8 @@ describe('toApproval convertibility', () => {
     decided_at: null,
     convertible: null,
     not_convertible_reason: null,
+    origin: null,
+    run_id: null,
   };
 
   it('passes the guard-recorded flag and reason through', () => {
@@ -230,6 +274,17 @@ describe('toApproval convertibility', () => {
     expect(
       toApproval({ ...row, convertible: false, not_convertible_reason: 'not_convertible' }),
     ).toMatchObject({ convertible: false, notConvertibleReason: 'not_convertible' });
+  });
+
+  it('keeps origin known, empty and unknown distinct and returns the run id', () => {
+    const known = [{ host: 'a.example', firstSeen: '2026-01-01T00:00:00Z', via: 'fetch' }];
+    expect(toApproval({ ...row, origin: known, run_id: 'r1' })).toMatchObject({
+      origin: known,
+      runId: 'r1',
+    });
+    expect(toApproval({ ...row, origin: [] })).toMatchObject({ origin: [], runId: null });
+    expect(toApproval(row)).toMatchObject({ origin: null, runId: null });
+    expect(toApproval({ ...row, origin: { host: 'x' } })).toMatchObject({ origin: null });
   });
 
   it('omits both for rows recorded before the guard stored them', () => {

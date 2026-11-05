@@ -21,6 +21,19 @@ message ContextTurn {
   string role = 1;
   string text = 2;
   string created_at = 3;
+  // taint holds the Guard taint labels stored with the turn; empty on an untainted turn.
+  repeated string taint = 4;
+  // origin says where the turn's content came from. Display only: it decides nothing.
+  repeated TurnOrigin origin = 5;
+}
+
+// TurnOrigin is one host a turn read content from.
+message TurnOrigin {
+  string host = 1;
+  // first_seen is the RFC 3339 time the run first read from this host.
+  string first_seen = 2;
+  // via is the model-facing name of the tool that read it.
+  string via = 3;
 }
 
 // MemoryItem is one recalled memory.

@@ -5,6 +5,9 @@ use std::sync::Arc;
 
 use egress_proxy::credentials::{CredentialStore, NoCredentials, VaultStore};
 use egress_proxy::proxy::{self, ProxyConfig, ProxyState, ALLOWLIST_ENV, DEFAULT_PROXY_PORT};
+use egress_proxy::vm::gate::{warn_if_no_system_hosts, EnforceGate};
+use egress_proxy::vm::shadow::{GuardCheck, ShadowChecker, GUARD_URL_ENV};
+use egress_proxy::vm::{GateMode, VmConfig};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
 use token_verify::keys::{KeyPublisher, KeyState};
@@ -40,6 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     log_private_allowlist(&config);
+    wire_gate(&mut config.vm, &tls)?;
     let vm_port = config.vm.port;
     let proxy_state = Arc::new(ProxyState::with_config(
         state.clone(),
@@ -84,6 +88,24 @@ async fn spawn_vm_listener(
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
     tracing::info!(port, "egress.vm_listener");
     tokio::spawn(proxy::serve_vm_mtls(listener, state, acceptor));
+    Ok(())
+}
+
+/// The Guard client, built only when the gate is on so that `off` needs no
+/// Guard URL: a shadow checker or the enforcing gate, by mode.
+fn wire_gate(vm: &mut VmConfig, tls: &MtlsConfig) -> Result<(), Box<dyn std::error::Error>> {
+    if vm.gate_mode == GateMode::Off {
+        return Ok(());
+    }
+    let url = std::env::var(GUARD_URL_ENV).map_err(|_| format!("{GUARD_URL_ENV} must be set"))?;
+    let backend = Arc::new(GuardCheck::connect(&url, tls)?);
+    tracing::info!(mode = ?vm.gate_mode, "egress.vm_gate");
+    if vm.gate_mode == GateMode::Enforce {
+        vm.gate = Some(Arc::new(EnforceGate::new(backend)));
+    } else {
+        vm.shadow = Some(Arc::new(ShadowChecker::new(backend)));
+    }
+    warn_if_no_system_hosts(vm);
     Ok(())
 }
 

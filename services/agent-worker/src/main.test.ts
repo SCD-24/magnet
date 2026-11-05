@@ -158,6 +158,23 @@ describe('guard resolver', () => {
     GUARD_TLS_CA: fxPath('test-ca.crt'),
   };
 
+  it.each([
+    ['with a Guard', { GUARD_TLS_DIR: '/guard-tls' }, 'no_agent_identity_yet'],
+    ['without a Guard', { GUARD_URL: undefined, GUARD_TLS_CA: undefined }, 'guard_not_configured'],
+  ])('logs at startup %s that the mode is unread, and starts', async (_name, env, reason) => {
+    const { logger: captured, lines } = captureLogger();
+    const config = configSchema.parse({ ...guardEnv, ...env });
+    const handle = await start(config, undefined, captured);
+    try {
+      const logged = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
+      expect(logged.filter((l) => l['event'] === 'gate_mode.unread')).toEqual([
+        expect.objectContaining({ reason, enforced: true }),
+      ]);
+    } finally {
+      await handle.close();
+    }
+  });
+
   it('uses SPIRE SVIDs when SPIRE_AGENT_ADMIN_SOCKET is set and closes the streams on stop', async () => {
     const config = configSchema.parse({
       ...guardEnv,

@@ -28,6 +28,7 @@ function toAgentTool(t: DescribedTool): AgentTool | undefined {
       ...(t.destinationArg === undefined || t.destinationArg === ''
         ? {}
         : { destinationArg: t.destinationArg }),
+      ...(t.risk === undefined || t.risk === '' ? {} : { risk: t.risk }),
     };
   } catch {
     return undefined;

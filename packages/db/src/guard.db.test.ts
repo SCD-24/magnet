@@ -49,6 +49,7 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
           hop: 2,
           requested_by: `agent:${U}`,
           routine_id: R,
+          run_id: null,
         },
       ]);
       await c.query('RESET ROLE');

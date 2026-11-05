@@ -73,6 +73,7 @@ function prepareOne(
     requestId: call.requestId,
     input: call.input,
     ...(call.taint === undefined ? {} : { taint: call.taint }),
+    ...(call.origin === undefined ? {} : { origin: call.origin }),
   });
 }
 
@@ -170,7 +171,8 @@ async function collect(
   });
   const taint = out.taint === undefined || out.taint.length === 0 ? {} : { taint: out.taint };
   const { content, isError } = out;
-  return { type: 'tool_result', toolUseId: call.toolUseId, content, isError, ...taint };
+  const origin = out.origin === undefined ? {} : { origin: out.origin };
+  return { type: 'tool_result', toolUseId: call.toolUseId, content, isError, ...taint, ...origin };
 }
 
 /** Fan out: start every child, wait for all of them (bounded), collect one result per child. */

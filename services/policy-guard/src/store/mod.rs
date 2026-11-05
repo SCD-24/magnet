@@ -1,23 +1,36 @@
 //! Postgres access (sqlx). Every tenant-scoped statement runs in a transaction that
 //! first sets `app.user_id`, because the tables use FORCED row-level security.
 
+mod approval_list;
 mod approvals;
 mod control;
 mod decisions;
+mod destinations;
+mod gate_switches;
 mod room_chain;
 mod rules;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 
+pub use approval_list::AgentApprovalRow;
 pub use approvals::{
     consume_approval, decide_approval, insert_approval, insert_token, mark_expired, mark_signalled,
-    pending_channel_codes_in, unsignalled_approvals, AgentApprovalRow, ApprovalDetail, ApprovalRow,
-    ChannelCodeRow, NewApproval, NewToken, UnsignalledApproval,
+    pending_channel_codes_in, unsignalled_approvals, ApprovalDetail, ApprovalRow, ChannelCodeRow,
+    NewApproval, NewToken, UnsignalledApproval,
 };
 pub use decisions::{
-    insert_decision, insert_event, latest_decision_in, lock_request, DecisionRow, NewDecision,
-    DECISION_LOCK_SQL,
+    insert_decision, insert_event, insert_user_event, latest_decision_in, lock_request,
+    task_has_host_event, DecisionRow, NewDecision, DECISION_LOCK_SQL,
+};
+pub use destinations::{
+    bundle_in, bundle_source, delete_allow_in, delete_bundle_in, delete_source_in,
+    delete_source_other_hosts_in, find_allow_in, insert_allow_in, insert_bundle_in,
+    update_bundle_in, AllowRow, BundleDetail, BundleRow, NewRunGrant, RunGrantRow,
+};
+pub use gate_switches::{
+    agent_override_in, clear_agent_run_grants, clear_user_run_grants, set_agent_override_in,
+    set_skip_all_in, skip_all_in,
 };
 pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskRoomRow};
 pub use rules::{insert_rule_from_approval, NewRule};
@@ -72,6 +85,14 @@ impl TaskPrincipal {
                 .requested_by
                 .as_deref()
                 .is_some_and(|r| r.starts_with("agent:"))
+    }
+
+    /// True when no user attends the task: a routine firing, the one case the task scheduler starts
+    /// a workflow as unattended. A proposal carries that flag itself; the egress proxy has no
+    /// proposal, so it reads the same fact from the task.
+    #[must_use]
+    pub fn unattended(&self) -> bool {
+        self.routine_id.is_some()
     }
 }
 

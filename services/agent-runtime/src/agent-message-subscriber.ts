@@ -3,6 +3,7 @@ import {
   DEFAULT_AGENT_MESSAGE_LIMITS,
   EVENT_TYPES,
   agentMessageEventPayloadSchema,
+  originField,
 } from '@magnet/runtime-contracts';
 import type {
   AgentMessageDroppedPayload,
@@ -69,6 +70,7 @@ function toWake(
     text,
     recipientAgentId: agentId,
     senderAgentId: payload.senderAgentId,
+    senderTaskId: payload.senderTaskId,
     // The recipient task keeps the message's hop unchanged; the correlation id carries through.
     hop: payload.hop,
     correlationId: payload.correlationId,
@@ -77,6 +79,7 @@ function toWake(
     kind: payload.inReplyTo === undefined ? 'message' : 'reply',
     // The sender's send was cleared by the Guard (guardAgentWake) with this taint; it travels on.
     taint: payload.taint ?? [],
+    ...originField(payload.origin),
     wakeCap: { limit: maxWakes, dropped: droppedPayload(payload, 'wake_limit', maxWakes) },
   };
 }

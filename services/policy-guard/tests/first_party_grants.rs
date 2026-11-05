@@ -7,7 +7,7 @@ mod common;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use common::{connect, DbPrincipals, Harness, Seed};
+use common::{connect, set_control_lock, DbPrincipals, Harness, Seed};
 use guard_proto::guard::v1::{ActionRequest, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::store::Store;
@@ -252,38 +252,6 @@ async fn files_read_list_and_write_by_risk_under_taint() {
 
     seed.cleanup().await;
     seed.cleanup_grants().await;
-}
-
-/// Parks the agent's computer input lock in `state` (`user` hands the desktop to the user).
-async fn set_control_lock(seed: &Seed, state: &str) {
-    let mut tx = seed.tx().await;
-    // The lock's RLS check requires the agent to be a registry agent of this user.
-    for sql in [
-        "INSERT INTO registry.\"user\" (id, username) VALUES ($1::public.ulid, $1) \
-         ON CONFLICT DO NOTHING",
-        "INSERT INTO registry.agent (id, owner_id) VALUES ($2::public.ulid, $1::public.ulid) \
-         ON CONFLICT DO NOTHING",
-    ] {
-        sqlx::query(sql)
-            .bind(&seed.user)
-            .bind(&seed.agent)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
-    sqlx::query(
-        "INSERT INTO computer.control_lock (user_id, agent_id, state, holder) \
-         VALUES ($1::public.ulid, $2::public.ulid, $3, \
-                 CASE WHEN $3 = 'user' THEN $1::public.ulid ELSE $2::public.ulid END) \
-         ON CONFLICT (user_id, agent_id) DO UPDATE SET state = $3, holder = EXCLUDED.holder",
-    )
-    .bind(&seed.user)
-    .bind(&seed.agent)
-    .bind(state)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
 }
 
 /// The three actions added with the runtime-executed `computer` tool: `exec` is a reversible

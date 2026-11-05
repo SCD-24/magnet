@@ -24,7 +24,8 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_rustls::TlsAcceptor;
 
-use super::vm_serve::{connect_ok, refuse, Tunnel};
+use super::vm_serve::{connect_ok, refuse};
+use super::vm_tunnel::Tunnel;
 use super::{cred_failure, pin_mismatch, ProxyState};
 use crate::addr::{check_destination, Route};
 use crate::credentials::{CredError, Credential, HostIndexCache};
@@ -102,7 +103,8 @@ pub(super) fn begin(
         host: tunnel.host,
         slot: Arc::new(tunnel.slot),
     };
-    tokio::spawn(run(session, hyper::upgrade::on(req), tls, tunnel.permit));
+    let served = run(session, hyper::upgrade::on(req), tls, tunnel.permit);
+    tokio::spawn(crate::vm::gate::until_cut(tunnel.watch, served));
     connect_ok()
 }
 

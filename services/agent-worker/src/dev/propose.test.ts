@@ -73,7 +73,7 @@ describe('proposeClient', () => {
 
   function seams() {
     const svids: SvidSource = { svidFor: vi.fn(() => Promise.resolve(SVID)), close: vi.fn() };
-    const guard: GuardClient = { proposeAction: vi.fn() };
+    const guard: GuardClient = { proposeAction: vi.fn(), getGateMode: vi.fn() };
     const create = vi.fn<(o: GuardClientOptions) => GuardClient>(() => guard);
     const svidSource = vi.fn(() => svids);
     return { svids, create, svidSource, readFile: () => Buffer.from('CA') };

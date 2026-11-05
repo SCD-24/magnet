@@ -10,8 +10,10 @@ use rand::RngCore;
 use tonic::Status;
 
 use super::approval::{record_strict, signal, sweep, Actor};
+use super::approval_scope::{card_needs_grant, settle_card_from_channel};
 use super::convert::{is_user_id, store_err};
 use super::Deps;
+use crate::store::ApprovalDetail;
 
 /// Crockford base32 alphabet.
 const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -149,6 +151,20 @@ fn check_user_id(user_id: &str) -> Result<(), Status> {
     }
 }
 
+/// Records the decision; approving a card the proxy raised also writes its run grant.
+async fn record_decision(
+    d: &Deps,
+    actor: &Actor,
+    ap: &ApprovalDetail,
+    approve: bool,
+    channel: Channel,
+) -> Result<(), Status> {
+    if approve && card_needs_grant(d, ap) {
+        return settle_card_from_channel(d, actor, ap, channel.name()).await;
+    }
+    record_strict(d, actor, ap, (approve, Some(channel.name()))).await
+}
+
 /// Records a channel decision on the approval identified by its code and signals the workflow.
 pub async fn decide(
     d: &Deps,
@@ -202,7 +218,7 @@ pub async fn decide(
     if req.approve && !approve_allowed(channel, &ap.risk_class) {
         return Err(Status::permission_denied("channel_risk_too_high"));
     }
-    record_strict(d, &actor, &ap, (req.approve, Some(channel.name()))).await?;
+    record_decision(d, &actor, &ap, req.approve, channel).await?;
     limiter.refund(&req.user_id);
     signal(d, &actor, &ap, req.approve).await;
     Ok(DecideApprovalResponse {

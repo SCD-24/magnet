@@ -1,10 +1,11 @@
 //! Pure policy evaluation: no I/O, no clock.
 //!
-//! Stage order: always-ask, hard rules, user rules, mode, judge, then taint.
+//! Stage order: always-ask, hard rules, user rules, mode, destination gate, judge, then taint.
 
 pub mod builtin;
 mod delegate;
 mod dest;
+pub mod gate;
 mod hard;
 pub mod matcher;
 pub mod room_chain;
@@ -22,6 +23,8 @@ mod secrets_tests;
 mod skills;
 #[cfg(test)]
 mod skills_tests;
+pub mod switches;
+mod taint;
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +41,10 @@ pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOO
 use sandbox::is_internal_runtime;
 pub use secrets::{is_secrets_tool, INTERNAL_SECRETS_DESTINATION, SECRETS_TOOL_PREFIX};
 pub use skills::{is_skills_tool, INTERNAL_SKILLS_DESTINATION, SKILLS_TOOL_PREFIX};
+pub use taint::{
+    apply_taint, judge_taint, lift_approved_host, lift_handoff, lift_room_post, taint_lift_host,
+    REASON_HANDOFF_LIFTED, REASON_TAINT_LIFTED_APPROVED_HOST,
+};
 
 /// Stage name: always-ask rules.
 pub const STAGE_ALWAYS_ASK: &str = "always_ask";
@@ -312,6 +319,11 @@ pub fn run_stages(ctx: &EvalCtx<'_>) -> Stage {
         let allow = Decision::allow(STAGE_USER_RULES, "rule_allow");
         return Stage::Done(apply_taint(ctx, allow));
     }
+    after_rules(ctx)
+}
+
+/// What follows the rule and mode stages when no rule decided: a sandbox ALLOW or the judge.
+fn after_rules(ctx: &EvalCtx<'_>) -> Stage {
     if let Some(reason) = sandbox::sandbox_allow_reason(ctx) {
         return Stage::Done(apply_taint(ctx, Decision::allow(STAGE_GRANT, reason)));
     }
@@ -330,40 +342,6 @@ pub fn finish(ctx: &EvalCtx<'_>, base: Decision, judge: JudgeResult) -> Decision
         JudgeResult::Unavailable => Decision::ask(STAGE_JUDGE, "judge_unavailable"),
     };
     apply_taint(ctx, judged)
-}
-
-/// Whether the action is a `WriteReversible` on one of the destinations exempt from the taint ASK:
-/// `internal:files`, `internal:computer` or `internal:secrets` (a request only creates a pending
-/// row the user fills).
-fn is_taint_exempt(ctx: &EvalCtx<'_>) -> bool {
-    ctx.risk == RiskClass::WriteReversible
-        && matches!(
-            ctx.destination,
-            INTERNAL_FILES_DESTINATION
-                | INTERNAL_COMPUTER_DESTINATION
-                | INTERNAL_SECRETS_DESTINATION
-        )
-}
-
-/// Taint tightens a non-READ ALLOW to ASK unless the action is approved. The narrow exemptions are
-/// a `WriteReversible` action on `internal:files` and on `internal:computer`, which stay ALLOW. The
-/// computer exemption is a user decision: `internal:computer` is the agent's own sandboxed VM, and
-/// its internet egress still goes through the Egress Proxy. When unapproved, irreversible writes
-/// (including `files@1:delete`), spend, other `internal:*` destinations and external destinations
-/// ask: taint tracking can miss a path, and a future internal tool must not reopen the hole.
-#[must_use]
-pub fn apply_taint(ctx: &EvalCtx<'_>, d: Decision) -> Decision {
-    if d.outcome == Outcome::Allow
-        && !ctx.approved
-        && !ctx.taint.is_empty()
-        && ctx.risk != RiskClass::Read
-    {
-        if is_taint_exempt(ctx) {
-            return d;
-        }
-        return Decision::ask(STAGE_TAINT, "tainted_input");
-    }
-    d
 }
 
 /// The recipient of a message to another agent.

@@ -16,6 +16,8 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - `EGRESS_VM_MAX_RESPONSE_BYTES` (unset): response body cap for VM plain requests; unset means no cap, otherwise a positive integer (malformed is a startup error). Never inherits `EGRESS_MAX_RESPONSE_BYTES`.
 - `EGRESS_VM_CA_CERT`, `EGRESS_VM_CA_KEY` (unset): paths of the PEM CA certificate and its PKCS#8 key used for TLS interception. Both unset (or blank) leaves interception off. A CA without `VAULT_ADDR`/`VAULT_TOKEN` also leaves interception off: there are no secrets to inject, so startup logs one warning and VM HTTPS is tunnelled. With Vault configured, a Vault error still refuses (below). One without the other, an unreadable file, invalid PEM, a key that is not the certificate's, or a certificate that is no CA is a startup error.
 - `EGRESS_VM_MAX_REQUEST_BYTES` (1073741824 = 1 GiB): request body cap on intercepted connections.
+- `EGRESS_VM_GATE_MODE` (`off`): Guard destination gate for VM traffic: `off`, `shadow` or `enforce` (below). `GUARD_URL` (https) must be set in `shadow` and `enforce`.
+- `EGRESS_VM_SYSTEM_ALLOWLIST` (empty): the only hosts root system traffic (`MAGNET-AGENT system`) may reach in `enforce`, in the same list format as `EGRESS_VM_ALLOWLIST`. It is parsed at startup in every mode, so a malformed value stops the proxy even in `off`; only `enforce` uses it. Empty in `enforce` logs a startup warning `egress.vm_system_allowlist_empty` and refuses all system traffic.
 - `EGRESS_IDLE_TIMEOUT_MS` (60000): on both listeners, a connection that does not deliver a complete request head within this time, including an idle keep-alive connection between requests, is closed.
 - `EGRESS_READONLY_ALLOWLIST` (empty): comma-separated hosts (exact, case-insensitive) that tokenless GET/HEAD may reach.
 - `EGRESS_PRIVATE_HOST_ALLOWLIST` (empty): comma-separated exact `host:port` entries allowed to resolve to private addresses (logged at startup as `egress.private_allowlist` when non-empty).
@@ -52,6 +54,40 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - Per-VM limits, keyed by the preamble `vm_id` (written by the host-side relay, so one key per VM): a tunnel or plain request over `EGRESS_VM_MAX_CONNS_PER_VM` → 503 `vm_connection_cap`; once the window total reaches `EGRESS_VM_DAILY_BYTES_PER_VM`, new tunnels and plain requests → 429 `vm_byte_budget`. A transfer that crosses the budget is cut: the tunnel is closed (`egress.tunnel_closed` cause `byte_budget`) and a plain body ends in a body error. A slot is held until the tunnel closes or the plain body ends, and released on every error path. Counters are in-memory per proxy process and reset on restart.
 - Execution tokens are never verified and no credential is injected on this listener except on an intercepted connection; elsewhere inbound `Authorization`, `Proxy-Authorization` and `X-Execution-Token` headers are stripped. Userinfo in the request URL (`http://user:pass@host/`) is passed through by the HTTP client as `Authorization: Basic`; that is the VM's own data, not an injected credential. `EGRESS_PRIVATE_HOST_ALLOWLIST` does not apply.
 
+## Destination gate
+
+`EGRESS_VM_GATE_MODE` decides what the Guard's answer does to a VM request. It runs after the port, shape and deny/allow checks.
+
+- `off`: no Guard call, no client, nothing refused or cut.
+- `shadow`: the Guard is asked off the connection's path and the answer is logged. Nothing is refused, delayed or cut.
+- `enforce`: the proxy asks the Guard before it resolves or dials. A connection is never held open waiting on a human: it is refused at once and the agent retries after approval.
+
+The proxy mode and the Guard's own `GATE_MODE` are separate settings, and `enforce` needs both. A proxy in `enforce` with a Guard not in `enforce` refuses with `gate_unavailable`, because the Guard answers a raise with `NOT_ENFORCING`. Taking the user's control lock into account is also the Guard's job in its own `enforce`.
+
+Answers in `enforce` (all refusals are 403):
+
+- `CheckEgress` answers allow: the request passes. A normal allow is cached for 30 s per user, agent and host, so a new connection can pass for about 30 s after a grant ends. An allow with reason `user_control` (the user holds the agent's control lock and drives the same Chromium) is never cached, so a hand-back takes hold on the next connection; it logs an `egress.decision` line with `gate="enforce"` and `reason="user_control"` beside the request's own line.
+- `CheckEgress` answers approval required: never cached. The proxy awaits `RaiseEgressApproval`, bounded like a check at 2 s and under the same cap of 32 in flight, and answers from its result. `RAISED` or `ALREADY_PENDING` → `approval_required`, a card exists. `NO_RUN` → `no_active_run`, no card exists and none is coming (background traffic between runs). `DENIED` → `approval_denied`: the user denied this host for this agent and run, so no new card is raised. A later run asks again, and an allowlist entry or run grant made later still lets the host through. `UNATTENDED` → `unattended_destination_not_allowed`: the agent's task is a routine nobody attends, so no card is raised, the agent should not wait, and the Guard appends `policy.destination_refused`. `ALLOWED` → the request passes. Each refused attempt sends one raise; the Guard keeps at most one pending card per agent, run and host.
+- Anything else → `gate_unavailable`, fail closed: a timeout, a full check cap, an `UNSPECIFIED` answer, `NOT_FOUND` or any other Guard error, a failed raise, `NOT_ENFORCING`. A destination the Guard cannot name as an exact host (an IPv6 literal, for one) ends here too. The failure's code is logged on an `egress.decision` line with `gate="enforce"`.
+- A connection with no agent line, or no user, → `no_agent_identity`, and the Guard is not asked.
+- The `system` marker is never put to the Guard. It passes for `EGRESS_VM_SYSTEM_ALLOWLIST` hosts and is refused with `destination_not_allowed` for any other.
+- A private literal or local name → `destination_private`, with no Guard call, so no card is raised for it.
+
+Live connections in `enforce`: every CONNECT tunnel and intercepted connection with an agent identity is rechecked with a fresh `CheckEgress`, never the cache, every 30 s. It is cut when the Guard answers approval required (`egress.tunnel_closed` cause `grant_ended`), or after 2 failed rechecks in a row (cause `gate_unavailable`). A good recheck resets the count. Rechecks queue under their own cap of 32, for up to 2 s, so a burst cannot fail healthy tunnels or take the cap from new connections. `off` and `shadow` never recheck and never cut.
+
+Turning it on:
+
+- The flip needs the Guard and the proxy: `GATE_MODE=enforce` on the Guard and `EGRESS_VM_GATE_MODE=enforce` here. The worker follows the Guard.
+- The proxy rolls before the new VM image. A new image against an old proxy feeds the identity line to HTTP parsing.
+
+Known limits:
+
+- A tunnel can outlive its grant by about 60 s: a tunnel admitted from a 30 s cached allow first rechecks 30 s later.
+- Proxy-raised cards do not reach Slack or other channels; they appear in the web list. This fails closed: the connection stays refused until someone decides in the web list.
+- The gated host is the CONNECT authority. An allowed site can still receive a bad upload. This is accepted.
+- A plain GET/HEAD is gated once when it starts; its response body is not rechecked. System traffic is not rechecked.
+- apt follows redirects, and each hop is a new request. If `deb.debian.org` redirects to a host not in `EGRESS_VM_SYSTEM_ALLOWLIST`, the hop is refused with `destination_not_allowed` and apt fails in `enforce`. The apt sources behind this note were read from `debian:bookworm-slim`, not from a built agent image, so confirm them on a built image before enforcing.
+
 ## TLS interception
 
 Only hosts for which the VM's user has a secret are intercepted. Everything else stays an opaque tunnel.
@@ -64,10 +100,10 @@ Only hosts for which the VM's user has a secret are intercepted. Everything else
 
 ## Decision log
 
-Every request on either listener logs exactly one info line with target `egress.decision`: `decision` (`allow`/`refuse`), `reason` (the refusal code, or `ok`), `method`, `host`, `port`, `status`, `caller` (`service`/`vm`), `vm_id` and `cred`. Each request on an intercepted connection logs its own line with `cred` set to the handle (`user.<name>`), never the value, in addition to the line for the CONNECT; `cred` is empty elsewhere. An intercepted connection logs no `egress.tunnel_closed` line. Paths, queries, headers and tokens are never logged.
+Every request on either listener logs exactly one info line with target `egress.decision`: `decision` (`allow`/`refuse`), `reason` (the refusal code, or `ok`), `method`, `host`, `port`, `status`, `caller` (`service`/`vm`), `vm_id` and `cred`. Each request on an intercepted connection logs its own line with `cred` set to the handle (`user.<name>`), never the value, in addition to the line for the CONNECT; `cred` is empty elsewhere. An intercepted connection logs no `egress.tunnel_closed` line; one cut by the gate logs `egress.gate_cut`. The destination gate adds `egress.decision` lines of its own, marked `gate`. Paths, queries, headers and tokens are never logged.
 
 ## Reason codes
 
-`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`, `credential_host_mismatch`, `destination_private`; VM listener: `destination_denied`, `destination_not_allowed`, `method_not_allowed`, `port_not_allowed`; non-403: `upstream_timeout` (504), `upstream_unreachable` (502), `response_too_large` (502), `credential_unavailable` (502), `body_too_large` (413), `connect_not_supported` (405), `invalid_request_target` (400), `tunnel_cap` (503), `vm_connection_cap` (503), `vm_byte_budget` (429).
+`token_missing`, `token_invalid`, `token_expired`, `token_replayed`, `destination_mismatch`, `body_mismatch`, `credential_not_owned`, `credential_host_mismatch`, `destination_private`; VM listener: `destination_denied`, `destination_not_allowed`, `method_not_allowed`, `port_not_allowed`, `approval_required`, `approval_denied`, `no_active_run`, `unattended_destination_not_allowed`, `gate_unavailable`, `no_agent_identity`; non-403: `upstream_timeout` (504), `upstream_unreachable` (502), `response_too_large` (502), `credential_unavailable` (502), `body_too_large` (413), `connect_not_supported` (405), `invalid_request_target` (400), `tunnel_cap` (503), `vm_connection_cap` (503), `vm_byte_budget` (429).
 
 Tokens, secrets and the Vault token are never logged; only a hash of `jti` and the reason are.

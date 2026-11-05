@@ -215,7 +215,7 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
   );
 
   it(
-    'drops an over-hop message once with a dropped event and no task, even on redelivery',
+    'drops a tainted over-hop message once with a dropped event and no task, even on redelivery',
     async () => {
       const hopMessageId = ulid();
       const hopEventId = ulid();
@@ -241,7 +241,7 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
           idempotencyKey: `k-${hopMessageId}`,
           hop,
           senderTaskId: ulid(),
-          priority: 'normal',
+          ...{ priority: 'normal', taint: ['web'] },
           messageId: hopMessageId,
         });
         await c.query(
@@ -310,7 +310,7 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
         idempotencyKey: `k-${ids.messageId}`,
         hop: 1,
         senderTaskId: ulid(),
-        priority: 'normal',
+        ...{ priority: 'normal', taint: ['web'] },
         messageId: ids.messageId,
       });
       await c.query(
@@ -340,7 +340,7 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
     });
 
   it(
-    'caps wakes per conversation under parallel drains; user-originated tasks are not capped',
+    'caps tainted wakes per conversation under parallel drains; user-originated tasks are not capped',
     async () => {
       const { maxWakesPerCorrelation: cap } = DEFAULT_AGENT_MESSAGE_LIMITS;
       const extra = 2;

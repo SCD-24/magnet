@@ -41,7 +41,7 @@ const LINT_PASSED = 'passed';
 const TOOL_REVOKED = 'revoked';
 
 /** The `tools` of a stored definition spec; entries that do not parse are dropped. */
-const specTools = z.object({
+export const specTools = z.object({
   tools: z
     .array(
       z.object({

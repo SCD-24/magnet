@@ -32,6 +32,9 @@ use crate::token::{verify_request, Reason, ReplayCache, TOKEN_HEADER};
 use crate::vm::VmConfig;
 use token_verify::keys::KeyState;
 
+mod caller;
+#[cfg(test)]
+mod vm_gate_tests;
 mod vm_intercept;
 #[cfg(test)]
 mod vm_intercept_tests;
@@ -41,10 +44,11 @@ mod vm_tests;
 mod vm_tls;
 #[cfg(test)]
 mod vm_tls_tests;
+mod vm_tunnel;
 
+pub use caller::Caller;
 #[cfg(test)]
 pub(crate) use vm_serve::serve_vm;
-pub use vm_serve::Caller;
 pub use vm_tls::{serve_vm_mtls, vm_tls_acceptor};
 
 /// Default proxy listen port (`PORT_PROXY`).

@@ -67,6 +67,7 @@ impl Ctx {
                 approve,
                 action_hash: hash.into(),
                 user_oidc_token: token.into(),
+                ..Default::default()
             },
         )
         .await

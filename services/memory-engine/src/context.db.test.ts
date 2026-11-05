@@ -103,6 +103,36 @@ describe.skipIf(!hasDb)('BuildContext (requires DATABASE_URL)', () => {
     expect(res.turns.map((t) => t.text)).toEqual(['question', 'reply']);
   });
 
+  it('a re-read turn keeps its taint and origin; a turn without them reads empty', async () => {
+    const provThread = unique();
+    const origin = [
+      { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
+    ];
+    const insert = `INSERT INTO history.interaction_turn
+      (id, user_id, thread_id, agent_id, role, content, created_at, taint, origin)
+      VALUES ($1, $2, $3, $4, 'agent', $5, $6, $7, $8)`;
+    await withUserContext(pool(), userA, async (c) => {
+      const row = [unique(), userA, provThread, agentA];
+      await c.query(insert, [...row, 'tainted', new Date(BASE), ['web'], JSON.stringify(origin)]);
+      const old = [unique(), userA, provThread, agentA];
+      await c.query(
+        `INSERT INTO history.interaction_turn (id, user_id, thread_id, agent_id, role, content, created_at)
+         VALUES ($1, $2, $3, $4, 'agent', 'old', $5)`,
+        [...old, new Date(BASE + 1000)],
+      );
+    });
+    const res = await client().buildContext({
+      userId: userA,
+      agentId: agentA,
+      threadId: provThread,
+    });
+    expect(res.turns[0]).toMatchObject({ text: 'tainted', taint: ['web'], origin });
+    expect(res.turns[1]).toMatchObject({ text: 'old', taint: [], origin: [] });
+    await withUserContext(pool(), userA, (c) =>
+      c.query('DELETE FROM history.interaction_turn WHERE thread_id = $1', [provThread]),
+    );
+  });
+
   it('excludes other tenants and other agents private items', async () => {
     const res = await client().buildContext({ userId: userA, agentId: agentA, threadId: thread });
     expect(res.memoryItems.map((i) => i.content).sort()).toEqual(['mine', 'team-a']);

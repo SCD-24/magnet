@@ -8,6 +8,7 @@ use super::convert::{action_outcome, new_ulid, risk_name, store_err};
 use super::decide::Evaluated;
 use super::propose::Call;
 use crate::config::UNATTENDED_APPROVAL_TTL_SECS;
+use crate::eval::gate::STAGE_GATE;
 use crate::store::{self, NewApproval, Tx};
 
 /// Event type of a new approval request.
@@ -87,6 +88,7 @@ impl Call<'_> {
             }
             code = super::channel_approval::new_channel_code();
         }
+        let origin = super::origin::normalize(self.req.origin_json.as_deref());
         let approval = NewApproval {
             id: approval_id,
             user_id: &self.tp.user_id,
@@ -99,6 +101,8 @@ impl Call<'_> {
             ttl_secs: approval_ttl_secs(self.req.unattended, self.d.approval_ttl_secs),
             channel_code: &code,
             not_convertible_reason: super::convertible::not_convertible_reason(&action),
+            origin: origin.as_ref(),
+            destination_gate: ev.decision.stage == STAGE_GATE,
         };
         store::insert_approval(tx, &approval).await?;
         let payload = json!({"approval_id": approval_id, "decision_id": id, "request_id": self.req.request_id});

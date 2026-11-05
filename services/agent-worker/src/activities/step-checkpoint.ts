@@ -287,7 +287,7 @@ export async function finish(
       callId: ulid(),
     };
     const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>
-      persist(c, input, out.result, ids, out.taint),
+      persist(c, input, out.result, ids, out),
     );
     result = { kind: 'replied', replyEventId };
   }

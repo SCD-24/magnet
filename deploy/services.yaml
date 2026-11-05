@@ -791,6 +791,13 @@ services:
       # Env and mount always travel together: a half-set CA is a startup error.
       EGRESS_VM_CA_CERT: /var/run/magnet/vm-ca/ca.crt
       EGRESS_VM_CA_KEY: /var/run/magnet/vm-ca/ca.key
+      # Policy Guard CheckEgress client (mTLS with the EGRESS_TLS_* leaf; peer identity
+      # spiffe://magnet.local/egress-proxy, the only workload the Guard accepts). Read only when
+      # EGRESS_VM_GATE_MODE is shadow or enforce. That variable is deliberately unset (= off) here.
+      GUARD_URL: https://policy-guard:4201
+      # Package mirror the agent VM's apt sources name (debian:bookworm-slim); the only hosts system
+      # traffic reaches when the gate enforces. Does nothing while the gate is off.
+      EGRESS_VM_SYSTEM_ALLOWLIST: deb.debian.org
     secretEnv:
       VAULT_TOKEN:
         path: magnet/egress-proxy/vault

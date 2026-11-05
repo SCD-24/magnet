@@ -1,6 +1,20 @@
-import type { AgentTool, ModelBlock } from '@magnet/runtime-contracts';
+import { mergeOrigins, originField } from '@magnet/runtime-contracts';
+import type {
+  AgentTool,
+  ModelBlock,
+  OriginEntry,
+  RunAgentStepInput,
+  ToolResultModelBlock,
+} from '@magnet/runtime-contracts';
+import type { GateScope } from '../guard/gate-mode.js';
+import { VM_OUTPUT_TAINT } from './untrusted-output.js';
 
 const WEB_TOOL_IDS = new Set(['web_fetch', 'web_search']);
+/** The catalog risk class of an action that only reads. */
+const READ_RISK = 'read';
+/** Longest host kept in an origin entry: the DNS name limit. */
+const MAX_ORIGIN_HOST_CHARS = 253;
+const BARE_HOST = /^[a-z0-9.-]+$/i;
 
 /**
  * Taint labels for a round: ["web"] once an earlier tool_result answers a web_fetch/web_search
@@ -88,4 +102,94 @@ export function mergedTaint(
   inherited: readonly string[] | undefined,
 ): string[] {
   return [...new Set([...taintOf(messages, tools), ...(inherited ?? [])])];
+}
+
+/** The labels and the origin of a round. Only the labels ever reach the Guard. */
+export interface Provenance {
+  taint: string[];
+  origin: OriginEntry[];
+}
+
+/**
+ * The origin of a round as the Guard's display-only `origin_json`: the JSON list, `[]` for a round
+ * with no origin, and absent (so unknown) when the round has none computed.
+ * @param origin - the round's origin, if computed.
+ * @returns JSON text, or undefined.
+ */
+export function originJson(origin: readonly OriginEntry[] | undefined): string | undefined {
+  return origin === undefined ? undefined : JSON.stringify(origin);
+}
+
+/** The origin lists of the successful tool results of a conversation. */
+function resultOrigins(messages: readonly { blocks: readonly ModelBlock[] }[]): OriginEntry[][] {
+  return messages.flatMap((m) =>
+    m.blocks.flatMap((b) =>
+      b.type === 'tool_result' && b.isError !== true && b.origin !== undefined ? [b.origin] : [],
+    ),
+  );
+}
+
+/**
+ * The provenance of a round: {@link mergedTaint}, plus the taint of the turns the task read when the
+ * Guard's gate is in enforce only, so a reload cannot launder a message; and the origin of the task
+ * input, the read turns and the results, in every mode (origin is display data and adds no hand-off
+ * card). The mode is only asked for when a read turn carries taint.
+ * @param messages - the conversation so far.
+ * @param ctx - tools offered to the step, and the gate mode.
+ * @param input - the step's inherited taint and origin and its context turns.
+ * @returns the distinct labels, `web` first, and the merged origin.
+ */
+export async function roundProvenance(
+  messages: readonly { blocks: readonly ModelBlock[] }[],
+  ctx: GateScope & { tools: readonly AgentTool[] },
+  input: Pick<RunAgentStepInput, 'taint' | 'origin' | 'context'>,
+): Promise<Provenance> {
+  const { turns } = input.context;
+  const turnTaint = turns.flatMap((t) => t.taint ?? []);
+  const read = turnTaint.length > 0 && (await ctx.gateEnforced()) ? turnTaint : [];
+  return {
+    taint: [...new Set([...mergedTaint(messages, ctx.tools, input.taint), ...read])],
+    origin: mergeOrigins(input.origin, ...turns.map((t) => t.origin), ...resultOrigins(messages)),
+  };
+}
+
+/** The host of a destination: a URL's, or the value itself when it reads as a bare host name. */
+function hostOf(destination: string): string | undefined {
+  let host = '';
+  try {
+    host = new URL(destination).hostname;
+  } catch {
+    // Not a URL: only a bare host name is left to accept.
+  }
+  if (host === '' && BARE_HOST.test(destination)) host = destination;
+  return host === '' ? undefined : host.toLowerCase().slice(0, MAX_ORIGIN_HOST_CHARS);
+}
+
+/** The origin of a result, from the tool_use input; none when no host can be told. */
+function originOf(tool: AgentTool, input: unknown): OriginEntry[] {
+  const destination = destinationOf(tool, input as { [key: string]: unknown }) ?? '';
+  const host = hostOf(destination);
+  if (host === undefined) return [];
+  return [{ host, firstSeen: new Date().toISOString(), via: tool.modelName }];
+}
+
+/**
+ * Mark the settled result of a connector call. A web tool or a read gets its origin in every mode;
+ * a read also gets the `web` taint, when the Guard's gate is in enforce only. Everything else is
+ * returned as is.
+ * @param gate - the gate mode.
+ * @param tool - the tool that ran.
+ * @param input - the tool_use input (supplied by the model through the worker: display only).
+ * @param settled - the settled outcome of the call.
+ * @returns the settled outcome, marked when it is a successful read.
+ */
+export async function markConnectorResult<
+  S extends { result: ToolResultModelBlock } | { pending: unknown },
+>(gate: GateScope, tool: AgentTool, input: unknown, settled: S): Promise<S> {
+  if (!('result' in settled) || settled.result.isError) return settled;
+  const read = tool.risk === READ_RISK;
+  if (!read && !WEB_TOOL_IDS.has(tool.toolId)) return settled;
+  const taint = read && (await gate.gateEnforced()) ? { taint: [VM_OUTPUT_TAINT] } : {};
+  const result = { ...settled.result, ...originField(originOf(tool, input)), ...taint };
+  return { ...settled, result };
 }

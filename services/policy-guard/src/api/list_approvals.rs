@@ -68,6 +68,9 @@ fn to_pb(r: AgentApprovalRow) -> AgentApproval {
         status: r.status,
         expires_at: r.expires_micros.map(timestamp),
         decided_at: r.decided_micros.map(timestamp),
+        // NULL stays absent: unknown, never an empty list that reads as clean.
+        origin_json: r.origin.map(|v| v.to_string()),
+        destination_gate: r.destination_gate,
     }
 }
 

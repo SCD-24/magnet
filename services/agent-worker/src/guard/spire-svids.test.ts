@@ -243,7 +243,10 @@ describe('createSpireAgentGuardClients', () => {
     const made: GuardClientOptions[] = [];
     const create = (o: GuardClientOptions): GuardClient => {
       made.push(o);
-      return { proposeAction: () => Promise.resolve({} as never) };
+      return {
+        proposeAction: () => Promise.resolve({} as never),
+        getGateMode: () => Promise.resolve('enforce'),
+      };
     };
     const svids = source(stream, logger);
     const f = createSpireAgentGuardClients({ url: 'https://g', ca: 'ca', svids, create });
@@ -262,6 +265,16 @@ describe('createSpireAgentGuardClients', () => {
     expect(made[0]?.url).toBe('https://g');
     expect(made[0]?.tls?.cert).toBe(svid1.certPem);
     expect(made[0]?.tls?.ca).toBe('ca');
+  });
+
+  it('reads the gate mode with the same SVID-backed client', async () => {
+    const { f, made } = setup(async function* (_req, ctx) {
+      yield response(svid1);
+      await untilAborted(ctx);
+    });
+    await f(A).proposeAction(input);
+    expect(await f(A).getGateMode()).toBe('enforce');
+    expect(made).toHaveLength(1);
   });
 
   it('builds a new client with the rotated SVID', async () => {
