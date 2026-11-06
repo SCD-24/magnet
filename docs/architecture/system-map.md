@@ -55,6 +55,7 @@ graph TD
     agent-worker -->|gRPC (retrieve / propose memory)| memory-engine
     agent-worker -->|gRPC (model calls)| model-gateway
     agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)| operational-store
+    agent-worker -->|HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)| platform-api
     agent-worker -->|gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)| policy-engine
     agent-worker -->|Temporal activities| temporal
     agent-worker -->|SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)| workload-identity
@@ -187,6 +188,7 @@ graph TD
 - [agent-worker → memory-engine](interactions/agent-worker--memory-engine.md) via `gRPC (retrieve / propose memory)`
 - [agent-worker → model-gateway](interactions/agent-worker--model-gateway.md) via `gRPC (model calls)`
 - [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)`
+- [agent-worker → platform-api](interactions/agent-worker--platform-api.md) via `HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)`
 - [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)`
 - [agent-worker → temporal](interactions/agent-worker--temporal.md) via `Temporal activities`
 - [agent-worker → workload-identity](interactions/agent-worker--workload-identity.md) via `SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)`

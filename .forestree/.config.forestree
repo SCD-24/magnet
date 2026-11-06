@@ -3479,6 +3479,11 @@
       "from": "platform-api",
       "protocol": "gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)",
       "to": "policy-engine"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)",
+      "to": "platform-api"
     }
   ],
   "definitions": [

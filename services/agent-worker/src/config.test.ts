@@ -92,6 +92,38 @@ describe('configSchema', () => {
     });
   });
 
+  describe('ROUTINES_API_*', () => {
+    const tls = {
+      ROUTINES_API_TLS_CERT: 'c',
+      ROUTINES_API_TLS_KEY: 'k',
+      ROUTINES_API_TLS_CA: 'a',
+    };
+
+    it('is optional', () => {
+      expect(configSchema.parse({}).ROUTINES_API_URL).toBeUndefined();
+    });
+
+    it('accepts an https URL with all three TLS settings', () => {
+      const cfg = configSchema.parse({ ...tls, ROUTINES_API_URL: 'https://platform-api:4001' });
+      expect(cfg.ROUTINES_API_URL).toBe('https://platform-api:4001');
+      expect(cfg.ROUTINES_API_TLS_CA).toBe('a');
+    });
+
+    it('rejects a partial set', () => {
+      expect(configSchema.safeParse({ ROUTINES_API_URL: 'https://p' }).success).toBe(false);
+      expect(configSchema.safeParse(tls).success).toBe(false);
+      const noCa = { ROUTINES_API_URL: 'https://p', ROUTINES_API_TLS_CERT: 'c' };
+      expect(configSchema.safeParse({ ...noCa, ROUTINES_API_TLS_KEY: 'k' }).success).toBe(false);
+    });
+
+    it('rejects an http URL', () => {
+      const res = configSchema.safeParse({ ...tls, ROUTINES_API_URL: 'http://platform-api:4001' });
+      expect(res.success).toBe(false);
+      const messages = res.success ? [] : res.error.issues.map((i) => i.message);
+      expect(messages).toEqual(['ROUTINES_API_URL must be an https:// URL']);
+    });
+  });
+
   it('reports production and Guard issues together', () => {
     const res = configSchema.safeParse({ NODE_ENV: 'production', GUARD_URL: 'https://guard' });
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);

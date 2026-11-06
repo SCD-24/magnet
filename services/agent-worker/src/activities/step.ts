@@ -29,7 +29,7 @@ import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { findAgentTurn, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import type { RoutinesSnapshot } from './environment-block.js';
-import { loadAgentRoutines } from '../routines/executor.js';
+import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImages } from './detach-images.js';
 import { guardNotConfigured } from './guard-availability.js';
@@ -111,6 +111,8 @@ export interface ActivityDeps {
   guardClientFor?: (agentId: string) => GuardClient;
   /** Carries out ALLOWed computer actions; absent when COMPUTER_URL is unset. */
   computerClient?: ComputerClient;
+  /** Sends ALLOWed routines mutations to platform-api; absent when ROUTINES_API_URL is unset. */
+  routinesClient?: RoutinesClient;
   /**
    * Checkpoint of the running step, keyed by the step. Absent = the heartbeat details of the
    * running activity (none outside an activity), so a retried attempt resumes after the last
@@ -179,9 +181,7 @@ export type Loop = ({ kind: 'final'; result: StepOutcome } & Provenance) | Suspe
 function toolContext(deps: ActivityDeps, input: RunAgentStepInput, gate: GateCache): ToolContext {
   const guardFor = deps.guardClientFor ?? guardNotConfigured;
   return {
-    taskId: input.taskId,
-    userId: input.userId,
-    agentId: input.agentId,
+    ...{ taskId: input.taskId, userId: input.userId, agentId: input.agentId },
     threadId: input.threadId,
     roomPostMaxPerTask: deps.roomPostMaxPerTask,
     definitionVersion: input.definitionVersion,
@@ -191,7 +191,7 @@ function toolContext(deps: ActivityDeps, input: RunAgentStepInput, gate: GateCac
     ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
-    pool: deps.pool,
+    ...{ pool: deps.pool, routines: deps.routinesClient },
     ...(deps.logger === undefined ? {} : { logger: deps.logger }),
   };
 }

@@ -86,11 +86,17 @@ export const COMPUTER_WIRING_KEYS: readonly string[] = [
   'COMPUTER_TLS_CA',
 ];
 
+/** agent-worker's platform-api routine-actions mTLS keys: no such listener in-process, left out. */
+export const ROUTINES_WIRING_KEYS: readonly string[] = COMPUTER_WIRING_KEYS.map((key) =>
+  key.replace('COMPUTER', 'ROUTINES_API'),
+);
+
 /** Whether the harness leaves `key` out of `service`'s env (it needs a service not run in-process). */
 export function isWiredOut(service: string, key: string): boolean {
   return (
     [...COMPUTER_WIRING_KEYS, ...S3_KEYS].includes(key) ||
-    (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key))
+    (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key)) ||
+    (service === 'agent-worker' && ROUTINES_WIRING_KEYS.includes(key))
   );
 }
 
@@ -159,7 +165,8 @@ function dotenvFor(dbUrl: URL): Record<string, string> {
  * @param dbUrl - this run's DATABASE_URL (supplies host, port and the shared login password).
  * @param targets - in-process listeners; absent ones leave their localhost endpoints in place.
  * @param omit - keys to drop from the derived env (regression self-test). agent-runtime's
- *   GUARD_WIRING_KEYS and both services' COMPUTER_WIRING_KEYS / S3_KEYS are always dropped.
+ *   GUARD_WIRING_KEYS, agent-worker's ROUTINES_WIRING_KEYS and both services'
+ *   COMPUTER_WIRING_KEYS / S3_KEYS are always dropped.
  */
 export function deriveEnv(
   service: string,

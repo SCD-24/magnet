@@ -278,6 +278,32 @@ describe('magnet umbrella chart (static checks)', () => {
     }
   });
 
+  it('never leaves agent-worker ROUTINES_API_* set in kind (no https listener to reach)', () => {
+    const env = renderedEnv('ci/kind-values.yaml', 'agent-worker');
+    for (const key of [
+      'ROUTINES_API_URL',
+      'ROUTINES_API_TLS_CERT',
+      'ROUTINES_API_TLS_KEY',
+      'ROUTINES_API_TLS_CA',
+    ]) {
+      expect(env, key).not.toHaveProperty(key);
+    }
+  });
+
+  it('exposes platform-api internal port and points agent-worker ROUTINES_API_* at it', () => {
+    const values = parse(read('values.yaml')) as {
+      services: Record<string, { env: Record<string, string>; ports?: Record<string, number> }>;
+    };
+    const api = values.services['platform-api']!;
+    expect(api.ports?.internal).toBe(4001);
+    expect(api.env.INTERNAL_PORT).toBe(String(api.ports?.internal));
+    const worker = values.services['agent-worker']!.env;
+    expect(worker.ROUTINES_API_URL).toBe('https://platform-api:4001');
+    expect(worker.ROUTINES_API_TLS_CERT).toBe('/var/run/magnet/tls/tls.crt');
+    expect(worker.ROUTINES_API_TLS_KEY).toBe('/var/run/magnet/tls/tls.key');
+    expect(worker.ROUTINES_API_TLS_CA).toBe('/var/run/magnet/tls/bundle.pem');
+  });
+
   it('rejects an overlay that still sets insecureDevAuth', () => {
     const schema = JSON.parse(read('values.schema.json')) as object;
     const validate = new Ajv({ strict: false }).compile(schema);

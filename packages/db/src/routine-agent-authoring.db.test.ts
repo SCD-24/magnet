@@ -120,33 +120,56 @@ describe.skipIf(!dbUrl)('routine authorship (0071, integration)', () => {
     });
   });
 
-  it('lets agent_worker_routines manage only its own user rows under RLS', async () => {
+  it('lets platform_api_routines write an agent-authored routine only for its own user', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await c.query('SET LOCAL ROLE platform_api_routines');
+      await routine(c, fixture('3'), agentAuthor);
+      const row = await c.query<{ prompt_author: string }>(
+        'SELECT prompt_author FROM scheduling.routine WHERE id = $1',
+        [fixture('3')],
+      );
+      expect(row.rows).toEqual([{ prompt_author: agentAuthor }]);
+      // Another user's agent is refused by the WITH CHECK, even under its own user_id.
+      await expectDenied(
+        c,
+        ROUTINE_SQL,
+        [fixture('4'), A, b1, agentAuthor, null],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+    });
+  });
+
+  it('lets agent_worker_routines read only its own user rows and write none (0111)', async () => {
     await inTx(async (c) => {
       await seed(c);
       await routine(c, fixture('1'));
+      await routine(c, fixture('3'), agentAuthor);
       await asTenant(c, B);
       await routine(c, fixture('2'), 'user', null, B, b1);
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE agent_worker_routines');
-      await routine(c, fixture('3'), agentAuthor);
       const seen = await c.query<{ id: string }>(
         'SELECT id FROM scheduling.routine WHERE id = ANY($1) ORDER BY id',
         [[fixture('1'), fixture('2'), fixture('3')]],
       );
       expect(seen.rows.map((r) => r.id)).toEqual([fixture('1'), fixture('3')]);
-      const upd = await c.query("UPDATE scheduling.routine SET name = 'x' WHERE id = ANY($1)", [
-        [fixture('1'), fixture('2')],
-      ]);
-      expect(upd.rowCount).toBe(1);
-      const del = await c.query('DELETE FROM scheduling.routine WHERE id = ANY($1)', [
-        [fixture('1'), fixture('2'), fixture('3')],
-      ]);
-      expect(del.rowCount).toBe(2);
-      // Another user's agent is refused by the WITH CHECK, even under its own user_id.
       await expectDenied(
         c,
         ROUTINE_SQL,
-        [fixture('4'), A, b1, 'user', null],
+        [fixture('4'), A, a1, agentAuthor, null],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        "UPDATE scheduling.routine SET name = 'x' WHERE id = $1",
+        [fixture('1')],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+      await expectDenied(
+        c,
+        'DELETE FROM scheduling.routine WHERE id = $1',
+        [fixture('1')],
         PG_INSUFFICIENT_PRIVILEGE,
       );
     });

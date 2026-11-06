@@ -43,3 +43,7 @@ services:
       MODEL_GATEWAY_TLS_CERT: ''
       MODEL_GATEWAY_TLS_KEY: ''
       MODEL_GATEWAY_TLS_CA: ''
+      ROUTINES_API_URL: ''
+      ROUTINES_API_TLS_CERT: ''
+      ROUTINES_API_TLS_KEY: ''
+      ROUTINES_API_TLS_CA: ''

@@ -14,6 +14,7 @@ import { configSchema } from './config.js';
 import { createAgentGuardClients, createSpireAgentGuardClients } from './guard/client.js';
 import { createSpireSvidSource } from './guard/spire-svids.js';
 import { createModelClient, idleReason, resultStore, start } from './main.js';
+import { createRoutinesClient } from './routines/client.js';
 
 const temporal = vi.hoisted(() => ({ close: vi.fn(async () => undefined), shutdown: vi.fn() }));
 
@@ -66,6 +67,11 @@ vi.mock('./guard/client.js', async (importActual) => {
   };
 });
 
+vi.mock('./routines/client.js', async (importActual) => {
+  const actual = await importActual<typeof import('./routines/client.js')>();
+  return { ...actual, createRoutinesClient: vi.fn(actual.createRoutinesClient) };
+});
+
 const FIXTURES = '../../../packages/service-kit/src/__fixtures__/';
 const fxPath = (name: string): string =>
   fileURLToPath(new URL(`${FIXTURES}${name}`, import.meta.url));
@@ -80,6 +86,7 @@ afterEach(async () => {
   vi.mocked(createAgentGuardClients).mockClear();
   vi.mocked(createSpireAgentGuardClients).mockClear();
   vi.mocked(createSpireSvidSource).mockClear();
+  vi.mocked(createRoutinesClient).mockClear();
   spire.close.mockClear();
 });
 
@@ -201,6 +208,33 @@ describe('guard resolver', () => {
       await handle.close();
     }
     expect(spire.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('routines client', () => {
+  const workerEnv = { ...base, DATABASE_URL: DB_URL, MODEL_GATEWAY_URL: GATEWAY_URL };
+  const ROUTINES_API_URL = 'https://platform-api:4001';
+
+  it('is not created without ROUTINES_API_*', async () => {
+    const handle = await start(configSchema.parse(workerEnv), undefined, logger);
+    await handle.close();
+    expect(createRoutinesClient).not.toHaveBeenCalled();
+  });
+
+  it('is created from ROUTINES_API_URL with the ROUTINES_API_TLS_* file contents', async () => {
+    const config = configSchema.parse({
+      ...workerEnv,
+      ROUTINES_API_URL,
+      ROUTINES_API_TLS_CERT: fxPath('test-allowed.crt'),
+      ROUTINES_API_TLS_KEY: fxPath('test-allowed.key'),
+      ROUTINES_API_TLS_CA: fxPath('test-ca.crt'),
+    });
+    const handle = await start(config, undefined, logger);
+    await handle.close();
+    expect(createRoutinesClient).toHaveBeenCalledWith({
+      url: ROUTINES_API_URL,
+      tls: { cert: fx('test-allowed.crt'), key: fx('test-allowed.key'), ca: fx('test-ca.crt') },
+    });
   });
 });
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
 import {
@@ -9,10 +10,11 @@ import {
   startHttpServer,
 } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
+import { createAgentRoutinesHandler } from './agent-routines.js';
 import { buildClients } from './clients.js';
 import { COMPUTER_STREAM_PATH, createComputerStream } from './computer-stream.js';
 import type { ClientDeps } from './clients.js';
-import { REQUIRED_IN_PRODUCTION, configSchema } from './config.js';
+import { DEFAULT_INTERNAL_PORT, REQUIRED_IN_PRODUCTION, configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createRoutes } from './routes.js';
 import { buildSharedFilesService } from './shared-files-service.js';
@@ -84,7 +86,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
   const closePools = async (): Promise<void> => {
     await Promise.all([pool.end(), sharedFiles?.pool.end()]);
   };
-  return { closePools, handler, stream };
+  return { closePools, handler, stream, pool };
 }
 
 /** The upgrade hub: `/v1/stream` events plus the `/v1/computer/stream` desktop gateway. */
@@ -125,7 +127,44 @@ function routeUpgrades(events: Stream, computer: Stream): Stream {
 }
 
 /**
- * Start the full server; if listening fails, the stream and pool are closed before rethrowing.
+ * Start the internal mTLS listener (agent-worker routine mutations) with the workload
+ * certificate as server material; without it the listener is not served.
+ */
+async function startInternal(
+  config: Config,
+  logger: Logger,
+  a: { deps: FullDeps; pool: ReturnType<typeof createPool> },
+): Promise<HttpServer | undefined> {
+  const { tls } = a.deps;
+  if (tls === undefined) {
+    logger.warn(
+      { event: 'internal.disabled' },
+      'workload TLS not configured; POST /v1/routine-actions disabled',
+    );
+    return undefined;
+  }
+  return startHttpServer({
+    service: SERVICE_NAME,
+    port: config.INTERNAL_PORT ?? DEFAULT_INTERNAL_PORT,
+    logger,
+    handler: createAgentRoutinesHandler({ pool: a.pool, logger }),
+    tls: { cert: readFileSync(tls.cert), key: readFileSync(tls.key), ca: readFileSync(tls.ca) },
+  });
+}
+
+/** Close the stream, then the given servers in order, then the pools. */
+async function closeAll(
+  built: { stream: Stream; closePools: () => Promise<void> },
+  servers: (HttpServer | undefined)[],
+): Promise<void> {
+  await built.stream.close();
+  for (const s of servers) await s?.close();
+  await built.closePools();
+}
+
+/**
+ * Start the full server and the internal listener; if either fails to listen, everything already
+ * started (servers, stream, pools) is closed before rethrowing.
  * @param config - parsed configuration.
  * @param logger - service logger.
  * @param deps - required settings.
@@ -135,24 +174,22 @@ export async function startFull(
   logger: Logger,
   deps: FullDeps,
 ): Promise<HttpServer> {
-  const { closePools, handler, stream } = buildFull(logger, deps);
+  const built = buildFull(logger, deps);
+  const { handler, stream, pool } = built;
   const server = await startHttpServer({
-    service: SERVICE_NAME,
-    port: config.PORT,
-    logger,
-    handler,
+    ...{ service: SERVICE_NAME, port: config.PORT, logger, handler },
     onUpgrade: stream.onUpgrade,
   }).catch(async (err: unknown) => {
-    await stream.close();
-    await closePools();
+    await closeAll(built, []);
     throw err;
   });
-  const close = async (): Promise<void> => {
-    await stream.close();
-    await server.close();
-    await closePools();
-  };
-  return { port: server.port, close };
+  const internal = await startInternal(config, logger, { deps, pool }).catch(
+    async (err: unknown) => {
+      await closeAll(built, [server]);
+      throw err;
+    },
+  );
+  return { port: server.port, close: () => closeAll(built, [internal, server]) };
 }
 
 /** Shared-folder object store settings, or undefined when it is not configured. */

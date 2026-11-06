@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { configSchema } from './config.js';
+import { DEFAULT_INTERNAL_PORT, DEFAULT_PORT, configSchema } from './config.js';
 import { start } from './main.js';
 
 describe('shared files config', () => {
@@ -25,6 +25,25 @@ describe('shared files config', () => {
     expect(configSchema.parse({ SHARED_FILES_QUOTA_BYTES: '1024' }).SHARED_FILES_QUOTA_BYTES).toBe(
       1024,
     );
+  });
+});
+
+describe('internal listener config', () => {
+  it('leaves INTERNAL_PORT unset when empty or absent and coerces a set value', () => {
+    expect(configSchema.parse({}).INTERNAL_PORT).toBeUndefined();
+    expect(configSchema.parse({ INTERNAL_PORT: '' }).INTERNAL_PORT).toBeUndefined();
+    expect(configSchema.parse({ INTERNAL_PORT: '4011' }).INTERNAL_PORT).toBe(4011);
+    expect(configSchema.parse({ INTERNAL_PORT: '0' }).INTERNAL_PORT).toBe(0);
+  });
+
+  it('rejects a non-integer or negative INTERNAL_PORT', () => {
+    expect(configSchema.safeParse({ INTERNAL_PORT: 'internal' }).success).toBe(false);
+    expect(configSchema.safeParse({ INTERNAL_PORT: '40.5' }).success).toBe(false);
+    expect(configSchema.safeParse({ INTERNAL_PORT: '-1' }).success).toBe(false);
+  });
+
+  it('defaults to a port other than the public one', () => {
+    expect(DEFAULT_INTERNAL_PORT).not.toBe(DEFAULT_PORT);
   });
 });
 

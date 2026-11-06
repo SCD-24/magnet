@@ -298,6 +298,15 @@ describe('buildServiceList over the real manifest', () => {
     }
   });
 
+  it('localizes platform-api internal listener and agent-worker ROUTINES_API_* for host processes', () => {
+    expect(forService('platform-api').env.INTERNAL_PORT).toBe('4001');
+    const worker = forService('agent-worker').env;
+    expect(worker.ROUTINES_API_URL).toBe('https://localhost:4001');
+    expect(worker.ROUTINES_API_TLS_CERT).toBe(join(defaultTlsBase, 'agent-worker', 'tls.crt'));
+    expect(worker.ROUTINES_API_TLS_KEY).toBe(join(defaultTlsBase, 'agent-worker', 'tls.key'));
+    expect(worker.ROUTINES_API_TLS_CA).toBe(join(defaultTlsBase, 'agent-worker', 'bundle.pem'));
+  });
+
   it('keeps host computer-runtime Firecracker state and archive dirs (named volumes, not sockets)', () => {
     const env = forService('computer-runtime', localDotenv({ VM_DRIVER: 'firecracker' })).env;
     expect(env.FIRECRACKER_STATE_DIR).toBe('/var/lib/magnet/firecracker');

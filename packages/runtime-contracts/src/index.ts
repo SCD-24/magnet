@@ -11,6 +11,7 @@ import type { RunContext } from './run-context.js';
 import type { OriginEntry } from './provenance.js';
 import type { JsonValue, StepState } from './step-state.js';
 
+export * from './action-hash.js';
 export * from './agent-message.js';
 export * from './control.js';
 export * from './delegation.js';

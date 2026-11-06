@@ -136,12 +136,14 @@ services:
       digest: ''
     ports:
       http: 4000
+      internal: 4001
     healthPath: '/healthz'
     env:
       GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
       GUARD_URL: 'https://policy-guard:4201'
+      INTERNAL_PORT: '4001'
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
@@ -286,6 +288,10 @@ services:
       MODEL_GATEWAY_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       MODEL_GATEWAY_TLS_KEY: '/var/run/magnet/tls/tls.key'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      ROUTINES_API_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      ROUTINES_API_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      ROUTINES_API_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      ROUTINES_API_URL: 'https://platform-api:4001'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'

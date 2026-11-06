@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { createComputerClient } from './computer/client.js';
 import type { ComputerClient } from './computer/client.js';
+import { createRoutinesClient } from './routines/client.js';
+import type { RoutinesClient } from './routines/client.js';
 import { createAgentGuardClients, createSpireAgentGuardClients } from './guard/client.js';
 import type { GuardClient } from './guard/client.js';
 import { logGateModeUnread } from './guard/gate-mode.js';
@@ -72,6 +74,15 @@ function computerClient(config: Config): { computerClient?: ComputerClient } {
   };
 }
 
+/** platform-api routines client from ROUTINES_API_*; config guarantees all four or none. */
+function routinesClient(config: Config): { routinesClient?: RoutinesClient } {
+  const { ROUTINES_API_URL: url, ROUTINES_API_TLS_CERT: cert } = config;
+  const { ROUTINES_API_TLS_KEY: key, ROUTINES_API_TLS_CA: ca } = config;
+  if (!url || !cert || !key || !ca) return {};
+  const tls = { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
+  return { routinesClient: createRoutinesClient({ url, tls }) };
+}
+
 /**
  * Store of checkpointed tool results over the inline limit: the shared-files bucket, so a retried
  * step that lands on another worker still resolves them.
@@ -124,6 +135,7 @@ async function createWorker(
       guardClientFor,
       roomPostMaxPerTask: config.ROOM_POST_MAX_PER_TASK,
       ...computerClient(config),
+      ...routinesClient(config),
       ...resultStore(config),
     }),
   });

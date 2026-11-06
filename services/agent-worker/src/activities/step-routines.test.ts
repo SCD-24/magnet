@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Outcome } from '@magnet/guard-proto';
-import type { AgentTool } from '@magnet/runtime-contracts';
+import type { AgentTool, RoutineActionRequest } from '@magnet/runtime-contracts';
 import { fakePool } from '@magnet/db/testing';
 import {
   executeRoutines,
   ROUTINES_FAILED_TEXT,
   ROUTINES_UNATTENDED_TEXT,
 } from '../routines/executor.js';
-import { allow, ask, base, harness, textRes, useRes } from './step-harness.js';
+import type { RoutinesClient } from '../routines/executor.js';
+import { allow, ask, base, decided, harness, textRes, useRes } from './step-harness.js';
 
 vi.mock('../routines/executor.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../routines/executor.js')>();
@@ -36,6 +37,8 @@ const createTool: AgentTool = {
 };
 const input = { ...base, userId: USER, agentId: AGENT, tools: [listTool, createTool] };
 const gatewayDown = new Error('gateway down');
+const ownerRefusal = { ok: false, text: 'not_found: routine not found' } as const;
+const ownerTimeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
 
 function toolResult(h: ReturnType<typeof harness>) {
   return h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
@@ -137,6 +140,34 @@ describe('routines tool execution after the Guard decides', () => {
       const err = await roundTwoFailure(h);
       expect(err).not.toMatchObject({ type: 'ToolStepFailedAfterExecution' });
     });
+
+    it.each([
+      ['refuses', () => Promise.resolve(ownerRefusal), ownerRefusal.text],
+      ['times out', () => Promise.reject(ownerTimeout), ROUTINES_FAILED_TEXT],
+    ])(
+      'shows a tool error and stays retryable when platform-api %s',
+      async (_name, answer, text) => {
+        const sent: RoutineActionRequest[] = [];
+        const routinesClient: RoutinesClient = {
+          executeAction: (req) => {
+            sent.push(req);
+            return answer();
+          },
+        };
+        const h = harness([useRes('routines_create'), gatewayDown], [decided('')], undefined, {
+          routinesClient,
+        });
+        const err = await roundTwoFailure(h);
+        expect(sent).toEqual([
+          expect.objectContaining({
+            ...{ decisionId: 'dec1', taskId: base.taskId, toolRef: createTool.toolRef },
+            ...{ userId: USER, agentId: AGENT, requestId: h.proposed[0]?.requestId },
+          }),
+        ]);
+        expect(toolResult(h)).toMatchObject({ isError: true, content: text });
+        expect(err).not.toMatchObject({ type: 'ToolStepFailedAfterExecution' });
+      },
+    );
 
     it('becomes non-retryable once a routines call committed', async () => {
       execute.mockResolvedValueOnce({ ok: true, result: { id: 'r1' } });

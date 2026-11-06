@@ -9,10 +9,10 @@ import type {
   PendingToolUse,
 } from '@magnet/runtime-contracts';
 import { ConnectError } from '@connectrpc/connect';
-import type pg from 'pg';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteResult } from '../computer/client.js';
 import { executeRoutines, isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
+import type { RoutinesScope } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
 import { isRoomsTool, isWorkerExecutedTool, runRooms, type RoomsScope } from './worker-tools.js';
@@ -58,7 +58,7 @@ export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
 export type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
 
 /** What the tool executor needs from the step. */
-export interface ToolContext extends RoomsScope, GateScope {
+export interface ToolContext extends RoomsScope, GateScope, RoutinesScope {
   taskId: string;
   userId: string;
   agentId: string;
@@ -81,8 +81,6 @@ export interface ToolContext extends RoomsScope, GateScope {
   origin?: OriginEntry[];
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
-  /** User-context pool; the worker runs ALLOWed routines actions on it. */
-  pool: pg.Pool;
   /** Receives `guard.unavailable` warnings; absent = silent. */
   logger?: { warn(obj: object, msg: string): void };
 }
@@ -222,10 +220,11 @@ function settleAllowed(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | S
   return executeComputer(ctx, a);
 }
 
-/** Run an ALLOWed routines action in the worker; only a committed result sets `executed`. */
+/** Run an ALLOWed routines action (mutations via platform-api); only a success sets `executed`. */
 async function executeRoutinesCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
   const res = await executeRoutines({
-    ...{ pool: ctx.pool, userId: ctx.userId, agentId: ctx.agentId },
+    ...{ pool: ctx.pool, client: ctx.routines, userId: ctx.userId, agentId: ctx.agentId },
+    ...{ taskId: ctx.taskId, decisionId: a.out.decisionId, toolRef: a.tool.toolRef },
     ...{ unattended: ctx.unattended === true, requestId: a.requestId, action: a.tool.action },
     input: isJsonObject(a.call.input) ? a.call.input : {},
     ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),

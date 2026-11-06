@@ -31,6 +31,14 @@ const MODEL_GATEWAY_TLS_KEYS = [
   'MODEL_GATEWAY_TLS_CA',
 ] as const;
 
+/** platform-api's internal routine mutation listener (URL plus mTLS material; all or none). */
+const ROUTINES_API_KEYS = [
+  'ROUTINES_API_URL',
+  'ROUTINES_API_TLS_CERT',
+  'ROUTINES_API_TLS_KEY',
+  'ROUTINES_API_TLS_CA',
+] as const;
+
 /** Shared-files object store (MinIO/S3) holding checkpointed tool results (all three or none). */
 const SHARED_FILES_S3_KEYS = [
   'SHARED_FILES_S3_ENDPOINT',
@@ -62,6 +70,11 @@ export const configSchema = z
     COMPUTER_TLS_CERT: z.string().min(1).optional(),
     COMPUTER_TLS_KEY: z.string().min(1).optional(),
     COMPUTER_TLS_CA: z.string().min(1).optional(),
+    /** platform-api's internal listener; the worker sends routines mutations there. */
+    ROUTINES_API_URL: z.string().min(1).optional(),
+    ROUTINES_API_TLS_CERT: z.string().min(1).optional(),
+    ROUTINES_API_TLS_KEY: z.string().min(1).optional(),
+    ROUTINES_API_TLS_CA: z.string().min(1).optional(),
     /** Deadline per computer action; must exceed computer-runtime VM_CLAIM_TIMEOUT_SECS by at least 60 s. */
     COMPUTER_ACTION_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
     /** Room posts one task may make; each post starts its own chain, so wake caps do not bound it. */
@@ -95,6 +108,19 @@ export const configSchema = z
       message:
         'COMPUTER_URL, COMPUTER_TLS_CERT, COMPUTER_TLS_KEY and COMPUTER_TLS_CA must be set together',
     },
+  )
+  .refine(
+    (env) =>
+      ROUTINES_API_KEYS.every((key) => env[key] === undefined) ||
+      ROUTINES_API_KEYS.every((key) => env[key] !== undefined),
+    {
+      message:
+        'ROUTINES_API_URL, ROUTINES_API_TLS_CERT, ROUTINES_API_TLS_KEY and ROUTINES_API_TLS_CA must be set together',
+    },
+  )
+  .refine(
+    (env) => env.ROUTINES_API_URL === undefined || env.ROUTINES_API_URL.startsWith('https://'),
+    { message: 'ROUTINES_API_URL must be an https:// URL' },
   )
   .refine(
     (env) => {

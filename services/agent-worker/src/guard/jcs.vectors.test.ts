@@ -5,8 +5,9 @@ import { canonicalize } from './jcs.js';
 
 /*
  * Shared vectors: crates/action-hash/tests/vectors.rs reads the same file, so the TypeScript
- * canonicalizer (Policy Guard requests, Computer Runtime requests) and the Rust one (Guard and
- * Computer Runtime hash recomputation) are pinned to identical bytes, hashes and rejections.
+ * canonicalizer (from @magnet/runtime-contracts: Policy Guard and Computer Runtime requests,
+ * platform-api's routine action re-check) and the Rust one (Guard and Computer Runtime hash
+ * recomputation) are pinned to identical bytes, hashes and rejections.
  */
 interface Vectors {
   envelope: Record<string, string>;

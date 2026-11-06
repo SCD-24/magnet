@@ -1,19 +1,23 @@
 /**
  * Routines tool end to end on real Postgres: an agent's routines.create tool call runs through
- * agent-worker's real step path (scripted model, Guard stub that ALLOWs), the real task-scheduler
- * fires the routine it made, the task's principal is the authoring agent (so the Guard does not
- * trust the goal), and the real Platform API run history lists the run.
+ * agent-worker's real step path (scripted model, Guard stub that ALLOWs and stores its decision
+ * as the Guard does), the worker's real client sends it over mTLS to platform-api's real internal
+ * listener, which re-verifies the decision and writes the routine; the real task-scheduler fires
+ * it, the task's principal is the authoring agent (so the Guard does not trust the goal), and the
+ * real Platform API run history lists the run.
  *
  * Needs a migrated Postgres at DATABASE_URL; skipped without it.
  */
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
+import { ACTION_KIND_TOOL_CALL, actionHash } from '@magnet/runtime-contracts';
 import type { AgentTool, RunAgentStepInput } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createActivities } from '../../../../services/agent-worker/src/activities/index.js';
 import type { GenerateResult } from '../../../../services/agent-worker/src/activities/index.js';
+import type { ProposeInput } from '../../../../services/agent-worker/src/guard/client.js';
 import { execAs } from '../../../../services/task-scheduler/src/routines-seed.js';
 import { startE2E } from '../task-scheduler/routines-e2e-harness.js';
 import type { E2E, Fixtures } from '../task-scheduler/routines-e2e-harness.js';
@@ -57,6 +61,13 @@ const toolUse = (id: string): GenerateResult => ({
     },
   ],
 });
+/** An ALLOW as the Guard stores it (policy_owner owns the table; the Guard writes it). */
+const DECISION_SQL = `INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash,
+  outcome, stage, reason, decided_at, request_id, tool_ref)
+  VALUES ($1, $2, $3, $4, $5, 'allow', 'rules', 'e2e', now(), $6, $7)`;
+/** The attended (non-routine) task the step runs in. */
+const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth)
+  VALUES ($1, $2, $3, 'normal', 0)`;
 const done: GenerateResult = {
   text: 'done',
   model: 'm',
@@ -90,16 +101,53 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
     await h.cleanup();
   });
 
+  /** Decision id per Guard request id: a re-proposed request gets its recorded decision back. */
+  const decisions = new Map<string, string>();
+
+  /**
+   * Store an ALLOW for `input` as the Guard does, hashing the envelope it was proposed with (the
+   * shared Action Hash), and return its id.
+   */
+  const decide = async (input: ProposeInput): Promise<string> => {
+    const requestId = input.requestId ?? '';
+    const known = decisions.get(requestId);
+    if (known !== undefined) return known;
+    const id = ulid();
+    const hash = await actionHash({
+      ...{ user_id: f.u.id, agent_id: input.agentId, task_id: input.taskId },
+      ...{ kind: ACTION_KIND_TOOL_CALL, tool_ref: input.toolRef, arguments: input.arguments },
+      ...{ destination: input.destination, credential_handle: input.credentialHandle },
+    });
+    await execAs(principals, f.u.id, DECISION_SQL, [
+      ...[id, f.u.id, input.agentId, input.taskId, Buffer.from(hash)],
+      ...[requestId, input.toolRef],
+    ]);
+    decisions.set(requestId, id);
+    return id;
+  };
+
+  /** A fresh attended task of agent X for the step to run in. */
+  const attendedTask = async (): Promise<string> => {
+    const taskId = ulid();
+    await execAs(h.seed.runtime, f.u.id, TASK_SQL, [taskId, f.u.x, f.u.id]);
+    return taskId;
+  };
+
   /** One worker step in which the agent calls routines.create; the same `taskId` is a retried activity. */
-  const stepCreating = async (taskId = ulid()): Promise<void> => {
+  const stepCreating = async (taskId: string): Promise<void> => {
     const replies = [toolUse('tu-create'), done];
     const acts = createActivities({
       pool: worker,
       model: { generate: () => Promise.resolve(replies.shift() ?? done) },
+      routinesClient: h.routinesClient,
       guardClientFor: () => ({
         getGateMode: () => Promise.resolve('off'),
-        proposeAction: () =>
-          Promise.resolve({ outcome: Outcome.ALLOW, result: new Uint8Array() } as ActionOutcome),
+        proposeAction: async (proposal) =>
+          ({
+            outcome: Outcome.ALLOW,
+            result: new Uint8Array(),
+            decisionId: await decide(proposal),
+          }) as ActionOutcome,
       }),
     });
     const input: RunAgentStepInput = {
@@ -120,6 +168,16 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
       )
     ).rows as { id: string; prompt_author: string }[];
 
+  const claimsOf = async (agentId: string) =>
+    (
+      await execAs<{ n: number }>(
+        h.routines,
+        f.u.id,
+        'SELECT count(*)::int AS n FROM scheduling.routine_action WHERE agent_id = $1',
+        [agentId],
+      )
+    ).rows[0]?.n;
+
   const principalOf = async (taskId: string) =>
     (
       await principals.query<{ requested_by: string; routine_id: string }>(
@@ -132,7 +190,7 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
     'creates an agent-authored routine, fires it as that agent and lists the run',
     async () => {
       f = await h.fixtures();
-      await stepCreating();
+      await stepCreating(await attendedTask());
       const [made, ...rest] = await routinesOf(f.u.x);
       expect(rest).toHaveLength(0);
       expect(made?.prompt_author).toBe(`agent:${f.u.x}`);
@@ -141,7 +199,8 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
       await h.sync();
       h.at(FIRE_AT);
       await h.tick();
-      const [task, ...others] = await h.tasks(f.u.id);
+      const fired = (await h.tasks(f.u.id)).filter((t) => t.routine_id !== null);
+      const [task, ...others] = fired;
       expect(others).toHaveLength(0);
       expect(task).toMatchObject({ routine_id: made?.id, goal: CREATE_INPUT.prompt });
       expect(await principalOf(task?.id ?? '')).toEqual({
@@ -161,10 +220,12 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
     'returns the same routine when the create is retried with the same task and tool call',
     async () => {
       f = await h.fixtures();
-      const taskId = ulid();
+      const taskId = await attendedTask();
       await stepCreating(taskId);
       await stepCreating(taskId);
       expect(await routinesOf(f.u.x)).toHaveLength(1);
+      // The retry re-proposed the same request, got the same decision and platform-api replayed it.
+      expect(await claimsOf(f.u.x)).toBe(1);
     },
     TIMEOUT_MS,
   );

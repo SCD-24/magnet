@@ -356,6 +356,25 @@ describe('docker-compose.yml', () => {
     expect(JSON.stringify(ingestion.ports ?? [])).not.toContain('4011');
   });
 
+  it('wires agent-worker to platform-api internal routine-actions listener over mTLS', () => {
+    const apiSvc = generated['platform-api'] as Service & { ports?: string[] };
+    const api = Object.fromEntries(envEntries(apiSvc));
+    const worker = Object.fromEntries(envEntries(generated['agent-worker'] as Service));
+    expect(api.INTERNAL_PORT).toBe('4001');
+    expect(worker.ROUTINES_API_URL).toBe('https://platform-api:4001');
+    for (const key of ['ROUTINES_API_TLS_CERT', 'ROUTINES_API_TLS_KEY', 'ROUTINES_API_TLS_CA']) {
+      expect(worker[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
+    }
+    expect(
+      generated['agent-worker']?.volumes?.some((v) =>
+        v.endsWith('/agent-worker:/var/run/magnet/tls:ro'),
+      ),
+    ).toBe(true);
+    // The internal listener is reachable on the compose network only, never published.
+    expect(JSON.stringify(apiSvc.ports ?? [])).toContain('4000');
+    expect(JSON.stringify(apiSvc.ports ?? [])).not.toContain('4001');
+  });
+
   it('gives tool-mcp-registry a dev default DB password so an existing .env keeps working (#335)', () => {
     const registry = generated['tool-mcp-registry'] as Service;
     const env = Object.fromEntries(envEntries(registry));

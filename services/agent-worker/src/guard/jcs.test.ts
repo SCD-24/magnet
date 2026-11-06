@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { canonicalize as sharedCanonicalize } from '@magnet/runtime-contracts';
 import { canonicalize } from './jcs.js';
 
 const text = (v: unknown): string => new TextDecoder().decode(canonicalize(v));
 
 describe('canonicalize', () => {
+  it('is the canonicalizer platform-api shares through @magnet/runtime-contracts', () => {
+    expect(canonicalize).toBe(sharedCanonicalize);
+  });
+
   it('sorts keys by UTF-16 code units (RFC 8785 sorting example)', () => {
     const input = {
       '\u20ac': 'Euro Sign',

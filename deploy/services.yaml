@@ -72,6 +72,8 @@ services:
         SERVICE: platform-api
     ports:
       http: 4000
+      # mTLS listener for agent-worker (POST /v1/routine-actions); only started with GUARD_TLS_*.
+      internal: 4001
     healthPath: /healthz
     env:
       LOG_LEVEL: info
@@ -112,6 +114,8 @@ services:
     helmEnv:
       REGISTRY_URL: https://agent-registry:4101
       REGISTRY_MTLS_URL: https://agent-registry:4101
+      # Must equal ports.internal.
+      INTERNAL_PORT: '4001'
       # Production-required (config.ts REQUIRED_IN_PRODUCTION), with the GUARD_TLS_* trio.
       GUARD_URL: https://policy-guard:4201
       GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
@@ -140,6 +144,8 @@ services:
         GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
         GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
         GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # mTLS routine-actions listener for agent-worker (ports.internal; not published to the host).
+        INTERNAL_PORT: '4001'
         # Computer routes: computer-runtime over mTLS (the GUARD_TLS_* client certificate) and the
         # view-ticket HMAC key (at least 32 characters). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241
@@ -401,6 +407,12 @@ services:
       COMPUTER_TLS_CERT: ''
       COMPUTER_TLS_KEY: ''
       COMPUTER_TLS_CA: ''
+      # platform-api's internal routine-actions listener (https:// only). All four or none
+      # (config.ts); the client cert's SPIFFE id must be agent-worker. Empty = unset; dropped from compose.
+      ROUTINES_API_URL: ''
+      ROUTINES_API_TLS_CERT: ''
+      ROUTINES_API_TLS_KEY: ''
+      ROUTINES_API_TLS_CA: ''
       # Shared-files object store (MinIO/S3) holding checkpointed tool results over 16 KiB (#270).
       # All of ENDPOINT / ACCESS_KEY / SECRET_KEY or none (config.ts); without them such a round is
       # not checkpointed. Override the endpoint per environment (Helm) with the real S3 URL; the
@@ -427,6 +439,11 @@ services:
       MODEL_GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
       MODEL_GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
       MODEL_GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
+      # platform-api's routine-actions listener (ports.internal), not its public 4000.
+      ROUTINES_API_URL: https://platform-api:4001
+      ROUTINES_API_TLS_CERT: /var/run/magnet/tls/tls.crt
+      ROUTINES_API_TLS_KEY: /var/run/magnet/tls/tls.key
+      ROUTINES_API_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -440,6 +457,11 @@ services:
         COMPUTER_TLS_CERT: /var/run/magnet/tls/tls.crt
         COMPUTER_TLS_KEY: /var/run/magnet/tls/tls.key
         COMPUTER_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Routine mutations go to platform-api's mTLS listener with the same workload cert.
+        ROUTINES_API_URL: https://platform-api:4001
+        ROUTINES_API_TLS_CERT: /var/run/magnet/tls/tls.crt
+        ROUTINES_API_TLS_KEY: /var/run/magnet/tls/tls.key
+        ROUTINES_API_TLS_CA: /var/run/magnet/tls/bundle.pem
         # Policy Guard over mTLS with the workload cert (GUARD_TLS_CA only: config rejects
         # GUARD_TLS_DIR alongside it) and per-agent SVIDs from spire-agent's Delegated Identity
         # API. Without these every agent tool call fails as 'tool unavailable'. Helm has a spire

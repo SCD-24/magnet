@@ -1,7 +1,8 @@
 /**
- * Harness for the routines end-to-end suite: the real Platform API routines routes and the real
- * Task Scheduler (sync, fire, cron and event loops) over ONE real Postgres. Only the Temporal
- * client is a recording stub and the scheduler clock is fake.
+ * Harness for the routines end-to-end suite: the real Platform API routines routes, its internal
+ * routine-actions listener (mTLS, as agent-worker reaches it) and the real Task Scheduler (sync,
+ * fire, cron and event loops) over ONE real Postgres. Only the Temporal client is a recording stub
+ * and the scheduler clock is fake.
  *
  * Every service pool runs `SET ROLE <its service role>` so row-level security and grants apply
  * exactly as in production: the API as `platform_api_routines`, a read-only pool as
@@ -9,12 +10,16 @@
  * service roles too (see routines-seed.ts); nothing touches a tenant table as the plain
  * `DATABASE_URL` login. Needs a migrated Postgres at `DATABASE_URL`.
  */
+import { readFileSync } from 'node:fs';
 import { saveCursor } from '@magnet/db';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
+import { createLogger, spiffeId, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { monotonicFactory } from 'ulid';
 import { vi } from 'vitest';
+import { createRoutinesClient } from '../../../../services/agent-worker/src/routines/client.js';
+import type { RoutinesClient } from '../../../../services/agent-worker/src/routines/client.js';
+import { createAgentRoutinesHandler } from '../../../../services/platform-api/src/agent-routines.js';
 import { createRoutes } from '../../../../services/platform-api/src/routes.js';
 import {
   insertAgentPair,
@@ -101,6 +106,8 @@ export interface E2E {
   logger: Logger;
   /** Recording `workflow.start` stub. */
   start: ReturnType<typeof vi.fn>;
+  /** agent-worker's client of the internal routine-actions listener, over mTLS. */
+  routinesClient: RoutinesClient;
   /** Seed a fresh U(X, Y) and V(W); removed by {@link E2E.cleanup}. */
   fixtures(): Promise<Fixtures>;
   /** Send a JSON request to the API as `who` (unauthenticated when null). */
@@ -135,6 +142,9 @@ export interface E2E {
 }
 
 const START_CLOCK = '2026-01-01T00:00:00Z';
+/** service-kit's test PKI: a localhost/127.0.0.1 server cert and a client cert (SPIFFE `allowed`). */
+const FIXTURES = '../../../service-kit/src/__fixtures__/';
+const fx = (name: string): Buffer => readFileSync(new URL(FIXTURES + name, import.meta.url));
 
 const none: TriggerSourcesClient = {
   listTriggerSources: () => Promise.resolve({ sources: [], nextPageToken: '' }),
@@ -191,6 +201,18 @@ export async function startE2E(url: string): Promise<E2E> {
     }),
   });
   const base = `http://127.0.0.1:${String(server.port)}`;
+  // The internal listener runs its own SET LOCAL ROLE platform_api_routines, as in production.
+  const internal: HttpServer = await startHttpServer({
+    ...{ service: 'platform-api-internal', port: 0, host: '127.0.0.1', logger },
+    tls: { cert: fx('test-server.crt'), key: fx('test-server.key'), ca: fx('test-ca.crt') },
+    handler: createAgentRoutinesHandler({
+      ...{ pool: routines, logger, allowedCallers: [spiffeId('allowed')] },
+    }),
+  });
+  const routinesClient = createRoutinesClient({
+    url: `https://127.0.0.1:${String(internal.port)}`,
+    tls: { cert: fx('test-allowed.crt'), key: fx('test-allowed.key'), ca: fx('test-ca.crt') },
+  });
   const now = (): Date => clock.now;
   const deps = (over: Partial<LoopDeps> = {}): LoopDeps => ({
     ...{ pool: scheduler, logger, now, newId, temporal: { workflow: { start } } },
@@ -224,7 +246,7 @@ export async function startE2E(url: string): Promise<E2E> {
     return (await firedCount()) - before;
   };
   return {
-    ...{ seed, reader, routines, scheduler, logger, start, deps },
+    ...{ seed, reader, routines, scheduler, logger, start, deps, routinesClient },
     async fixtures() {
       const [uId, vId] = [newId(), newId()];
       const u = await insertAgentPair(seed.registry, uId);
@@ -300,7 +322,7 @@ export async function startE2E(url: string): Promise<E2E> {
       clock.now = new Date(START_CLOCK);
     },
     async close() {
-      await server.close();
+      await Promise.all([server.close(), internal.close()]);
       await seed.close();
     },
   };

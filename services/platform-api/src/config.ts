@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** Default HTTP port for platform-api. */
 export const DEFAULT_PORT = 4000;
 
+/** Default port of the internal mTLS listener (agent-worker routine mutations). */
+export const DEFAULT_INTERNAL_PORT = 4001;
+
 /** Environment keys for the workload mTLS material. */
 const TLS_KEYS = ['GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA'] as const;
 
@@ -48,6 +51,13 @@ const optionalString = z.preprocess(
 export const configSchema = z
   .object({
     PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
+    // Internal mTLS listener (POST /v1/routine-actions, agent-worker only); served only in full
+    // mode with the GUARD_TLS_* trio, which is its server certificate. Unset or empty means
+    // DEFAULT_INTERNAL_PORT (applied by `start`).
+    INTERNAL_PORT: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.coerce.number().int().min(0).optional(),
+    ),
     LOG_LEVEL: z.string().default('info'),
     DATABASE_URL: z.string().optional(),
     OIDC_ISSUER: z.string().optional(),

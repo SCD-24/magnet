@@ -16,6 +16,7 @@
     "@magnet/api-contract": "workspace:^",
     "@magnet/db": "workspace:^",
     "@magnet/guard-proto": "workspace:^",
+    "@magnet/runtime-contracts": "workspace:^",
     "@magnet/service-kit": "workspace:*",
     "pg": "^8.13.1",
     "ulid": "^3.0.2",
