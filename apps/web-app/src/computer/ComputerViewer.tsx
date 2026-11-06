@@ -7,7 +7,7 @@ import { focusHandBack } from './useComputerSession';
 export interface ComputerViewerProps {
   host: HTMLElement;
   onClose: () => void;
-  /** The agent's handle with its leading @, for the accessible names. */
+  /** The agent's handle with its leading @; without it the title and names use the plain wording. */
   handle?: string;
   /** True while this window drives: Escape then belongs to the remote desktop. */
   driving?: boolean;
@@ -65,8 +65,15 @@ function useViewerKeys(keys: Keys): void {
   }, [close]);
 }
 
-function viewerTitle(driving: boolean): string {
-  return driving ? "Computer · You're in control" : 'Computer · view only';
+/**
+ * Whose computer it is and who drives it, e.g. "@glenn-research's computer · view only".
+ * @param driving - true while this window drives.
+ * @param handle - the agent's handle with its leading @, when known.
+ * @returns the caption text.
+ */
+export function computerCaption(driving: boolean, handle: string | undefined): string {
+  const state = driving ? "You're in control" : 'view only';
+  return handle ? `${handle}'s computer · ${state}` : `Computer · ${state}`;
 }
 
 interface HeadProps {
@@ -97,7 +104,7 @@ function ExpandedFrame({ host, handle, driving }: FrameProps) {
     <LiveView
       host={host}
       label="Expanded live view of the computer"
-      {...(handle ? { handle } : {})}
+      handle={handle ?? 'The agent'}
       interactive={driving}
     />
   );
@@ -124,7 +131,7 @@ export function ComputerViewer(props: ComputerViewerProps) {
         aria-label="Computer view"
         ref={dialog}
       >
-        <ViewerHead title={viewerTitle(driving)} close={close} onClose={onClose} />
+        <ViewerHead title={computerCaption(driving, handle)} close={close} onClose={onClose} />
         {banner}
         <ExpandedFrame host={host} handle={handle} driving={driving} />
       </div>

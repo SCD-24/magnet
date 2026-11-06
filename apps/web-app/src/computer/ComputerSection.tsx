@@ -7,7 +7,7 @@ import { ApprovedPackages } from './ApprovedPackages';
 import { ComputerToolSwitch, type ComputerToolSwitchProps } from './ComputerToolSwitch';
 import { ComputerPlacement } from './ComputerPlacement';
 import { ComputerStatusLine } from './ComputerStatusLine';
-import { ComputerViewer } from './ComputerViewer';
+import { ComputerViewer, computerCaption } from './ComputerViewer';
 import { ControlBanner, type BannerKind } from './ControlBanner';
 import { LiveView } from './LiveView';
 import { CONTROL_ERRORS, type ControlNotice, type ControlState } from './useControl';
@@ -189,11 +189,21 @@ function renderBanner(session: ComputerSession, handle: string) {
   );
 }
 
-function Frame({ session, handle }: MessagesProps) {
+/** owner: the agent's handle with its leading @, or undefined when none is known. */
+interface OwnerProps {
+  owner: string | undefined;
+}
+
+function Frame({ session, handle, owner }: MessagesProps & OwnerProps) {
   const { live, control, expanded } = session;
   const showFrame = live.phase === 'live' || live.phase === 'connecting';
   if (!showFrame || expanded) return null;
-  return <LiveView host={live.host} handle={handle} interactive={control.driving} />;
+  return (
+    <>
+      <p className="settings-help">{computerCaption(control.driving, owner)}</p>
+      <LiveView host={live.host} handle={handle} interactive={control.driving} />
+    </>
+  );
 }
 
 function StatusLine({ session }: { session: ComputerSession }) {
@@ -209,12 +219,17 @@ function StatusLine({ session }: { session: ComputerSession }) {
   );
 }
 
-function Expanded({ session, handle, banner }: MessagesProps & { banner: ReactNode }) {
+interface ExpandedProps extends OwnerProps {
+  session: ComputerSession;
+  banner: ReactNode;
+}
+
+function Expanded({ session, owner, banner }: ExpandedProps) {
   const { live, control, setExpanded } = session;
   return (
     <ComputerViewer
       host={live.host}
-      handle={handle}
+      {...(owner ? { handle: owner } : {})}
       driving={control.driving}
       banner={banner}
       onClose={() => setExpanded(false)}
@@ -268,18 +283,24 @@ function ComputerUnavailable() {
   );
 }
 
+/** The handle as the section names it, and the owner text when a handle is known. */
+function handleNames(handle: string | undefined): { owner: string | undefined; handle: string } {
+  const owner = handle ? formatHandle(handle) : undefined;
+  return { owner, handle: owner ?? 'The agent' };
+}
+
 function ComputerBody(props: BodyProps) {
   const session = useComputerSession(props);
   const { live, expanded } = session;
   if (session.control.status?.available === false) return <ComputerUnavailable />;
-  const handle = props.handle ? formatHandle(props.handle) : 'The agent';
+  const { owner, handle } = handleNames(props.handle);
   const banner = renderBanner(session, handle);
   return (
     <>
       {!expanded && banner}
       <StatusLine session={session} />
       <ComputerNotice phase={live.phase} end={live.end} />
-      <Frame session={session} handle={handle} />
+      <Frame session={session} handle={handle} owner={owner} />
       <ComputerActions
         session={session}
         canTakeOver={canTakeOver(session)}
@@ -288,7 +309,7 @@ function ComputerBody(props: BodyProps) {
       <ControlMessages session={session} handle={handle} />
       <Placement body={props} handle={handle} session={session} />
       {expanded && live.phase === 'live' && (
-        <Expanded session={session} handle={handle} banner={banner} />
+        <Expanded session={session} owner={owner} banner={banner} />
       )}
     </>
   );

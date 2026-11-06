@@ -44,3 +44,33 @@ describe('ComputerViewer focus on close', () => {
     expect(handBack).toHaveFocus();
   });
 });
+
+describe('ComputerViewer title', () => {
+  const host = document.createElement('div');
+  const viewer = (driving: boolean, handle?: string) => (
+    <ComputerViewer
+      host={host}
+      onClose={jest.fn()}
+      driving={driving}
+      {...(handle ? { handle } : {})}
+    />
+  );
+
+  it("shows the agent's handle as whose computer it is, when view only", () => {
+    render(viewer(false, '@glenn-research'));
+    expect(screen.getByText("@glenn-research's computer · view only")).toBeInTheDocument();
+  });
+
+  it("shows the agent's handle when the user is in control", () => {
+    render(viewer(true, '@glenn-research'));
+    expect(screen.getByText("@glenn-research's computer · You're in control")).toBeInTheDocument();
+  });
+
+  it('keeps the plain wording when no handle is known', () => {
+    const { unmount } = render(viewer(false));
+    expect(screen.getByText('Computer · view only')).toBeInTheDocument();
+    unmount();
+    render(viewer(true));
+    expect(screen.getByText("Computer · You're in control")).toBeInTheDocument();
+  });
+});
