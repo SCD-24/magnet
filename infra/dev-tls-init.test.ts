@@ -53,6 +53,19 @@ describe('tls-init (scripts/dev-tls-init.mjs)', () => {
     expect(text).toContain('URI:spiffe://magnet.local/agent-runtime');
   });
 
+  it('gives channel-gateway and event-ingestion their SPIFFE ids', () => {
+    const dir = tempDir();
+    run(manifestPath, dir);
+    for (const svc of ['channel-gateway', 'event-ingestion']) {
+      const text = execFileSync(
+        'openssl',
+        ['x509', '-in', join(dir, svc, 'tls.crt'), '-noout', '-ext', 'subjectAltName'],
+        { encoding: 'utf8' },
+      );
+      expect(text, svc).toContain(`URI:spiffe://magnet.local/${svc}`);
+    }
+  });
+
   it('maps Node TLS dirs to uid 10001 and Rust to 65532 (#309)', () => {
     expect(serviceTlsUid({ language: 'node' })).toBe(NODE_SERVICE_UID);
     expect(serviceTlsUid({ language: 'rust' })).toBe(RUST_SERVICE_UID);

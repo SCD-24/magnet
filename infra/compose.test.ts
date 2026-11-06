@@ -310,6 +310,34 @@ describe('docker-compose.yml', () => {
     expect(apiSvc.depends_on ?? {}).not.toHaveProperty('policy-guard');
   });
 
+  it('wires channel-gateway to policy-guard and event-ingestion over mTLS', () => {
+    const gateway = generated['channel-gateway'] as Service;
+    const ingestion = generated['event-ingestion'] as Service & { ports?: string[] };
+    const gw = Object.fromEntries(envEntries(gateway));
+    const ing = Object.fromEntries(envEntries(ingestion));
+    expect(gw.GUARD_URL).toBe('https://policy-guard:4201');
+    expect(gw.INGESTION_URL).toMatch(/^https:\/\/event-ingestion:4011$/);
+    for (const key of ['GATEWAY_TLS_CERT', 'GATEWAY_TLS_KEY', 'GATEWAY_TLS_CA']) {
+      expect(gw[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
+    }
+    expect(ing.CHANNEL_PORT).toBe('4011');
+    for (const key of ['CHANNEL_TLS_CERT', 'CHANNEL_TLS_KEY', 'CHANNEL_TLS_CA']) {
+      expect(ing[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
+    }
+    for (const [name, svc] of [
+      ['channel-gateway', gateway],
+      ['event-ingestion', ingestion],
+    ] as const) {
+      expect(svc.depends_on?.['tls-init']?.condition, name).toBe('service_completed_successfully');
+      expect(
+        svc.volumes?.some((v) => new RegExp(`/${name}:/var/run/magnet/tls:ro$`).test(v)),
+        name,
+      ).toBe(true);
+    }
+    // The channel listener is internal to the compose network.
+    expect(JSON.stringify(ingestion.ports ?? [])).not.toContain('4011');
+  });
+
   it('gives tool-mcp-registry a dev default DB password so an existing .env keeps working (#335)', () => {
     const registry = generated['tool-mcp-registry'] as Service;
     const env = Object.fromEntries(envEntries(registry));

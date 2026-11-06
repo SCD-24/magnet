@@ -204,6 +204,14 @@ services:
         OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
+        # mTLS channel listener for channel-gateway (ports.internal; not published to the host).
+        CHANNEL_PORT: '4011'
+        CHANNEL_TLS_CERT: /var/run/magnet/tls/tls.crt
+        CHANNEL_TLS_KEY: /var/run/magnet/tls/tls.key
+        CHANNEL_TLS_CA: /var/run/magnet/tls/bundle.pem
+      tls:
+        prefix: CHANNEL
+        mountPath: /var/run/magnet/tls
       dependsOn: [postgres, keycloak, agent-registry]
     dependsOnMigrations: true
     deploy:
@@ -249,12 +257,22 @@ services:
       GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
       GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
       GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
+      GUARD_URL: https://policy-guard:4201
     compose:
       env:
         SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
         SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
-        # Dev stack serves plain HTTP without mTLS: opt in to unauthenticated callers (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        # Outbound calls (Policy Guard, event-ingestion's channel listener) use the GATEWAY_TLS_* identity.
+        INGESTION_URL: https://event-ingestion:4011
+        GUARD_URL: https://policy-guard:4201
+        GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
+        GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
+        GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Compose now serves the internal mTLS listener (GATEWAY_TLS_*); the flag stays as the dev opt-in to unauthenticated callers (#418). Helm sets it explicitly (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'
+      tls:
+        prefix: GATEWAY
+        mountPath: /var/run/magnet/tls
       optIn: true
       dependsOn: [event-ingestion, agent-registry]
     dependsOnMigrations: false

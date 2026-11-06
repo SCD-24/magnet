@@ -26,7 +26,7 @@ Logs carry eventId/userId/threadId only, never message text or tokens.
 
 ## POST /v1/channel-messages
 
-Served on a separate mTLS listener (`CHANNEL_PORT`, default 4011); only started when `CHANNEL_TLS_CERT`, `CHANNEL_TLS_KEY` and `CHANNEL_TLS_CA` are all set. The only permitted caller is the `channel-gateway` (SPIFFE ID from the client certificate URI SAN); others get `403 { code: 'caller_not_allowed', message }`.
+Served on a separate mTLS listener (`CHANNEL_PORT`, default 4011); only started when `CHANNEL_TLS_CERT`, `CHANNEL_TLS_KEY` and `CHANNEL_TLS_CA` are all set. Compose sets all three (and `CHANNEL_PORT=4011`) on the workload; the port is not published to the host. The only permitted caller is the `channel-gateway` (SPIFFE ID from the client certificate URI SAN); others get `403 { code: 'caller_not_allowed', message }`.
 
 Request (JSON, max 64 KiB): `{ "userId": "<ULID>", "threadId": "<ULID>", "text": "<1..8000 chars>", "channel": { "kind": "slack|teams|email|sms", "conversationRef", "externalUserId" } }`.
 

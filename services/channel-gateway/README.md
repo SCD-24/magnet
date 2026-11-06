@@ -10,7 +10,7 @@ Entry point for Slack, Teams, email and SMS. Verified inbound messages become ta
 | `POST /channels/:channel/webhook` | public                                        | provider signature               | `slack`, `teams`, `email`, `sms`. Unknown or unconfigured channel → 404, bad signature → 401, oversize → 413. The provider is answered 200 before downstream work starts. |
 | `POST /internal/notify`           | internal mTLS (`INTERNAL_PORT`, default 4021) | caller SPIFFE id `agent-runtime` | deliver a `NotifyRequest`. 200 ok, 400 invalid, 403 destination not owned, 422 provider 4xx, 502 provider 5xx.                                                            |
 
-The internal server starts only when `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY` and `GATEWAY_TLS_CA` are all set. Logs carry ids only — never message text, link/approval codes, tokens or secrets.
+The internal server starts only when `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY` and `GATEWAY_TLS_CA` are all set; setting them also starts the internal listener on `INTERNAL_PORT` (4021). In Compose only agent-runtime reaches it, and the port is not published to the host. The Policy Guard and event-ingestion clients present the same `GATEWAY_TLS_*` identity. `INGESTION_URL` must point at event-ingestion's `CHANNEL_PORT` mTLS listener (`https://event-ingestion:4011` in Compose), not its public `PORT` 4010. Logs carry ids only — never message text, link/approval codes, tokens or secrets.
 
 ## Environment
 
@@ -23,8 +23,8 @@ The internal server starts only when `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY` and `
 | `MAILGUN_SIGNING_KEY`, `SMTP_URL`, `EMAIL_FROM`                             | enable email                                                                                                                                                    |
 | `TWILIO_AUTH_TOKEN`, `TWILIO_ACCOUNT_SID`, `TWILIO_FROM`, `PUBLIC_BASE_URL` | enable SMS (`PUBLIC_BASE_URL` is used to validate signatures)                                                                                                   |
 | `WEB_APP_URL`                                                               | base of approval links (`/?approval=<id>`)                                                                                                                      |
-| `INGESTION_URL`, `REGISTRY_URL`, `GUARD_URL`                                | downstream services (mTLS for `https://`)                                                                                                                       |
-| `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY`, `GATEWAY_TLS_CA`                     | mTLS material                                                                                                                                                   |
+| `INGESTION_URL`, `REGISTRY_URL`, `GUARD_URL`                                | downstream services (mTLS for `https://`); `INGESTION_URL` targets event-ingestion's `CHANNEL_PORT` (4011)                                                      |
+| `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY`, `GATEWAY_TLS_CA`                     | mTLS material: the one client identity for the Guard and ingestion clients, and the `INTERNAL_PORT` listener                                                    |
 
 A channel is enabled only when all of its variables are set.
 

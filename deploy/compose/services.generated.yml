@@ -104,7 +104,13 @@ services:
         condition: 'service_completed_successfully'
       postgres:
         condition: 'service_healthy'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
+      CHANNEL_PORT: '4011'
+      CHANNEL_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      CHANNEL_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      CHANNEL_TLS_KEY: '/var/run/magnet/tls/tls.key'
       DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
@@ -115,6 +121,8 @@ services:
       WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
     ports:
       - '4010:4010'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/event-ingestion:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -139,8 +147,14 @@ services:
         condition: 'service_healthy'
       event-ingestion:
         condition: 'service_healthy'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
-      INGESTION_URL: 'http://event-ingestion:4010'
+      GATEWAY_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GATEWAY_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GATEWAY_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      GUARD_URL: 'https://policy-guard:4201'
+      INGESTION_URL: 'https://event-ingestion:4011'
       LOG_LEVEL: 'info'
       MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4020'
@@ -150,6 +164,8 @@ services:
       WEB_APP_URL: 'http://localhost:5173'
     ports:
       - '4020:4020'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/channel-gateway:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
