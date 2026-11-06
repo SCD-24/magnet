@@ -7,12 +7,16 @@ import { useGate } from './GateContext';
 import { gateErrorText, isUnauthorized } from './gateErrors';
 import { OutboundToolList } from './OutboundToolList';
 
-const STILL_ASKS = [
+/** The ask after the agent read outside content; the per-agent switch lifts it too. */
+export const TAINT_ASK =
+  'Writes based on web content to sites that are not allowed or approved for the run';
+/** What still asks while the user's skip-all is on. */
+export const STILL_ASKS = [
   'Installing software on a computer (install_packages)',
   'Always-ask rules',
   'Spend limits',
   'Grant-level Approve',
-  'Writes based on web content to sites that are not allowed or approved for the run',
+  TAINT_ASK,
 ];
 const VERIFIED = 'Verified. You can turn it on now.';
 const STEP_UP = "Confirm it's you to turn this on.";
@@ -64,12 +68,13 @@ function Unlocked({ agents, failed }: ReturnType<typeof useOutbound>) {
   );
 }
 
-function StillAsks() {
+/** The list of what still asks; the user's list unless `items` is given. */
+export function StillAsks({ items = STILL_ASKS }: { items?: string[] }) {
   return (
     <>
       <p className="settings-help">These still ask:</p>
       <ul className="gate-bullets" aria-label="What still asks">
-        {STILL_ASKS.map((item) => (
+        {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
       </ul>

@@ -7,10 +7,21 @@ function Show() {
   return <p>{`${status.mode} ${String(status.skipAll)}`}</p>;
 }
 
+function ShowSkipAll() {
+  const { status } = useGate();
+  return <p>{`skip-all ${status.skipAllAgentIds.join(',') || 'none'}`}</p>;
+}
+
 async function shown(gate: Parameters<typeof withGate>[0]) {
   render(withGate(gate, <Show />));
   await act(async () => undefined);
   return screen.getByText(/^(off|shadow|enforce) /).textContent;
+}
+
+async function skipAllShown(gate: Parameters<typeof withGate>[0]) {
+  render(withGate(gate, <ShowSkipAll />));
+  await act(async () => undefined);
+  return screen.getByText(/^skip-all /).textContent;
 }
 
 describe('the gate mode the web app knows', () => {
@@ -34,5 +45,15 @@ describe('the gate mode the web app knows', () => {
     expect(await shown(undefined)).toBe('off false');
     render(<Show />);
     expect(screen.getAllByText('off false')).toHaveLength(2);
+  });
+
+  it('lists no agent with skip-all on when the server sends no list', async () => {
+    const gate = fakeGate('enforce', true);
+    gate.status.mockResolvedValue({ mode: 'enforce', skipAll: true, overrideAgentIds: [] });
+    expect(await skipAllShown(gate)).toBe('skip-all none');
+  });
+
+  it('lists the agents with skip-all on that the server sends', async () => {
+    expect(await skipAllShown(fakeGate('enforce', false, [], ['A', 'B']))).toBe('skip-all A,B');
   });
 });

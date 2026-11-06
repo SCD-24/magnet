@@ -6,6 +6,7 @@ import { DangerZoneSection, DefaultAgentSection } from '../agents/DangerZoneSect
 import { ProfileSection } from '../agents/ProfileSection';
 import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
+import { AgentSkipAllSection } from '../gate/AgentSkipAllSection';
 import { ReachOutsideSection } from '../gate/ReachOutsideSection';
 import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection } from '../settings/ModelSection';
@@ -141,6 +142,22 @@ function ModelStatus(props: ChatPanelProps) {
   );
 }
 
+/** The agent's outside reach and its own skip-all switch; a step-up back to it reopens the question. */
+function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
+  return (
+    <>
+      <ReachOutsideSection agentId={agent.id} onUnauthorized={onUnauthorized} />
+      <AgentSkipAllSection
+        key={agent.id}
+        agentId={agent.id}
+        stepUp={stepUp}
+        onUnauthorized={onUnauthorized}
+        resumed={resume?.skipAllAgentId === agent.id}
+      />
+    </>
+  );
+}
+
 /** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Skills and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
@@ -155,7 +172,7 @@ function OverviewTab(props: ChatPanelProps) {
         onUnauthorized={onUnauthorized}
         onAgentChanged={onAgentChanged}
       />
-      <ReachOutsideSection agentId={agent.id} onUnauthorized={onUnauthorized} />
+      <AgentGate {...props} />
       <AgentDelegates {...props} />
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />

@@ -20,9 +20,11 @@ pub async fn try_load_gate_switches(
     if d.gate_mode != GateMode::Enforce {
         return Ok(GateSwitches::default());
     }
-    let (skip_all, agent_override) = d.store.gate_switches(user_id, agent_id).await?;
+    let (skip_all, agent_skip_all, agent_override) =
+        d.store.gate_switches(user_id, agent_id).await?;
     Ok(GateSwitches {
         skip_all,
+        agent_skip_all,
         agent_override,
     })
 }
@@ -38,7 +40,8 @@ pub async fn load_gate_switches(d: &Deps, user_id: &str, agent_id: &str) -> Gate
 
 impl Call<'_> {
     /// The tool call's decision from the stages on: the rule stages, the gate, the judge and taint.
-    /// An approved action has nothing left to lift, so it reads nothing.
+    /// An approved action has nothing left to lift, so it reads nothing. A taint ASK an approved
+    /// host does not lift is lifted last by the agent's skip-all.
     pub(super) async fn staged_decision(&self, ctx: &EvalCtx<'_>) -> Result<Decision, Status> {
         let switches = if ctx.approved {
             GateSwitches::default()
@@ -57,8 +60,9 @@ impl Call<'_> {
             }
         };
         let lifted = rule_lifted || gate_lifted || judge_lifted;
-        self.lift_for_approved_host(ctx, mark_lifted(decision, lifted, switches))
-            .await
+        let marked = mark_lifted(decision, lifted, switches);
+        let decision = self.lift_for_approved_host(ctx, marked).await?;
+        Ok(eval::lift_agent_skip_all(gate, switches, decision))
     }
 
     /// Lifts a tainted write's ASK when its host is on the allowlist or granted for the run. It

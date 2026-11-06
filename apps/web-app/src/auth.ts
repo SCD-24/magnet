@@ -14,7 +14,8 @@ const MAX_AGE_FRESH = 0;
 /** State carried through a step-up redirect so the UI can resume the approval. */
 export interface StepUpState {
   approvalId: string;
-  threadId: string;
+  /** Absent when the redirect started outside a thread; the chat opens the agent's latest one. */
+  threadId?: string;
   /** Agent the approval belongs to; absent in state saved by older versions. */
   agentId?: string;
   /** Set when the redirect started in settings; the app reopens settings on return. */
@@ -23,6 +24,8 @@ export interface StepUpState {
   linkCode?: string;
   /** Set when the redirect started at the skip-all switch, so its question opens again. */
   skipAll?: boolean;
+  /** Agent whose skip-all switch started the redirect; its chat opens, and its question again. */
+  skipAllAgentId?: string;
 }
 
 /** Settings for the OIDC client. */

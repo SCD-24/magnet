@@ -90,7 +90,8 @@ async fn user_holds_lock(d: &Deps, user_id: &str, agent_id: &str) -> Result<bool
 }
 
 /// Why a host that no row allows may still be reached in enforce mode: the user holds the agent's
-/// lock, or a switch lifts the gate. A failed read of the switches answers none, so the proxy asks.
+/// lock, or a switch lifts the gate; the user's skip-all and the agent's both answer `skip_all`. A
+/// failed read of the switches answers none, so the proxy asks.
 async fn lift_reason(
     d: &Deps,
     user_id: &str,
@@ -104,7 +105,7 @@ async fn lift_reason(
         return Ok(Some(EgressAllowReason::UserControl));
     }
     let switches = load_gate_switches(d, user_id, agent_id).await;
-    Ok(if switches.skip_all {
+    Ok(if switches.skips_all() {
         Some(EgressAllowReason::SkipAll)
     } else if switches.agent_override {
         Some(EgressAllowReason::AgentOverride)
@@ -115,7 +116,7 @@ async fn lift_reason(
 
 /// Answers `allow` or `approval_required` for `req.host`, after the agent's ownership check. An
 /// allow for a user-held computer lock carries reason `user_control`, one a switch made carries
-/// `skip_all` or `agent_override`; neither writes a grant.
+/// `skip_all` (the user's or the agent's) or `agent_override`; neither writes a grant.
 pub async fn handle(d: &Deps, req: CheckEgressRequest) -> Result<CheckEgressResponse, Status> {
     let host = checked_host(d, &req.user_id, &req.agent_id, &req.host).await?;
     let allowed = d

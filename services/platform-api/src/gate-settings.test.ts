@@ -19,6 +19,7 @@ const guardFns = {
   getGateSwitches: vi.fn(),
   setSkipAll: vi.fn(),
   setAgentOverride: vi.fn(),
+  setAgentSkipAll: vi.fn(),
   listDestinationAllow: vi.fn(),
   addDestinationAllow: vi.fn(),
   removeDestinationAllow: vi.fn(),
@@ -104,6 +105,7 @@ describe('GET /v1/gate/status', () => {
     guardFns.getGateSwitches.mockResolvedValue({
       skipAll: true,
       overrideAgentIds: [AGENT],
+      skipAllAgentIds: [SILENT],
       gateMode: 'shadow',
     });
     const res = await call('/v1/gate/status');
@@ -112,6 +114,7 @@ describe('GET /v1/gate/status', () => {
       mode: 'shadow',
       skipAll: true,
       overrideAgentIds: [AGENT],
+      skipAllAgentIds: [SILENT],
     });
     expect(guardFns.getGateSwitches).toHaveBeenCalledWith({ userOidcToken: TOKEN });
   });
@@ -168,6 +171,40 @@ describe('PUT /v1/gate/agents/:id/override', () => {
     expect((await call('/v1/gate/agents/nope/override', 'PUT', { enabled: true })).status).toBe(
       400,
     );
+  });
+});
+
+describe('PUT /v1/gate/agents/:id/skip-all', () => {
+  it('relays one agent switch with the caller token', async () => {
+    guardFns.setAgentSkipAll.mockResolvedValue({ enabled: true });
+    const ok = await call(`/v1/gate/agents/${AGENT}/skip-all`, 'PUT', { enabled: true });
+    expect(ok.status).toBe(200);
+    await expect(ok.json()).resolves.toEqual({ enabled: true });
+    expect(guardFns.setAgentSkipAll).toHaveBeenCalledWith({
+      userOidcToken: TOKEN,
+      agentId: AGENT,
+      enabled: true,
+    });
+  });
+
+  it('maps a missing step-up to 403 step_up_required, and another users agent to 404', async () => {
+    guardFns.setAgentSkipAll.mockRejectedValue(refuse(Code.FailedPrecondition, 'step_up_required'));
+    const refused = await call(`/v1/gate/agents/${AGENT}/skip-all`, 'PUT', { enabled: true });
+    expect(refused.status).toBe(403);
+    await expect(refused.json()).resolves.toMatchObject({ code: 'step_up_required' });
+    guardFns.setAgentSkipAll.mockRejectedValue(refuse(Code.NotFound, 'agent_not_found'));
+    const missing = await call(`/v1/gate/agents/${AGENT}/skip-all`, 'PUT', { enabled: true });
+    expect(missing.status).toBe(404);
+  });
+
+  it('refuses a non-ULID id and a body that is not a boolean before the guard', async () => {
+    expect((await call('/v1/gate/agents/nope/skip-all', 'PUT', { enabled: true })).status).toBe(
+      400,
+    );
+    expect(
+      (await call(`/v1/gate/agents/${AGENT}/skip-all`, 'PUT', { enabled: 'yes' })).status,
+    ).toBe(400);
+    expect(guardFns.setAgentSkipAll).not.toHaveBeenCalled();
   });
 });
 

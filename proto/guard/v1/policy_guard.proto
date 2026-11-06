@@ -46,6 +46,13 @@ service PolicyGuard {
   // user is taken from the relayed OIDC token. Turning it on needs a step-up; turning it off clears
   // the user's run grants.
   rpc SetSkipAll(SetSkipAllRequest) returns (SetSkipAllResponse);
+  // SetAgentSkipAll turns one agent's skip-all switch on or off. In enforce mode it lifts, for that
+  // agent only, what SetSkipAll lifts and also the taint ask of its tool calls; hard rules, spend
+  // limits, grant-level approve, deny and always-ask rules, built-in always-ask, proactive mode, a
+  // judge block, an unavailable judge and audit all stay. It is independent of SetAgentOverride.
+  // Platform API only; the user is taken from the relayed OIDC token and must own the agent.
+  // Turning it on needs a step-up; turning it off clears that agent's run grants.
+  rpc SetAgentSkipAll(SetAgentSkipAllRequest) returns (SetAgentSkipAllResponse);
   // GetGateSwitches reads the calling user's switches. Platform API only; the user is taken from
   // the relayed OIDC token.
   rpc GetGateSwitches(GetGateSwitchesRequest) returns (GetGateSwitchesResponse);
@@ -414,6 +421,21 @@ message SetSkipAllResponse {
   bool enabled = 1;
 }
 
+// SetAgentSkipAllRequest turns one agent's skip-all switch on or off.
+message SetAgentSkipAllRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+  // True to turn the switch on.
+  bool enabled = 3;
+}
+
+// SetAgentSkipAllResponse carries the switch as stored.
+message SetAgentSkipAllResponse {
+  bool enabled = 1;
+}
+
 // GetGateSwitchesRequest names the user by token.
 message GetGateSwitchesRequest {
   // User OIDC token, validated by the guard itself.
@@ -427,6 +449,8 @@ message GetGateSwitchesResponse {
   repeated string override_agent_ids = 2;
   // The Guard's destination gate mode: `off`, `shadow` or `enforce`.
   string gate_mode = 3;
+  // ULIDs of the user's agents whose skip-all switch is on.
+  repeated string skip_all_agent_ids = 4;
 }
 
 // GetGateModeRequest takes no arguments: the mode is the Guard's own, not any user's.

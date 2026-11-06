@@ -8,6 +8,8 @@ export interface GateStatus {
   mode: GateMode;
   skipAll: boolean;
   overrideAgentIds: string[];
+  /** The agents whose skip-all is on. */
+  skipAllAgentIds: string[];
 }
 
 /** One tool of an agent that can reach outside Magnet. */
@@ -59,6 +61,7 @@ export interface GateApi {
   status(): Promise<GateStatus>;
   outbound(): Promise<{ agents: OutboundAgent[] }>;
   setSkipAll(enabled: boolean): Promise<{ enabled: boolean }>;
+  setAgentSkipAll(agentId: string, enabled: boolean): Promise<{ enabled: boolean }>;
   setOverride(agentId: string, enabled: boolean): Promise<{ enabled: boolean }>;
   listAllow(): Promise<{ entries: AllowEntry[] }>;
   addAllow(host: string, agentId?: string): Promise<unknown>;
@@ -84,6 +87,8 @@ export function gateApi(config: ApiConfig): GateApi {
     status: () => send(config, `${base}/status`),
     outbound: () => send(config, `${base}/outbound`),
     setSkipAll: (enabled) => send(config, `${base}/skip-all`, { enabled }, 'PUT'),
+    setAgentSkipAll: (agentId, enabled) =>
+      send(config, `${base}/agents/${id(agentId)}/skip-all`, { enabled }, 'PUT'),
     setOverride: (agentId, enabled) =>
       send(config, `${base}/agents/${id(agentId)}/override`, { enabled }, 'PUT'),
     listAllow: () => send(config, `${base}/allowlist`),

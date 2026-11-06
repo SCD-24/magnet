@@ -1,3 +1,4 @@
+import { ApiError } from './api';
 import { gateApi } from './gateApi';
 
 const API = 'https://api.test';
@@ -15,11 +16,26 @@ function client() {
   return { gate, last };
 }
 
+/** A client whose every call answers `status` with `body`. */
+function answering(status: number, body: unknown) {
+  global.fetch = jest.fn(() =>
+    Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body) }),
+  ) as unknown as typeof fetch;
+  return gateApi({ apiUrl: API, ingestionUrl: '', getToken: () => 'tok' });
+}
+
 describe('gateApi', () => {
   it.each([
     ['status', (g) => g.status(), 'GET', '/status', undefined],
     ['outbound', (g) => g.outbound(), 'GET', '/outbound', undefined],
     ['skip-all', (g) => g.setSkipAll(true), 'PUT', '/skip-all', { enabled: true }],
+    [
+      'agent skip-all',
+      (g) => g.setAgentSkipAll('A', true),
+      'PUT',
+      '/agents/A/skip-all',
+      { enabled: true },
+    ],
     ['override', (g) => g.setOverride('A', false), 'PUT', '/agents/A/override', { enabled: false }],
     ['add allow', (g) => g.addAllow('h'), 'POST', '/allowlist', { host: 'h' }],
     ['remove allow', (g) => g.removeAllow('e'), 'DELETE', '/allowlist/e', undefined],
@@ -47,4 +63,17 @@ describe('gateApi', () => {
       expect(last()).toEqual({ url: `${API}/v1/gate${path}`, method, body });
     },
   );
+
+  it('passes the step-up code of a refused agent skip-all through', async () => {
+    const gate = answering(403, { code: 'step_up_required' });
+    await expect(gate.setAgentSkipAll('A', true)).rejects.toBeInstanceOf(ApiError);
+    await expect(gate.setAgentSkipAll('A', true)).rejects.toMatchObject({
+      code: 'step_up_required',
+    });
+  });
+
+  it('carries the agents whose skip-all is on in the status', async () => {
+    const body = { mode: 'enforce', skipAll: false, overrideAgentIds: [], skipAllAgentIds: ['A'] };
+    expect(await answering(200, body).status()).toEqual(body);
+  });
 });

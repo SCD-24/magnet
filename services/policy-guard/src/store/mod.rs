@@ -29,8 +29,8 @@ pub use destinations::{
     update_bundle_in, AllowRow, BundleDetail, BundleRow, NewRunGrant, RunGrantRow,
 };
 pub use gate_switches::{
-    agent_override_in, clear_agent_run_grants, clear_user_run_grants, set_agent_override_in,
-    set_skip_all_in, skip_all_in,
+    agent_override_in, agent_skip_all_in, clear_agent_run_grants, clear_user_run_grants,
+    set_agent_override_in, set_agent_skip_all_in, set_skip_all_in, skip_all_in,
 };
 pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskRoomRow};
 pub use rules::{insert_rule_from_approval, NewRule};

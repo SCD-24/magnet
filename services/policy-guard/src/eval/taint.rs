@@ -1,12 +1,13 @@
 //! What taint does to a decision: the ASK on non-READ actions, and, once the destination gate
-//! enforces, the lift of that ASK on agent hand-offs and on reversible writes to a host the gate
-//! already decided, and taint's exit from the judge's input. Off and shadow never lift. Taint itself
-//! stays on the action for provenance.
+//! enforces, the lift of that ASK on agent hand-offs, on reversible writes to a host the gate
+//! already decided and on the tool calls of an agent whose skip-all is on, and taint's exit from
+//! the judge's input. Off and shadow never lift. Taint itself stays on the action for provenance.
 
 use service_kit::host::normalize_host;
 
 use super::gate::DestinationFacts;
 use super::rooms::ROOMS_POST_TOOL_REF;
+use super::switches::GateSwitches;
 use super::{
     Decision, EvalCtx, Outcome, RiskClass, INTERNAL_COMPUTER_DESTINATION,
     INTERNAL_FILES_DESTINATION, INTERNAL_SECRETS_DESTINATION, STAGE_TAINT,
@@ -17,6 +18,8 @@ use crate::config::GateMode;
 pub const REASON_HANDOFF_LIFTED: &str = "handoff_taint_lifted";
 /// Reason of a tainted reversible write allowed because the gate already decided its host.
 pub const REASON_TAINT_LIFTED_APPROVED_HOST: &str = "taint_lifted_approved_host";
+/// Reason of a tainted tool call allowed because the user turned on its agent's skip-all.
+pub const REASON_AGENT_SKIP_ALL_TAINT_LIFTED: &str = "agent_skip_all_taint_lifted";
 
 /// Whether the action is a `WriteReversible` exempt from the taint ASK: `internal:files` or
 /// `internal:secrets` (a request only creates a pending row the user fills), or `internal:computer`
@@ -108,6 +111,19 @@ pub fn lift_approved_host(
     let liftable = taint_lift_host(gate_mode, ctx, &d).is_some();
     if liftable && (facts.allowlisted || facts.granted) {
         return Decision::allow(STAGE_TAINT, REASON_TAINT_LIFTED_APPROVED_HOST);
+    }
+    d
+}
+
+/// Lifts a tool call's taint ASK to ALLOW when its agent's skip-all is on and the gate enforces.
+/// Taint only ever turns an ALLOW into this ASK, so every other decision (a hard rule, a deny or
+/// always-ask rule, the mode, the judge) is returned unchanged; so is the ASK under the user's
+/// skip-all or the override alone.
+#[must_use]
+pub fn lift_agent_skip_all(gate_mode: GateMode, switches: GateSwitches, d: Decision) -> Decision {
+    let taint_ask = d.outcome == Outcome::Ask && d.stage == STAGE_TAINT;
+    if gate_mode == GateMode::Enforce && switches.agent_skip_all && taint_ask {
+        return Decision::allow(STAGE_TAINT, REASON_AGENT_SKIP_ALL_TAINT_LIFTED);
     }
     d
 }

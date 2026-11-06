@@ -352,7 +352,7 @@ export function Thread(props: ThreadProps) {
   const scroll = useThreadScrolling(view);
   return (
     <div className="thread-frame">
-      <SkipAllBanner />
+      <SkipAllBanner agentId={props.replyAgent?.id} />
       <div
         className="thread"
         role="region"

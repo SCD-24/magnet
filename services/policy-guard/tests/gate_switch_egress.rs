@@ -71,6 +71,26 @@ async fn the_override_allows_only_its_agent() {
 }
 
 #[tokio::test]
+async fn the_agent_skip_all_allows_only_its_agent_as_skip_all() {
+    let Some(f) = Fixture::new(GateMode::Enforce).await else {
+        return;
+    };
+    let sibling = f.seed.sibling().await.agent;
+    f.agent_skip_all_on().await;
+    assert_answer(
+        answer(&f, &f.seed.agent).await,
+        EgressDecision::Allow,
+        EgressAllowReason::SkipAll,
+    );
+    assert_no_allow(answer(&f, &sibling).await);
+    let raised = f.raise(&f.seed.agent, CONNECTOR_HOST).await;
+    assert_eq!(raised.result(), EgressApprovalResult::Allowed);
+    assert_eq!(f.pending_cards().await, 0);
+    assert_eq!(f.seed.count_rows("policy.run_grant").await, 0);
+    f.seed.cleanup().await;
+}
+
+#[tokio::test]
 async fn off_and_shadow_ignore_the_switches() {
     for mode in [GateMode::Off, GateMode::Shadow] {
         let Some(mut f) = Fixture::new(mode).await else {
@@ -79,6 +99,7 @@ async fn off_and_shadow_ignore_the_switches() {
         f.h.deps.gate_mode = GateMode::Enforce;
         f.skip_all_on().await;
         f.override_on().await;
+        f.agent_skip_all_on().await;
         f.h.deps.gate_mode = mode;
         assert_no_allow(answer(&f, &f.seed.agent).await);
         f.seed.cleanup().await;

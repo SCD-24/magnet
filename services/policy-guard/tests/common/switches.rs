@@ -2,9 +2,10 @@
 #![allow(clippy::result_large_err)]
 
 use guard_proto::guard::v1::{
-    GetGateSwitchesRequest, GetGateSwitchesResponse, SetAgentOverrideRequest, SetSkipAllRequest,
+    GetGateSwitchesRequest, GetGateSwitchesResponse, SetAgentOverrideRequest,
+    SetAgentSkipAllRequest, SetSkipAllRequest,
 };
-use policy_guard::api::{get_gate_switches, set_agent_override, set_skip_all};
+use policy_guard::api::{get_gate_switches, set_agent_override, set_agent_skip_all, set_skip_all};
 use serde_json::Value;
 use tonic::Status;
 
@@ -35,6 +36,21 @@ impl Fixture {
         Ok(out.enabled)
     }
 
+    pub async fn set_agent_skip_all(
+        &self,
+        token: &str,
+        agent: &str,
+        enabled: bool,
+    ) -> Result<bool, Status> {
+        let req = SetAgentSkipAllRequest {
+            user_oidc_token: token.into(),
+            agent_id: agent.into(),
+            enabled,
+        };
+        let out = set_agent_skip_all(&self.h.deps, req).await?;
+        Ok(out.enabled)
+    }
+
     /// Skip-all on, by the fixture user with a step-up.
     pub async fn skip_all_on(&self) {
         assert!(self.set_skip_all(STEP_UP_TOKEN, true).await.unwrap());
@@ -44,6 +60,13 @@ impl Fixture {
     pub async fn override_on(&self) {
         let agent = self.seed.agent.clone();
         assert!(self.set_override(TOKEN, &agent, true).await.unwrap());
+    }
+
+    /// The skip-all of the fixture's agent on, by the fixture user with a step-up.
+    pub async fn agent_skip_all_on(&self) {
+        let agent = self.seed.agent.clone();
+        let on = self.set_agent_skip_all(STEP_UP_TOKEN, &agent, true).await;
+        assert!(on.unwrap());
     }
 
     pub async fn switches(&self, token: &str) -> Result<GetGateSwitchesResponse, Status> {

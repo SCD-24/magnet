@@ -34,11 +34,17 @@ export const BUNDLE: Bundle = {
 };
 
 /** A GateApi fake in `mode`, every call a jest mock. */
-export function fakeGate(mode: GateMode, skipAll = false, overrideAgentIds: string[] = []) {
+export function fakeGate(
+  mode: GateMode,
+  skipAll = false,
+  overrideAgentIds: string[] = [],
+  skipAllAgentIds: string[] = [],
+) {
   return {
-    status: jest.fn().mockResolvedValue({ mode, skipAll, overrideAgentIds }),
+    status: jest.fn().mockResolvedValue({ mode, skipAll, overrideAgentIds, skipAllAgentIds }),
     outbound: jest.fn().mockResolvedValue({ agents: OUTBOUND }),
     setSkipAll: jest.fn().mockResolvedValue({ enabled: true }),
+    setAgentSkipAll: jest.fn().mockResolvedValue({ enabled: true }),
     setOverride: jest.fn().mockResolvedValue({ enabled: true }),
     listAllow: jest.fn().mockResolvedValue({ entries: [] }),
     addAllow: jest.fn().mockResolvedValue({}),

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Thread } from '../chat/Thread';
 import { SettingsOpenerProvider } from '../settingsOpener';
 import type { GateMode } from '../gateApi';
-import { fakeGate, withGate } from './gateTestKit';
+import { AGENT, fakeGate, OTHER_AGENT, withGate } from './gateTestKit';
 
 async function show(mode: GateMode, skipAll: boolean, open = jest.fn()) {
   render(
@@ -38,5 +38,41 @@ describe('the skip-all banner', () => {
   ])('is absent in %s with skip-all %s', async (mode, skipAll) => {
     await show(mode, skipAll);
     expect(banner()).toBeNull();
+  });
+});
+
+describe('the agent skip-all banner', () => {
+  const ada = { id: AGENT, handle: 'ada' };
+  const agentBanner = () => screen.queryByRole('region', { name: 'This agent skips approvals' });
+
+  async function showAgent(mode: GateMode, skipAllAgentIds: string[], replyAgent = ada) {
+    render(
+      withGate(
+        fakeGate(mode, false, [], skipAllAgentIds),
+        <Thread turns={[]} agents={[]} replyAgent={replyAgent} />,
+      ),
+    );
+    await act(async () => undefined);
+  }
+
+  it('shows in the agent own chat, outside the scrolling list, without the user banner', async () => {
+    await showAgent('enforce', [AGENT]);
+    expect(agentBanner()).toHaveTextContent(
+      'This agent skips approvals, including after reading outside content',
+    );
+    expect(screen.getByRole('region', { name: 'Chat history' })).not.toContainElement(
+      agentBanner(),
+    );
+    expect(banner()).toBeNull();
+  });
+
+  it('is absent in the chat of another agent', async () => {
+    await showAgent('enforce', [AGENT], { id: OTHER_AGENT, handle: 'bob' });
+    expect(agentBanner()).toBeNull();
+  });
+
+  it.each<GateMode>(['shadow', 'off'])('is absent in %s', async (mode) => {
+    await showAgent(mode, [AGENT]);
+    expect(agentBanner()).toBeNull();
   });
 });

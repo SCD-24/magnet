@@ -45,8 +45,9 @@ use guard_proto::guard::v1::{
     RaiseEgressApprovalRequest, RaiseEgressApprovalResponse, RemoveDestinationAllowRequest,
     RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
     RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
-    SetAgentOverrideRequest, SetAgentOverrideResponse, SetDestinationBundleAllowedRequest,
-    SetSkipAllRequest, SetSkipAllResponse,
+    SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
+    SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetSkipAllRequest,
+    SetSkipAllResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Response, Status};
@@ -68,7 +69,7 @@ pub use preflight::grant_run_destinations;
 pub use propose::handle as propose_action;
 pub use raise_egress::handle as raise_egress_approval;
 pub use resignal::{resignal_once, run_resignal_loop};
-pub use set_switches::{get_gate_switches, set_agent_override, set_skip_all};
+pub use set_switches::{get_gate_switches, set_agent_override, set_agent_skip_all, set_skip_all};
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
 use crate::config::{
@@ -291,6 +292,15 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<SetSkipAllResponse>, Status> {
         require_platform_api(&request)?;
         let out = set_switches::set_skip_all(&self.deps, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn set_agent_skip_all(
+        &self,
+        request: Request<SetAgentSkipAllRequest>,
+    ) -> Result<Response<SetAgentSkipAllResponse>, Status> {
+        require_platform_api(&request)?;
+        let out = set_switches::set_agent_skip_all(&self.deps, request.into_inner()).await?;
         Ok(Response::new(out))
     }
 

@@ -11,9 +11,12 @@ use common::settings::settings_refusals;
 use common::{lazy_store, new_id, Harness};
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::{
-    GetGateModeRequest, GetGateSwitchesRequest, SetAgentOverrideRequest, SetSkipAllRequest,
+    GetGateModeRequest, GetGateSwitchesRequest, SetAgentOverrideRequest, SetAgentSkipAllRequest,
+    SetSkipAllRequest,
 };
-use policy_guard::api::{get_gate_switches, set_agent_override, set_skip_all, Guard};
+use policy_guard::api::{
+    get_gate_switches, set_agent_override, set_agent_skip_all, set_skip_all, Guard,
+};
 use policy_guard::config::GateMode;
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -23,6 +26,7 @@ use tonic::{Code, Status};
 
 const EVENT_SKIP_ALL: &str = "policy.skip_all_changed";
 const EVENT_OVERRIDE: &str = "policy.agent_override_changed";
+const EVENT_AGENT_SKIP_ALL: &str = "policy.agent_skip_all_changed";
 
 fn assert_status(err: &Status, code: Code, message: &str) {
     assert_eq!((err.code(), err.message()), (code, message));
@@ -66,6 +70,13 @@ async fn refusals(ca: &TestCa, port: u16, uri: &str) -> Vec<Status> {
             enabled: true,
         })
         .await;
+    let agent_skip = client
+        .set_agent_skip_all(SetAgentSkipAllRequest {
+            user_oidc_token: token.clone(),
+            agent_id: new_id(),
+            enabled: true,
+        })
+        .await;
     let skip = client
         .set_skip_all(SetSkipAllRequest {
             user_oidc_token: token.clone(),
@@ -77,7 +88,8 @@ async fn refusals(ca: &TestCa, port: u16, uri: &str) -> Vec<Status> {
             user_oidc_token: token,
         })
         .await;
-    let mut all = vec![over.unwrap_err(), skip.unwrap_err(), read.unwrap_err()];
+    let mut all = vec![over.unwrap_err(), agent_skip.unwrap_err()];
+    all.extend([skip.unwrap_err(), read.unwrap_err()]);
     all.extend(settings_refusals(&mut client, "bad").await);
     all
 }
@@ -137,7 +149,7 @@ async fn only_agent_svids_may_read_the_gate_mode() {
 }
 
 /// The refusal of each RPC, called directly, for `token`.
-async fn refusals_of_token(h: &Harness, token: &str) -> [Status; 3] {
+async fn refusals_of_token(h: &Harness, token: &str) -> [Status; 4] {
     let user_oidc_token = token.to_string();
     let skip = SetSkipAllRequest {
         user_oidc_token: user_oidc_token.clone(),
@@ -148,10 +160,16 @@ async fn refusals_of_token(h: &Harness, token: &str) -> [Status; 3] {
         agent_id: new_id(),
         enabled: false,
     };
+    let agent_skip = SetAgentSkipAllRequest {
+        user_oidc_token: user_oidc_token.clone(),
+        agent_id: new_id(),
+        enabled: false,
+    };
     let read = GetGateSwitchesRequest { user_oidc_token };
     [
         set_skip_all(&h.deps, skip).await.unwrap_err(),
         set_agent_override(&h.deps, over).await.unwrap_err(),
+        set_agent_skip_all(&h.deps, agent_skip).await.unwrap_err(),
         get_gate_switches(&h.deps, read).await.unwrap_err(),
     ]
 }
@@ -326,5 +344,111 @@ async fn each_change_appends_an_event_saying_who_and_what() {
     assert_eq!(over[0].1["enabled"], true);
     assert_eq!(over[0].1["agent_id"], agent.as_str());
     assert_eq!(over[0].1["changed_by"], user.as_str());
+    f.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn another_users_agent_and_a_bad_agent_id_are_refused_for_an_agent_skip_all() {
+    let h = Harness::new(lazy_store());
+    h.users.link(TOKEN, &new_id());
+    let foreign = new_id();
+    h.principals
+        .not_owned
+        .lock()
+        .unwrap()
+        .insert(foreign.clone());
+    let set = |agent_id: String| {
+        let req = SetAgentSkipAllRequest {
+            user_oidc_token: STEP_UP_TOKEN.into(),
+            agent_id,
+            enabled: true,
+        };
+        set_agent_skip_all(&h.deps, req)
+    };
+    let err = set(foreign).await.unwrap_err();
+    assert_status(&err, Code::NotFound, "agent_not_found");
+    let err = set("not-a-ulid".into()).await.unwrap_err();
+    assert_status(&err, Code::InvalidArgument, "agent_id_must_be_ulid");
+}
+
+#[tokio::test]
+async fn an_agent_skip_all_on_needs_a_step_up_and_off_does_not() {
+    let Some(f) = Fixture::new(GateMode::Enforce).await else {
+        return;
+    };
+    let agent = f.seed.agent.clone();
+    let err = f.set_agent_skip_all(TOKEN, &agent, true).await.unwrap_err();
+    assert_status(&err, Code::FailedPrecondition, "step_up_required");
+    assert_eq!(f.switches(TOKEN).await.unwrap().skip_all_agent_ids.len(), 0);
+    f.agent_skip_all_on().await;
+    let on = f.switches(TOKEN).await.unwrap();
+    assert_eq!(on.skip_all_agent_ids, std::slice::from_ref(&agent));
+    assert!(!on.skip_all, "the user's own switch stays off");
+    assert!(!f.set_agent_skip_all(TOKEN, &agent, false).await.unwrap());
+    assert_eq!(f.switches(TOKEN).await.unwrap().skip_all_agent_ids.len(), 0);
+    f.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn another_users_agent_skip_all_is_invisible() {
+    let Some(f) = Fixture::new(GateMode::Enforce).await else {
+        return;
+    };
+    let Some(other) = Fixture::new(GateMode::Enforce).await else {
+        return;
+    };
+    f.agent_skip_all_on().await;
+    assert_eq!(f.switches(TOKEN).await.unwrap().skip_all_agent_ids.len(), 1);
+    assert_eq!(
+        other
+            .switches(TOKEN)
+            .await
+            .unwrap()
+            .skip_all_agent_ids
+            .len(),
+        0
+    );
+    f.seed.cleanup().await;
+    other.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn turning_an_agent_skip_all_off_clears_that_agents_grants_and_only_its() {
+    let Some(f) = Fixture::new(GateMode::Enforce).await else {
+        return;
+    };
+    let sibling = f.seed.sibling().await.agent;
+    f.agent_skip_all_on().await;
+    for agent in [f.seed.agent.as_str(), sibling.as_str()] {
+        f.grant(agent, &f.run, CONNECTOR_HOST, TTL_SECS).await;
+    }
+    let agent = f.seed.agent.clone();
+    assert!(!f.set_agent_skip_all(TOKEN, &agent, false).await.unwrap());
+    assert_eq!(f.grants(&agent, &f.run).await.len(), 0);
+    assert_eq!(f.grants(&sibling, &f.run).await, [CONNECTOR_HOST]);
+    f.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_agent_skip_all_change_appends_an_event_and_a_repeat_writes_none() {
+    let Some(f) = Fixture::new(GateMode::Enforce).await else {
+        return;
+    };
+    let (user, agent) = (f.seed.user.clone(), f.seed.agent.clone());
+    assert!(!f.set_agent_skip_all(TOKEN, &agent, false).await.unwrap());
+    assert_eq!(f.switch_events(EVENT_AGENT_SKIP_ALL).await.len(), 0);
+    f.grant(&agent, &f.run, CONNECTOR_HOST, TTL_SECS).await;
+    f.agent_skip_all_on().await;
+    f.agent_skip_all_on().await;
+    assert!(!f.set_agent_skip_all(TOKEN, &agent, false).await.unwrap());
+    assert!(!f.set_agent_skip_all(TOKEN, &agent, false).await.unwrap());
+    let events = f.switch_events(EVENT_AGENT_SKIP_ALL).await;
+    assert_eq!(events.len(), 2, "repeats are no change: {events:?}");
+    assert_eq!(events[0].0.as_deref(), Some(agent.as_str()));
+    assert_eq!(events[0].1["enabled"], true);
+    assert_eq!(events[0].1["agent_id"], agent.as_str());
+    assert_eq!(events[0].1["changed_by"], user.as_str());
+    assert_eq!(events[1].1["enabled"], false);
+    assert_eq!(events[1].1["grants_cleared"], 1);
     f.seed.cleanup().await;
 }

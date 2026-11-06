@@ -11,7 +11,7 @@ import {
 import type { GateApi, GateStatus } from '../gateApi';
 
 /** Nothing is on: what an unknown mode, a failed read, or no provider at all means. */
-const OFF: GateStatus = { mode: 'off', skipAll: false, overrideAgentIds: [] };
+const OFF: GateStatus = { mode: 'off', skipAll: false, overrideAgentIds: [], skipAllAgentIds: [] };
 const MODES = new Set(['shadow', 'enforce']);
 
 /** What the gate surfaces read. */
@@ -35,7 +35,9 @@ async function readStatus(gate: GateApi | undefined): Promise<GateStatus> {
   if (!gate) return OFF;
   try {
     const status = await gate.status();
-    return MODES.has(status.mode) ? status : OFF;
+    if (!MODES.has(status.mode)) return OFF;
+    // An older server does not send the list; no list means no agent has skip-all on.
+    return { ...status, skipAllAgentIds: status.skipAllAgentIds ?? [] };
   } catch {
     return OFF;
   }

@@ -42,6 +42,7 @@ const ALLOWLIST_PATH = /^\/v1\/gate\/allowlist$/;
 const BUNDLES_PATH = /^\/v1\/gate\/bundles$/;
 const RUN_GRANTS_PATH = /^\/v1\/gate\/run-grants$/;
 const OVERRIDE_PATH = /^\/v1\/gate\/agents\/([^/]+)\/override$/;
+const AGENT_SKIP_ALL_PATH = /^\/v1\/gate\/agents\/([^/]+)\/skip-all$/;
 const ALLOW_ITEM_PATH = /^\/v1\/gate\/allowlist\/([^/]+)$/;
 const BUNDLE_PATH = /^\/v1\/gate\/bundles\/([^/]+)$/;
 const BUNDLE_ALLOWED_PATH = /^\/v1\/gate\/bundles\/([^/]+)\/allowed$/;
@@ -145,6 +146,7 @@ function getStatus({ guard, userOidcToken, res }: Call): Promise<void> {
       mode: MODES.has(r.gateMode) ? r.gateMode : 'off',
       skipAll: r.skipAll,
       overrideAgentIds: r.overrideAgentIds,
+      skipAllAgentIds: r.skipAllAgentIds,
     };
   });
 }
@@ -159,17 +161,31 @@ async function putSkipAll(c: Call): Promise<void> {
   });
 }
 
-async function putOverride(c: Call, match: RegExpExecArray): Promise<void> {
+type AgentSwitchReq = { userOidcToken: string; agentId: string; enabled: boolean };
+
+/** Sets one agent's switch through `set`, under the same id, body and error rules for each. */
+async function putAgentSwitch(
+  c: Call,
+  match: RegExpExecArray,
+  set: (guard: Guard, req: AgentSwitchReq) => Promise<{ enabled: boolean }>,
+): Promise<void> {
   const agentId = idOf(c, match, ULID);
   if (agentId === undefined) return;
   const body = await bodyOf(c, enabledBody);
   if (body === undefined) return;
   const { guard, userOidcToken } = c;
   return relay(c.res, async () => {
-    const req = { userOidcToken, agentId, enabled: body.enabled };
-    const { enabled } = await guard.setAgentOverride(req);
+    const { enabled } = await set(guard, { userOidcToken, agentId, enabled: body.enabled });
     return { enabled };
   });
+}
+
+function putOverride(c: Call, match: RegExpExecArray): Promise<void> {
+  return putAgentSwitch(c, match, (guard, req) => guard.setAgentOverride(req));
+}
+
+function putAgentSkipAll(c: Call, match: RegExpExecArray): Promise<void> {
+  return putAgentSwitch(c, match, (guard, req) => guard.setAgentSkipAll(req));
 }
 
 function allowJson(e: { id: string; agentId: string; host: string; source: string }): object {
@@ -280,6 +296,7 @@ const ROUTES: Route[] = [
   { method: 'GET', path: STATUS_PATH, handle: getStatus },
   { method: 'PUT', path: SKIP_ALL_PATH, handle: putSkipAll },
   { method: 'PUT', path: OVERRIDE_PATH, handle: putOverride },
+  { method: 'PUT', path: AGENT_SKIP_ALL_PATH, handle: putAgentSkipAll },
   { method: 'GET', path: ALLOWLIST_PATH, handle: getAllowlist },
   { method: 'POST', path: ALLOWLIST_PATH, handle: postAllow },
   { method: 'DELETE', path: ALLOW_ITEM_PATH, handle: deleteAllow },

@@ -17,6 +17,7 @@ import {
 } from './__fixtures__/db.js';
 
 const MIGRATION_FILE = '0100_gate_switches.sql';
+const SKIP_ALL_MIGRATION_FILE = '0107_agent_skip_all.sql';
 const OVERRIDE_SQL =
   'INSERT INTO policy.agent_gate_override (user_id, agent_id, enabled) VALUES ($1, $2, true)';
 const SKIP_ALL_SQL = 'INSERT INTO policy.user_skip_all (user_id, enabled) VALUES ($1, true)';
@@ -47,6 +48,44 @@ describe.skipIf(!dbUrl)('gate switch storage (0100, integration)', () => {
       const sql = readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);
+    });
+  });
+
+  it('re-applies the per-agent skip-all column cleanly', async () => {
+    await inTx(async (c) => {
+      const sql = readFileSync(resolve(migrationsDir, SKIP_ALL_MIGRATION_FILE), 'utf8');
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
+    });
+  });
+
+  it('adds a per-agent skip-all that defaults off and is independent of the override', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query('SET LOCAL ROLE policy_owner');
+      const row = await c.query<{ enabled: boolean; skip_all: boolean }>(
+        'INSERT INTO policy.agent_gate_override (user_id, agent_id) VALUES ($1, $2) RETURNING enabled, skip_all',
+        [A, agent],
+      );
+      expect(row.rows[0]).toEqual({ enabled: false, skip_all: false });
+      const set = (col: string, v: boolean) =>
+        c.query(
+          `UPDATE policy.agent_gate_override SET ${col} = $3 WHERE user_id = $1 AND agent_id = $2`,
+          [A, agent, v],
+        );
+      const read = async () =>
+        (
+          await c.query<{ enabled: boolean; skip_all: boolean }>(
+            'SELECT enabled, skip_all FROM policy.agent_gate_override WHERE user_id = $1 AND agent_id = $2',
+            [A, agent],
+          )
+        ).rows[0];
+      await set('skip_all', true);
+      expect(await read()).toEqual({ enabled: false, skip_all: true });
+      await set('enabled', true);
+      expect(await read()).toEqual({ enabled: true, skip_all: true });
+      await set('skip_all', false);
+      expect(await read()).toEqual({ enabled: true, skip_all: false });
     });
   });
 

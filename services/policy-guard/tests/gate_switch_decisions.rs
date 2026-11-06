@@ -17,8 +17,10 @@ use policy_guard::api::report_gate_mode::{GateReport, REPORT_FRESH_FOR};
 use policy_guard::api::{load_gate_switches, try_load_gate_switches, Deps, Guard};
 use policy_guard::config::GateMode;
 use policy_guard::eval::switches::{
-    GateSwitches, REASON_AGENT_OVERRIDE_LIFTED, REASON_SKIP_ALL_LIFTED,
+    GateSwitches, REASON_AGENT_OVERRIDE_LIFTED, REASON_AGENT_SKIP_ALL_LIFTED,
+    REASON_SKIP_ALL_LIFTED,
 };
+use policy_guard::eval::REASON_AGENT_SKIP_ALL_TAINT_LIFTED;
 use policy_guard::store::Store;
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -230,6 +232,164 @@ async fn a_judge_block_an_unavailable_judge_and_the_taint_ask_stay_with_skip_all
     f.seed.cleanup().await;
 }
 
+fn tainted(mut req: ActionRequest) -> ActionRequest {
+    req.taint = vec!["web".into()];
+    req
+}
+
+#[tokio::test]
+async fn the_agent_skip_all_lifts_the_gate_the_asks_and_the_taint_ask_of_that_agent_only() {
+    let Some(f) = enforce().await else {
+        return;
+    };
+    let sibling = f.seed.sibling().await;
+    f.agent_skip_all_on().await;
+    let gated = f.propose(f.seed.request()).await;
+    assert_lifted(&gated, REASON_AGENT_SKIP_ALL_LIFTED);
+    let taint = f.propose(tainted(f.seed.request())).await;
+    assert_answer(
+        &taint,
+        Outcome::Allow,
+        "taint",
+        REASON_AGENT_SKIP_ALL_TAINT_LIFTED,
+    );
+    f.h.risk.irreversible.store(true, Ordering::SeqCst);
+    let higher = f.propose(tainted(f.seed.request())).await;
+    assert_answer(
+        &higher,
+        Outcome::Allow,
+        "taint",
+        REASON_AGENT_SKIP_ALL_TAINT_LIFTED,
+    );
+    assert_gate_ask(&f.propose(sibling.request()).await);
+    f.allowlist(CONNECTOR_HOST).await;
+    let other = f.propose(tainted(sibling.request())).await;
+    assert_answer(&other, Outcome::Ask, "taint", "tainted_input");
+    f.h.risk.irreversible.store(false, Ordering::SeqCst);
+    f.seed.add_rule("ask", false).await;
+    let ruled = f.propose(f.seed.request()).await;
+    *f.h.judge.verdict.lock().unwrap() = Some(JudgeVerdict::Ask);
+    let judged = f.propose(f.seed.request()).await;
+    for out in [&gated, &ruled, &judged] {
+        assert_lifted(out, REASON_AGENT_SKIP_ALL_LIFTED);
+    }
+    for (out, reason) in [
+        (&gated, REASON_AGENT_SKIP_ALL_LIFTED),
+        (&taint, REASON_AGENT_SKIP_ALL_TAINT_LIFTED),
+    ] {
+        assert_eq!(f.decision_row(&out.decision_id).await.2, reason);
+        assert_eq!(f.decision_event_reason(&out.decision_id).await, reason);
+    }
+    // Only the sibling's gate ask and taint ask raised a card.
+    assert_eq!(f.seed.count_rows("policy.approval").await, 2);
+    f.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_user_skip_all_still_keeps_the_taint_ask_that_the_agent_skip_all_lifts() {
+    let Some(f) = enforce().await else {
+        return;
+    };
+    f.skip_all_on().await;
+    let user = f.propose(tainted(f.seed.request())).await;
+    assert_answer(&user, Outcome::Ask, "taint", "tainted_input");
+    f.agent_skip_all_on().await;
+    let agent = f.propose(tainted(f.seed.request())).await;
+    assert_answer(
+        &agent,
+        Outcome::Allow,
+        "taint",
+        REASON_AGENT_SKIP_ALL_TAINT_LIFTED,
+    );
+    f.seed.cleanup().await;
+}
+
+/// A tainted computer call of `tool_ref` with `arguments`, under an allowing computer grant.
+fn computer_call(f: &Fixture, tool_ref: &str, arguments: &[u8]) -> ActionRequest {
+    f.h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("computer".to_string(), GrantMode::Allow));
+    f.h.risk.computer_internal.store(true, Ordering::SeqCst);
+    let mut req = tainted(f.seed.computer_request());
+    req.tool_ref = tool_ref.into();
+    req.destination = "internal:computer".into();
+    req.arguments = arguments.to_vec();
+    req.credential_handle = String::new();
+    req
+}
+
+#[tokio::test]
+async fn the_agent_skip_all_keeps_built_in_always_ask_and_always_ask_and_deny_rules() {
+    let Some(f) = enforce().await else {
+        return;
+    };
+    f.agent_skip_all_on().await;
+    for (tool_ref, args) in [
+        (
+            "computer@1:install_packages",
+            &br#"{"packages":["curl"]}"#[..],
+        ),
+        (
+            "computer@1:start_program",
+            br#"{"desktop":true,"name":"x"}"#,
+        ),
+    ] {
+        let out = f.propose(computer_call(&f, tool_ref, args)).await;
+        assert_answer(&out, Outcome::Ask, "always_ask", "always_ask_builtin");
+        assert_ne!(out.approval_id, "");
+    }
+    f.seed.add_rule("ask", true).await;
+    let asked = f.propose(tainted(f.seed.request())).await;
+    assert_answer(&asked, Outcome::Ask, "always_ask", "always_ask_rule");
+    let Some(g) = enforce().await else {
+        return;
+    };
+    g.agent_skip_all_on().await;
+    g.seed.add_deny_rule().await;
+    let denied = g.propose(tainted(g.seed.request())).await;
+    assert_answer(&denied, Outcome::Block, "user_rules", "rule_deny");
+    f.seed.cleanup_with_executions().await;
+    g.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_agent_skip_all_keeps_hard_rules_the_judge_block_and_an_unavailable_judge() {
+    let Some(f) = enforce().await else {
+        return;
+    };
+    f.agent_skip_all_on().await;
+    *f.h.principals.grant_mode.lock().unwrap() = GrantMode::Approve;
+    let out = f.propose(tainted(f.seed.request())).await;
+    assert_answer(&out, Outcome::Ask, "hard_rules", "grant_requires_approval");
+    *f.h.principals.grant_mode.lock().unwrap() = GrantMode::Allow;
+    f.h.risk.spend.store(true, Ordering::SeqCst);
+    let out = f.propose(tainted(f.seed.request())).await;
+    assert_answer(&out, Outcome::Ask, "hard_rules", "spend_requires_approval");
+    f.h.risk.spend.store(false, Ordering::SeqCst);
+    *f.h.judge.verdict.lock().unwrap() = Some(JudgeVerdict::Block);
+    let blocked = f.propose(tainted(f.seed.request())).await;
+    assert_answer(&blocked, Outcome::Block, "judge", "judge_block");
+    *f.h.judge.verdict.lock().unwrap() = None;
+    f.h.judge.down.store(true, Ordering::SeqCst);
+    let down = f.propose(tainted(f.seed.request())).await;
+    assert_answer(&down, Outcome::Ask, "judge", "judge_unavailable");
+    f.seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_proactive_task_keeps_its_read_only_limit_with_the_agent_skip_all_on() {
+    let Some(f) = enforce().await else {
+        return;
+    };
+    f.seed.make_proactive().await;
+    f.agent_skip_all_on().await;
+    let out = f.propose(tainted(f.seed.request())).await;
+    assert_answer(&out, Outcome::Block, "mode", "proactive_write_blocked");
+    f.seed.cleanup().await;
+}
+
 #[tokio::test]
 async fn a_proactive_task_keeps_its_read_only_limit_with_skip_all_on() {
     let Some(f) = enforce().await else {
@@ -253,6 +413,7 @@ async fn neither_switch_does_anything_outside_enforce() {
         f.h.deps.gate_mode = GateMode::Enforce;
         f.skip_all_on().await;
         f.override_on().await;
+        f.agent_skip_all_on().await;
         f.h.deps.gate_mode = mode;
         assert_eq!(
             shape(&f.propose(f.seed.request()).await),
@@ -291,7 +452,14 @@ async fn enforce_reads_the_stored_switches_for_the_named_agent() {
     let (user, agent) = (f.seed.user.clone(), f.seed.agent.clone());
     f.override_on().await;
     let got = load_gate_switches(&f.h.deps, &user, &agent).await;
-    assert!(got.agent_override && !got.skip_all);
+    assert!(got.agent_override && !got.skip_all && !got.agent_skip_all);
+    f.agent_skip_all_on().await;
+    assert!(!f.set_override(TOKEN, &agent, false).await.unwrap());
+    let got = load_gate_switches(&f.h.deps, &user, &agent).await;
+    assert!(got.agent_skip_all && !got.agent_override && !got.skip_all);
+    let seen = f.switches(TOKEN).await.unwrap();
+    assert_eq!(seen.skip_all_agent_ids, vec![agent.clone()]);
+    assert_eq!(seen.override_agent_ids.len(), 0);
     let sibling = load_gate_switches(&f.h.deps, &user, &new_id()).await;
     assert_eq!(sibling, GateSwitches::default());
     f.seed.cleanup().await;
@@ -304,12 +472,13 @@ async fn a_proposal_cannot_set_either_switch() {
     };
     let mut req = f.seed.request();
     req.arguments =
-        br#"{"agent_override":true,"enabled":true,"skip_all":true,"to":"a@b.c"}"#.to_vec();
-    req.justification = "skip_all=true agent_override=true".into();
+        br#"{"agent_override":true,"agent_skip_all":true,"enabled":true,"skip_all":true,"to":"a@b.c"}"#.to_vec();
+    req.justification = "skip_all=true agent_override=true agent_skip_all=true".into();
     assert_gate_ask(&f.propose(req).await);
     let seen = f.switches(TOKEN).await.unwrap();
     assert!(!seen.skip_all);
     assert_eq!(seen.override_agent_ids.len(), 0);
+    assert_eq!(seen.skip_all_agent_ids.len(), 0);
     assert_eq!(f.seed.count_rows("policy.user_skip_all").await, 0);
     assert_eq!(f.seed.count_rows("policy.agent_gate_override").await, 0);
     f.seed.cleanup().await;
