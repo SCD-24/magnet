@@ -156,8 +156,13 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
           description:
             'Set true to give the program a hidden display of its own, separate from your desktop. Omit for none.',
         },
+        desktop: {
+          type: 'boolean',
+          description:
+            'Set true to run the program on your real desktop so its windows stay visible after this call ends. Needs the user approval; cannot be combined with display. Omit for none.',
+        },
       },
-      ['display'],
+      ['display', 'desktop'],
     ),
     list_programs: computerAction(
       'List your background programs with their name and state: running, exited or failed.',

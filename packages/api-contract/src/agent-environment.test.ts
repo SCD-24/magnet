@@ -22,7 +22,14 @@ describe('agent environment facts', () => {
   it('keeps every fact short and states the display, persistence and privilege rules', () => {
     for (const fact of VM_FACTS) expect(fact.length).toBeLessThanOrEqual(MAX_FACT_LENGTH);
     const text = VM_FACTS.join('\n');
-    for (const needle of ['DISPLAY', '/home', 'sudo', 'install_packages']) {
+    for (const needle of [
+      'DISPLAY',
+      '/home',
+      'sudo',
+      'install_packages',
+      'display:true',
+      'desktop:true',
+    ]) {
       expect(text).toContain(needle);
     }
   });

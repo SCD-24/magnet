@@ -53,7 +53,7 @@ describe('environmentBlock tools', () => {
     expect(text).not.toContain(guidanceDefault('computer_use'));
     expect(text).not.toContain('Your browser is already open on your desktop');
     expect(text).not.toContain('start_program');
-    expect(text).not.toContain('Programs have no display');
+    expect(text).not.toContain('one of three modes');
     expect(text).not.toContain('DISPLAY is set for every exec command');
     expect(text).not.toContain('cannot bind ports below 41000');
     expect(text).not.toContain('refused as high risk');
@@ -97,16 +97,21 @@ describe('environmentBlock computer', () => {
       'Your browser is already open on your desktop and restarts by itself if it closes.',
     );
     expect(text).toContain(
-      'Do not kill, start or restart Chromium, and do not use --no-sandbox or another profile.',
+      'Do not kill, start or restart Chromium. For this browser only, do not use --no-sandbox or another profile.',
     );
+    expect(text).toContain('Other Electron apps follow the install-non-debian-app skill.');
     expect(text).not.toContain('Start GUI apps in the background');
   });
 
   it('explains long-running programs, their limits and their actions', () => {
     const text = environmentBlock({ tools: COMPUTER, context: base });
     expect(text).toContain('Use start_program for a long-running program');
-    expect(text).toContain('Programs have no display and cannot drive the desktop.');
-    expect(text).toContain('programs started with start_program have no display.');
+    expect(text).toContain(
+      'A program has one of three modes: none (the default), which gives it no display; display:true, which gives it a hidden display of its own; or desktop:true, which runs it on your real desktop so its windows stay visible after the call ends.',
+    );
+    expect(text).toContain(
+      'desktop:true always needs the user to approve first, and it cannot be combined with display:true.',
+    );
     expect(text).toContain('Programs cannot use unix domain sockets, so set any software');
     expect(text).toContain('listen on loopback ports 41000-48999');
     expect(text).toContain(
@@ -175,6 +180,9 @@ describe('environmentBlock guidance', () => {
     const text = environmentBlock({ tools: COMPUTER, context: base });
     expect(text).toContain(`Using the computer: ${guidanceDefault('computer_use')}`);
     expect(guidanceDefault('computer_use')).toContain('start_program for long-running programs');
+    expect(guidanceDefault('installing_software')).toContain(
+      'desktop:true, then take a screenshot and report what is on screen; do not declare success without it',
+    );
     expect(text).toContain('Batching tool calls: Batching: independent read-only calls');
     expect(text).not.toContain('Scheduled and recurring work');
   });

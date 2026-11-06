@@ -157,7 +157,8 @@ message AgentInputRequest {
   // key (combo), set_value (x y value), wait_for (text timeout_s gone), exec (command timeout_s),
   // install (packages...), ui_tree (no args), screenshot (no args),
   // start_program (name command [display]; display is "true" when the program asks for a hidden
-  // display of its own, and absent otherwise).
+  // display of its own, "desktop" when it asks for the agent's real desktop display (the user
+  // approves this), and absent otherwise).
   string kind = 3;
   repeated string args = 4;
   // The Policy Guard's action token for exactly this input.

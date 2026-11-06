@@ -55,7 +55,7 @@ pub use programs::{
     raise_port_floor, EPHEMERAL_RANGE_SYSCTL, MAX_PROGRAMS_PER_AGENT, PORT_FLOOR_SYSCTL,
     PROGRAM_PORT_MAX, PROGRAM_PORT_MIN,
 };
-pub use programs_unit::program_unit_name;
+pub use programs_unit::{program_unit_name, Screen};
 pub use session::{
     DesktopConfig, DesktopInfo, DesktopManager, DesktopRequest, MAX_AGENT_UID, MIN_AGENT_UID,
 };

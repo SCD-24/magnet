@@ -5,20 +5,34 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::input::{slice_name, user_name, InputOutput};
+use super::input::{user_name, InputOutput};
+use super::limits::program_limits;
 use super::programs::{json_output, PROGRAM_PORT_MAX, PROGRAM_PORT_MIN};
 use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
 use crate::error::DesktopError;
 use crate::host::{Cmd, HostError, Limits};
 use crate::shared;
 
-const PROGRAM_TASKS_MAX: u32 = 128;
-/// Positive, so the OOM killer takes a program before the desktop.
-const PROGRAM_OOM_SCORE_ADJUST: i32 = 500;
-/// Below systemd's default of 100, so a busy program does not starve the desktop.
-const PROGRAM_CPU_WEIGHT: u32 = 20;
-/// Bounds `systemctl stop` on a program that ignores SIGTERM: stop must always finish.
-const PROGRAM_STOP_TIMEOUT_S: u32 = 10;
+/// The display a `start_program` asks for: none, a hidden one of its own, or the agent's desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Plain,
+    Own,
+    Desktop,
+}
+
+/// What a program unit's X clients reach: no display, its own hidden one ([`DISPLAY_WRAPPER`]),
+/// or the agent's desktop on the display number held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    /// No display.
+    None,
+    /// The program's own hidden, TCP-only display.
+    Own,
+    /// The agent's desktop, on display `:n`.
+    Desktop(i32),
+}
+
 /// Log directory in the agent's home.
 const LOG_DIR: &str = ".magnet-programs";
 /// Size of one log file. The older one is kept as `<name>.log.1`, so a program holds at most
@@ -137,15 +151,6 @@ pub fn program_unit_name(lower_id: &str, random: &str, name: &str) -> String {
     format!("{}{random}-{name}", unit_prefix(lower_id))
 }
 
-/// The agent's child slice: the dash nests it inside `magnet_agent_<id>.slice`. The cap sits here
-/// because the parent also holds the desktop and `exec`, whose limits must not change.
-fn programs_slice(lower_id: &str) -> String {
-    format!(
-        "{}-programs.slice",
-        slice_name(lower_id).trim_end_matches(".slice")
-    )
-}
-
 /// What the unit runs before the program. systemd 252 has no `PrivatePIDs`, so the unit starts as
 /// root with only [`WRAPPER_CAPABILITIES`], makes the PID namespace and its `/proc`, and `setpriv`
 /// becomes the agent with no capabilities at all, in any set, before the program runs. Only the
@@ -204,23 +209,6 @@ fn logs_output(name: &str, stdout: &[u8]) -> InputOutput {
 }
 
 impl DesktopManager {
-    /// Sets the cap on the agent's programs slice. It works before the slice is loaded, and it does
-    /// not outlive a boot, so it runs at every start. Public for the image tests.
-    #[must_use]
-    pub fn program_slice_limits(&self, id: &str) -> Cmd {
-        let memory = format!("MemoryMax={}", self.cfg.program_memory_max);
-        Cmd::new(
-            "systemctl",
-            [
-                "set-property",
-                "--runtime",
-                &programs_slice(id),
-                &memory,
-                "MemorySwapMax=0",
-            ],
-        )
-    }
-
     /// The `systemd-run` invocation of one program. Public for the tests that pin its sandbox and
     /// the image tests that run it.
     #[must_use]
@@ -232,11 +220,11 @@ impl DesktopManager {
         command: &str,
         shared: bool,
     ) -> Cmd {
-        self.program_unit_on(id, unit, name, command, shared, false)
+        self.program_unit_on(id, unit, name, command, shared, Screen::None)
     }
 
-    /// [`Self::program_unit`], on a hidden display of the program's own when `display` is set.
-    /// Its sandbox is the same either way.
+    /// [`Self::program_unit`] on `screen`. Its own display keeps the sandbox; the desktop opens
+    /// the run directory and `AF_UNIX`, and moves the unit under the agent slice with its own cap.
     #[must_use]
     pub fn program_unit_on(
         &self,
@@ -245,22 +233,43 @@ impl DesktopManager {
         name: &str,
         command: &str,
         shared: bool,
-        display: bool,
+        screen: Screen,
     ) -> Cmd {
         let user = user_name(id);
+        let (slice, memory) = self.program_cgroup(id, screen);
         let mut args: Vec<String> = vec![
             format!("--unit={unit}"),
-            format!("--slice={}", programs_slice(id)),
+            format!("--slice={slice}"),
             format!("--description=program {name}"),
             "--quiet".into(),
         ];
-        for p in self.program_props(&user, shared) {
+        for p in self.program_props(&user, shared, screen, &memory) {
             args.push("--property".into());
             args.push(p);
         }
         args.push("--".into());
-        args.extend(self.program_exec(&user, name, command, display));
+        args.extend(self.program_exec(&user, name, command, screen == Screen::Own));
         Cmd::new("systemd-run", args)
+    }
+
+    /// [`Self::program_unit_on`] for a start in `mode`. Desktop mode needs the agent's desktop.
+    pub(super) fn program_unit_for(
+        &self,
+        id: &str,
+        unit: &str,
+        name: &str,
+        command: &str,
+        shared: bool,
+        mode: Mode,
+    ) -> Result<Cmd, DesktopError> {
+        let screen = match mode {
+            Mode::Plain => Screen::None,
+            Mode::Own => Screen::Own,
+            Mode::Desktop => Screen::Desktop(self.displays.of(id).ok_or_else(|| {
+                DesktopError::Policy("a desktop program needs a running desktop".into())
+            })?),
+        };
+        Ok(self.program_unit_on(id, unit, name, command, shared, screen))
     }
 
     /// What the unit executes: into the namespace, then the init, the wrappers and the command.
@@ -279,7 +288,7 @@ impl DesktopManager {
     }
 
     /// The `exec` sandbox with what a program must not have taken out, then its own limits.
-    fn program_props(&self, user: &str, shared: bool) -> Vec<String> {
+    fn program_props(&self, user: &str, shared: bool, screen: Screen, memory: &str) -> Vec<String> {
         let mut writable = self.home(user);
         if shared {
             writable.push(' ');
@@ -287,36 +296,33 @@ impl DesktopManager {
         }
         let mut props = self.sandbox_props(user, shared);
         props.retain(|p| !REPLACED_PROPS.iter().any(|r| p.starts_with(r)));
+        props.push(format!("ReadWritePaths={writable}"));
+        props.extend(self.display_access(user, screen));
         props.extend([
-            format!("ReadWritePaths={writable}"),
-            format!("InaccessiblePaths={}", self.run_dir(user)),
-            // No AF_UNIX for socket(): no abstract X socket, path socket or session bus, even with
-            // a copied cookie. socketpair() is not affected.
-            "RestrictAddressFamilies=AF_INET AF_INET6".into(),
             "SystemCallFilter=~@debug".into(),
             format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
             format!("Environment=USER={user} LOGNAME={user}"),
         ]);
-        props.extend(self.program_limits());
+        props.extend(program_limits(memory));
         props
     }
 
-    /// The unit's resource limits and how it ends.
-    fn program_limits(&self) -> [String; 9] {
-        let no_proxy = "127.0.0.1,localhost";
-        [
-            format!("MemoryMax={}", self.cfg.program_memory_max),
-            "MemorySwapMax=0".into(),
-            format!("OOMScoreAdjust={PROGRAM_OOM_SCORE_ADJUST}"),
-            format!("CPUWeight={PROGRAM_CPU_WEIGHT}"),
-            format!("TasksMax={PROGRAM_TASKS_MAX}"),
-            format!("TimeoutStopSec={PROGRAM_STOP_TIMEOUT_S}"),
-            // A clean exit would otherwise unload the unit at once, and it could not be listed.
-            "RemainAfterExit=yes".into(),
-            // `NAMESPACE_INIT` keeps `unshare`, the main process, alive until the namespace is
-            // empty, and this holds the unit running until those last two have gone as well.
-            "ExitType=cgroup".into(),
-            format!("Environment=NO_PROXY={no_proxy} no_proxy={no_proxy}"),
+    /// How the unit reaches X. Shut out by default; on the desktop, its display, the cookie in the
+    /// run directory (read-only under `ProtectSystem=strict`) and `AF_UNIX`, since the desktop's
+    /// Xvfb listens on unix sockets only.
+    fn display_access(&self, user: &str, screen: Screen) -> Vec<String> {
+        if let Screen::Desktop(display) = screen {
+            return vec![
+                "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".into(),
+                format!("Environment=DISPLAY=:{display}"),
+                format!("Environment=XAUTHORITY={}", self.xauthority(user)),
+            ];
+        }
+        vec![
+            format!("InaccessiblePaths={}", self.run_dir(user)),
+            // No AF_UNIX for socket(): no abstract X socket, path socket or session bus, even with
+            // a copied cookie. socketpair() is not affected.
+            "RestrictAddressFamilies=AF_INET AF_INET6".into(),
         ]
     }
 

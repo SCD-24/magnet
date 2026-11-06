@@ -14,8 +14,8 @@ use super::programs::parse_start;
 use super::programs_tests::{
     start_args, unit_line, vsock, vsock_on, vsock_running, Vsock, ID, LIST, RANDOM,
 };
-use super::programs_unit::{DISPLAY_WRAPPER, NAMESPACE_INIT, PROGRAM_WRAPPER};
-use super::session_tests::{healthy_host, AGENT};
+use super::programs_unit::{Screen, DISPLAY_WRAPPER, NAMESPACE_INIT, PROGRAM_WRAPPER};
+use super::session_tests::{healthy_host, strings, AGENT, USER};
 use crate::error::DesktopError;
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, Limits, Output};
 
@@ -186,7 +186,9 @@ fn the_init_passes_on_how_the_wrapper_ended() {
 fn a_display_program_keeps_the_sandbox_and_gets_only_its_own_tcp_display() {
     let m = vsock(&healthy_host());
     let plain = m.program_unit(ID, "u", "web", "serve", false).args;
-    let shown = m.program_unit_on(ID, "u", "web", "serve", false, true).args;
+    let shown = m
+        .program_unit_on(ID, "u", "web", "serve", false, Screen::Own)
+        .args;
     let props = |args: &[String]| args[..args.iter().position(|a| a == "--").unwrap()].to_vec();
     // No AF_UNIX, no run directory (the desktop's cookie), no desktop DISPLAY or XAUTHORITY.
     assert_eq!(props(&shown), props(&plain), "the sandbox is the same");
@@ -224,6 +226,55 @@ async fn only_a_start_that_asks_for_a_display_gets_one() {
         .await
         .unwrap();
     assert!(!host.lines().pop().unwrap().contains("Xvfb"));
+}
+
+#[tokio::test]
+async fn a_desktop_program_gets_the_desktop_display_and_cookie_and_keeps_the_rest() {
+    let host = healthy_host();
+    let (m, _) = vsock_running(&host).await;
+    let args = strings(&["app", "electron .", "desktop"]);
+    m.agent_input(AGENT, 3, "start_program", &args)
+        .await
+        .unwrap();
+    let unit = host.lines().pop().unwrap();
+    for wanted in [
+        format!("--slice=magnet_agent_{ID}.slice "),
+        "Environment=DISPLAY=:3 ".into(),
+        format!("Environment=XAUTHORITY=/run/magnet/{USER}/Xauthority "),
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 ".into(),
+        "MemoryMax=1024M ".into(),
+        "TasksMax=128 ".into(),
+        "OOMScoreAdjust=500 ".into(),
+        "IPAddressDeny=any ".into(),
+        "NoNewPrivileges=yes ".into(),
+        "--bounding-set=-all ".into(),
+        format!("ReadWritePaths={} ", m.home(USER)),
+    ] {
+        assert!(unit.contains(&wanted), "missing {wanted}in {unit}");
+    }
+    for banned in [
+        "InaccessiblePaths=",
+        "-programs.slice",
+        "MemoryMax=768M",
+        "Xvfb",
+    ] {
+        assert!(!unit.contains(banned), "{banned} in {unit}");
+    }
+    m.agent_input(AGENT, 3, "start_program", &start_args())
+        .await
+        .unwrap();
+    let plain = host.lines().pop().unwrap();
+    assert!(plain.contains("InaccessiblePaths=") && !plain.contains("DISPLAY="));
+}
+
+#[tokio::test]
+async fn a_desktop_start_without_a_desktop_is_refused_before_systemd_run() {
+    let host = healthy_host();
+    let m = vsock(&host);
+    let program = parse_start(&strings(&["app", "x", "desktop"])).unwrap();
+    let err = m.start_program(ID, &program).await;
+    assert!(matches!(err, Err(DesktopError::Policy(_))), "{err:?}");
+    assert!(!host.lines().iter().any(|l| l.starts_with("systemd-run")));
 }
 
 /// Runs the real display wrapper over the real log wrapper, with a stand-in `Xvfb` that records

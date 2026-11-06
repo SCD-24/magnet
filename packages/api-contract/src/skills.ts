@@ -49,7 +49,10 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '2. Unpack it into ~/apps/<name>: a .deb with `dpkg-deb -x <file>.deb ~/apps/<name>`, an ' +
         'AppImage with `<file>.AppImage --appimage-extract` (then move squashfs-root to ' +
         '~/apps/<name>), a tarball with `tar -xf <file> -C ~/apps/<name>`.',
-      '3. Run it from your home directory (e.g. ~/apps/<name>/usr/bin/<name>).',
+      '3. Start a GUI app with start_program and desktop:true, so its windows stay on your real ' +
+        'desktop. Run it from your home directory (e.g. ~/apps/<name>/usr/bin/<name>); Electron ' +
+        'apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage. Then take a ' +
+        'screenshot and report what is on screen; do not declare success without it.',
       '4. If it fails because a Debian library is missing, request that package with ' +
         'install_packages; the user must approve it.',
       'Never run apt-get or dpkg -i yourself.',

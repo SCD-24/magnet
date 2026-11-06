@@ -215,6 +215,8 @@ fn program_name(arguments: &Value) -> Option<&str> {
 /// [`PROGRAM_COMMAND_MIN_CHARS`] to [`PROGRAM_COMMAND_MAX_CHARS`] characters without NUL. The
 /// optional boolean `display` asks for a hidden display of the program's own; `true` appends
 /// `"true"` as a third argument, while `false` and an absent key both leave `[name, command]`.
+/// The optional boolean `desktop` asks for the real desktop display; `true` appends `"desktop"`
+/// instead, and `desktop` together with `display: true` maps to nothing.
 fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
     let name = program_name(arguments)?;
     let command = arguments.get("command")?.as_str().filter(|c| {
@@ -222,15 +224,23 @@ fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
             && !c.contains('\0')
     })?;
     let obj = arguments.as_object()?;
-    let display = match obj.get("display") {
-        None => false,
-        Some(v) => v.as_bool()?,
+    let flag = |key: &str| match obj.get(key) {
+        None => Some(false),
+        Some(v) => v.as_bool(),
     };
-    let keys = 2 + usize::from(obj.contains_key("display"));
+    let display = flag("display")?;
+    let desktop = flag("desktop")?;
+    if display && desktop {
+        return None;
+    }
+    let keys =
+        2 + usize::from(obj.contains_key("display")) + usize::from(obj.contains_key("desktop"));
     (obj.len() == keys).then(|| {
         let mut args = vec![name.to_owned(), command.to_owned()];
         if display {
             args.push(display.to_string());
+        } else if desktop {
+            args.push("desktop".to_owned());
         }
         args
     })

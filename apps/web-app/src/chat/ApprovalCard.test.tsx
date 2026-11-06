@@ -281,6 +281,36 @@ describe('ApprovalCard', () => {
     expect(screen.getByText(`k${MAX_ARGUMENT_ROWS}`)).toBeInTheDocument();
   });
 
+  describe('desktop start_program', () => {
+    const SENTENCE = 'This program can use your desktop.';
+    const program = (toolRef: string, extra: object) => ({
+      ...APPROVAL,
+      action: {
+        toolRef,
+        destination: 'internal:computer',
+        arguments: { name: 'gimp', command: 'gimp --new-instance', ...extra },
+      },
+    });
+
+    it('shows the command and says the program can use the desktop', () => {
+      setup(undefined, program('computer@1:start_program', { desktop: true }));
+      expect(screen.getByText(SENTENCE)).toBeInTheDocument();
+      expect(screen.getByText('gimp --new-instance')).toBeInTheDocument();
+    });
+
+    it.each<[string, string, object]>([
+      ['desktop is absent', 'computer@1:start_program', {}],
+      ['desktop is false', 'computer@1:start_program', { desktop: false }],
+      ['desktop is not a boolean', 'computer@1:start_program', { desktop: 'true' }],
+      ['another computer action', 'computer@1:exec', { desktop: true }],
+      ['another tool', 'other@1:start_program', { desktop: true }],
+      ['a look-alike tool ref', 'xcomputer@1:start_program', { desktop: true }],
+    ])('does not say it when %s', (_name, toolRef, extra) => {
+      setup(undefined, program(toolRef, extra));
+      expect(screen.queryByText(SENTENCE)).toBeNull();
+    });
+  });
+
   describe('inert preview', () => {
     const hostile = {
       body: 'see https://evil.example/a **bold** [x](https://evil.example) <script>alert(1)</script>',

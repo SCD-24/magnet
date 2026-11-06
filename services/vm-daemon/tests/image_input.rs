@@ -4,6 +4,8 @@
 
 #![allow(clippy::too_many_lines, clippy::result_large_err)]
 
+#[path = "image_input/desktop_programs.rs"]
+mod desktop_programs;
 mod image_common;
 #[path = "image_input/keys.rs"]
 mod keys;

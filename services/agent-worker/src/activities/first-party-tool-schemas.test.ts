@@ -84,6 +84,21 @@ describe('seeded first-party tool input schemas', () => {
     expect(inputProblem(click, { button: '1' })).toBeUndefined();
   });
 
+  it('declares start_program desktop as an optional boolean that needs approval and excludes display', () => {
+    const start = schemaOf('computer', 'start_program') as {
+      properties: Record<string, { type?: string; description?: string }>;
+      required: string[];
+    };
+    const props = start.properties;
+    expect(props['desktop']?.type).toBe('boolean');
+    expect(props['desktop']?.description).toMatch(/approval/i);
+    expect(props['desktop']?.description).toMatch(/display/);
+    expect(start.required).not.toContain('desktop');
+    const base = { name: 'web', command: 'ls' };
+    expect(inputProblem(start, { ...base, desktop: true })).toBeUndefined();
+    expect(inputProblem(start, { ...base, desktop: 'yes' })).toBeDefined();
+  });
+
   it('has a valid sample for every seeded action', () => {
     expect(Object.keys(VALID).sort()).toEqual(allActions.map(([i, a]) => `${i}.${a}`).sort());
   });

@@ -341,6 +341,8 @@ async fn invalid_arguments_are_refused_before_the_host() {
         ("start_program", strings(&["web", "x", "True"])),
         ("start_program", strings(&["web", "x", ""])),
         ("start_program", strings(&["web", "x", "true", "true"])),
+        ("start_program", strings(&["web", "x", "Desktop"])),
+        ("start_program", strings(&["web", "x", "desktop", "true"])),
         ("list_programs", strings(&["web"])),
         ("program_logs", strings(&["web"])),
         ("program_logs", strings(&["web", "0"])),

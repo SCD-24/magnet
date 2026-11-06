@@ -66,6 +66,17 @@ fn an_odd_cpu_count_rounds_the_quota_down_to_whole_percent() {
 }
 
 #[test]
+fn a_desktop_program_gets_half_the_agent_slice_so_it_scales_with_the_guest() {
+    let desktop = |mem_mib: u64| desktop_program_memory_max(&limits(mem_mib, 2).memory_max);
+    assert_eq!(desktop(2000), "1024M");
+    assert_eq!(desktop(4096), "1024M");
+    // A 6 GiB guest leaves room for a ~1 GiB Electron app, under the slice's 3000M.
+    assert_eq!(desktop(6000), "1500M");
+    assert_eq!(desktop(16384), "4096M");
+    assert_eq!(desktop_program_memory_max("lots"), "768M");
+}
+
+#[test]
 fn meminfo_total_is_parsed_in_kib() {
     let text = "MemTotal:       16384000 kB\nMemFree:         1000 kB\n";
     assert_eq!(parse_mem_total_kib(text), Some(16_384_000));

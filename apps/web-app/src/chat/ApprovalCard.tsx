@@ -13,6 +13,8 @@ const RULE_ERROR_NOTE =
 const PENDING_TITLE = 'Needs your approval';
 const NOT_CONVERTIBLE_TEXT = "This action can't be always-allowed; you'll be asked each time.";
 const AGENT_MESSAGE_TOOL_REF = 'magnet.send_agent_message';
+const START_PROGRAM_TOOL_REF = /^computer@\d+:start_program$/;
+const DESKTOP_PROGRAM_TEXT = 'This program can use your desktop.';
 const AGENT_HANDOFF_TEXT =
   "Agent hand-offs can't be always-allowed; in a room, one approval covers the rest of that conversation.";
 const EXPIRED_TEXT = 'This request expired. Ask the agent to try again.';
@@ -66,6 +68,10 @@ function ArgumentValue({ value }: { value: unknown }) {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function usesDesktop({ toolRef, arguments: args }: Approval['action']): boolean {
+  return START_PROGRAM_TOOL_REF.test(toolRef) && isPlainObject(args) && args.desktop === true;
 }
 
 /** The arguments of an action as plain text: React text nodes and JSON, never markup or links. */
@@ -270,6 +276,7 @@ function Details({ approval, handle, now, summaryId }: DetailsProps) {
       <p id={summaryId} className="approval-row">
         {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
       </p>
+      {usesDesktop(action) && <p className="approval-row">{DESKTOP_PROGRAM_TEXT}</p>}
       {status.mode === 'enforce' && (
         <OriginLine origin={approval.origin} now={now} sayUnknown={false} />
       )}

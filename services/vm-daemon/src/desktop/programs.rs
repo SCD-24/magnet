@@ -3,12 +3,12 @@
 //!
 //! A program has less than an `exec` unit, because it keeps running while the user holds control
 //! and the control lock only gates *starting* an action. It must not be able to send input then
-//! (requirement 9 of docs/architecture/agent-computer.md), so it never gets the desktop's display
-//! (only, if asked, its own: `DISPLAY_WRAPPER`), cannot read the run directory, and cannot create
-//! `AF_UNIX` sockets, which shuts out the abstract X socket with a cookie copied by `exec`. It
-//! runs in its own PID namespace, so with the desktop's uid it still cannot signal those processes
-//! or write to their `/proc/<pid>/mem`. Known leftovers: it can read and write all of the home,
-//! the Chromium profile included, and an X connection passed by fd from a live `exec` survives.
+//! (requirement 9 of docs/architecture/agent-computer.md), so it gets no desktop display (only, if
+//! asked, its own: `DISPLAY_WRAPPER`), no run directory and no `AF_UNIX` sockets, which shuts out
+//! the abstract X socket with a cookie copied by `exec`. Desktop mode (user-approved) gives it the
+//! desktop as `exec` has it, and the lock does not stop it once running. Its own PID namespace stops
+//! it signalling the desktop's processes or writing their `/proc/<pid>/mem`. Known leftovers: all
+//! of the home is read-write, Chromium profile included; an X fd passed from a live `exec` survives.
 //!
 //! Ports: loopback is not per-uid, so agents on a shared VM can reach each other's programs. The
 //! image's systemd lacks `BPF_FRAMEWORK`, so `SocketBindAllow` is not enforced. Binds are limited by
@@ -29,7 +29,7 @@ use token_verify::input::{
 };
 
 use super::input::{bad_input, user_name, validate_agent, InputOutput, CONTENT_TYPE_JSON};
-use super::programs_unit::{program_unit_name, unit_prefix};
+use super::programs_unit::{program_unit_name, unit_prefix, Mode};
 use super::session::{DesktopManager, SYSTEMCTL_NOT_LOADED};
 use crate::error::DesktopError;
 use crate::host::{Cmd, HostError};
@@ -66,12 +66,12 @@ const _: () = assert!(PROGRAM_PORT_MAX < EPHEMERAL_PORT_MIN);
 /// Bytes of the random part of a unit name.
 const UNIT_RANDOM_BYTES: usize = 8;
 
-/// A validated `start_program`; `display` puts it on a hidden display of its own.
+/// A validated `start_program`; `mode` says which display it gets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct StartProgram {
     name: String,
     command: String,
-    display: bool,
+    mode: Mode,
 }
 
 /// What systemd says about a loaded program unit.
@@ -103,11 +103,12 @@ struct Program {
     state: State,
 }
 
-/// Validates `start_program`'s `[name, command]` or `[name, command, "true"]` (own display).
+/// Validates `start_program`'s `[name, command]`, with `"true"` (own display) or `"desktop"`.
 pub(super) fn parse_start(args: &[String]) -> Result<StartProgram, DesktopError> {
-    let (name, command, display) = match args {
-        [name, command] => (name, command, false),
-        [name, command, flag] if flag == "true" => (name, command, true),
+    let (name, command, mode) = match args {
+        [name, command] => (name, command, Mode::Plain),
+        [name, command, flag] if flag == "true" => (name, command, Mode::Own),
+        [name, command, flag] if flag == "desktop" => (name, command, Mode::Desktop),
         _ => return Err(bad_input("malformed input arguments")),
     };
     let chars = command.chars().count();
@@ -121,7 +122,7 @@ pub(super) fn parse_start(args: &[String]) -> Result<StartProgram, DesktopError>
     Ok(StartProgram {
         name: name.clone(),
         command: command.clone(),
-        display,
+        mode,
     })
 }
 
@@ -301,10 +302,9 @@ impl DesktopManager {
         let (name, command) = (&program.name, &program.command);
         let shared = self.shared_agents.lock().unwrap().contains(id);
         let unit = program_unit_name(id, &random_hex()?, name);
-        let host = self.host.as_ref();
-        shared::run_ok(host, &self.program_slice_limits(id)).await?;
-        let cmd = self.program_unit_on(id, &unit, name, command, shared, program.display);
-        let out = host.run(&cmd).await?;
+        let cmd = self.program_unit_for(id, &unit, name, command, shared, program.mode)?;
+        shared::run_ok(self.host.as_ref(), &self.program_slice_limits(id)).await?;
+        let out = self.host.run(&cmd).await?;
         if out.ok() {
             return Ok(());
         }
