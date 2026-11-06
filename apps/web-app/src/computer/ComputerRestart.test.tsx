@@ -85,6 +85,36 @@ describe('ComputerRestart', () => {
     expect(getComputerSettings).toHaveBeenCalledTimes(3);
   });
 
+  it('forgets the restart message once the computer is back', async () => {
+    const { showState } = setup(settingsFixture(RUNNING));
+    await settle();
+    fireEvent.click(button());
+    await settle();
+    showState('waking');
+    await settle();
+    expect(screen.getByRole('status')).toHaveTextContent('Restarting the computer.');
+    showState('agent');
+    await settle();
+    expect(screen.queryByText(/Restarting the computer/)).not.toBeInTheDocument();
+  });
+
+  it('mentions the new size only on an own computer', async () => {
+    setup(settingsFixture(RUNNING));
+    await settle();
+    fireEvent.click(button());
+    await settle();
+    expect(screen.getByRole('status')).toHaveTextContent('The new size applies when it is back.');
+  });
+
+  it('does not mention a size when a shared computer restarts', async () => {
+    setup(settingsFixture({ agents_on_vm: 3 }));
+    await settle();
+    fireEvent.click(button('Restart computer'));
+    await settle();
+    expect(screen.getByRole('status')).toHaveTextContent('Restarting the computer.');
+    expect(screen.getByRole('status')).not.toHaveTextContent('new size');
+  });
+
   it('uses the plain wording on a shared computer and warns that every agent restarts', async () => {
     setup(settingsFixture({ agents_on_vm: 3 }));
     await settle();

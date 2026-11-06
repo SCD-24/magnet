@@ -61,13 +61,14 @@ function useGate({ settings, restart }: Props) {
   const [confirmed, setConfirmed] = useState(false);
   const programs = settings.saved?.programs_running ?? false;
   const { dirty, saving } = settings;
+  const isolated = settings.saved?.isolated ?? false;
   return {
     confirmed,
     setConfirmed,
     programs,
     blocked: dirty || saving || restart.restarting || (programs && !confirmed),
     go: (): void => {
-      restart.restart(programs && confirmed);
+      restart.restart(programs && confirmed, isolated);
       setConfirmed(false);
     },
   };
