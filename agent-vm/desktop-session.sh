@@ -1,7 +1,8 @@
 #!/bin/sh
 # Desktop session of one agent, run by vm-daemon inside the agent's sandboxed systemd service:
 #   desktop-session <display-number> <vnc-unix-socket>
-# Starts Xvfb, a session D-Bus and the AT-SPI accessibility bus, openbox, Chromium on the agent's own
+# Starts Xvfb, a session D-Bus and the AT-SPI accessibility bus, an XFCE desktop (xfwm4, with
+# openbox as the fallback window manager, the panel and xfdesktop), Chromium on the agent's own
 # profile and x11vnc. Chromium is supervised: it is restarted after any exit (a crash, a kill, or
 # the user closing its window in live view), with a backoff so a crash loop does not spin. VNC is served on the unix socket only; there is no TCP listener (Xvfb
 # -nolisten tcp, x11vnc -rfbport 0 -rfbportv6 0). The session bus listens on <run dir>/bus (the
@@ -66,10 +67,49 @@ done
 /usr/libexec/at-spi-bus-launcher --launch-immediately &
 pids="$pids $!"
 
-# Window manager, so a person who takes over can switch windows and, from the root menu
-# (right-click on the empty desktop), open a terminal even after Chromium is closed.
-openbox &
-pids="$pids $!"
+# xfce-desktop:begin
+# An XFCE desktop, so a person who takes over can switch, minimize and restore windows (xfwm4 and
+# the panel's task list) and, from the desktop's right-click menu, open a terminal or the file
+# manager even after Chromium is closed. The parts are started one by one, not through
+# xfce4-session. None of them can stop the session: a missing binary or a failed start ends only
+# its own background job.
+
+# Runs in the window-manager subshell (which does not inherit the traps): stop what it waits on.
+stop_window_manager() {
+  # shellcheck disable=SC2086
+  [ -z "$wm" ] || kill $wm 2>/dev/null || true
+  exit 0
+}
+
+# xfwm4, then openbox once xfwm4 exits for any reason (missing, crashed, quit), so there is always
+# a window manager whose root menu opens a terminal. The compositor is off: Xvfb has no GPU.
+run_window_manager() {
+  trap stop_window_manager TERM INT
+  wm=""
+  xfwm4 --compositor=off &
+  wm=$!
+  status=0
+  wait "$wm" || status=$?
+  echo "xfwm4 exited with status $status; starting openbox" >&2
+  openbox &
+  wm=$!
+  wait "$wm" || true
+  wm=""
+}
+
+# The panel and the desktop stay off the AT-SPI bus, so ui_tree reports the agent's apps rather
+# than the XFCE chrome.
+start_desktop() {
+  run_window_manager &
+  pids="$pids $!"
+  NO_AT_BRIDGE=1 xfce4-panel &
+  pids="$pids $!"
+  NO_AT_BRIDGE=1 xfdesktop &
+  pids="$pids $!"
+}
+# xfce-desktop:end
+
+start_desktop
 
 # chromium-supervision:begin
 # Restart delay: starts at the first value, doubles per exit up to the cap, and starts over after

@@ -42,11 +42,63 @@ function listImages(...flags: string[]): unknown {
   return JSON.parse(result.stdout);
 }
 
-/** The Chromium supervision block of desktop-session.sh (constants and functions), as shell text. */
-function supervisionBlock(script: string): string {
-  const match = /^# chromium-supervision:begin\n[\s\S]*?^# chromium-supervision:end$/m.exec(script);
-  expect(match, 'desktop-session.sh has no chromium-supervision block').not.toBeNull();
+/** The `# <name>:begin` ... `# <name>:end` block of desktop-session.sh, as shell text. */
+function markedBlock(script: string, name: string): string {
+  const match = new RegExp(`^# ${name}:begin\\n[\\s\\S]*?^# ${name}:end$`, 'm').exec(script);
+  expect(match, `desktop-session.sh has no ${name} block`).not.toBeNull();
   return match?.[0] ?? '';
+}
+
+/** The Chromium supervision block of desktop-session.sh (constants and functions), as shell text. */
+const supervisionBlock = (script: string): string => markedBlock(script, 'chromium-supervision');
+
+/**
+ * Runs the xfce-desktop block's start_desktop under /bin/sh with only stand-ins on PATH. Stand-in
+ * openbox logs its pid and stays up; each name in `failing` exits 1 at once (it logs NO_AT_BRIDGE
+ * first); every other XFCE binary is absent. Returns the driver's exit status.
+ */
+class DesktopStart {
+  readonly dir = mkdtempSync(join(tmpdir(), 'desktop-start-'));
+  readonly status: number | null;
+
+  constructor(script: string, failing: string[]) {
+    const bin = join(this.dir, 'bin');
+    mkdirSync(bin);
+    const standIn = (name: string, body: string): void => {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    standIn('openbox', 'echo $$ >> "$T/openbox.pids"; exec /bin/sleep 600');
+    for (const name of failing) {
+      standIn(name, `echo "${name} NO_AT_BRIDGE=\${NO_AT_BRIDGE:-}" >> "$T/started.log"; exit 1`);
+    }
+    const driver = `set -eu; exec 2>"$T/stderr"; pids=""\n${markedBlock(script, 'xfce-desktop')}\nstart_desktop\necho "$pids" > "$T/pids"`;
+    this.status = spawnSync('/bin/sh', ['-c', driver], {
+      env: { PATH: bin, T: this.dir },
+      stdio: 'ignore',
+    }).status;
+  }
+
+  lines(file: string): string[] {
+    const path = join(this.dir, file);
+    return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
+  }
+
+  /** The pids start_desktop added to the session's cleanup list. */
+  get tracked(): number[] {
+    return (this.lines('pids')[0] ?? '').trim().split(/\s+/).filter(Boolean).map(Number);
+  }
+
+  dispose(): void {
+    for (const pid of [...this.tracked, ...this.lines('openbox.pids').map(Number)]) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+    rmSync(this.dir, { recursive: true, force: true });
+  }
 }
 
 const isAlive = (pid: number): boolean => {
@@ -247,10 +299,57 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(packages.filter((p) => dev.split(' ').includes(p))).toEqual([]);
   });
 
-  it('ships a window manager and a terminal, and starts the window manager in the session', () => {
+  it('ships an XFCE desktop and keeps openbox and xterm as the fallback', () => {
     const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
-    expect(packages).toEqual(expect.arrayContaining(['openbox', 'xterm']));
-    expect(session).toMatch(/^openbox &$/m);
+    const xfce = ['xfwm4', 'xfce4-panel', 'xfdesktop4', 'thunar', 'xfce4-terminal', 'xfconf'];
+    expect(packages).toEqual(expect.arrayContaining([...xfce, 'openbox', 'xterm']));
+    expect(packages).not.toContain('xfce4-session');
+  });
+
+  it('starts the XFCE parts directly, the panel and desktop off the AT-SPI bus', () => {
+    const block = markedBlock(session, 'xfce-desktop');
+    expect(block).toMatch(/^\s*xfwm4 --compositor=off &$/m);
+    expect(block).toMatch(/^\s*openbox &$/m);
+    expect(block).toMatch(/^\s*NO_AT_BRIDGE=1 xfce4-panel &$/m);
+    expect(block).toMatch(/^\s*NO_AT_BRIDGE=1 xfdesktop &$/m);
+    expect(session).not.toMatch(/^[^#\n]*\bxfce4-session\b/m);
+    expect(session).toMatch(/^start_desktop$/m);
+  });
+
+  describe('XFCE desktop start', () => {
+    let run: DesktopStart | undefined;
+    afterEach(() => run?.dispose());
+
+    it('falls back to openbox when xfwm4 is missing, and a missing panel does not stop the session', async () => {
+      run = new DesktopStart(session, []);
+      expect(run.status).toBe(0);
+      await waitFor(() => run!.lines('openbox.pids').length === 1, 'openbox');
+      expect(run.lines('stderr').join('\n')).toMatch(
+        /xfwm4 exited with status 127; starting openbox/,
+      );
+      expect(run.tracked).toHaveLength(3);
+    });
+
+    it('falls back to openbox when xfwm4 fails, and starts the panel and desktop with NO_AT_BRIDGE=1', async () => {
+      run = new DesktopStart(session, ['xfwm4', 'xfce4-panel', 'xfdesktop']);
+      expect(run.status).toBe(0);
+      await waitFor(() => run!.lines('openbox.pids').length === 1, 'openbox');
+      await waitFor(() => run!.lines('started.log').length === 3, 'every XFCE part');
+      expect(run.lines('started.log')).toEqual(
+        expect.arrayContaining(['xfce4-panel NO_AT_BRIDGE=1', 'xfdesktop NO_AT_BRIDGE=1']),
+      );
+      expect(run.lines('stderr').join('\n')).toMatch(
+        /xfwm4 exited with status 1; starting openbox/,
+      );
+    });
+
+    it('stops the fallback openbox when the session kills the tracked window-manager pid', async () => {
+      run = new DesktopStart(session, []);
+      await waitFor(() => run!.lines('openbox.pids').length === 1, 'openbox');
+      const openbox = Number(run.lines('openbox.pids')[0]);
+      process.kill(run.tracked[0]!, 'SIGTERM');
+      await waitFor(() => !isAlive(openbox), 'openbox to exit');
+    });
   });
 
   it('ships the X core fonts that xterm loads by default', () => {

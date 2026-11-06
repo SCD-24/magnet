@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 # Agent VM image: a systemd-based Debian with the vm-daemon, Xvfb, x11vnc and Chromium, xauth
-# (each desktop's per-agent X cookie, see agent-vm/desktop-session.sh), openbox and xterm (a window
-# manager with a right-click menu that opens a terminal, for a person who takes over), plus the AT-SPI bus and
+# (each desktop's per-agent X cookie, see agent-vm/desktop-session.sh), an XFCE desktop for a person
+# who takes over (xfwm4, xfce4-panel, xfdesktop4, thunar, xfce4-terminal and xfconf, their settings
+# daemon; librsvg2-common renders the SVG icons; started part by part, without xfce4-session),
+# openbox and xterm (the fallback window manager, with a right-click menu that opens a terminal), plus the AT-SPI bus and
 # python3-pyatspi/python3-xlib (ui_tree) and ImageMagick (screenshot). xfonts-base supplies the X core
 # fonts that xterm loads by default. The vm-daemon creates one
 # Linux user per agent (uid >= 20000, 0700 home) and starts each agent's desktop as a sandboxed
@@ -51,6 +53,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       systemd systemd-sysv udev dbus acl passwd ca-certificates \
       xvfb xauth x11vnc xdotool chromium openbox xterm \
+      xfwm4 xfce4-panel xfdesktop4 thunar xfce4-terminal xfconf librsvg2-common \
       at-spi2-core python3-pyatspi python3-xlib imagemagick xfonts-base \
       curl wget zip unzip nano \
  && apt-get purge -y --auto-remove sudo \
