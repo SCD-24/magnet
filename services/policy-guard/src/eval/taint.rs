@@ -6,13 +6,23 @@
 use service_kit::host::normalize_host;
 
 use super::gate::DestinationFacts;
-use super::rooms::ROOMS_POST_TOOL_REF;
+use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
 use super::switches::GateSwitches;
 use super::{
-    Decision, EvalCtx, Outcome, RiskClass, INTERNAL_COMPUTER_DESTINATION,
-    INTERNAL_FILES_DESTINATION, INTERNAL_SECRETS_DESTINATION, STAGE_TAINT,
+    is_computer_tool, is_runtime_executed, is_worker_executed, Decision, EvalCtx, Outcome,
+    RiskClass, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
+    INTERNAL_SECRETS_DESTINATION, STAGE_TAINT,
 };
 use crate::config::GateMode;
+use serde_json::Value;
+
+/// The only taint label, spelled as the agent worker's `VM_OUTPUT_TAINT` and web results are.
+pub const TAINT_LABEL_WEB: &str = "web";
+const WEB_FETCH_PREFIX: &str = "web_fetch@";
+const WEB_SEARCH_PREFIX: &str = "web_search@";
+const FILES_VIEW_TOOL_REF: &str = "files@1:view";
+const FILES_READ_TOOL_REF: &str = "files@1:read";
+const FILES_LIST_TOOL_REF: &str = "files@1:list";
 
 /// Reason of a tainted hand-off allowed because the destination gate enforces.
 pub const REASON_HANDOFF_LIFTED: &str = "handoff_taint_lifted";
@@ -128,6 +138,55 @@ pub fn lift_agent_skip_all(gate_mode: GateMode, switches: GateSwitches, d: Decis
     d
 }
 
+/// Whether a files read or list names a path or prefix starting with '/', the shared root other
+/// agents save web text to; a bare relative path is the agent's own folder and is not tainted.
+fn reads_shared_root(tool_ref: &str, arguments: &Value) -> bool {
+    let arg = match tool_ref {
+        FILES_READ_TOOL_REF => "path",
+        FILES_LIST_TOOL_REF => "prefix",
+        _ => return false,
+    };
+    arguments
+        .get(arg)
+        .and_then(Value::as_str)
+        .is_some_and(|v| v.starts_with('/'))
+}
+
+/// Whether a successful result of this call carries outside content, as the agent worker taints it.
+fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) -> bool {
+    if tool_ref.starts_with(WEB_FETCH_PREFIX) || tool_ref.starts_with(WEB_SEARCH_PREFIX) {
+        return true;
+    }
+    if is_computer_tool(tool_ref) {
+        return true;
+    }
+    if tool_ref == FILES_VIEW_TOOL_REF || tool_ref == ROOMS_READ_TOOL_REF {
+        return true;
+    }
+    if reads_shared_root(tool_ref, arguments) {
+        return true;
+    }
+    !is_runtime_executed(tool_ref) && !is_worker_executed(tool_ref) && risk == RiskClass::Read
+}
+
+/// The labels a call's result adds to its task's taint, which the Guard writes only once the gate
+/// enforces: `["web"]` for a web tool, a dispatched read connector, any computer action,
+/// `files@1:view`, `files@1:read` or `files@1:list` of a '/'-prefixed path or prefix, and
+/// `rooms@1:read`; empty for everything else and in every other mode. `arguments` are the
+/// canonical arguments of the action.
+#[must_use]
+pub fn labels_to_write(
+    tool_ref: &str,
+    risk: RiskClass,
+    arguments: &Value,
+    gate_mode: GateMode,
+) -> Vec<String> {
+    if gate_mode == GateMode::Enforce && brings_outside_content(tool_ref, risk, arguments) {
+        return vec![TAINT_LABEL_WEB.to_string()];
+    }
+    Vec::new()
+}
+
 /// The taint labels the judge sees: none when the gate enforces, otherwise all of them.
 #[must_use]
 pub fn judge_taint(gate_mode: GateMode, taint: &[String]) -> Vec<String> {
@@ -139,7 +198,7 @@ pub fn judge_taint(gate_mode: GateMode, taint: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::Value;
+    use serde_json::{json, Value};
 
     use super::super::{
         AgentMode, Grant, GrantMode, Stage, INTERNAL_COMPUTER_DESTINATION,
@@ -348,5 +407,78 @@ mod tests {
             (allowed.outcome, allowed.reason.as_str()),
             (Outcome::Allow, "computer_write")
         );
+    }
+
+    fn labels(tool_ref: &str, risk: RiskClass, args: &Value, mode: GateMode) -> Vec<String> {
+        labels_to_write(tool_ref, risk, args, mode)
+    }
+
+    #[test]
+    fn labels_to_write_taints_each_outside_content_row_in_enforce() {
+        let none = Value::Null;
+        let rows: [(&str, RiskClass, Value); 11] = [
+            ("web_fetch@1:fetch", RiskClass::Read, none.clone()),
+            ("web_search@1:search", RiskClass::Read, none.clone()),
+            ("crm@1:lookup", RiskClass::Read, none.clone()),
+            ("computer@1:exec", RiskClass::WriteReversible, none.clone()),
+            ("computer@1:screenshot", RiskClass::Read, none.clone()),
+            ("files@1:view", RiskClass::Read, json!({"path": "a.txt"})),
+            (
+                "files@1:read",
+                RiskClass::Read,
+                json!({"path": "/shared/a"}),
+            ),
+            (
+                "files@1:list",
+                RiskClass::Read,
+                json!({"prefix": "/shared"}),
+            ),
+            ("rooms@1:read", RiskClass::Read, none.clone()),
+            ("web_fetch@2:fetch", RiskClass::Read, none.clone()),
+            ("computer@1:click", RiskClass::Read, none),
+        ];
+        for (tool_ref, risk, args) in rows {
+            let got = labels(tool_ref, risk, &args, GateMode::Enforce);
+            assert_eq!(got, vec!["web".to_string()], "{tool_ref}");
+        }
+    }
+
+    #[test]
+    fn labels_to_write_leaves_everything_else_untainted() {
+        let rows = [
+            (
+                "files@1:read",
+                RiskClass::Read,
+                json!({"path": "notes/a.txt"}),
+            ),
+            ("files@1:list", RiskClass::Read, json!({"prefix": "notes"})),
+            ("files@1:list", RiskClass::Read, json!({})),
+            ("files@1:read", RiskClass::Read, Value::Null),
+            ("files@1:read", RiskClass::Read, json!({"path": 5})),
+            (
+                "files@1:write",
+                RiskClass::WriteReversible,
+                json!({"path": "/x"}),
+            ),
+            ("rooms@1:list", RiskClass::Read, Value::Null),
+            ("rooms@1:post", RiskClass::WriteReversible, Value::Null),
+            ("skills@1:read", RiskClass::Read, Value::Null),
+            ("crm@1:update", RiskClass::WriteReversible, Value::Null),
+        ];
+        for (tool_ref, risk, args) in rows {
+            let got = labels(tool_ref, risk, &args, GateMode::Enforce);
+            assert!(got.is_empty(), "{tool_ref} {args}");
+        }
+    }
+
+    #[test]
+    fn labels_to_write_is_empty_outside_enforce() {
+        let args = json!({"path": "/shared/a"});
+        for mode in [GateMode::Off, GateMode::Shadow] {
+            for tool_ref in ["web_fetch@1:fetch", "computer@1:exec", "files@1:read"] {
+                let got = labels(tool_ref, RiskClass::Read, &args, mode);
+                assert!(got.is_empty(), "{tool_ref} {mode:?}");
+            }
+        }
     }
 }

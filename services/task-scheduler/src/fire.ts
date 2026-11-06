@@ -32,6 +32,11 @@ export const SWEEP_BATCH_SIZE = 100;
 export const SWEEP_MAX_AGE_MS = 86_400_000;
 /** `requested_by` stamped on tasks the scheduler creates. */
 export const REQUESTED_BY = 'scheduler';
+/**
+ * Taint label a task inherits from an untrusted event. Same spelling as VM_OUTPUT_TAINT in
+ * services/agent-worker/src/activities/untrusted-output.ts (the label the Policy Guard knows).
+ */
+const UNTRUSTED_EVENT_TAINT = 'web';
 
 /** Temporal client surface used to start workflows. */
 export interface WorkflowStarter {
@@ -98,10 +103,10 @@ const FIND_SKIPPED = `SELECT 1 FROM event_log.event
   WHERE user_id = $1 AND type = '${EVENT_TYPES.routineRunSkipped}'
     AND payload->>'routineId' = $2 AND payload->>'matchedEventId' = $3`;
 const INSERT_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id, definition_version, run_id)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7, $8, $1)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, routine_id, definition_version, run_id, inherited_taint)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', 0, $6, '${REQUESTED_BY}', $7, $8, $1, $9)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
-const SELECT_UNSTARTED = `SELECT t.id, t.user_id, t.owner_agent_id, t.goal, t.source_event_id,
+const SELECT_UNSTARTED = `SELECT t.id, t.user_id, t.owner_agent_id, t.goal, t.source_event_id, t.inherited_taint,
     e.payload->>'triggerId' AS trigger_id
   FROM runtime.task t LEFT JOIN event_log.event e ON e.id = t.source_event_id
   WHERE t.requested_by = '${REQUESTED_BY}' AND t.status = 'queued'
@@ -114,6 +119,7 @@ interface Prepared {
   firedId: string;
   taskId: string;
   userText: string;
+  taint: string[];
 }
 
 async function claim(c: pg.PoolClient, t: TriggerRow, now: Date): Promise<boolean> {
@@ -206,6 +212,7 @@ async function insertRows(
     t.routine_id ?? null,
     // Pin the definition the trigger fired from, so the run uses that version's tools and rules.
     t.definition_version,
+    p.taint,
   ];
   const res = await c.query(INSERT_TASK, taskParams);
   if ((res.rowCount ?? 0) === 0) return false;
@@ -219,6 +226,7 @@ function prepare(newId: () => string, t: TriggerRow, matched: MatchedEvent | und
     firedId: newId(),
     taskId: newId(),
     userText: buildUserText(t.goal ?? fallback, matched),
+    taint: matched?.trust === 'untrusted' ? [UNTRUSTED_EVENT_TAINT] : [],
   };
 }
 
@@ -232,6 +240,7 @@ function workflowInput(t: TriggerRow, p: Prepared): TaskWorkflowInput {
     mode: 'normal',
     userText: p.userText,
     ...(t.routine_id == null ? {} : { unattended: true }),
+    ...(p.taint.length === 0 ? {} : { taint: p.taint }),
   };
 }
 
@@ -313,6 +322,7 @@ interface UnstartedRow {
   owner_agent_id: string;
   goal: string | null;
   source_event_id: string;
+  inherited_taint: string[];
   trigger_id: string | null;
 }
 
@@ -327,6 +337,7 @@ async function restart(deps: FireDeps, row: UnstartedRow): Promise<void> {
     sourceEventId: row.source_event_id,
     mode: 'normal',
     userText: row.goal ?? '',
+    ...(row.inherited_taint.length === 0 ? {} : { taint: row.inherited_taint }),
   });
   deps.logger.info({ event: 'sweep.restarted', taskId: row.id }, 'restarted unstarted task');
 }

@@ -20,7 +20,7 @@ import { attachmentsInput, goalOfMessage, userTextOfMessage } from './attachment
 import type { WakeRetryLimits } from './config.js';
 import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
-import { runIdOf } from './run-id.js';
+import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
 import { resolveRoomTargets } from './room-routing.js';
 import type { RoomWakeContext } from './room-routing.js';
@@ -126,8 +126,8 @@ const INSERT_TASK = `INSERT INTO runtime.task
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
 const INSERT_DELEGATED_TASK = `INSERT INTO runtime.task
-  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, parent_task_id, run_id)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12, $13)
+  (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, parent_task_id, inherited_taint, run_id)
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12, $13, $14)
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
 const INSERT_CREATED_EVENT = `INSERT INTO event_log.event
@@ -251,14 +251,14 @@ async function insertOrFind(
   const params: (string | number | null | readonly string[])[] = [newTaskId, agentId, seed.goal];
   const version = await activeVersionOf(deps, row.user_id, agentId);
   params.push(workflowIdFor(newTaskId), row.user_id, row.id, seed.requestedBy, seed.hop);
-  params.push(seed.correlationId, version, [...(seed.input.taint ?? [])]);
+  params.push(seed.correlationId, version);
   return withUserContext(deps.pool, row.user_id, async (c) => {
     if (await wakeCapped(c, seed)) {
-      const { wakeCap } = seed;
-      if (wakeCap !== undefined) await recordDropped(c, deps.newId, wakeCap.dropped);
+      if (seed.wakeCap !== undefined) await recordDropped(c, deps.newId, seed.wakeCap.dropped);
       return undefined;
     }
-    const res = await c.query<{ id: string }>(INSERT_TASK, [...params, await runIdOf(c, seed.run)]);
+    const lineage = await lineageOf(c, seed.run, seed.input.taint ?? []);
+    const res = await c.query<{ id: string }>(INSERT_TASK, [...params, ...lineage]);
     if (res.rows[0] !== undefined) {
       await recordTaskCreated(c, deps, seed, newTaskId);
       return { taskId: res.rows[0].id, inserted: true };
@@ -283,8 +283,8 @@ export interface DelegatedTaskSeed {
   delegationDepth: number;
   /** The delegate's active definition version (see {@link activeVersionOf}); null when unset. */
   definitionVersion: number | null;
-  /** The child task's thread (for the task.created event). */
-  input: { threadId: string };
+  /** The child task's thread (for the task.created event) and the delegating turn's taint. */
+  input: { threadId: string; taint?: readonly string[] };
 }
 
 /**
@@ -304,12 +304,12 @@ export async function insertDelegatedTask(
   deps: Pick<RoutingDeps, 'newId'>,
   seed: DelegatedTaskSeed,
 ): Promise<{ taskId: string; inserted: boolean } | undefined> {
-  const { row, agentId } = seed;
+  const { row, agentId, parentTaskId } = seed;
   const newTaskId = deps.newId();
-  const params: (string | number | null)[] = [newTaskId, agentId, seed.goal];
+  const params: (string | number | null | string[])[] = [newTaskId, agentId, seed.goal];
   params.push(workflowIdFor(newTaskId), row.user_id, seed.delegationDepth, row.id);
   params.push(seed.requestedBy, seed.hop, seed.correlationId, seed.definitionVersion);
-  params.push(seed.parentTaskId, await runIdOf(c, { parentTaskId: seed.parentTaskId }));
+  params.push(parentTaskId, ...(await lineageOf(c, { parentTaskId }, seed.input.taint ?? [])));
   const res = await c.query<{ id: string }>(INSERT_DELEGATED_TASK, params);
   if (res.rows[0] !== undefined) {
     await recordTaskCreated(c, deps, seed, newTaskId);

@@ -8,6 +8,12 @@ trust `system`), inserts the `runtime.task` (`requested_by = 'scheduler'`, statu
 and appends `task.created`; after commit it starts the workflow (thread id = trigger id).
 If the start fails the task stays queued and the sweep restarts it.
 
+A fire caused by an event whose `event_log.event.trust` is `untrusted` starts a tainted task:
+`runtime.task.inherited_taint = {web}` (the label the Policy Guard knows) and the workflow input
+carries `taint: ['web']`. Fires from `user` or `system` events and cron fires are untainted
+(`{}`, no `taint` in the input). The sweep restart reads the taint from the task row, so a
+restarted task keeps it.
+
 ## Routines
 
 Enabled `scheduling.routine` rows (schedule or event) are synced into `scheduling."trigger"`
@@ -33,7 +39,8 @@ carry `matchedEventId` so a replayed event is skipped once). Migration
 - **events** (`EVENT_POLL_MS`): reads `event_log.event` from the cursor
   `task-scheduler-events` and fires matching event triggers (type, optional source, `match`
   keys strictly equal). Platform events and events from `task-scheduler` never fire triggers.
-  The event is passed to the task as untrusted data.
+  The event is passed to the task as untrusted data; an `untrusted`-trust event also taints the
+  task (see above).
 
 ## Environment
 

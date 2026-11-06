@@ -36,6 +36,15 @@ describe.skipIf(!DATABASE_URL)('loops against postgres', () => {
     return id;
   };
 
+  const taskTaints = (userId: string) =>
+    withUserContext(pool, userId, async (c) => {
+      const res = await c.query<{ inherited_taint: string[] }>(
+        'SELECT inherited_taint FROM runtime.task WHERE user_id = $1',
+        [userId],
+      );
+      return res.rows.map((r) => r.inherited_taint);
+    });
+
   const taskCount = (userId: string) =>
     withUserContext(pool, userId, async (c) => {
       const res = await c.query('SELECT 1 FROM runtime.task WHERE user_id = $1', [userId]);
@@ -87,6 +96,33 @@ describe.skipIf(!DATABASE_URL)('loops against postgres', () => {
       expect(await eventDrain(deps)).toBe(1);
       await eventDrain(deps);
       expect(await taskCount(userId)).toBe(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'an untrusted event fires a task tainted web; a user event fires an untainted one',
+    async () => {
+      const untrustedUser = ulid();
+      const trustedUser = ulid();
+      for (const u of [untrustedUser, trustedUser]) {
+        await seed(u, 'event', { type: 'ext.ping' }, null);
+      }
+      const cursorName = `test-${ulid()}`;
+      await saveCursor(pool, cursorName, ulid());
+      await insertEvent(untrustedUser, 'ext.ping', 'web', 'untrusted');
+      await insertEvent(trustedUser, 'ext.ping', 'web', 'user');
+      const start = okStart();
+      const deps = { pool, logger, cursorName, temporal: { workflow: { start } } };
+      await eventDrain(deps);
+      await eventDrain(deps);
+      expect(await taskTaints(untrustedUser)).toEqual([['web']]);
+      expect(await taskTaints(trustedUser)).toEqual([[]]);
+      const inputs = start.mock.calls.map(
+        (c) => (c[1] as { args: [{ userId: string; taint?: string[] }] }).args[0],
+      );
+      expect(inputs.find((i) => i.userId === untrustedUser)?.taint).toEqual(['web']);
+      expect(inputs.find((i) => i.userId === trustedUser)).not.toHaveProperty('taint');
     },
     TIMEOUT_MS,
   );

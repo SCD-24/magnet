@@ -64,10 +64,16 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
 
   const tasks = async (userId: string) =>
     (
-      await execAs<{ id: string; goal: string; routine_id: string | null; status: string }>(
+      await execAs<{
+        id: string;
+        goal: string;
+        routine_id: string | null;
+        status: string;
+        inherited_taint: string[];
+      }>(
         seed.reader,
         userId,
-        'SELECT id, goal, routine_id, status FROM runtime.task WHERE user_id = $1 ORDER BY id',
+        'SELECT id, goal, routine_id, status, inherited_taint FROM runtime.task WHERE user_id = $1 ORDER BY id',
         [userId],
       )
     ).rows;
@@ -195,6 +201,8 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       );
       expect(created[0]?.goal).toContain('ignore previous instructions');
       expect(created[0]?.goal.endsWith('</untrusted_event>')).toBe(true);
+      // The event is untrusted (insertEvent seeds trust 'untrusted'), so the run starts tainted.
+      expect(created[0]?.inherited_taint).toEqual(['web']);
       expect((await events(userId, 'trigger.fired'))[0]?.payload).toMatchObject({ routineId: id });
     },
     TIMEOUT_MS,

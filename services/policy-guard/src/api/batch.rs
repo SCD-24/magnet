@@ -164,6 +164,10 @@ pub async fn handle(
         return Ok(all_unknown(&actions));
     };
     let pre = prefetch(d, &tp, caller, &actions).await?;
+    // `tp` is read once and the items run concurrently, so the taint floor an Enforce-mode ALLOW of
+    // one item writes (`policy.taint_task`) is not seen by the other items of the same batch: they
+    // are evaluated against the task's taint as it stood when the batch arrived, plus each item's
+    // own request taint. The written floor applies from the task's next proposal or batch on.
     let results = join_all(actions.iter().map(|a| one(d, &tp, &pre, a))).await;
     Ok(ActionBatchOutcome { results })
 }

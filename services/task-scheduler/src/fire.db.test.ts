@@ -70,8 +70,9 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
         workflow_id: string;
         goal: string;
         run_id: string | null;
+        inherited_taint: string[];
       }>(
-        'SELECT id, status, requested_by, workflow_id, goal, run_id FROM runtime.task WHERE user_id = $1',
+        'SELECT id, status, requested_by, workflow_id, goal, run_id, inherited_taint FROM runtime.task WHERE user_id = $1',
         [userId],
       );
       return res.rows;
@@ -101,6 +102,8 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
       });
       // A firing starts its own run, named by its task.
       expect(rows[0]?.run_id).toBe(rows[0]?.id);
+      // A cron fire has no event, so the task starts untainted.
+      expect(rows[0]?.inherited_taint).toEqual([]);
       expect(start).toHaveBeenCalledTimes(1);
       const [name, opts] = start.mock.calls[0] as [
         string,
@@ -109,6 +112,7 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
       expect(name).toBe('taskWorkflow');
       expect(opts.args[0].threadId).toBe(trigger.id);
       expect(opts.workflowId).toBe(rows[0]?.workflow_id);
+      expect(opts.args[0]).not.toHaveProperty('taint');
       expect(evs[0]?.payload).toMatchObject({
         triggerId: trigger.id,
         kind: 'schedule',
@@ -176,6 +180,7 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
         type: 'ext.ping',
         source: 'ext',
         payload: { a: 1 },
+        trust: 'untrusted',
       };
       const start = okStart();
       const deps = { pool, logger, temporal: { workflow: { start } } };
@@ -183,10 +188,82 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
       expect(await fireTrigger(deps, trigger, { matchedEvent })).toBe('skipped');
       const rows = await tasks(trigger.user_id);
       expect(rows).toHaveLength(1);
+      expect(rows[0]?.inherited_taint).toEqual(['web']);
       expect(rows[0]?.goal).toContain('<untrusted_event type="ext.ping" source="ext">');
       expect(start).toHaveBeenCalledTimes(1);
       const evs = await events(trigger.user_id);
       expect(evs[0]?.payload).toMatchObject({ matchedEventId: matchedEvent.id });
+    },
+    TIMEOUT_MS,
+  );
+
+  const eventFire = async (trust: MatchedEvent['trust']) => {
+    const trigger = await seed('event', null);
+    const matchedEvent: MatchedEvent = {
+      id: ulid(),
+      type: 'ext.ping',
+      source: 'ext',
+      payload: { a: 1 },
+      ...(trust === undefined ? {} : { trust }),
+    };
+    const start = okStart();
+    const outcome = await fireTrigger(
+      { pool, logger, temporal: { workflow: { start } } },
+      trigger,
+      { matchedEvent },
+    );
+    expect(outcome).toBe('fired');
+    const [task] = await tasks(trigger.user_id);
+    const input = (start.mock.calls[0]?.[1] as { args: [Record<string, unknown>] }).args[0];
+    return { task, input };
+  };
+
+  it.each([
+    ['untrusted', ['web']],
+    ['user', []],
+    ['system', []],
+    [undefined, []],
+  ] as const)(
+    'a %s-trust event starts a task with taint %j in the row and the workflow input',
+    async (trust, taint) => {
+      const { task, input } = await eventFire(trust);
+      expect(task?.inherited_taint).toEqual(taint);
+      if (taint.length > 0) expect(input['taint']).toEqual(taint);
+      else expect(input).not.toHaveProperty('taint');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'sweepUnstarted restarts an untrusted-event task with its taint',
+    async () => {
+      const trigger = await seed('event', null);
+      const matchedEvent: MatchedEvent = {
+        id: ulid(),
+        type: 'ext.ping',
+        source: 'ext',
+        payload: {},
+        trust: 'untrusted',
+      };
+      const failing = vi.fn().mockRejectedValue(new Error('temporal down'));
+      const failDeps = { pool, logger, temporal: { workflow: { start: failing } } };
+      await expect(fireTrigger(failDeps, trigger, { matchedEvent })).rejects.toThrow();
+      const [task] = await tasks(trigger.user_id);
+      const start = okStart();
+      const now = () => new Date(Date.now() + MINUTE_MS);
+      await sweepUnstarted({
+        pool,
+        logger,
+        now,
+        startSweepGraceMs: 0,
+        temporal: { workflow: { start } },
+      });
+      const ours = start.mock.calls.filter(
+        (call) => (call[1] as { args: [{ taskId: string }] }).args[0].taskId === task?.id,
+      );
+      expect(ours).toHaveLength(1);
+      const input = (ours[0]?.[1] as { args: [Record<string, unknown>] }).args[0];
+      expect(input['taint']).toEqual(['web']);
     },
     TIMEOUT_MS,
   );
@@ -218,6 +295,7 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
       const input = (ours[0]?.[1] as { args: [{ threadId: string; userText: string }] }).args[0];
       expect(input.threadId).toBe(trigger.id);
       expect(input.userText).toBe('do the thing');
+      expect(input).not.toHaveProperty('taint');
     },
     TIMEOUT_MS,
   );

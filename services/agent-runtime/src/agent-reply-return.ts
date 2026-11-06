@@ -75,7 +75,8 @@ function replyAnswer(row: EventRow): Answer | undefined {
 function failedAnswer(row: EventRow): Answer | undefined {
   const parsed = taskFailedPayloadSchema.safeParse(row.payload);
   if (!parsed.success || parsed.data.agentId === undefined) return undefined;
-  // The task row keeps no taint; the fixed notice carries none of the task's content.
+  // The fixed notice carries none of the task's content, so none of its taint (the task row's
+  // inherited_taint stays with that task and is not copied onto the notice).
   return { taskId: parsed.data.taskId, agentId: parsed.data.agentId, taint: [] };
 }
 

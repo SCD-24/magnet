@@ -7,16 +7,22 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::gate::Fixture;
-use common::set_control_lock;
+use common::{set_control_lock, Seed};
 use guard_proto::guard::v1::{ActionRequest, GrantMode, Outcome};
 use policy_guard::config::GateMode;
 
-/// A program action as the catalogue classes it, on `internal:computer`.
-fn program_call(f: &Fixture, action: &str, risk: &str, tainted: bool) -> ActionRequest {
+/// A program action of `seed`'s task as the catalogue classes it, on `internal:computer`.
+fn program_call(
+    f: &Fixture,
+    seed: &Seed,
+    action: &str,
+    risk: &str,
+    tainted: bool,
+) -> ActionRequest {
     f.h.risk.read.store(risk == "read", Ordering::SeqCst);
     let irreversible = risk == "irreversible";
     f.h.risk.irreversible.store(irreversible, Ordering::SeqCst);
-    let mut req = f.seed.computer_request();
+    let mut req = seed.computer_request();
     req.tool_ref = format!("computer@1:{action}");
     req.destination = "internal:computer".into();
     req.arguments = br#"{"name":"web"}"#.to_vec();
@@ -84,13 +90,23 @@ async fn the_gate_modes_leave_the_program_actions_alone() {
             return;
         };
         for (action, risk, tainted, outcome, stage, reason) in cases {
-            let out = f.propose(program_call(&f, action, risk, tainted)).await;
+            // A task per case: an Enforce read ALLOW raises its task's taint floor.
+            let task = f.seed.sibling().await;
+            let out = f
+                .propose(program_call(&f, &task, action, risk, tainted))
+                .await;
             let got = (out.outcome(), out.stage.as_str(), out.reason.as_str());
             assert_eq!(got, (outcome, stage, reason), "{mode:?} {action}");
         }
         set_control_lock(&f.seed, "user").await;
         let held = f
-            .propose(program_call(&f, "stop_program", "reversible", false))
+            .propose(program_call(
+                &f,
+                &f.seed,
+                "stop_program",
+                "reversible",
+                false,
+            ))
             .await;
         assert_eq!(held.reason, "computer_write", "{mode:?} during a hold");
         f.seed.cleanup().await;

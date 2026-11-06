@@ -51,6 +51,17 @@ pub fn is_unique_violation(e: &sqlx::Error) -> bool {
         .is_some_and(|c| c == UNIQUE_VIOLATION)
 }
 
+/// Adds `labels` to the task's inherited taint in `tx`, through the `SECURITY DEFINER` function
+/// (the guard cannot update the task itself). Idempotent: labels already present are skipped.
+pub async fn taint_task(tx: &mut Tx, task_id: &str, labels: &[String]) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT policy.taint_task(($1::text)::public.ulid, $2)")
+        .bind(task_id)
+        .bind(labels)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// The guard's own lookup of a task.
 #[derive(Debug, Clone)]
 pub struct TaskPrincipal {

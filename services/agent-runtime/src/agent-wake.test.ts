@@ -141,7 +141,7 @@ describe('createDelegatedTask run id', () => {
     await createDelegatedTask(c, { newId: () => 'ID' }, d);
     const insert = seen[0];
     expect(insert?.params.slice(8, 11)).toEqual([2, 'C', 3]);
-    expect(insert?.params.slice(11)).toEqual(['PARENT', 'RUN']);
+    expect(insert?.params.slice(11)).toEqual(['PARENT', [], 'RUN']);
   });
 });
 

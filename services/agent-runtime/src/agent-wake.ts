@@ -219,7 +219,8 @@ function framedUserText(w: AgentWake): string {
 
 /**
  * Wake the recipient: create (idempotently) its task and start its workflow. The task carries
- * the sender's taint on its workflow input. Call only after the Guard cleared the wake.
+ * the sender turn's taint on its workflow input; its row stores that taint united with the
+ * sender task's stored inherited_taint. Call only after the Guard cleared the wake.
  * @param deps - routing dependencies.
  * @param w - the wake.
  */
@@ -262,6 +263,8 @@ export interface DelegatedTask {
   threadId: string;
   /** The delegate's active definition version (see activeVersionOf); null when unset. */
   definitionVersion: number | null;
+  /** The delegating turn's taint; the child also inherits the parent task's stored taint. */
+  taint?: readonly string[];
 }
 
 /**
@@ -288,7 +291,7 @@ export async function createDelegatedTask(
     goal: `Complete a task delegated by agent ${senderAgentId}`,
     requestedBy: `agent:${senderAgentId}`,
     ...{ hop: d.hop, correlationId: d.correlationId, delegationDepth: d.delegationDepth },
-    ...{ definitionVersion: d.definitionVersion, input: { threadId: d.threadId } },
+    ...{ definitionVersion: d.definitionVersion, input: { threadId: d.threadId, taint: d.taint } },
   });
   return created?.taskId;
 }

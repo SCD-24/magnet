@@ -13,7 +13,8 @@ use super::decide::Evaluated;
 use super::propose::Call;
 use crate::clients::ClientError;
 use crate::eval::{
-    is_runtime_executed, is_worker_executed, parse_destination, Decision, RiskClass,
+    is_runtime_executed, is_worker_executed, labels_to_write, parse_destination, Decision,
+    RiskClass,
 };
 use crate::store::{self, is_unique_violation, DecisionRow, NewDecision, NewToken, Tx};
 use crate::token::{self, Minted};
@@ -168,7 +169,7 @@ impl Call<'_> {
             return self.consume_lost().await;
         }
         match self
-            .persist_allow(&mut tx, (&did, &jti, &minted.kid), now, &ev.decision)
+            .persist_allow(&mut tx, (&did, &jti, &minted.kid), now, ev)
             .await
         {
             Ok(()) => tx.commit().await.map_err(|e| store_err(&e))?,
@@ -203,7 +204,7 @@ impl Call<'_> {
             drop(tx);
             return self.consume_lost().await;
         }
-        let decided_at = match self.persist_decision(&mut tx, &did, &ev.decision).await {
+        let decided_at = match self.persist_allow_runtime(&mut tx, &did, ev).await {
             Ok(at) => at,
             Err(e) if is_unique_violation(&e) => {
                 drop(tx);
@@ -218,14 +219,48 @@ impl Call<'_> {
         Ok(out)
     }
 
+    /// Labels this ALLOW adds to its task's taint floor: a tool call's, once the gate enforces.
+    fn taint_labels(&self, ev: &Evaluated) -> Vec<String> {
+        match ev.risk {
+            Some(risk) if self.req.kind == ActionKind::ToolCall as i32 => {
+                labels_to_write(&self.req.tool_ref, risk, &self.args, self.d.gate_mode)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Raises the task's taint floor by this ALLOW's labels in `tx`, so it commits (or rolls back)
+    /// with the decision. No call when there are none (always outside Enforce). Idempotent, so an
+    /// approved retry, a supersede or a resume that records the ALLOW again is a no-op.
+    async fn write_taint(&self, tx: &mut Tx, ev: &Evaluated) -> Result<(), sqlx::Error> {
+        let labels = self.taint_labels(ev);
+        if labels.is_empty() {
+            return Ok(());
+        }
+        store::taint_task(tx, &self.req.task_id, &labels).await
+    }
+
+    /// The decision of an ALLOW that is not dispatched, with its taint; returns its `decided_at`.
+    async fn persist_allow_runtime(
+        &self,
+        tx: &mut Tx,
+        did: &str,
+        ev: &Evaluated,
+    ) -> Result<i64, sqlx::Error> {
+        let decided_at = self.persist_decision(tx, did, &ev.decision).await?;
+        self.write_taint(tx, ev).await?;
+        Ok(decided_at)
+    }
+
     async fn persist_allow(
         &self,
         tx: &mut Tx,
         (did, jti, kid): (&str, &str, &str),
         now: u64,
-        d: &Decision,
+        ev: &Evaluated,
     ) -> Result<(), sqlx::Error> {
-        self.persist_decision(tx, did, d).await?;
+        self.persist_decision(tx, did, &ev.decision).await?;
+        self.write_taint(tx, ev).await?;
         let exp = i64::try_from(now + MAX_TOKEN_TTL_SECS).unwrap_or(i64::MAX);
         let row = NewToken {
             jti,

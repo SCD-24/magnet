@@ -43,6 +43,8 @@ export interface EventLike {
   type: string;
   source: string;
   payload: unknown;
+  /** event_log.event.trust; absent = not untrusted. */
+  trust?: 'user' | 'system' | 'untrusted';
 }
 
 const cronObject = z.object({ schedule: z.string(), goal: z.string().optional() });

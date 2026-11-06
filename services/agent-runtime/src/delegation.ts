@@ -264,7 +264,7 @@ async function createChild(
     },
     ...{ senderAgentId: input.senderAgentId, parentTaskId: input.taskId },
     ...{ delegationDepth: plan.parent.depth + 1, hop: w.hop, correlationId: w.correlationId },
-    ...{ threadId: w.messageId, definitionVersion },
+    ...{ threadId: w.messageId, definitionVersion, taint: input.taint ?? [] },
   });
   if (childTaskId === undefined) throw new ForeignTaskError();
   return childTaskId;
