@@ -77,14 +77,24 @@ async fn human_message_in(e: &Env, user: &str, thread: &str) -> String {
             "name": "note.txt", "mediaType": "text/plain", "size": BODY.len(),
         }],
     });
-    let how = ("event_ingestion_writer", "message.received", "user", "user");
+    let how = (
+        "event_ingestion_writer",
+        "message.received",
+        "web-app",
+        "user",
+    );
     event(e, user, how, &payload).await
 }
 
 /// A human message without a file, in `thread`.
 async fn bare_message_in(e: &Env, user: &str, thread: &str) -> String {
     let payload = json!({ "threadId": thread, "text": "and now?", "mentions": [] });
-    let how = ("event_ingestion_writer", "message.received", "user", "user");
+    let how = (
+        "event_ingestion_writer",
+        "message.received",
+        "web-app",
+        "user",
+    );
     event(e, user, how, &payload).await
 }
 
@@ -187,7 +197,12 @@ async fn an_agent_cannot_read_through_another_agents_task_or_a_message_without_t
     assert_eq!(view(&e, &user, &agents[1], &theirs).await, refused());
 
     let bare = json!({ "threadId": ulid(), "text": "hi", "mentions": [] });
-    let how = ("event_ingestion_writer", "message.received", "user", "user");
+    let how = (
+        "event_ingestion_writer",
+        "message.received",
+        "web-app",
+        "user",
+    );
     let other_message = event(&e, &user, how, &bare).await;
     let mine = task(&e, &user, &agents[1], &other_message, None).await;
     assert_eq!(view(&e, &user, &agents[1], &mine).await, refused());

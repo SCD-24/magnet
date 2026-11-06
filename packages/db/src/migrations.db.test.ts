@@ -26,6 +26,9 @@ import {
 const EXT_TYPE = 'ext.ping';
 /** A policy.* type, which no cross-tenant subscriber policy admits. */
 const POLICY_TYPE = 'policy.decision';
+/** The one event shape event_ingestion_writer may append (0112). */
+const INGEST_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
+  VALUES ($1, $2, 'message.received', now(), 'web-app', 'user')`;
 
 /** Seeds one tenant-A event per type, then returns, sorted, the types `role` reads with no tenant context. */
 async function bareReads(c: pg.Client, role: string, types: readonly string[]): Promise<string[]> {
@@ -147,7 +150,7 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       );
       await c.query('RESET ROLE');
       await c.query('SET LOCAL ROLE event_ingestion_writer');
-      await c.query(EVENT_SQL, [fixture('5'), A, 'message.received', 'user']);
+      await c.query(INGEST_SQL, [fixture('5'), A]);
     });
   });
 

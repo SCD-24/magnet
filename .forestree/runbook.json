@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "setup": [
+    {
+      "id": "install",
+      "name": "Install dependencies",
+      "command": "pnpm install --frozen-lockfile --prefer-offline",
+      "enabled": true
+    }
+  ],
+  "run": []
+}

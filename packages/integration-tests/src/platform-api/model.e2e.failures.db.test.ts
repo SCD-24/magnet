@@ -176,7 +176,7 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
       expect((await agentOf(owner)).model_id).toBeNull();
     });
 
-    it("excludes a forged usage row of another tenant from the owner's usage", async () => {
+    it("refuses a forged usage row of another tenant and keeps the owner's usage", async () => {
       const owner = await e2e.signIn();
       const other = await e2e.signIn();
       await connect(owner, 'anthropic');
@@ -185,7 +185,8 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
 
       // A row naming the owner's agent but belonging to another tenant, written the way
       // event ingestion writes events: as its service role, under the other tenant's context.
-      await e2e.asRole('event_ingestion_writer', other.userId, (c) =>
+      // ingestion_insert_types (0112) admits only message.received, so the row is refused.
+      const forged = e2e.asRole('event_ingestion_writer', other.userId, (c) =>
         c.query(
           `INSERT INTO event_log.event
              (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -199,6 +200,7 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
           ],
         ),
       );
+      await expect(forged).rejects.toMatchObject({ code: '42501' });
       const after = await e2e.usage(owner);
       expect(after.totals).toEqual(before.totals);
       expect(after.by_model.map((m) => m.model)).not.toContain('forged-model');

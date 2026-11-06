@@ -6,8 +6,10 @@
  * migrator that owns the tables).
  *
  * Roles: users and agents `registry_service`, routines `platform_api_routines`, tasks
- * `runtime_service`, external events `event_ingestion_writer`, reads `platform_api_reader`, and
+ * `runtime_service`, external events `event_log_owner`, reads `platform_api_reader`, and
  * `scheduler_service` for the scheduler under test (trigger reads and clean-up).
+ * `event_ingestion_writer` may only append trust-user `message.received` rows (0112), so the
+ * untrusted external events the routine suites need are seeded as the event log's owner.
  */
 import { createPool, withUserContext } from '@magnet/db';
 import type pg from 'pg';
@@ -17,7 +19,8 @@ import { decodeTime, monotonicFactory, ulid } from 'ulid';
 export interface Seed {
   registry: pg.Pool;
   runtime: pg.Pool;
-  ingest: pg.Pool;
+  /** `event_log_owner`: only for seeding untrusted external events, which no service role may. */
+  eventOwner: pg.Pool;
   /** `platform_api_routines`: the pool the API serves routines from. */
   routines: pg.Pool;
   reader: pg.Pool;
@@ -56,7 +59,7 @@ export function createSeed(url: string): Seed {
   const pools = {
     registry: rolePool(url, 'registry_service'),
     runtime: rolePool(url, 'runtime_service'),
-    ingest: rolePool(url, 'event_ingestion_writer'),
+    eventOwner: rolePool(url, 'event_log_owner'),
     routines: rolePool(url, 'platform_api_routines'),
     reader: rolePool(url, 'platform_api_reader'),
     scheduler: rolePool(url, 'scheduler_service'),
@@ -223,7 +226,7 @@ export async function eventIds(scheduler: pg.Pool): Promise<() => string> {
 }
 
 /**
- * Insert an external, untrusted event the way event ingestion does (as `event_ingestion_writer`).
+ * Insert an external, untrusted event (as `event_log_owner`; see the header).
  * @param seed - the pools.
  * @param userId - tenant.
  * @param type - event type.
@@ -241,7 +244,7 @@ export async function insertEvent(
   id: string = ulid(),
 ): Promise<string> {
   await execAs(
-    seed.ingest,
+    seed.eventOwner,
     userId,
     `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
      VALUES ($1, NULL, NULL, $2, $3, now(), $4, $5, 'untrusted')`,

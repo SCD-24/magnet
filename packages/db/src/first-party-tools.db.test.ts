@@ -270,11 +270,7 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
   });
 
   it('ties the restrictive policies to the first-party seed ids', async () => {
-    const res = await c.query<{
-      policyname: string;
-      permissive: string;
-      expr: string;
-    }>(
+    const res = await c.query<{ policyname: string; permissive: string; expr: string }>(
       `SELECT policyname, permissive, COALESCE(qual, with_check) AS expr FROM pg_policies
         WHERE schemaname = 'policy' AND tablename = 'grant'
           AND policyname IN ('registry_first_party_insert', 'registry_first_party_delete')`,
@@ -283,7 +279,9 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     for (const row of res.rows) {
       expect(row.permissive).toBe('RESTRICTIVE');
       const literals = [...row.expr.matchAll(/'([^']*)'/g)].map((m) => m[1]).sort();
-      expect(literals).toEqual(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id).sort());
+      // The insert policy also pins mode = 'allow' (0112).
+      const allow = row.policyname === 'registry_first_party_insert' ? ['allow'] : [];
+      expect(literals).toEqual([...FIRST_PARTY_TOOL_SEEDS.map((s) => s.id), ...allow].sort());
     }
   });
 
