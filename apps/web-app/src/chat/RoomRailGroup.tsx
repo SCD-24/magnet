@@ -18,6 +18,8 @@ export interface RoomRailGroupProps {
   onToggleArchive?: (room: Room) => void;
   /** Asks to permanently delete an archived room; adds a Delete item to the row menu. */
   onDelete?: (room: Room) => void;
+  /** Failure of the last archive or unarchive; shown and announced as an alert. */
+  notice?: string;
 }
 
 /** Closes the menu; after Escape the row it came from gets focus back. */
@@ -98,6 +100,16 @@ interface RowProps {
   menuProps?: RowMenuProps;
 }
 
+/** The failure of the last archive or unarchive; an alert, so a screen reader announces it. */
+function RoomNotice({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p role="alert" className="field-error">
+      {text}
+    </p>
+  );
+}
+
 function RoomRow({ room, selected, onSelect, menuProps }: RowProps) {
   return (
     <li>
@@ -146,7 +158,7 @@ function RoomList(props: RoomRailGroupProps & { rowProps?: (id: string) => RowMe
  * @returns the group.
  */
 export function RoomRailGroup(props: RoomRailGroupProps) {
-  const { rooms, onNewRoom, onToggleArchive, onDelete } = props;
+  const { rooms, onNewRoom, onToggleArchive, onDelete, notice } = props;
   const group = useRef<HTMLDivElement>(null);
   const { target, rowProps, close } = useRowContextMenu();
   const menuRoom = target && rooms.find((room) => room.id === target.agentId);
@@ -154,6 +166,7 @@ export function RoomRailGroup(props: RoomRailGroupProps) {
     <div ref={group} className="rail-rooms">
       <p className="rail-label">{ROOMS_LABEL}</p>
       {onNewRoom && <NewRoomButton onClick={onNewRoom} />}
+      <RoomNotice text={notice} />
       <RoomList {...props} rowProps={onToggleArchive ? rowProps : undefined} />
       {onToggleArchive && target && menuRoom && (
         <RoomContextMenu

@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import type { Room } from '@magnet/api-contract';
 import type { Agent, Api } from '../api';
+import { ApiError } from '../api';
+import { conflictRoom } from '../roomsApi';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
 import type { RailDrawer as RailDrawerState } from './useRailDrawer';
+import { ARCHIVE_CONFLICT_TEXT, archiveFailureText } from './roomAnnouncement';
 import { useRooms, type RoomList } from './useRooms';
 
 /** The slice of ChatViewProps the rooms controls use. */
@@ -19,19 +22,42 @@ export interface RoomsControl {
   selectRoom: (id: string | undefined) => void;
   onNewRoom: () => void;
   onToggleArchive: (room: Room) => void;
+  /** Failure of the last archive or unarchive, empty when there is none. */
+  archiveNotice: string;
   /** Room awaiting delete confirmation, if any. */
   deleting?: Room;
   onAskDelete: (room: Room) => void;
   closeDelete: () => void;
 }
 
-function toggleArchive(api: Api, replace: (room: Room) => void): (room: Room) => void {
+interface ArchiveHooks {
+  replace: (room: Room) => void;
+  setNotice: (text: string) => void;
+  onUnauthorized: () => void;
+}
+
+/** Reports a refused archive: a 409 swaps in the room it carries so the next click is current. */
+function archiveFailed(hooks: ArchiveHooks, archived: boolean, error: unknown): void {
+  const fresh = conflictRoom(error);
+  if (fresh) hooks.replace(fresh);
+  if (error instanceof ApiError && error.code === 'unauthorized') hooks.onUnauthorized();
+  hooks.setNotice(fresh ? ARCHIVE_CONFLICT_TEXT : archiveFailureText(archived));
+}
+
+function toggleArchive(api: Api, hooks: ArchiveHooks): (room: Room) => void {
   return (room) => {
     const archived = room.archived_at !== null;
+    hooks.setNotice('');
     Promise.resolve()
       .then(() => api.updateRoom(room.id, room.version, { archived: !archived }))
-      .then(replace, () => undefined);
+      .then(hooks.replace, (error: unknown) => archiveFailed(hooks, archived, error));
   };
+}
+
+function useArchiveToggle(api: Api, replace: (room: Room) => void, onUnauthorized: () => void) {
+  const [archiveNotice, setNotice] = useState('');
+  const onToggleArchive = toggleArchive(api, { replace, setNotice, onUnauthorized });
+  return { archiveNotice, onToggleArchive };
 }
 
 /** Rooms list, the create and delete dialog state and the archive toggle. */
@@ -44,13 +70,14 @@ export function useRoomsControl(
   const list = useRooms(api, onUnauthorized);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Room | undefined>(undefined);
-  const onToggleArchive = toggleArchive(api, list.replace);
+  const { archiveNotice, onToggleArchive } = useArchiveToggle(api, list.replace, onUnauthorized);
   const control: RoomsControl = {
     list,
     roomId,
     selectRoom,
     onNewRoom: () => setCreating(true),
     onToggleArchive,
+    archiveNotice,
     deleting,
     onAskDelete: setDeleting,
     closeDelete: () => setDeleting(undefined),
@@ -62,6 +89,7 @@ export function useRoomsControl(
 /** The rooms prop of the agent rail; picking a room or opening the dialog closes the phone drawer. */
 export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
   const { list, roomId, selectRoom, onNewRoom, onToggleArchive, onAskDelete } = control;
+  const notice = control.archiveNotice;
   return {
     rooms: list.rooms,
     selectedRoomId: roomId,
@@ -75,6 +103,7 @@ export function railRooms(control: RoomsControl, drawer: RailDrawerState) {
     },
     onToggleArchive,
     onDelete: onAskDelete,
+    notice,
   };
 }
 

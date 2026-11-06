@@ -7,7 +7,7 @@ import {
   type UpdateRoom,
 } from '@magnet/api-contract';
 import { z } from 'zod';
-import { send, type ApiConfig } from './api';
+import { ApiError, send, type ApiConfig } from './api';
 
 /** A room with its agent members, as GET /v1/rooms/:id and POST /v1/rooms return it. */
 export const RoomDetail = Room.extend({ members: z.array(RoomMember) });
@@ -27,6 +27,17 @@ export interface ListRoomsQuery {
   includeArchived?: boolean;
   pageToken?: string;
   limit?: number;
+}
+
+const HTTP_CONFLICT = 409;
+
+/** The fresh room a 409 `version_conflict` carries in its body, or undefined for any other failure. */
+export function conflictRoom(error: unknown): Room | undefined {
+  if (!(error instanceof ApiError) || error.status !== HTTP_CONFLICT) return undefined;
+  if (error.reason !== 'version_conflict') return undefined;
+  const body = error.body as { room?: unknown } | null;
+  const parsed = Room.safeParse(body?.room);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** Room calls. Failures reject with an ApiError (409 `version_conflict` carries the fresh room). */

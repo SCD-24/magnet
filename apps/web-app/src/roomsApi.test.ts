@@ -1,5 +1,5 @@
 import { ApiError } from './api';
-import { roomsApi } from './roomsApi';
+import { conflictRoom, roomsApi } from './roomsApi';
 
 const ROOM = {
   id: 'r1',
@@ -89,6 +89,17 @@ describe('roomsApi', () => {
     const error = await api.updateRoom('r1', 1, { title: 'x' }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).reason).toBe('version_conflict');
+  });
+
+  it('extracts the fresh room of a version conflict and nothing else', async () => {
+    reply(409, { code: 'version_conflict', room: ROOM });
+    const error = await api.updateRoom('r1', 1, { title: 'x' }).catch((e: unknown) => e);
+    expect(conflictRoom(error)).toEqual(ROOM);
+    expect(
+      conflictRoom(new ApiError(409, 'conflict', 'not_archived', { room: ROOM })),
+    ).toBeUndefined();
+    expect(conflictRoom(new ApiError(409, 'conflict', 'version_conflict', {}))).toBeUndefined();
+    expect(conflictRoom(new Error('x'))).toBeUndefined();
   });
 
   it('puts and removes a member', async () => {

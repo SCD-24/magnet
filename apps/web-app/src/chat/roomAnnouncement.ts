@@ -112,3 +112,11 @@ export function threadAnnouncement(view: AnnouncementView): string {
   if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
   return '';
 }
+
+/** Announced when archiving or unarchiving a room fails with no fresher room to show. */
+export function archiveFailureText(archived: boolean): string {
+  return `Could not ${archived ? 'unarchive' : 'archive'} the room. Try again.`;
+}
+
+/** Announced when the room changed elsewhere; the list now shows its current state. */
+export const ARCHIVE_CONFLICT_TEXT = 'The room changed elsewhere and was refreshed. Try again.';
