@@ -2,12 +2,16 @@
 //! user's rules, scope, grant, judge or sandbox exemptions say.
 
 use super::{AgentMode, Decision, EvalCtx, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_MODE};
+use serde_json::Value;
 
 /// Canonical tool ref of the Debian package install action (runs as root in the agent's VM).
 pub const INSTALL_PACKAGES_TOOL_REF: &str = "computer@1:install_packages";
 
 /// Action name of [`INSTALL_PACKAGES_TOOL_REF`]; matched for any tool version.
 const INSTALL_PACKAGES_ACTION: &str = "install_packages";
+
+/// Action name of the computer tool's program start; matched for any tool version.
+const START_PROGRAM_ACTION: &str = "start_program";
 
 /// Reason code of a built-in always-ask ASK.
 const REASON_ALWAYS_ASK_BUILTIN: &str = "always_ask_builtin";
@@ -24,10 +28,20 @@ pub fn is_install_packages(tool_ref: &str) -> bool {
         .is_some_and(|(_version, action)| action == INSTALL_PACKAGES_ACTION)
 }
 
+/// Whether the call is the computer tool's `start_program` with `desktop` set to boolean true.
+pub(crate) fn is_desktop_start_program(tool_ref: &str, arguments: &Value) -> bool {
+    let is_start = tool_ref
+        .strip_prefix(COMPUTER_TOOL_PREFIX)
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(_version, action)| action == START_PROGRAM_ACTION);
+    is_start && arguments.pointer("/desktop").and_then(Value::as_bool) == Some(true)
+}
+
 /// Stage 1: a built-in always-ask action asks unless the request carries its approval. A
 /// proactive task is blocked first, so it can never open an approval for the action.
 pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
-    if !is_install_packages(ctx.tool_ref) {
+    if !is_install_packages(ctx.tool_ref) && !is_desktop_start_program(ctx.tool_ref, ctx.arguments)
+    {
         return None;
     }
     if ctx.mode == AgentMode::Proactive {

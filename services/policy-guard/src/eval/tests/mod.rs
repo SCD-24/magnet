@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use super::*;
 
 mod computer;
+mod desktop_programs;
 mod files;
 mod install;
 mod messages;

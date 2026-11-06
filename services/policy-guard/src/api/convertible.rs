@@ -5,7 +5,7 @@
 
 use serde_json::{json, Value};
 
-use crate::eval::builtin::is_install_packages;
+use crate::eval::builtin::{is_desktop_start_program, is_install_packages};
 use crate::eval::{
     parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
     INTERNAL_ROUTINES_DESTINATION, INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
@@ -14,6 +14,10 @@ use crate::eval::{
 /// `ConvertApprovalToRule` refusal for package installs; the Platform API relays it as `ruleError`.
 pub(super) const INSTALL_NO_RULE: &str =
     "Package installs always need approval; no rule was saved.";
+/// `ConvertApprovalToRule` refusal for a program started on the agent's desktop; the rule's
+/// conditions could not tell it from a plain `start_program`.
+pub(super) const DESKTOP_NO_RULE: &str =
+    "Desktop programs always need approval; no rule was saved.";
 /// `ConvertApprovalToRule` refusal for an action no rule can match.
 pub(super) const NOT_CONVERTIBLE: &str = "not_convertible";
 
@@ -44,6 +48,10 @@ pub(super) fn not_convertible_reason(action: &Value) -> Option<&'static str> {
     let tool_ref = action.get("tool_ref").and_then(Value::as_str);
     if tool_ref.is_some_and(is_install_packages) {
         return Some(INSTALL_NO_RULE);
+    }
+    let arguments = action.get("arguments").unwrap_or(&Value::Null);
+    if tool_ref.is_some_and(|t| is_desktop_start_program(t, arguments)) {
+        return Some(DESKTOP_NO_RULE);
     }
     rule_conditions(action).is_none().then_some(NOT_CONVERTIBLE)
 }
@@ -92,6 +100,27 @@ mod tests {
                 "{tool}"
             );
         }
+    }
+
+    #[test]
+    fn only_boolean_true_desktop_start_is_refused() {
+        let with = |args: Value| {
+            let mut a = action("computer@1:start_program", INTERNAL_COMPUTER_DESTINATION);
+            a["arguments"] = args;
+            not_convertible_reason(&a)
+        };
+        assert_eq!(with(json!({"desktop": true})), Some(DESKTOP_NO_RULE));
+        for args in [
+            json!({"desktop": false}),
+            json!({"desktop": "true"}),
+            json!({"desktop": 1}),
+            json!({"command": "xterm"}),
+            Value::Null,
+        ] {
+            assert_eq!(with(args.clone()), None, "{args}");
+        }
+        let other = action("computer@1:exec", INTERNAL_COMPUTER_DESTINATION);
+        assert_eq!(not_convertible_reason(&other), None);
     }
 
     #[test]

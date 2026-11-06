@@ -12,10 +12,9 @@ use tonic::Status;
 
 use super::approval_scope::{card_needs_grant, is_run_scope, settle_for_run};
 use super::convert::{is_ulid, new_ulid, store_err};
-use super::convertible::{rule_conditions, INSTALL_NO_RULE, NOT_CONVERTIBLE};
+use super::convertible::{not_convertible_reason, rule_conditions, NOT_CONVERTIBLE};
 use super::Deps;
 use crate::clients::ClientError;
-use crate::eval::builtin::is_install_packages;
 use crate::oidc::{step_up_satisfied, OidcError};
 use crate::store::{self, ApprovalDetail, NewRule};
 use crate::token::unix_now;
@@ -330,13 +329,8 @@ pub async fn convert(
     if !matches!(state_of(&ap), State::Decided(true) | State::Consumed) {
         return Err(failed("not_approved"));
     }
-    if ap
-        .action
-        .get("tool_ref")
-        .and_then(Value::as_str)
-        .is_some_and(is_install_packages)
-    {
-        return Err(Status::failed_precondition(INSTALL_NO_RULE));
+    if let Some(why) = not_convertible_reason(&ap.action).filter(|w| *w != NOT_CONVERTIBLE) {
+        return Err(Status::failed_precondition(why));
     }
     require_step_up(&actor, &ap)?;
     let always = d
