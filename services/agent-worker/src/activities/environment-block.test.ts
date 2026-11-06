@@ -317,3 +317,38 @@ describe('environmentBlock skills', () => {
     }
   });
 });
+
+describe('environmentBlock secrets', () => {
+  const SECRETS = [tool('secrets', 'request'), tool('secrets', 'list')];
+  const RULE = 'You can use a stored secret without seeing it';
+
+  it('says how stored secrets are sent and who revokes them when the secrets tool is granted', () => {
+    const text = environmentBlock({ tools: SECRETS, context: base });
+    expect(text).toContain(RULE);
+    expect(text).toContain('once the user sets a secret for a host, requests from your computer');
+    expect(text).toContain('to that host carry it automatically, git over HTTPS included');
+    expect(text).toContain('no value goes in the URL');
+    expect(text).toContain('Choose its scheme to match the host');
+    expect(text).toContain('basic sends a username and password (it needs a username)');
+    expect(text).toContain('GitHub documents basic with username x-access-token');
+    expect(text).toContain('A changed scheme or a revoked secret needs a new name');
+    expect(text).toContain('a revoked name stays taken, and the scheme cannot be edited');
+    expect(text).toContain('git is not installed by default: install it with install_packages');
+    expect(text).toContain('if you do not have install_packages, tell the user');
+    expect(text).toContain('You cannot revoke or replace a secret yourself');
+    expect(text).toContain(
+      'the user does that in the account menu, Settings, Account tab, Secrets section',
+    );
+    expect(text).toContain(
+      'For a host that has a stored secret, do not suggest SSH keys or a credential helper.',
+    );
+  });
+
+  it('says nothing about stored secrets when the secrets tool is not granted', () => {
+    const text = environmentBlock({ tools: COMPUTER, context: base });
+    expect(text).not.toContain(RULE);
+    expect(text).not.toContain('do not suggest SSH keys');
+    expect(text).not.toContain('x-access-token');
+    expect(text).not.toContain('a revoked name stays taken');
+  });
+});

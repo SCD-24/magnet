@@ -32,6 +32,7 @@ export interface EnvironmentInput {
 
 const COMPUTER_TOOL = 'computer';
 const ROUTINES_TOOL = 'routines';
+const SECRETS_TOOL = 'secrets';
 const INSTALL_ACTION = 'install_packages';
 /** Tool id of the built-in agent tools (send_agent_message, delegate_task), named by model name. */
 const BUILTIN_TOOL = 'magnet';
@@ -55,6 +56,9 @@ const BROWSER_RULES =
 /** How long-running programs work and what they cannot do; said when the computer is granted. */
 const PROGRAM_RULES =
   'Anything started from exec stops when that command ends. Use start_program for a long-running program (a server or daemon); it may ask the user first; in an unattended task such as a routine it is refused as high risk, even if the user relaxed the ask rule. A program has one of three modes: none (the default), which gives it no display; display:true, which gives it a hidden display of its own; or desktop:true, which runs it on your real desktop so its windows stay visible after the call ends. desktop:true always needs the user to approve first, and it cannot be combined with display:true. Programs cannot use unix domain sockets, so set any software that needs one to TCP. Programs must listen on loopback ports 41000-48999; other agents on a shared VM can reach those ports. Exec commands and programs cannot bind ports below 41000, so a server run from exec on a lower port fails. The VM stays awake only while you have an unfinished task; after that a program freezes with the VM until its next wake. A VM reset ends programs, and they do not restart by themselves. The actions are start_program, list_programs, program_logs and stop_program.';
+/** How stored secrets reach their host and what the agent cannot do with them; said when the secrets tool is granted. */
+const SECRET_RULES =
+  'You can use a stored secret without seeing it: once the user sets a secret for a host, requests from your computer to that host carry it automatically, git over HTTPS included, and no value goes in the URL. Choose its scheme to match the host: bearer sends a token, basic sends a username and password (it needs a username), header sends a custom header. For git over HTTPS to github.com, GitHub documents basic with username x-access-token and the token as the password. A changed scheme or a revoked secret needs a new name: a revoked name stays taken, and the scheme cannot be edited, so the user revokes the old secret and adds the new one under a new name. git is not installed by default: install it with install_packages, which needs user approval; if you do not have install_packages, tell the user. You cannot revoke or replace a secret yourself: the user does that in the account menu, Settings, Account tab, Secrets section. For a host that has a stored secret, do not suggest SSH keys or a credential helper.';
 
 /** Escape markup and flatten line breaks so stored text cannot close a block or fake lines. */
 export function escapeField(value: string): string {
@@ -143,6 +147,11 @@ function computerLines(tools: readonly AgentTool[], context: RunContext): string
     `Installed commands: ${commands.join(', ')}.`,
     `Not installed: ${VM_NOT_INSTALLED.join(', ')}.`,
   ];
+}
+
+/** The secrets rules; only when the secrets tool is granted. */
+function secretLines(tools: readonly AgentTool[]): string[] {
+  return granted(tools, SECRETS_TOOL) ? [SECRET_RULES] : [];
 }
 
 /** The first characters of a routine prompt, escaped, with an ellipsis when cut. */
@@ -234,6 +243,7 @@ export function environmentBlock(input: EnvironmentInput): string {
     ...toolLines(tools),
     ...missingLines(tools),
     ...computerLines(tools, context),
+    ...secretLines(tools),
     ...routineLines(tools, input.routines),
     ...skillLines(context),
     ...unattendedLines(context),
