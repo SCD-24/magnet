@@ -157,7 +157,8 @@ describe('docker-compose.yml', () => {
 
   it('keeps the egress-proxy VM listener (4213) off the host and points computer-runtime at it', () => {
     const egress = generated['egress-proxy'] as Service & { ports?: string[] };
-    expect(egress.ports).toEqual(['4210:4210', '4211:4211', '4212:4212']);
+    // 4212 (the HTTP proxy) is unpublished (compose.unpublish: [proxy]); in-network clients reach it.
+    expect(egress.ports).toEqual(['4210:4210', '4211:4211']);
     expect(Object.fromEntries(envEntries(egress)).EGRESS_VM_PROXY_PORT).toBe('4213');
     const runtime = Object.fromEntries(envEntries(generated['computer-runtime'] as Service));
     expect(runtime.FIRECRACKER_EGRESS_PROXY_ADDR).toBe('egress-proxy:4213');
@@ -166,6 +167,23 @@ describe('docker-compose.yml', () => {
       services: Record<string, { env: Record<string, string> }>;
     };
     expect(helm.services['egress-proxy']?.env).not.toHaveProperty('EGRESS_VM_PROXY_PORT');
+  });
+
+  it('publishes no connector-runner gRPC port and only manifest ports that compose.unpublish does not name', () => {
+    const manifest = loadServices() as {
+      name: string;
+      ports: Record<string, number>;
+      compose?: { unpublish?: string[] };
+    }[];
+    const runner = generated['connector-runner'] as Service & { ports?: string[] };
+    const grpc = manifest.find((s) => s.name === 'connector-runner')?.ports.grpc;
+    expect(grpc).toBeDefined();
+    expect(JSON.stringify(runner.ports ?? [])).not.toContain(`${grpc}:`);
+    for (const svc of manifest) {
+      for (const kind of svc.compose?.unpublish ?? []) {
+        expect(svc.ports, `${svc.name}.${kind}`).toHaveProperty(kind);
+      }
+    }
   });
 
   it('runs computer-runtime privileged with the Firecracker driver by default', () => {

@@ -2,6 +2,10 @@
 
 `@magnet/connector-runner` is a separate, untrusted TypeScript service outside every agent VM that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token, holds no secrets (every outbound call goes through the Egress Proxy), performs MCP tools/list introspection for the Tool & MCP Registry, and tags its outputs untrusted (see the Connector Runner section of `docs/architecture/overview.md`). Serves `GET /healthz` on port 4100 and the gRPC `Executor` service.
 
+## Caller allow-list
+
+`Executor.Execute` accepts only the `policy-guard` SPIFFE identity (`EXECUTOR_CALLERS` in `src/callers.ts`); any other peer gets `PermissionDenied` `caller_not_allowed`. The check is a no-op when `MAGNET_INSECURE_DEV_AUTH=1` and the call has no peer identity (plaintext dev/test; never in production). It is enforced under Helm mTLS, where the peer identity comes from the client certificate. This service registers only the `Executor` service; `registry.v1.McpIntrospection` is served by `tool-mcp-registry`, not here.
+
 ## HTTP connector
 
 `src/connectors/http.ts` is the generic HTTP connector. For each execution it requests exactly the signed destination URL through the Egress Proxy (absolute-form, `X-Execution-Token`) using the signed `method` (`GET` or `POST`; anything else is `InvalidArgument`). For `POST` the raw argument bytes are sent unchanged as the body with `content-type: application/json`, so they match the Guard's body hash.

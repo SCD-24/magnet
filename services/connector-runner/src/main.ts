@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { Executor } from '@magnet/guard-proto';
-import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
+import type { ExecuteRequest, ExecuteResponse } from '@magnet/guard-proto';
+import {
+  createLogger,
+  loadConfig,
+  requireCaller,
+  startGrpcServer,
+  startHealthServer,
+} from '@magnet/service-kit';
+import type { HandlerContext } from '@connectrpc/connect';
+import { EXECUTOR_CALLERS } from './callers.js';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createExecuteHandler } from './executor.js';
@@ -25,6 +34,16 @@ function tlsOf(config: Config): Tls | undefined {
   return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
 }
 
+/** Restrict Execute to {@link EXECUTOR_CALLERS} (no-op under the insecure dev flag). */
+function callerGuarded(
+  execute: (req: ExecuteRequest) => Promise<ExecuteResponse>,
+): (req: ExecuteRequest, ctx: HandlerContext) => Promise<ExecuteResponse> {
+  return (req, ctx) => {
+    requireCaller(ctx, EXECUTOR_CALLERS);
+    return execute(req);
+  };
+}
+
 /**
  * Start connector-runner (health + gRPC Executor).
  * @param config - parsed service configuration.
@@ -45,7 +64,7 @@ export async function start(config: Config, connectors?: ConnectorRegistry): Pro
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: (router) => router.service(Executor, { execute }),
+    routes: (router) => router.service(Executor, { execute: callerGuarded(execute) }),
     ...(tls === undefined ? {} : { tls }),
   }).catch((err: unknown) => health.close().then(() => Promise.reject(err)));
   return {

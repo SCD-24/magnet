@@ -170,6 +170,10 @@ function checkService(svc, names, ports) {
     ports.set(port, svc.name);
   }
   if (svc.mtls && svc.helmMtls) errors.push(`${svc.name}: set mtls or helmMtls, not both`);
+  for (const kind of svc.compose?.unpublish ?? []) {
+    if (svc.ports[kind] === undefined)
+      errors.push(`${svc.name}: compose.unpublish ${kind} is not a declared port`);
+  }
   if (!svc.deploy.compose) return errors;
   for (const name of Object.keys(svc.secretEnv ?? {})) {
     if (svc.compose?.env?.[name] === undefined) {
@@ -358,7 +362,7 @@ function composeBlock(svc, byName) {
     environment: composeEnv(svc),
     // `internal` is a Helm-only mTLS listener (it does not run under Compose): not published.
     ports: Object.entries(svc.ports)
-      .filter(([kind]) => kind !== 'internal')
+      .filter(([kind]) => kind !== 'internal' && !svc.compose?.unpublish?.includes(kind))
       .map(([, p]) => `${p}:${p}`),
     ...(volumes.length > 0 ? { volumes } : {}),
     ...(svc.compose?.privileged ? { privileged: true } : {}),

@@ -6,7 +6,7 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 
 - `PORT` (4210): `/healthz`.
 - `GRPC_PORT` (4211): mTLS `guard.v1.KeyDistribution`; only `/policy-guard` may publish.
-- `PORT_PROXY` (4212): HTTP forward proxy.
+- `PORT_PROXY` (4212): HTTP forward proxy. Internal: Compose does not publish it to the host (`compose.unpublish: [proxy]` in `deploy/services.yaml`); in-network clients such as connector-runner reach it at `http://egress-proxy:4212`.
 - `EGRESS_VM_PROXY_PORT` (unset): guest-VM forward proxy listener; unset means no listener. VM mode is never enabled on 4212. This port must never be published outside the host's VM network. It accepts only mTLS, using the `EGRESS_TLS_*` material; unusable material is a startup error when this is set.
 - `EGRESS_VM_DENYLIST`, `EGRESS_VM_ALLOWLIST` (empty): comma-separated hosts or `*.suffix` patterns (subdomains only) for the VM listener. Deny wins; a non-empty allowlist must match; empty allows every public host.
 - `EGRESS_VM_TUNNEL_IDLE_MS` (300000): a VM tunnel with no bytes in either direction for this long is closed.

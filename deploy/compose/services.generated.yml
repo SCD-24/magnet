@@ -479,7 +479,6 @@ services:
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
       - '4100:4100'
-      - '4121:4121'
     healthcheck:
       test:
         - 'CMD'
@@ -576,7 +575,6 @@ services:
     ports:
       - '4210:4210'
       - '4211:4211'
-      - '4212:4212'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy/vm-ca:/var/run/magnet/vm-ca:ro'
