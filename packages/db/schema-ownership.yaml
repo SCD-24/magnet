@@ -1,0 +1,352 @@
+migrator: $migrator
+logins:
+  magnet_agent_registry:
+    memberOf: [registry_service]
+    reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
+  magnet_agent_worker:
+    memberOf:
+      - agent_worker_rooms
+      - agent_worker_routines
+      - agent_worker_secrets
+      - agent_worker_skills
+      - agent_worker_writer
+    reason: 'Agent Worker inherits its writer, routines, skills, secrets and rooms roles (0012, 0071, 0081, 0086, 0088).'
+  magnet_computer_runtime:
+    memberOf: [computer_service]
+    reason: 'Computer Runtime connects as computer_service (0028).'
+  magnet_event_ingestion:
+    memberOf: [event_ingestion_writer]
+    reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
+  magnet_memory_engine:
+    memberOf: [memory_engine_reader, memory_engine_writer]
+    reason: 'Memory Engine reads history and writes memory items (0012, 0047).'
+  magnet_platform_api:
+    memberOf:
+      - platform_api_agent_templates
+      - platform_api_bootstrap
+      - platform_api_budgets
+      - platform_api_computer
+      - platform_api_files
+      - platform_api_guidance
+      - platform_api_reader
+      - platform_api_room_events
+      - platform_api_rooms
+      - platform_api_routines
+      - platform_api_secrets
+      - platform_api_skills
+      - platform_api_tool_defaults
+    reason: 'Platform API holds one least-privilege role per feature; files and room events are SET-only (0012, 0027, 0063).'
+  magnet_policy_guard:
+    memberOf: [policy_owner]
+    reason: 'Policy Guard connects as its own role and inherits policy_owner only (0108).'
+  magnet_runtime:
+    memberOf: [runtime_service]
+    reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
+  magnet_task_scheduler:
+    memberOf: [scheduler_service]
+    reason: 'The task scheduler connects as scheduler_service (0016).'
+  magnet_tool_registry:
+    memberOf: [tool_registry_service]
+    reason: 'tool-mcp-registry connects as tool_registry_service (0053).'
+schemas:
+  computer:
+    owner: computer_owner
+    writers:
+      computer_service:
+        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner and VM-side shared-file rows (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102)."
+        tables:
+          action_execution: [INSERT, UPDATE]
+          agent_settings: [INSERT, UPDATE, DELETE]
+          approved_package: [INSERT, UPDATE, DELETE]
+          control_lock: [INSERT, UPDATE]
+          desktop: [INSERT, UPDATE, DELETE]
+          package_offer: [INSERT, UPDATE, DELETE]
+          shared_file: [INSERT, UPDATE, DELETE]
+          shared_file_tombstone: [INSERT, UPDATE, DELETE]
+          vm: [INSERT, UPDATE, DELETE]
+          vm_program_owner: [INSERT, UPDATE, DELETE]
+      platform_api_computer:
+        reason: "Platform API's live-view state shared by its replicas: view sessions, ticket redemptions and take-over control grants (0041, 0062)."
+        tables:
+          control_grant: [INSERT, UPDATE, DELETE]
+          view_session: [INSERT, UPDATE, DELETE]
+          view_ticket_redemption: [INSERT, DELETE]
+      platform_api_files:
+        reason: 'Platform API acts for the signed-in user on the shared folder and its change-feed tombstones (0026, 0059).'
+        tables:
+          shared_file: [INSERT, UPDATE, DELETE]
+          shared_file_tombstone: [INSERT, UPDATE, DELETE]
+    securityDefiner:
+      'computer.agent_has_unfinished_task(text)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'Whether an agent has an unfinished task; computer_service gets no read of tasks (0102).'
+      'computer.agent_programs_should_stop(text)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: "Whether an agent's programs should stop; computer_service gets this one answer and no read of the status (0102)."
+      'computer.list_due_locks(timestamp with time zone,integer,integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'The sweep must find due locks across tenants before any app.user_id is known (0034).'
+      'computer.list_idle_vms(text,timestamp with time zone,integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'The idle loop must find idle VMs across tenants before any app.user_id is known (0028, 0057).'
+      'computer.list_program_vms(text,integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'The idle scan: RUNNING VMs with a recorded owner, across tenants (0102).'
+      'computer.list_stale_vms(timestamp with time zone,timestamp with time zone,integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'Like list_idle_vms: reads across tenants through the idle_scan policy (0057).'
+      'computer.task_source_attachments(text,text)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: 'The runtime reads an attachment only when its reference is on a human message this agent was woken by (0090).'
+  event_log:
+    owner: event_log_owner
+    writers:
+      agent_worker_writer:
+        reason: 'event-log: writers may only append (0012).'
+        tables:
+          event: [INSERT]
+      computer_service:
+        reason: 'Computer Runtime appends its computer.* events and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042).'
+        tables:
+          event: [INSERT]
+      event_ingestion_writer:
+        reason: 'event-log: writers may only append (0012).'
+        tables:
+          event: [INSERT]
+      magnet_policy_guard:
+        reason: "Policy Guard's event append, granted to the role itself so the grant and its RESTRICTIVE policy stay on one role (0108)."
+        tables:
+          event: [INSERT]
+      platform_api_files:
+        reason: 'Audit trail: each role may append only shared_file.* events with its own trust and source (0026).'
+        tables:
+          event: [INSERT]
+      platform_api_room_events:
+        reason: 'Platform API appends room pause/resume events; no SELECT, so inserts must not use RETURNING (0063).'
+        tables:
+          event: [INSERT]
+      registry_owner:
+        reason: 'The purge functions append the audit event as their owner (0051).'
+        tables:
+          event: [INSERT]
+      runtime_owner:
+        reason: 'The purge functions append the audit event as their owner (0051).'
+        tables:
+          event: [INSERT]
+      runtime_service:
+        reason: 'event-log: writers may only append (0012).'
+        tables:
+          event: [INSERT]
+      scheduler_service:
+        reason: 'The scheduler appends tenant-scoped events, narrowed by its RESTRICTIVE policy (0016).'
+        tables:
+          event: [INSERT]
+    securityDefiner:
+      'event_log.room_post_count(text)':
+        owner: event_log_owner
+        execute: [agent_worker_rooms, event_log_owner]
+        reason: 'Room posts of a task in the current tenant for the per-task post cap; returns a count, no rows (0088).'
+  history:
+    owner: history_owner
+    writers:
+      agent_worker_writer:
+        reason: 'history: Agent Worker writes turns; Memory Engine reads them (0012).'
+        tables:
+          interaction_turn: [INSERT]
+      runtime_owner:
+        reason: "A room purge also removes the room's agent messages and history turns (0051)."
+        tables:
+          interaction_turn: [DELETE]
+  memory:
+    owner: memory_owner
+    writers:
+      memory_engine_writer:
+        reason: 'Memory Engine becomes the writer of memory items so users can list, add, edit and delete what an agent remembers (0047).'
+        tables:
+          memory_item: [INSERT, UPDATE, DELETE]
+  policy:
+    owner: policy_owner
+    writers:
+      registry_owner:
+        reason: "registry_owner (owner of registry.purge_agent) may delete an agent's rows in the agent-scoped tables; SELECT is for the WHERE clause (0056, 0093, 0100)."
+        tables:
+          agent_gate_override: [DELETE]
+          destination_allow: [DELETE]
+          grant: [DELETE]
+          policy_rule: [DELETE]
+          run_grant: [DELETE]
+      registry_service:
+        reason: "The registry writes an agent's first-party grants and its default files.delete rule when its allowlist changes (0056)."
+        tables:
+          grant: [INSERT, DELETE]
+          policy_rule: [INSERT, DELETE]
+    securityDefiner:
+      'policy.agent_open_run(text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: 'A read-only answer the Policy Guard needs and cannot read itself; EXECUTE only for policy_owner (0097).'
+      'policy.has_private_data_tool(text[])':
+        owner: tools_owner
+        execute: [policy_owner, tools_owner]
+        reason: 'A read-only answer the Policy Guard needs and cannot read itself; EXECUTE only for policy_owner (0097).'
+      'policy.purge_user_gate_switches()':
+        owner: policy_owner
+        execute: [policy_owner]
+        reason: 'User delete trigger: forced RLS filters this owner too, so the function scopes itself to the deleted user (0100).'
+      'policy.run_is_live(text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard's role has no read on runtime.task run_id or status, so it gets this one answer instead (0095)."
+      'policy.taint_task(ulid,text[])':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Policy Guard's role has no UPDATE on runtime.task, so it gets this one write instead (0109)."
+      'policy.task_principal(ulid)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The guard must know whether a task's goal is trusted; EXECUTE only for policy_owner (0044, 0071, 0094, 0105)."
+      'policy.unsignalled_approvals(integer)':
+        owner: policy_owner
+        execute: [policy_owner]
+        reason: 'Approvals decided but not yet signalled, skipping those decided within the last 30 seconds (0068).'
+  public:
+    owner: pg_database_owner
+    writers: {}
+  registry:
+    owner: registry_owner
+    writers:
+      registry_service:
+        reason: "Agent Registry's role: agents, definitions, users, handles, deployments, evals, agent requests and channel identities (0012, 0017)."
+        tables:
+          agent: [INSERT, UPDATE]
+          agent_definition: [INSERT, UPDATE]
+          agent_notification_prefs: [INSERT, UPDATE, DELETE]
+          agent_request: [INSERT, UPDATE]
+          channel_identity: [INSERT, UPDATE, DELETE]
+          channel_link_code: [INSERT, UPDATE, DELETE]
+          channel_thread: [INSERT, UPDATE, DELETE]
+          definition_eval: [INSERT, UPDATE]
+          deployment: [INSERT]
+          handle: [INSERT, UPDATE, DELETE]
+          user: [INSERT, UPDATE]
+    securityDefiner:
+      'registry.ensure_user(ulid,text,text,text)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Identity link: returns the existing user or inserts one (0014).'
+      'registry.list_trigger_sources(ulid,integer)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Enumerates active agents across tenants for the scheduler; agent tables are FORCE RLS (0016).'
+      'registry.purge_agent(ulid,ulid)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: "Permanent agent delete: 'deleted' | 'not_found' | 'not_archived' (0051, recreated through 0101)."
+      'registry.resolve_channel_identity(text,text)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: "A channel sender's user is unknown until resolved (0017)."
+      'registry.resolve_user(text,text)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Returns the existing user for (issuer, subject) or inserts one (0014).'
+      'registry.room_author_handles(text[])':
+        owner: registry_owner
+        execute: [agent_worker_rooms, registry_owner]
+        reason: "Author handles of a room page, filtered on the caller's app.user_id (0088)."
+  runtime:
+    owner: runtime_owner
+    writers:
+      agent_worker_secrets:
+        reason: 'agent_worker_secrets reads and creates pending secret requests (0086).'
+        tables:
+          user_secret: [INSERT]
+      platform_api_agent_templates:
+        reason: "Platform API writes the user's agent definition overrides and custom definitions (0080)."
+        tables:
+          user_agent_templates: [INSERT, UPDATE, DELETE]
+      platform_api_bootstrap:
+        reason: 'Append-only for the service: it reads the first-agent bootstrap marker and writes it once (0038).'
+        tables:
+          agent_bootstrap: [INSERT]
+      platform_api_budgets:
+        reason: 'Platform API writes per-agent spend budgets; budgets are never deleted (0045).'
+        tables:
+          agent_budget: [INSERT, UPDATE]
+      platform_api_guidance:
+        reason: 'Platform API writes the per-user system guidance rows; the agent runtime reads them (0078).'
+        tables:
+          user_system_guidance: [INSERT, UPDATE, DELETE]
+      platform_api_rooms:
+        reason: 'Platform API manages rooms; members are immutable apart from wake (0030).'
+        tables:
+          room: [INSERT, DELETE]
+          room_member: [INSERT, DELETE]
+        columns:
+          room:
+            archived_at: [UPDATE]
+            lead_agent_id: [UPDATE]
+            title: [UPDATE]
+            version: [UPDATE]
+          room_member:
+            wake: [UPDATE]
+      platform_api_secrets:
+        reason: 'platform_api_secrets reads, creates and updates user secret rows (0086).'
+        tables:
+          user_secret: [INSERT, UPDATE]
+      platform_api_skills:
+        reason: "Platform API writes the user's skill overrides, custom skills and per-agent opt-outs (0081)."
+        tables:
+          agent_skill_optouts: [INSERT, UPDATE, DELETE]
+          user_skills: [INSERT, UPDATE, DELETE]
+      platform_api_tool_defaults:
+        reason: 'Platform API writes and reads the per-user first-party tool defaults (0079).'
+        tables:
+          user_tool_defaults: [INSERT, UPDATE, DELETE]
+      runtime_service:
+        reason: 'Agent runtime: tasks, its subscriber cursor and immutable agent messages (0012, 0013, 0020).'
+        tables:
+          agent_message: [INSERT]
+          subscription_cursor: [INSERT, UPDATE]
+          task: [INSERT, UPDATE]
+      scheduler_service:
+        reason: 'The scheduler creates tasks and holds its own cursor (0016).'
+        tables:
+          subscription_cursor: [INSERT, UPDATE]
+          task: [INSERT]
+    securityDefiner:
+      'runtime.purge_room(ulid,ulid)':
+        owner: runtime_owner
+        execute: [platform_api_rooms, runtime_owner]
+        reason: 'Permanent room delete with its members, agent messages and history turns (0051).'
+  scheduling:
+    owner: scheduling_owner
+    writers:
+      platform_api_routines:
+        reason: 'Platform API manages routines and records each executed routine decision (0029, 0111).'
+        tables:
+          routine: [INSERT, UPDATE, DELETE]
+          routine_action: [INSERT]
+      scheduler_service:
+        reason: "tenant_isolation still governs trigger writes; the scheduler additionally scans all tenants' triggers (0016)."
+        tables:
+          trigger: [INSERT, UPDATE, DELETE]
+  tools:
+    owner: tools_owner
+    writers:
+      tool_registry_service:
+        reason: 'Least-privilege role for tool-mcp-registry: it writes the tool catalogue and pins MCP servers; no DELETE (0053).'
+        tables:
+          mcp_server: [INSERT, UPDATE]
+          tool: [INSERT, UPDATE]
+          tool_version: [INSERT, UPDATE]
+  usage:
+    owner: $migrator
+    writers: {}
