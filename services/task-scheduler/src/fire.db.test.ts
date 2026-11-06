@@ -48,18 +48,14 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
     return row;
   };
 
-  const events = async (userId: string) =>
-    (
-      await pool.query<{
-        type: string;
-        source: string;
-        trust: string;
-        payload: Record<string, unknown>;
-      }>(
-        'SELECT type, source, trust, payload FROM event_log.event WHERE user_id = $1 ORDER BY id',
-        [userId],
-      )
-    ).rows;
+  // Tenant-scoped: bare, scheduler_service misses internal types such as task.created (0110).
+  type EventRow = { type: string; source: string; trust: string; payload: Record<string, unknown> };
+  const events = (userId: string) =>
+    withUserContext(pool, userId, async (c) => {
+      const sql =
+        'SELECT type, source, trust, payload FROM event_log.event WHERE user_id = $1 ORDER BY id';
+      return (await c.query<EventRow>(sql, [userId])).rows;
+    });
 
   const tasks = (userId: string) =>
     withUserContext(pool, userId, async (c) => {

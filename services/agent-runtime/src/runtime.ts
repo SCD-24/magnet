@@ -225,7 +225,7 @@ function toolFamilies(config: RuntimeConfig): {
 }
 
 /** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion. */
-const SUBSCRIBERS = [
+export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
   createAgentReplyReturnSubscriber,

@@ -93,7 +93,7 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
           'SELECT owner_agent_id, correlation_id FROM runtime.task WHERE source_event_id = $1 ORDER BY owner_agent_id',
           [eventId],
         );
-        // runtime_service may read every tenant's events, so scope to this tenant explicitly.
+        // runtime_service reads other tenants' events of the 8 runtime_subscriber_read types; scope.
         const e = await c.query<{ type: string; payload: Record<string, unknown> }>(
           `SELECT type, payload FROM event_log.event
            WHERE user_id = $1 AND type LIKE 'room.%' ORDER BY type`,

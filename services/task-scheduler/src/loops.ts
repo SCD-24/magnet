@@ -25,6 +25,7 @@ const SELECT_DUE = `SELECT ${TRIGGER_COLUMNS} FROM scheduling."trigger"
   ORDER BY next_fire_at LIMIT ${String(CRON_BATCH_SIZE)}`;
 const SELECT_USER_EVENT_TRIGGERS = `SELECT ${TRIGGER_COLUMNS} FROM scheduling."trigger"
   WHERE user_id = $1 AND kind = 'event'`;
+// Cross-tenant read: row-level security (0110) admits only trigger.fired and non-internal types.
 const SELECT_EVENTS = `SELECT id, user_id, type, source, payload, trust FROM event_log.event
   WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT ${String(EVENT_BATCH_SIZE)}`;
 

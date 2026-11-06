@@ -40,7 +40,9 @@ carry `matchedEventId` so a replayed event is skipped once). Migration
   `task-scheduler-events` and fires matching event triggers (type, optional source, `match`
   keys strictly equal). Platform events and events from `task-scheduler` never fire triggers.
   The event is passed to the task as untrusted data; an `untrusted`-trust event also taints the
-  task (see above).
+  task (see above). The cursor read runs without a tenant context, where row-level security
+  lets `scheduler_service` see only `trigger.fired` and event types that are not platform-internal
+  (migration `0110_narrow_event_read.sql`); `policy.*` types are never visible to it.
 
 ## Environment
 

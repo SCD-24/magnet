@@ -58,7 +58,7 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
 
   const countCreated = (): Promise<number> =>
     withUserContext(runtime, userId, async (c) => {
-      // runtime_service may read every tenant's events, so scope to this tenant explicitly.
+      // runtime_service reads other tenants' events of the 8 runtime_subscriber_read types; scope.
       const r = await c.query(
         "SELECT 1 FROM event_log.event WHERE type = 'task.created' AND user_id = $1",
         [userId],

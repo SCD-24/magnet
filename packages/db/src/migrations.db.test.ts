@@ -1,3 +1,4 @@
+import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { migrate } from './migrate.js';
@@ -7,6 +8,7 @@ import {
   A,
   B,
   EVENT_SQL,
+  NO_TENANT,
   PG_INSUFFICIENT_PRIVILEGE,
   PG_UNIQUE_VIOLATION,
   TASK_SQL,
@@ -19,6 +21,28 @@ import {
   lockMigrationDdl,
   randomUlid,
 } from './__fixtures__/db.js';
+
+/** A type no platform service emits, as a user event trigger may match. */
+const EXT_TYPE = 'ext.ping';
+/** A policy.* type, which no cross-tenant subscriber policy admits. */
+const POLICY_TYPE = 'policy.decision';
+
+/** Seeds one tenant-A event per type, then returns, sorted, the types `role` reads with no tenant context. */
+async function bareReads(c: pg.Client, role: string, types: readonly string[]): Promise<string[]> {
+  const ids = types.map(() => randomUlid());
+  await asTenant(c, A);
+  for (const [i, type] of types.entries()) {
+    await c.query(EVENT_SQL, [ids[i], A, type, null]);
+  }
+  await asTenant(c, NO_TENANT);
+  await c.query(`SET LOCAL ROLE ${role}`);
+  const res = await c.query<{ type: string }>(
+    'SELECT type FROM event_log.event WHERE id = ANY($1)',
+    [ids],
+  );
+  await c.query('RESET ROLE');
+  return res.rows.map((r) => r.type).sort((x, y) => x.localeCompare(y));
+}
 
 async function probeIsolation(client: pg.Client): Promise<number | null> {
   const a = fixture('A');
@@ -138,6 +162,27 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       await c.query('RESET ROLE');
       await c.query('SET LOCAL ROLE platform_api_reader');
       expect((await c.query(read, [fixture('6')])).rowCount).toBe(0);
+    });
+  });
+
+  it('denies runtime_service bare reads of task.created and agent.message.dropped (0110)', async () => {
+    await inTx(async (c) => {
+      const types = [
+        EVENT_TYPES.messageReceived,
+        EVENT_TYPES.taskCreated,
+        EVENT_TYPES.agentMessageDropped,
+      ];
+      expect(await bareReads(c, 'runtime_service', types)).toEqual([EVENT_TYPES.messageReceived]);
+    });
+  });
+
+  it('lets scheduler_service read trigger.fired and ext.ping bare, not task.created or policy.* (0110)', async () => {
+    await inTx(async (c) => {
+      const types = [EVENT_TYPES.triggerFired, EXT_TYPE, EVENT_TYPES.taskCreated, POLICY_TYPE];
+      expect(await bareReads(c, 'scheduler_service', types)).toEqual([
+        EXT_TYPE,
+        EVENT_TYPES.triggerFired,
+      ]);
     });
   });
 

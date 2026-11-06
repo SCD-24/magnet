@@ -207,7 +207,9 @@ export async function setTaskStatus(
  * every event already in the database. Event ids are append-only and shared by every suite, and
  * another suite may have left one stamped in the future (a random ULID); the drain's cursor
  * would jump to it and then never see the test's own, earlier-stamped events.
- * @param scheduler - the `scheduler_service` pool (it reads events across tenants).
+ * @param scheduler - the `scheduler_service` pool. Without a tenant context it reads only
+ * `trigger.fired` and non-internal event types (migration 0110), which covers every event the
+ * drain consumes and the external events tests insert; the max id is taken over that set.
  * @returns the id factory.
  */
 export async function eventIds(scheduler: pg.Pool): Promise<() => string> {
