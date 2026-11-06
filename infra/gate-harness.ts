@@ -17,6 +17,7 @@ export const GOOD_ENV = {
   MINIO_AGENT_WORKER_PASSWORD: 'x',
   MINIO_COMPUTER_RUNTIME_PASSWORD: 'x',
   MINIO_MC_IMAGE: 'x',
+  POLICY_GUARD_DB_PASSWORD: 'x',
   TEMPORAL_TEST_SERVER: '1',
 };
 /** [step name, the command it runs]. */

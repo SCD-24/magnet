@@ -57,7 +57,7 @@ The flip needs the Guard and the proxy: `GATE_MODE=enforce` here and `EGRESS_VM_
 
 ## Tests
 
-DB-backed integration tests run when `DATABASE_URL` is set (and fail instead of skipping when `REQUIRE_INTEGRATION_SERVICES=1`). Every test connection runs `SET ROLE` to `GUARD_TEST_DB_ROLE` (default `magnet`; a plain identifier) and then asserts that the role is neither `SUPERUSER` nor `BYPASSRLS`; otherwise row-level security would be bypassed and the RLS assertions would prove nothing. `DATABASE_URL` may therefore log in as a superuser (e.g. `postgres`) as long as it may `SET ROLE` to the unprivileged test role. Production `Store::connect` is unchanged.
+DB-backed integration tests run when `DATABASE_URL` is set (and fail instead of skipping when `REQUIRE_INTEGRATION_SERVICES=1`). The tests connect as the `magnet_policy_guard` login with password `POLICY_GUARD_DB_PASSWORD`, to the database `DATABASE_URL` names. Seeding other services' rows goes through `DATABASE_URL` as the migrator role `magnet`, so `DATABASE_URL`'s login must be able to `SET ROLE` to `magnet`. Every test connection runs `SET ROLE` to `GUARD_TEST_DB_ROLE` (default `magnet_policy_guard`; a plain identifier) and then asserts that the role is neither `SUPERUSER` nor `BYPASSRLS`; otherwise row-level security would be bypassed and the RLS assertions would prove nothing. Production `Store::connect` is unchanged.
 
 ## Replaying the destination gate
 

@@ -10,7 +10,8 @@
  * `INTEGRATION_CARGO_FEATURES="firecracker-it"`), in which case it runs with `--features`.
  * `INTEGRATION_REPORT_DIR` overrides where the Vitest JSON reports go (default `test-results`); `pnpm gate` uses it.
  * `INTEGRATION_PART` picks one half so CI can run them as parallel jobs: `vitest` runs only the Vitest suites
- * (and asserts none skipped), `rust` runs only the Rust targets and needs only DATABASE_URL; unset runs both.
+ * (and asserts none skipped), `rust` runs only the Rust targets and needs only DATABASE_URL and
+ * POLICY_GUARD_DB_PASSWORD (policy-guard's tests log in as magnet_policy_guard); unset runs both.
  * Any other value is an error.
  * Usage: DATABASE_URL=postgres://... SHARED_FILES_S3_ENDPOINT=... SHARED_FILES_S3_ACCESS_KEY=...
  * SHARED_FILES_S3_SECRET_KEY=... MINIO_ROOT_USER=... MINIO_ROOT_PASSWORD=... MINIO_*_PASSWORD=... MINIO_MC_IMAGE=... pnpm test:integration
@@ -286,6 +287,10 @@ function selectParts(value) {
 function envProblem(parts) {
   if (!process.env.DATABASE_URL) {
     return 'DATABASE_URL must be set (see README "Integration tests").';
+  }
+  // policy-guard's Rust DB tests log in as magnet_policy_guard, not as DATABASE_URL's user.
+  if (parts.rust && !process.env.POLICY_GUARD_DB_PASSWORD) {
+    return 'POLICY_GUARD_DB_PASSWORD must be set to the magnet_policy_guard login password.';
   }
   if (!parts.vitest) return undefined;
   const missingS3 = S3_VARS.filter((name) => !process.env[name]);

@@ -688,7 +688,7 @@ services:
       compose: true
 
   # No dedicated database role exists in infra/postgres/init/01-databases.sh, so under
-  # Compose policy-guard uses the `magnet` role (MAGNET_DB_PASSWORD).
+  # Compose policy-guard uses its dedicated `magnet_policy_guard` role (POLICY_GUARD_DB_PASSWORD).
   # In the default Compose stack (agent-runtime's send_agent_message needs it). Its other peers
   # (tool-mcp-registry, connector-runner, egress-proxy) are gRPC channels connected lazily, so it
   # starts even while they are down; calls to them fail until they are up.
@@ -763,7 +763,7 @@ services:
         keys: [root.pem]
     compose:
       env:
-        DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
         OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'

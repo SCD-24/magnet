@@ -27,7 +27,7 @@ use policy_guard::clients::{
 use policy_guard::oidc::{Identity, OidcError, StepUp, TokenVerifier};
 use policy_guard::store::Store;
 use policy_guard::token::{Keyring, LoadedKey, SharedKeyring};
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 
 /// Tool used by the default request.
@@ -446,7 +446,15 @@ fn ulid() -> String {
     ulid::Ulid::new().to_string()
 }
 
-/// Connects to `DATABASE_URL`; `None` (with a note) when unset.
+/// Login the Guard runs as in production; the pool `connect` returns logs in as it.
+pub const GUARD_LOGIN: &str = "magnet_policy_guard";
+/// Environment variable holding `GUARD_LOGIN`'s password.
+const GUARD_PASSWORD_VAR: &str = "POLICY_GUARD_DB_PASSWORD";
+/// Role seeding runs as: the migrator, which may write the other services' tables.
+const SEED_ROLE: &str = "magnet";
+
+/// Connects to `DATABASE_URL`'s database as `GUARD_LOGIN` (password `POLICY_GUARD_DB_PASSWORD`),
+/// so the code under test has only the Guard's own grants; `None` (with a note) when unset.
 /// Panics instead when `REQUIRE_INTEGRATION_SERVICES=1`, so CI never skips silently.
 /// Refuses non-`_test` databases: `service_kit::test_db::database_url` panics on them.
 pub async fn connect() -> Option<PgPool> {
@@ -459,9 +467,30 @@ pub async fn connect() -> Option<PgPool> {
         return None;
     };
     let role = test_role();
-    eprintln!("DB TEST EXECUTING against DATABASE_URL as role {role}");
-    let pool = PgPoolOptions::new()
-        .max_connections(4)
+    eprintln!("DB TEST EXECUTING against DATABASE_URL as login {GUARD_LOGIN}, role {role}");
+    let pool = pinned_pool(4, role)
+        .connect_with(guard_options(&url))
+        .await
+        .unwrap();
+    assert_test_db(&pool).await;
+    Some(pool)
+}
+
+/// `url`'s server and database with `GUARD_LOGIN` and its password from the environment.
+fn guard_options(url: &str) -> PgConnectOptions {
+    let password = std::env::var(GUARD_PASSWORD_VAR).unwrap_or_else(|_| {
+        panic!("{GUARD_PASSWORD_VAR} must be set: the DB tests log in as {GUARD_LOGIN}")
+    });
+    url.parse::<PgConnectOptions>()
+        .expect("DATABASE_URL is not a valid Postgres URL")
+        .username(GUARD_LOGIN)
+        .password(&password)
+}
+
+/// Pool options whose every connection runs `SET ROLE role` and refuses a role that bypasses RLS.
+fn pinned_pool(max: u32, role: String) -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_connections(max)
         .after_connect(move |conn, _meta| {
             let role = role.clone();
             Box::pin(async move {
@@ -477,18 +506,22 @@ pub async fn connect() -> Option<PgPool> {
                 .await?;
                 assert!(
                     !superuser && !bypassrls,
-                    "DB test role {role:?} must not be SUPERUSER or BYPASSRLS (it would \
-                         bypass row-level security and make RLS assertions meaningless); set \
-                         GUARD_TEST_DB_ROLE to an unprivileged role such as magnet"
+                    "DB test role {role:?} must not be SUPERUSER or BYPASSRLS (RLS assertions \
+                     would mean nothing); set GUARD_TEST_DB_ROLE to e.g. magnet_policy_guard"
                 );
                 Ok(())
             })
         })
+}
+
+/// A one-connection pool on `DATABASE_URL` as `SEED_ROLE`, for seeding the other services' rows
+/// the Guard's own login may not write. A pool per call: a pool is bound to the test's runtime.
+async fn seed_pool() -> PgPool {
+    let url = service_kit::test_db::database_url().expect("DATABASE_URL must be set to seed");
+    pinned_pool(1, SEED_ROLE.into())
         .connect(&url)
         .await
-        .unwrap();
-    assert_test_db(&pool).await;
-    Some(pool)
+        .unwrap()
 }
 
 /// Asks the server which database `pool` is connected to and panics unless it is a `_test` one.
@@ -501,10 +534,10 @@ async fn assert_test_db(pool: &PgPool) {
     service_kit::test_db::assert_test_database(&db);
 }
 
-/// Role the DB tests run as: `GUARD_TEST_DB_ROLE`, default `magnet`.
+/// Role the code under test runs as: `GUARD_TEST_DB_ROLE`, default `GUARD_LOGIN`.
 /// Must be a plain identifier because it is interpolated into `SET ROLE`.
 fn test_role() -> String {
-    let role = std::env::var("GUARD_TEST_DB_ROLE").unwrap_or_else(|_| "magnet".into());
+    let role = std::env::var("GUARD_TEST_DB_ROLE").unwrap_or_else(|_| GUARD_LOGIN.into());
     let mut chars = role.chars();
     let valid = chars
         .next()
@@ -558,8 +591,9 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
+    /// A tenant-scoped transaction as `SEED_ROLE`, not on `self.pool` (the Guard's login).
     pub async fn tx(&self) -> sqlx::Transaction<'static, sqlx::Postgres> {
-        let mut tx = self.pool.begin().await.unwrap();
+        let mut tx = seed_pool().await.begin().await.unwrap();
         sqlx::query("SELECT set_config('app.user_id', $1, true)")
             .bind(&self.user)
             .execute(&mut *tx)

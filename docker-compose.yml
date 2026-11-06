@@ -52,6 +52,7 @@ services:
       COMPUTER_RUNTIME_DB_PASSWORD: ${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}
       # Dev-only default: an existing .env without this variable still works (#335). Set it in .env to override.
       TOOL_REGISTRY_DB_PASSWORD: ${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}
+      POLICY_GUARD_DB_PASSWORD: ${POLICY_GUARD_DB_PASSWORD:?set in .env}
     ports:
       - '${POSTGRES_PORT:-5432}:5432'
     volumes:
@@ -90,6 +91,7 @@ services:
       COMPUTER_RUNTIME_DB_PASSWORD: ${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}
       # Dev-only default: an existing .env without this variable still works (#335). Set it in .env to override.
       TOOL_REGISTRY_DB_PASSWORD: ${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}
+      POLICY_GUARD_DB_PASSWORD: ${POLICY_GUARD_DB_PASSWORD:?set in .env}
     volumes:
       - ./infra/postgres/init/01-databases.sh:/bootstrap/01-databases.sh:ro
     depends_on:

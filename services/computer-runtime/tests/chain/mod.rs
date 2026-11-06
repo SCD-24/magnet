@@ -154,7 +154,7 @@ impl Chain {
     /// The `computer.action_execution` rows of the user and the audit events of the agent, as
     /// text: none may carry the action's arguments or its `token`.
     pub async fn assert_no_arguments_stored(&self, token: &str) {
-        let mut tx = scoped(&self.seed.pool, "computer_service", &self.seed.user).await;
+        let mut tx = scoped("computer_service", &self.seed.user).await;
         let rows: Vec<(String,)> =
             sqlx::query_as("SELECT row_to_json(e)::text FROM computer.action_execution e")
                 .fetch_all(&mut *tx)
@@ -162,7 +162,7 @@ impl Chain {
                 .unwrap();
         tx.rollback().await.unwrap();
         assert_ne!(rows.len(), 0);
-        let mut tx = scoped(&self.seed.pool, "platform_api_reader", &self.seed.user).await;
+        let mut tx = scoped("platform_api_reader", &self.seed.user).await;
         let events: Vec<(String,)> = sqlx::query_as(
             "SELECT payload::text FROM event_log.event WHERE agent_id = $1::text \
              AND type LIKE 'computer.action_%' AND source = 'computer-runtime'",
@@ -182,12 +182,15 @@ impl Chain {
 }
 
 /// A transaction as `role` with `app.user_id` set to `user`, so grants and row-level security
-/// apply as for the service that owns `role`.
-pub async fn scoped(
-    pool: &sqlx::PgPool,
-    role: &str,
-    user: &str,
-) -> sqlx::Transaction<'static, sqlx::Postgres> {
+/// apply as for the service that owns `role`. It runs on a migrator connection from
+/// `DATABASE_URL`: the Guard login of `Seed.pool` is not a member of the service roles.
+pub async fn scoped(role: &str, user: &str) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let url = service_kit::test_db::database_url();
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url.expect("DATABASE_URL is set once a chain exists"))
+        .await
+        .unwrap();
     let mut tx = pool.begin().await.unwrap();
     sqlx::query(&format!("SET LOCAL ROLE {role}"))
         .execute(&mut *tx)

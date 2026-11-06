@@ -238,7 +238,7 @@ describe('buildServiceList over the real manifest', () => {
     expect(new Set(urls).size).toBe(urls.length);
     for (const url of urls) expect(url).toMatch(/^postgres:\/\/.+@localhost:5432\/magnet$/);
     expect(forService('policy-guard').env.DATABASE_URL).toBe(
-      'postgres://magnet:magnet_db_password-value@localhost:5432/magnet',
+      'postgres://magnet_policy_guard:policy_guard_db_password-value@localhost:5432/magnet',
     );
     for (const spec of specs) expect(Object.values(spec.env)).not.toContain('database_url-value');
   });

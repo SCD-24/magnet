@@ -21,6 +21,7 @@ const roles = [
   'magnet_task_scheduler',
   'magnet_computer_runtime',
   'magnet_tool_registry',
+  'magnet_policy_guard',
 ];
 
 describe('db bootstrap script', () => {
@@ -79,6 +80,27 @@ describe('db bootstrap script', () => {
       /magnet\.dbPasswordEnvs[\s\S]*\bTOOL_REGISTRY_DB_PASSWORD\b/,
     );
     expect(read('../deploy/helm/magnet/values.yaml')).not.toContain(dev);
+  });
+
+  it('wires POLICY_GUARD_DB_PASSWORD into the script, Compose, Helm, Vault seeding and .env.example', () => {
+    expect(script).toContain('POLICY_GUARD_DB_PASSWORD:?');
+    expect(script).toContain('-v policy_guard_pw="$POLICY_GUARD_DB_PASSWORD"');
+    expect(script).toMatch(/CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_policy_guard'/);
+    // No elevated attributes and no role grants: membership is migration 0108's job.
+    expect(script).not.toMatch(
+      /magnet_policy_guard[^\n]*(CREATEROLE|CREATEDB|SUPERUSER|BYPASSRLS)/,
+    );
+    expect(script).not.toMatch(/GRANT\s[^;]*magnet_policy_guard/i);
+    const compose = read('../docker-compose.yml');
+    expect(
+      compose.split('POLICY_GUARD_DB_PASSWORD: ${POLICY_GUARD_DB_PASSWORD:?set in .env}'),
+    ).toHaveLength(3);
+    expect(read('../deploy/helm/magnet/templates/_helpers.tpl')).toMatch(
+      /magnet\.dbPasswordEnvs[\s\S]*\bPOLICY_GUARD_DB_PASSWORD\b/,
+    );
+    expect(read('../deploy/ci/seed-vault.sh')).toContain(
+      '[policy-guard]=magnet_policy_guard:policy_guard',
+    );
   });
 
   it('requires every *_DB_PASSWORD variable and documents it in .env.example', () => {

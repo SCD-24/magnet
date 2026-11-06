@@ -494,7 +494,7 @@ services:
         condition: 'service_completed_successfully'
     environment:
       COMPUTER_KEYS_URL: 'https://computer-runtime:4241'
-      DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       EGRESS_KEYS_URL: 'https://egress-proxy:4211'
       EGRESS_VM_GATE_MODE: 'shadow'
       EXECUTOR_URL: 'http://connector-runner:4121'

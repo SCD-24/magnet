@@ -38,6 +38,7 @@ const UNIT_ENV_CLEARED = {
   SHARED_FILES_S3_SECRET_KEY: undefined,
   MINIO_ROOT_USER: undefined,
   MINIO_ROOT_PASSWORD: undefined,
+  POLICY_GUARD_DB_PASSWORD: undefined,
   MINIO_PLATFORM_API_PASSWORD: undefined,
   MINIO_AGENT_WORKER_PASSWORD: undefined,
   MINIO_COMPUTER_RUNTIME_PASSWORD: undefined,
@@ -54,6 +55,7 @@ export const REQUIRED_ENV = [
     'DATABASE_URL',
     'postgres://magnet:$MAGNET_DB_PASSWORD@localhost:5432/magnet (pnpm infra:up first)',
   ],
+  ['POLICY_GUARD_DB_PASSWORD', 'password of the magnet_policy_guard login (from .env)'],
   [
     'SHARED_FILES_S3_ENDPOINT',
     'MinIO endpoint holding the magnet-shared bucket (set -a; . ./.env; set +a)',

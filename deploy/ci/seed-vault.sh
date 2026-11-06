@@ -49,7 +49,7 @@ curl -fsS "${addr}/v1/sys/health" >/dev/null
 vault_api() { curl -fsS -H "X-Vault-Token: ${VAULT_TOKEN}" "$@"; }
 
 # service -> "<postgres role>:<password key under rolesPath>" (roles: infra/postgres/init/01-databases.sh;
-# policy-guard and the migrator use the `magnet` role).
+# the migrator uses the `magnet` role).
 declare -A role_of=(
   [platform-api]=magnet_platform_api:platform_api
   [event-ingestion]=magnet_event_ingestion:event_ingestion
@@ -60,7 +60,7 @@ declare -A role_of=(
   [tool-mcp-registry]=magnet_tool_registry:tool_registry
   [agent-registry]=magnet_agent_registry:agent_registry
   [memory-engine]=magnet_memory_engine:memory_engine
-  [policy-guard]=magnet:magnet
+  [policy-guard]=magnet_policy_guard:policy_guard
   [migrator]=magnet:magnet
 )
 init_sql=infra/postgres/init/01-databases.sh

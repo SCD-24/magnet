@@ -182,7 +182,7 @@ jobs:
 
       - name: Bootstrap roles and databases
         run: |
-          for v in TEMPORAL KEYCLOAK MAGNET EVENT_INGESTION PLATFORM_API RUNTIME AGENT_WORKER MEMORY_ENGINE AGENT_REGISTRY TASK_SCHEDULER COMPUTER_RUNTIME TOOL_REGISTRY; do
+          for v in TEMPORAL KEYCLOAK MAGNET EVENT_INGESTION PLATFORM_API RUNTIME AGENT_WORKER MEMORY_ENGINE AGENT_REGISTRY TASK_SCHEDULER COMPUTER_RUNTIME TOOL_REGISTRY POLICY_GUARD; do
             export "${v}_DB_PASSWORD=$PGPASSWORD"
           done
           bash infra/postgres/init/01-databases.sh
@@ -229,6 +229,9 @@ jobs:
           key: temporal-test-server-${{ hashFiles('services/agent-runtime/package.json') }}
 
       - name: Integration tests
+        # The bootstrap step exports this from PGPASSWORD; a later step gets only what it sets.
+        env:
+          POLICY_GUARD_DB_PASSWORD: ${{ env.PGPASSWORD }}
         run: pnpm test:integration
 
   integration-rust:
@@ -270,7 +273,7 @@ jobs:
 
       - name: Bootstrap roles and databases
         run: |
-          for v in TEMPORAL KEYCLOAK MAGNET EVENT_INGESTION PLATFORM_API RUNTIME AGENT_WORKER MEMORY_ENGINE AGENT_REGISTRY TASK_SCHEDULER COMPUTER_RUNTIME TOOL_REGISTRY; do
+          for v in TEMPORAL KEYCLOAK MAGNET EVENT_INGESTION PLATFORM_API RUNTIME AGENT_WORKER MEMORY_ENGINE AGENT_REGISTRY TASK_SCHEDULER COMPUTER_RUNTIME TOOL_REGISTRY POLICY_GUARD; do
             export "${v}_DB_PASSWORD=$PGPASSWORD"
           done
           bash infra/postgres/init/01-databases.sh
@@ -281,4 +284,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Integration tests
+        # The bootstrap step exports this from PGPASSWORD; a later step gets only what it sets.
+        env:
+          POLICY_GUARD_DB_PASSWORD: ${{ env.PGPASSWORD }}
         run: pnpm test:integration
