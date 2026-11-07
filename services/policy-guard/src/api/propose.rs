@@ -8,7 +8,8 @@ use super::convert::{is_ulid, store_err, unrecorded_block};
 use super::decide::Prefetched;
 use super::Deps;
 use crate::eval::{
-    action_hash, canonical_arguments, is_runtime_executed, Decision, HashInput, Outcome,
+    action_hash, canonical_arguments, is_runtime_executed, skills_propose_check, Decision,
+    HashInput, Outcome,
 };
 use crate::store::{DecisionRow, TaskPrincipal};
 
@@ -49,7 +50,7 @@ fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<Decision> {
             "definition_version",
             "definition_version_mismatch",
         )),
-        Some(_) => None,
+        Some(_) => skills_propose_check(tp, &req.tool_ref, req.unattended),
     }
 }
 

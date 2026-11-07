@@ -91,7 +91,8 @@
     "9608f4da",
     "9608f4da:ddf724af",
     "0c600c5e",
-    "9608f4da:eb928936"
+    "9608f4da:eb928936",
+    "eccdf052:670b62e2"
   ],
   "dismissals": [],
   "decisions": [
@@ -1084,6 +1085,17 @@
         "at": "2026-11-07T14:45:28.812Z",
         "verified": false
       }
+    },
+    {
+      "id": "eccdf052:670b62e2",
+      "title": "agent-worker now files skill proposals into Postgres through a definer function",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T18:26:09.996Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1996,6 +2008,23 @@
           "from": "agent-worker",
           "to": "memory-engine",
           "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error and strong lessons before a call; knowledge only, never permission)"
+        }
+      }
+    },
+    {
+      "id": "eccdf052:670b62e2",
+      "title": "agent-worker now files skill proposals into Postgres through a definer function",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "operational-store",
+          "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL"
         }
       }
     }

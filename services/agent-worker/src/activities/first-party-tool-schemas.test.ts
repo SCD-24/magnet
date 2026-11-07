@@ -69,6 +69,13 @@ describe('seeded first-party tool input schemas', () => {
     'routines.resume': { routine_id: 'r' },
     'routines.delete': { routine_id: 'r' },
     'skills.read': { name: 'code-review' },
+    'skills.propose': {
+      key: 'code-review',
+      name: 'Code review',
+      description: 'Use when reviewing a diff.',
+      instructions: 'Read the diff first.',
+      kind: 'update',
+    },
     'secrets.request': {
       ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' },
     },
@@ -120,6 +127,8 @@ describe('seeded first-party tool input schemas', () => {
     ['computer.exec', {}],
     ['computer.move', { x: 1 }],
     ['computer.click', {}],
+    ['skills.propose', { key: 'a', name: 'n', description: 'd', instructions: 'i' }],
+    ['skills.propose', { name: 'n', description: 'd', instructions: 'i', kind: 'new' }],
     ['computer.start_program', { name: 'web' }],
     ['computer.start_program', { command: 'ls' }],
     ['computer.program_logs', {}],
@@ -164,6 +173,19 @@ describe('seeded first-party tool input schemas', () => {
     ['files.view', { path: 'uploads/a', version: 1, sha256: 'a'.repeat(64), max_chars: 9000 }],
     ['files.write', { path: 'a', content: 'c', expected_version: -1 }],
     ['files.delete', { path: 'a', expected_version: -1 }],
+    [
+      'skills.propose',
+      { key: 'Bad_Key', name: 'n', description: 'd', instructions: 'i', kind: 'new' },
+    ],
+    [
+      'skills.propose',
+      { key: 'a', name: 'n', description: 'd', instructions: 'i', kind: 'delete' },
+    ],
+    ['skills.propose', { key: 'a', name: '', description: 'd', instructions: 'i', kind: 'new' }],
+    [
+      'skills.propose',
+      { key: 'a', name: 'n', description: 'd', instructions: 'x'.repeat(16001), kind: 'new' },
+    ],
     ['computer.start_program', { name: 'Web', command: 'ls' }],
     ['computer.start_program', { name: 'a'.repeat(33), command: 'ls' }],
     ['computer.start_program', { name: 'web', command: '' }],

@@ -12,7 +12,7 @@ use super::switches::GateSwitches;
 use super::{
     is_computer_tool, is_runtime_executed, is_worker_executed, Decision, EvalCtx, Outcome,
     RiskClass, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
-    INTERNAL_SECRETS_DESTINATION, STAGE_TAINT,
+    INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION, STAGE_TAINT,
 };
 use crate::config::GateMode;
 use serde_json::Value;
@@ -46,7 +46,9 @@ fn is_taint_exempt(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) ->
     }
     let computer = gate_mode == GateMode::Enforce && vm_gate == GateMode::Enforce;
     match ctx.destination {
-        INTERNAL_FILES_DESTINATION | INTERNAL_SECRETS_DESTINATION => true,
+        INTERNAL_FILES_DESTINATION | INTERNAL_SECRETS_DESTINATION | INTERNAL_SKILLS_DESTINATION => {
+            true
+        }
         INTERNAL_COMPUTER_DESTINATION => computer,
         _ => false,
     }

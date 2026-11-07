@@ -327,11 +327,15 @@ schemas:
         tables:
           user_secret: [DELETE, INSERT, UPDATE]
       platform_api_skills:
-        reason: "Platform API writes the user's skill overrides, custom skills and per-agent opt-outs (0081), and appends skill versions that nothing can update or delete (0126)."
+        reason: "Platform API writes the user's skill overrides, custom skills and per-agent opt-outs (0081), appends skill versions that nothing can update or delete (0126), and accepts or rejects skill proposals by status and decided_at only (0127)."
         tables:
           agent_skill_optouts: [INSERT, UPDATE, DELETE]
           skill_version: [INSERT]
           user_skills: [INSERT, UPDATE, DELETE]
+        columns:
+          skill_proposal:
+            decided_at: [UPDATE]
+            status: [UPDATE]
       platform_api_tool_defaults:
         reason: 'Platform API writes and reads the per-user first-party tool defaults (0079).'
         tables:
@@ -348,6 +352,10 @@ schemas:
           subscription_cursor: [INSERT, UPDATE]
           task: [INSERT]
     securityDefiner:
+      'runtime.file_skill_proposal(ulid,ulid,text,text,text,text,text,text,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_skills, runtime_owner]
+        reason: 'The agent worker has no INSERT on skill_proposal; it files a pending proposal only here, capped at 3 pending per agent and 16000 instruction characters (0127).'
       'runtime.purge_room(ulid,ulid)':
         owner: runtime_owner
         execute: [platform_api_rooms, runtime_owner]

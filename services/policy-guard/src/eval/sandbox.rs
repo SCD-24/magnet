@@ -17,6 +17,7 @@ const REASON_ROOMS_READ: &str = "rooms_read";
 const REASON_SKILLS_READ: &str = "skills_read";
 const REASON_SECRETS_READ: &str = "secrets_read";
 const REASON_SECRETS_REQUEST: &str = "secrets_request";
+const REASON_SKILLS_PROPOSE: &str = "skills_propose";
 const REASON_ROOMS_POST: &str = "rooms_post";
 const REASON_COMPUTER_WRITE: &str = "computer_write";
 
@@ -35,6 +36,7 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
         (RiskClass::Read, INTERNAL_SKILLS_DESTINATION) => Some(REASON_SKILLS_READ),
         (RiskClass::Read, INTERNAL_SECRETS_DESTINATION) => Some(REASON_SECRETS_READ),
         (RiskClass::WriteReversible, INTERNAL_SECRETS_DESTINATION) => Some(REASON_SECRETS_REQUEST),
+        (RiskClass::WriteReversible, INTERNAL_SKILLS_DESTINATION) => Some(REASON_SKILLS_PROPOSE),
         (RiskClass::WriteReversible, INTERNAL_ROOMS_DESTINATION)
             if ctx.tool_ref == ROOMS_POST_TOOL_REF =>
         {

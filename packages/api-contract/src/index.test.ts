@@ -84,20 +84,20 @@ describe('routines first-party tool', () => {
 });
 
 describe('skills first-party tool', () => {
-  it('is a read-only first-party id, a seed and a default grant', () => {
+  it('is a first-party id, a seed and a default grant', () => {
     expect(main.FIRST_PARTY_TOOL_IDS).toContain('skills');
     const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'skills');
     expect(seed?.name).toBe('skills');
     const schema = seed?.schema as {
       actions: Record<string, { destination: string; input_schema: Record<string, unknown> }>;
     };
-    expect(Object.keys(schema.actions)).toEqual(['read']);
+    expect(Object.keys(schema.actions)).toEqual(['read', 'propose']);
     expect(schema.actions.read?.destination).toBe('internal:skills');
     expect(schema.actions.read?.input_schema).toMatchObject({
       required: ['name'],
       additionalProperties: false,
     });
-    expect(seed?.riskClasses).toEqual({ read: 'read' });
+    expect(seed?.riskClasses).toEqual({ read: 'read', propose: 'write-reversible' });
     expect(main.SKILLS_DESTINATION).toBe('internal:skills');
     const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'skills');
     expect(grant).toEqual({ tool_id: 'skills', version: 1, actions: ['read'] });

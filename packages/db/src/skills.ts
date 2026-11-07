@@ -19,7 +19,8 @@ export interface AgentSkillSummary {
 }
 
 const ROWS_SQL = `SELECT key, builtin, name, description, instructions FROM runtime.user_skills
-  WHERE user_id = $1 ORDER BY updated_at, key`;
+  WHERE user_id = $1 AND ($2::public.ulid IS NULL OR scope_agent_id IS NULL OR scope_agent_id = $2)
+  ORDER BY updated_at, key`;
 const OPTOUTS_SQL = `SELECT skill_key FROM runtime.agent_skill_optouts
   WHERE user_id = $1 AND agent_id = $2`;
 
@@ -58,9 +59,16 @@ export function mergeSkills(rows: readonly SkillRow[]): Skill[] {
  * that may read runtime.user_skills.
  * @param client - client scoped to the user.
  * @param userId - tenant ULID.
+ * @param agentId - when given, skills scoped to a different agent are left out; skills with no
+ *   scope stay. Omitted: every skill of the user.
  */
-export async function userSkills(client: pg.PoolClient, userId: string): Promise<Skill[]> {
-  return mergeSkills((await client.query<SkillRow>(ROWS_SQL, [userId])).rows);
+export async function userSkills(
+  client: pg.PoolClient,
+  userId: string,
+  agentId?: string,
+): Promise<Skill[]> {
+  const res = await client.query<SkillRow>(ROWS_SQL, [userId, agentId ?? null]);
+  return mergeSkills(res.rows);
 }
 
 /** The keys of the skills the user switched off for one agent. */
@@ -70,7 +78,7 @@ async function optedOut(client: pg.PoolClient, userId: string, agentId: string) 
 }
 
 /**
- * Every skill of a user with whether it is enabled for one agent (not opted out).
+ * Every skill of a user visible to one agent, with whether it is enabled for it (not opted out).
  * @param client - client scoped to the user (see {@link userSkills}).
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.
@@ -80,7 +88,7 @@ export async function agentSkills(
   userId: string,
   agentId: string,
 ): Promise<AgentSkill[]> {
-  const skills = await userSkills(client, userId);
+  const skills = await userSkills(client, userId, agentId);
   const off = await optedOut(client, userId, agentId);
   return skills.map(({ key, name, description }) => {
     return { key, name, description, enabled: !off.has(key) };
@@ -89,7 +97,7 @@ export async function agentSkills(
 
 /**
  * The skills an agent may use: built-ins (with the user's overrides) and the user's custom
- * skills, minus the ones the user switched off for this agent.
+ * skills, minus the ones the user switched off or scoped to another agent.
  * @param client - client scoped to the user (see {@link userSkills}).
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.
@@ -113,7 +121,8 @@ export async function skillsForAgent(
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.
  * @param key - the skill key.
- * @returns the instructions, or null when the key is unknown or switched off for this agent.
+ * @returns the instructions, or null when the key is unknown, switched off for this agent, or
+ *   scoped to another agent.
  */
 export async function skillInstructions(
   client: pg.PoolClient,
@@ -122,6 +131,6 @@ export async function skillInstructions(
   key: string,
 ): Promise<string | null> {
   if ((await optedOut(client, userId, agentId)).has(key)) return null;
-  const skills = await userSkills(client, userId);
+  const skills = await userSkills(client, userId, agentId);
   return skills.find((s) => s.key === key)?.instructions ?? null;
 }

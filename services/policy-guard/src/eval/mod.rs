@@ -22,6 +22,7 @@ mod secrets;
 #[cfg(test)]
 mod secrets_tests;
 mod skills;
+mod skills_propose;
 #[cfg(test)]
 mod skills_tests;
 pub mod switches;
@@ -44,6 +45,7 @@ pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOO
 use sandbox::is_internal_runtime;
 pub use secrets::{is_secrets_tool, INTERNAL_SECRETS_DESTINATION, SECRETS_TOOL_PREFIX};
 pub use skills::{is_skills_tool, INTERNAL_SKILLS_DESTINATION, SKILLS_TOOL_PREFIX};
+pub use skills_propose::skills_propose_check;
 use taint::apply_taint_in;
 pub use taint::{
     apply_taint, judge_taint, labels_to_write, lift_agent_skip_all, lift_approved_host,

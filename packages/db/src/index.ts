@@ -82,6 +82,19 @@ export {
   type SkillRow,
 } from './skills.js';
 export {
+  decideProposal,
+  fileProposal,
+  getProposal,
+  listProposals,
+  type FileProposalArgs,
+  type FileProposalResult,
+  type ProposalDecision,
+  type ProposalKind,
+  type ProposalRefusal,
+  type ProposalRow,
+  type ProposalStatus,
+} from './skill-proposals.js';
+export {
   deleteRevokedSecret,
   getUserSecret,
   insertSecretRequest,
