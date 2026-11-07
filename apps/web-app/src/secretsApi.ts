@@ -8,8 +8,10 @@ import { ApiError, send, withQuery, type ApiConfig } from './api';
 
 const REASON_CONFLICT = 'secret_conflict';
 const REASON_REVOKED = 'secret_revoked';
+const REASON_NOT_REVOKED = 'secret_not_revoked';
 const TEXT_IN_USE =
-  'That name or host is already in use. Revoked names stay taken, so choose another.';
+  'That name or host is already in use. A revoked name stays taken until its record is deleted, so choose another.';
+const TEXT_NOT_REVOKED = 'Only revoked secrets can be deleted.';
 const TEXT_REVOKED = 'This secret was revoked. Add a new one in Settings.';
 const TEXT_INVALID = 'That was not accepted. Check it and try again.';
 const TEXT_TOO_LONG = 'That value is too long.';
@@ -34,8 +36,10 @@ export interface SecretsApi {
   create(body: CreateSecretRequest): Promise<SecretSummary>;
   /** Fills a pending secret or replaces the value of a set one. */
   setValue(id: string, value: string): Promise<SecretSummary>;
-  /** Removes the value and marks the secret revoked; its name stays taken. */
+  /** Removes the value and marks the secret revoked; its name stays taken until the record is deleted. */
   revoke(id: string): Promise<void>;
+  /** Deletes the record of a revoked secret, which frees its name. */
+  deleteRecord(id: string): Promise<void>;
 }
 
 /**
@@ -51,12 +55,14 @@ export function secretsApi(config: ApiConfig): SecretsApi {
     create: (body) => send<SecretSummary>(config, base, body),
     setValue: (id, value) => send<SecretSummary>(config, `${one(id)}/value`, { value }, 'PUT'),
     revoke: (id) => send<void>(config, one(id), undefined, 'DELETE'),
+    deleteRecord: (id) => send<void>(config, `${one(id)}/record`, undefined, 'DELETE'),
   };
 }
 
 /** The fixed text of a 409. */
 function conflictText(reason: string): string {
   if (reason === REASON_REVOKED) return TEXT_REVOKED;
+  if (reason === REASON_NOT_REVOKED) return TEXT_NOT_REVOKED;
   return reason === REASON_CONFLICT ? TEXT_IN_USE : TEXT_FAILED;
 }
 

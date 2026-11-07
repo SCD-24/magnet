@@ -38,6 +38,7 @@ function client(rows: SecretSummary[] = [ROW]) {
     create: jest.fn(),
     setValue: jest.fn().mockResolvedValue({ ...ROW, status: 'set' }),
     revoke: jest.fn().mockResolvedValue(undefined),
+    deleteRecord: jest.fn().mockResolvedValue(undefined),
   };
 }
 

@@ -63,6 +63,8 @@
   --radius-modal: 16px;
   --modal-width: 720px;
   --modal-max-height: 80vh;
+  --settings-modal-width: 1200px;
+  --settings-modal-max-height: min(90vh, 900px);
   --modal-header-height: 64px;
   --modal-tabs-width: 180px;
   --shadow-1: 0 1px 2px rgb(23 21 43 / 0.06), 0 1px 1px rgb(23 21 43 / 0.04);

@@ -49,6 +49,8 @@ const MARK_SET_SQL = `UPDATE runtime.user_secret SET status = 'set', set_at = no
   WHERE user_id = $1 AND id = $2 AND status = 'pending' RETURNING ${COLUMNS}`;
 const MARK_REVOKED_SQL = `UPDATE runtime.user_secret SET status = 'revoked', updated_at = now()
   WHERE user_id = $1 AND id = $2 AND status <> 'revoked' RETURNING ${COLUMNS}`;
+const DELETE_REVOKED_SQL = `DELETE FROM runtime.user_secret
+  WHERE id = $1 AND status = 'revoked' RETURNING id`;
 
 /**
  * Insert a pending secret request. Fails with a unique violation (23505) when the user already
@@ -131,4 +133,18 @@ export async function markSecretRevoked(
   id: string,
 ): Promise<UserSecretRow | null> {
   return (await client.query<UserSecretRow>(MARK_REVOKED_SQL, [userId, id])).rows[0] ?? null;
+}
+
+/**
+ * Delete a revoked secret row. Needs DELETE on runtime.user_secret, which the policy
+ * user_secret_delete_revoked_only limits to revoked rows; tenant isolation still applies.
+ * @param client - client scoped to the user.
+ * @param id - the secret row id.
+ * @returns true when a row was deleted, false when none matches (unknown, not revoked, or another user's).
+ */
+export async function deleteRevokedSecret(
+  client: pg.PoolClient | pg.Client,
+  id: string,
+): Promise<boolean> {
+  return ((await client.query(DELETE_REVOKED_SQL, [id])).rowCount ?? 0) > 0;
 }

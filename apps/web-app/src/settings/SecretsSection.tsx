@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SecretScheme, SecretStatus, SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent, Api } from '../api';
-import { SecretErrorText, SecretValueInput } from '../chat/SecretRequestCard';
+import { SecretValueInput } from '../chat/SecretRequestCard';
 import { secretAgentName, useSecretValueEntry } from '../chat/secretRequests';
 import {
   BASE_SECRET_FIELDS,
@@ -15,7 +15,7 @@ import {
   type SecretFieldSpec,
   type SecretsApi,
 } from '../secretsApi';
-import { ConfirmRemove } from './ConfirmRemove';
+import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
 
 /** A compile error here means the contract gained a scheme this form does not offer. */
 const SCHEME_LABELS: Record<SecretScheme, string> = {
@@ -99,7 +99,7 @@ function useControl(api: Api, secrets: SecretsApi, onUnauthorized: () => void): 
   return { ...loaded, agents, status, run };
 }
 
-interface RowProps {
+export interface RowProps {
   row: SecretSummary;
   secrets: SecretsApi;
   control: Control;
@@ -148,27 +148,6 @@ function useValueForm() {
   return { open, show: () => setOpen(true), close, button };
 }
 
-function RevokeButton({ row, secrets, control }: RowProps) {
-  const [error, setError] = useState('');
-  const revoke = async (): Promise<boolean> => {
-    const failed = await control.run(() => secrets.revoke(row.id), 'Secret revoked.');
-    setError(failed ?? '');
-    return failed === null;
-  };
-  return (
-    <>
-      <ConfirmRemove
-        action="Revoke"
-        subject={row.name}
-        question={`Revoke ${row.name}? Its name stays taken.`}
-        groupLabel={`Confirm revoking ${row.name}`}
-        onConfirm={revoke}
-      />
-      <SecretErrorText id={`secret-${row.id}-error`} text={error} />
-    </>
-  );
-}
-
 function RowActions(props: RowProps) {
   const { row } = props;
   const form = useValueForm();
@@ -196,7 +175,9 @@ function SecretRow(props: RowProps) {
       <td>{row.host}</td>
       <td>{STATUS_LABELS[row.status]}</td>
       <td>{requestedBy(control.agents, row.requestedByAgent)}</td>
-      <td>{row.status !== 'revoked' && <RowActions {...props} />}</td>
+      <td>
+        {row.status === 'revoked' ? <SecretDeleteButton {...props} /> : <RowActions {...props} />}
+      </td>
     </tr>
   );
 }
@@ -384,8 +365,8 @@ export interface SecretsSectionProps {
 }
 
 /**
- * The user's secrets: name, host, status and who asked, with add, set or replace value, and revoke
- * after a confirm. Renders nothing without a secrets client.
+ * The user's secrets: name, host, status and who asked, with add, set or replace value, revoke, and
+ * delete of a revoked record, each after a confirm. Renders nothing without a secrets client.
  * @param props - backend and unauthorized handler.
  * @returns the section.
  */

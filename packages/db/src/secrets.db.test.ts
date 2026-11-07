@@ -11,6 +11,7 @@ import {
 } from './__fixtures__/db.js';
 import { migrate } from './migrate.js';
 import {
+  deleteRevokedSecret,
   getUserSecret,
   insertSecretRequest,
   listUserSecrets,
@@ -134,7 +135,23 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
       expect(await markSecretSet(c, A, row.id)).toBeNull();
       expect(await markSecretRevoked(c, A, row.id)).toMatchObject({ status: 'revoked' });
       expect(await markSecretRevoked(c, A, row.id)).toBeNull();
-      await expectDenied(c, 'DELETE FROM runtime.user_secret', [], PG_INSUFFICIENT_PRIVILEGE);
+    });
+  });
+
+  it('lets the platform role delete only revoked rows of its own tenant', async () => {
+    await asRole('platform_api_secrets', A, async () => {
+      const pending = await insertSecretRequest(c, { userId: A, ...REQUEST });
+      expect(await deleteRevokedSecret(c, pending.id)).toBe(false);
+      await markSecretSet(c, A, pending.id);
+      expect(await deleteRevokedSecret(c, pending.id)).toBe(false);
+      expect(await getUserSecret(c, A, pending.id)).toMatchObject({ status: 'set' });
+      await markSecretRevoked(c, A, pending.id);
+      await asTenant(c, B);
+      expect(await deleteRevokedSecret(c, pending.id)).toBe(false);
+      await asTenant(c, A);
+      expect(await deleteRevokedSecret(c, pending.id)).toBe(true);
+      expect(await getUserSecret(c, A, pending.id)).toBeNull();
+      expect(await deleteRevokedSecret(c, pending.id)).toBe(false);
     });
   });
 

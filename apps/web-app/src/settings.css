@@ -30,6 +30,18 @@
   flex: 1;
 }
 
+/*
+  Settings is wider than the other dialogs. Phones keep the full-screen .modal rule in
+  account.css: this rule is scoped to 640px and up so its .modal.settings-modal selector
+  (higher specificity) cannot override that rule under 639px.
+*/
+@media (min-width: 640px) {
+  .modal.settings-modal {
+    width: min(var(--settings-modal-width), 100vw - var(--space-7));
+    max-height: var(--settings-modal-max-height);
+  }
+}
+
 /* Vertical tab list on the left, the active panel on the right. */
 .settings-page {
   display: grid;

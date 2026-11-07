@@ -8,7 +8,7 @@ import {
   SetSecretValueRequest,
 } from '@magnet/api-contract/secrets';
 import type { UserSecrets } from '@magnet/guard-proto';
-import { listUserSecrets, withUserContext } from '@magnet/db';
+import { deleteRevokedSecret, listUserSecrets, withUserContext } from '@magnet/db';
 import type { UserSecretRow } from '@magnet/db';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -28,6 +28,8 @@ export const SECRETS_PATH = '/v1/secrets';
 export const SECRET_VALUE_PATH = /^\/v1\/secrets\/([^/]+)\/value$/;
 /** Path of one secret (DELETE); capture 1 is the secret id. */
 export const SECRET_PATH = /^\/v1\/secrets\/([^/]+)$/;
+/** Path of deleting a revoked secret's row for good (DELETE); capture 1 is the secret id. */
+export const SECRET_RECORD_PATH = /^\/v1\/secrets\/([^/]+)\/record$/;
 
 /** Dependencies of the secret routes. */
 export interface SecretsDeps {
@@ -60,6 +62,7 @@ const BASE = 'http://localhost';
 const REFUSALS = {
   conflict: [HTTP_CONFLICT, 'secret_conflict', 'a secret with this name or host exists'],
   revoked: [HTTP_CONFLICT, 'secret_revoked', 'the secret is revoked'],
+  not_revoked: [HTTP_CONFLICT, 'secret_not_revoked', 'the secret is not revoked'],
   invalid: [HTTP_BAD_REQUEST, 'invalid_body', 'the secret store refused the secret'],
   unavailable: [HTTP_UNAVAILABLE, 'secrets_unavailable', 'secret store unavailable'],
   upstream: [HTTP_BAD_GATEWAY, 'bad_gateway', 'secret store error'],
@@ -91,7 +94,7 @@ class GatewayFailure extends Error {
 export function isSecretsRoute(method: string | undefined, path: string): boolean {
   if (path === SECRETS_PATH) return method === 'GET' || method === 'POST';
   if (SECRET_VALUE_PATH.test(path)) return method === 'PUT';
-  return SECRET_PATH.test(path) && method === 'DELETE';
+  return (SECRET_PATH.test(path) || SECRET_RECORD_PATH.test(path)) && method === 'DELETE';
 }
 
 function refuse(res: ServerResponse, why: Refusal): void {
@@ -266,12 +269,32 @@ async function revokeSecret(c: Ctx, id: string): Promise<void> {
   }
 }
 
+/** Delete a revoked row; its value left Vault at revoke, so there is no gateway call. */
+async function deleteRow(
+  client: pg.PoolClient,
+  userId: string,
+  id: string,
+): Promise<Refusal | undefined> {
+  const row = await lockUserSecret(client, userId, id);
+  if (row === null) return 'unknown';
+  if (row.status !== 'revoked') return 'not_revoked';
+  return (await deleteRevokedSecret(client, id)) ? undefined : 'unknown';
+}
+
+async function deleteRecord(c: Ctx, id: string): Promise<void> {
+  if (!UUID.test(id)) return refuse(c.res, 'unknown');
+  const refused = await inUser(c, (client) => deleteRow(client, c.userId, id));
+  if (refused !== undefined) return refuse(c.res, refused);
+  c.res.writeHead(HTTP_NO_CONTENT).end();
+}
+
 /**
  * Handle the secret routes: `GET /v1/secrets[?status=][&taskId=]` (the caller's secrets as
  * summaries), `POST /v1/secrets` (create one and store its value; 409 when the name or host is
  * taken), `PUT /v1/secrets/:id/value` (fill a pending secret or replace a set one; 409 when it is
- * revoked) and `DELETE /v1/secrets/:id` (remove the value and mark it revoked, idempotent). The
- * value goes to the model gateway and nowhere else: it is not stored, logged or returned.
+ * revoked), `DELETE /v1/secrets/:id` (remove the value and mark it revoked, idempotent) and
+ * `DELETE /v1/secrets/:id/record` (delete a revoked row so its name is free; 409 when it is not
+ * revoked, 404 once gone). The value goes to the model gateway and nowhere else: it is not stored, logged or returned.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.
@@ -289,6 +312,8 @@ export function dispatchSecrets(
   if (!isSecretsRoute(req.method, path)) return null;
   const c = { deps, userId, req, res };
   if (path === SECRETS_PATH) return req.method === 'GET' ? listSecrets(c) : createSecret(c);
+  const recordId = SECRET_RECORD_PATH.exec(path)?.[1];
+  if (recordId !== undefined) return deleteRecord(c, recordId);
   const valueId = SECRET_VALUE_PATH.exec(path)?.[1];
   if (valueId !== undefined) return putValue(c, valueId);
   return revokeSecret(c, SECRET_PATH.exec(path)?.[1] ?? '');

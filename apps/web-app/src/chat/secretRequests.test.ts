@@ -34,6 +34,7 @@ const client = (rows: SecretSummary[] = [ROW]) => ({
   create: jest.fn(),
   setValue: jest.fn(),
   revoke: jest.fn(),
+  deleteRecord: jest.fn(),
 });
 
 function setup(api: SecretsApi, first: Partial<ChatState> = {}) {

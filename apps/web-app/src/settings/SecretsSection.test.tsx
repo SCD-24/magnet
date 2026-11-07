@@ -41,6 +41,7 @@ function client(rows: SecretSummary[] = [SET, PENDING, REVOKED]) {
     create: jest.fn().mockResolvedValue(SET),
     setValue: jest.fn().mockResolvedValue(SET),
     revoke: jest.fn().mockResolvedValue(undefined),
+    deleteRecord: jest.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -92,9 +93,15 @@ describe('SecretsSection', () => {
     expect(within(rowOf('old-token')).getAllByRole('cell')[3]).toHaveTextContent('—');
   });
 
-  it('offers no actions on a revoked secret', async () => {
+  it('offers only Delete on a revoked secret, and Replace and Revoke on a set one', async () => {
     await setup();
-    expect(within(rowOf('old-token')).queryByRole('button')).toBeNull();
+    const revoked = within(rowOf('old-token'));
+    expect(revoked.getByRole('button', { name: /^Delete/ })).toBeInTheDocument();
+    expect(revoked.queryByRole('button', { name: /Replace value|Set value|Revoke/ })).toBeNull();
+    const set = within(rowOf('github-token'));
+    expect(set.getByRole('button', { name: /^Replace value/ })).toBeInTheDocument();
+    expect(set.getByRole('button', { name: /^Revoke/ })).toBeInTheDocument();
+    expect(set.queryByRole('button', { name: /^Delete/ })).toBeNull();
   });
 
   it('still lists when the agents cannot be read', async () => {
@@ -266,5 +273,29 @@ describe('SecretsSection revoke', () => {
     await click(/^Revoke/, rowOf('github-token'));
     await click('Revoke', rowOf('github-token'));
     expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the secret store');
+  });
+});
+
+describe('SecretsSection delete', () => {
+  it('asks first, deletes once confirmed, and the row goes after the refresh', async () => {
+    const secrets = client();
+    secrets.list.mockResolvedValueOnce([SET, PENDING, REVOKED]).mockResolvedValue([SET, PENDING]);
+    await setup(secrets);
+    await click(/^Delete/, rowOf('old-token'));
+    expect(secrets.deleteRecord).not.toHaveBeenCalled();
+    expect(screen.getByText('Delete this record? Its name can be used again.')).toBeVisible();
+    await click('Delete', rowOf('old-token'));
+    expect(secrets.deleteRecord).toHaveBeenCalledWith(REVOKED.id);
+    await waitFor(() => expect(screen.getByText('Secret deleted.')).toBeInTheDocument());
+    expect(screen.queryByRole('cell', { name: 'old-token' })).toBeNull();
+  });
+
+  it('shows a fixed message when deleting fails', async () => {
+    const secrets = client();
+    secrets.deleteRecord.mockRejectedValueOnce(new ApiError(409, 'conflict', 'secret_not_revoked'));
+    await setup(secrets);
+    await click(/^Delete/, rowOf('old-token'));
+    await click('Delete', rowOf('old-token'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Only revoked secrets can be deleted.');
   });
 });

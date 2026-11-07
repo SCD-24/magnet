@@ -65,12 +65,21 @@ describe('secrets api', () => {
     expect(url).toBe(`http://api/v1/secrets/${ID}`);
     expect(init.method).toBe('DELETE');
   });
+
+  it('deletes the record of a revoked secret with DELETE on /record', async () => {
+    reply(204);
+    await expect(secrets.deleteRecord(ID)).resolves.toBeUndefined();
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`http://api/v1/secrets/${ID}/record`);
+    expect(init.method).toBe('DELETE');
+  });
 });
 
 describe('secretErrorText', () => {
   it.each([
     [new ApiError(409, 'conflict', 'secret_conflict'), /name or host is already in use/],
     [new ApiError(409, 'conflict', 'secret_revoked'), /was revoked/],
+    [new ApiError(409, 'conflict', 'secret_not_revoked'), /Only revoked secrets can be deleted/],
     [new ApiError(400, 'validation', 'invalid_body'), /not accepted/],
     [new ApiError(413, 'too_large'), /too long/],
     [new ApiError(404, 'not_found', 'unknown_secret'), /no longer exists/],

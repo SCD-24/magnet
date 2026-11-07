@@ -271,11 +271,12 @@ function NewAgentSlot(props: BodyProps) {
 
 function Overlays(props: BodyProps) {
   const { settingsOpen, onSettingsOpen } = props;
+  const closeSettings = () => onSettingsOpen(false);
   return (
     <>
       <NewAgentSlot {...props} />
       {settingsOpen && (
-        <SettingsModal title="Settings" onClose={() => onSettingsOpen(false)}>
+        <SettingsModal title="Settings" className="settings-modal" onClose={closeSettings}>
           <SettingsBody {...props} />
         </SettingsModal>
       )}

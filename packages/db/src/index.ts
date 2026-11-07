@@ -82,6 +82,7 @@ export {
   type SkillRow,
 } from './skills.js';
 export {
+  deleteRevokedSecret,
   getUserSecret,
   insertSecretRequest,
   listUserSecrets,

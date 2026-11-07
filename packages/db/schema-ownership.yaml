@@ -316,9 +316,9 @@ schemas:
           room_member:
             wake: [UPDATE]
       platform_api_secrets:
-        reason: 'platform_api_secrets reads, creates and updates user secret rows (0086).'
+        reason: 'platform_api_secrets reads, creates and updates user secret rows (0086); delete is limited to revoked rows (0123).'
         tables:
-          user_secret: [INSERT, UPDATE]
+          user_secret: [DELETE, INSERT, UPDATE]
       platform_api_skills:
         reason: "Platform API writes the user's skill overrides, custom skills and per-agent opt-outs (0081)."
         tables:

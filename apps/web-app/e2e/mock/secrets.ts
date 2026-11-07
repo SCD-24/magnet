@@ -14,6 +14,7 @@ import type { Handler } from './http.js';
 
 const LIST = '/v1/secrets';
 const VALUE_PATH = /^\/v1\/secrets\/([^/]+)\/value$/;
+const RECORD_PATH = /^\/v1\/secrets\/([^/]+)\/record$/;
 const ONE_PATH = /^\/v1\/secrets\/([^/]+)$/;
 /** The id of the pending secret seedPendingSecret adds. */
 export const SEEDED_SECRET_ID = '00000000-0000-4000-8000-000000000001';
@@ -105,9 +106,17 @@ function revoke(res: Parameters<Handler>[1], id: string): void {
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
+function deleteRecord(res: Parameters<Handler>[1], id: string): void {
+  const row = rows.find((candidate) => candidate.id === id);
+  if (!row) return refuse(res, STATUS_NOT_FOUND, 'unknown_secret');
+  if (row.status !== 'revoked') return refuse(res, STATUS_CONFLICT, 'secret_not_revoked');
+  rows = rows.filter((candidate) => candidate !== row);
+  res.writeHead(STATUS_NO_CONTENT).end();
+}
+
 /**
  * Serves the secret routes: GET and POST /v1/secrets, PUT /v1/secrets/:id/value and
- * DELETE /v1/secrets/:id. The list starts empty, so a chat shows no card unless a test seeds one.
+ * DELETE /v1/secrets/:id and DELETE /v1/secrets/:id/record. The list starts empty, so a chat shows no card unless a test seeds one.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -116,10 +125,12 @@ function revoke(res: Parameters<Handler>[1], id: string): void {
 export const handleSecrets: Handler = (req, res, url) => {
   const { pathname } = url;
   const value = req.method === 'PUT' ? VALUE_PATH.exec(pathname) : null;
+  const record = req.method === 'DELETE' ? RECORD_PATH.exec(pathname) : null;
   const one = req.method === 'DELETE' ? ONE_PATH.exec(pathname) : null;
   if (pathname === LIST && req.method === 'GET') sendJson(res, STATUS_OK, listed(url));
   else if (pathname === LIST && req.method === 'POST') void create(req, res);
   else if (value) void setValue(req, res, decodeURIComponent(value[1] as string));
+  else if (record) deleteRecord(res, decodeURIComponent(record[1] as string));
   else if (one) revoke(res, decodeURIComponent(one[1] as string));
   else return false;
   return true;

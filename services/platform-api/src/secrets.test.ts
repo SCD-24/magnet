@@ -86,6 +86,13 @@ function updateRow(db: FakeDb, sql: string, p: string[]) {
   return answer([mine]);
 }
 
+/** DELETE of a revoked row by id: the role's policy lets nothing else go. */
+function deleteRow(db: FakeDb, p: string[]) {
+  const gone = db.rows.filter((r) => r.id === p[0] && r.status === 'revoked');
+  db.rows = db.rows.filter((r) => !gone.includes(r));
+  return answer(gone.map((r) => ({ id: r.id })));
+}
+
 /** A pool whose clients answer the user_secret SQL from `db`. */
 function fakePool(db: FakeDb): pg.Pool {
   const connect = () => {
@@ -96,6 +103,7 @@ function fakePool(db: FakeDb): pg.Pool {
       if (!sql.includes('runtime.user_secret')) return Promise.resolve(NONE);
       if (sql.startsWith('INSERT')) return insertRow(db, p);
       if (sql.startsWith('UPDATE')) return updateRow(db, sql, p);
+      if (sql.startsWith('DELETE')) return deleteRow(db, p);
       const mine = db.rows.filter((r) => r.user_id === p[0]);
       return answer(sql.includes('FOR UPDATE') ? mine.filter((r) => r.id === p[1]) : mine);
     });
@@ -331,6 +339,41 @@ describe('DELETE /v1/secrets/:id', () => {
       expect((await call('DELETE', `/v1/secrets/${id}`)).status).toBe(HTTP_NOT_FOUND);
     }
     expect(db.rows[1]).toMatchObject({ status: 'set' });
+  });
+});
+
+describe('DELETE /v1/secrets/:id/record', () => {
+  it('deletes a revoked row without calling the gateway, then answers 404', async () => {
+    const revoked = seed(USER, { name: 'gone', status: 'revoked' });
+    const kept = seed(USER, { name: 'kept', host: 'k.example.com', status: 'set' });
+    const res = await call('DELETE', `/v1/secrets/${revoked.id}/record`);
+    expect(res.status).toBe(HTTP_NO_CONTENT);
+    expect(await res.text()).toBe('');
+    expect(db.rows).toEqual([kept]);
+    expect(deleteSecret).not.toHaveBeenCalled();
+    expect(putSecret).not.toHaveBeenCalled();
+    expect((await call('DELETE', `/v1/secrets/${revoked.id}/record`)).status).toBe(HTTP_NOT_FOUND);
+  });
+
+  it('answers 409 secret_not_revoked for a set or pending row and keeps it', async () => {
+    const set = seed(USER, { name: 's', host: 's.example.com', status: 'set' });
+    const pending = seed(USER, { name: 'p', host: 'p.example.com' });
+    for (const id of [set.id, pending.id]) {
+      const res = await call('DELETE', `/v1/secrets/${id}/record`);
+      expect(res.status).toBe(HTTP_CONFLICT);
+      expect(await res.json()).toMatchObject({ code: 'secret_not_revoked' });
+    }
+    expect(db.rows).toHaveLength(2);
+  });
+
+  it('answers 404 for another user, an unknown or a malformed id', async () => {
+    const theirs = seed(OTHER, { name: 't', host: 't.example.com', status: 'revoked' });
+    for (const id of [theirs.id, randomUUID(), 'nope']) {
+      const res = await call('DELETE', `/v1/secrets/${id}/record`);
+      expect(res.status).toBe(HTTP_NOT_FOUND);
+      expect(await res.json()).toMatchObject({ code: 'unknown_secret' });
+    }
+    expect(db.rows).toEqual([theirs]);
   });
 });
 

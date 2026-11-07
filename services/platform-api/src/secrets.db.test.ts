@@ -1,6 +1,6 @@
 /**
  * /v1/secrets over real Postgres RLS and grants: the routes run as platform_api_secrets, which
- * reads, inserts and updates one user's rows and cannot delete. A failed value store rolls the
+ * reads, inserts and updates one user's rows and deletes only revoked ones. A failed value store rolls the
  * created row back, and the value is in no column.
  *
  * Needs a migrated Postgres (`DATABASE_URL`, a `_test` database); skipped cleanly without it.
@@ -150,11 +150,24 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect(again.status).toBe(HTTP_CONFLICT);
   });
 
+  it('deletes a revoked row for good, so its name can be created again', async () => {
+    const made = (await (await call('POST', '/v1/secrets', CREATE)).json()) as { id: string };
+    const record = `/v1/secrets/${made.id}/record`;
+    expect((await call('DELETE', record)).status).toBe(HTTP_CONFLICT);
+    expect((await call('DELETE', `/v1/secrets/${made.id}`)).status).toBe(HTTP_NO_CONTENT);
+    expect((await call('DELETE', record)).status).toBe(HTTP_NO_CONTENT);
+    expect(await rowsOf(userA)).toEqual([]);
+    expect(deleteSecret).toHaveBeenCalledTimes(1);
+    expect((await call('DELETE', record)).status).toBe(HTTP_NOT_FOUND);
+    expect((await call('POST', '/v1/secrets', CREATE)).status).toBe(HTTP_CREATED);
+  });
+
   it("answers 404 for another user's id and leaves their row alone", async () => {
     const theirs = await seedPending(userB, 'theirs', 'theirs.example.com');
     const put = await call('PUT', `/v1/secrets/${theirs.id}/value`, { value: FAKE_VALUE });
     expect(put.status).toBe(HTTP_NOT_FOUND);
     expect((await call('DELETE', `/v1/secrets/${theirs.id}`)).status).toBe(HTTP_NOT_FOUND);
+    expect((await call('DELETE', `/v1/secrets/${theirs.id}/record`)).status).toBe(HTTP_NOT_FOUND);
     expect(putSecret).not.toHaveBeenCalled();
     expect(deleteSecret).not.toHaveBeenCalled();
     expect((await rowsOf(userB))[0]?.status).toBe('pending');
