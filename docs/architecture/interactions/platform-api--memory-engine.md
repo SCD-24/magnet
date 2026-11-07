@@ -2,7 +2,7 @@
 # Interaction: Platform API → Memory & Context Engine
 
 - **Participants:** `platform-api` → `memory-engine`
-- **Transport:** `gRPC (list / correct / delete memory)`
+- **Transport:** `gRPC (list / correct / delete memory; BrainAdmin: lessons, groups, modes, start over, stats, thresholds; platform-api peer only)`
 <!-- generated:end edge:platform-api→memory-engine -->
 
 ## Contract

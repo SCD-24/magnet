@@ -2,7 +2,7 @@
 # Interaction: OAuth Broker → Secrets Vault
 
 - **Participants:** `oauth-broker` → `secrets-vault`
-- **Transport:** `HTTPS (Vault KV v2, write/delete)`
+- **Transport:** `HTTPS (Vault KV v2: write and delete creds/conn.<id>; write, delete, list and read refresh records oauth/conn.<id> with check-and-set)`
 <!-- generated:end edge:oauth-broker→secrets-vault -->
 
 ## Contract

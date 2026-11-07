@@ -2,7 +2,7 @@
 # Interaction: Memory & Context Engine → Postgres
 
 - **Participants:** `memory-engine` → `operational-store`
-- **Transport:** `SQL (brain schema; shadow job) · event_log: SQL (read); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL`
+- **Transport:** `SQL (brain schema: lessons, evidence, served, thresholds, links; brain_writer) · event_log: SQL read (tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed, task.feedback; memory_engine_reader); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL`
 <!-- generated:end edge:memory-engine→operational-store -->
 
 ## Contract

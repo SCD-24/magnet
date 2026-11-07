@@ -16,10 +16,11 @@ Projected from `schema` widgets on the architecture canvas.
 | `tool_id` | TEXT | Primary Key (composite) | - |
 | `version` | INT | Primary Key (composite) | Immutable |
 | `user_id` | ULID | - | null = catalogue; RLS otherwise |
-| `schema` | JSONB | NOT NULL | Pinned; MCP schema change needs re-approval |
+| `schema` | JSONB | NOT NULL | Pinned; MCP schema change pauses the tool until the user approves it |
 | `risk_classes` | JSONB | NOT NULL | Per action; platform may raise, never lower |
 | `lint_status` | TEXT | NOT NULL | Injection lint of descriptions |
-| `redteam_status` | TEXT | NOT NULL | Set by Evals & Analytics |
+| `redteam_status` | TEXT | NOT NULL | not_required (no red-team gate runs) |
+| `status` | TEXT | NOT NULL | approved \| pending_approval \| revoked \| paused |
 
 ### mcp_server
 
@@ -31,6 +32,14 @@ Projected from `schema` widgets on the architecture canvas.
 | `auth_method` | TEXT | - | - |
 | `pinned_tools` | JSONB | - | - |
 | `status` | TEXT | - | - |
+| `prefix` | TEXT | - | Tool-name prefix for this server |
+| `credential_handle` | TEXT | - | - |
+| `name` | TEXT | - | - |
+| `listed_id` | TEXT | - | Set for a listed connector (shipped data) |
+| `listed_revision` | TEXT | - | Revision of the shipped data last pinned |
+| `last_refreshed_at` | TIMESTAMPTZ | - | - |
+| `schema_hash` | TEXT | - | Hash of the tool set the user reviewed |
+| `approval_status` | TEXT | - | - |
 
 ### policy_rule
 
@@ -77,7 +86,7 @@ Projected from `schema` widgets on the architecture canvas.
 | `id` | ULID | Primary Key | - |
 | `agent_id` | ULID | - | Per-agent audit stream |
 | `task_id` | ULID | - | - |
-| `type` | TEXT | NOT NULL | plan, model I/O, tool call, policy decision, approval, inter-agent message |
+| `type` | TEXT | NOT NULL | plan, model I/O, tool call, tool outcome, policy decision, approval, task feedback, inter-agent message |
 | `payload` | JSONB | - | - |
 | `occurred_at` | TIMESTAMPTZ | NOT NULL | Append-only; no updates or deletes |
 | `user_id` | ULID | NOT NULL | Tenant; RLS |
@@ -219,8 +228,14 @@ Projected from `schema` widgets on the architecture canvas.
 | `user_id` | ULID | NOT NULL | Tenant; RLS |
 | `provider` | TEXT | NOT NULL | - |
 | `scopes` | TEXT[] | NOT NULL | Narrowest the user picked |
-| `vault_ref` | TEXT | NOT NULL | Refresh token lives in Vault only |
-| `status` | ENUM(active, revoked) | NOT NULL | Revocation removes its tools from the registry |
+| `vault_ref` | TEXT | NOT NULL | Refresh token lives in Vault only; empty for flows that keep it under oauth/conn.<id> |
+| `status` | ENUM(active, revoked, needs_reconnect) | NOT NULL | needs_reconnect when the provider refuses the refresh token; revoked is final |
+| `name` | TEXT | - | - |
+| `auth_kind` | TEXT | - | Pasted key or OAuth |
+| `host` | TEXT | - | - |
+| `mcp_server_id` | TEXT | - | - |
+| `write_enabled` | BOOLEAN | - | The user signed in with write scopes |
+| `created_at` | TIMESTAMPTZ | - | - |
 
 ### tool
 

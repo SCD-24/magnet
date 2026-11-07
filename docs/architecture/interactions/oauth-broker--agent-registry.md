@@ -2,7 +2,7 @@
 # Interaction: OAuth Broker → Agent & Tool Registry
 
 - **Participants:** `oauth-broker` → `agent-registry`
-- **Transport:** `gRPC (revocation removes tools)`
+- **Transport:** `gRPC mTLS (ToolAdmin.SetConnectionStatus: revoked, needs_reconnect; SetConnectionWriteEnabled after a write sign-in)`
 <!-- generated:end edge:oauth-broker→agent-registry -->
 
 ## Contract

@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Postgres
 
 - **Participants:** `policy-engine` → `operational-store`
-- **Transport:** `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)`
+- **Transport:** `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)`
 <!-- generated:end edge:policy-engine→operational-store -->
 
 ## Contract

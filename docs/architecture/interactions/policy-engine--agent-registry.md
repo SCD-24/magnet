@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Agent & Tool Registry
 
 - **Participants:** `policy-engine` → `agent-registry`
-- **Transport:** `gRPC (grants & principals; tool risk classes)`
+- **Transport:** `gRPC (grants & principals; tool risk classes; a paused or reconnect-needed tool is refused and the guard blocks it: tool_paused, connection_needs_reconnect)`
 <!-- generated:end edge:policy-engine→agent-registry -->
 
 ## Contract

@@ -5,7 +5,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent. It also shows the shared task board, approval cards with the exact action, per-agent memory (view, edit, delete), the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view. An account Settings modal (tabs: Account, Appearance, Notifications, About) holds model providers, channel linking and linked identities, theme information and per-agent notification preferences; each settings row has a stable id and /settings#<id> deep-links to it."
+              "text": "The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent. It also shows the shared task board, approval cards with the exact action, per-agent memory (view, edit, delete), the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view. An account Settings modal (tabs: Account, Appearance, Notifications, About) holds model providers, channel linking and linked identities, theme information and per-agent notification preferences; each settings row has a stable id and /settings#<id> deep-links to it. Settings can delete the record of a revoked secret, and the window is wider. Account-menu pages: Lessons (/brain: lessons grouped by tool or program; pin, edit, delete, pause a group; per-agent brain modes; thresholds with locks; stats), Connections (listed apps with OAuth sign-in and a write switch, pasted-key connections, custom MCP connectors with a review step, a list of changed tools to approve, reconnect notices; /oauth/callback finishes a sign-in), Skills (history and rollback, reach badge, per-agent opt-outs and a per-agent switch for proposing skills, off by default) and Review (skill proposals the agent filed, with a diff to accept, edit, reject or widen; the pending count shows in the account menu). Replies on finished tasks carry a thumbs up and down, and a note when a lesson was served."
             },
             "h": 180,
             "id": "widget-1791968689689-0",
@@ -306,10 +306,10 @@
         "widgets": [
           {
             "data": {
-              "text": "A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny → ask → allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. Exceptions: a user allow rule that resolves to allow skips the judge (taint still applies), and a READ action on the internal computer destination is allowed without the judge after the user rules; and on an approved retry (the action already carries a user approval), a judge ask or unavailable result becomes allow and taint is not applied, because the user has already decided that action. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation or handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data (skipped for approved retries), and treats each agent as its own principal, authenticated by its SPIFFE identity."
+              "text": "A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny → ask → allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. Exceptions: a user allow rule that resolves to allow skips the judge (taint still applies), and a READ action on the internal computer destination is allowed without the judge after the user rules; and on an approved retry (the action already carries a user approval), a judge ask or unavailable result becomes allow and taint is not applied, because the user has already decided that action. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation or handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data (skipped for approved retries), and treats each agent as its own principal, authenticated by its SPIFFE identity. A tool the registry reports as paused (a changed MCP tool awaiting approval) or whose connection needs reconnecting is blocked with that reason (tool_paused, connection_needs_reconnect). Filing a skill proposal (skills@1 propose) is allowed only in an attended task started by the user: not from a routine, not after a hop, not from a delegated task. It appends a tool.outcome event (call shape as argument names only, status, error class, duration) for each dispatched or blocked tool call, best effort."
             },
             "h": 180,
-            "id": "widget-1791968689690-0",
+            "id": "widget-1791969981143-0-pe",
             "title": "Intent & Scope Description",
             "type": "text",
             "w": 350,
@@ -368,6 +368,18 @@
             "w": 350,
             "x": 150,
             "y": 150
+          },
+          {
+            "data": {
+              "text": "A changed MCP tool is blocked as tool_paused until the user approves it. Knowledge from the brain never changes a verdict."
+            },
+            "h": 200,
+            "id": "widget-note-paused-tools",
+            "title": "Paused tools",
+            "type": "note",
+            "w": 350,
+            "x": 180,
+            "y": 180
           }
         ]
       },
@@ -380,7 +392,7 @@
         "widgets": [
           {
             "data": {
-              "text": "A trusted TypeScript service (its own deployment unit, reached over gRPC). It builds the context for each model call from the user profile, plus the top-k agent-private and team memories for the goal within a token budget. It consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API. Every record carries user_id, scope, agent_id, source, trust, kind and confidence. Records from untrusted sources never become standing rules without user confirmation. All queries are tenant-scoped."
+              "text": "A trusted TypeScript service (its own deployment unit, reached over gRPC). It builds the context for each model call from the user profile, plus the top-k agent-private and team memories for the goal within a token budget. It consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API. Every record carries user_id, scope, agent_id, source, trust, kind and confidence. Records from untrusted sources never become standing rules without user confirmation. All queries are tenant-scoped. It also hosts the brain, an optional offline learner. A job reads each user's recorded tool.outcome, approval, task and feedback events and keeps per-user lessons in the brain schema, keyed by call shape (tool > program > subcommand > shape). Each agent runs the brain off, shadow (records what it would have served) or on, with a user default. Per-user thresholds (with floors and ceilings, tuned weekly, lockable) decide when a lesson moves up or is served; lessons for one fix under sibling keys roll up into one, and a fix seen in three or more programs is offered as an analogy after an error. BrainAdmin (Platform API only) lists, pins, edits, deletes and pauses lessons, sets modes, locks thresholds and returns stats. BrainLookup (Agent Worker only) serves at most two short lessons after a tool error, or one strong lesson in place of a call, as a tagged record the agent may ignore, and appends a brain.lesson_served event. It gives knowledge, never permission: lessons hold call shapes (names), not values; a lesson learned from tainted input goes only to a tainted task; no lesson can approve, grant or change a rule. The job is off unless BRAIN_JOB_INTERVAL_MS is set above 0 (it is 0 in the shipped deployments)."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -492,7 +504,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Untrusted TypeScript (it runs as Temporal activity workers, its own deployment unit). It executes each user-defined agent's steps under its pinned definition and its own SPIFFE identity. It loads context through the Memory & Context Engine, calls models through the Model Gateway, and proposes every action and inter-agent primitive (delegate, message, request_review, handoff, broadcast, agent_request) to the Policy Guard over the versioned gRPC contract. It has no direct path to tools, the internet, secrets, other agents or approvals. Agents may spawn ephemeral workers for parallel sub-steps; workers inherit a subset of the parent's grants and die with the task. Messages from other agents are semi-trusted input and never grant permissions. It writes conversation turns to Interaction History and step events to the Event Log."
+              "text": "Untrusted TypeScript (it runs as Temporal activity workers, its own deployment unit). It executes each user-defined agent's steps under its pinned definition and its own SPIFFE identity. It loads context through the Memory & Context Engine, calls models through the Model Gateway, and proposes every action and inter-agent primitive (delegate, message, request_review, handoff, broadcast, agent_request) to the Policy Guard over the versioned gRPC contract. It has no direct path to tools, the internet, secrets, other agents or approvals. Agents may spawn ephemeral workers for parallel sub-steps; workers inherit a subset of the parent's grants and die with the task. Messages from other agents are semi-trusted input and never grant permissions. It writes conversation turns to Interaction History and step events to the Event Log. When a Memory & Context Engine address is configured it asks BrainLookup, with a 300 ms deadline and failing open, for lessons after a failed tool call and for a strong lesson before a call; a before-call lesson stands in for the first call of that shape in the task (nothing is proposed or run) and the text arrives as an untrusted record. It also appends a tool.outcome event for the tools it runs itself. The skills tool can read a skill or, in an attended task only, file a proposal for a new or changed skill that waits for the user's review; the worker never saves a skill."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -608,7 +620,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The single PostgreSQL instance holding all relational state. It is split into schemas, each owned by one component's role, and other components get read-only roles only where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security.\n\nOperational State: the system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It is split into schemas: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). task.id is a ULID, and there is exactly one task table.\n\nEvent Log (event_log schema): the single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls, policy decisions, approvals, and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. Delivered via an outbox table plus LISTEN/NOTIFY.\n\nInteraction History: conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Large transcripts are offloaded to Files & Artifacts.\n\nIdentity & Memory: canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences. Only the Memory & Context Engine writes memory.\n\nSemantic Index: a derived pgvector index over canonical memory records and history for retrieval; rebuildable from the canonical stores."
+              "text": "The single PostgreSQL instance holding all relational state. It is split into schemas, each owned by one component's role, and other components get read-only roles only where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security.\n\nOperational State: the system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It is split into schemas: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Agent & Tool Registry; the OAuth Broker changes a connection only through the registry), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, user_secret metadata, user_skills, skill_version and skill_proposal; Agent Runtime, Agent Instances and Platform API through narrow roles; the worker files a skill proposal only through a function that caps pending proposals at 3 per agent), scheduling (trigger, Agent Runtime & Scheduler), brain (setting, job_state, base_rate, lesson, lesson_evidence, served, paused_group, threshold, threshold_change, lesson_link; Memory & Context Engine, written as brain_writer, which can also append brain.lesson_served events and cannot read the event log; the job reads its input as memory_engine_reader, limited to tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed and task.feedback), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). task.id is a ULID, and there is exactly one task table.\n\nEvent Log (event_log schema): the single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls and their outcomes (tool.outcome), policy decisions, approvals, task feedback (task.feedback), served-lesson markers (brain.lesson_served), and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. Delivered via an outbox table plus LISTEN/NOTIFY.\n\nInteraction History: conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Large transcripts are offloaded to Files & Artifacts.\n\nIdentity & Memory: canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences. Only the Memory & Context Engine writes memory. Brain lessons are not memory records; they live in their own schema.\n\nSemantic Index: a derived pgvector index over canonical memory records and history for retrieval; rebuildable from the canonical stores."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -824,6 +836,54 @@
                 {
                   "flags": "-",
                   "name": "status",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "prefix",
+                  "notes": "Tool-name prefix for this server",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "credential_handle",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "name",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "listed_id",
+                  "notes": "Set for a listed connector (shipped data)",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "listed_revision",
+                  "notes": "Revision of the shipped data last pinned",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "last_refreshed_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "schema_hash",
+                  "notes": "Hash of the tool set the user reviewed",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "approval_status",
                   "notes": "-",
                   "type": "TEXT"
                 }
@@ -1551,14 +1611,50 @@
                 {
                   "flags": "NOT NULL",
                   "name": "vault_ref",
-                  "notes": "Refresh token lives in Vault only",
+                  "notes": "Refresh token lives in Vault only; empty for flows that keep it under oauth/conn.<id>",
                   "type": "TEXT"
                 },
                 {
                   "flags": "NOT NULL",
                   "name": "status",
-                  "notes": "Revocation removes its tools from the registry",
-                  "type": "ENUM(active, revoked)"
+                  "notes": "needs_reconnect when the provider refuses the refresh token; revoked is final",
+                  "type": "ENUM(active, revoked, needs_reconnect)"
+                },
+                {
+                  "flags": "-",
+                  "name": "name",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "auth_kind",
+                  "notes": "Pasted key or OAuth",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "host",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "mcp_server_id",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "write_enabled",
+                  "notes": "The user signed in with write scopes",
+                  "type": "BOOLEAN"
+                },
+                {
+                  "flags": "-",
+                  "name": "created_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
@@ -1594,7 +1690,7 @@
                 {
                   "flags": "NOT NULL",
                   "name": "schema",
-                  "notes": "Pinned; MCP schema change needs re-approval",
+                  "notes": "Pinned; MCP schema change pauses the tool until the user approves it",
                   "type": "JSONB"
                 },
                 {
@@ -1612,7 +1708,13 @@
                 {
                   "flags": "NOT NULL",
                   "name": "redteam_status",
-                  "notes": "Set by Evals & Analytics",
+                  "notes": "not_required (no red-team gate runs)",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "status",
+                  "notes": "approved | pending_approval | revoked | paused",
                   "type": "TEXT"
                 }
               ]
@@ -1661,7 +1763,7 @@
                 {
                   "flags": "NOT NULL",
                   "name": "type",
-                  "notes": "plan, model I/O, tool call, policy decision, approval, inter-agent message",
+                  "notes": "plan, model I/O, tool call, tool outcome, policy decision, approval, task feedback, inter-agent message",
                   "type": "TEXT"
                 },
                 {
@@ -1843,7 +1945,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Holds all credentials (model provider keys, OAuth refresh tokens, API keys for user MCP servers and HTTP tools, browser login credentials) under per-user encryption keys. Secrets are referenced by handle (e.g. cred:amazon) and only injected at the Egress Proxy or Connector Runner after the action is decided; payments use tokenised methods, never raw card numbers."
+              "text": "Holds all credentials (model provider keys, OAuth refresh tokens, API keys for user MCP servers and HTTP tools, browser login credentials) under per-user encryption keys. Secrets are referenced by handle (e.g. cred:amazon) and only injected at the Egress Proxy after the action is decided; the Connector Runner holds no secrets. A connection's credential is conn.<id>, written only by the OAuth Broker. Payments use tokenised methods, never raw card numbers."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -1922,7 +2024,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed only after recorded tasks are replayed against it (evals); rollback re-pins the previous version. Also registers catalogue tools, user HTTP/code/prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend); lints descriptions for injection, introspects and pins MCP tool schemas (via Policy Guard), and requires re-approval on schema change. The injection red-team suite runs on every tool and MCP registration change; tool lists are served lazily per task (tool search). Canvas-level merge: in code this is still two deployments (services/agent-registry owning the registry schema, services/tool-mcp-registry owning the tools schema) sharing the registry/v1 proto package."
+              "text": "Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed with its eval status recorded as not_required; no eval gate blocks a deploy, and rollback re-pins the previous version. Also registers catalogue tools, user HTTP and prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend), and lints descriptions for injection. A custom MCP server is previewed through the Policy Guard and registered by the hash of what the user reviewed; a listed connector (shipped data such as GitHub) pins its reviewed tool set without introspection and is re-pinned when that data changes. A refresh sweep (hourly by default) re-introspects custom servers: a removed tool is revoked at once, a tool whose input schema changed is paused (the guard blocks it) while the others stay live, and the change waits for the user to approve it by hash. It also owns the connection records (tools.oauth_connection: status active, needs_reconnect or revoked; write_enabled), is the only writer of them, and refuses tools whose connection needs reconnecting. Tool lists are served lazily per task (tool search). Canvas-level merge: in code this is still two deployments (services/agent-registry owning the registry schema, services/tool-mcp-registry owning the tools schema) sharing the registry/v1 proto package."
             },
             "h": 180,
             "id": "widget-1791969981143-0",
@@ -1937,7 +2039,7 @@
               "techs": [
                 "Node.js",
                 "JSON Schema",
-                "SPIFFE/SPIRE",
+                "SPIFFE",
                 "Postgres",
                 "OpenAPI",
                 "MCP"
@@ -2039,7 +2141,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Runs OAuth consent flows at the narrowest scope the user picks, stores refresh tokens in the vault, mints short-lived access tokens per call, and revokes instantly on disconnect (removing the service's tools from the registry)."
+              "text": "Holds the credentials behind a user's connections to outside apps and is the only writer of connection credentials (Vault creds/conn.<id>, refresh records under oauth/conn.<id>); Platform API is its only caller. It stores pasted API keys; runs OAuth authorization-code + PKCE sign-in for listed connectors at read scopes, adding write scopes only when the user asks for write; renews access tokens before expiry with Vault check-and-set so a revoke or new sign-in wins; sets a connection to needs_reconnect when the provider refuses the refresh token; and on disconnect deletes the stored credential and marks the connection revoked in the registry. The Egress Proxy, never the broker or an agent, injects the credential into a call."
             },
             "h": 180,
             "id": "widget-1791969981143-0",
@@ -2077,7 +2179,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Authenticated read/write API for the web and mobile apps (deployment unit: own TypeScript service). It serves the task board, memory (via the Memory & Context Engine, the only memory writer), agent CRUD and deploys (via Agent Registry), tool, MCP and policy-rule registration (via Tool & MCP Registry and Policy Guard), approval decisions (forwarded to Policy Guard, which alone writes approvals; high-risk decisions need step-up auth), presigned artifact URLs, and the VM take-over stream proxy. Every query is scoped to the caller's user_id."
+              "text": "Authenticated read/write API for the web and mobile apps (deployment unit: own TypeScript service). It serves the task board, memory (via the Memory & Context Engine, the only memory writer), agent CRUD and deploys (via Agent Registry), tool, MCP and policy-rule registration (via the Agent & Tool Registry and Policy Guard), approval decisions (forwarded to Policy Guard, which alone writes approvals; high-risk decisions need step-up auth), presigned artifact URLs, and the VM take-over stream proxy. It also serves the user's connections to outside apps (pasted-key connections, listed connectors with OAuth sign-in and a write switch, custom MCP connectors with preview and review by hash, per-tool change review, per-agent connection grants), the brain pages (lessons, groups, modes, thresholds, stats; proxied to the Memory & Context Engine), a thumbs up or down on a finished task (task.feedback), skills (version history and rollback, reach, proposals the user accepts, rejects or widens) and secrets, including deleting a revoked secret's record to free its name. Every query is scoped to the caller's user_id."
             },
             "h": 180,
             "id": "widget-1791971426084-0",
@@ -2712,11 +2814,6 @@
     },
     {
       "from": "platform-api",
-      "protocol": "gRPC (list / correct / delete memory)",
-      "to": "memory-engine"
-    },
-    {
-      "from": "platform-api",
       "protocol": "gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)",
       "to": "computer-runtime"
     },
@@ -2754,11 +2851,6 @@
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
-    },
-    {
-      "from": "policy-engine",
-      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)",
-      "to": "operational-store"
     },
     {
       "from": "agent-worker",
@@ -2805,28 +2897,8 @@
       "to": "artifact-store"
     },
     {
-      "from": "platform-api",
-      "protocol": "gRPC mTLS (PutApiKey, DeleteCredential)",
-      "to": "oauth-broker"
-    },
-    {
-      "from": "oauth-broker",
-      "protocol": "HTTPS (Vault KV v2, write/delete)",
-      "to": "secrets-vault"
-    },
-    {
-      "from": "platform-api",
-      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id) · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)",
-      "to": "operational-store"
-    },
-    {
       "from": "event-ingestion",
       "protocol": "event_log: SQL append",
-      "to": "operational-store"
-    },
-    {
-      "from": "computer-runtime",
-      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
       "to": "operational-store"
     },
     {
@@ -2835,34 +2907,14 @@
       "to": "connected-apps"
     },
     {
-      "from": "policy-engine",
-      "protocol": "gRPC (grants & principals; tool risk classes)",
-      "to": "agent-registry"
-    },
-    {
-      "from": "platform-api",
-      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions; tool & MCP registration)",
-      "to": "agent-registry"
-    },
-    {
       "from": "agent-orchestrator",
       "protocol": "gRPC (load pinned definition; crons & event filters; notification routes & prefs; tool lists per task)",
-      "to": "agent-registry"
-    },
-    {
-      "from": "oauth-broker",
-      "protocol": "gRPC (revocation removes tools)",
       "to": "agent-registry"
     },
     {
       "from": "agent-registry",
       "protocol": "SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)",
       "to": "operational-store"
-    },
-    {
-      "from": "agent-registry",
-      "protocol": "gRPC (IntrospectMcpServer; MCP tools/list via Guard)",
-      "to": "policy-engine"
     },
     {
       "from": "agent-orchestrator",
@@ -2880,19 +2932,69 @@
       "to": "operational-store"
     },
     {
-      "from": "memory-engine",
-      "protocol": "SQL (brain schema; shadow job) · event_log: SQL (read); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL",
-      "to": "operational-store"
-    },
-    {
       "from": "agent-worker",
       "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error and strong lessons before a call; knowledge only, never permission)",
       "to": "memory-engine"
     },
     {
-      "from": "agent-worker",
-      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL",
+      "from": "platform-api",
+      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id); runtime.user_secret metadata via platform_api_secrets (select, insert, update; delete revoked rows only); runtime.user_skills, runtime.skill_version and runtime.skill_proposal via platform_api_skills · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events, room.pause_resumed and task.feedback only; role-restricted)",
       "to": "operational-store"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (list / correct / delete memory; BrainAdmin: lessons, groups, modes, start over, stats, thresholds; platform-api peer only)",
+      "to": "memory-engine"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC mTLS (ConnectionCredentials: PutApiKey, DeleteCredential; OAuthFlow: StartAuthorization, CompleteAuthorization, Revoke)",
+      "to": "oauth-broker"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions; tool & MCP registration; connections and connectors: ToolAdmin connections, write switch, custom preview and register, listed connect, refresh, change review, disconnect)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "gRPC mTLS (ToolAdmin.SetConnectionStatus: revoked, needs_reconnect; SetConnectionWriteEnabled after a write sign-in)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "HTTPS (Vault KV v2: write and delete creds/conn.<id>; write, delete, list and read refresh records oauth/conn.<id> with check-and-set)",
+      "to": "secrets-vault"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "gRPC (grants & principals; tool risk classes; a paused or reconnect-needed tool is refused and the guard blocks it: tool_paused, connection_needs_reconnect)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL",
+      "to": "operational-store"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
+      "to": "operational-store"
+    },
+    {
+      "from": "memory-engine",
+      "protocol": "SQL (brain schema: lessons, evidence, served, thresholds, links; brain_writer) · event_log: SQL read (tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed, task.feedback; memory_engine_reader); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-registry",
+      "protocol": "gRPC (IntrospectMcpServer; MCP tools/list via Guard; the periodic refresh re-introspects custom servers)",
+      "to": "policy-engine"
     }
   ],
   "definitions": [

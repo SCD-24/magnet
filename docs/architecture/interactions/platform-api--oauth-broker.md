@@ -2,7 +2,7 @@
 # Interaction: Platform API → OAuth Broker
 
 - **Participants:** `platform-api` → `oauth-broker`
-- **Transport:** `gRPC mTLS (PutApiKey, DeleteCredential)`
+- **Transport:** `gRPC mTLS (ConnectionCredentials: PutApiKey, DeleteCredential; OAuthFlow: StartAuthorization, CompleteAuthorization, Revoke)`
 <!-- generated:end edge:platform-api→oauth-broker -->
 
 ## Contract

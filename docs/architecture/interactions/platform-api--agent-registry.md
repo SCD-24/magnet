@@ -2,7 +2,7 @@
 # Interaction: Platform API → Agent & Tool Registry
 
 - **Participants:** `platform-api` → `agent-registry`
-- **Transport:** `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions; tool & MCP registration)`
+- **Transport:** `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions; tool & MCP registration; connections and connectors: ToolAdmin connections, write switch, custom preview and register, listed connect, refresh, change review, disconnect)`
 <!-- generated:end edge:platform-api→agent-registry -->
 
 ## Contract
