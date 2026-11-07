@@ -1,7 +1,8 @@
 /** Base rates per call kind over a recent window. Pure arithmetic; no I/O. */
 import { ladder, levelOf } from './keys.js';
 import type { CallShape, KeyLevel } from './keys.js';
-import { BASE_RATE_WINDOW_DAYS, MIN_OBSERVATIONS, MS_PER_DAY } from './thresholds.js';
+import { BASE_RATE_WINDOW_DAYS, DEFAULT_THRESHOLDS, MS_PER_DAY } from './thresholds.js';
+import type { Thresholds } from './thresholds.js';
 
 /** One recorded tool call result, as the brain reads it from a tool.outcome event. */
 export interface OutcomeRecord {
@@ -78,16 +79,18 @@ function toRate(key: string, acc: Acc, windowStart: Date): BaseRate {
  * ladder. Kinds with fewer than 3 observations are left out (cold start).
  * @param outcomes - recorded outcomes, any order.
  * @param now - the reference time; outcomes after it are ignored.
+ * @param t - the user's thresholds (default: the starting values).
  * @returns base rates keyed by call-kind key.
  */
 export function baseRates(
   outcomes: readonly OutcomeRecord[],
   now: Date,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): ReadonlyMap<string, BaseRate> {
   const windowStart = new Date(now.getTime() - BASE_RATE_WINDOW_DAYS * MS_PER_DAY);
   const out = new Map<string, BaseRate>();
   for (const [key, acc] of accumulate(outcomes, windowStart, now)) {
-    if (acc.observations >= MIN_OBSERVATIONS) out.set(key, toRate(key, acc, windowStart));
+    if (acc.observations >= t.baseRateMinObservations) out.set(key, toRate(key, acc, windowStart));
   }
   return out;
 }

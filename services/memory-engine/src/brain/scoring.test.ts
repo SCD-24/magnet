@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TaskOutcome } from './candidates.js';
 import { keyAt } from './keys.js';
 import type { CallShape } from './keys.js';
-import { isFollowed, scoreServes } from './scoring.js';
+import { analogyExclusions, isFollowed, scoreServes, splitBacks } from './scoring.js';
 import type { ScoredLesson, ServedToScore } from './scoring.js';
 
 const TOOL = 'shell';
@@ -126,5 +126,50 @@ describe('isFollowed', () => {
     const dead = { ...lesson, kind: 'dead_end' as const, fix: {} };
     expect(isFollowed(dead, FAIL)).toBe(false);
     expect(isFollowed(dead, WITH_C)).toBe(true);
+  });
+});
+
+describe('analogyExclusions', () => {
+  // The member lesson is git's; the analogy was served after hg failed with the same error class.
+  const HG: CallShape = { ...FAIL, program: 'hg' };
+  const hgFailure = call(20, HG, 'error', 0);
+  const exclude = (next: TaskOutcome, row = served()) =>
+    analogyExclusions([row], [lesson], [hgFailure, next]);
+
+  it('followed and failed excludes the current program from the link', () => {
+    expect(exclude(call(21, { ...HG, names: ['c', 'url'] }, 'error', 2))).toEqual([
+      { lessonId: lesson.id, program: 'hg' },
+    ]);
+  });
+
+  it('worked, not followed, withheld or no later call of that program excludes nothing', () => {
+    expect(exclude(call(21, { ...HG, names: ['c', 'url'] }, 'ok', 2))).toEqual([]);
+    expect(exclude(call(21, { ...HG, names: ['url', 'z'] }, 'error', 2))).toEqual([]);
+    expect(exclude(call(21, { ...HG, names: ['c', 'url'] }, 'error', 2), served(true))).toEqual([]);
+    expect(exclude(call(21, WITH_C, 'error', 2))).toEqual([]);
+  });
+});
+
+describe('splitBacks', () => {
+  const parent: ScoredLesson = { ...lesson, shapeKey: keyAt(FAIL, 'subcommand')!, rollup: true };
+  const split = (next: TaskOutcome, l = parent) =>
+    splitBacks([{ ...served(), lessonId: l.id }], [l], [failure, next]);
+
+  it('a roll-up followed and failed is split back out of the failing call key', () => {
+    expect(split(call(11, WITH_C, 'error', 2))).toEqual([
+      { lessonId: parent.id, key: keyAt(FAIL, 'shape') },
+    ]);
+  });
+
+  it('splits nothing when it worked, was not followed, or is not a roll-up', () => {
+    expect(split(call(11, WITH_C, 'ok', 2))).toEqual([]);
+    expect(split(call(11, WITH_Z, 'error', 2))).toEqual([]);
+    expect(split(call(11, WITH_C, 'error', 2), { ...parent, rollup: false })).toEqual([]);
+  });
+
+  it('a roll-up dead end is followed only by a call outside its key', () => {
+    const dead = { ...parent, kind: 'dead_end' as const, fix: {} };
+    expect(isFollowed(dead, WITH_C)).toBe(false);
+    expect(isFollowed(dead, { ...FAIL, subcommand: 'fetch' })).toBe(true);
   });
 });

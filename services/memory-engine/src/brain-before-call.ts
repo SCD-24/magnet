@@ -22,13 +22,15 @@ import {
 import type { LessonRow } from './brain-lookup.js';
 import { keyAt } from './brain/keys.js';
 import type { CallShape } from './brain/keys.js';
+import { loadThresholds } from './brain/thresholds-load.js';
 
 /** At most this many lessons in place of one call. */
 const BEFORE_CALL_LESSONS = 1;
 const BEFORE_CLOSE = ' This call was not run. Call it again to run it as proposed.</brain_record>';
 
-// Strong unless pinned; not deleted, not archived; not in a paused tool or program group.
-const STRONG_WHERE = `l.deleted_at IS NULL AND l.state <> 'archived'
+// Strong unless pinned; not deleted, not archived; not in a paused tool or program group; never
+// a roll-up (those are served after an error only).
+const STRONG_WHERE = `l.deleted_at IS NULL AND l.state <> 'archived' AND NOT l.rollup
     AND (l.pinned OR l.state = 'strong')
     AND NOT EXISTS (SELECT 1 FROM brain.paused_group p WHERE p.paused
       AND (p.kind, p.name) IN (('tool', l.tool), ('program', l.program)))`;
@@ -90,7 +92,8 @@ async function serveBefore(c: pg.PoolClient, req: BeforeCallReq, shape: CallShap
   const key = keyAt(shape, 'shape')!;
   const rows = (await c.query<LessonRow>(BEFORE_SQL, [key, req.taskId])).rows;
   const trust = { taskId: req.taskId, taskTaint: [], askLifted: false };
-  const picks = pick(rows.map(toLesson), [key], trust).slice(0, BEFORE_CALL_LESSONS);
+  const t = await loadThresholds(c, req.userId);
+  const picks = pick(rows.map(toLesson), [key], trust, t).slice(0, BEFORE_CALL_LESSONS);
   await record(c, req, picks, 'before_call');
   const served = picks.filter((p) => !p.withheld).map((p) => p.lesson);
   return { blockText: blockText(served, BEFORE_CLOSE), servedIds: served.map((l) => l.id) };

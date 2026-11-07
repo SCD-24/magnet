@@ -13,12 +13,15 @@ import { readServedOn } from './signals-read.js';
 import { applySignals, checkSignals, toSignal } from './signals.js';
 import type { Action, SignalRow } from './signals.js';
 import { BASE_RATE_WINDOW_DAYS, MS_PER_DAY } from './thresholds.js';
+import type { Thresholds } from './thresholds.js';
 
-/** Who a job run is for, when, and where its row ids come from. */
+/** Who a job run is for, when, where its row ids come from, and the user's thresholds. */
 export interface UserRun {
   readonly userId: string;
   readonly now: Date;
   readonly nextId: () => string;
+  /** The user's thresholds, loaded in the run's transaction; the starting values when absent. */
+  readonly thresholds?: Thresholds | undefined;
 }
 
 /** One user's lessons as stored, with their versions and paused groups. */
@@ -101,9 +104,10 @@ export async function writeLesson(c: pg.PoolClient, run: UserRun, stored: Stored
 }
 
 // Rows of mode on not yet scored; shadow rows were never shown to the agent, so they stay unscored.
+// Analogy rows name a lesson of other programs: connect() (connections-run.ts) reads them itself.
 const UNSCORED_SQL = `SELECT id, task_id AS "taskId", lesson_id AS "lessonId",
   served_at AS "servedAt", withheld FROM brain.served
-  WHERE mode = 'on' AND followed IS NULL AND served_at > $1`;
+  WHERE mode = 'on' AND NOT analogy AND followed IS NULL AND served_at > $1`;
 const SCORE_SQL = `UPDATE brain.served v SET followed = s.followed, worked = s.worked
   FROM unnest($1::text[], $2::boolean[], $3::boolean[]) AS s(id, followed, worked)
   WHERE v.id = s.id`;
@@ -136,7 +140,7 @@ export async function scoreServed(
     scored.map((s) => s.followed),
     scored.map((s) => s.worked),
   ]);
-  return applyScores(lessons, scoring, paused, run.nextId);
+  return applyScores(lessons, scoring, paused, run.nextId, run.thresholds);
 }
 
 /** What the signal step reads: the signal rows, the tool calls learned from, and the cursor. */
@@ -172,5 +176,6 @@ export async function correctBySignals(
     tasks,
     floor: lookbackFloor(cursor),
   };
-  return applySignals(lessons, { ...input, served: await readServedOn(c, run) }, paused);
+  const served = await readServedOn(c, run);
+  return applySignals(lessons, { ...input, served }, paused, run.thresholds);
 }

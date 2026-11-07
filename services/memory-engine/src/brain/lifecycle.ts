@@ -2,14 +2,8 @@
 import { identityOf } from './candidates.js';
 import type { Candidate, LessonFix, LessonKind } from './candidates.js';
 import type { Scoring } from './scoring.js';
-import {
-  ACTIVATION_TASKS_FLOOR,
-  ARCHIVE_AFTER_DAYS,
-  DEMOTION_FAILURES,
-  MS_PER_DAY,
-  STRONG_DAYS_FLOOR,
-  STRONG_RUNS_FLOOR,
-} from './thresholds.js';
+import { DEFAULT_THRESHOLDS, MS_PER_DAY } from './thresholds.js';
+import type { Thresholds } from './thresholds.js';
 
 /** Stored state of a lesson; the brain.lesson state CHECK values. Pinned and deleted are flags. */
 export type LessonState = 'candidate' | 'active' | 'strong' | 'archived';
@@ -70,12 +64,15 @@ function latest(a: Date | undefined, b: Date): Date {
 }
 
 /** State earned by the confirming runs: active at enough tasks, strong at enough runs and days. */
-function promoted(evidence: readonly LessonEvidence[]): LessonState {
+function promoted(
+  evidence: readonly LessonEvidence[],
+  t: Thresholds = DEFAULT_THRESHOLDS,
+): LessonState {
   const runs = evidence.filter(confirming);
   const tasks = new Set(runs.map((e) => e.taskId)).size;
   const days = new Set(runs.map((e) => Math.floor(e.occurredAt.getTime() / MS_PER_DAY))).size;
-  if (tasks < ACTIVATION_TASKS_FLOOR) return 'candidate';
-  return runs.length >= STRONG_RUNS_FLOOR && days >= STRONG_DAYS_FLOOR ? 'strong' : 'active';
+  if (tasks < t.activationTasks) return 'candidate';
+  return runs.length >= t.strongRuns && days >= t.strongDays ? 'strong' : 'active';
 }
 
 function demoted(state: LessonState): LessonState {
@@ -107,9 +104,11 @@ function stateAfter(
   e: LessonEvidence,
   failedInRow: number,
   all: readonly LessonEvidence[],
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): Pick<Lesson, 'state' | 'failedInRow'> {
-  if (confirming(e)) return { state: promoted(all), failedInRow };
-  if (lesson.pinned || failedInRow < DEMOTION_FAILURES) return { state: lesson.state, failedInRow };
+  if (confirming(e)) return { state: promoted(all, t), failedInRow };
+  if (lesson.pinned || failedInRow < t.demotionFailures)
+    return { state: lesson.state, failedInRow };
   return { state: demoted(lesson.state), failedInRow: 0 };
 }
 
@@ -120,9 +119,14 @@ function stateAfter(
  * and evidence the lesson already holds (same event), change nothing, so re-runs are safe.
  * @param lesson - the lesson as stored.
  * @param evidence - the new evidence.
+ * @param t - the user's thresholds (default: the starting values).
  * @returns the updated lesson, or the same object when nothing changed.
  */
-export function applyEvidence(lesson: Lesson, evidence: NewEvidence): Lesson {
+export function applyEvidence(
+  lesson: Lesson,
+  evidence: NewEvidence,
+  t: Thresholds = DEFAULT_THRESHOLDS,
+): Lesson {
   if (lesson.deletedAt !== undefined) return lesson;
   if (lesson.evidence.some((e) => e.eventId === evidence.eventId)) return lesson;
   const { clean, ...row } = evidence;
@@ -130,7 +134,7 @@ export function applyEvidence(lesson: Lesson, evidence: NewEvidence): Lesson {
   const counted = tally(lesson, row);
   const tasksSeen = new Set(all.filter(confirming).map((e) => e.taskId)).size;
   const cleanEvidence = lesson.cleanEvidence || clean;
-  const state = stateAfter(lesson, row, counted.failedInRow, all);
+  const state = stateAfter(lesson, row, counted.failedInRow, all, t);
   return { ...lesson, ...counted, ...state, tasksSeen, cleanEvidence, evidence: all };
 }
 
@@ -154,16 +158,21 @@ export function applyCorrection(lesson: Lesson, evidence: LessonEvidence): Lesso
  * A new lesson from its first candidate, in the candidate state with that one observation.
  * @param id - the new lesson's ULID, minted by the caller.
  * @param candidate - the candidate it starts from.
+ * @param t - the user's thresholds (default: the starting values).
  * @returns the lesson.
  */
-export function lessonFromCandidate(id: string, candidate: Candidate): Lesson {
+export function lessonFromCandidate(
+  id: string,
+  candidate: Candidate,
+  t: Thresholds = DEFAULT_THRESHOLDS,
+): Lesson {
   const { evidence, ...identity } = candidate;
   const empty: Lesson = {
     ...{ id, ...identity, state: 'candidate', pinned: false, cleanEvidence: false },
     ...{ tasksSeen: 0, worked: 0, failed: 0, failedInRow: 0, evidence: [] },
     ...{ firstSeen: evidence.occurredAt, lastSeen: evidence.occurredAt },
   };
-  return applyEvidence(empty, { ...evidence, outcome: 'observed' });
+  return applyEvidence(empty, { ...evidence, outcome: 'observed' }, t);
 }
 
 /**
@@ -173,19 +182,22 @@ export function lessonFromCandidate(id: string, candidate: Candidate): Lesson {
  * @param lessons - the user's stored lessons, tombstones included.
  * @param candidates - candidates from extractCandidates().
  * @param nextId - mints a ULID for each new lesson.
+ * @param t - the user's thresholds (default: the starting values).
  * @returns every lesson, updated or new.
  */
 export function absorbCandidates(
   lessons: readonly Lesson[],
   candidates: readonly Candidate[],
   nextId: () => string,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): Lesson[] {
   const byIdentity = new Map(lessons.map((l) => [identityOf(l), l]));
   for (const c of candidates) {
     const key = identityOf(c);
     const known = byIdentity.get(key);
     const evidence: NewEvidence = { ...c.evidence, outcome: 'observed' };
-    byIdentity.set(key, known ? applyEvidence(known, evidence) : lessonFromCandidate(nextId(), c));
+    const next = known ? applyEvidence(known, evidence, t) : lessonFromCandidate(nextId(), c, t);
+    byIdentity.set(key, next);
   }
   return [...byIdentity.values()];
 }
@@ -199,6 +211,7 @@ export function absorbCandidates(
  * @param scoring - from scoreServes().
  * @param paused - the user's paused groups; their lessons and alternatives are left out.
  * @param nextId - mints a ULID for each new lesson.
+ * @param t - the user's thresholds (default: the starting values).
  * @returns every lesson, updated or new; untouched lessons are the same objects.
  */
 export function applyScores(
@@ -206,6 +219,7 @@ export function applyScores(
   scoring: Scoring,
   paused: PausedGroups,
   nextId: () => string,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): Lesson[] {
   const byId = new Map(lessons.map((l) => [l.id, l]));
   const followed = scoring.scored.filter((s) => s.followed);
@@ -217,11 +231,11 @@ export function applyScores(
     const { taskId, eventId, occurredAt } = s;
     byId.set(
       lesson.id,
-      applyEvidence(lesson, { taskId, eventId, occurredAt, outcome, clean: false }),
+      applyEvidence(lesson, { taskId, eventId, occurredAt, outcome, clean: false }, t),
     );
   }
   const open = scoring.alternatives.filter((c) => !isPaused(paused, c));
-  return absorbCandidates([...byId.values()], open, nextId);
+  return absorbCandidates([...byId.values()], open, nextId, t);
 }
 
 /** One brain.paused_group row: a tool or program group the user paused, or paused and resumed. */
@@ -278,11 +292,13 @@ export function isPaused(paused: PausedGroups, call: Pick<Lesson, 'tool' | 'prog
   return call.program !== undefined && paused.programs.has(call.program);
 }
 
-/** What nextLessons needs from the run: an id source, the reference time and the paused groups. */
+/** What nextLessons needs from the run: ids, the reference time, paused groups and thresholds. */
 export interface LearnRun {
   readonly nextId: () => string;
   readonly now: Date;
   readonly paused: PausedGroups;
+  /** The user's thresholds; the starting values when absent. */
+  readonly thresholds?: Thresholds | undefined;
 }
 
 /**
@@ -292,7 +308,7 @@ export interface LearnRun {
  * no candidate dated before its resume, so the paused period is never learned.
  * @param lessons - the user's stored lessons, tombstones included.
  * @param candidates - candidates from extractCandidates().
- * @param run - id source, reference time and paused groups.
+ * @param run - id source, reference time, paused groups and thresholds.
  * @returns every lesson, updated or new; a paused lesson is the stored object itself.
  */
 export function nextLessons(
@@ -301,8 +317,9 @@ export function nextLessons(
   run: LearnRun,
 ): Lesson[] {
   const open = candidates.filter((c) => !isPaused(run.paused, c) && !beforeResume(run.paused, c));
-  const merged = absorbCandidates(lessons, open, run.nextId);
-  return merged.map((l) => (isPaused(run.paused, l) ? l : decay(l, run.now)));
+  const t = run.thresholds ?? DEFAULT_THRESHOLDS;
+  const merged = absorbCandidates(lessons, open, run.nextId, t);
+  return merged.map((l) => (isPaused(run.paused, l) ? l : decay(l, run.now, t)));
 }
 
 /**
@@ -310,10 +327,11 @@ export function nextLessons(
  * is later. Pinned, tombstoned and already archived lessons are returned unchanged.
  * @param lesson - the lesson.
  * @param now - the reference time.
+ * @param t - the user's thresholds (default: the starting values).
  * @returns the lesson, archived when it went unused too long.
  */
-export function decay(lesson: Lesson, now: Date): Lesson {
+export function decay(lesson: Lesson, now: Date, t: Thresholds = DEFAULT_THRESHOLDS): Lesson {
   if (lesson.pinned || lesson.deletedAt !== undefined || lesson.state === 'archived') return lesson;
   const idleMs = now.getTime() - latest(lesson.lastUsed, lesson.lastSeen).getTime();
-  return idleMs >= ARCHIVE_AFTER_DAYS * MS_PER_DAY ? { ...lesson, state: 'archived' } : lesson;
+  return idleMs >= t.archiveAfterDays * MS_PER_DAY ? { ...lesson, state: 'archived' } : lesson;
 }

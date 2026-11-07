@@ -42,6 +42,19 @@ Lets a user review and steer the lessons the brain job learned (`platform.v1.Bra
 
 Each `Lesson` carries a `template` built in code by `src/brain-text.ts` from the lesson's kind, shape key, fix and call record (names only, never by a model), or the user's own text once edited. `paused` is true when the lesson's tool group or program group has a `brain.paused_group` row with `paused` true. Provenance: `task_count` is the distinct evidence tasks, `first_seen`/`last_seen` and `clean_evidence` come from the lesson row, and `taint_only` is true when the lesson has evidence but no clean evidence (evidence rows carry no taint flag).
 
+## Brain thresholds (`BrainAdmin`, platform-api only)
+
+The brain's tunable serving thresholds live in `brain.threshold` (one row per user and name, migration `0125`); each is held inside a band `[floor, ceiling]` defined in `src/brain/thresholds.ts` (`TUNABLE`). A name with no row has its default. The four RPCs are in `src/brain-thresholds-admin.ts` and use the `BrainAdmin` caller check and transaction (`platform-api` only; `SET LOCAL ROLE brain_writer`; ULID `user_id`).
+
+| RPC                    | Behaviour                                                                                                                                                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ListThresholds`       | One entry per `TUNABLE` name, in `TUNABLE` order: the stored `value`, `locked`, `reason` and `updated_at`, or the default (`locked` false, `reason` `default`, empty `updated_at`). `floor`, `ceiling` and `default_value` always come from `TUNABLE`.      |
+| `LockThreshold`        | Sets `locked = true` (the tuner no longer changes it). With `value`, it must be finite and inside `[floor, ceiling]`, else `InvalidArgument`, and is stored; without `value` the current value is frozen. Writes a `threshold_change` row of kind `locked`. |
+| `UnlockThreshold`      | Sets `locked = false`, keeping the value, and writes a `threshold_change` row of kind `unlocked`.                                                                                                                                                           |
+| `ListThresholdChanges` | The newest `limit` changes of `brain.threshold_change` (default 50 when `limit` is 0, at most 200), ordered `at DESC, id DESC`; kinds are `tuned` (written by the tuner), `locked` and `unlocked`.                                                          |
+
+An unknown name is `NotFound`. Lock and Unlock take the job's per-user advisory lock (`brain.job:<user_id>`, the one `StartOver` and the brain job take), so they wait for a running job for that user and never interleave with it. `locked` is the flag that marks a threshold as fixed by the user; the `tuned` change kind is reserved for automatic moves, which stay inside the band and never cross a floor.
+
 ## Brain job (shadow)
 
 An offline job in `src/brain/` (`job.ts`, `shadow.ts`, `loop.ts`) learns per-user lessons from recorded `tool.outcome` events (migration `0115_brain.sql`). It serves nothing to agents. When `DATABASE_URL` is set it starts after the gRPC server, runs one `BRAIN_JOB_INTERVAL_MS` after start and then one interval after each run ends (runs never overlap), and stops first on shutdown.

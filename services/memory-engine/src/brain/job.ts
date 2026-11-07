@@ -13,14 +13,19 @@ import { z } from 'zod';
 import { baseRates } from './base-rates.js';
 import type { BaseRate } from './base-rates.js';
 import { extractCandidates } from './candidates.js';
+import { connect } from './connections-run.js';
 import { correctBySignals, nullable, scoreServed, writeLesson } from './job-steps.js';
 import type { SignalSources, Stored, UserRun } from './job-steps.js';
 import { nextLessons, pausedGroups } from './lifecycle.js';
 import type { Lesson, LessonEvidence, PausedGroups, PausedRow } from './lifecycle.js';
 import { shadowServes } from './shadow.js';
+import type { MarkedLesson } from './rollup.js';
+import { rollUp } from './rollup-run.js';
 import { readSignalRows } from './signals-read.js';
 import type { PriorServe, ShadowOutcome, ShadowServe } from './shadow.js';
 import { BASE_RATE_WINDOW_DAYS, MS_PER_DAY } from './thresholds.js';
+import { loadThresholds } from './thresholds-load.js';
+import { tuneUser } from './tuner-run.js';
 
 /** Most users one run enumerates (brain.list_enabled_users takes a limit and no cursor). */
 export const MAX_USERS_PER_RUN = 10_000;
@@ -239,8 +244,8 @@ type Sources = SignalSources & { readonly actions: readonly ShadowOutcome[] };
 async function learn(c: pg.PoolClient, run: UserRun, sources: Sources) {
   const learned = sources.actions;
   const stored = await loadLessons(c);
-  const rates = baseRates(learned, run.now);
-  const candidates = extractCandidates(learned, rates);
+  const rates = baseRates(learned, run.now, run.thresholds);
+  const candidates = extractCandidates(learned, rates, run.thresholds);
   const learnt = nextLessons(stored.lessons, candidates, { ...run, paused: stored.paused });
   const scored = await scoreServed(c, run, learnt, stored.paused, learned);
   const lessons = await correctBySignals(c, run, scored, stored.paused, sources);
@@ -250,32 +255,34 @@ async function learn(c: pg.PoolClient, run: UserRun, sources: Sources) {
   return { lessons, rates: rates.size, written, paused: stored.paused };
 }
 
-/** Takes the per-user job lock (so replicas never interleave) and loads modes and cursor. */
+/** Takes the per-user job lock (so replicas never interleave); loads modes, thresholds, cursor. */
 async function begin(c: pg.PoolClient, run: UserRun) {
   await asRole(c, WRITER);
   const lockKey = `brain.job:${run.userId}`;
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [lockKey]);
   const modeOf = await loadModes(c);
-  return { modeOf, ...(await loadJobState(c)) };
+  const thresholds = await loadThresholds(c, run.userId);
+  return { modeOf, thresholds, ...(await loadJobState(c)) };
 }
 
 async function replayShadow(
   c: pg.PoolClient,
   run: UserRun,
-  { lessons, paused }: { lessons: Lesson[]; paused: PausedGroups },
+  { lessons, paused }: { lessons: MarkedLesson[]; paused: PausedGroups },
   replay: ShadowOutcome[],
 ) {
   const served = await loadServed(
     c,
     replay.map((o) => o.taskId),
   );
-  const serves = shadowServes(lessons, replay, served, paused);
+  const serves = shadowServes(lessons, replay, served, paused, run.thresholds);
   await writeServes(c, run, serves);
   return serves.length;
 }
 
-async function runUser(c: pg.PoolClient, run: UserRun): Promise<UserSummary> {
-  const { modeOf, cursor, learnFrom } = await begin(c, run);
+async function runUser(c: pg.PoolClient, base: UserRun, logger: Logger): Promise<UserSummary> {
+  const { modeOf, cursor, learnFrom, thresholds } = await begin(c, base);
+  const run: UserRun = { ...base, thresholds };
   await asRole(c, READER);
   const read = await readOutcomes(c, run, learnFrom);
   const rows = await readSignalRows(c, run, learnFrom);
@@ -283,7 +290,12 @@ async function runUser(c: pg.PoolClient, run: UserRun): Promise<UserSummary> {
   // While an agent is off nothing is learned from it (spec section 11).
   const learned = read.outcomes.filter((o) => modeOf(o.agentId) !== 'off');
   const { rates, written, ...after } = await learn(c, run, { rows, actions: learned, cursor });
-  const served = await replayShadow(c, run, after, replaySet(learned, modeOf, cursor));
+  // Roll-ups after the lessons are written; replay then sees the parents and their marks.
+  const marked = await rollUp(c, run, after, learned);
+  await connect(c, run, { ...after, lessons: marked }, learned);
+  const replay = replaySet(learned, modeOf, cursor);
+  const served = await replayShadow(c, run, { ...after, lessons: marked }, replay);
+  await tuneUser(c, run, { ...after, outcomes: learned }, logger);
   if (read.maxEventId !== undefined) await c.query(SAVE_CURSOR_SQL, [run.userId, read.maxEventId]);
   const capped = read.rows >= MAX_OUTCOMES_PER_USER;
   return { outcomes: read.rows, capped, baseRates: rates, lessons: written, served };
@@ -293,7 +305,7 @@ async function runUser(c: pg.PoolClient, run: UserRun): Promise<UserSummary> {
 async function runOne(pool: pg.Pool, run: UserRun, logger: Logger): Promise<boolean> {
   const { userId } = run;
   try {
-    const summary = await withUserContext(pool, userId, (c) => runUser(c, run));
+    const summary = await withUserContext(pool, userId, (c) => runUser(c, run, logger));
     logger.info({ event: 'brain.job.user_done', userId, ...summary }, 'brain job user done');
     return true;
   } catch (err) {

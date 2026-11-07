@@ -4,10 +4,12 @@ import type {
   BrainLessonList,
   BrainMode,
   BrainStats,
+  BrainThreshold,
+  BrainThresholdChange,
 } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { ApiError, type Agent } from '../api';
-import type { BrainApi } from './brainApi';
+import type { BrainClient } from './brainApi';
 
 /** Brain mode used when none is stored. */
 export const DEFAULT_MODE: BrainMode = 'off';
@@ -24,7 +26,14 @@ export interface BrainData {
   defaultMode: BrainMode;
   /** Mode of each agent that has one; an agent without one follows the default. */
   modes: Record<string, BrainMode>;
+  /** The tunable thresholds; absent when the api has none or they could not be read. */
+  thresholds?: BrainThreshold[];
+  /** Recent threshold changes; absent when they could not be read. */
+  thresholdChanges?: BrainThresholdChange[];
 }
+
+/** How many threshold changes the page lists. */
+export const THRESHOLD_CHANGE_LIMIT = 20;
 
 type Phase = 'loading' | 'ready' | 'error';
 type Expired = MutableRefObject<() => void>;
@@ -38,7 +47,7 @@ export const isUnauthorized = (error: unknown): boolean =>
   error instanceof ApiError && error.code === 'unauthorized';
 
 /** Reads each agent's mode; an agent whose read fails is left out and follows the default. */
-async function fetchModes(api: BrainApi, ids: string[]): Promise<Record<string, BrainMode>> {
+async function fetchModes(api: BrainClient, ids: string[]): Promise<Record<string, BrainMode>> {
   const entries = await Promise.all(
     ids.map(async (id) => {
       try {
@@ -51,8 +60,25 @@ async function fetchModes(api: BrainApi, ids: string[]): Promise<Record<string, 
   return Object.fromEntries(entries.filter((entry) => entry !== undefined));
 }
 
-async function loadData(api: BrainApi, ids: string[]): Promise<BrainData> {
-  const [tools, programs, stats, defaultMode, modes] = await Promise.all([
+/** Runs an optional read; a missing call or a failure leaves the part out instead of failing. */
+async function optionalRead<T>(read: (() => Promise<T>) | undefined): Promise<T | undefined> {
+  try {
+    return await read?.();
+  } catch {
+    return undefined;
+  }
+}
+
+async function loadThresholds(api: BrainClient): Promise<Partial<BrainData>> {
+  const [list, changes] = await Promise.all([
+    optionalRead(api.thresholds?.bind(api)),
+    optionalRead(api.thresholdChanges?.bind(api, THRESHOLD_CHANGE_LIMIT)),
+  ]);
+  return { thresholds: list?.thresholds, thresholdChanges: changes?.changes };
+}
+
+async function loadData(api: BrainClient, ids: string[]): Promise<BrainData> {
+  const [tools, programs, stats, defaultMode, modes, extra] = await Promise.all([
     api.listLessons({ groupBy: 'tool' }),
     api.listLessons({ groupBy: 'program' }),
     api.stats(),
@@ -61,11 +87,12 @@ async function loadData(api: BrainApi, ids: string[]): Promise<BrainData> {
       () => DEFAULT_MODE,
     ),
     fetchModes(api, ids),
+    loadThresholds(api),
   ]);
-  return { tools, programs, stats, defaultMode, modes };
+  return { tools, programs, stats, defaultMode, modes, ...extra };
 }
 
-function useLoader(api: BrainApi, agents: Agent[], expired: Expired) {
+function useLoader(api: BrainClient, agents: Agent[], expired: Expired) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [data, setData] = useState<BrainData | null>(null);
   const ids = agents.map((agent) => agent.id).join(' ');
@@ -91,7 +118,7 @@ function useLoader(api: BrainApi, agents: Agent[], expired: Expired) {
 }
 
 /** Loads the lessons, stats and modes; `run` performs a change and then reloads quietly. */
-export function useBrain(api: BrainApi, agents: Agent[], onUnauthorized: () => void) {
+export function useBrain(api: BrainClient, agents: Agent[], onUnauthorized: () => void) {
   const expired = useRef(onUnauthorized);
   expired.current = onUnauthorized;
   const { phase, data, load } = useLoader(api, agents, expired);
@@ -154,7 +181,7 @@ export type PageState = ReturnType<typeof usePageState>;
 
 /** What the page's parts share. */
 export interface Context {
-  api: BrainApi;
+  api: BrainClient;
   brain: Brain;
   page: PageState;
   onUnauthorized: () => void;

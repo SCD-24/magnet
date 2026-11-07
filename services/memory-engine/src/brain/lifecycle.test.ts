@@ -13,6 +13,7 @@ import {
 import type { EvidenceOutcome, Lesson, NewEvidence } from './lifecycle.js';
 import { keyAt } from './keys.js';
 import type { ScoredServe } from './scoring.js';
+import { DEFAULT_THRESHOLDS } from './thresholds.js';
 
 const TOOL = 'computer@1:exec';
 const DAY = 86_400_000;
@@ -44,7 +45,8 @@ function ev(n: number, outcome: EvidenceOutcome, dayOffset = 0, clean = false): 
   return { taskId: ulidOf(9_000 + n), eventId: ulidOf(n), outcome, occurredAt, clean };
 }
 
-const apply = (lesson: Lesson, items: NewEvidence[]): Lesson => items.reduce(applyEvidence, lesson);
+const apply = (lesson: Lesson, items: NewEvidence[]): Lesson =>
+  items.reduce((l, e) => applyEvidence(l, e), lesson);
 const ids = (): (() => string) => {
   let n = 100;
   return () => ulidOf((n += 1));
@@ -166,6 +168,15 @@ describe('applyEvidence', () => {
     expect(clean.cleanEvidence).toBe(true);
     expect(applyEvidence(clean, ev(4, 'observed')).cleanEvidence).toBe(true);
     expect(lessonFromCandidate(ulidOf(1), candidate(1, 0, true)).cleanEvidence).toBe(true);
+  });
+
+  it("follows the user's thresholds: 3 activation tasks keep 2 tasks a candidate", () => {
+    const t = { ...DEFAULT_THRESHOLDS, activationTasks: 3 };
+    expect(applyEvidence(start(), ev(2, 'observed')).state).toBe('active');
+    expect(applyEvidence(start(), ev(2, 'observed'), t).state).toBe('candidate');
+    expect(
+      applyEvidence(applyEvidence(start(), ev(2, 'observed'), t), ev(3, 'observed'), t).state,
+    ).toBe('active');
   });
 
   it('revives an archived lesson on new evidence', () => {

@@ -4,6 +4,7 @@ import { keyAt } from './keys.js';
 import type { CallShape } from './keys.js';
 import { absorbCandidates, pausedGroups } from './lifecycle.js';
 import type { Lesson } from './lifecycle.js';
+import type { MarkedLesson } from './rollup.js';
 import { MAX_LESSONS_PER_BLOCK, shadowServes } from './shadow.js';
 import type { ShadowOutcome } from './shadow.js';
 import { ARCHIVE_AFTER_DAYS, MS_PER_DAY } from './thresholds.js';
@@ -38,7 +39,7 @@ function learned(id: string, runs: readonly Run[], fix: LessonFix = { added: ['c
   return absorbCandidates([], candidates, () => id)[0]!;
 }
 
-function lesson(id: string, over: Partial<Lesson> = {}, runs = ACTIVE_RUNS): Lesson {
+function lesson(id: string, over: Partial<MarkedLesson> = {}, runs = ACTIVE_RUNS): MarkedLesson {
   return { ...learned(id, runs, { added: [id] }), ...over };
 }
 
@@ -178,5 +179,37 @@ describe('shadowServes', () => {
         'after_error:L1',
       ]);
     }
+  });
+});
+
+describe('shadowServes roll-ups', () => {
+  const PARENT_KEY = keyAt(CLONE, 'subcommand')!;
+  const parent = (id: string, over: Partial<MarkedLesson> = {}, runs = ACTIVE_RUNS) =>
+    lesson(id, { shapeKey: PARENT_KEY, rollup: true, excludedKeys: [], ...over }, runs);
+
+  it('serves a roll-up after an error when no child lesson exists', () => {
+    expect(ids(shadowServes([parent('P')], [outcome('T1', 'error')], [], NONE))).toEqual([
+      'after_error:P',
+    ]);
+  });
+
+  it('a child at the exact key comes before the roll-up, whatever the record', () => {
+    const lessons = [parent('P', { worked: 99 }), lesson('C')];
+    const serves = shadowServes(lessons, [outcome('T1', 'error')], [], NONE);
+    expect(ids(serves)).toEqual(['after_error:C', 'after_error:P']);
+  });
+
+  it('skips a roll-up split back out of the call key, and never serves one before a call', () => {
+    const split = parent('P', { excludedKeys: [CLONE_KEY] });
+    expect(shadowServes([split], [outcome('T1', 'error')], [], NONE)).toEqual([]);
+    const strong = parent('S', {}, STRONG_RUNS);
+    expect(ids(shadowServes([strong], [outcome('T2', 'ok')], [], NONE))).toEqual([]);
+  });
+
+  it('counts an earlier roll-up row toward the block, so a replay adds nothing', () => {
+    const lessons = [parent('P'), lesson('C1'), lesson('C2')];
+    const fail = outcome('T1', 'error');
+    const first = shadowServes([parent('P'), lesson('C1')], [fail], [], NONE);
+    expect(shadowServes(lessons, [fail], first, NONE)).toEqual([]);
   });
 });

@@ -1,9 +1,10 @@
 import { useContext, useEffect, type RefObject } from 'react';
 import type { Agent } from '../api';
-import type { BrainApi } from './brainApi';
+import type { BrainClient } from './brainApi';
 import { Dialogs } from './BrainDialogs';
 import { Groups } from './BrainGroups';
 import { Modes, StatsLine } from './BrainModes';
+import { Thresholds } from './BrainThresholds';
 import { useBrain, usePageState, type BrainData, type Context } from './brainState';
 import { FocusLessonContext } from './LessonCard';
 import { useBrainFocus } from './useBrainRoute';
@@ -18,7 +19,7 @@ export const LOAD_FAILED = 'Could not load the lessons.';
 
 /** Props of BrainPage. */
 export interface BrainPageProps {
-  api: BrainApi;
+  api: BrainClient;
   /** The user's active agents, each with its own brain mode. */
   agents: Agent[];
   onUnauthorized: () => void;
@@ -69,6 +70,7 @@ function Content({ ctx, agents }: { ctx: Context; agents: Agent[] }) {
       <MissingLesson data={data} />
       <StatsLine stats={data.stats} />
       <Modes data={data} agents={agents} ctx={ctx} />
+      <Thresholds data={data} ctx={ctx} />
       <Groups heading="Tools" kind="tool" list={data.tools} ctx={ctx} />
       <Groups heading="Programs" kind="program" list={data.programs} ctx={ctx} />
     </>

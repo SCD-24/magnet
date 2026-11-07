@@ -35,6 +35,15 @@ service BrainAdmin {
   rpc StartOver(StartOverRequest) returns (StartOverResponse);
   // Stats returns lesson counts by state, shadow activity and the own-recovery match rate.
   rpc Stats(StatsRequest) returns (StatsResponse);
+  // ListThresholds returns the user's brain thresholds, with their floors, ceilings and locks.
+  rpc ListThresholds(ListThresholdsRequest) returns (ListThresholdsResponse);
+  // LockThreshold locks one threshold at value, or at its current value when value is absent, so
+  // the brain stops tuning it.
+  rpc LockThreshold(LockThresholdRequest) returns (Threshold);
+  // UnlockThreshold unlocks one threshold so the brain tunes it again.
+  rpc UnlockThreshold(UnlockThresholdRequest) returns (Threshold);
+  // ListThresholdChanges returns the most recent changes to the user's thresholds, newest first.
+  rpc ListThresholdChanges(ListThresholdChangesRequest) returns (ListThresholdChangesResponse);
 }
 
 // BrainLookup is hosted by memory-engine for the agent runtime. It asks the brain which lessons to
@@ -328,4 +337,68 @@ message BeforeCallRequest {
 message BeforeCallResponse {
   string block_text = 1;
   repeated string served_ids = 2;
+}
+
+// Threshold is one brain threshold as the user sees it.
+message Threshold {
+  string name = 1;
+  double value = 2;
+  double floor = 3;
+  double ceiling = 4;
+  // locked is true when the brain no longer tunes the threshold.
+  bool locked = 5;
+  double default_value = 6;
+  // reason says why the threshold has its current value.
+  string reason = 7;
+  // updated_at is an RFC 3339 timestamp.
+  string updated_at = 8;
+}
+
+// ListThresholdsRequest selects the user's thresholds.
+message ListThresholdsRequest {
+  string user_id = 1;
+}
+
+// ListThresholdsResponse holds the user's thresholds.
+message ListThresholdsResponse {
+  repeated Threshold thresholds = 1;
+}
+
+// LockThresholdRequest locks one threshold.
+message LockThresholdRequest {
+  string user_id = 1;
+  string name = 2;
+  // value, when absent, locks the threshold at its current value.
+  optional double value = 3;
+}
+
+// UnlockThresholdRequest unlocks one threshold.
+message UnlockThresholdRequest {
+  string user_id = 1;
+  string name = 2;
+}
+
+// ThresholdChange is one change to a threshold.
+message ThresholdChange {
+  string id = 1;
+  string name = 2;
+  double old_value = 3;
+  double new_value = 4;
+  string reason = 5;
+  // kind says what made the change.
+  string kind = 6;
+  // at is an RFC 3339 timestamp.
+  string at = 7;
+}
+
+// ListThresholdChangesRequest selects the recent changes to the user's thresholds.
+message ListThresholdChangesRequest {
+  string user_id = 1;
+  // limit is the most changes to return.
+  uint32 limit = 2;
+}
+
+// ListThresholdChangesResponse holds the recent threshold changes.
+message ListThresholdChangesResponse {
+  repeated ThresholdChange changes = 1;
 }

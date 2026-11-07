@@ -17,9 +17,10 @@ const SIGNALS_SQL = `SELECT id, type, task_id, agent_id, occurred_at, payload FR
     AND ($4::timestamptz IS NULL OR occurred_at >= $4)
   ORDER BY occurred_at DESC, id DESC LIMIT $5`;
 // Withheld rows never reached the agent, and shadow rows were never shown, so neither is judged.
+// Analogy rows offered another program's lesson, so a bad task after one says nothing of it.
 const SERVED_ON_SQL = `SELECT task_id AS "taskId", lesson_id AS "lessonId",
   served_at AS "servedAt", followed FROM brain.served
-  WHERE mode = 'on' AND NOT withheld AND served_at > $1`;
+  WHERE mode = 'on' AND NOT withheld AND NOT analogy AND served_at > $1`;
 
 const windowStart = (run: UserRun): Date =>
   new Date(run.now.getTime() - BASE_RATE_WINDOW_DAYS * MS_PER_DAY);

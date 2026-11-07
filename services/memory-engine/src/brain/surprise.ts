@@ -1,7 +1,8 @@
 /** Surprise rule: a failure of a call kind that usually succeeds. Pure; no I/O. */
 import type { BaseRate, OutcomeRecord } from './base-rates.js';
 import { ladder } from './keys.js';
-import { SURPRISE_SUCCESS_RATE } from './thresholds.js';
+import { DEFAULT_THRESHOLDS } from './thresholds.js';
+import type { Thresholds } from './thresholds.js';
 
 /**
  * Whether an outcome is a surprise. Looks up the most detailed call kind with a base rate
@@ -10,16 +11,18 @@ import { SURPRISE_SUCCESS_RATE } from './thresholds.js';
  * rate at any level (cold start) nothing is.
  * @param outcome - the outcome to judge.
  * @param history - base rates from before the outcome, from baseRates().
+ * @param t - the user's thresholds (default: the starting values).
  * @returns true when the outcome is a surprise.
  */
 export function isSurprise(
   outcome: OutcomeRecord,
   history: ReadonlyMap<string, BaseRate>,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): boolean {
   if (outcome.status === 'ok') return false;
   for (const key of ladder(outcome.callShape)) {
     const rate = history.get(key);
-    if (rate !== undefined) return rate.successes / rate.observations >= SURPRISE_SUCCESS_RATE;
+    if (rate !== undefined) return rate.successes / rate.observations >= t.surpriseSuccessRate;
   }
   return false;
 }

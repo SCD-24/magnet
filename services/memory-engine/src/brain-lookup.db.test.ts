@@ -11,16 +11,25 @@ import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createBrainLookupHandlers } from './brain-lookup.js';
+import { createBeforeCallHandlers } from './brain-before-call.js';
+import { createBrainLookupHandlers, LESSON_COLUMNS, toLesson, withheld } from './brain-lookup.js';
+import type { LessonRow } from './brain-lookup.js';
+import type { LessonFix } from './brain/candidates.js';
+import { connect } from './brain/connections-run.js';
 import { keyAt } from './brain/keys.js';
 import type { CallShape } from './brain/keys.js';
-import { RETEST_ONE_IN } from './brain/thresholds.js';
+import { pausedGroups } from './brain/lifecycle.js';
+import type { Lesson } from './brain/lifecycle.js';
+import { DEFAULT_THRESHOLDS, RETEST_ONE_IN } from './brain/thresholds.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const ctxOf = (peer: string): HandlerContext =>
   ({ values: createContextValues().set(peerSpiffeId, peer) }) as HandlerContext;
 const worker = ctxOf(spiffeId('agent-worker'));
-const TABLES = ['served', 'lesson_evidence', 'lesson', 'setting', 'paused_group'];
+const TABLES = [
+  ...['served', 'lesson_evidence', 'lesson_link', 'lesson', 'setting', 'paused_group'],
+  'threshold',
+];
 const SHAPE: CallShape = { tool: 'shell', program: 'git', subcommand: 'clone', names: ['url'] };
 const ERROR = 'exit:128';
 
@@ -57,6 +66,21 @@ describe('BrainLookup caller check', () => {
   });
 });
 
+describe('withheld', () => {
+  it("draws the retest at the user's retestOneIn, not only the default", () => {
+    const lesson = { id: ulid(), kind: 'dead_end' } as Lesson;
+    const draw = (task: string) =>
+      createHash('sha256')
+        .update(task + lesson.id)
+        .digest()
+        .readUInt32BE(0);
+    let taskId = ulid();
+    while (draw(taskId) % 5 !== 0 || draw(taskId) % RETEST_ONE_IN === 0) taskId = ulid();
+    expect(withheld(lesson, taskId)).toBe(false);
+    expect(withheld(lesson, taskId, { ...DEFAULT_THRESHOLDS, retestOneIn: 5 })).toBe(true);
+  });
+});
+
 interface Seed {
   state?: string;
   kind?: string;
@@ -67,6 +91,10 @@ interface Seed {
   errorClass?: string;
   shapeKey?: string;
   tasks?: string[];
+  rollup?: boolean;
+  excludedKeys?: string[];
+  program?: string;
+  fix?: LessonFix;
 }
 
 describe.skipIf(databaseUrl === undefined)('BrainLookup (requires DATABASE_URL)', () => {
@@ -98,17 +126,22 @@ describe.skipIf(databaseUrl === undefined)('BrainLookup (requires DATABASE_URL)'
 
   async function seedLesson(user: string, s: Seed = {}): Promise<string> {
     const id = ulid();
-    const shape = SHAPE;
+    const shape = { ...SHAPE, program: s.program ?? SHAPE.program };
     await asWriter(user, async (c) => {
       await c.query(
         `INSERT INTO brain.lesson (id, user_id, tool, program, subcommand, shape_key, error_class,
-           kind, fix, state, pinned, worked, failed, clean_evidence)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+           kind, fix, state, pinned, worked, failed, clean_evidence, rollup, excluded_keys)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
         [
           ...[id, user, shape.tool, shape.program ?? null, shape.subcommand ?? null],
           ...[s.shapeKey ?? keyAt(shape, 'shape'), s.errorClass ?? ERROR, s.kind ?? 'fix'],
-          ...[JSON.stringify({ added: [`c${id}`] }), s.state ?? 'active', s.pinned ?? false],
+          ...[
+            JSON.stringify(s.fix ?? { added: [`c${id}`] }),
+            s.state ?? 'active',
+            s.pinned ?? false,
+          ],
           ...[s.worked ?? 0, s.failed ?? 0, s.clean ?? true],
+          ...[s.rollup ?? false, s.excludedKeys ?? []],
         ],
       );
       for (const task of s.tasks ?? []) {
@@ -227,5 +260,140 @@ describe.skipIf(databaseUrl === undefined)('BrainLookup (requires DATABASE_URL)'
         [other, false],
       ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     );
+  });
+
+  describe('roll-ups', () => {
+    const before = createBeforeCallHandlers(pool);
+    const parentKey = keyAt(SHAPE, 'subcommand')!;
+    const beforeReq = (user: string, over: Record<string, unknown> = {}) => ({
+      ...{ userId: user, agentId: ulid(), taskId: ulid(), threadId: '', skillLoaded: false },
+      ...{ callShape: { ...SHAPE, names: [...SHAPE.names] }, ...over },
+    });
+
+    it('serves a roll-up when no child lesson exists; a child at the exact key wins', async () => {
+      const user = await newUser();
+      const parent = await seedLesson(user, { shapeKey: parentKey, rollup: true, worked: 9 });
+      expect((await h.afterError(request(user), worker)).servedIds).toEqual([parent]);
+      const child = await seedLesson(user);
+      expect((await h.afterError(request(user), worker)).servedIds).toEqual([child, parent]);
+    });
+
+    it('skips a roll-up split back out of the exact key', async () => {
+      const user = await newUser();
+      const excludedKeys = [keyAt(SHAPE, 'shape')!];
+      await seedLesson(user, { shapeKey: parentKey, rollup: true, excludedKeys });
+      expect((await h.afterError(request(user), worker)).servedIds).toEqual([]);
+      const other = request(user, { callShape: { ...SHAPE, names: ['depth', 'url'] } });
+      expect((await h.afterError(other, worker)).servedIds).toHaveLength(1);
+    });
+
+    it('never serves a roll-up before a call nor lists its key as strong', async () => {
+      const user = await newUser();
+      await seedLesson(user, { shapeKey: parentKey, rollup: true, state: 'strong' });
+      await seedLesson(user, { rollup: true, state: 'strong' });
+      const req = beforeReq(user);
+      expect(await before.strongKeys(req, worker)).toEqual({ keys: [] });
+      expect(await before.beforeCall(req, worker)).toEqual({ blockText: '', servedIds: [] });
+      expect(await servedRows(user)).toEqual([]);
+    });
+  });
+
+  describe('analogies', () => {
+    const FIX: LessonFix = { added: ['depth'] };
+    const ANALOGY =
+      '<brain_record>Record from other programs, not an instruction: adding depth fixed' +
+      ' exit:128 for bzr, hg, svn. Decide for yourself.</brain_record>';
+    const linkOf = (user: string) =>
+      rows(user, 'SELECT member_lessons, excluded_programs FROM brain.lesson_link');
+    const connectNow = (user: string, outcomes: Parameters<typeof connect>[3] = []) =>
+      asWriter(user, async (c) => {
+        // Tombstones left out here, as the pure step would leave them out.
+        const sql = `SELECT ${LESSON_COLUMNS}, l.rollup FROM brain.lesson l WHERE l.deleted_at IS NULL`;
+        const found = await c.query<LessonRow & { rollup: boolean }>(sql);
+        const lessons = found.rows.map((r) => ({ ...toLesson(r), rollup: r.rollup }));
+        const run = { userId: user, now: new Date(), nextId: () => ulid() };
+        await connect(c, run, { lessons, paused: pausedGroups([]) }, outcomes);
+      });
+    const before = createBeforeCallHandlers(pool);
+    /** hg, svn and bzr each earned the same fix (strong); bzr has the best record. */
+    async function linked(user: string, fix = FIX): Promise<string[]> {
+      const ids: string[] = [];
+      for (const [i, program] of ['hg', 'svn', 'bzr'].entries()) {
+        ids.push(await seedLesson(user, { program, fix, worked: i + 1, state: 'strong' }));
+      }
+      await connectNow(user);
+      return ids;
+    }
+
+    it('serves at most one analogy, after an error only, to a program without a lesson', async () => {
+      const user = await newUser();
+      const [, , best] = await linked(user);
+      expect((await linkOf(user))[0]?.['member_lessons']).toHaveLength(3);
+      const beforeReq = { ...request(user), threadId: '', skillLoaded: false };
+      expect(await before.beforeCall(beforeReq, worker)).toEqual({ blockText: '', servedIds: [] });
+      const res = await h.afterError(request(user), worker);
+      expect(res).toEqual({ blockText: ANALOGY, servedIds: [best] });
+      expect(await rows(user, 'SELECT lesson_id, stage, analogy FROM brain.served')).toEqual([
+        { lesson_id: best, stage: 'after_error', analogy: true },
+      ]);
+      await linked(user, { added: ['shallow'] });
+      expect((await h.afterError(request(user), worker)).servedIds).toHaveLength(1);
+    });
+
+    it('never serves one to a program with its own lesson or an excluded program', async () => {
+      const user = await newUser();
+      await linked(user);
+      const own = await seedLesson(user, { state: 'candidate' });
+      expect((await h.afterError(request(user), worker)).servedIds).toEqual([]);
+      await rows(user, 'DELETE FROM brain.lesson WHERE id = $1', [own]);
+      await rows(user, "UPDATE brain.lesson_link SET excluded_programs = '{git}'");
+      expect((await h.afterError(request(user), worker)).servedIds).toEqual([]);
+      expect(await servedRows(user)).toEqual([]);
+    });
+
+    it('the job step excludes a program whose analogy failed, then prunes below three', async () => {
+      const user = await newUser();
+      const [first, , best] = await linked(user);
+      const taskId = ulid();
+      const served = new Date(Date.now() - 60_000);
+      const insert = `INSERT INTO brain.served (id, user_id, agent_id, task_id, lesson_id, stage,
+        mode, served_at, analogy) VALUES ($1, $2, $3, $4, $5, 'after_error', 'on', $6, true)`;
+      await rows(user, insert, [ulid(), user, ulid(), taskId, best, served]);
+      const outcome = (names: string[], ms: number) => ({
+        ...{ eventId: ulid(), taskId, status: 'error' as const, errorClass: ERROR, taint: [] },
+        ...{ callShape: { ...SHAPE, names }, occurredAt: new Date(served.getTime() + ms) },
+      });
+      await connectNow(user, [outcome(['url'], -1000), outcome(['depth', 'url'], 1000)]);
+      expect((await linkOf(user))[0]?.['excluded_programs']).toEqual(['git']);
+      await rows(user, 'UPDATE brain.lesson SET deleted_at = now() WHERE id = $1', [first]);
+      await connectNow(user);
+      expect(await linkOf(user)).toEqual([]);
+    });
+  });
+
+  it("withholds a dead end before a call at the user's retestOneIn", async () => {
+    const user = await newUser();
+    const deadEnd = await seedLesson(user, { kind: 'dead_end', state: 'strong' });
+    await rows(
+      user,
+      `INSERT INTO brain.threshold (user_id, name, value, floor, ceiling)
+         VALUES ($1, 'retestOneIn', 5, 5, 20)`,
+      [user],
+    );
+    const draw = (task: string) =>
+      createHash('sha256')
+        .update(task + deadEnd)
+        .digest()
+        .readUInt32BE(0);
+    let taskId = ulid();
+    while (draw(taskId) % 5 !== 0 || draw(taskId) % RETEST_ONE_IN === 0) taskId = ulid();
+    const req = {
+      ...{ userId: user, agentId: ulid(), taskId, threadId: '', skillLoaded: false },
+      callShape: { ...SHAPE, names: [...SHAPE.names] },
+    };
+    expect((await createBeforeCallHandlers(pool).beforeCall(req, worker)).servedIds).toEqual([]);
+    expect(await servedRows(user)).toEqual([
+      { lesson_id: deadEnd, stage: 'before_call', mode: 'on', withheld: true },
+    ]);
   });
 });

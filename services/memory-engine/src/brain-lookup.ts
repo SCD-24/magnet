@@ -12,12 +12,16 @@ import { requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import type { LessonFix, LessonKind } from './brain/candidates.js';
+import { analogyText, linkKey } from './brain/connections.js';
+import type { AnalogyInput } from './brain/connections.js';
 import { keyAt, parents } from './brain/keys.js';
 import type { CallShape } from './brain/keys.js';
 import type { Lesson, LessonState } from './brain/lifecycle.js';
 import { MAX_LESSONS_PER_BLOCK, rank } from './brain/shadow.js';
 import type { ServeStage } from './brain/shadow.js';
-import { RETEST_ONE_IN } from './brain/thresholds.js';
+import { DEFAULT_THRESHOLDS } from './brain/thresholds.js';
+import type { Thresholds } from './brain/thresholds.js';
+import { loadThresholds } from './brain/thresholds-load.js';
 import { lessonText } from './brain-text.js';
 import { ULID_PATTERN } from './context.js';
 
@@ -25,6 +29,8 @@ import { ULID_PATTERN } from './context.js';
 export const BRAIN_LOOKUP_CALLERS = [spiffeId('agent-worker')] as const;
 /** Most characters of the whole block shown to the agent, tags included. */
 export const MAX_BLOCK_CHARS = 600;
+/** Most characters of an analogy block served beside a lesson block (half the whole block). */
+const MAX_ANALOGY_BESIDE_LESSONS = 300;
 /** Bytes of the sha256 digest read as the retest draw (an unsigned 32-bit integer). */
 const RETEST_DRAW_BYTES = 4;
 /** Most characters of a brain.lesson_served title (brainLessonServedPayloadSchema). */
@@ -38,7 +44,8 @@ const ELLIPSIS = '…';
 const MODE_SQL = `SELECT mode FROM brain.setting WHERE agent_id = $1 OR agent_id IS NULL
   ORDER BY agent_id NULLS LAST LIMIT 1`;
 // Not deleted, not archived; active or strong unless pinned; same error class; not already
-// served; not in a paused tool or program group; not learned from the current task.
+// served; not in a paused tool or program group; not learned from the current task; not a
+// roll-up split back out of the call's exact shape key.
 /** The brain.lesson columns a LessonRow reads, from the alias l. */
 export const LESSON_COLUMNS = `l.id, l.tool, l.program, l.subcommand, l.shape_key, l.error_class,
     l.kind, l.fix, l.state, l.pinned, l.tasks_seen, l.worked, l.failed, l.failed_in_row,
@@ -51,9 +58,27 @@ const LOOKUP_SQL = `SELECT ${LESSON_COLUMNS}
     AND NOT EXISTS (SELECT 1 FROM brain.paused_group p WHERE p.paused
       AND (p.kind, p.name) IN (('tool', l.tool), ('program', l.program)))
     AND NOT EXISTS (SELECT 1 FROM brain.lesson_evidence e
-      WHERE e.lesson_id = l.id AND e.task_id = $4)`;
+      WHERE e.lesson_id = l.id AND e.task_id = $4)
+    AND NOT (l.rollup AND $5::text = ANY(l.excluded_keys))`;
+// An analogy: the best member lesson of a link of the error class, for a call whose program is not
+// excluded from the link and has no lesson of its own under that error class; the member lesson
+// passes the same filters as LOOKUP_SQL. programs lists the link's live member programs.
+const ANALOGY_SQL = `SELECT ${LESSON_COLUMNS}, k.fix AS link_fix,
+    (SELECT array_agg(DISTINCT m.program ORDER BY m.program) FROM brain.lesson m
+      WHERE m.id::text = ANY(k.member_lessons) AND m.deleted_at IS NULL) AS programs
+  FROM brain.lesson_link k JOIN brain.lesson l ON l.id::text = ANY(k.member_lessons)
+  WHERE k.error_class = $1 AND NOT ($2::text = ANY(k.excluded_programs))
+    AND l.tool = $3 AND l.error_class = $1 AND l.deleted_at IS NULL AND NOT l.rollup
+    AND l.state <> 'archived' AND (l.pinned OR l.state IN ('active', 'strong'))
+    AND NOT (l.id::text = ANY($4::text[]))
+    AND NOT EXISTS (SELECT 1 FROM brain.paused_group p WHERE p.paused
+      AND (p.kind, p.name) IN (('tool', l.tool), ('program', l.program)))
+    AND NOT EXISTS (SELECT 1 FROM brain.lesson_evidence e
+      WHERE e.lesson_id = l.id AND e.task_id = $5)
+    AND NOT EXISTS (SELECT 1 FROM brain.lesson o
+      WHERE o.program = $2 AND o.error_class = $1 AND o.deleted_at IS NULL)`;
 const SERVED_SQL = `INSERT INTO brain.served (id, user_id, agent_id, task_id, lesson_id, stage,
-    mode, withheld) VALUES ($1, $2, $3, $4, $5, $6, 'on', $7)`;
+    mode, withheld, analogy) VALUES ($1, $2, $3, $4, $5, $6, 'on', $7, $8)`;
 // No RETURNING: brain_writer may insert brain.lesson_served events but not read event_log.event.
 const EVENT_SQL = `INSERT INTO event_log.event (id, user_id, agent_id, task_id, type, payload,
     occurred_at, source, trust)
@@ -102,6 +127,14 @@ export type ServeTarget = Pick<AfterErrorReq, 'userId' | 'agentId' | 'taskId' | 
 export interface Chosen {
   readonly lesson: Lesson;
   readonly withheld: boolean;
+  /** Served as an analogy from other programs (after an error only); a member lesson of a link. */
+  readonly analogy?: boolean | undefined;
+}
+
+/** A link's best member lesson to serve as an analogy, with what its block says. */
+interface Analogy {
+  readonly chosen: Chosen;
+  readonly text: AnalogyInput;
 }
 
 const EMPTY = { blockText: '', servedIds: [] as string[] };
@@ -150,13 +183,13 @@ export function servable(l: Lesson, req: ServeContext): boolean {
   return l.pinned || l.cleanEvidence || req.taskTaint.length > 0;
 }
 
-/** Dead ends are withheld 1 in RETEST_ONE_IN, drawn from the task and lesson so it is stable. */
-export function withheld(l: Lesson, taskId: string): boolean {
+/** Dead ends are withheld 1 in the user's retestOneIn, drawn from the task and lesson (stable). */
+export function withheld(l: Lesson, taskId: string, t: Thresholds = DEFAULT_THRESHOLDS): boolean {
   if (l.kind !== 'dead_end') return false;
   const digest = createHash('sha256')
     .update(taskId + l.id)
     .digest();
-  return digest.subarray(0, RETEST_DRAW_BYTES).readUInt32BE(0) % RETEST_ONE_IN === 0;
+  return digest.subarray(0, RETEST_DRAW_BYTES).readUInt32BE(0) % t.retestOneIn === 0;
 }
 
 /** The best lessons: the exact key before its parents, then by record; withheld ones keep a slot. */
@@ -164,13 +197,14 @@ export function pick(
   lessons: readonly Lesson[],
   keys: readonly string[],
   req: ServeContext,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): Chosen[] {
   const level = (l: Lesson): number => keys.indexOf(l.shapeKey);
   return lessons
     .filter((l) => servable(l, req))
     .sort((a, b) => level(a) - level(b) || rank(a, b))
     .slice(0, MAX_LESSONS_PER_BLOCK)
-    .map((lesson) => ({ lesson, withheld: withheld(lesson, req.taskId) }));
+    .map((lesson) => ({ lesson, withheld: withheld(lesson, req.taskId, t) }));
 }
 
 function textOf(l: Lesson): string {
@@ -190,12 +224,17 @@ function fit(text: string, room: number): string {
  * The block shown to the agent, built in code; the body is cut so the block fits the cap.
  * @param lessons - the lessons served, best first.
  * @param close - the closing words and tag; the after-error close unless given.
+ * @param cap - most characters of the block, tags included (default MAX_BLOCK_CHARS).
  * @returns the block, or '' when no lesson is served.
  */
-export function blockText(lessons: readonly Lesson[], close = BLOCK_CLOSE): string {
+export function blockText(
+  lessons: readonly Lesson[],
+  close = BLOCK_CLOSE,
+  cap = MAX_BLOCK_CHARS,
+): string {
   if (lessons.length === 0) return '';
   const body = lessons.map(recordText).join(' ');
-  return BLOCK_OPEN + fit(body, MAX_BLOCK_CHARS - BLOCK_OPEN.length - close.length) + close;
+  return BLOCK_OPEN + fit(body, cap - BLOCK_OPEN.length - close.length) + close;
 }
 
 /** The brain mode of the agent: its own setting, else the user's default, else off. */
@@ -209,14 +248,15 @@ async function logServed(
   c: pg.PoolClient,
   req: ServeTarget,
   l: Lesson,
-  served: { readonly id: string; readonly stage: ServeStage },
+  served: { readonly id: string; readonly stage: ServeStage; readonly analogy: boolean },
 ) {
   const threadId = req.threadId ?? '';
   if (!ULID_PATTERN.test(threadId)) return;
   const { taskId, agentId } = req;
+  const title = (served.analogy ? 'Analogy: ' : '') + textOf(l);
   const payload = {
     ...{ taskId, threadId, agentId, lessonId: l.id, servedId: served.id, stage: served.stage },
-    ...{ title: fit(textOf(l), MAX_TITLE_CHARS), workedCount: l.worked },
+    ...{ title: fit(title, MAX_TITLE_CHARS), workedCount: l.worked },
   };
   await c.query(EVENT_SQL, [ulid(), req.userId, agentId, taskId, JSON.stringify(payload)]);
 }
@@ -234,21 +274,64 @@ export async function record(
   for (const p of picks) {
     const id = ulid();
     const ids = [id, req.userId, req.agentId, req.taskId, p.lesson.id];
-    await c.query(SERVED_SQL, [...ids, stage, p.withheld]);
-    if (!p.withheld) await logServed(c, req, p.lesson, { id, stage });
+    const analogy = p.analogy === true;
+    await c.query(SERVED_SQL, [...ids, stage, p.withheld, analogy]);
+    if (!p.withheld) await logServed(c, req, p.lesson, { id, stage, analogy });
   }
+}
+
+type AnalogyRow = LessonRow & { link_fix: LessonFix; programs: string[] };
+
+/**
+ * At most one analogy, when the block has room: the best-ranked servable member lesson of a link
+ * of the error class whose fix none of the picks holds. Knowledge only; never a permission.
+ */
+async function analogyFor(
+  c: pg.PoolClient,
+  req: AfterErrorReq,
+  { tool, program }: CallShape,
+  picks: readonly Chosen[],
+  t: Thresholds,
+): Promise<Analogy | undefined> {
+  if (picks.length >= MAX_LESSONS_PER_BLOCK || program === undefined || program === '') return;
+  const params = [req.errorClass, program, tool, req.alreadyServedIds, req.taskId];
+  const rows = (await c.query<AnalogyRow>(ANALOGY_SQL, params)).rows;
+  const held = new Set(picks.map((p) => linkKey(p.lesson.fix, req.errorClass)));
+  const best = rows
+    .filter((r) => !held.has(linkKey(r.link_fix, req.errorClass)))
+    .map((r) => ({ r, lesson: toLesson(r) }))
+    .filter((m) => servable(m.lesson, req))
+    .sort((a, b) => rank(a.lesson, b.lesson))[0];
+  if (best === undefined) return;
+  const { lesson, r } = best;
+  const chosen = { lesson, withheld: withheld(lesson, req.taskId, t), analogy: true };
+  return { chosen, text: { fix: r.link_fix, errorClass: req.errorClass, programs: r.programs } };
+}
+
+/** The lesson block, then the analogy block; with both, the analogy takes at most half the cap. */
+function blocksOf(served: readonly Lesson[], analogy: Analogy | undefined): string {
+  if (analogy === undefined || analogy.chosen.withheld) return blockText(served);
+  const cap = served.length > 0 ? MAX_ANALOGY_BESIDE_LESSONS : MAX_BLOCK_CHARS;
+  const other = analogyText(analogy.text, cap);
+  return blockText(served, BLOCK_CLOSE, MAX_BLOCK_CHARS - other.length) + other;
 }
 
 async function lookup(c: pg.PoolClient, req: AfterErrorReq, shape: CallShape) {
   if ((await modeOf(c, req.agentId)) !== 'on') return EMPTY;
   const exact = keyAt(shape, 'shape')!;
   const keys = [exact, ...parents(exact)];
-  const params = [keys, req.errorClass, req.alreadyServedIds, req.taskId];
+  const params = [keys, req.errorClass, req.alreadyServedIds, req.taskId, exact];
   const rows = (await c.query<LessonRow>(LOOKUP_SQL, params)).rows;
-  const picks = pick(rows.map(toLesson), keys, req);
-  await record(c, req, picks, 'after_error');
+  const t = await loadThresholds(c, req.userId);
+  const picks = pick(rows.map(toLesson), keys, req, t);
+  const analogy = await analogyFor(c, req, shape, picks, t);
+  await record(c, req, analogy ? [...picks, analogy.chosen] : picks, 'after_error');
   const served = picks.filter((p) => !p.withheld).map((p) => p.lesson);
-  return { blockText: blockText(served), servedIds: served.map((l) => l.id) };
+  const shown = [
+    ...served,
+    ...(analogy && !analogy.chosen.withheld ? [analogy.chosen.lesson] : []),
+  ];
+  return { blockText: blocksOf(served, analogy), servedIds: shown.map((l) => l.id) };
 }
 
 /**

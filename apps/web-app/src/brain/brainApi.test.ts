@@ -180,6 +180,39 @@ describe('brainApi modes, start-over and stats', () => {
   });
 });
 
+describe('brainApi thresholds', () => {
+  const threshold = {
+    name: 'strongRuns',
+    value: 5,
+    floor: 4,
+    ceiling: 12,
+    locked: true,
+    default_value: 5,
+    reason: 'locked by you',
+    updated_at: null,
+  };
+
+  it('reads, locks, unlocks and lists the changes', async () => {
+    reply(HTTP_OK, { thresholds: [threshold] });
+    reply(HTTP_OK, threshold);
+    reply(HTTP_OK, threshold);
+    reply(HTTP_OK, threshold);
+    reply(HTTP_OK, { changes: [] });
+    await expect(api.thresholds()).resolves.toEqual({ thresholds: [threshold] });
+    await expect(api.lockThreshold('strongRuns', 6)).resolves.toEqual(threshold);
+    await expect(api.lockThreshold('strongRuns')).resolves.toEqual(threshold);
+    await expect(api.unlockThreshold('strongRuns')).resolves.toEqual(threshold);
+    await expect(api.thresholdChanges(20)).resolves.toEqual({ changes: [] });
+    expect([call(0), call(1), call(2), call(3), call(4)]).toEqual([
+      { url: `${BASE}/thresholds`, method: 'GET', body: undefined },
+      { url: `${BASE}/thresholds/strongRuns/lock`, method: 'POST', body: { value: 6 } },
+      { url: `${BASE}/thresholds/strongRuns/lock`, method: 'POST', body: undefined },
+      { url: `${BASE}/thresholds/strongRuns/unlock`, method: 'POST', body: undefined },
+      { url: `${BASE}/thresholds/changes?limit=20`, method: 'GET', body: undefined },
+    ]);
+  });
+});
+
 describe('brainApi errors', () => {
   const calls: [string, () => Promise<unknown>][] = [
     ['listLessons', () => api.listLessons()],
@@ -195,6 +228,10 @@ describe('brainApi errors', () => {
     ['setAgentMode', () => api.setAgentMode(AGENT_ID, 'on')],
     ['startOver', () => api.startOver(false)],
     ['stats', () => api.stats()],
+    ['thresholds', () => api.thresholds()],
+    ['lockThreshold', () => api.lockThreshold('strongRuns', 5)],
+    ['unlockThreshold', () => api.unlockThreshold('strongRuns')],
+    ['thresholdChanges', () => api.thresholdChanges(10)],
   ];
 
   it.each(calls)('%s maps a 409 to a conflict with the server reason', async (_name, run) => {

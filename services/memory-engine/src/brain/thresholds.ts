@@ -47,3 +47,77 @@ export const SIGNAL_RATE_MARGIN = 0.3;
 
 /** A takeover counts against a task when it comes at most this long after the task's last action. */
 export const TAKEOVER_AFTER_ACTION_MS = 120_000;
+
+/** One user's tunable thresholds (brain.threshold rows by name), each inside its TUNABLE band. */
+export interface Thresholds {
+  readonly baseRateMinObservations: number;
+  readonly surpriseSuccessRate: number;
+  readonly activationTasks: number;
+  readonly strongRuns: number;
+  readonly strongDays: number;
+  readonly demotionFailures: number;
+  readonly cheaperFactor: number;
+  readonly retestOneIn: number;
+  readonly archiveAfterDays: number;
+}
+
+/** Today's constants: what every user starts at and what a missing row falls back to. */
+export const DEFAULT_THRESHOLDS: Thresholds = {
+  baseRateMinObservations: MIN_OBSERVATIONS,
+  surpriseSuccessRate: SURPRISE_SUCCESS_RATE,
+  activationTasks: ACTIVATION_TASKS_FLOOR,
+  strongRuns: STRONG_RUNS_FLOOR,
+  strongDays: STRONG_DAYS_FLOOR,
+  demotionFailures: DEMOTION_FAILURES,
+  cheaperFactor: CHEAPER_FACTOR,
+  retestOneIn: RETEST_ONE_IN,
+  archiveAfterDays: ARCHIVE_AFTER_DAYS,
+};
+
+/** One tunable: tuned only inside [floor, ceiling]; up means it only ever moves above its default. */
+export interface Tunable {
+  readonly name: keyof Thresholds;
+  readonly defaultValue: number;
+  readonly floor: number;
+  readonly ceiling: number;
+  readonly direction: 'up' | 'either';
+}
+
+/** Highest value each tunable may be tuned to. */
+const CEILING: Thresholds = {
+  baseRateMinObservations: 10,
+  surpriseSuccessRate: 0.95,
+  activationTasks: 5,
+  strongRuns: 12,
+  strongDays: 7,
+  demotionFailures: 4,
+  cheaperFactor: 6,
+  retestOneIn: 20,
+  archiveAfterDays: 180,
+};
+
+/** Lowest retest share, as 1 in N: the one band whose low end sits below its starting value. */
+const RETEST_LOWEST = 5;
+
+const band = (name: keyof Thresholds): Tunable => ({
+  name,
+  defaultValue: DEFAULT_THRESHOLDS[name],
+  floor: DEFAULT_THRESHOLDS[name],
+  ceiling: CEILING[name],
+  direction: 'up',
+});
+
+/** The tunables and their bands: each starts at its floor and is tuned only up to its ceiling. */
+export const TUNABLE: readonly Tunable[] = [
+  band('baseRateMinObservations'),
+  band('surpriseSuccessRate'),
+  band('activationTasks'),
+  band('strongRuns'),
+  band('strongDays'),
+  band('demotionFailures'),
+  band('cheaperFactor'),
+  // The retest is the exception: it starts at its floor value of 1 in 10 but may move either
+  // way inside 5..20, so its clamp band runs from 5, below the starting value.
+  { ...band('retestOneIn'), floor: RETEST_LOWEST, direction: 'either' },
+  band('archiveAfterDays'),
+];

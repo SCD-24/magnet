@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/brain.proto.
  */
 export const file_platform_v1_brain: GenFile = /*@__PURE__*/
-  fileDesc("ChdwbGF0Zm9ybS92MS9icmFpbi5wcm90bxILcGxhdGZvcm0udjEiQQoLTGVzc29uR3JvdXASJAoEa2luZBgBIAEoDjIWLnBsYXRmb3JtLnYxLkdyb3VwS2luZBIMCgRuYW1lGAIgASgJIoIBChFMZXNzb25Hcm91cFRvdGFscxInCgVncm91cBgBIAEoCzIYLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwEhQKDGxlc3Nvbl9jb3VudBgCIAEoBRIOCgZ3b3JrZWQYAyABKAUSDgoGZmFpbGVkGAQgASgFEg4KBnBhdXNlZBgFIAEoCCJ5ChBMZXNzb25Qcm92ZW5hbmNlEhIKCnRhc2tfY291bnQYASABKAUSEgoKZmlyc3Rfc2VlbhgCIAEoCRIRCglsYXN0X3NlZW4YAyABKAkSFgoOY2xlYW5fZXZpZGVuY2UYBCABKAgSEgoKdGFpbnRfb25seRgFIAEoCCKJAgoGTGVzc29uEgoKAmlkGAEgASgJEicKBWdyb3VwGAIgASgLMhgucGxhdGZvcm0udjEuTGVzc29uR3JvdXASEAoIdGVtcGxhdGUYAyABKAkSDgoGd29ya2VkGAQgASgFEg4KBmZhaWxlZBgFIAEoBRISCgp0YXNrc19zZWVuGAYgASgFEhEKCWxhc3RfdXNlZBgHIAEoCRINCgVzdGF0ZRgIIAEoCRIOCgZwaW5uZWQYCSABKAgSDwoHdmVyc2lvbhgKIAEoBRIxCgpwcm92ZW5hbmNlGAsgASgLMh0ucGxhdGZvcm0udjEuTGVzc29uUHJvdmVuYW5jZRIOCgZwYXVzZWQYDCABKAgiaQoSTGlzdExlc3NvbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSKAoIZ3JvdXBfYnkYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSGAoQaW5jbHVkZV9hcmNoaXZlZBgDIAEoCCJrChNMaXN0TGVzc29uc1Jlc3BvbnNlEi4KBmdyb3VwcxgBIAMoCzIeLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwVG90YWxzEiQKB2xlc3NvbnMYAiADKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24iNgoQR2V0TGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCSJKChFHZXRMZXNzb25SZXNwb25zZRIjCgZsZXNzb24YASABKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24SEAoIdGFza19pZHMYAiADKAkiRgoQUGluTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIOCgZwaW5uZWQYAyABKAgiZgoTVXBkYXRlTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIYChBleHBlY3RlZF92ZXJzaW9uGAMgASgFEhEKCXVzZXJfdGV4dBgEIAEoCSI5ChNEZWxldGVMZXNzb25SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbGVzc29uX2lkGAIgASgJIhYKFERlbGV0ZUxlc3NvblJlc3BvbnNlIlMKDEdyb3VwUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEiQKBGtpbmQYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSDAoEbmFtZRgDIAEoCSIfCg1Hcm91cFJlc3BvbnNlEg4KBnBhdXNlZBgBIAEoCCIiCg9HZXRNb2Rlc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJXCgtNb2RlU2V0dGluZxIVCghhZ2VudF9pZBgBIAEoCUgAiAEBEiQKBG1vZGUYAiABKA4yFi5wbGF0Zm9ybS52MS5CcmFpbk1vZGVCCwoJX2FnZW50X2lkIj4KEEdldE1vZGVzUmVzcG9uc2USKgoIc2V0dGluZ3MYASADKAsyGC5wbGF0Zm9ybS52MS5Nb2RlU2V0dGluZyJrCg5TZXRNb2RlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKCGFnZW50X2lkGAIgASgJSACIAQESJAoEbW9kZRgDIAEoDjIWLnBsYXRmb3JtLnYxLkJyYWluTW9kZUILCglfYWdlbnRfaWQiEQoPU2V0TW9kZVJlc3BvbnNlIkIKEFN0YXJ0T3ZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIdChVjb25maXJtX2NsZWFyX2RlbGV0ZWQYAiABKAgiEwoRU3RhcnRPdmVyUmVzcG9uc2UiHwoMU3RhdHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiaQoRTGVzc29uU3RhdGVDb3VudHMSEQoJY2FuZGlkYXRlGAEgASgFEg4KBmFjdGl2ZRgCIAEoBRIOCgZzdHJvbmcYAyABKAUSEAoIYXJjaGl2ZWQYBCABKAUSDwoHZGVsZXRlZBgFIAEoBSK3AwoNU3RhdHNSZXNwb25zZRI4ChBsZXNzb25zX2J5X3N0YXRlGAEgASgLMh4ucGxhdGZvcm0udjEuTGVzc29uU3RhdGVDb3VudHMSIAoYc2hhZG93X3dvdWxkX2hhdmVfc2VydmVkGAIgASgFEhkKEXJlY292ZXJpZXNfc2NvcmVkGAMgASgFEhwKFG1hdGNoZWRfb3duX3JlY292ZXJ5GAQgASgFEiYKGW1hdGNoZWRfb3duX3JlY292ZXJ5X3JhdGUYBSABKAFIAIgBARIdChBmYWlsdXJlc19hdm9pZGVkGAYgASgESAGIAQESGgoNdGltZV9zYXZlZF9tcxgHIAEoBEgCiAEBEhkKDGxlc3Nvbl90YXNrcxgIIAEoBEgDiAEBEjIKBmhlYWx0aBgJIAEoCzIdLnBsYXRmb3JtLnYxLkhlYWx0aENvbXBhcmlzb25IBIgBAUIcChpfbWF0Y2hlZF9vd25fcmVjb3ZlcnlfcmF0ZUITChFfZmFpbHVyZXNfYXZvaWRlZEIQCg5fdGltZV9zYXZlZF9tc0IPCg1fbGVzc29uX3Rhc2tzQgkKB19oZWFsdGgigAEKEEhlYWx0aENvbXBhcmlzb24SGQoRd2l0aF9sZXNzb25fdGFza3MYASABKAQSFwoPd2l0aF9sZXNzb25fYmFkGAIgASgEEhwKFHdpdGhvdXRfbGVzc29uX3Rhc2tzGAMgASgEEhoKEndpdGhvdXRfbGVzc29uX2JhZBgEIAEoBCJNCglDYWxsU2hhcGUSDAoEdG9vbBgBIAEoCRIPCgdwcm9ncmFtGAIgASgJEhIKCnN1YmNvbW1hbmQYAyABKAkSDQoFbmFtZXMYBCADKAki8QEKEUFmdGVyRXJyb3JSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCgh0b29sX3JlZhgEIAEoCRIqCgpjYWxsX3NoYXBlGAUgASgLMhYucGxhdGZvcm0udjEuQ2FsbFNoYXBlEhMKC2Vycm9yX2NsYXNzGAYgASgJEhIKCnRhc2tfdGFpbnQYByADKAkSEgoKYXNrX2xpZnRlZBgIIAEoCBIaChJhbHJlYWR5X3NlcnZlZF9pZHMYCSADKAkSEQoJdGhyZWFkX2lkGAogASgJIjwKEkFmdGVyRXJyb3JSZXNwb25zZRISCgpibG9ja190ZXh0GAEgASgJEhIKCnNlcnZlZF9pZHMYAiADKAkiRwoRU3Ryb25nS2V5c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJIiIKElN0cm9uZ0tleXNSZXNwb25zZRIMCgRrZXlzGAEgAygJIq4BChFCZWZvcmVDYWxsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSEQoJdGhyZWFkX2lkGAQgASgJEhAKCHRvb2xfcmVmGAUgASgJEioKCmNhbGxfc2hhcGUYBiABKAsyFi5wbGF0Zm9ybS52MS5DYWxsU2hhcGUSFAoMc2tpbGxfbG9hZGVkGAcgASgIIjwKEkJlZm9yZUNhbGxSZXNwb25zZRISCgpibG9ja190ZXh0GAEgASgJEhIKCnNlcnZlZF9pZHMYAiADKAkqZQoJQnJhaW5Nb2RlEhoKFkJSQUlOX01PREVfVU5TUEVDSUZJRUQQABISCg5CUkFJTl9NT0RFX09GRhABEhUKEUJSQUlOX01PREVfU0hBRE9XEAISEQoNQlJBSU5fTU9ERV9PThADKlQKCUdyb3VwS2luZBIaChZHUk9VUF9LSU5EX1VOU1BFQ0lGSUVEEAASEwoPR1JPVVBfS0lORF9UT09MEAESFgoSR1JPVVBfS0lORF9QUk9HUkFNEAIyrQYKCkJyYWluQWRtaW4SUAoLTGlzdExlc3NvbnMSHy5wbGF0Zm9ybS52MS5MaXN0TGVzc29uc1JlcXVlc3QaIC5wbGF0Zm9ybS52MS5MaXN0TGVzc29uc1Jlc3BvbnNlEkoKCUdldExlc3NvbhIdLnBsYXRmb3JtLnYxLkdldExlc3NvblJlcXVlc3QaHi5wbGF0Zm9ybS52MS5HZXRMZXNzb25SZXNwb25zZRI/CglQaW5MZXNzb24SHS5wbGF0Zm9ybS52MS5QaW5MZXNzb25SZXF1ZXN0GhMucGxhdGZvcm0udjEuTGVzc29uEkUKDFVwZGF0ZUxlc3NvbhIgLnBsYXRmb3JtLnYxLlVwZGF0ZUxlc3NvblJlcXVlc3QaEy5wbGF0Zm9ybS52MS5MZXNzb24SUwoMRGVsZXRlTGVzc29uEiAucGxhdGZvcm0udjEuRGVsZXRlTGVzc29uUmVxdWVzdBohLnBsYXRmb3JtLnYxLkRlbGV0ZUxlc3NvblJlc3BvbnNlEkMKClBhdXNlR3JvdXASGS5wbGF0Zm9ybS52MS5Hcm91cFJlcXVlc3QaGi5wbGF0Zm9ybS52MS5Hcm91cFJlc3BvbnNlEkQKC0RlbGV0ZUdyb3VwEhkucGxhdGZvcm0udjEuR3JvdXBSZXF1ZXN0GhoucGxhdGZvcm0udjEuR3JvdXBSZXNwb25zZRJHCghHZXRNb2RlcxIcLnBsYXRmb3JtLnYxLkdldE1vZGVzUmVxdWVzdBodLnBsYXRmb3JtLnYxLkdldE1vZGVzUmVzcG9uc2USRAoHU2V0TW9kZRIbLnBsYXRmb3JtLnYxLlNldE1vZGVSZXF1ZXN0GhwucGxhdGZvcm0udjEuU2V0TW9kZVJlc3BvbnNlEkoKCVN0YXJ0T3ZlchIdLnBsYXRmb3JtLnYxLlN0YXJ0T3ZlclJlcXVlc3QaHi5wbGF0Zm9ybS52MS5TdGFydE92ZXJSZXNwb25zZRI+CgVTdGF0cxIZLnBsYXRmb3JtLnYxLlN0YXRzUmVxdWVzdBoaLnBsYXRmb3JtLnYxLlN0YXRzUmVzcG9uc2Uy+gEKC0JyYWluTG9va3VwEk0KCkFmdGVyRXJyb3ISHi5wbGF0Zm9ybS52MS5BZnRlckVycm9yUmVxdWVzdBofLnBsYXRmb3JtLnYxLkFmdGVyRXJyb3JSZXNwb25zZRJNCgpTdHJvbmdLZXlzEh4ucGxhdGZvcm0udjEuU3Ryb25nS2V5c1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5TdHJvbmdLZXlzUmVzcG9uc2USTQoKQmVmb3JlQ2FsbBIeLnBsYXRmb3JtLnYxLkJlZm9yZUNhbGxSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuQmVmb3JlQ2FsbFJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChdwbGF0Zm9ybS92MS9icmFpbi5wcm90bxILcGxhdGZvcm0udjEiQQoLTGVzc29uR3JvdXASJAoEa2luZBgBIAEoDjIWLnBsYXRmb3JtLnYxLkdyb3VwS2luZBIMCgRuYW1lGAIgASgJIoIBChFMZXNzb25Hcm91cFRvdGFscxInCgVncm91cBgBIAEoCzIYLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwEhQKDGxlc3Nvbl9jb3VudBgCIAEoBRIOCgZ3b3JrZWQYAyABKAUSDgoGZmFpbGVkGAQgASgFEg4KBnBhdXNlZBgFIAEoCCJ5ChBMZXNzb25Qcm92ZW5hbmNlEhIKCnRhc2tfY291bnQYASABKAUSEgoKZmlyc3Rfc2VlbhgCIAEoCRIRCglsYXN0X3NlZW4YAyABKAkSFgoOY2xlYW5fZXZpZGVuY2UYBCABKAgSEgoKdGFpbnRfb25seRgFIAEoCCKJAgoGTGVzc29uEgoKAmlkGAEgASgJEicKBWdyb3VwGAIgASgLMhgucGxhdGZvcm0udjEuTGVzc29uR3JvdXASEAoIdGVtcGxhdGUYAyABKAkSDgoGd29ya2VkGAQgASgFEg4KBmZhaWxlZBgFIAEoBRISCgp0YXNrc19zZWVuGAYgASgFEhEKCWxhc3RfdXNlZBgHIAEoCRINCgVzdGF0ZRgIIAEoCRIOCgZwaW5uZWQYCSABKAgSDwoHdmVyc2lvbhgKIAEoBRIxCgpwcm92ZW5hbmNlGAsgASgLMh0ucGxhdGZvcm0udjEuTGVzc29uUHJvdmVuYW5jZRIOCgZwYXVzZWQYDCABKAgiaQoSTGlzdExlc3NvbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSKAoIZ3JvdXBfYnkYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSGAoQaW5jbHVkZV9hcmNoaXZlZBgDIAEoCCJrChNMaXN0TGVzc29uc1Jlc3BvbnNlEi4KBmdyb3VwcxgBIAMoCzIeLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwVG90YWxzEiQKB2xlc3NvbnMYAiADKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24iNgoQR2V0TGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCSJKChFHZXRMZXNzb25SZXNwb25zZRIjCgZsZXNzb24YASABKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24SEAoIdGFza19pZHMYAiADKAkiRgoQUGluTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIOCgZwaW5uZWQYAyABKAgiZgoTVXBkYXRlTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIYChBleHBlY3RlZF92ZXJzaW9uGAMgASgFEhEKCXVzZXJfdGV4dBgEIAEoCSI5ChNEZWxldGVMZXNzb25SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbGVzc29uX2lkGAIgASgJIhYKFERlbGV0ZUxlc3NvblJlc3BvbnNlIlMKDEdyb3VwUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEiQKBGtpbmQYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSDAoEbmFtZRgDIAEoCSIfCg1Hcm91cFJlc3BvbnNlEg4KBnBhdXNlZBgBIAEoCCIiCg9HZXRNb2Rlc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJXCgtNb2RlU2V0dGluZxIVCghhZ2VudF9pZBgBIAEoCUgAiAEBEiQKBG1vZGUYAiABKA4yFi5wbGF0Zm9ybS52MS5CcmFpbk1vZGVCCwoJX2FnZW50X2lkIj4KEEdldE1vZGVzUmVzcG9uc2USKgoIc2V0dGluZ3MYASADKAsyGC5wbGF0Zm9ybS52MS5Nb2RlU2V0dGluZyJrCg5TZXRNb2RlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKCGFnZW50X2lkGAIgASgJSACIAQESJAoEbW9kZRgDIAEoDjIWLnBsYXRmb3JtLnYxLkJyYWluTW9kZUILCglfYWdlbnRfaWQiEQoPU2V0TW9kZVJlc3BvbnNlIkIKEFN0YXJ0T3ZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIdChVjb25maXJtX2NsZWFyX2RlbGV0ZWQYAiABKAgiEwoRU3RhcnRPdmVyUmVzcG9uc2UiHwoMU3RhdHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiaQoRTGVzc29uU3RhdGVDb3VudHMSEQoJY2FuZGlkYXRlGAEgASgFEg4KBmFjdGl2ZRgCIAEoBRIOCgZzdHJvbmcYAyABKAUSEAoIYXJjaGl2ZWQYBCABKAUSDwoHZGVsZXRlZBgFIAEoBSK3AwoNU3RhdHNSZXNwb25zZRI4ChBsZXNzb25zX2J5X3N0YXRlGAEgASgLMh4ucGxhdGZvcm0udjEuTGVzc29uU3RhdGVDb3VudHMSIAoYc2hhZG93X3dvdWxkX2hhdmVfc2VydmVkGAIgASgFEhkKEXJlY292ZXJpZXNfc2NvcmVkGAMgASgFEhwKFG1hdGNoZWRfb3duX3JlY292ZXJ5GAQgASgFEiYKGW1hdGNoZWRfb3duX3JlY292ZXJ5X3JhdGUYBSABKAFIAIgBARIdChBmYWlsdXJlc19hdm9pZGVkGAYgASgESAGIAQESGgoNdGltZV9zYXZlZF9tcxgHIAEoBEgCiAEBEhkKDGxlc3Nvbl90YXNrcxgIIAEoBEgDiAEBEjIKBmhlYWx0aBgJIAEoCzIdLnBsYXRmb3JtLnYxLkhlYWx0aENvbXBhcmlzb25IBIgBAUIcChpfbWF0Y2hlZF9vd25fcmVjb3ZlcnlfcmF0ZUITChFfZmFpbHVyZXNfYXZvaWRlZEIQCg5fdGltZV9zYXZlZF9tc0IPCg1fbGVzc29uX3Rhc2tzQgkKB19oZWFsdGgigAEKEEhlYWx0aENvbXBhcmlzb24SGQoRd2l0aF9sZXNzb25fdGFza3MYASABKAQSFwoPd2l0aF9sZXNzb25fYmFkGAIgASgEEhwKFHdpdGhvdXRfbGVzc29uX3Rhc2tzGAMgASgEEhoKEndpdGhvdXRfbGVzc29uX2JhZBgEIAEoBCJNCglDYWxsU2hhcGUSDAoEdG9vbBgBIAEoCRIPCgdwcm9ncmFtGAIgASgJEhIKCnN1YmNvbW1hbmQYAyABKAkSDQoFbmFtZXMYBCADKAki8QEKEUFmdGVyRXJyb3JSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCgh0b29sX3JlZhgEIAEoCRIqCgpjYWxsX3NoYXBlGAUgASgLMhYucGxhdGZvcm0udjEuQ2FsbFNoYXBlEhMKC2Vycm9yX2NsYXNzGAYgASgJEhIKCnRhc2tfdGFpbnQYByADKAkSEgoKYXNrX2xpZnRlZBgIIAEoCBIaChJhbHJlYWR5X3NlcnZlZF9pZHMYCSADKAkSEQoJdGhyZWFkX2lkGAogASgJIjwKEkFmdGVyRXJyb3JSZXNwb25zZRISCgpibG9ja190ZXh0GAEgASgJEhIKCnNlcnZlZF9pZHMYAiADKAkiRwoRU3Ryb25nS2V5c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJIiIKElN0cm9uZ0tleXNSZXNwb25zZRIMCgRrZXlzGAEgAygJIq4BChFCZWZvcmVDYWxsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSEQoJdGhyZWFkX2lkGAQgASgJEhAKCHRvb2xfcmVmGAUgASgJEioKCmNhbGxfc2hhcGUYBiABKAsyFi5wbGF0Zm9ybS52MS5DYWxsU2hhcGUSFAoMc2tpbGxfbG9hZGVkGAcgASgIIjwKEkJlZm9yZUNhbGxSZXNwb25zZRISCgpibG9ja190ZXh0GAEgASgJEhIKCnNlcnZlZF9pZHMYAiADKAkikwEKCVRocmVzaG9sZBIMCgRuYW1lGAEgASgJEg0KBXZhbHVlGAIgASgBEg0KBWZsb29yGAMgASgBEg8KB2NlaWxpbmcYBCABKAESDgoGbG9ja2VkGAUgASgIEhUKDWRlZmF1bHRfdmFsdWUYBiABKAESDgoGcmVhc29uGAcgASgJEhIKCnVwZGF0ZWRfYXQYCCABKAkiKAoVTGlzdFRocmVzaG9sZHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiRAoWTGlzdFRocmVzaG9sZHNSZXNwb25zZRIqCgp0aHJlc2hvbGRzGAEgAygLMhYucGxhdGZvcm0udjEuVGhyZXNob2xkIlMKFExvY2tUaHJlc2hvbGRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgV2YWx1ZRgDIAEoAUgAiAEBQggKBl92YWx1ZSI3ChZVbmxvY2tUaHJlc2hvbGRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCSJ7Cg9UaHJlc2hvbGRDaGFuZ2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglvbGRfdmFsdWUYAyABKAESEQoJbmV3X3ZhbHVlGAQgASgBEg4KBnJlYXNvbhgFIAEoCRIMCgRraW5kGAYgASgJEgoKAmF0GAcgASgJIj0KG0xpc3RUaHJlc2hvbGRDaGFuZ2VzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBWxpbWl0GAIgASgNIk0KHExpc3RUaHJlc2hvbGRDaGFuZ2VzUmVzcG9uc2USLQoHY2hhbmdlcxgBIAMoCzIcLnBsYXRmb3JtLnYxLlRocmVzaG9sZENoYW5nZSplCglCcmFpbk1vZGUSGgoWQlJBSU5fTU9ERV9VTlNQRUNJRklFRBAAEhIKDkJSQUlOX01PREVfT0ZGEAESFQoRQlJBSU5fTU9ERV9TSEFET1cQAhIRCg1CUkFJTl9NT0RFX09OEAMqVAoJR3JvdXBLaW5kEhoKFkdST1VQX0tJTkRfVU5TUEVDSUZJRUQQABITCg9HUk9VUF9LSU5EX1RPT0wQARIWChJHUk9VUF9LSU5EX1BST0dSQU0QAjKRCQoKQnJhaW5BZG1pbhJQCgtMaXN0TGVzc29ucxIfLnBsYXRmb3JtLnYxLkxpc3RMZXNzb25zUmVxdWVzdBogLnBsYXRmb3JtLnYxLkxpc3RMZXNzb25zUmVzcG9uc2USSgoJR2V0TGVzc29uEh0ucGxhdGZvcm0udjEuR2V0TGVzc29uUmVxdWVzdBoeLnBsYXRmb3JtLnYxLkdldExlc3NvblJlc3BvbnNlEj8KCVBpbkxlc3NvbhIdLnBsYXRmb3JtLnYxLlBpbkxlc3NvblJlcXVlc3QaEy5wbGF0Zm9ybS52MS5MZXNzb24SRQoMVXBkYXRlTGVzc29uEiAucGxhdGZvcm0udjEuVXBkYXRlTGVzc29uUmVxdWVzdBoTLnBsYXRmb3JtLnYxLkxlc3NvbhJTCgxEZWxldGVMZXNzb24SIC5wbGF0Zm9ybS52MS5EZWxldGVMZXNzb25SZXF1ZXN0GiEucGxhdGZvcm0udjEuRGVsZXRlTGVzc29uUmVzcG9uc2USQwoKUGF1c2VHcm91cBIZLnBsYXRmb3JtLnYxLkdyb3VwUmVxdWVzdBoaLnBsYXRmb3JtLnYxLkdyb3VwUmVzcG9uc2USRAoLRGVsZXRlR3JvdXASGS5wbGF0Zm9ybS52MS5Hcm91cFJlcXVlc3QaGi5wbGF0Zm9ybS52MS5Hcm91cFJlc3BvbnNlEkcKCEdldE1vZGVzEhwucGxhdGZvcm0udjEuR2V0TW9kZXNSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2V0TW9kZXNSZXNwb25zZRJECgdTZXRNb2RlEhsucGxhdGZvcm0udjEuU2V0TW9kZVJlcXVlc3QaHC5wbGF0Zm9ybS52MS5TZXRNb2RlUmVzcG9uc2USSgoJU3RhcnRPdmVyEh0ucGxhdGZvcm0udjEuU3RhcnRPdmVyUmVxdWVzdBoeLnBsYXRmb3JtLnYxLlN0YXJ0T3ZlclJlc3BvbnNlEj4KBVN0YXRzEhkucGxhdGZvcm0udjEuU3RhdHNSZXF1ZXN0GhoucGxhdGZvcm0udjEuU3RhdHNSZXNwb25zZRJZCg5MaXN0VGhyZXNob2xkcxIiLnBsYXRmb3JtLnYxLkxpc3RUaHJlc2hvbGRzUmVxdWVzdBojLnBsYXRmb3JtLnYxLkxpc3RUaHJlc2hvbGRzUmVzcG9uc2USSgoNTG9ja1RocmVzaG9sZBIhLnBsYXRmb3JtLnYxLkxvY2tUaHJlc2hvbGRSZXF1ZXN0GhYucGxhdGZvcm0udjEuVGhyZXNob2xkEk4KD1VubG9ja1RocmVzaG9sZBIjLnBsYXRmb3JtLnYxLlVubG9ja1RocmVzaG9sZFJlcXVlc3QaFi5wbGF0Zm9ybS52MS5UaHJlc2hvbGQSawoUTGlzdFRocmVzaG9sZENoYW5nZXMSKC5wbGF0Zm9ybS52MS5MaXN0VGhyZXNob2xkQ2hhbmdlc1JlcXVlc3QaKS5wbGF0Zm9ybS52MS5MaXN0VGhyZXNob2xkQ2hhbmdlc1Jlc3BvbnNlMvoBCgtCcmFpbkxvb2t1cBJNCgpBZnRlckVycm9yEh4ucGxhdGZvcm0udjEuQWZ0ZXJFcnJvclJlcXVlc3QaHy5wbGF0Zm9ybS52MS5BZnRlckVycm9yUmVzcG9uc2USTQoKU3Ryb25nS2V5cxIeLnBsYXRmb3JtLnYxLlN0cm9uZ0tleXNSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuU3Ryb25nS2V5c1Jlc3BvbnNlEk0KCkJlZm9yZUNhbGwSHi5wbGF0Zm9ybS52MS5CZWZvcmVDYWxsUmVxdWVzdBofLnBsYXRmb3JtLnYxLkJlZm9yZUNhbGxSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * LessonGroup names the tool or program a lesson belongs to.
@@ -1040,6 +1040,257 @@ export const BeforeCallResponseSchema: GenMessage<BeforeCallResponse> = /*@__PUR
   messageDesc(file_platform_v1_brain, 31);
 
 /**
+ * Threshold is one brain threshold as the user sees it.
+ *
+ * @generated from message platform.v1.Threshold
+ */
+export type Threshold = Message<"platform.v1.Threshold"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: double value = 2;
+   */
+  value: number;
+
+  /**
+   * @generated from field: double floor = 3;
+   */
+  floor: number;
+
+  /**
+   * @generated from field: double ceiling = 4;
+   */
+  ceiling: number;
+
+  /**
+   * locked is true when the brain no longer tunes the threshold.
+   *
+   * @generated from field: bool locked = 5;
+   */
+  locked: boolean;
+
+  /**
+   * @generated from field: double default_value = 6;
+   */
+  defaultValue: number;
+
+  /**
+   * reason says why the threshold has its current value.
+   *
+   * @generated from field: string reason = 7;
+   */
+  reason: string;
+
+  /**
+   * updated_at is an RFC 3339 timestamp.
+   *
+   * @generated from field: string updated_at = 8;
+   */
+  updatedAt: string;
+};
+
+/**
+ * Describes the message platform.v1.Threshold.
+ * Use `create(ThresholdSchema)` to create a new message.
+ */
+export const ThresholdSchema: GenMessage<Threshold> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 32);
+
+/**
+ * ListThresholdsRequest selects the user's thresholds.
+ *
+ * @generated from message platform.v1.ListThresholdsRequest
+ */
+export type ListThresholdsRequest = Message<"platform.v1.ListThresholdsRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message platform.v1.ListThresholdsRequest.
+ * Use `create(ListThresholdsRequestSchema)` to create a new message.
+ */
+export const ListThresholdsRequestSchema: GenMessage<ListThresholdsRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 33);
+
+/**
+ * ListThresholdsResponse holds the user's thresholds.
+ *
+ * @generated from message platform.v1.ListThresholdsResponse
+ */
+export type ListThresholdsResponse = Message<"platform.v1.ListThresholdsResponse"> & {
+  /**
+   * @generated from field: repeated platform.v1.Threshold thresholds = 1;
+   */
+  thresholds: Threshold[];
+};
+
+/**
+ * Describes the message platform.v1.ListThresholdsResponse.
+ * Use `create(ListThresholdsResponseSchema)` to create a new message.
+ */
+export const ListThresholdsResponseSchema: GenMessage<ListThresholdsResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 34);
+
+/**
+ * LockThresholdRequest locks one threshold.
+ *
+ * @generated from message platform.v1.LockThresholdRequest
+ */
+export type LockThresholdRequest = Message<"platform.v1.LockThresholdRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * value, when absent, locks the threshold at its current value.
+   *
+   * @generated from field: optional double value = 3;
+   */
+  value?: number | undefined;
+};
+
+/**
+ * Describes the message platform.v1.LockThresholdRequest.
+ * Use `create(LockThresholdRequestSchema)` to create a new message.
+ */
+export const LockThresholdRequestSchema: GenMessage<LockThresholdRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 35);
+
+/**
+ * UnlockThresholdRequest unlocks one threshold.
+ *
+ * @generated from message platform.v1.UnlockThresholdRequest
+ */
+export type UnlockThresholdRequest = Message<"platform.v1.UnlockThresholdRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message platform.v1.UnlockThresholdRequest.
+ * Use `create(UnlockThresholdRequestSchema)` to create a new message.
+ */
+export const UnlockThresholdRequestSchema: GenMessage<UnlockThresholdRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 36);
+
+/**
+ * ThresholdChange is one change to a threshold.
+ *
+ * @generated from message platform.v1.ThresholdChange
+ */
+export type ThresholdChange = Message<"platform.v1.ThresholdChange"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: double old_value = 3;
+   */
+  oldValue: number;
+
+  /**
+   * @generated from field: double new_value = 4;
+   */
+  newValue: number;
+
+  /**
+   * @generated from field: string reason = 5;
+   */
+  reason: string;
+
+  /**
+   * kind says what made the change.
+   *
+   * @generated from field: string kind = 6;
+   */
+  kind: string;
+
+  /**
+   * at is an RFC 3339 timestamp.
+   *
+   * @generated from field: string at = 7;
+   */
+  at: string;
+};
+
+/**
+ * Describes the message platform.v1.ThresholdChange.
+ * Use `create(ThresholdChangeSchema)` to create a new message.
+ */
+export const ThresholdChangeSchema: GenMessage<ThresholdChange> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 37);
+
+/**
+ * ListThresholdChangesRequest selects the recent changes to the user's thresholds.
+ *
+ * @generated from message platform.v1.ListThresholdChangesRequest
+ */
+export type ListThresholdChangesRequest = Message<"platform.v1.ListThresholdChangesRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * limit is the most changes to return.
+   *
+   * @generated from field: uint32 limit = 2;
+   */
+  limit: number;
+};
+
+/**
+ * Describes the message platform.v1.ListThresholdChangesRequest.
+ * Use `create(ListThresholdChangesRequestSchema)` to create a new message.
+ */
+export const ListThresholdChangesRequestSchema: GenMessage<ListThresholdChangesRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 38);
+
+/**
+ * ListThresholdChangesResponse holds the recent threshold changes.
+ *
+ * @generated from message platform.v1.ListThresholdChangesResponse
+ */
+export type ListThresholdChangesResponse = Message<"platform.v1.ListThresholdChangesResponse"> & {
+  /**
+   * @generated from field: repeated platform.v1.ThresholdChange changes = 1;
+   */
+  changes: ThresholdChange[];
+};
+
+/**
+ * Describes the message platform.v1.ListThresholdChangesResponse.
+ * Use `create(ListThresholdChangesResponseSchema)` to create a new message.
+ */
+export const ListThresholdChangesResponseSchema: GenMessage<ListThresholdChangesResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 39);
+
+/**
  * BrainMode is how the brain acts for an agent.
  *
  * @generated from enum platform.v1.BrainMode
@@ -1230,6 +1481,47 @@ export const BrainAdmin: GenService<{
     methodKind: "unary";
     input: typeof StatsRequestSchema;
     output: typeof StatsResponseSchema;
+  },
+  /**
+   * ListThresholds returns the user's brain thresholds, with their floors, ceilings and locks.
+   *
+   * @generated from rpc platform.v1.BrainAdmin.ListThresholds
+   */
+  listThresholds: {
+    methodKind: "unary";
+    input: typeof ListThresholdsRequestSchema;
+    output: typeof ListThresholdsResponseSchema;
+  },
+  /**
+   * LockThreshold locks one threshold at value, or at its current value when value is absent, so
+   * the brain stops tuning it.
+   *
+   * @generated from rpc platform.v1.BrainAdmin.LockThreshold
+   */
+  lockThreshold: {
+    methodKind: "unary";
+    input: typeof LockThresholdRequestSchema;
+    output: typeof ThresholdSchema;
+  },
+  /**
+   * UnlockThreshold unlocks one threshold so the brain tunes it again.
+   *
+   * @generated from rpc platform.v1.BrainAdmin.UnlockThreshold
+   */
+  unlockThreshold: {
+    methodKind: "unary";
+    input: typeof UnlockThresholdRequestSchema;
+    output: typeof ThresholdSchema;
+  },
+  /**
+   * ListThresholdChanges returns the most recent changes to the user's thresholds, newest first.
+   *
+   * @generated from rpc platform.v1.BrainAdmin.ListThresholdChanges
+   */
+  listThresholdChanges: {
+    methodKind: "unary";
+    input: typeof ListThresholdChangesRequestSchema;
+    output: typeof ListThresholdChangesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_brain, 0);

@@ -59,6 +59,21 @@ const TABLE_INSERTS: readonly { table: string; sql: string; params: (u: string) 
     sql: SERVED_SQL,
     params: (u) => [ROW_ID, u, LESSON, 'after_error', 'shadow'],
   },
+  {
+    table: 'brain.threshold',
+    sql: "INSERT INTO brain.threshold (user_id, name, value, floor, ceiling) VALUES ($1, 'serve', 0.5, 0.1, 0.9)",
+    params: (u) => [u],
+  },
+  {
+    table: 'brain.threshold_change',
+    sql: "INSERT INTO brain.threshold_change (id, user_id, name, old_value, new_value, reason, kind) VALUES ($1, $2, 'serve', 0.5, 0.6, 'tuned', 'tuned')",
+    params: (u) => [ROW_ID, u],
+  },
+  {
+    table: 'brain.lesson_link',
+    sql: "INSERT INTO brain.lesson_link (id, user_id, fix, error_class, member_lessons) VALUES ($1, $2, '{}'::jsonb, 'exit:1', ARRAY['a'])",
+    params: (u) => [ROW_ID, u],
+  },
 ];
 
 /** Types the brain_reader_event_types policy admits to memory_engine_reader (0115, 0124). */

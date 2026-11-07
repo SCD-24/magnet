@@ -4,7 +4,8 @@ import { keyAt, parents } from './keys.js';
 import type { CallShape } from './keys.js';
 import { screen } from './screen.js';
 import { isSurprise } from './surprise.js';
-import { CHEAPER_FACTOR, CHEAPER_MIN_RUNS } from './thresholds.js';
+import { CHEAPER_MIN_RUNS, DEFAULT_THRESHOLDS } from './thresholds.js';
+import type { Thresholds } from './thresholds.js';
 
 /** One tool.outcome event as the brain reads it: the outcome plus its ids, error class and taint. */
 export interface TaskOutcome extends OutcomeRecord {
@@ -159,23 +160,27 @@ function recoveryCandidate(run: readonly TaskOutcome[], index: number): Candidat
     : substituteCandidate(failure, swapped!);
 }
 
-function isCheaper(variant: BaseRate, usual: BaseRate): boolean {
+function isCheaper(
+  variant: BaseRate,
+  usual: BaseRate,
+  t: Thresholds = DEFAULT_THRESHOLDS,
+): boolean {
   const enough = Math.min(variant.observations, usual.observations) >= CHEAPER_MIN_RUNS;
   const far = (v: number | undefined, u: number | undefined): boolean =>
-    v !== undefined && u !== undefined && u > 0 && v * CHEAPER_FACTOR <= u;
+    v !== undefined && u !== undefined && u > 0 && v * t.cheaperFactor <= u;
   const cost = far(variant.durationMsP50, usual.durationMsP50);
   return enough && (cost || far(variant.resultBytesP50, usual.resultBytesP50));
 }
 
-function addCheaper(siblings: readonly BaseRate[], out: Map<string, string>): void {
+function addCheaper(siblings: readonly BaseRate[], out: Map<string, string>, t: Thresholds): void {
   const usual = siblings.reduce((a, b) => (b.observations > a.observations ? b : a));
   for (const rate of siblings) {
-    if (rate !== usual && isCheaper(rate, usual)) out.set(rate.key, usual.key);
+    if (rate !== usual && isCheaper(rate, usual, t)) out.set(rate.key, usual.key);
   }
 }
 
 /** Shape keys of variants far cheaper than their most-run sibling, mapped to that sibling's key. */
-function cheaperVariants(history: ReadonlyMap<string, BaseRate>): Variants {
+function cheaperVariants(history: ReadonlyMap<string, BaseRate>, t: Thresholds): Variants {
   const groups = new Map<string, BaseRate[]>();
   for (const rate of history.values()) {
     if (rate.keyLevel !== 'shape') continue;
@@ -183,7 +188,7 @@ function cheaperVariants(history: ReadonlyMap<string, BaseRate>): Variants {
     groups.set(parent, [...(groups.get(parent) ?? []), rate]);
   }
   const out = new Map<string, string>();
-  for (const siblings of groups.values()) addCheaper(siblings, out);
+  for (const siblings of groups.values()) addCheaper(siblings, out, t);
   return out;
 }
 
@@ -231,10 +236,11 @@ function fromRun(
   run: readonly TaskOutcome[],
   history: ReadonlyMap<string, BaseRate>,
   variants: Variants,
+  t: Thresholds,
 ): Candidate[] {
   const found = run.map((o, i) => {
     if (o.status === 'ok') return cheaperCandidate(o, variants);
-    return isSurprise(o, history) ? recoveryCandidate(run, i) : undefined;
+    return isSurprise(o, history, t) ? recoveryCandidate(run, i) : undefined;
   });
   const unique = new Map<string, Candidate>();
   for (const c of found) {
@@ -251,12 +257,14 @@ function fromRun(
  * and each task yields one candidate per lesson identity.
  * @param outcomes - tool outcomes of one user, any tasks, any order.
  * @param history - base rates from before these outcomes, from baseRates().
+ * @param t - the user's thresholds (default: the starting values).
  * @returns the candidates, in task then time order.
  */
 export function extractCandidates(
   outcomes: readonly TaskOutcome[],
   history: ReadonlyMap<string, BaseRate>,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): Candidate[] {
-  const variants = cheaperVariants(history);
-  return byTask(outcomes).flatMap((run) => fromRun(run, history, variants));
+  const variants = cheaperVariants(history, t);
+  return byTask(outcomes).flatMap((run) => fromRun(run, history, variants, t));
 }

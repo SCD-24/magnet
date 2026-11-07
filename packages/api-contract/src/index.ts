@@ -18,6 +18,7 @@ export {
 } from './agent-budget.js';
 export * from './agent-memory.js';
 export * from './brain.js';
+export * from './brain-thresholds.js';
 export * from './agent-delegates.js';
 export * from './agent-connections.js';
 export * from './agent-tools.js';

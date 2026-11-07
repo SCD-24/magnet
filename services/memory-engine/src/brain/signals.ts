@@ -8,11 +8,12 @@ import type { TaskOutcome } from './candidates.js';
 import { applyCorrection, isPaused } from './lifecycle.js';
 import type { Lesson, LessonEvidence, PausedGroups } from './lifecycle.js';
 import {
-  MIN_OBSERVATIONS,
+  DEFAULT_THRESHOLDS,
   SIGNAL_MIN_SERVED_TASKS,
   SIGNAL_RATE_MARGIN,
   TAKEOVER_AFTER_ACTION_MS,
 } from './thresholds.js';
+import type { Thresholds } from './thresholds.js';
 
 /** Programs whose result says whether the work is right: `program` or `program subcommand`. */
 export const CHECK_PROGRAMS: readonly string[] = [
@@ -189,15 +190,17 @@ function byTask(signals: readonly Signal[]): Map<string, Signal[]> {
  * The user's usual share of bad tasks over the window, once there are enough tasks to count.
  * @param signals - the user's signals.
  * @param tasks - the user's tasks; tasks with a signal count too.
- * @returns the share of tasks with a bad signal, or undefined below MIN_OBSERVATIONS tasks.
+ * @param t - the user's thresholds (default: the starting values).
+ * @returns the share of tasks with a bad signal, or undefined below baseRateMinObservations tasks.
  */
 export function usualRate(
   signals: readonly Signal[],
   tasks: ReadonlySet<string>,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): number | undefined {
   const grouped = byTask(signals);
   const all = new Set([...tasks, ...grouped.keys()]);
-  if (all.size < MIN_OBSERVATIONS) return undefined;
+  if (all.size < t.baseRateMinObservations) return undefined;
   const bad = [...grouped.values()].filter((s) => badSignal(s) !== undefined).length;
   return bad / all.size;
 }
@@ -245,14 +248,16 @@ function correctionOf(
  * @param lessons - the user's lessons.
  * @param input - signals, tasks, served rows and the cursor floor.
  * @param paused - the user's paused groups.
+ * @param t - the user's thresholds (default: the starting values).
  * @returns every lesson; untouched lessons are the same objects.
  */
 export function applySignals(
   lessons: readonly Lesson[],
   input: SignalInput,
   paused: PausedGroups,
+  t: Thresholds = DEFAULT_THRESHOLDS,
 ): Lesson[] {
-  const usual = usualRate(input.signals, input.tasks);
+  const usual = usualRate(input.signals, input.tasks, t);
   if (usual === undefined) return [...lessons];
   const grouped = byTask(input.signals);
   return lessons.map((l) => {

@@ -14,6 +14,7 @@ import { ADMIN_CALLERS } from './admin.js';
 import type { LessonFix, LessonKind } from './brain/candidates.js';
 import { readStats } from './brain-stats.js';
 import { lessonText } from './brain-text.js';
+import { thresholdHandlers } from './brain-thresholds-admin.js';
 import { ULID_PATTERN } from './context.js';
 
 /** Most characters of a user's lesson text. */
@@ -345,6 +346,7 @@ export function createBrainAdminHandlers(pool: pg.Pool, logger: Logger) {
     deleteGroup: guard(groupAction(DELETE_GROUP_SQL, 'brain.admin.group_deleted')),
     ...{ getModes: guard(getModes), setMode: guard(setMode) },
     ...{ startOver: guard(startOver), stats: guard(stats) },
+    ...thresholdHandlers(pool, logger),
   };
 }
 

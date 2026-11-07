@@ -14,6 +14,7 @@ import type { Agents, BrainAdmin, ModeSetting } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type { z } from 'zod';
 import { KIND_FROM_NAME, inverse, toLessonJson, toStatsJson, toTotalsJson } from './brain-map.js';
+import { THRESHOLD_ROUTES } from './brain-thresholds.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Dependencies of the brain routes. */
@@ -249,6 +250,7 @@ const ROUTES: readonly Route[] = [
   { method: 'PUT', pattern: AGENT_MODE, handler: putMode, agentScoped: true },
   { method: 'POST', pattern: START_OVER, handler: startOver },
   { method: 'GET', pattern: STATS, handler: stats },
+  ...THRESHOLD_ROUTES,
 ];
 
 const findRoute = (method: string | undefined, path: string): Route | undefined =>

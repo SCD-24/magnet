@@ -9,6 +9,10 @@ import {
   BrainSetModeRequest,
   BrainStartOverRequest,
   BrainStats,
+  BrainThreshold,
+  BrainThresholdChanges,
+  BrainThresholdList,
+  BrainThresholdLockRequest,
   type BrainGroupKind,
   type BrainLessonGroup,
   type BrainMode,
@@ -57,8 +61,26 @@ export interface BrainSettingsApi {
   stats(): Promise<BrainStats>;
 }
 
-/** Calls of the brain API. Failures reject with an ApiError. */
+/**
+ * Calls over the brain thresholds (`/v1/me/brain/thresholds`). Optional so a client without them
+ * still works; kept out of {@link BrainSettingsApi} so its key list stays the older calls.
+ */
+export interface BrainThresholdsApi {
+  /** The brain's tunable thresholds with their bounds; absent on a client that predates them. */
+  thresholds?(): Promise<BrainThresholdList>;
+  /** Stops the brain tuning a threshold; locks at `value` (inside its bounds) or the current one. */
+  lockThreshold?(name: string, value?: number): Promise<BrainThreshold>;
+  /** Lets the brain tune a threshold again. */
+  unlockThreshold?(name: string): Promise<BrainThreshold>;
+  /** The latest threshold changes, newest first. */
+  thresholdChanges?(limit: number): Promise<BrainThresholdChanges>;
+}
+
+/** Calls of the brain API that every client has. Failures reject with an ApiError. */
 export type BrainApi = BrainLessonsApi & BrainSettingsApi;
+
+/** What the Lessons page takes: the brain API and, when present, the threshold calls. */
+export type BrainClient = BrainApi & BrainThresholdsApi;
 
 const lessonUrl = (base: string, id: string): string => `${base}/lessons/${encodeURIComponent(id)}`;
 
@@ -119,6 +141,24 @@ function groupCalls(
   };
 }
 
+function thresholdCalls(config: ApiConfig, base: string): Required<BrainThresholdsApi> {
+  const post = async (name: string, verb: string, body?: object): Promise<BrainThreshold> =>
+    BrainThreshold.parse(
+      await send(config, `${base}/thresholds/${encodeURIComponent(name)}/${verb}`, body, 'POST'),
+    );
+  const lock = BrainThresholdLockRequest;
+  return {
+    thresholds: async () => BrainThresholdList.parse(await send(config, `${base}/thresholds`)),
+    lockThreshold: (name, value) =>
+      post(name, 'lock', value === undefined ? undefined : lock.parse({ value })),
+    unlockThreshold: (name) => post(name, 'unlock'),
+    thresholdChanges: async (limit) =>
+      BrainThresholdChanges.parse(
+        await send(config, withQuery(`${base}/thresholds/changes`, { limit })),
+      ),
+  };
+}
+
 function settingsCalls(config: ApiConfig, base: string): BrainSettingsApi {
   const agentMode = (agentId: string): string =>
     `${config.apiUrl}/v1/agents/${encodeURIComponent(agentId)}/brain/mode`;
@@ -142,12 +182,13 @@ function settingsCalls(config: ApiConfig, base: string): BrainSettingsApi {
  * @param config - base URLs and token getter.
  * @returns the client.
  */
-export function brainApi(config: ApiConfig): BrainApi {
+export function brainApi(config: ApiConfig): BrainApi & Required<BrainThresholdsApi> {
   const base = `${config.apiUrl}/v1/me/brain`;
   return {
     ...lessonCalls(config, base),
     ...lessonEditCalls(config, base),
     ...groupCalls(config, base),
     ...settingsCalls(config, base),
+    ...thresholdCalls(config, base),
   };
 }
