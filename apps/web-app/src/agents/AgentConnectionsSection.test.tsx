@@ -17,6 +17,8 @@ function connection(id: string, name: string, server: string): ConnectionItem {
     mcp_server_id: server,
     write_enabled: false,
     listed_id: '',
+    pending_changes: 0,
+    paused_tools: 0,
     created_at: '2026-01-01T00:00:00.000Z',
   };
 }

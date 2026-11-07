@@ -381,6 +381,7 @@ services:
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
+      MCP_REFRESH_INTERVAL_MS: '3600000'
       PORT: '4070'
     ports:
       - '4070:4070'

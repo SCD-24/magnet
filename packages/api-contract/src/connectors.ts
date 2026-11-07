@@ -207,11 +207,55 @@ export const ConnectionItem = z
     mcp_server_id: z.string().min(1).nullable(),
     write_enabled: z.boolean(),
     listed_id: z.string(),
+    /** Tools of the server in a pending change awaiting the user's review; 0 for a listed one. */
+    pending_changes: z.number().int().nonnegative(),
+    /** Of those, tools currently paused; paused tools outside a pending change are not counted. */
+    paused_tools: z.number().int().nonnegative(),
     created_at: z.string().datetime(),
   })
   .strict();
 /** Inferred type of {@link ConnectionItem}. */
 export type ConnectionItem = z.infer<typeof ConnectionItem>;
+
+/** One tool of a connection's pending change, compared with the approved pin. */
+export const ConnectionChange = z
+  .object({
+    name: z.string().min(1),
+    kind: z.enum(['schema_changed', 'description_changed', 'new', 'removed']),
+    old_description: z.string(),
+    new_description: z.string(),
+    old_schema_hash: z.string(),
+    new_schema_hash: z.string(),
+    proposed_class: ToolRisk,
+    paused: z.boolean(),
+  })
+  .strict();
+/** Inferred type of {@link ConnectionChange}. */
+export type ConnectionChange = z.infer<typeof ConnectionChange>;
+
+/**
+ * Response of `GET /v1/connections/:id/changes`: the pending change of the connection's custom
+ * server. `schema_hash` is empty when nothing is pending; pass it back as `expected_schema_hash`.
+ */
+export const ConnectionChangesResponse = z
+  .object({
+    server_id: z.string().min(1),
+    schema_hash: z.string(),
+    changes: z.array(ConnectionChange),
+  })
+  .strict();
+/** Inferred type of {@link ConnectionChangesResponse}. */
+export type ConnectionChangesResponse = z.infer<typeof ConnectionChangesResponse>;
+
+/**
+ * Body of `POST /v1/connections/:id/changes/approve`: the hash of the change the user reviewed and
+ * a risk class per tool, keyed `<mcp tool name>:<action>` or `<mcp tool name>`. Strict.
+ */
+export const ApproveChangesRequest = z
+  .object({ expected_schema_hash: schemaHash, risk_classes: z.record(z.string().min(1), ToolRisk) })
+  .strict();
+/** Inferred type of {@link ApproveChangesRequest}. */
+export type ApproveChangesRequest = z.infer<typeof ApproveChangesRequest>;
 
 /** Response of `GET /v1/connections`: the caller's connections that are not revoked. */
 export const ConnectionList = z.array(ConnectionItem);

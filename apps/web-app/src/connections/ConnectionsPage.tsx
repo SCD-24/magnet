@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../agentsPage/ConfirmDialog';
 import { ApiError } from '../api';
 import { disconnectFailureOf, type ConnectionsApi } from './connectionsApi';
+import { ChangesNotice, ResolvedReviewSlot as ReviewSlot } from './ConnectionChanges';
 import { CustomConnectorDialog } from './CustomConnectorDialog';
 import {
   assignLocation,
@@ -99,21 +100,24 @@ function useLoad(
   }, [api, version, setState]);
 }
 
-/** Title row; the title takes focus when the page opens. */
+/** Title row and intro; the title takes focus when the page opens. */
 function Header({ onBack }: { onBack?: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
   return (
-    <header className="files-header">
-      {onBack && (
-        <button type="button" className="button button-sm" onClick={onBack}>
-          Back to chat
-        </button>
-      )}
-      <h1 ref={title} tabIndex={-1} className="files-title">
-        Connections
-      </h1>
-    </header>
+    <>
+      <header className="files-header">
+        {onBack && (
+          <button type="button" className="button button-sm" onClick={onBack}>
+            Back to chat
+          </button>
+        )}
+        <h1 ref={title} tabIndex={-1} className="files-title">
+          Connections
+        </h1>
+      </header>
+      <p className="system-intro">{INTRO}</p>
+    </>
   );
 }
 
@@ -135,6 +139,7 @@ interface RowActions {
   /** Starts the sign-in to a listed connector: connect, or reconnect. */
   onStart: (listedId: string) => void;
   onEnableWrite: (item: ConnectionItem) => void;
+  onReview: (item: ConnectionItem) => void;
 }
 
 function ReconnectSlot({ item, listed, busyId, onStart }: RowActions & { item: ConnectionItem }) {
@@ -151,6 +156,7 @@ function ConnectionRow(props: RowActions & { item: ConnectionItem }) {
       <h3 className="system-card-title">{item.name}</h3>
       <p className="system-description">{item.host}</p>
       <p className="system-description">{`Status: ${STATUS_LABELS[item.status]}`}</p>
+      <ChangesNotice item={item} onReview={props.onReview} />
       <ReconnectSlot {...props} />
       <RowButtons {...props} />
     </li>
@@ -369,6 +375,7 @@ export function ConnectionsPage(props: ConnectionsPageProps) {
   const { state, reload, retry } = useConnectionsData(api, onUnauthorized);
   const [adding, setAdding] = useState(false);
   const [writing, setWriting] = useState<ConnectionItem | null>(null);
+  const [reviewing, setReviewing] = useState<ConnectionItem | null>(null);
   const remove = useRemove(api);
   const listed = useStartListed({ api, redirect, onUnauthorized });
   const dialogs = { api, onUnauthorized, adding, setAdding, remove, reload, redirect };
@@ -377,13 +384,13 @@ export function ConnectionsPage(props: ConnectionsPageProps) {
     <div className="files-view system-view">
       <div className="system-column">
         <Header onBack={onBack} />
-        <p className="system-intro">{INTRO}</p>
         <Toolbar onAdd={() => setAdding(true)} failure={remove.failure} startError={listed.error} />
-        <Body state={state} retry={retry} {...actions} onStart={listed.start} />
+        <Body {...{ state, retry, ...actions }} onReview={setReviewing} onStart={listed.start} />
       </div>
       <AddSlot {...dialogs} writing={writing} setWriting={setWriting} />
       <RemoveSlot {...dialogs} writing={writing} setWriting={setWriting} />
       <WriteSlot {...dialogs} writing={writing} setWriting={setWriting} />
+      <ReviewSlot {...{ api, onUnauthorized, reviewing, setReviewing, reload }} />
     </div>
   );
 }

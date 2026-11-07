@@ -111,18 +111,16 @@ describe.skipIf(!process.env.DATABASE_URL)('McpAdmin against Postgres (needs DAT
     expect(await counts()).toEqual(before);
   });
 
-  it('refresh and approve fail mcp_refresh_unsupported and write nothing', async () => {
+  it('refresh and approve of an unknown server are NotFound and write nothing', async () => {
     const before = await counts();
+    const approve = { userId: user, serverId: newUlid(), riskClasses: {}, expectedSchemaHash: '' };
     const calls = [
       admin.refreshMcpServer({ userId: user, serverId: newUlid() }, ctx),
-      admin.approveMcpServerChange({ userId: user, serverId: newUlid(), riskClasses: {} }, ctx),
+      admin.approveMcpServerChange(approve, ctx),
     ];
     for (const call of calls) {
       const err = await rejection(call);
-      expect([err.code, err.rawMessage]).toEqual([
-        Code.FailedPrecondition,
-        'mcp_refresh_unsupported',
-      ]);
+      expect([err.code, err.rawMessage]).toEqual([Code.NotFound, 'unknown mcp server']);
     }
     expect(await counts()).toEqual(before);
   });

@@ -38,11 +38,12 @@ function toConnector(c: ListedConnector): ConnectorInit {
 }
 
 /** The reviewed tools as pinned: release data carries no input schema, so an empty one is pinned. */
-function pinnedTools(c: ListedConnector): McpToolInfo[] {
+export function pinnedTools(c: ListedConnector): McpToolInfo[] {
   return c.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: {} }));
 }
 
-function riskClassesOf(c: ListedConnector): Record<string, string> {
+/** The connector's risk class per tool name. */
+export function riskClassesOf(c: ListedConnector): Record<string, string> {
   return Object.fromEntries(c.tools.map((t) => [t.name, t.riskClass]));
 }
 

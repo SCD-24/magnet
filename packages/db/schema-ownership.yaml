@@ -366,6 +366,15 @@ schemas:
           oauth_connection: [INSERT, UPDATE]
           tool: [INSERT, UPDATE]
           tool_version: [INSERT, UPDATE]
+    securityDefiner:
+      'tools.list_mcp_servers_due(timestamp with time zone,integer)':
+        owner: tools_owner
+        execute: [tool_registry_service, tools_owner]
+        reason: 'Enumerates active custom MCP servers due for refresh across tenants for the registry sweep; mcp_server is FORCE RLS (0120).'
+      'tools.list_listed_servers_stale(text[],text[],integer)':
+        owner: tools_owner
+        execute: [tool_registry_service, tools_owner]
+        reason: 'Enumerates active listed MCP servers whose pinned revision differs from the catalogue across tenants for the registry re-pin sweep; mcp_server is FORCE RLS (policy from 0120).'
   usage:
     owner: $migrator
     writers: {}

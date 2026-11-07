@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file registry/v1/tool_admin.proto.
  */
 export const file_registry_v1_tool_admin: GenFile = /*@__PURE__*/
-  fileDesc("ChxyZWdpc3RyeS92MS90b29sX2FkbWluLnByb3RvEgtyZWdpc3RyeS52MSKGAgoTUmVnaXN0ZXJUb29sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEbmFtZRgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRITCgtzY2hlbWFfanNvbhgFIAEoDBJHCgxyaXNrX2NsYXNzZXMYBiADKAsyMS5yZWdpc3RyeS52MS5SZWdpc3RlclRvb2xSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSGwoTb2F1dGhfY29ubmVjdGlvbl9pZBgHIAEoCRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi6gEKGVB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEhMKC3NjaGVtYV9qc29uGAQgASgMEk0KDHJpc2tfY2xhc3NlcxgFIAMoCzI3LnJlZ2lzdHJ5LnYxLlB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QuUmlza0NsYXNzZXNFbnRyeRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiQwoOR2V0VG9vbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUiSgoQTGlzdFRvb2xzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlUKEUxpc3RUb29sc1Jlc3BvbnNlEicKBXRvb2xzGAEgAygLMhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIpgCChhSZWdpc3Rlck1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRILCgN1cmwYAiABKAkSEwoLYXV0aF9tZXRob2QYAyABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYBCABKAkSTAoMcmlza19jbGFzc2VzGAUgAygLMjYucmVnaXN0cnkudjEuUmVnaXN0ZXJNY3BTZXJ2ZXJSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSHAoUZXhwZWN0ZWRfc2NoZW1hX2hhc2gYBiABKAkSDgoGcHJlZml4GAcgASgJGjIKEFJpc2tDbGFzc2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJSChdQcmV2aWV3TWNwU2VydmVyUmVxdWVzdBILCgN1cmwYASABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYAiABKAkSDwoHdXNlcl9pZBgDIAEoCSKXAQoOTWNwVG9vbFByZXZpZXcSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCRIVCg1saW50X2ZpbmRpbmdzGAQgAygJEhgKEGFubm90YXRpb25zX2pzb24YBSABKAkSFgoOcHJvcG9zZWRfY2xhc3MYBiABKAkiWwoYUHJldmlld01jcFNlcnZlclJlc3BvbnNlEioKBXRvb2xzGAEgAygLMhsucmVnaXN0cnkudjEuTWNwVG9vbFByZXZpZXcSEwoLc2NoZW1hX2hhc2gYAiABKAkiPQoXUmVmcmVzaE1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCglzZXJ2ZXJfaWQYAiABKAkiygEKHUFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2VSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJc2VydmVyX2lkGAIgASgJElEKDHJpc2tfY2xhc3NlcxgDIAMoCzI7LnJlZ2lzdHJ5LnYxLkFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2VSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkaMgoQUmlza0NsYXNzZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkwKHFJldm9rZUNvbm5lY3Rpb25Ub29sc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIbChNvYXV0aF9jb25uZWN0aW9uX2lkGAIgASgJIjkKHVJldm9rZUNvbm5lY3Rpb25Ub29sc1Jlc3BvbnNlEhgKEHJldm9rZWRfdG9vbF9pZHMYASADKAkiKAoVTGlzdE1jcFNlcnZlcnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiSAoWTGlzdE1jcFNlcnZlcnNSZXNwb25zZRIuCgdzZXJ2ZXJzGAEgAygLMh0ucmVnaXN0cnkudjEuTWNwU2VydmVyU3VtbWFyeSK3AQoQTWNwU2VydmVyU3VtbWFyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgsKA3VybBgDIAEoCRIOCgZwcmVmaXgYBCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYBSABKAkSEwoLc2NoZW1hX2hhc2gYBiABKAkSKQoFdG9vbHMYByADKAsyGi5yZWdpc3RyeS52MS5NY3BTZXJ2ZXJUb29sEhEKCWxpc3RlZF9pZBgIIAEoCSJoCg1NY3BTZXJ2ZXJUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSEgoKcmlza19jbGFzcxgDIAEoCRIPCgd0b29sX2lkGAQgASgJEg8KB3ZlcnNpb24YBSABKAUiiwEKCU1jcFNlcnZlchIKCgJpZBgBIAEoCRILCgN1cmwYAiABKAkSDgoGc3RhdHVzGAMgASgJEhcKD2FwcHJvdmFsX3N0YXR1cxgEIAEoCRITCgtzY2hlbWFfaGFzaBgFIAEoCRInCgV0b29scxgGIAMoCzIYLnJlZ2lzdHJ5LnYxLlRvb2xWZXJzaW9uIr4CCgtUb29sVmVyc2lvbhIPCgd0b29sX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSDAoEa2luZBgDIAEoCRIMCgRuYW1lGAQgASgJEhMKC2Rlc2NyaXB0aW9uGAUgASgJEhMKC3NjaGVtYV9qc29uGAYgASgMEj8KDHJpc2tfY2xhc3NlcxgHIAMoCzIpLnJlZ2lzdHJ5LnYxLlRvb2xWZXJzaW9uLlJpc2tDbGFzc2VzRW50cnkSDgoGc3RhdHVzGAggASgJEhMKC2xpbnRfc3RhdHVzGAkgASgJEhYKDnJlZHRlYW1fc3RhdHVzGAogASgJEhUKDWxpbnRfZmluZGluZ3MYCyADKAkaMgoQUmlza0NsYXNzZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkAKGkRpc2Nvbm5lY3RNY3BTZXJ2ZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJc2VydmVyX2lkGAIgASgJIjcKG0Rpc2Nvbm5lY3RNY3BTZXJ2ZXJSZXNwb25zZRIYChByZXZva2VkX3Rvb2xfaWRzGAEgAygJItsBCg5Ub29sQ29ubmVjdGlvbhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWF1dGhfa2luZBgDIAEoCRIMCgRob3N0GAQgASgJEhAKCHByb3ZpZGVyGAUgASgJEg4KBnNjb3BlcxgGIAMoCRIOCgZzdGF0dXMYByABKAkSFQoNbWNwX3NlcnZlcl9pZBgIIAEoCRIuCgpjcmVhdGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg13cml0ZV9lbmFibGVkGAogASgIIpIBChtDcmVhdGVUb29sQ29ubmVjdGlvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhEKCWF1dGhfa2luZBgDIAEoCRIMCgRob3N0GAQgASgJEhAKCHByb3ZpZGVyGAUgASgJEg4KBnNjb3BlcxgGIAMoCRIRCgl2YXVsdF9yZWYYByABKAkiLQoaTGlzdFRvb2xDb25uZWN0aW9uc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJPChtMaXN0VG9vbENvbm5lY3Rpb25zUmVzcG9uc2USMAoLY29ubmVjdGlvbnMYASADKAsyGy5yZWdpc3RyeS52MS5Ub29sQ29ubmVjdGlvbiJYCh5TZXRUb29sQ29ubmVjdGlvblN0YXR1c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIVCg1jb25uZWN0aW9uX2lkGAIgASgJEg4KBnN0YXR1cxgDIAEoCSIuChtMaXN0TGlzdGVkQ29ubmVjdG9yc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJQChxMaXN0TGlzdGVkQ29ubmVjdG9yc1Jlc3BvbnNlEjAKCmNvbm5lY3RvcnMYASADKAsyHC5yZWdpc3RyeS52MS5MaXN0ZWRDb25uZWN0b3IipQEKD0xpc3RlZENvbm5lY3RvchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC3Rvb2xfcHJlZml4GAMgASgJEhAKCGVuZHBvaW50GAQgASgJEhMKC3JlYWRfc2NvcGVzGAUgAygJEhQKDHdyaXRlX3Njb3BlcxgGIAMoCRImCgV0b29scxgHIAMoCzIXLnJlZ2lzdHJ5LnYxLkxpc3RlZFRvb2wiVAoKTGlzdGVkVG9vbBIMCgRuYW1lGAEgASgJEg8KB3Rvb2xzZXQYAiABKAkSEgoKcmlza19jbGFzcxgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCSJRChRDb25uZWN0TGlzdGVkUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxpc3RlZF9pZBgCIAEoCRIVCg1jb25uZWN0aW9uX2lkGAMgASgJImEKIFNldENvbm5lY3Rpb25Xcml0ZUVuYWJsZWRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSFQoNY29ubmVjdGlvbl9pZBgCIAEoCRIVCg13cml0ZV9lbmFibGVkGAMgASgIMpsMCglUb29sQWRtaW4SSgoMUmVnaXN0ZXJUb29sEiAucmVnaXN0cnkudjEuUmVnaXN0ZXJUb29sUmVxdWVzdBoYLnJlZ2lzdHJ5LnYxLlRvb2xWZXJzaW9uElYKElB1Ymxpc2hUb29sVmVyc2lvbhImLnJlZ2lzdHJ5LnYxLlB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QaGC5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbhJACgdHZXRUb29sEhsucmVnaXN0cnkudjEuR2V0VG9vbFJlcXVlc3QaGC5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbhJKCglMaXN0VG9vbHMSHS5yZWdpc3RyeS52MS5MaXN0VG9vbHNSZXF1ZXN0Gh4ucmVnaXN0cnkudjEuTGlzdFRvb2xzUmVzcG9uc2USXwoQUHJldmlld01jcFNlcnZlchIkLnJlZ2lzdHJ5LnYxLlByZXZpZXdNY3BTZXJ2ZXJSZXF1ZXN0GiUucmVnaXN0cnkudjEuUHJldmlld01jcFNlcnZlclJlc3BvbnNlElkKDkxpc3RNY3BTZXJ2ZXJzEiIucmVnaXN0cnkudjEuTGlzdE1jcFNlcnZlcnNSZXF1ZXN0GiMucmVnaXN0cnkudjEuTGlzdE1jcFNlcnZlcnNSZXNwb25zZRJSChFSZWdpc3Rlck1jcFNlcnZlchIlLnJlZ2lzdHJ5LnYxLlJlZ2lzdGVyTWNwU2VydmVyUmVxdWVzdBoWLnJlZ2lzdHJ5LnYxLk1jcFNlcnZlchJQChBSZWZyZXNoTWNwU2VydmVyEiQucmVnaXN0cnkudjEuUmVmcmVzaE1jcFNlcnZlclJlcXVlc3QaFi5yZWdpc3RyeS52MS5NY3BTZXJ2ZXISXAoWQXBwcm92ZU1jcFNlcnZlckNoYW5nZRIqLnJlZ2lzdHJ5LnYxLkFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2VSZXF1ZXN0GhYucmVnaXN0cnkudjEuTWNwU2VydmVyEm4KFVJldm9rZUNvbm5lY3Rpb25Ub29scxIpLnJlZ2lzdHJ5LnYxLlJldm9rZUNvbm5lY3Rpb25Ub29sc1JlcXVlc3QaKi5yZWdpc3RyeS52MS5SZXZva2VDb25uZWN0aW9uVG9vbHNSZXNwb25zZRJoChNEaXNjb25uZWN0TWNwU2VydmVyEicucmVnaXN0cnkudjEuRGlzY29ubmVjdE1jcFNlcnZlclJlcXVlc3QaKC5yZWdpc3RyeS52MS5EaXNjb25uZWN0TWNwU2VydmVyUmVzcG9uc2USWQoQQ3JlYXRlQ29ubmVjdGlvbhIoLnJlZ2lzdHJ5LnYxLkNyZWF0ZVRvb2xDb25uZWN0aW9uUmVxdWVzdBobLnJlZ2lzdHJ5LnYxLlRvb2xDb25uZWN0aW9uEmQKD0xpc3RDb25uZWN0aW9ucxInLnJlZ2lzdHJ5LnYxLkxpc3RUb29sQ29ubmVjdGlvbnNSZXF1ZXN0GigucmVnaXN0cnkudjEuTGlzdFRvb2xDb25uZWN0aW9uc1Jlc3BvbnNlEl8KE1NldENvbm5lY3Rpb25TdGF0dXMSKy5yZWdpc3RyeS52MS5TZXRUb29sQ29ubmVjdGlvblN0YXR1c1JlcXVlc3QaGy5yZWdpc3RyeS52MS5Ub29sQ29ubmVjdGlvbhJrChRMaXN0TGlzdGVkQ29ubmVjdG9ycxIoLnJlZ2lzdHJ5LnYxLkxpc3RMaXN0ZWRDb25uZWN0b3JzUmVxdWVzdBopLnJlZ2lzdHJ5LnYxLkxpc3RMaXN0ZWRDb25uZWN0b3JzUmVzcG9uc2USSgoNQ29ubmVjdExpc3RlZBIhLnJlZ2lzdHJ5LnYxLkNvbm5lY3RMaXN0ZWRSZXF1ZXN0GhYucmVnaXN0cnkudjEuTWNwU2VydmVyEmcKGVNldENvbm5lY3Rpb25Xcml0ZUVuYWJsZWQSLS5yZWdpc3RyeS52MS5TZXRDb25uZWN0aW9uV3JpdGVFbmFibGVkUmVxdWVzdBobLnJlZ2lzdHJ5LnYxLlRvb2xDb25uZWN0aW9uYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("ChxyZWdpc3RyeS92MS90b29sX2FkbWluLnByb3RvEgtyZWdpc3RyeS52MSKGAgoTUmVnaXN0ZXJUb29sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEbmFtZRgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRITCgtzY2hlbWFfanNvbhgFIAEoDBJHCgxyaXNrX2NsYXNzZXMYBiADKAsyMS5yZWdpc3RyeS52MS5SZWdpc3RlclRvb2xSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSGwoTb2F1dGhfY29ubmVjdGlvbl9pZBgHIAEoCRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi6gEKGVB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEhMKC3NjaGVtYV9qc29uGAQgASgMEk0KDHJpc2tfY2xhc3NlcxgFIAMoCzI3LnJlZ2lzdHJ5LnYxLlB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QuUmlza0NsYXNzZXNFbnRyeRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiQwoOR2V0VG9vbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUiSgoQTGlzdFRvb2xzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlUKEUxpc3RUb29sc1Jlc3BvbnNlEicKBXRvb2xzGAEgAygLMhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIpgCChhSZWdpc3Rlck1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRILCgN1cmwYAiABKAkSEwoLYXV0aF9tZXRob2QYAyABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYBCABKAkSTAoMcmlza19jbGFzc2VzGAUgAygLMjYucmVnaXN0cnkudjEuUmVnaXN0ZXJNY3BTZXJ2ZXJSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSHAoUZXhwZWN0ZWRfc2NoZW1hX2hhc2gYBiABKAkSDgoGcHJlZml4GAcgASgJGjIKEFJpc2tDbGFzc2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJSChdQcmV2aWV3TWNwU2VydmVyUmVxdWVzdBILCgN1cmwYASABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYAiABKAkSDwoHdXNlcl9pZBgDIAEoCSKXAQoOTWNwVG9vbFByZXZpZXcSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCRIVCg1saW50X2ZpbmRpbmdzGAQgAygJEhgKEGFubm90YXRpb25zX2pzb24YBSABKAkSFgoOcHJvcG9zZWRfY2xhc3MYBiABKAkiWwoYUHJldmlld01jcFNlcnZlclJlc3BvbnNlEioKBXRvb2xzGAEgAygLMhsucmVnaXN0cnkudjEuTWNwVG9vbFByZXZpZXcSEwoLc2NoZW1hX2hhc2gYAiABKAkiPQoXUmVmcmVzaE1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCglzZXJ2ZXJfaWQYAiABKAki6AEKHUFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2VSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJc2VydmVyX2lkGAIgASgJElEKDHJpc2tfY2xhc3NlcxgDIAMoCzI7LnJlZ2lzdHJ5LnYxLkFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2VSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSHAoUZXhwZWN0ZWRfc2NoZW1hX2hhc2gYBCABKAkaMgoQUmlza0NsYXNzZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIlcKGkdldE1jcFNlcnZlckNoYW5nZXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJc2VydmVyX2lkGAIgASgJEhUKDWNvbm5lY3Rpb25faWQYAyABKAkicgobR2V0TWNwU2VydmVyQ2hhbmdlc1Jlc3BvbnNlEhEKCXNlcnZlcl9pZBgBIAEoCRITCgtzY2hlbWFfaGFzaBgCIAEoCRIrCgdjaGFuZ2VzGAMgAygLMhoucmVnaXN0cnkudjEuTWNwVG9vbENoYW5nZSK3AQoNTWNwVG9vbENoYW5nZRIMCgRuYW1lGAEgASgJEgwKBGtpbmQYAiABKAkSFwoPb2xkX2Rlc2NyaXB0aW9uGAMgASgJEhcKD25ld19kZXNjcmlwdGlvbhgEIAEoCRIXCg9vbGRfc2NoZW1hX2hhc2gYBSABKAkSFwoPbmV3X3NjaGVtYV9oYXNoGAYgASgJEhYKDnByb3Bvc2VkX2NsYXNzGAcgASgJEg4KBnBhdXNlZBgIIAEoCCJMChxSZXZva2VDb25uZWN0aW9uVG9vbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSGwoTb2F1dGhfY29ubmVjdGlvbl9pZBgCIAEoCSI5Ch1SZXZva2VDb25uZWN0aW9uVG9vbHNSZXNwb25zZRIYChByZXZva2VkX3Rvb2xfaWRzGAEgAygJIigKFUxpc3RNY3BTZXJ2ZXJzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIkgKFkxpc3RNY3BTZXJ2ZXJzUmVzcG9uc2USLgoHc2VydmVycxgBIAMoCzIdLnJlZ2lzdHJ5LnYxLk1jcFNlcnZlclN1bW1hcnkitwEKEE1jcFNlcnZlclN1bW1hcnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRILCgN1cmwYAyABKAkSDgoGcHJlZml4GAQgASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAUgASgJEhMKC3NjaGVtYV9oYXNoGAYgASgJEikKBXRvb2xzGAcgAygLMhoucmVnaXN0cnkudjEuTWNwU2VydmVyVG9vbBIRCglsaXN0ZWRfaWQYCCABKAkiaAoNTWNwU2VydmVyVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhIKCnJpc2tfY2xhc3MYAyABKAkSDwoHdG9vbF9pZBgEIAEoCRIPCgd2ZXJzaW9uGAUgASgFIosBCglNY3BTZXJ2ZXISCgoCaWQYASABKAkSCwoDdXJsGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIXCg9hcHByb3ZhbF9zdGF0dXMYBCABKAkSEwoLc2NoZW1hX2hhc2gYBSABKAkSJwoFdG9vbHMYBiADKAsyGC5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbiK+AgoLVG9vbFZlcnNpb24SDwoHdG9vbF9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEgwKBGtpbmQYAyABKAkSDAoEbmFtZRgEIAEoCRITCgtkZXNjcmlwdGlvbhgFIAEoCRITCgtzY2hlbWFfanNvbhgGIAEoDBI/CgxyaXNrX2NsYXNzZXMYByADKAsyKS5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbi5SaXNrQ2xhc3Nlc0VudHJ5Eg4KBnN0YXR1cxgIIAEoCRITCgtsaW50X3N0YXR1cxgJIAEoCRIWCg5yZWR0ZWFtX3N0YXR1cxgKIAEoCRIVCg1saW50X2ZpbmRpbmdzGAsgAygJGjIKEFJpc2tDbGFzc2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJAChpEaXNjb25uZWN0TWNwU2VydmVyUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCXNlcnZlcl9pZBgCIAEoCSI3ChtEaXNjb25uZWN0TWNwU2VydmVyUmVzcG9uc2USGAoQcmV2b2tlZF90b29sX2lkcxgBIAMoCSLbAQoOVG9vbENvbm5lY3Rpb24SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglhdXRoX2tpbmQYAyABKAkSDAoEaG9zdBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRIOCgZzY29wZXMYBiADKAkSDgoGc3RhdHVzGAcgASgJEhUKDW1jcF9zZXJ2ZXJfaWQYCCABKAkSLgoKY3JlYXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNd3JpdGVfZW5hYmxlZBgKIAEoCCKSAQobQ3JlYXRlVG9vbENvbm5lY3Rpb25SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIRCglhdXRoX2tpbmQYAyABKAkSDAoEaG9zdBgEIAEoCRIQCghwcm92aWRlchgFIAEoCRIOCgZzY29wZXMYBiADKAkSEQoJdmF1bHRfcmVmGAcgASgJIi0KGkxpc3RUb29sQ29ubmVjdGlvbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiTwobTGlzdFRvb2xDb25uZWN0aW9uc1Jlc3BvbnNlEjAKC2Nvbm5lY3Rpb25zGAEgAygLMhsucmVnaXN0cnkudjEuVG9vbENvbm5lY3Rpb24iWAoeU2V0VG9vbENvbm5lY3Rpb25TdGF0dXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSFQoNY29ubmVjdGlvbl9pZBgCIAEoCRIOCgZzdGF0dXMYAyABKAkiLgobTGlzdExpc3RlZENvbm5lY3RvcnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiUAocTGlzdExpc3RlZENvbm5lY3RvcnNSZXNwb25zZRIwCgpjb25uZWN0b3JzGAEgAygLMhwucmVnaXN0cnkudjEuTGlzdGVkQ29ubmVjdG9yIqUBCg9MaXN0ZWRDb25uZWN0b3ISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRITCgt0b29sX3ByZWZpeBgDIAEoCRIQCghlbmRwb2ludBgEIAEoCRITCgtyZWFkX3Njb3BlcxgFIAMoCRIUCgx3cml0ZV9zY29wZXMYBiADKAkSJgoFdG9vbHMYByADKAsyFy5yZWdpc3RyeS52MS5MaXN0ZWRUb29sIlQKCkxpc3RlZFRvb2wSDAoEbmFtZRgBIAEoCRIPCgd0b29sc2V0GAIgASgJEhIKCnJpc2tfY2xhc3MYAyABKAkSEwoLZGVzY3JpcHRpb24YBCABKAkiUQoUQ29ubmVjdExpc3RlZFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCglsaXN0ZWRfaWQYAiABKAkSFQoNY29ubmVjdGlvbl9pZBgDIAEoCSJhCiBTZXRDb25uZWN0aW9uV3JpdGVFbmFibGVkUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKDWNvbm5lY3Rpb25faWQYAiABKAkSFQoNd3JpdGVfZW5hYmxlZBgDIAEoCDKFDQoJVG9vbEFkbWluEkoKDFJlZ2lzdGVyVG9vbBIgLnJlZ2lzdHJ5LnYxLlJlZ2lzdGVyVG9vbFJlcXVlc3QaGC5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbhJWChJQdWJsaXNoVG9vbFZlcnNpb24SJi5yZWdpc3RyeS52MS5QdWJsaXNoVG9vbFZlcnNpb25SZXF1ZXN0GhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SQAoHR2V0VG9vbBIbLnJlZ2lzdHJ5LnYxLkdldFRvb2xSZXF1ZXN0GhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SSgoJTGlzdFRvb2xzEh0ucmVnaXN0cnkudjEuTGlzdFRvb2xzUmVxdWVzdBoeLnJlZ2lzdHJ5LnYxLkxpc3RUb29sc1Jlc3BvbnNlEl8KEFByZXZpZXdNY3BTZXJ2ZXISJC5yZWdpc3RyeS52MS5QcmV2aWV3TWNwU2VydmVyUmVxdWVzdBolLnJlZ2lzdHJ5LnYxLlByZXZpZXdNY3BTZXJ2ZXJSZXNwb25zZRJZCg5MaXN0TWNwU2VydmVycxIiLnJlZ2lzdHJ5LnYxLkxpc3RNY3BTZXJ2ZXJzUmVxdWVzdBojLnJlZ2lzdHJ5LnYxLkxpc3RNY3BTZXJ2ZXJzUmVzcG9uc2USUgoRUmVnaXN0ZXJNY3BTZXJ2ZXISJS5yZWdpc3RyeS52MS5SZWdpc3Rlck1jcFNlcnZlclJlcXVlc3QaFi5yZWdpc3RyeS52MS5NY3BTZXJ2ZXISUAoQUmVmcmVzaE1jcFNlcnZlchIkLnJlZ2lzdHJ5LnYxLlJlZnJlc2hNY3BTZXJ2ZXJSZXF1ZXN0GhYucmVnaXN0cnkudjEuTWNwU2VydmVyElwKFkFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2USKi5yZWdpc3RyeS52MS5BcHByb3ZlTWNwU2VydmVyQ2hhbmdlUmVxdWVzdBoWLnJlZ2lzdHJ5LnYxLk1jcFNlcnZlchJoChNHZXRNY3BTZXJ2ZXJDaGFuZ2VzEicucmVnaXN0cnkudjEuR2V0TWNwU2VydmVyQ2hhbmdlc1JlcXVlc3QaKC5yZWdpc3RyeS52MS5HZXRNY3BTZXJ2ZXJDaGFuZ2VzUmVzcG9uc2USbgoVUmV2b2tlQ29ubmVjdGlvblRvb2xzEikucmVnaXN0cnkudjEuUmV2b2tlQ29ubmVjdGlvblRvb2xzUmVxdWVzdBoqLnJlZ2lzdHJ5LnYxLlJldm9rZUNvbm5lY3Rpb25Ub29sc1Jlc3BvbnNlEmgKE0Rpc2Nvbm5lY3RNY3BTZXJ2ZXISJy5yZWdpc3RyeS52MS5EaXNjb25uZWN0TWNwU2VydmVyUmVxdWVzdBooLnJlZ2lzdHJ5LnYxLkRpc2Nvbm5lY3RNY3BTZXJ2ZXJSZXNwb25zZRJZChBDcmVhdGVDb25uZWN0aW9uEigucmVnaXN0cnkudjEuQ3JlYXRlVG9vbENvbm5lY3Rpb25SZXF1ZXN0GhsucmVnaXN0cnkudjEuVG9vbENvbm5lY3Rpb24SZAoPTGlzdENvbm5lY3Rpb25zEicucmVnaXN0cnkudjEuTGlzdFRvb2xDb25uZWN0aW9uc1JlcXVlc3QaKC5yZWdpc3RyeS52MS5MaXN0VG9vbENvbm5lY3Rpb25zUmVzcG9uc2USXwoTU2V0Q29ubmVjdGlvblN0YXR1cxIrLnJlZ2lzdHJ5LnYxLlNldFRvb2xDb25uZWN0aW9uU3RhdHVzUmVxdWVzdBobLnJlZ2lzdHJ5LnYxLlRvb2xDb25uZWN0aW9uEmsKFExpc3RMaXN0ZWRDb25uZWN0b3JzEigucmVnaXN0cnkudjEuTGlzdExpc3RlZENvbm5lY3RvcnNSZXF1ZXN0GikucmVnaXN0cnkudjEuTGlzdExpc3RlZENvbm5lY3RvcnNSZXNwb25zZRJKCg1Db25uZWN0TGlzdGVkEiEucmVnaXN0cnkudjEuQ29ubmVjdExpc3RlZFJlcXVlc3QaFi5yZWdpc3RyeS52MS5NY3BTZXJ2ZXISZwoZU2V0Q29ubmVjdGlvbldyaXRlRW5hYmxlZBItLnJlZ2lzdHJ5LnYxLlNldENvbm5lY3Rpb25Xcml0ZUVuYWJsZWRSZXF1ZXN0GhsucmVnaXN0cnkudjEuVG9vbENvbm5lY3Rpb25iBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message registry.v1.RegisterToolRequest
@@ -366,9 +366,18 @@ export type ApproveMcpServerChangeRequest = Message<"registry.v1.ApproveMcpServe
   serverId: string;
 
   /**
+   * Keyed '<mcp tool name>:<action>' or '<mcp tool name>'.
+   *
    * @generated from field: map<string, string> risk_classes = 3;
    */
   riskClasses: { [key: string]: string };
+
+  /**
+   * Schema hash of the pending change the user reviewed; approval is refused on mismatch.
+   *
+   * @generated from field: string expected_schema_hash = 4;
+   */
+  expectedSchemaHash: string;
 };
 
 /**
@@ -377,6 +386,130 @@ export type ApproveMcpServerChangeRequest = Message<"registry.v1.ApproveMcpServe
  */
 export const ApproveMcpServerChangeRequestSchema: GenMessage<ApproveMcpServerChangeRequest> = /*@__PURE__*/
   messageDesc(file_registry_v1_tool_admin, 10);
+
+/**
+ * @generated from message registry.v1.GetMcpServerChangesRequest
+ */
+export type GetMcpServerChangesRequest = Message<"registry.v1.GetMcpServerChangesRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * One of server_id or connection_id names the server; connection_id is used when server_id is empty.
+   *
+   * @generated from field: string server_id = 2;
+   */
+  serverId: string;
+
+  /**
+   * @generated from field: string connection_id = 3;
+   */
+  connectionId: string;
+};
+
+/**
+ * Describes the message registry.v1.GetMcpServerChangesRequest.
+ * Use `create(GetMcpServerChangesRequestSchema)` to create a new message.
+ */
+export const GetMcpServerChangesRequestSchema: GenMessage<GetMcpServerChangesRequest> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 11);
+
+/**
+ * @generated from message registry.v1.GetMcpServerChangesResponse
+ */
+export type GetMcpServerChangesResponse = Message<"registry.v1.GetMcpServerChangesResponse"> & {
+  /**
+   * @generated from field: string server_id = 1;
+   */
+  serverId: string;
+
+  /**
+   * Hash of the pending tool set, to pass as expected_schema_hash; empty when nothing is pending.
+   *
+   * @generated from field: string schema_hash = 2;
+   */
+  schemaHash: string;
+
+  /**
+   * @generated from field: repeated registry.v1.McpToolChange changes = 3;
+   */
+  changes: McpToolChange[];
+};
+
+/**
+ * Describes the message registry.v1.GetMcpServerChangesResponse.
+ * Use `create(GetMcpServerChangesResponseSchema)` to create a new message.
+ */
+export const GetMcpServerChangesResponseSchema: GenMessage<GetMcpServerChangesResponse> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 12);
+
+/**
+ * McpToolChange is one tool of a pending change compared with the approved pin.
+ *
+ * @generated from message registry.v1.McpToolChange
+ */
+export type McpToolChange = Message<"registry.v1.McpToolChange"> & {
+  /**
+   * MCP tool name as the server reports it.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * schema_changed | description_changed | new | removed.
+   *
+   * @generated from field: string kind = 2;
+   */
+  kind: string;
+
+  /**
+   * Approved description; empty for a new tool.
+   *
+   * @generated from field: string old_description = 3;
+   */
+  oldDescription: string;
+
+  /**
+   * Pending description; empty for a removed tool.
+   *
+   * @generated from field: string new_description = 4;
+   */
+  newDescription: string;
+
+  /**
+   * sha256 hex of the canonical JSON input schema; empty when absent.
+   *
+   * @generated from field: string old_schema_hash = 5;
+   */
+  oldSchemaHash: string;
+
+  /**
+   * @generated from field: string new_schema_hash = 6;
+   */
+  newSchemaHash: string;
+
+  /**
+   * @generated from field: string proposed_class = 7;
+   */
+  proposedClass: string;
+
+  /**
+   * Whether the tool's latest version is paused.
+   *
+   * @generated from field: bool paused = 8;
+   */
+  paused: boolean;
+};
+
+/**
+ * Describes the message registry.v1.McpToolChange.
+ * Use `create(McpToolChangeSchema)` to create a new message.
+ */
+export const McpToolChangeSchema: GenMessage<McpToolChange> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 13);
 
 /**
  * @generated from message registry.v1.RevokeConnectionToolsRequest
@@ -398,7 +531,7 @@ export type RevokeConnectionToolsRequest = Message<"registry.v1.RevokeConnection
  * Use `create(RevokeConnectionToolsRequestSchema)` to create a new message.
  */
 export const RevokeConnectionToolsRequestSchema: GenMessage<RevokeConnectionToolsRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 11);
+  messageDesc(file_registry_v1_tool_admin, 14);
 
 /**
  * @generated from message registry.v1.RevokeConnectionToolsResponse
@@ -415,7 +548,7 @@ export type RevokeConnectionToolsResponse = Message<"registry.v1.RevokeConnectio
  * Use `create(RevokeConnectionToolsResponseSchema)` to create a new message.
  */
 export const RevokeConnectionToolsResponseSchema: GenMessage<RevokeConnectionToolsResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 12);
+  messageDesc(file_registry_v1_tool_admin, 15);
 
 /**
  * @generated from message registry.v1.ListMcpServersRequest
@@ -432,7 +565,7 @@ export type ListMcpServersRequest = Message<"registry.v1.ListMcpServersRequest">
  * Use `create(ListMcpServersRequestSchema)` to create a new message.
  */
 export const ListMcpServersRequestSchema: GenMessage<ListMcpServersRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 13);
+  messageDesc(file_registry_v1_tool_admin, 16);
 
 /**
  * @generated from message registry.v1.ListMcpServersResponse
@@ -449,7 +582,7 @@ export type ListMcpServersResponse = Message<"registry.v1.ListMcpServersResponse
  * Use `create(ListMcpServersResponseSchema)` to create a new message.
  */
 export const ListMcpServersResponseSchema: GenMessage<ListMcpServersResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 14);
+  messageDesc(file_registry_v1_tool_admin, 17);
 
 /**
  * @generated from message registry.v1.McpServerSummary
@@ -505,7 +638,7 @@ export type McpServerSummary = Message<"registry.v1.McpServerSummary"> & {
  * Use `create(McpServerSummarySchema)` to create a new message.
  */
 export const McpServerSummarySchema: GenMessage<McpServerSummary> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 15);
+  messageDesc(file_registry_v1_tool_admin, 18);
 
 /**
  * @generated from message registry.v1.McpServerTool
@@ -548,7 +681,7 @@ export type McpServerTool = Message<"registry.v1.McpServerTool"> & {
  * Use `create(McpServerToolSchema)` to create a new message.
  */
 export const McpServerToolSchema: GenMessage<McpServerTool> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 16);
+  messageDesc(file_registry_v1_tool_admin, 19);
 
 /**
  * @generated from message registry.v1.McpServer
@@ -590,7 +723,7 @@ export type McpServer = Message<"registry.v1.McpServer"> & {
  * Use `create(McpServerSchema)` to create a new message.
  */
 export const McpServerSchema: GenMessage<McpServer> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 17);
+  messageDesc(file_registry_v1_tool_admin, 20);
 
 /**
  * @generated from message registry.v1.ToolVersion
@@ -657,7 +790,7 @@ export type ToolVersion = Message<"registry.v1.ToolVersion"> & {
  * Use `create(ToolVersionSchema)` to create a new message.
  */
 export const ToolVersionSchema: GenMessage<ToolVersion> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 18);
+  messageDesc(file_registry_v1_tool_admin, 21);
 
 /**
  * @generated from message registry.v1.DisconnectMcpServerRequest
@@ -679,7 +812,7 @@ export type DisconnectMcpServerRequest = Message<"registry.v1.DisconnectMcpServe
  * Use `create(DisconnectMcpServerRequestSchema)` to create a new message.
  */
 export const DisconnectMcpServerRequestSchema: GenMessage<DisconnectMcpServerRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 19);
+  messageDesc(file_registry_v1_tool_admin, 22);
 
 /**
  * @generated from message registry.v1.DisconnectMcpServerResponse
@@ -696,7 +829,7 @@ export type DisconnectMcpServerResponse = Message<"registry.v1.DisconnectMcpServ
  * Use `create(DisconnectMcpServerResponseSchema)` to create a new message.
  */
 export const DisconnectMcpServerResponseSchema: GenMessage<DisconnectMcpServerResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 20);
+  messageDesc(file_registry_v1_tool_admin, 23);
 
 /**
  * ToolConnection is one row of tools.oauth_connection. It carries no secret.
@@ -768,7 +901,7 @@ export type ToolConnection = Message<"registry.v1.ToolConnection"> & {
  * Use `create(ToolConnectionSchema)` to create a new message.
  */
 export const ToolConnectionSchema: GenMessage<ToolConnection> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 21);
+  messageDesc(file_registry_v1_tool_admin, 24);
 
 /**
  * @generated from message registry.v1.CreateToolConnectionRequest
@@ -819,7 +952,7 @@ export type CreateToolConnectionRequest = Message<"registry.v1.CreateToolConnect
  * Use `create(CreateToolConnectionRequestSchema)` to create a new message.
  */
 export const CreateToolConnectionRequestSchema: GenMessage<CreateToolConnectionRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 22);
+  messageDesc(file_registry_v1_tool_admin, 25);
 
 /**
  * @generated from message registry.v1.ListToolConnectionsRequest
@@ -836,7 +969,7 @@ export type ListToolConnectionsRequest = Message<"registry.v1.ListToolConnection
  * Use `create(ListToolConnectionsRequestSchema)` to create a new message.
  */
 export const ListToolConnectionsRequestSchema: GenMessage<ListToolConnectionsRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 23);
+  messageDesc(file_registry_v1_tool_admin, 26);
 
 /**
  * @generated from message registry.v1.ListToolConnectionsResponse
@@ -853,7 +986,7 @@ export type ListToolConnectionsResponse = Message<"registry.v1.ListToolConnectio
  * Use `create(ListToolConnectionsResponseSchema)` to create a new message.
  */
 export const ListToolConnectionsResponseSchema: GenMessage<ListToolConnectionsResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 24);
+  messageDesc(file_registry_v1_tool_admin, 27);
 
 /**
  * @generated from message registry.v1.SetToolConnectionStatusRequest
@@ -882,7 +1015,7 @@ export type SetToolConnectionStatusRequest = Message<"registry.v1.SetToolConnect
  * Use `create(SetToolConnectionStatusRequestSchema)` to create a new message.
  */
 export const SetToolConnectionStatusRequestSchema: GenMessage<SetToolConnectionStatusRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 25);
+  messageDesc(file_registry_v1_tool_admin, 28);
 
 /**
  * @generated from message registry.v1.ListListedConnectorsRequest
@@ -899,7 +1032,7 @@ export type ListListedConnectorsRequest = Message<"registry.v1.ListListedConnect
  * Use `create(ListListedConnectorsRequestSchema)` to create a new message.
  */
 export const ListListedConnectorsRequestSchema: GenMessage<ListListedConnectorsRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 26);
+  messageDesc(file_registry_v1_tool_admin, 29);
 
 /**
  * @generated from message registry.v1.ListListedConnectorsResponse
@@ -916,7 +1049,7 @@ export type ListListedConnectorsResponse = Message<"registry.v1.ListListedConnec
  * Use `create(ListListedConnectorsResponseSchema)` to create a new message.
  */
 export const ListListedConnectorsResponseSchema: GenMessage<ListListedConnectorsResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 27);
+  messageDesc(file_registry_v1_tool_admin, 30);
 
 /**
  * ListedConnector is one reviewed connector from the release data or the operator directory.
@@ -967,7 +1100,7 @@ export type ListedConnector = Message<"registry.v1.ListedConnector"> & {
  * Use `create(ListedConnectorSchema)` to create a new message.
  */
 export const ListedConnectorSchema: GenMessage<ListedConnector> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 28);
+  messageDesc(file_registry_v1_tool_admin, 31);
 
 /**
  * @generated from message registry.v1.ListedTool
@@ -1003,7 +1136,7 @@ export type ListedTool = Message<"registry.v1.ListedTool"> & {
  * Use `create(ListedToolSchema)` to create a new message.
  */
 export const ListedToolSchema: GenMessage<ListedTool> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 29);
+  messageDesc(file_registry_v1_tool_admin, 32);
 
 /**
  * @generated from message registry.v1.ConnectListedRequest
@@ -1032,7 +1165,7 @@ export type ConnectListedRequest = Message<"registry.v1.ConnectListedRequest"> &
  * Use `create(ConnectListedRequestSchema)` to create a new message.
  */
 export const ConnectListedRequestSchema: GenMessage<ConnectListedRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 30);
+  messageDesc(file_registry_v1_tool_admin, 33);
 
 /**
  * @generated from message registry.v1.SetConnectionWriteEnabledRequest
@@ -1059,7 +1192,7 @@ export type SetConnectionWriteEnabledRequest = Message<"registry.v1.SetConnectio
  * Use `create(SetConnectionWriteEnabledRequestSchema)` to create a new message.
  */
 export const SetConnectionWriteEnabledRequestSchema: GenMessage<SetConnectionWriteEnabledRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 31);
+  messageDesc(file_registry_v1_tool_admin, 34);
 
 /**
  * ToolAdmin is hosted by the tool/MCP registry; platform-api is the caller.
@@ -1147,6 +1280,16 @@ export const ToolAdmin: GenService<{
     methodKind: "unary";
     input: typeof ApproveMcpServerChangeRequestSchema;
     output: typeof McpServerSchema;
+  },
+  /**
+   * GetMcpServerChanges returns the pending tool changes of one of the user's own MCP servers.
+   *
+   * @generated from rpc registry.v1.ToolAdmin.GetMcpServerChanges
+   */
+  getMcpServerChanges: {
+    methodKind: "unary";
+    input: typeof GetMcpServerChangesRequestSchema;
+    output: typeof GetMcpServerChangesResponseSchema;
   },
   /**
    * @generated from rpc registry.v1.ToolAdmin.RevokeConnectionTools

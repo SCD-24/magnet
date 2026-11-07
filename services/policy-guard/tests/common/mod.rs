@@ -168,6 +168,8 @@ pub struct FakeRisk {
     pub unknown: Mutex<HashSet<String>>,
     /// Refs answered with `FAILED_PRECONDITION` `connection_needs_reconnect` by the batch lookup.
     pub needs_reconnect: Mutex<HashSet<String>>,
+    /// Refs answered with `FAILED_PRECONDITION` `tool_paused` by the batch lookup.
+    pub paused: Mutex<HashSet<String>>,
     pub outage: AtomicBool,
     /// Error answered by the single lookup instead of the tool's info.
     pub single_failure: Mutex<Option<ClientError>>,
@@ -182,6 +184,30 @@ pub struct FakeRisk {
 }
 
 impl FakeRisk {
+    /// The batch lookup's answer for `tool_ref`: `NOT_FOUND`, a precondition failure, or the info.
+    fn batch_answer(&self, tool_ref: &str) -> RiskResult {
+        let precondition = if self.needs_reconnect.lock().unwrap().contains(tool_ref) {
+            Some("connection_needs_reconnect")
+        } else if self.paused.lock().unwrap().contains(tool_ref) {
+            Some("tool_paused")
+        } else {
+            None
+        };
+        if self.unknown.lock().unwrap().contains(tool_ref) {
+            RiskResult::Error(LookupError {
+                code: tonic::Code::NotFound as i32,
+                message: "unknown".into(),
+            })
+        } else if let Some(message) = precondition {
+            RiskResult::Error(LookupError {
+                code: tonic::Code::FailedPrecondition as i32,
+                message: message.into(),
+            })
+        } else {
+            RiskResult::Info(self.risk_info(tool_ref))
+        }
+    }
+
     fn risk_info(&self, tool_ref: &str) -> ToolRiskInfo {
         let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
         let class = if self.read.load(Ordering::SeqCst) {
@@ -263,26 +289,12 @@ impl ToolRisk for FakeRisk {
         if self.outage.load(Ordering::SeqCst) {
             return Err(ClientError::Unavailable("registry down".into()));
         }
-        let unknown = self.unknown.lock().unwrap();
-        let reconnect = self.needs_reconnect.lock().unwrap();
         let results = req
             .tool_refs
             .iter()
             .map(|r| ToolRiskResult {
                 tool_ref: r.clone(),
-                result: Some(if unknown.contains(r) {
-                    RiskResult::Error(LookupError {
-                        code: tonic::Code::NotFound as i32,
-                        message: "unknown".into(),
-                    })
-                } else if reconnect.contains(r) {
-                    RiskResult::Error(LookupError {
-                        code: tonic::Code::FailedPrecondition as i32,
-                        message: "connection_needs_reconnect".into(),
-                    })
-                } else {
-                    RiskResult::Info(self.risk_info(r))
-                }),
+                result: Some(self.batch_answer(r)),
             })
             .collect();
         Ok(GetToolRisksResponse { results })

@@ -12,6 +12,7 @@ import { isChannelRoute } from './channels.js';
 import { isComputerControlRoute } from './computer-control.js';
 import { isComputerRoute } from './computer.js';
 import { isComputerSettingsRoute } from './computer-settings.js';
+import { dispatchConnectionChanges, isConnectionChangesRoute } from './connection-changes.js';
 import { dispatchConnectors, isConnectorsRoute } from './connectors.js';
 import type { ConnectorsDeps } from './connectors.js';
 import { dispatchConnectorsListed, isConnectorsListedRoute } from './connectors-listed.js';
@@ -61,7 +62,8 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 
 /**
  * Whether a request is a `/v1/me` settings route, a skill route, a secret route, a connector route
- * (custom or listed), a brain route or a connection route (`/v1/connections`).
+ * (custom or listed), a brain route or a connection route (`/v1/connections`, including its
+ * change review).
  * @param method - request method.
  * @param path - request path.
  */
@@ -70,6 +72,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isSkillSettingsRoute(method, path) ||
     isSecretsRoute(method, path) ||
     isConnectorsRoute(method, path) ||
+    isConnectionChangesRoute(method, path) ||
     isConnectorsListedRoute(method, path) ||
     isBrainRoute(method, path)
   );
@@ -101,6 +104,7 @@ export function dispatchUserSettings(
     dispatchSkillSettings(deps, userId, req, path, res) ??
     dispatchSecrets(deps, userId, req, path, res) ??
     dispatchConnectors(deps, userId, req, path, res) ??
+    dispatchConnectionChanges(deps, userId, req, path, res) ??
     dispatchConnectorsListed(deps, userId, req, path, res) ??
     dispatchAgentConnections(deps, userId, req, path, res) ??
     dispatchBrain(deps, userId, req, path, res) ??

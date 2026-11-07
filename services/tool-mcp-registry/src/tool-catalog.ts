@@ -37,6 +37,7 @@ type Obj = Record<string, unknown>;
 interface CatalogRow {
   tool_id: string;
   version: number;
+  req_version: number;
   name: string | null;
   description: string | null;
   schema: unknown;
@@ -118,16 +119,24 @@ function validate(req: Req<DescribeToolsRequest>): { wants: Want[]; skipped: num
   return { wants: [...byKey.values()], skipped };
 }
 
-/** ONE query for all refs; only lint-passed rows visible under the user's RLS context. */
+/**
+ * ONE query for all refs; only lint-passed rows visible under the user's RLS context. An mcp ref
+ * floats to the tool's latest approved version (paused versions are never approved, so a paused
+ * tool yields no row); other kinds keep the requested version. `req_version` is the requested one.
+ */
 async function fetchRows(pool: pg.Pool, userId: string, wants: Want[]): Promise<CatalogRow[]> {
   if (wants.length === 0) return [];
   return withUserContext(pool, userId, async (c) => {
     const res = await c.query<CatalogRow>(
-      `SELECT v.tool_id, v.version, t.name, v.description, v.schema, v.risk_classes, t.kind,
+      `SELECT v.tool_id, v.version, u.version AS req_version, t.name, v.description, v.schema, v.risk_classes, t.kind,
          s.url AS mcp_url, s.credential_handle AS mcp_credential_handle
        FROM unnest($1::text[], $2::int[]) AS u(tool_id, version)
-       JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version
-       JOIN tools.tool t ON t.id = v.tool_id
+       JOIN tools.tool_version rq ON rq.tool_id = u.tool_id AND rq.version = u.version
+       JOIN tools.tool t ON t.id = rq.tool_id
+       JOIN tools.tool_version v ON v.tool_id = rq.tool_id AND v.version = CASE
+         WHEN t.kind = 'mcp' THEN (SELECT max(m.version) FROM tools.tool_version m
+           WHERE m.tool_id = rq.tool_id AND m.status = 'approved')
+         ELSE rq.version END
        LEFT JOIN tools.mcp_server s ON s.id = t.mcp_server_id
        WHERE v.lint_status = 'passed' AND (t.kind <> 'mcp' OR s.status = 'active')`,
       [wants.map((w) => w.toolId), wants.map((w) => w.version)],
@@ -205,7 +214,7 @@ export function createDescribeTools(pool: pg.Pool, logger: ToolRiskLogger) {
     const byKey = new Map(wants.map((w) => [`${w.toolId}@${w.version}`, w]));
     const used = new Set<string>();
     const tools = rows.flatMap((r) => {
-      const want = byKey.get(`${r.tool_id}@${r.version}`);
+      const want = byKey.get(`${r.tool_id}@${r.req_version}`);
       return want === undefined ? [] : describeRow(r, want, used);
     });
     const requested = req.refs.reduce((n: number, r: ToolRef) => n + r.actions.length, 0);

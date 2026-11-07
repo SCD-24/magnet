@@ -24,6 +24,8 @@ const CONNECTION: ConnectionItem = {
   mcp_server_id: '01HZX3K6M8Q2V4W6Y8Z0A2B4C7',
   write_enabled: false,
   listed_id: '',
+  pending_changes: 0,
+  paused_tools: 0,
   created_at: '2026-11-01T10:00:00.000Z',
 };
 const CONNECTOR: ConnectorListItem = {
@@ -90,6 +92,8 @@ function makeConnections() {
       .mockResolvedValue({ authorize_url: AUTHORIZE_URL, connection_id: OAUTH_CONNECTION.id }),
     completeListed: jest.fn(),
     enableWrite: jest.fn().mockResolvedValue({ authorize_url: AUTHORIZE_URL }),
+    getConnectionChanges: jest.fn(),
+    approveConnectionChanges: jest.fn(),
   } satisfies Record<keyof ConnectionsApi, jest.Mock>;
 }
 

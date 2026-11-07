@@ -36,10 +36,11 @@ export interface ServerRow {
   schema_hash: string | null;
   approval_status: string;
   prefix: string | null;
+  listed_id: string | null;
 }
 
 const SERVER_COLUMNS =
-  'id, url, auth_method, pinned_tools, status, schema_hash, approval_status, prefix';
+  'id, url, auth_method, pinned_tools, status, schema_hash, approval_status, prefix, listed_id';
 
 /** Unique index allowing one active server per owner and prefix. */
 const ACTIVE_PREFIX_INDEX = 'mcp_server_active_prefix_key';
@@ -75,6 +76,36 @@ export async function loadServer(
   return res.rows[0];
 }
 
+/** Load one of the owner's servers; owner scoping is in the SQL on top of RLS. */
+export async function loadOwnServer(
+  c: pg.PoolClient,
+  ownerId: string,
+  serverId: string,
+  lock = false,
+): Promise<ServerRow | undefined> {
+  const res = await c.query<ServerRow>(
+    `SELECT ${SERVER_COLUMNS} FROM tools.mcp_server WHERE id = $1 AND owner_id = $2${lock ? ' FOR UPDATE' : ''}`,
+    [serverId, ownerId],
+  );
+  return res.rows[0];
+}
+
+/**
+ * Server bound to one of the user's connections.
+ * @returns undefined when the user has no such connection, null when it is bound to no server.
+ */
+export async function serverOfConnection(
+  c: pg.PoolClient,
+  userId: string,
+  connectionId: string,
+): Promise<string | null | undefined> {
+  const res = await c.query<{ mcp_server_id: string | null }>(
+    'SELECT mcp_server_id FROM tools.oauth_connection WHERE id = $1 AND user_id = $2',
+    [connectionId, userId],
+  );
+  return res.rows[0]?.mcp_server_id;
+}
+
 /** A freshly pinned server. */
 export interface NewServer {
   id: string;
@@ -107,16 +138,57 @@ export async function insertServer(c: pg.PoolClient, s: NewServer): Promise<void
   }
 }
 
-/** Replace pinned_tools, leaving hash/approval untouched. */
-export async function savePinned(c: pg.PoolClient, id: string, pinned: Pinned): Promise<void> {
-  await c.query('UPDATE tools.mcp_server SET pinned_tools = $2 WHERE id = $1', [id, pinned]);
+/**
+ * Record a refresh: replace pinned_tools (the approved pin plus any pending change), set
+ * approval_status to 'pending_reapproval' when a change is pending, else 'approved', and stamp
+ * last_refreshed_at; the approved schema_hash is left as it is.
+ */
+export async function saveRefreshed(c: pg.PoolClient, id: string, pinned: Pinned): Promise<void> {
+  const approval = pinned.pending === undefined ? 'approved' : 'pending_reapproval';
+  await c.query(
+    `UPDATE tools.mcp_server SET pinned_tools = $2, approval_status = $3, last_refreshed_at = now()
+     WHERE id = $1`,
+    [id, pinned, approval],
+  );
 }
 
-/** Mark a server as awaiting re-approval. */
-export async function markPendingReapproval(c: pg.PoolClient, id: string): Promise<void> {
+/** An approved or paused version of one of a server's tools. */
+export interface LiveVersionRow {
+  tool_id: string;
+  version: number;
+  status: string;
+  schema: unknown;
+}
+
+/** Every approved or paused version of the server's tools. */
+export async function liveVersions(c: pg.PoolClient, serverId: string): Promise<LiveVersionRow[]> {
+  const res = await c.query<LiveVersionRow>(
+    `SELECT v.tool_id, v.version, v.status, v.schema ${TOOL_VERSION_FROM}
+     WHERE t.mcp_server_id = $1 AND v.status IN ('approved', 'paused')`,
+    [serverId],
+  );
+  return res.rows;
+}
+
+/** Set the status of one tool version. */
+export async function setVersionStatus(
+  c: pg.PoolClient,
+  row: Pick<LiveVersionRow, 'tool_id' | 'version'>,
+  status: string,
+): Promise<void> {
+  await c.query('UPDATE tools.tool_version SET status = $3 WHERE tool_id = $1 AND version = $2', [
+    row.tool_id,
+    row.version,
+    status,
+  ]);
+}
+
+/** Revoke every version of the given tools. */
+export async function revokeTools(c: pg.PoolClient, toolIds: readonly string[]): Promise<void> {
+  if (toolIds.length === 0) return;
   await c.query(
-    "UPDATE tools.mcp_server SET approval_status = 'pending_reapproval' WHERE id = $1",
-    [id],
+    "UPDATE tools.tool_version SET status = 'revoked' WHERE tool_id = ANY($1) AND status <> 'revoked'",
+    [toolIds],
   );
 }
 

@@ -144,18 +144,18 @@ describe('MCP register and refresh guards (no DB)', () => {
     expect(pool.connect).not.toHaveBeenCalled();
   });
 
-  it('refuses refresh and approve with mcp_refresh_unsupported before any DB or introspection call', async () => {
+  it('rejects refresh and approve with an invalid user_id before any DB or introspection call', async () => {
     const { admin, introspect, pool } = noDbAdmin([]);
     const calls = [
-      admin.refreshMcpServer({ userId, serverId: newUlid() }, ctx),
-      admin.approveMcpServerChange({ userId, serverId: newUlid(), riskClasses: {} }, ctx),
+      admin.refreshMcpServer({ userId: 'not-a-ulid', serverId: newUlid() }, ctx),
+      admin.approveMcpServerChange(
+        { userId: 'not-a-ulid', serverId: newUlid(), riskClasses: {}, expectedSchemaHash: '' },
+        ctx,
+      ),
     ];
     for (const call of calls) {
       const err = await rejection(call);
-      expect([err.code, err.rawMessage]).toEqual([
-        Code.FailedPrecondition,
-        'mcp_refresh_unsupported',
-      ]);
+      expect([err.code, err.rawMessage]).toEqual([Code.InvalidArgument, 'invalid user_id']);
     }
     expect(introspect).not.toHaveBeenCalled();
     expect(pool.connect).not.toHaveBeenCalled();

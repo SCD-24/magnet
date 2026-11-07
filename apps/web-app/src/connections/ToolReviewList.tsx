@@ -52,7 +52,8 @@ function LintState({ findings }: { findings: string[] }) {
   );
 }
 
-interface RiskPickerProps {
+/** Props of RiskPicker. */
+export interface RiskPickerProps {
   id: string;
   name: string;
   value: ToolRisk;
@@ -60,7 +61,8 @@ interface RiskPickerProps {
   onChange: (risk: ToolRisk) => void;
 }
 
-function RiskPicker({ id, name, value, disabled, onChange }: RiskPickerProps) {
+/** Risk-class picker of one tool. */
+export function RiskPicker({ id, name, value, disabled, onChange }: RiskPickerProps) {
   return (
     <div className="field">
       <label htmlFor={id}>{`Risk class for ${name}`}</label>
@@ -92,7 +94,7 @@ function Schema({ schema }: { schema: Record<string, unknown> }) {
 }
 
 /** The pinned description as plain text: React escapes it, whitespace is kept. */
-function Description({ text }: { text: string }) {
+export function Description({ text }: { text: string }) {
   return (
     <p className="system-description" style={{ whiteSpace: 'pre-wrap' }}>
       {text}

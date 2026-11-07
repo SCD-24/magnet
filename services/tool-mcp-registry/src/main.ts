@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { ToolAdmin, ToolCatalog } from '@magnet/guard-proto';
 import pg from 'pg';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
-import { configSchema } from './config.js';
+import { DEFAULT_MCP_REFRESH_INTERVAL_MS, configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createConnectionsAdmin } from './connections-admin.js';
 import { createConnectionsWrite } from './connections-write.js';
@@ -13,6 +13,8 @@ import type { ListedConnector } from './listed-connectors.js';
 import { createMcpAdmin } from './mcp-admin.js';
 import { createListMcpServers } from './mcp-list.js';
 import { createMcpIntrospector } from './mcp-introspector.js';
+import type { McpIntrospector } from './mcp-introspector.js';
+import { refreshEdges, startRefreshLoop } from './mcp-refresh-loop.js';
 import { createDescribeTools } from './tool-catalog.js';
 import { createToolsAdmin } from './tools-admin.js';
 import { registerToolRisk } from './tool-risk.js';
@@ -50,14 +52,12 @@ function cleanupThenThrow(
 
 function registerRoutes(
   router: Parameters<typeof registerToolRisk>[0],
-  config: StartConfig,
   pool: pg.Pool,
   logger: ReturnType<typeof createLogger>,
   connectors: readonly ListedConnector[],
+  introspect: McpIntrospector,
 ): void {
   registerToolRisk(router, pool, logger);
-  const tls = tlsOf(config);
-  const introspect = createMcpIntrospector(config.GUARD_URL, tls);
   router.service(ToolCatalog, { describeTools: createDescribeTools(pool, logger) });
   router.service(ToolAdmin, {
     ...createToolsAdmin(pool, logger),
@@ -87,6 +87,20 @@ async function closeAll(listeners: { close(): Promise<void> }[], pool: pg.Pool):
   await pool.end();
 }
 
+function startLoop(
+  config: StartConfig,
+  pool: pg.Pool,
+  introspect: McpIntrospector,
+  logger: ReturnType<typeof createLogger>,
+  connectors: readonly ListedConnector[],
+) {
+  return startRefreshLoop({
+    intervalMs: config.MCP_REFRESH_INTERVAL_MS ?? DEFAULT_MCP_REFRESH_INTERVAL_MS,
+    ...refreshEdges(pool, introspect, connectors, logger),
+    logger,
+  });
+}
+
 async function startRpc(
   config: StartConfig,
   grpcPort: number,
@@ -96,17 +110,19 @@ async function startRpc(
   connectors: readonly ListedConnector[],
 ): Promise<Running> {
   const tls = tlsOf(config);
+  const introspect = createMcpIntrospector(config.GUARD_URL, tls);
   const grpc = await startGrpcServer({
     service: SERVICE_NAME,
     port: grpcPort,
     logger,
-    routes: (router) => registerRoutes(router, config, pool, logger, connectors),
+    routes: (router) => registerRoutes(router, pool, logger, connectors, introspect),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
+  const refreshLoop = startLoop(config, pool, introspect, logger, connectors);
   return {
     port: health.port,
     grpcPort: grpc.port,
-    close: () => closeAll([grpc, health], pool),
+    close: () => closeAll([refreshLoop, grpc, health], pool),
   };
 }
 

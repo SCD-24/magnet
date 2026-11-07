@@ -21,6 +21,8 @@ service ToolAdmin {
   rpc RegisterMcpServer(RegisterMcpServerRequest) returns (McpServer);
   rpc RefreshMcpServer(RefreshMcpServerRequest) returns (McpServer);
   rpc ApproveMcpServerChange(ApproveMcpServerChangeRequest) returns (McpServer);
+  // GetMcpServerChanges returns the pending tool changes of one of the user's own MCP servers.
+  rpc GetMcpServerChanges(GetMcpServerChangesRequest) returns (GetMcpServerChangesResponse);
   rpc RevokeConnectionTools(RevokeConnectionToolsRequest) returns (RevokeConnectionToolsResponse);
   // DisconnectMcpServer revokes one of the user's MCP servers and every version of its tools; the
   // server's prefix is free for a new registration afterwards.
@@ -123,7 +125,42 @@ message RefreshMcpServerRequest {
 message ApproveMcpServerChangeRequest {
   string user_id = 1;
   string server_id = 2;
+  // Keyed '<mcp tool name>:<action>' or '<mcp tool name>'.
   map<string, string> risk_classes = 3;
+  // Schema hash of the pending change the user reviewed; approval is refused on mismatch.
+  string expected_schema_hash = 4;
+}
+
+message GetMcpServerChangesRequest {
+  string user_id = 1;
+  // One of server_id or connection_id names the server; connection_id is used when server_id is empty.
+  string server_id = 2;
+  string connection_id = 3;
+}
+
+message GetMcpServerChangesResponse {
+  string server_id = 1;
+  // Hash of the pending tool set, to pass as expected_schema_hash; empty when nothing is pending.
+  string schema_hash = 2;
+  repeated McpToolChange changes = 3;
+}
+
+// McpToolChange is one tool of a pending change compared with the approved pin.
+message McpToolChange {
+  // MCP tool name as the server reports it.
+  string name = 1;
+  // schema_changed | description_changed | new | removed.
+  string kind = 2;
+  // Approved description; empty for a new tool.
+  string old_description = 3;
+  // Pending description; empty for a removed tool.
+  string new_description = 4;
+  // sha256 hex of the canonical JSON input schema; empty when absent.
+  string old_schema_hash = 5;
+  string new_schema_hash = 6;
+  string proposed_class = 7;
+  // Whether the tool's latest version is paused.
+  bool paused = 8;
 }
 
 message RevokeConnectionToolsRequest {

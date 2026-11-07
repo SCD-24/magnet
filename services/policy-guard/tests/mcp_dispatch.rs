@@ -201,6 +201,48 @@ async fn another_failed_precondition_on_a_single_lookup_fails_closed() {
 }
 
 #[tokio::test]
+async fn a_batch_item_whose_tool_is_paused_is_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    h.risk
+        .paused
+        .lock()
+        .unwrap()
+        .insert(common::TOOL_REF.into());
+    let batch = ActionBatch {
+        actions: vec![seed.request()],
+    };
+    let out = propose_actions(&h.deps, &seed.agent, batch).await.unwrap();
+    let [item] = out.results.as_slice() else {
+        panic!("one result per action");
+    };
+    let Some(ItemResult::Outcome(o)) = item.result.as_ref() else {
+        panic!("expected an outcome, got {:?}", item.result);
+    };
+    assert_eq!(o.outcome(), Outcome::Block);
+    assert_eq!(o.reason, "tool_paused");
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_single_lookup_whose_tool_is_paused_is_blocked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    let failure = ClientError::FailedPrecondition("tool_paused".into());
+    *h.risk.single_failure.lock().unwrap() = Some(failure);
+    let out = propose_action(&h.deps, &seed.agent, seed.request())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "tool_paused");
+    assert_eq!(h.dispatches(), 0);
+    seed.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_destination_other_than_the_registered_one_is_blocked() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;

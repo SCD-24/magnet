@@ -78,6 +78,8 @@ interface VersionRow {
   risk_classes: unknown;
   kind: string | null;
   status: string;
+  version: number;
+  has_paused: boolean;
   mcp_url: string | null;
   mcp_status: string | null;
   mcp_credential_handle: string | null;
@@ -85,10 +87,15 @@ interface VersionRow {
 }
 
 const VERSION_COLUMNS =
-  'v.schema, v.risk_classes, t.kind, v.status, s.url AS mcp_url, s.status AS mcp_status, s.credential_handle AS mcp_credential_handle, oc.status AS connection_status';
+  "v.schema, v.risk_classes, t.kind, v.status, v.version, EXISTS (SELECT 1 FROM tools.tool_version p WHERE p.tool_id = rq.tool_id AND p.status = 'paused') AS has_paused, s.url AS mcp_url, s.status AS mcp_status, s.credential_handle AS mcp_credential_handle, oc.status AS connection_status";
+// `rq` is the requested version. An mcp tool floats to its latest approved version (paused versions
+// are never approved); every other kind, and an mcp tool with none approved, keeps the requested one.
 // A tool's connection: its own oauth_connection_id, else the `conn.<id>` handle of its MCP server.
 const VERSION_JOINS =
-  'LEFT JOIN tools.tool t ON t.id = v.tool_id LEFT JOIN tools.mcp_server s ON s.id = t.mcp_server_id ' +
+  'LEFT JOIN tools.tool t ON t.id = rq.tool_id ' +
+  'JOIN tools.tool_version v ON v.tool_id = rq.tool_id AND v.version = COALESCE(' +
+  "CASE WHEN t.kind = 'mcp' THEN (SELECT max(m.version) FROM tools.tool_version m WHERE m.tool_id = rq.tool_id AND m.status = 'approved') END, rq.version) " +
+  'LEFT JOIN tools.mcp_server s ON s.id = t.mcp_server_id ' +
   "LEFT JOIN tools.oauth_connection oc ON oc.id = COALESCE(t.oauth_connection_id::text, CASE WHEN s.credential_handle LIKE 'conn.%' THEN substr(s.credential_handle, length('conn.') + 1) END)";
 
 type RiskInfo = Omit<ToolRiskInfo, '$typeName'>;
@@ -101,7 +108,7 @@ async function findVersion(
 ): Promise<VersionRow | undefined> {
   return withUserContext(pool, userId, async (client) => {
     const res = await client.query<VersionRow>(
-      `SELECT ${VERSION_COLUMNS} FROM tools.tool_version v ${VERSION_JOINS} WHERE v.tool_id = $1 AND v.version = $2`,
+      `SELECT ${VERSION_COLUMNS} FROM tools.tool_version rq ${VERSION_JOINS} WHERE rq.tool_id = $1 AND rq.version = $2`,
       [ref.toolId, Number(ref.version)],
     );
     return res.rows[0];
@@ -143,9 +150,13 @@ function mcpConnection(
   };
 }
 
-function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
+/** Fails closed unless the resolved version may run: supported kind, not paused, approved, connected. */
+function requireRunnable(row: VersionRow): void {
   if (row.kind === 'code') {
     throw new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
+  }
+  if (row.kind === 'mcp' && row.status !== 'approved' && row.has_paused) {
+    throw new ConnectError('tool_paused', Code.FailedPrecondition);
   }
   if (row.status !== 'approved') {
     throw new ConnectError('tool_version_not_approved', Code.FailedPrecondition);
@@ -153,6 +164,10 @@ function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
   if (row.connection_status === 'needs_reconnect') {
     throw new ConnectError('connection_needs_reconnect', Code.FailedPrecondition);
   }
+}
+
+function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
+  requireRunnable(row);
   const riskClass = riskOf(row, ref.action);
   const { destinationArg, maxRedirects } = destinationOf(row.schema, ref.action);
   const connection =
@@ -164,7 +179,14 @@ function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
           credentialHandle: '',
           allowedDomains: allowedDomains(row.schema),
         };
-  return { ...ref, riskClass, destinationArg, maxRedirects, ...connection };
+  return {
+    ...ref,
+    version: String(row.version),
+    riskClass,
+    destinationArg,
+    maxRedirects,
+    ...connection,
+  };
 }
 
 function destinationOf(
@@ -192,7 +214,9 @@ function destinationOf(
  * Build the GetToolRisk handler over a pool.
  * Versions whose status is not 'approved' fail with FAILED_PRECONDITION 'tool_version_not_approved'.
  * Tools of kind 'code' fail with FAILED_PRECONDITION 'tool_kind_unsupported'.
- * Tools of kind 'mcp' resolve only while their server is active (else NOT_FOUND).
+ * Tools of kind 'mcp' resolve only while their server is active (else NOT_FOUND), and a ref floats to
+ * the tool's latest approved version; when none is approved but a version is paused the call fails with
+ * FAILED_PRECONDITION 'tool_paused'.
  * A tool whose connection is needs_reconnect fails with FAILED_PRECONDITION 'connection_needs_reconnect'.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
@@ -242,7 +266,7 @@ async function findVersions(
     const res = await client.query<BatchRow>(
       `SELECT u.idx, ${VERSION_COLUMNS} ` +
         'FROM unnest($1::text[], $2::int[], $3::int[]) AS u(tool_id, version, idx) ' +
-        `JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version ${VERSION_JOINS}`,
+        `JOIN tools.tool_version rq ON rq.tool_id = u.tool_id AND rq.version = u.version ${VERSION_JOINS}`,
       [valid.map((v) => v.r.toolId), valid.map((v) => Number(v.r.version)), valid.map((v) => v.i)],
     );
     return res.rows;

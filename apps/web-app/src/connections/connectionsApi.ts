@@ -1,6 +1,7 @@
 import {
   CompleteListedResponse,
   ConnectFailureBody,
+  ConnectionChangesResponse,
   ConnectionList,
   ConnectorListItem,
   CreateConnectionRequest,
@@ -13,6 +14,7 @@ import {
   RegisterConnectorResponse,
   StartListedResponse,
   ToolPermissionsResponse,
+  type ApproveChangesRequest,
   type CompleteListedRequest,
   type ConnectionItem,
   type ListedConnectorItem,
@@ -36,6 +38,13 @@ export interface ConnectionsApi {
   listConnectors(): Promise<ConnectorListItem[]>;
   /** The caller's connections that are not revoked. */
   listConnections(): Promise<ConnectionItem[]>;
+  /** The pending change of a connection's custom server; `schema_hash` is empty when none. */
+  getConnectionChanges(id: string): Promise<ConnectionChangesResponse>;
+  /** Approves the reviewed change with a risk class per tool; the server re-checks the hash. */
+  approveConnectionChanges(
+    id: string,
+    body: ApproveChangesRequest,
+  ): Promise<RegisterConnectorResponse>;
   /** Removes a connection. A stop part-way answers with a DisconnectFailureBody. */
   deleteConnection(id: string): Promise<void>;
   /** Connects a remote MCP server with a pasted key, which goes only in the request body. */
@@ -75,12 +84,27 @@ export function connectionsApi(config: ApiConfig): ConnectionsApi {
     listConnectors: async () =>
       ConnectorListItem.array().parse(await send(config, `${base}/connectors`)),
     listConnections: async () => ConnectionList.parse(await send(config, connections)),
+    ...changeCalls(config, connections),
     deleteConnection: async (id) => {
       await send<void>(config, `${connections}/${encodeURIComponent(id)}`, undefined, 'DELETE');
     },
     createConnection: (body) => createConnection(config, connections, body),
     ...agentCalls(config, base),
     ...listedCalls(config, `${base}/connectors/listed`),
+  };
+}
+
+/** The calls that read and approve the pending change of a connection. */
+function changeCalls(
+  config: ApiConfig,
+  connections: string,
+): Pick<ConnectionsApi, 'getConnectionChanges' | 'approveConnectionChanges'> {
+  const changesUrl = (id: string) => `${connections}/${encodeURIComponent(id)}/changes`;
+  return {
+    getConnectionChanges: async (id) =>
+      ConnectionChangesResponse.parse(await send(config, changesUrl(id))),
+    approveConnectionChanges: async (id, body) =>
+      RegisterConnectorResponse.parse(await send(config, `${changesUrl(id)}/approve`, body)),
   };
 }
 

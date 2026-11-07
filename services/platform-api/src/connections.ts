@@ -21,6 +21,8 @@ import {
   toRef,
 } from './connector-shared.js';
 import type { Ctx } from './connector-shared.js';
+import { changeCounts } from './connection-changes.js';
+import type { ChangeCounts } from './connection-changes.js';
 import { UPSTREAM_RETRY_AFTER_SECONDS, upstreamStatus } from './upstream-errors.js';
 
 /** The oauth-broker credentials client. */
@@ -39,7 +41,13 @@ const OAUTH_AUTH_KIND = 'oauth';
 /** The caller and one of their connections. */
 export type Ids = { userId: string; connectionId: string };
 
-function toItem(x: ToolConnection, serverId = x.mcpServerId): ConnectionItem {
+const NO_CHANGES: ChangeCounts = { pending_changes: 0, paused_tools: 0 };
+
+function toItem(
+  x: ToolConnection,
+  serverId = x.mcpServerId,
+  counts: ChangeCounts = NO_CHANGES,
+): ConnectionItem {
   const ts = x.createdAt;
   const ms = ts ? Number(ts.seconds) * MS_PER_SECOND + Math.floor(ts.nanos / NS_PER_MS) : 0;
   return {
@@ -48,6 +56,7 @@ function toItem(x: ToolConnection, serverId = x.mcpServerId): ConnectionItem {
     mcp_server_id: serverId === '' ? null : serverId,
     write_enabled: x.writeEnabled === true,
     listed_id: x.authKind === OAUTH_AUTH_KIND ? x.provider : '',
+    ...counts,
     created_at: new Date(ms).toISOString(),
   };
 }
@@ -55,10 +64,11 @@ function toItem(x: ToolConnection, serverId = x.mcpServerId): ConnectionItem {
 async function listConnections(c: Ctx): Promise<void> {
   try {
     const r = await c.tools.listConnections({ userId: c.userId });
+    const counts = await changeCounts(c, r.connections);
     sendJson(
       c.res,
       HTTP_OK,
-      r.connections.map((x) => toItem(x)),
+      r.connections.map((x) => toItem(x, x.mcpServerId, counts.get(x.id))),
     );
   } catch (err) {
     failRegistry(c.res, err);

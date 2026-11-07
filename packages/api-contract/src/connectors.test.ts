@@ -283,6 +283,8 @@ describe('connection responses never carry the key', () => {
     mcp_server_id: 'S1',
     write_enabled: false,
     listed_id: '',
+    pending_changes: 2,
+    paused_tools: 1,
     created_at: '2026-11-07T10:00:00.000Z',
   };
   const server = { id: 'S1', tools: [{ id: 'T1', name: 'crm_lookup', version: 1 }] };
@@ -291,6 +293,8 @@ describe('connection responses never carry the key', () => {
     expect(ConnectionItem.parse(item)).toEqual(item);
     expect(ConnectionItem.safeParse({ ...item, write_enabled: undefined }).success).toBe(false);
     expect(ConnectionItem.safeParse({ ...item, listed_id: undefined }).success).toBe(false);
+    expect(ConnectionItem.safeParse({ ...item, pending_changes: undefined }).success).toBe(false);
+    expect(ConnectionItem.safeParse({ ...item, paused_tools: -1 }).success).toBe(false);
     expect(ConnectionList.parse([{ ...item, mcp_server_id: null }])).toHaveLength(1);
     expect(CreateConnectionResponse.parse({ connection: item, server })).toEqual({
       connection: item,

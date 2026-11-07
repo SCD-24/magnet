@@ -44,6 +44,8 @@ const connection = {
   mcp_server_id: null,
   write_enabled: false,
   listed_id: '',
+  pending_changes: 0,
+  paused_tools: 0,
   created_at: '2026-11-07T00:00:00.000Z',
 };
 
@@ -97,6 +99,28 @@ describe('connections api', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('http://api/v1/connections');
     expect(init.method).toBe('GET');
+  });
+
+  it('reads the pending changes of a connection with GET', async () => {
+    const changes = { server_id: CONN_ID, schema_hash: SCHEMA_HASH, changes: [] };
+    reply(200, changes);
+    await expect(api.getConnectionChanges(CONN_ID)).resolves.toEqual(changes);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`http://api/v1/connections/${CONN_ID}/changes`);
+    expect(init.method).toBe('GET');
+  });
+
+  it('approves the reviewed changes with POST and the hash and classes', async () => {
+    reply(200, { id: CONN_ID, tools: [] });
+    const body = { expected_schema_hash: SCHEMA_HASH, risk_classes: { search: 'read' as const } };
+    await expect(api.approveConnectionChanges(CONN_ID, body)).resolves.toEqual({
+      id: CONN_ID,
+      tools: [],
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`http://api/v1/connections/${CONN_ID}/changes/approve`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual(body);
   });
 
   it('deletes a connection with DELETE and accepts the 204', async () => {

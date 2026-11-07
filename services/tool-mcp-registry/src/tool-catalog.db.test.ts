@@ -153,13 +153,20 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
   });
 
   // Seeds an mcp server plus its kind 'mcp' tool (name = prefixed model name) and version 1.
-  async function seedMcp(status: string): Promise<string> {
+  async function seedMcp(status: string, versionStatus = 'approved'): Promise<string> {
     const toolId = newUlid();
     const serverId = newUlid();
     await withUserContext(pool, user, async (c) => {
       await c.query(
         'INSERT INTO tools.mcp_server (id, owner_id, url, status, prefix, credential_handle) VALUES ($1, $2, $3, $4, $5, $6)',
-        [serverId, user, 'https://mcp.example.com/rpc', status, 'srv', 'cred-9'],
+        [
+          serverId,
+          user,
+          'https://mcp.example.com/rpc',
+          status,
+          `p${serverId.slice(-10).toLowerCase()}`,
+          'cred-9',
+        ],
       );
       await c.query(
         'INSERT INTO tools.tool (id, owner_id, kind, name, mcp_server_id) VALUES ($1, $2, $3, $4, $5)',
@@ -175,11 +182,30 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
           'Search docs',
           'passed',
           'passed',
-          'approved',
+          versionStatus,
         ],
       );
     });
     return toolId;
+  }
+
+  async function addMcpVersion(toolId: string, version: number, status: string): Promise<void> {
+    await withUserContext(pool, user, async (c) => {
+      await c.query(
+        'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, description, lint_status, redteam_status, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [
+          toolId,
+          version,
+          user,
+          { actions: ['call'], input_schema: { type: 'object' }, mcp_tool: 'Search-Docs' },
+          { call: 'read' },
+          `Search docs v${version}`,
+          'passed',
+          'passed',
+          status,
+        ],
+      );
+    });
   }
 
   it('describes an mcp tool with the prefixed name, server destination and credential', async () => {
@@ -197,6 +223,25 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
 
   it('hides an mcp tool whose server is not active', async () => {
     const toolId = await seedMcp('revoked');
+    const refs = [{ toolId, version: 1, actions: ['call'] }];
+    expect((await describeTools({ userId: user, refs }, runtime)).tools).toEqual([]);
+  });
+
+  it('floats an mcp ref to the latest approved version', async () => {
+    const toolId = await seedMcp('active', 'paused');
+    await addMcpVersion(toolId, 2, 'approved');
+    const refs = [{ toolId, version: 1, actions: ['call'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({
+      version: 2,
+      toolRef: `${toolId}@2:call`,
+      description: 'Search docs v2',
+    });
+  });
+
+  it('hides an mcp tool whose versions are all paused', async () => {
+    const toolId = await seedMcp('active', 'paused');
     const refs = [{ toolId, version: 1, actions: ['call'] }];
     expect((await describeTools({ userId: user, refs }, runtime)).tools).toEqual([]);
   });

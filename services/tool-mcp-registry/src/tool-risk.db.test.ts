@@ -21,6 +21,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   const codeTool = `t-code-${run}`;
   const promptTool = `t-prompt-${run}`;
   const builtinTool = `t-builtin-${run}`;
+  let prefixSeq = 0;
   const classes = { fetch: 'read', send: 'spend' };
   const schema = { allowed_domains: ['example.com'] };
 
@@ -54,27 +55,36 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     status: string,
     handle: string | null,
     url = 'https://mcp.example.com/rpc',
+    versionStatus = 'approved',
   ): Promise<void> {
     const serverId = `srv-${id}`;
     await withUserContext(pool, owner, async (c) => {
       await c.query(
         'INSERT INTO tools.mcp_server (id, owner_id, url, status, prefix, credential_handle) VALUES ($1, $2, $3, $4, $5, $6)',
-        [serverId, owner, url, status, `p${run}${id.length}${status}`, handle],
+        [serverId, owner, url, status, `p${run}${(prefixSeq += 1)}`, handle],
       );
       await c.query(
         'INSERT INTO tools.tool (id, owner_id, kind, name, mcp_server_id) VALUES ($1, $2, $3, $4, $5)',
         [id, owner, 'mcp', 'srv_search', serverId],
       );
+    });
+    await seedMcpVersion(id, 1, versionStatus);
+  }
+
+  // Adds a version of a seeded mcp tool.
+  async function seedMcpVersion(id: string, version: number, status: string): Promise<void> {
+    await withUserContext(pool, owner, async (c) => {
       await c.query(
-        'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status) VALUES ($1, 1, $2, $3, $4, $5, $6, $7)',
+        'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
         [
           id,
+          version,
           owner,
           { actions: ['call'], mcp_tool: 'Search-Docs' },
           { call: 'read' },
           'passed',
           'passed',
-          'approved',
+          status,
         ],
       );
     });
@@ -141,6 +151,42 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       [crossRefs[0], 'error', Code.NotFound],
       [crossRefs[1], 'info', undefined],
     ]);
+  });
+
+  describe('mcp tool pause and floating', () => {
+    const floated = `t-mcpfloat-${run}`;
+    const paused = `t-mcpall-paused-${run}`;
+    beforeAll(async () => {
+      await seedMcp(floated, 'active', 'cred-3', undefined, 'paused');
+      await seedMcpVersion(floated, 2, 'approved');
+      await seedMcp(paused, 'active', 'cred-4', undefined, 'paused');
+    });
+
+    it('floats an mcp ref to the latest approved version', async () => {
+      for (const v of [1, 2]) {
+        const res = await handler({ userId: owner, toolRef: `${floated}@${v}:call` });
+        expect(res).toMatchObject({ toolId: floated, version: '2', mcpTool: 'Search-Docs' });
+      }
+    });
+
+    it('answers tool_paused when only paused versions exist', async () => {
+      const err = await handler({ userId: owner, toolRef: `${paused}@1:call` }).then(
+        () => undefined,
+        (e: unknown) => ConnectError.from(e),
+      );
+      expect(err?.code).toBe(Code.FailedPrecondition);
+      expect(err?.rawMessage).toBe('tool_paused');
+    });
+
+    it('reports tool_paused and the floated version per item in a batch', async () => {
+      const refs = [`${paused}@1:call`, `${floated}@1:call`, `${paused}@9:call`];
+      const res = await createGetToolRisks(pool, logger)({ userId: owner, toolRefs: refs });
+      const out = (res.results ?? []).map((r) => [r.result?.case, r.result?.value]);
+      expect(out[0]).toEqual(['error', { code: Code.FailedPrecondition, message: 'tool_paused' }]);
+      expect(out[1]?.[0]).toBe('info');
+      expect((out[1]?.[1] as { version: string }).version).toBe('2');
+      expect((out[2]?.[1] as { code: number }).code).toBe(Code.NotFound);
+    });
   });
 
   it('rejects inherited or unknown risk class strings without crashing', async () => {

@@ -38,6 +38,10 @@ const MAX_WILDCARD_REDIRECTS: u32 = 3;
 const STATUS_ACTIVE: &str = "active";
 /// Reason of a block on a tool whose connection needs a reconnect (the registry's precondition).
 const CONNECTION_NEEDS_RECONNECT: &str = "connection_needs_reconnect";
+/// Reason of a block on a tool that has only paused versions (the registry's precondition).
+const TOOL_PAUSED: &str = "tool_paused";
+/// Registry preconditions that block the action; each is also the block's reason.
+const BLOCKING_PRECONDITIONS: [&str; 2] = [CONNECTION_NEEDS_RECONNECT, TOOL_PAUSED];
 
 /// An evaluated decision plus the risk class it was made under.
 pub(super) struct Evaluated {
@@ -93,9 +97,14 @@ fn risk_of(r: PbRisk) -> Option<RiskClass> {
     }
 }
 
-/// Whether a registry lookup failed because the tool's connection needs a reconnect.
-fn needs_reconnect(e: &LookupError) -> bool {
-    e.code == tonic::Code::FailedPrecondition as i32 && e.message == CONNECTION_NEEDS_RECONNECT
+/// Whether a registry precondition failure with `message` blocks the action.
+fn is_blocking_precondition(message: &str) -> bool {
+    BLOCKING_PRECONDITIONS.contains(&message)
+}
+
+/// Whether a registry lookup failed on a precondition that blocks the action.
+fn blocking_lookup(e: &LookupError) -> bool {
+    e.code == tonic::Code::FailedPrecondition as i32 && is_blocking_precondition(&e.message)
 }
 
 fn grant_of(g: &PbGrant) -> Grant {
@@ -289,10 +298,9 @@ impl Call<'_> {
         if let Some(p) = self.pre {
             return match p.risks.get(&self.req.tool_ref) {
                 Some(Ok(info)) => Ok(info.clone()),
-                Some(Err(e)) if needs_reconnect(e) => Err(Early::Done(Decision::block(
-                    STAGE_DEPENDENCY,
-                    CONNECTION_NEEDS_RECONNECT,
-                ))),
+                Some(Err(e)) if blocking_lookup(e) => {
+                    Err(Early::Done(Decision::block(STAGE_DEPENDENCY, &e.message)))
+                }
                 _ => Err(unknown()),
             };
         }
@@ -301,11 +309,8 @@ impl Call<'_> {
             tool_ref: self.req.tool_ref.clone(),
         });
         match info.await {
-            Err(ClientError::FailedPrecondition(m)) if m == CONNECTION_NEEDS_RECONNECT => {
-                Err(Early::Done(Decision::block(
-                    STAGE_DEPENDENCY,
-                    CONNECTION_NEEDS_RECONNECT,
-                )))
+            Err(ClientError::FailedPrecondition(m)) if is_blocking_precondition(&m) => {
+                Err(Early::Done(Decision::block(STAGE_DEPENDENCY, &m)))
             }
             other => dep(other, "tool_unknown"),
         }
