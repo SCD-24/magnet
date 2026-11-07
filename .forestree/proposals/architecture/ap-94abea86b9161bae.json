@@ -1,0 +1,143 @@
+{
+  "id": "ap-94abea86b9161bae",
+  "status": "pending",
+  "title": "Canvas: drop unbuilt and workload-identity edges, add the real ones the code has",
+  "rationale": "Edges removed have no code behind them (evals-analytics, mobile-apps, code-tool-sandbox, user-mcp-servers, oauth-broker stub, artifact-store links that live in computer-runtime) or are certificate files rather than calls (workload-identity). Edges added exist in code: agent-orchestrator calls the Policy Guard and ToolCatalog; computer-runtime presigns artifact-store URLs. Component removal and DB-component merge need the IDE; they are not part of this proposal.",
+  "components": [
+    {
+      "id": "operational-store",
+      "name": "Operational State",
+      "type": "database"
+    }
+  ],
+  "addConnections": [
+    {
+      "from": "agent-orchestrator",
+      "to": "policy-engine"
+    },
+    {
+      "from": "agent-orchestrator",
+      "to": "tool-mcp-registry"
+    },
+    {
+      "from": "computer-runtime",
+      "to": "artifact-store"
+    }
+  ],
+  "removeConnections": [
+    {
+      "from": "agent-orchestrator",
+      "to": "workload-identity"
+    },
+    {
+      "from": "policy-engine",
+      "to": "workload-identity"
+    },
+    {
+      "from": "egress-proxy",
+      "to": "workload-identity"
+    },
+    {
+      "from": "connector-runner",
+      "to": "workload-identity"
+    },
+    {
+      "from": "agent-worker",
+      "to": "workload-identity"
+    },
+    {
+      "from": "code-tool-sandbox",
+      "to": "egress-proxy"
+    },
+    {
+      "from": "egress-proxy",
+      "to": "user-mcp-servers"
+    },
+    {
+      "from": "oauth-broker",
+      "to": "connected-apps"
+    },
+    {
+      "from": "oauth-broker",
+      "to": "secrets-vault"
+    },
+    {
+      "from": "mobile-apps",
+      "to": "event-ingestion"
+    },
+    {
+      "from": "mobile-apps",
+      "to": "platform-api"
+    },
+    {
+      "from": "mobile-apps",
+      "to": "identity-provider"
+    },
+    {
+      "from": "evals-analytics",
+      "to": "operational-store"
+    },
+    {
+      "from": "evals-analytics",
+      "to": "event-log"
+    },
+    {
+      "from": "evals-analytics",
+      "to": "interaction-history"
+    },
+    {
+      "from": "evals-analytics",
+      "to": "tool-mcp-registry"
+    },
+    {
+      "from": "evals-analytics",
+      "to": "agent-registry"
+    },
+    {
+      "from": "policy-engine",
+      "to": "code-tool-sandbox"
+    },
+    {
+      "from": "tool-mcp-registry",
+      "to": "connector-runner"
+    },
+    {
+      "from": "connected-apps",
+      "to": "event-ingestion"
+    },
+    {
+      "from": "egress-proxy",
+      "to": "artifact-store"
+    },
+    {
+      "from": "connector-runner",
+      "to": "artifact-store"
+    },
+    {
+      "from": "agent-orchestrator",
+      "to": "artifact-store"
+    },
+    {
+      "from": "channel-gateway",
+      "to": "identity-provider"
+    },
+    {
+      "from": "memory-engine",
+      "to": "model-gateway"
+    },
+    {
+      "from": "memory-engine",
+      "to": "semantic-index"
+    },
+    {
+      "from": "agent-worker",
+      "to": "memory-engine"
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-07T00:37:56.467Z"
+}

@@ -1,7 +1,7 @@
 <!-- generated:start cap:overview-intro -->
 # Architecture Overview
 
-34 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
+28 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
 <!-- generated:end cap:overview-intro -->
 
 <!-- generated:start comp:agent-orchestrator -->
@@ -170,13 +170,6 @@ Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions
 **Tech:** Node.js, JSON Schema, SPIFFE/SPIRE, Postgres
 <!-- generated:end comp:agent-registry -->
 
-<!-- generated:start comp:code-tool-sandbox -->
-## Code Tool Sandbox (`code-tool-sandbox`, CUSTOM)
-
-Runs each user code tool call (typed Python or TypeScript function) in its own short-lived isolated sandbox, never inside the agent VM; egress only via the Egress Proxy.
-
-**Tech:** Firecracker, Python, TypeScript, Hosted Python and TypeScript runtimes
-<!-- generated:end comp:code-tool-sandbox -->
 
 <!-- generated:start comp:connector-runner -->
 ## Connector Runner (`connector-runner`, BACKEND)
@@ -210,27 +203,8 @@ Registers catalogue tools, user HTTP/code/prompt tools and user remote MCP serve
 **Tech:** Node.js, JSON Schema, OpenAPI, MCP
 <!-- generated:end comp:tool-mcp-registry -->
 
-<!-- generated:start comp:user-mcp-servers -->
-## User MCP Servers (`user-mcp-servers`, CUSTOM)
 
-Remote Streamable-HTTP MCP servers registered by users; the platform connects to them only from the connector runner through the egress proxy and never hosts their code.
-<!-- generated:end comp:user-mcp-servers -->
 
-<!-- generated:start comp:evals-analytics -->
-## Evals & Analytics (`evals-analytics`, BACKEND)
-
-An offline tier, never in the live request path. It replays recorded tasks against new model or definition versions, but gates only risky definition changes (new tools, grants or models); instruction-only edits and brand-new agents deploy without replay. Replaying a user's logs requires that user's opt-in. It runs the injection red-team suite on every tool and MCP registration change, and produces per-agent dashboards from read-only replicas.
-
-**Tech:** Python, OpenTelemetry (trace read)
-<!-- generated:end comp:evals-analytics -->
-
-<!-- generated:start comp:mobile-apps -->
-## Mobile Apps (`mobile-apps`, FRONTEND)
-
-Native iOS and Android companions focused on approvals: chat with agents by @handle, reliable push and actionable approval notifications, background handling, and biometric confirmation for high-risk approvals.
-
-**Tech:** Swift (iOS), Kotlin (Android), APNs, FCM
-<!-- generated:end comp:mobile-apps -->
 
 <!-- generated:start comp:identity-provider -->
 ## Identity Provider (`identity-provider`, GATEWAY)
@@ -256,14 +230,4 @@ Self-hosted durable workflow engine: one workflow per task, delegations as child
 **Tech:** Temporal Server, PostgreSQL persistence
 <!-- generated:end comp:temporal -->
 
-<!-- generated:start comp:workload-identity -->
-## Workload Identity (`workload-identity`, BACKEND)
 
-Issues SPIFFE identities and workload certificates so the guard, connector runner and proxy authenticate callers with mTLS. Each service's SPIFFE-ID certificate is a static Vault secret at magnet/<svc>/tls (seeded by deploy/ci/seed-vault.sh), mounted into the pod by an ExternalSecret (deploy/services.yaml helmMtls) rather than fetched from SPIRE over the Workload API. Agent-instance identities are still registered with SPIRE by Agent Runtime.
-
-**Tech:** SPIRE, SPIFFE, mTLS, HashiCorp Vault (static magnet/<svc>/tls certs), External Secrets Operator (ExternalSecret)
-<!-- generated:end comp:workload-identity -->
-
-<!-- generated:start comp:ci-pipeline -->
-## CI Pipeline (`ci-pipeline`, CUSTOM)
-<!-- generated:end comp:ci-pipeline -->

@@ -8,13 +8,10 @@ graph TD
     agent-worker["Agent Instances & Ephemeral Workers <br/> <small>(BACKEND)</small>"]
     artifact-store["Files & Artifacts <br/> <small>(STORAGE)</small>"]
     channel-gateway["Channel Gateway <br/> <small>(GATEWAY)</small>"]
-    ci-pipeline["CI Pipeline <br/> <small>(CUSTOM)</small>"]
-    code-tool-sandbox["Code Tool Sandbox <br/> <small>(CUSTOM)</small>"]
     computer-runtime["Agent VMs <br/> <small>(CUSTOM)</small>"]
     connected-apps["Connected Applications <br/> <small>(CUSTOM)</small>"]
     connector-runner["Connector Runner <br/> <small>(BACKEND)</small>"]
     egress-proxy["Egress Proxy <br/> <small>(GATEWAY)</small>"]
-    evals-analytics["Evals & Analytics <br/> <small>(BACKEND)</small>"]
     event-ingestion["Event Ingestion API <br/> <small>(GATEWAY)</small>"]
     event-log["Event Log <br/> <small>(QUEUE)</small>"]
     identity-provider["Identity Provider <br/> <small>(GATEWAY)</small>"]
@@ -22,7 +19,6 @@ graph TD
     llm-providers["Hosted LLM Providers <br/> <small>(CUSTOM)</small>"]
     memory-engine["Memory & Context Engine <br/> <small>(BACKEND)</small>"]
     memory-store["Identity & Memory Store <br/> <small>(DATABASE)</small>"]
-    mobile-apps["Mobile Apps <br/> <small>(FRONTEND)</small>"]
     model-gateway["Model Gateway <br/> <small>(BACKEND)</small>"]
     oauth-broker["OAuth Broker <br/> <small>(BACKEND)</small>"]
     operational-store["Operational State <br/> <small>(DATABASE)</small>"]
@@ -34,9 +30,7 @@ graph TD
     task-scheduler["Task Scheduler <br/> <small>(BACKEND)</small>"]
     temporal["Temporal <br/> <small>(QUEUE)</small>"]
     tool-mcp-registry["Tool & MCP Registry <br/> <small>(BACKEND)</small>"]
-    user-mcp-servers["User MCP Servers <br/> <small>(CUSTOM)</small>"]
     web-app["Web App <br/> <small>(FRONTEND)</small>"]
-    workload-identity["Workload Identity <br/> <small>(BACKEND)</small>"]
     agent-orchestrator -->|gRPC (load pinned definition; notification routes & prefs)| agent-registry
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
@@ -119,13 +113,10 @@ graph TD
 - [Agent Instances & Ephemeral Workers](overview.md) (`agent-worker`, backend)
 - [Files & Artifacts](overview.md) (`artifact-store`, storage)
 - [Channel Gateway](overview.md) (`channel-gateway`, gateway)
-- [CI Pipeline](overview.md) (`ci-pipeline`, custom)
-- [Code Tool Sandbox](overview.md) (`code-tool-sandbox`, custom)
 - [Agent VMs](overview.md) (`computer-runtime`, custom)
 - [Connected Applications](overview.md) (`connected-apps`, custom)
 - [Connector Runner](overview.md) (`connector-runner`, backend)
 - [Egress Proxy](overview.md) (`egress-proxy`, gateway)
-- [Evals & Analytics](overview.md) (`evals-analytics`, backend)
 - [Event Ingestion API](overview.md) (`event-ingestion`, gateway)
 - [Event Log](overview.md) (`event-log`, queue)
 - [Identity Provider](overview.md) (`identity-provider`, gateway)
@@ -133,7 +124,6 @@ graph TD
 - [Hosted LLM Providers](overview.md) (`llm-providers`, custom)
 - [Memory & Context Engine](overview.md) (`memory-engine`, backend)
 - [Identity & Memory Store](overview.md) (`memory-store`, database)
-- [Mobile Apps](overview.md) (`mobile-apps`, frontend)
 - [Model Gateway](overview.md) (`model-gateway`, backend)
 - [OAuth Broker](overview.md) (`oauth-broker`, backend)
 - [Operational State](overview.md) (`operational-store`, database)
@@ -145,9 +135,7 @@ graph TD
 - [Task Scheduler](overview.md) (`task-scheduler`, backend)
 - [Temporal](overview.md) (`temporal`, queue)
 - [Tool & MCP Registry](overview.md) (`tool-mcp-registry`, backend)
-- [User MCP Servers](overview.md) (`user-mcp-servers`, custom)
 - [Web App](overview.md) (`web-app`, frontend)
-- [Workload Identity](overview.md) (`workload-identity`, backend)
 
 ## Interactions
 
@@ -230,10 +218,10 @@ graph TD
 - [Trusted Control Plane (TypeScript)](groups/agent-control-plane.md) (`agent-control-plane`, 7 member(s))
 - [Agent Execution (untrusted TypeScript)](groups/agent-execution-plane.md) (`agent-execution-plane`, 2 member(s))
 - [Enforcement & Credentials (Rust)](groups/enforcement-credentials-rust.md) (`enforcement-credentials-rust`, 3 member(s))
-- [External Services](groups/external-services.md) (`external-services`, 4 member(s))
-- [Interaction Layer](groups/interaction-layer.md) (`interaction-layer`, 4 member(s))
-- [Isolated Sandboxes](groups/isolated-sandboxes.md) (`isolated-sandboxes`, 2 member(s))
-- [Offline (not in request path)](groups/offline-not-in-request-path.md) (`offline-not-in-request-path`, 1 member(s))
+- [External Services](groups/external-services.md) (`external-services`, 3 member(s))
+- [Interaction Layer](groups/interaction-layer.md) (`interaction-layer`, 3 member(s))
+- [Isolated Sandboxes](groups/isolated-sandboxes.md) (`isolated-sandboxes`, 1 member(s))
+- [Offline (not in request path)](groups/offline-not-in-request-path.md) (`offline-not-in-request-path`, 0 member(s))
 - [State](groups/persistent-state-memory.md) (`persistent-state-memory`, 7 member(s))
-- [Platform Infrastructure](groups/platform-infrastructure.md) (`platform-infrastructure`, 3 member(s))
+- [Platform Infrastructure](groups/platform-infrastructure.md) (`platform-infrastructure`, 2 member(s))
 <!-- generated:end file:system-map -->

@@ -1,0 +1,20 @@
+{
+  "id": "ap-91ab0efd3b035b6e",
+  "status": "pending",
+  "title": "Egress Proxy: VM path injects user secrets without an Execution Token",
+  "rationale": "Accepted drift finding ba9ed9a2. The VM path of the Egress Proxy injects a user's secret toward its one pinned host with no Policy Guard decision or Execution Token, so the component text and system principle 3 need to state this exception. Any agent on the user's VM can use that user's secrets on the pinned host. Please also review the matching wording in the system intent.",
+  "components": [
+    {
+      "id": "egress-proxy",
+      "name": "Egress Proxy",
+      "type": "gateway",
+      "description": "The only route to the internet from Agent VMs, the Code Tool Sandbox and the Connector Runner, and the only component that injects credentials. It is a Rust deployment unit. On the service path each request must carry a single-use Execution Token signed by the Policy Guard. The proxy verifies the signature, expiry, jti replay and the destination, then resolves the credential handle (e.g. cred:amazon) from the Secrets Vault and injects it. Requests without a token may reach only the per-agent read-only domain allowlist, with no credentials. Exception, the VM path: its listener accepts only mTLS from computer-runtime, whose preamble names the VM's owner. A CONNECT to a host with one of that user's secrets is intercepted with a minted leaf from the VM CA, and the secret is injected toward its one pinned host, with no Policy Guard decision or Execution Token, so any agent on the VM can use it. Other hosts get an opaque tunnel. It enforces domains and tokens only; recipient checks happen in the Policy Guard against structured arguments. It also forwards task-scoped presigned uploads and downloads to Files & Artifacts. It never exposes secrets to the caller."
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-04T09:57:30.940Z"
+}

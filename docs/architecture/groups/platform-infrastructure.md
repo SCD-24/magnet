@@ -1,7 +1,7 @@
 <!-- generated:start group:platform-infrastructure -->
 # Logical Group: Platform Infrastructure
 - **Identifier**: `platform-infrastructure`
-- **Members**: 3
+- **Members**: 2
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
@@ -9,7 +9,6 @@
 
 - **Temporal** (`temporal`)
 - **Identity Provider** (`identity-provider`)
-- **Workload Identity** (`workload-identity`)
 
 ## Cross-cutting, self-hostable (NOTE)
 

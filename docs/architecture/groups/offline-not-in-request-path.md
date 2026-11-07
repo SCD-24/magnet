@@ -1,13 +1,13 @@
 <!-- generated:start group:offline-not-in-request-path -->
 # Logical Group: Offline (not in request path)
 - **Identifier**: `offline-not-in-request-path`
-- **Members**: 1
+- **Members**: 0
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
 ## Member Components
 
-- **Evals & Analytics** (`evals-analytics`)
+*No components assigned to this group yet.*
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:offline-not-in-request-path -->

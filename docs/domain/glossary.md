@@ -204,9 +204,6 @@ A platform user account and everything it owns: agents, tools, MCP servers, gran
 - **Agent Registry** (`agent-registry`) - backend component. Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed only after recorded tasks are replayed against it (evals); rollback re-pins the previous version.
 <!-- generated:end comp:agent-registry -->
 
-<!-- generated:start comp:code-tool-sandbox -->
-- **Code Tool Sandbox** (`code-tool-sandbox`) - custom component. Runs each user code tool call (typed Python or TypeScript function) in its own short-lived isolated sandbox, never inside the agent VM; egress only via the Egress Proxy.
-<!-- generated:end comp:code-tool-sandbox -->
 
 <!-- generated:start comp:connector-runner -->
 - **Connector Runner** (`connector-runner`) - backend component. A separate TypeScript service, outside every agent VM and untrusted, that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token. It holds no secrets: every outbound call goes through the Egress Proxy, which injects the credential. It also performs MCP tools/list introspection for the Tool & MCP Registry. Its outputs are tagged untrusted before they reach agent context.
@@ -224,17 +221,8 @@ A platform user account and everything it owns: agents, tools, MCP servers, gran
 - **Tool & MCP Registry** (`tool-mcp-registry`) - backend component. Registers catalogue tools, user HTTP/code/prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend); lints descriptions for injection, introspects and pins MCP tool schemas, and requires re-approval on schema change. The injection red-team suite runs on every tool and MCP registration change; tool lists are served lazily per task (tool search).
 <!-- generated:end comp:tool-mcp-registry -->
 
-<!-- generated:start comp:user-mcp-servers -->
-- **User MCP Servers** (`user-mcp-servers`) - custom component. Remote Streamable-HTTP MCP servers registered by users; the platform connects to them only from the connector runner through the egress proxy and never hosts their code.
-<!-- generated:end comp:user-mcp-servers -->
 
-<!-- generated:start comp:evals-analytics -->
-- **Evals & Analytics** (`evals-analytics`) - backend component. An offline tier, never in the live request path. It replays recorded tasks against new model or definition versions, but gates only risky definition changes (new tools, grants or models); instruction-only edits and brand-new agents deploy without replay. Replaying a user's logs requires that user's opt-in. It runs the injection red-team suite on every tool and MCP registration change, and produces per-agent dashboards from read-only replicas.
-<!-- generated:end comp:evals-analytics -->
 
-<!-- generated:start comp:mobile-apps -->
-- **Mobile Apps** (`mobile-apps`) - frontend component. Native iOS and Android companions focused on approvals: chat with agents by @handle, reliable push and actionable approval notifications, background handling, and biometric confirmation for high-risk approvals.
-<!-- generated:end comp:mobile-apps -->
 
 <!-- generated:start comp:identity-provider -->
 - **Identity Provider** (`identity-provider`) - gateway component. Self-hostable OIDC provider for user authentication, including step-up (WebAuthn) for high-risk approvals, and for verifying the channel identities linked to each user (Slack ID, email, phone).
@@ -248,10 +236,4 @@ A platform user account and everything it owns: agents, tools, MCP servers, gran
 - **Temporal** (`temporal`) - queue component. Self-hosted durable workflow engine: one workflow per task, delegations as child workflows, approvals and waits as timers. Its history exists only to execute workflows; it is not the audit trail.
 <!-- generated:end comp:temporal -->
 
-<!-- generated:start comp:workload-identity -->
-- **Workload Identity** (`workload-identity`) - backend component. Issues SPIFFE identities and workload certificates so the guard, connector runner and proxy authenticate callers with mTLS. Each service's SPIFFE-ID certificate is a static Vault secret at magnet/<svc>/tls (seeded by deploy/ci/seed-vault.sh), mounted into the pod by an ExternalSecret (deploy/services.yaml helmMtls) rather than fetched from SPIRE over the Workload API. Agent-instance identities are still registered with SPIRE by Agent Runtime.
-<!-- generated:end comp:workload-identity -->
 
-<!-- generated:start comp:ci-pipeline -->
-- **CI Pipeline** (`ci-pipeline`) - custom component.
-<!-- generated:end comp:ci-pipeline -->

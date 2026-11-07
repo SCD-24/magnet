@@ -1,0 +1,80 @@
+{
+  "id": "ap-131db15eb0a426b4",
+  "status": "pending",
+  "title": "Background programs in Agent VMs: lifecycle, tokenless daemon calls and new data reads",
+  "rationale": "Accepted drift findings 9ffb907a, ff3e051a and 998773b3 from set 86a9c795 need the architecture text updated; accepting them changed nothing. computer-runtime description: adds background programs, the idle exception and the runtime-initiated daemon calls. Isolation boundary note: names those calls as the exception. Edge computer-runtime to operational-store: adds vm_program_owner and the new SECURITY DEFINER reads. Not covered here: finding 20321fb3, the hold exception, is stated in docs/architecture/agent-computer.md:175 and requirement 9 at :43, which this tool may not reach and which I must not hand-edit, and that file never mentions background programs. It needs its own update by whoever owns that document. Tech list and all other text are unchanged from the current component.",
+  "components": [
+    {
+      "id": "computer-runtime",
+      "name": "Agent VMs",
+      "type": "custom",
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days, except that a RUNNING VM stays awake while a background program's owner has an unfinished task and the daemon reports a running program. An agent can run background programs in its VM: transient units in their own PID namespace, with a per-agent cap and memory limit, loopback ports 41000-48999, no display and no unix sockets; they do not restart after a cold boot. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. It records which agent owns programs on which VM, and on agent delete, archive or placement change stops them itself with no Guard token (StopAgentPrograms; a sleeping VM at next wake), and asks ListAgentPrograms whether any still run. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT)."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Firecracker (primary real driver, dev default)",
+                "Rust (in-VM daemon, VM orchestrator)",
+                "rcgen (per-VM leaf certificates)",
+                "Playwright over CDP (planned)",
+                "Chromium",
+                "noVNC/WebRTC",
+                "E2B/Modal (later, optional managed adapter)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781486-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "text": "Each VM runs on an isolated network: its own network namespace with no interface, and vsock ports as the only path in or out. It never holds credentials or reaches the control plane or databases directly. Only computer-runtime calls the Rust in-VM daemon, over mTLS on vsock, and only for agent actions Policy Guard allowed (planned: each carrying a signed Execution Token that both computer-runtime and the daemon verify), plus the runtime's own StopAgentPrograms and ListAgentPrograms, which need no token and are peer-checked as computer-runtime only. Its only route out is the Egress Proxy. Treat all output from it as untrusted."
+            },
+            "h": 200,
+            "id": "widget-1791970781872-2",
+            "title": "Isolation boundary",
+            "type": "note",
+            "w": 350,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      }
+    }
+  ],
+  "addConnections": [
+    {
+      "from": "computer-runtime",
+      "to": "operational-store",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only"
+    }
+  ],
+  "removeConnections": [
+    {
+      "from": "computer-runtime",
+      "to": "operational-store"
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-05T07:43:30.278Z"
+}

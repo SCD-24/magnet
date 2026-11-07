@@ -84,13 +84,10 @@ Use these exact names and ids when discussing the architecture.
 | Agent Instances & Ephemeral Workers | `agent-worker` | backend |
 | Files & Artifacts | `artifact-store` | storage |
 | Channel Gateway | `channel-gateway` | gateway |
-| CI Pipeline | `ci-pipeline` | custom |
-| Code Tool Sandbox | `code-tool-sandbox` | custom |
 | Agent VMs | `computer-runtime` | custom |
 | Connected Applications | `connected-apps` | custom |
 | Connector Runner | `connector-runner` | backend |
 | Egress Proxy | `egress-proxy` | gateway |
-| Evals & Analytics | `evals-analytics` | backend |
 | Event Ingestion API | `event-ingestion` | gateway |
 | Event Log | `event-log` | queue |
 | Identity Provider | `identity-provider` | gateway |
@@ -98,7 +95,6 @@ Use these exact names and ids when discussing the architecture.
 | Hosted LLM Providers | `llm-providers` | custom |
 | Memory & Context Engine | `memory-engine` | backend |
 | Identity & Memory Store | `memory-store` | database |
-| Mobile Apps | `mobile-apps` | frontend |
 | Model Gateway | `model-gateway` | backend |
 | OAuth Broker | `oauth-broker` | backend |
 | Operational State | `operational-store` | database |
@@ -110,13 +106,11 @@ Use these exact names and ids when discussing the architecture.
 | Task Scheduler | `task-scheduler` | backend |
 | Temporal | `temporal` | queue |
 | Tool & MCP Registry | `tool-mcp-registry` | backend |
-| User MCP Servers | `user-mcp-servers` | custom |
 | Web App | `web-app` | frontend |
-| Workload Identity | `workload-identity` | backend |
 <!-- generated:end cap:canonical-names -->
 
 <!-- generated:start cap:system-boundary -->
 ## System Boundary
 
-The declared system consists of 34 component(s) and 73 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
+The declared system consists of 28 component(s) and 73 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
 <!-- generated:end cap:system-boundary -->

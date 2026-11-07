@@ -1,0 +1,26 @@
+{
+  "id": "ap-c849f074888decba",
+  "status": "pending",
+  "title": "Egress Proxy calls Policy Guard CheckEgress",
+  "rationale": "Plan 'Shadow egress check' adds a Guard client to the proxy so VM connections can be checked per agent and host. The proxy had only a key-push server before, so this edge is undeclared. Default mode is off, which makes no call.",
+  "components": [
+    {
+      "id": "egress-proxy",
+      "name": "Egress Proxy",
+      "type": "gateway"
+    }
+  ],
+  "addConnections": [
+    {
+      "from": "egress-proxy",
+      "to": "policy-engine",
+      "protocol": "gRPC mTLS (CheckEgress: agent + host; used only when EGRESS_VM_GATE_MODE is not off)"
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-04T17:39:32.686Z"
+}
