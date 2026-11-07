@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-orchestrator→agent-registry -->
-# Interaction: Agent Runtime → Agent Registry
+# Interaction: Agent Runtime & Scheduler → Agent & Tool Registry
 
 - **Participants:** `agent-orchestrator` → `agent-registry`
-- **Transport:** `gRPC (load pinned definition; notification routes & prefs)`
+- **Transport:** `gRPC (load pinned definition; crons & event filters; notification routes & prefs; tool lists per task)`
 <!-- generated:end edge:agent-orchestrator→agent-registry -->
 
 ## Contract

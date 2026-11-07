@@ -1,9 +1,9 @@
-<!-- generated:start edge:oauth-broker→tool-mcp-registry -->
-# Interaction: OAuth Broker → Tool & MCP Registry
+<!-- generated:start edge:oauth-broker→agent-registry -->
+# Interaction: OAuth Broker → Agent & Tool Registry
 
-- **Participants:** `oauth-broker` → `tool-mcp-registry`
+- **Participants:** `oauth-broker` → `agent-registry`
 - **Transport:** `gRPC (revocation removes tools)`
-<!-- generated:end edge:oauth-broker→tool-mcp-registry -->
+<!-- generated:end edge:oauth-broker→agent-registry -->
 
 ## Contract
 

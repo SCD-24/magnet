@@ -222,63 +222,7 @@
         "widgets": [
           {
             "data": {
-              "text": "A trusted TypeScript service that starts work the user did not directly address. It reads the crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, and fires schedules. It consumes webhook events from the Event Log and matches them against event filters, polling where a service has no push. It runs opt-in proactive scans within a per-agent daily budget. Every firing inserts the task row (runtime.task), appends trigger.fired and task.created, and starts a Temporal task workflow. Proactive tasks are started with mode=proactive, which the Policy Guard enforces as read-only; their output is suggestions, not actions."
-            },
-            "h": 180,
-            "id": "widget-1791968689690-0",
-            "title": "Intent & Scope Description",
-            "type": "text",
-            "w": 350,
-            "x": 30,
-            "y": 30
-          },
-          {
-            "data": {
-              "techs": [
-                "Node.js",
-                "cron expressions",
-                "TypeScript",
-                "Temporal client"
-              ]
-            },
-            "h": 200,
-            "id": "widget-1791968689690-1",
-            "title": "Tech Stack Profiles",
-            "type": "techstack",
-            "w": 350,
-            "x": 60,
-            "y": 60
-          },
-          {
-            "data": {
-              "events": [
-                {
-                  "desc": "Appended on each trigger fire, alongside the runtime.task row the scheduler inserts for the fired task.",
-                  "direction": "emits",
-                  "name": "task.created"
-                }
-              ]
-            },
-            "h": 200,
-            "id": "widget-1792066670329-2",
-            "title": "Events & Messages",
-            "type": "events",
-            "w": 350,
-            "x": 90,
-            "y": 90
-          }
-        ]
-      },
-      "id": "task-scheduler",
-      "name": "Task Scheduler",
-      "type": "backend"
-    },
-    {
-      "canvas": {
-        "widgets": [
-          {
-            "data": {
-              "text": "Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules."
+              "text": "Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules. The scheduler half starts work the user did not directly address: it reads crons and event filters from each agent's pinned definition, materialises them as trigger rows (scheduling schema), fires schedules, matches webhook events from the Event Log against event filters (polling where a service has no push), and runs opt-in proactive scans within a per-agent daily budget. Every firing inserts runtime.task, appends trigger.fired and task.created, and starts a Temporal task workflow; proactive tasks start with mode=proactive, which Policy Guard enforces as read-only. Canvas-level merge: in code the scheduler is still its own deployment (services/task-scheduler) on the same Temporal task queue."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -295,7 +239,9 @@
                 "Node.js",
                 "Zod",
                 "Temporal TypeScript SDK",
-                "OpenTelemetry"
+                "OpenTelemetry",
+                "cron expressions",
+                "Temporal client"
               ]
             },
             "h": 200,
@@ -333,6 +279,11 @@
                   "desc": "Untrusted inter-agent message event (source agent:<id>), appended directly by the runtime; text lives only in runtime.agent_message.",
                   "direction": "emits",
                   "name": "agent.message"
+                },
+                {
+                  "desc": "A cron, event filter or proactive scan fired and created a task",
+                  "direction": "emits",
+                  "name": "trigger.fired"
                 }
               ]
             },
@@ -347,7 +298,7 @@
         ]
       },
       "id": "agent-orchestrator",
-      "name": "Agent Runtime",
+      "name": "Agent Runtime & Scheduler",
       "type": "backend"
     },
     {
@@ -1831,6 +1782,18 @@
             "w": 440,
             "x": 120,
             "y": 120
+          },
+          {
+            "data": {
+              "text": "Schema migrations (db/migrations) run as a separate migrator Job image (deploy/docker/migrator.Dockerfile) before services start; it is the only writer of DDL and is deliberately not a canvas component."
+            },
+            "h": 200,
+            "id": "widget-1794049867068-24",
+            "title": "Migrator job has no node",
+            "type": "note",
+            "w": 350,
+            "x": 150,
+            "y": 150
           }
         ]
       },
@@ -1959,7 +1922,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed only after recorded tasks are replayed against it (evals); rollback re-pins the previous version."
+              "text": "Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed only after recorded tasks are replayed against it (evals); rollback re-pins the previous version. Also registers catalogue tools, user HTTP/code/prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend); lints descriptions for injection, introspects and pins MCP tool schemas (via Policy Guard), and requires re-approval on schema change. The injection red-team suite runs on every tool and MCP registration change; tool lists are served lazily per task (tool search). Canvas-level merge: in code this is still two deployments (services/agent-registry owning the registry schema, services/tool-mcp-registry owning the tools schema) sharing the registry/v1 proto package."
             },
             "h": 180,
             "id": "widget-1791969981143-0",
@@ -1975,43 +1938,7 @@
                 "Node.js",
                 "JSON Schema",
                 "SPIFFE/SPIRE",
-                "Postgres"
-              ]
-            },
-            "h": 200,
-            "id": "widget-1791969981143-1",
-            "title": "Tech Stack Profiles",
-            "type": "techstack",
-            "w": 350,
-            "x": 60,
-            "y": 60
-          }
-        ]
-      },
-      "id": "agent-registry",
-      "name": "Agent Registry",
-      "type": "backend"
-    },
-    {
-      "canvas": {
-        "widgets": [
-          {
-            "data": {
-              "text": "Registers catalogue tools, user HTTP/code/prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend); lints descriptions for injection, introspects and pins MCP tool schemas, and requires re-approval on schema change. The injection red-team suite runs on every tool and MCP registration change; tool lists are served lazily per task (tool search)."
-            },
-            "h": 180,
-            "id": "widget-1791969981143-0",
-            "title": "Intent & Scope Description",
-            "type": "text",
-            "w": 350,
-            "x": 30,
-            "y": 30
-          },
-          {
-            "data": {
-              "techs": [
-                "Node.js",
-                "JSON Schema",
+                "Postgres",
                 "OpenAPI",
                 "MCP"
               ]
@@ -2026,8 +1953,8 @@
           }
         ]
       },
-      "id": "tool-mcp-registry",
-      "name": "Tool & MCP Registry",
+      "id": "agent-registry",
+      "name": "Agent & Tool Registry",
       "type": "backend"
     },
     {
@@ -2729,21 +2656,6 @@
       "to": "agent-registry"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "gRPC (load pinned definition; notification routes & prefs)",
-      "to": "agent-registry"
-    },
-    {
-      "from": "policy-engine",
-      "protocol": "gRPC (grants & principals)",
-      "to": "agent-registry"
-    },
-    {
-      "from": "policy-engine",
-      "protocol": "gRPC (risk classes)",
-      "to": "tool-mcp-registry"
-    },
-    {
       "from": "connector-runner",
       "protocol": "HTTPS (proxied)",
       "to": "egress-proxy"
@@ -2757,16 +2669,6 @@
       "from": "egress-proxy",
       "protocol": "Credential read (injection)",
       "to": "secrets-vault"
-    },
-    {
-      "from": "tool-mcp-registry",
-      "protocol": "SQL",
-      "to": "operational-store"
-    },
-    {
-      "from": "oauth-broker",
-      "protocol": "gRPC (revocation removes tools)",
-      "to": "tool-mcp-registry"
     },
     {
       "from": "policy-engine",
@@ -2815,28 +2717,8 @@
     },
     {
       "from": "platform-api",
-      "protocol": "gRPC (tool & MCP registration)",
-      "to": "tool-mcp-registry"
-    },
-    {
-      "from": "platform-api",
       "protocol": "gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)",
       "to": "computer-runtime"
-    },
-    {
-      "from": "task-scheduler",
-      "protocol": "gRPC (crons, event filters per pinned definition)",
-      "to": "agent-registry"
-    },
-    {
-      "from": "task-scheduler",
-      "protocol": "Temporal client (start task workflow, mode normal | proactive)",
-      "to": "temporal"
-    },
-    {
-      "from": "agent-orchestrator",
-      "protocol": "Temporal SDK (workflows, child workflows, timers)",
-      "to": "temporal"
     },
     {
       "from": "agent-worker",
@@ -2872,16 +2754,6 @@
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
-    },
-    {
-      "from": "platform-api",
-      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)",
-      "to": "agent-registry"
-    },
-    {
-      "from": "agent-registry",
-      "protocol": "SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)",
-      "to": "operational-store"
     },
     {
       "from": "policy-engine",
@@ -2929,19 +2801,6 @@
       "to": "platform-api"
     },
     {
-      "from": "tool-mcp-registry",
-      "protocol": "gRPC (IntrospectMcpServer; MCP tools/list via Guard)",
-      "to": "policy-engine"
-    },
-    {
-      "from": "agent-orchestrator",
-      "to": "policy-engine"
-    },
-    {
-      "from": "agent-orchestrator",
-      "to": "tool-mcp-registry"
-    },
-    {
       "from": "computer-runtime",
       "to": "artifact-store"
     },
@@ -2954,11 +2813,6 @@
       "from": "oauth-broker",
       "protocol": "HTTPS (Vault KV v2, write/delete)",
       "to": "secrets-vault"
-    },
-    {
-      "from": "task-scheduler",
-      "protocol": "SQL (triggers; INSERT runtime.task on fire) · event_log: SQL subscribe (webhook events) / append (trigger.fired, task.created)",
-      "to": "operational-store"
     },
     {
       "from": "platform-api",
@@ -2981,11 +2835,6 @@
       "to": "operational-store"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)",
-      "to": "operational-store"
-    },
-    {
       "from": "computer-runtime",
       "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
       "to": "operational-store"
@@ -2994,6 +2843,51 @@
       "from": "oauth-broker",
       "protocol": "HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)",
       "to": "connected-apps"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "gRPC (grants & principals; tool risk classes)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions; tool & MCP registration)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC (load pinned definition; crons & event filters; notification routes & prefs; tool lists per task)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "gRPC (revocation removes tools)",
+      "to": "agent-registry"
+    },
+    {
+      "from": "agent-registry",
+      "protocol": "SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-registry",
+      "protocol": "gRPC (IntrospectMcpServer; MCP tools/list via Guard)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC (action requests from runtime activities; approval resolution)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "Temporal SDK (workflows, child workflows, timers; scheduler starts task workflow, mode normal | proactive)",
+      "to": "temporal"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; scheduling triggers, INSERT runtime.task on fire; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events, trigger.fired, webhook event subscribe; untrusted agent.message events, RLS-restricted)",
+      "to": "operational-store"
     }
   ],
   "definitions": [
@@ -3337,7 +3231,7 @@
       },
       "childGroups": [],
       "color": null,
-      "h": 176,
+      "h": 476,
       "id": "interaction-layer",
       "members": [
         "web-app",
@@ -3345,9 +3239,9 @@
         "event-ingestion"
       ],
       "name": "Interaction Layer",
-      "w": 1030,
-      "x": 1010,
-      "y": 210
+      "w": 280,
+      "x": -40,
+      "y": -40
     },
     {
       "canvas": {
@@ -3368,21 +3262,19 @@
       },
       "childGroups": [],
       "color": null,
-      "h": 326,
+      "h": 926,
       "id": "agent-control-plane",
       "members": [
+        "platform-api",
         "agent-orchestrator",
         "agent-registry",
-        "task-scheduler",
-        "platform-api",
         "memory-engine",
-        "model-gateway",
-        "tool-mcp-registry"
+        "model-gateway"
       ],
       "name": "Trusted Control Plane (TypeScript)",
-      "w": 1030,
-      "x": 1010,
-      "y": 322.1724137931034
+      "w": 280,
+      "x": 360,
+      "y": -40
     },
     {
       "canvas": {
@@ -3398,8 +3290,8 @@
       ],
       "name": "Agent Execution (untrusted TypeScript)",
       "w": 280,
-      "x": 610,
-      "y": 322.1724137931034
+      "x": 760,
+      "y": 110
     },
     {
       "canvas": {
@@ -3411,13 +3303,12 @@
       "id": "persistent-state-memory",
       "members": [
         "operational-store",
-        "artifact-store",
-        "secrets-vault"
+        "artifact-store"
       ],
       "name": "State",
-      "w": 1780,
-      "x": 610,
-      "y": 1110
+      "w": 680,
+      "x": 360,
+      "y": 1060
     },
     {
       "canvas": {
@@ -3425,34 +3316,17 @@
       },
       "childGroups": [],
       "color": null,
-      "h": 488.08620689655163,
-      "id": "external-services",
-      "members": [
-        "llm-providers",
-        "connected-apps"
-      ],
-      "name": "External Services",
-      "w": 280,
-      "x": -440,
-      "y": 460.08620689655174
-    },
-    {
-      "canvas": {
-        "widgets": []
-      },
-      "childGroups": [],
-      "color": null,
-      "h": 326,
+      "h": 626,
       "id": "enforcement-credentials-rust",
       "members": [
+        "oauth-broker",
         "policy-engine",
-        "egress-proxy",
-        "oauth-broker"
+        "egress-proxy"
       ],
       "name": "Enforcement & Credentials (Rust)",
-      "w": 580,
-      "x": -90,
-      "y": 322.1724137931034
+      "w": 280,
+      "x": 1160,
+      "y": -40
     },
     {
       "canvas": {
@@ -3466,9 +3340,9 @@
         "computer-runtime"
       ],
       "name": "Isolated Sandboxes",
-      "w": 580,
-      "x": -90,
-      "y": 772.1724137931034
+      "w": 280,
+      "x": 760,
+      "y": 610
     },
     {
       "canvas": {
@@ -3489,16 +3363,33 @@
       },
       "childGroups": [],
       "color": null,
-      "h": 476,
+      "h": 176,
       "id": "platform-infrastructure",
       "members": [
-        "temporal",
-        "identity-provider"
+        "identity-provider",
+        "temporal"
       ],
       "name": "Platform Infrastructure",
+      "w": 680,
+      "x": -40,
+      "y": -280
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "childGroups": [],
+      "color": null,
+      "h": 476,
+      "id": "external-services",
+      "members": [
+        "connected-apps",
+        "llm-providers"
+      ],
+      "name": "External Services",
       "w": 280,
-      "x": 2350,
-      "y": 460
+      "x": 1560,
+      "y": 410
     }
   ],
   "projectName": "Forestree Agent Workspace",
@@ -3510,24 +3401,24 @@
       "y": 792
     },
     "agent-orchestrator": {
-      "x": 1150,
-      "y": 883
+      "x": 400,
+      "y": 150
     },
     "agent-registry": {
-      "x": 1424,
-      "y": 896
+      "x": 400,
+      "y": 300
     },
     "agent-worker": {
-      "x": 610,
-      "y": 727
+      "x": 800,
+      "y": 150
     },
     "artifact-store": {
-      "x": 752,
-      "y": 572
+      "x": 800,
+      "y": 1100
     },
     "channel-gateway": {
-      "x": 1403,
-      "y": 1192
+      "x": 0,
+      "y": 150
     },
     "ci-pipeline": {
       "x": 2064,
@@ -3538,48 +3429,48 @@
       "y": 630
     },
     "computer-runtime": {
-      "x": 520,
-      "y": 599
+      "x": 800,
+      "y": 650
     },
     "connected-apps": {
-      "x": 56,
-      "y": 636
+      "x": 1600,
+      "y": 450
     },
     "connector-runner": {
-      "x": 426,
-      "y": 1146
+      "x": 800,
+      "y": 300
     },
     "egress-proxy": {
-      "x": 433,
-      "y": 870
+      "x": 1200,
+      "y": 450
     },
     "evals-analytics": {
       "x": 1134,
       "y": 1388
     },
     "event-ingestion": {
-      "x": 1538,
-      "y": 740
+      "x": 0,
+      "y": 300
     },
     "event-log": {
       "x": 970,
       "y": 880
     },
     "identity-provider": {
-      "x": 1500,
-      "y": 112
+      "x": 0,
+      "y": -240
     },
     "interaction-history": {
       "x": 541,
       "y": 1233
     },
     "llm-providers": {
-      "x": 146,
-      "y": 764
+      "x": 1600,
+      "y": 750
     },
     "memory-engine": {
-      "x": 1306,
-      "y": 740
+      "x": 400,
+      "y": 450
     },
     "memory-store": {
       "x": 677,
@@ -3590,32 +3481,32 @@
       "y": 791
     },
     "model-gateway": {
-      "x": 288,
-      "y": 614
+      "x": 400,
+      "y": 750
     },
     "oauth-broker": {
-      "x": 381,
-      "y": 471
+      "x": 1200,
+      "y": 0
     },
     "operational-store": {
-      "x": 1074,
-      "y": 755
+      "x": 400,
+      "y": 1100
     },
     "platform-api": {
-      "x": 825,
-      "y": 349
+      "x": 400,
+      "y": 0
     },
     "policy-engine": {
-      "x": 730,
-      "y": 888
+      "x": 1200,
+      "y": 300
     },
     "search-providers": {
       "x": 71,
       "y": 241
     },
     "secrets-vault": {
-      "x": 378,
-      "y": 742
+      "x": 1200,
+      "y": 1100
     },
     "semantic-index": {
       "x": 284,
@@ -3626,8 +3517,8 @@
       "y": 1064
     },
     "temporal": {
-      "x": 1157,
-      "y": 1011
+      "x": 400,
+      "y": -240
     },
     "tool-executor": {
       "x": 56,
@@ -3642,8 +3533,8 @@
       "y": 1273
     },
     "web-app": {
-      "x": 1495,
-      "y": 355
+      "x": 0,
+      "y": 0
     },
     "workload-identity": {
       "x": 459,

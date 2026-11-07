@@ -1,5 +1,5 @@
 <!-- generated:start edge:event-ingestion→agent-registry -->
-# Interaction: Event Ingestion API → Agent Registry
+# Interaction: Event Ingestion API → Agent & Tool Registry
 
 - **Participants:** `event-ingestion` → `agent-registry`
 - **Transport:** `gRPC (resolve OIDC subject to user_id)`

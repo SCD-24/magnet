@@ -1,9 +1,9 @@
-<!-- generated:start edge:tool-mcp-registry→policy-engine -->
-# Interaction: Tool & MCP Registry → Policy Guard
+<!-- generated:start edge:agent-registry→policy-engine -->
+# Interaction: Agent & Tool Registry → Policy Guard
 
-- **Participants:** `tool-mcp-registry` → `policy-engine`
+- **Participants:** `agent-registry` → `policy-engine`
 - **Transport:** `gRPC (IntrospectMcpServer; MCP tools/list via Guard)`
-<!-- generated:end edge:tool-mcp-registry→policy-engine -->
+<!-- generated:end edge:agent-registry→policy-engine -->
 
 ## Contract
 

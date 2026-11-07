@@ -1,8 +1,5 @@
 <!-- generated:start edge:policy-engine→tool-mcp-registry -->
-# Interaction: Policy Guard → Tool & MCP Registry
-
-- **Participants:** `policy-engine` → `tool-mcp-registry`
-- **Transport:** `gRPC (risk classes)`
+> **orphaned - edge removed from architecture.** This interaction no longer exists on the architecture canvas. Restore the connection, or resolve and delete this file.
 <!-- generated:end edge:policy-engine→tool-mcp-registry -->
 
 ## Contract

@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-orchestrator→memory-engine -->
-# Interaction: Agent Runtime → Memory & Context Engine
+# Interaction: Agent Runtime & Scheduler → Memory & Context Engine
 
 - **Participants:** `agent-orchestrator` → `memory-engine`
 - **Transport:** `gRPC (context build)`

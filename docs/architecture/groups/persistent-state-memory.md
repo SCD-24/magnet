@@ -1,7 +1,7 @@
 <!-- generated:start group:persistent-state-memory -->
 # Logical Group: State
 - **Identifier**: `persistent-state-memory`
-- **Members**: 3
+- **Members**: 2
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
@@ -9,7 +9,6 @@
 
 - **Postgres** (`operational-store`)
 - **Files & Artifacts** (`artifact-store`)
-- **Secrets Vault** (`secrets-vault`)
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:persistent-state-memory -->

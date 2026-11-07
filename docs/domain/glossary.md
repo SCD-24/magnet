@@ -11,7 +11,7 @@ Canonical component names projected from the architecture canvas.
 <!-- generated:end cap:components-heading -->
 
 <!-- generated:start comp:agent-orchestrator -->
-- **Agent Runtime** (`agent-orchestrator`) - backend component. Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules.
+- **Agent Runtime & Scheduler** (`agent-orchestrator`) - backend component. Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules. The scheduler half starts work the user did not directly address: it reads crons and event filters from each agent's pinned definition, materialises them as trigger rows (scheduling schema), fires schedules, matches webhook events from the Event Log against event filters (polling where a service has no push), and runs opt-in proactive scans within a per-agent daily budget. Every firing inserts runtime.task, appends trigger.fired and task.created, and starts a Temporal task workflow; proactive tasks start with mode=proactive, which Policy Guard enforces as read-only. Canvas-level merge: in code the scheduler is still its own deployment (services/task-scheduler) on the same Temporal task queue.
 <!-- generated:end comp:agent-orchestrator -->
 
 <!-- generated:start comp:agent-worker -->
@@ -67,9 +67,6 @@ Canonical component names projected from the architecture canvas.
 <!-- generated:end comp:secrets-vault -->
 
 
-<!-- generated:start comp:task-scheduler -->
-- **Task Scheduler** (`task-scheduler`) - backend component. A trusted TypeScript service that starts work the user did not directly address. It reads the crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, and fires schedules. It consumes webhook events from the Event Log and matches them against event filters, polling where a service has no push. It runs opt-in proactive scans within a per-agent daily budget. Every firing inserts the task row (runtime.task), appends trigger.fired and task.created, and starts a Temporal task workflow. Proactive tasks are started with mode=proactive, which the Policy Guard enforces as read-only; their output is suggestions, not actions.
-<!-- generated:end comp:task-scheduler -->
 
 
 <!-- generated:start comp:web-app -->
@@ -186,7 +183,7 @@ A platform user account and everything it owns: agents, tools, MCP servers, gran
 
 
 <!-- generated:start comp:agent-registry -->
-- **Agent Registry** (`agent-registry`) - backend component. Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed only after recorded tasks are replayed against it (evals); rollback re-pins the previous version.
+- **Agent & Tool Registry** (`agent-registry`) - backend component. Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed only after recorded tasks are replayed against it (evals); rollback re-pins the previous version. Also registers catalogue tools, user HTTP/code/prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend); lints descriptions for injection, introspects and pins MCP tool schemas (via Policy Guard), and requires re-approval on schema change. The injection red-team suite runs on every tool and MCP registration change; tool lists are served lazily per task (tool search). Canvas-level merge: in code this is still two deployments (services/agent-registry owning the registry schema, services/tool-mcp-registry owning the tools schema) sharing the registry/v1 proto package.
 <!-- generated:end comp:agent-registry -->
 
 
@@ -202,9 +199,6 @@ A platform user account and everything it owns: agents, tools, MCP servers, gran
 - **OAuth Broker** (`oauth-broker`) - backend component. Runs OAuth consent flows at the narrowest scope the user picks, stores refresh tokens in the vault, mints short-lived access tokens per call, and revokes instantly on disconnect (removing the service's tools from the registry).
 <!-- generated:end comp:oauth-broker -->
 
-<!-- generated:start comp:tool-mcp-registry -->
-- **Tool & MCP Registry** (`tool-mcp-registry`) - backend component. Registers catalogue tools, user HTTP/code/prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend); lints descriptions for injection, introspects and pins MCP tool schemas, and requires re-approval on schema change. The injection red-team suite runs on every tool and MCP registration change; tool lists are served lazily per task (tool search).
-<!-- generated:end comp:tool-mcp-registry -->
 
 
 

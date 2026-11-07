@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-orchestrator→channel-gateway -->
-# Interaction: Agent Runtime → Channel Gateway
+# Interaction: Agent Runtime & Scheduler → Channel Gateway
 
 - **Participants:** `agent-orchestrator` → `channel-gateway`
 - **Transport:** `HTTPS mTLS (replies, approval prompts, notification digests)`

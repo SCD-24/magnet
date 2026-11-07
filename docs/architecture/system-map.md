@@ -3,8 +3,8 @@
 
 ```mermaid
 graph TD
-    agent-orchestrator["Agent Runtime <br/> <small>(BACKEND)</small>"]
-    agent-registry["Agent Registry <br/> <small>(BACKEND)</small>"]
+    agent-orchestrator["Agent Runtime & Scheduler <br/> <small>(BACKEND)</small>"]
+    agent-registry["Agent & Tool Registry <br/> <small>(BACKEND)</small>"]
     agent-worker["Agent Instances & Ephemeral Workers <br/> <small>(BACKEND)</small>"]
     artifact-store["Files & Artifacts <br/> <small>(STORAGE)</small>"]
     channel-gateway["Channel Gateway <br/> <small>(GATEWAY)</small>"]
@@ -22,21 +22,19 @@ graph TD
     platform-api["Platform API <br/> <small>(BACKEND)</small>"]
     policy-engine["Policy Guard <br/> <small>(BACKEND)</small>"]
     secrets-vault["Secrets Vault <br/> <small>(STORAGE)</small>"]
-    task-scheduler["Task Scheduler <br/> <small>(BACKEND)</small>"]
     temporal["Temporal <br/> <small>(QUEUE)</small>"]
-    tool-mcp-registry["Tool & MCP Registry <br/> <small>(BACKEND)</small>"]
     web-app["Web App <br/> <small>(FRONTEND)</small>"]
-    agent-orchestrator -->|gRPC (load pinned definition; notification routes & prefs)| agent-registry
+    agent-orchestrator -->|gRPC (load pinned definition; crons & event filters; notification routes & prefs; tool lists per task)| agent-registry
     agent-orchestrator -->|Task dispatch| agent-worker
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| channel-gateway
     agent-orchestrator -->|gRPC mTLS (GetComputerSettings: agent placement for the run context)| computer-runtime
     agent-orchestrator -->|gRPC (context build)| memory-engine
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
-    agent-orchestrator -->|SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)| operational-store
-    agent-orchestrator -->|communicates| policy-engine
-    agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers)| temporal
-    agent-orchestrator -->|communicates| tool-mcp-registry
-    agent-registry -->|SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)| operational-store
+    agent-orchestrator -->|SQL (tasks, checkpoints, leases, insert-only agent_message; scheduling triggers, INSERT runtime.task on fire; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events, trigger.fired, webhook event subscribe; untrusted agent.message events, RLS-restricted)| operational-store
+    agent-orchestrator -->|gRPC (action requests from runtime activities; approval resolution)| policy-engine
+    agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers; scheduler starts task workflow, mode normal \| proactive)| temporal
+    agent-registry -->|SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)| operational-store
+    agent-registry -->|gRPC (IntrospectMcpServer; MCP tools/list via Guard)| policy-engine
     agent-worker -->|gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)| computer-runtime
     agent-worker -->|gRPC (model calls)| model-gateway
     agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL| operational-store
@@ -58,10 +56,10 @@ graph TD
     memory-engine -->|SQL (brain schema; shadow job) · event_log: SQL (read) · Interaction History: SQL (read) · Identity & Memory: SQL| operational-store
     model-gateway -->|HTTPS (authenticated)| llm-providers
     model-gateway -->|Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)| secrets-vault
+    oauth-broker -->|gRPC (revocation removes tools)| agent-registry
     oauth-broker -->|HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)| connected-apps
     oauth-broker -->|HTTPS (Vault KV v2, write/delete)| secrets-vault
-    oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
-    platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)| agent-registry
+    platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions; tool & MCP registration)| agent-registry
     platform-api -->|HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)| artifact-store
     platform-api -->|gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)| computer-runtime
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
@@ -69,20 +67,13 @@ graph TD
     platform-api -->|gRPC mTLS (PutApiKey, DeleteCredential)| oauth-broker
     platform-api -->|SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id) · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)| operational-store
     platform-api -->|gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)| policy-engine
-    platform-api -->|gRPC (tool & MCP registration)| tool-mcp-registry
-    policy-engine -->|gRPC (grants & principals)| agent-registry
+    policy-engine -->|gRPC (grants & principals; tool risk classes)| agent-registry
     policy-engine -->|Execution Token (planned: Ed25519, issued by Policy Guard, carried by agent-worker; no direct call)| computer-runtime
     policy-engine -->|gRPC (authorized action + Execution Token)| connector-runner
     policy-engine -->|Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution| egress-proxy
     policy-engine -->|gRPC (intent judge, dedicated quota; guard fails closed)| model-gateway
     policy-engine -->|SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)| operational-store
     policy-engine -->|Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)| temporal
-    policy-engine -->|gRPC (risk classes)| tool-mcp-registry
-    task-scheduler -->|gRPC (crons, event filters per pinned definition)| agent-registry
-    task-scheduler -->|SQL (triggers; INSERT runtime.task on fire) · event_log: SQL subscribe (webhook events) / append (trigger.fired, task.created)| operational-store
-    task-scheduler -->|Temporal client (start task workflow, mode normal \| proactive)| temporal
-    tool-mcp-registry -->|SQL| operational-store
-    tool-mcp-registry -->|gRPC (IntrospectMcpServer; MCP tools/list via Guard)| policy-engine
     web-app -->|HTTPS / WebSocket| event-ingestion
     web-app -->|OIDC (login, step-up)| identity-provider
     web-app -->|HTTPS / WebSocket (OIDC bearer)| platform-api
@@ -90,8 +81,8 @@ graph TD
 
 ## Components
 
-- [Agent Runtime](overview.md) (`agent-orchestrator`, backend)
-- [Agent Registry](overview.md) (`agent-registry`, backend)
+- [Agent Runtime & Scheduler](overview.md) (`agent-orchestrator`, backend)
+- [Agent & Tool Registry](overview.md) (`agent-registry`, backend)
 - [Agent Instances & Ephemeral Workers](overview.md) (`agent-worker`, backend)
 - [Files & Artifacts](overview.md) (`artifact-store`, storage)
 - [Channel Gateway](overview.md) (`channel-gateway`, gateway)
@@ -109,24 +100,22 @@ graph TD
 - [Platform API](overview.md) (`platform-api`, backend)
 - [Policy Guard](overview.md) (`policy-engine`, backend)
 - [Secrets Vault](overview.md) (`secrets-vault`, storage)
-- [Task Scheduler](overview.md) (`task-scheduler`, backend)
 - [Temporal](overview.md) (`temporal`, queue)
-- [Tool & MCP Registry](overview.md) (`tool-mcp-registry`, backend)
 - [Web App](overview.md) (`web-app`, frontend)
 
 ## Interactions
 
-- [agent-orchestrator → agent-registry](interactions/agent-orchestrator--agent-registry.md) via `gRPC (load pinned definition; notification routes & prefs)`
+- [agent-orchestrator → agent-registry](interactions/agent-orchestrator--agent-registry.md) via `gRPC (load pinned definition; crons & event filters; notification routes & prefs; tool lists per task)`
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
 - [agent-orchestrator → channel-gateway](interactions/agent-orchestrator--channel-gateway.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
 - [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (GetComputerSettings: agent placement for the run context)`
 - [agent-orchestrator → memory-engine](interactions/agent-orchestrator--memory-engine.md) via `gRPC (context build)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`
-- [agent-orchestrator → operational-store](interactions/agent-orchestrator--operational-store.md) via `SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
-- [agent-orchestrator → policy-engine](interactions/agent-orchestrator--policy-engine.md) via `communicates`
-- [agent-orchestrator → temporal](interactions/agent-orchestrator--temporal.md) via `Temporal SDK (workflows, child workflows, timers)`
-- [agent-orchestrator → tool-mcp-registry](interactions/agent-orchestrator--tool-mcp-registry.md) via `communicates`
-- [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)`
+- [agent-orchestrator → operational-store](interactions/agent-orchestrator--operational-store.md) via `SQL (tasks, checkpoints, leases, insert-only agent_message; scheduling triggers, INSERT runtime.task on fire; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events, trigger.fired, webhook event subscribe; untrusted agent.message events, RLS-restricted)`
+- [agent-orchestrator → policy-engine](interactions/agent-orchestrator--policy-engine.md) via `gRPC (action requests from runtime activities; approval resolution)`
+- [agent-orchestrator → temporal](interactions/agent-orchestrator--temporal.md) via `Temporal SDK (workflows, child workflows, timers; scheduler starts task workflow, mode normal | proactive)`
+- [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)`
+- [agent-registry → policy-engine](interactions/agent-registry--policy-engine.md) via `gRPC (IntrospectMcpServer; MCP tools/list via Guard)`
 - [agent-worker → computer-runtime](interactions/agent-worker--computer-runtime.md) via `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)`
 - [agent-worker → model-gateway](interactions/agent-worker--model-gateway.md) via `gRPC (model calls)`
 - [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL`
@@ -148,10 +137,10 @@ graph TD
 - [memory-engine → operational-store](interactions/memory-engine--operational-store.md) via `SQL (brain schema; shadow job) · event_log: SQL (read) · Interaction History: SQL (read) · Identity & Memory: SQL`
 - [model-gateway → llm-providers](interactions/model-gateway--llm-providers.md) via `HTTPS (authenticated)`
 - [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)`
+- [oauth-broker → agent-registry](interactions/oauth-broker--agent-registry.md) via `gRPC (revocation removes tools)`
 - [oauth-broker → connected-apps](interactions/oauth-broker--connected-apps.md) via `HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)`
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `HTTPS (Vault KV v2, write/delete)`
-- [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
-- [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)`
+- [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions; tool & MCP registration)`
 - [platform-api → artifact-store](interactions/platform-api--artifact-store.md) via `HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)`
 - [platform-api → computer-runtime](interactions/platform-api--computer-runtime.md) via `gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)`
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
@@ -159,32 +148,25 @@ graph TD
 - [platform-api → oauth-broker](interactions/platform-api--oauth-broker.md) via `gRPC mTLS (PutApiKey, DeleteCredential)`
 - [platform-api → operational-store](interactions/platform-api--operational-store.md) via `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id) · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)`
 - [platform-api → policy-engine](interactions/platform-api--policy-engine.md) via `gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)`
-- [platform-api → tool-mcp-registry](interactions/platform-api--tool-mcp-registry.md) via `gRPC (tool & MCP registration)`
-- [policy-engine → agent-registry](interactions/policy-engine--agent-registry.md) via `gRPC (grants & principals)`
+- [policy-engine → agent-registry](interactions/policy-engine--agent-registry.md) via `gRPC (grants & principals; tool risk classes)`
 - [policy-engine → computer-runtime](interactions/policy-engine--computer-runtime.md) via `Execution Token (planned: Ed25519, issued by Policy Guard, carried by agent-worker; no direct call)`
 - [policy-engine → connector-runner](interactions/policy-engine--connector-runner.md) via `gRPC (authorized action + Execution Token)`
 - [policy-engine → egress-proxy](interactions/policy-engine--egress-proxy.md) via `Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution`
 - [policy-engine → model-gateway](interactions/policy-engine--model-gateway.md) via `gRPC (intent judge, dedicated quota; guard fails closed)`
 - [policy-engine → operational-store](interactions/policy-engine--operational-store.md) via `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)`
 - [policy-engine → temporal](interactions/policy-engine--temporal.md) via `Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)`
-- [policy-engine → tool-mcp-registry](interactions/policy-engine--tool-mcp-registry.md) via `gRPC (risk classes)`
-- [task-scheduler → agent-registry](interactions/task-scheduler--agent-registry.md) via `gRPC (crons, event filters per pinned definition)`
-- [task-scheduler → operational-store](interactions/task-scheduler--operational-store.md) via `SQL (triggers; INSERT runtime.task on fire) · event_log: SQL subscribe (webhook events) / append (trigger.fired, task.created)`
-- [task-scheduler → temporal](interactions/task-scheduler--temporal.md) via `Temporal client (start task workflow, mode normal | proactive)`
-- [tool-mcp-registry → operational-store](interactions/tool-mcp-registry--operational-store.md) via `SQL`
-- [tool-mcp-registry → policy-engine](interactions/tool-mcp-registry--policy-engine.md) via `gRPC (IntrospectMcpServer; MCP tools/list via Guard)`
 - [web-app → event-ingestion](interactions/web-app--event-ingestion.md) via `HTTPS / WebSocket`
 - [web-app → identity-provider](interactions/web-app--identity-provider.md) via `OIDC (login, step-up)`
 - [web-app → platform-api](interactions/web-app--platform-api.md) via `HTTPS / WebSocket (OIDC bearer)`
 
 ## Groups
 
-- [Trusted Control Plane (TypeScript)](groups/agent-control-plane.md) (`agent-control-plane`, 7 member(s))
+- [Trusted Control Plane (TypeScript)](groups/agent-control-plane.md) (`agent-control-plane`, 5 member(s))
 - [Agent Execution (untrusted TypeScript)](groups/agent-execution-plane.md) (`agent-execution-plane`, 2 member(s))
 - [Enforcement & Credentials (Rust)](groups/enforcement-credentials-rust.md) (`enforcement-credentials-rust`, 3 member(s))
 - [External Services](groups/external-services.md) (`external-services`, 2 member(s))
 - [Interaction Layer](groups/interaction-layer.md) (`interaction-layer`, 3 member(s))
 - [Isolated Sandboxes](groups/isolated-sandboxes.md) (`isolated-sandboxes`, 1 member(s))
-- [State](groups/persistent-state-memory.md) (`persistent-state-memory`, 3 member(s))
+- [State](groups/persistent-state-memory.md) (`persistent-state-memory`, 2 member(s))
 - [Platform Infrastructure](groups/platform-infrastructure.md) (`platform-infrastructure`, 2 member(s))
 <!-- generated:end file:system-map -->

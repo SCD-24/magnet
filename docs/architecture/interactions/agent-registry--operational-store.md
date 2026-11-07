@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-registry→operational-store -->
-# Interaction: Agent Registry → Postgres
+# Interaction: Agent & Tool Registry → Postgres
 
 - **Participants:** `agent-registry` → `operational-store`
-- **Transport:** `SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)`
+- **Transport:** `SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)`
 <!-- generated:end edge:agent-registry→operational-store -->
 
 ## Contract

@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-orchestrator→temporal -->
-# Interaction: Agent Runtime → Temporal
+# Interaction: Agent Runtime & Scheduler → Temporal
 
 - **Participants:** `agent-orchestrator` → `temporal`
-- **Transport:** `Temporal SDK (workflows, child workflows, timers)`
+- **Transport:** `Temporal SDK (workflows, child workflows, timers; scheduler starts task workflow, mode normal | proactive)`
 <!-- generated:end edge:agent-orchestrator→temporal -->
 
 ## Contract

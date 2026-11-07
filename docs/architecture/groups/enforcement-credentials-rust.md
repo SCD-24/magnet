@@ -7,9 +7,9 @@
 
 ## Member Components
 
+- **OAuth Broker** (`oauth-broker`)
 - **Policy Guard** (`policy-engine`)
 - **Egress Proxy** (`egress-proxy`)
-- **OAuth Broker** (`oauth-broker`)
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:enforcement-credentials-rust -->

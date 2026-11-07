@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-orchestrator→computer-runtime -->
-# Interaction: Agent Runtime → Agent VMs
+# Interaction: Agent Runtime & Scheduler → Agent VMs
 
 - **Participants:** `agent-orchestrator` → `computer-runtime`
 - **Transport:** `gRPC mTLS (GetComputerSettings: agent placement for the run context)`

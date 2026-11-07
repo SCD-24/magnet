@@ -7,8 +7,8 @@
 
 ## Member Components
 
-- **Temporal** (`temporal`)
 - **Identity Provider** (`identity-provider`)
+- **Temporal** (`temporal`)
 
 ## Cross-cutting, self-hostable (NOTE)
 

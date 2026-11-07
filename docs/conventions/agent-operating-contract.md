@@ -79,8 +79,8 @@ Use these exact names and ids when discussing the architecture.
 
 | Name | Id | Type |
 |---|---|---|
-| Agent Runtime | `agent-orchestrator` | backend |
-| Agent Registry | `agent-registry` | backend |
+| Agent Runtime & Scheduler | `agent-orchestrator` | backend |
+| Agent & Tool Registry | `agent-registry` | backend |
 | Agent Instances & Ephemeral Workers | `agent-worker` | backend |
 | Files & Artifacts | `artifact-store` | storage |
 | Channel Gateway | `channel-gateway` | gateway |
@@ -98,14 +98,12 @@ Use these exact names and ids when discussing the architecture.
 | Platform API | `platform-api` | backend |
 | Policy Guard | `policy-engine` | backend |
 | Secrets Vault | `secrets-vault` | storage |
-| Task Scheduler | `task-scheduler` | backend |
 | Temporal | `temporal` | queue |
-| Tool & MCP Registry | `tool-mcp-registry` | backend |
 | Web App | `web-app` | frontend |
 <!-- generated:end cap:canonical-names -->
 
 <!-- generated:start cap:system-boundary -->
 ## System Boundary
 
-The declared system consists of 23 component(s) and 60 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
+The declared system consists of 21 component(s) and 53 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
 <!-- generated:end cap:system-boundary -->

@@ -1,19 +1,17 @@
 <!-- generated:start group:agent-control-plane -->
 # Logical Group: Trusted Control Plane (TypeScript)
 - **Identifier**: `agent-control-plane`
-- **Members**: 7
+- **Members**: 5
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
 ## Member Components
 
-- **Agent Runtime** (`agent-orchestrator`)
-- **Agent Registry** (`agent-registry`)
-- **Task Scheduler** (`task-scheduler`)
 - **Platform API** (`platform-api`)
+- **Agent Runtime & Scheduler** (`agent-orchestrator`)
+- **Agent & Tool Registry** (`agent-registry`)
 - **Memory & Context Engine** (`memory-engine`)
 - **Model Gateway** (`model-gateway`)
-- **Tool & MCP Registry** (`tool-mcp-registry`)
 
 ## Trace every hop (NOTE)
 

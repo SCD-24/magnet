@@ -1,5 +1,5 @@
 <!-- generated:start edge:channel-gateway→agent-registry -->
-# Interaction: Channel Gateway → Agent Registry
+# Interaction: Channel Gateway → Agent & Tool Registry
 
 - **Participants:** `channel-gateway` → `agent-registry`
 - **Transport:** `gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)`

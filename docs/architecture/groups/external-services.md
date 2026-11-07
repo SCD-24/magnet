@@ -7,8 +7,8 @@
 
 ## Member Components
 
-- **Hosted LLM Providers** (`llm-providers`)
 - **External APIs** (`connected-apps`)
+- **Hosted LLM Providers** (`llm-providers`)
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:external-services -->

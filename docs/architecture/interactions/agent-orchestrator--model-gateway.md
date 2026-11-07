@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-orchestrator→model-gateway -->
-# Interaction: Agent Runtime → Model Gateway
+# Interaction: Agent Runtime & Scheduler → Model Gateway
 
 - **Participants:** `agent-orchestrator` → `model-gateway`
 - **Transport:** `gRPC (relevance / planning)`

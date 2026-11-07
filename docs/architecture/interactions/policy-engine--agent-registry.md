@@ -1,8 +1,8 @@
 <!-- generated:start edge:policy-engine→agent-registry -->
-# Interaction: Policy Guard → Agent Registry
+# Interaction: Policy Guard → Agent & Tool Registry
 
 - **Participants:** `policy-engine` → `agent-registry`
-- **Transport:** `gRPC (grants & principals)`
+- **Transport:** `gRPC (grants & principals; tool risk classes)`
 <!-- generated:end edge:policy-engine→agent-registry -->
 
 ## Contract
