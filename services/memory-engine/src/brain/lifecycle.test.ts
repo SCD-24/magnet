@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import type { Candidate } from './candidates.js';
+import { absorbCandidates, applyEvidence, decay, lessonFromCandidate } from './lifecycle.js';
+import type { EvidenceOutcome, Lesson, NewEvidence } from './lifecycle.js';
+import { keyAt } from './keys.js';
+
+const TOOL = 'computer@1:exec';
+const DAY = 86_400_000;
+const T0 = new Date('2026-11-01T09:00:00Z');
+const ulidOf = (n: number): string => `01JD${String(n).padStart(22, '0')}`;
+const shapeKey = keyAt({ tool: TOOL, program: 'git', subcommand: 'clone', names: [] }, 'shape')!;
+
+/** A fix candidate as extractCandidates yields it for `git clone` fixed by `-c http.proxy`. */
+function candidate(taskN: number, dayOffset = 0, clean = false): Candidate {
+  return {
+    kind: 'fix',
+    tool: TOOL,
+    program: 'git',
+    subcommand: 'clone',
+    shapeKey,
+    errorClass: 'exit:128',
+    fix: { added: ['-c', 'http.proxy'], removed: [] },
+    evidence: {
+      taskId: ulidOf(9_000 + taskN),
+      eventId: ulidOf(taskN),
+      occurredAt: new Date(T0.getTime() + dayOffset * DAY),
+      clean,
+    },
+  };
+}
+
+function ev(n: number, outcome: EvidenceOutcome, dayOffset = 0, clean = false): NewEvidence {
+  const occurredAt = new Date(T0.getTime() + dayOffset * DAY);
+  return { taskId: ulidOf(9_000 + n), eventId: ulidOf(n), outcome, occurredAt, clean };
+}
+
+const apply = (lesson: Lesson, items: NewEvidence[]): Lesson => items.reduce(applyEvidence, lesson);
+const ids = (): (() => string) => {
+  let n = 100;
+  return () => ulidOf((n += 1));
+};
+
+describe('lessonFromCandidate', () => {
+  it('starts as a candidate holding the one observation', () => {
+    const lesson = lessonFromCandidate(ulidOf(1), candidate(1));
+    expect(lesson).toMatchObject({
+      state: 'candidate',
+      tasksSeen: 1,
+      worked: 1,
+      failed: 0,
+      pinned: false,
+    });
+    expect(lesson.evidence).toHaveLength(1);
+    expect(lesson.firstSeen).toEqual(T0);
+  });
+});
+
+describe('absorbCandidates', () => {
+  it('two runs that differ only in values merge into one lesson, active at 2 tasks', () => {
+    const out = absorbCandidates([], [candidate(1), candidate(2, 1)], ids());
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ state: 'active', tasksSeen: 2, id: ulidOf(101) });
+  });
+
+  it('adds new evidence to an existing lesson with the same identity', () => {
+    const [known] = absorbCandidates([], [candidate(1)], ids());
+    const out = absorbCandidates([known!], [candidate(2)], ids());
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ id: known!.id, tasksSeen: 2, state: 'active' });
+  });
+
+  it('never recreates a tombstoned lesson', () => {
+    const [known] = absorbCandidates([], [candidate(1)], ids());
+    const deleted = { ...known!, deletedAt: new Date(T0.getTime() + DAY) };
+    const out = absorbCandidates([deleted], [candidate(2), candidate(3)], ids());
+    expect(out).toEqual([deleted]);
+  });
+});
+
+describe('applyEvidence', () => {
+  const start = (): Lesson => lessonFromCandidate(ulidOf(1), candidate(1));
+
+  it('stays a candidate while every run is from one task', () => {
+    const lesson = applyEvidence(start(), { ...ev(2, 'observed'), taskId: ulidOf(9_001) });
+    expect(lesson).toMatchObject({ state: 'candidate', tasksSeen: 1, worked: 2 });
+  });
+
+  it('is strong at 5 confirming runs over at least 3 days', () => {
+    const lesson = apply(start(), [
+      ev(2, 'observed', 1),
+      ev(3, 'followed_worked', 2),
+      ev(4, 'observed', 2),
+      ev(5, 'observed', 2),
+    ]);
+    expect(lesson).toMatchObject({ state: 'strong', worked: 5, tasksSeen: 5 });
+    expect(lesson.lastUsed).toEqual(new Date(T0.getTime() + 2 * DAY));
+  });
+
+  it('is only active at 5 runs spread over 2 days', () => {
+    const lesson = apply(start(), [
+      ev(2, 'observed', 1),
+      ev(3, 'observed', 1),
+      ev(4, 'observed'),
+      ev(5, 'observed'),
+    ]);
+    expect(lesson.state).toBe('active');
+  });
+
+  it('ignores evidence it already holds, so a re-run changes nothing', () => {
+    const once = applyEvidence(start(), ev(2, 'observed'));
+    expect(applyEvidence(once, ev(2, 'observed'))).toBe(once);
+  });
+
+  it('demotes one state after 2 followed failures in a row', () => {
+    const strong = apply(start(), [
+      ev(2, 'observed', 1),
+      ev(3, 'observed', 2),
+      ev(4, 'observed', 2),
+      ev(5, 'observed', 2),
+    ]);
+    const once = applyEvidence(strong, ev(6, 'followed_failed', 3));
+    expect(once).toMatchObject({ state: 'strong', failedInRow: 1, failed: 1 });
+    const twice = applyEvidence(once, ev(7, 'followed_failed', 3));
+    expect(twice).toMatchObject({ state: 'active', failedInRow: 0, failed: 2 });
+  });
+
+  it('a success between followed failures resets the count', () => {
+    const active = apply(start(), [ev(2, 'observed')]);
+    const lesson = apply(active, [
+      ev(3, 'followed_failed'),
+      ev(4, 'followed_worked'),
+      ev(5, 'followed_failed'),
+    ]);
+    expect(lesson).toMatchObject({ state: 'active', failedInRow: 1 });
+  });
+
+  it('never demotes a pinned lesson', () => {
+    const pinned = { ...apply(start(), [ev(2, 'observed')]), pinned: true };
+    const lesson = apply(pinned, [
+      ev(3, 'followed_failed'),
+      ev(4, 'followed_failed'),
+      ev(5, 'followed_failed'),
+    ]);
+    expect(lesson).toMatchObject({ state: 'active', failedInRow: 3, pinned: true });
+  });
+
+  it('leaves a tombstoned lesson untouched', () => {
+    const deleted = { ...start(), deletedAt: T0 };
+    expect(applyEvidence(deleted, ev(2, 'observed'))).toBe(deleted);
+  });
+
+  it('derives clean evidence from empty taint, and keeps it once seen', () => {
+    const tainted = applyEvidence(start(), ev(2, 'observed'));
+    expect(tainted.cleanEvidence).toBe(false);
+    const clean = applyEvidence(tainted, ev(3, 'observed', 0, true));
+    expect(clean.cleanEvidence).toBe(true);
+    expect(applyEvidence(clean, ev(4, 'observed')).cleanEvidence).toBe(true);
+    expect(lessonFromCandidate(ulidOf(1), candidate(1, 0, true)).cleanEvidence).toBe(true);
+  });
+
+  it('revives an archived lesson on new evidence', () => {
+    const archived: Lesson = { ...apply(start(), [ev(2, 'observed')]), state: 'archived' };
+    expect(applyEvidence(archived, ev(3, 'observed', 70)).state).toBe('active');
+  });
+});
+
+describe('decay', () => {
+  const active = (): Lesson =>
+    apply(lessonFromCandidate(ulidOf(1), candidate(1)), [ev(2, 'observed')]);
+  const at = (days: number): Date => new Date(T0.getTime() + days * DAY);
+
+  it('archives a lesson unused for 60 days', () => {
+    expect(decay(active(), at(59)).state).toBe('active');
+    expect(decay(active(), at(60)).state).toBe('archived');
+  });
+
+  it('counts the last use, not only the last observation', () => {
+    const used = { ...active(), lastUsed: at(30) };
+    expect(decay(used, at(60)).state).toBe('active');
+    expect(decay(used, at(90)).state).toBe('archived');
+  });
+
+  it('never decays a pinned lesson', () => {
+    const pinned = { ...active(), pinned: true };
+    expect(decay(pinned, at(365))).toBe(pinned);
+  });
+
+  it('leaves a tombstoned lesson untouched', () => {
+    const deleted = { ...active(), deletedAt: at(1) };
+    expect(decay(deleted, at(365))).toBe(deleted);
+  });
+});

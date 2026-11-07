@@ -72,8 +72,10 @@ graph TD
     event-ingestion -->|gRPC (resolve OIDC subject to user_id)| agent-registry
     event-ingestion -->|SQL append| event-log
     event-ingestion -->|JWKS token validation| identity-provider
+    memory-engine -->|SQL (read)| event-log
     memory-engine -->|SQL (read)| interaction-history
     memory-engine -->|SQL| memory-store
+    memory-engine -->|SQL (brain schema; shadow job)| operational-store
     model-gateway -->|HTTPS (authenticated)| llm-providers
     model-gateway -->|Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)| secrets-vault
     oauth-broker -->|HTTPS (Vault KV v2, write/delete)| secrets-vault
@@ -184,8 +186,10 @@ graph TD
 - [event-ingestion → agent-registry](interactions/event-ingestion--agent-registry.md) via `gRPC (resolve OIDC subject to user_id)`
 - [event-ingestion → event-log](interactions/event-ingestion--event-log.md) via `SQL append`
 - [event-ingestion → identity-provider](interactions/event-ingestion--identity-provider.md) via `JWKS token validation`
+- [memory-engine → event-log](interactions/memory-engine--event-log.md) via `SQL (read)`
 - [memory-engine → interaction-history](interactions/memory-engine--interaction-history.md) via `SQL (read)`
 - [memory-engine → memory-store](interactions/memory-engine--memory-store.md) via `SQL`
+- [memory-engine → operational-store](interactions/memory-engine--operational-store.md) via `SQL (brain schema; shadow job)`
 - [model-gateway → llm-providers](interactions/model-gateway--llm-providers.md) via `HTTPS (authenticated)`
 - [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)`
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `HTTPS (Vault KV v2, write/delete)`

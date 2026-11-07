@@ -6,6 +6,9 @@ export const DEFAULT_PORT = 4080;
 /** Default gRPC port for memory-engine. */
 export const DEFAULT_GRPC_PORT = 4103;
 
+/** Default pause between brain job runs: one hour. 0 disables the loop. */
+export const DEFAULT_BRAIN_JOB_INTERVAL_MS = 3_600_000;
+
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
 /** Environment schema for memory-engine. */
@@ -18,6 +21,7 @@ export const configSchema = z
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),
     LOG_LEVEL: z.string().default('info'),
+    BRAIN_JOB_INTERVAL_MS: z.coerce.number().int().min(0).default(DEFAULT_BRAIN_JOB_INTERVAL_MS),
   })
   .refine(
     (c) => {

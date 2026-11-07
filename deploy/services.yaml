@@ -622,6 +622,8 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      # Brain job (shadow-only) pause between runs in ms; '0' keeps the loop off in deploy (opt-in).
+      BRAIN_JOB_INTERVAL_MS: '0'
     secretEnv:
       DATABASE_URL:
         path: magnet/memory-engine/db

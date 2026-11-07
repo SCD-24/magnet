@@ -410,6 +410,7 @@ services:
       postgres:
         condition: 'service_healthy'
     environment:
+      BRAIN_JOB_INTERVAL_MS: '0'
       DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GRPC_PORT: '4103'
       LOG_LEVEL: 'info'

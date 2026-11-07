@@ -3,9 +3,12 @@ import { pathToFileURL } from 'node:url';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { createPool } from '@magnet/db';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
-import type { HealthServer } from '@magnet/service-kit';
+import type { HealthServer, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { registerAdmin } from './admin.js';
+import { runBrainJob } from './brain/job.js';
+import { startBrainLoop } from './brain/loop.js';
+import type { BrainLoop } from './brain/loop.js';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { registerContext } from './context.js';
@@ -44,6 +47,17 @@ function registerRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
   };
 }
 
+function inOrder(steps: readonly (() => Promise<unknown>)[]): () => Promise<void> {
+  return async () => {
+    for (const step of steps) await step();
+  };
+}
+
+function startBrain(config: Config, logger: Logger, pool: pg.Pool): BrainLoop {
+  const run = (): Promise<unknown> => runBrainJob(pool, { logger });
+  return startBrainLoop({ intervalMs: config.BRAIN_JOB_INTERVAL_MS, logger, run });
+}
+
 async function startRpc(
   config: Config,
   logger: ReturnType<typeof createLogger>,
@@ -58,19 +72,20 @@ async function startRpc(
     routes: registerRoutes(pool),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
-  return {
-    port: health.port,
-    grpcPort: grpc.port,
-    close: async () => {
-      await grpc.close();
-      await health.close();
-      await pool.end();
-    },
-  };
+  const brain = startBrain(config, logger, pool);
+  // The loop stops first so no run is left holding a pool client when the pool ends.
+  const close = inOrder([
+    () => brain.stop(),
+    () => grpc.close(),
+    () => health.close(),
+    () => pool.end(),
+  ]);
+  return { port: health.port, grpcPort: grpc.port, close };
 }
 
 /**
- * Start memory-engine: health server, plus gRPC MemoryContext when DATABASE_URL is set.
+ * Start memory-engine: health server, plus gRPC MemoryContext and the brain job loop (after the
+ * RPC server is up; BRAIN_JOB_INTERVAL_MS=0 disables it) when DATABASE_URL is set.
  * @param config - parsed service configuration.
  * @returns the running servers handle.
  */

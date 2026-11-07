@@ -18,8 +18,8 @@ logins:
     memberOf: [event_ingestion_writer]
     reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
   magnet_memory_engine:
-    memberOf: [memory_engine_reader, memory_engine_writer]
-    reason: 'Memory Engine reads history and writes memory items (0012, 0047).'
+    memberOf: [brain_writer, memory_engine_reader, memory_engine_writer]
+    reason: 'Memory Engine reads history, writes memory items and writes the brain (0012, 0047, 0115).'
   magnet_platform_api:
     memberOf:
       - platform_api_agent_templates
@@ -49,6 +49,23 @@ logins:
     memberOf: [tool_registry_service]
     reason: 'tool-mcp-registry connects as tool_registry_service (0053).'
 schemas:
+  brain:
+    owner: memory_owner
+    writers:
+      brain_writer:
+        reason: "Memory Engine's brain role: it writes the modes, job cursor, base rates, lessons, lesson evidence and the served log (0115)."
+        tables:
+          base_rate: [INSERT, UPDATE, DELETE]
+          job_state: [INSERT, UPDATE, DELETE]
+          lesson: [INSERT, UPDATE, DELETE]
+          lesson_evidence: [INSERT, UPDATE, DELETE]
+          served: [INSERT, UPDATE, DELETE]
+          setting: [INSERT, UPDATE, DELETE]
+    securityDefiner:
+      'brain.list_enabled_users(integer)':
+        owner: memory_owner
+        execute: [brain_writer, memory_owner]
+        reason: 'Enumerates users with any mode other than off across tenants, as registry.list_trigger_sources does (0115).'
   computer:
     owner: computer_owner
     writers:

@@ -3376,6 +3376,16 @@
       "from": "oauth-broker",
       "protocol": "HTTPS (Vault KV v2, write/delete)",
       "to": "secrets-vault"
+    },
+    {
+      "from": "memory-engine",
+      "protocol": "SQL (read)",
+      "to": "event-log"
+    },
+    {
+      "from": "memory-engine",
+      "protocol": "SQL (brain schema; shadow job)",
+      "to": "operational-store"
     }
   ],
   "definitions": [
