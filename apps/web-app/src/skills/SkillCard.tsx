@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { SkillReach, type SkillReachContext } from './SkillReach';
 import type { SkillItem } from './skillsApi';
 
 /** Props of SkillCard. */
@@ -11,6 +12,8 @@ export interface SkillCardProps {
   onHistory?: () => void;
   /** The open history, shown under the actions. */
   history?: ReactNode;
+  /** Makes a scoped skill available to all agents; without it the scope badge has no button. */
+  reach?: SkillReachContext;
 }
 
 function Badges({ skill }: { skill: SkillItem }) {
@@ -33,12 +36,22 @@ function RemoveButton({ skill, onRemove }: Pick<SkillCardProps, 'skill' | 'onRem
   );
 }
 
+/** The description, then the scope badge and reach button of a scoped skill. */
+function Details({ skill, reach }: Pick<SkillCardProps, 'skill' | 'reach'>) {
+  return (
+    <>
+      <p className="system-description">{skill.description}</p>
+      <SkillReach skill={skill} reach={reach} />
+    </>
+  );
+}
+
 /**
  * Card of one skill: name, badges, description and its actions.
  * @param props - the skill, its edit, remove and history actions and the open history.
  * @returns the card.
  */
-export function SkillCard({ skill, onEdit, onRemove, onHistory, history }: SkillCardProps) {
+export function SkillCard({ skill, onEdit, onRemove, onHistory, history, reach }: SkillCardProps) {
   const headingId = `skill-${skill.key}`;
   return (
     <li>
@@ -46,7 +59,7 @@ export function SkillCard({ skill, onEdit, onRemove, onHistory, history }: Skill
         <h3 id={headingId} className="system-card-title">
           {skill.name} <Badges skill={skill} />
         </h3>
-        <p className="system-description">{skill.description}</p>
+        <Details skill={skill} reach={reach} />
         <div className="app-actions">
           <button type="button" className="button button-sm" onClick={onEdit}>
             Edit

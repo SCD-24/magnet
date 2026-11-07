@@ -4,6 +4,7 @@ import { agentSkillsApi, skillsApi } from './skillsApi';
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
+const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const TOKEN = 'tok';
 const BASE = 'http://api/v1/me/skills';
@@ -88,6 +89,23 @@ describe('skillsApi', () => {
   it('rejects a body that fails the contract', async () => {
     reply(HTTP_OK, { skills: [{ key: 'x' }] });
     await expect(api.listSkills()).rejects.toThrow();
+  });
+
+  it('keeps the scope of a scoped skill and reads a missing scope as unscoped', async () => {
+    const scoped = { ...custom, scope_agent_id: AGENT_ID, scope_agent_name: 'Atlas' };
+    reply(HTTP_OK, { skills: [scoped, custom] });
+    await expect(api.listSkills()).resolves.toEqual([scoped, custom]);
+  });
+
+  it('widens a skill through POST /widen and resolves with no body', async () => {
+    reply(HTTP_NO_CONTENT);
+    reply(HTTP_NOT_FOUND, { code: 'unknown_skill' });
+    await expect(api.widen('a b')).resolves.toBeUndefined();
+    await expect(api.widen('nope')).rejects.toMatchObject({ reason: 'unknown_skill' });
+    expect([call(0), call(1)]).toEqual([
+      { url: `${BASE}/a%20b/widen`, method: 'POST', body: {} },
+      { url: `${BASE}/nope/widen`, method: 'POST', body: {} },
+    ]);
   });
 });
 

@@ -12,6 +12,9 @@ import { OAuthCallback, type OAuthCallbackRoute } from './connections/OAuthCallb
 import type { ConnectionsRoute } from './connections/useConnectionsRoute';
 import { SharedFilesView } from './files/SharedFilesView';
 import type { SharedRoute } from './files/useSharedRoute';
+import { ReviewPage } from './review/ReviewPage';
+import type { ReviewApi } from './review/reviewApi';
+import type { ReviewRoute } from './review/useReviewRoute';
 import type { SharedFilesApi } from './sharedFilesApi';
 import type { StreamFactory } from './stream';
 import { SkillsPage } from './skills/SkillsPage';
@@ -37,6 +40,7 @@ export interface PageViewsProps {
   brain?: BrainApi;
   tools?: ToolsApi;
   connections?: ConnectionsApi;
+  review?: ReviewApi;
   toolRequestUrl?: string;
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
@@ -45,6 +49,7 @@ export interface PageViewsProps {
   brainRoute: BrainRoute;
   toolsRoute: ToolsRoute;
   connectionsRoute: ConnectionsRoute;
+  reviewRoute: ReviewRoute;
   oauthCallbackRoute: OAuthCallbackRoute;
   newAgent: Pick<NewAgentControl, 'show' | 'showFrom'>;
   /** Leaves the Agents page and opens the agent in the chat. */
@@ -164,6 +169,24 @@ function ConnectionsView(props: PageViewsProps & { connectionsApi: ConnectionsAp
   );
 }
 
+/** The Review page; opening a drafting agent leaves it so the chat can take focus. */
+function ReviewView(props: PageViewsProps & { reviewApi: ReviewApi }) {
+  const openAgent = (id: string): void => {
+    props.reviewRoute.leave();
+    props.onOpenAgent(id);
+  };
+  return (
+    <div className="view">
+      <ReviewPage
+        api={props.reviewApi}
+        onUnauthorized={props.onUnauthorized}
+        onOpenAgent={openAgent}
+        onBack={props.reviewRoute.hide}
+      />
+    </div>
+  );
+}
+
 /** The `/oauth/callback` page; on return the Connections page opens in its place. */
 function OAuthCallbackView(props: PageViewsProps & { connectionsApi: ConnectionsApi }) {
   const done = (): void => {
@@ -190,6 +213,7 @@ export function PageViews(props: PageViewsProps) {
   const brainApi = props.brainRoute.open ? props.brain : undefined;
   const toolsApi = props.toolsRoute.open ? props.tools : undefined;
   const connectionsApi = props.connectionsRoute.open ? props.connections : undefined;
+  const reviewApi = props.reviewRoute.open ? props.review : undefined;
   const callbackApi = props.oauthCallbackRoute.open ? props.connections : undefined;
   return (
     <>
@@ -200,6 +224,7 @@ export function PageViews(props: PageViewsProps) {
       {brainApi && <BrainView {...props} brainApi={brainApi} />}
       {toolsApi && <ToolsView {...props} toolsApi={toolsApi} />}
       {connectionsApi && <ConnectionsView {...props} connectionsApi={connectionsApi} />}
+      {reviewApi && <ReviewView {...props} reviewApi={reviewApi} />}
       {callbackApi && <OAuthCallbackView {...props} connectionsApi={callbackApi} />}
     </>
   );
@@ -216,6 +241,7 @@ export function pageShown(props: Omit<PageViewsProps, 'onOpenAgent'>): boolean {
     shown(props.brainRoute.open, props.brain) ||
     shown(props.toolsRoute.open, props.tools) ||
     shown(props.connectionsRoute.open, props.connections) ||
+    shown(props.reviewRoute.open, props.review) ||
     shown(props.oauthCallbackRoute.open, props.connections)
   );
 }

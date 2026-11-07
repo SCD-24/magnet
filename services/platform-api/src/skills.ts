@@ -109,9 +109,61 @@ function inUser<T>(c: Ctx, fn: (client: pg.PoolClient) => Promise<T>): Promise<T
   return withUserContext(c.deps.pool, c.userId, fn);
 }
 
+/** The scope fields of a custom skill scoped to an agent. */
+interface Scope {
+  scope_agent_id: string;
+  scope_agent_name: string | null;
+}
+
+const SCOPED_SQL = `SELECT key, scope_agent_id FROM runtime.user_skills
+  WHERE user_id = $1 AND builtin = false AND scope_agent_id IS NOT NULL`;
+
+/** The name of an agent the registry knows for the caller; null when it is gone or unnamed. */
+async function scopeAgentName(c: Ctx, agentId: string): Promise<string | null> {
+  try {
+    const agent = await c.deps.agents.getAgent({
+      userId: c.userId,
+      agentId,
+      includeArchived: true,
+    });
+    return agent.name !== '' ? agent.name : null;
+  } catch {
+    // The name is optional: a missing agent or a registry failure leaves it null.
+    return null;
+  }
+}
+
+/**
+ * The scope fields of every custom skill scoped to an agent, by skill key. Unscoped skills are
+ * left out.
+ */
+async function scopesByKey(c: Ctx): Promise<Map<string, Scope>> {
+  const res = await inUser(c, (client) =>
+    client.query<{ key: string; scope_agent_id: string | null }>(SCOPED_SQL, [c.userId]),
+  );
+  const scoped = res.rows.flatMap((r) =>
+    r.scope_agent_id ? [{ key: r.key, id: r.scope_agent_id }] : [],
+  );
+  const ids = [...new Set(scoped.map((s) => s.id))];
+  const names = new Map(
+    await Promise.all(ids.map(async (id) => [id, await scopeAgentName(c, id)] as const)),
+  );
+  return new Map(
+    scoped.map((s) => [s.key, { scope_agent_id: s.id, scope_agent_name: names.get(s.id) ?? null }]),
+  );
+}
+
+/** The skills with their scope fields added where the skill is scoped to an agent. */
+function withScope<T extends { key: string }>(
+  skills: T[],
+  scopes: Map<string, Scope>,
+): (T & Partial<Scope>)[] {
+  return skills.map((s) => ({ ...s, ...scopes.get(s.key) }));
+}
+
 async function listSkills(c: Ctx): Promise<void> {
   const skills = await inUser(c, (client) => userSkills(client, c.userId));
-  sendJson(c.res, HTTP_OK, { skills });
+  sendJson(c.res, HTTP_OK, { skills: withScope(skills, await scopesByKey(c)) });
 }
 
 const REFUSALS = {
@@ -178,7 +230,7 @@ async function ownAgent(c: Ctx, agentId: string): Promise<boolean> {
 async function listAgentSkills(c: Ctx, agentId: string): Promise<void> {
   if (!(await ownAgent(c, agentId))) return;
   const skills = await inUser(c, (client) => agentSkills(client, c.userId, agentId));
-  sendJson(c.res, HTTP_OK, { skills });
+  sendJson(c.res, HTTP_OK, { skills: withScope(skills, await scopesByKey(c)) });
 }
 
 async function putAgentSkill(c: Ctx, agentId: string, key: string): Promise<void> {

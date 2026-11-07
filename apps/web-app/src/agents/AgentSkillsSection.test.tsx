@@ -23,6 +23,13 @@ function renderSection(skills: AgentSkillItem[] = [RESEARCH, NOTES], loadError?:
       ? jest.fn().mockRejectedValueOnce(loadError)
       : jest.fn().mockResolvedValue(skills),
     setAgentSkill: jest.fn(),
+    getAgentTools: jest.fn().mockResolvedValue({
+      version: 3,
+      tools: [
+        { tool_id: 'skills', version: 1, actions: ['read'], name: 'skills', description: '' },
+      ],
+    }),
+    putAgentTools: jest.fn().mockResolvedValue({ changed: true, version: 4 }),
   };
   const onUnauthorized = jest.fn();
   render(<AgentSkillsSection api={api} agent={ATLAS} onUnauthorized={onUnauthorized} />);
@@ -42,6 +49,23 @@ describe('AgentSkillsSection', () => {
       'false',
     );
     expect(within(section()).getByText(RESEARCH.description)).toBeVisible();
+  });
+
+  it('renders the propose switch above the skill list and saves it for the agent', async () => {
+    const { api } = renderSection();
+    const propose = await screen.findByRole('switch', { name: 'This agent may propose skills' });
+    const research = await screen.findByRole('switch', { name: 'Use web-research' });
+    expect(
+      propose.compareDocumentPosition(research) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(api.getAgentTools).toHaveBeenCalledWith('A1');
+    await act(async () => fireEvent.click(propose));
+    expect(api.putAgentTools).toHaveBeenCalledWith(
+      'A1',
+      [{ tool_id: 'skills', version: 1, actions: ['read', 'propose'] }],
+      3,
+      true,
+    );
   });
 
   it('switches a skill off for the agent and announces it, keeping focus', async () => {

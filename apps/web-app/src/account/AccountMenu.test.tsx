@@ -160,6 +160,45 @@ describe('AccountMenu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Lessons' })).toBeNull();
   });
 
+  it('lists Review before Settings with a count badge in its name, and opens Review', () => {
+    const onReview = jest.fn();
+    render(
+      <AccountMenu
+        username="sam"
+        onReview={onReview}
+        reviewCount={3}
+        onSettings={jest.fn()}
+        onSignOut={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
+    const names = screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'));
+    expect(names[0]).toBe('Review, 3 pending');
+    const review = screen.getByRole('menuitem', { name: 'Review, 3 pending' });
+    expect(review.querySelector('.account-badge')).toHaveTextContent('3');
+    fireEvent.click(review);
+    expect(onReview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('hides the Review badge at 0, and the item without a handler', () => {
+    const { unmount } = render(
+      <AccountMenu
+        username="sam"
+        onReview={jest.fn()}
+        reviewCount={0}
+        onSettings={jest.fn()}
+        onSignOut={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
+    const review = screen.getByRole('menuitem', { name: 'Review' });
+    expect(review.querySelector('.account-badge')).toBeNull();
+    unmount();
+    fireEvent.click(setup().button);
+    expect(screen.queryByRole('menuitem', { name: /^Review/ })).toBeNull();
+  });
+
   it('omits System when no handler is given', () => {
     const { button } = setup();
     fireEvent.click(button);

@@ -4,18 +4,14 @@ import { NewAgentModal } from './agents/NewAgentModal';
 import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
 import { PageViews, pageShown } from './PageViews';
 import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
-import { useAgentsRoute, type AgentsRoute } from './agentsPage/useAgentsRoute';
 import type { SystemApi } from './system/systemApi';
 import type { ToolsApi } from './tools/toolsApi';
-import { useSystemRoute, type SystemRoute } from './system/useSystemRoute';
-import { useToolsRoute, type ToolsRoute } from './tools/useToolsRoute';
 import type { ConnectionsApi } from './connections/connectionsApi';
-import { useConnectionsRoute, type ConnectionsRoute } from './connections/useConnectionsRoute';
-import { useOAuthCallbackRoute, type OAuthCallbackRoute } from './connections/OAuthCallback';
 import type { SkillsApi } from './skills/skillsApi';
-import { useSkillsRoute, type SkillsRoute } from './skills/useSkillsRoute';
 import type { BrainApi } from './brain/brainApi';
-import { useBrainRoute, type BrainRoute } from './brain/useBrainRoute';
+import type { ReviewApi } from './review/reviewApi';
+import { useReviewCount } from './review/useReviewCount';
+import { useViewRoutes, type ViewRoutes } from './review/useViewRoutes';
 import { SettingsModal } from './account/SettingsModal';
 import type { Agent, Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
@@ -24,7 +20,6 @@ import { ChatView } from './chat/ChatView';
 import { SharedImageProvider, type SharedImageAccess } from './chat/sharedImageContext';
 import { loadIds } from './chat/railPrefs';
 import { useDeepLink, type DeepLink } from './deepLink';
-import { useSharedRoute, type SharedRoute } from './files/useSharedRoute';
 import type { ComputerAccess } from './computerApi';
 import type { SharedFilesApi } from './sharedFilesApi';
 import { GateProvider } from './gate/GateContext';
@@ -56,6 +51,8 @@ export interface AppProps {
   tools?: ToolsApi;
   /** Connections client; without it the Connections page is not offered. */
   connections?: ConnectionsApi;
+  /** Skill proposals client; without it the Review page and menu item are not offered. */
+  review?: ReviewApi;
   /** Where the Tools page's "Request a tool" link goes. */
   toolRequestUrl?: string;
   /** Computer client and stream for the Computer tab of the agent panel. */
@@ -67,7 +64,10 @@ export interface AppProps {
   resume?: StepUpState;
 }
 
-type BodyProps = AppProps & {
+/** The app's clients with the route of each full-page view. */
+type RoutedApp = AppProps & ViewRoutes;
+
+type BodyProps = RoutedApp & {
   session: Session;
   onUnauthorized: () => void;
   onProvidersChanged: (ready?: boolean) => void;
@@ -83,14 +83,6 @@ type BodyProps = AppProps & {
   onOpenSettingsAt: OpenSettingsAt;
   newAgent: NewAgentControl;
   deepLink: DeepLink;
-  sharedRoute: SharedRoute;
-  systemRoute: SystemRoute;
-  agentsRoute: AgentsRoute;
-  skillsRoute: SkillsRoute;
-  brainRoute: BrainRoute;
-  toolsRoute: ToolsRoute;
-  connectionsRoute: ConnectionsRoute;
-  oauthCallbackRoute: OAuthCallbackRoute;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
   settingsTarget?: SettingsTarget;
@@ -134,6 +126,7 @@ function GatedNotice({ menu, onConnect }: { menu: ReactNode; onConnect: () => vo
 
 function Chat(props: BodyProps) {
   const { session, auth } = props;
+  const reviewCount = useReviewCount(props.review);
   const menu = (
     <AccountMenu
       username={session.username}
@@ -143,6 +136,8 @@ function Chat(props: BodyProps) {
       onBrain={props.brain ? props.brainRoute.show : undefined}
       onTools={props.tools ? props.toolsRoute.show : undefined}
       onConnections={props.connections ? props.connectionsRoute.show : undefined}
+      onReview={props.review ? props.reviewRoute.show : undefined}
+      reviewCount={reviewCount}
       onSettings={props.onOpenSettings}
       onSignOut={() => void auth.signOut()}
     />
@@ -351,20 +346,6 @@ function agentEditProps(control: SessionControl) {
     onAgentPlaced: control.placeAgent,
     onAgentRemoved: control.removeAgent,
     onDefaultChanged: control.setDefaultAgentId,
-  };
-}
-
-/** The full-page views (each tied to its own path) and the OAuth callback. */
-function useViewRoutes(enabled: boolean) {
-  return {
-    sharedRoute: useSharedRoute(enabled),
-    systemRoute: useSystemRoute(enabled),
-    agentsRoute: useAgentsRoute(enabled),
-    skillsRoute: useSkillsRoute(enabled),
-    brainRoute: useBrainRoute(enabled),
-    toolsRoute: useToolsRoute(enabled),
-    connectionsRoute: useConnectionsRoute(enabled),
-    oauthCallbackRoute: useOAuthCallbackRoute(enabled),
   };
 }
 

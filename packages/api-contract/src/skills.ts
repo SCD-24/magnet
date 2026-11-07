@@ -125,6 +125,8 @@ export type SkillBody = z.infer<typeof SkillBody>;
 /**
  * One skill as the API returns it, with its effective texts. `builtin` marks a built-in key;
  * `customized` is true when the user overrides that built-in (always false for custom ones).
+ * The scope fields are optional: a missing `scope_agent_id` means the skill is unscoped (reads as
+ * null), and built-ins never carry them.
  */
 export const Skill = z.object({
   key: z.string(),
@@ -133,6 +135,10 @@ export const Skill = z.object({
   name: z.string(),
   description: z.string(),
   instructions: z.string(),
+  /** The agent the skill is scoped to; missing (reads as null) when it reaches every agent. */
+  scope_agent_id: z.string().nullable().optional(),
+  /** Name of the scoped agent; null when that agent no longer exists. Missing when unscoped. */
+  scope_agent_name: z.string().nullable().optional(),
 });
 export type Skill = z.infer<typeof Skill>;
 
@@ -140,12 +146,19 @@ export type Skill = z.infer<typeof Skill>;
 export const SkillList = z.object({ skills: z.array(Skill) });
 export type SkillList = z.infer<typeof SkillList>;
 
-/** One skill of an agent: `enabled` is false when the user switched it off for that agent. */
+/**
+ * One skill of an agent: `enabled` is false when the user switched it off for that agent. The
+ * scope fields follow {@link Skill}: a missing `scope_agent_id` means unscoped (reads as null).
+ */
 export const AgentSkill = z.object({
   key: z.string(),
   name: z.string(),
   description: z.string(),
   enabled: z.boolean(),
+  /** The agent the skill is scoped to; missing (reads as null) when it reaches every agent. */
+  scope_agent_id: z.string().nullable().optional(),
+  /** Name of the scoped agent; null when that agent no longer exists. Missing when unscoped. */
+  scope_agent_name: z.string().nullable().optional(),
 });
 export type AgentSkill = z.infer<typeof AgentSkill>;
 

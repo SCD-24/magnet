@@ -11,6 +11,7 @@ import {
 import { SkillRollbackRequest, type SkillVersion } from '@magnet/api-contract';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ZodType } from 'zod';
+import { AGENT_A_ID } from './ids.js';
 import {
   STATUS_BAD_REQUEST,
   STATUS_CONFLICT,
@@ -26,6 +27,7 @@ const SKILLS_PATH = '/v1/me/skills';
 const RESET_PATH = '/v1/me/skills:reset';
 const SKILL_PATH = /^\/v1\/me\/skills\/([^/:]+)$/;
 const HISTORY_PATH = /^\/v1\/me\/skills\/([^/:]+)\/(versions|rollback)$/;
+const WIDEN_PATH = /^\/v1\/me\/skills\/([^/:]+)\/widen$/;
 const AGENT_SKILLS_PATH = /^\/v1\/agents\/([^/:]+)\/skills$/;
 const AGENT_SKILL_PATH = /^\/v1\/agents\/([^/:]+)\/skills\/([^/]+)$/;
 
@@ -44,6 +46,28 @@ export function resetSkills(): void {
   custom = [];
   off = new Map();
   history = new Map();
+}
+
+/** Adds a custom skill scoped to agent A, as GET lists one scoped to an agent. */
+export function seedScopedSkill(): void {
+  custom.push({
+    key: 'scoped-notes',
+    builtin: false,
+    customized: false,
+    name: 'Scoped notes',
+    description: 'Only for one agent.',
+    instructions: 'Keep it short.',
+    scope_agent_id: AGENT_A_ID,
+    scope_agent_name: 'Agent A',
+  });
+}
+
+/** A copy of `skill` with its scope removed, so it reads as unscoped (the scope fields missing). */
+function unscoped(skill: Skill): Skill {
+  const copy: Skill = { ...skill };
+  delete copy.scope_agent_id;
+  delete copy.scope_agent_name;
+  return copy;
 }
 
 /** Appends a version with `texts` to the history of `key`. */
@@ -124,6 +148,20 @@ async function rollback(req: IncomingMessage, res: ServerResponse, key: string):
     STATUS_OK,
     listed().find((s) => s.key === key),
   );
+}
+
+/** Serves POST /v1/me/skills/:key/widen: 204 for any known key, scoped or not; 404 otherwise. */
+function handleWiden(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  const hit = WIDEN_PATH.exec(pathname);
+  if (!hit || req.method !== 'POST') return false;
+  const key = decodeURIComponent(hit[1] as string);
+  if (!listed().some((s) => s.key === key)) {
+    sendJson(res, STATUS_NOT_FOUND, { code: 'unknown_skill' });
+  } else {
+    custom = custom.map((s) => (s.key === key ? unscoped(s) : s));
+    res.writeHead(STATUS_NO_CONTENT).end();
+  }
+  return true;
 }
 
 /** Serves GET /v1/me/skills/:key/versions (newest first) and POST .../rollback. */
@@ -229,6 +267,7 @@ export function handleSkills(req: IncomingMessage, res: ServerResponse, pathname
     return true;
   }
   if (handleHistory(req, res, pathname)) return true;
+  if (handleWiden(req, res, pathname)) return true;
   const hit = SKILL_PATH.exec(pathname);
   if (hit) return handleOne(req, res, decodeURIComponent(hit[1] as string));
   return handleAgent(req, res, pathname);

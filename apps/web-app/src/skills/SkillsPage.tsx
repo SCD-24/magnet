@@ -5,7 +5,8 @@ import { TOOLS_PATH } from '../tools/useToolsRoute';
 import { SkillCard } from './SkillCard';
 import { SkillEditor } from './SkillEditor';
 import { SkillHistory } from './SkillHistory';
-import type { SkillHistoryApi, SkillItem, SkillsApi } from './skillsApi';
+import type { SkillReachContext } from './SkillReach';
+import type { SkillHistoryApi, SkillItem, SkillReachApi, SkillsApi } from './skillsApi';
 import { LOAD_FAILED, useNoSkillsTool, useSkills, type SkillsState } from './useSkills';
 
 /** The line under the page title. */
@@ -17,8 +18,11 @@ export const RESET_DEFAULTS_TEXT =
 
 /** Props of SkillsPage. */
 export interface SkillsPageProps {
-  /** The skills client; with the history calls too, each skill gets a History button. */
-  api: SkillsApi & Partial<SkillHistoryApi>;
+  /**
+   * The skills client; with the history calls too, each skill gets a History button, and with
+   * the widen call each scoped skill gets a reach button.
+   */
+  api: SkillsApi & Partial<SkillHistoryApi & SkillReachApi>;
   /** Reads each agent's tools, to tell whether any agent can load skills at all. */
   agentTools: Pick<Api, 'getAgentTools'>;
   /** The user's active agents. */
@@ -206,6 +210,7 @@ interface GroupProps {
   empty: string;
   state: PageState;
   history?: HistoryContext;
+  reach?: SkillReachContext;
 }
 
 /** The History button handler and the open history of one card, when the client supports it. */
@@ -230,7 +235,7 @@ function historyProps(skill: SkillItem, state: PageState, history?: HistoryConte
 }
 
 /** One titled list of skill cards. */
-function Group({ heading, items, empty, state, history }: GroupProps) {
+function Group({ heading, items, empty, state, history, reach }: GroupProps) {
   const id = `skills-${heading.toLowerCase().replace(/\W+/g, '-')}`;
   return (
     <section className="agents-page-section" aria-labelledby={id}>
@@ -245,6 +250,7 @@ function Group({ heading, items, empty, state, history }: GroupProps) {
             skill={skill}
             onEdit={() => state.setEditing({ skill })}
             onRemove={() => state.setConfirming({ skill })}
+            reach={reach}
             {...historyProps(skill, state, history)}
           />
         ))}
@@ -257,22 +263,23 @@ interface ListsProps {
   skills: SkillsState;
   state: PageState;
   history?: HistoryContext;
+  reach?: SkillReachContext;
 }
 
-function Lists({ skills, state, history }: ListsProps) {
+function Lists({ skills, state, history, reach }: ListsProps) {
   if (skills.phase === 'loading') return <p role="status">Loading the skills…</p>;
   if (skills.phase === 'error') return <LoadError retry={skills.retry} />;
   const builtin = skills.skills.filter((skill) => skill.builtin);
   const own = skills.skills.filter((skill) => !skill.builtin);
+  const common = { state, history, reach };
   return (
     <>
-      <Group heading="Built-in skills" items={builtin} empty="" state={state} history={history} />
+      <Group heading="Built-in skills" items={builtin} empty="" {...common} />
       <Group
         heading="Your skills"
         items={own}
         empty="You have no skills of your own yet."
-        state={state}
-        history={history}
+        {...common}
       />
     </>
   );
@@ -302,6 +309,24 @@ function historyContext(props: SkillsPageProps, skills: SkillsState): HistoryCon
   };
 }
 
+/** The widen wiring, or undefined when the client has no widen call. */
+function reachContext(
+  props: SkillsPageProps,
+  skills: SkillsState,
+  state: PageState,
+): SkillReachContext | undefined {
+  const { widen } = props.api;
+  if (!widen) return undefined;
+  return {
+    api: { widen },
+    onUnauthorized: props.onUnauthorized,
+    onWidened: (name) => {
+      state.setStatus(`${name} is now available to all agents.`);
+      skills.retry();
+    },
+  };
+}
+
 /**
  * Full-page Skills view: the built-in skills (edit, reset) and the user's own (edit, delete), with
  * Add skill and Reset defaults, and a note when no agent has the Skills tool.
@@ -322,7 +347,12 @@ export function SkillsPage(props: SkillsPageProps) {
         <p className="system-status" role="status">
           {state.status}
         </p>
-        <Lists skills={skills} state={state} history={historyContext(props, skills)} />
+        <Lists
+          skills={skills}
+          state={state}
+          history={historyContext(props, skills)}
+          reach={reachContext(props, skills, state)}
+        />
         <Dialogs state={state} skills={skills} onUnauthorized={props.onUnauthorized} />
       </div>
     </div>

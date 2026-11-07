@@ -30,6 +30,8 @@ interface State {
   toolEnabled: boolean;
   /** The agents' tool list holds routines; PUT /v1/agents/:id/tools switches it. */
   routinesTool: boolean;
+  /** Actions of the agents' skills grant; PUT /v1/agents/:id/tools tracks them (propose included). */
+  skillsActions: string[];
   /** Definition version served by the tools routes; each PUT that changes the tools adds one. */
   toolsVersion: number;
   /** Every PUT api-key body received, for assertions. */
@@ -44,6 +46,7 @@ const initial = (): State => ({
   connectedAt: new Date(0).toISOString(),
   toolEnabled: false,
   routinesTool: false,
+  skillsActions: ['read'],
   toolsVersion: 1,
   saved: [],
   removals: 0,
@@ -73,6 +76,13 @@ const WEB_SEARCH_TOOL = {
   description: 'Search the web.',
   available: true,
 };
+const SKILLS_TOOL = {
+  tool_id: 'skills',
+  version: 1,
+  name: 'Skills',
+  description: 'Read and propose skills.',
+  available: true,
+};
 const ROUTINES_TOOL = {
   tool_id: 'routines',
   version: 1,
@@ -84,6 +94,7 @@ const ROUTINES_TOOL = {
 
 function tools(): unknown {
   const list = [
+    ...(state.skillsActions.length > 0 ? [{ ...SKILLS_TOOL, actions: state.skillsActions }] : []),
     ...(state.toolEnabled ? [WEB_SEARCH_TOOL] : []),
     ...(state.routinesTool ? [ROUTINES_TOOL] : []),
   ];
@@ -102,10 +113,14 @@ async function putTools(
   res: Parameters<Handler>[1],
   agent: { id: string; handle: string; status: string },
 ): Promise<void> {
-  const body = JSON.parse((await readBody(req)) || '{}') as { tools?: { tool_id?: string }[] };
+  const body = JSON.parse((await readBody(req)) || '{}') as {
+    tools?: { tool_id?: string; actions?: string[] }[];
+  };
   const next = (body.tools ?? []).some((grant) => grant.tool_id === 'routines');
-  const changed = next !== state.routinesTool;
+  const skills = (body.tools ?? []).find((grant) => grant.tool_id === 'skills')?.actions ?? [];
+  const changed = next !== state.routinesTool || skills.join() !== state.skillsActions.join();
   state.routinesTool = next;
+  state.skillsActions = skills;
   if (changed) state.toolsVersion += 1;
   sendJson(res, STATUS_OK, {
     agent: { ...agent, version: state.toolsVersion },

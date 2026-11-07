@@ -30,6 +30,7 @@ import {
   isUserSettingsRoute as isSkillSettingsRoute,
 } from './skills.js';
 import type { SkillsDeps } from './skills.js';
+import { dispatchSkillProposals, isSkillProposalsRoute } from './skill-proposals.js';
 import { dispatchSkillVersions, isSkillVersionsRoute } from './skill-versions.js';
 import { isSystemGuidanceRoute } from './system-guidance.js';
 import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
@@ -64,7 +65,8 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 }
 
 /**
- * Whether a request is a `/v1/me` settings route, a skill route, a secret route, a connector route
+ * Whether a request is a `/v1/me` settings route, a skill route (including its versions and the
+ * review of agent proposals), a secret route, a connector route
  * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
  * change review) or the task feedback route.
  * @param method - request method.
@@ -74,6 +76,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
   return (
     isSkillSettingsRoute(method, path) ||
     isSkillVersionsRoute(method, path) ||
+    isSkillProposalsRoute(method, path) ||
     isSecretsRoute(method, path) ||
     isConnectorsRoute(method, path) ||
     isConnectionChangesRoute(method, path) ||
@@ -112,6 +115,7 @@ export function dispatchUserSettings(
   return (
     dispatchSkillSettings(deps, userId, req, path, res) ??
     dispatchSkillVersions(deps, userId, req, path, res) ??
+    dispatchSkillProposals(deps, userId, req, path, res) ??
     dispatchSecrets(deps, userId, req, path, res) ??
     dispatchConnectors(deps, userId, req, path, res) ??
     dispatchConnectionChanges(deps, userId, req, path, res) ??

@@ -1,13 +1,14 @@
 import { useId, useRef, useState } from 'react';
-import { ApiError, type Agent } from '../api';
+import { ApiError, type Agent, type Api } from '../api';
 import { formatHandle } from '../chat/handle';
 import { Switch } from '../routines/Switch';
 import type { AgentSkillItem, AgentSkillsApi } from '../skills/skillsApi';
+import { SkillsProposeSwitch } from './SkillsProposeSwitch';
 import { useLoad } from './useLoad';
 
 /** Props of AgentSkillsSection. */
 export interface AgentSkillsSectionProps {
-  api: AgentSkillsApi;
+  api: AgentSkillsApi & Pick<Api, 'getAgentTools' | 'putAgentTools'>;
   agent: Agent;
   onUnauthorized: () => void;
 }
@@ -131,6 +132,11 @@ export function AgentSkillsSection(props: AgentSkillsSectionProps) {
         {`Skills for ${formatHandle(props.agent.handle)}`}
       </h3>
       <p className="settings-help">Switch a skill off to keep this agent from loading it.</p>
+      <SkillsProposeSwitch
+        api={props.api}
+        agentId={props.agent.id}
+        onUnauthorized={props.onUnauthorized}
+      />
       <Body state={state} />
       <p className="settings-status" role={state.notice?.failed ? 'alert' : 'status'}>
         {state.notice?.text}

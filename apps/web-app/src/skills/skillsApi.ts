@@ -38,6 +38,15 @@ export interface SkillHistoryApi {
   rollback(key: string, version: number): Promise<void>;
 }
 
+/** Calls of the reach of a skill (`/v1/me/skills/:key/widen`). */
+export interface SkillReachApi {
+  /**
+   * Makes a scoped skill available to all the user's agents; 404 `unknown_skill` refuses an unknown
+   * key.
+   */
+  widen(key: string): Promise<void>;
+}
+
 /** Calls of the per-agent skill switches (`/v1/agents/:id/skills`). */
 export interface AgentSkillsApi {
   /** Every skill with whether it is on for the agent. */
@@ -51,7 +60,7 @@ export interface AgentSkillsApi {
  * @param config - base URLs and token getter.
  * @returns the client.
  */
-export function skillsApi(config: ApiConfig): SkillsApi & SkillHistoryApi {
+export function skillsApi(config: ApiConfig): SkillsApi & SkillHistoryApi & SkillReachApi {
   const base = `${config.apiUrl}/v1/me/skills`;
   const url = (key: string): string => `${base}/${encodeURIComponent(key)}`;
   return {
@@ -69,6 +78,9 @@ export function skillsApi(config: ApiConfig): SkillsApi & SkillHistoryApi {
       SkillVersionList.parse(await send(config, `${url(key)}/versions`)).versions,
     rollback: async (key, version) => {
       await send<unknown>(config, `${url(key)}/rollback`, SkillRollbackRequest.parse({ version }));
+    },
+    widen: async (key) => {
+      await send<void>(config, `${url(key)}/widen`, {});
     },
   };
 }
