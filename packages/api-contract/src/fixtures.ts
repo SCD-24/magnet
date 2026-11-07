@@ -17,7 +17,6 @@ import {
   ErrorBody,
   ListModelsResponse,
   SetAgentModelRequest,
-  SetModelEvalGateBody,
   StaleModelSelectionBody,
 } from './model-selection.js';
 
@@ -26,7 +25,6 @@ const BAD_REQUEST = 400;
 const FORBIDDEN = 403;
 const NOT_FOUND = 404;
 const CONFLICT = 409;
-const UNPROCESSABLE = 422;
 const BAD_GATEWAY = 502;
 const UNAVAILABLE = 503;
 
@@ -47,8 +45,6 @@ export const MODEL_SELECTION_FIXTURES = {
   'set-model.403.json': { schema: ErrorBody, status: FORBIDDEN },
   'set-model.404.json': { schema: ErrorBody, status: NOT_FOUND },
   'set-model.409.json': { schema: StaleModelSelectionBody, status: CONFLICT },
-  'set-model.422-eval-required.json': { schema: SetModelEvalGateBody, status: UNPROCESSABLE },
-  'set-model.422-eval-failed.json': { schema: SetModelEvalGateBody, status: UNPROCESSABLE },
   'set-model.502-read-failed.json': { schema: AgentReadFailedBody, status: BAD_GATEWAY },
 } as const;
 

@@ -62,11 +62,9 @@ export async function pick(value: string) {
   return select;
 }
 
-/** Clicks Save and, when the confirm step appears, Confirm and save. */
+/** Clicks Save model. */
 export function save(): void {
   fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
-  const confirm = screen.queryByRole('button', { name: 'Confirm and save' });
-  if (confirm) fireEvent.click(confirm);
 }
 
 /** An ApiError built from a fixture body. */

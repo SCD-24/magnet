@@ -3,12 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   Agent,
   AgentReadFailedBody,
-  EvalGateError,
   ListModelsResponse,
   ModelOption,
   SetAgentModelRequest,
-  SetModelEvalGateBody,
-  StaleModelSelectionBody,
   TaskClass,
 } from './index.js';
 import {
@@ -23,7 +20,7 @@ const README = readFileSync(
   new URL('../fixtures/model-selection/README.md', import.meta.url),
   'utf8',
 );
-const EXPECTED_COUNT = 18;
+const EXPECTED_COUNT = 16;
 const MODEL_MAX = 256;
 
 describe('fixture inventory', () => {
@@ -189,29 +186,5 @@ describe('negatives', () => {
     expect(TaskClass.safeParse(['TASK', 'CLASS', 'COORDINATOR'].join('_')).success).toBe(false);
     expect(TaskClass.safeParse('coordinator').success).toBe(false);
     expect(TaskClass.safeParse('COORDINATOR').success).toBe(true);
-  });
-
-  it('422 fixtures parse and reject an agent key', () => {
-    for (const name of [
-      'set-model.422-eval-required.json',
-      'set-model.422-eval-failed.json',
-    ] as const) {
-      const body = loadModelSelectionFixture(name);
-      expect(SetModelEvalGateBody.safeParse(body).success).toBe(true);
-      const agent = loadModelSelectionFixture('set-model.200.json');
-      expect(SetModelEvalGateBody.safeParse({ ...body, agent }).success).toBe(false);
-      expect(Object.keys(body)).not.toContain('error');
-    }
-  });
-
-  it('a 409 response never carries an eval code', () => {
-    const body = loadModelSelectionFixture('set-model.409.json');
-    for (const value of EvalGateError.options) {
-      expect(StaleModelSelectionBody.safeParse({ ...body, code: value }).success).toBe(false);
-    }
-    expect(EvalGateError.safeParse(body.code).success).toBe(false);
-    expect(StaleModelSelectionBody.safeParse({ ...body, error: 'eval_required' }).success).toBe(
-      false,
-    );
   });
 });

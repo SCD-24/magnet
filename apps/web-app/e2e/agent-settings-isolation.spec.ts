@@ -69,7 +69,6 @@ async function pinSonnetOnA(page: Page): Promise<void> {
   await modelSelect(page, A_HANDLE).click();
   await page.getByRole('option', { name: new RegExp(`^${SONNET_LABEL}`) }).click();
   await page.getByRole('button', { name: 'Save model' }).click();
-  await page.getByRole('button', { name: 'Confirm and save' }).click();
 }
 
 async function expectPrefs(page: Page, handle: string, want: PrefValues): Promise<void> {

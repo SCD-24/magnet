@@ -144,14 +144,6 @@ const DRIVERS: Record<ResponseName, Driver> = {
     registryError(Code.Aborted, 'version_conflict');
     return putJson(setReq());
   },
-  'set-model.422-eval-required.json': () => {
-    registryError(Code.FailedPrecondition, 'eval_required');
-    return putJson(setReq());
-  },
-  'set-model.422-eval-failed.json': () => {
-    registryError(Code.FailedPrecondition, 'eval_failed');
-    return putJson(setReq());
-  },
   'set-model.502-read-failed.json': () => {
     setAgentModel.mockResolvedValueOnce({ changed: true });
     getAgent.mockImplementationOnce(() => reject(Code.Aborted, 'version_conflict'));

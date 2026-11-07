@@ -7,7 +7,6 @@ import {
   createDefinitionVersionTx,
   deployDefinitionTx,
   getDefinitionTx,
-  recordEvalResultTx,
   rollbackDeploymentTx,
   setAgentModelTx,
 } from './definitions.js';
@@ -134,29 +133,15 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
     expect(renamed.handle).not.toBe(handle);
   });
 
-  it('gates risky deploys on eval or acknowledgement; failed eval always blocks', async () => {
+  it('records not_required for every deploy, risky or not', async () => {
     const id = await mkAgent();
-    const deploy = (version: number, ack = false): Promise<unknown> =>
-      run(user, (c) => deployDefinitionTx(c, req(id, { version, acknowledgeUnevaluated: ack })));
+    const deploy = (version: number): Promise<unknown> =>
+      run(user, (c) => deployDefinitionTx(c, req(id, { version, acknowledgeUnevaluated: false })));
     expect(await deploy(1)).toMatchObject({ kind: 'deploy', evalStatus: 'not_required' });
     const v2 = await newVersion(id, { ...spec, instructions: 'changed' });
     expect(await deploy(v2.version)).toMatchObject({ evalStatus: 'not_required' });
     const v3 = await newVersion(id, { ...spec, model: { provider: 'anthropic', id: 'm2' } });
-    const blocked = await deploy(v3.version).catch((e: unknown) => e);
-    expect(ConnectError.from(blocked)).toMatchObject({ rawMessage: 'eval_required' });
-    expect(await deploy(v3.version, true)).toMatchObject({
-      evalStatus: 'acknowledged_unevaluated',
-    });
-    const v4 = await newVersion(id, { ...spec, model: { provider: 'anthropic', id: 'm3' } });
-    await run(user, (c) =>
-      recordEvalResultTx(c, req(id, { version: v4.version, passed: false, reportRef: 'r' })),
-    );
-    const failed = await deploy(v4.version, true).catch((e: unknown) => e);
-    expect(ConnectError.from(failed)).toMatchObject({ rawMessage: 'eval_failed' });
-    await run(user, (c) =>
-      recordEvalResultTx(c, req(id, { version: v4.version, passed: true, reportRef: '' })),
-    );
-    expect(await deploy(v4.version)).toMatchObject({ evalStatus: 'passed' });
+    expect(await deploy(v3.version)).toMatchObject({ evalStatus: 'not_required' });
   });
 
   describe('setAgentModel', () => {
@@ -181,32 +166,16 @@ describe.skipIf(!hasDb)('agent lifecycle (requires DATABASE_URL)', () => {
 
     it('creates and deploys a new version with only the model changed', async () => {
       const id = await mkAgent();
-      await run(user, (c) =>
-        c.query(
-          'INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed) VALUES ($1, 2, $2, true)',
-          [id, user],
-        ),
-      );
       const res = await setModel(id);
       expect(res).toMatchObject({
         changed: true,
         definition: { version: 2, risky: true },
-        deployment: { evalStatus: 'passed', version: 2 },
+        deployment: { evalStatus: 'not_required', version: 2 },
         agent: { activeDefinitionVersion: 2 },
       });
       const def = await run(user, (c) => getDefinitionTx(c, req(id, { version: 2 })));
       const next = JSON.parse(new TextDecoder().decode(def.specJson as Uint8Array)) as object;
       expect(next).toEqual({ ...spec, model: { provider: 'openai', id: 'gpt-x' } });
-    });
-
-    it('requires a passed eval and leaves no version behind', async () => {
-      const id = await mkAgent();
-      const err = await setModel(id).catch((e: unknown) => e);
-      expect(ConnectError.from(err)).toMatchObject({
-        code: Code.FailedPrecondition,
-        rawMessage: 'eval_required',
-      });
-      await missingV2(id);
     });
 
     it('rejects a stale expected version', async () => {

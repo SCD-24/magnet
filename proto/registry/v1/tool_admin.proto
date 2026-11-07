@@ -15,7 +15,6 @@ service ToolAdmin {
   rpc RegisterMcpServer(RegisterMcpServerRequest) returns (McpServer);
   rpc RefreshMcpServer(RefreshMcpServerRequest) returns (McpServer);
   rpc ApproveMcpServerChange(ApproveMcpServerChangeRequest) returns (McpServer);
-  rpc RecordRedteamResult(RecordRedteamResultRequest) returns (RecordRedteamResultResponse);
   rpc RevokeConnectionTools(RevokeConnectionToolsRequest) returns (RevokeConnectionToolsResponse);
 }
 
@@ -76,18 +75,6 @@ message ApproveMcpServerChangeRequest {
   string server_id = 2;
   map<string, string> risk_classes = 3;
 }
-
-message RecordRedteamResultRequest {
-  string tool_id = 1;
-  int32 version = 2;
-  // Empty for catalogue tools.
-  string user_id = 3;
-  bool passed = 4;
-  string report_ref = 5;
-}
-
-// RecordRedteamResultResponse is an empty acknowledgement.
-message RecordRedteamResultResponse {}
 
 message RevokeConnectionToolsRequest {
   string user_id = 1;

@@ -20,7 +20,7 @@ const NOT_LISTED_TEXT = /isn't in the current list/;
 const UNAVAILABLE_LABEL = 'gpt-4o (unavailable)';
 const SAVE_BUTTON = 'Save model';
 
-type Outcome = 'ok' | 'conflict' | 'eval';
+type Outcome = 'ok' | 'conflict';
 
 /** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
@@ -79,15 +79,14 @@ async function chooseOption(page: Page, select: Locator, label: string): Promise
   await page.getByRole('option', { name: new RegExp(`^${escaped}`) }).click();
 }
 
-/** Clicks Save and confirms (a pin needs confirmation; unpinning saves directly). */
-async function saveModel(page: Page, confirm: boolean): Promise<void> {
+/** Clicks Save; a pin and an unpin both save directly. */
+async function saveModel(page: Page): Promise<void> {
   await page.getByRole('button', { name: SAVE_BUTTON }).click();
-  if (confirm) await page.getByRole('button', { name: 'Confirm and save' }).click();
 }
 
 async function pickAndSave(page: Page, select: Locator, label: string): Promise<void> {
   await chooseOption(page, select, label);
-  await saveModel(page, label !== UNPINNED_LABEL);
+  await saveModel(page);
 }
 
 function successTests(): void {
@@ -109,7 +108,7 @@ function successTests(): void {
     await pickAndSave(page, select, SONNET_LABEL);
     const body = (await put).postDataJSON() as { expected_version: number; acknowledge?: boolean };
     expect(body.expected_version).toBe(PINNED_VERSION);
-    expect(body.acknowledge).toBe(true);
+    expect(body.acknowledge).toBeUndefined();
     await expect(modelStatus(page)).toHaveText('Model saved.');
     await expectBadges(page, 'claude-sonnet-4');
     expect(errors).toEqual([]);
@@ -149,7 +148,7 @@ function emptyUnpinnedTest(): void {
     await expect(select).toHaveValue(UNPINNED_LABEL);
     await expect(page.getByText(NO_MODELS_TEXT)).toBeVisible();
     await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeHidden();
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(modelRegion(page).getByRole('alert')).toHaveCount(0);
     await expectBadges(page, DEFAULT_BADGE);
     expect(errors).toEqual([]);
   });
@@ -184,22 +183,10 @@ function failureTests(): void {
     await expect(page.getByRole('button', { name: 'Save model' })).toBeHidden();
     expect(errors).toEqual([]);
   });
-
-  test('reverts and shows an inline error after a 422', async ({ page, request }) => {
-    const errors = collectPageErrors(page);
-    await setOutcome(request, 'eval');
-    await signIn(page);
-    const select = await openPanel(page);
-    await pickAndSave(page, select, SONNET_LABEL);
-    await expect(page.getByRole('alert')).toContainText('needs a passing evaluation');
-    await expect(select).toHaveValue(OPENAI_LABEL);
-    await expectBadges(page, 'gpt-4o');
-    expect(errors).toEqual([]);
-  });
 }
 
 function largeSearchTest(): void {
-  test('searches, picks by keyboard, confirms and saves', async ({ page, request }) => {
+  test('searches, picks by keyboard and saves', async ({ page, request }) => {
     const errors = collectPageErrors(page);
     await seed(request, { models: 'large' });
     await signIn(page);
@@ -212,9 +199,10 @@ function largeSearchTest(): void {
     await select.press('Enter');
     await expect(select).toHaveValue('llama-3.1-70b-instruct');
     const put = page.waitForRequest((req) => req.method() === 'PUT' && /\/model$/.test(req.url()));
-    await saveModel(page, true);
+    await saveModel(page);
     const body = (await put).postDataJSON() as { model: string; acknowledge?: boolean };
-    expect(body).toMatchObject({ model: LLAMA_MODEL, acknowledge: true });
+    expect(body.model).toBe(LLAMA_MODEL);
+    expect(body.acknowledge).toBeUndefined();
     await expect(modelStatus(page)).toHaveText('Model saved.');
     await expectBadges(page, LLAMA_MODEL);
     expect(errors).toEqual([]);
@@ -232,8 +220,8 @@ function largeUnavailableTest(): void {
     await select.fill('llama');
     await select.press('Enter');
     await seed(request, { models: 'ok' });
-    await saveModel(page, true);
-    await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE_TEXT);
+    await saveModel(page);
+    await expect(modelRegion(page).getByRole('alert')).toHaveText(UNAVAILABLE_TEXT);
     await expect(select).toHaveValue(OPENAI_LABEL);
     await expectBadges(page, 'gpt-4o');
   });

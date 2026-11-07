@@ -1,6 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import pg from 'pg';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newUlid } from './admin-common.js';
 import { createMcpAdmin, groupRiskClasses } from './mcp-admin.js';
 import { canonicalJson, createMcpIntrospector, mcpToolId, schemaHash } from './mcp-introspector.js';
@@ -33,23 +33,29 @@ describe('schema hash and ids (no DB)', () => {
     const req = { userId: newUlid(), url: 'https://x', authMethod: '', credentialHandle: '' };
     expect(await codeOf(intro(req))).toBe(Code.Unavailable);
   });
+});
 
-  it('rejects bad input before touching the DB', async () => {
-    const admin = createMcpAdmin(undefined as unknown as pg.Pool, logger, () =>
-      Promise.resolve([]),
-    );
-    const base = {
-      userId: newUlid(),
-      url: 'https://x',
-      authMethod: 'none',
-      credentialHandle: '',
-      riskClasses: {},
-    };
-    expect(await codeOf(admin.registerMcpServer({ ...base, userId: 'bad' }, ctx))).toBe(
-      Code.InvalidArgument,
-    );
-    expect(await codeOf(admin.registerMcpServer({ ...base, url: 'ftp://x' }, ctx))).toBe(
-      Code.InvalidArgument,
-    );
+describe('MCP RPCs are unsupported until an executor exists (no DB)', () => {
+  it('rejects register, refresh and approve with tool_kind_unsupported before any DB or introspection call', async () => {
+    const pool = { connect: vi.fn(), query: vi.fn() } as unknown as pg.Pool;
+    const introspect = vi.fn(() => Promise.resolve([]));
+    const admin = createMcpAdmin(pool, logger, introspect);
+    const userId = newUlid();
+    const calls = [
+      admin.registerMcpServer(
+        { userId, url: 'https://x', authMethod: 'none', credentialHandle: '', riskClasses: {} },
+        ctx,
+      ),
+      admin.refreshMcpServer({ userId, serverId: newUlid() }, ctx),
+      admin.approveMcpServerChange({ userId, serverId: newUlid(), riskClasses: {} }, ctx),
+    ];
+    for (const call of calls) {
+      const err = ConnectError.from(await call.catch((e) => e));
+      expect(err.code).toBe(Code.FailedPrecondition);
+      expect(err.rawMessage).toBe('tool_kind_unsupported');
+    }
+    expect(introspect).not.toHaveBeenCalled();
+    expect(pool.connect).not.toHaveBeenCalled();
+    expect(pool.query).not.toHaveBeenCalled();
   });
 });

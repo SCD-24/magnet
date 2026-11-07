@@ -265,8 +265,6 @@ describe('PUT /v1/agents/:id/model registry errors', () => {
 
   it('maps preconditions to 422 without an agent', async () => {
     const cases = [
-      ['eval_required', 'eval_required'],
-      ['eval_failed', 'eval_failed'],
       ['no_active_definition', 'no_active_definition'],
       ['other', 'precondition_failed'],
     ];

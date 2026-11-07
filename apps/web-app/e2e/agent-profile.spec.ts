@@ -65,7 +65,6 @@ test('saving a new title updates the panel and keeps the model save working', as
   await panel.getByRole('combobox', { name: 'Model' }).click();
   await page.getByRole('option', { name: /^Claude Sonnet 4/ }).click();
   await panel.getByRole('button', { name: 'Save model' }).click();
-  await panel.getByRole('button', { name: 'Confirm and save' }).click();
   await expect(panel.getByText('Model saved.')).toBeVisible();
   expect(errors).toEqual([]);
 });

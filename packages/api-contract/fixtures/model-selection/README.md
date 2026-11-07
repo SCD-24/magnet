@@ -19,8 +19,4 @@ There are 18 JSON fixtures in this directory. Task class enum names are `COORDIN
 | `set-model.403.json`                     | `ErrorBody`               | 403                                        | Caller not allowed by the registry (code `forbidden`).                                                      |
 | `set-model.404.json`                     | `ErrorBody`               | 404                                        | Agent not found.                                                                                            |
 | `set-model.409.json`                     | `StaleModelSelectionBody` | 409                                        | Stale expected version; carries the current agent.                                                          |
-| `set-model.422-eval-required.json`       | `SetModelEvalGateBody`    | 422                                        | Eval required before the save.                                                                              |
-| `set-model.422-eval-failed.json`         | `SetModelEvalGateBody`    | 422                                        | Eval failed for the definition.                                                                             |
 | `set-model.502-read-failed.json`         | `AgentReadFailedBody`     | 502                                        | Save committed but the agent could not be read back; refetch it with GET /v1/agents/{id}.                   |
-
-The 422 bodies are `{code, message}` with an eval code, carry no agent body and the save is rolled back: nothing is persisted and the agent stays at its prior version.

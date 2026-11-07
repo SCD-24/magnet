@@ -123,11 +123,6 @@ export const ErrorBody = z.object({ code: z.string().min(1), message: z.string()
 /** Inferred type of {@link ErrorBody}. */
 export type ErrorBody = z.infer<typeof ErrorBody>;
 
-/** Eval-gate error codes; mirrors agent-registry evalStatusFor. */
-export const EvalGateError = z.enum(['eval_required', 'eval_failed']);
-/** Inferred type of {@link EvalGateError}. */
-export type EvalGateError = z.infer<typeof EvalGateError>;
-
 /** 409 body: the selection was stale; carries the current agent. Strict. */
 export const StaleModelSelectionBody = ErrorBody.extend({
   code: z.literal('version_conflict'),
@@ -142,8 +137,3 @@ export const AgentReadFailedBody = z
   .strict();
 /** Inferred type of {@link AgentReadFailedBody}. */
 export type AgentReadFailedBody = z.infer<typeof AgentReadFailedBody>;
-
-/** 422 body: eval gate rejected the save (rolled back); no agent body. Strict. */
-export const SetModelEvalGateBody = z.object({ code: EvalGateError, message: z.string() }).strict();
-/** Inferred type of {@link SetModelEvalGateBody}. */
-export type SetModelEvalGateBody = z.infer<typeof SetModelEvalGateBody>;

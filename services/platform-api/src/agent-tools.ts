@@ -39,6 +39,8 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const TOOL_APPROVED = 'approved';
 const LINT_PASSED = 'passed';
 const TOOL_REVOKED = 'revoked';
+/** Tool kinds that cannot be granted to an agent yet. */
+const UNSUPPORTED_KINDS: ReadonlySet<string> = new Set(['code', 'mcp']);
 
 /** The `tools` of a stored definition spec; entries that do not parse are dropped. */
 export const specTools = z.object({
@@ -87,7 +89,7 @@ async function ownAgent(
 
 /** Why a grant cannot be saved: the 422 code and message. */
 interface GrantProblem {
-  code: 'unknown_tool' | 'tool_not_approved' | 'unknown_action';
+  code: 'unknown_tool' | 'tool_not_approved' | 'tool_kind_unsupported' | 'unknown_action';
   message: string;
 }
 
@@ -110,13 +112,17 @@ async function checkGrant(
 }
 
 function checkUsable(
-  tool: { status: string; lintStatus: string; riskClasses: Record<string, string> },
+  tool: { kind: string; status: string; lintStatus: string; riskClasses: Record<string, string> },
   grant: AgentToolGrant,
 ): GrantProblem | undefined {
   const { tool_id: toolId, version, actions } = grant;
   if (tool.status !== TOOL_APPROVED || tool.lintStatus !== LINT_PASSED) {
     const message = `tool ${toolId} version ${version} is not approved`;
     return { code: 'tool_not_approved', message };
+  }
+  if (UNSUPPORTED_KINDS.has(tool.kind)) {
+    const message = `tool ${toolId} version ${version} is kind ${tool.kind}, which cannot be granted`;
+    return { code: 'tool_kind_unsupported', message };
   }
   const missing = actions.find((a) => !Object.hasOwn(tool.riskClasses, a));
   if (missing === undefined) return undefined;
@@ -259,9 +265,9 @@ function toPutResponse(
  * Handle `GET|PUT /v1/agents/:id/tools`: read and replace the per-agent tool allowlist. GET lists
  * the active definition's grants with each tool's name and description (a missing or revoked
  * tool is listed with `available: false`). PUT validates every grant against the tool registry
- * (422 `unknown_tool`, `tool_not_approved`, `unknown_action`; nothing is written) and then saves
- * a new definition version through the registry (409 `version_conflict` with the agent, 422
- * `eval_required` / `eval_failed`, 404 for an unknown or another user's agent). 400 for a bad id
+ * (422 `unknown_tool`, `tool_not_approved`, `tool_kind_unsupported` for a `code` or `mcp` tool,
+ * `unknown_action`; nothing is written) and then saves
+ * a new definition version through the registry (409 `version_conflict` with the agent, 404 for an unknown or another user's agent). 400 for a bad id
  * or body, 503 when the tool registry or registry admin is not configured.
  * @param deps - registry and tool registry clients.
  * @param userId - authenticated caller.

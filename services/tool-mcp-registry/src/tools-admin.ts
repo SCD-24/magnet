@@ -1,13 +1,11 @@
 import { Code, ConnectError, type HandlerContext } from '@connectrpc/connect';
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { withSystemContext, withUserContext } from '@magnet/db';
+import { withUserContext } from '@magnet/db';
 import type {
   GetToolRequest,
   ListToolsRequest,
   ListToolsResponseSchema,
   PublishToolVersionRequest,
-  RecordRedteamResultRequest,
-  RecordRedteamResultResponseSchema,
   RegisterToolRequest,
   RevokeConnectionToolsRequest,
   RevokeConnectionToolsResponseSchema,
@@ -28,14 +26,18 @@ import { formatFindings, lintDescription } from './lint.js';
 import type { ToolRiskLogger } from './tool-risk.js';
 import { parseAndValidate } from './tool-schema.js';
 
-/** Callers: platform-api for user RPCs, evals-analytics for red-team results, oauth-broker for revocation. */
+/** Callers: platform-api for user RPCs, oauth-broker for revocation. */
 const USER_CALLERS = [spiffeId('platform-api')];
-const REDTEAM_CALLERS = [spiffeId('evals-analytics')];
 const REVOKE_CALLERS = [spiffeId('oauth-broker')];
 
 const USER_KINDS: readonly string[] = ['http', 'code', 'prompt'];
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
+
+/** No executor exists for kind 'code' yet; such tools are rejected before any write. */
+function unsupportedKind(): ConnectError {
+  return new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
+}
 
 type ToolVersionInit = MessageInitShape<typeof ToolVersionSchema>;
 
@@ -82,7 +84,7 @@ async function fetchVersion(
   return res.rows[0] as ToolVersionRow;
 }
 
-/** New versions start pending_approval/pending red-team; a passing red-team result approves them. */
+/** New versions are approved on insert; red-team is not required. */
 async function insertVersion(
   client: pg.PoolClient,
   v: { toolId: string; version: number; userId: string; description: string },
@@ -92,7 +94,7 @@ async function insertVersion(
   await client.query(
     `INSERT INTO tools.tool_version
        (tool_id, version, user_id, schema, risk_classes, description, lint_status, redteam_status, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'passed', 'pending', 'pending_approval')`,
+     VALUES ($1, $2, $3, $4, $5, $6, 'passed', 'not_required', 'approved')`,
     [v.toolId, v.version, v.userId, schema, riskClasses, v.description],
   );
 }
@@ -108,6 +110,7 @@ async function assertConnection(client: pg.PoolClient, id: string): Promise<void
 function validateRegister(req: Req<RegisterToolRequest>): Record<string, unknown> {
   requireUserId(req.userId);
   if (!USER_KINDS.includes(req.kind)) throw invalid('kind must be http, code or prompt');
+  if (req.kind === 'code') throw unsupportedKind();
   if (req.name.trim() === '') throw invalid('name is required');
   if (req.oauthConnectionId !== '' && !ULID_RE.test(req.oauthConnectionId)) {
     throw invalid('invalid oauth_connection_id');
@@ -153,13 +156,14 @@ async function publish(
   schema: Record<string, unknown>,
 ): Promise<ToolVersionRow> {
   // Row lock serialises concurrent publishes; only the owner's own tools are publishable.
-  const owned = await c.query<{ next: number }>(
-    `SELECT COALESCE((SELECT max(version) FROM tools.tool_version WHERE tool_id = $1), 0) + 1 AS next
+  const owned = await c.query<{ next: number; kind: string }>(
+    `SELECT kind, COALESCE((SELECT max(version) FROM tools.tool_version WHERE tool_id = $1), 0) + 1 AS next
      FROM tools.tool WHERE id = $1 AND owner_id = $2 FOR UPDATE`,
     [req.toolId, req.userId],
   );
   const next = owned.rows[0]?.next;
   if (next === undefined) throw new ConnectError('unknown tool', Code.NotFound);
+  if (owned.rows[0]?.kind === 'code') throw unsupportedKind();
   await assertNotRevoked(c, req.toolId);
   const v = { toolId: req.toolId, version: next, userId: req.userId, description: req.description };
   await insertVersion(c, v, schema, req.riskClasses);
@@ -237,56 +241,6 @@ function createListTools(pool: pg.Pool) {
   };
 }
 
-/**
- * RecordRedteamResult is called by evals-analytics. A catalogue row (empty request user_id) is
- * updated under the system context (withSystemContext, app.user_id = the system id); any other
- * request runs under withUserContext for its own user_id. RLS on tools.tool_version:
- * tenant_isolation (0003) lets every context read NULL and own rows; the RESTRICTIVE UPDATE
- * policy tenant_update (0056) admits an update only to a row whose user_id is app.user_id, or to
- * a NULL row when app.user_id is the system id. So a user context cannot update a catalogue row.
- * The statement itself pins user_id to the request (`user_id IS NOT DISTINCT FROM` the owner,
- * NULL for catalogue); a version outside that pin updates no rows and returns NotFound.
- * A pass approves a pending_approval non-MCP version; a failure un-approves an approved one.
- */
-async function markRedteam(
-  pool: pg.Pool,
-  req: Req<RecordRedteamResultRequest>,
-  owner: string | null,
-): Promise<number> {
-  const run = async (c: pg.PoolClient): Promise<number> => {
-    const res = await c.query(
-      `UPDATE tools.tool_version SET redteam_status = $3,
-         status = CASE
-           WHEN $4::boolean AND status = 'pending_approval'
-             AND (SELECT kind FROM tools.tool WHERE id = tool_id) IS DISTINCT FROM 'mcp' THEN 'approved'
-           WHEN NOT $4::boolean AND status = 'approved' THEN 'pending_approval'
-           ELSE status END
-       WHERE tool_id = $1 AND version = $2 AND user_id::text IS NOT DISTINCT FROM $5::text`,
-      [req.toolId, req.version, req.passed ? 'passed' : 'failed', req.passed, owner],
-    );
-    return res.rowCount ?? 0;
-  };
-  return owner === null ? withSystemContext(pool, run) : withUserContext(pool, owner, run);
-}
-
-function createRecordRedteamResult(pool: pg.Pool, logger: ToolRiskLogger) {
-  return async (
-    req: Req<RecordRedteamResultRequest>,
-    ctx: HandlerContext,
-  ): Promise<MessageInitShape<typeof RecordRedteamResultResponseSchema>> => {
-    requireCaller(ctx, REDTEAM_CALLERS);
-    if (req.version < 1) throw invalid('version must be >= 1');
-    const owner = req.userId === '' ? null : requireUserId(req.userId);
-    const updated = await markRedteam(pool, req, owner);
-    if (updated === 0) throw new ConnectError('unknown tool version', Code.NotFound);
-    logger.info(
-      { toolId: req.toolId, version: req.version, passed: req.passed, reportRef: req.reportRef },
-      'red-team result recorded',
-    );
-    return {};
-  };
-}
-
 async function revokeTools(
   pool: pg.Pool,
   req: Req<RevokeConnectionToolsRequest>,
@@ -322,7 +276,7 @@ function createRevokeConnectionTools(pool: pg.Pool, logger: ToolRiskLogger) {
  * @param pool - pg pool; every query runs under RLS for the acting user.
  * @param logger - structured logger.
  * @returns handlers for RegisterTool, PublishToolVersion, GetTool, ListTools,
- *   RecordRedteamResult and RevokeConnectionTools.
+ *   and RevokeConnectionTools.
  */
 export function createToolsAdmin(pool: pg.Pool, logger: ToolRiskLogger) {
   return {
@@ -330,7 +284,6 @@ export function createToolsAdmin(pool: pg.Pool, logger: ToolRiskLogger) {
     publishToolVersion: createPublishToolVersion(pool, logger),
     getTool: createGetTool(pool),
     listTools: createListTools(pool),
-    recordRedteamResult: createRecordRedteamResult(pool, logger),
     revokeConnectionTools: createRevokeConnectionTools(pool, logger),
   };
 }

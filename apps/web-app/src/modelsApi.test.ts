@@ -58,16 +58,6 @@ describe('setAgentModel', () => {
     expect(agent).toEqual(readFixture('set-model.200.json'));
   });
 
-  it('forwards acknowledge in the PUT body', async () => {
-    const acknowledged = readFixture('set-model.request-acknowledged.json') as Parameters<
-      typeof api.setAgentModel
-    >[1];
-    reply(200, readFixture('set-model.200.json'));
-    await api.setAgentModel(AGENT_ID, acknowledged);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(acknowledged);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).acknowledge).toBe(true);
-  });
-
   it('sends empty strings to unpin and parses the null pair', async () => {
     reply(200, readFixture('unpin.200.json'));
     const agent = await api.setAgentModel(AGENT_ID, unpin);
@@ -109,16 +99,6 @@ describe('classifySaveError', () => {
     const error = await failure(api.setAgentModel(AGENT_ID, request));
     expect(classifySaveError(error)).toEqual({ kind: 'stale', agent: body.agent });
   });
-
-  it.each(['set-model.422-eval-required.json', 'set-model.422-eval-failed.json'])(
-    'maps %s to eval, never stale',
-    async (name) => {
-      const body = readFixture(name) as { code: string };
-      reply(422, body);
-      const error = await failure(api.setAgentModel(AGENT_ID, request));
-      expect(classifySaveError(error)).toEqual({ kind: 'eval', code: body.code });
-    },
-  );
 
   it('maps a 400 model_not_available to unavailable', async () => {
     reply(400, readFixture('set-model.400-model-not-available.json'));

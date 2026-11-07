@@ -172,7 +172,6 @@ describe('ChatView agent panel model section', () => {
     const options = await screen.findAllByRole('option');
     fireEvent.click(options.find((o) => o.textContent?.startsWith('GPT-4o')) as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm and save' }));
     await screen.findByText('Model saved.');
     expect(onAgentChanged).toHaveBeenCalledWith(
       'A1',

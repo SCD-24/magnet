@@ -11,7 +11,6 @@ import { notFound, parseInput, ulidSchema, userIdSchema } from './common.js';
 import {
   DEP_COLUMNS,
   activate,
-  evalStatusFor,
   findDefinition,
   insertNextVersion,
   requireActive,
@@ -66,12 +65,6 @@ const updateProfileSchema = z
       ctx.addIssue({ code: 'custom', message: 'profile_empty' });
     }
   });
-const evalSchema = z.object({
-  ...base,
-  version: z.number().int().min(1),
-  passed: z.boolean(),
-  reportRef: z.string(),
-});
 
 /**
  * Create the next immutable definition version (agent row locked to serialize versions).
@@ -101,11 +94,7 @@ function withModel(spec: AgentSpec, provider: string, id: string): AgentSpec {
 
 /**
  * Swap the model of the active definition: create the next version and deploy it atomically.
- * A risky change (any model change) needs a passed eval for the new version. Otherwise
- * FailedPrecondition eval_required (or eval_failed) is thrown inside the transaction and the new
- * version is rolled back. The new version is created in this call, so RecordEvalResult cannot
- * evaluate it first: a model change is refused with eval_required unless `acknowledge` is set,
- * in which case it deploys as acknowledged_unevaluated. A failed eval always throws eval_failed.
+ * A model change is marked risky and deploys with eval status not_required.
  * Empty provider and model together unpin (remove spec.model); exactly one empty is invalid.
  * The same model (or unpinning an unpinned agent) is a no-op.
  * @param client - scoped client.
@@ -113,10 +102,7 @@ function withModel(spec: AgentSpec, provider: string, id: string): AgentSpec {
  * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
  */
 export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Promise<SetModelInit> {
-  const { userId, agentId, provider, model, expectedVersion, acknowledge } = parseInput(
-    setModelSchema,
-    req,
-  );
+  const { userId, agentId, provider, model, expectedVersion } = parseInput(setModelSchema, req);
   const agent = await loadAgent(client, agentId, true);
   const active = requireActive(agent.active_definition_version, expectedVersion);
   const activeRow = await findDefinition(client, agentId, active);
@@ -127,9 +113,8 @@ export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Prom
   const spec = withModel(activeRow.spec, provider, model);
   const risky = isRisky(activeRow.spec, spec);
   const newRow = await insertNextVersion(client, agentId, userId, spec, risky);
-  const status = await evalStatusFor(client, newRow, acknowledge);
   const dep = { agentId, ownerId: agent.owner_id, userId, version: newRow.version };
-  const deployment = await activate(client, dep, 'deploy', active, status);
+  const deployment = await activate(client, dep, 'deploy', active, 'not_required');
   return {
     agent: toAgent(await loadAgent(client, agentId)),
     definition: toDefinition(newRow),
@@ -220,8 +205,8 @@ async function latestDeployment(client: pg.PoolClient, agentId: string): Promise
 }
 
 /**
- * Deploy a definition version; risky versions need a passed eval or an acknowledgement,
- * and a failed eval always blocks. Deploying the active version is a no-op.
+ * Deploy a definition version, recorded with eval status not_required. Deploying the active
+ * version is a no-op.
  * @param client - scoped client.
  * @param req - request.
  * @returns the Deployment.
@@ -230,15 +215,14 @@ export async function deployDefinitionTx(
   client: pg.PoolClient,
   req: unknown,
 ): Promise<DeploymentInit> {
-  const { userId, agentId, version, acknowledgeUnevaluated } = parseInput(deploySchema, req);
+  const { userId, agentId, version } = parseInput(deploySchema, req);
   const agent = await loadAgent(client, agentId, true);
-  const def = await findDefinition(client, agentId, version);
+  await findDefinition(client, agentId, version);
   if (agent.active_definition_version === version) {
     return toDeployment(await latestDeployment(client, agentId));
   }
-  const status = await evalStatusFor(client, def, acknowledgeUnevaluated);
   const dep = { agentId, ownerId: agent.owner_id, userId, version };
-  return activate(client, dep, 'deploy', agent.active_definition_version, status);
+  return activate(client, dep, 'deploy', agent.active_definition_version, 'not_required');
 }
 
 /**
@@ -259,26 +243,4 @@ export async function rollbackDeploymentTx(
   }
   const dep = { agentId, ownerId: agent.owner_id, userId, version: latest.previous_version };
   return activate(client, dep, 'rollback', agent.active_definition_version, 'not_required');
-}
-
-/**
- * Upsert the eval result for a definition version.
- * @param client - scoped client (owner).
- * @param req - request.
- * @returns an empty acknowledgement.
- */
-export async function recordEvalResultTx(
-  client: pg.PoolClient,
-  req: unknown,
-): Promise<Record<string, never>> {
-  const { userId, agentId, version, passed, reportRef } = parseInput(evalSchema, req);
-  await findDefinition(client, agentId, version);
-  await client.query(
-    `INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed, report_ref)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (agent_id, version)
-     DO UPDATE SET passed = EXCLUDED.passed, report_ref = EXCLUDED.report_ref, recorded_at = now()`,
-    [agentId, version, userId, passed, reportRef === '' ? null : reportRef],
-  );
-  return {};
 }

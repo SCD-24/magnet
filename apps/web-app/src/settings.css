@@ -299,8 +299,7 @@
   font-weight: var(--weight-medium);
 }
 
-.field input[role='combobox']:focus-visible,
-.model-confirm .button:focus-visible {
+.field input[role='combobox']:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -348,8 +347,4 @@
   color: var(--color-text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-}
-
-.model-confirm {
-  margin: 0 0 var(--space-3);
 }

@@ -18,6 +18,7 @@ const PRIVATE_TOOL = ulid();
 
 interface FakeTool {
   owner: string | null;
+  kind: string;
   status: string;
   lintStatus: string;
   name: string;
@@ -109,6 +110,7 @@ const put = (tl: unknown[], extra: Record<string, unknown> = {}) => ({
 function tool(over: Partial<FakeTool> = {}): FakeTool {
   return {
     owner: null,
+    kind: 'http',
     status: 'approved',
     lintStatus: 'passed',
     name: 'Mailer',
@@ -258,6 +260,13 @@ describe('PUT /v1/agents/{id}/tools', () => {
     expect(setAgentTools).not.toHaveBeenCalled();
   });
 
+  it.each(['code', 'mcp'])('answers 422 tool_kind_unsupported for a %s tool', async (kind) => {
+    tools.set(`${TOOL}@2`, tool({ kind }));
+    const [status, body] = await call('PUT', path(), put([grant()]));
+    expect([status, body.code]).toEqual([422, 'tool_kind_unsupported']);
+    expect(setAgentTools).not.toHaveBeenCalled();
+  });
+
   it("cannot grant another user's private tool", async () => {
     const [status, body] = await call('PUT', path(AGENT_B), put([grant(PRIVATE_TOOL, 1)]), {
       as: 'b',
@@ -307,12 +316,6 @@ describe('PUT /v1/agents/{id}/tools', () => {
     const [status, body] = await call('PUT', path(), put([grant()]));
     expect([status, body.code]).toEqual([409, 'version_conflict']);
     expect(body.agent).toMatchObject({ id: AGENT_A });
-  });
-
-  it.each(['eval_required', 'eval_failed'])('answers 422 %s', async (code) => {
-    setAgentTools.mockRejectedValue(new ConnectError(code, Code.FailedPrecondition));
-    const [status, body] = await call('PUT', path(), put([grant()]));
-    expect([status, body.code]).toEqual([422, code]);
   });
 
   it('answers 404 when the registry no longer finds the agent', async () => {

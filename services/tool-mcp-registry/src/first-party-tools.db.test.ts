@@ -183,32 +183,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         }
       });
 
-      it('only the system context (empty user id) can record a red-team result on a global row', async () => {
-        const base = { toolId: 'web_fetch', version: 1, reportRef: 'r' };
-        await admin.recordRedteamResult({ ...base, userId: '', passed: true }, adminCtx);
-        expect(await statusOf(users[0], 'web_fetch')).toMatchObject({
-          status: 'approved',
-          redteamStatus: 'passed',
-        });
-        try {
-          await admin.recordRedteamResult({ ...base, userId: '', passed: false }, adminCtx);
-          expect(await statusOf(users[0], 'web_fetch')).toMatchObject({
-            status: 'pending_approval',
-            redteamStatus: 'failed',
-          });
-          // A tenant naming a global row cannot touch it: the owner filter finds nothing.
-          const asTenant = { ...base, userId: users[1], passed: true };
-          expect(await codeOf(admin.recordRedteamResult(asTenant, adminCtx))).toBe(Code.NotFound);
-        } finally {
-          // Restore the seed row: a pass re-approves a pending_approval non-MCP version.
-          await admin.recordRedteamResult({ ...base, userId: '', passed: true }, adminCtx);
-        }
-        expect(await statusOf(users[0], 'web_fetch')).toMatchObject({
-          status: 'approved',
-          redteamStatus: 'passed',
-        });
-      });
-
       it('an owner can update their own tool version and no other tenant can', async () => {
         const tv = await admin.registerTool(
           {
@@ -223,15 +197,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           adminCtx,
         );
         const toolId = tv.toolId as string;
-        const red = { toolId, version: 1, reportRef: 'r', passed: true };
-        expect(
-          await codeOf(admin.recordRedteamResult({ ...red, userId: users[1] }, adminCtx)),
-        ).toBe(Code.NotFound);
-        await admin.recordRedteamResult({ ...red, userId: users[0] }, adminCtx);
-        expect(await statusOf(users[0], toolId)).toMatchObject({
-          status: 'approved',
-          redteamStatus: 'passed',
-        });
+        const sql = "UPDATE tools.tool_version SET redteam_status = 'failed' WHERE tool_id = $1";
+        const updateAs = (userId: string) =>
+          withUserContext(pool, userId, async (c) => (await c.query(sql, [toolId])).rowCount);
+        expect(await updateAs(users[1])).toBe(0);
+        expect(await updateAs(users[0])).toBe(1);
+        expect(await statusOf(users[0], toolId)).toMatchObject({ redteamStatus: 'failed' });
       });
     });
   },

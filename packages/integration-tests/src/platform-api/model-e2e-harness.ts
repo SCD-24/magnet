@@ -107,8 +107,6 @@ export interface E2E {
     userId: string,
     fn: (client: pg.PoolClient) => Promise<T>,
   ): Promise<T>;
-  /** Record a failed definition eval for `version` (as `registry_service`, under the tenant). */
-  recordFailedEval(user: E2EUser, version: number): Promise<void>;
   /** Pool running as `registry_service`. */
   registryPool: pg.Pool;
   /** Pool running as `agent_worker_writer`. */
@@ -293,15 +291,6 @@ function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {
         await client.query(`SET LOCAL ROLE ${role}`);
         return fn(client);
       }),
-    recordFailedEval: async (user, version) => {
-      await e2e.asRole('registry_service', user.userId, (c) =>
-        c.query(
-          `INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed)
-           VALUES ($1, $2, $3, false)`,
-          [user.agentId, version, user.userId],
-        ),
-      );
-    },
     assertNoOutbound: () => {
       if (p.guard.violations.length > 0) throw new Error(p.guard.violations.join('; '));
     },

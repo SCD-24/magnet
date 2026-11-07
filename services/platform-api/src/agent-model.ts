@@ -56,7 +56,7 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 export const PROVIDERS = ['anthropic', 'openai', 'openrouter'];
 const MODEL_NOT_AVAILABLE =
   'That model is not available for your connected providers. Pick one from the list.';
-const PRECONDITIONS = ['eval_required', 'eval_failed', 'no_active_definition'];
+const PRECONDITIONS = ['no_active_definition'];
 
 /** Contract request fields (model length, version >= 1); this service adds only the int32 cap. */
 const modelBody = SetAgentModelFields.extend({

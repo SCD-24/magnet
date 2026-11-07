@@ -101,34 +101,16 @@ describe('ModelSection dirty state', () => {
   });
 });
 
-describe('ModelSection confirm step', () => {
-  it('asks for confirmation before saving and cancel returns to editing', async () => {
-    const api = makeApi();
-    setup(api);
-    const select = await pick(OPENAI);
-    fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
-    const group = screen.getByRole('group', { name: /hasn't been evaluated for this agent/ });
-    expect(group).toBeInTheDocument();
-    expect(api.setAgentModel).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('group', { name: /hasn't been evaluated/ })).not.toBeInTheDocument();
-    expect(api.setAgentModel).not.toHaveBeenCalled();
-    expect(select).toHaveValue(OPENAI_LABEL);
-    expect(screen.getByRole('button', { name: 'Save model' })).toBeEnabled();
-  });
-
-  it('sends acknowledge: true only after Confirm and save', async () => {
+describe('ModelSection direct save', () => {
+  it('saves a pin on Save without a confirm step or acknowledge', async () => {
     const api = makeApi();
     api.setAgentModel.mockResolvedValue(readFixture('set-model.200.json'));
     setup(api);
     await pick(OPENAI);
     fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm and save' }));
+    expect(screen.queryByRole('button', { name: 'Confirm and save' })).not.toBeInTheDocument();
     expect(await screen.findByText('Model saved.')).toBeInTheDocument();
-    expect(api.setAgentModel).toHaveBeenCalledWith(
-      AGENT.id,
-      readFixture('set-model.request-acknowledged.json'),
-    );
+    expect(api.setAgentModel).toHaveBeenCalledWith(AGENT.id, readFixture('set-model.request.json'));
   });
 
   it('shows an inline message and keeps the previous model on model_not_available', async () => {
@@ -144,18 +126,6 @@ describe('ModelSection confirm step', () => {
 });
 
 describe('ModelSection save', () => {
-  it('sends the request-shaped args with the agent version', async () => {
-    const api = makeApi();
-    api.setAgentModel.mockResolvedValue(readFixture('set-model.200.json'));
-    setup(api);
-    await pick(OPENAI);
-    save();
-    expect(await screen.findByText('Model saved.')).toBeInTheDocument();
-    expect(api.setAgentModel.mock.calls[0][1]).toMatchObject(
-      readFixture('set-model.request.json') as object,
-    );
-  });
-
   it('unpins with empty strings', async () => {
     const api = makeApi();
     api.setAgentModel.mockResolvedValue(readFixture('unpin.200.json'));
@@ -186,27 +156,6 @@ describe('ModelSection save', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the model.');
     expect(select).toHaveValue(OPENAI_LABEL);
     expect(select).not.toHaveAttribute('aria-invalid', 'true');
-  });
-
-  it.each([
-    ['set-model.422-eval-required.json', /needs a passing evaluation/],
-    ['set-model.422-eval-failed.json', /failed evaluation/],
-  ])('reverts the selection on %s and keeps the version', async (name, text) => {
-    const api = makeApi();
-    api.setAgentModel.mockRejectedValueOnce(reject(422, name));
-    api.setAgentModel.mockResolvedValue(readFixture('set-model.200.json'));
-    setup(api);
-    const select = await pick(OPENAI);
-    save();
-    expect(await screen.findByRole('alert')).toHaveTextContent(text);
-    expect(screen.queryByText(STALE_TEXT)).not.toBeInTheDocument();
-    expect(select).toHaveValue(DEFAULT_LABEL);
-    expect(select).toHaveAttribute('aria-invalid', 'true');
-    await pick(OPENAI);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    save();
-    await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(2));
-    expect(api.setAgentModel.mock.calls[1][1].expected_version).toBe(AGENT.version);
   });
 });
 

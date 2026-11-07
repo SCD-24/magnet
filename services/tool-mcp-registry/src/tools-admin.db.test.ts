@@ -25,39 +25,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return (await admin.registerTool(registerReq(user), ctx)).toolId as string;
     }
 
-    it('registers a pending version that the Guard cannot use until red-team passes', async () => {
+    it('registers an approved version that the Guard can use immediately', async () => {
       const tv = await admin.registerTool(registerReq(user), ctx);
       expect(tv).toMatchObject({
         version: 1,
-        status: 'pending_approval',
-        redteamStatus: 'pending',
+        status: 'approved',
+        redteamStatus: 'not_required',
       });
       const ref = `${tv.toolId}@1:fetch`;
-      expect(await codeOf(risk({ userId: user, toolRef: ref }))).toBe(Code.FailedPrecondition);
-      const pass = {
-        toolId: tv.toolId as string,
-        version: 1,
-        userId: user,
-        passed: true,
-        reportRef: 'r',
-      };
-      await admin.recordRedteamResult(pass, ctx);
       expect((await risk({ userId: user, toolRef: ref })).allowedDomains).toEqual(['example.com']);
-      const got = await admin.getTool(
-        { userId: user, toolId: tv.toolId as string, version: 1 },
-        ctx,
-      );
-      expect(got).toMatchObject({ status: 'approved', redteamStatus: 'passed' });
-    });
-
-    it('a failed red-team result keeps the version unusable', async () => {
-      const toolId = await registered();
-      const fail = { toolId, version: 1, userId: user, passed: false, reportRef: '' };
-      await admin.recordRedteamResult(fail, ctx);
-      const got = await admin.getTool({ userId: user, toolId, version: 0 }, ctx);
-      expect(got).toMatchObject({ status: 'pending_approval', redteamStatus: 'failed' });
-      const unknown = { ...fail, toolId: `nope-${toolId}` };
-      expect(await codeOf(admin.recordRedteamResult(unknown, ctx))).toBe(Code.NotFound);
     });
 
     it('publishes immutable increasing versions for the owner only', async () => {
@@ -69,7 +45,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         schemaJson,
         riskClasses: { fetch: 'read', send: 'write-reversible' },
       };
-      expect((await admin.publishToolVersion(pub, ctx)).version).toBe(2);
+      const v2 = await admin.publishToolVersion(pub, ctx);
+      expect(v2).toMatchObject({ version: 2, status: 'approved', redteamStatus: 'not_required' });
       const v1 = await admin.getTool({ userId: user, toolId, version: 1 }, ctx);
       expect(v1.riskClasses).toEqual(classes);
       expect((await admin.getTool({ userId: user, toolId, version: 0 }, ctx)).version).toBe(2);
@@ -79,6 +56,39 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await codeOf(admin.getTool({ userId: other, toolId, version: 1 }, ctx))).toBe(
         Code.NotFound,
       );
+    });
+
+    it('rejects code tools on register and publish with tool_kind_unsupported and writes no row', async () => {
+      const unsupported = async (p: Promise<unknown>) => {
+        const err = ConnectError.from(await p.catch((e) => e));
+        return [err.code, err.rawMessage];
+      };
+      const count = (id: string) =>
+        withUserContext(pool, user, async (c) => {
+          const r = await c.query(
+            'SELECT count(*)::int AS n FROM tools.tool_version WHERE tool_id = $1',
+            [id],
+          );
+          return r.rows[0].n as number;
+        });
+      const expected = [Code.FailedPrecondition, 'tool_kind_unsupported'];
+      const name = `code-${newUlid()}`;
+      expect(
+        await unsupported(admin.registerTool(registerReq(user, { kind: 'code', name }), ctx)),
+      ).toEqual(expected);
+      const listed = await admin.listTools({ userId: user, pageSize: 100, pageToken: '' }, ctx);
+      expect((listed.tools ?? []).map((t) => t.name)).not.toContain(name);
+
+      const toolId = newUlid();
+      await withUserContext(pool, user, async (c) => {
+        await c.query(
+          "INSERT INTO tools.tool (id, owner_id, kind, name, oauth_connection_id) VALUES ($1, $2, 'code', 'legacy code', NULL)",
+          [toolId, user],
+        );
+      });
+      const pub = { userId: user, toolId, description: 'v1', schemaJson, riskClasses: classes };
+      expect(await unsupported(admin.publishToolVersion(pub, ctx))).toEqual(expected);
+      expect(await count(toolId)).toBe(0);
     });
 
     it('publishing after revocation is tool_revoked', async () => {

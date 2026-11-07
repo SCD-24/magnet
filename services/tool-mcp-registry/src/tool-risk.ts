@@ -76,7 +76,7 @@ export function parseToolRef(ref: string): ParsedToolRef {
 interface VersionRow {
   schema: unknown;
   risk_classes: unknown;
-  redteam_status: string;
+  kind: string | null;
   status: string;
 }
 
@@ -90,7 +90,7 @@ async function findVersion(
 ): Promise<VersionRow | undefined> {
   return withUserContext(pool, userId, async (client) => {
     const res = await client.query<VersionRow>(
-      'SELECT schema, risk_classes, redteam_status, status FROM tools.tool_version WHERE tool_id = $1 AND version = $2',
+      'SELECT v.schema, v.risk_classes, t.kind, v.status FROM tools.tool_version v LEFT JOIN tools.tool t ON t.id = v.tool_id WHERE v.tool_id = $1 AND v.version = $2',
       [ref.toolId, Number(ref.version)],
     );
     return res.rows[0];
@@ -114,11 +114,11 @@ function riskOf(row: VersionRow, action: string): RiskClass {
 }
 
 function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
+  if (row.kind === 'mcp' || row.kind === 'code') {
+    throw new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
+  }
   if (row.status !== 'approved') {
     throw new ConnectError('tool_version_not_approved', Code.FailedPrecondition);
-  }
-  if (row.redteam_status !== 'passed') {
-    throw new ConnectError('tool version has not passed red-team', Code.FailedPrecondition);
   }
   const riskClass = riskOf(row, ref.action);
   const { destinationArg, maxRedirects } = destinationOf(row.schema, ref.action);
@@ -155,6 +155,7 @@ function destinationOf(
 /**
  * Build the GetToolRisk handler over a pool.
  * Versions whose status is not 'approved' fail with FAILED_PRECONDITION 'tool_version_not_approved'.
+ * Tools of kind 'mcp' or 'code' fail with FAILED_PRECONDITION 'tool_kind_unsupported'.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
  */
@@ -201,9 +202,10 @@ async function findVersions(
   if (valid.length === 0) return new Map();
   const rows = await withUserContext(pool, userId, async (client) => {
     const res = await client.query<BatchRow>(
-      'SELECT u.idx, v.schema, v.risk_classes, v.redteam_status, v.status ' +
+      'SELECT u.idx, v.schema, v.risk_classes, t.kind, v.status ' +
         'FROM unnest($1::text[], $2::int[], $3::int[]) AS u(tool_id, version, idx) ' +
-        'JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version',
+        'JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version ' +
+        'LEFT JOIN tools.tool t ON t.id = v.tool_id',
       [valid.map((v) => v.r.toolId), valid.map((v) => Number(v.r.version)), valid.map((v) => v.i)],
     );
     return res.rows;

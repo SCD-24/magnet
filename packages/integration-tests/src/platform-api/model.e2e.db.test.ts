@@ -41,22 +41,16 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
     expect(res.status).toBe(200);
     return (await res.json()) as AgentBody;
   };
-  const putModel = async (
-    user: E2EUser,
-    provider: string,
-    model: string,
-    extra: Record<string, unknown> = {},
-  ): Promise<Response> => {
+  const putModel = async (user: E2EUser, provider: string, model: string): Promise<Response> => {
     const { version } = await agentOf(user);
     return e2e.api(user, 'PUT', `/v1/agents/${String(user.agentId)}/model`, {
       provider,
       model,
       expected_version: version,
-      ...extra,
     });
   };
   const pin = async (user: E2EUser, provider: string, model: string): Promise<void> => {
-    const res = await putModel(user, provider, model, { acknowledge: true });
+    const res = await putModel(user, provider, model);
     expect(res.status).toBe(200);
   };
 
@@ -108,17 +102,13 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
   });
 
   describe('2. per-agent routing', () => {
-    it('refuses an unacknowledged change with eval_required, then pins once acknowledged', async () => {
+    it('pins a model change at once, with no acknowledgement or eval step', async () => {
       const user = await e2e.signIn();
       await connect(user, 'anthropic');
       const key = await connect(user, 'openai');
-
-      const refused = await putModel(user, 'openai', 'gpt-5');
-      expect(refused.status).toBe(422);
-      expect(await refused.json()).toMatchObject({ code: 'eval_required' });
       expect((await agentOf(user)).model_id).toBeNull();
 
-      const ok = await putModel(user, 'openai', 'gpt-5', { acknowledge: true });
+      const ok = await putModel(user, 'openai', 'gpt-5');
       expect(ok.status).toBe(200);
       expect(await ok.json()).toMatchObject({ model_provider: 'openai', model_id: 'gpt-5' });
       expect((await agentOf(user)).effective_model).toEqual({
@@ -139,26 +129,13 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       ]);
     });
 
-    it('answers eval_failed when the next version has a failed eval', async () => {
-      const user = await e2e.signIn();
-      await connect(user, 'openai');
-      const { version } = await agentOf(user);
-      await e2e.recordFailedEval(user, Number(version) + 1);
-      const res = await putModel(user, 'openai', 'gpt-5', { acknowledge: true });
-      expect(res.status).toBe(422);
-      expect(await res.json()).toMatchObject({ code: 'eval_failed' });
-      expect((await agentOf(user)).model_id).toBeNull();
-    });
-
     it('answers model_not_available for a model outside the connected catalogue', async () => {
       const user = await e2e.signIn();
       await connect(user, 'anthropic');
-      const unknown = await putModel(user, 'anthropic', 'claude-does-not-exist', {
-        acknowledge: true,
-      });
+      const unknown = await putModel(user, 'anthropic', 'claude-does-not-exist');
       expect(unknown.status).toBe(400);
       expect(await unknown.json()).toMatchObject({ code: 'model_not_available' });
-      const unconnected = await putModel(user, 'openai', 'gpt-5', { acknowledge: true });
+      const unconnected = await putModel(user, 'openai', 'gpt-5');
       expect(unconnected.status).toBe(400);
       expect(await unconnected.json()).toMatchObject({ code: 'model_not_available' });
       expect((await agentOf(user)).model_id).toBeNull();
@@ -172,7 +149,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
         provider: 'openai',
         model: 'gpt-5',
         expected_version: 1,
-        acknowledge: true,
       });
       expect([403, 404]).toContain(res.status);
       expect((await agentOf(owner)).model_id).toBeNull();
@@ -183,7 +159,7 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       await connect(user, 'anthropic');
       await connect(user, 'openai');
       await pin(user, 'openai', 'gpt-5');
-      const res = await putModel(user, '', '', { acknowledge: true });
+      const res = await putModel(user, '', '');
       expect(res.status).toBe(200);
       const agent = await agentOf(user);
       expect(agent.model_id).toBeNull();
@@ -384,7 +360,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
           provider: 'openrouter',
           model: SONNET,
           expectedVersion: version ?? 1,
-          acknowledge: true,
         });
         cold.provider.script('openrouter', { inputTokens: 1000, outputTokens: 500 });
         expect((await cold.runStep(user)).error).toBeUndefined();

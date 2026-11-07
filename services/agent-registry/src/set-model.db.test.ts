@@ -85,65 +85,26 @@ describe.skipIf(!hasDb)('setAgentModel unpin and concurrency (requires DATABASE_
     await pool.end();
   });
 
-  const expectRolledBack = async (id: string, extra: object, code: string): Promise<void> => {
-    const before = await specOf(id, 1);
-    const err = await errOf(setModel(id, extra));
-    expect(err).toMatchObject({ code: Code.FailedPrecondition, rawMessage: code });
-    expect(await maxVersion(id)).toBe(1);
-    expect(await activeVersion(id)).toBe(1);
-    expect(await specOf(id, 1)).toEqual(before);
-    expect((await specOf(id, 1)).model).toEqual(before.model);
-  };
+  type Deployed = SetModelResult & { deployment?: { evalStatus?: string } };
 
-  it('refuses a model repin and unpin with eval_required and rolls back', async () => {
+  it('deploys a model repin and unpin as not_required', async () => {
     const id = await mkAgent();
-    await expectRolledBack(id, { provider: 'openai', model: 'b' }, 'eval_required');
-    await expectRolledBack(id, {}, 'eval_required');
-  });
-
-  it('deploys an acknowledged model change as acknowledged_unevaluated', async () => {
-    const id = await mkAgent();
-    const res = (await setModel(id, {
-      provider: 'openai',
-      model: 'b',
-      acknowledge: true,
-    })) as SetModelResult & { deployment?: { evalStatus?: string } };
-    expect(res.changed).toBe(true);
-    expect(res.deployment?.evalStatus).toBe('acknowledged_unevaluated');
+    const repin = (await setModel(id, { provider: 'openai', model: 'b' })) as Deployed;
+    expect(repin.changed).toBe(true);
+    expect(repin.deployment?.evalStatus).toBe('not_required');
     expect(await activeVersion(id)).toBe(2);
     expect(await specOf(id, 2)).toMatchObject({ model: { provider: 'openai', id: 'b' } });
+    const unpin = (await setModel(id, { expectedVersion: 2 })) as Deployed;
+    expect(unpin.deployment?.evalStatus).toBe('not_required');
+    expect((await specOf(id, 3)).model).toBeUndefined();
   });
 
-  it('still refuses an acknowledged model change with a failed eval', async () => {
-    const id = await mkAgent();
-    await run((c) =>
-      c.query(
-        'INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed) VALUES ($1, 2, $2, false)',
-        [id, user],
-      ),
-    );
-    await expectRolledBack(
-      id,
-      { provider: 'openai', model: 'b', acknowledge: true },
-      'eval_failed',
-    );
-  });
-
-  it('refuses a model pin on an unpinned agent with eval_required', async () => {
+  it('deploys a model pin on an unpinned agent as not_required', async () => {
     const bare = { name: 'a', instructions: 'x', tools: [] };
     const id = await mkAgent(bare);
-    await expectRolledBack(id, { provider: 'openai', model: 'b' }, 'eval_required');
-  });
-
-  it('refuses a model change with a failed eval as eval_failed and rolls back', async () => {
-    const id = await mkAgent();
-    await run((c) =>
-      c.query(
-        'INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed) VALUES ($1, 2, $2, false)',
-        [id, user],
-      ),
-    );
-    await expectRolledBack(id, { provider: 'openai', model: 'b' }, 'eval_failed');
+    const res = (await setModel(id, { provider: 'openai', model: 'b' })) as Deployed;
+    expect(res.deployment?.evalStatus).toBe('not_required');
+    expect(await activeVersion(id)).toBe(2);
   });
 
   it('is a no-op for the same model and for unpinning an unpinned agent', async () => {

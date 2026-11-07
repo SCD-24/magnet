@@ -41,6 +41,11 @@ function invalid(message: string): ConnectError {
   return new ConnectError(message, Code.InvalidArgument);
 }
 
+/** No executor exists for MCP servers yet; every MCP RPC is rejected before any read or write. */
+function assertSupported(): void {
+  throw new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
+}
+
 function assertUrl(url: string): void {
   let protocol = '';
   try {
@@ -145,6 +150,7 @@ async function pinServer(
 function createRegister(pool: pg.Pool, introspect: McpIntrospector, logger: ToolRiskLogger) {
   return async (req: Req<RegisterMcpServerRequest>, ctx: HandlerContext): Promise<ServerInit> => {
     requireCaller(ctx, CALLERS);
+    assertSupported();
     requireUserId(req.userId);
     assertUrl(req.url);
     const { userId, url, authMethod, credentialHandle } = req;
@@ -205,6 +211,7 @@ async function applyRefresh(
 function createRefresh(pool: pg.Pool, introspect: McpIntrospector, logger: ToolRiskLogger) {
   return async (req: Req<RefreshMcpServerRequest>, ctx: HandlerContext): Promise<ServerInit> => {
     requireCaller(ctx, CALLERS);
+    assertSupported();
     const { userId } = req;
     requireUserId(userId);
     const server = await withUserContext(pool, userId, (c) =>
@@ -304,6 +311,7 @@ function createApprove(pool: pg.Pool, logger: ToolRiskLogger) {
     ctx: HandlerContext,
   ): Promise<ServerInit> => {
     requireCaller(ctx, CALLERS);
+    assertSupported();
     requireUserId(req.userId);
     const view = await withUserContext(pool, req.userId, (c) => applyApproval(c, req.userId, req));
     logger.info({ serverId: req.serverId }, 'mcp server change approved');

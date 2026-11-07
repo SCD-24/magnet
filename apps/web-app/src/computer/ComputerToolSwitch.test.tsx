@@ -72,12 +72,9 @@ describe('computer tool switch', () => {
     expect(putAgentTools).toHaveBeenCalledWith('a1', [WEB], 3, true);
   });
 
-  it.each([
-    ['not_found', new ApiError(404, 'not_found')],
-    ['eval_required', new ApiError(422, 'validation', 'eval_required', { code: 'eval_required' })],
-  ])('shows an alert and keeps the old state when saving fails (%s)', async (_name, failure) => {
+  it('shows an alert and keeps the old state when saving fails', async () => {
     const { putAgentTools } = toolsSetup(false);
-    putAgentTools.mockRejectedValueOnce(failure);
+    putAgentTools.mockRejectedValueOnce(new ApiError(404, 'not_found'));
     await settle();
     fireEvent.click(toggle());
     await settle();

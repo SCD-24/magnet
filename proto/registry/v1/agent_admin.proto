@@ -66,7 +66,6 @@ service AgentAdmin {
   // (first-party) tools accept only action "delete" of tool "files" at ALLOW or ASK; any other
   // change to one is FailedPrecondition. Caller is platform-api.
   rpc SetToolPermissions(SetToolPermissionsRequest) returns (ToolPermissionsResponse);
-  rpc RecordEvalResult(RecordEvalResultRequest) returns (RecordEvalResultResponse);
   rpc CreateAgentRequest(CreateAgentRequestRequest) returns (AgentRequest);
   rpc ListAgentRequests(ListAgentRequestsRequest) returns (ListAgentRequestsResponse);
   rpc ApproveAgentRequest(ApproveAgentRequestRequest) returns (Agent);
@@ -335,17 +334,6 @@ message ToolPermissionsResponse {
   string tool_id = 1;
   repeated ToolActionPermission actions = 2;
 }
-
-message RecordEvalResultRequest {
-  string user_id = 1;
-  string agent_id = 2;
-  int32 version = 3;
-  bool passed = 4;
-  string report_ref = 5;
-}
-
-// RecordEvalResultResponse is an empty acknowledgement.
-message RecordEvalResultResponse {}
 
 // CreateAgentRequestRequest is the CreateAgentRequest rpc request: an agent asks for a new agent.
 message CreateAgentRequestRequest {

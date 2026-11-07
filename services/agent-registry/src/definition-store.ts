@@ -92,7 +92,7 @@ export async function findDefinition(
  * @param agentId - agent id.
  * @param userId - acting user.
  * @param spec - the new spec.
- * @param risky - whether the change is eval-gated.
+ * @param risky - whether the change is risky.
  * @returns the new row.
  */
 export async function insertNextVersion(
@@ -125,33 +125,6 @@ export function requireActive(active: number | null, expected: number): number {
   if (active === null) throw new ConnectError('no_active_definition', Code.FailedPrecondition);
   if (active !== expected) throw new ConnectError('version_conflict', Code.Aborted);
   return active;
-}
-
-/**
- * Decide the eval status for deploying a definition; throws when the deploy is refused.
- * @param client - scoped client.
- * @param def - the definition to deploy.
- * @param acknowledge - the caller accepts deploying an unevaluated risky version.
- * @returns the deployment eval_status.
- * @throws ConnectError FailedPrecondition eval_failed or eval_required.
- */
-export async function evalStatusFor(
-  client: pg.PoolClient,
-  def: DefinitionRow,
-  acknowledge: boolean,
-): Promise<string> {
-  const res = await client.query<{ passed: boolean }>(
-    'SELECT passed FROM registry.definition_eval WHERE agent_id = $1 AND version = $2',
-    [def.agent_id, def.version],
-  );
-  const evalRow = res.rows[0];
-  if (evalRow?.passed === false) {
-    throw new ConnectError('eval_failed', Code.FailedPrecondition);
-  }
-  if (!def.risky) return 'not_required';
-  if (evalRow !== undefined) return 'passed';
-  if (!acknowledge) throw new ConnectError('eval_required', Code.FailedPrecondition);
-  return 'acknowledged_unevaluated';
 }
 
 /**

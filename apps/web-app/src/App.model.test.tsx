@@ -82,8 +82,6 @@ async function pickAndSave(value: string): Promise<HTMLElement> {
   const name = LABELS[value] as string;
   fireEvent.click(options.find((o) => o.textContent?.startsWith(name)) as HTMLElement);
   fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
-  const confirm = screen.queryByRole('button', { name: 'Confirm and save' });
-  if (confirm) fireEvent.click(confirm);
   return input;
 }
 
@@ -149,18 +147,6 @@ describe('App model picker in the agent panel', () => {
     expect(railBadge()).toHaveTextContent(stale.model_id as string);
     expect(select).toHaveValue('GPT-4o');
     expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
-  });
-
-  it('shows an inline alert and keeps the badge on a 422', async () => {
-    const api = makeApi();
-    api.setAgentModel.mockRejectedValue(reject(422, 'set-model.422-eval-required.json'));
-    renderApp(api);
-    await openPanelFromBadge();
-    const select = await pickAndSave(OPENAI);
-    expect(await screen.findByRole('alert')).toHaveTextContent(/needs a passing evaluation/);
-    expect(select).toHaveValue('Platform default (not pinned)');
-    expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
-    expect(railBadge()).toHaveTextContent('Default model');
   });
 
   it('shows an inline alert and keeps the badge on other errors', async () => {

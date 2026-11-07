@@ -6,7 +6,6 @@ import {
   ErrorBody,
   ListModelsResponse,
   SetAgentModelRequest,
-  SetModelEvalGateBody,
   StaleModelSelectionBody,
 } from '@magnet/api-contract';
 
@@ -18,7 +17,6 @@ const SCHEMAS: [RegExp, { parse: (raw: unknown) => unknown }][] = [
   [/\.request(-[a-z]+)?\.json$/, SetAgentModelRequest],
   [/^(set-model\.200|unpin\.200)/, Agent],
   [/^set-model\.409\.json$/, StaleModelSelectionBody],
-  [/^set-model\.422-/, SetModelEvalGateBody],
   [/^set-model\.502-/, AgentReadFailedBody],
   [/\.(400|403|404|503)[.-]/, ErrorBody],
 ];

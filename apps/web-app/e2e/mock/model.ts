@@ -7,7 +7,6 @@ import {
   STATUS_NOT_FOUND,
   STATUS_NO_CONTENT,
   STATUS_OK,
-  STATUS_UNPROCESSABLE,
   readBody,
   sendJson,
   type Handler,
@@ -39,14 +38,14 @@ import {
   setThreadSeeded,
 } from './thread.js';
 
-type Outcome = 'ok' | 'conflict' | 'eval';
+type Outcome = 'ok' | 'conflict';
 type Catalog = 'ok' | 'empty' | 'large';
 type Agents = 'none' | 'one' | 'two' | 'three';
 
 /** Seed values for a brand-new account (no agent yet); see bootstrap.ts. */
 const NEW_ACCOUNT: Record<string, BootstrapMode> = { new: 'auto', 'new-failing': 'failing' };
 
-const OUTCOMES: readonly string[] = ['ok', 'conflict', 'eval'];
+const OUTCOMES: readonly string[] = ['ok', 'conflict'];
 const CATALOGS: readonly string[] = ['ok', 'empty', 'large'];
 const AGENT_SETS: readonly string[] = ['none', 'one', 'two', 'three', ...Object.keys(NEW_ACCOUNT)];
 const LARGE_SIZE = 500;
@@ -176,9 +175,6 @@ function resolveSave(
 ): [number, unknown] {
   if (!body) return [STATUS_BAD_REQUEST, { code: 'bad_request' }];
   if (outcome === 'conflict') return conflict(current);
-  if (outcome === 'eval') {
-    return [STATUS_UNPROCESSABLE, loadModelSelectionFixture('set-model.422-eval-required.json')];
-  }
   if (!inCatalog(body)) {
     return [
       STATUS_BAD_REQUEST,

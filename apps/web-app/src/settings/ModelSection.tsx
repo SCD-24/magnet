@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { Agent, Api } from '../api';
 import { formatHandle } from '../chat/handle';
 import { ModelCombobox } from './ModelCombobox';
@@ -26,8 +26,6 @@ const NOT_LISTED =
   "This model isn't in the current list, so runs for this agent may fail. Choose another model or the platform default.";
 const DEFAULT_HELP = 'Choose a model for this agent, or use the platform default.';
 const DEGRADED = 'Some models could not be loaded; showing a partial list.';
-const CONFIRM_TEXT =
-  "This model hasn't been evaluated for this agent. Saving it will run this agent on it without a passing evaluation.";
 
 /** True when the saved pin is unpinned or present in the catalogue. */
 function isListed(models: ModelOptions, saved: string): boolean {
@@ -64,43 +62,6 @@ function ModelField({ editor, models }: FormProps) {
   );
 }
 
-/** Inline confirm step shown after Save for a pinned model. */
-function ConfirmGroup({ editor }: { editor: ModelEditor }) {
-  return (
-    <div
-      role="group"
-      aria-labelledby="model-confirm-text"
-      className="model-confirm settings-confirm"
-    >
-      <p id="model-confirm-text" className="settings-help">
-        {CONFIRM_TEXT}
-      </p>
-      <ConfirmActions editor={editor} />
-    </div>
-  );
-}
-
-/** Confirm (focused on mount) and Cancel buttons. */
-function ConfirmActions({ editor }: { editor: ModelEditor }) {
-  const confirmRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => confirmRef.current?.focus(), []);
-  return (
-    <>
-      <button
-        ref={confirmRef}
-        type="button"
-        className="button button-primary"
-        onClick={editor.confirm}
-      >
-        Confirm and save
-      </button>
-      <button type="button" className="button" onClick={editor.cancel}>
-        Cancel
-      </button>
-    </>
-  );
-}
-
 /** Help text and inline error referenced by the combobox's aria-describedby. */
 function FieldNotes({ editor, models }: FormProps) {
   return (
@@ -128,11 +89,10 @@ function ModelForm({ editor, models }: FormProps) {
     <form onSubmit={submit} aria-busy={editor.saving} data-dirty={!unchanged}>
       <ModelField editor={editor} models={models} />
       <FieldNotes editor={editor} models={models} />
-      {editor.confirming && <ConfirmGroup editor={editor} />}
       <button
         type="submit"
         className="button button-primary"
-        disabled={locked || unchanged || editor.saving || editor.confirming}
+        disabled={locked || unchanged || editor.saving}
       >
         Save model
       </button>
@@ -231,7 +191,7 @@ function Body({ api, agent, onUnauthorized, onAgentChanged }: ModelSectionProps)
 }
 
 /**
- * Model selection for one agent with optimistic versioning and eval-gate feedback.
+ * Model selection for one agent with optimistic versioning.
  * @param props - backend, the agent and unauthorized handler.
  * @returns the section.
  */

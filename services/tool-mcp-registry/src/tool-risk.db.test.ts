@@ -15,6 +15,10 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   const run = randomBytes(4).toString('hex');
   const ownTool = `t-own-${run}`;
   const badTool = `t-bad-${run}`;
+  const mcpTool = `t-mcp-${run}`;
+  const codeTool = `t-code-${run}`;
+  const promptTool = `t-prompt-${run}`;
+  const builtinTool = `t-builtin-${run}`;
   const classes = { fetch: 'read', send: 'spend' };
   const schema = { allowed_domains: ['example.com'] };
 
@@ -28,11 +32,12 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     riskClasses: Record<string, string> = classes,
     toolSchema: unknown = schema,
     status = 'approved',
+    kind = 'http',
   ): Promise<void> {
     await withUserContext(pool, owner, async (c) => {
       await c.query(
         'INSERT INTO tools.tool (id, owner_id, kind) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-        [id, owner, 'http'],
+        [id, owner, kind],
       );
       await c.query(
         'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
@@ -45,6 +50,10 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     await seed(ownTool, 1, 'passed');
     await seed(ownTool, 2, 'failed');
     await seed(ownTool, 3, 'passed', classes, schema, 'pending_approval');
+    await seed(mcpTool, 1, 'passed', classes, schema, 'approved', 'mcp');
+    await seed(codeTool, 1, 'passed', classes, schema, 'approved', 'code');
+    await seed(promptTool, 1, 'passed', classes, schema, 'approved', 'prompt');
+    await seed(builtinTool, 1, 'passed', classes, schema, 'approved', 'builtin');
     await seed(badTool, 1, 'passed', { fetch: 'constructor', send: '__proto__', x: 'nope' });
   });
 
@@ -78,7 +87,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       [refs[0], 'info', undefined],
       ['bad', 'error', Code.InvalidArgument],
       [refs[2], 'error', Code.NotFound],
-      [refs[3], 'error', Code.FailedPrecondition],
+      [refs[3], 'info', undefined],
       [refs[4], 'error', Code.FailedPrecondition],
       [refs[5], 'error', Code.NotFound],
       [refs[6], 'error', Code.NotFound],
@@ -180,9 +189,26 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     );
   });
 
-  it('FailedPrecondition when red-team did not pass', async () => {
-    expect(await codeOf(handler({ userId: owner, toolRef: `${ownTool}@2:fetch` }))).toBe(
-      Code.FailedPrecondition,
+  it('serves a tool version regardless of red-team status', async () => {
+    const res = await handler({ userId: owner, toolRef: `${ownTool}@2:fetch` });
+    expect(res.riskClass).toBe(RiskClass.READ);
+  });
+
+  it('FailedPrecondition tool_kind_unsupported for mcp and code tools, serves prompt and builtin', async () => {
+    for (const tool of [mcpTool, codeTool]) {
+      const err = await handler({ userId: owner, toolRef: `${tool}@1:fetch` }).then(
+        () => undefined,
+        (e: unknown) => ConnectError.from(e),
+      );
+      expect(err?.code).toBe(Code.FailedPrecondition);
+      expect(err?.rawMessage).toBe('tool_kind_unsupported');
+    }
+    const refs = [mcpTool, codeTool, promptTool, builtinTool].map((t) => `${t}@1:fetch`);
+    const res = await createGetToolRisks(pool, logger)({ userId: owner, toolRefs: refs });
+    const out = (res.results ?? []).map((r) => r.result?.case);
+    expect(out).toEqual(['error', 'error', 'info', 'info']);
+    expect((res.results?.[0]?.result?.value as { message?: string }).message).toBe(
+      'tool_kind_unsupported',
     );
   });
 });

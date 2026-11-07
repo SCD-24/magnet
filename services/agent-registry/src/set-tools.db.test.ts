@@ -87,18 +87,11 @@ describe.skipIf(!hasDb)('setAgentToolsTx (requires DATABASE_URL)', () => {
     expect(await activeVersion(id)).toBe(1);
   };
 
-  it('refuses a risky change with eval_required and rolls back', async () => {
+  it('deploys a changed set replacing only spec.tools as not_required', async () => {
     const id = await mkAgent();
-    const err = await errOf(setTools(id, [grant('t1', ['read'])]));
-    expect(err).toMatchObject({ code: Code.FailedPrecondition, rawMessage: 'eval_required' });
-    await expectUntouched(id);
-  });
-
-  it('deploys an acknowledged change replacing only spec.tools', async () => {
-    const id = await mkAgent();
-    const res = await setTools(id, [grant('t3', ['a', 'b'], 2)], { acknowledge: true });
+    const res = await setTools(id, [grant('t3', ['a', 'b'], 2)]);
     expect(res.changed).toBe(true);
-    expect(res.deployment?.evalStatus).toBe('acknowledged_unevaluated');
+    expect(res.deployment?.evalStatus).toBe('not_required');
     expect(await activeVersion(id)).toBe(2);
     expect(await specOf(id, 2)).toEqual({
       ...spec,
@@ -107,24 +100,11 @@ describe.skipIf(!hasDb)('setAgentToolsTx (requires DATABASE_URL)', () => {
     expect((await specOf(id, 1)).tools).toEqual(spec.tools);
   });
 
-  it('clears every tool with an empty list when acknowledged', async () => {
+  it('clears every tool with an empty list', async () => {
     const id = await mkAgent();
-    const res = await setTools(id, [], { acknowledge: true });
+    const res = await setTools(id, []);
     expect(res.changed).toBe(true);
     expect((await specOf(id, 2)).tools).toEqual([]);
-  });
-
-  it('still refuses an acknowledged change with a failed eval', async () => {
-    const id = await mkAgent();
-    await run(user, (c) =>
-      c.query(
-        'INSERT INTO registry.definition_eval (agent_id, version, owner_id, passed) VALUES ($1, 2, $2, false)',
-        [id, user],
-      ),
-    );
-    const err = await errOf(setTools(id, [grant('t3', ['a'])], { acknowledge: true }));
-    expect(err).toMatchObject({ code: Code.FailedPrecondition, rawMessage: 'eval_failed' });
-    await expectUntouched(id);
   });
 
   it('is a no-op for the same set in any order', async () => {

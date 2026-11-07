@@ -22,7 +22,6 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 const USER_A = ulid();
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
-const HTTP_UNPROCESSABLE = 422;
 const HTTP_UNAVAILABLE = 503;
 const HANDLE_SUFFIX_LEN = 10;
 
@@ -105,22 +104,18 @@ describe.skipIf(!hasDb)('model save via dev plaintext AgentAdmin (requires DATAB
     expect(c.agentAdmin).toBeUndefined();
   });
 
-  it('reaches the registry: unacknowledged change is 422, acknowledged is 200, never 503', async () => {
+  it('reaches the registry: a model change saves with 200, never 503', async () => {
     const handle = `t${ulid().slice(-HANDLE_SUFFIX_LEN).toLowerCase()}`;
     const made = await call('POST', '/v1/agents', { handle, role: 'dev' });
     expect(made.status).toBe(HTTP_CREATED);
     const agent = (await made.json()) as AgentJson;
-    const model = { provider: 'anthropic', model: 'claude-x', expected_version: agent.version };
-
-    const gated = await call('PUT', `/v1/agents/${agent.id}/model`, model);
-    expect(gated.status).not.toBe(HTTP_UNAVAILABLE);
-    expect(gated.status).toBe(HTTP_UNPROCESSABLE);
-    expect(((await gated.json()) as { code: string }).code).toBe('eval_required');
 
     const saved = await call('PUT', `/v1/agents/${agent.id}/model`, {
-      ...model,
-      acknowledge: true,
+      provider: 'anthropic',
+      model: 'claude-x',
+      expected_version: agent.version,
     });
+    expect(saved.status).not.toBe(HTTP_UNAVAILABLE);
     expect(saved.status).toBe(HTTP_OK);
     expect(((await saved.json()) as AgentJson).model_provider).toBe('anthropic');
   });

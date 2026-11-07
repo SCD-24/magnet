@@ -43,8 +43,7 @@ interface Toggle {
  * Runs one save of the allowlist; reports success to `onSaved` and failure in `message`. The
  * latest tools and version are read right before the save, so a definition saved elsewhere
  * since the panel loaded does not make it stale. The click is the user's explicit action, so
- * it is sent with acknowledge (the registry otherwise refuses any tool-set change with
- * eval_required). A 409 reloads through `onSaved`.
+ * it is sent with acknowledge. A 409 reloads through `onSaved`.
  */
 function useSave(props: FirstPartyToolSwitchProps, onSaved: () => void) {
   const [saving, setSaving] = useState(false);

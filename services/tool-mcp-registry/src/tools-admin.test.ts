@@ -1,18 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { spiffeId } from '@magnet/service-kit';
 import pg from 'pg';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newUlid } from './admin-common.js';
-import {
-  classes,
-  codeOf,
-  ctx,
-  ctxOf,
-  enc,
-  logger,
-  registerReq,
-  schemaJson,
-} from './test-support.js';
+import { classes, codeOf, ctx, enc, logger, registerReq, schemaJson } from './test-support.js';
 import { createToolsAdmin } from './tools-admin.js';
 import { createGetToolRisk, createGetToolRisks } from './tool-risk.js';
 
@@ -85,6 +75,14 @@ describe('ToolAdmin validation (no DB)', () => {
     expect(await codeOf(admin.publishToolVersion(pub, ctx))).toBe(Code.FailedPrecondition);
   });
 
+  it('rejects kind code with tool_kind_unsupported before touching the DB', async () => {
+    const err = ConnectError.from(
+      await admin.registerTool(registerReq(user, { kind: 'code' }), ctx).catch((e) => e),
+    );
+    expect(err.code).toBe(Code.FailedPrecondition);
+    expect(err.rawMessage).toBe('tool_kind_unsupported');
+  });
+
   it('validates other RPC arguments', async () => {
     const invalidArg = Code.InvalidArgument;
     expect(await codeOf(admin.getTool({ userId: user, toolId: 'x', version: -1 }, ctx))).toBe(
@@ -92,8 +90,6 @@ describe('ToolAdmin validation (no DB)', () => {
     );
     const list = { userId: user, pageSize: -1, pageToken: '' };
     expect(await codeOf(admin.listTools(list, ctx))).toBe(invalidArg);
-    const red = { toolId: 'x', version: 0, userId: '', passed: true, reportRef: '' };
-    expect(await codeOf(admin.recordRedteamResult(red, ctx))).toBe(invalidArg);
     const rev = { userId: user, oauthConnectionId: 'bad' };
     expect(await codeOf(admin.revokeConnectionTools(rev, ctx))).toBe(invalidArg);
   });
@@ -117,56 +113,10 @@ describe('Q4: the system user id is refused on every request path', () => {
       admin.getTool({ userId: system, toolId: 'x', version: 1 }, ctx),
       admin.listTools({ userId: system, pageSize: 1, pageToken: '' }, ctx),
       admin.revokeConnectionTools({ userId: system, oauthConnectionId: newUlid() }, ctx),
-      admin.recordRedteamResult(
-        { toolId: 'x', version: 1, userId: system, passed: true, reportRef: '' },
-        ctx,
-      ),
       createGetToolRisk(pool, logger)({ userId: system, toolRef: 'x@1:fetch' }),
       createGetToolRisks(pool, logger)({ userId: system, toolRefs: ['x@1:fetch'] }),
     ];
     for (const call of calls) expect(await codeOf(call)).toBe(Code.InvalidArgument);
     expect(connect).not.toHaveBeenCalled();
-  });
-
-  it('still reaches the pool for a catalogue red-team result (empty user_id)', async () => {
-    const red = { toolId: 'x', version: 1, userId: '', passed: true, reportRef: '' };
-    await admin.recordRedteamResult(red, ctx);
-    expect(connect).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('RecordRedteamResult caller identity (no DB)', () => {
-  const red = { toolId: 'x', version: 1, userId: '', passed: true, reportRef: '' };
-
-  // Dev-auth off, so a request without a peer identity is refused. Restored to the file-wide '1'.
-  beforeEach(() => {
-    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '');
-  });
-  afterEach(() => {
-    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
-  });
-
-  it('refuses a peer that is not evals-analytics, without touching the DB', async () => {
-    const connect = vi.fn();
-    const query = vi.fn();
-    const admin = createToolsAdmin({ connect, query } as unknown as pg.Pool, logger);
-    const err = ConnectError.from(
-      await admin.recordRedteamResult(red, ctxOf(spiffeId('platform-api'))).catch((e) => e),
-    );
-    expect(err.code).toBe(Code.PermissionDenied);
-    expect(err.rawMessage).toBe('caller_not_allowed');
-    expect(connect).not.toHaveBeenCalled();
-    expect(query).not.toHaveBeenCalled();
-  });
-
-  it('refuses a request with no peer identity, without touching the DB', async () => {
-    const connect = vi.fn();
-    const query = vi.fn();
-    const admin = createToolsAdmin({ connect, query } as unknown as pg.Pool, logger);
-    const err = ConnectError.from(await admin.recordRedteamResult(red, ctx).catch((e) => e));
-    expect(err.code).toBe(Code.PermissionDenied);
-    expect(err.rawMessage).toBe('caller_not_allowed');
-    expect(connect).not.toHaveBeenCalled();
-    expect(query).not.toHaveBeenCalled();
   });
 });
