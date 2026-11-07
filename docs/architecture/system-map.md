@@ -76,6 +76,7 @@ graph TD
     memory-engine -->|SQL| memory-store
     model-gateway -->|HTTPS (authenticated)| llm-providers
     model-gateway -->|Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)| secrets-vault
+    oauth-broker -->|HTTPS (Vault KV v2, write/delete)| secrets-vault
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
     platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)| agent-registry
     platform-api -->|HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)| artifact-store
@@ -84,6 +85,7 @@ graph TD
     platform-api -->|JWKS token validation| identity-provider
     platform-api -->|gRPC (list / correct / delete memory)| memory-engine
     platform-api -->|gRPC (ListModels per user; ProviderConnections, platform-api peer only)| model-gateway
+    platform-api -->|gRPC mTLS (PutApiKey, DeleteCredential)| oauth-broker
     platform-api -->|SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id)| operational-store
     platform-api -->|gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)| policy-engine
     platform-api -->|gRPC (tool & MCP registration)| tool-mcp-registry
@@ -186,6 +188,7 @@ graph TD
 - [memory-engine → memory-store](interactions/memory-engine--memory-store.md) via `SQL`
 - [model-gateway → llm-providers](interactions/model-gateway--llm-providers.md) via `HTTPS (authenticated)`
 - [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)`
+- [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `HTTPS (Vault KV v2, write/delete)`
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
 - [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)`
 - [platform-api → artifact-store](interactions/platform-api--artifact-store.md) via `HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)`
@@ -194,6 +197,7 @@ graph TD
 - [platform-api → identity-provider](interactions/platform-api--identity-provider.md) via `JWKS token validation`
 - [platform-api → memory-engine](interactions/platform-api--memory-engine.md) via `gRPC (list / correct / delete memory)`
 - [platform-api → model-gateway](interactions/platform-api--model-gateway.md) via `gRPC (ListModels per user; ProviderConnections, platform-api peer only)`
+- [platform-api → oauth-broker](interactions/platform-api--oauth-broker.md) via `gRPC mTLS (PutApiKey, DeleteCredential)`
 - [platform-api → operational-store](interactions/platform-api--operational-store.md) via `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id)`
 - [platform-api → policy-engine](interactions/platform-api--policy-engine.md) via `gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)`
 - [platform-api → tool-mcp-registry](interactions/platform-api--tool-mcp-registry.md) via `gRPC (tool & MCP registration)`

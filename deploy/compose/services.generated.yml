@@ -64,6 +64,7 @@ services:
       MAGNET_INSECURE_DEV_AUTH: '1'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
+      OAUTH_BROKER_URL: 'https://oauth-broker:4221'
       OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
       OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
       OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
@@ -590,13 +591,25 @@ services:
       dockerfile: 'deploy/docker/rust-service.Dockerfile'
       args:
         BIN: 'oauth-broker'
-    profiles:
-      - 'apps'
+    depends_on:
+      tls-init:
+        condition: 'service_completed_successfully'
+      vault-init:
+        condition: 'service_completed_successfully'
     environment:
+      GRPC_PORT: '4221'
       LOG_LEVEL: 'info'
+      OAUTH_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
+      OAUTH_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      OAUTH_TLS_KEY: '/var/run/magnet/tls/tls.key'
       PORT: '4220'
+      VAULT_ADDR: 'http://vault:8200'
+      VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
     ports:
       - '4220:4220'
+      - '4221:4221'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/oauth-broker:/var/run/magnet/tls:ro'
   computer-runtime:
     image: 'ghcr.io/scd-24/magnet-computer-runtime:${MAGNET_IMAGE_TAG:-dev}'
     build:

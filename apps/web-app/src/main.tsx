@@ -44,6 +44,7 @@ import { agentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import { systemApi } from './system/systemApi';
 import { skillsApi } from './skills/skillsApi';
 import { toolsApi } from './tools/toolsApi';
+import { connectionsApi } from './connections/connectionsApi';
 import { openStream, type StreamFactory } from './stream';
 
 const SIGN_IN_FAILED = 'Sign-in failed. Try again.';
@@ -87,6 +88,7 @@ function services(env: Env, auth: RenewableAuth) {
     agentTemplates: agentTemplatesApi({ apiUrl, ingestionUrl, getToken }),
     skills: skillsApi({ apiUrl, ingestionUrl, getToken }),
     tools: toolsApi({ apiUrl, ingestionUrl, getToken }),
+    connections: connectionsApi({ apiUrl, ingestionUrl, getToken }),
     computer: {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),
       streamUrl: `${env.platformWsUrl}/v1/computer/stream`,

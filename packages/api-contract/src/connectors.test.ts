@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ConnectFailureBody,
+  ConnectionItem,
+  ConnectionList,
   ConnectorListItem,
+  CreateConnectionRequest,
+  CreateConnectionResponse,
+  DisconnectFailureBody,
   PreviewConnectorRequest,
   PreviewConnectorResponse,
   RegisterConnectorRequest,
@@ -8,6 +14,7 @@ import {
 } from './connectors.js';
 
 const HASH = 'a1b2c3d4e5f60718';
+const CONN_ID = '01HZY3K6V8Q2N4R5S7T9W0X1YZ';
 const SCHEMA = { type: 'object', properties: {} };
 const tool = {
   name: 'lookup',
@@ -44,8 +51,24 @@ describe('PreviewConnectorRequest', () => {
     expect(PreviewConnectorRequest.safeParse({ url: 'connector.example.com' }).success).toBe(false);
   });
 
-  it('rejects a credential handle that is not empty or user-prefixed', () => {
-    for (const credential_handle of ['cred:crm', 'user.', 'user. crm', 'user.a b', 'USER.crm']) {
+  it('accepts a conn.<ULID> handle', () => {
+    const credential_handle = 'conn.01HZY3K6V8Q2N4R5S7T9W0X1YZ';
+    expect(
+      PreviewConnectorRequest.safeParse({ url: register.url, credential_handle }).success,
+    ).toBe(true);
+  });
+
+  it('rejects a credential handle that is not empty, user-prefixed or conn.<ULID>', () => {
+    for (const credential_handle of [
+      'cred:crm',
+      'user.',
+      'user. crm',
+      'user.a b',
+      'USER.crm',
+      'conn.',
+      'conn.not-a-ulid',
+      'conn.01HZY3K6V8Q2N4R5S7T9W0X1YZ0',
+    ]) {
       expect(
         PreviewConnectorRequest.safeParse({ url: register.url, credential_handle }).success,
       ).toBe(false);
@@ -55,12 +78,41 @@ describe('PreviewConnectorRequest', () => {
   it('rejects unknown fields', () => {
     expect(PreviewConnectorRequest.safeParse({ url: register.url, extra: 1 }).success).toBe(false);
   });
+
+  it('accepts a write-only api_key with optional name, header and scheme', () => {
+    const body = { url: register.url, api_key: 'fake-key-123' };
+    expect(PreviewConnectorRequest.parse(body)).toEqual(body);
+    const full = { ...body, name: 'CRM', header: 'X-Api-Key', scheme: '', credential_handle: '' };
+    expect(PreviewConnectorRequest.parse(full)).toEqual(full);
+  });
+
+  it('rejects a bad key, key fields without a key, and a key with a credential handle', () => {
+    for (const bad of [
+      { api_key: 'fake key' },
+      { api_key: '' },
+      { api_key: 'fake-key-123', header: 'X Api' },
+      { api_key: 'fake-key-123', scheme: 'Bearer ' },
+      { api_key: 'fake-key-123', name: '  ' },
+      { name: 'CRM' },
+      { header: 'X-Api-Key' },
+      { scheme: 'Bearer' },
+      { api_key: 'fake-key-123', credential_handle: 'user.crm' },
+    ]) {
+      expect(PreviewConnectorRequest.safeParse({ url: register.url, ...bad }).success).toBe(false);
+    }
+  });
 });
 
 describe('PreviewConnectorResponse', () => {
   it('parses a preview with its tools and schema hash', () => {
     const body = { tools: [tool], schema_hash: HASH };
     expect(PreviewConnectorResponse.parse(body)).toEqual(body);
+  });
+
+  it('parses an optional connection id, which must be a ULID', () => {
+    const body = { tools: [tool], schema_hash: HASH, connection_id: CONN_ID };
+    expect(PreviewConnectorResponse.parse(body)).toEqual(body);
+    expect(PreviewConnectorResponse.safeParse({ ...body, connection_id: 'x' }).success).toBe(false);
   });
 
   it('rejects lint findings that are objects instead of strings', () => {
@@ -123,6 +175,20 @@ describe('RegisterConnectorRequest', () => {
     expect(RegisterConnectorRequest.safeParse({ ...register, risk_classes }).success).toBe(false);
   });
 
+  it('accepts a connection id with an empty or matching credential handle only', () => {
+    const bound = { ...register, credential_handle: '', connection_id: CONN_ID };
+    expect(RegisterConnectorRequest.parse(bound)).toEqual(bound);
+    const same = { ...bound, credential_handle: `conn.${CONN_ID}` };
+    expect(RegisterConnectorRequest.safeParse(same).success).toBe(true);
+    for (const bad of [
+      { credential_handle: 'user.crm' },
+      { credential_handle: 'conn.01HZY3K6V8Q2N4R5S7T9W0X1YA' },
+      { connection_id: 'not-a-ulid' },
+    ]) {
+      expect(RegisterConnectorRequest.safeParse({ ...bound, ...bad }).success).toBe(false);
+    }
+  });
+
   it('rejects a missing credential handle and unknown fields', () => {
     const withoutHandle: Record<string, unknown> = { ...register };
     delete withoutHandle.credential_handle;
@@ -164,5 +230,85 @@ describe('RegisterConnectorResponse and ConnectorListItem', () => {
       false,
     );
     expect(ConnectorListItem.safeParse({ ...item, prefix: '9crm' }).success).toBe(false);
+  });
+});
+
+describe('CreateConnectionRequest', () => {
+  const connect = {
+    ...{ name: 'CRM', url: register.url, prefix: register.prefix, api_key: 'fake-key-123' },
+    ...{ expected_schema_hash: HASH, risk_classes: register.risk_classes },
+  };
+
+  it('accepts a connect body and defaults the header and scheme', () => {
+    expect(CreateConnectionRequest.parse(connect)).toEqual({
+      ...connect,
+      header: 'Authorization',
+      scheme: 'Bearer',
+    });
+    const bare = { ...connect, header: 'X-Api-Key', scheme: '' };
+    expect(CreateConnectionRequest.parse(bare)).toEqual(bare);
+  });
+
+  it('rejects a key that could break its header, and bad header, scheme, name or url', () => {
+    for (const bad of [
+      { api_key: '' },
+      { api_key: 'fake key' },
+      { api_key: 'fake\r\nX-Evil: 1' },
+      { api_key: 'k'.repeat(4097) },
+      { header: 'X Api' },
+      { scheme: 'Bearer ' },
+      { name: '  ' },
+      { url: 'http://connector.example.com' },
+      { credential_handle: 'user.crm' },
+    ]) {
+      expect(CreateConnectionRequest.safeParse({ ...connect, ...bad }).success).toBe(false);
+    }
+  });
+});
+
+describe('connection responses never carry the key', () => {
+  const item = {
+    id: 'C1',
+    name: 'CRM',
+    auth_kind: 'api_key',
+    host: 'connector.example.com',
+    status: 'active',
+    mcp_server_id: 'S1',
+    created_at: '2026-11-07T10:00:00.000Z',
+  };
+  const server = { id: 'S1', tools: [{ id: 'T1', name: 'crm_lookup', version: 1 }] };
+
+  it('parse a connection, a list and a connect response', () => {
+    expect(ConnectionItem.parse(item)).toEqual(item);
+    expect(ConnectionList.parse([{ ...item, mcp_server_id: null }])).toHaveLength(1);
+    expect(CreateConnectionResponse.parse({ connection: item, server })).toEqual({
+      connection: item,
+      server,
+    });
+  });
+
+  it('reject a key or vault reference anywhere in a response', () => {
+    expect(ConnectionItem.safeParse({ ...item, api_key: 'fake' }).success).toBe(false);
+    expect(ConnectionItem.safeParse({ ...item, vault_ref: 'v' }).success).toBe(false);
+    for (const body of [
+      { connection: item, server, api_key: 'fake' },
+      { connection: item, server: { ...server, api_key: 'fake' } },
+    ]) {
+      expect(CreateConnectionResponse.safeParse(body).success).toBe(false);
+    }
+  });
+
+  it('parse failure bodies naming the failed step', () => {
+    const connect = {
+      ...{ code: 'connect_failed', message: 'm', failed_step: 'register_server' },
+      cleanup_failed: ['delete_credential'],
+    };
+    expect(ConnectFailureBody.parse(connect)).toEqual(connect);
+    expect(ConnectFailureBody.safeParse({ ...connect, failed_step: 'other' }).success).toBe(false);
+    const disconnect = {
+      ...{ code: 'disconnect_incomplete', message: 'm', failed_step: 'disconnect_server' },
+      completed_steps: ['delete_credential'],
+    };
+    expect(DisconnectFailureBody.parse(disconnect)).toEqual(disconnect);
   });
 });

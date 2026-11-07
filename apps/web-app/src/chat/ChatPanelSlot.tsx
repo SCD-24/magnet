@@ -1,3 +1,4 @@
+import { AgentConnectionsSection } from '../agents/AgentConnectionsSection';
 import { AgentSkillsSection } from '../agents/AgentSkillsSection';
 import { AgentUsageSection } from '../agents/AgentUsageSection';
 import { DelegatesSection } from '../agents/DelegatesSection';
@@ -12,11 +13,18 @@ import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection } from '../settings/ModelSection';
 import { NotificationsSection } from '../settings/NotificationsSection';
 import type { Agent } from '../api';
+import type { ConnectionsApi } from '../connections/connectionsApi';
 import { AgentPanel } from './AgentPanel';
 import type { AgentLifecycle } from './agentLifecycle';
 import type { ChatViewProps } from './ChatView';
 import type { useAgentPanel } from './useAgentPanel';
 import type { useSelection } from './useSelection';
+
+/** The connections client of the agent panel. */
+export interface PanelConnections {
+  /** Without it the Connections section is not shown. */
+  connections?: ConnectionsApi;
+}
 
 /** Props of ChatPanel. */
 export interface ChatPanelProps extends ChatViewProps {
@@ -94,6 +102,20 @@ function AgentSkills({ agent, api, onUnauthorized }: ChatPanelProps) {
   );
 }
 
+/** Connections of the agent, when the session has a connections client. */
+function AgentConnections({ agent, api, connections, onUnauthorized }: ChatPanelProps) {
+  if (!connections) return null;
+  return (
+    <AgentConnectionsSection
+      key={agent.id}
+      api={connections}
+      tools={api}
+      agent={agent}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
 /** Make default agent (or the default note), when the session can change agents. */
 function AgentDefault({ agent, lifecycle }: ChatPanelProps) {
   if (!lifecycle) return null;
@@ -158,7 +180,7 @@ function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Skills and Danger zone. */
+/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Skills, Connections and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
   return (
@@ -177,6 +199,7 @@ function OverviewTab(props: ChatPanelProps) {
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
       <AgentSkills {...props} />
+      <AgentConnections {...props} />
       <AgentDefault {...props} />
       <AgentDangerZone {...props} />
     </>

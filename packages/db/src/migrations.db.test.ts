@@ -317,7 +317,7 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       ['tools.tool', ['SELECT', 'INSERT', 'UPDATE'], ['DELETE']],
       ['tools.tool_version', ['SELECT', 'INSERT', 'UPDATE'], ['DELETE']],
       ['tools.mcp_server', ['SELECT', 'INSERT', 'UPDATE'], ['DELETE']],
-      ['tools.oauth_connection', ['SELECT'], ['INSERT', 'UPDATE', 'DELETE']],
+      ['tools.oauth_connection', ['SELECT', 'INSERT', 'UPDATE'], ['DELETE']],
     ];
     await inTx(async (c) => {
       const check = async (table: string, privilege: string): Promise<boolean | undefined> => {

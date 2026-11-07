@@ -3366,6 +3366,16 @@
     {
       "from": "computer-runtime",
       "to": "artifact-store"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC mTLS (PutApiKey, DeleteCredential)",
+      "to": "oauth-broker"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "HTTPS (Vault KV v2, write/delete)",
+      "to": "secrets-vault"
     }
   ],
   "definitions": [

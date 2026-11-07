@@ -342,9 +342,10 @@ schemas:
     owner: tools_owner
     writers:
       tool_registry_service:
-        reason: 'Least-privilege role for tool-mcp-registry: it writes the tool catalogue and pins MCP servers; no DELETE (0053).'
+        reason: 'Least-privilege role for tool-mcp-registry: it writes the tool catalogue and pins MCP servers; it also creates and updates OAuth connections; no DELETE (0053, 0116).'
         tables:
           mcp_server: [INSERT, UPDATE]
+          oauth_connection: [INSERT, UPDATE]
           tool: [INSERT, UPDATE]
           tool_version: [INSERT, UPDATE]
   usage:

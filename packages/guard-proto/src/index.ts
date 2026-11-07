@@ -14,6 +14,7 @@ export * from './gen/registry/v1/tool_catalog_pb.js';
 export * from './gen/registry/v1/channel_links_pb.js';
 export * from './gen/computer/v1/computer_pb.js';
 export * from './gen/runtime/v1/room_pb.js';
+export * from './gen/oauth/v1/broker_pb.js';
 export * from './gen/spire/api/types/entry_pb.js';
 export * from './gen/spire/api/types/federateswith_pb.js';
 export * from './gen/spire/api/types/selector_pb.js';

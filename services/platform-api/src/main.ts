@@ -233,8 +233,7 @@ export function optionalDeps(
   const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert, key, ca } : undefined;
   const { REGISTRY_MTLS_URL: registryMtls, MODEL_GATEWAY_URL: modelGatewayUrl } = config;
-  const memoryEngineUrl = config.MEMORY_ENGINE_URL;
-  const toolRegistryUrl = config.TOOL_REGISTRY_URL;
+  const { MEMORY_ENGINE_URL: memoryEngineUrl, TOOL_REGISTRY_URL: toolRegistryUrl } = config;
   const discoveryUrl = config.OIDC_DISCOVERY_URL;
   const sharedFiles = sharedFilesSettings(config);
   return {
@@ -248,6 +247,7 @@ export function optionalDeps(
     ...(config.WEB_SEARCH_PROVIDER ? { webSearchProvider: config.WEB_SEARCH_PROVIDER } : {}),
     ...(memoryEngineUrl ? { memoryEngineUrl } : {}),
     ...(toolRegistryUrl ? { toolRegistryUrl } : {}),
+    ...(config.OAUTH_BROKER_URL ? { oauthBrokerUrl: config.OAUTH_BROKER_URL } : {}),
     ...(discoveryUrl ? { discoveryUrl } : {}),
     ...(sharedFiles ? { sharedFiles } : {}),
   };

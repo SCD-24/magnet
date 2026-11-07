@@ -30,6 +30,15 @@ pub mod vmdaemon {
     }
 }
 
+/// OAuth Broker connection-credential API.
+#[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
+pub mod oauth {
+    /// Version 1 of the OAuth broker API.
+    pub mod v1 {
+        tonic::include_proto!("oauth.v1");
+    }
+}
+
 /// Client-only bindings of the platform API.
 #[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
 pub mod platform {

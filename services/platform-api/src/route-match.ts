@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { dispatchAgentConnections, isAgentConnectionsRoute } from './agent-connections.js';
+import type { AgentConnectionsDeps } from './agent-connections.js';
 import { isAgentBudgetRoute } from './agent-budget.js';
 import { isAgentDelegatesRoute } from './agent-delegates.js';
 import { isAgentMemoryRoute } from './agent-memory.js';
@@ -38,6 +40,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isAgentMemoryRoute(method, path) ||
     isAgentToolPermissionsRoute(method, path) ||
     isAgentToolsRoute(method, path) ||
+    isAgentConnectionsRoute(method, path) ||
     isAgentDelegatesRoute(method, path) ||
     isGateRoute(method, path) ||
     isChannelRoute(method, path) ||
@@ -53,7 +56,8 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 }
 
 /**
- * Whether a request is a `/v1/me` settings route, a skill route, a secret route or a connector route.
+ * Whether a request is a `/v1/me` settings route, a skill route, a secret route, a connector route
+ * or a connection route (`/v1/connections`).
  * @param method - request method.
  * @param path - request path.
  */
@@ -75,7 +79,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
  * @returns the handler promise, or null when none matches.
  */
 export function dispatchUserSettings(
-  deps: SkillsDeps & SecretsDeps & GateSettingsDeps & ConnectorsDeps,
+  deps: SkillsDeps & SecretsDeps & GateSettingsDeps & ConnectorsDeps & AgentConnectionsDeps,
   userId: string,
   req: IncomingMessage,
   path: string,
@@ -85,6 +89,7 @@ export function dispatchUserSettings(
     dispatchSkillSettings(deps, userId, req, path, res) ??
     dispatchSecrets(deps, userId, req, path, res) ??
     dispatchConnectors(deps, userId, req, path, res) ??
+    dispatchAgentConnections(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
 }

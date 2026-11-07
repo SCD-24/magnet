@@ -1,19 +1,29 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Code, ConnectError } from '@connectrpc/connect';
+import { ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { PreviewConnectorRequest, RegisterConnectorRequest } from '@magnet/api-contract';
-import type {
-  ConnectorListItem,
-  ConnectorToolRef,
-  PreviewConnectorResponse,
-  RegisterConnectorResponse,
-} from '@magnet/api-contract';
+import type { ConnectorListItem, RegisterConnectorResponse } from '@magnet/api-contract';
 import { listUserSecrets, withUserContext } from '@magnet/db';
-import type { ToolAdmin } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import type { ConnectionCredentials, ToolAdmin } from '@magnet/guard-proto';
+import { sendError, sendJson } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
-import type { z } from 'zod';
-import { sendUpstreamError } from './upstream-errors.js';
+import { previewWithKey } from './connection-preview.js';
+import { dispatchConnections } from './connections.js';
+import type { Creds } from './connections.js';
+import {
+  CONNECTION_PATH,
+  CONN_HANDLE_PREFIX,
+  HTTP_CREATED,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+  HTTP_UNPROCESSABLE,
+  failRegistry,
+  parseBody,
+  toPreview,
+  toRef,
+} from './connector-shared.js';
+import type { Ctx } from './connector-shared.js';
 
 /** Path of the connector list (GET). */
 export const CONNECTORS_PATH = '/v1/connectors';
@@ -21,63 +31,21 @@ export const CONNECTORS_PATH = '/v1/connectors';
 export const CUSTOM_CONNECTOR_PATH = '/v1/connectors/custom';
 /** Path of previewing a custom connector (POST). */
 export const CUSTOM_PREVIEW_PATH = '/v1/connectors/custom/preview';
+/** Path of the caller's connections (GET list, POST connect with a pasted key). */
+export const CONNECTIONS_PATH = '/v1/connections';
 
 /** Dependencies of the connector routes. */
 export interface ConnectorsDeps {
   pool: pg.Pool;
   /** Tool registry client; absent when TOOL_REGISTRY_URL is unset (routes answer 503). */
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
+  /** oauth-broker client; absent when OAUTH_BROKER_URL is unset (connect/disconnect answer 503). */
+  connectionCredentials?: Client<typeof ConnectionCredentials> | undefined;
+  /** Receives cleanup failures (ids and step names only, never a key). */
+  logger?: Logger | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_UNAVAILABLE = 503;
-const MAX_BODY_BYTES = 65_536;
 const USER_HANDLE_PREFIX = 'user.';
-
-/** One request to a connector route. */
-interface Ctx {
-  userId: string;
-  req: IncomingMessage;
-  res: ServerResponse;
-  tools: Client<typeof ToolAdmin>;
-  pool: pg.Pool;
-}
-
-/** Fixed answer per registry message; the server's own text is never sent. */
-const BY_MESSAGE: Record<string, [number, string, string]> = {
-  schema_changed_since_review: [
-    HTTP_CONFLICT,
-    'schema_changed_since_review',
-    'the server tools changed since the preview; review them again',
-  ],
-  mcp_server_private: [
-    HTTP_UNPROCESSABLE,
-    'mcp_server_private',
-    'the server address is not reachable from here',
-  ],
-  mcp_refresh_unsupported: [
-    HTTP_UNPROCESSABLE,
-    'mcp_refresh_unsupported',
-    'the server does not support refreshing',
-  ],
-  prefix_in_use: [HTTP_CONFLICT, 'prefix_in_use', 'the prefix is already in use'],
-};
-
-/** Fixed answer per registry code, for messages {@link BY_MESSAGE} does not know. */
-const BY_CODE: Partial<Record<Code, [number, string, string]>> = {
-  [Code.InvalidArgument]: [
-    HTTP_BAD_REQUEST,
-    'invalid_argument',
-    'the registry refused the request',
-  ],
-  [Code.FailedPrecondition]: [HTTP_UNPROCESSABLE, 'precondition_failed', 'precondition failed'],
-  [Code.AlreadyExists]: [HTTP_CONFLICT, 'already_exists', 'the connector already exists'],
-};
 
 /**
  * Whether a request is one of the connector routes.
@@ -86,47 +54,46 @@ const BY_CODE: Partial<Record<Code, [number, string, string]>> = {
  */
 export function isConnectorsRoute(method: string | undefined, path: string): boolean {
   if (path === CONNECTORS_PATH) return method === 'GET';
+  if (path === CONNECTIONS_PATH) return method === 'GET' || method === 'POST';
+  if (CONNECTION_PATH.test(path)) return method === 'DELETE';
   return (path === CUSTOM_CONNECTOR_PATH || path === CUSTOM_PREVIEW_PATH) && method === 'POST';
 }
 
-/** Answer a failed registry call with its fixed message; unmapped failures are 502 or 503. */
-function failRegistry(res: ServerResponse, err: unknown): void {
-  const mapped =
-    err instanceof ConnectError ? (BY_MESSAGE[err.rawMessage] ?? BY_CODE[err.code]) : undefined;
-  if (mapped === undefined) return sendUpstreamError(res, err, 'registry_unavailable');
-  sendError(res, ...mapped);
-}
-
-/** The validated body, or undefined after answering 400 (naming the bad fields) / 413. */
-async function parseBody<T>(c: Ctx, schema: z.ZodType<T>): Promise<T | undefined> {
-  let raw: unknown;
-  try {
-    raw = await readJsonBody(c.req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) {
-      sendError(c.res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-      return undefined;
-    }
-  }
-  const parsed = schema.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  const fields = parsed.error.issues.flatMap((i) =>
-    i.code === 'unrecognized_keys' ? i.keys : i.path.map(String),
+/**
+ * Whether `id` is one of the caller's own active connections, created for `host` (and, when
+ * `unbound`, not yet bound to a server).
+ */
+async function connectionUsable(
+  c: Ctx,
+  id: string,
+  host: string,
+  unbound: boolean,
+): Promise<boolean> {
+  const r = await c.tools.listConnections({ userId: c.userId });
+  return r.connections.some(
+    (x) =>
+      x.id === id && x.status === 'active' && x.host === host && (!unbound || x.mcpServerId === ''),
   );
-  const detail = fields.length > 0 ? [...new Set(fields)].join(', ') : 'body';
-  sendError(c.res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-  return undefined;
 }
 
 /**
- * Whether a credential handle may be used with a URL: empty, or `user.<name>` of one of the
- * caller's own secrets that is set and bound to the URL's host.
+ * Whether a credential handle may be used with a URL: empty, `user.<name>` of one of the
+ * caller's own secrets that is set and bound to the URL's host, or `conn.<id>` of one of the
+ * caller's own active connections created for that host.
  */
-async function handleUsable(c: Ctx, url: string, handle: string): Promise<boolean> {
+async function handleUsable(
+  c: Ctx,
+  url: string,
+  handle: string,
+  unbound: boolean,
+): Promise<boolean> {
   if (handle === '') return true;
+  const host = new URL(url).hostname.toLowerCase();
+  if (handle.startsWith(CONN_HANDLE_PREFIX)) {
+    return connectionUsable(c, handle.slice(CONN_HANDLE_PREFIX.length), host, unbound);
+  }
   if (!handle.startsWith(USER_HANDLE_PREFIX)) return false;
   const name = handle.slice(USER_HANDLE_PREFIX.length);
-  const host = new URL(url).hostname.toLowerCase();
   const rows = await withUserContext(c.pool, c.userId, async (client) => {
     await client.query('SET LOCAL ROLE platform_api_secrets');
     return listUserSecrets(client, c.userId);
@@ -135,66 +102,52 @@ async function handleUsable(c: Ctx, url: string, handle: string): Promise<boolea
 }
 
 /** Whether the handle is usable; answers 422 with one fixed message otherwise. */
-async function credentialAllowed(c: Ctx, url: string, handle: string): Promise<boolean> {
-  if (await handleUsable(c, url, handle)) return true;
+async function credentialAllowed(
+  c: Ctx,
+  url: string,
+  handle: string,
+  unbound = false,
+): Promise<boolean> {
+  try {
+    if (await handleUsable(c, url, handle, unbound)) return true;
+  } catch (err) {
+    if (!(err instanceof ConnectError)) throw err;
+    failRegistry(c.res, err);
+    return false;
+  }
   sendError(c.res, HTTP_UNPROCESSABLE, 'credential_not_usable', 'credential handle is not usable');
   return false;
 }
 
-/** A JSON object from registry text; empty or malformed text gives an empty object. */
-function jsonObject(text: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(text);
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-const toRef = (t: { toolId: string; name: string; version: number }): ConnectorToolRef => ({
-  id: t.toolId,
-  name: t.name,
-  version: t.version,
-});
-
-async function preview(c: Ctx): Promise<void> {
+/** Preview a server; with `api_key` a connection holding the key is created first. */
+async function preview(c: Ctx, creds: Creds | undefined): Promise<void> {
   const body = await parseBody(c, PreviewConnectorRequest);
   if (body === undefined) return;
+  if (body.api_key !== undefined) return previewWithKey(c, creds, body, body.api_key);
   const credentialHandle = body.credential_handle ?? '';
   if (!(await credentialAllowed(c, body.url, credentialHandle))) return;
   try {
     const r = await c.tools.previewMcpServer({ url: body.url, credentialHandle, userId: c.userId });
-    const out: PreviewConnectorResponse = {
-      schema_hash: r.schemaHash,
-      tools: r.tools.map((t) => ({
-        name: t.name,
-        description: t.description,
-        input_schema: jsonObject(t.inputSchemaJson),
-        lint_findings: t.lintFindings,
-        annotations: jsonObject(t.annotationsJson),
-        proposed_class:
-          t.proposedClass as PreviewConnectorResponse['tools'][number]['proposed_class'],
-      })),
-    };
-    sendJson(c.res, HTTP_OK, out);
+    sendJson(c.res, HTTP_OK, toPreview(r));
   } catch (err) {
     failRegistry(c.res, err);
   }
 }
 
+/**
+ * Register a server. With `connection_id` it binds that existing, unbound connection
+ * (`conn.<id>`); a failure leaves the connection in place so the caller can retry or cancel.
+ */
 async function register(c: Ctx): Promise<void> {
   const body = await parseBody(c, RegisterConnectorRequest);
   if (body === undefined) return;
-  if (!(await credentialAllowed(c, body.url, body.credential_handle))) return;
+  const bound = body.connection_id;
+  const handle = bound === undefined ? body.credential_handle : `${CONN_HANDLE_PREFIX}${bound}`;
+  if (!(await credentialAllowed(c, body.url, handle, bound !== undefined))) return;
   try {
     const r = await c.tools.registerMcpServer({
       ...{ userId: c.userId, url: body.url, authMethod: '', prefix: body.prefix },
-      ...{
-        credentialHandle: body.credential_handle,
-        expectedSchemaHash: body.expected_schema_hash,
-      },
+      ...{ credentialHandle: handle, expectedSchemaHash: body.expected_schema_hash },
       riskClasses: body.risk_classes,
     });
     const out: RegisterConnectorResponse = { id: r.id, tools: r.tools.map(toRef) };
@@ -220,10 +173,13 @@ async function list(c: Ctx): Promise<void> {
 
 /**
  * Handle the connector routes: `POST /v1/connectors/custom/preview` (introspect a remote MCP
- * server and hash its tools), `POST /v1/connectors/custom` (register it against the reviewed
- * schema hash) and `GET /v1/connectors` (the caller's servers). A credential handle must be empty
- * or `user.<name>` of the caller's own set secret bound to the URL's host, else 422 before any
- * registry call.
+ * server and hash its tools; with `api_key` it first creates a connection holding the key),
+ * `POST /v1/connectors/custom` (register it against the reviewed schema hash, optionally bound
+ * to such a connection by `connection_id`), `GET /v1/connectors` (the caller's servers), and the connection routes
+ * `POST /v1/connections` (connect with a pasted key), `GET /v1/connections` and
+ * `DELETE /v1/connections/:id`. A credential handle must be empty, `user.<name>` of the caller's
+ * own set secret bound to the URL's host, or `conn.<id>` of the caller's own active connection
+ * for that host, else 422 before any registry call.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.
@@ -243,7 +199,9 @@ export function dispatchConnectors(
     sendError(res, HTTP_UNAVAILABLE, 'tool_admin_unavailable', 'tool admin unavailable');
     return Promise.resolve();
   }
-  const c = { userId, req, res, tools: deps.toolAdmin, pool: deps.pool };
+  const c = { userId, req, res, tools: deps.toolAdmin, pool: deps.pool, logger: deps.logger };
   if (path === CONNECTORS_PATH) return list(c);
-  return path === CUSTOM_PREVIEW_PATH ? preview(c) : register(c);
+  if (path === CUSTOM_PREVIEW_PATH) return preview(c, deps.connectionCredentials);
+  if (path === CUSTOM_CONNECTOR_PATH) return register(c);
+  return dispatchConnections(c, deps.connectionCredentials, path);
 }

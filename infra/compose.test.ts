@@ -57,7 +57,7 @@ describe('docker-compose.yml', () => {
 
   it('includes the generated services; only opt-in ones sit behind the apps profile', () => {
     expect(composeText).toContain('deploy/compose/services.generated.yml');
-    const optIn = ['channel-gateway', 'oauth-broker'];
+    const optIn = ['channel-gateway'];
     const defaults = [
       'migrate',
       'agent-registry',
@@ -77,6 +77,8 @@ describe('docker-compose.yml', () => {
       'egress-proxy',
       // Real Firecracker VMs by default (VM_DRIVER=fake in .env without KVM).
       'computer-runtime',
+      // Brokers stored OAuth credentials; mTLS gRPC with Vault-backed storage.
+      'oauth-broker',
     ];
     for (const name of defaults) {
       expect(generated, name).toHaveProperty(name);

@@ -12,6 +12,7 @@ import { requireCaller } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 import { newUlid, requireUserId } from './admin-common.js';
+import { assertBindable, bindConnection } from './connections-admin.js';
 import type { Req, ToolVersionRow } from './admin-common.js';
 import { formatFindings, lintDescription } from './lint.js';
 import { canonicalJson, mcpToolId, sanitizeToolName, schemaHash } from './mcp-introspector.js';
@@ -164,6 +165,7 @@ async function pinServer(
   return withUserContext(pool, req.userId, async (c) => {
     const pinned = { credentialHandle, tools };
     await insertServer(c, { ...s, url, authMethod, credentialHandle, pinned, hash });
+    await bindConnection(c, req, s.id);
     for (const input of inputs) await insertMcpVersion(c, input);
     return serverView(c, (await loadServer(c, s.id)) as ServerRow);
   });
@@ -176,6 +178,7 @@ function createRegister(pool: pg.Pool, introspect: McpIntrospector, logger: Tool
     assertUrl(req.url);
     if (!PREFIX_RE.test(req.prefix)) throw invalid('invalid prefix');
     const { userId, url, authMethod, credentialHandle } = req;
+    await assertBindable(pool, req);
     const { pinnable, hash } = review(
       await fetchTools(introspect, { userId, url, authMethod, credentialHandle }),
     );

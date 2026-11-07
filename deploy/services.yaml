@@ -91,6 +91,9 @@ services:
       # trio). Compose sets it (tool-mcp-registry is in the default stack, #335); unset => the
       # /v1/agents/:id/tools routes answer 503.
       TOOL_REGISTRY_URL: ''
+      # Optional: oauth-broker ConnectionCredentials URL (https:// over mTLS with the GUARD_TLS_*
+      # trio). Set per deployment (compose, Helm); unset => no broker client.
+      OAUTH_BROKER_URL: ''
       # Same value as agent-runtime's and connector-runner's: 'brave' (the default; web search
       # stays off for each user until they add their own key). Empty hides the Settings key row.
       WEB_SEARCH_PROVIDER: brave
@@ -121,6 +124,7 @@ services:
       GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
       GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
       GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
+      OAUTH_BROKER_URL: https://oauth-broker:4221
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -140,6 +144,9 @@ services:
         # tls-init generates it. The clients connect lazily, so platform-api still starts (and the
         # tools routes answer an upstream error) when the registry or the guard is down.
         TOOL_REGISTRY_URL: https://tool-mcp-registry:4111
+        # oauth-broker ConnectionCredentials over mTLS (caller SPIFFE id platform-api). Connected
+        # lazily: no dependsOn, so platform-api starts while the broker is down.
+        OAUTH_BROKER_URL: https://oauth-broker:4221
         GUARD_URL: https://policy-guard:4201
         GUARD_TLS_CERT: /var/run/magnet/tls/tls.crt
         GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
@@ -895,11 +902,25 @@ services:
         BIN: oauth-broker
     ports:
       http: 4220
+      grpc: 4221
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      VAULT_ADDR: http://vault:8200
+      OAUTH_TLS_CERT: /var/run/magnet/tls/tls.crt
+      OAUTH_TLS_KEY: /var/run/magnet/tls/tls.key
+      OAUTH_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
+    secretEnv:
+      VAULT_TOKEN:
+        path: magnet/oauth-broker/vault
+        key: token
+    mtls:
+      prefix: OAUTH
+      mountPath: /var/run/magnet/tls
     compose:
-      optIn: true
+      env:
+        VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+      dependsOn: [vault]
     dependsOnMigrations: false
     deploy:
       kubernetes: true

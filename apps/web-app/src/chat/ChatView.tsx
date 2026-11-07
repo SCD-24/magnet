@@ -9,7 +9,7 @@ import type { AgentChatLink } from './AgentMessageCard';
 import { AgentRail } from './AgentRail';
 import { AgentDeleteSlot, useAgentLifecycle, type AgentLifecycle } from './agentLifecycle';
 import { MOBILE_QUERY } from './breakpoints';
-import { ChatPanel, thenClose } from './ChatPanelSlot';
+import { ChatPanel, thenClose, type PanelConnections } from './ChatPanelSlot';
 import { Conversation } from './Conversation';
 import type { ComputerAccess } from '../computerApi';
 import { RailDrawer } from './RailDrawer';
@@ -28,7 +28,7 @@ import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatu
 const DEFAULT_SCOPE = 'default';
 
 /** Props of ChatView. */
-export interface ChatViewProps {
+export interface ChatViewProps extends PanelConnections {
   agents: Agent[];
   /** Archived agents: listed under ARCHIVED in the rail; they can be unarchived or deleted. */
   archivedAgents?: Agent[];

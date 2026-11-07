@@ -134,6 +134,30 @@ export async function saveApproved(
   );
 }
 
+/**
+ * Revoke one of the owner's servers (freeing its prefix) and every version of its tools.
+ * @returns the sorted ids of tools with a version newly revoked, or undefined when the owner has no such server.
+ */
+export async function revokeServer(
+  c: pg.PoolClient,
+  ownerId: string,
+  serverId: string,
+): Promise<string[] | undefined> {
+  const server = await c.query(
+    "UPDATE tools.mcp_server SET status = 'revoked' WHERE id = $1 AND owner_id = $2 RETURNING id",
+    [serverId, ownerId],
+  );
+  if (server.rowCount === 0) return undefined;
+  const res = await c.query<{ tool_id: string }>(
+    `UPDATE tools.tool_version SET status = 'revoked'
+     WHERE status <> 'revoked' AND tool_id IN
+       (SELECT id FROM tools.tool WHERE mcp_server_id = $1 AND owner_id = $2)
+     RETURNING tool_id`,
+    [serverId, ownerId],
+  );
+  return [...new Set(res.rows.map((r) => r.tool_id))].sort();
+}
+
 /** Latest version of every tool bound to the server. */
 export async function latestVersions(
   c: pg.PoolClient,

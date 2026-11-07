@@ -9,6 +9,8 @@ import type { SystemApi } from './system/systemApi';
 import type { ToolsApi } from './tools/toolsApi';
 import { useSystemRoute, type SystemRoute } from './system/useSystemRoute';
 import { useToolsRoute, type ToolsRoute } from './tools/useToolsRoute';
+import type { ConnectionsApi } from './connections/connectionsApi';
+import { useConnectionsRoute, type ConnectionsRoute } from './connections/useConnectionsRoute';
 import type { SkillsApi } from './skills/skillsApi';
 import { useSkillsRoute, type SkillsRoute } from './skills/useSkillsRoute';
 import { SettingsModal } from './account/SettingsModal';
@@ -47,6 +49,8 @@ export interface AppProps {
   skills?: SkillsApi;
   /** Tool defaults client; without it the Tools page is not offered. */
   tools?: ToolsApi;
+  /** Connections client; without it the Connections page is not offered. */
+  connections?: ConnectionsApi;
   /** Where the Tools page's "Request a tool" link goes. */
   toolRequestUrl?: string;
   /** Computer client and stream for the Computer tab of the agent panel. */
@@ -79,6 +83,7 @@ type BodyProps = AppProps & {
   agentsRoute: AgentsRoute;
   skillsRoute: SkillsRoute;
   toolsRoute: ToolsRoute;
+  connectionsRoute: ConnectionsRoute;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
   settingsTarget?: SettingsTarget;
@@ -129,6 +134,7 @@ function Chat(props: BodyProps) {
       onAgents={props.agentTemplates ? props.agentsRoute.show : undefined}
       onSkills={props.skills ? props.skillsRoute.show : undefined}
       onTools={props.tools ? props.toolsRoute.show : undefined}
+      onConnections={props.connections ? props.connectionsRoute.show : undefined}
       onSettings={props.onOpenSettings}
       onSignOut={() => void auth.signOut()}
     />
@@ -213,6 +219,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       onOpenSettings={props.onOpenSettings}
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
       computer={props.computer}
+      connections={props.connections}
       {...agentCallbacks(props)}
       focusComposer={props.focusComposer}
       onNewAgent={props.newAgent.show}
@@ -338,7 +345,7 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
-/** The full-page views (Shared files, System, Agents, Skills, Tools), each tied to its own path. */
+/** The full-page views (Shared files, System, Agents, Skills, Tools, Connections), each tied to its own path. */
 function useViewRoutes(enabled: boolean) {
   return {
     sharedRoute: useSharedRoute(enabled),
@@ -346,6 +353,7 @@ function useViewRoutes(enabled: boolean) {
     agentsRoute: useAgentsRoute(enabled),
     skillsRoute: useSkillsRoute(enabled),
     toolsRoute: useToolsRoute(enabled),
+    connectionsRoute: useConnectionsRoute(enabled),
   };
 }
 

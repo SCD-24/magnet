@@ -1381,9 +1381,16 @@ name = "oauth-broker"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "guard-proto",
+ "reqwest",
+ "serde",
+ "serde_json",
  "service-kit",
  "tokio",
+ "tonic",
  "tower 0.5.3",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

@@ -172,6 +172,15 @@ describe('tool registry config', () => {
   });
 });
 
+describe('oauth broker config', () => {
+  it('treats an empty OAUTH_BROKER_URL as unset and keeps a set value', () => {
+    expect(configSchema.parse({ OAUTH_BROKER_URL: '' }).OAUTH_BROKER_URL).toBeUndefined();
+    expect(configSchema.parse({}).OAUTH_BROKER_URL).toBeUndefined();
+    const url = 'https://oauth-broker:4221';
+    expect(configSchema.parse({ OAUTH_BROKER_URL: url }).OAUTH_BROKER_URL).toBe(url);
+  });
+});
+
 describe('oidc discovery config', () => {
   it('treats empty as unset and keeps a set value', () => {
     expect(configSchema.parse({ OIDC_DISCOVERY_URL: '' }).OIDC_DISCOVERY_URL).toBeUndefined();

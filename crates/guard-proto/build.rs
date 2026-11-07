@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/guard/v1/intent_judge.proto",
         "../../proto/computer/v1/computer.proto",
         "../../proto/vmdaemon/v1/desktop.proto",
+        "../../proto/oauth/v1/broker.proto",
     ];
     tonic_build::configure().compile_protos(&proto_files, &["../../proto"])?;
     // Client-only: the guard calls UserDirectory.ResolveUser and Temporal SignalWorkflowExecution.

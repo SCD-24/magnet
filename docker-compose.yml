@@ -18,8 +18,8 @@
 # computer-runtime runs the real Firecracker driver: it needs /dev/kvm and the VM image from
 # `pnpm vm:image` (run once). On a host without KVM set VM_DRIVER=fake in .env.
 # Application services are generated from deploy/services.yaml into
-# deploy/compose/services.generated.yml. Opt-in services (channel-gateway,
-# oauth-broker) need the `apps` profile:
+# deploy/compose/services.generated.yml. The opt-in service (channel-gateway)
+# needs the `apps` profile:
 #   docker compose --profile apps up -d --build
 # agent-runtime reaches policy-guard over mTLS (GUARD_URL and RUNTIME_TLS_* are set for it), so
 # agents can use send_agent_message in the default stack.

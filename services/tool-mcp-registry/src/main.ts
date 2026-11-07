@@ -5,6 +5,7 @@ import pg from 'pg';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
+import { createConnectionsAdmin } from './connections-admin.js';
 import { createMcpAdmin } from './mcp-admin.js';
 import { createListMcpServers } from './mcp-list.js';
 import { createMcpIntrospector } from './mcp-introspector.js';
@@ -56,6 +57,7 @@ function registerRoutes(
   router.service(ToolAdmin, {
     ...createToolsAdmin(pool, logger),
     ...createMcpAdmin(pool, logger, introspect),
+    ...createConnectionsAdmin(pool, logger),
     listMcpServers: createListMcpServers(pool),
   });
 }

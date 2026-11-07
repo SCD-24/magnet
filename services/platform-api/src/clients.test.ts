@@ -131,6 +131,15 @@ describe('buildClients', () => {
     expect(optsFor('MemoryAdmin')).toEqual({ baseUrl: 'http://me' });
   });
 
+  it('builds connectionCredentials only with a URL, with tls only for https', () => {
+    expect(buildClients({ registry: 'http://r', tls }).connectionCredentials).toBeUndefined();
+    buildClients({ registry: 'http://r', oauthBrokerUrl: 'https://ob', tls });
+    expect(optsFor('ConnectionCredentials')?.tls?.cert?.toString()).toBe('CERT');
+    spy.mockClear();
+    buildClients({ registry: 'http://r', oauthBrokerUrl: 'http://ob', tls });
+    expect(optsFor('ConnectionCredentials')).toEqual({ baseUrl: 'http://ob' });
+  });
+
   it('still passes tls to guard, channels and agentAdmin for an http URL', () => {
     buildClients({ registry: 'http://r', guardUrl: 'http://g', registryMtls: 'http://m', tls });
     for (const name of ['PolicyGuard', 'ChannelLinks', 'AgentAdmin']) {

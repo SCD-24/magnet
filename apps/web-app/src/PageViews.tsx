@@ -3,6 +3,9 @@ import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import type { AgentsRoute } from './agentsPage/useAgentsRoute';
 import type { NewAgentControl } from './agents/useNewAgent';
 import type { Agent, Api } from './api';
+import { ConnectionsPage } from './connections/ConnectionsPage';
+import type { ConnectionsApi } from './connections/connectionsApi';
+import type { ConnectionsRoute } from './connections/useConnectionsRoute';
 import { SharedFilesView } from './files/SharedFilesView';
 import type { SharedRoute } from './files/useSharedRoute';
 import type { SharedFilesApi } from './sharedFilesApi';
@@ -28,12 +31,14 @@ export interface PageViewsProps {
   agentTemplates?: AgentTemplatesApi;
   skills?: SkillsApi;
   tools?: ToolsApi;
+  connections?: ConnectionsApi;
   toolRequestUrl?: string;
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
   agentsRoute: AgentsRoute;
   skillsRoute: SkillsRoute;
   toolsRoute: ToolsRoute;
+  connectionsRoute: ConnectionsRoute;
   newAgent: Pick<NewAgentControl, 'show' | 'showFrom'>;
   /** Leaves the Agents page and opens the agent in the chat. */
   onOpenAgent: (id: string) => void;
@@ -127,6 +132,18 @@ function ToolsView(props: PageViewsProps & { toolsApi: ToolsApi }) {
   );
 }
 
+function ConnectionsView(props: PageViewsProps & { connectionsApi: ConnectionsApi }) {
+  return (
+    <div className="view">
+      <ConnectionsPage
+        api={props.connectionsApi}
+        onUnauthorized={props.onUnauthorized}
+        onBack={props.connectionsRoute.hide}
+      />
+    </div>
+  );
+}
+
 /** The full-page view whose path is open, if any; each is offered only when its client is given. */
 export function PageViews(props: PageViewsProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
@@ -134,6 +151,7 @@ export function PageViews(props: PageViewsProps) {
   const templatesApi = props.agentsRoute.open ? props.agentTemplates : undefined;
   const skillsApi = props.skillsRoute.open ? props.skills : undefined;
   const toolsApi = props.toolsRoute.open ? props.tools : undefined;
+  const connectionsApi = props.connectionsRoute.open ? props.connections : undefined;
   return (
     <>
       {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
@@ -141,6 +159,7 @@ export function PageViews(props: PageViewsProps) {
       {templatesApi && <AgentsView {...props} templatesApi={templatesApi} />}
       {skillsApi && <SkillsView {...props} skillsApi={skillsApi} />}
       {toolsApi && <ToolsView {...props} toolsApi={toolsApi} />}
+      {connectionsApi && <ConnectionsView {...props} connectionsApi={connectionsApi} />}
     </>
   );
 }
@@ -153,6 +172,7 @@ export function pageShown(props: Omit<PageViewsProps, 'onOpenAgent'>): boolean {
     shown(props.systemRoute.open, props.system) ||
     shown(props.agentsRoute.open, props.agentTemplates) ||
     shown(props.skillsRoute.open, props.skills) ||
-    shown(props.toolsRoute.open, props.tools)
+    shown(props.toolsRoute.open, props.tools) ||
+    shown(props.connectionsRoute.open, props.connections)
   );
 }

@@ -37,6 +37,9 @@ import {
   CountEntriesRequestSchema,
   SelectorSchema,
   SPIFFEIDSchema,
+  ConnectionCredentials,
+  ConnectionDeleteCredentialRequestSchema,
+  ConnectionPutApiKeyRequestSchema,
 } from './index.js';
 import { AgentSchema as PlatformAgentSchema } from './gen/platform/v1/registry_pb.js';
 
@@ -328,5 +331,34 @@ describe('spire.api', () => {
       'spire.api.agent.delegatedidentity.v1.DelegatedIdentity',
     );
     expect(DelegatedIdentity.method.subscribeToX509SVIDs.methodKind).toBe('server_streaming');
+  });
+});
+
+describe('oauth.v1 connection credentials', () => {
+  it('exposes the PutApiKey and DeleteCredential methods', () => {
+    expect(ConnectionCredentials.typeName).toBe('oauth.v1.ConnectionCredentials');
+    expect(ConnectionCredentials.method.putApiKey.input).toBe(ConnectionPutApiKeyRequestSchema);
+    expect(ConnectionCredentials.method.deleteCredential.input).toBe(
+      ConnectionDeleteCredentialRequestSchema,
+    );
+  });
+
+  it('round-trips a ConnectionPutApiKeyRequest', () => {
+    const msg = create(ConnectionPutApiKeyRequestSchema, {
+      userId: 'u1',
+      connectionId: 'c1',
+      host: 'api.example.com',
+      header: 'Authorization',
+      scheme: 'Bearer',
+      value: 'k',
+    });
+    const out = fromBinary(
+      ConnectionPutApiKeyRequestSchema,
+      toBinary(ConnectionPutApiKeyRequestSchema, msg),
+    );
+    expect(out.connectionId).toBe('c1');
+    expect(out.host).toBe('api.example.com');
+    expect(out.scheme).toBe('Bearer');
+    expect(out.value).toBe('k');
   });
 });

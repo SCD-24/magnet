@@ -145,6 +145,7 @@ services:
       GUARD_URL: 'https://policy-guard:4201'
       INTERNAL_PORT: '4001'
       LOG_LEVEL: 'info'
+      OAUTH_BROKER_URL: 'https://oauth-broker:4221'
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
       REGISTRY_MTLS_URL: 'https://agent-registry:4101'
@@ -584,13 +585,24 @@ services:
       digest: ''
     ports:
       http: 4220
+      grpc: 4221
     healthPath: '/healthz'
     env:
       LOG_LEVEL: 'info'
-    secretEnv: {}
+      OAUTH_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
+      OAUTH_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      OAUTH_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      VAULT_ADDR: 'http://vault:8200'
+    secretEnv:
+      VAULT_TOKEN:
+        path: 'magnet/oauth-broker/vault'
+        key: 'token'
     dependsOnMigrations: false
     replicas: 1
     resources: {}
+    mtls:
+      prefix: 'OAUTH'
+      mountPath: '/var/run/magnet/tls'
   computer-runtime:
     enabled: true
     kind: 'deployment'

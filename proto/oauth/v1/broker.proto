@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package oauth.v1;
+
+// ConnectionCredentials stores and removes the credential behind one user connection. Callers are
+// authenticated by SPIFFE id per RPC; the request names the user and the connection.
+service ConnectionCredentials {
+  // Stores an API key for the connection. The key is attached to requests to `host` as `header`,
+  // formatted with `scheme` when set. Replaces any credential already stored for the connection.
+  rpc PutApiKey(ConnectionPutApiKeyRequest) returns (ConnectionPutApiKeyResponse);
+  // Removes the credential stored for the connection.
+  rpc DeleteCredential(ConnectionDeleteCredentialRequest) returns (ConnectionDeleteCredentialResponse);
+}
+
+// ConnectionPutApiKeyRequest carries one API key. `value` is a secret: it is never logged or echoed back.
+message ConnectionPutApiKeyRequest {
+  string user_id = 1;
+  string connection_id = 2;
+  // Host the key is sent to.
+  string host = 3;
+  // HTTP header that carries the key.
+  string header = 4;
+  // Prefix written before the key in `header`, such as "Bearer". Empty for a bare key.
+  string scheme = 5;
+  // The API key itself.
+  string value = 6;
+}
+
+// ConnectionPutApiKeyResponse acknowledges a stored API key.
+message ConnectionPutApiKeyResponse {}
+
+// ConnectionDeleteCredentialRequest names the connection whose credential is removed.
+message ConnectionDeleteCredentialRequest {
+  string user_id = 1;
+  string connection_id = 2;
+}
+
+// ConnectionDeleteCredentialResponse acknowledges a removed credential.
+message ConnectionDeleteCredentialResponse {}

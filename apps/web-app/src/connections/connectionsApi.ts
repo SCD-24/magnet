@@ -1,0 +1,149 @@
+import {
+  ConnectFailureBody,
+  ConnectionList,
+  ConnectorListItem,
+  CreateConnectionRequest,
+  CreateConnectionResponse,
+  DisconnectFailureBody,
+  PreviewConnectorResponse,
+  PutAgentConnectionResponse,
+  RegisterConnectorResponse,
+  ToolPermissionsResponse,
+  type ConnectionItem,
+  type PreviewConnectorRequest,
+  type PutAgentConnectionRequest,
+  type RegisterConnectorRequest,
+} from '@magnet/api-contract';
+import type { z } from 'zod';
+import { ApiError, send, type ApiConfig } from '../api';
+
+/** Input of a new connection. `header` and `scheme` may be omitted to take the server defaults. */
+export type NewConnection = z.input<typeof CreateConnectionRequest>;
+
+/** Calls of the connections API (`/v1/connectors`, `/v1/connections`, agent grants). */
+export interface ConnectionsApi {
+  /** Introspects a remote MCP server and hashes its tools. Registers nothing. */
+  previewConnector(body: PreviewConnectorRequest): Promise<PreviewConnectorResponse>;
+  /** Registers a previewed server against the schema hash the user reviewed. */
+  registerConnector(body: RegisterConnectorRequest): Promise<RegisterConnectorResponse>;
+  /** The caller's custom connectors. */
+  listConnectors(): Promise<ConnectorListItem[]>;
+  /** The caller's connections that are not revoked. */
+  listConnections(): Promise<ConnectionItem[]>;
+  /** Removes a connection. A stop part-way answers with a DisconnectFailureBody. */
+  deleteConnection(id: string): Promise<void>;
+  /** Connects a remote MCP server with a pasted key, which goes only in the request body. */
+  createConnection(body: NewConnection): Promise<CreateConnectionResponse>;
+  /** Grants an agent the tools of a connection; `write` also grants its write tools. */
+  grantAgentConnection(
+    agentId: string,
+    connectionId: string,
+    body?: PutAgentConnectionRequest,
+  ): Promise<PutAgentConnectionResponse>;
+  /** The actions of one tool on the agent's allowlist, each with its risk class. */
+  getAgentToolPermissions(agentId: string, toolId: string): Promise<ToolPermissionsResponse>;
+}
+
+/**
+ * Builds the connections client; responses are validated against the contract schemas.
+ * @param config - base URLs and token getter.
+ * @returns the client.
+ */
+export function connectionsApi(config: ApiConfig): ConnectionsApi {
+  const base = `${config.apiUrl}/v1`;
+  const connections = `${base}/connections`;
+  const customConnectors = `${base}/connectors/custom`;
+  return {
+    previewConnector: async (body) =>
+      PreviewConnectorResponse.parse(await send(config, `${customConnectors}/preview`, body)),
+    registerConnector: async (body) =>
+      RegisterConnectorResponse.parse(await send(config, customConnectors, body)),
+    listConnectors: async () =>
+      ConnectorListItem.array().parse(await send(config, `${base}/connectors`)),
+    listConnections: async () => ConnectionList.parse(await send(config, connections)),
+    deleteConnection: async (id) => {
+      await send<void>(config, `${connections}/${encodeURIComponent(id)}`, undefined, 'DELETE');
+    },
+    createConnection: (body) => createConnection(config, connections, body),
+    ...agentCalls(config, base),
+  };
+}
+
+/** The calls scoped to an agent: grant a connection, read the risk classes of a granted tool. */
+function agentCalls(
+  config: ApiConfig,
+  base: string,
+): Pick<ConnectionsApi, 'grantAgentConnection' | 'getAgentToolPermissions'> {
+  const agentUrl = (agentId: string) => `${base}/agents/${encodeURIComponent(agentId)}`;
+  return {
+    grantAgentConnection: async (agentId, connectionId, body = {}) => {
+      const url = `${agentUrl(agentId)}/connections/${encodeURIComponent(connectionId)}`;
+      return PutAgentConnectionResponse.parse(await send(config, url, body, 'PUT'));
+    },
+    getAgentToolPermissions: async (agentId, toolId) => {
+      const url = `${agentUrl(agentId)}/tools/${encodeURIComponent(toolId)}/permissions`;
+      return ToolPermissionsResponse.parse(await send(config, url));
+    },
+  };
+}
+
+/**
+ * Posts a new connection. A failure that echoes the pasted key is rethrown without its body.
+ * @param config - base URLs and token getter.
+ * @param url - the connections collection URL.
+ * @param body - the connection, with the pasted key.
+ * @returns the new connection and its server.
+ */
+async function createConnection(
+  config: ApiConfig,
+  url: string,
+  body: NewConnection,
+): Promise<CreateConnectionResponse> {
+  try {
+    return CreateConnectionResponse.parse(await send(config, url, body));
+  } catch (error) {
+    throw withoutKey(error, body.api_key);
+  }
+}
+
+/**
+ * Drops the error body and reason when either carries the pasted key.
+ * @param error - the thrown value.
+ * @param key - the pasted key.
+ * @returns the error, or a copy with no body or reason when it held the key.
+ */
+function withoutKey(error: unknown, key: string): unknown {
+  if (!(error instanceof ApiError)) return error;
+  const echoed = error.reason.includes(key) || JSON.stringify(error.body ?? null).includes(key);
+  return echoed ? new ApiError(error.status, error.code, '', undefined) : error;
+}
+
+/**
+ * Reads a failed call's body as the given failure shape.
+ * @param error - the thrown value.
+ * @param schema - the failure body schema.
+ * @returns the parsed body, or null when the error is not an ApiError of that shape.
+ */
+function failureOf<T>(error: unknown, schema: z.ZodType<T>): T | null {
+  if (!(error instanceof ApiError)) return null;
+  const parsed = schema.safeParse(error.body);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The step-failure body of a failed connect, or null when the error does not carry one.
+ * @param error - the thrown value.
+ * @returns the failed step and the cleanup steps that failed too.
+ */
+export function connectFailureOf(error: unknown): ConnectFailureBody | null {
+  return failureOf(error, ConnectFailureBody);
+}
+
+/**
+ * The step-failure body of a failed disconnect, or null when the error does not carry one.
+ * @param error - the thrown value.
+ * @returns the failed step and the steps already done.
+ */
+export function disconnectFailureOf(error: unknown): DisconnectFailureBody | null {
+  return failureOf(error, DisconnectFailureBody);
+}

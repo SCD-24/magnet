@@ -1,74 +1,44 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { Client } from '@connectrpc/connect';
 import {
+  ConnectFailureBody,
+  ConnectionList,
   ConnectorListItem,
+  CreateConnectionResponse,
+  DisconnectFailureBody,
   PreviewConnectorResponse,
   RegisterConnectorResponse,
 } from '@magnet/api-contract';
-import type { UserSecretRow } from '@magnet/db';
-import type { ToolAdmin } from '@magnet/guard-proto';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
-import type { HttpServer } from '@magnet/service-kit';
-import type pg from 'pg';
-import { ulid } from 'ulid';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRoutes } from './routes.js';
-import { stubDirectory, stubVerifier } from './test-helpers.js';
+import { describe, expect, it } from 'vitest';
+import {
+  CONN_ID,
+  HASH,
+  IDS,
+  KEY,
+  OTHER,
+  SRV_ID,
+  URL_OK,
+  USER,
+  conn,
+  expectInOrder,
+  secret,
+  useConnectorsServer,
+} from './connectors-harness.js';
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
+const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
-const USER = ulid();
-const OTHER = ulid();
-const URL_OK = 'https://Mcp.Example.com:8443/rpc';
-const HASH = 'abc123';
+const HTTP_BAD_GATEWAY = 502;
+const HTTP_UNAVAILABLE = 503;
 
-const secrets: UserSecretRow[] = [];
-
-function secret(userId: string, over: Partial<UserSecretRow>): UserSecretRow {
-  const now = new Date();
-  return {
-    ...{ id: ulid(), user_id: userId, name: 'tok', host: 'mcp.example.com', scheme: 'bearer' },
-    ...{ header: null, username: null, status: 'set', reason: null, requested_by_agent: null },
-    ...{ task_id: null, created_at: now, updated_at: now, set_at: now },
-    ...over,
-  };
-}
-
-/** A pool whose clients answer the user_secret list with the rows of the user in `$1`. */
-const pool = {
-  connect: () => {
-    const query = vi.fn((sql: string, p: string[] = []) => {
-      const rows = sql.includes('runtime.user_secret')
-        ? secrets.filter((r) => r.user_id === p[0])
-        : [];
-      return Promise.resolve({ rows, rowCount: rows.length });
-    });
-    return Promise.resolve({ query, release: vi.fn() });
-  },
-} as unknown as pg.Pool;
-
-const previewMcpServer = vi.fn();
-const registerMcpServer = vi.fn();
-const listMcpServers = vi.fn();
-const toolAdmin = {
-  previewMcpServer,
-  registerMcpServer,
-  listMcpServers,
-} as unknown as Client<typeof ToolAdmin>;
-
-let server: HttpServer;
-let base: string;
-
-const call = (method: string, path: string, body?: unknown, token = 'good-a'): Promise<Response> =>
-  fetch(`${base}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+const h = useConnectorsServer();
+const { previewMcpServer, registerMcpServer, listMcpServers, createConnection } = h;
+const { listConnections, setConnectionStatus, disconnectMcpServer } = h;
+const { putApiKey, deleteCredential, secrets, logLines, call, expectNoKey } = h;
 
 const registerBody = (over: Record<string, unknown> = {}) => ({
   url: URL_OK,
@@ -77,43 +47,6 @@ const registerBody = (over: Record<string, unknown> = {}) => ({
   expected_schema_hash: HASH,
   risk_classes: { search: 'read' },
   ...over,
-});
-
-beforeAll(async () => {
-  server = await startHttpServer({
-    service: 'platform-api',
-    port: 0,
-    host: '127.0.0.1',
-    logger: createLogger('test', 'silent'),
-    handler: createRoutes({
-      verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: USER, b: OTHER }, USER),
-      agents: {} as never,
-      pool,
-      toolAdmin,
-      webOrigin: 'https://app.example',
-    }),
-  });
-  base = `http://127.0.0.1:${server.port}`;
-});
-afterAll(() => server.close());
-beforeEach(() => {
-  secrets.length = 0;
-  secrets.push(secret(USER, {}));
-  previewMcpServer.mockReset().mockResolvedValue({
-    schemaHash: HASH,
-    tools: [
-      {
-        ...{ name: 'search', description: 'Find', inputSchemaJson: '{"type":"object"}' },
-        ...{ lintFindings: ['x'], annotationsJson: '', proposedClass: 'spend' },
-      },
-    ],
-  });
-  registerMcpServer.mockReset().mockResolvedValue({
-    id: 'srv1',
-    tools: [{ toolId: 't1', version: 2, name: 'acme_search' }],
-  });
-  listMcpServers.mockReset().mockResolvedValue({ servers: [] });
 });
 
 describe('POST /v1/connectors/custom/preview', () => {
@@ -224,5 +157,128 @@ describe('GET /v1/connectors', () => {
 
   it('answers 401 without auth', async () => {
     expect((await call('GET', '/v1/connectors', undefined, 'bad')).status).toBe(HTTP_UNAUTHORIZED);
+  });
+});
+
+describe('credential handle conn.<id>', () => {
+  it.each([
+    ['the caller’s active connection for the host', [conn()], HTTP_OK],
+    ['another user’s (not listed for the caller)', [], HTTP_UNPROCESSABLE],
+    ['a connection for another host', [conn({ host: 'other.example.com' })], HTTP_UNPROCESSABLE],
+  ])('preview with %s', async (_why, connections, status) => {
+    listConnections.mockResolvedValue({ connections });
+    const body = { url: URL_OK, credential_handle: `conn.${CONN_ID}` };
+    expect((await call('POST', '/v1/connectors/custom/preview', body)).status).toBe(status);
+    expect(listConnections).toHaveBeenCalledWith({ userId: USER });
+  });
+});
+
+describe('POST /v1/connections', () => {
+  const SCHEMA_CHANGED = new ConnectError('schema_changed_since_review', Code.FailedPrecondition);
+  const connect = async (over: Record<string, unknown> = {}) => {
+    const res = await call('POST', '/v1/connections', {
+      ...{ name: 'Acme', url: URL_OK, prefix: 'acme', api_key: KEY },
+      ...{ expected_schema_hash: HASH, risk_classes: { search: 'read' } },
+      ...over,
+    });
+    return { status: res.status, text: await res.text() };
+  };
+
+  it('creates the record, stores the key, then registers, and never returns the key', async () => {
+    const { status, text } = await connect();
+    expect(status).toBe(HTTP_CREATED);
+    const out = CreateConnectionResponse.parse(JSON.parse(text));
+    expect(out.connection).toMatchObject({ id: CONN_ID, mcp_server_id: 'srv1', status: 'active' });
+    expect(createConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER, authKind: 'api_key', host: 'mcp.example.com' }),
+    );
+    expect(JSON.stringify(createConnection.mock.calls)).not.toContain(KEY);
+    expect(putApiKey).toHaveBeenCalledWith({
+      ...{ ...IDS, host: 'mcp.example.com', header: 'Authorization', scheme: 'Bearer', value: KEY },
+    });
+    expect(registerMcpServer).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER, credentialHandle: `conn.${CONN_ID}` }),
+    );
+    expectInOrder(createConnection, putApiKey, registerMcpServer);
+    expectNoKey(text);
+  });
+
+  it.each([
+    ['put_api_key', putApiKey, new ConnectError(`echo ${KEY}`, Code.Internal), HTTP_BAD_GATEWAY],
+    ['register_server', registerMcpServer, SCHEMA_CHANGED, HTTP_CONFLICT],
+  ])('undoes the connect when %s fails', async (step, failing, err, want) => {
+    failing.mockRejectedValue(err);
+    const { status, text } = await connect();
+    expect(status).toBe(want);
+    const body = ConnectFailureBody.parse(JSON.parse(text));
+    expect(body).toMatchObject({ failed_step: step, cleanup_failed: [] });
+    expect(deleteCredential).toHaveBeenCalledWith(IDS);
+    expect(setConnectionStatus).toHaveBeenCalledWith({ ...IDS, status: 'revoked' });
+    if (step === 'put_api_key') expect(registerMcpServer).not.toHaveBeenCalled();
+    expectNoKey(text);
+  });
+
+  it('reports a failed cleanup and logs it without the key', async () => {
+    registerMcpServer.mockRejectedValue(new ConnectError('down', Code.Unavailable));
+    deleteCredential.mockRejectedValue(new ConnectError(`echo ${KEY}`, Code.Unavailable));
+    const { status, text } = await connect();
+    expect(status).toBe(HTTP_UNAVAILABLE);
+    expect(JSON.parse(text)).toMatchObject({
+      ...{ code: 'connect_failed', failed_step: 'register_server' },
+      cleanup_failed: ['delete_credential'],
+    });
+    expect(logLines.join('\n')).toContain('connection cleanup failed');
+    expectNoKey(text);
+  });
+
+  it('rejects a bad body naming fields only, before any call', async () => {
+    const { status, text } = await connect({ api_key: `${KEY} x` });
+    expect([status, text.includes('api_key')]).toEqual([HTTP_BAD_REQUEST, true]);
+    expect(createConnection).not.toHaveBeenCalled();
+    expectNoKey(text);
+  });
+});
+
+describe('GET /v1/connections', () => {
+  it('lists only the caller’s connections', async () => {
+    const res = await call('GET', '/v1/connections');
+    expect(res.status).toBe(HTTP_OK);
+    const out = ConnectionList.parse(await res.json());
+    expect(out.map((x) => [x.id, x.mcp_server_id])).toEqual([[CONN_ID, SRV_ID]]);
+    expect(listConnections).toHaveBeenCalledWith({ userId: USER });
+    const other = await call('GET', '/v1/connections', undefined, 'good-b');
+    expect(await other.json()).toEqual([]);
+    expect(listConnections).toHaveBeenLastCalledWith({ userId: OTHER });
+  });
+});
+
+describe('DELETE /v1/connections/:id', () => {
+  const path = `/v1/connections/${CONN_ID}`;
+
+  it('deletes the key, disconnects the server, then revokes the record', async () => {
+    expect((await call('DELETE', path)).status).toBe(HTTP_NO_CONTENT);
+    expect(deleteCredential).toHaveBeenCalledWith(IDS);
+    expect(disconnectMcpServer).toHaveBeenCalledWith({ userId: USER, serverId: SRV_ID });
+    expect(setConnectionStatus).toHaveBeenCalledWith({ ...IDS, status: 'revoked' });
+    expectInOrder(deleteCredential, disconnectMcpServer, setConnectionStatus);
+  });
+
+  it('answers 404 for another user’s connection and 400 for a bad id, with no call', async () => {
+    expect((await call('DELETE', path, undefined, 'good-b')).status).toBe(HTTP_NOT_FOUND);
+    expect((await call('DELETE', '/v1/connections/nope')).status).toBe(HTTP_BAD_REQUEST);
+    expect(deleteCredential).not.toHaveBeenCalled();
+  });
+
+  it('names the failed step and the steps done when it stops part-way', async () => {
+    disconnectMcpServer.mockRejectedValue(new ConnectError('secret text', Code.Unavailable));
+    const res = await call('DELETE', path);
+    expect(res.status).toBe(HTTP_UNAVAILABLE);
+    const body = await res.text();
+    expect(DisconnectFailureBody.parse(JSON.parse(body))).toMatchObject({
+      ...{ code: 'disconnect_incomplete', failed_step: 'disconnect_server' },
+      completed_steps: ['delete_credential'],
+    });
+    expect(body).not.toContain('secret text');
+    expect(setConnectionStatus).not.toHaveBeenCalled();
   });
 });

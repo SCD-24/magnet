@@ -84,7 +84,9 @@
     "a3e2022c",
     "cb5b3c66:7678c0e0",
     "bf7d4ee8",
-    "d78c7094"
+    "d78c7094",
+    "e597cbb4",
+    "b64191e0"
   ],
   "dismissals": [],
   "decisions": [
@@ -1000,6 +1002,28 @@
         "at": "2026-11-05T07:40:58.122Z",
         "verified": false
       }
+    },
+    {
+      "id": "e597cbb4",
+      "title": "platform-api calls oauth-broker over gRPC; edge not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T06:54:06.481Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "b64191e0",
+      "title": "oauth-broker writes credentials to Vault over HTTP; edge not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T06:54:07.187Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1793,6 +1817,40 @@
           "from": "platform-api",
           "to": "policy-engine",
           "protocol": "gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)"
+        }
+      }
+    },
+    {
+      "id": "e597cbb4",
+      "title": "platform-api calls oauth-broker over gRPC; edge not declared",
+      "target": {
+        "type": "connection",
+        "from": "platform-api",
+        "to": "oauth-broker"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "platform-api",
+          "to": "oauth-broker",
+          "protocol": "gRPC mTLS (PutApiKey, DeleteCredential)"
+        }
+      }
+    },
+    {
+      "id": "b64191e0",
+      "title": "oauth-broker writes credentials to Vault over HTTP; edge not declared",
+      "target": {
+        "type": "connection",
+        "from": "oauth-broker",
+        "to": "secrets-vault"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "oauth-broker",
+          "to": "secrets-vault",
+          "protocol": "HTTPS (Vault KV v2, write/delete)"
         }
       }
     }

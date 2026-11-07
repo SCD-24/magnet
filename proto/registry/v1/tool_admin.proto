@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package registry.v1;
 
+import "google/protobuf/timestamp.proto";
+
 // ToolAdmin is hosted by the tool/MCP registry; platform-api is the caller.
 // user_id is the acting user, resolved by platform-api from the OIDC token.
 // Schemas are JSON bytes. List RPCs take page_size (max 100, default 50) and page_token
@@ -20,6 +22,14 @@ service ToolAdmin {
   rpc RefreshMcpServer(RefreshMcpServerRequest) returns (McpServer);
   rpc ApproveMcpServerChange(ApproveMcpServerChangeRequest) returns (McpServer);
   rpc RevokeConnectionTools(RevokeConnectionToolsRequest) returns (RevokeConnectionToolsResponse);
+  // DisconnectMcpServer revokes one of the user's MCP servers and every version of its tools; the
+  // server's prefix is free for a new registration afterwards.
+  rpc DisconnectMcpServer(DisconnectMcpServerRequest) returns (DisconnectMcpServerResponse);
+  // Connection records (tools.oauth_connection). Callers: platform-api and oauth-broker.
+  rpc CreateConnection(CreateToolConnectionRequest) returns (ToolConnection);
+  // ListConnections returns the user's own connections that are not revoked, oldest first.
+  rpc ListConnections(ListToolConnectionsRequest) returns (ListToolConnectionsResponse);
+  rpc SetConnectionStatus(SetToolConnectionStatusRequest) returns (ToolConnection);
 }
 
 message RegisterToolRequest {
@@ -64,6 +74,8 @@ message RegisterMcpServerRequest {
   string user_id = 1;
   string url = 2;
   string auth_method = 3;
+  // 'conn.<connection_id>' binds the server to that connection of the user, which must be active
+  // and not bound to a server that is still registered.
   string credential_handle = 4;
   // Keyed '<mcp tool name>:<action>' or '<mcp tool name>'.
   map<string, string> risk_classes = 5;
@@ -165,4 +177,56 @@ message ToolVersion {
   string lint_status = 9;
   string redteam_status = 10;
   repeated string lint_findings = 11;
+}
+
+message DisconnectMcpServerRequest {
+  string user_id = 1;
+  string server_id = 2;
+}
+
+message DisconnectMcpServerResponse {
+  repeated string revoked_tool_ids = 1;
+}
+
+// ToolConnection is one row of tools.oauth_connection. It carries no secret.
+message ToolConnection {
+  string id = 1;
+  string name = 2;
+  // api_key | oauth.
+  string auth_kind = 3;
+  string host = 4;
+  string provider = 5;
+  repeated string scopes = 6;
+  // active | revoked | needs_reconnect.
+  string status = 7;
+  // Empty until a server is registered with this connection.
+  string mcp_server_id = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+message CreateToolConnectionRequest {
+  string user_id = 1;
+  string name = 2;
+  // api_key | oauth.
+  string auth_kind = 3;
+  string host = 4;
+  string provider = 5;
+  repeated string scopes = 6;
+  // Reference to where the credential is kept; empty when none is stored yet.
+  string vault_ref = 7;
+}
+
+message ListToolConnectionsRequest {
+  string user_id = 1;
+}
+
+message ListToolConnectionsResponse {
+  repeated ToolConnection connections = 1;
+}
+
+message SetToolConnectionStatusRequest {
+  string user_id = 1;
+  string connection_id = 2;
+  // active | revoked | needs_reconnect. A revoked connection stays revoked.
+  string status = 3;
 }
