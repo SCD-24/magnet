@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api';
 import { ProposalCard, type Decision } from './ProposalCard';
 import type { ProposalItem, ReviewApi } from './reviewApi';
+import { REVIEW_CHANGED_EVENT } from './useReviewCount';
 
 /** The line under the page title. */
 export const REVIEW_INTRO =
@@ -127,6 +128,7 @@ export function ReviewPage(props: ReviewPageProps) {
   const decided = (proposal: ProposalItem, decision: Decision): void => {
     state.drop(proposal.id);
     setStatus(`${proposal.name} was ${decision}.`);
+    window.dispatchEvent(new Event(REVIEW_CHANGED_EVENT));
   };
   return (
     <div className="files-view system-view">

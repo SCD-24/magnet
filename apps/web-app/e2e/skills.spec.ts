@@ -1,11 +1,13 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { AGENT_A_ID } from './mock/ids';
 import { mockUrl } from './mock/http';
+import { ACCESS_TOKEN } from './mock/oidc';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
 
 const MOCK_URL = mockUrl();
 const MENU_TRIGGER = 'Account menu for e2e-user';
 const INTRO =
-  'Instructions your agents can load when a task needs them. Every skill is available to all your agents; switch a skill off for one agent in that agent’s settings.';
+  'Instructions your agents can load when a task needs them. A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
 const RESET_TEXT =
   'Restore the built-in skills to their defaults? Your own skills are not changed.';
 
@@ -41,6 +43,15 @@ async function expectCenteredColumn(page: Page): Promise<void> {
   expect(Math.abs(layout.leftGap - layout.rightGap)).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
 }
 
+/** The mock grants agent A the Skills tool by default; takes it away so the page shows the no-tool note. */
+async function withoutSkillsTool(request: APIRequestContext): Promise<void> {
+  const res = await request.put(`${MOCK_URL}/v1/agents/${AGENT_A_ID}/tools`, {
+    headers: { Authorization: `Bearer ${ACCESS_TOKEN}` },
+    data: { tools: [] },
+  });
+  expect(res.ok()).toBe(true);
+}
+
 async function openSkillsPage(page: Page): Promise<void> {
   await signIn(page);
   await page.getByRole('button', { name: MENU_TRIGGER }).click();
@@ -48,7 +59,10 @@ async function openSkillsPage(page: Page): Promise<void> {
     'System',
     'Agents',
     'Skills',
+    'Lessons',
     'Tools',
+    'Connections',
+    'Review',
     'Settings',
     'Sign out',
   ]);
@@ -104,7 +118,8 @@ test.describe('skills page', () => {
     expect(errors).toEqual([]);
   });
 
-  test('spans the window with a centred column on Skills and Tools', async ({ page }) => {
+  test('spans the window with a centred column on Skills and Tools', async ({ page, request }) => {
+    await withoutSkillsTool(request);
     await page.setViewportSize(WIDE_VIEWPORT);
     await openSkillsPage(page);
     await expectCenteredColumn(page);
@@ -113,7 +128,8 @@ test.describe('skills page', () => {
     await expectCenteredColumn(page);
   });
 
-  test('links to the Tools page when no agent has the Skills tool', async ({ page }) => {
+  test('links to the Tools page when no agent has the Skills tool', async ({ page, request }) => {
+    await withoutSkillsTool(request);
     await openSkillsPage(page);
     await expect(page.getByText(/None of your agents has the Skills tool/)).toBeVisible();
     await page.getByRole('link', { name: 'Open Tools' }).click();

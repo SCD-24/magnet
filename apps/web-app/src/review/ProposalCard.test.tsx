@@ -58,8 +58,12 @@ describe('ProposalCard', () => {
     const { card, cardEl, onOpenAgent } = renderCard();
     expect(textarea()).toHaveValue(UPDATE.instructions);
     expect(textarea()).toHaveAttribute('maxLength', '16000');
+    expect(textarea()).toHaveAttribute('rows', '10');
+    expect(card.getByRole('heading', { level: 2, name: /^Release notes/ })).toBeVisible();
+    expect(card.getAllByRole('heading', { level: 3 })).toHaveLength(2);
     expect(cardEl.querySelector('del')).toHaveTextContent('- Keep it short.');
     expect(cardEl.querySelector('ins')).toHaveTextContent('+ Link https://example.com/notes');
+    expect(cardEl.querySelector('figure.review-diff')).not.toBeNull();
     expect(card.getByText(OUTSIDE_CONTENT_TEXT)).toBeVisible();
     expect(card.getByText('T1')).toBeVisible();
     const marks = within(card.getByRole('region', { name: 'Addresses and commands' }));

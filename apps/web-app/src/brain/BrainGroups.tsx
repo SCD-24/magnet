@@ -120,7 +120,8 @@ function GroupSection({ index, totals, lessons, ctx }: GroupProps) {
         {paused && <span className="system-badge">Paused</span>}
       </h3>
       <p className="system-description">
-        {totals.lesson_count} lessons, {totals.worked} worked, {totals.failed} failed
+        {totals.lesson_count} {totals.lesson_count === 1 ? 'lesson' : 'lessons'}, {totals.worked}{' '}
+        worked, {totals.failed} failed
       </p>
       <GroupActions group={group} paused={paused} ctx={ctx} />
       {lessons.length === 0 && <p className="system-description">No lessons</p>}

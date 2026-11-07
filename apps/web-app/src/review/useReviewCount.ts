@@ -3,6 +3,8 @@ import type { ReviewApi } from './reviewApi';
 
 /** How often the pending count is read while the tab is visible. */
 export const REVIEW_POLL_MS = 30_000;
+/** Window event the Review page fires after a decision; the count reads again at once. */
+export const REVIEW_CHANGED_EVENT = 'magnet:review-changed';
 
 /** Starts and stops a poll of `load` with the tab's visibility; returns the cleanup. */
 function pollWhileVisible(load: () => void): () => void {
@@ -44,9 +46,11 @@ export function useReviewCount(api: Pick<ReviewApi, 'summary'> | undefined): num
       );
     };
     const stop = pollWhileVisible(load);
+    window.addEventListener(REVIEW_CHANGED_EVENT, load);
     return () => {
       live = false;
       stop();
+      window.removeEventListener(REVIEW_CHANGED_EVENT, load);
     };
   }, [api]);
   return count;

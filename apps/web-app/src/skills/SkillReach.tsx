@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError } from '../api';
+import { ConfirmDialog } from '../agentsPage/ConfirmDialog';
 import type { SkillItem, SkillReachApi } from './skillsApi';
 
 /** Shown when a skill cannot be made available to all agents. */
@@ -25,26 +25,31 @@ function scopeText(skill: SkillItem): string {
   return skill.scope_agent_name ? `Only ${skill.scope_agent_name}` : 'Only one agent';
 }
 
-/** The widen call of one skill, with its pending and failed states. */
-function useWiden(skill: SkillItem, reach?: SkillReachContext) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const widen = async (): Promise<void> => {
-    if (!reach) return;
-    setBusy(true);
-    setFailed(false);
-    try {
-      await reach.api.widen(skill.key);
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'unauthorized') reach.onUnauthorized();
-      setFailed(true);
-      setBusy(false);
-      return;
-    }
-    reach.onWidened(skill.name);
-    setBusy(false);
-  };
-  return { busy, failed, widen };
+/** The confirm dialog that makes one skill available to all agents. */
+function WidenDialog({
+  skill,
+  reach,
+  onClose,
+}: {
+  skill: SkillItem;
+  reach: SkillReachContext;
+  onClose: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      title="Make available to all agents"
+      message={`Make ${skill.name} available to all agents? Every agent will get this skill.`}
+      confirmLabel="Make available"
+      confirm={() => reach.api.widen(skill.key)}
+      failedText={WIDEN_FAILED}
+      onUnauthorized={reach.onUnauthorized}
+      onClose={onClose}
+      onDone={() => {
+        onClose();
+        reach.onWidened(skill.name);
+      }}
+    />
+  );
 }
 
 /**
@@ -54,22 +59,20 @@ function useWiden(skill: SkillItem, reach?: SkillReachContext) {
  * @returns the badge and button, or nothing.
  */
 export function SkillReach({ skill, reach }: SkillReachProps) {
-  const { busy, failed, widen } = useWiden(skill, reach);
+  const [asking, setAsking] = useState(false);
   if (!skill.scope_agent_id) return null;
   return (
     <>
       <div className="app-actions">
         <span className="system-badge">{scopeText(skill)}</span>
         {reach && (
-          <button type="button" className="button button-sm" disabled={busy} onClick={widen}>
+          <button type="button" className="button button-sm" onClick={() => setAsking(true)}>
             Make available to all agents
           </button>
         )}
       </div>
-      {failed && (
-        <p role="alert" className="system-description">
-          {WIDEN_FAILED}
-        </p>
+      {asking && reach && (
+        <WidenDialog skill={skill} reach={reach} onClose={() => setAsking(false)} />
       )}
     </>
   );

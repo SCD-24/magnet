@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { REVIEW_POLL_MS, useReviewCount } from './useReviewCount';
+import { REVIEW_CHANGED_EVENT, REVIEW_POLL_MS, useReviewCount } from './useReviewCount';
 
 let visibility: DocumentVisibilityState = 'visible';
 
@@ -71,6 +71,21 @@ describe('useReviewCount', () => {
     expect(result.current).toBe(3);
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
+  });
+
+  it('reads again at once on the review-changed event and stops listening on unmount', async () => {
+    const summary = jest
+      .fn()
+      .mockResolvedValueOnce({ pending_count: 2 })
+      .mockResolvedValue({ pending_count: 1 });
+    const { result, unmount } = renderHookWith({ summary });
+    await flush();
+    await act(async () => window.dispatchEvent(new Event(REVIEW_CHANGED_EVENT)));
+    expect(summary).toHaveBeenCalledTimes(2);
+    expect(result.current).toBe(1);
+    unmount();
+    window.dispatchEvent(new Event(REVIEW_CHANGED_EVENT));
+    expect(summary).toHaveBeenCalledTimes(2);
   });
 
   it('reads nothing without a client', () => {

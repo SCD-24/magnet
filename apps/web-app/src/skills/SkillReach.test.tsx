@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '../api';
 import { SkillReach } from './SkillReach';
 import type { SkillItem, SkillReachApi } from './skillsApi';
@@ -39,6 +39,12 @@ function setup(skill: SkillItem = SCOPED) {
 
 const click = (el: HTMLElement) => act(async () => fireEvent.click(el));
 const widenButton = () => screen.getByRole('button', { name: 'Make available to all agents' });
+const confirmDialog = () => screen.getByRole('dialog', { name: 'Make available to all agents' });
+const confirmButton = () => within(confirmDialog()).getByRole('button', { name: 'Make available' });
+const openAndConfirm = async () => {
+  await click(widenButton());
+  await click(confirmButton());
+};
 
 describe('SkillReach', () => {
   it('shows Only the scoped agent’s name', () => {
@@ -56,37 +62,59 @@ describe('SkillReach', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('widens once and then refreshes through onWidened with the skill name', async () => {
+  it('asks first, naming the skill and that every agent gets it, and calls nothing yet', async () => {
     const { api, onWidened } = setup();
     await click(widenButton());
+    expect(
+      within(confirmDialog()).getByText(
+        'Make Release notes available to all agents? Every agent will get this skill.',
+      ),
+    ).toBeVisible();
+    expect(api.widen).not.toHaveBeenCalled();
+    expect(onWidened).not.toHaveBeenCalled();
+  });
+
+  it('calls nothing when the dialog is cancelled', async () => {
+    const { api, onWidened } = setup();
+    await click(widenButton());
+    await click(within(confirmDialog()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.widen).not.toHaveBeenCalled();
+    expect(onWidened).not.toHaveBeenCalled();
+  });
+
+  it('widens once on confirm and then refreshes through onWidened with the skill name', async () => {
+    const { api, onWidened } = setup();
+    await openAndConfirm();
     expect(api.widen).toHaveBeenCalledTimes(1);
     expect(api.widen).toHaveBeenCalledWith('release-notes');
     expect(onWidened).toHaveBeenCalledWith('Release notes');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('ignores a second click while the widen is pending', async () => {
+  it('ignores a second confirm while the widen is pending', async () => {
     const { api } = setup();
     api.widen.mockReturnValue(new Promise(() => undefined));
-    await click(widenButton());
-    await click(widenButton());
+    await openAndConfirm();
+    await click(confirmButton());
     expect(api.widen).toHaveBeenCalledTimes(1);
   });
 
   it('says in plain words when the widen fails and does not refresh', async () => {
     const { api, onWidened } = setup();
     api.widen.mockRejectedValue(new ApiError(HTTP_CONFLICT, 'conflict', 'skill_gone'));
-    await click(widenButton());
+    await openAndConfirm();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Could not make the skill available to all agents. Try again.',
     );
     expect(onWidened).not.toHaveBeenCalled();
-    expect(widenButton()).toBeEnabled();
+    expect(confirmButton()).toBeEnabled();
   });
 
   it('reports an expired session', async () => {
     const { api, onUnauthorized } = setup();
     api.widen.mockRejectedValue(new ApiError(HTTP_UNAUTHORIZED, 'unauthorized'));
-    await click(widenButton());
+    await openAndConfirm();
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '../api';
 import { NOTHING_TO_REVIEW, REVIEW_LOAD_FAILED, ReviewPage } from './ReviewPage';
 import type { ProposalItem } from './reviewApi';
+import { REVIEW_CHANGED_EVENT } from './useReviewCount';
 
 const BASE = {
   agent_id: 'A1',
@@ -51,7 +52,7 @@ async function renderPage(api = makeApi()) {
 
 const cardNames = () =>
   within(screen.getByRole('list', { name: 'Pending proposals' }))
-    .getAllByRole('heading', { level: 3 })
+    .getAllByRole('heading', { level: 2 })
     .map((heading) => heading.textContent);
 
 describe('ReviewPage', () => {
@@ -68,6 +69,20 @@ describe('ReviewPage', () => {
     await act(async () => fireEvent.click(newer.getByRole('button', { name: 'Reject' })));
     expect(cardNames()).toEqual(['Older New skill']);
     expect(screen.getByText('Newer was rejected.')).toBeVisible();
+  });
+
+  it('tells the rest of the app when a decision completes, not when it fails', async () => {
+    const api = makeApi();
+    api.reject.mockRejectedValueOnce(new ApiError(500, 'unknown'));
+    const changed = jest.fn();
+    window.addEventListener(REVIEW_CHANGED_EVENT, changed);
+    await renderPage(api);
+    const newer = within(screen.getByRole('region', { name: /^Newer/ }));
+    await act(async () => fireEvent.click(newer.getByRole('button', { name: 'Reject' })));
+    expect(changed).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(newer.getByRole('button', { name: 'Reject' })));
+    expect(changed).toHaveBeenCalledTimes(1);
+    window.removeEventListener(REVIEW_CHANGED_EVENT, changed);
   });
 
   it('shows a quiet empty state', async () => {

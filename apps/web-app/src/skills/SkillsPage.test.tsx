@@ -5,7 +5,7 @@ import { ApiError, type Agent } from '../api';
 import { makeApi } from '../test/appApi-harness';
 import { makeAuth } from '../test/appHarness';
 import { SkillsPage } from './SkillsPage';
-import type { SkillItem, SkillsApi } from './skillsApi';
+import type { SkillItem, SkillReachApi, SkillsApi } from './skillsApi';
 
 const BUILTINS: SkillItem[] = BUILTIN_SKILLS.map((s) => ({
   ...s,
@@ -24,7 +24,8 @@ const NOTES: SkillItem = {
 };
 const ATLAS: Agent = { id: 'A1', handle: '@atlas', status: 'active' };
 const INTRO =
-  'Instructions your agents can load when a task needs them. Every skill is available to all your agents; switch a skill off for one agent in that agent’s settings.';
+  'Instructions your agents can load when a task needs them. A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
+const SCOPED_NOTES: SkillItem = { ...NOTES, scope_agent_id: 'A1', scope_agent_name: 'Atlas' };
 const RESET_TEXT =
   'Restore the built-in skills to their defaults? Your own skills are not changed.';
 const NO_TOOL = /None of your agents has the Skills tool/;
@@ -169,6 +170,36 @@ describe('SkillsPage', () => {
     expect(skills.resetDefaults).toHaveBeenCalledTimes(1);
     expect(await card(/^web-research/)).toBeVisible();
     expect(region(/^Release notes/)).toBeVisible();
+  });
+
+  it('makes a scoped skill available to all agents only after confirmation', async () => {
+    const widen = jest.fn().mockResolvedValue(undefined);
+    const skills = { ...makeSkills([SCOPED_NOTES]), widen } satisfies Record<
+      keyof SkillsApi | keyof SkillReachApi,
+      jest.Mock
+    >;
+    renderPage(skills);
+    const open = async () =>
+      click(
+        within(await card(/^Release notes/)).getByRole('button', {
+          name: 'Make available to all agents',
+        }),
+      );
+    await open();
+    await click(
+      within(dialog('Make available to all agents')).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(widen).not.toHaveBeenCalled();
+    await open();
+    skills.listSkills.mockResolvedValue([NOTES]);
+    await click(
+      within(dialog('Make available to all agents')).getByRole('button', {
+        name: 'Make available',
+      }),
+    );
+    expect(widen).toHaveBeenCalledTimes(1);
+    expect(widen).toHaveBeenCalledWith(NOTES.key);
+    expect(screen.getByText('Release notes is now available to all agents.')).toBeVisible();
   });
 
   it('links to the Tools page when no agent has the Skills tool', async () => {

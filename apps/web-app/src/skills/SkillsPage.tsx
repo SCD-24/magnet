@@ -11,7 +11,7 @@ import { LOAD_FAILED, useNoSkillsTool, useSkills, type SkillsState } from './use
 
 /** The line under the page title. */
 export const SKILLS_INTRO =
-  'Instructions your agents can load when a task needs them. Every skill is available to all your agents; switch a skill off for one agent in that agent’s settings.';
+  'Instructions your agents can load when a task needs them. A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
 /** Confirmation text of Reset defaults. */
 export const RESET_DEFAULTS_TEXT =
   'Restore the built-in skills to their defaults? Your own skills are not changed.';

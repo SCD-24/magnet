@@ -85,6 +85,15 @@ describe('Brain modes', () => {
     expect(await screen.findByText('Failures avoided: 4')).toBeVisible();
   });
 
+  it('uses the singular for one lesson that would have been served', async () => {
+    const brain = makeBrain();
+    brain.stats.mockResolvedValue({ ...STATS, shadow_would_have_served: 1 });
+    render(<BrainPage api={brain} agents={[]} onUnauthorized={jest.fn()} />);
+    expect(
+      await screen.findByText(/In shadow mode, 1 lesson would have been served/),
+    ).toBeVisible();
+  });
+
   it('shows the shadow count and the lessons by state', async () => {
     render(<BrainPage api={makeBrain()} agents={[]} onUnauthorized={jest.fn()} />);
     expect(await screen.findByText(/9 lessons would have been served/)).toBeVisible();

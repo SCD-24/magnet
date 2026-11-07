@@ -201,17 +201,19 @@ function SecretTable({
 }: Omit<RowProps, 'row'> & { rows: SecretSummary[] }) {
   if (rows.length === 0) return <p className="settings-empty">No secrets yet</p>;
   return (
-    <table className="settings-table">
-      <caption className="visually-hidden">Secrets</caption>
-      <thead>
-        <ColumnHeads />
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <SecretRow key={row.id} {...{ row, secrets, control }} />
-        ))}
-      </tbody>
-    </table>
+    <div className="settings-table-scroll">
+      <table className="settings-table">
+        <caption className="visually-hidden">Secrets</caption>
+        <thead>
+          <ColumnHeads />
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <SecretRow key={row.id} {...{ row, secrets, control }} />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

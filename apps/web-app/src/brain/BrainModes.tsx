@@ -18,10 +18,11 @@ export function StatsLine({ stats }: { stats: BrainStats }) {
   const counts = Object.entries(stats.lessons_by_state)
     .map(([state, count]) => `${count} ${state}`)
     .join(', ');
+  const served = stats.shadow_would_have_served;
+  const noun = served === 1 ? 'lesson' : 'lessons';
   return (
     <p className="system-description">
-      In shadow mode, {stats.shadow_would_have_served} lessons would have been served. Lessons:{' '}
-      {counts}.
+      In shadow mode, {served} {noun} would have been served. Lessons: {counts}.
     </p>
   );
 }

@@ -288,8 +288,21 @@
   margin: 0;
 }
 
+/* Narrow dialogs scroll the table sideways; the right-edge shadow cues more columns. */
+.settings-table-scroll {
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--color-surface) 30%, transparent) left / 24px 100% local
+      no-repeat,
+    linear-gradient(to left, var(--color-surface) 30%, transparent) right / 24px 100% local
+      no-repeat,
+    linear-gradient(to right, rgb(0 0 0 / 0.2), transparent) left / 10px 100% scroll no-repeat,
+    linear-gradient(to left, rgb(0 0 0 / 0.2), transparent) right / 10px 100% scroll no-repeat;
+}
+
 .settings-table {
   width: 100%;
+  min-width: 32rem;
   border-collapse: collapse;
   font-size: var(--font-size-sm);
 }

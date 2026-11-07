@@ -98,7 +98,7 @@ describe('Brain groups', () => {
     await renderPage();
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
     expect(headings).toEqual(['Brain mode', 'Tools', 'Programs']);
-    expect(within(group('git')).getByText('1 lessons, 1 worked, 0 failed')).toBeVisible();
+    expect(within(group('git')).getByText('1 lesson, 1 worked, 0 failed')).toBeVisible();
     expect(within(group('pytest')).getByRole('region', { name: /Text of L3/ })).toBeVisible();
   });
 

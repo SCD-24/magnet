@@ -93,6 +93,11 @@ describe('SecretsSection', () => {
     expect(within(rowOf('old-token')).getAllByRole('cell')[3]).toHaveTextContent('—');
   });
 
+  it('wraps the table in a horizontally scrollable region', async () => {
+    await setup();
+    expect(screen.getByRole('table').parentElement).toHaveClass('settings-table-scroll');
+  });
+
   it('offers only Delete on a revoked secret, and Replace and Revoke on a set one', async () => {
     await setup();
     const revoked = within(rowOf('old-token'));

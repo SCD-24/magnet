@@ -119,7 +119,7 @@ function Origin({ proposal, onOpenAgent }: Pick<ProposalCardProps, 'proposal' | 
         <code>{proposal.task_id}</code>.
       </p>
       {proposal.from_outside_content && (
-        <p className="system-badge" role="note">
+        <p className="system-badge system-badge-warn" role="note">
           {OUTSIDE_CONTENT_TEXT}
         </p>
       )}
@@ -164,9 +164,9 @@ function Highlights({ text, id }: { text: string; id: string }) {
   if (spans.length === 0) return null;
   return (
     <section aria-labelledby={id}>
-      <h4 id={id} className="system-card-title">
+      <h3 id={id} className="system-card-title">
         Addresses and commands
-      </h4>
+      </h3>
       <ul>
         {spans.map((span) => (
           <li key={`${span.kind}:${span.text}`}>
@@ -187,9 +187,9 @@ function Warnings({ text, id }: { text: string; id: string }) {
   if (warnings.length === 0) return null;
   return (
     <section className="review-warnings" aria-labelledby={id}>
-      <h4 id={id} className="system-card-title">
+      <h3 id={id} className="system-card-title">
         Warnings
-      </h4>
+      </h3>
       <ul>
         {warnings.map((warning) => (
           <li key={`${warning.id}-${warning.lineNumber}`}>
@@ -210,6 +210,7 @@ function Editor({ card, id }: { card: CardState; id: string }) {
       <textarea
         id={id}
         className="system-textarea"
+        rows={10}
         value={card.draft}
         maxLength={SKILL_INSTRUCTIONS_MAX}
         onChange={(event) => card.setDraft(event.target.value)}
@@ -279,10 +280,10 @@ export function ProposalCard(props: ProposalCardProps) {
 function Title({ proposal, id }: { proposal: ProposalItem; id: string }) {
   return (
     <>
-      <h3 id={id} className="system-card-title">
+      <h2 id={id} className="system-card-title">
         {proposal.name}{' '}
         <span className="system-badge">{proposal.kind === 'new' ? 'New skill' : 'Change'}</span>
-      </h3>
+      </h2>
       <p className="system-description">{proposal.description}</p>
     </>
   );
