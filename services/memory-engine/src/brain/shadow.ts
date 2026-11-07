@@ -81,7 +81,7 @@ function byShapeKey(lessons: readonly Lesson[], paused: PausedGroups): Map<strin
 }
 
 /** Rank by record (worked minus failed), then recency, then id so replays are deterministic. */
-function rank(a: Lesson, b: Lesson): number {
+export function rank(a: Lesson, b: Lesson): number {
   const record = b.worked - b.failed - (a.worked - a.failed);
   if (record !== 0) return record;
   const recency = b.lastSeen.getTime() - a.lastSeen.getTime();

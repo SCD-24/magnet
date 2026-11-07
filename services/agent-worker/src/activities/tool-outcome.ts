@@ -20,7 +20,7 @@ const INSERT_TOOL_OUTCOME = `INSERT INTO event_log.event
  * Error class of a settled call: 'ok', or 'error:<first word>' with the word lowercased and kept to
  * letters, digits and underscores, so no value beyond the first word reaches the event.
  */
-function errorClassOf(settled: ToolResultBlock): string {
+export function errorClassOf(settled: ToolResultBlock): string {
   if (!settled.isError) return OK_CLASS;
   const first = settled.content.trim().split(/\s+/)[0] ?? '';
   const word = first.toLowerCase().replace(/[^a-z0-9_]/g, '') || UNKNOWN_CLASS_WORD;

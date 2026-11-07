@@ -266,6 +266,7 @@ services:
       GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
+      MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
       PORT: '4040'
       ROUTINES_API_TLS_CA: '/var/run/magnet/tls/bundle.pem'

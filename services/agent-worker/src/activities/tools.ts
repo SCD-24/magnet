@@ -15,6 +15,8 @@ import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
 import { isWorkerExecutedTool, type RoomsScope } from './worker-tools.js';
 import { errorResult, recordedWorkerCall, settle, type Settled } from './worker-outcome.js';
+import type { BrainClient } from '../brain/client.js';
+import { withAfterError } from '../brain/lookup.js';
 import type { GuardClient } from '../guard/client.js';
 import type { GateScope } from '../guard/gate-mode.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
@@ -79,6 +81,10 @@ export interface ToolContext extends RoomsScope, GateScope, RoutinesScope {
   origin?: OriginEntry[];
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
+  /** After-error lookup client; absent = no lookup. */
+  brainClient?: BrainClient;
+  /** Brain ids already served in this attempt; grows with every lookup answer. */
+  servedIds?: string[];
   /** Receives `guard.unavailable` warnings; absent = silent. */
   logger?: { warn(obj: object, msg: string): void };
 }
@@ -300,6 +306,11 @@ function requestIdFor(
   return runtimeTool ? computerRequestId(parts) : connectorRequestId(parts);
 }
 
+/** A settled result, with the Brain's after-error text when it is a failure worth a lookup. */
+function withBrain(ctx: ToolContext, call: Call, r: ToolResultBlock): Promise<ToolResultBlock> {
+  return r.content === TOOL_UNAVAILABLE_TEXT ? Promise.resolve(r) : withAfterError(ctx, call, r);
+}
+
 /**
  * Propose each tool use to the Guard in order. send_agent_message and delegate_task uses are
  * collected instead: agent-runtime proposes and writes them (it owns the message tables), so the
@@ -317,7 +328,7 @@ export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promi
     if (collectBuiltinCall(ctx, u, batch)) continue;
     const call = { toolUseId: u.id, modelName: u.name, input: u.input };
     const s = await propose(ctx, call, requestIdFor(ctx, call, ordinal, undefined), false);
-    if ('result' in s) batch.results.push(s.result);
+    if ('result' in s) batch.results.push(await withBrain(ctx, call, s.result));
     else {
       batch.pending.push(s.pending);
       if (s.approvalId !== '') batch.approvalIds.push(s.approvalId);

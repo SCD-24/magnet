@@ -2888,6 +2888,11 @@
       "from": "agent-orchestrator",
       "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; scheduling triggers, INSERT runtime.task on fire; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events, trigger.fired, webhook event subscribe; untrusted agent.message events, RLS-restricted)",
       "to": "operational-store"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error; knowledge only, never permission)",
+      "to": "memory-engine"
     }
   ],
   "definitions": [

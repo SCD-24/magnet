@@ -10,10 +10,10 @@ import type {
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
-import { ulid } from 'ulid';
 import type { ComputerClient } from '../computer/client.js';
+import type { BrainClient } from '../brain/client.js';
 import type { GuardClient } from '../guard/client.js';
-import { createGateModeCache, type GateCache } from '../guard/gate-mode.js';
+import { createGateModeCache } from '../guard/gate-mode.js';
 import { createStepBudget } from './budget.js';
 import type { CatalogueModel } from './budget.js';
 import type { ResultStore, StepCheckpoint } from './checkpoint.js';
@@ -32,7 +32,7 @@ import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImages } from './detach-images.js';
-import { guardNotConfigured } from './guard-availability.js';
+import { toolContext } from './step-context.js';
 import { toBlockInit, type BlockInit } from './block-init.js';
 import { wrapUpReply } from './step-wrapup.js';
 import { suspensionOf, type Suspended } from './step-suspend.js';
@@ -124,6 +124,8 @@ export interface ActivityDeps {
    * reachable from every worker). Absent = such rounds are not checkpointed and a retry redoes them.
    */
   resultStore?: ResultStore;
+  /** After-error lookup (memory-engine); absent = no lookup. */
+  brainClient?: BrainClient;
   /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); absent = the default. */
   roomPostMaxPerTask?: number;
 }
@@ -177,24 +179,6 @@ export function buildGenerateRequest(
 }
 
 export type Loop = ({ kind: 'final'; result: StepOutcome } & Provenance) | Suspended;
-
-function toolContext(deps: ActivityDeps, input: RunAgentStepInput, gate: GateCache): ToolContext {
-  const guardFor = deps.guardClientFor ?? guardNotConfigured;
-  return {
-    ...{ taskId: input.taskId, userId: input.userId, agentId: input.agentId },
-    threadId: input.threadId,
-    roomPostMaxPerTask: deps.roomPostMaxPerTask,
-    definitionVersion: input.definitionVersion,
-    tools: input.tools,
-    guardFor,
-    gateEnforced: () => gate(input.agentId, () => guardFor(input.agentId).getGateMode()),
-    ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
-    newRequestId: deps.newRequestId ?? ulid,
-    unattended: input.unattended === true,
-    ...{ pool: deps.pool, routines: deps.routinesClient },
-    ...(deps.logger === undefined ? {} : { logger: deps.logger }),
-  };
-}
 
 async function startMessages(ctx: ToolContext, input: RunAgentStepInput): Promise<ModelMessage[]> {
   if (input.resume === undefined) return initialMessages(input);

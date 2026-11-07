@@ -3,6 +3,7 @@ import type { Candidate } from './candidates.js';
 import {
   absorbCandidates,
   applyEvidence,
+  applyScores,
   decay,
   isPaused,
   lessonFromCandidate,
@@ -11,6 +12,7 @@ import {
 } from './lifecycle.js';
 import type { EvidenceOutcome, Lesson, NewEvidence } from './lifecycle.js';
 import { keyAt } from './keys.js';
+import type { ScoredServe } from './scoring.js';
 
 const TOOL = 'computer@1:exec';
 const DAY = 86_400_000;
@@ -254,5 +256,49 @@ describe('paused groups', () => {
       expect(out[0]?.evidence.map((e) => e.eventId)).toEqual([ulidOf(1), ulidOf(3)]);
       expect(nextLessons([], [candidate(2)], run(resumed, 1))).toEqual([]);
     }
+  });
+});
+
+describe('applyScores', () => {
+  const active = (): Lesson =>
+    apply(lessonFromCandidate(ulidOf(1), candidate(1)), [ev(2, 'observed')]);
+  const NO_PAUSE = pausedGroups([]);
+  const serve = (n: number, followed: boolean, worked: boolean): ScoredServe => ({
+    ...{ servedId: ulidOf(500 + n), lessonId: ulidOf(1), taskId: ulidOf(9_000 + n) },
+    ...{ followed, worked, eventId: ulidOf(n), occurredAt: new Date(T0.getTime() + n * DAY) },
+  });
+  const run = (scored: ScoredServe[], lessons: Lesson[] = [active()]) =>
+    applyScores(lessons, { scored, alternatives: [] }, NO_PAUSE, ids())[0]!;
+
+  it('followed and worked counts for the lesson', () => {
+    expect(run([serve(3, true, true)])).toMatchObject({ worked: 3, failed: 0, failedInRow: 0 });
+  });
+
+  it('followed and failed counts against it, and one failure does not demote', () => {
+    expect(run([serve(3, true, false)])).toMatchObject({
+      state: 'active',
+      failed: 1,
+      failedInRow: 1,
+    });
+  });
+
+  it('2 followed failures in a row demote the lesson, whatever order they arrive in', () => {
+    const lesson = run([serve(4, true, false), serve(3, true, false)]);
+    expect(lesson).toMatchObject({ state: 'candidate', failed: 2, failedInRow: 0 });
+  });
+
+  it('a serve that was not followed teaches the lesson nothing', () => {
+    const before = active();
+    expect(run([serve(3, false, true), serve(4, false, false)], [before])).toBe(before);
+  });
+
+  it('skips a paused lesson, and absorbs an alternative as a candidate', () => {
+    const before = active();
+    const paused = pausedGroups([{ kind: 'tool', name: TOOL, paused: true, learnFrom: null }]);
+    const scoring = { scored: [serve(3, true, false)], alternatives: [] };
+    expect(applyScores([before], scoring, paused, ids())).toEqual([before]);
+    const alternative = { ...candidate(7), fix: { added: ['z'], removed: [] } };
+    const out = applyScores([before], { scored: [], alternatives: [alternative] }, NO_PAUSE, ids());
+    expect(out.map((l) => l.state)).toEqual(['active', 'candidate']);
   });
 });

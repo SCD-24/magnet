@@ -87,7 +87,9 @@
     "d78c7094",
     "e597cbb4",
     "b64191e0",
-    "346d5ec4"
+    "346d5ec4",
+    "9608f4da",
+    "9608f4da:ddf724af"
   ],
   "dismissals": [],
   "decisions": [
@@ -1036,6 +1038,28 @@
         "at": "2026-11-07T10:17:11.720Z",
         "verified": false
       }
+    },
+    {
+      "id": "9608f4da",
+      "title": "agent-worker calls memory-engine over gRPC, edge not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T12:13:01.624Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "9608f4da:ddf724af",
+      "title": "agent-worker now calls memory-engine over gRPC (BrainLookup)",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T12:27:04.915Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1880,6 +1904,40 @@
           "from": "oauth-broker",
           "to": "connected-apps",
           "protocol": "HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)"
+        }
+      }
+    },
+    {
+      "id": "9608f4da",
+      "title": "agent-worker calls memory-engine over gRPC, edge not declared",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "memory-engine"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "memory-engine",
+          "protocol": "gRPC mTLS (BrainLookup.AfterError, fail-open, 300 ms deadline)"
+        }
+      }
+    },
+    {
+      "id": "9608f4da:ddf724af",
+      "title": "agent-worker now calls memory-engine over gRPC (BrainLookup)",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "memory-engine"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "memory-engine",
+          "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error; knowledge only, never permission)"
         }
       }
     }

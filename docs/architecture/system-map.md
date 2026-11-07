@@ -36,6 +36,7 @@ graph TD
     agent-registry -->|SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)| operational-store
     agent-registry -->|gRPC (IntrospectMcpServer; MCP tools/list via Guard)| policy-engine
     agent-worker -->|gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)| computer-runtime
+    agent-worker -->|gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error; knowledge only, never permission)| memory-engine
     agent-worker -->|gRPC (model calls)| model-gateway
     agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL| operational-store
     agent-worker -->|HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)| platform-api
@@ -117,6 +118,7 @@ graph TD
 - [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)`
 - [agent-registry → policy-engine](interactions/agent-registry--policy-engine.md) via `gRPC (IntrospectMcpServer; MCP tools/list via Guard)`
 - [agent-worker → computer-runtime](interactions/agent-worker--computer-runtime.md) via `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)`
+- [agent-worker → memory-engine](interactions/agent-worker--memory-engine.md) via `gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error; knowledge only, never permission)`
 - [agent-worker → model-gateway](interactions/agent-worker--model-gateway.md) via `gRPC (model calls)`
 - [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL`
 - [agent-worker → platform-api](interactions/agent-worker--platform-api.md) via `HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)`

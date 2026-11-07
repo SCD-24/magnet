@@ -37,6 +37,14 @@ service BrainAdmin {
   rpc Stats(StatsRequest) returns (StatsResponse);
 }
 
+// BrainLookup is hosted by memory-engine for the agent runtime. It asks the brain which lessons to
+// serve after a tool error. Every request carries user_id (the tenant).
+service BrainLookup {
+  // AfterError returns the lesson text to show the agent after a failed call, and the ids of the
+  // lessons served.
+  rpc AfterError(AfterErrorRequest) returns (AfterErrorResponse);
+}
+
 // BrainMode is how the brain acts for an agent.
 enum BrainMode {
   BRAIN_MODE_UNSPECIFIED = 0;
@@ -233,4 +241,35 @@ message StatsResponse {
   int32 matched_own_recovery = 4;
   // matched_own_recovery_rate is absent when no served lesson has been scored.
   optional double matched_own_recovery_rate = 5;
+}
+
+// CallShape is the tool call an error came from. program and subcommand are empty when the tool
+// has none.
+message CallShape {
+  string tool = 1;
+  string program = 2;
+  string subcommand = 3;
+  repeated string names = 4;
+}
+
+// AfterErrorRequest asks which lessons to serve after one failed tool call.
+message AfterErrorRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string task_id = 3;
+  string tool_ref = 4;
+  CallShape call_shape = 5;
+  string error_class = 6;
+  // task_taint lists the taint labels the task has seen so far.
+  repeated string task_taint = 7;
+  // ask_lifted is true when the user has lifted the ask for this call.
+  bool ask_lifted = 8;
+  // already_served_ids lists the lessons already served earlier in this task.
+  repeated string already_served_ids = 9;
+}
+
+// AfterErrorResponse is the lesson text to show the agent and the lessons it came from.
+message AfterErrorResponse {
+  string block_text = 1;
+  repeated string served_ids = 2;
 }

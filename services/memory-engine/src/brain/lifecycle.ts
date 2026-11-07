@@ -1,6 +1,7 @@
 /** Life of a lesson (brain spec section 6): promotion, demotion, archiving, pins, tombstones. Pure. */
 import { identityOf } from './candidates.js';
 import type { Candidate, LessonFix, LessonKind } from './candidates.js';
+import type { Scoring } from './scoring.js';
 import {
   ACTIVATION_TASKS_FLOOR,
   ARCHIVE_AFTER_DAYS,
@@ -170,6 +171,40 @@ export function absorbCandidates(
     byIdentity.set(key, known ? applyEvidence(known, evidence) : lessonFromCandidate(nextId(), c));
   }
   return [...byIdentity.values()];
+}
+
+/**
+ * Fold scored serves into the lessons they name. A followed serve is evidence in time order:
+ * followed and worked counts for the lesson, followed and failed counts against it (2 in a row
+ * demote it, see applyEvidence). A serve that was not followed teaches the lesson nothing, and a
+ * paused or tombstoned lesson takes nothing. Alternatives that worked instead join as candidates.
+ * @param lessons - the user's lessons, tombstones included.
+ * @param scoring - from scoreServes().
+ * @param paused - the user's paused groups; their lessons and alternatives are left out.
+ * @param nextId - mints a ULID for each new lesson.
+ * @returns every lesson, updated or new; untouched lessons are the same objects.
+ */
+export function applyScores(
+  lessons: readonly Lesson[],
+  scoring: Scoring,
+  paused: PausedGroups,
+  nextId: () => string,
+): Lesson[] {
+  const byId = new Map(lessons.map((l) => [l.id, l]));
+  const followed = scoring.scored.filter((s) => s.followed);
+  followed.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+  for (const s of followed) {
+    const lesson = byId.get(s.lessonId);
+    if (lesson === undefined || isPaused(paused, lesson)) continue;
+    const outcome: EvidenceOutcome = s.worked ? 'followed_worked' : 'followed_failed';
+    const { taskId, eventId, occurredAt } = s;
+    byId.set(
+      lesson.id,
+      applyEvidence(lesson, { taskId, eventId, occurredAt, outcome, clean: false }),
+    );
+  }
+  const open = scoring.alternatives.filter((c) => !isPaused(paused, c));
+  return absorbCandidates([...byId.values()], open, nextId);
 }
 
 /** One brain.paused_group row: a tool or program group the user paused, or paused and resumed. */

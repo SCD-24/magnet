@@ -24,6 +24,13 @@ const COMPUTER_KEYS = [
   'COMPUTER_TLS_CA',
 ] as const;
 
+/** mTLS client material presented to memory-engine (all three with an https:// MEMORY_ENGINE_URL). */
+const MEMORY_ENGINE_TLS_KEYS = [
+  'MEMORY_ENGINE_TLS_CERT',
+  'MEMORY_ENGINE_TLS_KEY',
+  'MEMORY_ENGINE_TLS_CA',
+] as const;
+
 /** mTLS client material presented to model-gateway (all three or none). */
 const MODEL_GATEWAY_TLS_KEYS = [
   'MODEL_GATEWAY_TLS_CERT',
@@ -70,6 +77,11 @@ export const configSchema = z
     COMPUTER_TLS_CERT: z.string().min(1).optional(),
     COMPUTER_TLS_KEY: z.string().min(1).optional(),
     COMPUTER_TLS_CA: z.string().min(1).optional(),
+    /** memory-engine BrainLookup; https:// needs the TLS trio, http:// (Compose) needs none. */
+    MEMORY_ENGINE_URL: z.string().min(1).optional(),
+    MEMORY_ENGINE_TLS_CERT: z.string().min(1).optional(),
+    MEMORY_ENGINE_TLS_KEY: z.string().min(1).optional(),
+    MEMORY_ENGINE_TLS_CA: z.string().min(1).optional(),
     /** platform-api's internal listener; the worker sends routines mutations there. */
     ROUTINES_API_URL: z.string().min(1).optional(),
     ROUTINES_API_TLS_CERT: z.string().min(1).optional(),
@@ -107,6 +119,17 @@ export const configSchema = z
     {
       message:
         'COMPUTER_URL, COMPUTER_TLS_CERT, COMPUTER_TLS_KEY and COMPUTER_TLS_CA must be set together',
+    },
+  )
+  .refine(
+    (env) => {
+      const set = MEMORY_ENGINE_TLS_KEYS.filter((key) => env[key] !== undefined);
+      const needsTls = env.MEMORY_ENGINE_URL?.startsWith('https://') === true;
+      return set.length === (needsTls ? MEMORY_ENGINE_TLS_KEYS.length : 0);
+    },
+    {
+      message:
+        'MEMORY_ENGINE_URL, MEMORY_ENGINE_TLS_CERT, MEMORY_ENGINE_TLS_KEY and MEMORY_ENGINE_TLS_CA must be set together',
     },
   )
   .refine(

@@ -9,6 +9,8 @@ import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { createComputerClient } from './computer/client.js';
 import type { ComputerClient } from './computer/client.js';
+import { createBrainClient } from './brain/client.js';
+import type { BrainClient } from './brain/client.js';
 import { createRoutinesClient } from './routines/client.js';
 import type { RoutinesClient } from './routines/client.js';
 import { createAgentGuardClients, createSpireAgentGuardClients } from './guard/client.js';
@@ -74,6 +76,16 @@ function computerClient(config: Config): { computerClient?: ComputerClient } {
   };
 }
 
+/** memory-engine BrainLookup client from MEMORY_ENGINE_*; config guarantees the trio for https://. */
+function brainClient(config: Config): { brainClient?: BrainClient } {
+  const { MEMORY_ENGINE_URL: url, MEMORY_ENGINE_TLS_CERT: cert } = config;
+  const { MEMORY_ENGINE_TLS_KEY: key, MEMORY_ENGINE_TLS_CA: ca } = config;
+  if (!url) return {};
+  if (!cert || !key || !ca) return { brainClient: createBrainClient({ url }) };
+  const tls = { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
+  return { brainClient: createBrainClient({ url, tls }) };
+}
+
 /** platform-api routines client from ROUTINES_API_*; config guarantees all four or none. */
 function routinesClient(config: Config): { routinesClient?: RoutinesClient } {
   const { ROUTINES_API_URL: url, ROUTINES_API_TLS_CERT: cert } = config;
@@ -136,6 +148,7 @@ async function createWorker(
       roomPostMaxPerTask: config.ROOM_POST_MAX_PER_TASK,
       ...computerClient(config),
       ...routinesClient(config),
+      ...brainClient(config),
       ...resultStore(config),
     }),
   });

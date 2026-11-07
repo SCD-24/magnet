@@ -414,6 +414,12 @@ services:
       COMPUTER_TLS_CERT: ''
       COMPUTER_TLS_KEY: ''
       COMPUTER_TLS_CA: ''
+      # memory-engine BrainLookup (brain lessons). Empty = unset (no brain lookup). An https:// URL
+      # needs the TLS trio (Helm); an http:// URL needs none (Compose). Dropped from compose when empty.
+      MEMORY_ENGINE_URL: ''
+      MEMORY_ENGINE_TLS_CERT: ''
+      MEMORY_ENGINE_TLS_KEY: ''
+      MEMORY_ENGINE_TLS_CA: ''
       # platform-api's internal routine-actions listener (https:// only). All four or none
       # (config.ts); the client cert's SPIFFE id must be agent-worker. Empty = unset; dropped from compose.
       ROUTINES_API_URL: ''
@@ -446,6 +452,11 @@ services:
       MODEL_GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
       MODEL_GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
       MODEL_GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
+      # memory-engine BrainLookup over mTLS with the same workload cert.
+      MEMORY_ENGINE_URL: https://memory-engine:4103
+      MEMORY_ENGINE_TLS_CERT: /var/run/magnet/tls/tls.crt
+      MEMORY_ENGINE_TLS_KEY: /var/run/magnet/tls/tls.key
+      MEMORY_ENGINE_TLS_CA: /var/run/magnet/tls/bundle.pem
       # platform-api's routine-actions listener (ports.internal), not its public 4000.
       ROUTINES_API_URL: https://platform-api:4001
       ROUTINES_API_TLS_CERT: /var/run/magnet/tls/tls.crt
@@ -464,6 +475,8 @@ services:
         COMPUTER_TLS_CERT: /var/run/magnet/tls/tls.crt
         COMPUTER_TLS_KEY: /var/run/magnet/tls/tls.key
         COMPUTER_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # memory-engine BrainLookup over plaintext in Compose (no TLS settings; config.ts).
+        MEMORY_ENGINE_URL: http://memory-engine:4103
         # Routine mutations go to platform-api's mTLS listener with the same workload cert.
         ROUTINES_API_URL: https://platform-api:4001
         ROUTINES_API_TLS_CERT: /var/run/magnet/tls/tls.crt

@@ -124,6 +124,46 @@ describe('configSchema', () => {
     });
   });
 
+  describe('MEMORY_ENGINE_*', () => {
+    const tls = {
+      MEMORY_ENGINE_TLS_CERT: 'c',
+      MEMORY_ENGINE_TLS_KEY: 'k',
+      MEMORY_ENGINE_TLS_CA: 'a',
+    };
+
+    it('is optional', () => {
+      expect(configSchema.parse({}).MEMORY_ENGINE_URL).toBeUndefined();
+    });
+
+    it('accepts a plaintext http URL with no TLS settings', () => {
+      expect(
+        configSchema.safeParse({ MEMORY_ENGINE_URL: 'http://memory-engine:4103' }).success,
+      ).toBe(true);
+    });
+
+    it('accepts an https URL with all three TLS settings', () => {
+      const res = configSchema.safeParse({
+        ...tls,
+        MEMORY_ENGINE_URL: 'https://memory-engine:4103',
+      });
+      expect(res.success).toBe(true);
+    });
+
+    it('refuses a partial set with the together message', () => {
+      const url = 'https://memory-engine:4103';
+      const partial = configSchema.safeParse({
+        MEMORY_ENGINE_URL: url,
+        MEMORY_ENGINE_TLS_CERT: 'c',
+      });
+      const messages = partial.success ? [] : partial.error.issues.map((i) => i.message);
+      expect(messages).toEqual([
+        'MEMORY_ENGINE_URL, MEMORY_ENGINE_TLS_CERT, MEMORY_ENGINE_TLS_KEY and MEMORY_ENGINE_TLS_CA must be set together',
+      ]);
+      expect(configSchema.safeParse({ MEMORY_ENGINE_URL: url }).success).toBe(false);
+      expect(configSchema.safeParse(tls).success).toBe(false);
+    });
+  });
+
   it('reports production and Guard issues together', () => {
     const res = configSchema.safeParse({ NODE_ENV: 'production', GUARD_URL: 'https://guard' });
     const paths = res.success ? [] : res.error.issues.map((i) => i.path[0]);

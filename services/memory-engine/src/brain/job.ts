@@ -12,6 +12,8 @@ import { z } from 'zod';
 import { baseRates } from './base-rates.js';
 import type { BaseRate } from './base-rates.js';
 import { extractCandidates } from './candidates.js';
+import { nullable, scoreServed, writeLesson } from './job-steps.js';
+import type { Stored, UserRun } from './job-steps.js';
 import { nextLessons, pausedGroups } from './lifecycle.js';
 import type { Lesson, LessonEvidence, PausedGroups, PausedRow } from './lifecycle.js';
 import { shadowServes } from './shadow.js';
@@ -44,12 +46,6 @@ export interface BrainJobOptions {
 export interface BrainJobResult {
   readonly users: number;
   readonly failed: number;
-}
-
-interface UserRun {
-  readonly userId: string;
-  readonly now: Date;
-  readonly nextId: () => string;
 }
 
 /** What one user's run wrote, for the log line. */
@@ -92,13 +88,6 @@ type LessonRow = Omit<Lesson, Absent | 'evidence'> & {
 
 type EvidenceRow = LessonEvidence & { lessonId: string };
 
-interface Stored {
-  readonly lessons: readonly Lesson[];
-  readonly byId: ReadonlyMap<string, Lesson>;
-  readonly versions: ReadonlyMap<string, number>;
-  readonly paused: PausedGroups;
-}
-
 const EVENTS_SQL = `SELECT id, occurred_at, payload FROM event_log.event
   WHERE user_id = $1 AND type = 'tool.outcome' AND occurred_at > $2 AND occurred_at <= $3
     AND ($4::timestamptz IS NULL OR occurred_at >= $4)
@@ -117,21 +106,6 @@ const INSERT_RATES_SQL = `INSERT INTO brain.base_rate (user_id, key_level, key, 
     observations, successes, duration_ms_p50, result_bytes_p50)
   SELECT $1::text, * FROM unnest($2::text[], $3::text[], $4::timestamptz[], $5::int[], $6::int[],
     $7::int[], $8::int[])`;
-const INSERT_LESSON_SQL = `INSERT INTO brain.lesson (id, user_id, tool, program, subcommand,
-    shape_key, error_class, kind, fix, state, tasks_seen, worked, failed, failed_in_row,
-    first_seen, last_seen, last_used, clean_evidence)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-  ON CONFLICT ON CONSTRAINT lesson_identity DO NOTHING`;
-// Only derived columns: pins, edits and tombstones are the user's and are never overwritten.
-const UPDATE_LESSON_SQL = `UPDATE brain.lesson SET state = $3, tasks_seen = $4, worked = $5,
-    failed = $6, failed_in_row = $7, first_seen = $8, last_seen = $9, last_used = $10,
-    clean_evidence = $11, version = version + 1
-  WHERE id = $1 AND version = $2 AND deleted_at IS NULL`;
-const INSERT_EVIDENCE_SQL = `INSERT INTO brain.lesson_evidence
-    (id, user_id, lesson_id, task_id, event_id, outcome, occurred_at)
-  SELECT id, $1::text, $2::text, task, event, outcome, at
-  FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[])
-    AS e(id, task, event, outcome, at)`;
 const INSERT_SERVED_SQL = `INSERT INTO brain.served
     (id, user_id, agent_id, task_id, lesson_id, stage, mode, served_at)
   SELECT id, $1::text, agent, task, lesson, stage, 'shadow', at
@@ -149,8 +123,6 @@ const SAVE_CURSOR_SQL = `INSERT INTO brain.job_state (user_id, last_event_id) VA
 async function asRole(c: pg.PoolClient, role: typeof WRITER | typeof READER): Promise<void> {
   await c.query(`SET LOCAL ROLE ${role}`);
 }
-
-const nullable = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
 
 /** Users with any mode but off, across tenants (SECURITY DEFINER; app.user_id plays no part). */
 async function listEnabledUsers(pool: pg.Pool): Promise<string[]> {
@@ -233,58 +205,6 @@ async function writeBaseRates(c: pg.PoolClient, userId: string, rates: readonly 
   ]);
 }
 
-async function insertEvidence(
-  c: pg.PoolClient,
-  run: UserRun,
-  lessonId: string,
-  rows: readonly LessonEvidence[],
-): Promise<void> {
-  if (rows.length === 0) return;
-  await c.query(INSERT_EVIDENCE_SQL, [
-    run.userId,
-    lessonId,
-    rows.map(() => run.nextId()),
-    rows.map((e) => e.taskId),
-    rows.map((e) => e.eventId),
-    rows.map((e) => e.outcome),
-    rows.map((e) => e.occurredAt),
-  ]);
-}
-
-const derived = (l: Lesson): unknown[] => [
-  ...[l.state, l.tasksSeen, l.worked, l.failed, l.failedInRow],
-  ...[l.firstSeen, l.lastSeen, nullable(l.lastUsed), l.cleanEvidence],
-];
-
-async function insertLesson(c: pg.PoolClient, run: UserRun, l: Lesson): Promise<boolean> {
-  const head = [l.id, run.userId, l.tool, nullable(l.program), nullable(l.subcommand)];
-  const identity = [l.shapeKey, l.errorClass, l.kind, JSON.stringify(l.fix)];
-  const res = await c.query(INSERT_LESSON_SQL, [...head, ...identity, ...derived(l)]);
-  return (res.rowCount ?? 0) > 0;
-}
-
-/** Write one lesson if it is new or changed; returns whether a row was written. */
-async function writeLesson(c: pg.PoolClient, run: UserRun, stored: Stored, l: Lesson) {
-  const before = stored.byId.get(l.id);
-  if (before === l) return false;
-  if (before === undefined) {
-    const inserted = await insertLesson(c, run, l);
-    if (inserted) await insertEvidence(c, run, l.id, l.evidence);
-    return inserted;
-  }
-  const res = await c.query(UPDATE_LESSON_SQL, [l.id, stored.versions.get(l.id), ...derived(l)]);
-  // A concurrent user edit bumped the version: skip; the next run re-derives this lesson.
-  if ((res.rowCount ?? 0) === 0) return false;
-  const known = new Set(before.evidence.map((e) => e.eventId));
-  await insertEvidence(
-    c,
-    run,
-    l.id,
-    l.evidence.filter((e) => !known.has(e.eventId)),
-  );
-  return true;
-}
-
 async function writeServes(c: pg.PoolClient, run: UserRun, serves: readonly ShadowServe[]) {
   if (serves.length === 0) return;
   await c.query(INSERT_SERVED_SQL, [
@@ -316,7 +236,8 @@ async function learn(c: pg.PoolClient, run: UserRun, learned: readonly ShadowOut
   const stored = await loadLessons(c);
   const rates = baseRates(learned, run.now);
   const candidates = extractCandidates(learned, rates);
-  const lessons = nextLessons(stored.lessons, candidates, { ...run, paused: stored.paused });
+  const learnt = nextLessons(stored.lessons, candidates, { ...run, paused: stored.paused });
+  const lessons = await scoreServed(c, run, learnt, stored.paused, learned);
   await writeBaseRates(c, run.userId, [...rates.values()]);
   let written = 0;
   for (const l of lessons) if (await writeLesson(c, run, stored, l)) written += 1;

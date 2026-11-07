@@ -232,6 +232,14 @@ describe('docker-compose.yml', () => {
     ).toBe(true);
   });
 
+  it('points agent-worker at memory-engine in plaintext with no TLS settings', () => {
+    const worker = Object.fromEntries(envEntries(generated['agent-worker'] as Service));
+    expect(worker.MEMORY_ENGINE_URL).toBe('http://memory-engine:4103');
+    for (const key of ['MEMORY_ENGINE_TLS_CERT', 'MEMORY_ENGINE_TLS_KEY', 'MEMORY_ENGINE_TLS_CA']) {
+      expect(worker, key).not.toHaveProperty(key);
+    }
+  });
+
   it('points every computer-runtime consumer at it over mTLS', () => {
     const url = 'https://computer-runtime:4241';
     const worker = Object.fromEntries(envEntries(generated['agent-worker'] as Service));
