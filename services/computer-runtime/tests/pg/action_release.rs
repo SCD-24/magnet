@@ -5,7 +5,7 @@ use computer_runtime::clock::Clock;
 use computer_runtime::execute::{ActionRequest, ActionStore, Claim, Reason};
 use computer_runtime::pg::PgStore;
 
-use crate::actions::{action_events, click, execution_status, seed_decision};
+use crate::actions::{action_events, click, execution_status, seed_decision, summary};
 use crate::common::pg::{env, seed, vms_undisturbed};
 
 /// Claims `req` at `at`; the claim id of the run it must start.
@@ -101,10 +101,19 @@ async fn finishing_an_ended_execution_again_appends_nothing() {
     let req = seed_decision(&e, &user, &agent, "allow", 0).await;
     let now = e.clock.now_secs();
     let id = claimed(&e.store, &req, now).await;
-    e.store.finish(&req, &id, true, None, now).await.unwrap();
+    e.store
+        .finish(&req, &id, true, None, &summary(), now)
+        .await
+        .unwrap();
     // A retry after a commit whose reply was lost, with either outcome.
-    e.store.finish(&req, &id, true, None, now).await.unwrap();
-    e.store.finish(&req, &id, false, None, now).await.unwrap();
+    e.store
+        .finish(&req, &id, true, None, &summary(), now)
+        .await
+        .unwrap();
+    e.store
+        .finish(&req, &id, false, None, &summary(), now)
+        .await
+        .unwrap();
     assert_eq!(
         execution_status(&e.admin, &user, &req.decision_id)
             .await
@@ -177,9 +186,12 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
     assert_ne!(first, second);
     // The first claim's release and finish, retried after their replies were lost.
     e.store.release(&req, &first, now).await.unwrap();
-    e.store.finish(&req, &first, true, None, now).await.unwrap();
     e.store
-        .finish(&req, &first, false, None, now)
+        .finish(&req, &first, true, None, &summary(), now)
+        .await
+        .unwrap();
+    e.store
+        .finish(&req, &first, false, None, &summary(), now)
         .await
         .unwrap();
     assert_eq!(
@@ -197,7 +209,7 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
         )]
     );
     e.store
-        .finish(&req, &second, true, None, now)
+        .finish(&req, &second, true, None, &summary(), now)
         .await
         .unwrap();
     assert_eq!(

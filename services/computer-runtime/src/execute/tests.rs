@@ -17,6 +17,15 @@ fn req() -> ActionRequest {
     }
 }
 
+fn summary() -> Value {
+    json!({
+        "call_shape": { "program": "computer@1:click", "subcommand": null, "names": ["button"], "segments": 1 },
+        "status": "ok",
+        "error_class": null,
+        "duration_ms": 7,
+    })
+}
+
 fn decision() -> Decision {
     Decision { superseded: false }
 }
@@ -85,6 +94,7 @@ async fn claimed(s: &MemActions, at: i64) -> String {
 fn reasons(s: &MemActions) -> Vec<String> {
     s.events()
         .iter()
+        .filter(|e| e.event_type != EVENT_TOOL_OUTCOME)
         .map(|e| e.payload["reason"].as_str().unwrap_or("-").to_string())
         .collect()
 }
@@ -102,7 +112,9 @@ async fn a_released_claim_can_be_claimed_again_and_runs_once() {
         s.claim(&req(), false, 111).await.unwrap(),
         Err(Reason::DecisionUsed)
     );
-    s.finish(&req(), &second, true, None, 112).await.unwrap();
+    s.finish(&req(), &second, true, None, &summary(), 112)
+        .await
+        .unwrap();
     s.release(&req(), &second, 113).await.unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(
@@ -119,12 +131,18 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
     let second = claimed(&s, 111).await;
     // The first claim's release and finish, retried after their replies were lost.
     s.release(&req(), &first, 111).await.unwrap();
-    s.finish(&req(), &first, true, None, 111).await.unwrap();
-    s.finish(&req(), &first, false, None, 111).await.unwrap();
+    s.finish(&req(), &first, true, None, &summary(), 111)
+        .await
+        .unwrap();
+    s.finish(&req(), &first, false, None, &summary(), 111)
+        .await
+        .unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_STARTED));
     assert_eq!(s.executed(&req()).await.unwrap(), None);
     assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE]);
-    s.finish(&req(), &second, true, None, 112).await.unwrap();
+    s.finish(&req(), &second, true, None, &summary(), 112)
+        .await
+        .unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
     assert_eq!(reasons(&s), [REASON_EXECUTION_RETRYABLE, "-"]);
 }
@@ -188,7 +206,9 @@ async fn an_expired_token_is_refused_and_audited_unless_the_decision_was_execute
 
     let s = store();
     let id = claimed(&s, 110).await;
-    s.finish(&req(), &id, true, None, 111).await.unwrap();
+    s.finish(&req(), &id, true, None, &summary(), 111)
+        .await
+        .unwrap();
     let summary = result_summary(&req());
     assert_eq!(s.executed(&expired).await.unwrap(), Some(summary.clone()));
     assert_eq!(
@@ -207,12 +227,16 @@ async fn only_an_executed_row_is_answered_by_executed() {
     s.release(&req(), &id, 110).await.unwrap();
     assert_eq!(s.executed(&req()).await.unwrap(), None);
     let id = claimed(&s, 111).await;
-    s.finish(&req(), &id, false, None, 112).await.unwrap();
+    s.finish(&req(), &id, false, None, &summary(), 112)
+        .await
+        .unwrap();
     assert_eq!(s.executed(&req()).await.unwrap(), None);
 
     let s = store();
     let id = claimed(&s, 110).await;
-    s.finish(&req(), &id, true, None, 111).await.unwrap();
+    s.finish(&req(), &id, true, None, &summary(), 111)
+        .await
+        .unwrap();
     assert_eq!(
         s.executed(&req()).await.unwrap(),
         Some(result_summary(&req()))
@@ -224,16 +248,26 @@ async fn finish_is_retried_and_an_unrecorded_end_is_an_error() {
     let s = store();
     let id = claimed(&s, 110).await;
     s.fail_finish(FINISH_ATTEMPTS - 1);
-    finish_durably(&s, &req(), &id, true, None, 111)
+    finish_durably(&s, &req(), &id, true, None, &summary(), 111)
         .await
         .unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
-    assert_eq!(s.events().len(), 1);
+    let types: Vec<_> = s.events().iter().map(|e| e.event_type).collect();
+    assert_eq!(types, [EVENT_EXECUTED, EVENT_TOOL_OUTCOME]);
+    let outcome = &s.events()[1].payload;
+    assert_eq!(outcome["taskId"], "T");
+    assert_eq!(outcome["toolRef"], "computer@1:click");
+    assert_eq!(outcome["action"], "click");
+    assert_eq!(outcome["callShape"]["names"], json!(["button"]));
+    assert_eq!(outcome["status"], "ok");
+    assert_eq!(outcome["errorClass"], "ok");
+    assert_eq!(outcome["durationMs"], 7);
+    assert!(!outcome.to_string().contains("\"1\""));
 
     let s = store();
     let id = claimed(&s, 110).await;
     s.fail_finish(FINISH_ATTEMPTS);
-    let err = finish_durably(&s, &req(), &id, true, None, 111)
+    let err = finish_durably(&s, &req(), &id, true, None, &summary(), 111)
         .await
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::Internal);
@@ -246,10 +280,25 @@ async fn finish_is_retried_and_an_unrecorded_end_is_an_error() {
 async fn finish_on_an_ended_row_changes_and_appends_nothing() {
     let s = store();
     let id = claimed(&s, 110).await;
-    s.finish(&req(), &id, true, None, 111).await.unwrap();
-    s.finish(&req(), &id, false, None, 112).await.unwrap();
+    s.finish(&req(), &id, true, None, &summary(), 111)
+        .await
+        .unwrap();
+    s.finish(&req(), &id, false, None, &summary(), 112)
+        .await
+        .unwrap();
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_EXECUTED));
-    assert_eq!(s.events().len(), 1);
+    assert_eq!(s.events().len(), 2);
+}
+
+#[tokio::test]
+async fn a_failed_execution_appends_a_refusal_and_no_tool_outcome() {
+    let s = store();
+    let id = claimed(&s, 110).await;
+    s.finish(&req(), &id, false, None, &summary(), 111)
+        .await
+        .unwrap();
+    let types: Vec<_> = s.events().iter().map(|e| e.event_type).collect();
+    assert_eq!(types, [EVENT_REFUSED]);
 }
 
 #[tokio::test]

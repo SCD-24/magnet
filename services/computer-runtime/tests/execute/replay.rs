@@ -13,8 +13,10 @@ async fn an_allowed_decision_executes_once_and_is_audited_without_arguments() {
     assert_eq!(inputs[0].agent_id, AGENT);
     assert_eq!(e.actions.status_of(DECISION).as_deref(), Some("executed"));
     let events = e.actions.events();
-    assert_eq!(events.len(), 1);
+    assert_eq!(events.len(), 2);
     assert_eq!(events[0].event_type, EVENT_EXECUTED);
+    assert_eq!(events[1].event_type, "tool.outcome");
+    assert!(events[1].payload.get("arguments").is_none());
     assert_eq!(events[0].user_id, USER);
     assert_eq!(events[0].payload["decision_id"], DECISION);
     assert!(events[0].payload.get("arguments").is_none());
@@ -36,8 +38,8 @@ async fn replaying_an_executed_decision_answers_from_the_record_and_executes_not
         );
     }
     assert_eq!(e.desktops.inputs().len(), 1);
-    // The replay appends nothing: still the one executed event.
-    assert_eq!(e.actions.events().len(), 1);
+    // The replay appends nothing: still the executed event and its tool.outcome.
+    assert_eq!(e.actions.events().len(), 2);
     assert_eq!(refusal(&e).len(), 0);
 }
 

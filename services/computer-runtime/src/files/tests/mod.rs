@@ -10,7 +10,9 @@ use std::sync::Mutex;
 use super::*;
 use crate::clock::FakeClock;
 use crate::control::{Action as ControlAction, MemLockStore};
-use crate::execute::{hash_of, Decision, MemActions, EVENT_EXECUTED, EVENT_REFUSED};
+use crate::execute::{
+    hash_of, Decision, MemActions, EVENT_EXECUTED, EVENT_REFUSED, EVENT_TOOL_OUTCOME,
+};
 use crate::settings::MemSettings;
 
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";

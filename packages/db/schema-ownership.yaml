@@ -109,11 +109,11 @@ schemas:
     owner: event_log_owner
     writers:
       agent_worker_writer:
-        reason: 'event-log: writers may only append (0012).'
+        reason: 'event-log: writers may only append (0012); tool.outcome joins its allowed types (0113).'
         tables:
           event: [INSERT]
       computer_service:
-        reason: 'Computer Runtime appends its computer.* events and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042).'
+        reason: 'Computer Runtime appends its computer.* events and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113).'
         tables:
           event: [INSERT]
       event_ingestion_writer:
@@ -121,7 +121,7 @@ schemas:
         tables:
           event: [INSERT]
       magnet_policy_guard:
-        reason: "Policy Guard's event append, granted to the role itself so the grant and its RESTRICTIVE policy stay on one role (0108)."
+        reason: "Policy Guard's event append, granted to the role itself so the grant and its RESTRICTIVE policy stay on one role (0108, 0113)."
         tables:
           event: [INSERT]
       platform_api_files:

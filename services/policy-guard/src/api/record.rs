@@ -1,5 +1,7 @@
 //! Persisting decisions and approvals, minting the token and dispatching.
 
+use std::time::Instant;
+
 use exec_token::{body_hash, Claims, AUDIENCE_EGRESS_PROXY, MAX_TOKEN_TTL_SECS};
 use guard_proto::guard::v1::{ActionKind, ActionOutcome, ExecuteRequest, Outcome as PbOutcome};
 use serde_json::json;
@@ -25,6 +27,12 @@ pub(super) const TOKEN_ISSUER: &str = "policy-guard";
 const EVENT_DECISION: &str = "policy.decision";
 /// Event type noting that the dispatch of a recorded ALLOW was rejected as invalid arguments.
 const EVENT_DISPATCH_FAILED: &str = "policy.dispatch_failed";
+/// Event type of the value-free outcome of one tool call.
+const EVENT_TOOL_OUTCOME: &str = "tool.outcome";
+/// Largest dispatch result parsed for an error class.
+const MAX_RESULT_PARSE_BYTES: usize = 65_536;
+/// Longest accepted `error` token of a dispatch result.
+const MAX_ERROR_TOKEN_LEN: usize = 32;
 
 /// Consumes `approval_id` (when set) in `tx`; false when another call already did. A consumed
 /// agent-message approval of a room chain also records its room-chain scope in the same `tx`,
@@ -101,12 +109,12 @@ impl Call<'_> {
             .await
             .map_err(|e| store_err(&e))?;
         tx.commit().await.map_err(|e| store_err(&e))?;
-        Ok(action_outcome(
-            &id,
-            pb_outcome(d.outcome),
-            (&d.stage, &d.reason),
-            "",
-        ))
+        let out = action_outcome(&id, pb_outcome(d.outcome), (&d.stage, &d.reason), "");
+        if self.req.kind == ActionKind::ToolCall as i32 {
+            let blocked = CallOutcome::new("blocked", call_shape::BLOCKED.to_string(), None, None);
+            self.note_outcome(&id, blocked).await;
+        }
+        Ok(out)
     }
 
     fn claims(&self, jti: &str, now: u64, method: &str, rd: Option<u8>) -> Result<Claims, Status> {
@@ -334,6 +342,50 @@ impl Call<'_> {
         }
     }
 
+    /// Appends the `tool.outcome` event of a dispatched or blocked tool call, in its own
+    /// transaction. Best effort: runs after the reply is composed, and a failure is only logged.
+    async fn note_outcome(&self, did: &str, o: CallOutcome) {
+        let payload = self.outcome_payload(did, &o);
+        let (user, agent, task) = (&self.tp.user_id, &self.req.agent_id, &self.req.task_id);
+        let id = new_ulid();
+        let noted = self
+            .d
+            .store
+            .append_task_event((&id, user, agent, task), EVENT_TOOL_OUTCOME, &payload)
+            .await;
+        if let Err(e) = noted {
+            tracing::warn!(error = %e, "tool outcome not noted");
+        }
+    }
+
+    /// The `tool.outcome` payload: the call's shape (argument key names only), never values.
+    fn outcome_payload(&self, did: &str, o: &CallOutcome) -> serde_json::Value {
+        let shape = call_shape::shape_of_arguments(&self.req.tool_ref, &self.args);
+        let tool_ref = &self.req.tool_ref;
+        let action = tool_ref
+            .rsplit_once(':')
+            .map(|(_, a)| a)
+            .filter(|a| !a.is_empty())
+            .unwrap_or(tool_ref);
+        let mut call = json!({"tool": tool_ref, "program": shape.program, "names": shape.names});
+        if let Some(sub) = shape.subcommand {
+            call["subcommand"] = json!(sub);
+        }
+        let mut payload = json!({
+            "taskId": self.req.task_id, "agentId": self.req.agent_id,
+            "toolRef": tool_ref, "action": action, "requestId": self.req.request_id,
+            "decisionId": did, "callShape": call, "status": o.status,
+            "errorClass": o.error_class, "taint": self.req.taint,
+        });
+        if let Some(ms) = o.duration_ms {
+            payload["durationMs"] = json!(ms);
+        }
+        if let Some(bytes) = o.result_bytes {
+            payload["resultBytes"] = json!(bytes);
+        }
+        payload
+    }
+
     async fn dispatch(
         &self,
         did: &str,
@@ -353,17 +405,136 @@ impl Call<'_> {
             execution_token: minted.token.clone(),
             method: method.to_string(),
         };
-        let result = match self.d.executor.execute(exec).await {
+        let started = Instant::now();
+        let executed = self.d.executor.execute(exec).await;
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let result = match executed {
             Ok(result) => result,
             Err(e) => {
                 if e == ClientError::Invalid {
                     self.note_dispatch_invalid(did).await;
                 }
+                let class = format!("dispatch:{}", client_error_name(&e));
+                let failed = CallOutcome::new("error", class, Some(duration_ms), None);
+                self.note_outcome(did, failed).await;
                 return Err(dispatch_err(&e));
             }
         };
+        let class = result_error_class(&result);
+        let status = if class == "ok" { "ok" } else { "error" };
+        let done = CallOutcome::new(status, class, Some(duration_ms), Some(result.len()));
         let mut out = action_outcome(did, PbOutcome::Allow, (&d.stage, &d.reason), "");
         out.result = result;
+        self.note_outcome(did, done).await;
         Ok(out)
+    }
+}
+
+/// How one tool call ended, as written to its `tool.outcome` event.
+struct CallOutcome {
+    status: &'static str,
+    error_class: String,
+    duration_ms: Option<u64>,
+    result_bytes: Option<usize>,
+}
+
+impl CallOutcome {
+    fn new(
+        status: &'static str,
+        error_class: String,
+        duration_ms: Option<u64>,
+        result_bytes: Option<usize>,
+    ) -> Self {
+        Self {
+            status,
+            error_class,
+            duration_ms,
+            result_bytes,
+        }
+    }
+}
+
+/// The variant name of `e`, never its detail.
+fn client_error_name(e: &ClientError) -> &'static str {
+    match e {
+        ClientError::NotFound => "NotFound",
+        ClientError::Invalid => "Invalid",
+        ClientError::Unavailable(_) => "Unavailable",
+    }
+}
+
+/// Error class of a dispatch result: reads only the top-level `status` (a number, as an HTTP
+/// class) and `error` (a string, kept only when it is itself a short token) keys of a result of
+/// at most 64 KB; `ok` when neither indicates a failure or the result is not such JSON.
+fn result_error_class(result: &[u8]) -> String {
+    const OK: &str = "ok";
+    if result.len() > MAX_RESULT_PARSE_BYTES {
+        return OK.to_string();
+    }
+    let Ok(serde_json::Value::Object(top)) = serde_json::from_slice(result) else {
+        return OK.to_string();
+    };
+    if let Some(code) = top.get("status").and_then(serde_json::Value::as_u64) {
+        if let Ok(code) = u16::try_from(code) {
+            if code >= 400 {
+                return call_shape::http_error_class(code);
+            }
+        }
+    }
+    match top.get("error").and_then(serde_json::Value::as_str) {
+        Some(e) if !e.is_empty() => {
+            let token = e.len() <= MAX_ERROR_TOKEN_LEN
+                && e.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'));
+            if token {
+                format!("error:{e}")
+            } else {
+                "error".to_string()
+            }
+        }
+        _ => OK.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{client_error_name, result_error_class};
+    use crate::clients::ClientError;
+
+    #[test]
+    fn result_class_reads_status_and_error_only() {
+        assert_eq!(result_error_class(br#"{"ok":true}"#), "ok");
+        assert_eq!(result_error_class(br#"{"status":200}"#), "ok");
+        assert_eq!(result_error_class(br#"{"status":503}"#), "http:5xx");
+        assert_eq!(
+            result_error_class(br#"{"status":404,"error":"x"}"#),
+            "http:4xx"
+        );
+        assert_eq!(
+            result_error_class(br#"{"error":"rate_limited"}"#),
+            "error:rate_limited"
+        );
+        assert_eq!(result_error_class(br"[1]"), "ok");
+        assert_eq!(result_error_class(b"not json"), "ok");
+    }
+
+    #[test]
+    fn result_class_never_carries_message_text() {
+        let class = result_error_class(br#"{"error":"token sk-abc for bob@x.io failed"}"#);
+        assert_eq!(class, "error");
+        let long = format!(r#"{{"error":"{}"}}"#, "a".repeat(40));
+        assert_eq!(result_error_class(long.as_bytes()), "error");
+    }
+
+    #[test]
+    fn oversized_result_is_not_parsed() {
+        let big = format!(r#"{{"status":500,"pad":"{}"}}"#, "a".repeat(70_000));
+        assert_eq!(result_error_class(big.as_bytes()), "ok");
+    }
+
+    #[test]
+    fn client_error_name_drops_detail() {
+        let e = ClientError::Unavailable("secret detail".into());
+        assert_eq!(client_error_name(&e), "Unavailable");
     }
 }

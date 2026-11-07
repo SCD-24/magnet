@@ -6,6 +6,7 @@ members = [
   "crates/exec-token",
   "crates/action-hash",
   "crates/token-verify",
+  "crates/call-shape",
   "services/policy-guard",
   "services/egress-proxy",
   "services/oauth-broker",

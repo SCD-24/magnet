@@ -43,6 +43,10 @@ pub const REASON_EXECUTION_RETRYABLE: &str = "execution_retryable";
 /// PNG would read as a whole one. The action has already run by then, so the audit event still
 /// records `executed` and the real size, and a retry replays the summary.
 pub const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
+/// Event appended with [`EVENT_EXECUTED`], in the same transaction, for the task's outcome log.
+pub const EVENT_TOOL_OUTCOME: &str = "tool.outcome";
+/// Longest `errorClass` a `tool.outcome` payload carries (characters).
+const MAX_ERROR_CLASS_CHARS: usize = 64;
 /// How many times [`finish_durably`] tries to record the end of an execution.
 const FINISH_ATTEMPTS: usize = 3;
 
@@ -237,8 +241,10 @@ pub trait ActionStore: Send + Sync {
 
     /// Records the end of a claimed execution: `computer.action_executed` when `executed`,
     /// otherwise `computer.action_refused` with reason `execution_failed`. The event carries the
-    /// byte size and content type of `output`, never its contents; `output` is never stored. A call only ends its
-    /// own claim: only a `started` row held by `claim_id` ends; on any other row (a retry after
+    /// byte size and content type of `output`, never its contents; `output` is never stored.
+    /// When `executed`, a `tool.outcome` event (see [`tool_outcome_payload`]) built from
+    /// `summary` and carrying the request's task id is appended in the same transaction. A call
+    /// only ends its own claim: only a `started` row held by `claim_id` ends; on any other row (a retry after
     /// a lost reply, or a later claim of the same decision) nothing changes or is appended.
     async fn finish(
         &self,
@@ -246,6 +252,7 @@ pub trait ActionStore: Send + Sync {
         claim_id: &str,
         executed: bool,
         output: Option<&AgentOutput>,
+        summary: &Value,
         now: i64,
     ) -> Result<(), StoreError>;
 
@@ -273,11 +280,15 @@ pub async fn finish_durably(
     claim_id: &str,
     executed: bool,
     output: Option<&AgentOutput>,
+    summary: &Value,
     now: i64,
 ) -> Result<(), Status> {
     let mut last = None;
     for _ in 0..FINISH_ATTEMPTS {
-        match store.finish(req, claim_id, executed, output, now).await {
+        match store
+            .finish(req, claim_id, executed, output, summary, now)
+            .await
+        {
             Ok(()) => return Ok(()),
             Err(e) => last = Some(e),
         }
@@ -339,4 +350,62 @@ pub fn with_output(mut payload: Value, output: Option<&AgentOutput>) -> Value {
         payload["content_type"] = json!(o.content_type);
     }
     payload
+}
+
+/// The `tool.outcome` payload of an executed `req`, from its value-free outcome `summary`
+/// (`OutcomeSummary::to_json`): identifiers, the call's shape (names only), the status and a
+/// coarse error class, never a command, argument or reply value. Infallible: a field missing
+/// from `summary` degrades to an empty shape or the `ok` class instead of failing.
+#[must_use]
+pub fn tool_outcome_payload(
+    req: &ActionRequest,
+    summary: &Value,
+    output: Option<&AgentOutput>,
+) -> Value {
+    let action = req
+        .tool_ref
+        .rsplit_once(':')
+        .map(|(_, a)| a)
+        .filter(|a| !a.is_empty())
+        .unwrap_or(&req.tool_ref);
+    let shape = &summary["call_shape"];
+    let mut call = json!({
+        "tool": req.tool_ref,
+        "program": shape["program"].as_str().unwrap_or(&req.tool_ref),
+        "names": shape["names"].as_array().cloned().unwrap_or_default(),
+    });
+    if let Some(sub) = shape["subcommand"].as_str() {
+        call["subcommand"] = json!(sub);
+    }
+    let status = if summary["status"].as_str() == Some("error") {
+        "error"
+    } else {
+        "ok"
+    };
+    let error_class: String = summary["error_class"]
+        .as_str()
+        .filter(|c| !c.is_empty())
+        .unwrap_or("ok")
+        .chars()
+        .take(MAX_ERROR_CLASS_CHARS)
+        .collect();
+    let mut p = json!({
+        "taskId": req.task_id,
+        "agentId": req.agent_id,
+        "toolRef": req.tool_ref,
+        "action": action,
+        "requestId": req.request_id,
+        "decisionId": req.decision_id,
+        "callShape": call,
+        "status": status,
+        "errorClass": error_class,
+        "taint": [],
+    });
+    if let Some(ms) = summary["duration_ms"].as_u64() {
+        p["durationMs"] = json!(ms);
+    }
+    if let Some(o) = output {
+        p["resultBytes"] = json!(o.result.len());
+    }
+    p
 }

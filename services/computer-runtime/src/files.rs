@@ -27,6 +27,7 @@ mod text;
 
 use std::sync::Arc;
 
+use call_shape::CallShape;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tonic::Status;
@@ -68,6 +69,67 @@ pub const EVENT_UPDATED: &str = "shared_file.updated";
 pub use crate::shared::EVENT_DELETED;
 /// Error code: the path leaves the agent's folder.
 pub const PATH_OUTSIDE: &str = "path_outside_agent_folder";
+
+/// Value-free summary of how one executed action ended: the call's shape (names only), whether
+/// it succeeded, a coarse error class, and how long it took. Never holds a command, path,
+/// argument or reply value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OutcomeSummary {
+    /// Program or tool and the names (flags, kinds, actions) it was called with.
+    pub call_shape: CallShape,
+    /// `ok` or `error`.
+    pub status: &'static str,
+    /// Coarse class of a failure (`exit:N`, `timed_out`, `rpc:<code>`, a files error code).
+    pub error_class: Option<String>,
+    /// Wall-clock milliseconds the execution took.
+    pub duration_ms: u64,
+}
+
+impl OutcomeSummary {
+    /// The summary as JSON; infallible.
+    pub(crate) fn to_json(&self) -> Value {
+        json!({
+            "call_shape": serde_json::to_value(&self.call_shape).unwrap_or(Value::Null),
+            "status": self.status,
+            "error_class": self.error_class,
+            "duration_ms": self.duration_ms,
+        })
+    }
+}
+
+/// Shape of a call made by tool `tool` with the single name `name`.
+pub(crate) fn named_shape(tool: &str, name: &str) -> CallShape {
+    CallShape {
+        program: tool.to_string(),
+        subcommand: None,
+        names: vec![name.to_string()],
+        segments: 1,
+    }
+}
+
+/// The summary of a finished `files@1` action: `{tool: "files", names: [action]}`; a result
+/// carrying `{"error": code}` or a failed call is an error.
+fn file_summary(action: &Action, done: &Result<Value, Status>, duration_ms: u64) -> OutcomeSummary {
+    let name = match action {
+        Action::Read { .. } => "read",
+        Action::View { .. } => "view",
+        Action::List { .. } => "list",
+        Action::Write { .. } => "write",
+        Action::Delete { .. } => "delete",
+    };
+    let error_class = match done {
+        Ok(v) => v
+            .get("error")
+            .map(|e| e.as_str().unwrap_or("error").to_string()),
+        Err(status) => Some(format!("rpc:{:?}", status.code())),
+    };
+    OutcomeSummary {
+        call_shape: named_shape("files", name),
+        status: if error_class.is_some() { "error" } else { "ok" },
+        error_class,
+        duration_ms,
+    }
+}
 
 /// How an execution ended.
 #[derive(Debug, Clone, PartialEq)]
@@ -156,6 +218,7 @@ impl FileActions {
             Ok(Claim::Executed(summary)) => return Ok(FileOutcome::Replayed(summary)),
             Err(reason) => return Err(reason.status()),
         };
+        let started = std::time::Instant::now();
         let result = match self.perform(objects.as_ref(), req, action).await {
             Ok(v) => v,
             Err(Fail::Expected(code)) => json!({ "error": code }),
@@ -165,27 +228,35 @@ impl FileActions {
             }
             Err(Fail::Consumed(e)) => {
                 // A missing audit is logged by `finish_durably`; the call answers the failure.
+                let status = Status::from(e);
+                let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let summary = file_summary(action, &Err(status.clone()), duration_ms);
                 let _ = finish_durably(
                     self.actions.as_ref(),
                     req,
                     &claim_id,
                     false,
                     None,
+                    &summary.to_json(),
                     self.clock.now_secs(),
                 )
                 .await;
-                return Err(e.into());
+                return Err(status);
             }
         };
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let summary = file_summary(action, &Ok(result.clone()), duration_ms).to_json();
         finish_durably(
             self.actions.as_ref(),
             req,
             &claim_id,
             true,
             None,
+            &summary,
             self.clock.now_secs(),
         )
         .await?;
+        tracing::debug!(%summary, "file action summarized");
         Ok(FileOutcome::Result(result))
     }
 

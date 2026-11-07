@@ -67,6 +67,17 @@ pub(crate) async fn seed_decision(
     })
 }
 
+/// A value-free outcome summary of a successful click.
+pub(crate) fn summary() -> serde_json::Value {
+    serde_json::json!({
+        "call_shape": { "program": "computer@1:click", "subcommand": null,
+                        "names": ["button"], "segments": 1 },
+        "status": "ok",
+        "error_class": null,
+        "duration_ms": 3,
+    })
+}
+
 pub(crate) fn click() -> computer_runtime::execute::Input {
     input_of("computer@1:click", &serde_json::json!({ "button": "1" })).unwrap()
 }
@@ -93,6 +104,22 @@ pub(crate) async fn action_events(
             (t, p["reason"].as_str().map(str::to_string))
         })
         .collect()
+}
+
+/// `(task_id, payload)` of the `tool.outcome` events of `agent`.
+pub(crate) async fn outcome_events(
+    pool: &PgPool,
+    user: &str,
+    agent: &str,
+) -> Vec<(Option<String>, serde_json::Value)> {
+    read_events(
+        pool,
+        user,
+        "SELECT task_id, payload FROM event_log.event WHERE agent_id = $1::text \
+         AND type = 'tool.outcome' AND source = 'computer-runtime' AND trust = 'system'",
+        agent,
+    )
+    .await
 }
 
 /// Status of the execution of `decision`, read as `computer_service` scoped to `user`.
@@ -144,6 +171,20 @@ async fn an_allow_decision_executes_once_and_replays_are_answered_from_the_recor
         action_events(&e.admin, &user, &agent).await,
         [("computer.action_executed".to_string(), None)]
     );
+    // The executed event came with exactly one tool.outcome under the request's task, and the
+    // payload names the call's shape but holds no argument value.
+    let outcomes = outcome_events(&e.admin, &user, &agent).await;
+    assert_eq!(outcomes.len(), 1);
+    let (task, payload) = &outcomes[0];
+    assert_eq!(task.as_deref(), Some(req.task_id.as_str()));
+    assert_eq!(payload["taskId"], req.task_id.as_str());
+    assert_eq!(payload["toolRef"], "computer@1:click");
+    assert_eq!(payload["action"], "click");
+    assert_eq!(payload["status"], "ok");
+    assert_eq!(payload["decisionId"], req.decision_id.as_str());
+    assert!(payload["callShape"]["tool"].is_string());
+    assert!(payload.get("arguments").is_none());
+    assert!(!payload.to_string().contains("\"1\""));
 }
 
 #[tokio::test]
@@ -268,6 +309,7 @@ async fn expired_and_unknown_requests_are_refused_and_audited() {
         .collect();
     reasons.sort();
     assert_eq!(reasons, ["decision_expired", "decision_not_found"]);
+    assert_eq!(outcome_events(&e.admin, &user, &agent).await.len(), 0);
 }
 
 #[tokio::test]
@@ -329,7 +371,10 @@ async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_de
     };
     // Claimed but not finished: nothing to replay yet.
     assert_eq!(e.store.executed(&req).await.unwrap(), None);
-    e.store.finish(&req, &id, true, None, now).await.unwrap();
+    e.store
+        .finish(&req, &id, true, None, &summary(), now)
+        .await
+        .unwrap();
     let summary = e.store.executed(&req).await.unwrap().unwrap();
     assert!(summary.contains("computer@1:click"));
     // Another user cannot see the decision or its execution.
@@ -337,9 +382,10 @@ async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_de
     theirs.user_id = other;
     theirs.agent_id = other_agent;
     assert_eq!(e.store.executed(&theirs).await.unwrap(), None);
-    // The lookup appends nothing: only the executed event of the finish above.
+    // The lookup appends nothing: only the executed event and outcome of the finish above.
     assert_eq!(
         action_events(&e.admin, &user, &agent).await,
         [("computer.action_executed".to_string(), None)]
     );
+    assert_eq!(outcome_events(&e.admin, &user, &agent).await.len(), 1);
 }

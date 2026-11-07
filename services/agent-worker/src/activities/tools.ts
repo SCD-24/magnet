@@ -1,5 +1,5 @@
 import { Outcome, type ActionOutcome } from '@magnet/guard-proto';
-import { AGENT_MESSAGE_TOOL_NAME, CONTROL_HELD_REASON } from '@magnet/runtime-contracts';
+import { AGENT_MESSAGE_TOOL_NAME } from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
   AgentTool,
@@ -11,11 +11,10 @@ import type {
 import { ConnectError } from '@connectrpc/connect';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteResult } from '../computer/client.js';
-import { executeRoutines, isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
+import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
-import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
-import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
-import { isRoomsTool, isWorkerExecutedTool, runRooms, type RoomsScope } from './worker-tools.js';
+import { isWorkerExecutedTool, type RoomsScope } from './worker-tools.js';
+import { errorResult, recordedWorkerCall, settle, type Settled } from './worker-outcome.js';
 import type { GuardClient } from '../guard/client.js';
 import type { GateScope } from '../guard/gate-mode.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
@@ -32,7 +31,7 @@ import {
   REJECTED_ARGUMENTS_TEXT,
   refusalText,
 } from './runtime-refusal.js';
-import { computerResult, taintFiles, viewResult, wrapUntrusted } from './untrusted-output.js';
+import { computerResult, taintFiles, viewResult } from './untrusted-output.js';
 import { executeInput, VIEW_ACTION, VIEW_REPLAYED_TEXT } from './computer-allow.js';
 import { pdfToolResult } from './pdf-text.js';
 import type { ComputerAllow } from './computer-allow.js';
@@ -44,7 +43,6 @@ export {
   wrapUntrusted,
 } from './untrusted-output.js';
 
-const TIMEOUT_TEXT = 'approval not granted in time';
 const RESULT_TOO_LARGE_TEXT = 'result_too_large: output too large; narrow the command';
 /** Tool result when the Guard replays an ALLOW of a dispatched tool: its result is not returned. */
 const ALREADY_EXECUTED_TEXT =
@@ -97,38 +95,8 @@ export interface ToolBatch {
 }
 
 export type Call = { toolUseId: string; modelName: string; input: unknown };
-type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
 
 export { toModelBlocks, type ResponseBlock } from './model-blocks.js';
-
-function errorResult(id: string, content: string): ToolResultBlock {
-  return { type: 'tool_result', toolUseId: id, content, isError: true };
-}
-
-function settle(
-  call: Call,
-  requestId: string,
-  out: ActionOutcome,
-  resumed: boolean,
-  result: Uint8Array = out.result,
-): Settled {
-  const id = call.toolUseId;
-  if (out.outcome === Outcome.ALLOW) {
-    const text = wrapUntrusted(call.modelName, new TextDecoder().decode(result));
-    return { result: { type: 'tool_result', toolUseId: id, content: text, isError: false } };
-  }
-  if (out.outcome === Outcome.ASK) {
-    if (resumed) return { result: errorResult(id, TIMEOUT_TEXT) };
-    if (out.approvalId === '') return { result: errorResult(id, 'approval unavailable') };
-    return { pending: { ...call, requestId }, approvalId: out.approvalId };
-  }
-  if (out.reason === CONTROL_HELD_REASON && !resumed) {
-    // The user is driving: the workflow waits for the hand-back, then re-proposes under a new id.
-    return { pending: { ...call, requestId, awaitControl: true }, approvalId: '' };
-  }
-  const name = Outcome[out.outcome] ?? 'UNKNOWN';
-  return { result: errorResult(id, `action not permitted (${name}): ${out.reason}`) };
-}
 
 /**
  * A connector ALLOW the Guard replayed ran in an earlier attempt, so the result is not here: the
@@ -208,31 +176,12 @@ async function propose(
 
 /** Settle an ALLOW: from the Guard's result, or by executing it in the worker or the runtime. */
 function settleAllowed(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
-  if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
-  if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
-  if (isSecretsTool(a.tool.toolRef))
-    return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
-  if (isRoomsTool(a.tool.toolRef)) return runRooms(ctx, a);
+  if (isWorkerExecutedTool(a.tool.toolRef)) return recordedWorkerCall(ctx, a);
   if (!isComputerTool(a.tool.toolRef) && !isFilesTool(a.tool.toolRef)) {
     return markConnectorResult(ctx, a.tool, a.call.input, connectorSettle(a));
   }
   // The Guard only decided; the Computer Runtime re-checks the decision and carries it out.
   return executeComputer(ctx, a);
-}
-
-/** Run an ALLOWed routines action (mutations via platform-api); only a success sets `executed`. */
-async function executeRoutinesCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
-  const res = await executeRoutines({
-    ...{ pool: ctx.pool, client: ctx.routines, userId: ctx.userId, agentId: ctx.agentId },
-    ...{ taskId: ctx.taskId, decisionId: a.out.decisionId, toolRef: a.tool.toolRef },
-    ...{ unattended: ctx.unattended === true, requestId: a.requestId, action: a.tool.action },
-    input: isJsonObject(a.call.input) ? a.call.input : {},
-    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
-  });
-  if (!res.ok) return { result: errorResult(a.call.toolUseId, res.text) };
-  ctx.executed = true;
-  const bytes = new TextEncoder().encode(JSON.stringify(res.result));
-  return settle(a.call, a.requestId, a.out, a.resumed, bytes);
 }
 
 /**

@@ -20,6 +20,7 @@ export * from './room-events.js';
 export * from './run-context.js';
 export * from './step-state.js';
 export * from './task-events.js';
+export * from './tool-outcome.js';
 export { SYSTEM_USER_ID, isUserUlid, userUlid } from './ulid.js';
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
 export const AGENT_RUNTIME_QUEUE = 'agent-runtime';
@@ -45,6 +46,7 @@ export const EVENT_TYPES = {
   roomNoTarget: 'room.no_target',
   roomPauseResumed: 'room.pause_resumed',
   agentWakeEventAbandoned: 'agent_wake.event_abandoned',
+  toolOutcome: 'tool.outcome',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */

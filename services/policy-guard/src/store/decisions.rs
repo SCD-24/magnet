@@ -101,6 +101,19 @@ impl Store {
 }
 
 impl Store {
+    /// Appends one system-trust event about a task in its own transaction. For best-effort events
+    /// that must not share a transaction with, or fail, the caller's work.
+    pub async fn append_task_event(
+        &self,
+        ids: (&str, &str, &str, &str),
+        event_type: &str,
+        payload: &Value,
+    ) -> Result<(), sqlx::Error> {
+        let mut tx = self.begin(ids.1).await?;
+        insert_event(&mut tx, ids, event_type, payload).await?;
+        tx.commit().await
+    }
+
     /// True when an always-ask rule produced the ASK recorded for `request_id`.
     pub async fn asked_by_always_ask(
         &self,

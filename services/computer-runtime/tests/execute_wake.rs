@@ -181,8 +181,9 @@ async fn a_caller_dropped_after_the_claim_still_finishes_and_audits_the_action()
     assert_eq!(e.actions.status_of(DECISION).as_deref(), Some("executed"));
     assert_eq!(e.desktops.inputs().len(), 1);
     let events = e.actions.events();
-    assert_eq!(events.len(), 1);
+    assert_eq!(events.len(), 2);
     assert_eq!(events[0].event_type, EVENT_EXECUTED);
+    assert_eq!(events[1].event_type, "tool.outcome");
 }
 
 #[tokio::test(start_paused = true)]

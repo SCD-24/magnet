@@ -8,6 +8,7 @@ publish.workspace = true
 action-hash.workspace = true
 async-trait.workspace = true
 base64.workspace = true
+call-shape = { path = "../../crates/call-shape" }
 exec-token.workspace = true
 guard-proto.workspace = true
 hex.workspace = true

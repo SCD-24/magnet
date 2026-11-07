@@ -384,7 +384,7 @@ async fn the_audited_action_hash_binds_the_destination_and_credential_handle() {
         .await
         .unwrap();
     let events = env.fixture.actions.events();
-    assert_eq!(events.len(), 1);
+    assert_eq!(events.len(), 2);
     assert_eq!(
         events[0].payload["action_hash"],
         hex::encode(call.hash()),
@@ -469,7 +469,7 @@ async fn a_fresh_execution_returns_the_daemon_output_and_a_replay_only_the_summa
 
         // The audit event records the size and type, never the contents.
         let events = e.actions.events();
-        assert_eq!(events.len(), 1, "{tool_ref}");
+        assert_eq!(events.len(), 2, "{tool_ref}");
         assert_eq!(
             events[0].payload["result_bytes"],
             output.len(),
@@ -496,7 +496,7 @@ async fn a_fresh_execution_returns_the_daemon_output_and_a_replay_only_the_summa
         assert_eq!(replay.result, summary.as_bytes(), "{tool_ref}");
         assert!(!summary.contains("fake"), "{tool_ref}: output stored");
         assert_eq!(e.desktops.inputs().len(), 1, "{tool_ref}");
-        assert_eq!(e.actions.events().len(), 1, "{tool_ref}");
+        assert_eq!(e.actions.events().len(), 2, "{tool_ref}");
     }
 }
 
@@ -539,7 +539,7 @@ async fn an_output_over_the_cap_is_refused_after_it_ran_and_audited_with_its_siz
         (Code::ResourceExhausted, "result_too_large")
     );
     let events = e.actions.events();
-    assert_eq!(events.len(), 1);
+    assert_eq!(events.len(), 2);
     assert_eq!(events[0].event_type, EVENT_EXECUTED);
     assert_eq!(events[0].payload["result_bytes"], size);
     let replay = worker

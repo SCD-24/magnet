@@ -259,6 +259,8 @@ pub struct FakeExec {
     pub calls: AtomicUsize,
     /// Last request received.
     pub last: Mutex<Option<ExecuteRequest>>,
+    /// Failure answered instead of a result.
+    pub fail: Mutex<Option<ClientError>>,
 }
 
 #[async_trait]
@@ -266,6 +268,9 @@ impl Executor for FakeExec {
     async fn execute(&self, req: ExecuteRequest) -> Result<Vec<u8>, ClientError> {
         *self.last.lock().unwrap() = Some(req);
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(e) = self.fail.lock().unwrap().clone() {
+            return Err(e);
+        }
         Ok(b"{\"ok\":true}".to_vec())
     }
 }
@@ -665,6 +670,37 @@ impl Seed {
             .unwrap();
         tx.rollback().await.unwrap();
         n
+    }
+
+    /// Payloads of this task's `event_type` events, oldest first (tenant-scoped).
+    pub async fn task_events(&self, event_type: &str) -> Vec<serde_json::Value> {
+        let mut tx = self.tx().await;
+        let rows: Vec<(serde_json::Value,)> = sqlx::query_as(
+            "SELECT payload FROM event_log.event WHERE task_id = $1::text AND type = $2 \
+             ORDER BY occurred_at, id",
+        )
+        .bind(&self.task)
+        .bind(event_type)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.rollback().await.unwrap();
+        rows.into_iter().map(|(p,)| p).collect()
+    }
+
+    /// `(source, trust)` of this task's `event_type` events.
+    pub async fn task_event_origins(&self, event_type: &str) -> Vec<(String, String)> {
+        let mut tx = self.tx().await;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT source, trust FROM event_log.event WHERE task_id = $1::text AND type = $2",
+        )
+        .bind(&self.task)
+        .bind(event_type)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.rollback().await.unwrap();
+        rows
     }
 
     /// Removes seeded rows (the append-only event log cannot be cleaned).

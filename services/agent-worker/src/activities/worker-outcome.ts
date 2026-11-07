@@ -1,0 +1,96 @@
+import { Outcome, type ActionOutcome } from '@magnet/guard-proto';
+import { CONTROL_HELD_REASON } from '@magnet/runtime-contracts';
+import type { PendingToolUse } from '@magnet/runtime-contracts';
+import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
+import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
+import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
+import { runRooms } from './worker-tools.js';
+import { isJsonObject } from './builtin-calls.js';
+import type { ComputerAllow } from './computer-allow.js';
+import { recordToolOutcome } from './tool-outcome.js';
+import { wrapUntrusted } from './untrusted-output.js';
+import type { Call, ToolContext, ToolResultBlock } from './tools.js';
+
+const TIMEOUT_TEXT = 'approval not granted in time';
+
+/** A settled tool use: its result, or the pending approval it waits on. */
+export type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
+
+/** A tool_result block that tells the model the call failed. */
+export function errorResult(id: string, content: string): ToolResultBlock {
+  return { type: 'tool_result', toolUseId: id, content, isError: true };
+}
+
+/** Settle an ALLOWed or refused outcome into a tool result, or a pending approval. */
+export function settle(
+  call: Call,
+  requestId: string,
+  out: ActionOutcome,
+  resumed: boolean,
+  result: Uint8Array = out.result,
+): Settled {
+  const id = call.toolUseId;
+  if (out.outcome === Outcome.ALLOW) {
+    const text = wrapUntrusted(call.modelName, new TextDecoder().decode(result));
+    return { result: { type: 'tool_result', toolUseId: id, content: text, isError: false } };
+  }
+  if (out.outcome === Outcome.ASK) {
+    if (resumed) return { result: errorResult(id, TIMEOUT_TEXT) };
+    if (out.approvalId === '') return { result: errorResult(id, 'approval unavailable') };
+    return { pending: { ...call, requestId }, approvalId: out.approvalId };
+  }
+  if (out.reason === CONTROL_HELD_REASON && !resumed) {
+    // The user is driving: the workflow waits for the hand-back, then re-proposes under a new id.
+    return { pending: { ...call, requestId, awaitControl: true }, approvalId: '' };
+  }
+  const name = Outcome[out.outcome] ?? 'UNKNOWN';
+  return { result: errorResult(id, `action not permitted (${name}): ${out.reason}`) };
+}
+
+/** Run an ALLOWed worker-executed tool, then append its tool.outcome; the result is unchanged. */
+export async function recordedWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+  const started = performance.now();
+  const settled = await runWorkerCall(ctx, a);
+  if ('result' in settled) {
+    await recordOutcome(ctx, a, settled.result, Math.round(performance.now() - started));
+  }
+  return settled;
+}
+
+/** Run an ALLOWed routines, skills, secrets or rooms action in the worker. */
+function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
+  if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
+  if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
+  if (isSecretsTool(a.tool.toolRef))
+    return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
+  return runRooms(ctx, a);
+}
+
+/** Append the tool.outcome of a settled call; a failure is logged and never reaches the result. */
+async function recordOutcome(
+  ctx: ToolContext,
+  a: ComputerAllow,
+  result: ToolResultBlock,
+  durationMs: number,
+): Promise<void> {
+  try {
+    await recordToolOutcome(ctx, a.tool, a.call, result, durationMs, a.requestId);
+  } catch {
+    ctx.logger?.warn({ toolRef: a.tool.toolRef }, 'tool_outcome.record_failed');
+  }
+}
+
+/** Run an ALLOWed routines action (mutations via platform-api); only a success sets `executed`. */
+async function executeRoutinesCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
+  const res = await executeRoutines({
+    ...{ pool: ctx.pool, client: ctx.routines, userId: ctx.userId, agentId: ctx.agentId },
+    ...{ taskId: ctx.taskId, decisionId: a.out.decisionId, toolRef: a.tool.toolRef },
+    ...{ unattended: ctx.unattended === true, requestId: a.requestId, action: a.tool.action },
+    input: isJsonObject(a.call.input) ? a.call.input : {},
+    ...(ctx.logger === undefined ? {} : { logger: ctx.logger }),
+  });
+  if (!res.ok) return { result: errorResult(a.call.toolUseId, res.text) };
+  ctx.executed = true;
+  const bytes = new TextEncoder().encode(JSON.stringify(res.result));
+  return settle(a.call, a.requestId, a.out, a.resumed, bytes);
+}

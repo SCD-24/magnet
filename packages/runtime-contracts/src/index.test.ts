@@ -183,6 +183,13 @@ describe('task payloads', () => {
   });
 });
 
+describe('tool outcome event type', () => {
+  it('registers tool.outcome as an internal event type', () => {
+    expect(EVENT_TYPES.toolOutcome).toBe('tool.outcome');
+    expect(INTERNAL_EVENT_TYPES.has('tool.outcome')).toBe(true);
+  });
+});
+
 describe('messageReceivedSchema', () => {
   it('trims text and defaults mentions', () => {
     const out = messageReceivedSchema.parse({ threadId: ULID, text: '  hi  ' });

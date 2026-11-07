@@ -87,7 +87,7 @@ async fn finish_is_retried_and_an_unrecorded_audit_fails_the_call() {
         Outcome::Executed(computer_runtime::desktop::AgentOutput::default())
     );
     let kinds: Vec<_> = e.actions.events().iter().map(|ev| ev.event_type).collect();
-    assert_eq!(kinds, [EVENT_EXECUTED]);
+    assert_eq!(kinds, [EVENT_EXECUTED, "tool.outcome"]);
 
     let e = env();
     e.actions.fail_finish(usize::MAX);

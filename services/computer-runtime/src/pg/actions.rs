@@ -1,12 +1,14 @@
 //! `ActionStore` over `computer.action_execution` and `policy.policy_decision`.
 
 use async_trait::async_trait;
+use serde_json::Value;
 
 use crate::desktop::AgentOutput;
 use crate::execute::{
-    check, event_payload, result_summary, with_output, ActionRequest, ActionStore, Claim, Decision,
-    Reason, EVENT_EXECUTED, EVENT_REFUSED, REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE,
-    STATUS_EXECUTED, STATUS_FAILED, STATUS_RELEASED, STATUS_STARTED,
+    check, event_payload, result_summary, tool_outcome_payload, with_output, ActionRequest,
+    ActionStore, Claim, Decision, Reason, EVENT_EXECUTED, EVENT_REFUSED, EVENT_TOOL_OUTCOME,
+    REASON_EXECUTION_FAILED, REASON_EXECUTION_RETRYABLE, STATUS_EXECUTED, STATUS_FAILED,
+    STATUS_RELEASED, STATUS_STARTED,
 };
 use crate::store::StoreError;
 
@@ -38,6 +40,33 @@ async fn insert_action_event(
     .bind(&req.agent_id)
     .bind(event_type)
     .bind(with_output(event_payload(req, reason), output))
+    .bind(now)
+    .bind(&req.user_id)
+    .bind(EVENT_SOURCE)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Appends the `tool.outcome` event of an executed `req` inside `tx`, under the request's own
+/// task id. The payload carries identifiers and the value-free call shape only.
+async fn insert_tool_outcome(
+    tx: &mut Tx,
+    req: &ActionRequest,
+    summary: &Value,
+    output: Option<&AgentOutput>,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
+         user_id, source, trust) VALUES ($1::text, $2::text, $3::text, $4, $5, \
+         to_timestamp($6::bigint), $7::text, $8, 'system')",
+    )
+    .bind(ulid::Ulid::new().to_string())
+    .bind(&req.agent_id)
+    .bind(&req.task_id)
+    .bind(EVENT_TOOL_OUTCOME)
+    .bind(tool_outcome_payload(req, summary, output))
     .bind(now)
     .bind(&req.user_id)
     .bind(EVENT_SOURCE)
@@ -179,6 +208,7 @@ impl ActionStore for PgStore {
         claim_id: &str,
         executed: bool,
         output: Option<&AgentOutput>,
+        summary: &Value,
         now: i64,
     ) -> Result<(), StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
@@ -214,6 +244,11 @@ impl ActionStore for PgStore {
             )
             .await
             .map_err(|e| backend(&e))?;
+            if executed {
+                insert_tool_outcome(&mut tx, req, summary, output, now)
+                    .await
+                    .map_err(|e| backend(&e))?;
+            }
         }
         tx.commit().await.map_err(|e| backend(&e))
     }

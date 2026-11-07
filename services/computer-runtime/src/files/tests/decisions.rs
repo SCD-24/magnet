@@ -22,7 +22,7 @@ async fn the_same_decision_executed_again_is_a_replay_with_no_second_write() {
     assert_eq!(e.files.events().len(), 1);
     assert_eq!(e.objects.len(), 1);
     let kinds: Vec<_> = e.actions.events().iter().map(|ev| ev.event_type).collect();
-    assert_eq!(kinds, [EVENT_EXECUTED]);
+    assert_eq!(kinds, [EVENT_EXECUTED, EVENT_TOOL_OUTCOME]);
 }
 
 #[tokio::test]
@@ -281,7 +281,7 @@ async fn an_audit_that_cannot_be_recorded_fails_the_call() {
         .await;
     assert_eq!(wrote["version"], 1);
     let kinds: Vec<_> = e.actions.events().iter().map(|ev| ev.event_type).collect();
-    assert_eq!(kinds, [EVENT_EXECUTED]);
+    assert_eq!(kinds, [EVENT_EXECUTED, EVENT_TOOL_OUTCOME]);
 
     e.actions.fail_finish(usize::MAX);
     let args = json!({"path": "b.txt", "content": "y"});

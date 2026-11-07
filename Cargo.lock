@@ -236,6 +236,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
+name = "call-shape"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cc"
 version = "1.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -275,6 +283,7 @@ dependencies = [
  "action-hash",
  "async-trait",
  "base64 0.22.1",
+ "call-shape",
  "exec-token",
  "guard-proto",
  "hex",
@@ -1550,6 +1559,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "call-shape",
  "exec-token",
  "futures-util",
  "guard-proto",

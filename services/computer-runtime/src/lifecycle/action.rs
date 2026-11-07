@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use call_shape::{exit_error_class, shape_of_command};
+use serde_json::Value;
 use token_verify::input::is_control_free;
 use tonic::Status;
 
@@ -10,6 +12,7 @@ use crate::execute::{
     finish_durably, release_claim, ActionRequest, ActionStore, Claim, Input, Outcome,
     MAX_RESULT_BYTES,
 };
+use crate::files::{named_shape, OutcomeSummary};
 use crate::machine::VmState;
 use crate::store::{VmKey, VmRow};
 
@@ -92,6 +95,7 @@ impl Lifecycle {
             Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
             Err(reason) => return Err(reason.status()),
         };
+        let started = std::time::Instant::now();
         let done = match self.prepare(req, key, input).await {
             Ok((vm, display)) => self.send(&vm, display, req, input).await,
             Err(e) if e.message() != VM_NOT_RUNNING => {
@@ -100,15 +104,19 @@ impl Lifecycle {
             }
             Err(e) => Err(e),
         };
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let summary = summarize(req, input, &done, duration_ms).to_json();
         let audit = finish_durably(
             actions,
             req,
             &claim_id,
             done.is_ok(),
             done.as_ref().ok(),
+            &summary,
             self.clock.now_secs(),
         )
         .await;
+        tracing::debug!(%summary, "action summarized");
         let output = done?;
         audit?;
         self.record_packages(req, input, &output).await;
@@ -209,5 +217,118 @@ impl Lifecycle {
             InputError::DisplayMismatch => Status::failed_precondition("vm_display_mismatch"),
             InputError::Failed(e) | InputError::Driver(e) => driver_status(&e),
         })
+    }
+}
+
+/// Value-free summary of an executed action. An `exec` is shaped from its command (flag and
+/// variable names only) and classed by the daemon's `exit_code` (absent: `timed_out`); any other
+/// kind is `{tool: kind, names: [kind]}`. A failed call is classed `rpc:<code>`. Infallible.
+pub(crate) fn summarize(
+    req: &ActionRequest,
+    input: &Input,
+    done: &Result<AgentOutput, Status>,
+    duration_ms: u64,
+) -> OutcomeSummary {
+    let call_shape = if input.kind == "exec" {
+        let args: Value = serde_json::from_slice(&req.arguments).unwrap_or(Value::Null);
+        shape_of_command(args.get("command").and_then(Value::as_str).unwrap_or(""))
+    } else {
+        named_shape(input.kind, input.kind)
+    };
+    let error_class = match done {
+        Err(status) => Some(format!("rpc:{:?}", status.code())),
+        Ok(output) if input.kind == "exec" => {
+            let result: Value = serde_json::from_slice(&output.result).unwrap_or(Value::Null);
+            let code = result["exit_code"]
+                .as_i64()
+                .and_then(|c| i32::try_from(c).ok());
+            (code != Some(0)).then(|| exit_error_class(code))
+        }
+        Ok(_) => None,
+    };
+    OutcomeSummary {
+        call_shape,
+        status: if error_class.is_some() { "error" } else { "ok" },
+        error_class,
+        duration_ms,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(command: &str) -> ActionRequest {
+        ActionRequest {
+            decision_id: String::new(),
+            request_id: String::new(),
+            task_id: String::new(),
+            user_id: String::new(),
+            agent_id: String::new(),
+            tool_ref: String::new(),
+            action_hash: [0; 32],
+            token_expired: false,
+            execution_token: String::new(),
+            arguments: serde_json::to_vec(&serde_json::json!({ "command": command })).unwrap(),
+            destination: String::new(),
+            credential_handle: String::new(),
+        }
+    }
+
+    fn exec_out(json: &str) -> AgentOutput {
+        AgentOutput {
+            result: json.as_bytes().to_vec(),
+            content_type: "application/json".to_string(),
+        }
+    }
+
+    fn exec(command: &str, out: AgentOutput) -> OutcomeSummary {
+        let input = Input {
+            kind: "exec",
+            args: vec![command.to_string()],
+        };
+        summarize(&request(command), &input, &Ok(out), 7)
+    }
+
+    #[test]
+    fn exec_exit_128_is_classed_and_command_values_are_absent() {
+        let cmd = "git push --force https://user:hunter2@host/repo.git";
+        let s = exec(
+            cmd,
+            exec_out(r#"{"exit_code":128,"stdout":"","stderr":""}"#),
+        );
+        assert_eq!(s.status, "error");
+        assert_eq!(s.error_class.as_deref(), Some("exit:128"));
+        assert_eq!(s.duration_ms, 7);
+        assert_eq!(s.call_shape.program, "git");
+        let text = s.to_json().to_string();
+        assert!(!text.contains("hunter2") && !text.contains("host/repo"));
+    }
+
+    #[test]
+    fn exec_without_exit_code_is_timed_out() {
+        let s = exec("sleep 99", exec_out(r#"{"stdout":""}"#));
+        assert_eq!(s.status, "error");
+        assert_eq!(s.error_class.as_deref(), Some("timed_out"));
+    }
+
+    #[test]
+    fn exec_exit_zero_is_ok() {
+        let s = exec("ls -la", exec_out(r#"{"exit_code":0}"#));
+        assert_eq!((s.status, s.error_class), ("ok", None));
+    }
+
+    #[test]
+    fn other_kinds_are_shaped_by_kind() {
+        let input = Input {
+            kind: "click",
+            args: vec![],
+        };
+        let ok = summarize(&request(""), &input, &Ok(exec_out("{}")), 1);
+        assert_eq!(ok.call_shape, named_shape("click", "click"));
+        assert_eq!(ok.status, "ok");
+        let failed = summarize(&request(""), &input, &Err(Status::internal("x")), 1);
+        assert_eq!(failed.status, "error");
+        assert_eq!(failed.error_class.as_deref(), Some("rpc:Internal"));
     }
 }
