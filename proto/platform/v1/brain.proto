@@ -1,0 +1,236 @@
+syntax = "proto3";
+
+package platform.v1;
+
+// BrainAdmin is hosted by memory-engine; platform-api is the only caller. It lets a user review,
+// pin, edit and delete the lessons the brain learned from their tool outcomes, set the brain mode
+// per agent, and read what the brain did. Every request carries user_id (the tenant).
+service BrainAdmin {
+  // ListLessons returns the user's lessons grouped by tool or program, with group totals.
+  rpc ListLessons(ListLessonsRequest) returns (ListLessonsResponse);
+  // GetLesson returns one lesson and the ids of the tasks that evidence it.
+  rpc GetLesson(GetLessonRequest) returns (GetLessonResponse);
+  // PinLesson pins or unpins a lesson. A pinned lesson is never demoted or archived.
+  rpc PinLesson(PinLessonRequest) returns (Lesson);
+  // UpdateLesson edits the user's text of a lesson under an optimistic version check (Aborted
+  // version_conflict). It also pins the lesson and bumps its version.
+  rpc UpdateLesson(UpdateLessonRequest) returns (Lesson);
+  // DeleteLesson tombstones a lesson: it is not served and not learned again.
+  rpc DeleteLesson(DeleteLessonRequest) returns (DeleteLessonResponse);
+  // PauseGroup toggles the pause of one tool or program group: it pauses a group that is not
+  // paused and resumes one that is. While a group is paused the brain job learns nothing for it
+  // (no new lessons, no evidence, no state change) and shadow mode serves none of its lessons;
+  // its lessons keep their stored state. After a resume the job learns only from outcomes that
+  // happened after the resume, never from the paused period.
+  rpc PauseGroup(GroupRequest) returns (GroupResponse);
+  // DeleteGroup tombstones every lesson of one tool or program and clears its pause.
+  rpc DeleteGroup(GroupRequest) returns (GroupResponse);
+  // GetModes returns the user's default mode and any per-agent overrides.
+  rpc GetModes(GetModesRequest) returns (GetModesResponse);
+  // SetMode sets the mode for one agent, or the user's default when agent_id is absent.
+  rpc SetMode(SetModeRequest) returns (SetModeResponse);
+  // StartOver resets the learning cursor so the brain learns from new outcomes only.
+  // confirm_clear_deleted must be true to clear the tombstones of deleted lessons. Paused groups
+  // stay paused.
+  rpc StartOver(StartOverRequest) returns (StartOverResponse);
+  // Stats returns lesson counts by state, shadow activity and the own-recovery match rate.
+  rpc Stats(StatsRequest) returns (StatsResponse);
+}
+
+// BrainMode is how the brain acts for an agent.
+enum BrainMode {
+  BRAIN_MODE_UNSPECIFIED = 0;
+  // BRAIN_MODE_OFF: the brain neither serves nor records anything for the agent.
+  BRAIN_MODE_OFF = 1;
+  // BRAIN_MODE_SHADOW: the brain records what it would have served, serves nothing.
+  BRAIN_MODE_SHADOW = 2;
+  // BRAIN_MODE_ON: the brain serves lessons to the agent.
+  BRAIN_MODE_ON = 3;
+}
+
+// GroupKind is what a lesson is grouped by.
+enum GroupKind {
+  GROUP_KIND_UNSPECIFIED = 0;
+  GROUP_KIND_TOOL = 1;
+  GROUP_KIND_PROGRAM = 2;
+}
+
+// LessonGroup names the tool or program a lesson belongs to.
+message LessonGroup {
+  GroupKind kind = 1;
+  string name = 2;
+}
+
+// LessonGroupTotals sums the lessons of one group. A paused group of the listed kind that has
+// no listed lessons still gets an entry (zero counts), so it can be resumed.
+message LessonGroupTotals {
+  LessonGroup group = 1;
+  int32 lesson_count = 2;
+  int32 worked = 3;
+  int32 failed = 4;
+  // paused is true only when this group itself is paused, never because of its lessons' other
+  // group (Lesson.paused is true when either the tool or the program group is paused).
+  bool paused = 5;
+}
+
+// LessonProvenance says where a lesson's evidence came from.
+message LessonProvenance {
+  int32 task_count = 1;
+  // first_seen and last_seen are RFC 3339 timestamps.
+  string first_seen = 2;
+  string last_seen = 3;
+  // clean_evidence is true when at least one task showed the lesson without tainted input.
+  bool clean_evidence = 4;
+  // taint_only is true when every task that evidences the lesson carried taint.
+  bool taint_only = 5;
+}
+
+// Lesson is one learned lesson as the user sees it.
+message Lesson {
+  string id = 1;
+  LessonGroup group = 2;
+  // template is the lesson text shown to the agent. It is built in code, not stored.
+  string template = 3;
+  int32 worked = 4;
+  int32 failed = 5;
+  int32 tasks_seen = 6;
+  // last_used is an RFC 3339 timestamp; empty when the lesson was never used.
+  string last_used = 7;
+  // state is "candidate", "active", "strong" or "archived".
+  string state = 8;
+  bool pinned = 9;
+  int32 version = 10;
+  LessonProvenance provenance = 11;
+  // paused is true when the lesson's tool group or program group is paused.
+  bool paused = 12;
+}
+
+// ListLessonsRequest selects the user's lessons.
+message ListLessonsRequest {
+  string user_id = 1;
+  GroupKind group_by = 2;
+  // include_archived adds archived lessons to the listing.
+  bool include_archived = 3;
+}
+
+// ListLessonsResponse holds the lessons and their group totals.
+message ListLessonsResponse {
+  repeated LessonGroupTotals groups = 1;
+  repeated Lesson lessons = 2;
+}
+
+// GetLessonRequest selects one lesson.
+message GetLessonRequest {
+  string user_id = 1;
+  string lesson_id = 2;
+}
+
+// GetLessonResponse is one lesson and its evidence.
+message GetLessonResponse {
+  Lesson lesson = 1;
+  // task_ids are the tasks that evidence the lesson.
+  repeated string task_ids = 2;
+}
+
+// PinLessonRequest pins or unpins one lesson.
+message PinLessonRequest {
+  string user_id = 1;
+  string lesson_id = 2;
+  bool pinned = 3;
+}
+
+// UpdateLessonRequest replaces the user's text of one lesson.
+message UpdateLessonRequest {
+  string user_id = 1;
+  string lesson_id = 2;
+  // expected_version must equal the lesson's current version.
+  int32 expected_version = 3;
+  string user_text = 4;
+}
+
+// DeleteLessonRequest tombstones one lesson.
+message DeleteLessonRequest {
+  string user_id = 1;
+  string lesson_id = 2;
+}
+
+// DeleteLessonResponse is empty.
+message DeleteLessonResponse {}
+
+// GroupRequest selects one tool or program group.
+message GroupRequest {
+  string user_id = 1;
+  GroupKind kind = 2;
+  string name = 3;
+}
+
+// GroupResponse says the group's pause state after the call.
+message GroupResponse {
+  // paused is true when the group is paused after the call (always false after DeleteGroup).
+  bool paused = 1;
+}
+
+// GetModesRequest selects the user's modes.
+message GetModesRequest {
+  string user_id = 1;
+}
+
+// ModeSetting is one mode. An absent agent_id is the user's default.
+message ModeSetting {
+  optional string agent_id = 1;
+  BrainMode mode = 2;
+}
+
+// GetModesResponse holds the default mode and the per-agent overrides.
+message GetModesResponse {
+  repeated ModeSetting settings = 1;
+}
+
+// SetModeRequest sets one mode.
+message SetModeRequest {
+  string user_id = 1;
+  // agent_id, when absent, sets the user's default mode.
+  optional string agent_id = 2;
+  BrainMode mode = 3;
+}
+
+// SetModeResponse is empty.
+message SetModeResponse {}
+
+// StartOverRequest resets learning for the user.
+message StartOverRequest {
+  string user_id = 1;
+  // confirm_clear_deleted clears the tombstones of deleted lessons too.
+  bool confirm_clear_deleted = 2;
+}
+
+// StartOverResponse is empty.
+message StartOverResponse {}
+
+// StatsRequest selects the user's statistics.
+message StatsRequest {
+  string user_id = 1;
+}
+
+// LessonStateCounts counts a user's lessons by state.
+message LessonStateCounts {
+  int32 candidate = 1;
+  int32 active = 2;
+  int32 strong = 3;
+  int32 archived = 4;
+  // deleted counts tombstoned lessons.
+  int32 deleted = 5;
+}
+
+// StatsResponse holds the user's brain statistics.
+message StatsResponse {
+  LessonStateCounts lessons_by_state = 1;
+  // shadow_would_have_served counts lessons recorded in shadow mode as served.
+  int32 shadow_would_have_served = 2;
+  // recoveries_scored counts served lessons whose own-recovery match was decided.
+  int32 recoveries_scored = 3;
+  // matched_own_recovery counts scored served lessons that matched the agent's own recovery.
+  int32 matched_own_recovery = 4;
+  // matched_own_recovery_rate is absent when no served lesson has been scored.
+  optional double matched_own_recovery_rate = 5;
+}

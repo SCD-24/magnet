@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dispatchAgentConnections, isAgentConnectionsRoute } from './agent-connections.js';
 import type { AgentConnectionsDeps } from './agent-connections.js';
+import { dispatchBrain, isBrainRoute } from './brain.js';
+import type { BrainDeps } from './brain.js';
 import { isAgentBudgetRoute } from './agent-budget.js';
 import { isAgentDelegatesRoute } from './agent-delegates.js';
 import { isAgentMemoryRoute } from './agent-memory.js';
@@ -59,7 +61,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 
 /**
  * Whether a request is a `/v1/me` settings route, a skill route, a secret route, a connector route
- * (custom or listed) or a connection route (`/v1/connections`).
+ * (custom or listed), a brain route or a connection route (`/v1/connections`).
  * @param method - request method.
  * @param path - request path.
  */
@@ -68,7 +70,8 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isSkillSettingsRoute(method, path) ||
     isSecretsRoute(method, path) ||
     isConnectorsRoute(method, path) ||
-    isConnectorsListedRoute(method, path)
+    isConnectorsListedRoute(method, path) ||
+    isBrainRoute(method, path)
   );
 }
 
@@ -87,7 +90,8 @@ export function dispatchUserSettings(
     GateSettingsDeps &
     ConnectorsDeps &
     ConnectorsListedDeps &
-    AgentConnectionsDeps,
+    AgentConnectionsDeps &
+    BrainDeps,
   userId: string,
   req: IncomingMessage,
   path: string,
@@ -99,6 +103,7 @@ export function dispatchUserSettings(
     dispatchConnectors(deps, userId, req, path, res) ??
     dispatchConnectorsListed(deps, userId, req, path, res) ??
     dispatchAgentConnections(deps, userId, req, path, res) ??
+    dispatchBrain(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
 }

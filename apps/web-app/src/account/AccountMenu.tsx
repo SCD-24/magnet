@@ -10,6 +10,8 @@ export interface AccountMenuProps {
   onAgents?: () => void;
   /** Opens the Skills page; the item is omitted when not given. */
   onSkills?: () => void;
+  /** Opens the Lessons page; the item is omitted when not given. */
+  onBrain?: () => void;
   /** Opens the Tools page; the item is omitted when not given. */
   onTools?: () => void;
   /** Opens the Connections page; the item is omitted when not given. */
@@ -61,7 +63,8 @@ function MenuItem({ label, action }: { label: string; action: () => void }) {
 }
 
 function MenuPopover(props: PopoverProps) {
-  const { username, onSystem, onAgents, onSkills, onTools, onConnections, root, close } = props;
+  const { username, onSystem, onAgents, onSkills, onBrain, onTools, onConnections } = props;
+  const { root, close } = props;
   const { onSettings, onSignOut } = props;
   const onKeyDown = useMenuKeyboard(root, close);
   const choose = (action: () => void) => (): void => {
@@ -74,6 +77,7 @@ function MenuPopover(props: PopoverProps) {
       {onSystem && <MenuItem label="System" action={choose(onSystem)} />}
       {onAgents && <MenuItem label="Agents" action={choose(onAgents)} />}
       {onSkills && <MenuItem label="Skills" action={choose(onSkills)} />}
+      {onBrain && <MenuItem label="Lessons" action={choose(onBrain)} />}
       {onTools && <MenuItem label="Tools" action={choose(onTools)} />}
       {onConnections && <MenuItem label="Connections" action={choose(onConnections)} />}
       <MenuItem label="Settings" action={choose(onSettings)} />
@@ -113,7 +117,7 @@ function RowContent({ initials, username }: { initials: string; username: string
 }
 
 /**
- * Account row (avatar, username, chevron) that opens a menu with System, Agents, Skills, Tools,
+ * Account row (avatar, username, chevron) that opens a menu with System, Agents, Skills, Lessons, Tools,
  * Connections, Settings and Sign out.
  * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
  * @param props - username and the action callbacks.

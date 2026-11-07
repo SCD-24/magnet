@@ -53,12 +53,13 @@ schemas:
     owner: memory_owner
     writers:
       brain_writer:
-        reason: "Memory Engine's brain role: it writes the modes, job cursor, base rates, lessons, lesson evidence and the served log (0115)."
+        reason: "Memory Engine's brain role: it writes the modes, job cursor, base rates, lessons, lesson evidence, the served log and the paused groups (0115, 0119)."
         tables:
           base_rate: [INSERT, UPDATE, DELETE]
           job_state: [INSERT, UPDATE, DELETE]
           lesson: [INSERT, UPDATE, DELETE]
           lesson_evidence: [INSERT, UPDATE, DELETE]
+          paused_group: [INSERT, UPDATE, DELETE]
           served: [INSERT, UPDATE, DELETE]
           setting: [INSERT, UPDATE, DELETE]
     securityDefiner:

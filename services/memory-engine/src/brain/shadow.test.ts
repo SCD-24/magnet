@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Candidate, LessonFix } from './candidates.js';
 import { keyAt } from './keys.js';
 import type { CallShape } from './keys.js';
-import { absorbCandidates } from './lifecycle.js';
+import { absorbCandidates, pausedGroups } from './lifecycle.js';
 import type { Lesson } from './lifecycle.js';
 import { MAX_LESSONS_PER_BLOCK, shadowServes } from './shadow.js';
 import type { ShadowOutcome } from './shadow.js';
@@ -13,6 +13,7 @@ const AGENT = '01AGENT0000000000000000000';
 const CLONE: CallShape = { tool: 'shell', program: 'git', subcommand: 'clone', names: ['depth'] };
 const CLONE_KEY = keyAt(CLONE, 'shape')!;
 const EXIT = 'exit:128';
+const NONE = pausedGroups([]);
 
 /** One observation a lesson rests on: the task and when it was seen. */
 type Run = readonly [taskId: string, at: number];
@@ -68,7 +69,7 @@ const ids = (serves: ReturnType<typeof shadowServes>): string[] =>
 describe('shadowServes', () => {
   it('records an active lesson after a matching error, at the time of the error', () => {
     const fail = outcome('T1', 'error');
-    const serves = shadowServes([lesson('L1')], [fail], []);
+    const serves = shadowServes([lesson('L1')], [fail], [], NONE);
     expect(serves).toEqual([
       {
         lessonId: 'L1',
@@ -92,7 +93,7 @@ describe('shadowServes', () => {
       lesson('KEY', { shapeKey: 'other' }),
       lesson('CLS', { errorClass: 'exit:1' }),
     ];
-    expect(shadowServes(lessons, [outcome('T1', 'error')], [])).toEqual([]);
+    expect(shadowServes(lessons, [outcome('T1', 'error')], [], NONE)).toEqual([]);
   });
 
   it('judges a call by the evidence dated before it, never by what was learned later', () => {
@@ -104,15 +105,15 @@ describe('shadowServes', () => {
     const calls = ['T1', 'T2', 'T3'].map((t, i) =>
       outcome(t, 'error', { occurredAt: at([5, 15, 20][i]!) }),
     );
-    expect(shadowServes([later], calls, [])).toEqual([]);
+    expect(shadowServes([later], calls, [], NONE)).toEqual([]);
     const after = outcome('T4', 'error', { occurredAt: at(21) });
-    expect(ids(shadowServes([later], [after], []))).toEqual(['after_error:L1']);
+    expect(ids(shadowServes([later], [after], [], NONE))).toEqual(['after_error:L1']);
   });
 
   it('serves before the call only lessons that were strong by then', () => {
     const strong = lesson('ST', {}, STRONG_RUNS);
     const early = outcome('T1', 'error', { occurredAt: new Date(T0 - 2.5 * MS_PER_DAY) });
-    expect(ids(shadowServes([strong], [early], []))).toEqual(['after_error:ST']);
+    expect(ids(shadowServes([strong], [early], [], NONE))).toEqual(['after_error:ST']);
   });
 
   it('serves at most two lessons per error, best record first, and never twice in a task', () => {
@@ -122,7 +123,7 @@ describe('shadowServes', () => {
       lesson('MID', { worked: 5 }),
     ];
     const run = [outcome('T1', 'error'), outcome('T1', 'error')];
-    const serves = shadowServes(lessons, run, []);
+    const serves = shadowServes(lessons, run, [], NONE);
     expect(MAX_LESSONS_PER_BLOCK).toBe(2);
     expect(ids(serves)).toEqual(['after_error:TOP', 'after_error:MID', 'after_error:LOW']);
   });
@@ -130,29 +131,29 @@ describe('shadowServes', () => {
   it('adds nothing when the same error is replayed over what an earlier run served', () => {
     const lessons = ['L1', 'L2', 'L3'].map((id) => lesson(id));
     const fail = outcome('T1', 'error');
-    const first = shadowServes(lessons, [fail], []);
+    const first = shadowServes(lessons, [fail], [], NONE);
     expect(ids(first)).toEqual(['after_error:L1', 'after_error:L2']);
-    expect(shadowServes(lessons, [fail], first)).toEqual([]);
+    expect(shadowServes(lessons, [fail], first, NONE)).toEqual([]);
   });
 
   it('serves a strong lesson before the call, once per call kind per task', () => {
     const strong = lesson('ST', {}, STRONG_RUNS);
     const run = [outcome('T1', 'ok'), outcome('T1', 'ok')];
-    expect(ids(shadowServes([strong], run, []))).toEqual(['before_call:ST']);
+    expect(ids(shadowServes([strong], run, [], NONE))).toEqual(['before_call:ST']);
   });
 
   it('keeps once per call kind per task across runs', () => {
     const strong = ['ST1', 'ST2', 'ST3'].map((id) => lesson(id, {}, STRONG_RUNS));
-    const first = shadowServes(strong, [outcome('T1', 'ok')], []);
+    const first = shadowServes(strong, [outcome('T1', 'ok')], [], NONE);
     expect(ids(first)).toEqual(['before_call:ST1', 'before_call:ST2']);
-    expect(shadowServes(strong, [outcome('T1', 'ok')], first)).toEqual([]);
+    expect(shadowServes(strong, [outcome('T1', 'ok')], first, NONE)).toEqual([]);
   });
 
   it('serves tainted-only lessons into tainted tasks only, pinned ones anywhere', () => {
     const dirty = lesson('DIRTY', { cleanEvidence: false });
     const pinned = lesson('PIN', { cleanEvidence: false, pinned: true });
     const clean = outcome('T1', 'error', { taint: [] });
-    expect(ids(shadowServes([dirty, pinned], [clean], []))).toEqual(['after_error:PIN']);
+    expect(ids(shadowServes([dirty, pinned], [clean], [], NONE))).toEqual(['after_error:PIN']);
   });
 
   it('does not serve a lesson in a task it was learned from or already served in', () => {
@@ -161,6 +162,21 @@ describe('shadowServes', () => {
     const prior = [
       { taskId: 'T2', lessonId: 'L1', stage: 'after_error' as const, servedAt: new Date(T0) },
     ];
-    expect(shadowServes([lesson('L1')], [taught, again], prior)).toEqual([]);
+    expect(shadowServes([lesson('L1')], [taught, again], prior, NONE)).toEqual([]);
+  });
+
+  it('serves no lesson of a paused tool or program group, and serves again once resumed', () => {
+    const lessons = [lesson('L1')];
+    for (const [kind, name] of [
+      ['tool', 'shell'],
+      ['program', 'git'],
+    ] as const) {
+      const paused = pausedGroups([{ kind, name, paused: true, learnFrom: null }]);
+      expect(shadowServes(lessons, [outcome('T1', 'error')], [], paused)).toEqual([]);
+      const resumed = pausedGroups([{ kind, name, paused: false, learnFrom: new Date(T0) }]);
+      expect(ids(shadowServes(lessons, [outcome('T1', 'error')], [], resumed))).toEqual([
+        'after_error:L1',
+      ]);
+    }
   });
 });

@@ -3,6 +3,7 @@ import type { Client } from '@connectrpc/connect';
 import {
   AgentAdmin,
   Agents,
+  BrainAdmin,
   ChannelLinks,
   Computer,
   ConnectionCredentials,
@@ -35,7 +36,7 @@ export type ClientDeps = {
    * only with `devPlaintextComputer`.
    */
   computerUrl?: string;
-  /** memory-engine MemoryAdmin gRPC URL; mTLS is used only for an https:// URL. */
+  /** memory-engine MemoryAdmin and BrainAdmin gRPC URL; mTLS is used only for an https:// URL. */
   memoryEngineUrl?: string;
   /** Tool registry ToolAdmin gRPC URL; mTLS is used only for an https:// URL. */
   toolRegistryUrl?: string;
@@ -69,6 +70,7 @@ export type Clients = {
   userSecrets: Client<typeof UserSecrets> | undefined;
   computer: Client<typeof Computer> | undefined;
   memoryAdmin: Client<typeof MemoryAdmin> | undefined;
+  brainAdmin: Client<typeof BrainAdmin> | undefined;
   toolAdmin: Client<typeof ToolAdmin> | undefined;
   connectionCredentials: Client<typeof ConnectionCredentials> | undefined;
   oauthFlow: Client<typeof OAuthFlow> | undefined;
@@ -173,6 +175,7 @@ export function buildClients(deps: ClientDeps): Clients {
     userSecrets: modelsClient(UserSecrets, deps.modelGatewayUrl, deps.tls),
     computer: computerClient(deps),
     memoryAdmin: modelsClient(MemoryAdmin, deps.memoryEngineUrl, deps.tls),
+    brainAdmin: modelsClient(BrainAdmin, deps.memoryEngineUrl, deps.tls),
     toolAdmin: modelsClient(ToolAdmin, deps.toolRegistryUrl, deps.tls),
     connectionCredentials: modelsClient(ConnectionCredentials, deps.oauthBrokerUrl, deps.tls),
     oauthFlow: modelsClient(OAuthFlow, deps.oauthBrokerUrl, deps.tls),

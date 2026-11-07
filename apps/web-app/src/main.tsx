@@ -43,6 +43,7 @@ import { sharedFilesApi } from './sharedFilesApi';
 import { agentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import { systemApi } from './system/systemApi';
 import { skillsApi } from './skills/skillsApi';
+import { brainApi } from './brain/brainApi';
 import { toolsApi } from './tools/toolsApi';
 import { connectionsApi } from './connections/connectionsApi';
 import { openStream, type StreamFactory } from './stream';
@@ -87,6 +88,7 @@ function services(env: Env, auth: RenewableAuth) {
     system: systemApi({ apiUrl, ingestionUrl, getToken }),
     agentTemplates: agentTemplatesApi({ apiUrl, ingestionUrl, getToken }),
     skills: skillsApi({ apiUrl, ingestionUrl, getToken }),
+    brain: brainApi({ apiUrl, ingestionUrl, getToken }),
     tools: toolsApi({ apiUrl, ingestionUrl, getToken }),
     connections: connectionsApi({ apiUrl, ingestionUrl, getToken }),
     computer: {

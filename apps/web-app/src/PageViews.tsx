@@ -1,3 +1,6 @@
+import { BrainPage } from './brain/BrainPage';
+import type { BrainApi } from './brain/brainApi';
+import type { BrainRoute } from './brain/useBrainRoute';
 import { AgentsPage } from './agentsPage/AgentsPage';
 import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import type { AgentsRoute } from './agentsPage/useAgentsRoute';
@@ -31,6 +34,7 @@ export interface PageViewsProps {
   system?: SystemApi;
   agentTemplates?: AgentTemplatesApi;
   skills?: SkillsApi;
+  brain?: BrainApi;
   tools?: ToolsApi;
   connections?: ConnectionsApi;
   toolRequestUrl?: string;
@@ -38,6 +42,7 @@ export interface PageViewsProps {
   systemRoute: SystemRoute;
   agentsRoute: AgentsRoute;
   skillsRoute: SkillsRoute;
+  brainRoute: BrainRoute;
   toolsRoute: ToolsRoute;
   connectionsRoute: ConnectionsRoute;
   oauthCallbackRoute: OAuthCallbackRoute;
@@ -121,6 +126,19 @@ function SkillsView(props: PageViewsProps & { skillsApi: SkillsApi }) {
   );
 }
 
+function BrainView(props: PageViewsProps & { brainApi: BrainApi }) {
+  return (
+    <div className="view">
+      <BrainPage
+        api={props.brainApi}
+        agents={props.session.agents}
+        onUnauthorized={props.onUnauthorized}
+        onBack={props.brainRoute.hide}
+      />
+    </div>
+  );
+}
+
 function ToolsView(props: PageViewsProps & { toolsApi: ToolsApi }) {
   return (
     <div className="view">
@@ -169,6 +187,7 @@ export function PageViews(props: PageViewsProps) {
   const systemApi = props.systemRoute.open ? props.system : undefined;
   const templatesApi = props.agentsRoute.open ? props.agentTemplates : undefined;
   const skillsApi = props.skillsRoute.open ? props.skills : undefined;
+  const brainApi = props.brainRoute.open ? props.brain : undefined;
   const toolsApi = props.toolsRoute.open ? props.tools : undefined;
   const connectionsApi = props.connectionsRoute.open ? props.connections : undefined;
   const callbackApi = props.oauthCallbackRoute.open ? props.connections : undefined;
@@ -178,6 +197,7 @@ export function PageViews(props: PageViewsProps) {
       {systemApi && <SystemView {...props} systemApi={systemApi} />}
       {templatesApi && <AgentsView {...props} templatesApi={templatesApi} />}
       {skillsApi && <SkillsView {...props} skillsApi={skillsApi} />}
+      {brainApi && <BrainView {...props} brainApi={brainApi} />}
       {toolsApi && <ToolsView {...props} toolsApi={toolsApi} />}
       {connectionsApi && <ConnectionsView {...props} connectionsApi={connectionsApi} />}
       {callbackApi && <OAuthCallbackView {...props} connectionsApi={callbackApi} />}
@@ -193,6 +213,7 @@ export function pageShown(props: Omit<PageViewsProps, 'onOpenAgent'>): boolean {
     shown(props.systemRoute.open, props.system) ||
     shown(props.agentsRoute.open, props.agentTemplates) ||
     shown(props.skillsRoute.open, props.skills) ||
+    shown(props.brainRoute.open, props.brain) ||
     shown(props.toolsRoute.open, props.tools) ||
     shown(props.connectionsRoute.open, props.connections) ||
     shown(props.oauthCallbackRoute.open, props.connections)

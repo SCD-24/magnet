@@ -21,7 +21,10 @@ const BUSY_RUNS = 50;
 const logger = createLogger('memory-engine-test', 'silent');
 const FAIL: CallShape = { tool: 'shell', program: 'git', subcommand: 'clone', names: ['url'] };
 const FIXED: CallShape = { ...FAIL, names: ['c', 'url'] };
-const BRAIN_TABLES = ['setting', 'job_state', 'base_rate', 'lesson', 'lesson_evidence', 'served'];
+const BRAIN_TABLES = [
+  ...['paused_group', 'setting', 'job_state', 'base_rate'],
+  ...['lesson', 'lesson_evidence', 'served'],
+];
 
 const EVENT_SQL = `INSERT INTO event_log.event
     (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -196,6 +199,39 @@ describe.skipIf(!hasDb)('brain job (requires DATABASE_URL)', () => {
     const before = await snapshot(pool, shadowUser);
     await run();
     expect(await snapshot(pool, shadowUser)).toEqual(before);
+  });
+
+  it('learns nothing for a paused group, and after a resume only what came after it', async () => {
+    const lessons = () => rows(pool, shadowUser, 'lesson');
+    const fixOf = async () => (await lessons()).find((l) => l['kind'] === 'fix');
+    const pause =
+      "INSERT INTO brain.paused_group (user_id, kind, name) VALUES ($1, 'program', 'git')";
+    await asWriter(pool, shadowUser, (c) => c.query(pause, [shadowUser]));
+    const before = JSON.stringify((await lessons()).map((l) => JSON.stringify(l)).sort());
+    const evidence = (await rows(pool, shadowUser, 'lesson_evidence')).length;
+    const fixedAgain: Call[] = [
+      ...usual(unique(), BUSY_RUNS, 20),
+      { task: tasks[3]!, shape: FIXED, ok: true, at: at(3, 1) },
+      ...recovery(unique(), 'b', 2),
+      ...recovery(unique(), 'b', 1),
+    ];
+    await seedCalls(pool, shadowUser, agent, fixedAgain);
+    await run();
+    expect(JSON.stringify((await lessons()).map((l) => JSON.stringify(l)).sort())).toEqual(before);
+    expect(await rows(pool, shadowUser, 'lesson_evidence')).toHaveLength(evidence);
+    const resume = 'UPDATE brain.paused_group SET paused = false, learn_from = $1';
+    await asWriter(pool, shadowUser, (c) => c.query(resume, [new Date(at(1, 2))]));
+    const later = unique();
+    await seedCalls(pool, shadowUser, agent, recovery(later, 'c', 0.5));
+    await run();
+    const fix = await fixOf();
+    expect(fix?.['tasks_seen']).toBe(3);
+    const fixEvidence = (await rows(pool, shadowUser, 'lesson_evidence')).filter(
+      (e) => e['lesson_id'] === fix?.['id'],
+    );
+    expect(fixEvidence.map((e) => e['task_id']).sort()).toEqual([tasks[1], tasks[2], later].sort());
+    const added = (await lessons()).map((l) => (l['fix'] as { added?: string[] }).added ?? []);
+    expect(added.some((names) => names.includes('b'))).toBe(false);
   });
 });
 

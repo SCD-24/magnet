@@ -6,6 +6,7 @@ import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@m
 import type { HealthServer, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { registerAdmin } from './admin.js';
+import { registerBrainAdmin } from './brain-admin.js';
 import { runBrainJob } from './brain/job.js';
 import { startBrainLoop } from './brain/loop.js';
 import type { BrainLoop } from './brain/loop.js';
@@ -40,10 +41,11 @@ function cleanupThenThrow(health: HealthServer, pool: pg.Pool): (err: unknown) =
   };
 }
 
-function registerRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
+function registerRoutes(pool: pg.Pool, logger: Logger): (router: ConnectRouter) => void {
   return (router) => {
     registerContext(router, pool);
     registerAdmin(router, pool);
+    registerBrainAdmin(router, pool, logger);
   };
 }
 
@@ -69,7 +71,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: registerRoutes(pool),
+    routes: registerRoutes(pool, logger),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   const brain = startBrain(config, logger, pool);

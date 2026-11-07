@@ -8,6 +8,7 @@ export * from './gen/guard/v1/intent_judge_pb.js';
 export * from './gen/platform/v1/registry_pb.js';
 export * from './gen/platform/v1/model_pb.js';
 export * from './gen/platform/v1/memory_pb.js';
+export * from './gen/platform/v1/brain_pb.js';
 export * from './gen/registry/v1/agent_admin_pb.js';
 export * from './gen/registry/v1/tool_admin_pb.js';
 export * from './gen/registry/v1/tool_catalog_pb.js';

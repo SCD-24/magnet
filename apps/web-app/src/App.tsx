@@ -14,6 +14,8 @@ import { useConnectionsRoute, type ConnectionsRoute } from './connections/useCon
 import { useOAuthCallbackRoute, type OAuthCallbackRoute } from './connections/OAuthCallback';
 import type { SkillsApi } from './skills/skillsApi';
 import { useSkillsRoute, type SkillsRoute } from './skills/useSkillsRoute';
+import type { BrainApi } from './brain/brainApi';
+import { useBrainRoute, type BrainRoute } from './brain/useBrainRoute';
 import { SettingsModal } from './account/SettingsModal';
 import type { Agent, Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
@@ -48,6 +50,8 @@ export interface AppProps {
   agentTemplates?: AgentTemplatesApi;
   /** Skills client; without it the Skills page is not offered. */
   skills?: SkillsApi;
+  /** Brain client; without it the Lessons page is not offered. */
+  brain?: BrainApi;
   /** Tool defaults client; without it the Tools page is not offered. */
   tools?: ToolsApi;
   /** Connections client; without it the Connections page is not offered. */
@@ -83,6 +87,7 @@ type BodyProps = AppProps & {
   systemRoute: SystemRoute;
   agentsRoute: AgentsRoute;
   skillsRoute: SkillsRoute;
+  brainRoute: BrainRoute;
   toolsRoute: ToolsRoute;
   connectionsRoute: ConnectionsRoute;
   oauthCallbackRoute: OAuthCallbackRoute;
@@ -135,6 +140,7 @@ function Chat(props: BodyProps) {
       onSystem={props.system ? props.systemRoute.show : undefined}
       onAgents={props.agentTemplates ? props.agentsRoute.show : undefined}
       onSkills={props.skills ? props.skillsRoute.show : undefined}
+      onBrain={props.brain ? props.brainRoute.show : undefined}
       onTools={props.tools ? props.toolsRoute.show : undefined}
       onConnections={props.connections ? props.connectionsRoute.show : undefined}
       onSettings={props.onOpenSettings}
@@ -347,16 +353,14 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
-/**
- * The full-page views (Shared files, System, Agents, Skills, Tools, Connections, the OAuth
- * callback), each tied to its own path.
- */
+/** The full-page views (each tied to its own path) and the OAuth callback. */
 function useViewRoutes(enabled: boolean) {
   return {
     sharedRoute: useSharedRoute(enabled),
     systemRoute: useSystemRoute(enabled),
     agentsRoute: useAgentsRoute(enabled),
     skillsRoute: useSkillsRoute(enabled),
+    brainRoute: useBrainRoute(enabled),
     toolsRoute: useToolsRoute(enabled),
     connectionsRoute: useConnectionsRoute(enabled),
     oauthCallbackRoute: useOAuthCallbackRoute(enabled),

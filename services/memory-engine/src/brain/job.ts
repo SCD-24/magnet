@@ -12,8 +12,8 @@ import { z } from 'zod';
 import { baseRates } from './base-rates.js';
 import type { BaseRate } from './base-rates.js';
 import { extractCandidates } from './candidates.js';
-import { absorbCandidates, decay } from './lifecycle.js';
-import type { Lesson, LessonEvidence } from './lifecycle.js';
+import { nextLessons, pausedGroups } from './lifecycle.js';
+import type { Lesson, LessonEvidence, PausedGroups, PausedRow } from './lifecycle.js';
 import { shadowServes } from './shadow.js';
 import type { PriorServe, ShadowOutcome, ShadowServe } from './shadow.js';
 import { BASE_RATE_WINDOW_DAYS, MS_PER_DAY } from './thresholds.js';
@@ -96,6 +96,7 @@ interface Stored {
   readonly lessons: readonly Lesson[];
   readonly byId: ReadonlyMap<string, Lesson>;
   readonly versions: ReadonlyMap<string, number>;
+  readonly paused: PausedGroups;
 }
 
 const EVENTS_SQL = `SELECT id, occurred_at, payload FROM event_log.event
@@ -107,6 +108,7 @@ const LESSONS_SQL = `SELECT id, tool, program, subcommand, shape_key AS "shapeKe
   tasks_seen AS "tasksSeen", worked, failed, failed_in_row AS "failedInRow",
   first_seen AS "firstSeen", last_seen AS "lastSeen", last_used AS "lastUsed",
   clean_evidence AS "cleanEvidence", version FROM brain.lesson`;
+const PAUSED_SQL = 'SELECT kind, name, paused, learn_from AS "learnFrom" FROM brain.paused_group';
 const EVIDENCE_SQL = `SELECT lesson_id AS "lessonId", task_id AS "taskId", event_id AS "eventId",
   outcome, occurred_at AS "occurredAt" FROM brain.lesson_evidence ORDER BY occurred_at, event_id`;
 // Base rates are derived data: each run replaces the user's set (same events, same rows).
@@ -212,7 +214,8 @@ async function loadLessons(c: pg.PoolClient): Promise<Stored> {
     versions.set(r.id, version);
     return toLesson(r, evidence.get(r.id) ?? []);
   });
-  return { lessons, byId: new Map(lessons.map((l) => [l.id, l])), versions };
+  const paused = pausedGroups((await c.query<PausedRow>(PAUSED_SQL)).rows);
+  return { lessons, byId: new Map(lessons.map((l) => [l.id, l])), versions, paused };
 }
 
 async function writeBaseRates(c: pg.PoolClient, userId: string, rates: readonly BaseRate[]) {
@@ -313,13 +316,11 @@ async function learn(c: pg.PoolClient, run: UserRun, learned: readonly ShadowOut
   const stored = await loadLessons(c);
   const rates = baseRates(learned, run.now);
   const candidates = extractCandidates(learned, rates);
-  const lessons = absorbCandidates(stored.lessons, candidates, run.nextId).map((l) =>
-    decay(l, run.now),
-  );
+  const lessons = nextLessons(stored.lessons, candidates, { ...run, paused: stored.paused });
   await writeBaseRates(c, run.userId, [...rates.values()]);
   let written = 0;
   for (const l of lessons) if (await writeLesson(c, run, stored, l)) written += 1;
-  return { lessons, rates: rates.size, written };
+  return { lessons, rates: rates.size, written, paused: stored.paused };
 }
 
 /** Takes the per-user job lock (so replicas never interleave) and loads modes and cursor. */
@@ -334,14 +335,14 @@ async function begin(c: pg.PoolClient, run: UserRun) {
 async function replayShadow(
   c: pg.PoolClient,
   run: UserRun,
-  lessons: Lesson[],
+  { lessons, paused }: { lessons: Lesson[]; paused: PausedGroups },
   replay: ShadowOutcome[],
 ) {
   const served = await loadServed(
     c,
     replay.map((o) => o.taskId),
   );
-  const serves = shadowServes(lessons, replay, served);
+  const serves = shadowServes(lessons, replay, served, paused);
   await writeServes(c, run, serves);
   return serves.length;
 }
@@ -353,8 +354,8 @@ async function runUser(c: pg.PoolClient, run: UserRun): Promise<UserSummary> {
   await asRole(c, WRITER);
   // While an agent is off nothing is learned from it (spec section 11).
   const learned = read.outcomes.filter((o) => modeOf(o.agentId) !== 'off');
-  const { lessons, rates, written } = await learn(c, run, learned);
-  const served = await replayShadow(c, run, lessons, replaySet(learned, modeOf, cursor));
+  const { rates, written, ...after } = await learn(c, run, learned);
+  const served = await replayShadow(c, run, after, replaySet(learned, modeOf, cursor));
   if (read.maxEventId !== undefined) await c.query(SAVE_CURSOR_SQL, [run.userId, read.maxEventId]);
   const capped = read.rows >= MAX_OUTCOMES_PER_USER;
   return { outcomes: read.rows, capped, baseRates: rates, lessons: written, served };

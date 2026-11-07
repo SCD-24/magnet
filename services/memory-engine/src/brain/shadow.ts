@@ -1,8 +1,8 @@
 /** Shadow replay (brain spec section 7): what would have been served, never served. Pure; no I/O. */
 import type { TaskOutcome } from './candidates.js';
 import { keyAt } from './keys.js';
-import { applyEvidence, decay } from './lifecycle.js';
-import type { Lesson, LessonState } from './lifecycle.js';
+import { applyEvidence, decay, isPaused } from './lifecycle.js';
+import type { Lesson, LessonState, PausedGroups } from './lifecycle.js';
 
 /** At most this many lessons in one block (one error or one call). */
 export const MAX_LESSONS_PER_BLOCK = 2;
@@ -70,10 +70,11 @@ function stateAt(entry: Entry, call: Date): LessonState {
   return then === undefined ? 'candidate' : decay(then, call).state;
 }
 
-function byShapeKey(lessons: readonly Lesson[]): Map<string, Entry[]> {
+/** Servable lessons by shape key: never a deleted one, nor one whose tool or program is paused. */
+function byShapeKey(lessons: readonly Lesson[], paused: PausedGroups): Map<string, Entry[]> {
   const out = new Map<string, Entry[]>();
   for (const l of lessons) {
-    if (l.deletedAt !== undefined) continue;
+    if (l.deletedAt !== undefined || isPaused(paused, l)) continue;
     out.set(l.shapeKey, [...(out.get(l.shapeKey) ?? []), entryOf(l)]);
   }
   return out;
@@ -155,19 +156,21 @@ function byTask(prior: readonly PriorServe[]): Map<string, PriorServe[]> {
  * call. Each call first gets the strong lessons for its exact key (once per call kind per task);
  * a failed call then gets the active or strong lessons for its key and error class. A block holds
  * the two best by record; a lesson is never served twice in a task, nor in a task it was learned
- * from. Rows from earlier runs count toward all three limits, so a replay over the same calls
- * adds nothing.
+ * from. A lesson whose tool group or program group is paused is never served. Rows from earlier
+ * runs count toward all three limits, so a replay over the same calls adds nothing.
  * @param lessons - the user's lessons after this run's learning, tombstones included.
  * @param outcomes - outcomes of shadow-mode agents to replay, any order.
  * @param prior - brain.served rows earlier runs wrote for these outcomes' tasks.
+ * @param paused - the user's paused groups; their lessons are left out.
  * @returns the serves, in time order of the calls they follow.
  */
 export function shadowServes(
   lessons: readonly Lesson[],
   outcomes: readonly ShadowOutcome[],
   prior: readonly PriorServe[],
+  paused: PausedGroups,
 ): ShadowServe[] {
-  const index = byShapeKey(lessons);
+  const index = byShapeKey(lessons, paused);
   const byId = new Map(lessons.map((l) => [l.id, l]));
   const priorByTask = byTask(prior);
   const states = new Map<string, TaskState>();

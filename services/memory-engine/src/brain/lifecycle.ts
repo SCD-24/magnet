@@ -172,6 +172,87 @@ export function absorbCandidates(
   return [...byIdentity.values()];
 }
 
+/** One brain.paused_group row: a tool or program group the user paused, or paused and resumed. */
+export interface PausedRow {
+  readonly kind: 'tool' | 'program';
+  readonly name: string;
+  /** False once the user resumed the group. */
+  readonly paused: boolean;
+  /** When the group was resumed; null while it is paused. */
+  readonly learnFrom: Date | null;
+}
+
+/** The tool and program groups a user paused, and when each resumed group learns from again. */
+export interface PausedGroups {
+  readonly tools: ReadonlySet<string>;
+  readonly programs: ReadonlySet<string>;
+  /** Resumed groups by `kind:name`: their outcomes before this time are never learned from. */
+  readonly learnFrom: ReadonlyMap<string, Date>;
+}
+
+/**
+ * Index the user's pause rows by kind: rows still paused, and the resume time of resumed ones.
+ * @param rows - brain.paused_group rows.
+ * @returns the paused tool and program names and the resumed groups' learn-from times.
+ */
+export function pausedGroups(rows: readonly PausedRow[]): PausedGroups {
+  const names = (kind: PausedRow['kind']) =>
+    new Set(rows.filter((r) => r.paused && r.kind === kind).map((r) => r.name));
+  const learnFrom = new Map(
+    rows.flatMap((r) =>
+      !r.paused && r.learnFrom !== null ? [[`${r.kind}:${r.name}`, r.learnFrom] as const] : [],
+    ),
+  );
+  return { tools: names('tool'), programs: names('program'), learnFrom };
+}
+
+/** Whether a candidate's evidence predates the resume of its tool group or program group. */
+function beforeResume(paused: PausedGroups, c: Candidate): boolean {
+  const keys = [`tool:${c.tool}`, ...(c.program === undefined ? [] : [`program:${c.program}`])];
+  return keys.some((k) => {
+    const from = paused.learnFrom.get(k);
+    return from !== undefined && c.evidence.occurredAt < from;
+  });
+}
+
+/**
+ * Whether a lesson or candidate sits in a paused group, by its tool or by its program.
+ * @param paused - the user's paused groups.
+ * @param call - the lesson's or candidate's tool and program.
+ * @returns true when either group is paused.
+ */
+export function isPaused(paused: PausedGroups, call: Pick<Lesson, 'tool' | 'program'>): boolean {
+  if (paused.tools.has(call.tool)) return true;
+  return call.program !== undefined && paused.programs.has(call.program);
+}
+
+/** What nextLessons needs from the run: an id source, the reference time and the paused groups. */
+export interface LearnRun {
+  readonly nextId: () => string;
+  readonly now: Date;
+  readonly paused: PausedGroups;
+}
+
+/**
+ * One learning pass: absorb the candidates, then decay. A paused group learns nothing: its
+ * candidates start no lesson and add no evidence, and its lessons keep their stored state (no
+ * promotion, demotion, revival or archiving) until the group is resumed. A resumed group takes
+ * no candidate dated before its resume, so the paused period is never learned.
+ * @param lessons - the user's stored lessons, tombstones included.
+ * @param candidates - candidates from extractCandidates().
+ * @param run - id source, reference time and paused groups.
+ * @returns every lesson, updated or new; a paused lesson is the stored object itself.
+ */
+export function nextLessons(
+  lessons: readonly Lesson[],
+  candidates: readonly Candidate[],
+  run: LearnRun,
+): Lesson[] {
+  const open = candidates.filter((c) => !isPaused(run.paused, c) && !beforeResume(run.paused, c));
+  const merged = absorbCandidates(lessons, open, run.nextId);
+  return merged.map((l) => (isPaused(run.paused, l) ? l : decay(l, run.now)));
+}
+
 /**
  * Archive a lesson unused for 60 days, counting from its last use or last observation, whichever
  * is later. Pinned, tombstoned and already archived lessons are returned unchanged.

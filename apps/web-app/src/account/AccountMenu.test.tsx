@@ -137,6 +137,29 @@ describe('AccountMenu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Tools' })).toBeNull();
   });
 
+  it('lists Lessons after Skills and calls onBrain; omits it when no handler is given', () => {
+    const onBrain = jest.fn();
+    const { unmount } = render(
+      <AccountMenu
+        username="sam"
+        onSkills={jest.fn()}
+        onBrain={onBrain}
+        onTools={jest.fn()}
+        onSettings={jest.fn()}
+        onSignOut={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
+    const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+    expect(names).toEqual(['Skills', 'Lessons', 'Tools', 'Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Lessons' }));
+    expect(onBrain).toHaveBeenCalledTimes(1);
+    unmount();
+    const { button } = setup();
+    fireEvent.click(button);
+    expect(screen.queryByRole('menuitem', { name: 'Lessons' })).toBeNull();
+  });
+
   it('omits System when no handler is given', () => {
     const { button } = setup();
     fireEvent.click(button);

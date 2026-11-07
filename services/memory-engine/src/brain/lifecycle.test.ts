@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Candidate } from './candidates.js';
-import { absorbCandidates, applyEvidence, decay, lessonFromCandidate } from './lifecycle.js';
+import {
+  absorbCandidates,
+  applyEvidence,
+  decay,
+  isPaused,
+  lessonFromCandidate,
+  nextLessons,
+  pausedGroups,
+} from './lifecycle.js';
 import type { EvidenceOutcome, Lesson, NewEvidence } from './lifecycle.js';
 import { keyAt } from './keys.js';
 
@@ -188,5 +196,63 @@ describe('decay', () => {
   it('leaves a tombstoned lesson untouched', () => {
     const deleted = { ...active(), deletedAt: at(1) };
     expect(decay(deleted, at(365))).toBe(deleted);
+  });
+});
+
+describe('paused groups', () => {
+  const none = pausedGroups([]);
+  const row = (kind: 'tool' | 'program', name: string, learnFrom: Date | null = null) => ({
+    ...{ kind, name, paused: learnFrom === null, learnFrom },
+  });
+  const git = pausedGroups([row('program', 'git')]);
+  const run = (paused = none, days = 0) => ({
+    nextId: ids(),
+    now: new Date(T0.getTime() + days * DAY),
+    paused,
+  });
+
+  it('matches a lesson by its tool group or its program group', () => {
+    expect(isPaused(git, { tool: TOOL, program: 'git' })).toBe(true);
+    expect(isPaused(git, { tool: TOOL, program: 'curl' })).toBe(false);
+    expect(isPaused(git, { tool: TOOL })).toBe(false);
+    expect(isPaused(pausedGroups([row('tool', TOOL)]), { tool: TOOL })).toBe(true);
+    expect(isPaused(pausedGroups([row('tool', TOOL, T0)]), { tool: TOOL })).toBe(false);
+    expect(isPaused(none, { tool: TOOL, program: 'git' })).toBe(false);
+  });
+
+  it('starts no lesson for a candidate of a paused group', () => {
+    expect(nextLessons([], [candidate(1), candidate(2, 1)], run(git))).toEqual([]);
+  });
+
+  it('keeps a paused lesson exactly as stored: no evidence, no promotion, no revival', () => {
+    const [known] = nextLessons([], [candidate(1)], run());
+    const archived: Lesson = { ...known!, state: 'archived' };
+    const out = nextLessons([archived], [candidate(2), candidate(3, 1)], run(git, 1));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toBe(archived);
+  });
+
+  it('never archives a paused lesson that went unused', () => {
+    const [known] = nextLessons([], [candidate(1)], run());
+    expect(nextLessons([known!], [], run(git, 365))[0]).toBe(known);
+    expect(nextLessons([known!], [], run(none, 365))[0]?.state).toBe('archived');
+  });
+
+  it('learns again once the group is resumed', () => {
+    const [known] = nextLessons([], [candidate(1)], run());
+    const out = nextLessons([known!], [candidate(2)], run(none));
+    expect(out[0]).toMatchObject({ id: known!.id, tasksSeen: 2, state: 'active' });
+  });
+
+  it('after a resume learns only from outcomes dated from the resume on', () => {
+    const [known] = nextLessons([], [candidate(1)], run());
+    for (const kind of ['tool', 'program'] as const) {
+      const resumed = pausedGroups([
+        row(kind, kind === 'tool' ? TOOL : 'git', new Date(T0.getTime() + DAY)),
+      ]);
+      const out = nextLessons([known!], [candidate(2), candidate(3, 1)], run(resumed, 1));
+      expect(out[0]?.evidence.map((e) => e.eventId)).toEqual([ulidOf(1), ulidOf(3)]);
+      expect(nextLessons([], [candidate(2)], run(resumed, 1))).toEqual([]);
+    }
   });
 });
