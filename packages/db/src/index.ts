@@ -93,3 +93,11 @@ export {
   type SecretStatus,
   type UserSecretRow,
 } from './secrets.js';
+export {
+  appendVersion,
+  getVersion,
+  listVersions,
+  type AppendVersionInput,
+  type SkillVersion,
+  type SkillVersionOrigin,
+} from './skill-versions.js';

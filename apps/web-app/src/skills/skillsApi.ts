@@ -1,3 +1,4 @@
+import { SkillRollbackRequest, SkillVersionList, type SkillVersion } from '@magnet/api-contract';
 import {
   AgentSkill,
   AgentSkillList,
@@ -29,6 +30,14 @@ export interface SkillsApi {
   resetDefaults(): Promise<void>;
 }
 
+/** Calls of the saved versions of a skill (`/v1/me/skills/:key/versions` and `/rollback`). */
+export interface SkillHistoryApi {
+  /** Every saved version of the skill, newest first; 404 `unknown_skill` refuses an unknown key. */
+  versions(key: string): Promise<SkillVersion[]>;
+  /** Makes the texts of `version` the skill's current texts as a new version; 404 `unknown_version`, 409 `skill_gone`. */
+  rollback(key: string, version: number): Promise<void>;
+}
+
 /** Calls of the per-agent skill switches (`/v1/agents/:id/skills`). */
 export interface AgentSkillsApi {
   /** Every skill with whether it is on for the agent. */
@@ -42,7 +51,7 @@ export interface AgentSkillsApi {
  * @param config - base URLs and token getter.
  * @returns the client.
  */
-export function skillsApi(config: ApiConfig): SkillsApi {
+export function skillsApi(config: ApiConfig): SkillsApi & SkillHistoryApi {
   const base = `${config.apiUrl}/v1/me/skills`;
   const url = (key: string): string => `${base}/${encodeURIComponent(key)}`;
   return {
@@ -55,6 +64,11 @@ export function skillsApi(config: ApiConfig): SkillsApi {
     },
     resetDefaults: async () => {
       await send<void>(config, `${base}:reset`, {});
+    },
+    versions: async (key) =>
+      SkillVersionList.parse(await send(config, `${url(key)}/versions`)).versions,
+    rollback: async (key, version) => {
+      await send<unknown>(config, `${url(key)}/rollback`, SkillRollbackRequest.parse({ version }));
     },
   };
 }

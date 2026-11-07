@@ -327,9 +327,10 @@ schemas:
         tables:
           user_secret: [DELETE, INSERT, UPDATE]
       platform_api_skills:
-        reason: "Platform API writes the user's skill overrides, custom skills and per-agent opt-outs (0081)."
+        reason: "Platform API writes the user's skill overrides, custom skills and per-agent opt-outs (0081), and appends skill versions that nothing can update or delete (0126)."
         tables:
           agent_skill_optouts: [INSERT, UPDATE, DELETE]
+          skill_version: [INSERT]
           user_skills: [INSERT, UPDATE, DELETE]
       platform_api_tool_defaults:
         reason: 'Platform API writes and reads the per-user first-party tool defaults (0079).'

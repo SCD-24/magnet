@@ -4,7 +4,8 @@ import type { Agent, Api } from '../api';
 import { TOOLS_PATH } from '../tools/useToolsRoute';
 import { SkillCard } from './SkillCard';
 import { SkillEditor } from './SkillEditor';
-import type { SkillItem, SkillsApi } from './skillsApi';
+import { SkillHistory } from './SkillHistory';
+import type { SkillHistoryApi, SkillItem, SkillsApi } from './skillsApi';
 import { LOAD_FAILED, useNoSkillsTool, useSkills, type SkillsState } from './useSkills';
 
 /** The line under the page title. */
@@ -16,7 +17,8 @@ export const RESET_DEFAULTS_TEXT =
 
 /** Props of SkillsPage. */
 export interface SkillsPageProps {
-  api: SkillsApi;
+  /** The skills client; with the history calls too, each skill gets a History button. */
+  api: SkillsApi & Partial<SkillHistoryApi>;
   /** Reads each agent's tools, to tell whether any agent can load skills at all. */
   agentTools: Pick<Api, 'getAgentTools'>;
   /** The user's active agents. */
@@ -38,6 +40,7 @@ function usePageState() {
   const [editing, setEditing] = useState<Editing>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [status, setStatus] = useState('');
+  const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -49,7 +52,11 @@ function usePageState() {
     setConfirming(null);
     setFocusRequest((count) => count + 1);
   };
-  return { editing, setEditing, confirming, setConfirming, status, setStatus, title, done };
+  return {
+    ...{ editing, setEditing, confirming, setConfirming, status, setStatus, title, done },
+    historyKey,
+    setHistoryKey,
+  };
 }
 
 type PageState = ReturnType<typeof usePageState>;
@@ -185,15 +192,45 @@ function LoadError({ retry }: { retry: () => void }) {
   );
 }
 
+/** What a skill's inline history needs from the page. */
+interface HistoryContext {
+  api: SkillHistoryApi;
+  onUnauthorized: () => void;
+  /** Reloads the skills after a version was restored. */
+  onRestored: () => void;
+}
+
 interface GroupProps {
   heading: string;
   items: SkillItem[];
   empty: string;
   state: PageState;
+  history?: HistoryContext;
+}
+
+/** The History button handler and the open history of one card, when the client supports it. */
+function historyProps(skill: SkillItem, state: PageState, history?: HistoryContext) {
+  if (!history) return {};
+  const open = state.historyKey === skill.key;
+  return {
+    onHistory: () => state.setHistoryKey(open ? null : skill.key),
+    history: open && (
+      <SkillHistory
+        skillKey={skill.key}
+        name={skill.name}
+        {...history}
+        onRestored={() => {
+          state.setStatus(`${skill.name} was restored to an earlier version.`);
+          history.onRestored();
+        }}
+        onClose={() => state.setHistoryKey(null)}
+      />
+    ),
+  };
 }
 
 /** One titled list of skill cards. */
-function Group({ heading, items, empty, state }: GroupProps) {
+function Group({ heading, items, empty, state, history }: GroupProps) {
   const id = `skills-${heading.toLowerCase().replace(/\W+/g, '-')}`;
   return (
     <section className="agents-page-section" aria-labelledby={id}>
@@ -208,6 +245,7 @@ function Group({ heading, items, empty, state }: GroupProps) {
             skill={skill}
             onEdit={() => state.setEditing({ skill })}
             onRemove={() => state.setConfirming({ skill })}
+            {...historyProps(skill, state, history)}
           />
         ))}
       </ul>
@@ -215,19 +253,26 @@ function Group({ heading, items, empty, state }: GroupProps) {
   );
 }
 
-function Lists({ skills, state }: { skills: SkillsState; state: PageState }) {
+interface ListsProps {
+  skills: SkillsState;
+  state: PageState;
+  history?: HistoryContext;
+}
+
+function Lists({ skills, state, history }: ListsProps) {
   if (skills.phase === 'loading') return <p role="status">Loading the skills…</p>;
   if (skills.phase === 'error') return <LoadError retry={skills.retry} />;
   const builtin = skills.skills.filter((skill) => skill.builtin);
   const own = skills.skills.filter((skill) => !skill.builtin);
   return (
     <>
-      <Group heading="Built-in skills" items={builtin} empty="" state={state} />
+      <Group heading="Built-in skills" items={builtin} empty="" state={state} history={history} />
       <Group
         heading="Your skills"
         items={own}
         empty="You have no skills of your own yet."
         state={state}
+        history={history}
       />
     </>
   );
@@ -244,6 +289,17 @@ function Toolbar({ state }: { state: PageState }) {
       </button>
     </div>
   );
+}
+
+/** The history wiring, or undefined when the client has no history calls. */
+function historyContext(props: SkillsPageProps, skills: SkillsState): HistoryContext | undefined {
+  const { versions, rollback } = props.api;
+  if (!versions || !rollback) return undefined;
+  return {
+    api: { versions, rollback },
+    onUnauthorized: props.onUnauthorized,
+    onRestored: skills.retry,
+  };
 }
 
 /**
@@ -266,7 +322,7 @@ export function SkillsPage(props: SkillsPageProps) {
         <p className="system-status" role="status">
           {state.status}
         </p>
-        <Lists skills={skills} state={state} />
+        <Lists skills={skills} state={state} history={historyContext(props, skills)} />
         <Dialogs state={state} skills={skills} onUnauthorized={props.onUnauthorized} />
       </div>
     </div>

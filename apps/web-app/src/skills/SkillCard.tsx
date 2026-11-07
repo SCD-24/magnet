@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { SkillItem } from './skillsApi';
 
 /** Props of SkillCard. */
@@ -6,6 +7,10 @@ export interface SkillCardProps {
   onEdit: () => void;
   /** Resets a built-in skill, or deletes one of the user's own (after confirmation). */
   onRemove: () => void;
+  /** Opens the skill's history; without it the card has no History button. */
+  onHistory?: () => void;
+  /** The open history, shown under the actions. */
+  history?: ReactNode;
 }
 
 function Badges({ skill }: { skill: SkillItem }) {
@@ -30,10 +35,10 @@ function RemoveButton({ skill, onRemove }: Pick<SkillCardProps, 'skill' | 'onRem
 
 /**
  * Card of one skill: name, badges, description and its actions.
- * @param props - the skill and the edit and remove actions.
+ * @param props - the skill, its edit, remove and history actions and the open history.
  * @returns the card.
  */
-export function SkillCard({ skill, onEdit, onRemove }: SkillCardProps) {
+export function SkillCard({ skill, onEdit, onRemove, onHistory, history }: SkillCardProps) {
   const headingId = `skill-${skill.key}`;
   return (
     <li>
@@ -46,8 +51,14 @@ export function SkillCard({ skill, onEdit, onRemove }: SkillCardProps) {
           <button type="button" className="button button-sm" onClick={onEdit}>
             Edit
           </button>
+          {onHistory && (
+            <button type="button" className="button button-sm" onClick={onHistory}>
+              History
+            </button>
+          )}
           <RemoveButton skill={skill} onRemove={onRemove} />
         </div>
+        {history}
       </section>
     </li>
   );

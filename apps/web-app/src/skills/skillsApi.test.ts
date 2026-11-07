@@ -59,6 +59,25 @@ describe('skillsApi', () => {
     ]);
   });
 
+  it('reads the versions and rolls back through /versions and /rollback', async () => {
+    const version = { ...texts, version: 2, origin: 'user', created_at: '2026-03-01T10:00:00Z' };
+    reply(HTTP_OK, { versions: [version] });
+    reply(HTTP_OK, custom);
+    await expect(api.versions('a b')).resolves.toEqual([version]);
+    await expect(api.rollback('a b', 1)).resolves.toBeUndefined();
+    expect([call(0), call(1)]).toEqual([
+      { url: `${BASE}/a%20b/versions`, method: 'GET', body: undefined },
+      { url: `${BASE}/a%20b/rollback`, method: 'POST', body: { version: 1 } },
+    ]);
+  });
+
+  it('rejects a version list that fails the contract and a refused rollback', async () => {
+    reply(HTTP_OK, { versions: [{ version: 0 }] });
+    reply(HTTP_CONFLICT, { code: 'skill_gone' });
+    await expect(api.versions('x')).rejects.toThrow();
+    await expect(api.rollback('x', 1)).rejects.toMatchObject({ reason: 'skill_gone' });
+  });
+
   it('rejects with the server code as the reason on a conflict', async () => {
     reply(HTTP_CONFLICT, { code: 'skill_name_taken' });
     const error = await api.createSkill(texts).catch((e: unknown) => e);

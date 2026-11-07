@@ -30,6 +30,7 @@ import {
   isUserSettingsRoute as isSkillSettingsRoute,
 } from './skills.js';
 import type { SkillsDeps } from './skills.js';
+import { dispatchSkillVersions, isSkillVersionsRoute } from './skill-versions.js';
 import { isSystemGuidanceRoute } from './system-guidance.js';
 import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
 import type { TaskFeedbackDeps } from './task-feedback.js';
@@ -72,6 +73,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 export function isUserSettingsRoute(method: string | undefined, path: string): boolean {
   return (
     isSkillSettingsRoute(method, path) ||
+    isSkillVersionsRoute(method, path) ||
     isSecretsRoute(method, path) ||
     isConnectorsRoute(method, path) ||
     isConnectionChangesRoute(method, path) ||
@@ -109,6 +111,7 @@ export function dispatchUserSettings(
 ): Promise<void> | null {
   return (
     dispatchSkillSettings(deps, userId, req, path, res) ??
+    dispatchSkillVersions(deps, userId, req, path, res) ??
     dispatchSecrets(deps, userId, req, path, res) ??
     dispatchConnectors(deps, userId, req, path, res) ??
     dispatchConnectionChanges(deps, userId, req, path, res) ??

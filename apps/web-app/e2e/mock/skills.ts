@@ -8,6 +8,7 @@ import {
   type AgentSkill,
   type Skill,
 } from '@magnet/api-contract/skills';
+import { SkillRollbackRequest, type SkillVersion } from '@magnet/api-contract';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ZodType } from 'zod';
 import {
@@ -24,6 +25,7 @@ import {
 const SKILLS_PATH = '/v1/me/skills';
 const RESET_PATH = '/v1/me/skills:reset';
 const SKILL_PATH = /^\/v1\/me\/skills\/([^/:]+)$/;
+const HISTORY_PATH = /^\/v1\/me\/skills\/([^/:]+)\/(versions|rollback)$/;
 const AGENT_SKILLS_PATH = /^\/v1\/agents\/([^/:]+)\/skills$/;
 const AGENT_SKILL_PATH = /^\/v1\/agents\/([^/:]+)\/skills\/([^/]+)$/;
 
@@ -33,12 +35,23 @@ let overrides = new Map<string, SkillBody>();
 let custom: Skill[] = [];
 /** Keys switched off per agent id. */
 let off = new Map<string, Set<string>>();
+/** Saved versions per skill key, oldest first. */
+let history = new Map<string, SkillVersion[]>();
 
 /** Forgets every override, custom skill and per-agent switch. */
 export function resetSkills(): void {
   overrides = new Map();
   custom = [];
   off = new Map();
+  history = new Map();
+}
+
+/** Appends a version with `texts` to the history of `key`. */
+function record(key: string, texts: SkillBody, origin: SkillVersion['origin']): void {
+  const saved = history.get(key) ?? [];
+  const version = saved.length + 1;
+  const created_at = new Date().toISOString();
+  history.set(key, [...saved, { ...texts, version, origin, created_at }]);
 }
 
 /** Every skill as GET lists it: built-ins with overrides applied, then custom ones. */
@@ -75,19 +88,60 @@ async function create(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (refused === 'invalid_body') return sendJson(res, STATUS_BAD_REQUEST, { code: refused });
   if (refused) return sendJson(res, STATUS_CONFLICT, { code: refused });
   custom.push({ key: key as string, builtin: false, customized: false, ...body });
+  record(key as string, body, 'user');
   sendJson(res, STATUS_CREATED, custom.at(-1));
+}
+
+/** Makes `body` the current texts of the skill `key`. */
+function apply(key: string, body: SkillBody): void {
+  if (builtinSkill(key)) overrides.set(key, body);
+  else custom = custom.map((s) => (s.key === key ? { ...s, ...body } : s));
 }
 
 async function update(req: IncomingMessage, res: ServerResponse, key: string): Promise<void> {
   const body = await parse(req, SkillBody);
   if (!body) return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_body' });
-  if (builtinSkill(key)) overrides.set(key, body);
-  else custom = custom.map((s) => (s.key === key ? { ...s, ...body } : s));
+  apply(key, body);
+  record(key, body, 'user');
   sendJson(
     res,
     STATUS_OK,
     listed().find((s) => s.key === key),
   );
+}
+
+async function rollback(req: IncomingMessage, res: ServerResponse, key: string): Promise<void> {
+  const body = await parse(req, SkillRollbackRequest);
+  if (!body) return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_body' });
+  const found = history.get(key)?.find((v) => v.version === body.version);
+  if (!found) return sendJson(res, STATUS_NOT_FOUND, { code: 'unknown_version' });
+  const { name, description, instructions } = found;
+  const texts = SkillBody.parse({ name, description, instructions });
+  apply(key, texts);
+  record(key, texts, 'rollback');
+  sendJson(
+    res,
+    STATUS_OK,
+    listed().find((s) => s.key === key),
+  );
+}
+
+/** Serves GET /v1/me/skills/:key/versions (newest first) and POST .../rollback. */
+function handleHistory(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  const hit = HISTORY_PATH.exec(pathname);
+  if (!hit) return false;
+  const [, raw, action] = hit as unknown as [string, string, string];
+  const key = decodeURIComponent(raw);
+  const isGet = action === 'versions' && req.method === 'GET';
+  if (!isGet && !(action === 'rollback' && req.method === 'POST')) return false;
+  if (!listed().some((s) => s.key === key)) {
+    sendJson(res, STATUS_NOT_FOUND, { code: 'unknown_skill' });
+  } else if (isGet) {
+    sendJson(res, STATUS_OK, { versions: [...(history.get(key) ?? [])].reverse() });
+  } else {
+    void rollback(req, res, key);
+  }
+  return true;
 }
 
 function handleOne(req: IncomingMessage, res: ServerResponse, key: string): boolean {
@@ -97,8 +151,11 @@ function handleOne(req: IncomingMessage, res: ServerResponse, key: string): bool
   } else if (req.method === 'PUT') {
     void update(req, res, key);
   } else {
-    if (builtinSkill(key)) overrides.delete(key);
+    const def = builtinSkill(key);
+    if (def) record(key, def, 'reset');
+    if (def) overrides.delete(key);
     else custom = custom.filter((s) => s.key !== key);
+    if (!def) history.delete(key);
     res.writeHead(STATUS_NO_CONTENT).end();
   }
   return true;
@@ -149,7 +206,7 @@ function handleAgent(req: IncomingMessage, res: ServerResponse, pathname: string
 /**
  * Serves the skills like platform-api: GET and POST /v1/me/skills (409 `skill_name_taken` /
  * `skill_limit`), PUT and DELETE /v1/me/skills/:key (DELETE resets a built-in, removes a custom
- * one), POST /v1/me/skills:reset (built-ins only) and the per-agent switches under
+ * one), GET .../versions and POST .../rollback, POST /v1/me/skills:reset (built-ins only) and the per-agent switches under
  * /v1/agents/:id/skills.
  * @param req - the request.
  * @param res - the response.
@@ -166,10 +223,12 @@ export function handleSkills(req: IncomingMessage, res: ServerResponse, pathname
     return true;
   }
   if (pathname === RESET_PATH && req.method === 'POST') {
+    for (const key of overrides.keys()) record(key, builtinSkill(key) as SkillBody, 'reset');
     overrides = new Map();
     res.writeHead(STATUS_NO_CONTENT).end();
     return true;
   }
+  if (handleHistory(req, res, pathname)) return true;
   const hit = SKILL_PATH.exec(pathname);
   if (hit) return handleOne(req, res, decodeURIComponent(hit[1] as string));
   return handleAgent(req, res, pathname);
