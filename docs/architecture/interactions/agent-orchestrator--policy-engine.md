@@ -1,5 +1,8 @@
 <!-- generated:start edge:agent-orchestrator→policy-engine -->
-> **orphaned - edge removed from architecture.** This interaction no longer exists on the architecture canvas. Restore the connection, or resolve and delete this file.
+# Interaction: Agent Runtime → Policy Guard
+
+- **Participants:** `agent-orchestrator` → `policy-engine`
+- **Transport:** `communicates`
 <!-- generated:end edge:agent-orchestrator→policy-engine -->
 
 ## Contract

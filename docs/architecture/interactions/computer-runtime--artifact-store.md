@@ -1,9 +1,9 @@
-<!-- generated:start edge:egress-proxy→user-mcp-servers -->
-# Interaction: Egress Proxy → User MCP Servers
+<!-- generated:start edge:computer-runtime→artifact-store -->
+# Interaction: Agent VMs → Files & Artifacts
 
-- **Participants:** `egress-proxy` → `user-mcp-servers`
-- **Transport:** `MCP Streamable HTTP`
-<!-- generated:end edge:egress-proxy→user-mcp-servers -->
+- **Participants:** `computer-runtime` → `artifact-store`
+- **Transport:** `communicates`
+<!-- generated:end edge:computer-runtime→artifact-store -->
 
 ## Contract
 

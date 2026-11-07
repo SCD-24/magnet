@@ -3036,11 +3036,6 @@
       "to": "event-ingestion"
     },
     {
-      "from": "connected-apps",
-      "protocol": "HTTPS webhooks",
-      "to": "event-ingestion"
-    },
-    {
       "from": "event-ingestion",
       "protocol": "SQL append",
       "to": "event-log"
@@ -3064,11 +3059,6 @@
       "from": "memory-engine",
       "protocol": "SQL",
       "to": "memory-store"
-    },
-    {
-      "from": "memory-engine",
-      "protocol": "SQL (vector search)",
-      "to": "semantic-index"
     },
     {
       "from": "memory-engine",
@@ -3106,11 +3096,6 @@
       "to": "egress-proxy"
     },
     {
-      "from": "code-tool-sandbox",
-      "protocol": "HTTPS (proxied)",
-      "to": "egress-proxy"
-    },
-    {
       "from": "egress-proxy",
       "protocol": "HTTPS",
       "to": "connected-apps"
@@ -3122,28 +3107,8 @@
     },
     {
       "from": "egress-proxy",
-      "protocol": "MCP Streamable HTTP",
-      "to": "user-mcp-servers"
-    },
-    {
-      "from": "egress-proxy",
       "protocol": "Credential read (injection)",
       "to": "secrets-vault"
-    },
-    {
-      "from": "oauth-broker",
-      "protocol": "Token read / write",
-      "to": "secrets-vault"
-    },
-    {
-      "from": "oauth-broker",
-      "protocol": "OAuth 2.0 (HTTPS)",
-      "to": "connected-apps"
-    },
-    {
-      "from": "connector-runner",
-      "protocol": "File / S3 API",
-      "to": "artifact-store"
     },
     {
       "from": "tool-mcp-registry",
@@ -3153,36 +3118,6 @@
     {
       "from": "oauth-broker",
       "protocol": "gRPC (revocation removes tools)",
-      "to": "tool-mcp-registry"
-    },
-    {
-      "from": "tool-mcp-registry",
-      "protocol": "gRPC (MCP tools/list introspection)",
-      "to": "connector-runner"
-    },
-    {
-      "from": "mobile-apps",
-      "protocol": "HTTPS / WebSocket",
-      "to": "event-ingestion"
-    },
-    {
-      "from": "evals-analytics",
-      "protocol": "SQL (read-only)",
-      "to": "operational-store"
-    },
-    {
-      "from": "evals-analytics",
-      "protocol": "SQL (read-only)",
-      "to": "event-log"
-    },
-    {
-      "from": "evals-analytics",
-      "protocol": "SQL (read-only)",
-      "to": "interaction-history"
-    },
-    {
-      "from": "evals-analytics",
-      "protocol": "gRPC (red-team results gate registrations)",
       "to": "tool-mcp-registry"
     },
     {
@@ -3211,32 +3146,12 @@
       "to": "model-gateway"
     },
     {
-      "from": "agent-worker",
-      "protocol": "gRPC (retrieve / propose memory)",
-      "to": "memory-engine"
-    },
-    {
-      "from": "memory-engine",
-      "protocol": "gRPC (extraction / summarization)",
-      "to": "model-gateway"
-    },
-    {
       "from": "web-app",
       "protocol": "HTTPS / WebSocket (OIDC bearer)",
       "to": "platform-api"
     },
     {
-      "from": "mobile-apps",
-      "protocol": "HTTPS / WebSocket (OIDC bearer)",
-      "to": "platform-api"
-    },
-    {
       "from": "web-app",
-      "protocol": "OIDC (login, step-up)",
-      "to": "identity-provider"
-    },
-    {
-      "from": "mobile-apps",
       "protocol": "OIDC (login, step-up)",
       "to": "identity-provider"
     },
@@ -3248,11 +3163,6 @@
     {
       "from": "event-ingestion",
       "protocol": "JWKS token validation",
-      "to": "identity-provider"
-    },
-    {
-      "from": "channel-gateway",
-      "protocol": "Linked channel identity lookup (is sender a verified user?)",
       "to": "identity-provider"
     },
     {
@@ -3306,34 +3216,14 @@
       "to": "temporal"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "Presign (task-scoped URLs handed to the in-VM daemon)",
-      "to": "artifact-store"
-    },
-    {
-      "from": "egress-proxy",
-      "protocol": "HTTPS (task-scoped presigned URLs only)",
-      "to": "artifact-store"
-    },
-    {
       "from": "policy-engine",
       "protocol": "gRPC (authorized action + Execution Token)",
       "to": "connector-runner"
     },
     {
       "from": "policy-engine",
-      "protocol": "Sandbox RPC (authorized action + Execution Token)",
-      "to": "code-tool-sandbox"
-    },
-    {
-      "from": "policy-engine",
       "protocol": "Execution Token (planned: Ed25519, issued by Policy Guard, carried by agent-worker; no direct call)",
       "to": "computer-runtime"
-    },
-    {
-      "from": "evals-analytics",
-      "protocol": "gRPC (eval results gate risky definition deploys only)",
-      "to": "agent-registry"
     },
     {
       "from": "policy-engine",
@@ -3362,11 +3252,6 @@
     },
     {
       "from": "agent-orchestrator",
-      "protocol": "SPIRE registration API (register / remove agent-instance identities)",
-      "to": "workload-identity"
-    },
-    {
-      "from": "agent-orchestrator",
       "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)",
       "to": "operational-store"
     },
@@ -3384,21 +3269,6 @@
       "from": "platform-api",
       "protocol": "SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)",
       "to": "event-log"
-    },
-    {
-      "from": "policy-engine",
-      "protocol": "ExternalSecret-mounted cert (Vault magnet/policy-engine/tls; SPIFFE-ID cert + trust bundle)",
-      "to": "workload-identity"
-    },
-    {
-      "from": "egress-proxy",
-      "protocol": "ExternalSecret-mounted cert (Vault magnet/egress-proxy/tls; SPIFFE-ID cert + trust bundle)",
-      "to": "workload-identity"
-    },
-    {
-      "from": "connector-runner",
-      "protocol": "ExternalSecret-mounted cert (Vault magnet/connector-runner/tls; SPIFFE-ID cert + trust bundle)",
-      "to": "workload-identity"
     },
     {
       "from": "platform-api",
@@ -3419,11 +3289,6 @@
       "from": "agent-worker",
       "protocol": "gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)",
       "to": "computer-runtime"
-    },
-    {
-      "from": "agent-worker",
-      "protocol": "SPIRE Delegated Identity API (gRPC over spire-agent admin socket; per-agent X.509 SVIDs)",
-      "to": "workload-identity"
     },
     {
       "from": "agent-orchestrator",
@@ -3489,6 +3354,18 @@
       "from": "tool-mcp-registry",
       "protocol": "gRPC (IntrospectMcpServer; MCP tools/list via Guard)",
       "to": "policy-engine"
+    },
+    {
+      "from": "agent-orchestrator",
+      "to": "policy-engine"
+    },
+    {
+      "from": "agent-orchestrator",
+      "to": "tool-mcp-registry"
+    },
+    {
+      "from": "computer-runtime",
+      "to": "artifact-store"
     }
   ],
   "definitions": [
