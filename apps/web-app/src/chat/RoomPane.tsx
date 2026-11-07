@@ -76,6 +76,14 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
   });
 }
 
+function sendProps(active: boolean, chat: Chat) {
+  return {
+    onResend: active ? chat.send : undefined,
+    onRetryTurn: active ? chat.retry : undefined,
+    resendDisabled: chat.posting,
+  };
+}
+
 function RoomThread({
   room,
   agents,
@@ -90,13 +98,12 @@ function RoomThread({
       approvals={chat.approvals}
       {...historyProps(chat)}
       errorMessage="Could not load this room."
-      onResend={room.archived_at === null ? chat.send : undefined}
-      onRetryTurn={room.archived_at === null ? chat.retry : undefined}
-      resendDisabled={chat.posting}
+      {...sendProps(active, chat)}
       preflight={<PreflightCards state={chat.state} />}
       agentPending={placeholders(chat, agents)}
       onCancelTask={chat.cancelTask}
       onResumePause={active ? (c) => api.resumeRoomPause(room.id, c) : undefined}
+      onVote={api.taskFeedback}
       empty={<p className="room-empty">No messages yet. Name a member by handle to start.</p>}
     />
   );

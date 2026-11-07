@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import type { ConnectRouter } from '@connectrpc/connect';
 import { createPool } from '@magnet/db';
+import { BrainLookup } from '@magnet/guard-proto';
 import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
 import type { HealthServer, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { registerAdmin } from './admin.js';
 import { registerBrainAdmin } from './brain-admin.js';
-import { registerBrainLookup } from './brain-lookup.js';
+import { createBeforeCallHandlers } from './brain-before-call.js';
+import { createBrainLookupHandlers } from './brain-lookup.js';
 import { runBrainJob } from './brain/job.js';
 import { startBrainLoop } from './brain/loop.js';
 import type { BrainLoop } from './brain/loop.js';
@@ -47,7 +49,10 @@ function registerRoutes(pool: pg.Pool, logger: Logger): (router: ConnectRouter) 
     registerContext(router, pool);
     registerAdmin(router, pool);
     registerBrainAdmin(router, pool, logger);
-    registerBrainLookup(router, pool);
+    router.service(BrainLookup, {
+      ...createBrainLookupHandlers(pool),
+      ...createBeforeCallHandlers(pool),
+    });
   };
 }
 

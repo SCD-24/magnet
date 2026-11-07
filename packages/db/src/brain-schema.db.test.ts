@@ -61,13 +61,14 @@ const TABLE_INSERTS: readonly { table: string; sql: string; params: (u: string) 
   },
 ];
 
-/** Types the brain_reader_event_types policy admits to memory_engine_reader. */
+/** Types the brain_reader_event_types policy admits to memory_engine_reader (0115, 0124). */
 const BRAIN_READABLE: readonly string[] = [
   EVENT_TYPES.toolOutcome,
   EVENT_TYPES.taskCompleted,
   EVENT_TYPES.taskFailed,
   EVENT_TYPES.approvalDecided,
   COMPUTER_CONTROL_CHANGED_EVENT,
+  EVENT_TYPES.taskFeedback,
 ];
 const BRAIN_DENIED = [
   ...[...INTERNAL_EVENT_TYPES].filter((t) => !BRAIN_READABLE.includes(t)),
@@ -174,7 +175,7 @@ describe.skipIf(!dbUrl)('0115_brain (integration)', () => {
     });
   });
 
-  it('admits only the five learned event types to memory_engine_reader, own tenant only', async () => {
+  it('admits only the learned event types to memory_engine_reader, own tenant only', async () => {
     await inTx(async (c) => {
       expect(await readerVisibleTypes(c, A)).toEqual(sorted(BRAIN_READABLE));
     });

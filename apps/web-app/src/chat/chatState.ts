@@ -19,6 +19,7 @@ import {
   applyRoomNote,
 } from './roomNotes';
 import { PAUSE_EVENTS } from './droppedNotes';
+import { LESSON_EVENTS, finish, replyTurn } from './lessonEvents';
 import { forgetClock, openClock, setTaskPhase, taskStalled, touchTask } from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
@@ -32,6 +33,7 @@ const TYPE_AGENT_MESSAGE = 'agent_message';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
+const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS]);
 
 export * from './chatTypes';
 export { agentPendings, type AgentPending } from './taskClocks';
@@ -218,14 +220,10 @@ function retryFailed(
 }
 
 function applyReply(state: ChatState, event: ApiEvent, threadId: string): ChatState {
-  const { payload } = event;
-  if (text(payload, 'threadId') !== threadId) return state;
-  const body = text(payload, 'text');
-  const turn: Turn = { id: event.id, role: 'agent', text: body, agentId: text(payload, 'agentId') };
-  if (event.occurred_at) turn.at = event.occurred_at;
-  if (payload.origin !== undefined) turn.origin = payload.origin;
-  const next = body ? { ...state, turns: [...state.turns, turn] } : state;
-  return closeTask(next, text(payload, 'taskId'), null);
+  if (text(event.payload, 'threadId') !== threadId) return state;
+  const turn = replyTurn(state, event);
+  const next = turn.text ? { ...state, turns: [...state.turns, turn] } : state;
+  return closeTask(next, text(event.payload, 'taskId'), null);
 }
 
 function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): ChatState {
@@ -293,11 +291,11 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
     case TYPE_TASK_FAILED:
       return otherThread(event, threadId) ? state : applyFailed(state, event, taskId);
     case TYPE_TASK_COMPLETED:
-      return otherThread(event, threadId) ? state : closeTask(state, taskId, null);
+      return otherThread(event, threadId) ? state : closeTask(finish(state, taskId), taskId, null);
     case TYPE_TASK_CANCELLED:
       return otherThread(event, threadId) ? state : closeCancelled(state, taskId);
     default:
-      return PAUSE_EVENTS.get(event.type)?.(state, event, threadId) ?? state;
+      return EXTRA_EVENTS.get(event.type)?.(state, event, threadId) ?? state;
   }
 }
 

@@ -59,11 +59,12 @@ interface ConversationThreadProps {
   onOpenAgentChat: (link: AgentChatLink) => void;
   onPick: (text: string) => void;
   greeting?: boolean;
+  onVote?: Api['taskFeedback'];
 }
 
 function ConversationThread(props: ConversationThreadProps) {
   const { agent, agents, chat, focusId, onPick } = props;
-  const { state, posting, send, approvals } = chat;
+  const { state, approvals } = chat;
   return (
     <Thread
       turns={state.turns}
@@ -79,8 +80,8 @@ function ConversationThread(props: ConversationThreadProps) {
       replyAgent={agent}
       onRetryTurn={chat.retry}
       onCancel={chat.cancel}
-      onResend={send}
-      resendDisabled={posting}
+      onVote={props.onVote}
+      {...sendProps(chat)}
       preflight={<PreflightCards state={state} />}
       empty={<EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />}
     />
@@ -106,6 +107,10 @@ function ConversationFooter({ working, composer }: FooterProps) {
 function chatDeps(props: ConversationProps): ChatDeps {
   const { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen, fresh } = props;
   return { agent, api, stream, newId, stepUp, onUnauthorized, resume, focus, reopen, fresh };
+}
+
+function sendProps(chat: Chat) {
+  return { onResend: chat.send, resendDisabled: chat.posting };
 }
 
 function focusProps({ focusComposer }: ConversationProps) {
@@ -210,6 +215,7 @@ export function Conversation(props: ConversationProps) {
         focusMessageId={reopen?.messageId}
         onOpenAgentChat={props.onOpenAgentChat}
         onPick={pick}
+        onVote={props.api.taskFeedback}
         greeting={agent.id === props.greetAgentId}
       />
       {renderFooter(props, chat, draft)}

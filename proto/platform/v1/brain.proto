@@ -43,6 +43,12 @@ service BrainLookup {
   // AfterError returns the lesson text to show the agent after a failed call, and the ids of the
   // lessons served.
   rpc AfterError(AfterErrorRequest) returns (AfterErrorResponse);
+  // StrongKeys returns the keys of the user's strong lessons that apply to the task, so the agent
+  // runtime can decide which tool calls need a BeforeCall lookup.
+  rpc StrongKeys(StrongKeysRequest) returns (StrongKeysResponse);
+  // BeforeCall returns the lesson text to show the agent before a call, and the ids of the
+  // lessons served.
+  rpc BeforeCall(BeforeCallRequest) returns (BeforeCallResponse);
 }
 
 // BrainMode is how the brain acts for an agent.
@@ -241,6 +247,24 @@ message StatsResponse {
   int32 matched_own_recovery = 4;
   // matched_own_recovery_rate is absent when no served lesson has been scored.
   optional double matched_own_recovery_rate = 5;
+  // failures_avoided counts served lessons after which the failure did not repeat. Absent when
+  // the value is not available.
+  optional uint64 failures_avoided = 6;
+  // time_saved_ms is the estimated time saved by failures avoided, in milliseconds.
+  optional uint64 time_saved_ms = 7;
+  // lesson_tasks counts tasks in which at least one lesson was served.
+  optional uint64 lesson_tasks = 8;
+  // health compares tasks with a served lesson against tasks without one.
+  optional HealthComparison health = 9;
+}
+
+// HealthComparison compares task health with and without a served lesson. A task is bad when it
+// failed, was corrected, had an approval denied, or got a user thumbs down.
+message HealthComparison {
+  uint64 with_lesson_tasks = 1;
+  uint64 with_lesson_bad = 2;
+  uint64 without_lesson_tasks = 3;
+  uint64 without_lesson_bad = 4;
 }
 
 // CallShape is the tool call an error came from. program and subcommand are empty when the tool
@@ -266,10 +290,42 @@ message AfterErrorRequest {
   bool ask_lifted = 8;
   // already_served_ids lists the lessons already served earlier in this task.
   repeated string already_served_ids = 9;
+  // thread_id is the conversation thread the call belongs to.
+  string thread_id = 10;
 }
 
 // AfterErrorResponse is the lesson text to show the agent and the lessons it came from.
 message AfterErrorResponse {
+  string block_text = 1;
+  repeated string served_ids = 2;
+}
+
+// StrongKeysRequest asks for the strong lesson keys that apply to one task.
+message StrongKeysRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string task_id = 3;
+}
+
+// StrongKeysResponse lists the strong lesson keys.
+message StrongKeysResponse {
+  repeated string keys = 1;
+}
+
+// BeforeCallRequest asks which lessons to serve before one tool call.
+message BeforeCallRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string task_id = 3;
+  string thread_id = 4;
+  string tool_ref = 5;
+  CallShape call_shape = 6;
+  // skill_loaded is true when the agent has already loaded the skill for this call.
+  bool skill_loaded = 7;
+}
+
+// BeforeCallResponse is the lesson text to show the agent and the lessons it came from.
+message BeforeCallResponse {
   string block_text = 1;
   repeated string served_ids = 2;
 }

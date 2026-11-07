@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/brain.proto.
  */
 export const file_platform_v1_brain: GenFile = /*@__PURE__*/
-  fileDesc("ChdwbGF0Zm9ybS92MS9icmFpbi5wcm90bxILcGxhdGZvcm0udjEiQQoLTGVzc29uR3JvdXASJAoEa2luZBgBIAEoDjIWLnBsYXRmb3JtLnYxLkdyb3VwS2luZBIMCgRuYW1lGAIgASgJIoIBChFMZXNzb25Hcm91cFRvdGFscxInCgVncm91cBgBIAEoCzIYLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwEhQKDGxlc3Nvbl9jb3VudBgCIAEoBRIOCgZ3b3JrZWQYAyABKAUSDgoGZmFpbGVkGAQgASgFEg4KBnBhdXNlZBgFIAEoCCJ5ChBMZXNzb25Qcm92ZW5hbmNlEhIKCnRhc2tfY291bnQYASABKAUSEgoKZmlyc3Rfc2VlbhgCIAEoCRIRCglsYXN0X3NlZW4YAyABKAkSFgoOY2xlYW5fZXZpZGVuY2UYBCABKAgSEgoKdGFpbnRfb25seRgFIAEoCCKJAgoGTGVzc29uEgoKAmlkGAEgASgJEicKBWdyb3VwGAIgASgLMhgucGxhdGZvcm0udjEuTGVzc29uR3JvdXASEAoIdGVtcGxhdGUYAyABKAkSDgoGd29ya2VkGAQgASgFEg4KBmZhaWxlZBgFIAEoBRISCgp0YXNrc19zZWVuGAYgASgFEhEKCWxhc3RfdXNlZBgHIAEoCRINCgVzdGF0ZRgIIAEoCRIOCgZwaW5uZWQYCSABKAgSDwoHdmVyc2lvbhgKIAEoBRIxCgpwcm92ZW5hbmNlGAsgASgLMh0ucGxhdGZvcm0udjEuTGVzc29uUHJvdmVuYW5jZRIOCgZwYXVzZWQYDCABKAgiaQoSTGlzdExlc3NvbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSKAoIZ3JvdXBfYnkYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSGAoQaW5jbHVkZV9hcmNoaXZlZBgDIAEoCCJrChNMaXN0TGVzc29uc1Jlc3BvbnNlEi4KBmdyb3VwcxgBIAMoCzIeLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwVG90YWxzEiQKB2xlc3NvbnMYAiADKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24iNgoQR2V0TGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCSJKChFHZXRMZXNzb25SZXNwb25zZRIjCgZsZXNzb24YASABKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24SEAoIdGFza19pZHMYAiADKAkiRgoQUGluTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIOCgZwaW5uZWQYAyABKAgiZgoTVXBkYXRlTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIYChBleHBlY3RlZF92ZXJzaW9uGAMgASgFEhEKCXVzZXJfdGV4dBgEIAEoCSI5ChNEZWxldGVMZXNzb25SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbGVzc29uX2lkGAIgASgJIhYKFERlbGV0ZUxlc3NvblJlc3BvbnNlIlMKDEdyb3VwUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEiQKBGtpbmQYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSDAoEbmFtZRgDIAEoCSIfCg1Hcm91cFJlc3BvbnNlEg4KBnBhdXNlZBgBIAEoCCIiCg9HZXRNb2Rlc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJXCgtNb2RlU2V0dGluZxIVCghhZ2VudF9pZBgBIAEoCUgAiAEBEiQKBG1vZGUYAiABKA4yFi5wbGF0Zm9ybS52MS5CcmFpbk1vZGVCCwoJX2FnZW50X2lkIj4KEEdldE1vZGVzUmVzcG9uc2USKgoIc2V0dGluZ3MYASADKAsyGC5wbGF0Zm9ybS52MS5Nb2RlU2V0dGluZyJrCg5TZXRNb2RlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKCGFnZW50X2lkGAIgASgJSACIAQESJAoEbW9kZRgDIAEoDjIWLnBsYXRmb3JtLnYxLkJyYWluTW9kZUILCglfYWdlbnRfaWQiEQoPU2V0TW9kZVJlc3BvbnNlIkIKEFN0YXJ0T3ZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIdChVjb25maXJtX2NsZWFyX2RlbGV0ZWQYAiABKAgiEwoRU3RhcnRPdmVyUmVzcG9uc2UiHwoMU3RhdHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiaQoRTGVzc29uU3RhdGVDb3VudHMSEQoJY2FuZGlkYXRlGAEgASgFEg4KBmFjdGl2ZRgCIAEoBRIOCgZzdHJvbmcYAyABKAUSEAoIYXJjaGl2ZWQYBCABKAUSDwoHZGVsZXRlZBgFIAEoBSLqAQoNU3RhdHNSZXNwb25zZRI4ChBsZXNzb25zX2J5X3N0YXRlGAEgASgLMh4ucGxhdGZvcm0udjEuTGVzc29uU3RhdGVDb3VudHMSIAoYc2hhZG93X3dvdWxkX2hhdmVfc2VydmVkGAIgASgFEhkKEXJlY292ZXJpZXNfc2NvcmVkGAMgASgFEhwKFG1hdGNoZWRfb3duX3JlY292ZXJ5GAQgASgFEiYKGW1hdGNoZWRfb3duX3JlY292ZXJ5X3JhdGUYBSABKAFIAIgBAUIcChpfbWF0Y2hlZF9vd25fcmVjb3ZlcnlfcmF0ZSJNCglDYWxsU2hhcGUSDAoEdG9vbBgBIAEoCRIPCgdwcm9ncmFtGAIgASgJEhIKCnN1YmNvbW1hbmQYAyABKAkSDQoFbmFtZXMYBCADKAki3gEKEUFmdGVyRXJyb3JSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCgh0b29sX3JlZhgEIAEoCRIqCgpjYWxsX3NoYXBlGAUgASgLMhYucGxhdGZvcm0udjEuQ2FsbFNoYXBlEhMKC2Vycm9yX2NsYXNzGAYgASgJEhIKCnRhc2tfdGFpbnQYByADKAkSEgoKYXNrX2xpZnRlZBgIIAEoCBIaChJhbHJlYWR5X3NlcnZlZF9pZHMYCSADKAkiPAoSQWZ0ZXJFcnJvclJlc3BvbnNlEhIKCmJsb2NrX3RleHQYASABKAkSEgoKc2VydmVkX2lkcxgCIAMoCSplCglCcmFpbk1vZGUSGgoWQlJBSU5fTU9ERV9VTlNQRUNJRklFRBAAEhIKDkJSQUlOX01PREVfT0ZGEAESFQoRQlJBSU5fTU9ERV9TSEFET1cQAhIRCg1CUkFJTl9NT0RFX09OEAMqVAoJR3JvdXBLaW5kEhoKFkdST1VQX0tJTkRfVU5TUEVDSUZJRUQQABITCg9HUk9VUF9LSU5EX1RPT0wQARIWChJHUk9VUF9LSU5EX1BST0dSQU0QAjKtBgoKQnJhaW5BZG1pbhJQCgtMaXN0TGVzc29ucxIfLnBsYXRmb3JtLnYxLkxpc3RMZXNzb25zUmVxdWVzdBogLnBsYXRmb3JtLnYxLkxpc3RMZXNzb25zUmVzcG9uc2USSgoJR2V0TGVzc29uEh0ucGxhdGZvcm0udjEuR2V0TGVzc29uUmVxdWVzdBoeLnBsYXRmb3JtLnYxLkdldExlc3NvblJlc3BvbnNlEj8KCVBpbkxlc3NvbhIdLnBsYXRmb3JtLnYxLlBpbkxlc3NvblJlcXVlc3QaEy5wbGF0Zm9ybS52MS5MZXNzb24SRQoMVXBkYXRlTGVzc29uEiAucGxhdGZvcm0udjEuVXBkYXRlTGVzc29uUmVxdWVzdBoTLnBsYXRmb3JtLnYxLkxlc3NvbhJTCgxEZWxldGVMZXNzb24SIC5wbGF0Zm9ybS52MS5EZWxldGVMZXNzb25SZXF1ZXN0GiEucGxhdGZvcm0udjEuRGVsZXRlTGVzc29uUmVzcG9uc2USQwoKUGF1c2VHcm91cBIZLnBsYXRmb3JtLnYxLkdyb3VwUmVxdWVzdBoaLnBsYXRmb3JtLnYxLkdyb3VwUmVzcG9uc2USRAoLRGVsZXRlR3JvdXASGS5wbGF0Zm9ybS52MS5Hcm91cFJlcXVlc3QaGi5wbGF0Zm9ybS52MS5Hcm91cFJlc3BvbnNlEkcKCEdldE1vZGVzEhwucGxhdGZvcm0udjEuR2V0TW9kZXNSZXF1ZXN0Gh0ucGxhdGZvcm0udjEuR2V0TW9kZXNSZXNwb25zZRJECgdTZXRNb2RlEhsucGxhdGZvcm0udjEuU2V0TW9kZVJlcXVlc3QaHC5wbGF0Zm9ybS52MS5TZXRNb2RlUmVzcG9uc2USSgoJU3RhcnRPdmVyEh0ucGxhdGZvcm0udjEuU3RhcnRPdmVyUmVxdWVzdBoeLnBsYXRmb3JtLnYxLlN0YXJ0T3ZlclJlc3BvbnNlEj4KBVN0YXRzEhkucGxhdGZvcm0udjEuU3RhdHNSZXF1ZXN0GhoucGxhdGZvcm0udjEuU3RhdHNSZXNwb25zZTJcCgtCcmFpbkxvb2t1cBJNCgpBZnRlckVycm9yEh4ucGxhdGZvcm0udjEuQWZ0ZXJFcnJvclJlcXVlc3QaHy5wbGF0Zm9ybS52MS5BZnRlckVycm9yUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChdwbGF0Zm9ybS92MS9icmFpbi5wcm90bxILcGxhdGZvcm0udjEiQQoLTGVzc29uR3JvdXASJAoEa2luZBgBIAEoDjIWLnBsYXRmb3JtLnYxLkdyb3VwS2luZBIMCgRuYW1lGAIgASgJIoIBChFMZXNzb25Hcm91cFRvdGFscxInCgVncm91cBgBIAEoCzIYLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwEhQKDGxlc3Nvbl9jb3VudBgCIAEoBRIOCgZ3b3JrZWQYAyABKAUSDgoGZmFpbGVkGAQgASgFEg4KBnBhdXNlZBgFIAEoCCJ5ChBMZXNzb25Qcm92ZW5hbmNlEhIKCnRhc2tfY291bnQYASABKAUSEgoKZmlyc3Rfc2VlbhgCIAEoCRIRCglsYXN0X3NlZW4YAyABKAkSFgoOY2xlYW5fZXZpZGVuY2UYBCABKAgSEgoKdGFpbnRfb25seRgFIAEoCCKJAgoGTGVzc29uEgoKAmlkGAEgASgJEicKBWdyb3VwGAIgASgLMhgucGxhdGZvcm0udjEuTGVzc29uR3JvdXASEAoIdGVtcGxhdGUYAyABKAkSDgoGd29ya2VkGAQgASgFEg4KBmZhaWxlZBgFIAEoBRISCgp0YXNrc19zZWVuGAYgASgFEhEKCWxhc3RfdXNlZBgHIAEoCRINCgVzdGF0ZRgIIAEoCRIOCgZwaW5uZWQYCSABKAgSDwoHdmVyc2lvbhgKIAEoBRIxCgpwcm92ZW5hbmNlGAsgASgLMh0ucGxhdGZvcm0udjEuTGVzc29uUHJvdmVuYW5jZRIOCgZwYXVzZWQYDCABKAgiaQoSTGlzdExlc3NvbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSKAoIZ3JvdXBfYnkYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSGAoQaW5jbHVkZV9hcmNoaXZlZBgDIAEoCCJrChNMaXN0TGVzc29uc1Jlc3BvbnNlEi4KBmdyb3VwcxgBIAMoCzIeLnBsYXRmb3JtLnYxLkxlc3Nvbkdyb3VwVG90YWxzEiQKB2xlc3NvbnMYAiADKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24iNgoQR2V0TGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCSJKChFHZXRMZXNzb25SZXNwb25zZRIjCgZsZXNzb24YASABKAsyEy5wbGF0Zm9ybS52MS5MZXNzb24SEAoIdGFza19pZHMYAiADKAkiRgoQUGluTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIOCgZwaW5uZWQYAyABKAgiZgoTVXBkYXRlTGVzc29uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCWxlc3Nvbl9pZBgCIAEoCRIYChBleHBlY3RlZF92ZXJzaW9uGAMgASgFEhEKCXVzZXJfdGV4dBgEIAEoCSI5ChNEZWxldGVMZXNzb25SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJbGVzc29uX2lkGAIgASgJIhYKFERlbGV0ZUxlc3NvblJlc3BvbnNlIlMKDEdyb3VwUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEiQKBGtpbmQYAiABKA4yFi5wbGF0Zm9ybS52MS5Hcm91cEtpbmQSDAoEbmFtZRgDIAEoCSIfCg1Hcm91cFJlc3BvbnNlEg4KBnBhdXNlZBgBIAEoCCIiCg9HZXRNb2Rlc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJXCgtNb2RlU2V0dGluZxIVCghhZ2VudF9pZBgBIAEoCUgAiAEBEiQKBG1vZGUYAiABKA4yFi5wbGF0Zm9ybS52MS5CcmFpbk1vZGVCCwoJX2FnZW50X2lkIj4KEEdldE1vZGVzUmVzcG9uc2USKgoIc2V0dGluZ3MYASADKAsyGC5wbGF0Zm9ybS52MS5Nb2RlU2V0dGluZyJrCg5TZXRNb2RlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKCGFnZW50X2lkGAIgASgJSACIAQESJAoEbW9kZRgDIAEoDjIWLnBsYXRmb3JtLnYxLkJyYWluTW9kZUILCglfYWdlbnRfaWQiEQoPU2V0TW9kZVJlc3BvbnNlIkIKEFN0YXJ0T3ZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIdChVjb25maXJtX2NsZWFyX2RlbGV0ZWQYAiABKAgiEwoRU3RhcnRPdmVyUmVzcG9uc2UiHwoMU3RhdHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiaQoRTGVzc29uU3RhdGVDb3VudHMSEQoJY2FuZGlkYXRlGAEgASgFEg4KBmFjdGl2ZRgCIAEoBRIOCgZzdHJvbmcYAyABKAUSEAoIYXJjaGl2ZWQYBCABKAUSDwoHZGVsZXRlZBgFIAEoBSK3AwoNU3RhdHNSZXNwb25zZRI4ChBsZXNzb25zX2J5X3N0YXRlGAEgASgLMh4ucGxhdGZvcm0udjEuTGVzc29uU3RhdGVDb3VudHMSIAoYc2hhZG93X3dvdWxkX2hhdmVfc2VydmVkGAIgASgFEhkKEXJlY292ZXJpZXNfc2NvcmVkGAMgASgFEhwKFG1hdGNoZWRfb3duX3JlY292ZXJ5GAQgASgFEiYKGW1hdGNoZWRfb3duX3JlY292ZXJ5X3JhdGUYBSABKAFIAIgBARIdChBmYWlsdXJlc19hdm9pZGVkGAYgASgESAGIAQESGgoNdGltZV9zYXZlZF9tcxgHIAEoBEgCiAEBEhkKDGxlc3Nvbl90YXNrcxgIIAEoBEgDiAEBEjIKBmhlYWx0aBgJIAEoCzIdLnBsYXRmb3JtLnYxLkhlYWx0aENvbXBhcmlzb25IBIgBAUIcChpfbWF0Y2hlZF9vd25fcmVjb3ZlcnlfcmF0ZUITChFfZmFpbHVyZXNfYXZvaWRlZEIQCg5fdGltZV9zYXZlZF9tc0IPCg1fbGVzc29uX3Rhc2tzQgkKB19oZWFsdGgigAEKEEhlYWx0aENvbXBhcmlzb24SGQoRd2l0aF9sZXNzb25fdGFza3MYASABKAQSFwoPd2l0aF9sZXNzb25fYmFkGAIgASgEEhwKFHdpdGhvdXRfbGVzc29uX3Rhc2tzGAMgASgEEhoKEndpdGhvdXRfbGVzc29uX2JhZBgEIAEoBCJNCglDYWxsU2hhcGUSDAoEdG9vbBgBIAEoCRIPCgdwcm9ncmFtGAIgASgJEhIKCnN1YmNvbW1hbmQYAyABKAkSDQoFbmFtZXMYBCADKAki8QEKEUFmdGVyRXJyb3JSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCgh0b29sX3JlZhgEIAEoCRIqCgpjYWxsX3NoYXBlGAUgASgLMhYucGxhdGZvcm0udjEuQ2FsbFNoYXBlEhMKC2Vycm9yX2NsYXNzGAYgASgJEhIKCnRhc2tfdGFpbnQYByADKAkSEgoKYXNrX2xpZnRlZBgIIAEoCBIaChJhbHJlYWR5X3NlcnZlZF9pZHMYCSADKAkSEQoJdGhyZWFkX2lkGAogASgJIjwKEkFmdGVyRXJyb3JSZXNwb25zZRISCgpibG9ja190ZXh0GAEgASgJEhIKCnNlcnZlZF9pZHMYAiADKAkiRwoRU3Ryb25nS2V5c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJIiIKElN0cm9uZ0tleXNSZXNwb25zZRIMCgRrZXlzGAEgAygJIq4BChFCZWZvcmVDYWxsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSEQoJdGhyZWFkX2lkGAQgASgJEhAKCHRvb2xfcmVmGAUgASgJEioKCmNhbGxfc2hhcGUYBiABKAsyFi5wbGF0Zm9ybS52MS5DYWxsU2hhcGUSFAoMc2tpbGxfbG9hZGVkGAcgASgIIjwKEkJlZm9yZUNhbGxSZXNwb25zZRISCgpibG9ja190ZXh0GAEgASgJEhIKCnNlcnZlZF9pZHMYAiADKAkqZQoJQnJhaW5Nb2RlEhoKFkJSQUlOX01PREVfVU5TUEVDSUZJRUQQABISCg5CUkFJTl9NT0RFX09GRhABEhUKEUJSQUlOX01PREVfU0hBRE9XEAISEQoNQlJBSU5fTU9ERV9PThADKlQKCUdyb3VwS2luZBIaChZHUk9VUF9LSU5EX1VOU1BFQ0lGSUVEEAASEwoPR1JPVVBfS0lORF9UT09MEAESFgoSR1JPVVBfS0lORF9QUk9HUkFNEAIyrQYKCkJyYWluQWRtaW4SUAoLTGlzdExlc3NvbnMSHy5wbGF0Zm9ybS52MS5MaXN0TGVzc29uc1JlcXVlc3QaIC5wbGF0Zm9ybS52MS5MaXN0TGVzc29uc1Jlc3BvbnNlEkoKCUdldExlc3NvbhIdLnBsYXRmb3JtLnYxLkdldExlc3NvblJlcXVlc3QaHi5wbGF0Zm9ybS52MS5HZXRMZXNzb25SZXNwb25zZRI/CglQaW5MZXNzb24SHS5wbGF0Zm9ybS52MS5QaW5MZXNzb25SZXF1ZXN0GhMucGxhdGZvcm0udjEuTGVzc29uEkUKDFVwZGF0ZUxlc3NvbhIgLnBsYXRmb3JtLnYxLlVwZGF0ZUxlc3NvblJlcXVlc3QaEy5wbGF0Zm9ybS52MS5MZXNzb24SUwoMRGVsZXRlTGVzc29uEiAucGxhdGZvcm0udjEuRGVsZXRlTGVzc29uUmVxdWVzdBohLnBsYXRmb3JtLnYxLkRlbGV0ZUxlc3NvblJlc3BvbnNlEkMKClBhdXNlR3JvdXASGS5wbGF0Zm9ybS52MS5Hcm91cFJlcXVlc3QaGi5wbGF0Zm9ybS52MS5Hcm91cFJlc3BvbnNlEkQKC0RlbGV0ZUdyb3VwEhkucGxhdGZvcm0udjEuR3JvdXBSZXF1ZXN0GhoucGxhdGZvcm0udjEuR3JvdXBSZXNwb25zZRJHCghHZXRNb2RlcxIcLnBsYXRmb3JtLnYxLkdldE1vZGVzUmVxdWVzdBodLnBsYXRmb3JtLnYxLkdldE1vZGVzUmVzcG9uc2USRAoHU2V0TW9kZRIbLnBsYXRmb3JtLnYxLlNldE1vZGVSZXF1ZXN0GhwucGxhdGZvcm0udjEuU2V0TW9kZVJlc3BvbnNlEkoKCVN0YXJ0T3ZlchIdLnBsYXRmb3JtLnYxLlN0YXJ0T3ZlclJlcXVlc3QaHi5wbGF0Zm9ybS52MS5TdGFydE92ZXJSZXNwb25zZRI+CgVTdGF0cxIZLnBsYXRmb3JtLnYxLlN0YXRzUmVxdWVzdBoaLnBsYXRmb3JtLnYxLlN0YXRzUmVzcG9uc2Uy+gEKC0JyYWluTG9va3VwEk0KCkFmdGVyRXJyb3ISHi5wbGF0Zm9ybS52MS5BZnRlckVycm9yUmVxdWVzdBofLnBsYXRmb3JtLnYxLkFmdGVyRXJyb3JSZXNwb25zZRJNCgpTdHJvbmdLZXlzEh4ucGxhdGZvcm0udjEuU3Ryb25nS2V5c1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5TdHJvbmdLZXlzUmVzcG9uc2USTQoKQmVmb3JlQ2FsbBIeLnBsYXRmb3JtLnYxLkJlZm9yZUNhbGxSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuQmVmb3JlQ2FsbFJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * LessonGroup names the tool or program a lesson belongs to.
@@ -712,6 +712,35 @@ export type StatsResponse = Message<"platform.v1.StatsResponse"> & {
    * @generated from field: optional double matched_own_recovery_rate = 5;
    */
   matchedOwnRecoveryRate?: number | undefined;
+
+  /**
+   * failures_avoided counts served lessons after which the failure did not repeat. Absent when
+   * the value is not available.
+   *
+   * @generated from field: optional uint64 failures_avoided = 6;
+   */
+  failuresAvoided?: bigint | undefined;
+
+  /**
+   * time_saved_ms is the estimated time saved by failures avoided, in milliseconds.
+   *
+   * @generated from field: optional uint64 time_saved_ms = 7;
+   */
+  timeSavedMs?: bigint | undefined;
+
+  /**
+   * lesson_tasks counts tasks in which at least one lesson was served.
+   *
+   * @generated from field: optional uint64 lesson_tasks = 8;
+   */
+  lessonTasks?: bigint | undefined;
+
+  /**
+   * health compares tasks with a served lesson against tasks without one.
+   *
+   * @generated from field: optional platform.v1.HealthComparison health = 9;
+   */
+  health?: HealthComparison | undefined;
 };
 
 /**
@@ -720,6 +749,41 @@ export type StatsResponse = Message<"platform.v1.StatsResponse"> & {
  */
 export const StatsResponseSchema: GenMessage<StatsResponse> = /*@__PURE__*/
   messageDesc(file_platform_v1_brain, 23);
+
+/**
+ * HealthComparison compares task health with and without a served lesson. A task is bad when it
+ * failed, was corrected, had an approval denied, or got a user thumbs down.
+ *
+ * @generated from message platform.v1.HealthComparison
+ */
+export type HealthComparison = Message<"platform.v1.HealthComparison"> & {
+  /**
+   * @generated from field: uint64 with_lesson_tasks = 1;
+   */
+  withLessonTasks: bigint;
+
+  /**
+   * @generated from field: uint64 with_lesson_bad = 2;
+   */
+  withLessonBad: bigint;
+
+  /**
+   * @generated from field: uint64 without_lesson_tasks = 3;
+   */
+  withoutLessonTasks: bigint;
+
+  /**
+   * @generated from field: uint64 without_lesson_bad = 4;
+   */
+  withoutLessonBad: bigint;
+};
+
+/**
+ * Describes the message platform.v1.HealthComparison.
+ * Use `create(HealthComparisonSchema)` to create a new message.
+ */
+export const HealthComparisonSchema: GenMessage<HealthComparison> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 24);
 
 /**
  * CallShape is the tool call an error came from. program and subcommand are empty when the tool
@@ -754,7 +818,7 @@ export type CallShape = Message<"platform.v1.CallShape"> & {
  * Use `create(CallShapeSchema)` to create a new message.
  */
 export const CallShapeSchema: GenMessage<CallShape> = /*@__PURE__*/
-  messageDesc(file_platform_v1_brain, 24);
+  messageDesc(file_platform_v1_brain, 25);
 
 /**
  * AfterErrorRequest asks which lessons to serve after one failed tool call.
@@ -812,6 +876,13 @@ export type AfterErrorRequest = Message<"platform.v1.AfterErrorRequest"> & {
    * @generated from field: repeated string already_served_ids = 9;
    */
   alreadyServedIds: string[];
+
+  /**
+   * thread_id is the conversation thread the call belongs to.
+   *
+   * @generated from field: string thread_id = 10;
+   */
+  threadId: string;
 };
 
 /**
@@ -819,7 +890,7 @@ export type AfterErrorRequest = Message<"platform.v1.AfterErrorRequest"> & {
  * Use `create(AfterErrorRequestSchema)` to create a new message.
  */
 export const AfterErrorRequestSchema: GenMessage<AfterErrorRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_brain, 25);
+  messageDesc(file_platform_v1_brain, 26);
 
 /**
  * AfterErrorResponse is the lesson text to show the agent and the lessons it came from.
@@ -843,7 +914,130 @@ export type AfterErrorResponse = Message<"platform.v1.AfterErrorResponse"> & {
  * Use `create(AfterErrorResponseSchema)` to create a new message.
  */
 export const AfterErrorResponseSchema: GenMessage<AfterErrorResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_brain, 26);
+  messageDesc(file_platform_v1_brain, 27);
+
+/**
+ * StrongKeysRequest asks for the strong lesson keys that apply to one task.
+ *
+ * @generated from message platform.v1.StrongKeysRequest
+ */
+export type StrongKeysRequest = Message<"platform.v1.StrongKeysRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string task_id = 3;
+   */
+  taskId: string;
+};
+
+/**
+ * Describes the message platform.v1.StrongKeysRequest.
+ * Use `create(StrongKeysRequestSchema)` to create a new message.
+ */
+export const StrongKeysRequestSchema: GenMessage<StrongKeysRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 28);
+
+/**
+ * StrongKeysResponse lists the strong lesson keys.
+ *
+ * @generated from message platform.v1.StrongKeysResponse
+ */
+export type StrongKeysResponse = Message<"platform.v1.StrongKeysResponse"> & {
+  /**
+   * @generated from field: repeated string keys = 1;
+   */
+  keys: string[];
+};
+
+/**
+ * Describes the message platform.v1.StrongKeysResponse.
+ * Use `create(StrongKeysResponseSchema)` to create a new message.
+ */
+export const StrongKeysResponseSchema: GenMessage<StrongKeysResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 29);
+
+/**
+ * BeforeCallRequest asks which lessons to serve before one tool call.
+ *
+ * @generated from message platform.v1.BeforeCallRequest
+ */
+export type BeforeCallRequest = Message<"platform.v1.BeforeCallRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string task_id = 3;
+   */
+  taskId: string;
+
+  /**
+   * @generated from field: string thread_id = 4;
+   */
+  threadId: string;
+
+  /**
+   * @generated from field: string tool_ref = 5;
+   */
+  toolRef: string;
+
+  /**
+   * @generated from field: platform.v1.CallShape call_shape = 6;
+   */
+  callShape?: CallShape | undefined;
+
+  /**
+   * skill_loaded is true when the agent has already loaded the skill for this call.
+   *
+   * @generated from field: bool skill_loaded = 7;
+   */
+  skillLoaded: boolean;
+};
+
+/**
+ * Describes the message platform.v1.BeforeCallRequest.
+ * Use `create(BeforeCallRequestSchema)` to create a new message.
+ */
+export const BeforeCallRequestSchema: GenMessage<BeforeCallRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 30);
+
+/**
+ * BeforeCallResponse is the lesson text to show the agent and the lessons it came from.
+ *
+ * @generated from message platform.v1.BeforeCallResponse
+ */
+export type BeforeCallResponse = Message<"platform.v1.BeforeCallResponse"> & {
+  /**
+   * @generated from field: string block_text = 1;
+   */
+  blockText: string;
+
+  /**
+   * @generated from field: repeated string served_ids = 2;
+   */
+  servedIds: string[];
+};
+
+/**
+ * Describes the message platform.v1.BeforeCallResponse.
+ * Use `create(BeforeCallResponseSchema)` to create a new message.
+ */
+export const BeforeCallResponseSchema: GenMessage<BeforeCallResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_brain, 31);
 
 /**
  * BrainMode is how the brain acts for an agent.
@@ -1057,6 +1251,28 @@ export const BrainLookup: GenService<{
     methodKind: "unary";
     input: typeof AfterErrorRequestSchema;
     output: typeof AfterErrorResponseSchema;
+  },
+  /**
+   * StrongKeys returns the keys of the user's strong lessons that apply to the task, so the agent
+   * runtime can decide which tool calls need a BeforeCall lookup.
+   *
+   * @generated from rpc platform.v1.BrainLookup.StrongKeys
+   */
+  strongKeys: {
+    methodKind: "unary";
+    input: typeof StrongKeysRequestSchema;
+    output: typeof StrongKeysResponseSchema;
+  },
+  /**
+   * BeforeCall returns the lesson text to show the agent before a call, and the ids of the
+   * lessons served.
+   *
+   * @generated from rpc platform.v1.BrainLookup.BeforeCall
+   */
+  beforeCall: {
+    methodKind: "unary";
+    input: typeof BeforeCallRequestSchema;
+    output: typeof BeforeCallResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_brain, 1);

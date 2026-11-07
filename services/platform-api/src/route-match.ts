@@ -31,6 +31,8 @@ import {
 } from './skills.js';
 import type { SkillsDeps } from './skills.js';
 import { isSystemGuidanceRoute } from './system-guidance.js';
+import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
+import type { TaskFeedbackDeps } from './task-feedback.js';
 
 /**
  * Whether a request belongs to one of the feature modules that own their routes (shared files,
@@ -62,8 +64,8 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 
 /**
  * Whether a request is a `/v1/me` settings route, a skill route, a secret route, a connector route
- * (custom or listed), a brain route or a connection route (`/v1/connections`, including its
- * change review).
+ * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
+ * change review) or the task feedback route.
  * @param method - request method.
  * @param path - request path.
  */
@@ -74,9 +76,20 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isConnectorsRoute(method, path) ||
     isConnectionChangesRoute(method, path) ||
     isConnectorsListedRoute(method, path) ||
-    isBrainRoute(method, path)
+    isBrainRoute(method, path) ||
+    isTaskFeedbackRoute(method, path)
   );
 }
+
+/** Dependencies of every route {@link dispatchUserSettings} can reach. */
+type UserSettingsDeps = SkillsDeps &
+  SecretsDeps &
+  GateSettingsDeps &
+  ConnectorsDeps &
+  ConnectorsListedDeps &
+  AgentConnectionsDeps &
+  BrainDeps &
+  TaskFeedbackDeps;
 
 /**
  * The `/v1/me` settings and skill routes, the secret routes, then the gate settings routes.
@@ -88,13 +101,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
  * @returns the handler promise, or null when none matches.
  */
 export function dispatchUserSettings(
-  deps: SkillsDeps &
-    SecretsDeps &
-    GateSettingsDeps &
-    ConnectorsDeps &
-    ConnectorsListedDeps &
-    AgentConnectionsDeps &
-    BrainDeps,
+  deps: UserSettingsDeps,
   userId: string,
   req: IncomingMessage,
   path: string,
@@ -108,6 +115,7 @@ export function dispatchUserSettings(
     dispatchConnectorsListed(deps, userId, req, path, res) ??
     dispatchAgentConnections(deps, userId, req, path, res) ??
     dispatchBrain(deps, userId, req, path, res) ??
+    dispatchTaskFeedback(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
 }

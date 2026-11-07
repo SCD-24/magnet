@@ -2,7 +2,7 @@
 # Interaction: Agent Instances & Ephemeral Workers → Memory & Context Engine
 
 - **Participants:** `agent-worker` → `memory-engine`
-- **Transport:** `gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error; knowledge only, never permission)`
+- **Transport:** `gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error and strong lessons before a call; knowledge only, never permission)`
 <!-- generated:end edge:agent-worker→memory-engine -->
 
 ## Contract

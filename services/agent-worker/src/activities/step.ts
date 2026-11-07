@@ -11,6 +11,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import type { ComputerClient } from '../computer/client.js';
+import { loadStrongKeys } from '../brain/before-call.js';
 import type { BrainClient } from '../brain/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { createGateModeCache } from '../guard/gate-mode.js';
@@ -206,7 +207,8 @@ async function toolRound(
   uses: ToolUseBlock[],
 ): Promise<Suspended | undefined> {
   messages.push({ role: 'assistant', blocks });
-  const done = await runToolUses(ctx, uses);
+  await loadStrongKeys(ctx);
+  const done = await runToolUses(ctx, uses, messages);
   if (done.results.length > 0) messages.push({ role: 'user', blocks: done.results });
   return suspensionOf(done, messages);
 }

@@ -12,6 +12,7 @@ import { roomsApi, type RoomsApi } from './roomsApi';
 import { routinesApi, type RoutinesApi } from './routinesApi';
 import { secretsApi, type SecretsApi } from './secretsApi';
 import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
+import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -187,6 +188,8 @@ export interface Api
   postMessage(input: PostMessageInput): Promise<{ eventId: string }>;
   listApprovals(query?: ApprovalsQuery): Promise<ApprovalsPage>;
   decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
+  /** Casts a thumbs verdict on a finished task; resolves the stored one. Optional for partial fakes. */
+  taskFeedback?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
   /** Always set by createApi; optional so partial Api fakes need no secrets client. */
   secrets?: SecretsApi;
   /** Always set by createApi; without it the destination gate reads as off. */
@@ -312,6 +315,8 @@ function coreApi(config: ApiConfig): Omit<Api, keyof Split> {
       const path = `/v1/approvals/${encodeURIComponent(id)}/decision`;
       return send<DecisionResult>(config, `${apiUrl}${path}`, input);
     },
+    taskFeedback: (taskId, verdict) =>
+      sendTaskFeedback(config, taskId, verdict).then((response) => response.verdict),
   };
 }
 

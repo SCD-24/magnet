@@ -62,6 +62,7 @@ describe('listThreadEvents', () => {
     const q = calls.find((c) => c.text.includes('event_log.event'));
     expect(q?.values).toEqual([THREAD, null, LIMIT]);
     expect(q?.text).toContain("e.type LIKE 'task.%'");
+    expect(q?.text).toContain("'brain.lesson_served'");
     expect(q?.text).toContain("'agent.message.dropped'");
     expect(q?.text).toContain("e.type LIKE 'room.%'");
     expect(q?.text).toContain('m.thread_id = $1');
@@ -72,6 +73,18 @@ describe('listThreadEvents', () => {
     const { pool } = setup([row('A', 'task.cancelled'), row('B', 'agent.message')]);
     const items = await listThreadEvents(pool, USER, THREAD, 'Z', LIMIT);
     expect(items.map((i) => i.id)).toEqual(['A']);
+  });
+
+  it('passes a brain.lesson_served row through with its payload', async () => {
+    const served = {
+      ...row('L', 'brain.lesson_served'),
+      payload: { threadId: THREAD, stage: 'before_call' },
+    };
+    const { pool } = setup([served]);
+    const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    expect(items).toEqual([
+      expect.objectContaining({ id: 'L', type: 'brain.lesson_served', payload: served.payload }),
+    ]);
   });
 
   it('includes sender_thread_id on an agent message when the event payload carries it', async () => {

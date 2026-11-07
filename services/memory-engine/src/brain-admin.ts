@@ -12,6 +12,7 @@ import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ADMIN_CALLERS } from './admin.js';
 import type { LessonFix, LessonKind } from './brain/candidates.js';
+import { readStats } from './brain-stats.js';
 import { lessonText } from './brain-text.js';
 import { ULID_PATTERN } from './context.js';
 
@@ -75,17 +76,6 @@ const JOB_LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 const CLEAR_LESSONS_SQL = 'DELETE FROM brain.lesson WHERE $1::boolean OR deleted_at IS NULL';
 const LEARN_FROM_SQL = `INSERT INTO brain.job_state (user_id, learn_from) VALUES ($1, now())
   ON CONFLICT (user_id) DO UPDATE SET learn_from = now(), updated_at = now()`;
-const STATE_COUNTS_SQL = `SELECT
-    count(*) FILTER (WHERE deleted_at IS NULL AND state = 'candidate')::int AS candidate,
-    count(*) FILTER (WHERE deleted_at IS NULL AND state = 'active')::int AS active,
-    count(*) FILTER (WHERE deleted_at IS NULL AND state = 'strong')::int AS strong,
-    count(*) FILTER (WHERE deleted_at IS NULL AND state = 'archived')::int AS archived,
-    count(*) FILTER (WHERE deleted_at IS NOT NULL)::int AS deleted
-  FROM brain.lesson`;
-const SERVED_COUNTS_SQL = `SELECT count(*) FILTER (WHERE mode = 'shadow')::int AS shadow,
-    count(*) FILTER (WHERE matched_own_recovery IS NOT NULL)::int AS scored,
-    count(*) FILTER (WHERE matched_own_recovery)::int AS matched
-  FROM brain.served`;
 
 interface LessonRow {
   id: string;
@@ -328,25 +318,9 @@ async function startOver({ pool, logger }: Deps, req: StartOverReq) {
   return {};
 }
 
-type StateCounts = Record<'candidate' | 'active' | 'strong' | 'archived' | 'deleted', number>;
-type ServedCounts = Record<'shadow' | 'scored' | 'matched', number>;
-
-async function stats({ pool }: Deps, req: UserReq) {
+function stats({ pool }: Deps, req: UserReq) {
   checkId('user_id', req.userId);
-  const [states, served] = await inBrain(pool, req.userId, async (c) => {
-    const s = (await c.query<StateCounts>(STATE_COUNTS_SQL)).rows[0];
-    const v = (await c.query<ServedCounts>(SERVED_COUNTS_SQL)).rows[0];
-    return [s, v] as [StateCounts, ServedCounts];
-  });
-  const rate =
-    served.scored === 0 ? {} : { matchedOwnRecoveryRate: served.matched / served.scored };
-  return {
-    lessonsByState: states,
-    shadowWouldHaveServed: served.shadow,
-    recoveriesScored: served.scored,
-    matchedOwnRecovery: served.matched,
-    ...rate,
-  };
+  return readStats(pool, req.userId);
 }
 
 /**

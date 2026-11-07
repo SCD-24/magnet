@@ -12,6 +12,15 @@ const STATS = {
   shadow_would_have_served: 9,
   recoveries_scored: 0,
   matched_own_recovery: 0,
+  failures_avoided: 4,
+  time_saved_ms: 3_900_000,
+  lesson_tasks: 40,
+  health: {
+    with_lesson_tasks: 40,
+    with_lesson_bad: 2,
+    without_lesson_tasks: 60,
+    without_lesson_bad: 9,
+  },
 };
 
 function makeBrain() {
@@ -57,6 +66,23 @@ describe('Brain modes', () => {
     expect(screen.getByText('The brain mode was saved.')).toBeVisible();
     await change(screen.getByLabelText('Default brain mode'), 'on');
     expect(brain.setMode).toHaveBeenCalledWith('on');
+  });
+
+  it('shows the totals only when a brain mode is on', async () => {
+    const brain = makeBrain();
+    const { unmount } = render(<BrainPage api={brain} agents={[]} onUnauthorized={jest.fn()} />);
+    await screen.findByLabelText('Default brain mode');
+    expect(screen.queryByText('Failures avoided: 4')).toBeNull();
+    unmount();
+    brain.getMode.mockResolvedValue({ agent_id: null, mode: 'on' });
+    render(<BrainPage api={brain} agents={[]} onUnauthorized={jest.fn()} />);
+    expect(await screen.findByText('Failures avoided: 4')).toBeVisible();
+    expect(screen.getByText('Time saved: 1 h 5 m')).toBeVisible();
+  });
+
+  it('shows the totals when only one agent is on', async () => {
+    render(<BrainPage api={makeBrain()} agents={[ATLAS]} onUnauthorized={jest.fn()} />);
+    expect(await screen.findByText('Failures avoided: 4')).toBeVisible();
   });
 
   it('shows the shadow count and the lessons by state', async () => {

@@ -16,9 +16,10 @@ export type LessonState = 'candidate' | 'active' | 'strong' | 'archived';
 
 /**
  * What one piece of evidence says: observed (the agent found the fix itself, or the dead end or
- * cheaper run recurred), or a served lesson that was followed and worked or failed.
+ * cheaper run recurred), or a served lesson that was followed and worked or failed, or corrected
+ * (its served tasks were corrected, denied or failed clearly more than usual, see signals.ts).
  */
-export type EvidenceOutcome = 'observed' | 'followed_worked' | 'followed_failed';
+export type EvidenceOutcome = 'observed' | 'followed_worked' | 'followed_failed' | 'corrected';
 
 /** One brain.lesson_evidence row without its id and user. */
 export interface LessonEvidence {
@@ -61,7 +62,7 @@ export interface Lesson {
 const LADDER: readonly LessonState[] = ['candidate', 'active', 'strong'];
 
 function confirming(e: LessonEvidence): boolean {
-  return e.outcome !== 'followed_failed';
+  return e.outcome === 'observed' || e.outcome === 'followed_worked';
 }
 
 function latest(a: Date | undefined, b: Date): Date {
@@ -131,6 +132,22 @@ export function applyEvidence(lesson: Lesson, evidence: NewEvidence): Lesson {
   const cleanEvidence = lesson.cleanEvidence || clean;
   const state = stateAfter(lesson, row, counted.failedInRow, all);
   return { ...lesson, ...counted, ...state, tasksSeen, cleanEvidence, evidence: all };
+}
+
+/**
+ * Demote a lesson one state for a correction, recording it as evidence so a re-run holding the
+ * same evidence changes nothing. Pinned and tombstoned lessons, and a state with nothing below
+ * it (candidate, archived), are returned unchanged.
+ * @param lesson - the lesson as stored.
+ * @param evidence - the correction, outcome corrected.
+ * @returns the demoted lesson, or the same object when nothing changed.
+ */
+export function applyCorrection(lesson: Lesson, evidence: LessonEvidence): Lesson {
+  if (lesson.pinned || lesson.deletedAt !== undefined) return lesson;
+  if (lesson.evidence.some((e) => e.eventId === evidence.eventId)) return lesson;
+  const state = demoted(lesson.state);
+  if (state === lesson.state) return lesson;
+  return { ...lesson, state, evidence: [...lesson.evidence, evidence] };
 }
 
 /**

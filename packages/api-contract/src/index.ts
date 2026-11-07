@@ -32,5 +32,6 @@ export * from './reserved-handles.js';
 export * from './rooms.js';
 export * from './routines.js';
 export * from './shared-files.js';
+export * from './task-feedback.js';
 export * from './threads.js';
 export * from './web-search.js';

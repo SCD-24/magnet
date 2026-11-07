@@ -89,7 +89,9 @@
     "b64191e0",
     "346d5ec4",
     "9608f4da",
-    "9608f4da:ddf724af"
+    "9608f4da:ddf724af",
+    "0c600c5e",
+    "9608f4da:eb928936"
   ],
   "dismissals": [],
   "decisions": [
@@ -1060,6 +1062,28 @@
         "at": "2026-11-07T12:27:04.915Z",
         "verified": false
       }
+    },
+    {
+      "id": "0c600c5e",
+      "title": "memory-engine now appends brain.lesson_served events to event_log",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T14:45:28.541Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "9608f4da:eb928936",
+      "title": "agent-worker also calls BeforeCall and StrongKeys on memory-engine",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T14:45:28.812Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1938,6 +1962,40 @@
           "from": "agent-worker",
           "to": "memory-engine",
           "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error; knowledge only, never permission)"
+        }
+      }
+    },
+    {
+      "id": "0c600c5e",
+      "title": "memory-engine now appends brain.lesson_served events to event_log",
+      "target": {
+        "type": "connection",
+        "from": "memory-engine",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "memory-engine",
+          "to": "operational-store",
+          "protocol": "SQL (brain schema; shadow job) · event_log: SQL (read); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL"
+        }
+      }
+    },
+    {
+      "id": "9608f4da:eb928936",
+      "title": "agent-worker also calls BeforeCall and StrongKeys on memory-engine",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "memory-engine"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "memory-engine",
+          "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error and strong lessons before a call; knowledge only, never permission)"
         }
       }
     }

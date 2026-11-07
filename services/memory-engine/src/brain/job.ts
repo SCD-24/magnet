@@ -1,7 +1,8 @@
 /**
  * The offline brain job (brain spec sections 5-7, 11-12). Per enabled user, in one transaction
- * under that user's row-level security: read tool.outcome events as memory_engine_reader, then as
- * brain_writer rebuild base rates, merge lessons, and log what shadow mode would have served.
+ * under that user's row-level security: read tool.outcome and signal events as memory_engine_reader,
+ * then as brain_writer rebuild base rates, merge lessons, demote by correctness signals, and log
+ * what shadow mode would have served.
  * Plain arithmetic, safe to re-run: a run over unchanged events changes nothing.
  */
 import { lookbackFloor, withSystemContext, withUserContext } from '@magnet/db';
@@ -12,11 +13,12 @@ import { z } from 'zod';
 import { baseRates } from './base-rates.js';
 import type { BaseRate } from './base-rates.js';
 import { extractCandidates } from './candidates.js';
-import { nullable, scoreServed, writeLesson } from './job-steps.js';
-import type { Stored, UserRun } from './job-steps.js';
+import { correctBySignals, nullable, scoreServed, writeLesson } from './job-steps.js';
+import type { SignalSources, Stored, UserRun } from './job-steps.js';
 import { nextLessons, pausedGroups } from './lifecycle.js';
 import type { Lesson, LessonEvidence, PausedGroups, PausedRow } from './lifecycle.js';
 import { shadowServes } from './shadow.js';
+import { readSignalRows } from './signals-read.js';
 import type { PriorServe, ShadowOutcome, ShadowServe } from './shadow.js';
 import { BASE_RATE_WINDOW_DAYS, MS_PER_DAY } from './thresholds.js';
 
@@ -27,7 +29,7 @@ export const MAX_OUTCOMES_PER_USER = 50_000;
 
 /** Role that writes the brain tables; it cannot read event_log. */
 const WRITER = 'brain_writer';
-/** Role that reads event_log, narrowed to the five learned types by brain_reader_event_types. */
+/** Role that reads event_log, narrowed to the six learned types by brain_reader_event_types. */
 const READER = 'memory_engine_reader';
 
 type Mode = 'off' | 'shadow' | 'on';
@@ -232,12 +234,16 @@ function replaySet(outcomes: readonly ShadowOutcome[], modeOf: ModeOf, cursor: s
   );
 }
 
-async function learn(c: pg.PoolClient, run: UserRun, learned: readonly ShadowOutcome[]) {
+type Sources = SignalSources & { readonly actions: readonly ShadowOutcome[] };
+
+async function learn(c: pg.PoolClient, run: UserRun, sources: Sources) {
+  const learned = sources.actions;
   const stored = await loadLessons(c);
   const rates = baseRates(learned, run.now);
   const candidates = extractCandidates(learned, rates);
   const learnt = nextLessons(stored.lessons, candidates, { ...run, paused: stored.paused });
-  const lessons = await scoreServed(c, run, learnt, stored.paused, learned);
+  const scored = await scoreServed(c, run, learnt, stored.paused, learned);
+  const lessons = await correctBySignals(c, run, scored, stored.paused, sources);
   await writeBaseRates(c, run.userId, [...rates.values()]);
   let written = 0;
   for (const l of lessons) if (await writeLesson(c, run, stored, l)) written += 1;
@@ -272,10 +278,11 @@ async function runUser(c: pg.PoolClient, run: UserRun): Promise<UserSummary> {
   const { modeOf, cursor, learnFrom } = await begin(c, run);
   await asRole(c, READER);
   const read = await readOutcomes(c, run, learnFrom);
+  const rows = await readSignalRows(c, run, learnFrom);
   await asRole(c, WRITER);
   // While an agent is off nothing is learned from it (spec section 11).
   const learned = read.outcomes.filter((o) => modeOf(o.agentId) !== 'off');
-  const { rates, written, ...after } = await learn(c, run, learned);
+  const { rates, written, ...after } = await learn(c, run, { rows, actions: learned, cursor });
   const served = await replayShadow(c, run, after, replaySet(learned, modeOf, cursor));
   if (read.maxEventId !== undefined) await c.query(SAVE_CURSOR_SQL, [run.userId, read.maxEventId]);
   const capped = read.rows >= MAX_OUTCOMES_PER_USER;

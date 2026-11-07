@@ -18,6 +18,15 @@ const STATS = {
   shadow_would_have_served: 0,
   recoveries_scored: 0,
   matched_own_recovery: 0,
+  failures_avoided: 4,
+  time_saved_ms: 3_900_000,
+  lesson_tasks: 40,
+  health: {
+    with_lesson_tasks: 40,
+    with_lesson_bad: 2,
+    without_lesson_tasks: 60,
+    without_lesson_bad: 9,
+  },
 };
 
 function lesson(id: string, extra: Partial<BrainLesson>): BrainLesson {

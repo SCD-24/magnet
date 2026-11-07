@@ -11,6 +11,9 @@ const MAX_GROUP_NAME_CHARS = 200;
 
 const int32 = z.number().int().min(0).max(MAX_INT32);
 
+/** A uint64 counter the server sends as a JSON number; it stays within the safe-integer range. */
+const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
 const timestamp = z.string().datetime({ offset: true });
 
 const id = z.string().min(1);
@@ -128,9 +131,20 @@ export const BrainLessonStateCounts = z.object({
 /** Inferred type of {@link BrainLessonStateCounts}. */
 export type BrainLessonStateCounts = z.infer<typeof BrainLessonStateCounts>;
 
+/** Task health with and without a served lesson; a task is bad when it failed or was corrected. */
+export const BrainHealthComparison = z.object({
+  with_lesson_tasks: counter,
+  with_lesson_bad: counter,
+  without_lesson_tasks: counter,
+  without_lesson_bad: counter,
+});
+/** Inferred type of {@link BrainHealthComparison}. */
+export type BrainHealthComparison = z.infer<typeof BrainHealthComparison>;
+
 /**
  * Response of `GET /v1/me/brain/stats`. `matched_own_recovery_rate` is absent when no served
- * lesson has been scored yet.
+ * lesson has been scored yet; the impact fields (`failures_avoided` onward) are absent when the
+ * server has not computed them.
  */
 export const BrainStats = z.object({
   lessons_by_state: BrainLessonStateCounts,
@@ -141,6 +155,13 @@ export const BrainStats = z.object({
   /** Scored served lessons that matched the agent's own recovery. */
   matched_own_recovery: int32,
   matched_own_recovery_rate: z.number().min(0).max(1).optional(),
+  /** Failures avoided by served lessons. */
+  failures_avoided: counter.optional(),
+  /** Estimated time saved by served lessons, in milliseconds. */
+  time_saved_ms: counter.optional(),
+  /** Tasks that were served at least one lesson. */
+  lesson_tasks: counter.optional(),
+  health: BrainHealthComparison.optional(),
 });
 /** Inferred type of {@link BrainStats}. */
 export type BrainStats = z.infer<typeof BrainStats>;

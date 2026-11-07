@@ -19,7 +19,7 @@ logins:
     reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
   magnet_memory_engine:
     memberOf: [brain_writer, memory_engine_reader, memory_engine_writer]
-    reason: 'Memory Engine reads history, writes memory items and writes the brain (0012, 0047, 0115).'
+    reason: 'Memory Engine reads history and the learned event types (task.feedback among them), writes memory items, writes the brain and appends brain.lesson_served (0012, 0047, 0115, 0124).'
   magnet_platform_api:
     memberOf:
       - platform_api_agent_templates
@@ -130,6 +130,10 @@ schemas:
         reason: 'event-log: writers may only append (0012); tool.outcome joins its allowed types (0113).'
         tables:
           event: [INSERT]
+      brain_writer:
+        reason: 'Memory Engine appends brain.lesson_served only, narrowed by a RESTRICTIVE policy; no SELECT, so inserts must not use RETURNING (0124).'
+        tables:
+          event: [INSERT]
       computer_service:
         reason: 'Computer Runtime appends its computer.* events and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113).'
         tables:
@@ -147,7 +151,7 @@ schemas:
         tables:
           event: [INSERT]
       platform_api_room_events:
-        reason: 'Platform API appends room pause/resume events; no SELECT, so inserts must not use RETURNING (0063).'
+        reason: 'Platform API appends room pause/resume events and one task.feedback per task; no SELECT, so inserts must not use RETURNING (0063, 0124).'
         tables:
           event: [INSERT]
       registry_owner:
@@ -159,7 +163,7 @@ schemas:
         tables:
           event: [INSERT]
       runtime_service:
-        reason: 'event-log: writers may only append (0012).'
+        reason: 'event-log: writers may only append (0012); its task.% branch excludes task.feedback, which only Platform API appends (0124).'
         tables:
           event: [INSERT]
       scheduler_service:

@@ -153,6 +153,26 @@ export interface PendingView {
   retryCount: number;
 }
 
+/** A thumbs verdict on a finished task. */
+export type TaskVerdict = 'up' | 'down';
+
+/** One lesson the Brain served to a task (brain.lesson_served). */
+export interface LessonUse {
+  lessonId: string;
+  /** Id of this serving; the same serving replayed shows once. */
+  servedId: string;
+  title: string;
+  workedCount: number;
+}
+
+/** What events of a task add to its reply turn, kept until that turn exists. */
+export interface TaskExtras {
+  lessons?: LessonUse[];
+  verdict?: TaskVerdict;
+  /** Set once the task completed; a failed task never sets it. */
+  finished?: boolean;
+}
+
 /** One rendered turn of the thread. */
 export interface Turn {
   id: string;
@@ -165,7 +185,7 @@ export interface Turn {
   role: 'user' | 'agent' | 'error' | 'failure' | 'agent-message' | 'note';
   /** 'failure' turns: why the task failed. */
   code?: FailureCode;
-  /** 'failure' turns: the task that failed. */
+  /** 'failure' and 'agent' turns: the task that failed, or that wrote the reply (feedback is about it). */
   taskId?: string;
   /** 'failure' turns: the user turn whose message failed. */
   userTurnId?: string;
@@ -194,6 +214,12 @@ export interface Turn {
   kind?: MessageKind;
   /** Id of the message an 'agent-message' turn answers; absent if none. */
   inReplyTo?: string;
+  /** 'agent' turns: lessons the Brain served to the task. */
+  lessons?: LessonUse[];
+  /** 'agent' turns: the user's verdict on the task. */
+  verdict?: TaskVerdict;
+  /** 'agent' turns: the task completed; the thumbs show only then. */
+  finished?: boolean;
   /** ISO time the agent replied, taken from the reply event when it carries one. */
   at?: string;
   /** 'user' turns: the files sent with the message; absent when there are none. */
@@ -222,6 +248,26 @@ export interface Turn {
  */
 export function resendArgs(turn: Turn): [string, AttachmentRef[]?] {
   return turn.attachments ? [turn.text, turn.attachments] : [turn.text];
+}
+
+/** The user turn a failure follows, if any. */
+export function previousUser(turns: Turn[], index: number): Turn | undefined {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (turns[i].role === 'user') return turns[i];
+  }
+  return undefined;
+}
+
+/**
+ * The task a reply can be voted on, when it is the last reply of a finished task.
+ * @param turns - the thread's turns.
+ * @param index - index of the agent reply.
+ */
+export function votableTask(turns: Turn[], index: number): string | undefined {
+  const { taskId, finished } = turns[index];
+  if (!taskId || !finished) return undefined;
+  const later = turns.slice(index + 1).some((t) => t.role === 'agent' && t.taskId === taskId);
+  return later ? undefined : taskId;
 }
 
 /** True for a user turn that carries files and no text (it has no text bubble). */
@@ -271,6 +317,8 @@ export interface ChatState {
   taskPhase: Record<string, PendingPhase>;
   /** Bumped by every event of a pending task; that task's timer restarts when it changes. */
   taskActivity: Record<string, number>;
+  /** Lessons and verdict of each task, by task id; they may arrive before the reply turn. */
+  extras?: Record<string, TaskExtras>;
 }
 
 /** Actions accepted by chatReducer. */

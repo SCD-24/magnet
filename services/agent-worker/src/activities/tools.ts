@@ -5,6 +5,7 @@ import type {
   AgentTool,
   DelegateCall,
   ModelBlock,
+  ModelMessage,
   OriginEntry,
   PendingToolUse,
 } from '@magnet/runtime-contracts';
@@ -15,6 +16,7 @@ import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
 import { isWorkerExecutedTool, type RoomsScope } from './worker-tools.js';
 import { errorResult, recordedWorkerCall, settle, type Settled } from './worker-outcome.js';
+import { beforeCallResult, type BeforeCallScope } from '../brain/before-call.js';
 import type { BrainClient } from '../brain/client.js';
 import { withAfterError } from '../brain/lookup.js';
 import type { GuardClient } from '../guard/client.js';
@@ -58,7 +60,7 @@ export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
 export type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
 
 /** What the tool executor needs from the step. */
-export interface ToolContext extends RoomsScope, GateScope, RoutinesScope {
+export interface ToolContext extends RoomsScope, GateScope, RoutinesScope, BeforeCallScope {
   taskId: string;
   userId: string;
   agentId: string;
@@ -317,9 +319,14 @@ function withBrain(ctx: ToolContext, call: Call, r: ToolResultBlock): Promise<To
  * worker never proposes them and never sees their text in a Guard argument.
  * @param ctx - step context.
  * @param uses - tool_use blocks from the model.
+ * @param history - the step's conversation so far; a before-call lesson checks it for a loaded skill.
  * @returns completed results, pending approvals and their ids, and message and delegate calls.
  */
-export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promise<ToolBatch> {
+export async function runToolUses(
+  ctx: ToolContext,
+  uses: ToolUseBlock[],
+  history: readonly ModelMessage[] = [],
+): Promise<ToolBatch> {
   const batch: ToolBatch = {
     ...{ results: [], pending: [], approvalIds: [] },
     ...{ messageCalls: [], delegateCalls: [] },
@@ -327,14 +334,23 @@ export async function runToolUses(ctx: ToolContext, uses: ToolUseBlock[]): Promi
   for (const [ordinal, u] of uses.entries()) {
     if (collectBuiltinCall(ctx, u, batch)) continue;
     const call = { toolUseId: u.id, modelName: u.name, input: u.input };
-    const s = await propose(ctx, call, requestIdFor(ctx, call, ordinal, undefined), false);
-    if ('result' in s) batch.results.push(await withBrain(ctx, call, s.result));
-    else {
-      batch.pending.push(s.pending);
-      if (s.approvalId !== '') batch.approvalIds.push(s.approvalId);
+    const lesson = await beforeCallResult(ctx, call, history, batch.results);
+    if (lesson !== undefined) {
+      batch.results.push(lesson);
+      continue;
     }
+    const s = await propose(ctx, call, requestIdFor(ctx, call, ordinal, undefined), false);
+    await addSettled(ctx, call, s, batch);
   }
   return batch;
+}
+
+async function addSettled(ctx: ToolContext, call: Call, s: Settled, batch: ToolBatch) {
+  if ('result' in s) batch.results.push(await withBrain(ctx, call, s.result));
+  else {
+    batch.pending.push(s.pending);
+    if (s.approvalId !== '') batch.approvalIds.push(s.approvalId);
+  }
 }
 
 /**

@@ -91,5 +91,25 @@ export function toStatsJson(s: StatsResponse): BrainStats {
     ...(s.matchedOwnRecoveryRate === undefined
       ? {}
       : { matched_own_recovery_rate: s.matchedOwnRecoveryRate }),
+    ...impactJson(s),
+  };
+}
+
+function impactJson(s: StatsResponse): Partial<BrainStats> {
+  const h = s.health;
+  return {
+    ...(s.failuresAvoided === undefined ? {} : { failures_avoided: Number(s.failuresAvoided) }),
+    ...(s.timeSavedMs === undefined ? {} : { time_saved_ms: Number(s.timeSavedMs) }),
+    ...(s.lessonTasks === undefined ? {} : { lesson_tasks: Number(s.lessonTasks) }),
+    ...(h === undefined
+      ? {}
+      : {
+          health: {
+            with_lesson_tasks: Number(h.withLessonTasks),
+            with_lesson_bad: Number(h.withLessonBad),
+            without_lesson_tasks: Number(h.withoutLessonTasks),
+            without_lesson_bad: Number(h.withoutLessonBad),
+          },
+        }),
   };
 }

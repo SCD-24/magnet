@@ -6,7 +6,15 @@ import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { approvalDomId } from './ApprovalCard';
 import { ApprovalCards } from './ApprovalCards';
 import type { Approvals } from './approvals';
-import { resendArgs, STALLED_ID, type PendingView, type Turn } from './chatState';
+import {
+  previousUser,
+  resendArgs,
+  STALLED_ID,
+  votableTask,
+  type PendingView,
+  type TaskVerdict,
+  type Turn,
+} from './chatState';
 import { isContinuablePause } from './droppedNotes';
 import { FailureCard, PendingRow } from './PendingTurns';
 import {
@@ -24,6 +32,7 @@ import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
 import { AgentText } from './AgentText';
 import { UserTurn } from './UserTurn';
 import { ReplyActions } from './ReplyActions';
+import { LessonMarker } from './LessonMarker';
 import { dayBreaks, type DayLabel } from './dayDivider';
 import { timeOf } from './turnTime';
 import { entryKey, ScrollChrome, useThreadScrolling } from './ThreadScrollChrome';
@@ -73,6 +82,8 @@ export interface ThreadProps {
   onResumePause?: ResumePause;
   /** The pre-flight cards of this thread, as list items. */
   preflight?: ReactNode;
+  /** Casts a thumbs verdict on a finished task and resolves the stored one; thumbs show only with it. */
+  onVote?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
 }
 
 /** The props the thread renders from: the turns with resumed pauses, and their Continue control. */
@@ -117,14 +128,6 @@ function turnAgent(turn: Turn, agents: Agent[]): Pick<Agent, 'id' | 'handle'> | 
   return { id: turn.agentId ?? 'unknown', handle: 'agent' };
 }
 
-/** The user turn a failure follows, if any. */
-function previousUser(turns: Turn[], index: number): Turn | undefined {
-  for (let i = index - 1; i >= 0; i -= 1) {
-    if (turns[i].role === 'user') return turns[i];
-  }
-  return undefined;
-}
-
 function NoteTurn({ turn, agents, pause }: { turn: Turn; agents: Agent[]; pause?: PauseControl }) {
   const body = noteBody(turn, agents);
   const continues = pause !== undefined && isContinuablePause(turn);
@@ -156,7 +159,28 @@ function AuthorLine({ name, at }: { name: string; at?: string }) {
   );
 }
 
-function AgentTurn({ turn, agents, latest }: { turn: Turn; agents: Agent[]; latest: boolean }) {
+type AgentTurnProps = Pick<ThreadProps, 'agents' | 'onVote'> & { turns: Turn[]; index: number };
+
+function AgentActions({ turns, index, onVote }: Omit<AgentTurnProps, 'agents'>) {
+  const turn = turns[index];
+  const taskId = votableTask(turns, index);
+  const vote = onVote && taskId ? (verdict: TaskVerdict) => onVote(taskId, verdict) : undefined;
+  const latest = !turns.slice(index + 1).some((later) => later.role === 'agent');
+  return (
+    <ReplyActions
+      text={turn.text}
+      latest={latest}
+      taskId={vote ? taskId : undefined}
+      finished={turn.finished}
+      verdict={turn.verdict}
+      onVote={vote}
+    />
+  );
+}
+
+function AgentTurn(props: AgentTurnProps) {
+  const { turns, index, agents } = props;
+  const turn = turns[index];
   const agent = turnAgent(turn, agents);
   return (
     <li className="turn turn-agent">
@@ -167,7 +191,10 @@ function AgentTurn({ turn, agents, latest }: { turn: Turn; agents: Agent[]; late
           <AgentText text={turn.text} />
         </div>
         <OriginBadge origin={turn.origin} />
-        <ReplyActions text={turn.text} latest={latest} />
+        {turn.lessons?.map((lesson) => (
+          <LessonMarker key={lesson.servedId} lesson={lesson} />
+        ))}
+        <AgentActions {...props} />
       </div>
     </li>
   );
@@ -261,8 +288,7 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadView) {
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
   if (turn.role === 'agent') {
-    const latest = !turns.slice(index + 1).some((later) => later.role === 'agent');
-    return <AgentTurn turn={turn} agents={agents} latest={latest} />;
+    return <AgentTurn turns={turns} index={index} agents={agents} onVote={props.onVote} />;
   }
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} pause={props.pause} />;
   if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;

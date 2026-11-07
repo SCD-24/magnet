@@ -1,12 +1,13 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { BrainMode, GroupKind } from '@magnet/guard-proto';
-import type { Agents, BrainAdmin } from '@magnet/guard-proto';
+import type { Agents, BrainAdmin, StatsResponse } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toStatsJson } from './brain-map.js';
 import { buildClients } from './clients.js';
 import { createRoutes } from './routes.js';
 import type { RoutesDeps } from './routes.js';
@@ -37,6 +38,7 @@ const brainAdmin = rpc as unknown as Client<typeof BrainAdmin>;
 const getAgent = vi.fn();
 const agents = { getAgent, listAgents: vi.fn() } as unknown as Client<typeof Agents>;
 
+const states = { candidate: 1, active: 2, strong: 3, archived: 4, deleted: 5 };
 const lessonRpc = {
   id: LESSON,
   group: { kind: GroupKind.PROGRAM, name: 'git' },
@@ -114,15 +116,14 @@ async function call(
   return [res.status, text === '' ? undefined : (JSON.parse(text) as unknown)];
 }
 
+const json = (s: object) => toStatsJson(s as unknown as StatsResponse);
 const reject = (code: Code): Promise<never> => Promise.reject(new ConnectError('x', code));
 
 beforeAll(async () => {
-  server = await start(true);
-  off = await start(false);
+  [server, off] = await Promise.all([start(true), start(false)]);
 });
 afterAll(async () => {
-  await server.close();
-  await off.close();
+  await Promise.all([server.close(), off.close()]);
 });
 beforeEach(() => {
   for (const fn of [getAgent, ...Object.values(rpc)]) fn.mockReset();
@@ -130,7 +131,7 @@ beforeEach(() => {
 });
 
 describe('brain routes proxy to BrainAdmin as the caller', () => {
-  it('lists lessons with group_by and include_archived', async () => {
+  it('lists lessons with group_by and include_archived, defaulting to tool', async () => {
     rpc.listLessons?.mockResolvedValue({
       groups: [
         { group: lessonRpc.group, lessonCount: 1, worked: 3, failed: 1, paused: false },
@@ -175,9 +176,7 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
       groupBy: GroupKind.PROGRAM,
       includeArchived: true,
     });
-  });
-
-  it('defaults to tool grouping without archived lessons', async () => {
+    // defaults to tool grouping without archived lessons
     rpc.listLessons?.mockResolvedValue({ groups: [], lessons: [] });
     await call('GET', '/v1/me/brain/lessons');
     expect(rpc.listLessons).toHaveBeenCalledWith({
@@ -221,19 +220,11 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
       ?.mockResolvedValueOnce({ paused: true })
       .mockResolvedValueOnce({ paused: false });
     rpc.deleteGroup?.mockResolvedValue({ paused: false });
-    const name = encodeURIComponent('my tool/x');
-    expect(await call('POST', `/v1/me/brain/groups/tool/${name}/pause`)).toEqual([
-      200,
-      { paused: true },
-    ]);
-    expect(await call('POST', `/v1/me/brain/groups/tool/${name}/pause`)).toEqual([
-      200,
-      { paused: false },
-    ]);
-    expect(await call('POST', `/v1/me/brain/groups/program/git/delete`)).toEqual([
-      200,
-      { paused: false },
-    ]);
+    const pause = `/v1/me/brain/groups/tool/${encodeURIComponent('my tool/x')}/pause`;
+    expect(await call('POST', pause)).toEqual([200, { paused: true }]);
+    expect(await call('POST', pause)).toEqual([200, { paused: false }]);
+    const del = '/v1/me/brain/groups/program/git/delete';
+    expect(await call('POST', del)).toEqual([200, { paused: false }]);
     expect(rpc.pauseGroup).toHaveBeenCalledWith({
       userId: USER,
       kind: GroupKind.TOOL,
@@ -246,44 +237,40 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
     });
   });
 
-  it('reads and sets the user mode, defaulting to off', async () => {
+  it('reads and sets the user mode (default off) and the mode of an owned agent', async () => {
     rpc.getModes?.mockResolvedValue({ settings: [] });
     rpc.setMode?.mockResolvedValue({});
-    expect(await call('GET', '/v1/me/brain/mode')).toEqual([200, { agent_id: null, mode: 'off' }]);
-    expect(await call('PUT', '/v1/me/brain/mode', { mode: 'shadow' })).toEqual([
+    const path = '/v1/me/brain/mode';
+    expect(await call('GET', path)).toEqual([200, { agent_id: null, mode: 'off' }]);
+    expect(await call('PUT', path, { mode: 'shadow' })).toEqual([
       200,
       { agent_id: null, mode: 'shadow' },
     ]);
     expect(rpc.getModes).toHaveBeenCalledWith({ userId: USER });
     expect(rpc.setMode).toHaveBeenCalledWith({ userId: USER, mode: BrainMode.SHADOW });
-  });
-
-  it('reads and sets the mode of an owned agent', async () => {
+    // reads and sets the mode of an owned agent, 404 for any other
     rpc.getModes?.mockResolvedValue({
       settings: [{ mode: BrainMode.SHADOW }, { agentId: AGENT, mode: BrainMode.ON }],
     });
-    rpc.setMode?.mockResolvedValue({});
-    const path = `/v1/agents/${AGENT}/brain/mode`;
-    expect(await call('GET', path)).toEqual([200, { agent_id: AGENT, mode: 'on' }]);
-    expect(await call('PUT', path, { mode: 'off' })).toEqual([
+    const agentPath = `/v1/agents/${AGENT}/brain/mode`;
+    expect(await call('GET', agentPath)).toEqual([200, { agent_id: AGENT, mode: 'on' }]);
+    expect(await call('PUT', agentPath, { mode: 'off' })).toEqual([
       200,
       { agent_id: AGENT, mode: 'off' },
     ]);
     expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT });
     expect(rpc.setMode).toHaveBeenCalledWith({ userId: USER, agentId: AGENT, mode: BrainMode.OFF });
-  });
-
-  it('answers 404 for an agent the caller does not own and never calls BrainAdmin', async () => {
+    // answers 404 for an agent the caller does not own and never calls BrainAdmin
+    rpc.getModes?.mockClear();
     getAgent.mockImplementation(() => reject(Code.NotFound));
-    const [status] = await call('GET', `/v1/agents/${AGENT}/brain/mode`);
-    expect(status).toBe(404);
+    expect((await call('GET', agentPath))[0]).toBe(404);
     expect(rpc.getModes).not.toHaveBeenCalled();
   });
 
   it('starts over and reads stats', async () => {
     rpc.startOver?.mockResolvedValue({});
     rpc.stats?.mockResolvedValue({
-      lessonsByState: { candidate: 1, active: 2, strong: 3, archived: 4, deleted: 5 },
+      lessonsByState: states,
       shadowWouldHaveServed: 6,
       recoveriesScored: 4,
       matchedOwnRecovery: 2,
@@ -295,7 +282,7 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
     expect(await call('GET', '/v1/me/brain/stats')).toEqual([
       200,
       {
-        lessons_by_state: { candidate: 1, active: 2, strong: 3, archived: 4, deleted: 5 },
+        lessons_by_state: states,
         shadow_would_have_served: 6,
         recoveries_scored: 4,
         matched_own_recovery: 2,
@@ -303,6 +290,28 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
       },
     ]);
     expect(rpc.stats).toHaveBeenCalledWith({ userId: USER });
+  });
+
+  it('maps bigint impact counters and health to snake_case numbers, keeping zero', () => {
+    const health = { withLessonTasks: 8n, withLessonBad: 1n, withoutLessonTasks: 20n };
+    const s = { failuresAvoided: 7n, timeSavedMs: 90_000n, lessonTasks: 12n };
+    expect(json({ ...s, health: { ...health, withoutLessonBad: 6n } })).toMatchObject({
+      failures_avoided: 7,
+      time_saved_ms: 90_000,
+      lesson_tasks: 12,
+      health: {
+        with_lesson_tasks: 8,
+        with_lesson_bad: 1,
+        without_lesson_tasks: 20,
+        without_lesson_bad: 6,
+      },
+    });
+    expect(json({ failuresAvoided: 0n })).toHaveProperty('failures_avoided', 0);
+    // omits every impact key when the server did not send them
+
+    for (const key of ['failures_avoided', 'time_saved_ms', 'lesson_tasks', 'health']) {
+      expect(json({})).not.toHaveProperty(key);
+    }
   });
 });
 
@@ -334,14 +343,10 @@ describe('brain route errors', () => {
     }
   });
 
-  it('maps NotFound to 404', async () => {
-    rpc.getLesson?.mockImplementation(() => reject(Code.NotFound));
-    const [status, body] = await call('GET', `/v1/me/brain/lessons/${LESSON}`);
-    expect([status, body]).toEqual([404, { code: 'not_found', message: 'not found' }]);
-  });
-
-  it('maps Aborted to 409 but FailedPrecondition to the upstream error', async () => {
+  it('maps NotFound to 404, Aborted to 409 but FailedPrecondition to the upstream error', async () => {
     const path = `/v1/me/brain/lessons/${LESSON}`;
+    rpc.getLesson?.mockImplementation(() => reject(Code.NotFound));
+    expect(await call('GET', path)).toEqual([404, { code: 'not_found', message: 'not found' }]);
     const edit = { user_text: 'x', expected_version: 1 };
     rpc.updateLesson?.mockImplementation(() => reject(Code.Aborted));
     expect(await call('PATCH', path, edit)).toEqual([
@@ -353,15 +358,15 @@ describe('brain route errors', () => {
       502,
       { code: 'brain_unavailable', message: 'brain unavailable' },
     ]);
-  });
-
-  it('maps InvalidArgument to 400 and other failures to 502 / 503', async () => {
-    rpc.stats?.mockImplementation(() => reject(Code.InvalidArgument));
-    expect((await call('GET', '/v1/me/brain/stats'))[0]).toBe(400);
-    rpc.stats?.mockImplementation(() => reject(Code.Unavailable));
-    expect((await call('GET', '/v1/me/brain/stats'))[0]).toBe(503);
-    rpc.stats?.mockImplementation(() => reject(Code.PermissionDenied));
-    expect((await call('GET', '/v1/me/brain/stats'))[0]).toBe(502);
+    // maps InvalidArgument to 400 and other failures to 502 / 503
+    for (const [code, want] of [
+      [Code.InvalidArgument, 400],
+      [Code.Unavailable, 503],
+      [Code.PermissionDenied, 502],
+    ] as const) {
+      rpc.stats?.mockImplementation(() => reject(code));
+      expect((await call('GET', '/v1/me/brain/stats'))[0]).toBe(want);
+    }
   });
 
   it('answers 400 for bad bodies, queries and ids without calling BrainAdmin', async () => {
@@ -384,10 +389,8 @@ describe('brain route errors', () => {
     }
     for (const fn of Object.values(rpc)) expect(fn).not.toHaveBeenCalled();
   });
-});
 
-describe('brainAdmin client', () => {
-  it('is built only with a memory-engine URL', () => {
+  it('builds the brainAdmin client only with a memory-engine URL', () => {
     expect(buildClients({ registry: 'http://r' }).brainAdmin).toBeUndefined();
     expect(
       buildClients({ registry: 'http://r', memoryEngineUrl: 'http://me' }).brainAdmin,

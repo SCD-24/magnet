@@ -1,5 +1,13 @@
 import type { BrainLesson } from '@magnet/api-contract';
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { ApiError } from '../api';
 
 /** Longest lesson text the server accepts, in characters (the api-contract limit). */
@@ -23,6 +31,9 @@ export interface LessonCardProps {
   /** Reloads the lessons, e.g. after a conflict. */
   onReload: () => void;
 }
+
+/** The id of the lesson the page was asked to open; its card takes focus and scrolls into view. */
+export const FocusLessonContext = createContext<string | null>(null);
 
 type View = 'idle' | 'pin' | 'edit';
 type Problem = 'none' | 'conflict' | 'failed';
@@ -61,6 +72,20 @@ function useAction(setView: (view: View) => void) {
 /** Moves focus to `ref` once, when its element appears. */
 function useFocusOnMount(ref: RefObject<HTMLElement>): void {
   useEffect(() => ref.current?.focus(), [ref]);
+}
+
+/** Scrolls the card's heading into view and focuses it when the page asks for this lesson. */
+function useFocusWhenAsked(lessonId: string, heading: RefObject<HTMLElement>): void {
+  const asked = useContext(FocusLessonContext) === lessonId;
+  useEffect(() => {
+    if (!asked || !heading.current) return;
+    heading.current.focus();
+    // jsdom and old browsers have no scrollIntoView.
+    (heading.current.scrollIntoView as ((arg?: ScrollIntoViewOptions) => void) | undefined)?.call(
+      heading.current,
+      { block: 'center' },
+    );
+  }, [asked, heading]);
 }
 
 interface PinConfirmProps {
@@ -300,10 +325,12 @@ function CardViews(props: LessonCardProps) {
 export function LessonCard(props: LessonCardProps) {
   const { lesson } = props;
   const headingId = `lesson-${lesson.id}`;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useFocusWhenAsked(lesson.id, heading);
   return (
     <li>
       <section className="system-card" aria-labelledby={headingId}>
-        <h4 id={headingId} className="system-card-title">
+        <h4 id={headingId} ref={heading} tabIndex={-1} className="system-card-title">
           {lesson.template} <span className="system-badge">{lesson.state}</span>
           {lesson.pinned && <span className="system-badge">Pinned</span>}
           {lesson.paused && <span className="system-badge">Paused</span>}

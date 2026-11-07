@@ -190,6 +190,15 @@ describe('tool outcome event type', () => {
   });
 });
 
+describe('task feedback and lesson served event types', () => {
+  it('registers task.feedback and brain.lesson_served as internal event types', () => {
+    expect(EVENT_TYPES.taskFeedback).toBe('task.feedback');
+    expect(EVENT_TYPES.brainLessonServed).toBe('brain.lesson_served');
+    expect(INTERNAL_EVENT_TYPES.has('task.feedback')).toBe(true);
+    expect(INTERNAL_EVENT_TYPES.has('brain.lesson_served')).toBe(true);
+  });
+});
+
 describe('messageReceivedSchema', () => {
   it('trims text and defaults mentions', () => {
     const out = messageReceivedSchema.parse({ threadId: ULID, text: '  hi  ' });

@@ -8,6 +8,9 @@ const AGENT_MESSAGE_EVENT = 'agent.message';
 /** Event type of a refused or dropped agent message; its payload carries ids and counts only. */
 const AGENT_MESSAGE_DROPPED_EVENT = 'agent.message.dropped';
 
+/** Event type of a lesson the brain served to a task; shown as a marker in the task's thread. */
+const LESSON_SERVED_EVENT = 'brain.lesson_served';
+
 /** runtime.agent_message.kind of a delegation row, shown in its sender's (parent) thread. */
 const DELEGATION_KIND = 'delegation';
 
@@ -148,9 +151,24 @@ export async function listEventsAfter(
   return { items: res.rows.flatMap((r) => toThreadItem(r) ?? []), truncated: false };
 }
 
+const THREAD_EVENTS_SQL = `${JOINED_SELECT}
+  WHERE (
+      (e.payload->>'threadId' = $1 AND (
+        e.type IN ('message.received','agent.reply','${AGENT_MESSAGE_DROPPED_EVENT}',
+          '${LESSON_SERVED_EVENT}')
+        OR e.type LIKE 'task.%'
+        OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND m.thread_id = $1)
+      ))
+      OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL
+        AND m.kind = '${DELEGATION_KIND}' AND e.payload->>'senderThreadId' = $1)
+      OR (e.type LIKE 'room.%' AND (e.payload->>'roomId' = $1 OR e.payload->>'room_id' = $1))
+    )
+    AND ($2::text IS NULL OR e.id > $2)
+  ORDER BY e.id LIMIT $3`;
+
 /**
- * List a thread's message, task and agent-message items in event-id order, under the user's RLS
- * context. An agent.message event is returned as an AgentMessageItem (with its text) and only
+ * List a thread's message, task, lesson-served and agent-message items in event-id order, under
+ * the user's RLS context. An agent.message event is returned as an AgentMessageItem (with its text) and only
  * when its runtime.agent_message row is visible (a delegation row also appears in the thread named
  * by its payload senderThreadId, the delegating parent's thread); its id is the event id, so the cursor pages
  * across all item kinds.
@@ -167,21 +185,8 @@ export async function listThreadEvents(
   after: string | null,
   limit: number,
 ): Promise<ThreadItem[]> {
-  const sql = `${JOINED_SELECT}
-    WHERE (
-        (e.payload->>'threadId' = $1 AND (
-          e.type IN ('message.received','agent.reply','${AGENT_MESSAGE_DROPPED_EVENT}')
-          OR e.type LIKE 'task.%'
-          OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL AND m.thread_id = $1)
-        ))
-        OR (e.type = '${AGENT_MESSAGE_EVENT}' AND m.id IS NOT NULL
-          AND m.kind = '${DELEGATION_KIND}' AND e.payload->>'senderThreadId' = $1)
-        OR (e.type LIKE 'room.%' AND (e.payload->>'roomId' = $1 OR e.payload->>'room_id' = $1))
-      )
-      AND ($2::text IS NULL OR e.id > $2)
-    ORDER BY e.id LIMIT $3`;
   const res = await withUserContext(pool, userId, (c) =>
-    c.query<JoinedRow>(sql, [threadId, after, limit]),
+    c.query<JoinedRow>(THREAD_EVENTS_SQL, [threadId, after, limit]),
   );
   return res.rows.flatMap((r) => toThreadItem(r) ?? []);
 }

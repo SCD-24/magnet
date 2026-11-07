@@ -38,3 +38,12 @@ export const ARCHIVE_AFTER_DAYS = 60;
 
 /** Distinct programs needed to link a fix across groups. Fixed at three. */
 export const CONNECTION_MIN_PROGRAMS = 3;
+
+/** Served tasks a lesson needs before its correction rate is compared with the user's usual one. */
+export const SIGNAL_MIN_SERVED_TASKS = 5;
+
+/** How far a lesson's bad-task rate must sit above the user's usual rate before it is demoted. */
+export const SIGNAL_RATE_MARGIN = 0.3;
+
+/** A takeover counts against a task when it comes at most this long after the task's last action. */
+export const TAKEOVER_AFTER_ACTION_MS = 120_000;

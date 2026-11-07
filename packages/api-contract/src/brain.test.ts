@@ -8,7 +8,9 @@ import {
   BrainPinLessonRequest,
   BrainSetModeRequest,
   BrainStartOverRequest,
+  BrainStats,
 } from './brain.js';
+import { TaskFeedbackRequest, TaskFeedbackResponse } from './task-feedback.js';
 
 const lesson = {
   id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
@@ -196,5 +198,56 @@ describe('BrainStartOverRequest', () => {
     ]) {
       expect(BrainStartOverRequest.safeParse(bad).success).toBe(false);
     }
+  });
+});
+
+const stats = {
+  lessons_by_state: { candidate: 1, active: 2, strong: 3, archived: 4, deleted: 5 },
+  shadow_would_have_served: 6,
+  recoveries_scored: 4,
+  matched_own_recovery: 2,
+};
+
+describe('BrainStats', () => {
+  it('accepts stats without the optional impact fields', () => {
+    expect(BrainStats.safeParse(stats).success).toBe(true);
+  });
+
+  it('accepts the impact fields and the health comparison', () => {
+    const full = {
+      ...stats,
+      failures_avoided: 7,
+      time_saved_ms: 3_000_000_000,
+      lesson_tasks: 12,
+      health: {
+        with_lesson_tasks: 8,
+        with_lesson_bad: 1,
+        without_lesson_tasks: 20,
+        without_lesson_bad: 6,
+      },
+    };
+    expect(BrainStats.parse(full)).toEqual(full);
+  });
+
+  it('rejects a negative impact count and an incomplete health comparison', () => {
+    expect(BrainStats.safeParse({ ...stats, failures_avoided: -1 }).success).toBe(false);
+    expect(BrainStats.safeParse({ ...stats, health: { with_lesson_tasks: 1 } }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('TaskFeedbackRequest and TaskFeedbackResponse', () => {
+  it('accepts up and down verdicts', () => {
+    for (const verdict of ['up', 'down']) {
+      expect(TaskFeedbackRequest.safeParse({ verdict }).success).toBe(true);
+      expect(TaskFeedbackResponse.safeParse({ taskId: 'T1', verdict }).success).toBe(true);
+    }
+  });
+
+  it('rejects other verdicts and, on the request, extra keys', () => {
+    expect(TaskFeedbackRequest.safeParse({ verdict: 'meh' }).success).toBe(false);
+    expect(TaskFeedbackRequest.safeParse({ verdict: 'up', x: 1 }).success).toBe(false);
+    expect(TaskFeedbackResponse.safeParse({ taskId: 'T1' }).success).toBe(false);
   });
 });

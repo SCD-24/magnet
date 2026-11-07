@@ -1,6 +1,7 @@
 import type { BrainMode, BrainStats } from '@magnet/api-contract';
 import type { Agent } from '../api';
 import type { BrainData, Context } from './brainState';
+import { BrainTotals } from './BrainTotals';
 
 const MODE_OPTIONS: ReadonlyArray<{ mode: BrainMode; label: string }> = [
   { mode: 'off', label: 'Off: nothing is recorded or used' },
@@ -59,6 +60,10 @@ function useModeChange({ api, brain, page }: Context) {
   };
 }
 
+/** Whether the default or any agent has the brain on. */
+const isOn = (data: BrainData): boolean =>
+  data.defaultMode === 'on' || Object.values(data.modes).includes('on');
+
 /**
  * The brain mode of the user's default and of each agent; an agent with none follows the default.
  * @param props - the loaded data, the agents and the page context.
@@ -84,6 +89,7 @@ export function Modes({ data, agents, ctx }: { data: BrainData; agents: Agent[];
           onChange={(mode) => change(agent.id, mode)}
         />
       ))}
+      <BrainTotals stats={data.stats} enabled={isOn(data)} />
     </section>
   );
 }

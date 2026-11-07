@@ -1,5 +1,5 @@
 import { create } from '@bufbuild/protobuf';
-import { AfterErrorRequestSchema, type AfterErrorRequest } from '@magnet/guard-proto';
+import { AfterErrorRequestSchema } from '@magnet/guard-proto';
 import { callShapeOf } from '@magnet/runtime-contracts';
 import type { AgentTool } from '@magnet/runtime-contracts';
 import { errorClassOf as toolOutcomeClassOf } from '../activities/tool-outcome.js';
@@ -65,6 +65,7 @@ export function errorClassOf(settled: ToolResultBlock): string {
 function afterErrorRequest(ctx: ToolContext, tool: AgentTool, call: Call, result: ToolResultBlock) {
   return create(AfterErrorRequestSchema, {
     ...{ userId: ctx.userId, agentId: ctx.agentId, taskId: ctx.taskId },
+    threadId: ctx.threadId ?? '',
     toolRef: tool.toolRef,
     callShape: callShapeOf(tool.toolRef, tool.action, call.input),
     errorClass: errorClassOf(result),
@@ -74,18 +75,26 @@ function afterErrorRequest(ctx: ToolContext, tool: AgentTool, call: Call, result
   });
 }
 
-/** The client's answer, or a rejection once the deadline passes (the call is aborted). */
-async function answerWithin(client: BrainClient, request: AfterErrorRequest) {
+/**
+ * The answer of one Brain call, or a rejection once the deadline passes (the call is aborted).
+ * @param deadlineMs - the deadline in milliseconds.
+ * @param send - makes the call with the abort signal.
+ * @returns the answer.
+ */
+export async function answerWithin<T>(
+  deadlineMs: number,
+  send: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       abort.abort();
       reject(new Error('deadline'));
-    }, AFTER_ERROR_DEADLINE_MS);
+    }, deadlineMs);
   });
   try {
-    return await Promise.race([client.afterError(request, { signal: abort.signal }), deadline]);
+    return await Promise.race([send(abort.signal), deadline]);
   } finally {
     clearTimeout(timer);
   }
@@ -99,7 +108,10 @@ async function fetchBlockText(
   call: Call,
   result: ToolResultBlock,
 ): Promise<string> {
-  const res = await answerWithin(client, afterErrorRequest(ctx, tool, call, result));
+  const request = afterErrorRequest(ctx, tool, call, result);
+  const res = await answerWithin(AFTER_ERROR_DEADLINE_MS, (signal) =>
+    client.afterError(request, { signal }),
+  );
   ctx.servedIds = [...(ctx.servedIds ?? []), ...res.servedIds];
   return res.blockText;
 }

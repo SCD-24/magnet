@@ -2825,11 +2825,6 @@
       "to": "operational-store"
     },
     {
-      "from": "memory-engine",
-      "protocol": "SQL (brain schema; shadow job) · event_log: SQL (read) · Interaction History: SQL (read) · Identity & Memory: SQL",
-      "to": "operational-store"
-    },
-    {
       "from": "event-ingestion",
       "protocol": "event_log: SQL append",
       "to": "operational-store"
@@ -2890,8 +2885,13 @@
       "to": "operational-store"
     },
     {
+      "from": "memory-engine",
+      "protocol": "SQL (brain schema; shadow job) · event_log: SQL (read); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL",
+      "to": "operational-store"
+    },
+    {
       "from": "agent-worker",
-      "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error; knowledge only, never permission)",
+      "protocol": "gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error and strong lessons before a call; knowledge only, never permission)",
       "to": "memory-engine"
     }
   ],

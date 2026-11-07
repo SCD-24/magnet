@@ -1,13 +1,17 @@
 /**
- * Steps of the offline brain job (see job.ts): writing lessons and their evidence, and scoring the
- * served rows of mode on against the calls that followed them.
+ * Steps of the offline brain job (see job.ts): writing lessons and their evidence, scoring the
+ * served rows of mode on against the calls that followed them, and the correctness signals.
  */
+import { lookbackFloor } from '@magnet/db';
 import type pg from 'pg';
 import type { TaskOutcome } from './candidates.js';
 import { applyScores } from './lifecycle.js';
 import type { Lesson, LessonEvidence, PausedGroups } from './lifecycle.js';
 import { scoreServes } from './scoring.js';
 import type { ServedToScore } from './scoring.js';
+import { readServedOn } from './signals-read.js';
+import { applySignals, checkSignals, toSignal } from './signals.js';
+import type { Action, SignalRow } from './signals.js';
 import { BASE_RATE_WINDOW_DAYS, MS_PER_DAY } from './thresholds.js';
 
 /** Who a job run is for, when, and where its row ids come from. */
@@ -133,4 +137,40 @@ export async function scoreServed(
     scored.map((s) => s.worked),
   ]);
   return applyScores(lessons, scoring, paused, run.nextId);
+}
+
+/** What the signal step reads: the signal rows, the tool calls learned from, and the cursor. */
+export interface SignalSources {
+  readonly rows: readonly SignalRow[];
+  readonly actions: readonly Action[];
+  readonly cursor: string | null;
+}
+
+/**
+ * Judge the lessons by the correctness signals (signals.ts) and demote those served into tasks
+ * that went bad clearly more often than usual. Once per user per run, before the lessons are
+ * written; a re-run over the same events changes nothing.
+ * @param c - client inside the user's transaction, as brain_writer.
+ * @param run - the user and time of the run.
+ * @param lessons - the lessons after scoring.
+ * @param paused - the user's paused groups.
+ * @param sources - signal rows, tool calls and the job cursor.
+ * @returns every lesson; untouched lessons are the same objects.
+ */
+export async function correctBySignals(
+  c: pg.PoolClient,
+  run: UserRun,
+  lessons: readonly Lesson[],
+  paused: PausedGroups,
+  sources: SignalSources,
+): Promise<Lesson[]> {
+  const { rows, actions, cursor } = sources;
+  const signals = rows.flatMap((r) => toSignal(r, actions) ?? []);
+  const tasks = new Set(actions.map((a) => a.taskId));
+  const input = {
+    signals: [...signals, ...checkSignals(actions)],
+    tasks,
+    floor: lookbackFloor(cursor),
+  };
+  return applySignals(lessons, { ...input, served: await readServedOn(c, run) }, paused);
 }
