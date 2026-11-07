@@ -1,5 +1,5 @@
 <!-- generated:start edge:egress-proxy→connected-apps -->
-# Interaction: Egress Proxy → Connected Applications
+# Interaction: Egress Proxy → External APIs
 
 - **Participants:** `egress-proxy` → `connected-apps`
 - **Transport:** `HTTPS`

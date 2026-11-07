@@ -1,15 +1,14 @@
 <!-- generated:start group:external-services -->
 # Logical Group: External Services
 - **Identifier**: `external-services`
-- **Members**: 3
+- **Members**: 2
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
 ## Member Components
 
 - **Hosted LLM Providers** (`llm-providers`)
-- **Connected Applications** (`connected-apps`)
-- **Search Providers** (`search-providers`)
+- **External APIs** (`connected-apps`)
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:external-services -->

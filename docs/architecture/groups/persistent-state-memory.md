@@ -1,17 +1,13 @@
 <!-- generated:start group:persistent-state-memory -->
 # Logical Group: State
 - **Identifier**: `persistent-state-memory`
-- **Members**: 7
+- **Members**: 3
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
 ## Member Components
 
-- **Operational State** (`operational-store`)
-- **Event Log** (`event-log`)
-- **Interaction History** (`interaction-history`)
-- **Identity & Memory Store** (`memory-store`)
-- **Semantic Index** (`semantic-index`)
+- **Postgres** (`operational-store`)
 - **Files & Artifacts** (`artifact-store`)
 - **Secrets Vault** (`secrets-vault`)
 

@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-worker→operational-store -->
-# Interaction: Agent Instances & Ephemeral Workers → Operational State
+# Interaction: Agent Instances & Ephemeral Workers → Postgres
 
 - **Participants:** `agent-worker` → `operational-store`
-- **Transport:** `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)`
+- **Transport:** `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL`
 <!-- generated:end edge:agent-worker→operational-store -->
 
 ## Contract

@@ -405,6 +405,18 @@
             "w": 350,
             "x": 120,
             "y": 120
+          },
+          {
+            "data": {
+              "text": "Approval decisions are validated against the Identity Provider's JWKS, and the token's acr / auth_time must prove a recent step-up authentication before the decision is accepted."
+            },
+            "h": 200,
+            "id": "widget-1794046942646-4",
+            "title": "Step-up on approval decisions",
+            "type": "note",
+            "w": 350,
+            "x": 150,
+            "y": 150
           }
         ]
       },
@@ -645,121 +657,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls, policy decisions, approvals, and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Interaction History holds conversation transcripts for recall, Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. It is Postgres append-only in v1."
-            },
-            "h": 180,
-            "id": "widget-1791968689690-0",
-            "title": "Intent & Scope Description",
-            "type": "text",
-            "w": 350,
-            "x": 30,
-            "y": 30
-          },
-          {
-            "data": {
-              "techs": [
-                "PostgreSQL (outbox table + LISTEN/NOTIFY)"
-              ]
-            },
-            "h": 200,
-            "id": "widget-1791968689690-1",
-            "title": "Tech Stack Profiles",
-            "type": "techstack",
-            "w": 350,
-            "x": 60,
-            "y": 60
-          },
-          {
-            "data": {
-              "fields": [
-                {
-                  "flags": "Primary Key",
-                  "name": "id",
-                  "notes": "-",
-                  "type": "ULID"
-                },
-                {
-                  "flags": "-",
-                  "name": "agent_id",
-                  "notes": "Per-agent audit stream",
-                  "type": "ULID"
-                },
-                {
-                  "flags": "-",
-                  "name": "task_id",
-                  "notes": "-",
-                  "type": "ULID"
-                },
-                {
-                  "flags": "NOT NULL",
-                  "name": "type",
-                  "notes": "plan, model I/O, tool call, policy decision, approval, inter-agent message",
-                  "type": "TEXT"
-                },
-                {
-                  "flags": "-",
-                  "name": "payload",
-                  "notes": "-",
-                  "type": "JSONB"
-                },
-                {
-                  "flags": "NOT NULL",
-                  "name": "occurred_at",
-                  "notes": "Append-only; no updates or deletes",
-                  "type": "TIMESTAMPTZ"
-                },
-                {
-                  "flags": "NOT NULL",
-                  "name": "user_id",
-                  "notes": "Tenant; RLS",
-                  "type": "ULID"
-                },
-                {
-                  "flags": "NOT NULL",
-                  "name": "source",
-                  "notes": "channel, webhook source, scheduler, agent, guard",
-                  "type": "TEXT"
-                },
-                {
-                  "flags": "NOT NULL",
-                  "name": "trust",
-                  "notes": "Only trust=user events may instruct an agent",
-                  "type": "ENUM(user, system, untrusted)"
-                }
-              ]
-            },
-            "h": 240,
-            "id": "widget-1791970579416-2",
-            "title": "event",
-            "type": "schema",
-            "w": 440,
-            "x": 90,
-            "y": 90
-          },
-          {
-            "data": {
-              "text": "Append-only applies to runtime writers. Migration 0055 deletes duplicate agent.message.dropped rows from event_log.event after disabling the event_no_update_delete trigger and dropping NO FORCE on RLS. Any such migration must be one-off, narrowly scoped, and re-enable the trigger and RLS settings afterward."
-            },
-            "h": 200,
-            "id": "widget-1792658236080-3",
-            "title": "Corrective migrations may delete rows",
-            "type": "note",
-            "w": 350,
-            "x": 120,
-            "y": 120
-          }
-        ]
-      },
-      "id": "event-log",
-      "name": "Event Log",
-      "type": "queue"
-    },
-    {
-      "canvas": {
-        "widgets": [
-          {
-            "data": {
-              "text": "The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table."
+              "text": "The single PostgreSQL instance holding all relational state. It is split into schemas, each owned by one component's role, and other components get read-only roles only where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security.\n\nOperational State: the system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It is split into schemas: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). task.id is a ULID, and there is exactly one task table.\n\nEvent Log (event_log schema): the single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls, policy decisions, approvals, and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. Delivered via an outbox table plus LISTEN/NOTIFY.\n\nInteraction History: conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Large transcripts are offloaded to Files & Artifacts.\n\nIdentity & Memory: canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences. Only the Memory & Context Engine writes memory.\n\nSemantic Index: a derived pgvector index over canonical memory records and history for retrieval; rebuildable from the canonical stores."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -773,7 +671,9 @@
             "data": {
               "techs": [
                 "PostgreSQL",
-                "Plain SQL migrations"
+                "Plain SQL migrations",
+                "pgvector",
+                "LISTEN/NOTIFY (outbox table)"
               ]
             },
             "h": 200,
@@ -1773,76 +1673,85 @@
             "w": 440,
             "x": 30,
             "y": 30
-          }
-        ]
-      },
-      "id": "operational-store",
-      "name": "Operational State",
-      "type": "database"
-    },
-    {
-      "canvas": {
-        "widgets": [
-          {
-            "data": {
-              "text": "Conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Every row carries user_id and is isolated by row-level security. It runs on Postgres in v1, with large transcripts offloaded to Files & Artifacts."
-            },
-            "h": 180,
-            "id": "widget-1791968689690-0",
-            "title": "Intent & Scope Description",
-            "type": "text",
-            "w": 350,
-            "x": 30,
-            "y": 30
           },
           {
             "data": {
-              "techs": [
-                "PostgreSQL"
-              ]
+              "text": "Append-only applies to runtime writers. Migration 0055 deletes duplicate agent.message.dropped rows from event_log.event after disabling the event_no_update_delete trigger and dropping NO FORCE on RLS. Any such migration must be one-off, narrowly scoped, and re-enable the trigger and RLS settings afterward."
             },
             "h": 200,
-            "id": "widget-1791968689690-1",
-            "title": "Tech Stack Profiles",
-            "type": "techstack",
+            "id": "widget-1794046700853-21",
+            "title": "Corrective migrations may delete rows",
+            "type": "note",
             "w": 350,
             "x": 60,
             "y": 60
-          }
-        ]
-      },
-      "id": "interaction-history",
-      "name": "Interaction History",
-      "type": "database"
-    },
-    {
-      "canvas": {
-        "widgets": [
-          {
-            "data": {
-              "text": "Canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences."
-            },
-            "h": 180,
-            "id": "widget-1791968689690-0",
-            "title": "Intent & Scope Description",
-            "type": "text",
-            "w": 350,
-            "x": 30,
-            "y": 30
           },
           {
             "data": {
-              "techs": [
-                "PostgreSQL"
+              "fields": [
+                {
+                  "flags": "Primary Key",
+                  "name": "id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "agent_id",
+                  "notes": "Per-agent audit stream",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "task_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "type",
+                  "notes": "plan, model I/O, tool call, policy decision, approval, inter-agent message",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "payload",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "occurred_at",
+                  "notes": "Append-only; no updates or deletes",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "user_id",
+                  "notes": "Tenant; RLS",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "source",
+                  "notes": "channel, webhook source, scheduler, agent, guard",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "trust",
+                  "notes": "Only trust=user events may instruct an agent",
+                  "type": "ENUM(user, system, untrusted)"
+                }
               ]
             },
-            "h": 200,
-            "id": "widget-1791968689690-1",
-            "title": "Tech Stack Profiles",
-            "type": "techstack",
-            "w": 350,
-            "x": 60,
-            "y": 60
+            "h": 240,
+            "id": "widget-1794046700977-22",
+            "title": "event",
+            "type": "schema",
+            "w": 440,
+            "x": 90,
+            "y": 90
           },
           {
             "data": {
@@ -1916,7 +1825,7 @@
               ]
             },
             "h": 240,
-            "id": "widget-1791969981821-3",
+            "id": "widget-1794046701552-23",
             "title": "memory_item",
             "type": "schema",
             "w": 440,
@@ -1925,43 +1834,8 @@
           }
         ]
       },
-      "id": "memory-store",
-      "name": "Identity & Memory Store",
-      "type": "database"
-    },
-    {
-      "canvas": {
-        "widgets": [
-          {
-            "data": {
-              "text": "Derived vector index over canonical memory records and history for retrieval; rebuildable from the canonical stores."
-            },
-            "h": 180,
-            "id": "widget-1791968689690-0",
-            "title": "Intent & Scope Description",
-            "type": "text",
-            "w": 350,
-            "x": 30,
-            "y": 30
-          },
-          {
-            "data": {
-              "techs": [
-                "pgvector"
-              ]
-            },
-            "h": 200,
-            "id": "widget-1791968689690-1",
-            "title": "Tech Stack Profiles",
-            "type": "techstack",
-            "w": 350,
-            "x": 60,
-            "y": 60
-          }
-        ]
-      },
-      "id": "semantic-index",
-      "name": "Semantic Index",
+      "id": "operational-store",
+      "name": "Postgres",
       "type": "database"
     },
     {
@@ -2064,7 +1938,7 @@
         "widgets": [
           {
             "data": {
-              "text": "Third-party apps (email, calendar, docs, etc.) the agent acts on and receives webhooks from."
+              "text": "Third-party APIs reached only through the Egress Proxy: connected applications (email, calendar, docs, etc.) the agent acts on and receives webhooks from, and web search APIs used for research tasks."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -2077,28 +1951,7 @@
         ]
       },
       "id": "connected-apps",
-      "name": "Connected Applications",
-      "type": "custom"
-    },
-    {
-      "canvas": {
-        "widgets": [
-          {
-            "data": {
-              "text": "Web search APIs used for research tasks."
-            },
-            "h": 180,
-            "id": "widget-1791968689690-0",
-            "title": "Intent & Scope Description",
-            "type": "text",
-            "w": 350,
-            "x": 30,
-            "y": 30
-          }
-        ]
-      },
-      "id": "search-providers",
-      "name": "Search Providers",
+      "name": "External APIs",
       "type": "custom"
     },
     {
@@ -2824,6 +2677,18 @@
             "w": 350,
             "x": 60,
             "y": 60
+          },
+          {
+            "data": {
+              "text": "Every service that accepts a user OIDC token (Platform API, Event Ingestion API, Policy Guard) validates it against this Identity Provider's JWKS. Like the SPIFFE/mTLS edges, those edges are implied and not drawn. Only Web App → Identity Provider (login, step-up) is drawn."
+            },
+            "h": 200,
+            "id": "widget-1794046956336-2",
+            "title": "JWKS validation implied",
+            "type": "note",
+            "w": 350,
+            "x": 90,
+            "y": 90
           }
         ]
       },
@@ -2844,11 +2709,6 @@
       "to": "event-ingestion"
     },
     {
-      "from": "event-ingestion",
-      "protocol": "SQL append",
-      "to": "event-log"
-    },
-    {
       "from": "agent-orchestrator",
       "protocol": "Task dispatch",
       "to": "agent-worker"
@@ -2857,21 +2717,6 @@
       "from": "agent-orchestrator",
       "protocol": "HTTPS mTLS (replies, approval prompts, notification digests)",
       "to": "channel-gateway"
-    },
-    {
-      "from": "agent-worker",
-      "protocol": "SQL",
-      "to": "interaction-history"
-    },
-    {
-      "from": "memory-engine",
-      "protocol": "SQL",
-      "to": "memory-store"
-    },
-    {
-      "from": "memory-engine",
-      "protocol": "SQL (read)",
-      "to": "interaction-history"
     },
     {
       "from": "model-gateway",
@@ -2907,11 +2752,6 @@
       "from": "egress-proxy",
       "protocol": "HTTPS",
       "to": "connected-apps"
-    },
-    {
-      "from": "egress-proxy",
-      "protocol": "HTTPS",
-      "to": "search-providers"
     },
     {
       "from": "egress-proxy",
@@ -2964,16 +2804,6 @@
       "to": "identity-provider"
     },
     {
-      "from": "platform-api",
-      "protocol": "JWKS token validation",
-      "to": "identity-provider"
-    },
-    {
-      "from": "event-ingestion",
-      "protocol": "JWKS token validation",
-      "to": "identity-provider"
-    },
-    {
       "from": "channel-gateway",
       "protocol": "gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)",
       "to": "policy-engine"
@@ -2987,11 +2817,6 @@
       "from": "platform-api",
       "protocol": "gRPC (tool & MCP registration)",
       "to": "tool-mcp-registry"
-    },
-    {
-      "from": "platform-api",
-      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id)",
-      "to": "operational-store"
     },
     {
       "from": "platform-api",
@@ -3034,24 +2859,9 @@
       "to": "computer-runtime"
     },
     {
-      "from": "policy-engine",
-      "protocol": "JWKS token validation (approval decisions, step-up acr/auth_time)",
-      "to": "identity-provider"
-    },
-    {
       "from": "event-ingestion",
       "protocol": "gRPC (resolve OIDC subject to user_id)",
       "to": "agent-registry"
-    },
-    {
-      "from": "task-scheduler",
-      "protocol": "SQL subscribe (webhook events) / append (trigger.fired, task.created)",
-      "to": "event-log"
-    },
-    {
-      "from": "task-scheduler",
-      "protocol": "SQL (triggers; INSERT runtime.task on fire)",
-      "to": "operational-store"
     },
     {
       "from": "platform-api",
@@ -3059,24 +2869,9 @@
       "to": "model-gateway"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)",
-      "to": "operational-store"
-    },
-    {
-      "from": "agent-orchestrator",
-      "protocol": "Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)",
-      "to": "event-log"
-    },
-    {
       "from": "platform-api",
       "protocol": "HTTPS (S3 API, SigV4; shared files PUT/GET/DELETE)",
       "to": "artifact-store"
-    },
-    {
-      "from": "platform-api",
-      "protocol": "SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)",
-      "to": "event-log"
     },
     {
       "from": "platform-api",
@@ -3104,34 +2899,9 @@
       "to": "computer-runtime"
     },
     {
-      "from": "policy-engine",
-      "protocol": "SQL append (decisions, approval.requested, guard-approved messages & broadcasts); SQL read (task.created thread for room-chain approval scope)",
-      "to": "event-log"
-    },
-    {
       "from": "model-gateway",
       "protocol": "Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)",
       "to": "secrets-vault"
-    },
-    {
-      "from": "agent-worker",
-      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only)",
-      "to": "operational-store"
-    },
-    {
-      "from": "agent-worker",
-      "protocol": "SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count)",
-      "to": "event-log"
-    },
-    {
-      "from": "computer-runtime",
-      "protocol": "SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
-      "to": "event-log"
-    },
-    {
-      "from": "computer-runtime",
-      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only",
-      "to": "operational-store"
     },
     {
       "from": "egress-proxy",
@@ -3186,13 +2956,38 @@
       "to": "secrets-vault"
     },
     {
-      "from": "memory-engine",
-      "protocol": "SQL (read)",
-      "to": "event-log"
+      "from": "task-scheduler",
+      "protocol": "SQL (triggers; INSERT runtime.task on fire) · event_log: SQL subscribe (webhook events) / append (trigger.fired, task.created)",
+      "to": "operational-store"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id) · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL",
+      "to": "operational-store"
     },
     {
       "from": "memory-engine",
-      "protocol": "SQL (brain schema; shadow job)",
+      "protocol": "SQL (brain schema; shadow job) · event_log: SQL (read) · Interaction History: SQL (read) · Identity & Memory: SQL",
+      "to": "operational-store"
+    },
+    {
+      "from": "event-ingestion",
+      "protocol": "event_log: SQL append",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)",
+      "to": "operational-store"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
       "to": "operational-store"
     },
     {
@@ -3616,10 +3411,6 @@
       "id": "persistent-state-memory",
       "members": [
         "operational-store",
-        "event-log",
-        "interaction-history",
-        "memory-store",
-        "semantic-index",
         "artifact-store",
         "secrets-vault"
       ],
@@ -3638,27 +3429,12 @@
       "id": "external-services",
       "members": [
         "llm-providers",
-        "connected-apps",
-        "search-providers"
+        "connected-apps"
       ],
       "name": "External Services",
       "w": 280,
       "x": -440,
       "y": 460.08620689655174
-    },
-    {
-      "canvas": {
-        "widgets": []
-      },
-      "childGroups": [],
-      "color": null,
-      "h": 176,
-      "id": "offline-not-in-request-path",
-      "members": [],
-      "name": "Offline (not in request path)",
-      "w": 280,
-      "x": 2660,
-      "y": 1110
     },
     {
       "canvas": {
@@ -3751,7 +3527,7 @@
     },
     "channel-gateway": {
       "x": 1298,
-      "y": 436
+      "y": 435
     },
     "ci-pipeline": {
       "x": 2064,
@@ -3763,7 +3539,7 @@
     },
     "computer-runtime": {
       "x": 723,
-      "y": 545
+      "y": 544
     },
     "connected-apps": {
       "x": 56,
@@ -3774,7 +3550,7 @@
       "y": 329
     },
     "egress-proxy": {
-      "x": 383,
+      "x": 382,
       "y": 285
     },
     "evals-analytics": {
@@ -3785,29 +3561,17 @@
       "x": 1673,
       "y": 647
     },
-    "event-log": {
-      "x": 970,
-      "y": 880
-    },
     "identity-provider": {
       "x": 1211,
       "y": 112
-    },
-    "interaction-history": {
-      "x": 542,
-      "y": 1233
     },
     "llm-providers": {
       "x": 140,
       "y": 777
     },
     "memory-engine": {
-      "x": 823,
+      "x": 822,
       "y": 1246
-    },
-    "memory-store": {
-      "x": 677,
-      "y": 1399
     },
     "mobile-apps": {
       "x": 1383,
@@ -3822,28 +3586,20 @@
       "y": 416
     },
     "operational-store": {
-      "x": 1209,
-      "y": 618
+      "x": 1204.326903280144,
+      "y": 570.3344134574695
     },
     "platform-api": {
-      "x": 955,
-      "y": 624
+      "x": 744.7106476064835,
+      "y": 956.7244864537415
     },
     "policy-engine": {
-      "x": 1157,
-      "y": 240
-    },
-    "search-providers": {
-      "x": 72,
-      "y": 241
+      "x": 1651.3830413318763,
+      "y": 980.7415393200386
     },
     "secrets-vault": {
       "x": 288,
       "y": 509
-    },
-    "semantic-index": {
-      "x": 284,
-      "y": 1250
     },
     "task-scheduler": {
       "x": 1209,

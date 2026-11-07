@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-orchestrator→operational-store -->
-# Interaction: Agent Runtime → Operational State
+# Interaction: Agent Runtime → Postgres
 
 - **Participants:** `agent-orchestrator` → `operational-store`
-- **Transport:** `SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules)`
+- **Transport:** `SQL (tasks, checkpoints, leases, insert-only agent_message; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events; untrusted agent.message events, RLS-restricted)`
 <!-- generated:end edge:agent-orchestrator→operational-store -->
 
 ## Contract

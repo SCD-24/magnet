@@ -1,5 +1,5 @@
 <!-- generated:start edge:oauth-broker→connected-apps -->
-# Interaction: OAuth Broker → Connected Applications
+# Interaction: OAuth Broker → External APIs
 
 - **Participants:** `oauth-broker` → `connected-apps`
 - **Transport:** `HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)`

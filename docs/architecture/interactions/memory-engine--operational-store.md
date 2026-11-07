@@ -1,8 +1,8 @@
 <!-- generated:start edge:memory-engine→operational-store -->
-# Interaction: Memory & Context Engine → Operational State
+# Interaction: Memory & Context Engine → Postgres
 
 - **Participants:** `memory-engine` → `operational-store`
-- **Transport:** `SQL (brain schema; shadow job)`
+- **Transport:** `SQL (brain schema; shadow job) · event_log: SQL (read) · Interaction History: SQL (read) · Identity & Memory: SQL`
 <!-- generated:end edge:memory-engine→operational-store -->
 
 ## Contract

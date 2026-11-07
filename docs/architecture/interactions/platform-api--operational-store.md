@@ -1,8 +1,8 @@
 <!-- generated:start edge:platform-api→operational-store -->
-# Interaction: Platform API → Operational State
+# Interaction: Platform API → Postgres
 
 - **Participants:** `platform-api` → `operational-store`
-- **Transport:** `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id)`
+- **Transport:** `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id) · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events and room.pause_resumed only; role-restricted)`
 <!-- generated:end edge:platform-api→operational-store -->
 
 ## Contract

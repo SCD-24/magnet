@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-registry→operational-store -->
-# Interaction: Agent Registry → Operational State
+# Interaction: Agent Registry → Postgres
 
 - **Participants:** `agent-registry` → `operational-store`
 - **Transport:** `SQL (registry schema; policy grants and registry-default per-action tool rules; read tools.tool / tool_version risk classes)`

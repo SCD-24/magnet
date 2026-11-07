@@ -1,7 +1,7 @@
 <!-- generated:start cap:overview-intro -->
 # Architecture Overview
 
-28 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
+23 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
 <!-- generated:end cap:overview-intro -->
 
 <!-- generated:start comp:agent-orchestrator -->
@@ -47,9 +47,9 @@ One VM per user by default, shared by that user's agents: each agent runs as its
 Full design: [Agent computer](agent-computer.md).
 
 <!-- generated:start comp:connected-apps -->
-## Connected Applications (`connected-apps`, CUSTOM)
+## External APIs (`connected-apps`, CUSTOM)
 
-Third-party apps (email, calendar, docs, etc.) the agent acts on and receives webhooks from.
+Third-party APIs reached only through the Egress Proxy: connected applications (email, calendar, docs, etc.) the agent acts on and receives webhooks from, and web search APIs used for research tasks.
 <!-- generated:end comp:connected-apps -->
 
 <!-- generated:start comp:event-ingestion -->
@@ -60,21 +60,7 @@ Write-only entry point (deployment unit: own TypeScript service) that turns inbo
 **Tech:** Node.js, TypeScript, jose, Connect (gRPC)
 <!-- generated:end comp:event-ingestion -->
 
-<!-- generated:start comp:event-log -->
-## Event Log (`event-log`, QUEUE)
 
-The single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls, policy decisions, approvals, and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Interaction History holds conversation transcripts for recall, Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. It is Postgres append-only in v1.
-
-**Tech:** PostgreSQL (outbox table + LISTEN/NOTIFY)
-<!-- generated:end comp:event-log -->
-
-<!-- generated:start comp:interaction-history -->
-## Interaction History (`interaction-history`, DATABASE)
-
-Conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Every row carries user_id and is isolated by row-level security. It runs on Postgres in v1, with large transcripts offloaded to Files & Artifacts.
-
-**Tech:** PostgreSQL
-<!-- generated:end comp:interaction-history -->
 
 <!-- generated:start comp:llm-providers -->
 ## Hosted LLM Providers (`llm-providers`, CUSTOM)
@@ -90,13 +76,6 @@ A trusted TypeScript service (its own deployment unit, reached over gRPC). It bu
 **Tech:** Node.js, Embeddings, TypeScript, gRPC, pgvector
 <!-- generated:end comp:memory-engine -->
 
-<!-- generated:start comp:memory-store -->
-## Identity & Memory Store (`memory-store`, DATABASE)
-
-Canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences.
-
-**Tech:** PostgreSQL
-<!-- generated:end comp:memory-store -->
 
 <!-- generated:start comp:model-gateway -->
 ## Model Gateway (`model-gateway`, BACKEND)
@@ -107,11 +86,21 @@ A single internal gRPC service (its own TypeScript deployment unit) in front of 
 <!-- generated:end comp:model-gateway -->
 
 <!-- generated:start comp:operational-store -->
-## Operational State (`operational-store`, DATABASE)
+## Postgres (`operational-store`, DATABASE)
 
-The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table.
+The single PostgreSQL instance holding all relational state. It is split into schemas, each owned by one component's role, and other components get read-only roles only where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security.
 
-**Tech:** PostgreSQL, Plain SQL migrations
+Operational State: the system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It is split into schemas: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). task.id is a ULID, and there is exactly one task table.
+
+Event Log (event_log schema): the single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls, policy decisions, approvals, and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. Delivered via an outbox table plus LISTEN/NOTIFY.
+
+Interaction History: conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Large transcripts are offloaded to Files & Artifacts.
+
+Identity & Memory: canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences. Only the Memory & Context Engine writes memory.
+
+Semantic Index: a derived pgvector index over canonical memory records and history for retrieval; rebuildable from the canonical stores.
+
+**Tech:** PostgreSQL, Plain SQL migrations, pgvector, LISTEN/NOTIFY (outbox table)
 <!-- generated:end comp:operational-store -->
 
 <!-- generated:start comp:policy-engine -->
@@ -122,11 +111,6 @@ A separate Rust service (its own deployment unit) that no agent can modify, sitt
 **Tech:** Rust, Cedar, gRPC / protobuf (tonic), OpenTelemetry
 <!-- generated:end comp:policy-engine -->
 
-<!-- generated:start comp:search-providers -->
-## Search Providers (`search-providers`, CUSTOM)
-
-Web search APIs used for research tasks.
-<!-- generated:end comp:search-providers -->
 
 <!-- generated:start comp:secrets-vault -->
 ## Secrets Vault (`secrets-vault`, STORAGE)
@@ -136,13 +120,6 @@ Holds all credentials (model provider keys, OAuth refresh tokens, API keys for u
 **Tech:** HashiCorp Vault, Cloud KMS (per-user keys), HashiCorp Vault (self-hostable)
 <!-- generated:end comp:secrets-vault -->
 
-<!-- generated:start comp:semantic-index -->
-## Semantic Index (`semantic-index`, DATABASE)
-
-Derived vector index over canonical memory records and history for retrieval; rebuildable from the canonical stores.
-
-**Tech:** pgvector
-<!-- generated:end comp:semantic-index -->
 
 <!-- generated:start comp:task-scheduler -->
 ## Task Scheduler (`task-scheduler`, BACKEND)

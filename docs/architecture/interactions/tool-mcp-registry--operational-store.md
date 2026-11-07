@@ -1,5 +1,5 @@
 <!-- generated:start edge:tool-mcp-registry→operational-store -->
-# Interaction: Tool & MCP Registry → Operational State
+# Interaction: Tool & MCP Registry → Postgres
 
 - **Participants:** `tool-mcp-registry` → `operational-store`
 - **Transport:** `SQL`

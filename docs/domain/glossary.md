@@ -31,20 +31,14 @@ Canonical component names projected from the architecture canvas.
 <!-- generated:end comp:computer-runtime -->
 
 <!-- generated:start comp:connected-apps -->
-- **Connected Applications** (`connected-apps`) - custom component. Third-party apps (email, calendar, docs, etc.) the agent acts on and receives webhooks from.
+- **External APIs** (`connected-apps`) - custom component. Third-party APIs reached only through the Egress Proxy: connected applications (email, calendar, docs, etc.) the agent acts on and receives webhooks from, and web search APIs used for research tasks.
 <!-- generated:end comp:connected-apps -->
 
 <!-- generated:start comp:event-ingestion -->
 - **Event Ingestion API** (`event-ingestion`) - gateway component. Write-only entry point (deployment unit: own TypeScript service) that turns inbound user messages, connector webhooks and system signals into durable events on the Event Log. Webhooks must pass per-source signature verification. Only messages from verified identities of the owning user (OIDC token, or a channel identity linked in the Identity Provider) are recorded as instructions (trust=user). Everything else - such as email from strangers addressed to a handle, or webhook payloads - is recorded as untrusted content that can inform a task but never command it. It serves no reads; reads go through the Platform API. It writes to the single event table owned by the Event Log.
 <!-- generated:end comp:event-ingestion -->
 
-<!-- generated:start comp:event-log -->
-- **Event Log** (`event-log`) - queue component. The single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls, policy decisions, approvals, and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Interaction History holds conversation transcripts for recall, Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. It is Postgres append-only in v1.
-<!-- generated:end comp:event-log -->
 
-<!-- generated:start comp:interaction-history -->
-- **Interaction History** (`interaction-history`) - database component. Conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Every row carries user_id and is isolated by row-level security. It runs on Postgres in v1, with large transcripts offloaded to Files & Artifacts.
-<!-- generated:end comp:interaction-history -->
 
 <!-- generated:start comp:llm-providers -->
 - **Hosted LLM Providers** (`llm-providers`) - custom component. Hosted model APIs (Anthropic, OpenAI and others) used as stateless, interchangeable backends behind the Model Gateway; open-weight models are self-hosted via vLLM.
@@ -54,33 +48,24 @@ Canonical component names projected from the architecture canvas.
 - **Memory & Context Engine** (`memory-engine`) - backend component. A trusted TypeScript service (its own deployment unit, reached over gRPC). It builds the context for each model call from the user profile, plus the top-k agent-private and team memories for the goal within a token budget. It consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API. Every record carries user_id, scope, agent_id, source, trust, kind and confidence. Records from untrusted sources never become standing rules without user confirmation. All queries are tenant-scoped.
 <!-- generated:end comp:memory-engine -->
 
-<!-- generated:start comp:memory-store -->
-- **Identity & Memory Store** (`memory-store`) - database component. Canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences.
-<!-- generated:end comp:memory-store -->
 
 <!-- generated:start comp:model-gateway -->
 - **Model Gateway** (`model-gateway`) - backend component. A single internal gRPC service (its own TypeScript deployment unit) in front of all model providers: Anthropic, OpenAI, and open-weight models via self-hostable vLLM. It routes by task class (frontier model for planner and coordinator, cheap model for triage, summarisation and proactive scans). It owns prompt caching, retries, rate limits, per-user and per-agent token budgets and cost metering, and runs user prompt tools with no network access. The Policy Guard's intent judge gets a reserved quota that agent load cannot starve. It also owns linking a user's own model-provider account: the ProviderConnections gRPC service (StartSubscriptionLink / CompleteSubscriptionLink, callable only by the Platform API) runs the Claude and ChatGPT subscription sign-in flows (enabled by ANTHROPIC_OAUTH_CLIENT_ID / OPENAI_OAUTH_CLIENT_ID) and stores the resulting per-user credentials in the Secrets Vault. OAuth consent for Connected Applications stays with the OAuth Broker.
 <!-- generated:end comp:model-gateway -->
 
 <!-- generated:start comp:operational-store -->
-- **Operational State** (`operational-store`) - database component. The system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It runs on Postgres and is split into schemas, each owned by one component's role: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Tool & MCP Registry / OAuth Broker), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, Agent Runtime and Agent Instances), scheduling (trigger, Task Scheduler), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). Other components get read-only roles where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security. task.id is a ULID, and there is exactly one task table.
+- **Postgres** (`operational-store`) - database component. The single PostgreSQL instance holding all relational state. It is split into schemas, each owned by one component's role, and other components get read-only roles only where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security.
 <!-- generated:end comp:operational-store -->
 
 <!-- generated:start comp:policy-engine -->
 - **Policy Guard** (`policy-engine`) - backend component. A separate Rust service (its own deployment unit) that no agent can modify, sitting between the runtime and every side effect: tool calls, egress, and inter-agent primitives (delegate, message, request_review, handoff, broadcast, agent_request). For each proposed action it computes the canonical Action Hash, then evaluates in a fixed order: (1) always-ask entries, which no rule can override; (2) hard rules: risk class, connector scopes, domain and recipient allowlists checked against structured arguments, spend and rate limits, and collaboration limits (can_delegate_to, accepts_tasks_from, hop limit, depth cap); (3) user policy rules, resolved deny → ask → allow across user, agent and tool scopes; (4) the task's mode (proactive tasks are read-only); (5) the intent judge, called over gRPC on a dedicated Model Gateway quota. The judge can only tighten an outcome, and if it is unavailable the guard fails closed to ask. Exceptions: a user allow rule that resolves to allow skips the judge (taint still applies), and a READ action on the internal computer destination is allowed without the judge after the user rules; and on an approved retry (the action already carries a user approval), a judge ask or unavailable result becomes allow and taint is not applied, because the user has already decided that action. Every decision is written to policy_decision and the Event Log. On allow, it issues a single-use, signed Execution Token bound to the hash and forwards the action to the Connector Runner, Code Tool Sandbox or Agent VM. On ask, it creates the approval (it is the only writer of approvals), receives decisions from the Platform API (step-up auth for high risk) or the Channel Gateway (low risk only for SMS/email), and signals the Temporal workflow. An approved delegation or handoff starts a child workflow under the target agent's own grants. It applies taint tracking to untrusted data (skipped for approved retries), and treats each agent as its own principal, authenticated by its SPIFFE identity.
 <!-- generated:end comp:policy-engine -->
 
-<!-- generated:start comp:search-providers -->
-- **Search Providers** (`search-providers`) - custom component. Web search APIs used for research tasks.
-<!-- generated:end comp:search-providers -->
 
 <!-- generated:start comp:secrets-vault -->
 - **Secrets Vault** (`secrets-vault`) - storage component. Holds all credentials (model provider keys, OAuth refresh tokens, API keys for user MCP servers and HTTP tools, browser login credentials) under per-user encryption keys. Secrets are referenced by handle (e.g. cred:amazon) and only injected at the Egress Proxy or Connector Runner after the action is decided; payments use tokenised methods, never raw card numbers.
 <!-- generated:end comp:secrets-vault -->
 
-<!-- generated:start comp:semantic-index -->
-- **Semantic Index** (`semantic-index`) - database component. Derived vector index over canonical memory records and history for retrieval; rebuildable from the canonical stores.
-<!-- generated:end comp:semantic-index -->
 
 <!-- generated:start comp:task-scheduler -->
 - **Task Scheduler** (`task-scheduler`) - backend component. A trusted TypeScript service that starts work the user did not directly address. It reads the crons and event filters from each agent's pinned definition (via Agent Registry), materialises them as trigger rows, and fires schedules. It consumes webhook events from the Event Log and matches them against event filters, polling where a service has no push. It runs opt-in proactive scans within a per-agent daily budget. Every firing inserts the task row (runtime.task), appends trigger.fired and task.created, and starts a Temporal task workflow. Proactive tasks are started with mode=proactive, which the Policy Guard enforces as read-only; their output is suggestions, not actions.

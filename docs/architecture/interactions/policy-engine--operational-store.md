@@ -1,5 +1,5 @@
 <!-- generated:start edge:policy-engine→operational-store -->
-# Interaction: Policy Guard → Operational State
+# Interaction: Policy Guard → Postgres
 
 - **Participants:** `policy-engine` → `operational-store`
 - **Transport:** `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry)`

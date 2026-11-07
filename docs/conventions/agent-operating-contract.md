@@ -85,24 +85,19 @@ Use these exact names and ids when discussing the architecture.
 | Files & Artifacts | `artifact-store` | storage |
 | Channel Gateway | `channel-gateway` | gateway |
 | Agent VMs | `computer-runtime` | custom |
-| Connected Applications | `connected-apps` | custom |
+| External APIs | `connected-apps` | custom |
 | Connector Runner | `connector-runner` | backend |
 | Egress Proxy | `egress-proxy` | gateway |
 | Event Ingestion API | `event-ingestion` | gateway |
-| Event Log | `event-log` | queue |
 | Identity Provider | `identity-provider` | gateway |
-| Interaction History | `interaction-history` | database |
 | Hosted LLM Providers | `llm-providers` | custom |
 | Memory & Context Engine | `memory-engine` | backend |
-| Identity & Memory Store | `memory-store` | database |
 | Model Gateway | `model-gateway` | backend |
 | OAuth Broker | `oauth-broker` | backend |
-| Operational State | `operational-store` | database |
+| Postgres | `operational-store` | database |
 | Platform API | `platform-api` | backend |
 | Policy Guard | `policy-engine` | backend |
-| Search Providers | `search-providers` | custom |
 | Secrets Vault | `secrets-vault` | storage |
-| Semantic Index | `semantic-index` | database |
 | Task Scheduler | `task-scheduler` | backend |
 | Temporal | `temporal` | queue |
 | Tool & MCP Registry | `tool-mcp-registry` | backend |
@@ -112,5 +107,5 @@ Use these exact names and ids when discussing the architecture.
 <!-- generated:start cap:system-boundary -->
 ## System Boundary
 
-The declared system consists of 28 component(s) and 74 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
+The declared system consists of 23 component(s) and 60 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
 <!-- generated:end cap:system-boundary -->

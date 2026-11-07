@@ -5,28 +5,9 @@ Projected from `schema` widgets on the architecture canvas.
 <!-- generated:end cap:data-model-intro -->
 
 
-<!-- generated:start comp:memory-store -->
-## Identity & Memory Store (`memory-store`)
-
-### memory_item
-
-| Field | Type | Flags | Notes |
-|---|---|---|---|
-| `id` | ULID | Primary Key | - |
-| `scope` | ENUM(private, team, profile) | NOT NULL | - |
-| `agent_id` | ULID | - | Writing agent |
-| `source` | TEXT | - | Origin of the content |
-| `trust` | ENUM(trusted, untrusted) | NOT NULL | Untrusted items never become standing rules without user confirmation |
-| `embedding` | VECTOR | - | - |
-| `content` | TEXT | - | - |
-| `user_id` | ULID | NOT NULL | Tenant; RLS |
-| `kind` | ENUM(profile, preference, fact, goal, experience, project) | NOT NULL | - |
-| `confidence` | REAL | NOT NULL | - |
-| `updated_at` | TIMESTAMPTZ | NOT NULL | - |
-<!-- generated:end comp:memory-store -->
 
 <!-- generated:start comp:operational-store -->
-## Operational State (`operational-store`)
+## Postgres (`operational-store`)
 
 ### tool_version
 
@@ -89,6 +70,20 @@ Projected from `schema` widgets on the architecture canvas.
 | `reason` | TEXT | NOT NULL | - |
 | `decided_at` | TIMESTAMPTZ | NOT NULL | - |
 
+### event
+
+| Field | Type | Flags | Notes |
+|---|---|---|---|
+| `id` | ULID | Primary Key | - |
+| `agent_id` | ULID | - | Per-agent audit stream |
+| `task_id` | ULID | - | - |
+| `type` | TEXT | NOT NULL | plan, model I/O, tool call, policy decision, approval, inter-agent message |
+| `payload` | JSONB | - | - |
+| `occurred_at` | TIMESTAMPTZ | NOT NULL | Append-only; no updates or deletes |
+| `user_id` | ULID | NOT NULL | Tenant; RLS |
+| `source` | TEXT | NOT NULL | channel, webhook source, scheduler, agent, guard |
+| `trust` | ENUM(user, system, untrusted) | NOT NULL | Only trust=user events may instruct an agent |
+
 ### task
 
 | Field | Type | Flags | Notes |
@@ -116,6 +111,22 @@ Projected from `schema` widgets on the architecture canvas.
 | `credential_handle` | TEXT | - | e.g. cred:amazon; resolved only by Egress Proxy |
 | `expires_at` | TIMESTAMPTZ | NOT NULL | - |
 | `used_at` | TIMESTAMPTZ | - | - |
+
+### memory_item
+
+| Field | Type | Flags | Notes |
+|---|---|---|---|
+| `id` | ULID | Primary Key | - |
+| `scope` | ENUM(private, team, profile) | NOT NULL | - |
+| `agent_id` | ULID | - | Writing agent |
+| `source` | TEXT | - | Origin of the content |
+| `trust` | ENUM(trusted, untrusted) | NOT NULL | Untrusted items never become standing rules without user confirmation |
+| `embedding` | VECTOR | - | - |
+| `content` | TEXT | - | - |
+| `user_id` | ULID | NOT NULL | Tenant; RLS |
+| `kind` | ENUM(profile, preference, fact, goal, experience, project) | NOT NULL | - |
+| `confidence` | REAL | NOT NULL | - |
+| `updated_at` | TIMESTAMPTZ | NOT NULL | - |
 
 ### message
 
@@ -243,20 +254,3 @@ Projected from `schema` widgets on the architecture canvas.
 | `created_at` | TIMESTAMPTZ | NOT NULL | - |
 <!-- generated:end comp:operational-store -->
 
-<!-- generated:start comp:event-log -->
-## Event Log (`event-log`)
-
-### event
-
-| Field | Type | Flags | Notes |
-|---|---|---|---|
-| `id` | ULID | Primary Key | - |
-| `agent_id` | ULID | - | Per-agent audit stream |
-| `task_id` | ULID | - | - |
-| `type` | TEXT | NOT NULL | plan, model I/O, tool call, policy decision, approval, inter-agent message |
-| `payload` | JSONB | - | - |
-| `occurred_at` | TIMESTAMPTZ | NOT NULL | Append-only; no updates or deletes |
-| `user_id` | ULID | NOT NULL | Tenant; RLS |
-| `source` | TEXT | NOT NULL | channel, webhook source, scheduler, agent, guard |
-| `trust` | ENUM(user, system, untrusted) | NOT NULL | Only trust=user events may instruct an agent |
-<!-- generated:end comp:event-log -->

@@ -1,8 +1,8 @@
 <!-- generated:start edge:task-scheduler→operational-store -->
-# Interaction: Task Scheduler → Operational State
+# Interaction: Task Scheduler → Postgres
 
 - **Participants:** `task-scheduler` → `operational-store`
-- **Transport:** `SQL (triggers; INSERT runtime.task on fire)`
+- **Transport:** `SQL (triggers; INSERT runtime.task on fire) · event_log: SQL subscribe (webhook events) / append (trigger.fired, task.created)`
 <!-- generated:end edge:task-scheduler→operational-store -->
 
 ## Contract
