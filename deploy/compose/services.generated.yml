@@ -373,12 +373,12 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
-      CONNECTOR_RUNNER_GRPC_URL: 'http://connector-runner:4121'
       DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}@postgres:5432/magnet'
       GRPC_PORT: '4111'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       PORT: '4070'
     ports:

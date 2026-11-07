@@ -67,4 +67,10 @@ message ToolRiskInfo {
   string destination_arg = 6;
   // Maximum redirects the executor may follow.
   uint32 max_redirects = 7;
+  // Name of the tool on the remote MCP server; empty for a non-MCP tool.
+  string mcp_tool = 8;
+  // Fixed destination URL of the tool; empty when the destination comes from an argument.
+  string fixed_destination = 9;
+  // Opaque credential handle, never a secret.
+  string credential_handle = 10;
 }

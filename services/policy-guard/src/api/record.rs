@@ -14,6 +14,7 @@ use super::convert::{
 use super::decide::Evaluated;
 use super::propose::Call;
 use crate::clients::ClientError;
+use crate::eval::mcp::mcp_envelope;
 use crate::eval::{
     is_runtime_executed, is_worker_executed, labels_to_write, parse_destination, Decision,
     RiskClass,
@@ -33,6 +34,9 @@ const EVENT_TOOL_OUTCOME: &str = "tool.outcome";
 const MAX_RESULT_PARSE_BYTES: usize = 65_536;
 /// Longest accepted `error` token of a dispatch result.
 const MAX_ERROR_TOKEN_LEN: usize = 32;
+
+/// HTTP method of a dispatch and the guard-built body it sends, if any.
+type Wire<'a> = (&'a str, Option<&'a [u8]>);
 
 /// Consumes `approval_id` (when set) in `tx`; false when another call already did. A consumed
 /// agent-message approval of a room chain also records its room-chain scope in the same `tx`,
@@ -117,8 +121,20 @@ impl Call<'_> {
         Ok(out)
     }
 
-    fn claims(&self, jti: &str, now: u64, method: &str, rd: Option<u8>) -> Result<Claims, Status> {
-        let read = method == "GET";
+    /// Claims of the token for a dispatch of `body` (the guard-built body; the arguments when
+    /// `None`) with `method`: `bh` covers `body` whenever there is one, else a non-GET's arguments.
+    fn claims(
+        &self,
+        jti: &str,
+        now: u64,
+        wire: Wire<'_>,
+        rd: Option<u8>,
+    ) -> Result<Claims, Status> {
+        let (method, body) = wire;
+        let bh = match body {
+            Some(body) => Some(body_hash(body)),
+            None => (method != "GET").then(|| body_hash(&self.req.arguments)),
+        };
         let dst = parse_destination(&self.req.destination, method)
             .ok_or_else(|| Status::internal("destination_invalid"))?;
         Ok(Claims {
@@ -129,7 +145,7 @@ impl Call<'_> {
             uid: self.tp.user_id.clone(),
             tid: self.req.task_id.clone(),
             ah: hex::encode(self.hash),
-            bh: (!read).then(|| body_hash(&self.req.arguments)),
+            bh,
             dst,
             cred: self.req.credential_handle.clone(),
             iat: now,
@@ -139,8 +155,8 @@ impl Call<'_> {
         })
     }
 
-    fn mint(&self, jti: &str, now: u64, method: &str, rd: Option<u8>) -> Result<Minted, Status> {
-        let claims = self.claims(jti, now, method, rd)?;
+    fn mint(&self, jti: &str, now: u64, wire: Wire<'_>, rd: Option<u8>) -> Result<Minted, Status> {
+        let claims = self.claims(jti, now, wire, rd)?;
         token::mint(&self.d.keyring.current(), &claims, now).map_err(|e| {
             tracing::error!(error = ?e, "token mint failed");
             Status::unavailable("signing_unavailable")
@@ -160,12 +176,9 @@ impl Call<'_> {
             return self.commit_allow_runtime(ev, approval_id).await;
         }
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
-        let method = if ev.risk == Some(RiskClass::Read) {
-            "GET"
-        } else {
-            "POST"
-        };
-        let minted = self.mint(&jti, now, method, ev.redirects)?;
+        let (method, body) = self.wire(&did, ev);
+        let wire = (method, body.as_deref());
+        let minted = self.mint(&jti, now, wire, ev.redirects)?;
         let mut tx = self
             .d
             .store
@@ -189,7 +202,21 @@ impl Call<'_> {
             }
             Err(e) => return Err(store_err(&e)),
         }
-        self.dispatch(&did, (&minted, method), &ev.decision).await
+        self.dispatch(&did, (&minted, wire), &ev.decision).await
+    }
+
+    /// Method and guard-built body of decision `did`'s dispatch: an MCP tool always POSTs its
+    /// JSON-RPC envelope; any other tool GETs for a read and POSTs its arguments otherwise.
+    fn wire(&self, did: &str, ev: &Evaluated) -> (&'static str, Option<Vec<u8>>) {
+        if let Some(tool) = ev.mcp_tool.as_deref() {
+            return ("POST", Some(mcp_envelope(did, tool, &self.args)));
+        }
+        let method = if ev.risk == Some(RiskClass::Read) {
+            "GET"
+        } else {
+            "POST"
+        };
+        (method, None)
     }
 
     /// ALLOW for an action that is not dispatched by the guard (a message, or a computer or
@@ -238,8 +265,9 @@ impl Call<'_> {
     }
 
     /// Raises the task's taint floor by this ALLOW's labels in `tx`, so it commits (or rolls back)
-    /// with the decision. No call when there are none (always outside Enforce). Idempotent, so an
-    /// approved retry, a supersede or a resume that records the ALLOW again is a no-op.
+    /// with the decision. No call when there are none (outside Enforce, only an MCP tool has any).
+    /// Idempotent, so an approved retry, a supersede or a resume that records the ALLOW again is a
+    /// no-op.
     async fn write_taint(&self, tx: &mut Tx, ev: &Evaluated) -> Result<(), sqlx::Error> {
         let labels = self.taint_labels(ev);
         if labels.is_empty() {
@@ -389,7 +417,7 @@ impl Call<'_> {
     async fn dispatch(
         &self,
         did: &str,
-        (minted, method): (&Minted, &str),
+        (minted, (method, body)): (&Minted, Wire<'_>),
         d: &Decision,
     ) -> Result<ActionOutcome, Status> {
         let exec = ExecuteRequest {
@@ -404,6 +432,7 @@ impl Call<'_> {
             credential_handle: self.req.credential_handle.clone(),
             execution_token: minted.token.clone(),
             method: method.to_string(),
+            request_body: body.map(<[u8]>::to_vec).unwrap_or_default(),
         };
         let started = Instant::now();
         let executed = self.d.executor.execute(exec).await;

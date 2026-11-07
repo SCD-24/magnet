@@ -18,6 +18,7 @@ function inputFor(response: EgressResponse, url: string, calls: string[] = []): 
     action: 'fetch',
     arguments: { url },
     rawArguments: new Uint8Array(),
+    requestBody: new Uint8Array(),
     method: 'GET',
     destination: url,
     credentialHandle: '',

@@ -6,6 +6,7 @@
 use service_kit::host::normalize_host;
 
 use super::gate::DestinationFacts;
+use super::mcp::is_mcp_tool;
 use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
 use super::switches::GateSwitches;
 use super::{
@@ -30,6 +31,9 @@ pub const REASON_HANDOFF_LIFTED: &str = "handoff_taint_lifted";
 pub const REASON_TAINT_LIFTED_APPROVED_HOST: &str = "taint_lifted_approved_host";
 /// Reason of a tainted tool call allowed because the user turned on its agent's skip-all.
 pub const REASON_AGENT_SKIP_ALL_TAINT_LIFTED: &str = "agent_skip_all_taint_lifted";
+/// Reason code of the taint ASK on an MCP tool call; no lift applies to it.
+pub const REASON_TAINTED_CONNECTOR: &str = "tainted_connector_input";
+const REASON_TAINTED_INPUT: &str = "tainted_input";
 
 /// Whether the action is a `WriteReversible` exempt from the taint ASK: `internal:files` or
 /// `internal:secrets` (a request only creates a pending row the user fills), or `internal:computer`
@@ -72,7 +76,19 @@ pub(super) fn apply_taint_in(
     if !tighten || is_taint_exempt(gate_mode, vm_gate, ctx) {
         return d;
     }
-    Decision::ask(STAGE_TAINT, "tainted_input")
+    Decision::ask(STAGE_TAINT, taint_ask_reason(ctx.tool_ref))
+}
+
+fn taint_ask_reason(tool_ref: &str) -> &'static str {
+    if is_mcp_tool(tool_ref) {
+        return REASON_TAINTED_CONNECTOR;
+    }
+    REASON_TAINTED_INPUT
+}
+
+/// Whether `d` is a taint ASK that a lift may turn into an ALLOW: an MCP tool call's never is.
+fn is_liftable_taint_ask(d: &Decision) -> bool {
+    d.outcome == Outcome::Ask && d.stage == STAGE_TAINT && d.reason != REASON_TAINTED_CONNECTOR
 }
 
 /// Lifts a hand-off's taint ASK to ALLOW when the gate enforces; every other decision (a block, a
@@ -102,9 +118,10 @@ pub fn lift_room_post(gate_mode: GateMode, ctx: &EvalCtx<'_>, d: Decision) -> De
 /// it: another mode, another stage, a risk above a reversible write, or no real host.
 #[must_use]
 pub fn taint_lift_host(gate_mode: GateMode, ctx: &EvalCtx<'_>, d: &Decision) -> Option<String> {
-    let taint_ask = d.outcome == Outcome::Ask && d.stage == STAGE_TAINT;
-    let liftable =
-        gate_mode == GateMode::Enforce && taint_ask && ctx.risk == RiskClass::WriteReversible;
+    let liftable = gate_mode == GateMode::Enforce
+        && is_liftable_taint_ask(d)
+        && !is_mcp_tool(ctx.tool_ref)
+        && ctx.risk == RiskClass::WriteReversible;
     ctx.host.filter(|_| liftable).map(normalize_host)
 }
 
@@ -125,14 +142,13 @@ pub fn lift_approved_host(
     d
 }
 
-/// Lifts a tool call's taint ASK to ALLOW when its agent's skip-all is on and the gate enforces.
-/// Taint only ever turns an ALLOW into this ASK, so every other decision (a hard rule, a deny or
+/// Lifts a tool call's taint ASK to ALLOW when its agent's skip-all is on and the gate enforces;
+/// an MCP tool call's taint ASK is never lifted. Taint only ever turns an ALLOW into this ASK, so every other decision (a hard rule, a deny or
 /// always-ask rule, the mode, the judge) is returned unchanged; so is the ASK under the user's
 /// skip-all or the override alone.
 #[must_use]
 pub fn lift_agent_skip_all(gate_mode: GateMode, switches: GateSwitches, d: Decision) -> Decision {
-    let taint_ask = d.outcome == Outcome::Ask && d.stage == STAGE_TAINT;
-    if gate_mode == GateMode::Enforce && switches.agent_skip_all && taint_ask {
+    if gate_mode == GateMode::Enforce && switches.agent_skip_all && is_liftable_taint_ask(&d) {
         return Decision::allow(STAGE_TAINT, REASON_AGENT_SKIP_ALL_TAINT_LIFTED);
     }
     d
@@ -154,6 +170,9 @@ fn reads_shared_root(tool_ref: &str, arguments: &Value) -> bool {
 
 /// Whether a successful result of this call carries outside content, as the agent worker taints it.
 fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) -> bool {
+    if is_mcp_tool(tool_ref) {
+        return true;
+    }
     if tool_ref.starts_with(WEB_FETCH_PREFIX) || tool_ref.starts_with(WEB_SEARCH_PREFIX) {
         return true;
     }
@@ -170,9 +189,9 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
 }
 
 /// The labels a call's result adds to its task's taint, which the Guard writes only once the gate
-/// enforces: `["web"]` for a web tool, a dispatched read connector, any computer action,
+/// enforces, except for an MCP tool of any risk class, written in every mode: `["web"]` for a web tool, a dispatched read connector, any computer action,
 /// `files@1:view`, `files@1:read` or `files@1:list` of a '/'-prefixed path or prefix, and
-/// `rooms@1:read`; empty for everything else and in every other mode. `arguments` are the
+/// `rooms@1:read`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
 /// canonical arguments of the action.
 #[must_use]
 pub fn labels_to_write(
@@ -181,7 +200,8 @@ pub fn labels_to_write(
     arguments: &Value,
     gate_mode: GateMode,
 ) -> Vec<String> {
-    if gate_mode == GateMode::Enforce && brings_outside_content(tool_ref, risk, arguments) {
+    let writes = gate_mode == GateMode::Enforce || is_mcp_tool(tool_ref);
+    if writes && brings_outside_content(tool_ref, risk, arguments) {
         return vec![TAINT_LABEL_WEB.to_string()];
     }
     Vec::new()

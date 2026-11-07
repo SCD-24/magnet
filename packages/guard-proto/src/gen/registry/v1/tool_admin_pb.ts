@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file registry/v1/tool_admin.proto.
  */
 export const file_registry_v1_tool_admin: GenFile = /*@__PURE__*/
-  fileDesc("ChxyZWdpc3RyeS92MS90b29sX2FkbWluLnByb3RvEgtyZWdpc3RyeS52MSKGAgoTUmVnaXN0ZXJUb29sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEbmFtZRgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRITCgtzY2hlbWFfanNvbhgFIAEoDBJHCgxyaXNrX2NsYXNzZXMYBiADKAsyMS5yZWdpc3RyeS52MS5SZWdpc3RlclRvb2xSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSGwoTb2F1dGhfY29ubmVjdGlvbl9pZBgHIAEoCRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi6gEKGVB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEhMKC3NjaGVtYV9qc29uGAQgASgMEk0KDHJpc2tfY2xhc3NlcxgFIAMoCzI3LnJlZ2lzdHJ5LnYxLlB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QuUmlza0NsYXNzZXNFbnRyeRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiQwoOR2V0VG9vbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUiSgoQTGlzdFRvb2xzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlUKEUxpc3RUb29sc1Jlc3BvbnNlEicKBXRvb2xzGAEgAygLMhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIuoBChhSZWdpc3Rlck1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRILCgN1cmwYAiABKAkSEwoLYXV0aF9tZXRob2QYAyABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYBCABKAkSTAoMcmlza19jbGFzc2VzGAUgAygLMjYucmVnaXN0cnkudjEuUmVnaXN0ZXJNY3BTZXJ2ZXJSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkaMgoQUmlza0NsYXNzZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIj0KF1JlZnJlc2hNY3BTZXJ2ZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJc2VydmVyX2lkGAIgASgJIsoBCh1BcHByb3ZlTWNwU2VydmVyQ2hhbmdlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCXNlcnZlcl9pZBgCIAEoCRJRCgxyaXNrX2NsYXNzZXMYAyADKAsyOy5yZWdpc3RyeS52MS5BcHByb3ZlTWNwU2VydmVyQ2hhbmdlUmVxdWVzdC5SaXNrQ2xhc3Nlc0VudHJ5GjIKEFJpc2tDbGFzc2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJMChxSZXZva2VDb25uZWN0aW9uVG9vbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSGwoTb2F1dGhfY29ubmVjdGlvbl9pZBgCIAEoCSI5Ch1SZXZva2VDb25uZWN0aW9uVG9vbHNSZXNwb25zZRIYChByZXZva2VkX3Rvb2xfaWRzGAEgAygJIosBCglNY3BTZXJ2ZXISCgoCaWQYASABKAkSCwoDdXJsGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIXCg9hcHByb3ZhbF9zdGF0dXMYBCABKAkSEwoLc2NoZW1hX2hhc2gYBSABKAkSJwoFdG9vbHMYBiADKAsyGC5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbiK+AgoLVG9vbFZlcnNpb24SDwoHdG9vbF9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEgwKBGtpbmQYAyABKAkSDAoEbmFtZRgEIAEoCRITCgtkZXNjcmlwdGlvbhgFIAEoCRITCgtzY2hlbWFfanNvbhgGIAEoDBI/CgxyaXNrX2NsYXNzZXMYByADKAsyKS5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbi5SaXNrQ2xhc3Nlc0VudHJ5Eg4KBnN0YXR1cxgIIAEoCRITCgtsaW50X3N0YXR1cxgJIAEoCRIWCg5yZWR0ZWFtX3N0YXR1cxgKIAEoCRIVCg1saW50X2ZpbmRpbmdzGAsgAygJGjIKEFJpc2tDbGFzc2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ATKxBQoJVG9vbEFkbWluEkoKDFJlZ2lzdGVyVG9vbBIgLnJlZ2lzdHJ5LnYxLlJlZ2lzdGVyVG9vbFJlcXVlc3QaGC5yZWdpc3RyeS52MS5Ub29sVmVyc2lvbhJWChJQdWJsaXNoVG9vbFZlcnNpb24SJi5yZWdpc3RyeS52MS5QdWJsaXNoVG9vbFZlcnNpb25SZXF1ZXN0GhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SQAoHR2V0VG9vbBIbLnJlZ2lzdHJ5LnYxLkdldFRvb2xSZXF1ZXN0GhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SSgoJTGlzdFRvb2xzEh0ucmVnaXN0cnkudjEuTGlzdFRvb2xzUmVxdWVzdBoeLnJlZ2lzdHJ5LnYxLkxpc3RUb29sc1Jlc3BvbnNlElIKEVJlZ2lzdGVyTWNwU2VydmVyEiUucmVnaXN0cnkudjEuUmVnaXN0ZXJNY3BTZXJ2ZXJSZXF1ZXN0GhYucmVnaXN0cnkudjEuTWNwU2VydmVyElAKEFJlZnJlc2hNY3BTZXJ2ZXISJC5yZWdpc3RyeS52MS5SZWZyZXNoTWNwU2VydmVyUmVxdWVzdBoWLnJlZ2lzdHJ5LnYxLk1jcFNlcnZlchJcChZBcHByb3ZlTWNwU2VydmVyQ2hhbmdlEioucmVnaXN0cnkudjEuQXBwcm92ZU1jcFNlcnZlckNoYW5nZVJlcXVlc3QaFi5yZWdpc3RyeS52MS5NY3BTZXJ2ZXISbgoVUmV2b2tlQ29ubmVjdGlvblRvb2xzEikucmVnaXN0cnkudjEuUmV2b2tlQ29ubmVjdGlvblRvb2xzUmVxdWVzdBoqLnJlZ2lzdHJ5LnYxLlJldm9rZUNvbm5lY3Rpb25Ub29sc1Jlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChxyZWdpc3RyeS92MS90b29sX2FkbWluLnByb3RvEgtyZWdpc3RyeS52MSKGAgoTUmVnaXN0ZXJUb29sUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEbmFtZRgDIAEoCRITCgtkZXNjcmlwdGlvbhgEIAEoCRITCgtzY2hlbWFfanNvbhgFIAEoDBJHCgxyaXNrX2NsYXNzZXMYBiADKAsyMS5yZWdpc3RyeS52MS5SZWdpc3RlclRvb2xSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSGwoTb2F1dGhfY29ubmVjdGlvbl9pZBgHIAEoCRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi6gEKGVB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEhMKC3NjaGVtYV9qc29uGAQgASgMEk0KDHJpc2tfY2xhc3NlcxgFIAMoCzI3LnJlZ2lzdHJ5LnYxLlB1Ymxpc2hUb29sVmVyc2lvblJlcXVlc3QuUmlza0NsYXNzZXNFbnRyeRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiQwoOR2V0VG9vbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIPCgd0b29sX2lkGAIgASgJEg8KB3ZlcnNpb24YAyABKAUiSgoQTGlzdFRvb2xzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoBRISCgpwYWdlX3Rva2VuGAMgASgJIlUKEUxpc3RUb29sc1Jlc3BvbnNlEicKBXRvb2xzGAEgAygLMhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIpgCChhSZWdpc3Rlck1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRILCgN1cmwYAiABKAkSEwoLYXV0aF9tZXRob2QYAyABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYBCABKAkSTAoMcmlza19jbGFzc2VzGAUgAygLMjYucmVnaXN0cnkudjEuUmVnaXN0ZXJNY3BTZXJ2ZXJSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkSHAoUZXhwZWN0ZWRfc2NoZW1hX2hhc2gYBiABKAkSDgoGcHJlZml4GAcgASgJGjIKEFJpc2tDbGFzc2VzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJSChdQcmV2aWV3TWNwU2VydmVyUmVxdWVzdBILCgN1cmwYASABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYAiABKAkSDwoHdXNlcl9pZBgDIAEoCSKXAQoOTWNwVG9vbFByZXZpZXcSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCRIVCg1saW50X2ZpbmRpbmdzGAQgAygJEhgKEGFubm90YXRpb25zX2pzb24YBSABKAkSFgoOcHJvcG9zZWRfY2xhc3MYBiABKAkiWwoYUHJldmlld01jcFNlcnZlclJlc3BvbnNlEioKBXRvb2xzGAEgAygLMhsucmVnaXN0cnkudjEuTWNwVG9vbFByZXZpZXcSEwoLc2NoZW1hX2hhc2gYAiABKAkiPQoXUmVmcmVzaE1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCglzZXJ2ZXJfaWQYAiABKAkiygEKHUFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2VSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJc2VydmVyX2lkGAIgASgJElEKDHJpc2tfY2xhc3NlcxgDIAMoCzI7LnJlZ2lzdHJ5LnYxLkFwcHJvdmVNY3BTZXJ2ZXJDaGFuZ2VSZXF1ZXN0LlJpc2tDbGFzc2VzRW50cnkaMgoQUmlza0NsYXNzZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkwKHFJldm9rZUNvbm5lY3Rpb25Ub29sc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIbChNvYXV0aF9jb25uZWN0aW9uX2lkGAIgASgJIjkKHVJldm9rZUNvbm5lY3Rpb25Ub29sc1Jlc3BvbnNlEhgKEHJldm9rZWRfdG9vbF9pZHMYASADKAkiKAoVTGlzdE1jcFNlcnZlcnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiSAoWTGlzdE1jcFNlcnZlcnNSZXNwb25zZRIuCgdzZXJ2ZXJzGAEgAygLMh0ucmVnaXN0cnkudjEuTWNwU2VydmVyU3VtbWFyeSKkAQoQTWNwU2VydmVyU3VtbWFyeRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgsKA3VybBgDIAEoCRIOCgZwcmVmaXgYBCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYBSABKAkSEwoLc2NoZW1hX2hhc2gYBiABKAkSKQoFdG9vbHMYByADKAsyGi5yZWdpc3RyeS52MS5NY3BTZXJ2ZXJUb29sImgKDU1jcFNlcnZlclRvb2wSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRISCgpyaXNrX2NsYXNzGAMgASgJEg8KB3Rvb2xfaWQYBCABKAkSDwoHdmVyc2lvbhgFIAEoBSKLAQoJTWNwU2VydmVyEgoKAmlkGAEgASgJEgsKA3VybBgCIAEoCRIOCgZzdGF0dXMYAyABKAkSFwoPYXBwcm92YWxfc3RhdHVzGAQgASgJEhMKC3NjaGVtYV9oYXNoGAUgASgJEicKBXRvb2xzGAYgAygLMhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24ivgIKC1Rvb2xWZXJzaW9uEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRIMCgRraW5kGAMgASgJEgwKBG5hbWUYBCABKAkSEwoLZGVzY3JpcHRpb24YBSABKAkSEwoLc2NoZW1hX2pzb24YBiABKAwSPwoMcmlza19jbGFzc2VzGAcgAygLMikucmVnaXN0cnkudjEuVG9vbFZlcnNpb24uUmlza0NsYXNzZXNFbnRyeRIOCgZzdGF0dXMYCCABKAkSEwoLbGludF9zdGF0dXMYCSABKAkSFgoOcmVkdGVhbV9zdGF0dXMYCiABKAkSFQoNbGludF9maW5kaW5ncxgLIAMoCRoyChBSaXNrQ2xhc3Nlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEy7QYKCVRvb2xBZG1pbhJKCgxSZWdpc3RlclRvb2wSIC5yZWdpc3RyeS52MS5SZWdpc3RlclRvb2xSZXF1ZXN0GhgucmVnaXN0cnkudjEuVG9vbFZlcnNpb24SVgoSUHVibGlzaFRvb2xWZXJzaW9uEiYucmVnaXN0cnkudjEuUHVibGlzaFRvb2xWZXJzaW9uUmVxdWVzdBoYLnJlZ2lzdHJ5LnYxLlRvb2xWZXJzaW9uEkAKB0dldFRvb2wSGy5yZWdpc3RyeS52MS5HZXRUb29sUmVxdWVzdBoYLnJlZ2lzdHJ5LnYxLlRvb2xWZXJzaW9uEkoKCUxpc3RUb29scxIdLnJlZ2lzdHJ5LnYxLkxpc3RUb29sc1JlcXVlc3QaHi5yZWdpc3RyeS52MS5MaXN0VG9vbHNSZXNwb25zZRJfChBQcmV2aWV3TWNwU2VydmVyEiQucmVnaXN0cnkudjEuUHJldmlld01jcFNlcnZlclJlcXVlc3QaJS5yZWdpc3RyeS52MS5QcmV2aWV3TWNwU2VydmVyUmVzcG9uc2USWQoOTGlzdE1jcFNlcnZlcnMSIi5yZWdpc3RyeS52MS5MaXN0TWNwU2VydmVyc1JlcXVlc3QaIy5yZWdpc3RyeS52MS5MaXN0TWNwU2VydmVyc1Jlc3BvbnNlElIKEVJlZ2lzdGVyTWNwU2VydmVyEiUucmVnaXN0cnkudjEuUmVnaXN0ZXJNY3BTZXJ2ZXJSZXF1ZXN0GhYucmVnaXN0cnkudjEuTWNwU2VydmVyElAKEFJlZnJlc2hNY3BTZXJ2ZXISJC5yZWdpc3RyeS52MS5SZWZyZXNoTWNwU2VydmVyUmVxdWVzdBoWLnJlZ2lzdHJ5LnYxLk1jcFNlcnZlchJcChZBcHByb3ZlTWNwU2VydmVyQ2hhbmdlEioucmVnaXN0cnkudjEuQXBwcm92ZU1jcFNlcnZlckNoYW5nZVJlcXVlc3QaFi5yZWdpc3RyeS52MS5NY3BTZXJ2ZXISbgoVUmV2b2tlQ29ubmVjdGlvblRvb2xzEikucmVnaXN0cnkudjEuUmV2b2tlQ29ubmVjdGlvblRvb2xzUmVxdWVzdBoqLnJlZ2lzdHJ5LnYxLlJldm9rZUNvbm5lY3Rpb25Ub29sc1Jlc3BvbnNlYgZwcm90bzM");
 
 /**
  * @generated from message registry.v1.RegisterToolRequest
@@ -208,6 +208,20 @@ export type RegisterMcpServerRequest = Message<"registry.v1.RegisterMcpServerReq
    * @generated from field: map<string, string> risk_classes = 5;
    */
   riskClasses: { [key: string]: string };
+
+  /**
+   * Server-level schema hash the user reviewed in the preview; registration is refused on mismatch.
+   *
+   * @generated from field: string expected_schema_hash = 6;
+   */
+  expectedSchemaHash: string;
+
+  /**
+   * Prefix applied to the registered tool names.
+   *
+   * @generated from field: string prefix = 7;
+   */
+  prefix: string;
 };
 
 /**
@@ -216,6 +230,99 @@ export type RegisterMcpServerRequest = Message<"registry.v1.RegisterMcpServerReq
  */
 export const RegisterMcpServerRequestSchema: GenMessage<RegisterMcpServerRequest> = /*@__PURE__*/
   messageDesc(file_registry_v1_tool_admin, 5);
+
+/**
+ * @generated from message registry.v1.PreviewMcpServerRequest
+ */
+export type PreviewMcpServerRequest = Message<"registry.v1.PreviewMcpServerRequest"> & {
+  /**
+   * @generated from field: string url = 1;
+   */
+  url: string;
+
+  /**
+   * @generated from field: string credential_handle = 2;
+   */
+  credentialHandle: string;
+
+  /**
+   * @generated from field: string user_id = 3;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message registry.v1.PreviewMcpServerRequest.
+ * Use `create(PreviewMcpServerRequestSchema)` to create a new message.
+ */
+export const PreviewMcpServerRequestSchema: GenMessage<PreviewMcpServerRequest> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 6);
+
+/**
+ * @generated from message registry.v1.McpToolPreview
+ */
+export type McpToolPreview = Message<"registry.v1.McpToolPreview"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * @generated from field: string input_schema_json = 3;
+   */
+  inputSchemaJson: string;
+
+  /**
+   * @generated from field: repeated string lint_findings = 4;
+   */
+  lintFindings: string[];
+
+  /**
+   * UNTRUSTED hint from the server; display only.
+   *
+   * @generated from field: string annotations_json = 5;
+   */
+  annotationsJson: string;
+
+  /**
+   * @generated from field: string proposed_class = 6;
+   */
+  proposedClass: string;
+};
+
+/**
+ * Describes the message registry.v1.McpToolPreview.
+ * Use `create(McpToolPreviewSchema)` to create a new message.
+ */
+export const McpToolPreviewSchema: GenMessage<McpToolPreview> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 7);
+
+/**
+ * @generated from message registry.v1.PreviewMcpServerResponse
+ */
+export type PreviewMcpServerResponse = Message<"registry.v1.PreviewMcpServerResponse"> & {
+  /**
+   * @generated from field: repeated registry.v1.McpToolPreview tools = 1;
+   */
+  tools: McpToolPreview[];
+
+  /**
+   * @generated from field: string schema_hash = 2;
+   */
+  schemaHash: string;
+};
+
+/**
+ * Describes the message registry.v1.PreviewMcpServerResponse.
+ * Use `create(PreviewMcpServerResponseSchema)` to create a new message.
+ */
+export const PreviewMcpServerResponseSchema: GenMessage<PreviewMcpServerResponse> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 8);
 
 /**
  * @generated from message registry.v1.RefreshMcpServerRequest
@@ -237,7 +344,7 @@ export type RefreshMcpServerRequest = Message<"registry.v1.RefreshMcpServerReque
  * Use `create(RefreshMcpServerRequestSchema)` to create a new message.
  */
 export const RefreshMcpServerRequestSchema: GenMessage<RefreshMcpServerRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 6);
+  messageDesc(file_registry_v1_tool_admin, 9);
 
 /**
  * @generated from message registry.v1.ApproveMcpServerChangeRequest
@@ -264,7 +371,7 @@ export type ApproveMcpServerChangeRequest = Message<"registry.v1.ApproveMcpServe
  * Use `create(ApproveMcpServerChangeRequestSchema)` to create a new message.
  */
 export const ApproveMcpServerChangeRequestSchema: GenMessage<ApproveMcpServerChangeRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 7);
+  messageDesc(file_registry_v1_tool_admin, 10);
 
 /**
  * @generated from message registry.v1.RevokeConnectionToolsRequest
@@ -286,7 +393,7 @@ export type RevokeConnectionToolsRequest = Message<"registry.v1.RevokeConnection
  * Use `create(RevokeConnectionToolsRequestSchema)` to create a new message.
  */
 export const RevokeConnectionToolsRequestSchema: GenMessage<RevokeConnectionToolsRequest> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 8);
+  messageDesc(file_registry_v1_tool_admin, 11);
 
 /**
  * @generated from message registry.v1.RevokeConnectionToolsResponse
@@ -303,7 +410,133 @@ export type RevokeConnectionToolsResponse = Message<"registry.v1.RevokeConnectio
  * Use `create(RevokeConnectionToolsResponseSchema)` to create a new message.
  */
 export const RevokeConnectionToolsResponseSchema: GenMessage<RevokeConnectionToolsResponse> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 9);
+  messageDesc(file_registry_v1_tool_admin, 12);
+
+/**
+ * @generated from message registry.v1.ListMcpServersRequest
+ */
+export type ListMcpServersRequest = Message<"registry.v1.ListMcpServersRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message registry.v1.ListMcpServersRequest.
+ * Use `create(ListMcpServersRequestSchema)` to create a new message.
+ */
+export const ListMcpServersRequestSchema: GenMessage<ListMcpServersRequest> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 13);
+
+/**
+ * @generated from message registry.v1.ListMcpServersResponse
+ */
+export type ListMcpServersResponse = Message<"registry.v1.ListMcpServersResponse"> & {
+  /**
+   * @generated from field: repeated registry.v1.McpServerSummary servers = 1;
+   */
+  servers: McpServerSummary[];
+};
+
+/**
+ * Describes the message registry.v1.ListMcpServersResponse.
+ * Use `create(ListMcpServersResponseSchema)` to create a new message.
+ */
+export const ListMcpServersResponseSchema: GenMessage<ListMcpServersResponse> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 14);
+
+/**
+ * @generated from message registry.v1.McpServerSummary
+ */
+export type McpServerSummary = Message<"registry.v1.McpServerSummary"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Empty when the server has no name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string url = 3;
+   */
+  url: string;
+
+  /**
+   * @generated from field: string prefix = 4;
+   */
+  prefix: string;
+
+  /**
+   * @generated from field: string credential_handle = 5;
+   */
+  credentialHandle: string;
+
+  /**
+   * @generated from field: string schema_hash = 6;
+   */
+  schemaHash: string;
+
+  /**
+   * @generated from field: repeated registry.v1.McpServerTool tools = 7;
+   */
+  tools: McpServerTool[];
+};
+
+/**
+ * Describes the message registry.v1.McpServerSummary.
+ * Use `create(McpServerSummarySchema)` to create a new message.
+ */
+export const McpServerSummarySchema: GenMessage<McpServerSummary> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 15);
+
+/**
+ * @generated from message registry.v1.McpServerTool
+ */
+export type McpServerTool = Message<"registry.v1.McpServerTool"> & {
+  /**
+   * Model-facing tool name, '<prefix>_<tool>'.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string description = 2;
+   */
+  description: string;
+
+  /**
+   * Class of the 'call' action, else of the first action; empty when none.
+   *
+   * @generated from field: string risk_class = 3;
+   */
+  riskClass: string;
+
+  /**
+   * Catalog id and latest version, as PUT /v1/agents/:id/tools needs them.
+   *
+   * @generated from field: string tool_id = 4;
+   */
+  toolId: string;
+
+  /**
+   * @generated from field: int32 version = 5;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message registry.v1.McpServerTool.
+ * Use `create(McpServerToolSchema)` to create a new message.
+ */
+export const McpServerToolSchema: GenMessage<McpServerTool> = /*@__PURE__*/
+  messageDesc(file_registry_v1_tool_admin, 16);
 
 /**
  * @generated from message registry.v1.McpServer
@@ -345,7 +578,7 @@ export type McpServer = Message<"registry.v1.McpServer"> & {
  * Use `create(McpServerSchema)` to create a new message.
  */
 export const McpServerSchema: GenMessage<McpServer> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 10);
+  messageDesc(file_registry_v1_tool_admin, 17);
 
 /**
  * @generated from message registry.v1.ToolVersion
@@ -412,7 +645,7 @@ export type ToolVersion = Message<"registry.v1.ToolVersion"> & {
  * Use `create(ToolVersionSchema)` to create a new message.
  */
 export const ToolVersionSchema: GenMessage<ToolVersion> = /*@__PURE__*/
-  messageDesc(file_registry_v1_tool_admin, 11);
+  messageDesc(file_registry_v1_tool_admin, 18);
 
 /**
  * ToolAdmin is hosted by the tool/MCP registry; platform-api is the caller.
@@ -456,6 +689,26 @@ export const ToolAdmin: GenService<{
     methodKind: "unary";
     input: typeof ListToolsRequestSchema;
     output: typeof ListToolsResponseSchema;
+  },
+  /**
+   * PreviewMcpServer introspects a remote MCP server without registering it.
+   *
+   * @generated from rpc registry.v1.ToolAdmin.PreviewMcpServer
+   */
+  previewMcpServer: {
+    methodKind: "unary";
+    input: typeof PreviewMcpServerRequestSchema;
+    output: typeof PreviewMcpServerResponseSchema;
+  },
+  /**
+   * ListMcpServers returns only the user's own MCP servers that are not revoked.
+   *
+   * @generated from rpc registry.v1.ToolAdmin.ListMcpServers
+   */
+  listMcpServers: {
+    methodKind: "unary";
+    input: typeof ListMcpServersRequestSchema;
+    output: typeof ListMcpServersResponseSchema;
   },
   /**
    * @generated from rpc registry.v1.ToolAdmin.RegisterMcpServer

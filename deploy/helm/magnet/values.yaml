@@ -377,10 +377,10 @@ services:
       grpc: 4111
     healthPath: '/healthz'
     env:
-      CONNECTOR_RUNNER_GRPC_URL: 'https://connector-runner:4121'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
     secretEnv:
       DATABASE_URL:

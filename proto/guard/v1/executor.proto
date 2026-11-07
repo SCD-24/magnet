@@ -26,6 +26,8 @@ message ExecuteRequest {
   string execution_token = 10;
   // HTTP method the execution token is bound to (GET for read, POST otherwise).
   string method = 11;
+  // Exact bytes to POST for an MCP request; the execution token's bh covers them.
+  bytes request_body = 12;
 }
 
 // ExecuteResponse is the executor's answer.

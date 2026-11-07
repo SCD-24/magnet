@@ -34,6 +34,10 @@ use sqlx::PgPool;
 pub const TOOL_REF: &str = "mail@1:send";
 /// Tool ref of agent messages.
 pub const MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
+/// Destination of the default request; `FakeRisk` binds MCP tools to it.
+pub const REQUEST_DESTINATION: &str = "https://api.example.com/v1/send";
+/// Credential handle of the default request; `FakeRisk` binds MCP tools to it.
+pub const REQUEST_CREDENTIAL: &str = "h1";
 /// SHA-256 (hex) of the message text used by `message_request`.
 pub const MESSAGE_TEXT_SHA256: &str =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
@@ -167,6 +171,8 @@ pub struct FakeRisk {
     pub fetch_domains: Mutex<Vec<String>>,
     /// Report the catalogue's `internal:computer` domain for `computer` instead of the generic one.
     pub computer_internal: AtomicBool,
+    /// Report MCP tools (`mcp_` refs) with an empty server-side `mcp_tool` name.
+    pub mcp_unnamed: AtomicBool,
     pub single_calls: AtomicUsize,
     pub batch_calls: AtomicUsize,
 }
@@ -192,8 +198,10 @@ impl FakeRisk {
                 allowed_domains: self.fetch_domains.lock().unwrap().clone(),
                 destination_arg: "url".into(),
                 max_redirects: 5,
+                ..Default::default()
             };
         }
+        let mcp = tool_ref.starts_with("mcp_");
         ToolRiskInfo {
             tool_id: tool_id.into(),
             version: "1".into(),
@@ -214,6 +222,21 @@ impl FakeRisk {
             }],
             destination_arg: String::new(),
             max_redirects: 0,
+            mcp_tool: if mcp && !self.mcp_unnamed.load(Ordering::SeqCst) {
+                tool_id.into()
+            } else {
+                String::new()
+            },
+            fixed_destination: if mcp {
+                REQUEST_DESTINATION.into()
+            } else {
+                String::new()
+            },
+            credential_handle: if mcp {
+                REQUEST_CREDENTIAL.into()
+            } else {
+                String::new()
+            },
         }
     }
 }
@@ -849,8 +872,8 @@ impl Seed {
             kind: ActionKind::ToolCall as i32,
             tool_ref: TOOL_REF.into(),
             arguments: br#"{"to":"a@b.c"}"#.to_vec(),
-            destination: "https://api.example.com/v1/send".into(),
-            credential_handle: "h1".into(),
+            destination: REQUEST_DESTINATION.into(),
+            credential_handle: REQUEST_CREDENTIAL.into(),
             taint: vec![],
             justification: String::new(),
             unattended: false,

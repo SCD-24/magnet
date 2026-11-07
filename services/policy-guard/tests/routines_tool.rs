@@ -32,6 +32,7 @@ impl RoutinesRisk {
             allowed_domains: vec![ROUTINES_DESTINATION.into()],
             destination_arg: String::new(),
             max_redirects: 0,
+            ..Default::default()
         }
     }
 

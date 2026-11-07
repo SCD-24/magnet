@@ -111,3 +111,23 @@ async fn user_mcp_tool_grant_decides_read_allow_write_ask_deny_block_and_no_gran
     seed.cleanup().await;
     seed.cleanup_grants().await;
 }
+
+#[tokio::test]
+async fn an_mcp_tool_without_a_registered_name_is_blocked_before_it_dispatches() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let tool = format!("mcp_{}_notion", new_id());
+    seed.add_grant(&tool).await;
+    let h = harness(pool);
+    h.risk.mcp_unnamed.store(true, Ordering::SeqCst);
+
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, READ))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "mcp_tool_missing");
+    assert_eq!(h.dispatches(), 0, "the unnamed MCP tool dispatches nothing");
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}

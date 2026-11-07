@@ -26,6 +26,8 @@ pub const EGRESS_ACTION_KIND: &str = "EGRESS";
 pub const EGRESS_DESTINATION_PREFIX: &str = "egress:";
 /// Workload path of the channel gateway, allowed to relay channel approvals.
 pub const CHANNEL_GATEWAY_WORKLOAD: &str = "/channel-gateway";
+/// Workload path of the MCP tool registry, the only caller allowed to introspect an MCP server.
+pub const TOOL_REGISTRY_WORKLOAD: &str = "/tool-mcp-registry";
 /// Default lifetime of a pending approval in seconds.
 pub const APPROVAL_TTL_SECS: i64 = 86_400;
 /// Lifetime of a pending approval for an unattended (routine) run: always 24 h, so an

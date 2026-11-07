@@ -10,6 +10,8 @@ import type { GateScope } from '../guard/gate-mode.js';
 import { VM_OUTPUT_TAINT } from './untrusted-output.js';
 
 const WEB_TOOL_IDS = new Set(['web_fetch', 'web_search']);
+/** Tool id prefix of an MCP tool: its server is a remote, untrusted party. */
+const MCP_TOOL_PREFIX = 'mcp_';
 /** The catalog risk class of an action that only reads. */
 const READ_RISK = 'read';
 /** Longest host kept in an origin entry: the DNS name limit. */
@@ -174,22 +176,24 @@ function originOf(tool: AgentTool, input: unknown): OriginEntry[] {
 }
 
 /**
- * Mark the settled result of a connector call. A web tool or a read gets its origin in every mode;
- * a read also gets the `web` taint, when the Guard's gate is in enforce only. Everything else is
- * returned as is.
+ * Mark the settled result of a connector call. A web tool, a read or an MCP tool gets its origin in
+ * every mode; a read also gets the `web` taint, when the Guard's gate is in enforce only, and an MCP
+ * tool gets it in every mode, whatever its risk class. Everything else is returned as is.
  * @param gate - the gate mode.
  * @param tool - the tool that ran.
  * @param input - the tool_use input (supplied by the model through the worker: display only).
  * @param settled - the settled outcome of the call.
- * @returns the settled outcome, marked when it is a successful read.
+ * @returns the settled outcome, marked when it is a successful read or MCP result.
  */
 export async function markConnectorResult<
   S extends { result: ToolResultModelBlock } | { pending: unknown },
 >(gate: GateScope, tool: AgentTool, input: unknown, settled: S): Promise<S> {
   if (!('result' in settled) || settled.result.isError) return settled;
   const read = tool.risk === READ_RISK;
-  if (!read && !WEB_TOOL_IDS.has(tool.toolId)) return settled;
-  const taint = read && (await gate.gateEnforced()) ? { taint: [VM_OUTPUT_TAINT] } : {};
+  const mcp = tool.toolId.startsWith(MCP_TOOL_PREFIX);
+  if (!read && !mcp && !WEB_TOOL_IDS.has(tool.toolId)) return settled;
+  const tainted = mcp || (read && (await gate.gateEnforced()));
+  const taint = tainted ? { taint: [VM_OUTPUT_TAINT] } : {};
   const result = { ...settled.result, ...originField(originOf(tool, input)), ...taint };
   return { ...settled, result };
 }

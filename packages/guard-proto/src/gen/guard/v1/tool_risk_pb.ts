@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/tool_risk.proto.
  */
 export const file_guard_v1_tool_risk: GenFile = /*@__PURE__*/
-  fileDesc("ChhndWFyZC92MS90b29sX3Jpc2sucHJvdG8SCGd1YXJkLnYxIjcKEkdldFRvb2xSaXNrUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHRvb2xfcmVmGAIgASgJIjkKE0dldFRvb2xSaXNrc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgl0b29sX3JlZnMYAiADKAkiQQoUR2V0VG9vbFJpc2tzUmVzcG9uc2USKQoHcmVzdWx0cxgBIAMoCzIYLmd1YXJkLnYxLlRvb2xSaXNrUmVzdWx0InwKDlRvb2xSaXNrUmVzdWx0EhAKCHRvb2xfcmVmGAEgASgJEiYKBGluZm8YAiABKAsyFi5ndWFyZC52MS5Ub29sUmlza0luZm9IABImCgVlcnJvchgDIAEoCzIVLmd1YXJkLnYxLkxvb2t1cEVycm9ySABCCAoGcmVzdWx0IiwKC0xvb2t1cEVycm9yEgwKBGNvZGUYASABKAUSDwoHbWVzc2FnZRgCIAEoCSKyAQoMVG9vbFJpc2tJbmZvEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIOCgZhY3Rpb24YAyABKAkSJwoKcmlza19jbGFzcxgEIAEoDjITLmd1YXJkLnYxLlJpc2tDbGFzcxIXCg9hbGxvd2VkX2RvbWFpbnMYBSADKAkSFwoPZGVzdGluYXRpb25fYXJnGAYgASgJEhUKDW1heF9yZWRpcmVjdHMYByABKA0qlgEKCVJpc2tDbGFzcxIaChZSSVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASEwoPUklTS19DTEFTU19SRUFEEAESHwobUklTS19DTEFTU19XUklURV9SRVZFUlNJQkxFEAISIQodUklTS19DTEFTU19XUklURV9JUlJFVkVSU0lCTEUQAxIUChBSSVNLX0NMQVNTX1NQRU5EEAQyngEKCFRvb2xSaXNrEkMKC0dldFRvb2xSaXNrEhwuZ3VhcmQudjEuR2V0VG9vbFJpc2tSZXF1ZXN0GhYuZ3VhcmQudjEuVG9vbFJpc2tJbmZvEk0KDEdldFRvb2xSaXNrcxIdLmd1YXJkLnYxLkdldFRvb2xSaXNrc1JlcXVlc3QaHi5ndWFyZC52MS5HZXRUb29sUmlza3NSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChhndWFyZC92MS90b29sX3Jpc2sucHJvdG8SCGd1YXJkLnYxIjcKEkdldFRvb2xSaXNrUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHRvb2xfcmVmGAIgASgJIjkKE0dldFRvb2xSaXNrc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgl0b29sX3JlZnMYAiADKAkiQQoUR2V0VG9vbFJpc2tzUmVzcG9uc2USKQoHcmVzdWx0cxgBIAMoCzIYLmd1YXJkLnYxLlRvb2xSaXNrUmVzdWx0InwKDlRvb2xSaXNrUmVzdWx0EhAKCHRvb2xfcmVmGAEgASgJEiYKBGluZm8YAiABKAsyFi5ndWFyZC52MS5Ub29sUmlza0luZm9IABImCgVlcnJvchgDIAEoCzIVLmd1YXJkLnYxLkxvb2t1cEVycm9ySABCCAoGcmVzdWx0IiwKC0xvb2t1cEVycm9yEgwKBGNvZGUYASABKAUSDwoHbWVzc2FnZRgCIAEoCSL6AQoMVG9vbFJpc2tJbmZvEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIOCgZhY3Rpb24YAyABKAkSJwoKcmlza19jbGFzcxgEIAEoDjITLmd1YXJkLnYxLlJpc2tDbGFzcxIXCg9hbGxvd2VkX2RvbWFpbnMYBSADKAkSFwoPZGVzdGluYXRpb25fYXJnGAYgASgJEhUKDW1heF9yZWRpcmVjdHMYByABKA0SEAoIbWNwX3Rvb2wYCCABKAkSGQoRZml4ZWRfZGVzdGluYXRpb24YCSABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCiABKAkqlgEKCVJpc2tDbGFzcxIaChZSSVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASEwoPUklTS19DTEFTU19SRUFEEAESHwobUklTS19DTEFTU19XUklURV9SRVZFUlNJQkxFEAISIQodUklTS19DTEFTU19XUklURV9JUlJFVkVSU0lCTEUQAxIUChBSSVNLX0NMQVNTX1NQRU5EEAQyngEKCFRvb2xSaXNrEkMKC0dldFRvb2xSaXNrEhwuZ3VhcmQudjEuR2V0VG9vbFJpc2tSZXF1ZXN0GhYuZ3VhcmQudjEuVG9vbFJpc2tJbmZvEk0KDEdldFRvb2xSaXNrcxIdLmd1YXJkLnYxLkdldFRvb2xSaXNrc1JlcXVlc3QaHi5ndWFyZC52MS5HZXRUb29sUmlza3NSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * GetToolRiskRequest names the tool action.
@@ -191,6 +191,27 @@ export type ToolRiskInfo = Message<"guard.v1.ToolRiskInfo"> & {
    * @generated from field: uint32 max_redirects = 7;
    */
   maxRedirects: number;
+
+  /**
+   * Name of the tool on the remote MCP server; empty for a non-MCP tool.
+   *
+   * @generated from field: string mcp_tool = 8;
+   */
+  mcpTool: string;
+
+  /**
+   * Fixed destination URL of the tool; empty when the destination comes from an argument.
+   *
+   * @generated from field: string fixed_destination = 9;
+   */
+  fixedDestination: string;
+
+  /**
+   * Opaque credential handle, never a secret.
+   *
+   * @generated from field: string credential_handle = 10;
+   */
+  credentialHandle: string;
 };
 
 /**

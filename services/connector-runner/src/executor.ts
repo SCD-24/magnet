@@ -15,6 +15,8 @@ export interface ConnectorInput {
   arguments: unknown;
   /** Raw argument bytes exactly as received (the bytes the Guard hashed). */
   rawArguments: Uint8Array;
+  /** JSON-RPC body bytes exactly as the Guard built and signed them; empty when not sent. */
+  requestBody: Uint8Array;
   /** HTTP method the execution token was signed for. */
   method: 'GET' | 'POST';
   destination: string;
@@ -50,6 +52,9 @@ const requestSchema = z.object({
 });
 const TOOL_REF = /^(?<toolId>[^@:]+)@(?<version>[^:]+):(?<action>.+)$/;
 const STATUS_OK = 'ok';
+/** Registry id of the MCP connector, which serves every `mcp_`-prefixed tool id. */
+export const MCP_CONNECTOR_ID = 'mcp';
+const MCP_TOOL_PREFIX = 'mcp_';
 
 function invalid(message: string): ConnectError {
   return new ConnectError(message, Code.InvalidArgument);
@@ -86,12 +91,34 @@ function findConnector(
   decisionId: string,
   logger: ExecutorOptions['logger'],
 ): Connector {
-  const connector = connectors.get(toolId);
+  const connector =
+    connectors.get(toolId) ??
+    (toolId.startsWith(MCP_TOOL_PREFIX) ? connectors.get(MCP_CONNECTOR_ID) : undefined);
   if (connector === undefined) {
     logger.warn({ decisionId }, 'no connector');
     throw new ConnectError('no_connector', Code.FailedPrecondition);
   }
   return connector;
+}
+
+function buildInput(
+  req: ExecuteRequest,
+  action: string,
+  method: 'GET' | 'POST',
+  egressProxyUrl: string,
+): ConnectorInput {
+  return {
+    toolRef: req.toolRef,
+    action,
+    arguments: parseArguments(req.arguments),
+    rawArguments: req.arguments,
+    requestBody: req.requestBody,
+    method,
+    destination: req.destination,
+    credentialHandle: req.credentialHandle,
+    executionToken: req.executionToken,
+    egressFetch: (url, init) => egressFetch(egressProxyUrl, req.executionToken, url, init),
+  };
 }
 
 /**
@@ -108,18 +135,7 @@ export function createExecuteHandler(
     const { toolId, action } = parseToolRef(req.toolRef);
     const method = parseMethod(req.method);
     const connector = findConnector(connectors, toolId, req.decisionId, options.logger);
-    const out = await connector.execute({
-      toolRef: req.toolRef,
-      action,
-      arguments: parseArguments(req.arguments),
-      rawArguments: req.arguments,
-      method,
-      destination: req.destination,
-      credentialHandle: req.credentialHandle,
-      executionToken: req.executionToken,
-      egressFetch: (url, init) =>
-        egressFetch(options.egressProxyUrl, req.executionToken, url, init),
-    });
+    const out = await connector.execute(buildInput(req, action, method, options.egressProxyUrl));
     options.logger.info({ toolId, decisionId: req.decisionId }, 'executed');
     return create(ExecuteResponseSchema, { result: toBytes(out), status: STATUS_OK });
   };

@@ -1,4 +1,5 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import type { McpServerSchema } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -34,9 +35,14 @@ export interface ServerRow {
   status: string | null;
   schema_hash: string | null;
   approval_status: string;
+  prefix: string | null;
 }
 
-const SERVER_COLUMNS = 'id, url, auth_method, pinned_tools, status, schema_hash, approval_status';
+const SERVER_COLUMNS =
+  'id, url, auth_method, pinned_tools, status, schema_hash, approval_status, prefix';
+
+/** Unique index allowing one active server per owner and prefix. */
+const ACTIVE_PREFIX_INDEX = 'mcp_server_active_prefix_key';
 
 /** Parse stored pinned_tools; corrupt data yields an empty pin. */
 export function parsePinned(raw: unknown): Pinned {
@@ -69,17 +75,36 @@ export async function loadServer(
   return res.rows[0];
 }
 
-/** Insert a freshly pinned, approved server. */
-export async function insertServer(
-  c: pg.PoolClient,
-  s: { id: string; userId: string; url: string; authMethod: string; pinned: Pinned; hash: string },
-): Promise<void> {
-  await c.query(
-    `INSERT INTO tools.mcp_server
-       (id, owner_id, url, auth_method, pinned_tools, status, schema_hash, approval_status, pinned_at)
-     VALUES ($1, $2, $3, $4, $5, 'active', $6, 'approved', now())`,
-    [s.id, s.userId, s.url, s.authMethod, s.pinned, s.hash],
-  );
+/** A freshly pinned server. */
+export interface NewServer {
+  id: string;
+  userId: string;
+  url: string;
+  authMethod: string;
+  prefix: string;
+  credentialHandle: string;
+  pinned: Pinned;
+  hash: string;
+}
+
+/**
+ * Insert a freshly pinned, approved server; name stays NULL.
+ * @throws ConnectError AlreadyExists 'prefix_in_use' when the owner has an active server with the prefix.
+ */
+export async function insertServer(c: pg.PoolClient, s: NewServer): Promise<void> {
+  try {
+    await c.query(
+      `INSERT INTO tools.mcp_server (id, owner_id, url, auth_method, prefix, credential_handle,
+         pinned_tools, status, schema_hash, approval_status, pinned_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', $8, 'approved', now())`,
+      [s.id, s.userId, s.url, s.authMethod, s.prefix, s.credentialHandle, s.pinned, s.hash],
+    );
+  } catch (e) {
+    if ((e as { constraint?: unknown }).constraint === ACTIVE_PREFIX_INDEX) {
+      throw new ConnectError('prefix_in_use', Code.AlreadyExists);
+    }
+    throw e;
+  }
 }
 
 /** Replace pinned_tools, leaving hash/approval untouched. */
@@ -135,8 +160,8 @@ export interface McpVersionInput {
 }
 
 /**
- * Insert an approved MCP tool version (creating the tool row for version 1).
- * Red-team starts 'pending': a ref only resolves once a red-team pass is recorded.
+ * Insert an approved MCP tool version (creating the tool row for version 1), with
+ * redteam_status 'not_required'.
  */
 export async function insertMcpVersion(c: pg.PoolClient, v: McpVersionInput): Promise<void> {
   if (v.version === 1) {
@@ -148,7 +173,7 @@ export async function insertMcpVersion(c: pg.PoolClient, v: McpVersionInput): Pr
   await c.query(
     `INSERT INTO tools.tool_version
        (tool_id, version, user_id, schema, risk_classes, description, lint_status, redteam_status, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'passed', 'pending', 'approved')`,
+     VALUES ($1, $2, $3, $4, $5, $6, 'passed', 'not_required', 'approved')`,
     [v.toolId, v.version, v.userId, v.schema, v.classes, v.description],
   );
 }
@@ -167,4 +192,36 @@ export async function serverView(
     schemaHash: row.schema_hash ?? '',
     tools: tools.map(toToolVersion),
   };
+}
+
+/** An own, non-revoked server with the latest version of each of its tools. */
+export interface ListedServer {
+  id: string;
+  name: string | null;
+  url: string;
+  prefix: string | null;
+  credential_handle: string | null;
+  schema_hash: string | null;
+  tools: ToolVersionRow[];
+}
+
+type ListedServerRow = Omit<ListedServer, 'tools'>;
+type ListedToolRow = ToolVersionRow & { mcp_server_id: string };
+
+/** The user's own servers whose status is not 'revoked', oldest first; owner scoping is in the SQL. */
+export async function listServers(c: pg.PoolClient, userId: string): Promise<ListedServer[]> {
+  const servers = await c.query<ListedServerRow>(
+    `SELECT id, name, url, prefix, credential_handle, schema_hash FROM tools.mcp_server
+     WHERE owner_id = $1 AND status IS DISTINCT FROM 'revoked' ORDER BY id`,
+    [userId],
+  );
+  const tools = await c.query<ListedToolRow>(
+    `SELECT DISTINCT ON (v.tool_id) t.mcp_server_id, ${TOOL_VERSION_COLUMNS} ${TOOL_VERSION_FROM}
+     WHERE t.mcp_server_id = ANY($1) ORDER BY v.tool_id, v.version DESC`,
+    [servers.rows.map((s) => s.id)],
+  );
+  return servers.rows.map((s) => ({
+    ...s,
+    tools: tools.rows.filter((t) => t.mcp_server_id === s.id),
+  }));
 }

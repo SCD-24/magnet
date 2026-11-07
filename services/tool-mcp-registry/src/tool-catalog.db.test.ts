@@ -1,5 +1,6 @@
 import { createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
+import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { newUlid } from './admin-common.js';
@@ -149,5 +150,54 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     const refs = [{ toolId, version: 1, actions: ['fetch'] }];
     expect((await describeTools({ userId: other, refs }, runtime)).tools).toEqual([]);
     expect((await describeTools({ userId: user, refs }, runtime)).tools).toHaveLength(1);
+  });
+
+  // Seeds an mcp server plus its kind 'mcp' tool (name = prefixed model name) and version 1.
+  async function seedMcp(status: string): Promise<string> {
+    const toolId = newUlid();
+    const serverId = newUlid();
+    await withUserContext(pool, user, async (c) => {
+      await c.query(
+        'INSERT INTO tools.mcp_server (id, owner_id, url, status, prefix, credential_handle) VALUES ($1, $2, $3, $4, $5, $6)',
+        [serverId, user, 'https://mcp.example.com/rpc', status, 'srv', 'cred-9'],
+      );
+      await c.query(
+        'INSERT INTO tools.tool (id, owner_id, kind, name, mcp_server_id) VALUES ($1, $2, $3, $4, $5)',
+        [toolId, user, 'mcp', 'srv_search_docs', serverId],
+      );
+      await c.query(
+        'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, description, lint_status, redteam_status, status) VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8)',
+        [
+          toolId,
+          user,
+          { actions: ['call'], input_schema: { type: 'object' }, mcp_tool: 'Search-Docs' },
+          { call: 'read' },
+          'Search docs',
+          'passed',
+          'passed',
+          'approved',
+        ],
+      );
+    });
+    return toolId;
+  }
+
+  it('describes an mcp tool with the prefixed name, server destination and credential', async () => {
+    const toolId = await seedMcp('active');
+    const refs = [{ toolId, version: 1, actions: ['call'] }];
+    const tools = (await describeTools({ userId: user, refs }, runtime)).tools ?? [];
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({
+      modelName: 'srv_search_docs',
+      destination: 'https://mcp.example.com/rpc',
+      credentialHandle: 'cred-9',
+      description: 'Search docs',
+    });
+  });
+
+  it('hides an mcp tool whose server is not active', async () => {
+    const toolId = await seedMcp('revoked');
+    const refs = [{ toolId, version: 1, actions: ['call'] }];
+    expect((await describeTools({ userId: user, refs }, runtime)).tools).toEqual([]);
   });
 });

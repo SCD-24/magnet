@@ -17,6 +17,7 @@ mod convertible;
 mod decide;
 mod gate_facts;
 mod gate_switches;
+mod introspect;
 mod list_approvals;
 mod origin;
 mod preflight;
@@ -39,15 +40,15 @@ use guard_proto::guard::v1::{
     DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
     DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
     GetGateSwitchesRequest, GetGateSwitchesResponse, GrantRunDestinationsRequest,
-    GrantRunDestinationsResponse, IssueControlTokenRequest, IssueControlTokenResponse,
-    ListAgentApprovalsRequest, ListAgentApprovalsResponse, ListDestinationAllowRequest,
-    ListDestinationAllowResponse, ListDestinationBundlesRequest, ListDestinationBundlesResponse,
-    RaiseEgressApprovalRequest, RaiseEgressApprovalResponse, RemoveDestinationAllowRequest,
-    RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
-    RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
-    SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
-    SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetSkipAllRequest,
-    SetSkipAllResponse,
+    GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
+    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
+    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
+    ListDestinationBundlesRequest, ListDestinationBundlesResponse, RaiseEgressApprovalRequest,
+    RaiseEgressApprovalResponse, RemoveDestinationAllowRequest, RemoveDestinationAllowResponse,
+    RemoveDestinationBundleRequest, RemoveDestinationBundleResponse, ReportEgressGateModeRequest,
+    ReportEgressGateModeResponse, SetAgentOverrideRequest, SetAgentOverrideResponse,
+    SetAgentSkipAllRequest, SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest,
+    SetSkipAllRequest, SetSkipAllResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Response, Status};
@@ -402,6 +403,15 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<GrantRunDestinationsResponse>, Status> {
         require_platform_api(&request)?;
         let out = preflight::grant_run_destinations(&self.deps, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn introspect_mcp_server(
+        &self,
+        request: Request<IntrospectMcpServerRequest>,
+    ) -> Result<Response<IntrospectMcpServerResponse>, Status> {
+        introspect::check_tool_registry(&peer_spiffe_id(&request)?)?;
+        let out = introspect::handle(&self.deps, request.into_inner()).await?;
         Ok(Response::new(out))
     }
 }

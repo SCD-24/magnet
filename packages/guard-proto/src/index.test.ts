@@ -17,7 +17,6 @@ import {
   GenerateRequestSchema,
   GenerateResponseSchema,
   ListModelsResponseSchema,
-  McpIntrospection,
   ModelGateway,
   Outcome,
   ToolAdmin,
@@ -79,7 +78,6 @@ describe('registry.v1', () => {
   it('exports the admin services', () => {
     expect(AgentAdmin.typeName).toBe('registry.v1.AgentAdmin');
     expect(ToolAdmin.typeName).toBe('registry.v1.ToolAdmin');
-    expect(McpIntrospection.typeName).toBe('registry.v1.McpIntrospection');
     expect(ToolCatalog.typeName).toBe('registry.v1.ToolCatalog');
   });
 

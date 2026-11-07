@@ -52,6 +52,7 @@ function inputFor(port: number, method: 'GET' | 'POST', raw = ''): ConnectorInpu
     action: 'call',
     arguments: {},
     rawArguments: new TextEncoder().encode(raw),
+    requestBody: new Uint8Array(),
     method,
     destination: DEST,
     credentialHandle: '',

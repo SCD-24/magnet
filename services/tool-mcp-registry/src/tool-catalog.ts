@@ -41,6 +41,9 @@ interface CatalogRow {
   description: string | null;
   schema: unknown;
   risk_classes: unknown;
+  kind: string | null;
+  mcp_url: string | null;
+  mcp_credential_handle: string | null;
 }
 
 interface Want {
@@ -120,11 +123,13 @@ async function fetchRows(pool: pg.Pool, userId: string, wants: Want[]): Promise<
   if (wants.length === 0) return [];
   return withUserContext(pool, userId, async (c) => {
     const res = await c.query<CatalogRow>(
-      `SELECT v.tool_id, v.version, t.name, v.description, v.schema, v.risk_classes
+      `SELECT v.tool_id, v.version, t.name, v.description, v.schema, v.risk_classes, t.kind,
+         s.url AS mcp_url, s.credential_handle AS mcp_credential_handle
        FROM unnest($1::text[], $2::int[]) AS u(tool_id, version)
        JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version
        JOIN tools.tool t ON t.id = v.tool_id
-       WHERE v.lint_status = 'passed'`,
+       LEFT JOIN tools.mcp_server s ON s.id = t.mcp_server_id
+       WHERE v.lint_status = 'passed' AND (t.kind <> 'mcp' OR s.status = 'active')`,
       [wants.map((w) => w.toolId), wants.map((w) => w.version)],
     );
     return res.rows;
@@ -138,18 +143,19 @@ function str(v: unknown): string {
 function describeAction(row: CatalogRow, action: string, def: Obj, used: Set<string>) {
   const toolRef = `${row.tool_id}@${row.version}:${action}`;
   const slug = row.name ?? row.tool_id;
+  const mcp = row.kind === 'mcp';
   const input = isObj(def.input_schema) ? def.input_schema : { type: 'object' };
   const out: ToolDescriptionInit = {
-    modelName: modelName(`${slug}__${action}`, toolRef, used),
+    modelName: modelName(mcp ? slug : `${slug}__${action}`, toolRef, used),
     toolId: row.tool_id,
     version: row.version,
     action,
     toolRef,
     description: str(def.description),
     inputSchemaJson: JSON.stringify(input),
-    destination: str(def.destination),
+    destination: mcp ? str(row.mcp_url) : str(def.destination),
     destinationArg: str(def.destination_arg),
-    credentialHandle: str(def.credential_handle),
+    credentialHandle: mcp ? str(row.mcp_credential_handle) : str(def.credential_handle),
     risk: isObj(row.risk_classes) ? str(row.risk_classes[action]) : '',
   };
   return out;

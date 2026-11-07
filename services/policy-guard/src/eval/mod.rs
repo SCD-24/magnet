@@ -8,6 +8,7 @@ mod dest;
 pub mod gate;
 mod hard;
 pub mod matcher;
+pub mod mcp;
 pub mod room_chain;
 mod rooms;
 #[cfg(test)]

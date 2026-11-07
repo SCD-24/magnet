@@ -1,7 +1,10 @@
 //! Built-in always-ask: actions that need the user's approval on every request, whatever the
 //! user's rules, scope, grant, judge or sandbox exemptions say.
 
-use super::{AgentMode, Decision, EvalCtx, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_MODE};
+use super::mcp::is_mcp_tool;
+use super::{
+    AgentMode, Decision, EvalCtx, RiskClass, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_MODE,
+};
 use serde_json::Value;
 
 /// Canonical tool ref of the Debian package install action (runs as root in the agent's VM).
@@ -15,6 +18,9 @@ const START_PROGRAM_ACTION: &str = "start_program";
 
 /// Reason code of a built-in always-ask ASK.
 const REASON_ALWAYS_ASK_BUILTIN: &str = "always_ask_builtin";
+
+/// Reason code of the always-ask ASK on an irreversible or spending MCP tool call.
+const REASON_ALWAYS_ASK_CONNECTOR: &str = "always_ask_connector";
 
 /// Reason code of a proactive-mode block (same as the mode stage's write block).
 const REASON_PROACTIVE_WRITE: &str = "proactive_write_blocked";
@@ -37,15 +43,22 @@ pub(crate) fn is_desktop_start_program(tool_ref: &str, arguments: &Value) -> boo
     is_start && arguments.pointer("/desktop").and_then(Value::as_bool) == Some(true)
 }
 
-/// Stage 1: a built-in always-ask action asks unless the request carries its approval. A
-/// proactive task is blocked first, so it can never open an approval for the action.
-pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
-    if !is_install_packages(ctx.tool_ref) && !is_desktop_start_program(ctx.tool_ref, ctx.arguments)
-    {
-        return None;
+/// The reason code of the built-in always-ask `ctx` hits, if any.
+fn builtin_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
+    if is_install_packages(ctx.tool_ref) || is_desktop_start_program(ctx.tool_ref, ctx.arguments) {
+        return Some(REASON_ALWAYS_ASK_BUILTIN);
     }
+    let irreversible = matches!(ctx.risk, RiskClass::WriteIrreversible | RiskClass::Spend);
+    (is_mcp_tool(ctx.tool_ref) && irreversible).then_some(REASON_ALWAYS_ASK_CONNECTOR)
+}
+
+/// Stage 1: a built-in always-ask action asks unless the request carries its approval. A
+/// proactive task is blocked first, so it can never open an approval for the action. An MCP tool
+/// call classed write-irreversible or spend is one; its other classes are not.
+pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    let reason = builtin_reason(ctx)?;
     if ctx.mode == AgentMode::Proactive {
         return Some(Decision::block(STAGE_MODE, REASON_PROACTIVE_WRITE));
     }
-    (!ctx.approved).then(|| Decision::ask(STAGE_ALWAYS_ASK, REASON_ALWAYS_ASK_BUILTIN))
+    (!ctx.approved).then(|| Decision::ask(STAGE_ALWAYS_ASK, reason))
 }

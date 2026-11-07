@@ -126,6 +126,7 @@ graph TD
     task-scheduler -->|Temporal client (start task workflow, mode normal \| proactive)| temporal
     tool-mcp-registry -->|gRPC (MCP tools/list introspection)| connector-runner
     tool-mcp-registry -->|SQL| operational-store
+    tool-mcp-registry -->|gRPC (IntrospectMcpServer; MCP tools/list via Guard)| policy-engine
     web-app -->|HTTPS / WebSocket| event-ingestion
     web-app -->|OIDC (login, step-up)| identity-provider
     web-app -->|HTTPS / WebSocket (OIDC bearer)| platform-api
@@ -259,6 +260,7 @@ graph TD
 - [task-scheduler → temporal](interactions/task-scheduler--temporal.md) via `Temporal client (start task workflow, mode normal | proactive)`
 - [tool-mcp-registry → connector-runner](interactions/tool-mcp-registry--connector-runner.md) via `gRPC (MCP tools/list introspection)`
 - [tool-mcp-registry → operational-store](interactions/tool-mcp-registry--operational-store.md) via `SQL`
+- [tool-mcp-registry → policy-engine](interactions/tool-mcp-registry--policy-engine.md) via `gRPC (IntrospectMcpServer; MCP tools/list via Guard)`
 - [web-app → event-ingestion](interactions/web-app--event-ingestion.md) via `HTTPS / WebSocket`
 - [web-app → identity-provider](interactions/web-app--identity-provider.md) via `OIDC (login, step-up)`
 - [web-app → platform-api](interactions/web-app--platform-api.md) via `HTTPS / WebSocket (OIDC bearer)`

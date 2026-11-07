@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/executor.proto.
  */
 export const file_guard_v1_executor: GenFile = /*@__PURE__*/
-  fileDesc("ChdndWFyZC92MS9leGVjdXRvci5wcm90bxIIZ3VhcmQudjEi6wEKDkV4ZWN1dGVSZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIPCgd1c2VyX2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAkSDgoGbWV0aG9kGAsgASgJIjEKD0V4ZWN1dGVSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSDgoGc3RhdHVzGAIgASgJMkoKCEV4ZWN1dG9yEj4KB0V4ZWN1dGUSGC5ndWFyZC52MS5FeGVjdXRlUmVxdWVzdBoZLmd1YXJkLnYxLkV4ZWN1dGVSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChdndWFyZC92MS9leGVjdXRvci5wcm90bxIIZ3VhcmQudjEigQIKDkV4ZWN1dGVSZXF1ZXN0EhMKC2RlY2lzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSDwoHdGFza19pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIPCgd1c2VyX2lkGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCRIXCg9leGVjdXRpb25fdG9rZW4YCiABKAkSDgoGbWV0aG9kGAsgASgJEhQKDHJlcXVlc3RfYm9keRgMIAEoDCIxCg9FeGVjdXRlUmVzcG9uc2USDgoGcmVzdWx0GAEgASgMEg4KBnN0YXR1cxgCIAEoCTJKCghFeGVjdXRvchI+CgdFeGVjdXRlEhguZ3VhcmQudjEuRXhlY3V0ZVJlcXVlc3QaGS5ndWFyZC52MS5FeGVjdXRlUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * ExecuteRequest is an allowed action to execute.
@@ -82,6 +82,13 @@ export type ExecuteRequest = Message<"guard.v1.ExecuteRequest"> & {
    * @generated from field: string method = 11;
    */
   method: string;
+
+  /**
+   * Exact bytes to POST for an MCP request; the execution token's bh covers them.
+   *
+   * @generated from field: bytes request_body = 12;
+   */
+  requestBody: Uint8Array;
 };
 
 /**

@@ -13,14 +13,15 @@ use guard_proto::guard::v1::{
     DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
     EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
     GetGateSwitchesResponse, GrantRunDestinationsRequest, GrantRunDestinationsResponse,
-    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
-    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
-    ListDestinationBundlesRequest, ListDestinationBundlesResponse, RaiseEgressApprovalRequest,
-    RaiseEgressApprovalResponse, RemoveDestinationAllowRequest, RemoveDestinationAllowResponse,
-    RemoveDestinationBundleRequest, RemoveDestinationBundleResponse, ReportEgressGateModeRequest,
-    ReportEgressGateModeResponse, SetAgentOverrideRequest, SetAgentOverrideResponse,
-    SetAgentSkipAllRequest, SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest,
-    SetSkipAllRequest, SetSkipAllResponse,
+    IntrospectMcpServerRequest, IntrospectMcpServerResponse, IssueControlTokenRequest,
+    IssueControlTokenResponse, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
+    ListDestinationAllowRequest, ListDestinationAllowResponse, ListDestinationBundlesRequest,
+    ListDestinationBundlesResponse, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
+    RemoveDestinationAllowRequest, RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
+    RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
+    SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
+    SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetSkipAllRequest,
+    SetSkipAllResponse,
 };
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
@@ -197,6 +198,13 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<GrantRunDestinationsRequest>,
     ) -> Result<Response<GrantRunDestinationsResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn introspect_mcp_server(
+        &self,
+        _: Request<IntrospectMcpServerRequest>,
+    ) -> Result<Response<IntrospectMcpServerResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
 }

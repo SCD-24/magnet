@@ -39,6 +39,7 @@ function inputFor(
     action: 'fetch',
     arguments: args,
     rawArguments: new Uint8Array(),
+    requestBody: new Uint8Array(),
     method: 'GET',
     destination,
     credentialHandle: '',

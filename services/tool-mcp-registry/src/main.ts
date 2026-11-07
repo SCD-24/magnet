@@ -6,6 +6,7 @@ import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@m
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createMcpAdmin } from './mcp-admin.js';
+import { createListMcpServers } from './mcp-list.js';
 import { createMcpIntrospector } from './mcp-introspector.js';
 import { createDescribeTools } from './tool-catalog.js';
 import { createToolsAdmin } from './tools-admin.js';
@@ -50,11 +51,12 @@ function registerRoutes(
 ): void {
   registerToolRisk(router, pool, logger);
   const tls = tlsOf(config);
-  const introspect = createMcpIntrospector(config.CONNECTOR_RUNNER_GRPC_URL, tls);
+  const introspect = createMcpIntrospector(config.GUARD_URL, tls);
   router.service(ToolCatalog, { describeTools: createDescribeTools(pool, logger) });
   router.service(ToolAdmin, {
     ...createToolsAdmin(pool, logger),
     ...createMcpAdmin(pool, logger, introspect),
+    listMcpServers: createListMcpServers(pool),
   });
 }
 

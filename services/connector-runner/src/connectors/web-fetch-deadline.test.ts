@@ -23,6 +23,7 @@ function inputWith(egressFetch: ConnectorInput['egressFetch'], url: string = URL
     action: 'fetch',
     arguments: { url },
     rawArguments: new Uint8Array(),
+    requestBody: new Uint8Array(),
     method: 'GET',
     destination: url,
     credentialHandle: '',

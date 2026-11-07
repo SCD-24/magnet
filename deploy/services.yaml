@@ -577,7 +577,7 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
-      CONNECTOR_RUNNER_GRPC_URL: http://connector-runner:4121
+      GUARD_URL: https://policy-guard:4201
       GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
       GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
       GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
@@ -588,8 +588,6 @@ services:
     mtls:
       prefix: GRPC
       mountPath: /var/run/magnet/tls
-    helmEnv:
-      CONNECTOR_RUNNER_GRPC_URL: https://connector-runner:4121
     compose:
       env:
         # Dev-only default so an existing .env without the variable still brings the stack up (#335);

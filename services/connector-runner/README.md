@@ -1,10 +1,10 @@
 # connector-runner
 
-`@magnet/connector-runner` is a separate, untrusted TypeScript service outside every agent VM that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token, holds no secrets (every outbound call goes through the Egress Proxy), performs MCP tools/list introspection for the Tool & MCP Registry, and tags its outputs untrusted (see the Connector Runner section of `docs/architecture/overview.md`). Serves `GET /healthz` on port 4100 and the gRPC `Executor` service.
+`@magnet/connector-runner` is a separate, untrusted TypeScript service outside every agent VM that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token, holds no secrets (every outbound call goes through the Egress Proxy), and tags its outputs untrusted (see the Connector Runner section of `docs/architecture/overview.md`). Serves `GET /healthz` on port 4100 and the gRPC `Executor` service.
 
 ## Caller allow-list
 
-`Executor.Execute` accepts only the `policy-guard` SPIFFE identity (`EXECUTOR_CALLERS` in `src/callers.ts`); any other peer gets `PermissionDenied` `caller_not_allowed`. The check is a no-op when `MAGNET_INSECURE_DEV_AUTH=1` and the call has no peer identity (plaintext dev/test; never in production). It is enforced under Helm mTLS, where the peer identity comes from the client certificate. This service registers only the `Executor` service; `registry.v1.McpIntrospection` is served by `tool-mcp-registry`, not here.
+`Executor.Execute` accepts only the `policy-guard` SPIFFE identity (`EXECUTOR_CALLERS` in `src/callers.ts`); any other peer gets `PermissionDenied` `caller_not_allowed`. The check is a no-op when `MAGNET_INSECURE_DEV_AUTH=1` and the call has no peer identity (plaintext dev/test; never in production). It is enforced under Helm mTLS, where the peer identity comes from the client certificate. This service registers only the `Executor` service.
 
 ## HTTP connector
 
@@ -15,13 +15,22 @@
 - Proxy connection failure → `Unavailable` `egress_unavailable`.
 - Any other response → `{status, body}` where `body` is untrusted UTF-8 text.
 
+## MCP connector
+
+`src/connectors/mcp.ts` serves every `mcp_`-prefixed tool id (registered under `MCP_CONNECTOR_ID`, `mcp`), including the Guard's `mcp_introspect@1:list` introspection calls. It POSTs `requestBody` (the JSON-RPC `tools/call` or `tools/list` envelope the Guard built and signed) byte-for-byte to the destination through the Egress Proxy, with `content-type: application/json`, `accept: application/json, text/event-stream` and `mcp-protocol-version: 2025-11-25` (stateless Streamable HTTP: no `initialize`, no `Mcp-Session-Id`). The body is parsed only to read its `id` and `method`; any other method or a malformed body is `InvalidArgument`. It never logs bodies, tokens or responses.
+
+- The reply is JSON (one message or an array) or SSE (`data:` events); the result is the response whose `id` equals the request's. Mismatched ids and notifications are ignored; no match → `{error:"mcp_response_missing"}`, unparseable → `mcp_response_invalid`, a JSON-RPC error → `{error:"mcp_rpc_error", code, message}`.
+- A server-to-client request (any message with `method` and `id`, e.g. `sampling/createMessage`, `elicitation/create`, `roots/list`) is never answered (the Execution Token is single-use) → `{error:"mcp_server_request_refused"}`.
+- Upstream `401` → `connection_needs_attention`; egress `403 {"reason":"<code>"}` → `egress_<code>`; `400`/`404` (a server that needs a session or `initialize`) → `mcp_protocol_unsupported`; any other non-2xx → `upstream_<status>`. Oversized body → `response_too_large`, idle timeout → `timeout`, broken transfer → `upstream_aborted`; a proxy connect failure throws `Unavailable` `egress_unavailable`.
+- `tools/call` → `{isError, text, droppedParts, structuredContent?}`: text parts joined with `\n`, `droppedParts` counts non-text parts. `tools/list` → `{tools:[{name, description, inputSchema, annotations}], nextCursor?}` (`nextCursor` only when the server sent a non-empty one); this shape is the contract with the Guard's introspect handler.
+
 ## Response size cap
 
 `egressFetch` streams the proxied body and takes `maxBytes` (default 2 MiB). When the cap is crossed the request is aborted and the promise rejects with `ResponseTooLargeError` (`reason: 'response_too_large'`). A request that exceeds the idle `timeoutMs` (default 30 s) rejects with `EgressTimeoutError` (`reason: 'timeout'`). A response stream that breaks after the headers arrived rejects with `EgressAbortedError` (`reason: 'aborted'`). The generic HTTP connector passes its own large `maxBytes` and keeps throwing `PermissionDenied` on egress 403.
 
 ## web_fetch and web_search connectors
 
-The registry is keyed by tool id: each `HTTP_TOOL_IDS` entry → HTTP connector, `web_fetch` → always, `web_search` → only when `WEB_SEARCH_PROVIDER` is set. An unregistered tool id (e.g. `web_search` with the provider unset) is `FailedPrecondition` `no_connector`.
+The registry is keyed by tool id: each `HTTP_TOOL_IDS` entry → HTTP connector, `web_fetch` and `mcp` → always, `web_search` → only when `WEB_SEARCH_PROVIDER` is set. An unregistered tool id (e.g. `web_search` with the provider unset) is `FailedPrecondition` `no_connector`.
 
 **Expected failures are successful results, not gRPC errors**, so the model sees them. Only malformed requests throw `InvalidArgument`. An egress refusal (403, or 502/504 from the proxy, with a JSON body `{"reason":"<code>"}`), the caller's own `timeout`, an aborted transfer, or an oversized body → `{error:"<reason>"}` (e.g. `destination_private`, `upstream_timeout`, `upstream_aborted`, `timeout`, `response_too_large`). An aborted transfer cannot say why it broke: if it ran for at least the proxy's budget (the proxy ended the body) it is `upstream_timeout`, as is a proxy 504 reason; if it broke earlier it was a real upstream reset → `upstream_aborted`. `web_search` has no proxy budget to compare with, so it always reports an abort as `upstream_aborted`. A site's own 403 (no JSON `reason`) is `{status:403, text}`. Only a connect failure (no response at all) throws `Unavailable`.
 

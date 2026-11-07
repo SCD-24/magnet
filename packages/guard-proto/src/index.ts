@@ -10,7 +10,6 @@ export * from './gen/platform/v1/model_pb.js';
 export * from './gen/platform/v1/memory_pb.js';
 export * from './gen/registry/v1/agent_admin_pb.js';
 export * from './gen/registry/v1/tool_admin_pb.js';
-export * from './gen/registry/v1/mcp_introspection_pb.js';
 export * from './gen/registry/v1/tool_catalog_pb.js';
 export * from './gen/registry/v1/channel_links_pb.js';
 export * from './gen/computer/v1/computer_pb.js';

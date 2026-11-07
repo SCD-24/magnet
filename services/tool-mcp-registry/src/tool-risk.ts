@@ -78,7 +78,15 @@ interface VersionRow {
   risk_classes: unknown;
   kind: string | null;
   status: string;
+  mcp_url: string | null;
+  mcp_status: string | null;
+  mcp_credential_handle: string | null;
 }
+
+const VERSION_COLUMNS =
+  'v.schema, v.risk_classes, t.kind, v.status, s.url AS mcp_url, s.status AS mcp_status, s.credential_handle AS mcp_credential_handle';
+const VERSION_JOINS =
+  'LEFT JOIN tools.tool t ON t.id = v.tool_id LEFT JOIN tools.mcp_server s ON s.id = t.mcp_server_id';
 
 type RiskInfo = Omit<ToolRiskInfo, '$typeName'>;
 type ResultInit = MessageInitShape<typeof ToolRiskResultSchema>;
@@ -90,7 +98,7 @@ async function findVersion(
 ): Promise<VersionRow | undefined> {
   return withUserContext(pool, userId, async (client) => {
     const res = await client.query<VersionRow>(
-      'SELECT v.schema, v.risk_classes, t.kind, v.status FROM tools.tool_version v LEFT JOIN tools.tool t ON t.id = v.tool_id WHERE v.tool_id = $1 AND v.version = $2',
+      `SELECT ${VERSION_COLUMNS} FROM tools.tool_version v ${VERSION_JOINS} WHERE v.tool_id = $1 AND v.version = $2`,
       [ref.toolId, Number(ref.version)],
     );
     return res.rows[0];
@@ -113,8 +121,27 @@ function riskOf(row: VersionRow, action: string): RiskClass {
   return risk;
 }
 
+/** Connection fields for an mcp tool; fails closed unless its server is active and well-formed. */
+function mcpConnection(
+  row: VersionRow,
+): Pick<RiskInfo, 'mcpTool' | 'fixedDestination' | 'credentialHandle' | 'allowedDomains'> {
+  const pinned = z.object({ mcp_tool: z.string().min(1) }).safeParse(row.schema);
+  if (row.mcp_url === null || row.mcp_status !== 'active') {
+    throw new ConnectError('unknown tool version', Code.NotFound);
+  }
+  if (!pinned.success || !URL.canParse(row.mcp_url)) {
+    throw new ConnectError('invalid_mcp_tool', Code.FailedPrecondition);
+  }
+  return {
+    mcpTool: pinned.data.mcp_tool,
+    fixedDestination: row.mcp_url,
+    credentialHandle: row.mcp_credential_handle ?? '',
+    allowedDomains: [new URL(row.mcp_url).hostname.toLowerCase()],
+  };
+}
+
 function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
-  if (row.kind === 'mcp' || row.kind === 'code') {
+  if (row.kind === 'code') {
     throw new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
   }
   if (row.status !== 'approved') {
@@ -122,13 +149,16 @@ function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
   }
   const riskClass = riskOf(row, ref.action);
   const { destinationArg, maxRedirects } = destinationOf(row.schema, ref.action);
-  return {
-    ...ref,
-    riskClass,
-    allowedDomains: allowedDomains(row.schema),
-    destinationArg,
-    maxRedirects,
-  };
+  const connection =
+    row.kind === 'mcp'
+      ? mcpConnection(row)
+      : {
+          mcpTool: '',
+          fixedDestination: '',
+          credentialHandle: '',
+          allowedDomains: allowedDomains(row.schema),
+        };
+  return { ...ref, riskClass, destinationArg, maxRedirects, ...connection };
 }
 
 function destinationOf(
@@ -155,7 +185,8 @@ function destinationOf(
 /**
  * Build the GetToolRisk handler over a pool.
  * Versions whose status is not 'approved' fail with FAILED_PRECONDITION 'tool_version_not_approved'.
- * Tools of kind 'mcp' or 'code' fail with FAILED_PRECONDITION 'tool_kind_unsupported'.
+ * Tools of kind 'code' fail with FAILED_PRECONDITION 'tool_kind_unsupported'.
+ * Tools of kind 'mcp' resolve only while their server is active (else NOT_FOUND).
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
  */
@@ -202,10 +233,9 @@ async function findVersions(
   if (valid.length === 0) return new Map();
   const rows = await withUserContext(pool, userId, async (client) => {
     const res = await client.query<BatchRow>(
-      'SELECT u.idx, v.schema, v.risk_classes, t.kind, v.status ' +
+      `SELECT u.idx, ${VERSION_COLUMNS} ` +
         'FROM unnest($1::text[], $2::int[], $3::int[]) AS u(tool_id, version, idx) ' +
-        'JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version ' +
-        'LEFT JOIN tools.tool t ON t.id = v.tool_id',
+        `JOIN tools.tool_version v ON v.tool_id = u.tool_id AND v.version = u.version ${VERSION_JOINS}`,
       [valid.map((v) => v.r.toolId), valid.map((v) => Number(v.r.version)), valid.map((v) => v.i)],
     );
     return res.rows;

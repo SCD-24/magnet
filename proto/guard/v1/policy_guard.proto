@@ -86,6 +86,9 @@ service PolicyGuard {
   // `run_scope_not_enforcing`, `run_scope_needs_run`, `run_ended`). A high-risk action never uses
   // a grant, so its approval and step-up stay.
   rpc GrantRunDestinations(GrantRunDestinationsRequest) returns (GrantRunDestinationsResponse);
+  // IntrospectMcpServer pages through a remote MCP server's tools through Connector Runner and the
+  // Egress Proxy, using a tools/list body the Guard builds and signs.
+  rpc IntrospectMcpServer(IntrospectMcpServerRequest) returns (IntrospectMcpServerResponse);
 }
 
 // ActionKind is the kind of action proposed.
@@ -590,4 +593,22 @@ message GrantRunDestinationsResponse {
   string run_id = 2;
   // The normalized hosts granted.
   repeated string hosts = 3;
+}
+
+// IntrospectMcpServerRequest names the MCP server to list.
+message IntrospectMcpServerRequest {
+  string user_id = 1;
+  string url = 2;
+  // Opaque credential handle, never a secret.
+  string credential_handle = 3;
+  // Pagination cursor from the previous response; empty for the first page.
+  string cursor = 4;
+}
+
+// IntrospectMcpServerResponse carries one page of the server's tools/list result.
+message IntrospectMcpServerResponse {
+  // UNTRUSTED tools array as the server returned it.
+  string tools_json = 1;
+  // Cursor for the next page; empty on the last page.
+  string next_cursor = 2;
 }

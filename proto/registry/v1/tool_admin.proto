@@ -12,6 +12,10 @@ service ToolAdmin {
   rpc GetTool(GetToolRequest) returns (ToolVersion);
   // ListTools returns the catalogue plus the user's own tools.
   rpc ListTools(ListToolsRequest) returns (ListToolsResponse);
+  // PreviewMcpServer introspects a remote MCP server without registering it.
+  rpc PreviewMcpServer(PreviewMcpServerRequest) returns (PreviewMcpServerResponse);
+  // ListMcpServers returns only the user's own MCP servers that are not revoked.
+  rpc ListMcpServers(ListMcpServersRequest) returns (ListMcpServersResponse);
   rpc RegisterMcpServer(RegisterMcpServerRequest) returns (McpServer);
   rpc RefreshMcpServer(RefreshMcpServerRequest) returns (McpServer);
   rpc ApproveMcpServerChange(ApproveMcpServerChangeRequest) returns (McpServer);
@@ -63,6 +67,31 @@ message RegisterMcpServerRequest {
   string credential_handle = 4;
   // Keyed '<mcp tool name>:<action>' or '<mcp tool name>'.
   map<string, string> risk_classes = 5;
+  // Server-level schema hash the user reviewed in the preview; registration is refused on mismatch.
+  string expected_schema_hash = 6;
+  // Prefix applied to the registered tool names.
+  string prefix = 7;
+}
+
+message PreviewMcpServerRequest {
+  string url = 1;
+  string credential_handle = 2;
+  string user_id = 3;
+}
+
+message McpToolPreview {
+  string name = 1;
+  string description = 2;
+  string input_schema_json = 3;
+  repeated string lint_findings = 4;
+  // UNTRUSTED hint from the server; display only.
+  string annotations_json = 5;
+  string proposed_class = 6;
+}
+
+message PreviewMcpServerResponse {
+  repeated McpToolPreview tools = 1;
+  string schema_hash = 2;
 }
 
 message RefreshMcpServerRequest {
@@ -83,6 +112,36 @@ message RevokeConnectionToolsRequest {
 
 message RevokeConnectionToolsResponse {
   repeated string revoked_tool_ids = 1;
+}
+
+message ListMcpServersRequest {
+  string user_id = 1;
+}
+
+message ListMcpServersResponse {
+  repeated McpServerSummary servers = 1;
+}
+
+message McpServerSummary {
+  string id = 1;
+  // Empty when the server has no name.
+  string name = 2;
+  string url = 3;
+  string prefix = 4;
+  string credential_handle = 5;
+  string schema_hash = 6;
+  repeated McpServerTool tools = 7;
+}
+
+message McpServerTool {
+  // Model-facing tool name, '<prefix>_<tool>'.
+  string name = 1;
+  string description = 2;
+  // Class of the 'call' action, else of the first action; empty when none.
+  string risk_class = 3;
+  // Catalog id and latest version, as PUT /v1/agents/:id/tools needs them.
+  string tool_id = 4;
+  int32 version = 5;
 }
 
 message McpServer {

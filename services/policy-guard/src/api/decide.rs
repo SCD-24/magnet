@@ -43,6 +43,8 @@ pub(super) struct Evaluated {
     pub risk: Option<RiskClass>,
     /// Redirect budget for the token (`rd` claim); set only for credential-less wildcard tools.
     pub redirects: Option<u8>,
+    /// Server-side name of an MCP tool, whose JSON-RPC body the guard builds; `None` otherwise.
+    pub mcp_tool: Option<String>,
 }
 
 enum Early {
@@ -66,6 +68,7 @@ struct Facts {
     destination_arg: String,
     max_redirects: u32,
     grant: Option<Grant>,
+    mcp_tool: Option<String>,
 }
 
 fn dep<T>(r: Result<T, ClientError>, reason: &str) -> Result<T, Early> {
@@ -120,6 +123,7 @@ impl Call<'_> {
                 decision,
                 risk: None,
                 redirects: None,
+                mcp_tool: None,
             });
         }
         match self.facts().await {
@@ -136,6 +140,7 @@ impl Call<'_> {
                 decision,
                 risk: None,
                 redirects: None,
+                mcp_tool: None,
             }),
             Err(Early::Fail(status)) => Err(status),
         }
@@ -170,6 +175,7 @@ impl Call<'_> {
             decision: eval::lift_handoff(self.d.gate_mode, decision),
             risk: Some(RiskClass::WriteReversible),
             redirects: None,
+            mcp_tool: None,
         }
     }
 
@@ -288,12 +294,24 @@ impl Call<'_> {
         let info = self.tool_info().await?;
         let risk = risk_of(info.risk_class())
             .ok_or_else(|| Early::Done(Decision::block(STAGE_DEPENDENCY, "risk_class_unknown")))?;
+        let proposed = (
+            self.req.destination.as_str(),
+            self.req.credential_handle.as_str(),
+        );
+        let registered = (
+            info.fixed_destination.as_str(),
+            info.credential_handle.as_str(),
+        );
+        let mcp_tool =
+            eval::mcp::bound_tool(&self.req.tool_ref, proposed, registered, &info.mcp_tool)
+                .map_err(Early::Done)?;
         Ok(Facts {
             risk,
             domains: info.allowed_domains,
             destination_arg: info.destination_arg,
             max_redirects: info.max_redirects,
             grant: pick_grant(&grants, &self.req.tool_ref),
+            mcp_tool,
         })
     }
 
@@ -339,6 +357,7 @@ impl Call<'_> {
             decision,
             risk: Some(facts.risk),
             redirects,
+            mcp_tool: facts.mcp_tool,
         })
     }
 

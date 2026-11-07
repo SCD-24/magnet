@@ -1,6 +1,9 @@
 import type { Config } from './config.js';
+import { MCP_CONNECTOR_ID } from './executor.js';
 import type { Connector, ConnectorRegistry } from './executor.js';
+export { MCP_CONNECTOR_ID } from './executor.js';
 import { createHttpConnector } from './connectors/http.js';
+import { createMcpConnector } from './connectors/mcp.js';
 import { createWebFetchConnector } from './connectors/web-fetch.js';
 import { createWebSearchConnector } from './connectors/web-search.js';
 import { createBraveProvider } from './connectors/search/brave.js';
@@ -12,8 +15,8 @@ export const WEB_SEARCH_TOOL_ID = 'web_search';
 
 /**
  * Build the connector registry keyed by tool id: the HTTP connector for each HTTP_TOOL_IDS entry,
- * `web_fetch` always (its deadline derived from EGRESS_UPSTREAM_TIMEOUT_MS), and `web_search`
- * only when WEB_SEARCH_PROVIDER is set.
+ * `web_fetch` always (its deadline derived from EGRESS_UPSTREAM_TIMEOUT_MS), the MCP connector
+ * always under MCP_CONNECTOR_ID, and `web_search` only when WEB_SEARCH_PROVIDER is set.
  * @param config - parsed service configuration.
  * @returns the registry.
  */
@@ -27,6 +30,7 @@ export function defaultRegistry(
     WEB_FETCH_TOOL_ID,
     createWebFetchConnector(proxyTimeoutMs === undefined ? {} : { proxyTimeoutMs }),
   );
+  registry.set(MCP_CONNECTOR_ID, createMcpConnector());
   if (config.WEB_SEARCH_PROVIDER === 'brave') {
     registry.set(WEB_SEARCH_TOOL_ID, createWebSearchConnector(createBraveProvider()));
   }

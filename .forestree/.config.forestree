@@ -3484,6 +3484,11 @@
       "from": "agent-worker",
       "protocol": "HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)",
       "to": "platform-api"
+    },
+    {
+      "from": "tool-mcp-registry",
+      "protocol": "gRPC (IntrospectMcpServer; MCP tools/list via Guard)",
+      "to": "policy-engine"
     }
   ],
   "definitions": [

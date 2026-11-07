@@ -8,14 +8,23 @@ import type {
   RefreshMcpServerRequest,
   RegisterMcpServerRequest,
 } from '@magnet/guard-proto';
-import { requireCaller, spiffeId } from '@magnet/service-kit';
+import { requireCaller } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 import { newUlid, requireUserId } from './admin-common.js';
 import type { Req, ToolVersionRow } from './admin-common.js';
 import { formatFindings, lintDescription } from './lint.js';
-import { canonicalJson, mcpToolId, schemaHash } from './mcp-introspector.js';
+import { canonicalJson, mcpToolId, sanitizeToolName, schemaHash } from './mcp-introspector.js';
 import type { McpIntrospector, McpToolInfo } from './mcp-introspector.js';
+import {
+  CALLERS,
+  STRICTEST_CLASS,
+  assertUrl,
+  createPreview,
+  fetchTools,
+  invalid,
+  review,
+} from './mcp-preview.js';
 import {
   insertMcpVersion,
   insertServer,
@@ -29,31 +38,27 @@ import {
 } from './mcp-store.js';
 import type { ServerRow } from './mcp-store.js';
 import type { ToolRiskLogger } from './tool-risk.js';
-import { validateRiskClasses } from './tool-schema.js';
+import { RISK_CLASS_NAMES, validateRiskClasses } from './tool-schema.js';
 
-const CALLERS = [spiffeId('platform-api')];
 const DEFAULT_ACTION = 'call';
+const PREFIX_RE = /^[a-z][a-z0-9_]{0,23}$/;
+/** Model-facing tool names must match this. */
+const MODEL_TOOL_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 type ServerInit = MessageInitShape<typeof McpServerSchema>;
 type Classes = Readonly<Record<string, string>>;
+type PinTarget = { id: string; userId: string; prefix: string };
 
-function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
+/** Refresh and approve stay disabled until change review exists for MCP servers; rejected before any read or write. */
+function assertRefreshSupported(): void {
+  throw new ConnectError('mcp_refresh_unsupported', Code.FailedPrecondition);
 }
 
-/** No executor exists for MCP servers yet; every MCP RPC is rejected before any read or write. */
-function assertSupported(): void {
-  throw new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
-}
-
-function assertUrl(url: string): void {
-  let protocol = '';
-  try {
-    protocol = new URL(url).protocol;
-  } catch {
-    throw invalid('invalid url');
-  }
-  if (protocol !== 'https:' && protocol !== 'http:') throw invalid('url must be http(s)');
+/** `<prefix>_<sanitized name>`; InvalidArgument unless it is a valid model tool name. */
+function modelToolName(prefix: string, name: string): string {
+  const full = `${prefix}_${sanitizeToolName(name)}`;
+  if (!MODEL_TOOL_NAME_RE.test(full)) throw invalid(`tool name out of range: ${name}`);
+  return full;
 }
 
 function assertTools(serverId: string, tools: readonly McpToolInfo[]): void {
@@ -96,6 +101,23 @@ export function groupRiskClasses(
   return new Map([...grouped].map(([name, actions]) => [name, Object.fromEntries(actions)]));
 }
 
+/** Rank in RISK_CLASS_NAMES (least to most strict); an unknown name ranks highest so validation still rejects it. */
+function strictness(cls: string): number {
+  const i = RISK_CLASS_NAMES.indexOf(cls);
+  return i === -1 ? RISK_CLASS_NAMES.length : i;
+}
+
+/**
+ * Every action of an MCP tool sends the same upstream tools/call, so a tool is exposed as one
+ * action carrying the strictest of its supplied classes.
+ */
+export function collapseClasses(classes: Classes | undefined): Classes | undefined {
+  const supplied = Object.values(classes ?? {});
+  if (supplied.length === 0) return undefined;
+  const strictest = supplied.reduce((a, b) => (strictness(b) > strictness(a) ? b : a));
+  return { [DEFAULT_ACTION]: strictest };
+}
+
 function schemaOf(tool: McpToolInfo, classes: Classes): Record<string, unknown> {
   return { actions: Object.keys(classes), input_schema: tool.inputSchema, mcp_tool: tool.name };
 }
@@ -111,17 +133,12 @@ function requiredClasses(tool: McpToolInfo, classes: Classes | undefined): Class
   return classes;
 }
 
-function versionInput(
-  server: { id: string; userId: string },
-  tool: McpToolInfo,
-  version: number,
-  classes: Classes,
-) {
+function versionInput(server: PinTarget, tool: McpToolInfo, version: number, classes: Classes) {
   return {
     serverId: server.id,
     userId: server.userId,
     toolId: mcpToolId(server.id, tool.name),
-    name: tool.name,
+    name: modelToolName(server.prefix, tool.name),
     description: tool.description,
     version,
     schema: schemaOf(tool, classes),
@@ -129,34 +146,44 @@ function versionInput(
   };
 }
 
+/** Pin `tools` (already reviewed and hashed); every write happens after all validation. */
 async function pinServer(
   pool: pg.Pool,
   req: Req<RegisterMcpServerRequest>,
   tools: McpToolInfo[],
+  hash: string,
 ): Promise<ServerInit> {
-  const id = newUlid();
-  assertTools(id, tools);
+  const s = { id: newUlid(), userId: req.userId, prefix: req.prefix };
+  assertTools(s.id, tools);
   const grouped = groupRiskClasses(tools, req.riskClasses);
-  const plans = tools.map((t) => ({ tool: t, classes: requiredClasses(t, grouped.get(t.name)) }));
-  const pinned = { credentialHandle: req.credentialHandle, tools };
+  const strictest = { [DEFAULT_ACTION]: STRICTEST_CLASS };
+  const inputs = tools.map((t) =>
+    versionInput(s, t, 1, requiredClasses(t, collapseClasses(grouped.get(t.name)) ?? strictest)),
+  );
+  const { url, authMethod, credentialHandle } = req;
   return withUserContext(pool, req.userId, async (c) => {
-    const s = { id, userId: req.userId, url: req.url, authMethod: req.authMethod };
-    await insertServer(c, { ...s, pinned, hash: schemaHash(tools) });
-    for (const p of plans) await insertMcpVersion(c, versionInput(s, p.tool, 1, p.classes));
-    return serverView(c, (await loadServer(c, id)) as ServerRow);
+    const pinned = { credentialHandle, tools };
+    await insertServer(c, { ...s, url, authMethod, credentialHandle, pinned, hash });
+    for (const input of inputs) await insertMcpVersion(c, input);
+    return serverView(c, (await loadServer(c, s.id)) as ServerRow);
   });
 }
 
 function createRegister(pool: pg.Pool, introspect: McpIntrospector, logger: ToolRiskLogger) {
   return async (req: Req<RegisterMcpServerRequest>, ctx: HandlerContext): Promise<ServerInit> => {
     requireCaller(ctx, CALLERS);
-    assertSupported();
     requireUserId(req.userId);
     assertUrl(req.url);
+    if (!PREFIX_RE.test(req.prefix)) throw invalid('invalid prefix');
     const { userId, url, authMethod, credentialHandle } = req;
-    const tools = await introspect({ userId, url, authMethod, credentialHandle });
-    const server = await pinServer(pool, req, tools);
-    logger.info({ serverId: server.id, tools: tools.length }, 'mcp server pinned');
+    const { pinnable, hash } = review(
+      await fetchTools(introspect, { userId, url, authMethod, credentialHandle }),
+    );
+    if (hash !== req.expectedSchemaHash) {
+      throw new ConnectError('schema_changed_since_review', Code.FailedPrecondition);
+    }
+    const server = await pinServer(pool, req, pinnable, hash);
+    logger.info({ serverId: server.id, tools: pinnable.length }, 'mcp server pinned');
     return server;
   };
 }
@@ -211,7 +238,7 @@ async function applyRefresh(
 function createRefresh(pool: pg.Pool, introspect: McpIntrospector, logger: ToolRiskLogger) {
   return async (req: Req<RefreshMcpServerRequest>, ctx: HandlerContext): Promise<ServerInit> => {
     requireCaller(ctx, CALLERS);
-    assertSupported();
+    assertRefreshSupported();
     const { userId } = req;
     requireUserId(userId);
     const server = await withUserContext(pool, userId, (c) =>
@@ -256,7 +283,7 @@ function isUnchanged(prev: ToolVersionRow | undefined, tool: McpToolInfo): prev 
 /** Unchanged tools with unchanged classes keep their version; anything else gets a new version. */
 async function applyTool(
   c: pg.PoolClient,
-  server: { id: string; userId: string },
+  server: PinTarget,
   tool: McpToolInfo,
   prev: ToolVersionRow | undefined,
   given: Classes | undefined,
@@ -294,10 +321,10 @@ async function applyApproval(
   for (const tool of tools) {
     await applyTool(
       c,
-      { id: row.id, userId },
+      { id: row.id, userId, prefix: row.prefix ?? '' },
       tool,
       existing.get(tool.name),
-      grouped.get(tool.name),
+      collapseClasses(grouped.get(tool.name)),
     );
   }
   await revokeRemoved(c, existing, tools);
@@ -311,7 +338,7 @@ function createApprove(pool: pg.Pool, logger: ToolRiskLogger) {
     ctx: HandlerContext,
   ): Promise<ServerInit> => {
     requireCaller(ctx, CALLERS);
-    assertSupported();
+    assertRefreshSupported();
     requireUserId(req.userId);
     const view = await withUserContext(pool, req.userId, (c) => applyApproval(c, req.userId, req));
     logger.info({ serverId: req.serverId }, 'mcp server change approved');
@@ -320,15 +347,18 @@ function createApprove(pool: pg.Pool, logger: ToolRiskLogger) {
 }
 
 /**
- * Build the MCP half of the ToolAdmin service: RegisterMcpServer (introspect + pin),
+ * Build the MCP half of the ToolAdmin service: PreviewMcpServer (introspect, lint, hash; no write),
+ * RegisterMcpServer (re-introspect, require the reviewed schema_hash, pin),
  * RefreshMcpServer (re-introspect; a changed schema_hash needs re-approval) and
  * ApproveMcpServerChange (apply the pending schema, version changed tools, revoke removed ones).
+ * Refresh and approve currently answer FailedPrecondition 'mcp_refresh_unsupported'.
  * @param pool - pg pool; every query runs under RLS for the acting user.
  * @param logger - structured logger.
- * @param introspect - lists a server's tools (connector-runner McpIntrospection client).
+ * @param introspect - lists a server's tools (Policy Guard IntrospectMcpServer client).
  */
 export function createMcpAdmin(pool: pg.Pool, logger: ToolRiskLogger, introspect: McpIntrospector) {
   return {
+    previewMcpServer: createPreview(introspect, logger),
     registerMcpServer: createRegister(pool, introspect, logger),
     refreshMcpServer: createRefresh(pool, introspect, logger),
     approveMcpServerChange: createApprove(pool, logger),

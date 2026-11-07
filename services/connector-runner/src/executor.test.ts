@@ -9,7 +9,7 @@ import { createLogger, startGrpcServer } from '@magnet/service-kit';
 import type { GrpcServer } from '@magnet/service-kit';
 import { listenEphemeral } from '@magnet/service-kit/testing';
 import { egressFetch } from './egress-client.js';
-import { createExecuteHandler } from './executor.js';
+import { MCP_CONNECTOR_ID, createExecuteHandler } from './executor.js';
 import type { Connector, ConnectorInput } from './executor.js';
 
 const TOKEN = 'tok-SECRET-123';
@@ -168,6 +168,57 @@ describe('Executor.Execute', () => {
     expect(seen?.method).toBe('GET');
     expect(Array.from(seen?.rawArguments ?? [])).toEqual(Array.from(raw));
     expect(seen?.arguments).toEqual({ a: 1, b: 2 });
+  });
+
+  it('passes byte-identical requestBody, empty when not sent', async () => {
+    const seen: ConnectorInput[] = [];
+    const echo: Connector = {
+      execute: (input) => {
+        seen.push(input);
+        return Promise.resolve({});
+      },
+    };
+    const client = await clientFor(new Map([['echo', echo]]));
+    const body = enc('{ "jsonrpc":"2.0",\n "id": 1,  "method":"tools/list" }');
+    await client.execute({ ...base, requestBody: body });
+    await client.execute(base);
+    expect(Array.from(seen[0]?.requestBody ?? [])).toEqual(Array.from(body));
+    expect(seen[1]?.requestBody.length).toBe(0);
+  });
+
+  it.each(['mcp_introspect@1:list', 'mcp_github@1:call'])(
+    'routes %s to the connector registered as mcp',
+    async (toolRef) => {
+      const seen: string[] = [];
+      const mcp: Connector = {
+        execute: (input) => {
+          seen.push(input.toolRef);
+          return Promise.resolve({});
+        },
+      };
+      const client = await clientFor(new Map([[MCP_CONNECTOR_ID, mcp]]));
+      const res = await client.execute({ ...base, toolRef });
+      expect(res.code).toBe(0);
+      expect(seen).toEqual([toolRef]);
+    },
+  );
+
+  it('does not route non-mcp ids to the mcp connector and prefers an exact id', async () => {
+    const mcp: Connector = { execute: () => Promise.resolve({ via: 'mcp' }) };
+    const exact: Connector = { execute: () => Promise.resolve({ via: 'exact' }) };
+    const client = await clientFor(new Map([[MCP_CONNECTOR_ID, mcp]]));
+    expect((await client.execute(base)).code).toBe(Code.FailedPrecondition);
+    expect((await client.execute({ ...base, toolRef: 'mcpx@1:run' })).code).toBe(
+      Code.FailedPrecondition,
+    );
+    const both = await clientFor(
+      new Map([
+        [MCP_CONNECTOR_ID, mcp],
+        ['mcp_introspect', exact],
+      ]),
+    );
+    const res = await both.execute({ ...base, toolRef: 'mcp_introspect@1:list' });
+    expect(JSON.parse(new TextDecoder().decode(res.result))).toEqual({ via: 'exact' });
   });
 
   it.each(['', 'PUT', 'get'])('rejects invalid method %j', async (method) => {

@@ -8,6 +8,8 @@ import { isChannelRoute } from './channels.js';
 import { isComputerControlRoute } from './computer-control.js';
 import { isComputerRoute } from './computer.js';
 import { isComputerSettingsRoute } from './computer-settings.js';
+import { dispatchConnectors, isConnectorsRoute } from './connectors.js';
+import type { ConnectorsDeps } from './connectors.js';
 import { dispatchGate, isGateRoute, type GateSettingsDeps } from './gate-settings.js';
 import { isModelProviderRoute } from './model-providers.js';
 import { isRoomPauseRoute } from './room-pauses.js';
@@ -51,12 +53,16 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 }
 
 /**
- * Whether a request is a `/v1/me` settings route, a skill route or a secret route.
+ * Whether a request is a `/v1/me` settings route, a skill route, a secret route or a connector route.
  * @param method - request method.
  * @param path - request path.
  */
 export function isUserSettingsRoute(method: string | undefined, path: string): boolean {
-  return isSkillSettingsRoute(method, path) || isSecretsRoute(method, path);
+  return (
+    isSkillSettingsRoute(method, path) ||
+    isSecretsRoute(method, path) ||
+    isConnectorsRoute(method, path)
+  );
 }
 
 /**
@@ -69,7 +75,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
  * @returns the handler promise, or null when none matches.
  */
 export function dispatchUserSettings(
-  deps: SkillsDeps & SecretsDeps & GateSettingsDeps,
+  deps: SkillsDeps & SecretsDeps & GateSettingsDeps & ConnectorsDeps,
   userId: string,
   req: IncomingMessage,
   path: string,
@@ -78,6 +84,7 @@ export function dispatchUserSettings(
   return (
     dispatchSkillSettings(deps, userId, req, path, res) ??
     dispatchSecrets(deps, userId, req, path, res) ??
+    dispatchConnectors(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
 }

@@ -260,10 +260,27 @@ describe('PUT /v1/agents/{id}/tools', () => {
     expect(setAgentTools).not.toHaveBeenCalled();
   });
 
-  it.each(['code', 'mcp'])('answers 422 tool_kind_unsupported for a %s tool', async (kind) => {
-    tools.set(`${TOOL}@2`, tool({ kind }));
+  it('answers 422 tool_kind_unsupported for a code tool', async () => {
+    tools.set(`${TOOL}@2`, tool({ kind: 'code' }));
     const [status, body] = await call('PUT', path(), put([grant()]));
     expect([status, body.code]).toEqual([422, 'tool_kind_unsupported']);
+    expect(setAgentTools).not.toHaveBeenCalled();
+  });
+
+  it('grants an mcp tool and passes its actions to the registry unchanged', async () => {
+    const riskClasses = { read: 'read', write: 'write-irreversible' };
+    tools.set(`${TOOL}@2`, tool({ kind: 'mcp', riskClasses }));
+    const [status] = await call('PUT', path(), put([grant(TOOL, 2, ['read', 'write'])]));
+    expect(status).toBe(200);
+    expect(setAgentTools.mock.calls[0]?.[0]).toMatchObject({
+      tools: [{ toolId: TOOL, version: 2, actions: ['read', 'write'] }],
+    });
+  });
+
+  it('answers 422 unknown_action for an mcp action the tool lacks', async () => {
+    tools.set(`${TOOL}@2`, tool({ kind: 'mcp' }));
+    const [status, body] = await call('PUT', path(), put([grant(TOOL, 2, ['delete'])]));
+    expect([status, body.code]).toEqual([422, 'unknown_action']);
     expect(setAgentTools).not.toHaveBeenCalled();
   });
 

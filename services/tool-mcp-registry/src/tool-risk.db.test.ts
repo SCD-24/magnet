@@ -16,6 +16,8 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   const ownTool = `t-own-${run}`;
   const badTool = `t-bad-${run}`;
   const mcpTool = `t-mcp-${run}`;
+  const revokedTool = `t-mcprev-${run}`;
+  const noCredTool = `t-mcpnocred-${run}`;
   const codeTool = `t-code-${run}`;
   const promptTool = `t-prompt-${run}`;
   const builtinTool = `t-builtin-${run}`;
@@ -46,11 +48,45 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     });
   }
 
+  // Seeds an owner mcp_server plus a kind 'mcp' tool (schema.mcp_tool = real upstream name) bound to it.
+  async function seedMcp(
+    id: string,
+    status: string,
+    handle: string | null,
+    url = 'https://mcp.example.com/rpc',
+  ): Promise<void> {
+    const serverId = `srv-${id}`;
+    await withUserContext(pool, owner, async (c) => {
+      await c.query(
+        'INSERT INTO tools.mcp_server (id, owner_id, url, status, prefix, credential_handle) VALUES ($1, $2, $3, $4, $5, $6)',
+        [serverId, owner, url, status, `p${run}${id.length}${status}`, handle],
+      );
+      await c.query(
+        'INSERT INTO tools.tool (id, owner_id, kind, name, mcp_server_id) VALUES ($1, $2, $3, $4, $5)',
+        [id, owner, 'mcp', 'srv_search', serverId],
+      );
+      await c.query(
+        'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status) VALUES ($1, 1, $2, $3, $4, $5, $6, $7)',
+        [
+          id,
+          owner,
+          { actions: ['call'], mcp_tool: 'Search-Docs' },
+          { call: 'read' },
+          'passed',
+          'passed',
+          'approved',
+        ],
+      );
+    });
+  }
+
   beforeAll(async () => {
     await seed(ownTool, 1, 'passed');
     await seed(ownTool, 2, 'failed');
     await seed(ownTool, 3, 'passed', classes, schema, 'pending_approval');
-    await seed(mcpTool, 1, 'passed', classes, schema, 'approved', 'mcp');
+    await seedMcp(mcpTool, 'active', 'cred-1');
+    await seedMcp(revokedTool, 'revoked', 'cred-2');
+    await seedMcp(noCredTool, 'active', null);
     await seed(codeTool, 1, 'passed', classes, schema, 'approved', 'code');
     await seed(promptTool, 1, 'passed', classes, schema, 'approved', 'prompt');
     await seed(builtinTool, 1, 'passed', classes, schema, 'approved', 'builtin');
@@ -134,6 +170,9 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       allowedDomains: ['api.search.brave.com'],
       destinationArg: '',
       maxRedirects: 0,
+      mcpTool: '',
+      fixedDestination: '',
+      credentialHandle: '',
     });
   });
 
@@ -147,6 +186,9 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       allowedDomains: ['example.com'],
       destinationArg: '',
       maxRedirects: 0,
+      mcpTool: '',
+      fixedDestination: '',
+      credentialHandle: '',
     });
   });
 
@@ -194,19 +236,57 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     expect(res.riskClass).toBe(RiskClass.READ);
   });
 
-  it('FailedPrecondition tool_kind_unsupported for mcp and code tools, serves prompt and builtin', async () => {
-    for (const tool of [mcpTool, codeTool]) {
-      const err = await handler({ userId: owner, toolRef: `${tool}@1:fetch` }).then(
-        () => undefined,
-        (e: unknown) => ConnectError.from(e),
-      );
-      expect(err?.code).toBe(Code.FailedPrecondition);
-      expect(err?.rawMessage).toBe('tool_kind_unsupported');
-    }
-    const refs = [mcpTool, codeTool, promptTool, builtinTool].map((t) => `${t}@1:fetch`);
+  it('serves an active-server mcp tool with destination, credential and upstream name', async () => {
+    const res = await handler({ userId: owner, toolRef: `${mcpTool}@1:call` });
+    expect(res).toEqual({
+      toolId: mcpTool,
+      version: '1',
+      action: 'call',
+      riskClass: RiskClass.READ,
+      allowedDomains: ['mcp.example.com'],
+      destinationArg: '',
+      maxRedirects: 0,
+      mcpTool: 'Search-Docs',
+      fixedDestination: 'https://mcp.example.com/rpc',
+      credentialHandle: 'cred-1',
+    });
+    const bare = await handler({ userId: owner, toolRef: `${noCredTool}@1:call` });
+    expect(bare.credentialHandle).toBe('');
+  });
+
+  it('allows the bare lowercased hostname of an mcp server with a port and mixed-case host', async () => {
+    const tool = `t-mcpport-${run}`;
+    const url = 'https://Mcp.Example.com:8443/rpc';
+    await seedMcp(tool, 'active', 'cred-3', url);
+    const res = await handler({ userId: owner, toolRef: `${tool}@1:call` });
+    expect(res.allowedDomains).toEqual(['mcp.example.com']);
+    expect(res.fixedDestination).toBe(url);
+  });
+
+  it('fails closed for an mcp tool whose server is not active', async () => {
+    expect(await codeOf(handler({ userId: owner, toolRef: `${revokedTool}@1:call` }))).toBe(
+      Code.NotFound,
+    );
+    const res = await createGetToolRisks(
+      pool,
+      logger,
+    )({
+      userId: owner,
+      toolRefs: [`${revokedTool}@1:call`, `${mcpTool}@1:call`],
+    });
+    expect((res.results ?? []).map((r) => r.result?.case)).toEqual(['error', 'info']);
+  });
+
+  it('FailedPrecondition tool_kind_unsupported for code tools, serves prompt and builtin', async () => {
+    const err = await handler({ userId: owner, toolRef: `${codeTool}@1:fetch` }).then(
+      () => undefined,
+      (e: unknown) => ConnectError.from(e),
+    );
+    expect(err?.code).toBe(Code.FailedPrecondition);
+    expect(err?.rawMessage).toBe('tool_kind_unsupported');
+    const refs = [codeTool, promptTool, builtinTool].map((t) => `${t}@1:fetch`);
     const res = await createGetToolRisks(pool, logger)({ userId: owner, toolRefs: refs });
-    const out = (res.results ?? []).map((r) => r.result?.case);
-    expect(out).toEqual(['error', 'error', 'info', 'info']);
+    expect((res.results ?? []).map((r) => r.result?.case)).toEqual(['error', 'info', 'info']);
     expect((res.results?.[0]?.result?.value as { message?: string }).message).toBe(
       'tool_kind_unsupported',
     );

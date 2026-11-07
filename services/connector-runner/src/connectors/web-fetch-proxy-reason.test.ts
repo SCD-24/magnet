@@ -32,6 +32,7 @@ function inputVia(proxy: string): ConnectorInput {
     action: 'fetch',
     arguments: { url: URL_ },
     rawArguments: new Uint8Array(),
+    requestBody: new Uint8Array(),
     method: 'GET',
     destination: URL_,
     credentialHandle: '',
