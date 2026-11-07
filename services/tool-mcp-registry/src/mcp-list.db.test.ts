@@ -52,6 +52,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         prefix: 'mine',
         credentialHandle: 'h_mine',
         schemaHash: mine.schemaHash,
+        listedId: '',
       });
       const tools = Object.fromEntries((s?.tools ?? []).map((t) => [t.name, t]));
       expect(Object.keys(tools).sort()).toEqual(['mine_post_msg', 'mine_search']);
@@ -62,6 +63,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(t.toolId).not.toBe('');
         expect(t.version).toBeGreaterThan(0);
       }
+    });
+
+    it('reports the listed connector id for a server connected from the catalogue', async () => {
+      const user = newUlid();
+      const listed = await register(user, 'cat');
+      await withUserContext(pool, user, (c) =>
+        c.query('UPDATE tools.mcp_server SET listed_id = $2 WHERE id = $1', [listed.id, 'acme']),
+      );
+      const res = await list({ userId: user }, ctx);
+      expect(res.servers).toHaveLength(1);
+      expect(res.servers?.[0]).toMatchObject({ id: listed.id, listedId: 'acme' });
     });
 
     it('does not return another owner’s row when asked as that owner', async () => {

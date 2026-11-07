@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { newUlid } from './admin-common.js';
 import { createConnectionsAdmin } from './connections-admin.js';
+import { createConnectionsWrite } from './connections-write.js';
 import { createMcpAdmin } from './mcp-admin.js';
 import { schemaHash } from './mcp-introspector.js';
 import { codeOf, ctx, logger, search } from './test-support.js';
@@ -14,6 +15,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
     const mcp = createMcpAdmin(pool, logger, () => Promise.resolve([search]));
     const conns = createConnectionsAdmin(pool, logger);
+    const writes = createConnectionsWrite(pool, logger);
     const hash = schemaHash([search]);
 
     afterAll(async () => {
@@ -121,6 +123,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect((await conns.listConnections({ userId: user }, ctx)).connections).toEqual([]);
       const missing = { userId: user, connectionId: newUlid(), status: 'active' };
       expect(await codeOf(conns.setConnectionStatus(missing, ctx))).toBe(Code.NotFound);
+    });
+
+    it('set write enabled: off by default, toggles, and is listed', async () => {
+      const user = newUlid();
+      const conn = await createConnection(user);
+      expect(conn.writeEnabled).toBe(false);
+      const set = { userId: user, connectionId: conn.id };
+      const on = await writes.setConnectionWriteEnabled({ ...set, writeEnabled: true }, ctx);
+      expect([on.id, on.writeEnabled, on.status]).toEqual([conn.id, true, 'active']);
+      const listed = await conns.listConnections({ userId: user }, ctx);
+      expect((listed.connections ?? []).map((c) => c.writeEnabled)).toEqual([true]);
+      const off = await writes.setConnectionWriteEnabled({ ...set, writeEnabled: false }, ctx);
+      expect(off.writeEnabled).toBe(false);
+    });
+
+    it('set write enabled on another tenant connection is NotFound and changes nothing', async () => {
+      const owner = newUlid();
+      const conn = await createConnection(owner);
+      const req = { userId: newUlid(), connectionId: conn.id, writeEnabled: true };
+      expect(await codeOf(writes.setConnectionWriteEnabled(req, ctx))).toBe(Code.NotFound);
+      const listed = await conns.listConnections({ userId: owner }, ctx);
+      expect((listed.connections ?? []).map((c) => c.writeEnabled)).toEqual([false]);
+      const bad = { userId: owner, connectionId: 'nope', writeEnabled: true };
+      expect(await codeOf(writes.setConnectionWriteEnabled(bad, ctx))).toBe(Code.InvalidArgument);
     });
   },
 );

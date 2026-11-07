@@ -132,6 +132,11 @@ spec:
               mountPath: {{ $file.mountPath }}
               readOnly: true
             {{- end }}
+            {{- if eq $name "oauth-broker" }}
+            - name: listed-connectors
+              mountPath: /var/run/magnet/connectors
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
@@ -148,6 +153,11 @@ spec:
         - name: secret-files-{{ $i }}
           emptyDir:
             medium: Memory
+        {{- end }}
+        {{- if eq $name "oauth-broker" }}
+        - name: listed-connectors
+          configMap:
+            name: {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "oauth-broker-connectors") }}
         {{- end }}
 {{- end }}
 {{- end }}

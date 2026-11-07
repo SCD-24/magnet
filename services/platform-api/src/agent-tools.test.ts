@@ -56,7 +56,11 @@ const setAgentTools = vi.fn();
 
 const agents = { getAgent, listAgents: vi.fn() } as unknown as Client<typeof Agents>;
 const agentAdmin = { getDefinition, setAgentTools } as unknown as Client<typeof AgentAdmin>;
-const toolAdmin = { getTool } as unknown as Client<typeof ToolAdmin>;
+const listMcpServers = vi.fn();
+const listConnections = vi.fn();
+const toolAdmin = { getTool, listMcpServers, listConnections } as unknown as Client<
+  typeof ToolAdmin
+>;
 
 function start(withTools: boolean): Promise<HttpServer> {
   return startHttpServer({
@@ -130,6 +134,8 @@ afterAll(async () => {
 });
 beforeEach(() => {
   for (const m of [getAgent, getTool, getDefinition, setAgentTools]) m.mockClear();
+  listMcpServers.mockReset().mockResolvedValue({ servers: [] });
+  listConnections.mockReset().mockResolvedValue({ connections: [] });
   tools.clear();
   specs.clear();
   tools.set(`${TOOL}@2`, tool());
@@ -274,6 +280,47 @@ describe('PUT /v1/agents/{id}/tools', () => {
     expect(status).toBe(200);
     expect(setAgentTools.mock.calls[0]?.[0]).toMatchObject({
       tools: [{ toolId: TOOL, version: 2, actions: ['read', 'write'] }],
+    });
+  });
+
+  describe('write actions on a listed connection', () => {
+    const CONN = ulid();
+    const listed = (listedId = 'gmail') => ({
+      servers: [{ listedId, credentialHandle: `conn.${CONN}`, tools: [{ toolId: TOOL }] }],
+    });
+    beforeEach(() => {
+      const riskClasses = { read: 'read', write: 'write-irreversible' };
+      tools.set(`${TOOL}@2`, tool({ kind: 'mcp', riskClasses }));
+      listMcpServers.mockResolvedValue(listed());
+    });
+
+    it('answers 422 connection_write_not_enabled while write is off', async () => {
+      listConnections.mockResolvedValue({ connections: [{ id: CONN, writeEnabled: false }] });
+      const [status, body] = await call('PUT', path(), put([grant(TOOL, 2, ['read', 'write'])]));
+      expect([status, body.code]).toEqual([422, 'connection_write_not_enabled']);
+      expect(listConnections).toHaveBeenCalledWith({ userId: USER_A });
+      expect(setAgentTools).not.toHaveBeenCalled();
+    });
+
+    it('grants once write is enabled', async () => {
+      listConnections.mockResolvedValue({ connections: [{ id: CONN, writeEnabled: true }] });
+      expect((await call('PUT', path(), put([grant(TOOL, 2, ['read', 'write'])])))[0]).toBe(200);
+    });
+
+    it('leaves read actions unchanged', async () => {
+      expect((await call('PUT', path(), put([grant(TOOL, 2, ['read'])])))[0]).toBe(200);
+      expect(listMcpServers).not.toHaveBeenCalled();
+    });
+
+    it('leaves custom servers unchanged', async () => {
+      listMcpServers.mockResolvedValue(listed(''));
+      expect((await call('PUT', path(), put([grant(TOOL, 2, ['read', 'write'])])))[0]).toBe(200);
+    });
+
+    it('fails closed with 503 when the lookup fails', async () => {
+      listMcpServers.mockRejectedValue(new ConnectError('down', Code.Unavailable));
+      expect((await call('PUT', path(), put([grant(TOOL, 2, ['read', 'write'])])))[0]).toBe(503);
+      expect(setAgentTools).not.toHaveBeenCalled();
     });
   });
 

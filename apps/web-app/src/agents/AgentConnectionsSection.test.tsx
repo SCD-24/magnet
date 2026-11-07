@@ -15,6 +15,8 @@ function connection(id: string, name: string, server: string): ConnectionItem {
     host: `${name}.example.com`,
     status: 'active',
     mcp_server_id: server,
+    write_enabled: false,
+    listed_id: '',
     created_at: '2026-01-01T00:00:00.000Z',
   };
 }

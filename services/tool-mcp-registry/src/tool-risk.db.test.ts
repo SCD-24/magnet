@@ -277,6 +277,59 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     expect((res.results ?? []).map((r) => r.result?.case)).toEqual(['error', 'info']);
   });
 
+  async function seedConnection(status: string): Promise<string> {
+    const id = ulid();
+    await withUserContext(pool, owner, (c) =>
+      c.query(
+        'INSERT INTO tools.oauth_connection (id, user_id, provider, scopes, vault_ref, status) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, owner, 'github', [], '', status],
+      ),
+    );
+    return id;
+  }
+
+  describe('a connection that needs reconnect', () => {
+    // Distinct id lengths keep seedMcp's generated prefixes apart.
+    const staleMcp = `t-mcpstale-${run}`;
+    const freshMcp = `t-mcpok-${run}`;
+    const staleHttp = `t-httpstale-${run}`;
+
+    beforeAll(async () => {
+      const stale = await seedConnection('needs_reconnect');
+      await seedMcp(staleMcp, 'active', `conn.${stale}`);
+      await seedMcp(freshMcp, 'active', `conn.${await seedConnection('active')}`);
+      await seed(staleHttp, 1, 'passed');
+      await withUserContext(pool, owner, (c) =>
+        c.query('UPDATE tools.tool SET oauth_connection_id = $2 WHERE id = $1', [staleHttp, stale]),
+      );
+    });
+
+    it('GetToolRisk fails FailedPrecondition connection_needs_reconnect', async () => {
+      const err = await handler({ userId: owner, toolRef: `${staleMcp}@1:call` }).then(
+        () => undefined,
+        (e: unknown) => ConnectError.from(e),
+      );
+      expect([err?.code, err?.rawMessage]).toEqual([
+        Code.FailedPrecondition,
+        'connection_needs_reconnect',
+      ]);
+    });
+
+    it('GetToolRisks fails only the refs whose connection needs reconnect', async () => {
+      const refs = [`${staleMcp}@1:call`, `${freshMcp}@1:call`, `${staleHttp}@1:fetch`];
+      const res = await createGetToolRisks(pool, logger)({ userId: owner, toolRefs: refs });
+      const out = (res.results ?? []).map((r) => [
+        r.result?.case,
+        (r.result?.value as { message?: string }).message,
+      ]);
+      expect(out).toEqual([
+        ['error', 'connection_needs_reconnect'],
+        ['info', undefined],
+        ['error', 'connection_needs_reconnect'],
+      ]);
+    });
+  });
+
   it('FailedPrecondition tool_kind_unsupported for code tools, serves prompt and builtin', async () => {
     const err = await handler({ userId: owner, toolRef: `${codeTool}@1:fetch` }).then(
       () => undefined,

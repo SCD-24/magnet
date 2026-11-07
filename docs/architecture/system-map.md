@@ -72,6 +72,7 @@ graph TD
     memory-engine -->|SQL (brain schema; shadow job)| operational-store
     model-gateway -->|HTTPS (authenticated)| llm-providers
     model-gateway -->|Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)| secrets-vault
+    oauth-broker -->|HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)| connected-apps
     oauth-broker -->|HTTPS (Vault KV v2, write/delete)| secrets-vault
     oauth-broker -->|gRPC (revocation removes tools)| tool-mcp-registry
     platform-api -->|gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)| agent-registry
@@ -180,6 +181,7 @@ graph TD
 - [memory-engine → operational-store](interactions/memory-engine--operational-store.md) via `SQL (brain schema; shadow job)`
 - [model-gateway → llm-providers](interactions/model-gateway--llm-providers.md) via `HTTPS (authenticated)`
 - [model-gateway → secrets-vault](interactions/model-gateway--secrets-vault.md) via `Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)`
+- [oauth-broker → connected-apps](interactions/oauth-broker--connected-apps.md) via `HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)`
 - [oauth-broker → secrets-vault](interactions/oauth-broker--secrets-vault.md) via `HTTPS (Vault KV v2, write/delete)`
 - [oauth-broker → tool-mcp-registry](interactions/oauth-broker--tool-mcp-registry.md) via `gRPC (revocation removes tools)`
 - [platform-api → agent-registry](interactions/platform-api--agent-registry.md) via `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs, tool permissions)`

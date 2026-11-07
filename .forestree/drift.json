@@ -86,7 +86,8 @@
     "bf7d4ee8",
     "d78c7094",
     "e597cbb4",
-    "b64191e0"
+    "b64191e0",
+    "346d5ec4"
   ],
   "dismissals": [],
   "decisions": [
@@ -1024,6 +1025,17 @@
         "at": "2026-11-07T06:54:07.187Z",
         "verified": false
       }
+    },
+    {
+      "id": "346d5ec4",
+      "title": "OAuth Broker calls third-party OAuth token endpoints directly; no oauth-broker to connected-apps connection is declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-07T10:17:11.720Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -1851,6 +1863,23 @@
           "from": "oauth-broker",
           "to": "secrets-vault",
           "protocol": "HTTPS (Vault KV v2, write/delete)"
+        }
+      }
+    },
+    {
+      "id": "346d5ec4",
+      "title": "OAuth Broker calls third-party OAuth token endpoints directly; no oauth-broker to connected-apps connection is declared",
+      "target": {
+        "type": "connection",
+        "from": "oauth-broker",
+        "to": "connected-apps"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "oauth-broker",
+          "to": "connected-apps",
+          "protocol": "HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)"
         }
       }
     }

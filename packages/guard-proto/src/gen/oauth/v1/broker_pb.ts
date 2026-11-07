@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file oauth/v1/broker.proto.
  */
 export const file_oauth_v1_broker: GenFile = /*@__PURE__*/
-  fileDesc("ChVvYXV0aC92MS9icm9rZXIucHJvdG8SCG9hdXRoLnYxIoEBChpDb25uZWN0aW9uUHV0QXBpS2V5UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKDWNvbm5lY3Rpb25faWQYAiABKAkSDAoEaG9zdBgDIAEoCRIOCgZoZWFkZXIYBCABKAkSDgoGc2NoZW1lGAUgASgJEg0KBXZhbHVlGAYgASgJIh0KG0Nvbm5lY3Rpb25QdXRBcGlLZXlSZXNwb25zZSJLCiFDb25uZWN0aW9uRGVsZXRlQ3JlZGVudGlhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIVCg1jb25uZWN0aW9uX2lkGAIgASgJIiQKIkNvbm5lY3Rpb25EZWxldGVDcmVkZW50aWFsUmVzcG9uc2Uy4AEKFUNvbm5lY3Rpb25DcmVkZW50aWFscxJYCglQdXRBcGlLZXkSJC5vYXV0aC52MS5Db25uZWN0aW9uUHV0QXBpS2V5UmVxdWVzdBolLm9hdXRoLnYxLkNvbm5lY3Rpb25QdXRBcGlLZXlSZXNwb25zZRJtChBEZWxldGVDcmVkZW50aWFsEisub2F1dGgudjEuQ29ubmVjdGlvbkRlbGV0ZUNyZWRlbnRpYWxSZXF1ZXN0Giwub2F1dGgudjEuQ29ubmVjdGlvbkRlbGV0ZUNyZWRlbnRpYWxSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChVvYXV0aC92MS9icm9rZXIucHJvdG8SCG9hdXRoLnYxIoEBChpDb25uZWN0aW9uUHV0QXBpS2V5UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKDWNvbm5lY3Rpb25faWQYAiABKAkSDAoEaG9zdBgDIAEoCRIOCgZoZWFkZXIYBCABKAkSDgoGc2NoZW1lGAUgASgJEg0KBXZhbHVlGAYgASgJIh0KG0Nvbm5lY3Rpb25QdXRBcGlLZXlSZXNwb25zZSJLCiFDb25uZWN0aW9uRGVsZXRlQ3JlZGVudGlhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIVCg1jb25uZWN0aW9uX2lkGAIgASgJIiQKIkNvbm5lY3Rpb25EZWxldGVDcmVkZW50aWFsUmVzcG9uc2UibgoiT0F1dGhGbG93U3RhcnRBdXRob3JpemF0aW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKDWNvbm5lY3Rpb25faWQYAiABKAkSEQoJbGlzdGVkX2lkGAMgASgJEg0KBXdyaXRlGAQgASgIIjwKI09BdXRoRmxvd1N0YXJ0QXV0aG9yaXphdGlvblJlc3BvbnNlEhUKDWF1dGhvcml6ZV91cmwYASABKAkiVQolT0F1dGhGbG93Q29tcGxldGVBdXRob3JpemF0aW9uUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg0KBXN0YXRlGAIgASgJEgwKBGNvZGUYAyABKAkiYQomT0F1dGhGbG93Q29tcGxldGVBdXRob3JpemF0aW9uUmVzcG9uc2USFQoNY29ubmVjdGlvbl9pZBgBIAEoCRIRCglsaXN0ZWRfaWQYAiABKAkSDQoFd3JpdGUYAyABKAgiQAoWT0F1dGhGbG93UmV2b2tlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhUKDWNvbm5lY3Rpb25faWQYAiABKAkiGQoXT0F1dGhGbG93UmV2b2tlUmVzcG9uc2Uy4AEKFUNvbm5lY3Rpb25DcmVkZW50aWFscxJYCglQdXRBcGlLZXkSJC5vYXV0aC52MS5Db25uZWN0aW9uUHV0QXBpS2V5UmVxdWVzdBolLm9hdXRoLnYxLkNvbm5lY3Rpb25QdXRBcGlLZXlSZXNwb25zZRJtChBEZWxldGVDcmVkZW50aWFsEisub2F1dGgudjEuQ29ubmVjdGlvbkRlbGV0ZUNyZWRlbnRpYWxSZXF1ZXN0Giwub2F1dGgudjEuQ29ubmVjdGlvbkRlbGV0ZUNyZWRlbnRpYWxSZXNwb25zZTLJAgoJT0F1dGhGbG93EnEKElN0YXJ0QXV0aG9yaXphdGlvbhIsLm9hdXRoLnYxLk9BdXRoRmxvd1N0YXJ0QXV0aG9yaXphdGlvblJlcXVlc3QaLS5vYXV0aC52MS5PQXV0aEZsb3dTdGFydEF1dGhvcml6YXRpb25SZXNwb25zZRJ6ChVDb21wbGV0ZUF1dGhvcml6YXRpb24SLy5vYXV0aC52MS5PQXV0aEZsb3dDb21wbGV0ZUF1dGhvcml6YXRpb25SZXF1ZXN0GjAub2F1dGgudjEuT0F1dGhGbG93Q29tcGxldGVBdXRob3JpemF0aW9uUmVzcG9uc2USTQoGUmV2b2tlEiAub2F1dGgudjEuT0F1dGhGbG93UmV2b2tlUmVxdWVzdBohLm9hdXRoLnYxLk9BdXRoRmxvd1Jldm9rZVJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * ConnectionPutApiKeyRequest carries one API key. `value` is a secret: it is never logged or echoed back.
@@ -119,6 +119,169 @@ export const ConnectionDeleteCredentialResponseSchema: GenMessage<ConnectionDele
   messageDesc(file_oauth_v1_broker, 3);
 
 /**
+ * OAuthFlowStartAuthorizationRequest names the connection to authorize.
+ *
+ * @generated from message oauth.v1.OAuthFlowStartAuthorizationRequest
+ */
+export type OAuthFlowStartAuthorizationRequest = Message<"oauth.v1.OAuthFlowStartAuthorizationRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string connection_id = 2;
+   */
+  connectionId: string;
+
+  /**
+   * Connector listing the connection was created from.
+   *
+   * @generated from field: string listed_id = 3;
+   */
+  listedId: string;
+
+  /**
+   * Requests write scopes in addition to read scopes.
+   *
+   * @generated from field: bool write = 4;
+   */
+  write: boolean;
+};
+
+/**
+ * Describes the message oauth.v1.OAuthFlowStartAuthorizationRequest.
+ * Use `create(OAuthFlowStartAuthorizationRequestSchema)` to create a new message.
+ */
+export const OAuthFlowStartAuthorizationRequestSchema: GenMessage<OAuthFlowStartAuthorizationRequest> = /*@__PURE__*/
+  messageDesc(file_oauth_v1_broker, 4);
+
+/**
+ * OAuthFlowStartAuthorizationResponse carries the URL the user visits to grant access.
+ *
+ * @generated from message oauth.v1.OAuthFlowStartAuthorizationResponse
+ */
+export type OAuthFlowStartAuthorizationResponse = Message<"oauth.v1.OAuthFlowStartAuthorizationResponse"> & {
+  /**
+   * @generated from field: string authorize_url = 1;
+   */
+  authorizeUrl: string;
+};
+
+/**
+ * Describes the message oauth.v1.OAuthFlowStartAuthorizationResponse.
+ * Use `create(OAuthFlowStartAuthorizationResponseSchema)` to create a new message.
+ */
+export const OAuthFlowStartAuthorizationResponseSchema: GenMessage<OAuthFlowStartAuthorizationResponse> = /*@__PURE__*/
+  messageDesc(file_oauth_v1_broker, 5);
+
+/**
+ * OAuthFlowCompleteAuthorizationRequest carries the authorization code returned to the redirect.
+ *
+ * @generated from message oauth.v1.OAuthFlowCompleteAuthorizationRequest
+ */
+export type OAuthFlowCompleteAuthorizationRequest = Message<"oauth.v1.OAuthFlowCompleteAuthorizationRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * Opaque value issued by StartAuthorization, echoed back by the provider.
+   *
+   * @generated from field: string state = 2;
+   */
+  state: string;
+
+  /**
+   * Authorization code returned to the redirect. A secret: it is never logged or echoed back.
+   *
+   * @generated from field: string code = 3;
+   */
+  code: string;
+};
+
+/**
+ * Describes the message oauth.v1.OAuthFlowCompleteAuthorizationRequest.
+ * Use `create(OAuthFlowCompleteAuthorizationRequestSchema)` to create a new message.
+ */
+export const OAuthFlowCompleteAuthorizationRequestSchema: GenMessage<OAuthFlowCompleteAuthorizationRequest> = /*@__PURE__*/
+  messageDesc(file_oauth_v1_broker, 6);
+
+/**
+ * OAuthFlowCompleteAuthorizationResponse names the connection a completed authorization belongs to,
+ * taken from the pending state StartAuthorization issued.
+ *
+ * @generated from message oauth.v1.OAuthFlowCompleteAuthorizationResponse
+ */
+export type OAuthFlowCompleteAuthorizationResponse = Message<"oauth.v1.OAuthFlowCompleteAuthorizationResponse"> & {
+  /**
+   * @generated from field: string connection_id = 1;
+   */
+  connectionId: string;
+
+  /**
+   * Connector listing the connection was created from.
+   *
+   * @generated from field: string listed_id = 2;
+   */
+  listedId: string;
+
+  /**
+   * Whether write scopes were requested, and write tools were enabled on the connection.
+   *
+   * @generated from field: bool write = 3;
+   */
+  write: boolean;
+};
+
+/**
+ * Describes the message oauth.v1.OAuthFlowCompleteAuthorizationResponse.
+ * Use `create(OAuthFlowCompleteAuthorizationResponseSchema)` to create a new message.
+ */
+export const OAuthFlowCompleteAuthorizationResponseSchema: GenMessage<OAuthFlowCompleteAuthorizationResponse> = /*@__PURE__*/
+  messageDesc(file_oauth_v1_broker, 7);
+
+/**
+ * OAuthFlowRevokeRequest names the connection whose tokens are revoked.
+ *
+ * @generated from message oauth.v1.OAuthFlowRevokeRequest
+ */
+export type OAuthFlowRevokeRequest = Message<"oauth.v1.OAuthFlowRevokeRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string connection_id = 2;
+   */
+  connectionId: string;
+};
+
+/**
+ * Describes the message oauth.v1.OAuthFlowRevokeRequest.
+ * Use `create(OAuthFlowRevokeRequestSchema)` to create a new message.
+ */
+export const OAuthFlowRevokeRequestSchema: GenMessage<OAuthFlowRevokeRequest> = /*@__PURE__*/
+  messageDesc(file_oauth_v1_broker, 8);
+
+/**
+ * OAuthFlowRevokeResponse acknowledges a revoked connection.
+ *
+ * @generated from message oauth.v1.OAuthFlowRevokeResponse
+ */
+export type OAuthFlowRevokeResponse = Message<"oauth.v1.OAuthFlowRevokeResponse"> & {
+};
+
+/**
+ * Describes the message oauth.v1.OAuthFlowRevokeResponse.
+ * Use `create(OAuthFlowRevokeResponseSchema)` to create a new message.
+ */
+export const OAuthFlowRevokeResponseSchema: GenMessage<OAuthFlowRevokeResponse> = /*@__PURE__*/
+  messageDesc(file_oauth_v1_broker, 9);
+
+/**
  * ConnectionCredentials stores and removes the credential behind one user connection. Callers are
  * authenticated by SPIFFE id per RPC; the request names the user and the connection.
  *
@@ -148,4 +311,45 @@ export const ConnectionCredentials: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_oauth_v1_broker, 0);
+
+/**
+ * OAuthFlow runs the OAuth authorization code flow for one user connection. Callers are authenticated
+ * by SPIFFE id per RPC; the request names the user and the connection.
+ *
+ * @generated from service oauth.v1.OAuthFlow
+ */
+export const OAuthFlow: GenService<{
+  /**
+   * Starts an authorization for the connection and returns the URL the user visits to grant access.
+   * `listed_id` names the connector listing the connection was created from. `write` requests write scopes.
+   *
+   * @generated from rpc oauth.v1.OAuthFlow.StartAuthorization
+   */
+  startAuthorization: {
+    methodKind: "unary";
+    input: typeof OAuthFlowStartAuthorizationRequestSchema;
+    output: typeof OAuthFlowStartAuthorizationResponseSchema;
+  },
+  /**
+   * Exchanges the authorization code returned to the redirect for tokens, bound to the pending `state`.
+   *
+   * @generated from rpc oauth.v1.OAuthFlow.CompleteAuthorization
+   */
+  completeAuthorization: {
+    methodKind: "unary";
+    input: typeof OAuthFlowCompleteAuthorizationRequestSchema;
+    output: typeof OAuthFlowCompleteAuthorizationResponseSchema;
+  },
+  /**
+   * Revokes the tokens granted to the connection and removes them from the broker.
+   *
+   * @generated from rpc oauth.v1.OAuthFlow.Revoke
+   */
+  revoke: {
+    methodKind: "unary";
+    input: typeof OAuthFlowRevokeRequestSchema;
+    output: typeof OAuthFlowRevokeResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_oauth_v1_broker, 1);
 

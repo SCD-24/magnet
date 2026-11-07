@@ -600,10 +600,15 @@ services:
     environment:
       GRPC_PORT: '4221'
       LOG_LEVEL: 'info'
+      OAUTH_CLIENT_ID_GITHUB: '${OAUTH_CLIENT_ID_GITHUB:-}'
+      OAUTH_CLIENT_SECRET_GITHUB: '${OAUTH_CLIENT_SECRET_GITHUB:-}'
+      OAUTH_CONNECTORS_DIR: '/var/run/magnet/connectors'
+      OAUTH_REDIRECT_URI: '${OAUTH_REDIRECT_URI:-http://localhost:5173/oauth/callback}'
       OAUTH_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       OAUTH_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       OAUTH_TLS_KEY: '/var/run/magnet/tls/tls.key'
       PORT: '4220'
+      TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
       VAULT_ADDR: 'http://vault:8200'
       VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
     ports:
@@ -611,6 +616,7 @@ services:
       - '4221:4221'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/oauth-broker:/var/run/magnet/tls:ro'
+      - '../../services/tool-mcp-registry/connectors:/var/run/magnet/connectors:ro'
   computer-runtime:
     image: 'ghcr.io/scd-24/magnet-computer-runtime:${MAGNET_IMAGE_TAG:-dev}'
     build:

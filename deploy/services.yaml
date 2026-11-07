@@ -908,20 +908,43 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      # Optional tracing filter read by service-kit (EnvFilter); when set it overrides LOG_LEVEL.
+      RUST_LOG: ''
       VAULT_ADDR: http://vault:8200
       OAUTH_TLS_CERT: /var/run/magnet/tls/tls.crt
       OAUTH_TLS_KEY: /var/run/magnet/tls/tls.key
       OAUTH_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
+      # tool-mcp-registry ToolAdmin over mTLS (the OAUTH_TLS_* trio is the client certificate): the
+      # refresh loop calls SetConnectionStatus(needs_reconnect) when a token cannot be refreshed.
+      TOOL_REGISTRY_URL: https://tool-mcp-registry:4111
+      # Redirect URI registered with every OAuth provider (the web app's callback page).
+      OAUTH_REDIRECT_URI: http://localhost:5173/oauth/callback
+      # App registration of the GitHub listed connector (ID is not secret; the secret is in secretEnv).
+      # Empty => no sign-in for GitHub. Helm fills it per environment.
+      OAUTH_CLIENT_ID_GITHUB: ''
+    # Helm mounts the listed connectors from a ConfigMap (templates/oauth-broker-connectors-configmap.yaml).
+    helmEnv:
+      OAUTH_CONNECTORS_DIR: /var/run/magnet/connectors
     secretEnv:
       VAULT_TOKEN:
         path: magnet/oauth-broker/vault
         key: token
+      OAUTH_CLIENT_SECRET_GITHUB:
+        path: magnet/oauth-broker/github
+        key: client_secret
     mtls:
       prefix: OAUTH
       mountPath: /var/run/magnet/tls
     compose:
       env:
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
+        OAUTH_REDIRECT_URI: '${OAUTH_REDIRECT_URI:-http://localhost:5173/oauth/callback}'
+        # Listed connectors are mounted from the repo (compose.volumes); Helm uses a ConfigMap.
+        OAUTH_CONNECTORS_DIR: /var/run/magnet/connectors
+        OAUTH_CLIENT_ID_GITHUB: '${OAUTH_CLIENT_ID_GITHUB:-}'
+        OAUTH_CLIENT_SECRET_GITHUB: '${OAUTH_CLIENT_SECRET_GITHUB:-}'
+      volumes:
+        - '../../services/tool-mcp-registry/connectors:/var/run/magnet/connectors:ro'
       dependsOn: [vault]
     dependsOnMigrations: false
     deploy:

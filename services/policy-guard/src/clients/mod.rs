@@ -25,6 +25,17 @@ pub enum ClientError {
     Invalid,
     /// Transport or server failure; retryable.
     Unavailable(String),
+    /// The dependency answered `FAILED_PRECONDITION`; carries its message.
+    FailedPrecondition(String),
+}
+
+impl ClientError {
+    /// Whether the failure leaves the dependency unusable (fail closed, retryable): transport
+    /// failures and any `FAILED_PRECONDITION` the caller does not act on by message.
+    #[must_use]
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable(_) | Self::FailedPrecondition(_))
+    }
 }
 
 impl std::fmt::Display for ClientError {
@@ -33,6 +44,7 @@ impl std::fmt::Display for ClientError {
             Self::NotFound => f.write_str("not found"),
             Self::Invalid => f.write_str("invalid request"),
             Self::Unavailable(why) => write!(f, "unavailable: {why}"),
+            Self::FailedPrecondition(why) => write!(f, "failed precondition: {why}"),
         }
     }
 }

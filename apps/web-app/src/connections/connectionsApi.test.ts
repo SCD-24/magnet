@@ -42,6 +42,8 @@ const connection = {
   host: 'mcp.example.com',
   status: 'active' as const,
   mcp_server_id: null,
+  write_enabled: false,
+  listed_id: '',
   created_at: '2026-11-07T00:00:00.000Z',
 };
 
@@ -195,5 +197,43 @@ describe('agent connection grant', () => {
       `http://api/v1/agents/${AGENT_ID}/tools/mcp_x_find/permissions`,
     );
     expect(result.actions[0]?.riskClass).toBe('read');
+  });
+});
+
+describe('listed connectors api', () => {
+  it('lists the listed connectors with GET', async () => {
+    reply(200, []);
+    await expect(api.listListed()).resolves.toEqual([]);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/connectors/listed');
+    expect(init.method).toBe('GET');
+  });
+
+  it('starts a sign-in with POST and the listed id', async () => {
+    const started = { authorize_url: 'https://accounts.example/authorize', connection_id: CONN_ID };
+    reply(200, started);
+    await expect(api.startListed('calendar')).resolves.toEqual(started);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/connectors/listed/start');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ listed_id: 'calendar' });
+  });
+
+  it('completes a sign-in with POST and the state and code', async () => {
+    reply(200, { connection_id: CONN_ID, write: false });
+    await api.completeListed({ state: 'st', code: 'cd' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/connectors/listed/complete');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ state: 'st', code: 'cd' });
+  });
+
+  it('enables write with POST and the connection id', async () => {
+    reply(200, { authorize_url: 'https://accounts.example/authorize' });
+    await api.enableWrite(CONN_ID);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/connectors/listed/enable-write');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ connection_id: CONN_ID });
   });
 });

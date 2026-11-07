@@ -6,6 +6,10 @@ import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@m
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createConnectionsAdmin } from './connections-admin.js';
+import { createConnectionsWrite } from './connections-write.js';
+import { createListedAdmin } from './listed-admin.js';
+import { loadListedConnectors } from './listed-connectors.js';
+import type { ListedConnector } from './listed-connectors.js';
 import { createMcpAdmin } from './mcp-admin.js';
 import { createListMcpServers } from './mcp-list.js';
 import { createMcpIntrospector } from './mcp-introspector.js';
@@ -49,6 +53,7 @@ function registerRoutes(
   config: StartConfig,
   pool: pg.Pool,
   logger: ReturnType<typeof createLogger>,
+  connectors: readonly ListedConnector[],
 ): void {
   registerToolRisk(router, pool, logger);
   const tls = tlsOf(config);
@@ -58,8 +63,28 @@ function registerRoutes(
     ...createToolsAdmin(pool, logger),
     ...createMcpAdmin(pool, logger, introspect),
     ...createConnectionsAdmin(pool, logger),
+    ...createConnectionsWrite(pool, logger),
+    ...createListedAdmin(pool, logger, connectors),
     listMcpServers: createListMcpServers(pool),
   });
+}
+
+/** Load the listed connectors; a refused data file is logged and left out. */
+async function loadConnectors(
+  config: StartConfig,
+  logger: ReturnType<typeof createLogger>,
+): Promise<ListedConnector[]> {
+  const { connectors, rejected } = await loadListedConnectors(config.LISTED_CONNECTORS_DIR);
+  for (const r of rejected)
+    logger.warn({ file: r.file, reason: r.reason }, 'listed connector refused');
+  logger.info({ count: connectors.length }, 'listed connectors loaded');
+  return connectors;
+}
+
+/** Stop the listeners in order, then end the pool. */
+async function closeAll(listeners: { close(): Promise<void> }[], pool: pg.Pool): Promise<void> {
+  for (const l of listeners) await l.close();
+  await pool.end();
 }
 
 async function startRpc(
@@ -68,23 +93,20 @@ async function startRpc(
   logger: ReturnType<typeof createLogger>,
   health: Awaited<ReturnType<typeof startHealthServer>>,
   pool: pg.Pool,
+  connectors: readonly ListedConnector[],
 ): Promise<Running> {
   const tls = tlsOf(config);
   const grpc = await startGrpcServer({
     service: SERVICE_NAME,
     port: grpcPort,
     logger,
-    routes: (router) => registerRoutes(router, config, pool, logger),
+    routes: (router) => registerRoutes(router, config, pool, logger, connectors),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   return {
     port: health.port,
     grpcPort: grpc.port,
-    close: async () => {
-      await grpc.close();
-      await health.close();
-      await pool.end();
-    },
+    close: () => closeAll([grpc, health], pool),
   };
 }
 
@@ -103,7 +125,8 @@ export async function start(config: StartConfig): Promise<Running> {
   const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
   if (config.DATABASE_URL === undefined || config.GRPC_PORT === undefined) return health;
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
-  return startRpc(config, config.GRPC_PORT, logger, health, pool);
+  const connectors = await loadConnectors(config, logger).catch(cleanupThenThrow(health, pool));
+  return startRpc(config, config.GRPC_PORT, logger, health, pool, connectors);
 }
 
 const entry = process.argv[1];

@@ -37,3 +37,58 @@ message ConnectionDeleteCredentialRequest {
 
 // ConnectionDeleteCredentialResponse acknowledges a removed credential.
 message ConnectionDeleteCredentialResponse {}
+
+// OAuthFlow runs the OAuth authorization code flow for one user connection. Callers are authenticated
+// by SPIFFE id per RPC; the request names the user and the connection.
+service OAuthFlow {
+  // Starts an authorization for the connection and returns the URL the user visits to grant access.
+  // `listed_id` names the connector listing the connection was created from. `write` requests write scopes.
+  rpc StartAuthorization(OAuthFlowStartAuthorizationRequest) returns (OAuthFlowStartAuthorizationResponse);
+  // Exchanges the authorization code returned to the redirect for tokens, bound to the pending `state`.
+  rpc CompleteAuthorization(OAuthFlowCompleteAuthorizationRequest) returns (OAuthFlowCompleteAuthorizationResponse);
+  // Revokes the tokens granted to the connection and removes them from the broker.
+  rpc Revoke(OAuthFlowRevokeRequest) returns (OAuthFlowRevokeResponse);
+}
+
+// OAuthFlowStartAuthorizationRequest names the connection to authorize.
+message OAuthFlowStartAuthorizationRequest {
+  string user_id = 1;
+  string connection_id = 2;
+  // Connector listing the connection was created from.
+  string listed_id = 3;
+  // Requests write scopes in addition to read scopes.
+  bool write = 4;
+}
+
+// OAuthFlowStartAuthorizationResponse carries the URL the user visits to grant access.
+message OAuthFlowStartAuthorizationResponse {
+  string authorize_url = 1;
+}
+
+// OAuthFlowCompleteAuthorizationRequest carries the authorization code returned to the redirect.
+message OAuthFlowCompleteAuthorizationRequest {
+  string user_id = 1;
+  // Opaque value issued by StartAuthorization, echoed back by the provider.
+  string state = 2;
+  // Authorization code returned to the redirect. A secret: it is never logged or echoed back.
+  string code = 3;
+}
+
+// OAuthFlowCompleteAuthorizationResponse names the connection a completed authorization belongs to,
+// taken from the pending state StartAuthorization issued.
+message OAuthFlowCompleteAuthorizationResponse {
+  string connection_id = 1;
+  // Connector listing the connection was created from.
+  string listed_id = 2;
+  // Whether write scopes were requested, and write tools were enabled on the connection.
+  bool write = 3;
+}
+
+// OAuthFlowRevokeRequest names the connection whose tokens are revoked.
+message OAuthFlowRevokeRequest {
+  string user_id = 1;
+  string connection_id = 2;
+}
+
+// OAuthFlowRevokeResponse acknowledges a revoked connection.
+message OAuthFlowRevokeResponse {}

@@ -5,6 +5,7 @@ import type { NewAgentControl } from './agents/useNewAgent';
 import type { Agent, Api } from './api';
 import { ConnectionsPage } from './connections/ConnectionsPage';
 import type { ConnectionsApi } from './connections/connectionsApi';
+import { OAuthCallback, type OAuthCallbackRoute } from './connections/OAuthCallback';
 import type { ConnectionsRoute } from './connections/useConnectionsRoute';
 import { SharedFilesView } from './files/SharedFilesView';
 import type { SharedRoute } from './files/useSharedRoute';
@@ -39,6 +40,7 @@ export interface PageViewsProps {
   skillsRoute: SkillsRoute;
   toolsRoute: ToolsRoute;
   connectionsRoute: ConnectionsRoute;
+  oauthCallbackRoute: OAuthCallbackRoute;
   newAgent: Pick<NewAgentControl, 'show' | 'showFrom'>;
   /** Leaves the Agents page and opens the agent in the chat. */
   onOpenAgent: (id: string) => void;
@@ -144,6 +146,23 @@ function ConnectionsView(props: PageViewsProps & { connectionsApi: ConnectionsAp
   );
 }
 
+/** The `/oauth/callback` page; on return the Connections page opens in its place. */
+function OAuthCallbackView(props: PageViewsProps & { connectionsApi: ConnectionsApi }) {
+  const done = (): void => {
+    props.oauthCallbackRoute.finish();
+    props.connectionsRoute.show();
+  };
+  return (
+    <div className="view">
+      <OAuthCallback
+        api={props.connectionsApi}
+        onUnauthorized={props.onUnauthorized}
+        onDone={done}
+      />
+    </div>
+  );
+}
+
 /** The full-page view whose path is open, if any; each is offered only when its client is given. */
 export function PageViews(props: PageViewsProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
@@ -152,6 +171,7 @@ export function PageViews(props: PageViewsProps) {
   const skillsApi = props.skillsRoute.open ? props.skills : undefined;
   const toolsApi = props.toolsRoute.open ? props.tools : undefined;
   const connectionsApi = props.connectionsRoute.open ? props.connections : undefined;
+  const callbackApi = props.oauthCallbackRoute.open ? props.connections : undefined;
   return (
     <>
       {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
@@ -160,6 +180,7 @@ export function PageViews(props: PageViewsProps) {
       {skillsApi && <SkillsView {...props} skillsApi={skillsApi} />}
       {toolsApi && <ToolsView {...props} toolsApi={toolsApi} />}
       {connectionsApi && <ConnectionsView {...props} connectionsApi={connectionsApi} />}
+      {callbackApi && <OAuthCallbackView {...props} connectionsApi={callbackApi} />}
     </>
   );
 }
@@ -173,6 +194,7 @@ export function pageShown(props: Omit<PageViewsProps, 'onOpenAgent'>): boolean {
     shown(props.agentsRoute.open, props.agentTemplates) ||
     shown(props.skillsRoute.open, props.skills) ||
     shown(props.toolsRoute.open, props.tools) ||
-    shown(props.connectionsRoute.open, props.connections)
+    shown(props.connectionsRoute.open, props.connections) ||
+    shown(props.oauthCallbackRoute.open, props.connections)
   );
 }

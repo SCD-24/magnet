@@ -35,7 +35,7 @@ pub fn check_egress_proxy(peer: &SpiffeId) -> Result<(), Status> {
 
 pub(super) fn principal_status(e: &ClientError) -> Status {
     match e {
-        ClientError::Unavailable(_) => Status::unavailable("dependency_unavailable"),
+        e if e.is_unavailable() => Status::unavailable("dependency_unavailable"),
         _ => Status::not_found("agent_not_found"),
     }
 }

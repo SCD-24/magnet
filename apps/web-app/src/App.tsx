@@ -11,6 +11,7 @@ import { useSystemRoute, type SystemRoute } from './system/useSystemRoute';
 import { useToolsRoute, type ToolsRoute } from './tools/useToolsRoute';
 import type { ConnectionsApi } from './connections/connectionsApi';
 import { useConnectionsRoute, type ConnectionsRoute } from './connections/useConnectionsRoute';
+import { useOAuthCallbackRoute, type OAuthCallbackRoute } from './connections/OAuthCallback';
 import type { SkillsApi } from './skills/skillsApi';
 import { useSkillsRoute, type SkillsRoute } from './skills/useSkillsRoute';
 import { SettingsModal } from './account/SettingsModal';
@@ -84,6 +85,7 @@ type BodyProps = AppProps & {
   skillsRoute: SkillsRoute;
   toolsRoute: ToolsRoute;
   connectionsRoute: ConnectionsRoute;
+  oauthCallbackRoute: OAuthCallbackRoute;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
   settingsTarget?: SettingsTarget;
@@ -345,7 +347,10 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
-/** The full-page views (Shared files, System, Agents, Skills, Tools, Connections), each tied to its own path. */
+/**
+ * The full-page views (Shared files, System, Agents, Skills, Tools, Connections, the OAuth
+ * callback), each tied to its own path.
+ */
 function useViewRoutes(enabled: boolean) {
   return {
     sharedRoute: useSharedRoute(enabled),
@@ -354,6 +359,7 @@ function useViewRoutes(enabled: boolean) {
     skillsRoute: useSkillsRoute(enabled),
     toolsRoute: useToolsRoute(enabled),
     connectionsRoute: useConnectionsRoute(enabled),
+    oauthCallbackRoute: useOAuthCallbackRoute(enabled),
   };
 }
 

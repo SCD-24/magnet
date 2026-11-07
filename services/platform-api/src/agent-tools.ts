@@ -12,6 +12,7 @@ import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { failRegistry } from './agent-model.js';
+import { CONN_HANDLE_PREFIX } from './connector-shared.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 /** Path of the agent tools endpoint (GET, PUT); capture 1 is the agent id. */
@@ -41,6 +42,12 @@ const LINT_PASSED = 'passed';
 const TOOL_REVOKED = 'revoked';
 /** Tool kinds that cannot be granted to an agent yet. */
 const UNSUPPORTED_KINDS: ReadonlySet<string> = new Set(['code']);
+/** Risk classes of actions that change state; listed connections gate them on write. */
+const WRITE_RISKS: ReadonlySet<string> = new Set([
+  'write-reversible',
+  'write-irreversible',
+  'spend',
+]);
 
 /** The `tools` of a stored definition spec; entries that do not parse are dropped. */
 export const specTools = z.object({
@@ -89,7 +96,12 @@ async function ownAgent(
 
 /** Why a grant cannot be saved: the 422 code and message. */
 interface GrantProblem {
-  code: 'unknown_tool' | 'tool_not_approved' | 'tool_kind_unsupported' | 'unknown_action';
+  code:
+    | 'unknown_tool'
+    | 'tool_not_approved'
+    | 'tool_kind_unsupported'
+    | 'unknown_action'
+    | 'connection_write_not_enabled';
   message: string;
 }
 
@@ -108,7 +120,29 @@ async function checkGrant(
     }
     throw err;
   }
-  return checkUsable(tool, grant);
+  const problem = checkUsable(tool, grant);
+  if (problem !== undefined) return problem;
+  const writes = grant.actions.some((a) => WRITE_RISKS.has(tool.riskClasses[a] ?? ''));
+  return writes ? checkWriteEnabled(tools, userId, toolId) : undefined;
+}
+
+/** Refuse a write grant on a listed connection until the user enables write; custom servers pass. */
+async function checkWriteEnabled(
+  tools: Client<typeof ToolAdmin>,
+  userId: string,
+  toolId: string,
+): Promise<GrantProblem | undefined> {
+  const { servers } = await tools.listMcpServers({ userId });
+  const server = servers.find((s) => s.listedId !== '' && s.tools.some((t) => t.toolId === toolId));
+  if (server === undefined) return undefined;
+  const connId = server.credentialHandle.slice(CONN_HANDLE_PREFIX.length);
+  const { connections } = await tools.listConnections({ userId });
+  const conn = connections.find((c) => c.id === connId);
+  if (server.credentialHandle.startsWith(CONN_HANDLE_PREFIX) && conn?.writeEnabled === true) {
+    return undefined;
+  }
+  const message = `write is not enabled on the connection of tool ${toolId}`;
+  return { code: 'connection_write_not_enabled', message };
 }
 
 function checkUsable(
@@ -266,7 +300,8 @@ function toPutResponse(
  * the active definition's grants with each tool's name and description (a missing or revoked
  * tool is listed with `available: false`). PUT validates every grant against the tool registry
  * (422 `unknown_tool`, `tool_not_approved`, `tool_kind_unsupported` for a `code` tool,
- * `unknown_action`; nothing is written) and then saves
+ * `unknown_action`, `connection_write_not_enabled` for a write action on a listed connection
+ * whose write is off; nothing is written) and then saves
  * a new definition version through the registry (409 `version_conflict` with the agent, 404 for an unknown or another user's agent). 400 for a bad id
  * or body, 503 when the tool registry or registry admin is not configured.
  * @param deps - registry and tool registry clients.

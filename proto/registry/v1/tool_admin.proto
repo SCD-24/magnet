@@ -30,6 +30,15 @@ service ToolAdmin {
   // ListConnections returns the user's own connections that are not revoked, oldest first.
   rpc ListConnections(ListToolConnectionsRequest) returns (ListToolConnectionsResponse);
   rpc SetConnectionStatus(SetToolConnectionStatusRequest) returns (ToolConnection);
+  // ListListedConnectors returns the reviewed connectors shipped with the release plus operator
+  // entries, with their pinned tools.
+  rpc ListListedConnectors(ListListedConnectorsRequest) returns (ListListedConnectorsResponse);
+  // ConnectListed registers a listed connector's MCP server for one of the user's own connections
+  // and pins exactly the reviewed tools of that connector; nothing is introspected.
+  rpc ConnectListed(ConnectListedRequest) returns (McpServer);
+  // SetConnectionWriteEnabled turns write tools on or off for one of the user's own connections.
+  // Callers: platform-api and oauth-broker.
+  rpc SetConnectionWriteEnabled(SetConnectionWriteEnabledRequest) returns (ToolConnection);
 }
 
 message RegisterToolRequest {
@@ -143,6 +152,8 @@ message McpServerSummary {
   string credential_handle = 5;
   string schema_hash = 6;
   repeated McpServerTool tools = 7;
+  // Listed connector id this server was connected from; empty for custom servers.
+  string listed_id = 8;
 }
 
 message McpServerTool {
@@ -202,6 +213,8 @@ message ToolConnection {
   // Empty until a server is registered with this connection.
   string mcp_server_id = 8;
   google.protobuf.Timestamp created_at = 9;
+  // Whether write tools of this connection may run; false until the user turns it on.
+  bool write_enabled = 10;
 }
 
 message CreateToolConnectionRequest {
@@ -229,4 +242,46 @@ message SetToolConnectionStatusRequest {
   string connection_id = 2;
   // active | revoked | needs_reconnect. A revoked connection stays revoked.
   string status = 3;
+}
+
+message ListListedConnectorsRequest {
+  string user_id = 1;
+}
+
+message ListListedConnectorsResponse {
+  repeated ListedConnector connectors = 1;
+}
+
+// ListedConnector is one reviewed connector from the release data or the operator directory.
+message ListedConnector {
+  string id = 1;
+  string name = 2;
+  // Prefix applied to the registered tool names.
+  string tool_prefix = 3;
+  string endpoint = 4;
+  repeated string read_scopes = 5;
+  repeated string write_scopes = 6;
+  repeated ListedTool tools = 7;
+}
+
+message ListedTool {
+  string name = 1;
+  string toolset = 2;
+  // read | write-reversible | write-irreversible | spend.
+  string risk_class = 3;
+  // The pinned description, as reviewed.
+  string description = 4;
+}
+
+message ConnectListedRequest {
+  string user_id = 1;
+  string listed_id = 2;
+  // One of the user's own connections; it must be active and not bound to a registered server.
+  string connection_id = 3;
+}
+
+message SetConnectionWriteEnabledRequest {
+  string user_id = 1;
+  string connection_id = 2;
+  bool write_enabled = 3;
 }

@@ -1,0 +1,70 @@
+{
+  "id": "github",
+  "name": "GitHub",
+  "toolPrefix": "github",
+  "endpoint": "https://api.githubcopilot.com/mcp/",
+  "auth": {
+    "type": "oauth2",
+    "authorizationUrl": "https://github.com/login/oauth/authorize",
+    "tokenUrl": "https://github.com/login/oauth/access_token",
+    "refresh": true,
+    "readScopes": ["read:user", "repo"],
+    "writeScopes": ["repo", "workflow"]
+  },
+  "tools": [
+    {
+      "name": "get_me",
+      "toolset": "context",
+      "riskClass": "read",
+      "description": "Returns the profile of the GitHub user this connection signs in as. Takes no arguments."
+    },
+    {
+      "name": "search_repositories",
+      "toolset": "repos",
+      "riskClass": "read",
+      "description": "Searches GitHub repositories by a query string and returns matching repository names, owners and descriptions."
+    },
+    {
+      "name": "get_file_contents",
+      "toolset": "repos",
+      "riskClass": "read",
+      "description": "Returns the contents of one file or the listing of one directory in a repository, at an optional branch, tag or commit."
+    },
+    {
+      "name": "list_issues",
+      "toolset": "issues",
+      "riskClass": "read",
+      "description": "Lists issues in a repository, with optional filters for state and labels."
+    },
+    {
+      "name": "list_pull_requests",
+      "toolset": "pull_requests",
+      "riskClass": "read",
+      "description": "Lists pull requests in a repository, with optional filters for state and branch."
+    },
+    {
+      "name": "create_issue",
+      "toolset": "issues",
+      "riskClass": "write-reversible",
+      "description": "Creates a new issue in a repository from a title and an optional body. The issue is attributed to the signed-in user."
+    },
+    {
+      "name": "add_issue_comment",
+      "toolset": "issues",
+      "riskClass": "write-reversible",
+      "description": "Adds a comment to an existing issue or pull request. The comment is attributed to the signed-in user."
+    },
+    {
+      "name": "create_pull_request",
+      "toolset": "pull_requests",
+      "riskClass": "write-reversible",
+      "description": "Opens a pull request from one branch to another in a repository, from a title and an optional body."
+    },
+    {
+      "name": "merge_pull_request",
+      "toolset": "pull_requests",
+      "riskClass": "write-irreversible",
+      "description": "Merges an open pull request into its base branch. The merge changes the target branch."
+    }
+  ]
+}

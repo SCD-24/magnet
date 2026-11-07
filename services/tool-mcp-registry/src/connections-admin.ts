@@ -22,7 +22,7 @@ import { revokeServer } from './mcp-store.js';
 import type { ToolRiskLogger } from './tool-risk.js';
 
 /** Callers of the connection-record RPCs. */
-const CONNECTION_CALLERS = [spiffeId('platform-api'), spiffeId('oauth-broker')];
+export const CONNECTION_CALLERS = [spiffeId('platform-api'), spiffeId('oauth-broker')];
 const AUTH_KINDS = new Set(['api_key', 'oauth']);
 const STATUSES = new Set(['active', 'revoked', 'needs_reconnect']);
 /** Credential handle prefix of a server bound to a connection: `conn.<connection id>`. */
@@ -34,7 +34,7 @@ const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)
 type ConnectionInit = MessageInitShape<typeof ToolConnectionSchema>;
 
 /** Row of tools.oauth_connection as returned by CONNECTION_COLUMNS. */
-interface ConnectionRow {
+export interface ConnectionRow {
   id: string;
   name: string | null;
   auth_kind: string | null;
@@ -44,12 +44,14 @@ interface ConnectionRow {
   status: string;
   mcp_server_id: string | null;
   created_at: Date;
+  write_enabled: boolean;
 }
 
-const CONNECTION_COLUMNS =
-  'id, name, auth_kind, host, provider, scopes, status, mcp_server_id, created_at';
+export const CONNECTION_COLUMNS =
+  'id, name, auth_kind, host, provider, scopes, status, mcp_server_id, created_at, write_enabled';
 
-function toConnection(row: ConnectionRow): ConnectionInit {
+/** Wire form of a connection row; never carries the vault ref. */
+export function toConnection(row: ConnectionRow): ConnectionInit {
   return {
     id: row.id,
     name: row.name ?? '',
@@ -60,10 +62,12 @@ function toConnection(row: ConnectionRow): ConnectionInit {
     status: row.status,
     mcpServerId: row.mcp_server_id ?? '',
     createdAt: timestampFromDate(row.created_at),
+    writeEnabled: row.write_enabled,
   };
 }
 
-function requireConnectionId(id: string): void {
+/** @throws ConnectError InvalidArgument unless `id` is a ULID. */
+export function requireConnectionId(id: string): void {
   if (!ULID_RE.test(id)) throw invalid('invalid connection_id');
 }
 

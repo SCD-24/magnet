@@ -17,8 +17,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     tonic_build::configure().compile_protos(&proto_files, &["../../proto"])?;
     // Client-only: the guard calls UserDirectory.ResolveUser and Temporal SignalWorkflowExecution.
+    // Client-only: platform-api and oauth-broker call ToolAdmin (registry.v1).
     let client_files = [
         "../../proto/platform/v1/registry.proto",
+        "../../proto/registry/v1/tool_admin.proto",
         "../../proto/vendor/temporal/api/common/v1/message.proto",
         "../../proto/vendor/temporal/api/workflowservice/v1/signal.proto",
     ];

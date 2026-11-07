@@ -48,6 +48,15 @@ pub mod platform {
     }
 }
 
+/// Client-only bindings of the registry tool-admin API.
+#[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
+pub mod registry {
+    /// Version 1 of the registry API (`ToolAdmin`).
+    pub mod v1 {
+        tonic::include_proto!("registry.v1");
+    }
+}
+
 /// Minimal hand-written subset of the Temporal API (client only).
 #[allow(missing_docs, clippy::pedantic, clippy::result_large_err)]
 pub mod temporal {

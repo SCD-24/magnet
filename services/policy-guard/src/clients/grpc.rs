@@ -73,6 +73,7 @@ fn map_status(s: &tonic::Status) -> ClientError {
     match s.code() {
         Code::NotFound => ClientError::NotFound,
         Code::InvalidArgument => ClientError::Invalid,
+        Code::FailedPrecondition => ClientError::FailedPrecondition(s.message().to_string()),
         c => ClientError::Unavailable(format!("{c:?}")),
     }
 }

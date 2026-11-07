@@ -8,6 +8,7 @@ import {
   ConnectionCredentials,
   MemoryAdmin,
   ModelGateway,
+  OAuthFlow,
   PolicyGuard,
   ProviderConnections,
   ToolAdmin,
@@ -38,7 +39,7 @@ export type ClientDeps = {
   memoryEngineUrl?: string;
   /** Tool registry ToolAdmin gRPC URL; mTLS is used only for an https:// URL. */
   toolRegistryUrl?: string;
-  /** oauth-broker ConnectionCredentials gRPC URL; mTLS is used only for an https:// URL. */
+  /** oauth-broker ConnectionCredentials and OAuthFlow URL; mTLS only for an https:// URL. */
   oauthBrokerUrl?: string;
   /**
    * Dev-only: when registry mTLS is not configured, build AgentAdmin and ChannelLinks as
@@ -70,6 +71,7 @@ export type Clients = {
   memoryAdmin: Client<typeof MemoryAdmin> | undefined;
   toolAdmin: Client<typeof ToolAdmin> | undefined;
   connectionCredentials: Client<typeof ConnectionCredentials> | undefined;
+  oauthFlow: Client<typeof OAuthFlow> | undefined;
 };
 
 /**
@@ -173,5 +175,6 @@ export function buildClients(deps: ClientDeps): Clients {
     memoryAdmin: modelsClient(MemoryAdmin, deps.memoryEngineUrl, deps.tls),
     toolAdmin: modelsClient(ToolAdmin, deps.toolRegistryUrl, deps.tls),
     connectionCredentials: modelsClient(ConnectionCredentials, deps.oauthBrokerUrl, deps.tls),
+    oauthFlow: modelsClient(OAuthFlow, deps.oauthBrokerUrl, deps.tls),
   };
 }

@@ -34,11 +34,11 @@ pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
-fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
+pub(crate) fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
     check_caller(&peer_spiffe_id(request)?)
 }
 
-fn ids(user_id: &str, connection_id: &str) -> Result<(), Status> {
+pub(crate) fn ids(user_id: &str, connection_id: &str) -> Result<(), Status> {
     if !safe_id(user_id) {
         return Err(Status::invalid_argument("user_id is not a valid id"));
     }
@@ -65,7 +65,7 @@ fn is_host(s: &str) -> bool {
 }
 
 /// True for a non-empty key that is a valid header value without control characters.
-fn is_key(s: &str) -> bool {
+pub(crate) fn is_key(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_VALUE_LEN && !s.chars().any(char::is_control)
 }
 
@@ -102,7 +102,7 @@ fn api_key_record(req: ConnectionPutApiKeyRequest) -> Result<ApiKeyRecord, Statu
     })
 }
 
-fn vault_status(e: VaultError) -> Status {
+pub(crate) fn vault_status(e: VaultError) -> Status {
     match e {
         VaultError::InvalidId => Status::invalid_argument("invalid id"),
         VaultError::Unavailable => Status::unavailable("credential_store_unavailable"),
@@ -174,7 +174,7 @@ impl ConnectionCredentials for Broker {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::RefCell;
     use std::io::Write;
     use std::sync::{Mutex, Once};
@@ -186,14 +186,14 @@ mod tests {
     const SECRET: &str = "sk-live-do-not-leak";
 
     #[derive(Debug, PartialEq, Eq)]
-    enum Call {
+    pub(crate) enum Call {
         Put(String, String, ApiKeyRecord),
         Delete(String, String),
     }
 
     #[derive(Default)]
-    struct FakeVault {
-        calls: Mutex<Vec<Call>>,
+    pub(crate) struct FakeVault {
+        pub(crate) calls: Mutex<Vec<Call>>,
         fail: bool,
     }
 
@@ -260,7 +260,7 @@ mod tests {
     }
 
     /// Installs one global subscriber writing to a per-thread buffer.
-    fn capture_logs() {
+    pub(crate) fn capture_logs() {
         static INIT: Once = Once::new();
         INIT.call_once(|| {
             let sub = tracing_subscriber::fmt()
@@ -271,7 +271,7 @@ mod tests {
         });
     }
 
-    fn captured() -> String {
+    pub(crate) fn captured() -> String {
         THREAD_LOG.with(|l| String::from_utf8_lossy(&l.borrow()).into_owned())
     }
 

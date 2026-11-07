@@ -3194,6 +3194,11 @@
       "from": "memory-engine",
       "protocol": "SQL (brain schema; shadow job)",
       "to": "operational-store"
+    },
+    {
+      "from": "oauth-broker",
+      "protocol": "HTTPS (OAuth 2.0 token endpoint: authorization-code + PKCE exchange, refresh_token grant)",
+      "to": "connected-apps"
     }
   ],
   "definitions": [

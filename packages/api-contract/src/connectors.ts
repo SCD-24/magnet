@@ -205,6 +205,8 @@ export const ConnectionItem = z
     host: z.string(),
     status: z.enum(['active', 'needs_reconnect', 'revoked']),
     mcp_server_id: z.string().min(1).nullable(),
+    write_enabled: z.boolean(),
+    listed_id: z.string(),
     created_at: z.string().datetime(),
   })
   .strict();
@@ -262,3 +264,85 @@ export const DisconnectFailureBody = z
   .strict();
 /** Inferred type of {@link DisconnectFailureBody}. */
 export type DisconnectFailureBody = z.infer<typeof DisconnectFailureBody>;
+
+/** A listed connector id: a lowercase letter, then up to 63 lowercase letters, digits or `-`. */
+const LISTED_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
+/** An OAuth `state` as the broker issues it: base64url characters only. */
+const OAUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{1,256}$/;
+/** An OAuth authorization code: printable ASCII without spaces. */
+const OAUTH_CODE_PATTERN = /^[\x21-\x7e]{1,4096}$/;
+
+const listedId = z.string().regex(LISTED_ID_PATTERN, 'listed_id must be a listed connector id');
+
+/** One reviewed tool a listed connector pins. */
+export const ListedConnectorTool = z.object({
+  name: z.string().min(1),
+  toolset: z.string(),
+  risk_class: ToolRisk,
+  description: z.string(),
+});
+/** Inferred type of {@link ListedConnectorTool}. */
+export type ListedConnectorTool = z.infer<typeof ListedConnectorTool>;
+
+/** One entry of the listed connector catalogue (`GET /v1/connectors/listed`). */
+export const ListedConnectorItem = z.object({
+  id: listedId,
+  name: z.string().min(1),
+  tool_prefix: prefix,
+  endpoint: url,
+  read_scopes: z.array(z.string()),
+  write_scopes: z.array(z.string()),
+  tools: z.array(ListedConnectorTool),
+});
+/** Inferred type of {@link ListedConnectorItem}. */
+export type ListedConnectorItem = z.infer<typeof ListedConnectorItem>;
+
+/** Response of `GET /v1/connectors/listed`: the reviewed connectors a user may connect. */
+export const ListedConnectorList = z.array(ListedConnectorItem);
+/** Inferred type of {@link ListedConnectorList}. */
+export type ListedConnectorList = z.infer<typeof ListedConnectorList>;
+
+/**
+ * Request body of `POST /v1/connectors/listed/start`. Strict. Starts a read-only OAuth sign-in to
+ * the listed connector, reusing the caller's active, unbound OAuth connection for it if one exists.
+ */
+export const StartListedRequest = z.object({ listed_id: listedId }).strict();
+/** Inferred type of {@link StartListedRequest}. */
+export type StartListedRequest = z.infer<typeof StartListedRequest>;
+
+/** Response of `POST /v1/connectors/listed/start`: the provider URL and the connection signed in. */
+export const StartListedResponse = z
+  .object({ authorize_url: url, connection_id: connectionId })
+  .strict();
+/** Inferred type of {@link StartListedResponse}. */
+export type StartListedResponse = z.infer<typeof StartListedResponse>;
+
+/**
+ * Request body of `POST /v1/connectors/listed/complete`: the `state` and `code` the provider
+ * returned to the web app's `/oauth/callback`. Strict. Both are secrets: never logged or echoed.
+ */
+export const CompleteListedRequest = z
+  .object({
+    state: z.string().regex(OAUTH_STATE_PATTERN, 'state must be base64url'),
+    code: z.string().regex(OAUTH_CODE_PATTERN, 'code must be 1-4096 printable characters'),
+  })
+  .strict();
+/** Inferred type of {@link CompleteListedRequest}. */
+export type CompleteListedRequest = z.infer<typeof CompleteListedRequest>;
+
+/** Response of `POST /v1/connectors/listed/complete`: the connection and whether write is on. */
+export const CompleteListedResponse = z
+  .object({ connection_id: connectionId, write: z.boolean() })
+  .strict();
+/** Inferred type of {@link CompleteListedResponse}. */
+export type CompleteListedResponse = z.infer<typeof CompleteListedResponse>;
+
+/** Request body of `POST /v1/connectors/listed/enable-write`. Strict. */
+export const EnableWriteRequest = z.object({ connection_id: connectionId }).strict();
+/** Inferred type of {@link EnableWriteRequest}. */
+export type EnableWriteRequest = z.infer<typeof EnableWriteRequest>;
+
+/** Response of `POST /v1/connectors/listed/enable-write`: the provider URL granting write scopes. */
+export const EnableWriteResponse = z.object({ authorize_url: url }).strict();
+/** Inferred type of {@link EnableWriteResponse}. */
+export type EnableWriteResponse = z.infer<typeof EnableWriteResponse>;

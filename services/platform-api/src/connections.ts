@@ -33,6 +33,8 @@ const MS_PER_SECOND = 1000;
 const NS_PER_MS = 1_000_000;
 /** Provider recorded on a connection made with a pasted key. */
 const CONNECTION_PROVIDER = 'custom_mcp';
+/** Auth kind of a connection signed in through the broker's OAuth flow (as connectors-listed.ts). */
+const OAUTH_AUTH_KIND = 'oauth';
 
 /** The caller and one of their connections. */
 export type Ids = { userId: string; connectionId: string };
@@ -44,6 +46,8 @@ function toItem(x: ToolConnection, serverId = x.mcpServerId): ConnectionItem {
     ...{ id: x.id, name: x.name, auth_kind: x.authKind, host: x.host },
     status: x.status as ConnectionItem['status'],
     mcp_server_id: serverId === '' ? null : serverId,
+    write_enabled: x.writeEnabled === true,
+    listed_id: x.authKind === OAUTH_AUTH_KIND ? x.provider : '',
     created_at: new Date(ms).toISOString(),
   };
 }

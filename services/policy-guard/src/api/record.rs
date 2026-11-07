@@ -489,6 +489,7 @@ fn client_error_name(e: &ClientError) -> &'static str {
         ClientError::NotFound => "NotFound",
         ClientError::Invalid => "Invalid",
         ClientError::Unavailable(_) => "Unavailable",
+        ClientError::FailedPrecondition(_) => "FailedPrecondition",
     }
 }
 

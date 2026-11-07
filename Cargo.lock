@@ -1381,11 +1381,14 @@ name = "oauth-broker"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "guard-proto",
+ "rand 0.8.8",
  "reqwest",
  "serde",
  "serde_json",
  "service-kit",
+ "sha2",
  "tokio",
  "tonic",
  "tower 0.5.3",

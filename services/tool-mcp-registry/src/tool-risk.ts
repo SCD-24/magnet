@@ -81,12 +81,15 @@ interface VersionRow {
   mcp_url: string | null;
   mcp_status: string | null;
   mcp_credential_handle: string | null;
+  connection_status: string | null;
 }
 
 const VERSION_COLUMNS =
-  'v.schema, v.risk_classes, t.kind, v.status, s.url AS mcp_url, s.status AS mcp_status, s.credential_handle AS mcp_credential_handle';
+  'v.schema, v.risk_classes, t.kind, v.status, s.url AS mcp_url, s.status AS mcp_status, s.credential_handle AS mcp_credential_handle, oc.status AS connection_status';
+// A tool's connection: its own oauth_connection_id, else the `conn.<id>` handle of its MCP server.
 const VERSION_JOINS =
-  'LEFT JOIN tools.tool t ON t.id = v.tool_id LEFT JOIN tools.mcp_server s ON s.id = t.mcp_server_id';
+  'LEFT JOIN tools.tool t ON t.id = v.tool_id LEFT JOIN tools.mcp_server s ON s.id = t.mcp_server_id ' +
+  "LEFT JOIN tools.oauth_connection oc ON oc.id = COALESCE(t.oauth_connection_id::text, CASE WHEN s.credential_handle LIKE 'conn.%' THEN substr(s.credential_handle, length('conn.') + 1) END)";
 
 type RiskInfo = Omit<ToolRiskInfo, '$typeName'>;
 type ResultInit = MessageInitShape<typeof ToolRiskResultSchema>;
@@ -147,6 +150,9 @@ function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
   if (row.status !== 'approved') {
     throw new ConnectError('tool_version_not_approved', Code.FailedPrecondition);
   }
+  if (row.connection_status === 'needs_reconnect') {
+    throw new ConnectError('connection_needs_reconnect', Code.FailedPrecondition);
+  }
   const riskClass = riskOf(row, ref.action);
   const { destinationArg, maxRedirects } = destinationOf(row.schema, ref.action);
   const connection =
@@ -187,6 +193,7 @@ function destinationOf(
  * Versions whose status is not 'approved' fail with FAILED_PRECONDITION 'tool_version_not_approved'.
  * Tools of kind 'code' fail with FAILED_PRECONDITION 'tool_kind_unsupported'.
  * Tools of kind 'mcp' resolve only while their server is active (else NOT_FOUND).
+ * A tool whose connection is needs_reconnect fails with FAILED_PRECONDITION 'connection_needs_reconnect'.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
  */

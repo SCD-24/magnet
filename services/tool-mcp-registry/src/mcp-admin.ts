@@ -147,12 +147,31 @@ function versionInput(server: PinTarget, tool: McpToolInfo, version: number, cla
   };
 }
 
-/** Pin `tools` (already reviewed and hashed); every write happens after all validation. */
-async function pinServer(
+/** Listing a server was pinned from: the listed connector id and the revision of its tools. */
+export interface ListedPin {
+  id: string;
+  revision: string;
+}
+
+async function markListed(c: pg.PoolClient, serverId: string, listed?: ListedPin): Promise<void> {
+  if (listed === undefined) return;
+  await c.query('UPDATE tools.mcp_server SET listed_id = $2, listed_revision = $3 WHERE id = $1', [
+    serverId,
+    listed.id,
+    listed.revision,
+  ]);
+}
+
+/**
+ * Pin `tools` (already reviewed and hashed); every write happens after all validation.
+ * @param listed - set when the tools come from a listed connector; recorded on the server row.
+ */
+export async function pinServer(
   pool: pg.Pool,
   req: Req<RegisterMcpServerRequest>,
   tools: McpToolInfo[],
   hash: string,
+  listed?: ListedPin,
 ): Promise<ServerInit> {
   const s = { id: newUlid(), userId: req.userId, prefix: req.prefix };
   assertTools(s.id, tools);
@@ -165,6 +184,7 @@ async function pinServer(
   return withUserContext(pool, req.userId, async (c) => {
     const pinned = { credentialHandle, tools };
     await insertServer(c, { ...s, url, authMethod, credentialHandle, pinned, hash });
+    await markListed(c, s.id, listed);
     await bindConnection(c, req, s.id);
     for (const input of inputs) await insertMcpVersion(c, input);
     return serverView(c, (await loadServer(c, s.id)) as ServerRow);

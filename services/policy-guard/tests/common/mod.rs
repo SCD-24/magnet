@@ -166,7 +166,11 @@ pub struct FakeRisk {
     pub spend: AtomicBool,
     /// Refs answered with `NOT_FOUND`.
     pub unknown: Mutex<HashSet<String>>,
+    /// Refs answered with `FAILED_PRECONDITION` `connection_needs_reconnect` by the batch lookup.
+    pub needs_reconnect: Mutex<HashSet<String>>,
     pub outage: AtomicBool,
+    /// Error answered by the single lookup instead of the tool's info.
+    pub single_failure: Mutex<Option<ClientError>>,
     /// Allowed domains reported for `web_fetch` (which binds its destination to `url`).
     pub fetch_domains: Mutex<Vec<String>>,
     /// Report the catalogue's `internal:computer` domain for `computer` instead of the generic one.
@@ -245,6 +249,9 @@ impl FakeRisk {
 impl ToolRisk for FakeRisk {
     async fn get_tool_risk(&self, req: GetToolRiskRequest) -> Result<ToolRiskInfo, ClientError> {
         self.single_calls.fetch_add(1, Ordering::SeqCst);
+        if let Some(e) = self.single_failure.lock().unwrap().clone() {
+            return Err(e);
+        }
         Ok(self.risk_info(&req.tool_ref))
     }
 
@@ -257,6 +264,7 @@ impl ToolRisk for FakeRisk {
             return Err(ClientError::Unavailable("registry down".into()));
         }
         let unknown = self.unknown.lock().unwrap();
+        let reconnect = self.needs_reconnect.lock().unwrap();
         let results = req
             .tool_refs
             .iter()
@@ -266,6 +274,11 @@ impl ToolRisk for FakeRisk {
                     RiskResult::Error(LookupError {
                         code: tonic::Code::NotFound as i32,
                         message: "unknown".into(),
+                    })
+                } else if reconnect.contains(r) {
+                    RiskResult::Error(LookupError {
+                        code: tonic::Code::FailedPrecondition as i32,
+                        message: "connection_needs_reconnect".into(),
                     })
                 } else {
                     RiskResult::Info(self.risk_info(r))

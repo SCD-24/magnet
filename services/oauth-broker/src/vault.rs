@@ -1,14 +1,21 @@
-//! Vault KV v2 writer for connection credentials (`secret/data/users/<uid>/creds/conn.<id>`).
+//! Vault KV v2 store for connection credentials (`secret/data/users/<uid>/creds/conn.<id>`)
+//! and OAuth refresh records (`secret/data/users/<uid>/oauth/conn.<id>`).
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use reqwest::StatusCode;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+pub use crate::token::Secret;
 
 /// Longest accepted user or connection id.
 pub const MAX_ID_LEN: usize = 128;
 /// Handle prefix of connection credentials; the Egress Proxy resolves `conn.<id>`.
 pub const CONN_HANDLE_PREFIX: &str = "conn.";
+/// Directory under `users/<uid>/` of refresh records; outside `creds/` and `hosts/`.
+const OAUTH_DIR: &str = "oauth";
 /// Vault auth header.
 const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
 /// Timeout for Vault requests.
@@ -35,6 +42,56 @@ impl fmt::Debug for ApiKeyRecord {
     }
 }
 
+/// The refresh state of one OAuth connection. `refresh_token` is a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefreshRecord {
+    /// Listed connector whose token endpoint redeems the refresh token.
+    pub listed_id: String,
+    /// The refresh token.
+    pub refresh_token: Secret,
+    /// Access token expiry in Unix seconds; `None` when the provider gave no lifetime.
+    expires_at: Option<u64>,
+}
+
+impl RefreshRecord {
+    /// A record whose access token expires at `expires_at` (`None`: never refreshed).
+    #[must_use]
+    pub fn new(listed_id: String, refresh_token: Secret, expires_at: Option<SystemTime>) -> Self {
+        let secs = |t: SystemTime| t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        Self {
+            listed_id,
+            refresh_token,
+            expires_at: expires_at.map(secs),
+        }
+    }
+
+    /// When the access token expires; `None` when unknown.
+    #[must_use]
+    pub fn expires_at(&self) -> Option<SystemTime> {
+        let secs = self.expires_at?;
+        UNIX_EPOCH.checked_add(Duration::from_secs(secs))
+    }
+}
+
+/// A refresh record with the user and connection its path names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredRefresh {
+    pub user_id: String,
+    pub connection_id: String,
+    pub record: RefreshRecord,
+    /// KV v2 version the record was read at; the check-and-set version of its next write.
+    pub version: u64,
+}
+
+/// Outcome of a KV v2 check-and-set write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CasWrite {
+    /// The version matched; the record is now at the next version.
+    Written,
+    /// The record changed or was deleted since that version; nothing was written.
+    Conflict,
+}
+
 /// Vault write failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VaultError {
@@ -53,6 +110,32 @@ pub trait CredentialVault: Send + Sync {
     async fn delete(&self, uid: &str, conn: &str) -> Result<(), VaultError>;
 }
 
+/// Stores the refresh records of OAuth connections.
+#[tonic::async_trait]
+pub trait RefreshStore: Send + Sync {
+    /// Stores `record` for connection `conn` of user `uid`, replacing any previous one.
+    async fn put_refresh(
+        &self,
+        uid: &str,
+        conn: &str,
+        record: &RefreshRecord,
+    ) -> Result<(), VaultError>;
+    /// Removes the refresh record of connection `conn` of user `uid`, if any.
+    async fn delete_refresh(&self, uid: &str, conn: &str) -> Result<(), VaultError>;
+    /// Every readable refresh record of every user, with its version.
+    async fn list_refresh(&self) -> Result<Vec<StoredRefresh>, VaultError>;
+    /// Stores `record` only while its version is still `version`; a deleted record never matches.
+    async fn cas_put_refresh(
+        &self,
+        uid: &str,
+        conn: &str,
+        record: &RefreshRecord,
+        version: u64,
+    ) -> Result<CasWrite, VaultError>;
+    /// The current version of the refresh record of `conn`; `None` when there is none.
+    async fn refresh_version(&self, uid: &str, conn: &str) -> Result<Option<u64>, VaultError>;
+}
+
 /// True for non-empty `[A-Za-z0-9_-]` strings of bounded length: no path separators or dots.
 #[must_use]
 pub fn safe_id(s: &str) -> bool {
@@ -68,7 +151,14 @@ pub fn cred_path(uid: &str, conn: &str) -> Option<String> {
     (safe_id(uid) && safe_id(conn)).then(|| format!("users/{uid}/creds/{CONN_HANDLE_PREFIX}{conn}"))
 }
 
-/// Vault KV v2 backed writer.
+/// KV path of a refresh record; `None` when an id is unsafe.
+#[must_use]
+pub fn refresh_path(uid: &str, conn: &str) -> Option<String> {
+    (safe_id(uid) && safe_id(conn))
+        .then(|| format!("users/{uid}/{OAUTH_DIR}/{CONN_HANDLE_PREFIX}{conn}"))
+}
+
+/// Vault KV v2 backed store.
 pub struct VaultStore {
     client: reqwest::Client,
     addr: String,
@@ -85,8 +175,45 @@ impl fmt::Debug for VaultStore {
 }
 
 #[derive(Serialize)]
-struct WriteBody<'a> {
-    data: &'a ApiKeyRecord,
+struct WriteBody<'a, T> {
+    data: &'a T,
+}
+
+/// A KV v2 `LIST` answer.
+#[derive(Deserialize)]
+struct ListBody {
+    data: ListKeys,
+}
+
+#[derive(Deserialize)]
+struct ListKeys {
+    keys: Vec<String>,
+}
+
+/// A KV v2 read answer: the record is under `data.data`, its version under `data.metadata`.
+#[derive(Deserialize)]
+struct ReadBody<T> {
+    data: ReadData<T>,
+}
+
+#[derive(Deserialize)]
+struct ReadData<T> {
+    data: T,
+    metadata: Metadata,
+}
+
+#[derive(Deserialize)]
+struct Metadata {
+    version: u64,
+}
+
+/// Fails on any non-2xx status.
+fn check_status(status: StatusCode) -> Result<(), VaultError> {
+    if !status.is_success() {
+        tracing::warn!(status = status.as_u16(), "vault returned an error");
+        return Err(VaultError::Unavailable);
+    }
+    Ok(())
 }
 
 impl VaultStore {
@@ -115,19 +242,82 @@ impl VaultStore {
         Self::new(&addr, token).ok()
     }
 
-    /// Sends `req` with the Vault token; any non-2xx answer is a failure.
-    async fn send(&self, req: reqwest::RequestBuilder) -> Result<(), VaultError> {
+    /// Sends `req` with the Vault token.
+    async fn response(
+        &self,
+        req: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, VaultError> {
         let sent = req.header(VAULT_TOKEN_HEADER, &self.token).send().await;
-        let resp = sent.map_err(|e| {
+        sent.map_err(|e| {
             tracing::warn!(connect = e.is_connect(), "vault request failed");
             VaultError::Unavailable
-        })?;
-        let status = resp.status();
-        if !status.is_success() {
-            tracing::warn!(status = status.as_u16(), "vault returned an error");
-            return Err(VaultError::Unavailable);
+        })
+    }
+
+    /// Sends `req` with the Vault token; any non-2xx answer is a failure.
+    async fn send(&self, req: reqwest::RequestBuilder) -> Result<(), VaultError> {
+        check_status(self.response(req).await?.status())
+    }
+
+    /// GETs `url`: `None` on 404, else the JSON body. Errors never carry the body.
+    async fn fetch<T: DeserializeOwned>(&self, url: String) -> Result<Option<T>, VaultError> {
+        let resp = self.response(self.client.get(url)).await?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
         }
-        Ok(())
+        check_status(resp.status())?;
+        let body = resp.json::<T>().await.map_err(|_| {
+            tracing::warn!("vault answer unreadable");
+            VaultError::Unavailable
+        })?;
+        Ok(Some(body))
+    }
+
+    /// The keys under the KV folder `path` (ending in `/`); none when it does not exist.
+    async fn list_keys(&self, path: &str) -> Result<Vec<String>, VaultError> {
+        let url = format!("{}/v1/secret/metadata/{path}?list=true", self.addr);
+        let body = self.fetch::<ListBody>(url).await?;
+        Ok(body.map(|b| b.data.keys).unwrap_or_default())
+    }
+
+    /// The data URL of the refresh record of `conn`.
+    fn refresh_url(&self, uid: &str, conn: &str) -> Result<String, VaultError> {
+        let path = refresh_path(uid, conn).ok_or(VaultError::InvalidId)?;
+        Ok(format!("{}/v1/secret/data/{path}", self.addr))
+    }
+
+    /// The refresh record of `conn` with its version; `None` when there is none.
+    async fn read_refresh(
+        &self,
+        uid: &str,
+        conn: &str,
+    ) -> Result<Option<StoredRefresh>, VaultError> {
+        let url = self.refresh_url(uid, conn)?;
+        let body = self.fetch::<ReadBody<RefreshRecord>>(url).await?;
+        let (user_id, connection_id) = (uid.to_owned(), conn.to_owned());
+        Ok(body.map(|b| StoredRefresh {
+            user_id,
+            connection_id,
+            record: b.data.data,
+            version: b.data.metadata.version,
+        }))
+    }
+
+    /// The refresh records of user `uid`; keys that are not `conn.<safe id>` are skipped.
+    async fn user_refresh(&self, uid: &str) -> Result<Vec<StoredRefresh>, VaultError> {
+        let keys = self.list_keys(&format!("users/{uid}/{OAUTH_DIR}/")).await?;
+        let conns = keys
+            .iter()
+            .filter_map(|k| k.strip_prefix(CONN_HANDLE_PREFIX));
+        let mut out = Vec::new();
+        for conn in conns.filter(|c| safe_id(c)) {
+            let Ok(stored) = self.read_refresh(uid, conn).await else {
+                tracing::warn!(user_id = %uid, connection_id = %conn, "refresh record unreadable");
+                continue;
+            };
+            out.extend(stored);
+        }
+        Ok(out)
     }
 }
 
@@ -148,117 +338,61 @@ impl CredentialVault for VaultStore {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::sync::{Arc, Mutex};
-
-    use axum::http::{HeaderMap, Method, StatusCode, Uri};
-    use axum::Router;
-    use tokio::net::TcpListener;
-
-    use super::*;
-
-    const SECRET: &str = "sk-live-do-not-leak";
-
-    /// One request seen by the fake Vault: method, path, token header, body.
-    type Seen = Arc<Mutex<Vec<(Method, String, String, String)>>>;
-
-    /// A local fake Vault that records every request and answers `status`.
-    async fn fake_vault(status: StatusCode) -> (VaultStore, Seen) {
-        let seen: Seen = Arc::default();
-        let log = seen.clone();
-        let app = Router::new().fallback(
-            move |method: Method, uri: Uri, headers: HeaderMap, body: String| {
-                let token = headers
-                    .get(VAULT_TOKEN_HEADER)
-                    .map(|v| v.to_str().unwrap().to_owned());
-                log.lock().unwrap().push((
-                    method,
-                    uri.path().to_owned(),
-                    token.unwrap_or_default(),
-                    body,
-                ));
-                async move { status }
-            },
-        );
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        let store = VaultStore::new(&format!("http://{addr}/"), "vt-secret".into()).unwrap();
-        (store, seen)
+#[tonic::async_trait]
+impl RefreshStore for VaultStore {
+    async fn put_refresh(
+        &self,
+        uid: &str,
+        conn: &str,
+        record: &RefreshRecord,
+    ) -> Result<(), VaultError> {
+        let url = self.refresh_url(uid, conn)?;
+        let req = self.client.post(url).json(&WriteBody { data: record });
+        self.send(req).await
     }
 
-    fn record() -> ApiKeyRecord {
-        ApiKeyRecord {
-            header: "Authorization".into(),
-            value: format!("Bearer {SECRET}"),
-            host: "api.example.test".into(),
+    /// Deletes the metadata, which removes every stored version; a missing record is no error.
+    async fn delete_refresh(&self, uid: &str, conn: &str) -> Result<(), VaultError> {
+        let path = refresh_path(uid, conn).ok_or(VaultError::InvalidId)?;
+        let url = format!("{}/v1/secret/metadata/{path}", self.addr);
+        self.send(self.client.delete(url)).await
+    }
+
+    /// Lists `users/`, then `users/<uid>/oauth/` of each user with a safe id.
+    async fn list_refresh(&self) -> Result<Vec<StoredRefresh>, VaultError> {
+        let users = self.list_keys("users/").await?;
+        let mut out = Vec::new();
+        for uid in users.iter().filter_map(|k| k.strip_suffix('/')) {
+            if safe_id(uid) {
+                out.extend(self.user_refresh(uid).await?);
+            }
         }
+        Ok(out)
     }
 
-    #[tokio::test]
-    async fn put_writes_the_connection_path_and_never_the_host_index() {
-        let (store, seen) = fake_vault(StatusCode::NO_CONTENT).await;
-        store.put("u1", "c1", &record()).await.unwrap();
-        let seen = seen.lock().unwrap();
-        assert_eq!(seen.len(), 1);
-        let (method, path, token, body) = &seen[0];
-        assert_eq!(method, Method::POST);
-        assert_eq!(path, "/v1/secret/data/users/u1/creds/conn.c1");
-        assert!(!path.contains("/hosts/"));
-        assert_eq!(token, "vt-secret");
-        let body: serde_json::Value = serde_json::from_str(body).unwrap();
-        let want = serde_json::json!({"data": {
-            "header": "Authorization", "value": format!("Bearer {SECRET}"), "host": "api.example.test"
-        }});
-        assert_eq!(body, want);
-    }
-
-    #[tokio::test]
-    async fn delete_removes_every_version_of_the_connection_credential() {
-        let (store, seen) = fake_vault(StatusCode::NO_CONTENT).await;
-        store.delete("u1", "c1").await.unwrap();
-        let seen = seen.lock().unwrap();
-        assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0].0, Method::DELETE);
-        assert_eq!(seen[0].1, "/v1/secret/metadata/users/u1/creds/conn.c1");
-    }
-
-    #[tokio::test]
-    async fn vault_errors_fail_closed() {
-        let (store, _seen) = fake_vault(StatusCode::INTERNAL_SERVER_ERROR).await;
-        assert_eq!(
-            store.put("u1", "c1", &record()).await,
-            Err(VaultError::Unavailable)
-        );
-        assert_eq!(store.delete("u1", "c1").await, Err(VaultError::Unavailable));
-    }
-
-    #[tokio::test]
-    async fn unsafe_ids_send_nothing() {
-        let (store, seen) = fake_vault(StatusCode::NO_CONTENT).await;
-        for (uid, conn) in [
-            ("u1", "../x"),
-            ("u1/..", "c1"),
-            ("", "c1"),
-            ("u1", "a.b"),
-            ("u1", "a\\b"),
-        ] {
-            assert_eq!(
-                store.put(uid, conn, &record()).await,
-                Err(VaultError::InvalidId)
-            );
-            assert_eq!(store.delete(uid, conn).await, Err(VaultError::InvalidId));
+    /// Vault answers HTTP 400 when the `cas` version does not match; that is a conflict.
+    async fn cas_put_refresh(
+        &self,
+        uid: &str,
+        conn: &str,
+        record: &RefreshRecord,
+        version: u64,
+    ) -> Result<CasWrite, VaultError> {
+        let url = self.refresh_url(uid, conn)?;
+        let body = serde_json::json!({ "options": { "cas": version }, "data": record });
+        let resp = self.response(self.client.post(url).json(&body)).await?;
+        if resp.status() == StatusCode::BAD_REQUEST {
+            return Ok(CasWrite::Conflict);
         }
-        assert!(seen.lock().unwrap().is_empty());
+        check_status(resp.status()).map(|()| CasWrite::Written)
     }
 
-    #[test]
-    fn debug_output_redacts_secrets() {
-        let store = VaultStore::new("http://vault:8200", "vt-secret".into()).unwrap();
-        let dbg = format!("{store:?} {:?}", record());
-        assert!(!dbg.contains("vt-secret"), "{dbg}");
-        assert!(!dbg.contains(SECRET), "{dbg}");
-        assert!(dbg.contains("api.example.test"), "{dbg}");
+    async fn refresh_version(&self, uid: &str, conn: &str) -> Result<Option<u64>, VaultError> {
+        let read = self.read_refresh(uid, conn).await?;
+        Ok(read.map(|stored| stored.version))
     }
 }
+
+#[cfg(test)]
+#[path = "vault_tests.rs"]
+pub(crate) mod tests;

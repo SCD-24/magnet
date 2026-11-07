@@ -1,6 +1,7 @@
 import type {
   ConnectionItem,
   ConnectorListItem,
+  ListedConnectorItem,
   PreviewConnectorResponse,
 } from '@magnet/api-contract';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -21,6 +22,8 @@ const CONNECTION: ConnectionItem = {
   host: 'mcp.tracker.example',
   status: 'active',
   mcp_server_id: '01HZX3K6M8Q2V4W6Y8Z0A2B4C7',
+  write_enabled: false,
+  listed_id: '',
   created_at: '2026-11-01T10:00:00.000Z',
 };
 const CONNECTOR: ConnectorListItem = {
@@ -31,6 +34,24 @@ const CONNECTOR: ConnectorListItem = {
   schema_hash: HASH,
   tools: [{ id: 'T1', name: 'notes_search', version: 1 }],
 };
+const LISTED: ListedConnectorItem = {
+  id: 'calendar',
+  name: 'Calendar',
+  tool_prefix: 'calendar',
+  endpoint: 'https://mcp.calendar.example/mcp',
+  read_scopes: ['calendar.read'],
+  write_scopes: ['calendar.write'],
+  tools: [{ name: 'list_events', toolset: 'events', risk_class: 'read', description: 'Lists.' }],
+};
+const OAUTH_CONNECTION: ConnectionItem = {
+  ...CONNECTION,
+  id: '01HZX3K6M8Q2V4W6Y8Z0A2B4C9',
+  name: 'Calendar',
+  auth_kind: 'oauth',
+  host: 'mcp.calendar.example',
+  listed_id: 'calendar',
+};
+const AUTHORIZE_URL = 'https://accounts.calendar.example/authorize?client_id=c1';
 const PREVIEW: PreviewConnectorResponse = {
   schema_hash: HASH,
   tools: [
@@ -63,11 +84,19 @@ function makeConnections() {
     createConnection: jest.fn().mockResolvedValue({ connection: CONNECTION, server: {} }),
     grantAgentConnection: jest.fn(),
     getAgentToolPermissions: jest.fn(),
+    listListed: jest.fn().mockResolvedValue([LISTED]),
+    startListed: jest
+      .fn()
+      .mockResolvedValue({ authorize_url: AUTHORIZE_URL, connection_id: OAUTH_CONNECTION.id }),
+    completeListed: jest.fn(),
+    enableWrite: jest.fn().mockResolvedValue({ authorize_url: AUTHORIZE_URL }),
   } satisfies Record<keyof ConnectionsApi, jest.Mock>;
 }
 
-async function renderPage(api = makeConnections()) {
-  render(<ConnectionsPage api={api} onUnauthorized={jest.fn()} onBack={jest.fn()} />);
+async function renderPage(api = makeConnections(), redirect = jest.fn()) {
+  render(
+    <ConnectionsPage api={api} onUnauthorized={jest.fn()} onBack={jest.fn()} redirect={redirect} />,
+  );
   await screen.findByRole('heading', { name: 'Tracker' });
   return api;
 }
@@ -92,8 +121,80 @@ describe('ConnectionsPage', () => {
     expect(screen.getByRole('heading', { name: 'Connections', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('mcp.tracker.example')).toBeInTheDocument();
     expect(screen.getByText('Status: Active')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'notes' })).toBeInTheDocument();
-    expect(screen.getByText('1 tool')).toBeInTheDocument();
+    const custom = screen.getByRole('region', { name: 'Custom connectors' });
+    expect(within(custom).getByRole('heading', { name: 'notes' })).toBeInTheDocument();
+    expect(within(custom).getByText('1 tool')).toBeInTheDocument();
+  });
+
+  it('lists the listed apps and connect sends the browser to the authorize URL', async () => {
+    const redirect = jest.fn();
+    const api = await renderPage(makeConnections(), redirect);
+    const apps = screen.getByRole('region', { name: 'Apps' });
+    expect(within(apps).getByRole('heading', { name: 'Calendar' })).toBeInTheDocument();
+    fireEvent.click(within(apps).getByRole('button', { name: 'Connect Calendar' }));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith(AUTHORIZE_URL));
+    expect(api.startListed).toHaveBeenCalledWith('calendar');
+  });
+
+  it('shows a short safe text when connecting fails', async () => {
+    const api = makeConnections();
+    const body = { code: 'oauth_broker_unavailable', message: 'broker said secret-detail' };
+    api.startListed.mockRejectedValue(new ApiError(503, 'unknown', body.code, body));
+    const redirect = jest.fn();
+    await renderPage(api, redirect);
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Calendar' }));
+    expect(await screen.findByText(/Connecting is unavailable right now/)).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    expect(document.body.innerHTML).not.toContain('secret-detail');
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('notices a connection that needs reconnecting and reconnect starts its app again', async () => {
+    const api = makeConnections();
+    api.listConnections.mockResolvedValue([
+      CONNECTION,
+      { ...OAUTH_CONNECTION, status: 'needs_reconnect' },
+    ]);
+    const redirect = jest.fn();
+    await renderPage(api, redirect);
+    expect(screen.getByText(/Calendar needs reconnecting/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reconnect Tracker' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect Calendar' }));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith(AUTHORIZE_URL));
+    expect(api.startListed).toHaveBeenCalledWith('calendar');
+  });
+
+  it('shows the write consent before asking for write access, then redirects', async () => {
+    const api = makeConnections();
+    api.listConnections.mockResolvedValue([CONNECTION, OAUTH_CONNECTION]);
+    const redirect = jest.fn();
+    await renderPage(api, redirect);
+    expect(screen.queryByRole('button', { name: 'Turn on writing for Tracker' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on writing for Calendar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Turn on writing for Calendar?' });
+    expect(dialog).toHaveTextContent('create, change and delete things in Calendar');
+    expect(dialog).toHaveTextContent('re-opens the Calendar consent screen');
+    expect(api.enableWrite).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue to Calendar' }));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith(AUTHORIZE_URL));
+    expect(api.enableWrite).toHaveBeenCalledWith(OAUTH_CONNECTION.id);
+  });
+
+  it('hides the write button once writing is on', async () => {
+    const api = makeConnections();
+    api.listConnections.mockResolvedValue([{ ...OAUTH_CONNECTION, write_enabled: true }]);
+    render(
+      <ConnectionsPage
+        api={api}
+        onUnauthorized={jest.fn()}
+        onBack={jest.fn()}
+        redirect={jest.fn()}
+      />,
+    );
+    await screen.findByText('Status: Active');
+    expect(screen.queryByRole('button', { name: 'Turn on writing for Calendar' })).toBeNull();
   });
 
   it('reviews each tool: description verbatim as text, schema, lint state, strictest class', async () => {

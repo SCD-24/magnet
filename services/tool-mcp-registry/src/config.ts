@@ -19,6 +19,8 @@ export const configSchema = z
     GRPC_TLS_CERT: z.string().min(1).optional(),
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),
+    // Directory of operator-reviewed listed-connector JSON files; unset -> release data only.
+    LISTED_CONNECTORS_DIR: z.string().min(1).optional(),
     LOG_LEVEL: z.string().default('info'),
   })
   .refine(

@@ -39,7 +39,7 @@ pub fn store_err(e: &sqlx::Error) -> Status {
 /// Status for a dependency failure that is not a BLOCK.
 pub fn client_err(e: &ClientError) -> Status {
     match e {
-        ClientError::Unavailable(_) => Status::unavailable("dependency_unavailable"),
+        e if e.is_unavailable() => Status::unavailable("dependency_unavailable"),
         _ => Status::internal("dependency_error"),
     }
 }

@@ -226,6 +226,7 @@ export interface ListedServer {
   prefix: string | null;
   credential_handle: string | null;
   schema_hash: string | null;
+  listed_id: string | null;
   tools: ToolVersionRow[];
 }
 
@@ -235,7 +236,7 @@ type ListedToolRow = ToolVersionRow & { mcp_server_id: string };
 /** The user's own servers whose status is not 'revoked', oldest first; owner scoping is in the SQL. */
 export async function listServers(c: pg.PoolClient, userId: string): Promise<ListedServer[]> {
   const servers = await c.query<ListedServerRow>(
-    `SELECT id, name, url, prefix, credential_handle, schema_hash FROM tools.mcp_server
+    `SELECT id, name, url, prefix, credential_handle, schema_hash, listed_id FROM tools.mcp_server
      WHERE owner_id = $1 AND status IS DISTINCT FROM 'revoked' ORDER BY id`,
     [userId],
   );

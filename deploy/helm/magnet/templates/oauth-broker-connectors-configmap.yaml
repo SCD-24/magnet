@@ -1,0 +1,19 @@
+{{- /*
+Listed OAuth connector catalogue for the oauth-broker, mounted at OAUTH_CONNECTORS_DIR by
+deployment.yaml. files/listed-connectors/*.json are copies of services/tool-mcp-registry/connectors/*.json
+(a chart can only read files inside itself); keep them identical.
+*/ -}}
+{{- $broker := index .Values.services "oauth-broker" | default dict }}
+{{- if $broker.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "oauth-broker-connectors") }}
+  labels:
+    {{- include "magnet.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/listed-connectors/*.json" }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

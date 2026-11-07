@@ -39,7 +39,7 @@ fn check_shape(caller: &str, actions: &[ActionRequest]) -> Result<(), Status> {
 }
 
 fn unavailable(e: &ClientError) -> Option<Status> {
-    matches!(e, ClientError::Unavailable(_)).then(|| client_err(e))
+    e.is_unavailable().then(|| client_err(e))
 }
 
 fn risk_map(

@@ -23,7 +23,8 @@ const MIN_QUOTED_LENGTH = 2;
  * settings are opt-in. WEB_SEARCH_PROVIDER may be empty:
  * the manifests then default it to `brave`, and each user turns web search on with their own key.
  * VITE_TOOL_REQUEST_URL may be empty: the web app then links "Request a tool" to its built-in
- * issue template URL.
+ * issue template URL. OAUTH_REDIRECT_URI defaults in the manifest; OAUTH_CLIENT_ID_GITHUB and
+ * OAUTH_CLIENT_SECRET_GITHUB are opt-in (empty disables GitHub sign-in in the oauth-broker).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -47,6 +48,9 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'SHARED_FILES_QUOTA_BYTES',
   'WEB_SEARCH_PROVIDER',
   'VITE_TOOL_REQUEST_URL',
+  'OAUTH_REDIRECT_URI',
+  'OAUTH_CLIENT_ID_GITHUB',
+  'OAUTH_CLIENT_SECRET_GITHUB',
 ]);
 
 /**

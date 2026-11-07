@@ -1,15 +1,21 @@
 import {
+  CompleteListedResponse,
   ConnectFailureBody,
   ConnectionList,
   ConnectorListItem,
   CreateConnectionRequest,
   CreateConnectionResponse,
   DisconnectFailureBody,
+  EnableWriteResponse,
+  ListedConnectorList,
   PreviewConnectorResponse,
   PutAgentConnectionResponse,
   RegisterConnectorResponse,
+  StartListedResponse,
   ToolPermissionsResponse,
+  type CompleteListedRequest,
   type ConnectionItem,
+  type ListedConnectorItem,
   type PreviewConnectorRequest,
   type PutAgentConnectionRequest,
   type RegisterConnectorRequest,
@@ -42,6 +48,14 @@ export interface ConnectionsApi {
   ): Promise<PutAgentConnectionResponse>;
   /** The actions of one tool on the agent's allowlist, each with its risk class. */
   getAgentToolPermissions(agentId: string, toolId: string): Promise<ToolPermissionsResponse>;
+  /** The reviewed connectors the caller may connect with one click. */
+  listListed(): Promise<ListedConnectorItem[]>;
+  /** Starts a read-only sign-in to a listed connector; answers the provider's authorize URL. */
+  startListed(listedId: string): Promise<StartListedResponse>;
+  /** Posts the provider's `state` and `code` from `/oauth/callback`. Both are secrets. */
+  completeListed(body: CompleteListedRequest): Promise<CompleteListedResponse>;
+  /** Starts the sign-in that grants write scopes on a connection. */
+  enableWrite(connectionId: string): Promise<EnableWriteResponse>;
 }
 
 /**
@@ -66,7 +80,51 @@ export function connectionsApi(config: ApiConfig): ConnectionsApi {
     },
     createConnection: (body) => createConnection(config, connections, body),
     ...agentCalls(config, base),
+    ...listedCalls(config, `${base}/connectors/listed`),
   };
+}
+
+/** The listed connector calls: the catalogue, starting and completing a sign-in, enabling write. */
+function listedCalls(
+  config: ApiConfig,
+  listed: string,
+): Pick<ConnectionsApi, 'listListed' | 'startListed' | 'completeListed' | 'enableWrite'> {
+  return {
+    listListed: async () => ListedConnectorList.parse(await send(config, listed)),
+    startListed: async (listedId) =>
+      StartListedResponse.parse(await send(config, `${listed}/start`, { listed_id: listedId })),
+    completeListed: async (body) =>
+      CompleteListedResponse.parse(await send(config, `${listed}/complete`, body)),
+    enableWrite: async (connectionId) =>
+      EnableWriteResponse.parse(
+        await send(config, `${listed}/enable-write`, { connection_id: connectionId }),
+      ),
+  };
+}
+
+/** Short user-facing text per listed connector error code; the server's own text is never shown. */
+const LISTED_ERROR_TEXT: Record<string, string> = {
+  invalid_body: 'The sign-in reply was not valid. Start again.',
+  authorization_invalid: 'This sign-in expired or was already used. Start again.',
+  authorization_refused: 'The provider refused the sign-in. Start again.',
+  authorization_failed: 'The sign-in could not be completed. Start again.',
+  not_found: 'That app or connection was not found.',
+  connection_not_listed: 'Writing can only be turned on for a connected app.',
+  listed_connector_not_configured: 'This app cannot be connected yet.',
+  oauth_broker_unavailable: 'Connecting is unavailable right now. Try again in a few minutes.',
+  oauth_unavailable: 'Connecting is unavailable right now. Try again later.',
+  tool_admin_unavailable: 'Connections are unavailable right now. Try again later.',
+};
+
+/**
+ * The text to show for a failed listed connector call, from its error code only.
+ * @param error - the thrown value.
+ * @param fallback - the text when the code is not known.
+ * @returns a short sentence safe to show.
+ */
+export function listedErrorText(error: unknown, fallback: string): string {
+  const code = error instanceof ApiError ? error.reason || error.code : '';
+  return Object.hasOwn(LISTED_ERROR_TEXT, code) ? (LISTED_ERROR_TEXT[code] ?? fallback) : fallback;
 }
 
 /** The calls scoped to an agent: grant a connection, read the risk classes of a granted tool. */

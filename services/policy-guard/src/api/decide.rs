@@ -36,6 +36,8 @@ pub(crate) fn judge_goal(goal: Option<&str>) -> String {
 const MAX_WILDCARD_REDIRECTS: u32 = 3;
 /// Agent status that may act.
 const STATUS_ACTIVE: &str = "active";
+/// Reason of a block on a tool whose connection needs a reconnect (the registry's precondition).
+const CONNECTION_NEEDS_RECONNECT: &str = "connection_needs_reconnect";
 
 /// An evaluated decision plus the risk class it was made under.
 pub(super) struct Evaluated {
@@ -72,9 +74,12 @@ struct Facts {
 }
 
 fn dep<T>(r: Result<T, ClientError>, reason: &str) -> Result<T, Early> {
-    r.map_err(|e| match e {
-        ClientError::Unavailable(_) => Early::Fail(client_err(&e)),
-        _ => Early::Done(Decision::block(STAGE_DEPENDENCY, reason)),
+    r.map_err(|e| {
+        if e.is_unavailable() {
+            Early::Fail(client_err(&e))
+        } else {
+            Early::Done(Decision::block(STAGE_DEPENDENCY, reason))
+        }
     })
 }
 
@@ -86,6 +91,11 @@ fn risk_of(r: PbRisk) -> Option<RiskClass> {
         PbRisk::Spend => Some(RiskClass::Spend),
         PbRisk::Unspecified => None,
     }
+}
+
+/// Whether a registry lookup failed because the tool's connection needs a reconnect.
+fn needs_reconnect(e: &LookupError) -> bool {
+    e.code == tonic::Code::FailedPrecondition as i32 && e.message == CONNECTION_NEEDS_RECONNECT
 }
 
 fn grant_of(g: &PbGrant) -> Grant {
@@ -196,7 +206,7 @@ impl Call<'_> {
         };
         match self.d.principals.get_agent_principal(lookup).await {
             Ok(_) => Ok(Recipient::Owned(id)),
-            Err(e @ ClientError::Unavailable(_)) => Err(Early::Fail(client_err(&e))),
+            Err(e) if e.is_unavailable() => Err(Early::Fail(client_err(&e))),
             Err(_) => Ok(Recipient::NotOwned(id)),
         }
     }
@@ -279,6 +289,10 @@ impl Call<'_> {
         if let Some(p) = self.pre {
             return match p.risks.get(&self.req.tool_ref) {
                 Some(Ok(info)) => Ok(info.clone()),
+                Some(Err(e)) if needs_reconnect(e) => Err(Early::Done(Decision::block(
+                    STAGE_DEPENDENCY,
+                    CONNECTION_NEEDS_RECONNECT,
+                ))),
                 _ => Err(unknown()),
             };
         }
@@ -286,7 +300,15 @@ impl Call<'_> {
             user_id: self.tp.user_id.clone(),
             tool_ref: self.req.tool_ref.clone(),
         });
-        dep(info.await, "tool_unknown")
+        match info.await {
+            Err(ClientError::FailedPrecondition(m)) if m == CONNECTION_NEEDS_RECONNECT => {
+                Err(Early::Done(Decision::block(
+                    STAGE_DEPENDENCY,
+                    CONNECTION_NEEDS_RECONNECT,
+                )))
+            }
+            other => dep(other, "tool_unknown"),
+        }
     }
 
     async fn facts(&self) -> Result<Facts, Early> {

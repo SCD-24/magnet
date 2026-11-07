@@ -51,6 +51,7 @@ export function createListMcpServers(pool: pg.Pool) {
         prefix: s.prefix ?? '',
         credentialHandle: s.credential_handle ?? '',
         schemaHash: s.schema_hash ?? '',
+        listedId: s.listed_id ?? '',
         tools: s.tools.map(toolOf),
       })),
     };

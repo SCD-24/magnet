@@ -12,6 +12,8 @@ import { isComputerRoute } from './computer.js';
 import { isComputerSettingsRoute } from './computer-settings.js';
 import { dispatchConnectors, isConnectorsRoute } from './connectors.js';
 import type { ConnectorsDeps } from './connectors.js';
+import { dispatchConnectorsListed, isConnectorsListedRoute } from './connectors-listed.js';
+import type { ConnectorsListedDeps } from './connectors-listed.js';
 import { dispatchGate, isGateRoute, type GateSettingsDeps } from './gate-settings.js';
 import { isModelProviderRoute } from './model-providers.js';
 import { isRoomPauseRoute } from './room-pauses.js';
@@ -57,7 +59,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 
 /**
  * Whether a request is a `/v1/me` settings route, a skill route, a secret route, a connector route
- * or a connection route (`/v1/connections`).
+ * (custom or listed) or a connection route (`/v1/connections`).
  * @param method - request method.
  * @param path - request path.
  */
@@ -65,7 +67,8 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
   return (
     isSkillSettingsRoute(method, path) ||
     isSecretsRoute(method, path) ||
-    isConnectorsRoute(method, path)
+    isConnectorsRoute(method, path) ||
+    isConnectorsListedRoute(method, path)
   );
 }
 
@@ -79,7 +82,12 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
  * @returns the handler promise, or null when none matches.
  */
 export function dispatchUserSettings(
-  deps: SkillsDeps & SecretsDeps & GateSettingsDeps & ConnectorsDeps & AgentConnectionsDeps,
+  deps: SkillsDeps &
+    SecretsDeps &
+    GateSettingsDeps &
+    ConnectorsDeps &
+    ConnectorsListedDeps &
+    AgentConnectionsDeps,
   userId: string,
   req: IncomingMessage,
   path: string,
@@ -89,6 +97,7 @@ export function dispatchUserSettings(
     dispatchSkillSettings(deps, userId, req, path, res) ??
     dispatchSecrets(deps, userId, req, path, res) ??
     dispatchConnectors(deps, userId, req, path, res) ??
+    dispatchConnectorsListed(deps, userId, req, path, res) ??
     dispatchAgentConnections(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
