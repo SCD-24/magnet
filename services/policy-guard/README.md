@@ -58,14 +58,14 @@ After a dispatched or blocked tool call, the Guard appends a `tool.outcome` even
 
 In enforce the Guard grows the task's taint itself. When it ALLOWs a tool call whose result carries outside content, it adds that call's label to `runtime.task.inherited_taint` in the same transaction as the decision, through `policy.taint_task`. The worker-reported taint is still unioned in as an extra input. Off and shadow write nothing, except for an MCP tool: its label is written in every gate mode, and no approved host or agent skip-all lifts its ask, which uses the reason `tainted_connector_input`. The column only grows: a trigger rejects any UPDATE that drops a label, from every role. The only label is `web`. These calls write it:
 
-| Call                                                                    | Label written |
-| ----------------------------------------------------------------------- | ------------- |
-| `web_fetch@*`, `web_search@*`                                           | `web`         |
-| A read-risk connector call (not run by the runtime or the worker)       | `web`         |
-| `computer@*`, any action                                                | `web`         |
-| `files@1:view`                                                          | `web`         |
-| `files@1:read` or `files@1:list` with a `/`-prefixed `path` or `prefix` | `web`         |
-| `rooms@1:read`                                                          | `web`         |
+| Call                                                                            | Label written |
+| ------------------------------------------------------------------------------- | ------------- |
+| `web_fetch@*`, `web_search@*`                                                   | `web`         |
+| A read-risk connector call (not run by the runtime or the worker)               | `web`         |
+| `computer@*`, any action                                                        | `web`         |
+| `files@1:view`                                                                  | `web`         |
+| `files@1:read`, `grep`, `glob` or `list` with a `/`-prefixed `path` or `prefix` | `web`         |
+| `rooms@1:read`                                                                  | `web`         |
 
 A bare relative files path, such as `notes/a.txt`, is the agent's own folder and writes nothing. Agent-runtime copies the sender task's stored taint to the recipient and to delegated child tasks.
 

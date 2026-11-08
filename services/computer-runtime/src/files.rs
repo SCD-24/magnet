@@ -9,7 +9,8 @@
 //! decision exactly as for computer actions (same refusal reasons, claim and audit events, and
 //! the same refusal while the user holds the input lock) but needs no VM. Expected failures
 //! (`not_found`, `version_conflict`, `quota_exceeded`, `too_large`, `not_text`,
-//! `path_outside_agent_folder`, `attachment_refused`, `image_too_large`, `pdf_too_large`) are returned as `{"error": code}` results so the model can act
+//! `path_outside_agent_folder`, `attachment_refused`, `image_too_large`, `pdf_too_large`,
+//! `invalid_pattern`, `edit_not_found`, `edit_ambiguous`) are returned as `{"error": code}` results so the model can act
 //! on them.
 
 // `tonic::Status` is the error type of every gRPC-facing call.
@@ -17,9 +18,11 @@
 
 mod access;
 mod attachment;
+mod edit;
 mod fail;
 mod mem;
 mod parse;
+mod search;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -47,7 +50,7 @@ pub use attachment::{
 use attachment::{pdf_limit, pdf_or_text};
 use fail::{backend, persisted, Fail};
 pub use mem::{MemFileEvent, MemFiles, MemObjects};
-pub use parse::{action_of, folder_of, Action};
+pub use parse::{action_of, folder_of, Action, Edit, Search};
 use parse::{rel_of, scope, scope_list, scope_read, shown};
 pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
 
@@ -116,6 +119,9 @@ fn file_summary(action: &Action, done: &Result<Value, Status>, duration_ms: u64)
         Action::List { .. } => "list",
         Action::Write { .. } => "write",
         Action::Delete { .. } => "delete",
+        Action::Edit(_) => "edit",
+        Action::Grep(_) => "grep",
+        Action::Glob(_) => "glob",
     };
     let error_class = match done {
         Ok(v) => v
@@ -284,6 +290,9 @@ impl FileActions {
                 max_chars,
             } => self.view(objects, req, pin, (*offset, *max_chars)).await,
             Action::List { prefix, cursor } => self.list(&caller, prefix, cursor.as_deref()).await,
+            Action::Grep(search) => self.grep(objects, &caller, search).await,
+            Action::Glob(search) => self.glob(&caller, search).await,
+            Action::Edit(edit) => self.edit(objects, &caller, edit).await,
             Action::Write {
                 path,
                 content,

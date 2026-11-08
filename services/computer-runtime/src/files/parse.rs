@@ -1,12 +1,13 @@
 //! Parsing of `files@1` calls and scoping of their paths.
 //!
 //! A path without a leading `/` is relative to the agent's folder `agents/<agent_id>/`. For
-//! `read` and `list` only, a single leading `/` makes the rest relative to the user's shared
+//! `read`, `list`, `grep` and `glob` only, a single leading `/` makes the rest relative to the user's shared
 //! root instead (`/notes.txt` is the stored path `notes.txt`), with the same validation of the
-//! rest. `write` and `delete` never accept a leading `/`.
+//! rest. `write`, `edit` and `delete` never accept a leading `/`.
 
 use serde_json::{Map, Value};
 
+use super::search::{DEFAULT_RESULTS, MAX_GLOB_RESULTS, MAX_GREP_RESULTS};
 use super::{PinnedRef, MAX_READ_CHARS, PATH_OUTSIDE, TOOL_PREFIX};
 use crate::shared_path::{self, PathError};
 
@@ -54,6 +55,38 @@ pub enum Action {
         /// Version the file must have.
         expected_version: Option<i32>,
     },
+    /// `files@1:edit`
+    Edit(Edit),
+    /// `files@1:grep`
+    Grep(Search),
+    /// `files@1:glob`
+    Glob(Search),
+}
+
+/// The arguments of a `grep` or `glob` call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Search {
+    /// Relative folder prefix; empty searches the whole agent folder.
+    pub path: String,
+    /// Regular expression (`grep`) or glob (`glob`).
+    pub pattern: String,
+    /// Match case-insensitively (`grep` only; always false for `glob`).
+    pub ignore_case: bool,
+    /// Most results to return, already clamped to the action's cap.
+    pub max_results: usize,
+}
+
+/// The arguments of an `edit` call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    /// Relative path.
+    pub path: String,
+    /// The exact text to replace; never empty.
+    pub old_string: String,
+    /// Its replacement.
+    pub new_string: String,
+    /// Version the file must have.
+    pub expected_version: Option<i32>,
 }
 
 /// `None` when the key is absent or null, `Some(None)` is never produced: a present value of the
@@ -82,6 +115,35 @@ fn version(v: &Value) -> Option<i32> {
     v.as_u64().and_then(|n| i32::try_from(n).ok())
 }
 
+/// The `grep` or `glob` arguments of `obj`; `max_results` must be at least 1 and is clamped to
+/// `cap`.
+fn search_of(obj: &Map<String, Value>, cap: usize) -> Option<Search> {
+    let max_results = match opt(obj, "max_results", count)? {
+        Some(0) => return None,
+        n => n.unwrap_or(DEFAULT_RESULTS).min(cap),
+    };
+    Some(Search {
+        path: opt(obj, "path", string)?.unwrap_or_default(),
+        pattern: opt(obj, "pattern", string).flatten()?,
+        ignore_case: opt(obj, "ignore_case", Value::as_bool)?.unwrap_or(false),
+        max_results,
+    })
+}
+
+/// The `edit` arguments of `obj`; an empty `old_string` is invalid.
+fn edit_of(obj: &Map<String, Value>) -> Option<Edit> {
+    let old_string = opt(obj, "old_string", string).flatten()?;
+    if old_string.is_empty() {
+        return None;
+    }
+    Some(Edit {
+        path: opt(obj, "path", string).flatten()?,
+        old_string,
+        new_string: opt(obj, "new_string", string).flatten()?,
+        expected_version: opt(obj, "expected_version", version)?,
+    })
+}
+
 /// Maps a pinned `files@1:*` tool reference and its arguments to an action. `None` for anything
 /// this module cannot perform: an unknown tool, a missing or mistyped argument, an extra key.
 #[must_use]
@@ -94,6 +156,9 @@ pub fn action_of(tool_ref: &str, arguments: &Value) -> Option<Action> {
         "list" => &["prefix", "cursor"],
         "write" => &["path", "content", "expected_version"],
         "delete" => &["path", "expected_version"],
+        "edit" => &["path", "old_string", "new_string", "expected_version"],
+        "grep" => &["path", "pattern", "ignore_case", "max_results"],
+        "glob" => &["path", "pattern", "max_results"],
         _ => return None,
     };
     if obj.keys().any(|k| !allowed.contains(&k.as_str())) {
@@ -128,6 +193,9 @@ pub fn action_of(tool_ref: &str, arguments: &Value) -> Option<Action> {
             content: opt(obj, "content", string).flatten()?,
             expected_version: opt(obj, "expected_version", version)?,
         },
+        "edit" => Action::Edit(edit_of(obj)?),
+        "grep" => Action::Grep(search_of(obj, MAX_GREP_RESULTS)?),
+        "glob" => Action::Glob(search_of(obj, MAX_GLOB_RESULTS)?),
         _ => Action::Delete {
             path: path()?,
             expected_version: opt(obj, "expected_version", version)?,

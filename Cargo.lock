@@ -292,6 +292,7 @@ dependencies = [
  "policy-guard",
  "prost",
  "rcgen",
+ "regex",
  "reqwest",
  "rustls",
  "serde_json",

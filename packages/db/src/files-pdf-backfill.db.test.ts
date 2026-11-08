@@ -7,6 +7,7 @@ import { migrate, migrationsDir } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
 const MIGRATION_FILE = '0092_files_pdf.sql';
+const SEARCH_MIGRATION_FILE = '0128_files_search_edit.sql';
 /** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const SYSTEM_USER = '00000000000000000000000000';
@@ -42,7 +43,14 @@ describe.skipIf(!dbUrl)('files pdf descriptions migration 0092 (integration)', (
     );
     await c.query('ALTER TABLE tools.tool_version ENABLE TRIGGER tool_version_immutable');
     await c.query('ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY');
-    await c.query(readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8'));
+    await reapplyMigrations();
+  }
+
+  /** 0092 writes its own snapshot; 0128 then moves the row to the current contract. */
+  async function reapplyMigrations(): Promise<void> {
+    for (const file of [MIGRATION_FILE, SEARCH_MIGRATION_FILE]) {
+      await c.query(readFileSync(resolve(migrationsDir, file), 'utf8'));
+    }
   }
 
   it('leaves the seeded row equal to the contract, with the PDF wording', async () => {
@@ -68,7 +76,7 @@ describe.skipIf(!dbUrl)('files pdf descriptions migration 0092 (integration)', (
         risk_classes: seed?.riskClasses,
         description: seed?.description,
       });
-      await c.query(readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8'));
+      await reapplyMigrations();
       expect((await c.query(FILES_ROW)).rows).toEqual(first.rows);
     } finally {
       await c.query('ROLLBACK');

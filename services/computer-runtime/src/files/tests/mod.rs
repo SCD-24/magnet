@@ -1,8 +1,10 @@
 mod access;
 mod attachment;
 mod decisions;
+mod edit;
 mod parse;
 mod read;
+mod search;
 mod write;
 
 use std::sync::Mutex;

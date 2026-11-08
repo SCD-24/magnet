@@ -17,6 +17,8 @@ libc.workspace = true
 # Mints each Firecracker guest's leaf certificate from the issuer CA; `x509-parser` lets it
 # sign with an existing CA certificate (`CertificateParams::from_ca_cert_pem`).
 rcgen = { workspace = true, features = ["x509-parser"] }
+# Pattern matching of the files@1 grep and glob actions.
+regex = "1.13"
 reqwest.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json.workspace = true

@@ -29,7 +29,28 @@ const listTool: AgentTool = {
   toolRef: 'files@1:list',
   action: 'list',
 };
-const sharedInput = { ...base, tools: [filesTool, readTool, listTool] };
+const grepTool: AgentTool = {
+  ...filesTool,
+  modelName: 'files_grep',
+  toolRef: 'files@1:grep',
+  action: 'grep',
+};
+const globTool: AgentTool = {
+  ...filesTool,
+  modelName: 'files_glob',
+  toolRef: 'files@1:glob',
+  action: 'glob',
+};
+const editTool: AgentTool = {
+  ...filesTool,
+  modelName: 'files_edit',
+  toolRef: 'files@1:edit',
+  action: 'edit',
+};
+const sharedInput = {
+  ...base,
+  tools: [filesTool, readTool, listTool, grepTool, globTool, editTool],
+};
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 function fake(result: string | ConnectError) {
@@ -280,6 +301,41 @@ describe('files@1 read and list outside the own folder', () => {
     );
     await h.acts.runAgentStep(sharedInput);
     expect(toolResult(h).content).toContain('not_found');
+    expect(h.proposed[1]?.taint).toEqual([]);
+  });
+});
+
+describe('files@1 grep, glob and edit', () => {
+  it.each([
+    ['files_grep', '{"path":"/notes","pattern":"x"}', ['web']],
+    ['files_grep', '{"path":"notes","pattern":"x"}', []],
+    ['files_glob', '{"path":"/notes","pattern":"*.txt"}', ['web']],
+    ['files_glob', '{"path":"notes","pattern":"*.txt"}', []],
+  ])('%s with %s leaves the next proposal taint %j', async (name, args, taint) => {
+    const { client } = fake('match text');
+    const h = harness(
+      [useWith(name, args), useRes('files_write'), textRes('done')],
+      [decided('g'), decided('h')],
+      client,
+    );
+    await h.acts.runAgentStep(sharedInput);
+    expect(toolResult(h).content).toContain('match text');
+    expect(h.proposed[1]?.taint).toEqual(taint);
+  });
+
+  it('passes an edit result through untainted, like a write', async () => {
+    const { client } = fake('edited');
+    const h = harness(
+      [
+        useWith('files_edit', '{"path":"notes/a.txt","old_string":"x","new_string":"y"}'),
+        useRes('files_write'),
+        textRes('done'),
+      ],
+      [decided('g'), decided('h')],
+      client,
+    );
+    await h.acts.runAgentStep(sharedInput);
+    expect(toolResult(h).content).toContain('edited');
     expect(h.proposed[1]?.taint).toEqual([]);
   });
 });

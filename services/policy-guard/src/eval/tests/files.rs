@@ -17,6 +17,7 @@ fn files_delete_rule() -> Rule {
 struct FilesCase {
     tool_ref: &'static str,
     risk: RiskClass,
+    path: &'static str,
     taint: Vec<String>,
     mode: AgentMode,
     rules: Vec<Rule>,
@@ -30,6 +31,7 @@ impl FilesCase {
         Self {
             tool_ref,
             risk,
+            path: "a.txt",
             taint: vec![],
             mode: AgentMode::Normal,
             rules: vec![],
@@ -53,12 +55,17 @@ impl FilesCase {
         self
     }
 
+    fn at(mut self, path: &'static str) -> Self {
+        self.path = path;
+        self
+    }
+
     fn eval(&self) -> Decision {
         self.eval_judged(JudgeResult::Allow)
     }
 
     fn eval_judged(&self, judge: JudgeResult) -> Decision {
-        let args = json!({"path": "a.txt"});
+        let args = json!({"path": self.path});
         let domains = vec!["internal:files".to_string()];
         let g = grant(self.grant_mode);
         let ctx = EvalCtx {
@@ -108,6 +115,26 @@ fn a_tainted_turn_can_still_view_an_attachment() {
         .eval_judged(JudgeResult::Ask);
     assert_eq!(stage_of(&d), (Outcome::Allow, "grant"));
     assert_eq!(d.reason, "files_read");
+}
+
+#[test]
+fn grep_and_glob_under_the_shared_root_are_taint_handled_like_read() {
+    for tool in ["files@1:read", "files@1:grep", "files@1:glob"] {
+        let d = FilesCase::new(tool, RiskClass::Read)
+            .at("/shared/a")
+            .tainted()
+            .eval_judged(JudgeResult::Ask);
+        assert_eq!(stage_of(&d), (Outcome::Allow, "grant"), "{tool}");
+        assert_eq!(d.reason, "files_read", "{tool}");
+    }
+}
+
+#[test]
+fn reversible_files_edit_is_taint_exempt() {
+    let d = FilesCase::new("files@1:edit", RiskClass::WriteReversible)
+        .tainted()
+        .eval();
+    assert_eq!(d.outcome, Outcome::Allow, "{}", d.reason);
 }
 
 #[test]

@@ -24,6 +24,8 @@ const WEB_SEARCH_PREFIX: &str = "web_search@";
 const FILES_VIEW_TOOL_REF: &str = "files@1:view";
 const FILES_READ_TOOL_REF: &str = "files@1:read";
 const FILES_LIST_TOOL_REF: &str = "files@1:list";
+const FILES_GREP_TOOL_REF: &str = "files@1:grep";
+const FILES_GLOB_TOOL_REF: &str = "files@1:glob";
 
 /// Reason of a tainted hand-off allowed because the destination gate enforces.
 pub const REASON_HANDOFF_LIFTED: &str = "handoff_taint_lifted";
@@ -156,11 +158,12 @@ pub fn lift_agent_skip_all(gate_mode: GateMode, switches: GateSwitches, d: Decis
     d
 }
 
-/// Whether a files read or list names a path or prefix starting with '/', the shared root other
-/// agents save web text to; a bare relative path is the agent's own folder and is not tainted.
+/// Whether a files read, grep or glob names a path starting with '/', or a list names a prefix
+/// starting with '/', the shared root other agents save web text to; a bare relative path is the
+/// agent's own folder and is not tainted.
 fn reads_shared_root(tool_ref: &str, arguments: &Value) -> bool {
     let arg = match tool_ref {
-        FILES_READ_TOOL_REF => "path",
+        FILES_READ_TOOL_REF | FILES_GREP_TOOL_REF | FILES_GLOB_TOOL_REF => "path",
         FILES_LIST_TOOL_REF => "prefix",
         _ => return false,
     };
@@ -192,7 +195,7 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
 
 /// The labels a call's result adds to its task's taint, which the Guard writes only once the gate
 /// enforces, except for an MCP tool of any risk class, written in every mode: `["web"]` for a web tool, a dispatched read connector, any computer action,
-/// `files@1:view`, `files@1:read` or `files@1:list` of a '/'-prefixed path or prefix, and
+/// `files@1:view`, `files@1:read`, `files@1:grep`, `files@1:glob` or `files@1:list` of a '/'-prefixed path or prefix, and
 /// `rooms@1:read`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
 /// canonical arguments of the action.
 #[must_use]
@@ -438,7 +441,7 @@ mod tests {
     #[test]
     fn labels_to_write_taints_each_outside_content_row_in_enforce() {
         let none = Value::Null;
-        let rows: [(&str, RiskClass, Value); 11] = [
+        let rows: [(&str, RiskClass, Value); 13] = [
             ("web_fetch@1:fetch", RiskClass::Read, none.clone()),
             ("web_search@1:search", RiskClass::Read, none.clone()),
             ("crm@1:lookup", RiskClass::Read, none.clone()),
@@ -455,6 +458,12 @@ mod tests {
                 RiskClass::Read,
                 json!({"prefix": "/shared"}),
             ),
+            (
+                "files@1:grep",
+                RiskClass::Read,
+                json!({"path": "/shared", "pattern": "x"}),
+            ),
+            ("files@1:glob", RiskClass::Read, json!({"path": "/shared"})),
             ("rooms@1:read", RiskClass::Read, none.clone()),
             ("web_fetch@2:fetch", RiskClass::Read, none.clone()),
             ("computer@1:click", RiskClass::Read, none),
@@ -475,6 +484,13 @@ mod tests {
             ),
             ("files@1:list", RiskClass::Read, json!({"prefix": "notes"})),
             ("files@1:list", RiskClass::Read, json!({})),
+            ("files@1:grep", RiskClass::Read, json!({"path": "notes"})),
+            (
+                "files@1:glob",
+                RiskClass::Read,
+                json!({"path": "notes/*.md"}),
+            ),
+            ("files@1:glob", RiskClass::Read, json!({"path": 5})),
             ("files@1:read", RiskClass::Read, Value::Null),
             ("files@1:read", RiskClass::Read, json!({"path": 5})),
             (

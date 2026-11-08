@@ -318,7 +318,8 @@ any leading `/` and stay inside `agents/<agent_id>/`. Everything is keyed by the
   Both quotas are checked under the same per-user advisory lock (`shared_file_quota:<user_id>`) as
   the platform API's `putSharedFile` and the VM write RPCs, so concurrent writers never exceed them.
 - Expected failures (`not_found`, `version_conflict`, `quota_exceeded`, `too_large`, `not_text`,
-  `path_outside_agent_folder`) come back as `{"error": code}` results; the decision is consumed.
+  `path_outside_agent_folder`, `invalid_pattern`, `edit_not_found`, `edit_ambiguous`) come back
+  as `{"error": code}` results; the decision is consumed.
   A backend failure releases the claim instead, so the same request may retry.
 - Every change appends `shared_file.created`, `.updated` or `.deleted` with source `agent:<id>`,
   trust `untrusted` and a payload of `{path, version, size_bytes, sha256}` (never content).

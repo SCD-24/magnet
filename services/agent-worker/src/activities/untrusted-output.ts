@@ -166,9 +166,11 @@ type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approval
 const SHARED_ROOT_ARG = new Map([
   ['read', 'path'],
   ['list', 'prefix'],
+  ['grep', 'path'],
+  ['glob', 'path'],
 ]);
 
-/** True when a files@1 read or list names a path or prefix that starts with '/'. */
+/** True when a files@1 read, list, grep or glob names a path or prefix that starts with '/'. */
 function readsSharedRoot(tool: { toolRef: string; action: string }, input: unknown): boolean {
   const arg = SHARED_ROOT_ARG.get(tool.action);
   if (!isFilesTool(tool.toolRef) || arg === undefined) return false;
@@ -188,7 +190,7 @@ function isErrorBody(bytes: Uint8Array): boolean {
 
 /**
  * Taint a settled files@1 result that read the shared root. The shared root holds web text other
- * agents saved, so a successful read or list of a path or prefix starting with '/' carries the web
+ * agents saved, so a successful read, list, grep or glob of a path or prefix starting with '/' carries the web
  * taint. An {error} body is not content. A computer result that reaches here has an empty content
  * type: it comes from the VM all the same, so it carries the taint when the Guard's gate is in
  * enforce only.
