@@ -16,7 +16,6 @@ export const MESSAGE_EVENT_ID = '01J0000000000000000000EVNT';
 
 let seeded: boolean | 'full' | 'long' = false;
 let agentMessages: SeededAgentMessage[] = [];
-let postedMessages: unknown[] = [];
 let persistThreads = false;
 let persisted: PersistedMessage[] = [];
 
@@ -46,12 +45,11 @@ function isMessageBody(
 }
 
 /**
- * Records the body of one POST /v1/messages so a spec can count sends and Retry resends. With
- * persistThreads on, the message also becomes thread history together with a stored reply.
+ * Handles one POST /v1/messages body. With persistThreads on, the message becomes thread history
+ * together with a stored reply.
  * @param body - the parsed JSON body (undefined when it was not JSON).
  */
 export function recordMessage(body: unknown): void {
-  postedMessages.push(body);
   if (!persistThreads || !isMessageBody(body)) return;
   persisted.push({
     threadId: body.threadId,
@@ -115,11 +113,6 @@ function persistedEvents(threadId: string): unknown[] {
   });
 }
 
-/** Bodies of every POST /v1/messages since the last reset, oldest first. */
-export function getMessages(): unknown[] {
-  return postedMessages;
-}
-
 /**
  * Turns the opt-in fixture thread on or off (POST /__mock/seed { thread }).
  * @param on - true lists the fixture approval on GET /v1/approvals; 'full' also serves the full
@@ -134,7 +127,6 @@ export function setThreadSeeded(on: boolean | 'full' | 'long'): void {
 export function resetThread(): void {
   seeded = false;
   agentMessages = [];
-  postedMessages = [];
   persistThreads = false;
   persisted = [];
 }

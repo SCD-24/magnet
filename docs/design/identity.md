@@ -8,7 +8,7 @@
 ## Logo
 **Mark:** a stylized U-magnet (open downward) on a deep indigo square with soft corners. White polar tips are the magnet poles, not facial features. Two tall solid white capsule eyes (Grok-style stadium/pill, 14×31 on the 192 grid, rx 7, aspect ~1:2.2, centers x 80/112, 18px gap, ~10px clearance to the arch; not round ovals; no pupils) sit inside the arch—no nose, no mouth, no coral. Same mark, tinted, for agent avatars.
 
-**Agent variants:** `logo-agent-{architect,dev,qa,pm,design,neutral-a,neutral-b,neutral-c}.svg` (+ PNG). Sheet: `agents-sheet.png` (light + dark rails).
+**Agent variants:** `logo-agent-{architect,dev,qa,pm,design,neutral-a,neutral-b,neutral-c}.svg` (+ PNG).
 
 **Wordmark:** lowercase `magnet` in Space Grotesk Bold, tight tracking, beside the mark. Never title-case in UI chrome.
 
@@ -25,7 +25,7 @@ Files: `logo-mark.svg` / `.png`, `logo-wordmark.svg` / `.png`.
 | `--color-accent` | `#5a49e8` | `#9d92ff` | Primary actions; AA on surfaces |
 | Status | keep existing green / amber / red | brightened in dark | |
 
-Model badge dots: Grok `#17152b` / Claude `#b4561f` / GPT `#0f766e` / Gemini `#2f62d6` / Local `#55526b` (dark-mode variants in `tokens.css`).
+Model badge dots: Grok `#17152b` / Claude `#b4561f` / GPT `#0f766e` / Gemini `#2f62d6` / Local `#55526b` (dark-mode variants in `apps/web-app/src/theme.css`).
 
 ## Typography
 Self-hosted files, with system fonts after each family. Only the weights below ship.
@@ -45,10 +45,5 @@ Keep the 4–32px space scale; add `--space-7: 48px`. Radii: control **8**, card
 - **Buttons:** 8px radius, medium weight; focus ring = 2px accent.
 - **Composer:** floating surface, 16px radius, `--shadow-2`.
 
-## Migration
-`tokens.css` is a drop-in for `apps/web-app/src/theme.css`: all existing variable names kept; new ones additive. Dark mode via `data-theme="dark"`. The same dark tokens also apply under `prefers-color-scheme: dark` unless `data-theme="light"` is set, so an explicit light theme still wins. Replace the temporary blue-circle `icon-192.svg` with `logo-mark.svg`.
-
-## Open choices
-1. Prefer Space Grotesk for *all* headings, or Inter everywhere and Space Grotesk only on the wordmark?
-2. Squircle app icon (current) vs. circular icon for PWA/mobile stores?
-3. Dark-mode mark: keep the deep indigo square, or a lighter/outline variant for the dark rail?
+## Theming
+Dark mode via `data-theme="dark"`. The same dark tokens also apply under `prefers-color-scheme: dark` unless `data-theme="light"` is set, so an explicit light theme still wins.

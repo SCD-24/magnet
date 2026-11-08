@@ -29,7 +29,6 @@ import type { Scope, WriteArgs } from './agent-message-write.js';
 
 export type { MessageProposal } from './agent-message-guard.js';
 export { writeReturnMessage } from './agent-message-write.js';
-export type { ReturnMessage } from './agent-message-write.js';
 
 const DEFAULT_PRIORITY = 'normal';
 const TOOL_DESCRIPTION =

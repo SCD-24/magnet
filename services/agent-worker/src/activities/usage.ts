@@ -16,7 +16,7 @@ export interface UsageTotal extends Omit<GenerateResult, 'text'> {
 export type StepOutcome = GenerateResult & { calls?: number; byModel?: StepModelUsage[] };
 
 /** Zeroed token totals for a step's model calls. */
-function emptyUsage(): UsageTotal {
+export function emptyUsage(): UsageTotal {
   return {
     model: '',
     provider: '',
@@ -130,11 +130,6 @@ export function toStepUsage(total: UsageTotal): StepUsage {
 /** Whether any call has been folded into the totals (tokens or cost). */
 export function hasUsage(total: UsageTotal): boolean {
   return total.inputTokens > 0 || total.outputTokens > 0 || spentMicros(total) > BigInt(0);
-}
-
-/** Zeroed totals for the calls one activity attempt makes itself (excludes carried-over usage). */
-export function newUsageTotal(): UsageTotal {
-  return emptyUsage();
 }
 
 /** Totals seeded from the usage a suspended step carried; zeroed for a fresh or pre-usage state. */

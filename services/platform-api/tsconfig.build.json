@@ -11,6 +11,7 @@
     "src/**/*-harness.ts",
     "src/**/*.e2e.*",
     "src/**/*-e2e-kit.ts",
-    "src/test-helpers.ts"
+    "src/test-helpers.ts",
+    "src/**/*-test-kit.ts"
   ]
 }

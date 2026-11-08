@@ -49,7 +49,6 @@
       "required": ["clusterSecretStore"],
       "properties": {
         "vaultAddr": { "type": "string" },
-        "vaultMount": { "type": "string" },
         "clusterSecretStore": { "type": "string", "minLength": 1 },
         "refreshInterval": { "type": "string" }
       }

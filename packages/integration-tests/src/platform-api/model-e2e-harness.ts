@@ -46,17 +46,7 @@ import type { StubProvider, StubVault } from './model-e2e-stub-harness.js';
 import { createRoutes } from '../../../../services/platform-api/src/routes.js';
 import type { Verifier } from '../../../../services/platform-api/src/routes.js';
 
-export type { OutboundGuard, LogCapture } from './model-e2e-guard-harness.js';
-export type { StepOptions, StepRun } from './model-e2e-step-harness.js';
-export type {
-  CatalogueEntry,
-  ProviderName,
-  ProviderRequest,
-  ScriptStep,
-  StubProvider,
-  StubVault,
-  VaultMode,
-} from './model-e2e-stub-harness.js';
+export type { StepRun } from './model-e2e-step-harness.js';
 
 /** Service roles fixtures may assume (all grantable to the DATABASE_URL login). */
 export type ServiceRole =

@@ -29,7 +29,6 @@ import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
 
 export { staleCheckOf } from './room-held-wake-stale.js';
-export type { StaleCheck } from './room-held-wake-stale.js';
 
 /** Default cursor name of the room-reply router. */
 export const ROOM_REPLY_CURSOR_NAME = 'room-reply-router';

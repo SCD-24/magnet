@@ -42,8 +42,8 @@ import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import {
   addStepUsage,
   addUsage,
+  emptyUsage,
   fromStepUsage,
-  newUsageTotal,
   spentMicros,
   toStepUsage,
 } from './usage.js';
@@ -272,7 +272,7 @@ async function startState(
       ? {}
       : { progress: { checkpoint, carried: saved?.usage, startExecuted } };
   return {
-    ...{ messages, total, own: newUsageTotal(), unsaved: newUsageTotal() },
+    ...{ messages, total, own: emptyUsage(), unsaved: emptyUsage() },
     ...{ budget: createStepBudget(deps, input), firstRound: saved?.rounds.length ?? 0 },
     ...progress,
   };

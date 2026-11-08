@@ -33,7 +33,6 @@ dbBootstrap:
   rolesPath: 'magnet/postgres/roles'
 secrets:
   vaultAddr: 'http://vault:8200'
-  vaultMount: 'secret'
   clusterSecretStore: 'vault-backend'
   refreshInterval: '1h'
 ingress:

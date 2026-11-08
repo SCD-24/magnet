@@ -2,7 +2,8 @@ import { withUserContext } from '@magnet/db';
 import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
-import { encodeTime, ulid } from 'ulid';
+import { ulid } from 'ulid';
+import { idFloor } from './routine-gate.js';
 import { parseTriggers, routineTrigger } from './triggers.js';
 import type { DesiredTrigger, RoutineLike } from './triggers.js';
 
@@ -58,8 +59,6 @@ interface StoredRow {
   goal: string | null;
 }
 
-const ULID_TIME_LEN = 10;
-const ULID_RANDOM_LEN = 16;
 /** Advisory-lock namespace serialising per-agent reconciles (distinct from fire.ts locks). */
 const SYNC_LOCK_PREFIX = 'task-scheduler:sync:';
 const LOCK_AGENT = 'SELECT pg_advisory_xact_lock(hashtext($1))';
@@ -74,11 +73,6 @@ const SELECT_STORED_AGENTS =
   'SELECT DISTINCT agent_id, user_id FROM scheduling."trigger" WHERE id < $1 AND routine_id IS NULL';
 const DELETE_AGENTS_TRIGGERS =
   'DELETE FROM scheduling."trigger" WHERE agent_id = ANY($1::text[]) AND id < $2 AND routine_id IS NULL';
-
-/** Exclusive ULID lower bound of ids minted at or after `ms`. */
-function idFloor(ms: number): string {
-  return encodeTime(Math.max(ms, 0), ULID_TIME_LEN) + '0'.repeat(ULID_RANDOM_LEN);
-}
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;

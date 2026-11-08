@@ -44,7 +44,6 @@ export {
   MAX_COMPUTER_TEXT_CHARS,
   MAX_SCREENSHOT_BASE64_CHARS,
   MAX_TOOL_RESULT_CHARS,
-  wrapUntrusted,
 } from './untrusted-output.js';
 
 const RESULT_TOO_LARGE_TEXT = 'result_too_large: output too large; narrow the command';

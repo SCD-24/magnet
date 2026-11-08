@@ -17,7 +17,7 @@ import type { ActivityDeps, GenerateResult, Loop } from './step.js';
 import { finalText } from './final-reply.js';
 import { toModelBlocks } from './tools.js';
 import type { ToolContext, ToolResultBlock, ToolUseBlock } from './tools.js';
-import { addStepUsage, addUsage, fromStepUsage, newUsageTotal, toStepUsage } from './usage.js';
+import { addStepUsage, addUsage, emptyUsage, fromStepUsage, toStepUsage } from './usage.js';
 import type { UsageTotal } from './usage.js';
 
 /** The model output of a round, frozen before its tools run so a retry proposes the same tool uses. */
@@ -120,7 +120,7 @@ export async function checkpointRound(
     deps.logger?.warn({ taskId: ctx.taskId, error }, 'step.checkpoint_failed');
     return;
   }
-  state.unsaved = newUsageTotal();
+  state.unsaved = emptyUsage();
   // Actions of the saved rounds are in the checkpoint, so no retry proposes them again.
   ctx.executed = progress.startExecuted;
 }
@@ -197,7 +197,7 @@ async function freezeIntent(
   unsavedBefore: StepUsage,
 ): Promise<void> {
   if (state.progress === undefined) return;
-  const usage = newUsageTotal();
+  const usage = emptyUsage();
   addUsage(usage, reply);
   const frozen = await state.progress.checkpoint.saveIntent({
     ...intent,

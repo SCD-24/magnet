@@ -16,7 +16,6 @@ const MAC_USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const LOGO_SRC = /\/brand\/logo-agent-[\w-]+\.svg$/;
 const TAB_PRESSES = 6;
-const PLACEHOLDER_COUNT = 0;
 const PANEL_WIDTH = 360;
 const HEADER_HEIGHT = 56;
 const CLOSE_SIZE = 32;
@@ -125,10 +124,8 @@ function macShortcutTests(): void {
   });
 }
 
-function placeholderTests(): void {
-  test('shows real Routines on its tab and Computer with its status (no Coming soon)', async ({
-    page,
-  }) => {
+function routinesComputerTabTests(): void {
+  test('shows Routines on its tab and Computer with its status', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     await openPanel(page);
@@ -137,14 +134,11 @@ function placeholderTests(): void {
     const routines = panel.getByRole('region', { name: 'Routines', exact: true });
     await expect(routines.getByRole('heading', { name: 'Routines' })).toBeVisible();
     await expect(routines.getByRole('listitem').first()).toBeVisible();
-    await expect(routines.getByText('Coming soon')).toHaveCount(0);
     await panel.getByRole('tab', { name: 'Computer' }).click();
     const computer = panel.getByRole('region', { name: 'Computer', exact: true });
     await expect(computer.getByRole('heading', { name: 'Computer', exact: true })).toBeVisible();
     // The Computer region also holds the always-present (initially empty) control-banner live region.
     await expect(computer.getByRole('status').filter({ hasText: /asleep/i })).toBeVisible();
-    await expect(computer.getByText('Coming soon')).toHaveCount(0);
-    await expect(panel.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
     expect(errors).toEqual([]);
   });
 }
@@ -195,10 +189,10 @@ function sectionTests(): void {
   });
 }
 
-function mobilePlaceholderTests(): void {
+function mobileOverflowTests(): void {
   test.use({ viewport: MOBILE_VIEWPORT });
 
-  test('placeholder sections fit the sheet without horizontal overflow', async ({ page }) => {
+  test('Computer tab fits the sheet without horizontal overflow', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
     await page.locator('.chat-header-toggle').click();
@@ -206,7 +200,6 @@ function mobilePlaceholderTests(): void {
     await dialog.getByRole('tab', { name: 'Computer' }).click();
     const heading = dialog.getByRole('heading', { name: 'Computer', exact: true });
     await expect(heading).toBeVisible();
-    await expect(dialog.getByText('Coming soon')).toHaveCount(PLACEHOLDER_COUNT);
     const body = dialog.locator('.agent-panel-body');
     const overflow = await body.evaluate((node) => node.scrollWidth - node.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -366,9 +359,9 @@ test.describe('agent panel (tablet sheet)', tabletSheetTests);
 test.describe('agent panel (narrow modal)', narrowModalTests);
 test.describe('agent panel (header)', headerTests);
 test.describe('agent panel (agent switching)', switchingTests);
-test.describe('agent panel (placeholder sections)', placeholderTests);
+test.describe('agent panel (Routines and Computer tabs)', routinesComputerTabTests);
 test.describe('agent panel (layout)', layoutTests);
 test.describe('agent panel (sections)', sectionTests);
-test.describe('agent panel (mobile placeholders)', mobilePlaceholderTests);
+test.describe('agent panel (mobile overflow)', mobileOverflowTests);
 test.describe('agent panel (mobile sheet)', mobileTests);
 test.describe('agent panel (mobile escape)', mobileEscapeTests);

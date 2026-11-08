@@ -125,11 +125,6 @@ function inCatalog(body: SetAgentModelRequest): boolean {
   return getCatalog().models.some((m) => m.provider === body.provider && m.model === body.model);
 }
 
-/** Whether GET /v1/agents lists the mock agent (switchable via POST /__mock/seed). */
-export function hasAgents(): boolean {
-  return agents !== 'none';
-}
-
 /** The agents served by GET /v1/agents: none, the mock agent, or it plus a second one. */
 export function getAgents(): unknown[] {
   return [...seededAgents(), ...getCreated()].flatMap((agent) => serve(agent as MockAgent) ?? []);

@@ -16,7 +16,8 @@ const RLS_VIOLATION = '42501';
 const GRANT_SQL = `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id)
   VALUES ($1, $2, 'allow', $3)`;
 const SYSTEM_USER = '00000000000000000000000000';
-// The statement shape of markRedteam in services/tool-mcp-registry/src/tools-admin.ts.
+// Replayed red-team result UPDATE (markRedteam in tools-admin.ts, removed in a6d37902). No service
+// runs it now; it stays to prove RLS still limits red-team writes on global tool versions to the system user.
 const REDTEAM_SQL = `UPDATE tools.tool_version SET redteam_status = $3,
   status = CASE
     WHEN $4::boolean AND status = 'pending_approval'

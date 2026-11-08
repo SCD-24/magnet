@@ -1,18 +1,8 @@
-import type { ConnectionItem, ListedConnectorItem } from '@magnet/api-contract';
+import type { ConnectionItem } from '@magnet/api-contract';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError } from '../api';
-import { EnableWriteDialog, listedFor, openAuthorize, ReconnectNotice } from './ListedApps';
+import { EnableWriteDialog, openAuthorize, ReconnectNotice } from './ListedApps';
 
-const CALENDAR: ListedConnectorItem = {
-  id: 'calendar',
-  name: 'Calendar',
-  tool_prefix: 'calendar',
-  endpoint: 'https://mcp.calendar.example/mcp',
-  read_scopes: [],
-  write_scopes: [],
-  tools: [],
-};
-const CALENDAR_PRO: ListedConnectorItem = { ...CALENDAR, id: 'calendar-pro', name: 'Calendar Pro' };
 const CONNECTION: ConnectionItem = {
   id: '01HZX3K6M8Q2V4W6Y8Z0A2B4C9',
   name: 'Calendar Pro',
@@ -41,18 +31,6 @@ describe('openAuthorize', () => {
     const redirect = jest.fn();
     expect(openAuthorize('https://accounts.example/authorize?x=1', redirect)).toBe(true);
     expect(redirect).toHaveBeenCalledWith('https://accounts.example/authorize?x=1');
-  });
-});
-
-describe('listedFor', () => {
-  it('matches an OAuth connection by its listed id, not by host or name', () => {
-    expect(listedFor(CONNECTION, [CALENDAR, CALENDAR_PRO])).toBe(CALENDAR_PRO);
-    expect(listedFor({ ...CONNECTION, listed_id: 'calendar' }, [CALENDAR, CALENDAR_PRO])).toBe(
-      CALENDAR,
-    );
-    expect(listedFor({ ...CONNECTION, listed_id: 'calendar' }, [CALENDAR_PRO])).toBeUndefined();
-    expect(listedFor({ ...CONNECTION, listed_id: '' }, [CALENDAR, CALENDAR_PRO])).toBeUndefined();
-    expect(listedFor({ ...CONNECTION, auth_kind: 'api_key' }, [CALENDAR_PRO])).toBeUndefined();
   });
 });
 

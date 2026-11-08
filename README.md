@@ -24,25 +24,25 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 
 ## Ports
 
-| Service           | Port             |
-| ----------------- | ---------------- |
-| platform-api      | 4000             |
-| event-ingestion   | 4010             |
-| channel-gateway   | 4020             |
-| agent-runtime     | 4030             |
-| agent-worker      | 4040             |
-| task-scheduler    | 4050             |
-| agent-registry    | 4060 (gRPC 4101) |
-| tool-mcp-registry | 4070 (gRPC 4111) |
-| memory-engine     | 4080 (gRPC 4103) |
-| model-gateway     | 4090 (gRPC 4102) |
-| connector-runner  | 4100             |
-| policy-guard      | 4200 (gRPC 4201) |
-| egress-proxy      | 4210 (gRPC 4211) |
-| oauth-broker      | 4220 (gRPC 4221) |
-| vm-daemon         | 4230             |
-| computer-runtime  | 4240 (gRPC 4241) |
-| web-app           | 5173             |
+| Service           | Port                         |
+| ----------------- | ---------------------------- |
+| platform-api      | 4000 (internal 4001)         |
+| event-ingestion   | 4010 (internal 4011)         |
+| channel-gateway   | 4020 (internal 4021)         |
+| agent-runtime     | 4030                         |
+| agent-worker      | 4040                         |
+| task-scheduler    | 4050                         |
+| agent-registry    | 4060 (gRPC 4101)             |
+| tool-mcp-registry | 4070 (gRPC 4111)             |
+| memory-engine     | 4080 (gRPC 4103)             |
+| model-gateway     | 4090 (gRPC 4102)             |
+| connector-runner  | 4100 (gRPC 4121)             |
+| policy-guard      | 4200 (gRPC 4201)             |
+| egress-proxy      | 4210 (gRPC 4211, proxy 4212) |
+| oauth-broker      | 4220 (gRPC 4221)             |
+| vm-daemon         | 4230                         |
+| computer-runtime  | 4240 (gRPC 4241)             |
+| web-app           | 5173                         |
 
 ## Commands
 

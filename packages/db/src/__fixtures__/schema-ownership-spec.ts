@@ -59,11 +59,6 @@ const specSchema = z
   })
   .strict();
 
-export type Privilege = z.infer<typeof privilege>;
-export type LoginSpec = z.infer<typeof loginSchema>;
-export type WriterSpec = z.infer<typeof writerSchema>;
-export type SecurityDefinerSpec = z.infer<typeof securityDefinerSchema>;
-export type SchemaSpec = z.infer<typeof schemaSchema>;
 export type SchemaOwnershipSpec = z.infer<typeof specSchema>;
 
 const SPEC_URL = new URL('../../schema-ownership.yaml', import.meta.url);

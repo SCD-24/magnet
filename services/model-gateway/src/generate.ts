@@ -40,10 +40,8 @@ import type {
   ToolSchema,
 } from './providers/types.js';
 
-export type { ParamBlock, ToolSchema } from './providers/types.js';
-export type { Adapters, GenerateDeps } from './deps.js';
+export type { GenerateDeps } from './deps.js';
 export { BACKOFF_BASE_MS, MAX_RETRIES } from './call-provider.js';
-export { resolveModel } from './connected.js';
 
 /** max_tokens used when the request leaves it 0 and the model's own limit is unknown. */
 export const DEFAULT_MAX_TOKENS = 8192;

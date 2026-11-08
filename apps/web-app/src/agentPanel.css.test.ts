@@ -59,11 +59,6 @@ describe('agentPanel.css', () => {
     expect(rule(css, ".agent-panel-body form [type='submit']")).toContain('align-self: flex-end');
   });
 
-  it('has no placeholder toggle or chevron rules', () => {
-    expect(css).not.toContain('placeholder-toggle');
-    expect(css).not.toContain('placeholder-chevron');
-  });
-
   it('turns the panel into a full-screen sheet on phones (639px and below)', () => {
     const media = css.slice(css.indexOf('@media (max-width: 639px)'));
     expect(media).toContain('position: fixed');

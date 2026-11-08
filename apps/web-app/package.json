@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
     "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ .",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/web-app.tsbuildinfo && tsc --noEmit -p e2e --incremental --tsBuildInfoFile node_modules/.cache/tsc/web-app-e2e.tsbuildinfo",
     "test": "jest",

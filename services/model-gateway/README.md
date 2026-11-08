@@ -72,7 +72,7 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `ANTHROPIC_CACHE_TTL` (`5m`): `5m` or `1h` prompt-cache lifetime.
 - `LOG_LEVEL` (`info`): pino level.
 
-Empty values are treated as unset. The former `ANTHROPIC_SECRET_PATH`, `OPENAI_SECRET_PATH` and `OPENROUTER_SECRET_PATH` are removed.
+Empty values are treated as unset.
 
 ## Prompt caching
 

@@ -10,10 +10,12 @@ import {
   withUserContext,
 } from '@magnet/db';
 import type { RoutinePatch } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { BodyTooLargeError, readJsonBody } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 import { ULID, parsePaging } from './paging.js';
+import { fail, invalidBody, invalidField, send } from './rooms-http.js';
+import type { Outcome } from './rooms-http.js';
 import { readRuns } from './routine-runs.js';
 
 /** Path of the per-agent routines collection; capture 1 is the agent id (GET list, POST create). */
@@ -25,11 +27,6 @@ export const ROUTINE_RUNS_PATH = /^\/v1\/routines\/([^/]+)\/runs$/;
 /** Dependencies of the routines endpoints. */
 export interface RoutinesDeps {
   pool: pg.Pool;
-}
-
-interface Outcome {
-  status: number;
-  body?: unknown;
 }
 
 const HTTP_OK = 200;
@@ -58,30 +55,9 @@ export function isRoutineRoute(method: string | undefined, path: string): boolea
   return ROUTINE_PATH.test(path) && (method === 'PATCH' || method === 'DELETE');
 }
 
-const fail = (
-  status: number,
-  code: string,
-  message: string,
-  extra?: Record<string, unknown>,
-): Outcome => ({ status, body: { ...extra, code, message } });
-
 const routineNotFound = (): Outcome => fail(HTTP_NOT_FOUND, 'not_found', 'routine not found');
 const invalidId = (what: string): Outcome =>
   fail(HTTP_BAD_REQUEST, 'invalid_id', `invalid ${what} id`);
-
-function invalidBody(error: z.ZodError): Outcome {
-  const fields: Record<string, string[]> = {};
-  for (const issue of error.issues) {
-    const key = issue.path.length > 0 ? issue.path.map(String).join('.') : 'body';
-    (fields[key] ??= []).push(issue.message);
-  }
-  const detail = Object.keys(fields).join(', ');
-  return fail(HTTP_BAD_REQUEST, 'invalid_argument', `invalid fields: ${detail}`, { fields });
-}
-
-function invalidField(field: string, message: string): Outcome {
-  return invalidBody(new z.ZodError([{ code: z.ZodIssueCode.custom, path: [field], message }]));
-}
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
   try {
@@ -232,18 +208,6 @@ async function remove(deps: RoutinesDeps, userId: string, routineId: string): Pr
       return { status: HTTP_NO_CONTENT };
     }),
   );
-}
-
-function send(res: ServerResponse, out: Outcome): void {
-  if (out.status === HTTP_NO_CONTENT) {
-    res.writeHead(HTTP_NO_CONTENT);
-    res.end();
-  } else if (out.status >= HTTP_BAD_REQUEST) {
-    const { code, message, ...extra } = out.body as { code: string; message: string };
-    sendError(res, out.status, code, message, extra);
-  } else {
-    sendJson(res, out.status, out.body);
-  }
 }
 
 /**

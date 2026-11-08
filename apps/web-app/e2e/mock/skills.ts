@@ -11,7 +11,6 @@ import {
 import { SkillRollbackRequest, type SkillVersion } from '@magnet/api-contract';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ZodType } from 'zod';
-import { AGENT_A_ID } from './ids.js';
 import {
   STATUS_BAD_REQUEST,
   STATUS_CONFLICT,
@@ -46,20 +45,6 @@ export function resetSkills(): void {
   custom = [];
   off = new Map();
   history = new Map();
-}
-
-/** Adds a custom skill scoped to agent A, as GET lists one scoped to an agent. */
-export function seedScopedSkill(): void {
-  custom.push({
-    key: 'scoped-notes',
-    builtin: false,
-    customized: false,
-    name: 'Scoped notes',
-    description: 'Only for one agent.',
-    instructions: 'Keep it short.',
-    scope_agent_id: AGENT_A_ID,
-    scope_agent_name: 'Agent A',
-  });
 }
 
 /** A copy of `skill` with its scope removed, so it reads as unscoped (the scope fields missing). */

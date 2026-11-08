@@ -83,21 +83,6 @@ function hostOf(endpoint: string): string {
   }
 }
 
-/**
- * The listed connector an OAuth connection was made from, matched by its listed id. A custom
- * connection has an empty listed id, which no listed connector has, so it matches none.
- * @param item - the connection.
- * @param listed - the catalogue.
- * @returns the listed connector, or undefined when none matches.
- */
-export function listedFor(
-  item: ConnectionItem,
-  listed: ListedConnectorItem[],
-): ListedConnectorItem | undefined {
-  if (item.auth_kind !== 'oauth') return undefined;
-  return listed.find((l) => l.id === item.listed_id);
-}
-
 interface ReconnectProps {
   item: ConnectionItem;
   listed: ListedConnectorItem | undefined;

@@ -199,12 +199,6 @@ body {
   line-height: var(--rail-row-line);
 }
 
-.rail-title {
-  margin: 0 0 var(--space-2);
-  color: var(--color-text-2);
-  font-size: var(--font-size-sm);
-}
-
 .rail-list {
   margin: 0;
   padding: 0;
@@ -448,9 +442,6 @@ img.agent-avatar {
   margin: 0 auto;
   padding: 0;
   list-style: none;
-}
-
-.thread-list {
   --turn-avatar: 32px;
   --turn-indent: calc(var(--turn-avatar) + var(--space-3));
 }
