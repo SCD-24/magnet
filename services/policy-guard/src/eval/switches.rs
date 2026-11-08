@@ -3,11 +3,14 @@
 //!
 //! The per-agent override lifts the destination gate. The user's skip-all and an agent's skip-all
 //! lift the gate, a judge ask and a plain rule ask; the agent's skip-all also lifts the taint ask
-//! of that agent's tool calls ([`super::lift_agent_skip_all`]). Everything else keeps its answer:
-//! hard rules (spend limits and grant-level approve among them), deny and always-ask rules,
-//! built-in always-ask, proactive mode, a judge block, an unavailable judge, and under the user's
+//! of that agent's tool calls ([`super::lift_agent_skip_all`]). Both skip-alls also lift a desktop
+//! program start's built-in always-ask, never in an unattended task. Everything else keeps its
+//! answer: hard rules (spend limits and grant-level approve among them), deny and always-ask
+//! rules, the other built-in always-asks (`install_packages`, an irreversible or spending
+//! connector call), proactive mode, a judge block, an unavailable judge, and under the user's
 //! skip-all the taint ask.
 
+use super::builtin::lift_desktop_ask;
 use super::{
     after_rules, mode_check, Decision, EvalCtx, JudgeResult, Outcome, Stage, STAGE_USER_RULES,
 };
@@ -45,8 +48,9 @@ impl GateSwitches {
     }
 }
 
-/// Lifts a plain rule ask under a skip-all; the bool says it did. The gate modes are forwarded so
-/// a lifted computer write keeps the same taint exemption as the stages that produced `stage`.
+/// Lifts a desktop program start's built-in ask, then a plain rule ask, under a skip-all; the bool
+/// says it did. The gate modes are forwarded so a lifted computer write keeps the same taint
+/// exemption as the stages that produced `stage`.
 #[must_use]
 pub fn lift_rule_ask(
     gate_mode: GateMode,
@@ -55,9 +59,10 @@ pub fn lift_rule_ask(
     stage: Stage,
     switches: GateSwitches,
 ) -> (Stage, bool) {
+    let (stage, desktop) = lift_desktop_ask(gate_mode, vm_gate, ctx, stage, switches.skips_all());
     let rule_ask = matches!(&stage, Stage::Done(d) if d.outcome == Outcome::Ask && d.stage == STAGE_USER_RULES);
     if !switches.skips_all() || !rule_ask {
-        return (stage, false);
+        return (stage, desktop);
     }
     if let Some(blocked) = mode_check(ctx) {
         return (Stage::Done(blocked), false);
@@ -249,18 +254,13 @@ mod tests {
     }
 
     #[test]
-    fn skip_all_keeps_the_built_in_always_ask() {
+    fn skip_all_keeps_the_install_packages_always_ask() {
         let (allow, desktop) = (allow_grant(), json!({"desktop": true}));
         let install = EvalCtx {
             tool_ref: "computer@1:install_packages",
             ..ctx(&desktop, &allow, &[])
         };
         assert_kept(install, Outcome::Ask, STAGE_ALWAYS_ASK);
-        let start = EvalCtx {
-            tool_ref: "computer@1:start_program",
-            ..ctx(&desktop, &allow, &[])
-        };
-        assert_kept(start, Outcome::Ask, STAGE_ALWAYS_ASK);
     }
 
     #[test]

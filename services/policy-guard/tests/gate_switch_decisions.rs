@@ -147,28 +147,29 @@ async fn skip_all_applies_to_every_agent_of_the_user() {
 }
 
 #[tokio::test]
-async fn install_packages_still_asks_with_skip_all_on_and_is_audited() {
+async fn skip_all_lets_a_desktop_start_through_but_install_packages_still_asks_both_audited() {
     let Some(f) = enforce().await else {
         return;
     };
+    let desktop = || untainted(computer_call(&f, START_PROGRAM, DESKTOP_ARGS));
+    let off = f.propose(desktop()).await;
+    assert_answer(&off, Outcome::Ask, "always_ask", "always_ask_builtin");
     f.skip_all_on().await;
-    f.h.principals
-        .extra_grants
-        .lock()
-        .unwrap()
-        .push(("computer".to_string(), GrantMode::Allow));
-    f.h.risk.computer_internal.store(true, Ordering::SeqCst);
-    let mut req = f.seed.computer_request();
-    req.tool_ref = "computer@1:install_packages".into();
-    req.destination = "internal:computer".into();
-    req.arguments = br#"{"packages":["curl"]}"#.to_vec();
-    req.credential_handle = String::new();
-    let out = f.propose(req).await;
+    let started = f.propose(desktop()).await;
+    assert_lifted(&started, REASON_SKIP_ALL_LIFTED);
+    assert_eq!(
+        f.decision_row(&started.decision_id).await.2,
+        REASON_SKIP_ALL_LIFTED
+    );
+    let event = f.decision_event_reason(&started.decision_id).await;
+    assert_eq!(event, REASON_SKIP_ALL_LIFTED);
+    let install = untainted(computer_call(&f, INSTALL_PACKAGES, INSTALL_ARGS));
+    let out = f.propose(install).await;
     assert_answer(&out, Outcome::Ask, "always_ask", "always_ask_builtin");
     assert_ne!(out.approval_id, "");
     let row = f.decision_row(&out.decision_id).await;
     assert_eq!(row.2, "always_ask_builtin");
-    f.seed.cleanup().await;
+    f.seed.cleanup_with_executions().await;
 }
 
 #[tokio::test]
@@ -304,6 +305,16 @@ async fn the_user_skip_all_still_keeps_the_taint_ask_that_the_agent_skip_all_lif
     f.seed.cleanup().await;
 }
 
+const START_PROGRAM: &str = "computer@1:start_program";
+const DESKTOP_ARGS: &[u8] = br#"{"desktop":true,"name":"x"}"#;
+const INSTALL_PACKAGES: &str = "computer@1:install_packages";
+const INSTALL_ARGS: &[u8] = br#"{"packages":["curl"]}"#;
+
+fn untainted(mut req: ActionRequest) -> ActionRequest {
+    req.taint.clear();
+    req
+}
+
 /// A tainted computer call of `tool_ref` with `arguments`, under an allowing computer grant.
 fn computer_call(f: &Fixture, tool_ref: &str, arguments: &[u8]) -> ActionRequest {
     f.h.principals
@@ -321,25 +332,19 @@ fn computer_call(f: &Fixture, tool_ref: &str, arguments: &[u8]) -> ActionRequest
 }
 
 #[tokio::test]
-async fn the_agent_skip_all_keeps_built_in_always_ask_and_always_ask_and_deny_rules() {
+async fn the_agent_skip_all_keeps_install_packages_and_always_ask_and_deny_rules_not_a_desktop_start(
+) {
     let Some(f) = enforce().await else {
         return;
     };
     f.agent_skip_all_on().await;
-    for (tool_ref, args) in [
-        (
-            "computer@1:install_packages",
-            &br#"{"packages":["curl"]}"#[..],
-        ),
-        (
-            "computer@1:start_program",
-            br#"{"desktop":true,"name":"x"}"#,
-        ),
-    ] {
-        let out = f.propose(computer_call(&f, tool_ref, args)).await;
-        assert_answer(&out, Outcome::Ask, "always_ask", "always_ask_builtin");
-        assert_ne!(out.approval_id, "");
-    }
+    let out = f
+        .propose(computer_call(&f, INSTALL_PACKAGES, INSTALL_ARGS))
+        .await;
+    assert_answer(&out, Outcome::Ask, "always_ask", "always_ask_builtin");
+    assert_ne!(out.approval_id, "");
+    let started = untainted(computer_call(&f, START_PROGRAM, DESKTOP_ARGS));
+    assert_lifted(&f.propose(started).await, REASON_AGENT_SKIP_ALL_LIFTED);
     f.seed.add_rule("ask", true).await;
     let asked = f.propose(tainted(f.seed.request())).await;
     assert_answer(&asked, Outcome::Ask, "always_ask", "always_ask_rule");

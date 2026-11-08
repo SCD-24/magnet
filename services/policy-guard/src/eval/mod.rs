@@ -37,6 +37,7 @@ use crate::config::GateMode;
 pub use ::action_hash::{
     action_hash, action_hash_value, canonical_arguments, HashInput, InvalidArguments,
 };
+use builtin::mode_check;
 pub use delegate::evaluate_delegate;
 pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
@@ -303,18 +304,15 @@ pub enum Stage {
     NeedsJudge(Decision),
 }
 
-fn mode_check(ctx: &EvalCtx<'_>) -> Option<Decision> {
-    (ctx.mode == AgentMode::Proactive && ctx.risk != RiskClass::Read)
-        .then(|| Decision::block(STAGE_MODE, "proactive_write_blocked"))
-}
-
 /// Stages before the judge. A tainted computer write stays allowed only when both gates enforce.
 #[must_use]
 pub fn run_stages(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {
-    let early = hard::unattended(ctx)
-        .or_else(|| rules::always_ask(ctx))
-        .or_else(|| hard::check(ctx));
-    if let Some(d) = early {
+    let early = hard::unattended(ctx).or_else(|| builtin::desktop_always_ask(ctx));
+    early.map_or_else(|| after_desktop(gate_mode, vm_gate, ctx), Stage::Done)
+}
+
+fn after_desktop(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {
+    if let Some(d) = rules::always_ask(ctx).or_else(|| hard::check(ctx)) {
         return Stage::Done(d);
     }
     let resolved = rules::resolve(ctx);
