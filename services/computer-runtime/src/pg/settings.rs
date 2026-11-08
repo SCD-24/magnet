@@ -12,7 +12,7 @@ use crate::store::StoreError;
 use super::{backend, code_of, PgStore, Tx, EVENT_SOURCE, INSUFFICIENT_PRIVILEGE};
 
 const SETTINGS_COLUMNS: &str =
-    "isolated, shared_enabled, version, vcpus, mem_mib, workspace_gib, size_failure";
+    "isolated, shared_enabled, root_enabled, version, vcpus, mem_mib, workspace_gib, size_failure";
 
 /// A nullable int column holding a size, which the columns' checks keep positive.
 fn size_of(r: &PgRow, column: &str) -> Result<Option<u32>, sqlx::Error> {
@@ -31,6 +31,7 @@ fn settings_of(r: &PgRow) -> Result<Settings, sqlx::Error> {
     Ok(Settings {
         isolated: r.try_get("isolated")?,
         shared_enabled: r.try_get("shared_enabled")?,
+        root_enabled: r.try_get("root_enabled")?,
         version: r.try_get("version")?,
         size: SizeRequest {
             vcpus: size_of(r, "vcpus")?,
@@ -56,6 +57,7 @@ async fn insert_settings_event(
         "agent_id": agent_id,
         "isolated": saved.isolated,
         "shared_enabled": saved.shared_enabled,
+        "root_enabled": saved.root_enabled,
         "version": saved.version,
         "vcpus": saved.size.vcpus,
         "mem_mib": saved.size.mem_mib,
@@ -112,8 +114,8 @@ impl SettingsStore for PgStore {
         let res = if change.expected_version == 0 {
             let sql = format!(
                 "INSERT INTO computer.agent_settings (user_id, agent_id, isolated, shared_enabled, \
-                 updated_at, vcpus, mem_mib, workspace_gib) \
-                 VALUES ($1::text, $2::text, $3, $4, to_timestamp($5::bigint), $6, $7, $8) \
+                 updated_at, vcpus, mem_mib, workspace_gib, root_enabled) \
+                 VALUES ($1::text, $2::text, $3, $4, to_timestamp($5::bigint), $6, $7, $8, $9) \
                  ON CONFLICT (user_id, agent_id) DO NOTHING RETURNING {SETTINGS_COLUMNS}"
             );
             sqlx::query(&sql)
@@ -125,13 +127,14 @@ impl SettingsStore for PgStore {
                 .bind(column_of(change.size.vcpus))
                 .bind(column_of(change.size.mem_mib))
                 .bind(column_of(change.size.workspace_gib))
+                .bind(change.root_enabled)
                 .fetch_optional(&mut *tx)
                 .await
         } else {
             let sql = format!(
                 "UPDATE computer.agent_settings SET isolated = $3, shared_enabled = $4, \
                  version = version + 1, updated_at = to_timestamp($5::bigint), vcpus = $7, \
-                 mem_mib = $8, workspace_gib = $9, size_failure = CASE \
+                 mem_mib = $8, workspace_gib = $9, root_enabled = $10, size_failure = CASE \
                  WHEN (vcpus, mem_mib, workspace_gib) IS NOT DISTINCT FROM ($7::int, $8::int, $9::int) \
                  THEN size_failure END \
                  WHERE user_id = $1::text AND agent_id = $2::text AND version = $6 \
@@ -147,6 +150,7 @@ impl SettingsStore for PgStore {
                 .bind(column_of(change.size.vcpus))
                 .bind(column_of(change.size.mem_mib))
                 .bind(column_of(change.size.workspace_gib))
+                .bind(change.root_enabled)
                 .fetch_optional(&mut *tx)
                 .await
         };

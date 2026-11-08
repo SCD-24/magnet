@@ -93,6 +93,16 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
       command: { type: 'string', description: 'The shell command to run.' },
       timeout_s: { type: 'integer', description: 'Seconds to wait before the command is stopped.' },
     }),
+    exec_root: computerAction(
+      "Run a shell command as root in your VM and return its output, for system changes such as dpkg -i or apt tools. Only available when the user has allowed root for you; every use needs the user's approval unless they skip approvals. Its network access is limited to apt mirrors, so download files with exec first.",
+      {
+        command: { type: 'string', description: 'The shell command to run as root.' },
+        timeout_s: {
+          type: 'integer',
+          description: 'Seconds to wait before the command is stopped.',
+        },
+      },
+    ),
     wait_for: computerAction(
       'Wait until text appears in a node name, node value or window title, or, with gone, until it no longer appears. Returns JSON {found, waited_ms, match?: {role, name, bounds: [x, y, w, h]}}; found is false when the timeout passes.',
       {

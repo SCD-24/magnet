@@ -10,6 +10,7 @@
 
 mod capture;
 mod exec;
+mod exec_root;
 mod home_owners;
 mod home_repair;
 mod input;
@@ -23,6 +24,8 @@ mod wait;
 
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod exec_root_tests;
 #[cfg(test)]
 mod exec_tests;
 #[cfg(test)]

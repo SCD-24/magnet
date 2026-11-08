@@ -133,10 +133,18 @@ describe('buildContext computer and files tools', () => {
   });
 
   it('puts the placement, unattended flag and guidance in the run context', async () => {
-    const getComputerSettings = vi.fn().mockResolvedValue({ isolated: false, sharedEnabled: true });
+    const getComputerSettings = vi.fn().mockResolvedValue({
+      isolated: false,
+      sharedEnabled: true,
+      rootEnabled: false,
+    });
     const extra = { computerConfigured: true, computerRuntime: { getComputerSettings } };
     const { out } = await run(extra, undefined, true);
-    expect(out.context.computer).toEqual({ isolated: false, sharedEnabled: true });
+    expect(out.context.computer).toEqual({
+      isolated: false,
+      sharedEnabled: true,
+      rootEnabled: false,
+    });
     expect(out.context.unattended).toBe(true);
     expect(out.context.guidance?.length).toBeGreaterThan(0);
   });

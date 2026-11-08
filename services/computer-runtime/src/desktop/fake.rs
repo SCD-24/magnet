@@ -84,7 +84,8 @@ pub struct FakeInput {
     pub agent_id: String,
     /// The desktop's display number.
     pub display: i32,
-    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `install`, `ui_tree` or `screenshot`.
+    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree` or
+    /// `screenshot`.
     pub kind: String,
     /// The kind's arguments.
     pub args: Vec<String>,
@@ -299,7 +300,7 @@ impl DesktopDriver for FakeDesktopDriver {
             return Ok(o);
         }
         let (result, content_type) = match input.kind.as_str() {
-            "exec" => (FAKE_EXEC_RESULT, "application/json"),
+            "exec" | "exec_root" => (FAKE_EXEC_RESULT, "application/json"),
             "install" => (FAKE_INSTALL_RESULT, "application/json"),
             "ui_tree" => (FAKE_UI_TREE_RESULT, "application/json"),
             "screenshot" => (FAKE_SCREENSHOT_RESULT, "image/png"),

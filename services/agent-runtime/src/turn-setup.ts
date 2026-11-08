@@ -5,6 +5,7 @@ import { offeredRefs } from './context-rooms.js';
 import { COMPUTER_TOOL_PREFIX, withoutDisabledComputer } from './computer-gate.js';
 import { contextFlags } from './context-flags.js';
 import { delegationOffer } from './delegation-context.js';
+import { withoutUnenabledRoot } from './root-gate.js';
 import { withoutDisabledWebSearch } from './web-search-gate.js';
 import { describeOrSkip } from './tool-describe.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
@@ -70,11 +71,12 @@ async function contextTools(
   refs: ToolRef[],
   messaging: boolean,
 ): Promise<{ tools: AgentTool[]; webSearch: WebSearchFlags }> {
-  const catalog = withoutDisabledComputer(
+  const computerTools = withoutDisabledComputer(
     deps,
     await resolveTools(deps, req.userId, refs),
     req.agentId,
   );
+  const catalog = await withoutUnenabledRoot(deps, computerTools, req);
   const search = await withoutDisabledWebSearch(deps, catalog, req);
   return {
     tools: [...search.tools, ...(messaging ? [agentMessageTool()] : [])],

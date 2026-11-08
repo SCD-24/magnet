@@ -166,6 +166,8 @@ export const ComputerSettings = z.object({
   isolated: z.boolean(),
   /** Whether an isolated VM gets the user's /shared folder. */
   shared_enabled: z.boolean(),
+  /** Whether the user allows this agent to run commands as root. */
+  root_enabled: z.boolean(),
   /** Optimistic-concurrency version; 0 while the settings were never saved (defaults). */
   version: z.number().int().min(0),
   /** Stored vCPUs of an isolated VM; null means the default. */
@@ -204,6 +206,8 @@ export const PutComputerSettings = z
   .object({
     isolated: z.boolean(),
     shared_enabled: z.boolean(),
+    /** Whether the agent may run commands as root; left out keeps the stored value. */
+    root_enabled: z.boolean().optional(),
     /** The `version` the client saw (0 when never saved); a stale one is refused with 409. */
     expected_version: z.number().int().min(0).max(COMPUTER_SETTINGS_MAX_VERSION),
     vcpus: z.number().int().positive().max(COMPUTER_VCPUS_LIMIT).nullable().optional(),

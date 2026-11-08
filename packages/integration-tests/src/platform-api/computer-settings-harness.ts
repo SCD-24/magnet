@@ -103,7 +103,12 @@ const ROLE_COMPUTER = 'platform_api_computer';
 const TICKET_SECRET = 'computer-settings-harness-secret';
 const HTTP_SWITCHING = 101;
 const POLL_MS = 60_000;
-const DEFAULTS: Settings = { isolated: false, sharedEnabled: false, version: 0 };
+const DEFAULTS: Settings = {
+  isolated: false,
+  sharedEnabled: false,
+  rootEnabled: false,
+  version: 0,
+};
 /** State of the recording Computer Runtime stub. */
 function createStubState() {
   const settings = new Map<string, Settings>();
@@ -147,6 +152,7 @@ function computerRoutes(state: StubState): (router: ConnectRouter) => void {
         const next = {
           isolated: req.isolated,
           sharedEnabled: req.sharedEnabled,
+          rootEnabled: req.rootEnabled,
           version: current.version + 1,
           vcpus: req.vcpus,
           memMib: req.memMib,

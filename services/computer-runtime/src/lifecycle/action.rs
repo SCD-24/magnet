@@ -14,6 +14,7 @@ use crate::execute::{
 };
 use crate::files::{named_shape, OutcomeSummary};
 use crate::machine::VmState;
+use crate::settings::Settings;
 use crate::store::{VmKey, VmRow};
 
 use super::programs::START_PROGRAM_KIND;
@@ -23,6 +24,12 @@ use super::{driver_status, vm_busy, Lifecycle};
 const VM_NOT_RUNNING: &str = "vm_not_running";
 /// Display sent with a control-free input: it has no desktop, and the daemon ignores this.
 const CONTROL_FREE_DISPLAY: i32 = 0;
+/// Kind of an action that runs a shell command as the agent's user.
+const EXEC_KIND: &str = "exec";
+/// Kind of an action that runs a shell command as root; only when the agent's settings allow it.
+const EXEC_ROOT_KIND: &str = "exec_root";
+/// Error of an `exec_root` while the agent's `root_enabled` is off; it consumes nothing.
+const ROOT_NOT_ENABLED: &str = "root_not_enabled";
 
 impl Lifecycle {
     /// Carries out `input` on the agent's desktop, but only after re-checking the Policy Guard's
@@ -41,6 +48,8 @@ impl Lifecycle {
     /// [`is_control_free`]) ignores the input lock and leaves it exactly as it was; during a hold
     /// it also leaves the VM as it is ([`Self::running_as_is`]), so it never wakes, renews or
     /// resets the machine the user is working on, and answers `vm_not_running` when it is not up.
+    /// An `exec_root` while the agent's `root_enabled` is off answers `FAILED_PRECONDITION`
+    /// (`root_not_enabled`) before any wake or claim, leaving the decision unused and unaudited.
     pub async fn execute_action(
         self: &Arc<Self>,
         req: &ActionRequest,
@@ -54,6 +63,7 @@ impl Lifecycle {
             return Ok(Outcome::Replayed(summary));
         }
         let place = self.place(&req.user_id, &req.agent_id).await?;
+        refuse_root_unless_enabled(input, &place.settings)?;
         if !self.control_free_during_hold(req, input).await? {
             self.wait_running(&place.key).await?;
         }
@@ -220,7 +230,20 @@ impl Lifecycle {
     }
 }
 
-/// Value-free summary of an executed action. An `exec` is shaped from its command (flag and
+/// Refuses an `exec_root` unless `settings` enable root.
+fn refuse_root_unless_enabled(input: &Input, settings: &Settings) -> Result<(), Status> {
+    if input.kind == EXEC_ROOT_KIND && !settings.root_enabled {
+        return Err(Status::failed_precondition(ROOT_NOT_ENABLED));
+    }
+    Ok(())
+}
+
+/// Whether `kind` runs a shell command (`exec` or `exec_root`).
+fn runs_command(kind: &str) -> bool {
+    kind == EXEC_KIND || kind == EXEC_ROOT_KIND
+}
+
+/// Value-free summary of an executed action. An `exec` or `exec_root` is shaped from its command (flag and
 /// variable names only) and classed by the daemon's `exit_code` (absent: `timed_out`); any other
 /// kind is `{tool: kind, names: [kind]}`. A failed call is classed `rpc:<code>`. Infallible.
 pub(crate) fn summarize(
@@ -229,7 +252,7 @@ pub(crate) fn summarize(
     done: &Result<AgentOutput, Status>,
     duration_ms: u64,
 ) -> OutcomeSummary {
-    let call_shape = if input.kind == "exec" {
+    let call_shape = if runs_command(input.kind) {
         let args: Value = serde_json::from_slice(&req.arguments).unwrap_or(Value::Null);
         shape_of_command(args.get("command").and_then(Value::as_str).unwrap_or(""))
     } else {
@@ -237,7 +260,7 @@ pub(crate) fn summarize(
     };
     let error_class = match done {
         Err(status) => Some(format!("rpc:{:?}", status.code())),
-        Ok(output) if input.kind == "exec" => {
+        Ok(output) if runs_command(input.kind) => {
             let result: Value = serde_json::from_slice(&output.result).unwrap_or(Value::Null);
             let code = result["exit_code"]
                 .as_i64()
@@ -283,11 +306,40 @@ mod tests {
     }
 
     fn exec(command: &str, out: AgentOutput) -> OutcomeSummary {
+        exec_as(EXEC_KIND, command, out)
+    }
+
+    fn exec_as(kind: &'static str, command: &str, out: AgentOutput) -> OutcomeSummary {
         let input = Input {
-            kind: "exec",
+            kind,
             args: vec![command.to_string()],
         };
         summarize(&request(command), &input, &Ok(out), 7)
+    }
+
+    #[test]
+    fn exec_root_is_summarized_like_exec_without_command_values() {
+        let cmd = "dnf install --assumeyes secret-pkg";
+        let out = r#"{"exit_code":1,"stdout":"","stderr":""}"#;
+        let s = exec_as(EXEC_ROOT_KIND, cmd, exec_out(out));
+        assert_eq!(s, exec(cmd, exec_out(out)));
+        assert_eq!(s.error_class.as_deref(), Some("exit:1"));
+        assert!(!s.to_json().to_string().contains("secret-pkg"));
+    }
+
+    #[test]
+    fn exec_root_is_refused_unless_root_is_enabled() {
+        let input = |kind| Input { kind, args: vec![] };
+        let off = Settings::DEFAULT;
+        let refused = refuse_root_unless_enabled(&input(EXEC_ROOT_KIND), &off).unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(refused.message(), ROOT_NOT_ENABLED);
+        assert!(refuse_root_unless_enabled(&input(EXEC_KIND), &off).is_ok());
+        let on = Settings {
+            root_enabled: true,
+            ..Settings::DEFAULT
+        };
+        assert!(refuse_root_unless_enabled(&input(EXEC_ROOT_KIND), &on).is_ok());
     }
 
     #[test]

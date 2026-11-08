@@ -18,6 +18,8 @@ pub struct Settings {
     pub isolated: bool,
     /// An isolated VM mounts the user's /shared folder (a shared VM always has it).
     pub shared_enabled: bool,
+    /// The agent may run `exec_root` actions (commands as root in its VM).
+    pub root_enabled: bool,
     /// Optimistic-concurrency version; 0 while nothing was ever saved.
     pub version: i32,
     /// The size of an isolated VM. A shared VM always uses the defaults. CPU and memory apply at
@@ -33,6 +35,7 @@ impl Settings {
     pub const DEFAULT: Self = Self {
         isolated: false,
         shared_enabled: false,
+        root_enabled: false,
         version: 0,
         size: SizeRequest {
             vcpus: None,
@@ -81,6 +84,8 @@ pub struct Change {
     pub isolated: bool,
     /// The new `shared_enabled`.
     pub shared_enabled: bool,
+    /// The new `root_enabled`.
+    pub root_enabled: bool,
     /// The version the caller saw: 0 creates, `n` replaces only version `n`.
     pub expected_version: i32,
     /// The new size; an unset value is cleared.
@@ -196,6 +201,7 @@ pub(crate) fn apply(
     let saved = Settings {
         isolated: change.isolated,
         shared_enabled: change.shared_enabled,
+        root_enabled: change.root_enabled,
         version: held.version + 1,
         size: change.size,
         size_failure: held.size_failure.filter(|_| held.size == change.size),
@@ -255,5 +261,21 @@ mod tests {
             .unwrap();
         assert_eq!(second.version, 2);
         assert_eq!(store.get(USER, AGENT).await.unwrap(), second);
+    }
+
+    #[tokio::test]
+    async fn root_enabled_defaults_off_and_each_save_replaces_it() {
+        let store = MemSettings::default();
+        assert!(!store.get(USER, AGENT).await.unwrap().root_enabled);
+        let change = |root_enabled, expected_version| Change {
+            root_enabled,
+            expected_version,
+            ..Change::default()
+        };
+        let on = store.save(USER, AGENT, &change(true, 0), 1).await.unwrap();
+        assert!(on.unwrap().root_enabled);
+        let off = store.save(USER, AGENT, &change(false, 1), 2).await.unwrap();
+        assert!(!off.unwrap().root_enabled);
+        assert!(!store.get(USER, AGENT).await.unwrap().root_enabled);
     }
 }

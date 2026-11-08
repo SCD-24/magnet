@@ -243,3 +243,47 @@ async fn the_agents_on_a_vm_come_from_its_desktops_and_a_restart_reaches_the_rea
     assert_eq!(row.id, vm.id);
     assert!(row.version > vm.version);
 }
+
+#[tokio::test]
+async fn root_enabled_is_off_by_default_per_agent_audited_and_cleared_by_a_save_that_omits_it() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let (other_user, other) = seed(&e.admin).await;
+    let root_of = |u: &str, a: &str| {
+        let lifecycle = e.lifecycle.clone();
+        let (u, a) = (u.to_string(), a.to_string());
+        async move { lifecycle.settings(&u, &a).await.unwrap().root_enabled }
+    };
+    assert!(!root_of(&user, &agent).await);
+    let change = |root_enabled, expected_version| Change {
+        root_enabled,
+        expected_version,
+        ..Change::default()
+    };
+    let on = e
+        .lifecycle
+        .update_settings(&user, &agent, &change(true, 0))
+        .await
+        .unwrap();
+    assert!(on.root_enabled);
+    assert!(root_of(&user, &agent).await);
+    assert!(
+        !root_of(&other_user, &other).await,
+        "another agent stays off"
+    );
+
+    let off = e
+        .lifecycle
+        .update_settings(&user, &agent, &change(false, 1))
+        .await
+        .unwrap();
+    assert!(
+        !off.root_enabled,
+        "a save replaces: omitting root clears it"
+    );
+    assert!(!root_of(&user, &agent).await);
+    let events = settings_events(&e.admin, &user, &agent).await;
+    let logged: Vec<_> = events.iter().map(|p| p["root_enabled"].clone()).collect();
+    assert_eq!(logged, [true, false]);
+}

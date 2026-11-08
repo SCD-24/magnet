@@ -13,6 +13,7 @@ export type ComputerRpc =
 export interface Settings {
   isolated: boolean;
   sharedEnabled: boolean;
+  rootEnabled?: boolean | undefined;
   version: number;
   vcpus?: number | undefined;
   memMib?: number | undefined;
@@ -37,7 +38,7 @@ export const ALLOWED: Record<ComputerRpc, string[]> = {
   getComputerSettings: IDS,
   updateComputerSettings: [
     ...[...IDS, 'isolated', 'sharedEnabled', 'expectedVersion'],
-    ...['vcpus', 'memMib', 'workspaceGib'],
+    ...['vcpus', 'memMib', 'workspaceGib', 'rootEnabled'],
   ],
   restartToApply: [...IDS, 'confirmStopPrograms'],
   ensureRunning: IDS,

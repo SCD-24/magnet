@@ -3,10 +3,10 @@
 //! `UpdateComputerSettings` never dials the daemon, and a committed save always answers.
 mod common;
 
-use common::grpc::{ensure, serve_actions, update};
+use common::grpc::{ensure, serve_actions, update, AGENT2};
 use common::{AGENT, T0, USER};
 use computer_runtime::programs::ProgramStore;
-use guard_proto::computer::v1::GetComputerSettingsRequest;
+use guard_proto::computer::v1::{GetComputerSettingsRequest, UpdateComputerSettingsRequest};
 
 const ASKED: &str = "has_running_programs";
 
@@ -92,4 +92,33 @@ async fn a_committed_save_answers_its_settings_without_the_daemon_or_the_view() 
         .into_inner();
     assert_eq!((saved.version, saved.agents_on_vm), (2, 0));
     assert!(!saved.programs_running);
+}
+
+/// `root_enabled` is off by default, saved per agent, and a save that omits it clears it.
+#[tokio::test]
+async fn root_enabled_round_trips_per_agent_and_a_save_replaces_it() {
+    let env = serve_actions(None).await;
+    let mut api = env.client("spiffe://magnet.local/platform-api");
+    let root = |on, expected_version| UpdateComputerSettingsRequest {
+        root_enabled: on,
+        ..update(USER, AGENT, (false, false), expected_version)
+    };
+    let get = |agent: &str| GetComputerSettingsRequest {
+        agent_id: agent.into(),
+        ..get_settings()
+    };
+    let got = api.get_computer_settings(get(AGENT)).await.unwrap();
+    assert!(!got.into_inner().root_enabled);
+
+    let saved = api.update_computer_settings(root(true, 0)).await.unwrap();
+    assert!(saved.into_inner().root_enabled);
+    let got = api.get_computer_settings(get(AGENT)).await.unwrap();
+    assert!(got.into_inner().root_enabled);
+    let other = api.get_computer_settings(get(AGENT2)).await.unwrap();
+    assert!(!other.into_inner().root_enabled, "per agent");
+
+    let cleared = api.update_computer_settings(root(false, 1)).await.unwrap();
+    assert!(!cleared.into_inner().root_enabled);
+    let got = api.get_computer_settings(get(AGENT)).await.unwrap();
+    assert!(!got.into_inner().root_enabled);
 }

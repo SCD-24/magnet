@@ -4,6 +4,7 @@ import type { ComputerApi } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import { SkeletonRows } from '../states/Skeleton';
 import { ComputerRestart } from './ComputerRestart';
+import { ComputerRootOption } from './ComputerRootOption';
 import { ComputerSize } from './ComputerSize';
 import { OwnComputerNotice, useOwnDelete, type OwnDeleteControl } from './OwnComputerNotice';
 import { useComputerRestart, useRestartRefresh, type RestartControl } from './useComputerRestart';
@@ -107,8 +108,7 @@ function SharedFilesOption({ settings, handle }: Omit<FieldsProps, 'agentId'>) {
 
 function Fields({ settings, handle, agentId }: FieldsProps) {
   const { draft, edit, saving } = settings;
-  const name = `computer-placement-${agentId}`;
-  const radio = { type: 'radio', name, disabled: saving } as const;
+  const radio = { type: 'radio', name: `computer-placement-${agentId}`, disabled: saving } as const;
   return (
     <div className="placement-fields">
       <Option
@@ -127,6 +127,7 @@ function Fields({ settings, handle, agentId }: FieldsProps) {
       />
       {draft.isolated && <SharedFilesOption settings={settings} handle={handle} />}
       {draft.isolated && <ComputerSize settings={settings} />}
+      <ComputerRootOption settings={settings} />
     </div>
   );
 }

@@ -236,7 +236,8 @@ function computerDeadlineMs(input: ExecuteInput, actionTimeoutMs: number): numbe
   if (input.toolRef.endsWith(':install_packages'))
     return actionTimeoutMs + INSTALL_DEADLINE_EXTRA_MS;
   const isWait = input.toolRef.endsWith(':wait_for');
-  if (!isWait && !input.toolRef.endsWith(':exec')) return actionTimeoutMs;
+  const isExec = input.toolRef.endsWith(':exec') || input.toolRef.endsWith(':exec_root');
+  if (!isWait && !isExec) return actionTimeoutMs;
   const args = input.arguments as { timeout_s?: unknown } | null;
   const t = typeof args === 'object' && args !== null ? args.timeout_s : undefined;
   const valid = typeof t === 'number' && Number.isFinite(t) && t > 0;

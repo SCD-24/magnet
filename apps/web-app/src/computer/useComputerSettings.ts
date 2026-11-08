@@ -15,6 +15,8 @@ const HTTP_BAD_REQUEST = 400;
 export interface PlacementDraft extends SizeDraft {
   isolated: boolean;
   shared_enabled: boolean;
+  /** Whether the agent may run commands as root; offered under both placements. */
+  root_enabled: boolean;
 }
 
 /** `absent` means the server has no settings for this agent (404): the block shows nothing. */
@@ -55,6 +57,7 @@ const INITIAL: State = {
   draft: {
     isolated: false,
     shared_enabled: false,
+    root_enabled: false,
     vcpus: null,
     mem_mib: null,
     workspace_gib: null,
@@ -70,6 +73,7 @@ function draftOf(settings: ComputerSettings): PlacementDraft {
   return {
     isolated: settings.isolated,
     shared_enabled: settings.shared_enabled,
+    root_enabled: settings.root_enabled,
     ...storedSize(settings),
   };
 }
@@ -282,6 +286,7 @@ function saveBody(state: State & { saved: ComputerSettings }) {
   return {
     isolated: draft.isolated,
     shared_enabled: draft.shared_enabled,
+    root_enabled: draft.root_enabled,
     expected_version: saved.version,
     vcpus: size.vcpus,
     mem_mib: size.mem_mib,
@@ -318,11 +323,11 @@ function useSave(dispatch: Dispatch, latest: Latest) {
 
 /**
  * The checkbox only exists under "Its own computer", so under "Shared computer" its hidden value
- * is not a change on its own.
+ * is not a change on its own. The root switch shows under both placements, so it always counts.
  */
 function isDirty({ saved, draft }: State): boolean {
   if (saved === null) return false;
-  if (draft.isolated !== saved.isolated) return true;
+  if (draft.isolated !== saved.isolated || draft.root_enabled !== saved.root_enabled) return true;
   return (
     draft.isolated && (draft.shared_enabled !== saved.shared_enabled || sizeChanged(saved, draft))
   );

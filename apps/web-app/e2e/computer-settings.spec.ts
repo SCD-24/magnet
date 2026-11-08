@@ -89,11 +89,16 @@ test('shows the defaults, saves "Its own computer" with Shared files, and keeps 
   const after = await mock(request);
   expect(after.settingsPuts).toEqual([
     {
-      ...{ isolated: true, shared_enabled: true, expected_version: 0 },
+      ...{ isolated: true, shared_enabled: true, root_enabled: false, expected_version: 0 },
       ...{ vcpus: null, mem_mib: null, workspace_gib: null },
     },
   ]);
-  expect(after.settings[AGENT_A_ID]).toEqual({ isolated: true, shared_enabled: true, version: 1 });
+  expect(after.settings[AGENT_A_ID]).toEqual({
+    isolated: true,
+    shared_enabled: true,
+    root_enabled: false,
+    version: 1,
+  });
 
   await page.reload();
   const again = await openComputer(page);
@@ -123,6 +128,13 @@ test('is operable with the keyboard alone', async ({ page, request }) => {
   await expect(computer.getByRole('checkbox', { name: FILES })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(computer.getByRole('checkbox', { name: FILES })).toBeChecked();
+  const sizeStops = await computer
+    .getByRole('group', { name: 'Computer size' })
+    .locator('button, input, select, textarea, [tabindex]')
+    .count();
+  for (let stop = 0; stop <= sizeStops; stop += 1) await page.keyboard.press('Tab');
+  await expect(computer.getByRole('switch', { name: 'Allow root' })).toBeFocused();
+  await expect(computer.getByRole('switch', { name: 'Allow root' })).not.toBeChecked();
   await page.keyboard.press('Tab');
   await expect(computer.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -131,7 +143,7 @@ test('is operable with the keyboard alone', async ({ page, request }) => {
   await expect(saved(computer)).toBeVisible();
   expect((await mock(request)).settingsPuts).toEqual([
     {
-      ...{ isolated: true, shared_enabled: true, expected_version: 0 },
+      ...{ isolated: true, shared_enabled: true, root_enabled: false, expected_version: 0 },
       ...{ vcpus: null, mem_mib: null, workspace_gib: null },
     },
   ]);
@@ -220,7 +232,8 @@ test.describe('on a phone', () => {
     );
     for (const target of [
       computer.locator('label.placement-option').first(),
-      computer.locator('label.placement-files'),
+      computer.locator('label.placement-files').filter({ hasText: 'Shared files' }),
+      computer.locator('label.placement-files').filter({ hasText: 'Allow root' }),
       computer.getByRole('button', { name: 'Save' }),
       computer.getByRole('button', { name: 'Cancel' }),
     ]) {

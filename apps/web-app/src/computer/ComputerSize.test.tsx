@@ -105,6 +105,7 @@ describe('ComputerSize', () => {
     expect(putComputerSettings).toHaveBeenCalledWith('a1', {
       isolated: true,
       shared_enabled: false,
+      root_enabled: false,
       expected_version: 2,
       vcpus: 4,
       mem_mib: null,

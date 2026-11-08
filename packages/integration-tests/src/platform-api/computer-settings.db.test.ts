@@ -45,7 +45,7 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
 
   /** The settings body the server sends for a row, with the stub's caps and booted size. */
   const expected = (isolated: boolean, sharedEnabled: boolean, version: number, size = {}) => ({
-    ...{ isolated, shared_enabled: sharedEnabled, version },
+    ...{ isolated, shared_enabled: sharedEnabled, root_enabled: false, version },
     ...{ vcpus: null, mem_mib: null, workspace_gib: null, ...size },
     ...{ default_vcpus: 2, default_mem_mib: 2048, default_workspace_gib: 10 },
     ...{ max_vcpus: 8, max_mem_mib: 16_384, max_workspace_gib: 100 },
@@ -88,6 +88,7 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
         isolated: true,
         sharedEnabled: true,
         expectedVersion: 0,
+        rootEnabled: false,
       },
     });
   });
@@ -134,13 +135,29 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
   it('PUT carries the size to the runtime and GET reads it back', async () => {
     const size = { vcpus: 4, mem_mib: 4096, workspace_gib: 20 };
     const res = await h.putSettings('u', h.agentU1, {
-      ...{ isolated: true, shared_enabled: false, expected_version: 0 },
+      ...{ isolated: true, shared_enabled: false, expected_version: 0, root_enabled: false },
       ...size,
     });
     expect(res.status).toBe(HTTP_OK);
     expect(h.calls[0]?.req).toMatchObject({ vcpus: 4, memMib: 4096, workspaceGib: 20 });
     const read = await h.getSettings('u', h.agentU1);
     expect(await read.json()).toEqual(expected(true, false, 1, size));
+  });
+
+  it('PUT sets root_enabled, keeps it when omitted and GET reads it back', async () => {
+    const body = { isolated: true, shared_enabled: false };
+    const on = await h.putSettings('u', h.agentU1, {
+      ...body,
+      expected_version: 0,
+      root_enabled: true,
+    });
+    expect(await on.json()).toMatchObject({ root_enabled: true, version: 1 });
+    const kept = await h.putSettings('u', h.agentU1, { ...body, expected_version: 1 });
+    expect(await kept.json()).toMatchObject({ root_enabled: true, version: 2 });
+    const read = await h.getSettings('u', h.agentU1);
+    expect(await read.json()).toMatchObject({ root_enabled: true, version: 2 });
+    const bad = { ...body, expected_version: 2, root_enabled: 'yes' };
+    expect((await h.putSettings('u', h.agentU1, bad)).status).toBe(HTTP_BAD_REQUEST);
   });
 
   it('POST restart forwards the confirmation, false when missing, and never a size', async () => {

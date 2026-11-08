@@ -20,6 +20,7 @@ fn settings_of(view: &SettingsView) -> ComputerSettings {
     ComputerSettings {
         isolated: s.isolated,
         shared_enabled: s.shared_enabled,
+        root_enabled: s.root_enabled,
         version: s.version,
         vcpus: s.size.vcpus,
         mem_mib: s.size.mem_mib,
@@ -74,6 +75,7 @@ impl ComputerService {
         let change = Change {
             isolated: r.isolated,
             shared_enabled: r.shared_enabled,
+            root_enabled: r.root_enabled,
             expected_version: r.expected_version,
             size: SizeRequest {
                 vcpus: r.vcpus,

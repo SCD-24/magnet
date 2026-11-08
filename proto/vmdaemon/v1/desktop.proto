@@ -155,7 +155,7 @@ message AgentInputRequest {
   int32 display = 2;
   // One of: move (x y), click (button), scroll (direction [amount [x y]]), type (text),
   // key (combo), set_value (x y value), wait_for (text timeout_s gone), exec (command timeout_s),
-  // install (packages...), ui_tree (no args), screenshot (no args),
+  // exec_root (command timeout_s; runs as root, only when the agent has root enabled), install (packages...), ui_tree (no args), screenshot (no args),
   // start_program (name command [display]; display is "true" when the program asks for a hidden
   // display of its own, "desktop" when it asks for the agent's real desktop display (the user
   // approves this), and absent otherwise).

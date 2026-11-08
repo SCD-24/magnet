@@ -9,6 +9,7 @@ mod hold;
 mod placement;
 mod refusals;
 mod replay;
+mod root;
 
 use std::sync::Arc;
 

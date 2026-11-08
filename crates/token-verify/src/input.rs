@@ -58,7 +58,7 @@ pub const CONTROL_FREE_KINDS: [&str; 3] = ["list_programs", "program_logs", "sto
 /// One input action for the VM daemon's `AgentInput`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
-    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `install`, `ui_tree`, `screenshot`,
+    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree`, `screenshot`,
     /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs` or
     /// `stop_program`.
     pub kind: &'static str,
@@ -74,7 +74,7 @@ fn text(args: &Value, key: &str) -> Option<String> {
     }
 }
 
-/// `exec` needs a non-empty string command and an integer timeout within the allowed range.
+/// `exec` and `exec_root` need a non-empty string command and an integer timeout within the allowed range.
 fn exec_args_valid(args: &Value) -> bool {
     let command_ok = args
         .get("command")
@@ -329,6 +329,7 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         "type" => ("type", &["text"]),
         "key" => ("key", &["combo"]),
         "exec" => ("exec", &["command", "timeout_s"]),
+        "exec_root" => ("exec_root", &["command", "timeout_s"]),
         "ui_tree" => ("ui_tree", &[]),
         "screenshot" => ("screenshot", &[]),
         "list_programs" => ("list_programs", &[]),
@@ -337,7 +338,7 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
     if obj.len() != keys.len() {
         return None;
     }
-    if kind == "exec" && !exec_args_valid(arguments) {
+    if matches!(kind, "exec" | "exec_root") && !exec_args_valid(arguments) {
         return None;
     }
     let args = keys

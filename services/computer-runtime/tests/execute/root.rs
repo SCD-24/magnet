@@ -1,0 +1,87 @@
+use super::*;
+use common::actions::run_tool;
+use serde_json::json;
+
+const ROOT_TOOL: &str = "computer@1:exec_root";
+const COMMAND: &str = "git push --force https://user:hunter2@host/repo.git";
+
+fn root_args() -> serde_json::Value {
+    json!({ "command": COMMAND, "timeout_s": 5 })
+}
+
+async fn set_root(e: &common::actions::Env<Fixture>, root_enabled: bool, expected_version: i32) {
+    let change = Change {
+        root_enabled,
+        expected_version,
+        ..Change::default()
+    };
+    e.lifecycle
+        .update_settings(USER, AGENT, &change)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn exec_root_is_refused_while_root_is_off_and_consumes_nothing() {
+    let e = env();
+    let decision_id = "01ARZ3NDEKTSV4RRFFQ69G5FCF";
+    e.actions.add_decision(USER, decision_id, decision());
+    let call = common::actions::Call {
+        decision_id: decision_id.into(),
+        tool_ref: ROOT_TOOL.into(),
+        arguments: root_args(),
+        ..common::actions::Call::click()
+    };
+    let req = common::actions::signed_request(&call);
+    let input = input_of(ROOT_TOOL, &root_args()).unwrap();
+    let err = e.lifecycle.execute_action(&req, &input).await.unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition);
+    assert_eq!(err.message(), "root_not_enabled");
+    assert_eq!(e.desktops.inputs().len(), 0);
+    assert_eq!(e.actions.status_of(decision_id), None, "decision unused");
+    assert_eq!(e.actions.events().len(), 0, "a refusal is not audited");
+
+    // The same decision runs once root is on: nothing was consumed.
+    set_root(&e, true, 0).await;
+    let outcome = e.lifecycle.execute_action(&req, &input).await.unwrap();
+    assert!(matches!(outcome, Outcome::Executed(_)));
+    assert_eq!(
+        e.actions.status_of(decision_id).as_deref(),
+        Some("executed")
+    );
+}
+
+#[tokio::test]
+async fn exec_root_runs_audited_by_command_shape_when_root_is_on() {
+    let e = env();
+    set_root(&e, true, 0).await;
+    run_tool(&e, ROOT_TOOL, root_args()).await.unwrap();
+    let inputs = e.desktops.inputs();
+    assert_eq!(inputs.len(), 1);
+    assert_eq!(inputs[0].kind, "exec_root");
+    let events = e.actions.events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].event_type, "tool.outcome");
+    let audit = serde_json::to_string(&events[1].payload).unwrap();
+    assert!(
+        audit.contains("git"),
+        "the program is in the shape: {audit}"
+    );
+    assert!(
+        !audit.contains("hunter2") && !audit.contains("host/repo"),
+        "{audit}"
+    );
+}
+
+#[tokio::test]
+async fn plain_exec_is_unaffected_by_root_being_off() {
+    let e = env();
+    run_tool(
+        &e,
+        "computer@1:exec",
+        json!({ "command": "ls", "timeout_s": 5 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.desktops.inputs()[0].kind, "exec");
+}

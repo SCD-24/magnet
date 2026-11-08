@@ -4,6 +4,7 @@ import {
   ComputerControlRequest,
   ComputerControlResponse,
   COMPUTER_VCPUS_LIMIT,
+  ComputerSettings,
   PutComputerSettings,
   RestartComputer,
   ComputerStatus,
@@ -95,6 +96,42 @@ describe('computer control contract', () => {
       expect(PutComputerSettings.safeParse({ ...base, ...bad }).success).toBe(false);
     }
     expect(PutComputerSettings.safeParse({ ...base, cores: 2 }).success).toBe(false);
+  });
+
+  it('requires a boolean root_enabled in the computer settings', () => {
+    const ok = {
+      isolated: false,
+      shared_enabled: false,
+      root_enabled: false,
+      version: 0,
+      vcpus: null,
+      mem_mib: null,
+      workspace_gib: null,
+      default_vcpus: 2,
+      default_mem_mib: 4096,
+      default_workspace_gib: 20,
+      max_vcpus: 8,
+      max_mem_mib: 16384,
+      max_workspace_gib: 100,
+      booted_vcpus: null,
+      booted_mem_mib: null,
+      booted_workspace_gib: null,
+      size_failure_reason: null,
+      programs_running: false,
+      agents_on_vm: 0,
+    };
+    expect(ComputerSettings.parse(ok)).toEqual(ok);
+    expect(ComputerSettings.safeParse({ ...ok, root_enabled: undefined }).success).toBe(false);
+    expect(ComputerSettings.safeParse({ ...ok, root_enabled: 'yes' }).success).toBe(false);
+  });
+
+  it('accepts root_enabled in a PUT body as a boolean or left out, and rejects others', () => {
+    const base = { isolated: true, shared_enabled: false, expected_version: 0 };
+    expect(PutComputerSettings.safeParse({ ...base, root_enabled: true }).success).toBe(true);
+    expect(PutComputerSettings.safeParse({ ...base, root_enabled: false }).success).toBe(true);
+    expect(PutComputerSettings.safeParse(base).success).toBe(true);
+    expect(PutComputerSettings.safeParse({ ...base, root_enabled: 'yes' }).success).toBe(false);
+    expect(PutComputerSettings.safeParse({ ...base, root_enabled: null }).success).toBe(false);
   });
 
   it('parses a restart body strictly', () => {

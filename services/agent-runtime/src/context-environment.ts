@@ -5,7 +5,7 @@ import type pg from 'pg';
 import type { CapLogger } from './agent-message-dropped.js';
 
 /** Upper bound on the settings lookup, so a slow computer-runtime cannot stall a task's start. */
-const COMPUTER_SETTINGS_TIMEOUT_MS = 5000;
+export const COMPUTER_SETTINGS_TIMEOUT_MS = 5000;
 
 /** Upper bound on the skills listed in the run context, so a large library cannot bloat the prompt. */
 const SKILLS_CAP = 100;
@@ -23,7 +23,7 @@ export interface ComputerSettingsClient {
   getComputerSettings(
     req: { userId: string; agentId: string },
     options: { timeoutMs: number },
-  ): Promise<{ isolated: boolean; sharedEnabled: boolean }>;
+  ): Promise<{ isolated: boolean; sharedEnabled: boolean; rootEnabled: boolean }>;
 }
 
 /** What the environment facts are read from. */
@@ -54,7 +54,7 @@ async function computerPlacement(
     const s = await deps.computerRuntime.getComputerSettings(ids, {
       timeoutMs: COMPUTER_SETTINGS_TIMEOUT_MS,
     });
-    return { isolated: s.isolated, sharedEnabled: s.sharedEnabled };
+    return { isolated: s.isolated, sharedEnabled: s.sharedEnabled, rootEnabled: s.rootEnabled };
   } catch (err) {
     deps.logger?.warn(
       { event: 'computer.settings_unreadable', agentId: ids.agentId, error: errorMessage(err) },

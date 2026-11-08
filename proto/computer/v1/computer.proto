@@ -266,6 +266,9 @@ message ComputerSettings {
   // How many agents are on the agent's VM: its desktops, its program owners and the owner of an
   // isolated VM. 0 when the VM does not exist.
   uint32 agents_on_vm = 18;
+  // Whether the agent may run shell commands as root in its VM (the exec_root action). Off by
+  // default.
+  bool root_enabled = 19;
 }
 
 message GetComputerSettingsRequest {
@@ -286,6 +289,9 @@ message UpdateComputerSettingsRequest {
   optional uint32 vcpus = 6;
   optional uint32 mem_mib = 7;
   optional uint32 workspace_gib = 8;
+  // Whether the agent may run shell commands as root (exec_root). Replaces the stored value;
+  // false when unset.
+  bool root_enabled = 9;
 }
 
 message EnsureRunningResponse {

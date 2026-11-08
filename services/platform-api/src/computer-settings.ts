@@ -54,6 +54,7 @@ function toSettings(s: RuntimeSettings): ComputerSettings {
   return {
     isolated: s.isolated,
     shared_enabled: s.sharedEnabled,
+    root_enabled: s.rootEnabled,
     version: s.version,
     vcpus: s.vcpus ?? null,
     mem_mib: s.memMib ?? null,
@@ -82,31 +83,37 @@ async function parsePut(
   if (raw === null) return undefined;
   const parsed = PutComputerSettings.safeParse(raw);
   if (parsed.success) return parsed.data;
-  const message = 'isolated, shared_enabled and expected_version required';
+  const message = 'isolated, shared_enabled and expected_version required; root_enabled a boolean';
   sendError(res, HTTP_BAD_REQUEST, 'invalid_request', message);
   return undefined;
 }
 
-type Size = Pick<ComputerSettings, 'vcpus' | 'mem_mib' | 'workspace_gib'>;
+type Carried = Pick<ComputerSettings, 'vcpus' | 'mem_mib' | 'workspace_gib' | 'root_enabled'>;
 
 /**
- * The size to store: what the body says, `null` clearing it. A field left out keeps the stored
- * value, because the runtime clears whatever an update does not carry.
+ * The size and root flag to store: what the body says, `null` clearing a size. A field left out
+ * keeps the stored value, because the runtime clears whatever an update does not carry.
  */
-async function sizeOf(
+async function carriedOf(
   computer: Client<typeof Computer>,
   ids: Ids,
   input: PutComputerSettings,
-): Promise<Size> {
-  const { vcpus, mem_mib: memMib, workspace_gib: workspaceGib } = input;
-  if (vcpus !== undefined && memMib !== undefined && workspaceGib !== undefined) {
-    return { vcpus, mem_mib: memMib, workspace_gib: workspaceGib };
+): Promise<Carried> {
+  const { vcpus, mem_mib: memMib, workspace_gib: workspaceGib, root_enabled: rootEnabled } = input;
+  if (
+    vcpus !== undefined &&
+    memMib !== undefined &&
+    workspaceGib !== undefined &&
+    rootEnabled !== undefined
+  ) {
+    return { vcpus, mem_mib: memMib, workspace_gib: workspaceGib, root_enabled: rootEnabled };
   }
   const stored = toSettings(await computer.getComputerSettings(ids, RPC));
   return {
     vcpus: vcpus === undefined ? stored.vcpus : vcpus,
     mem_mib: memMib === undefined ? stored.mem_mib : memMib,
     workspace_gib: workspaceGib === undefined ? stored.workspace_gib : workspaceGib,
+    root_enabled: rootEnabled === undefined ? stored.root_enabled : rootEnabled,
   };
 }
 
@@ -133,8 +140,8 @@ async function refuseSave(
   sendError(res, HTTP_CONFLICT, 'version_conflict', message, { settings });
 }
 
-/** The runtime's update request: the edited placement and the size to store (unset clears). */
-function updateOf(ids: Ids, input: PutComputerSettings, size: Size) {
+/** The runtime's update request: the edited placement, size and root flag to store (unset size clears). */
+function updateOf(ids: Ids, input: PutComputerSettings, size: Carried) {
   return {
     ...ids,
     isolated: input.isolated,
@@ -143,6 +150,7 @@ function updateOf(ids: Ids, input: PutComputerSettings, size: Size) {
     vcpus: size.vcpus ?? undefined,
     memMib: size.mem_mib ?? undefined,
     workspaceGib: size.workspace_gib ?? undefined,
+    rootEnabled: size.root_enabled,
   };
 }
 
@@ -153,7 +161,7 @@ async function save(
   input: PutComputerSettings,
   res: ServerResponse,
 ): Promise<void> {
-  const size = await sizeOf(computer, ids, input);
+  const size = await carriedOf(computer, ids, input);
   try {
     const saved = await computer.updateComputerSettings(updateOf(ids, input, size), RPC);
     const body: ComputerSettingsSaved = { ...toSettings(saved), applies_on_next_wake: true };

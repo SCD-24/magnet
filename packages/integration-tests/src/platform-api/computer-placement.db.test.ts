@@ -134,6 +134,7 @@ describe.skipIf(!databaseUrl)('computer placement (requires DATABASE_URL)', () =
     expect(await res.json()).toMatchObject({
       isolated: true,
       shared_enabled: false,
+      root_enabled: false,
       version: 1,
       applies_on_next_wake: true,
     });

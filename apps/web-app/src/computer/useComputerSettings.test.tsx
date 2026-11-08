@@ -54,7 +54,12 @@ describe('useComputerSettings', () => {
     expect(result.current.phase).toBe('loading');
     await flush();
     expect(result.current.phase).toBe('ready');
-    expect(result.current.draft).toEqual({ isolated: false, shared_enabled: false, ...NO_SIZE });
+    expect(result.current.draft).toEqual({
+      isolated: false,
+      shared_enabled: false,
+      root_enabled: false,
+      ...NO_SIZE,
+    });
     rerender({ enabled: false });
     rerender({ enabled: true });
     await flush();
@@ -86,6 +91,7 @@ describe('useComputerSettings', () => {
     expect(fake.putComputerSettings).toHaveBeenCalledWith('a', {
       isolated: true,
       shared_enabled: false,
+      root_enabled: false,
       expected_version: 4,
       ...NO_SIZE,
     });
@@ -95,6 +101,19 @@ describe('useComputerSettings', () => {
     expect(result.current.saved?.version).toBe(5);
     act(() => result.current.edit({ shared_enabled: false }));
     expect(result.current.justSaved).toBe(false);
+  });
+
+  it('sends root_enabled in the PUT body and counts it as a change under either placement', async () => {
+    const { result, putComputerSettings } = setup();
+    await flush();
+    putComputerSettings.mockResolvedValue(saved({ root_enabled: true, version: 1 }));
+    act(() => result.current.edit({ root_enabled: true }));
+    expect(result.current.dirty).toBe(true);
+    act(() => result.current.save());
+    await flush();
+    expect(putComputerSettings.mock.calls[0]?.[1]).toMatchObject({ root_enabled: true });
+    expect(result.current.draft.root_enabled).toBe(true);
+    expect(result.current.dirty).toBe(false);
   });
 
   it('ignores edits and a second save while saving', async () => {
@@ -148,7 +167,12 @@ describe('useComputerSettings', () => {
     expect(result.current.saving).toBe(false);
     expect(result.current.saveFailed).toBe(false);
     expect(result.current.saved).toEqual(stored);
-    expect(result.current.draft).toEqual({ isolated: true, shared_enabled: false, ...NO_SIZE });
+    expect(result.current.draft).toEqual({
+      isolated: true,
+      shared_enabled: false,
+      root_enabled: false,
+      ...NO_SIZE,
+    });
     expect(result.current.dirty).toBe(false);
     putComputerSettings.mockResolvedValueOnce(saved({ isolated: true, version: 4 }));
     act(() => result.current.edit({ shared_enabled: true }));
@@ -158,6 +182,7 @@ describe('useComputerSettings', () => {
     expect(putComputerSettings.mock.calls[1]?.[1]).toEqual({
       isolated: true,
       shared_enabled: true,
+      root_enabled: false,
       expected_version: 3,
       ...NO_SIZE,
     });
@@ -196,7 +221,12 @@ describe('useComputerSettings', () => {
     await flush();
     act(() => result.current.edit({ isolated: true, shared_enabled: true }));
     act(() => result.current.cancel());
-    expect(result.current.draft).toEqual({ isolated: false, shared_enabled: false, ...NO_SIZE });
+    expect(result.current.draft).toEqual({
+      isolated: false,
+      shared_enabled: false,
+      root_enabled: false,
+      ...NO_SIZE,
+    });
     expect(result.current.dirty).toBe(false);
   });
 

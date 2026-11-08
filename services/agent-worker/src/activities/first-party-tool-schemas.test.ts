@@ -56,6 +56,7 @@ describe('seeded first-party tool input schemas', () => {
     'computer.key': { combo: 'ctrl+l' },
     'computer.scroll': { direction: 'down' },
     'computer.exec': { command: 'ls', timeout_s: 5 },
+    'computer.exec_root': { command: 'dpkg -i /tmp/a.deb', timeout_s: 60 },
     'computer.wait_for': { text: 'Saved', timeout_s: 5, gone: true },
     'computer.set_value': { x: 10, y: 20, value: '42' },
     'computer.ui_tree': {},
@@ -131,6 +132,8 @@ describe('seeded first-party tool input schemas', () => {
     ['files.glob', {}],
     ['files.edit', { path: 'a.txt', old_string: 'a' }],
     ['computer.exec', {}],
+    ['computer.exec_root', {}],
+    ['computer.exec_root', { command: 'ls' }],
     ['computer.move', { x: 1 }],
     ['computer.click', {}],
     ['skills.propose', { key: 'a', name: 'n', description: 'd', instructions: 'i' }],
@@ -158,6 +161,8 @@ describe('seeded first-party tool input schemas', () => {
     ['files.write', { path: 'a', content: 1 }],
     ['computer.click', { button: '1', x: 1.5, y: 2 }],
     ['computer.click', { button: '1', x: '1', y: 2 }],
+    ['computer.exec_root', { command: 1, timeout_s: 5 }],
+    ['computer.exec_root', { command: 'ls', timeout_s: '5' }],
     ['routines.create', { name: 1, cron: 'c', timezone: 'UTC', prompt: 'p' }],
   ] as const)('%s rejects wrong types %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];

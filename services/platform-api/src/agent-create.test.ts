@@ -58,6 +58,7 @@ describe('POST /v1/agents', () => {
             'key',
             'scroll',
             'exec',
+            'exec_root',
             'wait_for',
             'set_value',
             'ui_tree',

@@ -37,10 +37,12 @@ const facts = (
 
 describe('environmentFacts computer placement', () => {
   it('reads the placement when a computer tool is offered', async () => {
-    const getComputerSettings = vi.fn().mockResolvedValue({ isolated: true, sharedEnabled: false });
+    const getComputerSettings = vi
+      .fn()
+      .mockResolvedValue({ isolated: true, sharedEnabled: false, rootEnabled: true });
     const { deps } = setup({ computerRuntime: { getComputerSettings } });
     const out = await facts(deps, { computerGuidance: true });
-    expect(out.computer).toEqual({ isolated: true, sharedEnabled: false });
+    expect(out.computer).toEqual({ isolated: true, sharedEnabled: false, rootEnabled: true });
     expect(getComputerSettings).toHaveBeenCalledWith(
       { userId: USER, agentId: AGENT },
       expect.objectContaining({ timeoutMs: expect.any(Number) as number }),

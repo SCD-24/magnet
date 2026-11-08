@@ -217,6 +217,9 @@ describe('computer client deadlines', () => {
     const b = harness();
     await b.client.executeComputerAction({ ...exec, toolRef: 'computer@1:click' });
     expectDeadline(b.timeouts, 420_000);
+    const c = harness();
+    await c.client.executeComputerAction({ ...exec, toolRef: 'computer@1:exec_root' });
+    expectDeadline(c.timeouts, 420_000 + 500_000 + EXEC_DEADLINE_MARGIN_MS);
   });
 
   it('extends the deadline of install_packages past the install chain, unlike a default action', async () => {

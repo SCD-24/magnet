@@ -67,6 +67,7 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
       'key',
       'scroll',
       'exec',
+      'exec_root',
       'wait_for',
       'set_value',
       'ui_tree',
@@ -218,7 +219,8 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       'changed (null when unknown); focused is the focused element {window_title, role, name, ' +
       'value?} or null. wait_for returns JSON {found, waited_ms, match?}. exec stops when its ' +
       'command ends; use start_program for a server or daemon that must keep running, then ' +
-      'list_programs, program_logs and stop_program.',
+      'list_programs, program_logs and stop_program. exec_root runs a command as root, only ' +
+      'when the user has allowed root for you; use it only for system changes exec cannot make.',
     schema: COMPUTER_SCHEMA,
     riskClasses: {
       move: 'write-reversible',
@@ -227,6 +229,7 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       key: 'write-reversible',
       scroll: 'write-reversible',
       exec: 'write-reversible',
+      exec_root: 'write-irreversible',
       wait_for: 'read',
       set_value: 'write-reversible',
       ui_tree: 'read',

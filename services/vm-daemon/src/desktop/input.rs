@@ -38,6 +38,8 @@ enum Action {
     Xdotool(Vec<String>),
     /// `sh -c <command>` as the agent, killed after `timeout_s` seconds.
     Exec { command: String, timeout_s: i64 },
+    /// `sh -c <command>` as root, killed after `timeout_s` seconds.
+    ExecRoot { command: String, timeout_s: i64 },
     /// The windows and accessibility tree of the agent's desktop.
     UiTree,
     /// A PNG of the agent's display.
@@ -200,40 +202,43 @@ pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, D
             Err(bad_input("malformed input arguments"))
         }
         _ => Err(bad_input(
-            "kind must be move, click, scroll, type, key, set_value, wait_for, exec, ui_tree, \
-             screenshot, install, start_program, list_programs, program_logs or stop_program",
+            "kind must be move, click, scroll, type, key, set_value, wait_for, exec, exec_root, \
+             ui_tree, screenshot, install, start_program, list_programs, program_logs or \
+             stop_program",
         )),
     }
 }
 
+/// The command and timeout of an `exec` or `exec_root`, or None when either is malformed.
+fn exec_args(command: &str, timeout: &str) -> Option<(String, i64)> {
+    let command_ok =
+        !command.is_empty() && command.len() <= EXEC_COMMAND_MAX_BYTES && !command.contains('\0');
+    let timeout_s = timeout
+        .chars()
+        .all(|c| c.is_ascii_digit())
+        .then(|| timeout.parse::<i64>().ok())
+        .flatten()
+        .filter(|t| (EXEC_TIMEOUT_MIN_S..=EXEC_TIMEOUT_MAX_S).contains(t))?;
+    command_ok.then(|| (command.to_string(), timeout_s))
+}
+
 /// Validates one agent input; the values are checked again here, never trusted from the token.
 fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
+    let malformed = || bad_input("malformed input arguments");
     match (kind, args) {
-        ("exec", [command, timeout]) => {
-            let command_ok = !command.is_empty()
-                && command.len() <= EXEC_COMMAND_MAX_BYTES
-                && !command.contains('\0');
-            let timeout_s = timeout
-                .chars()
-                .all(|c| c.is_ascii_digit())
-                .then(|| timeout.parse::<i64>().ok())
-                .flatten()
-                .filter(|t| (EXEC_TIMEOUT_MIN_S..=EXEC_TIMEOUT_MAX_S).contains(t));
-            match timeout_s {
-                Some(timeout_s) if command_ok => Ok(Action::Exec {
-                    command: command.clone(),
-                    timeout_s,
-                }),
-                _ => Err(bad_input("malformed input arguments")),
-            }
-        }
+        ("exec", [command, timeout]) => exec_args(command, timeout)
+            .map(|(command, timeout_s)| Action::Exec { command, timeout_s })
+            .ok_or_else(malformed),
+        ("exec_root", [command, timeout]) => exec_args(command, timeout)
+            .map(|(command, timeout_s)| Action::ExecRoot { command, timeout_s })
+            .ok_or_else(malformed),
         ("ui_tree", []) => Ok(Action::UiTree),
         ("screenshot", []) => Ok(Action::Screenshot),
         ("install", _) => install::parse(args).map(Action::Install),
         ("wait_for", _) => wait::parse(args).map(Action::WaitFor),
         ("set_value", _) => set_value::parse(args).map(Action::SetValue),
         ("start_program", _) => programs::parse_start(args).map(Action::StartProgram),
-        ("exec" | "ui_tree" | "screenshot", _) => Err(bad_input("malformed input arguments")),
+        ("exec" | "exec_root" | "ui_tree" | "screenshot", _) => Err(malformed()),
         _ => xdotool_args(kind, args).map(Action::Xdotool),
     }
 }
@@ -264,7 +269,7 @@ impl DesktopManager {
     }
 
     /// Performs one agent input action as the agent's user: `xdotool` for the input kinds,
-    /// `sh -c` in a sandboxed unit for `exec`, and the `ui_tree` / `screenshot` / `wait_for` /
+    /// `sh -c` in a sandboxed unit for `exec` (as root, unsandboxed, for `exec_root`), and the `ui_tree` / `screenshot` / `wait_for` /
     /// `set_value` helpers on the agent's own display. Refused with [`DesktopError::ControlHeldByUser`], before anything
     /// runs, while the user holds the lock, and with [`DesktopError::DisplayMismatch`] unless
     /// `display` is the one [`Self::ensure`] recorded for the agent's running desktop. Only the
@@ -331,6 +336,9 @@ impl DesktopManager {
             Action::Xdotool(xdo_args) => self.xdotool(target, xdo_args).await,
             Action::Exec { command, timeout_s } => {
                 self.exec(id, display, &command, timeout_s).await
+            }
+            Action::ExecRoot { command, timeout_s } => {
+                self.exec_root(id, &command, timeout_s).await
             }
             Action::UiTree => self.ui_tree(id, display).await,
             Action::Screenshot => self.screenshot(id, display).await,

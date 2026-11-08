@@ -60,6 +60,7 @@ interface Computer {
 interface StoredSettings {
   isolated: boolean;
   shared_enabled: boolean;
+  root_enabled: boolean;
   version: number;
 }
 
@@ -127,12 +128,18 @@ const SIZE_FIELDS = {
 };
 
 function storedSettings(agentId: string): StoredSettings {
-  return (computer.settings[agentId] ??= { isolated: false, shared_enabled: false, version: 0 });
+  return (computer.settings[agentId] ??= {
+    isolated: false,
+    shared_enabled: false,
+    root_enabled: false,
+    version: 0,
+  });
 }
 
 type SettingsPut = {
   isolated: boolean;
   shared_enabled: boolean;
+  root_enabled?: boolean;
   expected_version: number;
 };
 
@@ -165,6 +172,7 @@ async function settings(req: IncomingMessage, res: ServerResponse, agentId: stri
   } else {
     stored.isolated = body.isolated;
     stored.shared_enabled = body.shared_enabled;
+    if (body.root_enabled !== undefined) stored.root_enabled = body.root_enabled;
     stored.version += 1;
     sendJson(res, STATUS_OK, { ...stored, ...SIZE_FIELDS, applies_on_next_wake: true });
   }
@@ -302,7 +310,7 @@ async function configure(req: IncomingMessage, res: ServerResponse): Promise<voi
 /**
  * Test-only route: POST /__mock/computer with { state?, wakeMs?, statusFailure?, ticketRefused? }
  * sets the fixture computer (also vmsAvailable: false for a deployment without a VM driver, lockVersion, controlRequested, controlFailure, nextControlConflict,
- * settingsFailure, settingsConflict, settings: { isolated?, shared_enabled?, version? } stored for
+ * settingsFailure, settingsConflict, settings: { isolated?, shared_enabled?, root_enabled?, version? } stored for
  * agentId, default the fixture agent);
  * GET /__mock/computer returns { state, statusReads, tickets, lockVersion, controlPosts,
  * settingsPuts, settings } where settings is the stored settings per agent id.

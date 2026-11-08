@@ -31,6 +31,7 @@ const RESTART_PATH = `/v1/agents/${AGENT}/computer/restart`;
 interface Row {
   isolated: boolean;
   sharedEnabled: boolean;
+  rootEnabled?: boolean;
   version: number;
   vcpus?: number;
   memMib?: number;
@@ -61,7 +62,7 @@ let calls: { rpc: string; req: Record<string, unknown> }[] = [];
 let stopServer: () => Promise<void>;
 let base: string;
 
-const DEFAULTS: Row = { isolated: false, sharedEnabled: false, version: 0 };
+const DEFAULTS: Row = { isolated: false, sharedEnabled: false, rootEnabled: false, version: 0 };
 const VM_ID = 'vm-1';
 
 /** A fake Computer Runtime that owns the settings (compare-and-set on the version). */
@@ -85,6 +86,7 @@ const computer = {
     row = {
       isolated: req.isolated,
       sharedEnabled: req.sharedEnabled,
+      rootEnabled: req.rootEnabled === true,
       version: req.expectedVersion + 1,
       ...(req.vcpus === undefined ? {} : { vcpus: req.vcpus }),
       ...(req.memMib === undefined ? {} : { memMib: req.memMib }),
@@ -134,6 +136,8 @@ const restart = (body?: unknown) =>
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 const SIZE = { vcpus: 4, mem_mib: 4096, workspace_gib: 20 };
+const FULL = { isolated: true, shared_enabled: false, expected_version: 0, root_enabled: false };
+const SIZE_ROW = { vcpus: 4, memMib: 4096, workspaceGib: 20 };
 
 describe('computer settings', () => {
   it('recognises the route', () => {
@@ -150,6 +154,7 @@ describe('computer settings', () => {
     expect(ComputerSettings.parse(await res.json())).toEqual({
       isolated: false,
       shared_enabled: false,
+      root_enabled: false,
       version: 0,
       ...{ vcpus: null, mem_mib: null, workspace_gib: null },
       ...{ default_vcpus: 2, default_mem_mib: 2048, default_workspace_gib: 10 },
@@ -184,12 +189,13 @@ describe('computer settings', () => {
         isolated: true,
         sharedEnabled: true,
         expectedVersion: 0,
+        rootEnabled: false,
       },
     });
   });
 
   it('PUT carries the size to the runtime and returns it', async () => {
-    const res = await put({ isolated: true, shared_enabled: false, expected_version: 0, ...SIZE });
+    const res = await put({ ...FULL, ...SIZE });
     expect(ComputerSettingsSaved.parse(await res.json())).toMatchObject(SIZE);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.req).toMatchObject({ vcpus: 4, memMib: 4096, workspaceGib: 20 });
@@ -204,6 +210,38 @@ describe('computer settings', () => {
     expect(update?.req['vcpus']).toBeUndefined();
   });
 
+  it('GET returns root_enabled', async () => {
+    row = { isolated: true, sharedEnabled: false, rootEnabled: true, version: 2 };
+    const res = await fetch(`${base}${PATH}`);
+    expect(await res.json()).toMatchObject({ root_enabled: true });
+  });
+
+  it('PUT sets root_enabled true then false', async () => {
+    const body = { isolated: true, shared_enabled: false };
+    const on = await put({ ...body, expected_version: 0, root_enabled: true });
+    expect(ComputerSettingsSaved.parse(await on.json())).toMatchObject({ root_enabled: true });
+    const off = await put({ ...body, expected_version: 1, root_enabled: false });
+    expect(ComputerSettingsSaved.parse(await off.json())).toMatchObject({ root_enabled: false });
+    const sent = calls.filter((c) => c.rpc === 'update').map((c) => c.req['rootEnabled']);
+    expect(sent).toEqual([true, false]);
+  });
+
+  it('PUT with root_enabled left out keeps the stored value', async () => {
+    row = { isolated: true, sharedEnabled: false, rootEnabled: true, version: 1, ...SIZE_ROW };
+    const res = await put({ isolated: true, shared_enabled: true, expected_version: 1 });
+    expect(ComputerSettingsSaved.parse(await res.json())).toMatchObject({ root_enabled: true });
+    expect(calls.filter((c) => c.rpc === 'get')).toHaveLength(1);
+    expect(calls.find((c) => c.rpc === 'update')?.req).toMatchObject({ rootEnabled: true });
+  });
+
+  it('PUT refuses a root_enabled that is not a boolean', async () => {
+    const body = { isolated: true, shared_enabled: false, expected_version: 0 };
+    const res = await put({ ...body, root_enabled: 'yes' });
+    expect(res.status).toBe(HTTP_BAD_REQUEST);
+    expect(await res.json()).toMatchObject({ code: 'invalid_request' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('PUT refuses a size the contract bounds exclude', async () => {
     const base0 = { isolated: true, shared_enabled: false, expected_version: 0 };
     for (const bad of [{ vcpus: 0 }, { mem_mib: 1.5 }, { workspace_gib: 10_000_000 }]) {
@@ -214,7 +252,7 @@ describe('computer settings', () => {
 
   it.each(COMPUTER_SIZE_REFUSALS)('PUT maps the runtime refusal %s to 400', async (refusal) => {
     runtimeError = new ConnectError(refusal, Code.InvalidArgument);
-    const res = await put({ isolated: true, shared_enabled: false, expected_version: 0, ...SIZE });
+    const res = await put({ ...FULL, ...SIZE });
     expect(res.status).toBe(HTTP_BAD_REQUEST);
     expect(await res.json()).toMatchObject({ code: refusal });
   });

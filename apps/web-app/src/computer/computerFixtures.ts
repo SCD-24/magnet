@@ -10,6 +10,7 @@ export function settingsFixture(over: Partial<ComputerSettings> = {}): ComputerS
   return {
     isolated: false,
     shared_enabled: false,
+    root_enabled: false,
     version: 0,
     vcpus: null,
     mem_mib: null,

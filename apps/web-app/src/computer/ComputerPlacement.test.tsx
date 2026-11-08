@@ -170,6 +170,7 @@ describe('ComputerPlacement', () => {
     expect(putComputerSettings).toHaveBeenCalledWith('a1', {
       isolated: true,
       shared_enabled: true,
+      root_enabled: false,
       expected_version: 3,
       vcpus: null,
       mem_mib: null,
@@ -186,6 +187,7 @@ describe('ComputerPlacement', () => {
     expect(putComputerSettings).toHaveBeenLastCalledWith('a1', {
       isolated: false,
       shared_enabled: true,
+      root_enabled: false,
       expected_version: 4,
       vcpus: null,
       mem_mib: null,
@@ -203,11 +205,30 @@ describe('ComputerPlacement', () => {
     expect(putComputerSettings.mock.calls[0]?.[1]).toEqual({
       isolated: false,
       shared_enabled: true,
+      root_enabled: false,
       expected_version: 0,
       vcpus: null,
       mem_mib: null,
       workspace_gib: null,
     });
+  });
+
+  it('offers the Allow root switch for shared and isolated placement and saves it', async () => {
+    const { putComputerSettings } = setup();
+    await settle();
+    const root = () => screen.getByRole('switch', { name: 'Allow root' });
+    expect(root()).not.toBeChecked();
+    fireEvent.click(own());
+    expect(root()).toBeInTheDocument();
+    fireEvent.click(shared());
+    putComputerSettings.mockResolvedValueOnce(saved({ root_enabled: true, version: 1 }));
+    fireEvent.click(root());
+    fireEvent.click(screen.getByRole('button', { name: 'Allow root' }));
+    expect(root()).toBeChecked();
+    expect(putComputerSettings).not.toHaveBeenCalled();
+    fireEvent.click(saveButton());
+    await settle();
+    expect(putComputerSettings.mock.calls[0]?.[1]).toMatchObject({ root_enabled: true });
   });
 
   it('submits on Enter only while there is something to save', async () => {

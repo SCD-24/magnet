@@ -300,7 +300,7 @@ impl DesktopManager {
     }
 
     /// `RestrictAddressFamilies` of the unit: IP families only where the egress relay exists.
-    fn address_families(&self) -> String {
+    pub(super) fn address_families(&self) -> String {
         match self.cfg.transport {
             Transport::Tcp => "RestrictAddressFamilies=AF_UNIX".to_string(),
             Transport::Vsock => "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
@@ -309,7 +309,7 @@ impl DesktopManager {
 
     /// Network rules that apply on the vsock transport only. On tcp the guest has a NIC and the
     /// IP properties rely on cgroup-BPF, so desktops stay AF_UNIX-only instead.
-    fn network_props(&self) -> Vec<String> {
+    pub(super) fn network_props(&self) -> Vec<String> {
         if self.cfg.transport != Transport::Vsock {
             return Vec::new();
         }
