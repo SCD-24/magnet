@@ -17,19 +17,19 @@ This page lists work that is planned but not built. Each entry gives what the it
 ## 3. Code Tool Sandbox
 
 - **What:** Runs each user code tool call (typed Python or TypeScript function) in its own short-lived isolated sandbox, outside the agent VM. Egress only through the Egress Proxy.
-- **Current state:** The Tool & MCP Registry and the Platform API reject code tools with `tool_kind_unsupported`.
+- **Current state:** The Agent & Tool Registry and the Platform API reject code tools with `tool_kind_unsupported`.
 - **Blocked on:** The sandbox executor does not exist yet.
 
-## 4. User MCP Servers
+## 4. MCP servers that need a session
 
-- **What:** Remote Streamable-HTTP MCP servers registered by users. The platform connects to them only from the Connector Runner through the Egress Proxy.
-- **Current state:** The registry rejects MCP server registration with `tool_kind_unsupported`.
+- **What:** Remote MCP servers that require an `initialize` handshake or a session id. The Connector Runner sends stateless Streamable-HTTP requests.
+- **Current state:** The Connector Runner answers `mcp_protocol_unsupported` when such a server replies 400 or 404. The single-use Execution Token covers one POST, and the Connector Runner never answers a server-to-client request (it returns `mcp_server_request_refused`). See `services/connector-runner/README.md`.
 - **Blocked on:** Not stated in the docs.
 
-## 5. OAuth Broker
+## 5. More listed connectors and provider-side revoke
 
-- **What:** Runs OAuth consent flows at the narrowest scope the user picks, stores refresh tokens in the vault, mints short-lived access tokens per call, and revokes on disconnect.
-- **Current state:** Described in the architecture overview. The docs do not record a build status.
+- **What:** Listed connectors beyond GitHub, and revoking tokens at the provider when a connection is disconnected.
+- **Current state:** Only GitHub ships. `Revoke` deletes the tokens from Vault; they are not revoked at the provider. See `services/oauth-broker/README.md`.
 - **Blocked on:** Not stated in the docs.
 
 ## 6. CI Pipeline
@@ -38,19 +38,13 @@ This page lists work that is planned but not built. Each entry gives what the it
 - **Current state:** The overview entry has no description yet.
 - **Blocked on:** Not stated in the docs.
 
-## 7. Agent Brain
-
-- **What:** Not described in the docs.
-- **Current state:** Design on hold.
-- **Blocked on:** The design is on hold. The docs give no further reason.
-
-## 8. S1 Option B Redeem RPC
+## 7. S1 Option B Redeem RPC
 
 - **What:** Not described in the docs.
 - **Current state:** Not built.
 - **Blocked on:** Not stated in the docs.
 
-## 9. Guard-as-Sink
+## 8. Guard-as-Sink
 
 - **What:** Not described in the docs.
 - **Current state:** Not built.

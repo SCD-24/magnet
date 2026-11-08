@@ -1,6 +1,6 @@
 # agent-runtime
 
-`@magnet/agent-runtime` is the Agent Runtime component (canvas id `agent-orchestrator`): trusted TypeScript workflow code, its own deployment unit on Temporal, running one durable workflow per task where every model turn and tool call is a checkpointed activity with an idempotency key. It routes unaddressed goals to the user's default agent, creates linked tasks per mentioned agent, holds resource leases, compacts transcripts and issues task-scoped presigned artifact URLs; it cannot write approvals, grants or rules (see the Agent Runtime section of `docs/architecture/overview.md`). Serves `GET /healthz` on port 4030.
+`@magnet/agent-runtime` is the Agent Runtime component (canvas id `agent-orchestrator`): trusted TypeScript workflow code, its own deployment unit on Temporal, running one durable workflow per task where every model turn and tool call is a checkpointed activity with an idempotency key. It routes unaddressed goals to the user's default agent, creates linked tasks per mentioned agent, holds resource leases, compacts transcripts and issues task-scoped presigned artifact URLs; it cannot write approvals, grants or rules (see the Agent Runtime & Scheduler section of `docs/architecture/overview.md`). Serves `GET /healthz` on port 4030.
 
 ## Message path
 

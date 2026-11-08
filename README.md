@@ -1,6 +1,6 @@
 # Magnet
 
-Magnet is a multi-agent platform: users run agents that act through sandboxed VMs, governed by a separate policy service and backed by durable workflows, memory and an event log. See [docs/architecture/overview.md](docs/architecture/overview.md) for the full architecture.
+Magnet is a multi-agent platform: users run agents that act through sandboxed VMs, governed by a separate policy service and backed by durable workflows, memory and an event log. Users connect outside apps through a connector catalogue or their own MCP servers, and an optional brain learns lessons from tool outcomes. See [docs/architecture/overview.md](docs/architecture/overview.md) for the full architecture.
 
 ## Prerequisites
 
@@ -10,17 +10,17 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 
 ## Repo layout
 
-| Path            | Contents                                      |
-| --------------- | --------------------------------------------- |
-| `services/`     | TypeScript backend services                   |
-| `apps/`         | Frontend apps (`web-app` PWA)                 |
-| `packages/`     | Shared TypeScript packages                    |
-| `crates/`       | Shared Rust crates (guard-proto, service-kit) |
-| `proto/`        | Protobuf contracts (`guard.v1`)               |
-| `db/migrations` | Postgres migrations                           |
-| `infra/`        | Dev infrastructure configs and compose test   |
-| `deploy/`       | Service manifest, Dockerfiles, Helm chart     |
-| `infra/tofu/`   | OpenTofu modules, providers and envs          |
+| Path            | Contents                                                                                                                            |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `services/`     | TypeScript backend services                                                                                                         |
+| `apps/`         | Frontend apps (`web-app` PWA)                                                                                                       |
+| `packages/`     | Shared TypeScript packages                                                                                                          |
+| `crates/`       | Shared Rust crates (action-hash, call-shape, exec-token, guard-proto, service-kit, token-verify)                                    |
+| `proto/`        | Protobuf contracts (`guard`, `platform`, `registry`, `oauth`, `computer`, `runtime`, `vmdaemon`; `spire` and `vendor` are vendored) |
+| `db/migrations` | Postgres migrations                                                                                                                 |
+| `infra/`        | Dev infrastructure configs and compose test                                                                                         |
+| `deploy/`       | Service manifest, Dockerfiles, Helm chart                                                                                           |
+| `infra/tofu/`   | OpenTofu modules, providers and envs                                                                                                |
 
 ## Ports
 
@@ -33,13 +33,13 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 | agent-worker      | 4040             |
 | task-scheduler    | 4050             |
 | agent-registry    | 4060 (gRPC 4101) |
-| tool-mcp-registry | 4070             |
+| tool-mcp-registry | 4070 (gRPC 4111) |
 | memory-engine     | 4080 (gRPC 4103) |
 | model-gateway     | 4090 (gRPC 4102) |
 | connector-runner  | 4100             |
 | policy-guard      | 4200 (gRPC 4201) |
 | egress-proxy      | 4210 (gRPC 4211) |
-| oauth-broker      | 4220             |
+| oauth-broker      | 4220 (gRPC 4221) |
 | vm-daemon         | 4230             |
 | computer-runtime  | 4240 (gRPC 4241) |
 | web-app           | 5173             |
@@ -86,6 +86,12 @@ The CI workflow `Dev-all smoke` runs the stack with a generated `.env` and requi
 7. Reload the app, pick the agent and send a message.
 
    Step-up auth: the `magnet` realm maps `acr` values `basic` (LoA 1) and `stepup` (LoA 2) via `acr.loa.map`. A normal login (password) yields `acr` `1`/`basic` and no WebAuthn prompt. Starting the authorization request with `acr_values=stepup` forces WebAuthn re-authentication (max age 300 s) and the access token then carries `acr=stepup` and a fresh `auth_time`. A user without a credential is asked to enrol one via the `webauthn-register` required action on that first step-up (or in the Keycloak account console). The guard's `STEP_UP_ACR` default `stepup` must equal this value.
+
+## Connectors and the brain
+
+GitHub sign-in needs an OAuth app. Set `OAUTH_CLIENT_ID_GITHUB` and `OAUTH_CLIENT_SECRET_GITHUB` in `.env`; leave `OAUTH_CLIENT_ID_GITHUB` empty to disable it. The redirect is `OAUTH_REDIRECT_URI`, default `http://localhost:5173/oauth/callback`. The listed connectors are the JSON files in `services/tool-mcp-registry/connectors/`; Helm keeps a copy in `deploy/helm/magnet/files/listed-connectors/`, which must match. Users manage their connections on the Connections page.
+
+The brain is an optional learner in memory-engine. Each user sets it to off, shadow or on per agent on the Lessons page. The learning job is off in the shipped Compose and Helm setups (`BRAIN_JOB_INTERVAL_MS=0` in `deploy/services.yaml`); set it above 0 to run it. See [services/memory-engine/README.md](services/memory-engine/README.md).
 
 ## Adding a service
 
@@ -174,7 +180,7 @@ This needs the Rust toolchain. The first run downloads the Temporal test server;
 
 ## Rust services
 
-The Cargo workspace (`Cargo.toml`) holds `crates/guard-proto`, `crates/service-kit` and four services under `services/`: `policy-guard`, `egress-proxy`, `oauth-broker` and `vm-daemon`. Each service reads `PORT`, `GRPC_PORT` and `LOG_LEVEL` from env. Run one with `cargo run -p policy-guard`. `pnpm lint` runs `cargo fmt --check` and `cargo clippy -D warnings`. `pnpm test` runs `cargo test --workspace`.
+The Cargo workspace (`Cargo.toml`) holds six crates under `crates/` (`action-hash`, `call-shape`, `exec-token`, `guard-proto`, `service-kit`, `token-verify`) and five services under `services/`: `policy-guard`, `egress-proxy`, `oauth-broker`, `vm-daemon` and `computer-runtime`. Each service reads `PORT`, `GRPC_PORT` and `LOG_LEVEL` from env. Run one with `cargo run -p policy-guard`. `pnpm lint` runs `cargo fmt --check` and `cargo clippy -D warnings`. `pnpm test` runs `cargo test --workspace`.
 
 ## Protobuf contract
 

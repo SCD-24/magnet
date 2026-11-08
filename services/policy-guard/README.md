@@ -46,6 +46,14 @@ User tokens, private keys and signed key sets are never logged.
 - Paging: pass the previous response's `next_cursor` back as `cursor`; it is opaque to the caller (it carries the page number and the server's cursor). An empty `next_cursor` is the last page. One chain fetches at most 10 pages; a cursor past that, or a 10th page that still has a next cursor, fails with `FailedPrecondition` (`introspection_page_limit`). A malformed cursor is `InvalidArgument` (`invalid_cursor`).
 - No `policy.decision` row and no event: the call is logged only (page number and result size), never the body, token, credential or `url`.
 
+## Registry preconditions
+
+When the tool registry answers a lookup with `FailedPrecondition` `tool_paused` (the tool has only paused versions) or `connection_needs_reconnect` (the tool's connection needs a reconnect), the action is blocked with that message as the reason and nothing is dispatched. This holds for a single `ProposeAction` and for each item of a `ProposeActions` batch.
+
+## Tool outcomes
+
+After a dispatched or blocked tool call, the Guard appends a `tool.outcome` event in its own transaction, separate from the decision's. It is best effort: it runs after the reply is composed, and a failure is only logged. The payload holds the call's shape (argument key names only), never argument values.
+
 ## Taint in enforce
 
 In enforce the Guard grows the task's taint itself. When it ALLOWs a tool call whose result carries outside content, it adds that call's label to `runtime.task.inherited_taint` in the same transaction as the decision, through `policy.taint_task`. The worker-reported taint is still unioned in as an extra input. Off and shadow write nothing, except for an MCP tool: its label is written in every gate mode, and no approved host or agent skip-all lifts its ask, which uses the reason `tainted_connector_input`. The column only grows: a trigger rejects any UPDATE that drops a label, from every role. The only label is `web`. These calls write it:
