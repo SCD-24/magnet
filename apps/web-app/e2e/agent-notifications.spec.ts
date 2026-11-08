@@ -1,11 +1,9 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
 /** Handles of the fixture agents served by the mock API (the second needs seeding). */
-const FIRST_HANDLE = 'triage-bot';
 const SECOND_HANDLE = 'second-bot';
-const MOCK_URL = mockUrl();
-const PANEL_NAME = `@${FIRST_HANDLE} details`;
+const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const SAVE = 'Save notification settings';
 const TWO_AGENTS = 'two';
 
@@ -43,10 +41,10 @@ test.afterEach(async ({ request }) => {
 test('shows the section below Model with the agent values', async ({ page }) => {
   const errors = collectPageErrors(page);
   await openPanel(page);
-  const model = page.getByRole('region', { name: `Model for @${FIRST_HANDLE}` });
-  const section = notifications(page, FIRST_HANDLE);
+  const model = page.getByRole('region', { name: `Model for @${AGENT_HANDLE}` });
+  const section = notifications(page, AGENT_HANDLE);
   await expect(
-    section.getByRole('heading', { name: `Notifications for @${FIRST_HANDLE}` }),
+    section.getByRole('heading', { name: `Notifications for @${AGENT_HANDLE}` }),
   ).toBeVisible();
   const modelBox = await model.boundingBox();
   const sectionBox = await section.boundingBox();
@@ -61,7 +59,7 @@ test('shows the section below Model with the agent values', async ({ page }) => 
 test('edits and saves', async ({ page }) => {
   const errors = collectPageErrors(page);
   await openPanel(page);
-  const section = notifications(page, FIRST_HANDLE);
+  const section = notifications(page, AGENT_HANDLE);
   await expect(section.getByLabel('From', { exact: true })).toBeEnabled();
   await section.getByLabel('From', { exact: true }).fill('23:30');
   await section.getByLabel('Batch notifications every').selectOption('1800');
@@ -84,7 +82,7 @@ test('switching agent shows that agent’s own values', async ({ page, request }
   const errors = collectPageErrors(page);
   await seedAgents(request, TWO_AGENTS);
   await openPanel(page);
-  await expect(notifications(page, FIRST_HANDLE).getByLabel('From', { exact: true })).toHaveValue(
+  await expect(notifications(page, AGENT_HANDLE).getByLabel('From', { exact: true })).toHaveValue(
     '22:00',
   );
   await page

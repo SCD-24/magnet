@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 
 /** Axe impact levels that fail a scan. */
 const BLOCKING_IMPACTS = ['serious', 'critical'];
@@ -13,13 +13,18 @@ export function collectPageErrors(page: Page): string[] {
 }
 
 /**
- * Signs in through the stubbed OIDC provider and waits for the chat header.
+ * Signs in through the stubbed OIDC provider and waits for the element `ready` returns, by default
+ * the chat header name.
  * @param page - the Playwright page.
+ * @param ready - builds the locator to wait for visible after sign-in.
  */
-export async function signIn(page: Page): Promise<void> {
+export async function signIn(
+  page: Page,
+  ready: (page: Page) => Locator = (p) => p.locator('.chat-header-name'),
+): Promise<void> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
   await page.goto('/');
-  await expect(page.locator('.chat-header-name')).toBeVisible();
+  await expect(ready(page)).toBeVisible();
 }
 
 /** Pushes one event to the page as the live stream would. */

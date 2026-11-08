@@ -1,8 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { MOCK_URL } from './support/visual';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
 
-const MOCK_URL = mockUrl();
 const PANEL_NAME = '@triage-bot details';
 const SIGN_IN_PROMPT = 'Sign in to talk to your agents';
 const DAILY = 'Morning digest';

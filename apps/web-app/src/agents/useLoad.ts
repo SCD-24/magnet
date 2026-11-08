@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 
 /** What {@link useLoad} returns: the last result, whether the load failed, and a retry. */
 export interface Load<T> {
@@ -65,8 +65,4 @@ function runLoad<T>(
   return () => {
     live = false;
   };
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }

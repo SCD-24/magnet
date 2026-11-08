@@ -1,7 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
-
-const MOCK_URL = mockUrl();
+import { MOCK_URL } from './support/visual';
 
 type NewAccount = 'new' | 'new-failing';
 

@@ -1,23 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { signIn } from './support/a11y';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
 /** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+n' : 'Control+n';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
-const TAKEN_HANDLE = 'triage-bot';
 
 /** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
-}
-
-async function signIn(page: Page): Promise<void> {
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.getByLabel('Message')).toBeVisible();
 }
 
 function modal(page: Page) {
@@ -48,7 +41,7 @@ function happyPathTests(): void {
     request,
   }) => {
     const errors = collectPageErrors(page);
-    await signIn(page);
+    await signIn(page, (p) => p.getByLabel('Message'));
     await pickDevRole(page);
     const create = modal(page).getByRole('button', { name: 'Create' });
     await expect(create).toBeEnabled();
@@ -66,7 +59,7 @@ function keyboardTests(): void {
   test('opens from the keyboard shortcut and moves between definitions with the arrow keys', async ({
     page,
   }) => {
-    await signIn(page);
+    await signIn(page, (p) => p.getByLabel('Message'));
     await page.getByLabel('Message').blur();
     await page.keyboard.press(SHORTCUT);
     await expect(modal(page)).toBeVisible();
@@ -80,11 +73,11 @@ function keyboardTests(): void {
 
 function errorTests(): void {
   test('shows an inline error for a taken handle and keeps what you entered', async ({ page }) => {
-    await signIn(page);
+    await signIn(page, (p) => p.getByLabel('Message'));
     await page.getByRole('button', { name: 'New agent' }).click();
     await modal(page).getByRole('radio', { name: /QA/ }).click();
     await modal(page).getByLabel('Title (optional)').fill('Bug hunter');
-    await modal(page).getByLabel('Handle').fill(TAKEN_HANDLE);
+    await modal(page).getByLabel('Handle').fill(AGENT_HANDLE);
     await expect(modal(page).getByRole('alert').first()).toContainText(
       'already one of your agents',
     );
@@ -94,7 +87,7 @@ function errorTests(): void {
 
 function conflictTests(): void {
   test('keeps the form when the server answers 409', async ({ page }) => {
-    await signIn(page);
+    await signIn(page, (p) => p.getByLabel('Message'));
     await page.route('**/v1/agents', (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       return route.fulfill({
@@ -118,7 +111,7 @@ function conflictTests(): void {
 
 function cancelTests(): void {
   test('Escape cancels and returns focus to the sidebar button', async ({ page, request }) => {
-    await signIn(page);
+    await signIn(page, (p) => p.getByLabel('Message'));
     const open = page.getByRole('button', { name: 'New agent' });
     await open.click();
     await expect(modal(page)).toBeVisible();
@@ -130,7 +123,7 @@ function cancelTests(): void {
   });
 
   test('Cancel closes the modal without creating an agent', async ({ page, request }) => {
-    await signIn(page);
+    await signIn(page, (p) => p.getByLabel('Message'));
     await page.getByRole('button', { name: 'New agent' }).click();
     await modal(page)
       .getByRole('radio', { name: /Design/ })
@@ -146,7 +139,7 @@ function narrowTests(): void {
   test.use({ viewport: MOBILE_VIEWPORT });
 
   test('is a full-screen sheet under 720px', async ({ page }) => {
-    await signIn(page);
+    await signIn(page, (p) => p.getByLabel('Message'));
     await page.getByLabel('Message').blur();
     await page.keyboard.press(SHORTCUT);
     await expect(modal(page)).toBeVisible();

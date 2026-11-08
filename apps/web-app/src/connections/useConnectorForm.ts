@@ -5,7 +5,7 @@ import type {
 } from '@magnet/api-contract';
 import type { ToolRisk } from '@magnet/api-contract/tool-catalog';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import { connectFailureOf, type ConnectionsApi } from './connectionsApi';
 import { strictestClasses } from './ToolReviewList';
 
@@ -98,7 +98,7 @@ function useRequest(onUnauthorized: () => void) {
     try {
       await action();
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'unauthorized') onUnauthorized();
+      if (isUnauthorized(e)) onUnauthorized();
       else setError(describe(e));
     }
     sending.current = false;

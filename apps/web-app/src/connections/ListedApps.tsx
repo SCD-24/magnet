@@ -1,7 +1,7 @@
 import type { ConnectionItem, ListedConnectorItem } from '@magnet/api-contract';
 import { useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import { listedErrorText, type ConnectionsApi } from './connectionsApi';
 
 const START_FAILED = 'Could not start connecting. Try again.';
@@ -34,10 +34,6 @@ export function openAuthorize(url: string, redirect: Redirect): boolean {
   if (parsed.protocol !== 'https:') return false;
   redirect(parsed.href);
   return true;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** What a sign-in start needs: the call, the redirect and the expiry callback. */

@@ -7,7 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import { ApiError, type Agent, type AgentBootstrapStatus, type Api } from './api';
+import { ApiError, isUnauthorized, type Agent, type AgentBootstrapStatus, type Api } from './api';
 import type { AuthClient } from './auth';
 
 /** Lifecycle of the signed-in session. */
@@ -98,7 +98,7 @@ export async function loadSession(api: Api): Promise<Session> {
 }
 
 function failed(error: unknown): Session {
-  if (error instanceof ApiError && error.code === 'unauthorized') return SIGNED_OUT;
+  if (isUnauthorized(error)) return SIGNED_OUT;
   const notProvisioned = error instanceof ApiError && error.code === 'not_provisioned';
   const message = notProvisioned ? NOT_PROVISIONED : LOAD_FAILED;
   return { ...LOADING, phase: 'error', error: message };
@@ -192,7 +192,7 @@ function useRefresh(
       const next = await loadSession(api);
       if (current()) setSession((s) => (s.phase === 'ready' ? keepFirstAgent(s, next) : s));
     } catch (error) {
-      if (current() && error instanceof ApiError && error.code === 'unauthorized') expire();
+      if (current() && isUnauthorized(error)) expire();
     }
   }, [api, expire, setSession]);
 }
@@ -241,7 +241,7 @@ function useBootstrap(
     try {
       await api.bootstrapAgent();
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'unauthorized') return expire();
+      if (isUnauthorized(error)) return expire();
       return;
     }
     await refresh();

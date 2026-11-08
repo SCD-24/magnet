@@ -1,8 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
+import { MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
 const PANEL_NAME = '@triage-bot details';
 const STREAM = /\/v1\/computer\/stream/;
 const VM_SLEEPING = 4409;

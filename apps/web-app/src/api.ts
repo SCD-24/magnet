@@ -55,6 +55,15 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Tells whether an error means the session expired: an ApiError with code 'unauthorized'.
+ * @param error any thrown value
+ * @returns true only for an ApiError whose code is 'unauthorized'
+ */
+export function isUnauthorized(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'unauthorized';
+}
+
 /** Signed-in user as returned by GET /v1/me. */
 export interface Me {
   userId: string;

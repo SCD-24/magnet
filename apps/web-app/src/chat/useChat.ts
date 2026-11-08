@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
-import { ApiError, describeApiError, type Agent, type Api, type ThreadItem } from '../api';
+import { describeApiError, isUnauthorized, type Agent, type Api, type ThreadItem } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals';
@@ -90,10 +90,6 @@ interface StreamArgs {
   /** Whether to wait for the thread lookup, start a new thread or load an existing one. */
   mode: StreamMode;
   setHistory: Dispatch<HistoryStatus>;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** Re-fetch the whole thread from its start; the reducer dedupes by event id. */

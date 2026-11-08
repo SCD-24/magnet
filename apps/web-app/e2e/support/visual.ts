@@ -13,6 +13,9 @@ export const AGENT_HANDLE = 'triage-bot';
 /** Username served by GET /v1/me of the mock API. */
 export const USERNAME = 'e2e-user';
 
+/** Accessible name of the account menu trigger for the signed-in user. */
+export const MENU_TRIGGER = `Account menu for ${USERNAME}`;
+
 const MOBILE_PROJECT = /mobile/;
 
 /**

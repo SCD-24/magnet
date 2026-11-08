@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import { saveFile } from './download';
 
@@ -24,7 +24,7 @@ export function useDownload(api: SharedFilesApi, onUnauthorized: () => void): Do
     (path: string): void => {
       setError(undefined);
       api.downloadSharedFile(path).then(saveFile, (failure: unknown) => {
-        if (failure instanceof ApiError && failure.code === 'unauthorized') onUnauthorized();
+        if (isUnauthorized(failure)) onUnauthorized();
         else setError(DOWNLOAD_FAILED);
       });
     },

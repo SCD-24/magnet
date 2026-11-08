@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { expectNoSeriousViolations, signInWithStream } from './support/a11y';
+import { MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
 const THREAD_ROOT = '.thread';
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',

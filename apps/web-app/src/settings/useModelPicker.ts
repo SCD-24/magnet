@@ -1,6 +1,6 @@
 import type { ListModelsResponse, SetAgentModelRequest } from '@magnet/api-contract';
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, type Agent, type Api } from '../api';
+import { isUnauthorized, type Agent, type Api } from '../api';
 import { classifySaveError } from '../modelsApi';
 import { usePatchState } from './usePatchState';
 
@@ -49,7 +49,7 @@ function fetchCatalog(
     .then((res) => isLive() && patch({ models: res.models, degraded: res.degraded === true }))
     .catch((error: unknown) => {
       if (!isLive()) return;
-      if (error instanceof ApiError && error.code === 'unauthorized') unauthorized.current();
+      if (isUnauthorized(error)) unauthorized.current();
       patch({ failed: true });
     });
 }
@@ -199,7 +199,7 @@ function committedPin(state: EditorState): Pinned {
 function reloadAgent(deps: SaveDeps, state: EditorState): Promise<void> {
   const { api, agentId, patch, onApplied, onUnauthorized } = deps;
   const failed = (error: unknown): void => {
-    if (error instanceof ApiError && error.code === 'unauthorized') return onUnauthorized();
+    if (isUnauthorized(error)) return onUnauthorized();
     // The pin did commit: keep it above the editor so it survives an agent switch.
     onApplied(committedPin(state));
     patch({ saved: state.draft, status: UNREAD, error: '', invalid: false });
@@ -219,6 +219,6 @@ function failSave(deps: SaveDeps, error: unknown, state: EditorState): void | Pr
   if (result.kind === 'unavailable') {
     return patch({ draft: state.saved, error: UNAVAILABLE, invalid: true });
   }
-  if (error instanceof ApiError && error.code === 'unauthorized') return onUnauthorized();
+  if (isUnauthorized(error)) return onUnauthorized();
   patch({ error: SAVE_FAILED, invalid: false });
 }

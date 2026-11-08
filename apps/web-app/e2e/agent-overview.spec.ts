@@ -1,9 +1,8 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
+import { MOCK_URL } from './support/visual';
 
 const PANEL_NAME = '@triage-bot details';
-const MOCK_URL = mockUrl();
 const PANEL_ROOT = 'aside.agent-panel';
 const NARROW = { width: 700, height: 800 };
 const PROVIDERS_HREF = '/settings#model-providers';

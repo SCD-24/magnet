@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { signIn } from './support/a11y';
+import { MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
 /** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
 const ACCOUNT_TRIGGER = /Account menu for/;
@@ -13,16 +13,9 @@ function collectPageErrors(page: Page): string[] {
   return errors;
 }
 
-/** Waits for the app's automatic redirect through the stubbed OIDC provider to reach the chat header. */
-async function signIn(page: Page): Promise<void> {
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.locator('.chat-header-model')).toBeVisible();
-}
-
 /** Signs in, focuses the account trigger and returns it. */
 async function signInAndFocusTrigger(page: Page): Promise<Locator> {
-  await signIn(page);
+  await signIn(page, (p) => p.locator('.chat-header-model'));
   const trigger = page.getByRole('button', { name: ACCOUNT_TRIGGER });
   await trigger.focus();
   await expect(trigger).toBeFocused();
@@ -57,7 +50,7 @@ function guardTests(): void {
 
   test('is ignored while typing in the composer', async ({ page }) => {
     const errors = collectPageErrors(page);
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     await page.getByRole('textbox').first().focus();
     await page.keyboard.press(SHORTCUT);
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);

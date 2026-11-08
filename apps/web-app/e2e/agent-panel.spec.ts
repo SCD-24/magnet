@@ -1,11 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { signIn } from './support/a11y';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
-/** Handle of the fixture agent served by the mock API (set-model.200.json). */
-const AGENT_HANDLE = 'triage-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const SECOND_HANDLE = 'second-bot';
-const MOCK_URL = mockUrl();
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 /** Last viewport width where the panel is a modal sheet (useAgentPanel NARROW_QUERY). */
 const NARROW_MAX_WIDTH = 639;
@@ -25,13 +23,6 @@ function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
-}
-
-/** Signs in through the stubbed OIDC provider and waits for the chat header. */
-async function signIn(page: Page): Promise<void> {
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.locator('.chat-header-name')).toBeVisible();
 }
 
 /** Opens the desktop panel from the header toggle; returns the trigger. */

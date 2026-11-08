@@ -1,15 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { AGENT_A_ID, AGENT_B_ID } from './mock/ids';
 import { ACCESS_TOKEN } from './mock/oidc';
 import { collectPageErrors, signIn } from './support/a11y';
+import { AGENT_HANDLE, MENU_TRIGGER, MOCK_URL } from './support/visual';
 
 /** Agent A is the fixture agent pinned to GPT-4o; agent B is unpinned with its own prefs. */
-const A_HANDLE = 'triage-bot';
 const B_HANDLE = 'second-bot';
 const A_ID = AGENT_A_ID;
 const B_ID = AGENT_B_ID;
-const MOCK_URL = mockUrl();
 const SLOW_MS = 1500;
 const SONNET_LABEL = 'Claude Sonnet 4';
 const SONNET_ID = 'claude-sonnet-4';
@@ -56,7 +54,7 @@ function headerBadge(page: Page, model: string): Locator {
 async function openPanel(page: Page): Promise<void> {
   await signIn(page);
   await page.locator('.chat-header-toggle').click();
-  await expect(page.getByRole('complementary', { name: `@${A_HANDLE} details` })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: `@${AGENT_HANDLE} details` })).toBeVisible();
 }
 
 async function switchTo(page: Page, handle: string): Promise<void> {
@@ -66,7 +64,7 @@ async function switchTo(page: Page, handle: string): Promise<void> {
 }
 
 async function pinSonnetOnA(page: Page): Promise<void> {
-  await modelSelect(page, A_HANDLE).click();
+  await modelSelect(page, AGENT_HANDLE).click();
   await page.getByRole('option', { name: new RegExp(`^${SONNET_LABEL}`) }).click();
   await page.getByRole('button', { name: 'Save model' }).click();
 }
@@ -81,7 +79,7 @@ async function expectPrefs(page: Page, handle: string, want: PrefValues): Promis
 
 /** Edits A's quiet start and batch window, then clicks Save (does not wait for the result). */
 async function editAndSaveAPrefs(page: Page): Promise<void> {
-  const section = region(page, A_HANDLE, 'Notifications');
+  const section = region(page, AGENT_HANDLE, 'Notifications');
   await expect(section.getByLabel('From', { exact: true })).toBeEnabled();
   await section.getByLabel('From', { exact: true }).fill(A_EDITED.from);
   await section.getByLabel('Batch notifications every').selectOption(A_EDITED.batch);
@@ -173,7 +171,7 @@ async function pinOnAKeepsBUnchanged({ page, request }: Fixtures): Promise<void>
   const errors = collectPageErrors(page);
   await openPanel(page);
   await pinSonnetOnA(page);
-  await expect(modelStatus(page, A_HANDLE)).toHaveText('Model saved.');
+  await expect(modelStatus(page, AGENT_HANDLE)).toHaveText('Model saved.');
   await expect(headerBadge(page, SONNET_ID)).toBeVisible();
   await expect(railBadge(page, A_ID)).toHaveText(SONNET_ID);
   await switchTo(page, B_HANDLE);
@@ -187,11 +185,11 @@ async function staleConflictOnA({ page, request }: Fixtures): Promise<void> {
   const errors = collectPageErrors(page);
   await post(request, '/__mock/outcome', { outcome: 'conflict' });
   await openPanel(page);
-  await modelSelect(page, A_HANDLE).click();
+  await modelSelect(page, AGENT_HANDLE).click();
   await page.getByRole('option', { name: UNPINNED_LABEL }).click();
   await page.getByRole('button', { name: 'Save model' }).click();
   await expect(page.getByText(/changed elsewhere/)).toBeVisible();
-  await expect(modelSelect(page, A_HANDLE)).toHaveValue(SONNET_LABEL);
+  await expect(modelSelect(page, AGENT_HANDLE)).toHaveValue(SONNET_LABEL);
   await expect(headerBadge(page, SONNET_ID)).toBeVisible();
   await expect(railBadge(page, A_ID)).toHaveText(SONNET_ID);
   await switchTo(page, B_HANDLE);
@@ -212,8 +210,8 @@ async function slowModelSaveOnA({ page, request }: Fixtures): Promise<void> {
   await response;
   await expect(railBadge(page, A_ID)).toHaveText(SONNET_ID);
   await expectBModelOriginal(page);
-  await switchTo(page, A_HANDLE);
-  await expect(modelSelect(page, A_HANDLE)).toHaveValue(SONNET_LABEL);
+  await switchTo(page, AGENT_HANDLE);
+  await expect(modelSelect(page, AGENT_HANDLE)).toHaveValue(SONNET_LABEL);
   await expectOnlyAWritten(request);
   expect(errors).toEqual([]);
 }
@@ -222,7 +220,7 @@ async function prefsOnANeverShowOnB({ page, request }: Fixtures): Promise<void> 
   const errors = collectPageErrors(page);
   await openPanel(page);
   await editAndSaveAPrefs(page);
-  await expect(prefsStatus(page, A_HANDLE)).toHaveText('Saved.');
+  await expect(prefsStatus(page, AGENT_HANDLE)).toHaveText('Saved.');
   await watchNotifications(page);
   await switchTo(page, B_HANDLE);
   await expectPrefs(page, B_HANDLE, B_PREFS);
@@ -248,8 +246,8 @@ async function slowPrefsSaveOnA({ page, request }: Fixtures): Promise<void> {
   await settle(page);
   await expectPrefs(page, B_HANDLE, B_PREFS);
   await expect(prefsStatus(page, B_HANDLE)).toHaveText('');
-  await switchTo(page, A_HANDLE);
-  await expectPrefs(page, A_HANDLE, A_EDITED);
+  await switchTo(page, AGENT_HANDLE);
+  await expectPrefs(page, AGENT_HANDLE, A_EDITED);
   await expectOnlyAWritten(request);
   expect(errors).toEqual([]);
 }
@@ -260,11 +258,11 @@ async function reloadKeepsSavedA({ page, request }: Fixtures): Promise<void> {
   await pinSonnetOnA(page);
   await expect(headerBadge(page, SONNET_ID)).toBeVisible();
   await editAndSaveAPrefs(page);
-  await expect(prefsStatus(page, A_HANDLE)).toHaveText('Saved.');
+  await expect(prefsStatus(page, AGENT_HANDLE)).toHaveText('Saved.');
   await page.reload();
   await page.locator('.chat-header-toggle').click();
-  await expect(modelSelect(page, A_HANDLE)).toHaveValue(SONNET_LABEL);
-  await expectPrefs(page, A_HANDLE, A_EDITED);
+  await expect(modelSelect(page, AGENT_HANDLE)).toHaveValue(SONNET_LABEL);
+  await expectPrefs(page, AGENT_HANDLE, A_EDITED);
   await switchTo(page, B_HANDLE);
   await expectBModelOriginal(page);
   await expectPrefs(page, B_HANDLE, B_PREFS);
@@ -283,7 +281,7 @@ async function expectNoAgentSettings(dialog: Locator): Promise<void> {
 async function settingsModalHasNoAgentSettings({ page }: Fixtures): Promise<void> {
   const errors = collectPageErrors(page);
   await openPanel(page);
-  await page.getByRole('button', { name: 'Account menu for e2e-user' }).click();
+  await page.getByRole('button', { name: MENU_TRIGGER }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await expect(dialog).toBeVisible();

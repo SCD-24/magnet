@@ -1,11 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
+import { AGENT_HANDLE, MENU_TRIGGER, MOCK_URL } from './support/visual';
 
-/** Handle of the fixture agent served by the mock API (set-model.200.json). */
-const AGENT_HANDLE = 'triage-bot';
 const SECOND_HANDLE = 'second-bot';
-const MOCK_URL = mockUrl();
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const DESKTOP_WIDTH = 1280;
 const HEADER_HEIGHT = 56;
@@ -19,7 +16,6 @@ const SCRIM_CLICK = {
   x: MOBILE_VIEWPORT.width - SCRIM_EDGE_INSET,
   y: MOBILE_VIEWPORT.height / HALF,
 };
-const ACCOUNT_TRIGGER = 'Account menu for e2e-user';
 
 const menuButton = (page: Page): Locator => page.getByRole('button', { name: 'Open agent list' });
 const drawer = (page: Page): Locator => page.getByRole('dialog', { name: 'Agents' });
@@ -127,7 +123,7 @@ test('traps Tab inside the open drawer', async ({ page }) => {
 test('Escape closes the account menu first and keeps the drawer open', async ({ page }) => {
   await signIn(page);
   await openDrawer(page);
-  await page.getByRole('button', { name: ACCOUNT_TRIGGER }).click();
+  await page.getByRole('button', { name: MENU_TRIGGER }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
@@ -139,7 +135,7 @@ test('Escape closes the account menu first and keeps the drawer open', async ({ 
 test('the account menu opens inside the viewport from the drawer', async ({ page }) => {
   await signIn(page);
   await openDrawer(page);
-  await page.getByRole('button', { name: ACCOUNT_TRIGGER }).click();
+  await page.getByRole('button', { name: MENU_TRIGGER }).click();
   await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
 });

@@ -22,10 +22,5 @@ export function gateErrorText(error: unknown): string {
   return (error instanceof ApiError && TEXT[error.reason]) || FAILED;
 }
 
-/**
- * Whether a failed call means the session is gone.
- * @param error - what the call threw.
- */
-export function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
-}
+/** Whether a failed call means the session is gone; re-exported from the api module. */
+export { isUnauthorized } from '../api';

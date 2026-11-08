@@ -6,7 +6,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { ApiError, type Agent } from '../api';
+import { isUnauthorized, type Agent } from '../api';
 import { ProfileConflictError, type AgentsApi } from '../agentsApi';
 import {
   changedFields,
@@ -142,7 +142,7 @@ function afterConflict(ctx: SaveContext, current: Agent): void {
 
 function afterFailure(ctx: SaveContext, error: unknown): void {
   patchEntry(ctx.set, ctx.id, { saving: false, notice: 'failed' });
-  if (error instanceof ApiError && error.code === 'unauthorized') ctx.input.onUnauthorized();
+  if (isUnauthorized(error)) ctx.input.onUnauthorized();
 }
 
 function afterSaved(ctx: SaveContext, saved: Agent): void {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { OwnComputer } from '@magnet/api-contract';
 import { SettingsModal } from '../account/SettingsModal';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { ComputerApi } from '../computerApi';
 
 const MS_PER_SECOND = 1000;
@@ -83,7 +83,7 @@ function useFocusStatusWhenGone(present: boolean) {
 
 /** Message for a failed delete; signs out on a 401. A 409 also asks for a fresh status. */
 function reportFailure(error: unknown, o: OwnDeleteOptions, say: (text: string) => void): void {
-  if (error instanceof ApiError && error.code === 'unauthorized') o.onUnauthorized();
+  if (isUnauthorized(error)) o.onUnauthorized();
   else say(ownDeleteFailureText(error, o.handle));
   if (error instanceof ApiError && error.status === HTTP_CONFLICT) o.refresh();
 }

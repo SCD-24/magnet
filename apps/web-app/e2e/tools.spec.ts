@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { collectPageErrors, signIn } from './support/a11y';
+import { MENU_TRIGGER } from './support/visual';
 
-const MENU_TRIGGER = 'Account menu for e2e-user';
 const TOOL = 'Files';
 const SWITCH_NAME = `Include in new agents: ${TOOL}`;
 

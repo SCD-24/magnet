@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import { ProposalCard, type Decision } from './ProposalCard';
 import type { ProposalItem, ReviewApi } from './reviewApi';
 import { REVIEW_CHANGED_EVENT } from './useReviewCount';
@@ -42,7 +42,7 @@ function useProposals(api: ReviewApi, onUnauthorized: () => void) {
       (proposals) => live && setLoaded({ phase: 'ready', proposals: newestFirst(proposals) }),
       (error: unknown) => {
         if (!live) return;
-        if (error instanceof ApiError && error.code === 'unauthorized') expired.current();
+        if (isUnauthorized(error)) expired.current();
         setLoaded({ phase: 'error' });
       },
     );

@@ -1,7 +1,7 @@
 import type { SkillVersion, SkillVersionOrigin } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../agentsPage/ConfirmDialog';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { SkillHistoryApi } from './skillsApi';
 
 /** Shown when the versions cannot be loaded. */
@@ -44,7 +44,7 @@ function fetchVersions(props: SkillHistoryProps, into: Loaded): void {
       setPhase('ready');
     },
     (error: unknown) => {
-      if (error instanceof ApiError && error.code === 'unauthorized') props.onUnauthorized();
+      if (isUnauthorized(error)) props.onUnauthorized();
       else if (live.current) setPhase('error');
     },
   );

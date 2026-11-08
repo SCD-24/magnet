@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, type Api, type AttachmentRef } from '../api';
+import { isUnauthorized, type Api, type AttachmentRef } from '../api';
 import type { HistoryStatus } from './useChat';
 
 /** Where the lookup of the agent's latest 1:1 thread stands. */
@@ -24,7 +24,7 @@ function lookupLatest(a: LookupArgs, isActive: () => boolean): Promise<Lookup | 
     .listAgentThreads(a.agentId, { limit: 1 })
     .then((list): Lookup | null => ({ status: 'ready', threadId: list.threads[0]?.thread_id }))
     .catch((error: unknown): Lookup | null => {
-      if (!(error instanceof ApiError && error.code === 'unauthorized')) return { status: 'error' };
+      if (!isUnauthorized(error)) return { status: 'error' };
       if (isActive()) a.onUnauthorized();
       return null;
     });

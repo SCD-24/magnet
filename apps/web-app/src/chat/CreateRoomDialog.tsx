@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { Room } from '@magnet/api-contract';
-import { ApiError, describeApiError, type Agent, type Api } from '../api';
+import { describeApiError, isUnauthorized, type Agent, type Api } from '../api';
 import { SettingsModal } from '../account/SettingsModal';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
@@ -51,7 +51,7 @@ function useSubmit(props: CreateRoomDialogProps, fields: Fields) {
       .createRoom(lead ? { ...input, lead_agent_id: lead } : input)
       .then(onCreated, (e: unknown) => {
         setSubmitting(false);
-        if (e instanceof ApiError && e.code === 'unauthorized') onUnauthorized();
+        if (isUnauthorized(e)) onUnauthorized();
         else setError(describeApiError(e));
       });
   };

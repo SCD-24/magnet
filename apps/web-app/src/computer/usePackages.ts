@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AnswerPackageOffer, ComputerPackages } from '@magnet/api-contract';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { ComputerApi } from '../computerApi';
 
 /** How often the packages are read again while a reinstall is running. */
@@ -44,10 +44,6 @@ function isStale(error: unknown): boolean {
   return (
     error instanceof ApiError && (error.status === HTTP_NOT_FOUND || error.status === HTTP_CONFLICT)
   );
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 type Latest = { current: PackagesOptions };

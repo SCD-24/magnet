@@ -1,9 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { expectNoSeriousViolations } from './support/a11y';
+import { MOCK_URL } from './support/visual';
 import { openSettings } from './support/webSearch';
 
-const MOCK_URL = mockUrl();
 const THEME_KEY = 'magnet.theme';
 const APPEARANCE = '#appearance-theme';
 

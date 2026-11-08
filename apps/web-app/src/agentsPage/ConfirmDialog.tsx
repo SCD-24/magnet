@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 
 const CANCEL_ID = 'confirm-dialog-cancel';
 
@@ -33,7 +33,7 @@ function useConfirm(props: ConfirmDialogProps) {
     props.confirm().then(props.onDone, (e: unknown) => {
       sending.current = false;
       setBusy(false);
-      if (e instanceof ApiError && e.code === 'unauthorized') props.onUnauthorized();
+      if (isUnauthorized(e)) props.onUnauthorized();
       else setError(props.failedText);
     });
   };

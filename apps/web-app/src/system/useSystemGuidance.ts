@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { GuidanceItem, SystemApi } from './systemApi';
 
 /** Shown when the sections cannot be loaded. */
@@ -15,10 +15,6 @@ export interface GuidanceState {
   save: (key: string, text: string) => Promise<void>;
   /** Resets a section to its default; rejects when the reset fails. */
   reset: (key: string) => Promise<void>;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** Runs `run`, reporting an expired session before rethrowing any failure. */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { ComputerViewState } from '@magnet/api-contract';
 import type { ComputerApi } from '../computerApi';
 
@@ -73,7 +73,7 @@ function attempt(
       return isolated ? RESTARTED_SIZE_TEXT : RESTARTED_TEXT;
     })
     .catch((error: unknown) => {
-      if (error instanceof ApiError && error.code === 'unauthorized') options.onUnauthorized?.();
+      if (isUnauthorized(error)) options.onUnauthorized?.();
       return messageFor(error);
     });
 }

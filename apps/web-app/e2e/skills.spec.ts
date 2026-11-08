@@ -1,11 +1,9 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { AGENT_A_ID } from './mock/ids';
-import { mockUrl } from './mock/http';
 import { ACCESS_TOKEN } from './mock/oidc';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
+import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
-const MENU_TRIGGER = 'Account menu for e2e-user';
 const INTRO =
   'Instructions your agents can load when a task needs them. A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
 const RESET_TEXT =

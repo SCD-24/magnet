@@ -1,10 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { signIn } from './support/a11y';
+import { AGENT_HANDLE } from './support/visual';
 
 // Touch long-press (the fourth way to open the menu) is covered by Jest only: it needs
 // PointerEvent pointerType 'touch' and fake timers, which Playwright's desktop project lacks.
 
-/** Handle of the fixture agent served by the mock API (set-model.200.json). */
-const AGENT_HANDLE = 'triage-bot';
 const ROW_NAME = `@${AGENT_HANDLE}`;
 const PANEL_NAME = `${ROW_NAME} details`;
 const OPEN_DETAILS = 'Open details';
@@ -24,13 +24,6 @@ function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
-}
-
-/** Signs in through the stubbed OIDC provider and waits for the chat header. */
-async function signIn(page: Page): Promise<void> {
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.locator('.chat-header-name')).toBeVisible();
 }
 
 /** The agent's row in the 'Agents' nav. */

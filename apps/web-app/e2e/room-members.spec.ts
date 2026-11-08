@@ -1,8 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { MOCK_URL } from './support/visual';
 import { expectNoSeriousViolations, signInWithStream, type PushEvent } from './support/a11y';
 
-const MOCK_URL = mockUrl();
 const LAUNCH_ID = 'e2e-room-launch';
 const SECOND_AGENT_ID = 'agent-2';
 const NARROW = { width: 390, height: 844 };

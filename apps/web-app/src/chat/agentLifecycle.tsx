@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ProfileConflictError } from '../agentsApi';
-import { ApiError, type Agent, type Api } from '../api';
+import { ApiError, isUnauthorized, type Agent, type Api } from '../api';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { DEFAULT_AGENT_REASON } from './defaultAgentReason';
 import { formatHandle } from './handle';
@@ -63,10 +63,6 @@ function failureText(err: unknown): string {
   if (err instanceof ApiError && err.reason === 'default_agent') return DEFAULT_AGENT_REASON;
   if (err instanceof ApiError && err.reason === 'agent_archived') return DEFAULT_ARCHIVED_TEXT;
   return FAILED_TEXT;
-}
-
-function isUnauthorized(err: unknown): boolean {
-  return err instanceof ApiError && err.code === 'unauthorized';
 }
 
 type Call = (agentId: string, version: number) => Promise<Agent>;

@@ -1,10 +1,8 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { signIn } from './support/a11y';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
-/** Handle of the fixture agent served by the mock API (set-model.200.json). */
-const AGENT_HANDLE = 'triage-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
-const MOCK_URL = mockUrl();
 const PINNED_VERSION = 4;
 const OPENAI_LABEL = 'GPT-4o';
 const ANTHROPIC_LABEL = 'Claude Sonnet 4';
@@ -27,13 +25,6 @@ function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
-}
-
-/** Signs in through the stubbed OIDC provider and waits for the chat header. */
-async function signIn(page: Page): Promise<void> {
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.locator('.chat-header-model')).toBeVisible();
 }
 
 /** Opens the agent panel from the header model badge; returns the Model select. */
@@ -92,7 +83,7 @@ async function pickAndSave(page: Page, select: Locator, label: string): Promise<
 function successTests(): void {
   test('opens from the header badge showing the pinned model', async ({ page }) => {
     const errors = collectPageErrors(page);
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     await expect(page.getByRole('heading', { name: `Model for @${AGENT_HANDLE}` })).toBeVisible();
     await expect(select).toHaveValue(OPENAI_LABEL);
@@ -102,7 +93,7 @@ function successTests(): void {
 
   test('saves a picked model and updates both badges', async ({ page }) => {
     const errors = collectPageErrors(page);
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     const put = page.waitForRequest((req) => req.method() === 'PUT' && /\/model$/.test(req.url()));
     await pickAndSave(page, select, SONNET_LABEL);
@@ -118,7 +109,7 @@ function successTests(): void {
 function unpinTest(): void {
   test('unpins back to the default model', async ({ page }) => {
     const errors = collectPageErrors(page);
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     const put = page.waitForRequest((req) => req.method() === 'PUT' && /\/model$/.test(req.url()));
     await pickAndSave(page, select, UNPINNED_LABEL);
@@ -139,7 +130,7 @@ function emptyUnpinnedTest(): void {
   test('offers only the platform default for an unpinned agent', async ({ page, request }) => {
     const errors = collectPageErrors(page);
     await seed(request, { models: 'empty', pinned: false });
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     await select.click();
     const options = modelRegion(page).getByRole('option');
@@ -158,7 +149,7 @@ function emptyPinnedTest(): void {
   test('flags a pinned model missing from the empty list', async ({ page, request }) => {
     const errors = collectPageErrors(page);
     await seed(request, { models: 'empty' });
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     await expect(select).toHaveValue(UNAVAILABLE_LABEL);
     await select.click();
@@ -173,7 +164,7 @@ function failureTests(): void {
   test('applies the winning agent after a 409', async ({ page, request }) => {
     const errors = collectPageErrors(page);
     await setOutcome(request, 'conflict');
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     await pickAndSave(page, select, UNPINNED_LABEL);
     await expect(page.getByText(/changed elsewhere/)).toBeVisible();
@@ -189,7 +180,7 @@ function largeSearchTest(): void {
   test('searches, picks by keyboard and saves', async ({ page, request }) => {
     const errors = collectPageErrors(page);
     await seed(request, { models: 'large' });
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     await select.fill('llama');
     await expect(page.getByRole('group', { name: 'openrouter' })).toBeVisible();
@@ -215,7 +206,7 @@ function largeUnavailableTest(): void {
     request,
   }) => {
     await seed(request, { models: 'large' });
-    await signIn(page);
+    await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     await select.fill('llama');
     await select.press('Enter');

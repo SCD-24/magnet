@@ -1,6 +1,6 @@
 import { AGENT_DELEGATES_MAX_TARGETS, type AgentDelegatesResponse } from '@magnet/api-contract';
 import { useState } from 'react';
-import { ApiError, type Agent, type Api } from '../api';
+import { isUnauthorized, type Agent, type Api } from '../api';
 import { formatHandle } from '../chat/handle';
 import { ProfileConflictError } from '../agentsApi';
 import { useLoad } from './useLoad';
@@ -123,7 +123,7 @@ interface Editor extends SaveState {
 }
 
 function failedState(error: unknown, onUnauthorized: () => void): SaveState {
-  if (error instanceof ApiError && error.code === 'unauthorized') onUnauthorized();
+  if (isUnauthorized(error)) onUnauthorized();
   const conflict = error instanceof ProfileConflictError;
   return { saving: false, error: conflict ? CONFLICT : SAVE_FAILED, conflict, status: '' };
 }

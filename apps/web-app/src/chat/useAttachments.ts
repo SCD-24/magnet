@@ -6,7 +6,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { SharedFile } from '@magnet/api-contract';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import { useDropZone, type DropZone } from '../files/useDropZone';
 import type { AttachmentRef } from '../messageInput';
 import type { SharedFilesApi } from '../sharedFilesApi';
@@ -141,7 +141,7 @@ function finished(ctx: Ctx, job: Job, row: SharedFile): void {
 
 function failed(ctx: Ctx, job: Job, error: unknown): void {
   if (ctx.live.removed.has(job.id)) return;
-  if (error instanceof ApiError && error.code === 'unauthorized') ctx.onUnauthorized();
+  if (isUnauthorized(error)) ctx.onUnauthorized();
   forget(ctx, job.id);
   const text = `${job.file.name}: ${uploadFailureText(error)}`;
   ctx.setNotices((notices) => [...notices, text]);

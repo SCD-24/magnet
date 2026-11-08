@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { AGENT_HANDLE } from './support/visual';
 
-/** Handle of the fixture agent served by the mock API (set-model.200.json). */
-const AGENT_HANDLE = 'triage-bot';
 const SIGN_IN_PROMPT = 'Sign in to talk to your agents';
 
 /** Records uncaught page errors so the test can assert there were none. */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { ToolItem, ToolsApi } from './toolsApi';
 
 /** Shown when the tools cannot be loaded. */
@@ -15,10 +15,6 @@ export interface ToolsState {
   setIncluded: (id: string, next: boolean) => Promise<void>;
   /** Drops the user's choice for a tool; rejects when the reset fails. */
   reset: (id: string) => Promise<void>;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** Runs `run`, reporting an expired session before rethrowing any failure. */

@@ -1,13 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
-
-const MOCK_URL = mockUrl();
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const TAP_TARGET = 44;
 const SECOND_ROW = '@second-bot';
 const SECOND_HANDLE = 'second-bot';
-const FIRST_HANDLE = 'triage-bot';
 const HIDE = 'Hide from sidebar';
 const ARCHIVE = 'Archive agent';
 const DELETE = 'Delete permanently…';
@@ -121,14 +118,14 @@ test('hide, archive, delete, then the same name can be created again', async ({
 test.describe('name already taken', () => {
   test('your own active agent offers Open it', async ({ page }) => {
     await signIn(page);
-    await typeInNewAgent(page, FIRST_HANDLE);
+    await typeInNewAgent(page, AGENT_HANDLE);
     await expect(modal(page).getByRole('alert').first()).toContainText(
       'already one of your agents',
     );
     await expect(modal(page).getByRole('button', { name: 'Create' })).toBeDisabled();
     await modal(page).getByRole('button', { name: 'Open it' }).click();
     await expect(modal(page)).toHaveCount(0);
-    await expect(page.locator('.chat-header-name')).toContainText(FIRST_HANDLE);
+    await expect(page.locator('.chat-header-name')).toContainText(AGENT_HANDLE);
   });
 
   test('your own hidden agent offers Show it', async ({ page }) => {

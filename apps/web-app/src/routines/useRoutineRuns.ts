@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { RoutineRunJson, RoutinesApi } from '../routinesApi';
 
 /** Runs fetched per page. */
@@ -44,7 +44,7 @@ function loadPage(
         nextAfter: page.nextAfter,
       })),
     (error: unknown) => {
-      if (error instanceof ApiError && error.code === 'unauthorized') onUnauthorized();
+      if (isUnauthorized(error)) onUnauthorized();
       else setState((s) => ({ ...s, phase: 'error', loadingMore: false }));
     },
   );

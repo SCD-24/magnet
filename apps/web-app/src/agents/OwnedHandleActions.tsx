@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, type Agent, type Api } from '../api';
+import { isUnauthorized, type Agent, type Api } from '../api';
 import type { OwnAgent } from './ownAgents';
 
 const RESTORE_FAILED = 'Could not restore the agent. Try again.';
@@ -35,7 +35,7 @@ function useRestore(props: OwnedHandleActionsProps) {
         },
         (e: unknown) => {
           setBusy(false);
-          if (e instanceof ApiError && e.code === 'unauthorized') onUnauthorized();
+          if (isUnauthorized(e)) onUnauthorized();
           else setError(RESTORE_FAILED);
         },
       );

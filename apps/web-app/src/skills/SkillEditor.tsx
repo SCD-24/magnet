@@ -7,7 +7,7 @@ import {
 } from '@magnet/api-contract/skills';
 import { useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { SkillItem, SkillTexts } from './skillsApi';
 
 const NAME_ID = 'skill-name';
@@ -51,7 +51,7 @@ function useSave(props: SkillEditorProps, texts: SkillTexts, valid: boolean) {
       (e: unknown) => {
         sending.current = false;
         setBusy(false);
-        if (e instanceof ApiError && e.code === 'unauthorized') props.onUnauthorized();
+        if (isUnauthorized(e)) props.onUnauthorized();
         else setError(failureText(e, texts.name));
       },
     );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, type Agent, type Api } from '../api';
+import { isUnauthorized, type Agent, type Api } from '../api';
 import type { SkillItem, SkillsApi, SkillTexts } from './skillsApi';
 
 /** Shown when the skills cannot be loaded. */
@@ -19,10 +19,6 @@ export interface SkillsState {
   remove: (key: string) => Promise<void>;
   /** Resets every built-in skill; the user's own stay. */
   resetDefaults: () => Promise<void>;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** Runs `run`, reporting an expired session before rethrowing any failure. */

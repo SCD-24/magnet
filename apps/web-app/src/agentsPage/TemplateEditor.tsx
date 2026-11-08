@@ -6,7 +6,7 @@ import {
 } from '@magnet/api-contract/agent-templates';
 import { useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { AgentTemplateItem, AgentTemplateTexts } from './agentTemplatesApi';
 
 const TITLE_ID = 'template-title';
@@ -46,7 +46,7 @@ function useSave(props: TemplateEditorProps, texts: AgentTemplateTexts, valid: b
       (e: unknown) => {
         sending.current = false;
         setBusy(false);
-        if (e instanceof ApiError && e.code === 'unauthorized') props.onUnauthorized();
+        if (isUnauthorized(e)) props.onUnauthorized();
         else setError(failureText(e));
       },
     );

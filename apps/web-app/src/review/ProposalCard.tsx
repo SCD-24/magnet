@@ -1,6 +1,6 @@
 import { useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { SKILL_INSTRUCTIONS_MAX, SKILL_INSTRUCTIONS_MIN } from '@magnet/api-contract/skills';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import { findHighlights, type HighlightKind, type HighlightSpan } from './highlight';
 import { lineDiff, type DiffLine } from './lineDiff';
 import type { ProposalEdits, ProposalItem, ReviewApi } from './reviewApi';
@@ -58,7 +58,7 @@ interface DecideContext {
 
 /** Shows why a decision failed; after `base_changed` the card reloads with the new diff. */
 async function showFailure(error: unknown, ctx: DecideContext): Promise<void> {
-  if (error instanceof ApiError && error.code === 'unauthorized') {
+  if (isUnauthorized(error)) {
     return ctx.latest.current.onUnauthorized();
   }
   ctx.setMessage(errorText(error));

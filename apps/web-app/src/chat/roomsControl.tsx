@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Room } from '@magnet/api-contract';
 import type { Agent, Api } from '../api';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import { conflictRoom } from '../roomsApi';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 import { CreateRoomDialog } from './CreateRoomDialog';
@@ -40,7 +40,7 @@ interface ArchiveHooks {
 function archiveFailed(hooks: ArchiveHooks, archived: boolean, error: unknown): void {
   const fresh = conflictRoom(error);
   if (fresh) hooks.replace(fresh);
-  if (error instanceof ApiError && error.code === 'unauthorized') hooks.onUnauthorized();
+  if (isUnauthorized(error)) hooks.onUnauthorized();
   hooks.setNotice(fresh ? ARCHIVE_CONFLICT_TEXT : archiveFailureText(archived));
 }
 

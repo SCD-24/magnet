@@ -2,6 +2,7 @@ import type { WebSearchErrorCode } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef } from 'react';
 import {
   ApiError,
+  isUnauthorized,
   type Api,
   type ModelProvider,
   type ModelProviderStatus,
@@ -106,10 +107,6 @@ export function providerErrorText(error: unknown): string {
   return REASON_TEXT[reason] ?? FALLBACK;
 }
 
-function isExpired(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
-}
-
 function useRunner(state: State, patch: Patch, onUnauthorized: () => void) {
   return async (
     provider: ConnectionName,
@@ -123,7 +120,7 @@ function useRunner(state: State, patch: Patch, onUnauthorized: () => void) {
       patch(provider === WEB_SEARCH ? { webStatus: done } : { status: done });
       return true;
     } catch (error) {
-      if (isExpired(error)) onUnauthorized();
+      if (isUnauthorized(error)) onUnauthorized();
       else patch(withError(state, field, provider, providerErrorText(error)));
       return false;
     } finally {
@@ -193,7 +190,7 @@ function useReload(
       return list.providers;
     } catch (error) {
       if (id !== latest.current) return undefined;
-      if (isExpired(error)) onUnauthorized();
+      if (isUnauthorized(error)) onUnauthorized();
       else patch({ loadFailed: true });
       return null;
     }

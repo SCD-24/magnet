@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Room } from '@magnet/api-contract';
-import { ApiError, type Api } from '../api';
+import { isUnauthorized, type Api } from '../api';
 import type { RoomDetail } from '../roomsApi';
 
 /** The signed-in user's rooms, archived ones included, and the ways to change the list. */
@@ -12,10 +12,6 @@ export interface RoomList {
   replace: (room: Room) => void;
   /** Drops a room that was deleted. */
   remove: (roomId: string) => void;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 async function loadAll(api: Api): Promise<Room[]> {

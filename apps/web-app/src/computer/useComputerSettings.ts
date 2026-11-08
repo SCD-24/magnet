@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { COMPUTER_SIZE_REFUSALS, ComputerSettings } from '@magnet/api-contract';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { ComputerApi } from '../computerApi';
 import { sizeChanged, sizeInvalid, storedSize, type SizeDraft } from './sizeRange';
 
@@ -210,10 +210,6 @@ export interface ComputerSettingsControl {
   retry: () => void;
   /** Reads the settings again in place, keeping the form on screen. */
   refresh: () => void;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 function isNotFound(error: unknown): boolean {

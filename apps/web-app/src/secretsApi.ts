@@ -4,7 +4,7 @@ import type {
   SecretStatus,
   SecretSummary,
 } from '@magnet/api-contract/secrets';
-import { ApiError, send, withQuery, type ApiConfig } from './api';
+import { ApiError, isUnauthorized, send, withQuery, type ApiConfig } from './api';
 
 const REASON_CONFLICT = 'secret_conflict';
 const REASON_REVOKED = 'secret_revoked';
@@ -87,7 +87,7 @@ export function secretErrorText(error: unknown): string {
  * @returns true for an unauthorized ApiError.
  */
 export function isSecretAuthError(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
+  return isUnauthorized(error);
 }
 
 /** The Add form's fields other than the value. */

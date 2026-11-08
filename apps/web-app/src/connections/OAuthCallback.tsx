@@ -1,6 +1,6 @@
 import { CompleteListedRequest } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import { listedErrorText, type ConnectionsApi } from './connectionsApi';
 import { CONNECTIONS_PATH } from './useConnectionsRoute';
 
@@ -37,7 +37,7 @@ async function completeFromAddress(api: Pick<ConnectionsApi, 'completeListed'>):
     await api.completeListed(body);
     return { kind: 'done' };
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'unauthorized') return { kind: 'unauthorized' };
+    if (isUnauthorized(error)) return { kind: 'unauthorized' };
     return { kind: 'failed', text: listedErrorText(error, COMPLETE_FAILED) };
   }
 }

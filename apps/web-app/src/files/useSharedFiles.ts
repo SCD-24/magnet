@@ -1,6 +1,6 @@
 import type { SharedFile } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import type { StreamFactory } from '../stream';
 
@@ -32,7 +32,7 @@ export interface SharedFilesDeps {
 type SetState = (update: (current: Loaded) => Loaded) => void;
 
 function onFailure(error: unknown, onUnauthorized: () => void, setState: SetState): void {
-  if (error instanceof ApiError && error.code === 'unauthorized') onUnauthorized();
+  if (isUnauthorized(error)) onUnauthorized();
   else setState((current) => ({ ...current, phase: 'error', error: LOAD_FAILED }));
 }
 

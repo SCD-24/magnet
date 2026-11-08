@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { AgentTemplateItem, AgentTemplatesApi, AgentTemplateTexts } from './agentTemplatesApi';
 
 /** Shown when the agent definitions cannot be loaded. */
@@ -17,10 +17,6 @@ export interface AgentTemplatesState {
   remove: (key: string) => Promise<void>;
   /** Resets every built-in definition; the user's own stay. */
   resetDefaults: () => Promise<void>;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** Runs `run`, reporting an expired session before rethrowing any failure. */

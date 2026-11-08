@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, type Agent, type Api, type CreateAgentInput } from '../api';
+import { ApiError, isUnauthorized, type Agent, type Api, type CreateAgentInput } from '../api';
 import { pinValue, useModels, type ModelCatalog } from '../settings/useModelPicker';
 import { usePatchState } from '../settings/usePatchState';
 import { validateHandle } from './agentHandle';
@@ -150,7 +150,7 @@ function handleStatus(state: FormState, own: readonly OwnAgent[]) {
 
 function onCreateFailed(handle: string, patch: Patch, onUnauthorized: () => void) {
   return (error: unknown): void => {
-    if (error instanceof ApiError && error.code === 'unauthorized') return onUnauthorized();
+    if (isUnauthorized(error)) return onUnauthorized();
     if (error instanceof ApiError && error.reason === 'handle_taken') {
       return patch({ submitting: false, serverTaken: handle });
     }
@@ -166,7 +166,7 @@ function afterCreate(state: FormState, deps: NewAgentFormDeps, patch: Patch) {
       const version = agent.version ?? FIRST_VERSION;
       await deps.api.putAgentDelegates(agent.id, state.delegates, version);
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'unauthorized') return deps.onUnauthorized();
+      if (isUnauthorized(error)) return deps.onUnauthorized();
       return patch({ submitting: false, createdAgent: agent, error: DELEGATES_FAILED });
     }
     deps.onCreated(agent);

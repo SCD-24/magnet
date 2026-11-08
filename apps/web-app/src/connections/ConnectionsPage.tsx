@@ -6,7 +6,7 @@ import type {
 } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../agentsPage/ConfirmDialog';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import { disconnectFailureOf, type ConnectionsApi } from './connectionsApi';
 import { ChangesNotice, ResolvedReviewSlot as ReviewSlot } from './ConnectionChanges';
 import { CustomConnectorDialog } from './CustomConnectorDialog';
@@ -54,10 +54,6 @@ type ListState =
 interface RemoveFailure {
   name: string;
   failure: DisconnectFailureBody;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** The caller's connections and connectors, with reload (keeps the list) and retry (from scratch). */

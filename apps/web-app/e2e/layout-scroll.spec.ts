@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openLongThread, pushReply, threadRegion } from './support/long-thread';
+import { AGENT_HANDLE } from './support/visual';
 
-const AGENT_HANDLE = 'triage-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
 const MOBILE_VIEWPORT = { width: 390, height: 844 };

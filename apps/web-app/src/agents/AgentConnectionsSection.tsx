@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { ApiError, type Agent } from '../api';
+import { isUnauthorized, type Agent } from '../api';
 import { formatHandle } from '../chat/handle';
 import type { ConnectionsApi } from '../connections/connectionsApi';
 import { Switch } from '../routines/Switch';
@@ -40,7 +40,7 @@ async function grant(props: AgentConnectionsSectionProps, row: ConnectionRow, wr
   try {
     return await props.api.grantAgentConnection(props.agent.id, row.connection.id, { write });
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'unauthorized') props.onUnauthorized();
+    if (isUnauthorized(error)) props.onUnauthorized();
     return null;
   }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   ApiError,
+  isUnauthorized,
   HTTP_FORBIDDEN,
   type Api,
   type Approval,
@@ -229,7 +230,7 @@ function useApprovalLoader(
         if (ticket === latest.current) dispatch({ type: 'loaded', approvals });
       })
       .catch((error: unknown) => {
-        if (error instanceof ApiError && error.code === 'unauthorized') onUnauthorized();
+        if (isUnauthorized(error)) onUnauthorized();
       });
   }, [api, threadId, onUnauthorized, dispatch]);
   useEffect(() => {

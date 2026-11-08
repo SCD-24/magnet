@@ -1,9 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
+import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
-const MENU_TRIGGER = 'Account menu for e2e-user';
 const INTRO =
   'Starting points for new agents. Editing one does not change agents you already have.';
 const RESET_TEXT =

@@ -8,7 +8,7 @@ import type {
   BrainThresholdChange,
 } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ApiError, type Agent } from '../api';
+import { isUnauthorized, type Agent } from '../api';
 import type { BrainClient } from './brainApi';
 
 /** Brain mode used when none is stored. */
@@ -38,13 +38,8 @@ export const THRESHOLD_CHANGE_LIMIT = 20;
 type Phase = 'loading' | 'ready' | 'error';
 type Expired = MutableRefObject<() => void>;
 
-/**
- * Whether an error is the expired-session failure.
- * @param error - a rejection.
- * @returns true for a 401 from the API.
- */
-export const isUnauthorized = (error: unknown): boolean =>
-  error instanceof ApiError && error.code === 'unauthorized';
+/** Whether an error is the expired-session failure; re-exported from the api module. */
+export { isUnauthorized };
 
 /** Reads each agent's mode; an agent whose read fails is left out and follows the default. */
 async function fetchModes(api: BrainClient, ids: string[]): Promise<Record<string, BrainMode>> {

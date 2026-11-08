@@ -1,9 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
-/** Handle of the fixture agent served by the mock API (set-model.200.json). */
-const AGENT_HANDLE = 'triage-bot';
-const MOCK_URL = mockUrl();
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const LAYOUT_TOLERANCE_PX = 1;
 const LOAD_ERROR = 'Could not load your agents.';

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import { joinPath } from './folders';
 
@@ -65,7 +65,7 @@ function useRunner(
           onChanged();
         },
         (error: unknown) => {
-          if (error instanceof ApiError && error.code === 'unauthorized') onUnauthorized();
+          if (isUnauthorized(error)) onUnauthorized();
           patch(id, failure(error));
         },
       );

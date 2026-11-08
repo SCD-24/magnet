@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, signIn } from './support/a11y';
-
-const MENU_TRIGGER = 'Account menu for e2e-user';
+import { MENU_TRIGGER } from './support/visual';
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 /** Extra Tab presses beyond the focusable count, proving the trap wraps. */

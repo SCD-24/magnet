@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, signInWithStream, type PushEvent } from './support/a11y';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
 const AGENT_ID = '01J0000000000000000000AGNT';
-const AGENT_HANDLE = 'triage-bot';
 const USER_TURN = '.turn-user .turn-bubble';
 const AGENT_TURN = '.turn-agent:not(.turn-streaming) .turn-bubble';
 

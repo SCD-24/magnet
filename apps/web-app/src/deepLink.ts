@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError, type Api } from './api';
+import { isUnauthorized, type Api } from './api';
 import type { StepUpState } from './auth';
 
 const PARAM = 'approval';
@@ -70,7 +70,7 @@ export function useDeepLink(api: Api, ready: boolean, onUnauthorized: () => void
       setLink(next);
     };
     const failed = (error: unknown): void => {
-      if (live && error instanceof ApiError && error.code === 'unauthorized') onUnauthorized();
+      if (live && isUnauthorized(error)) onUnauthorized();
       else show({ phase: 'notice', notice: LOOKUP_FAILED });
     };
     const id = raw.toUpperCase();

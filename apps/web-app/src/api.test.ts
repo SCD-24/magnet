@@ -1,4 +1,4 @@
-import { ApiError, createApi, describeApiError } from './api';
+import { ApiError, createApi, describeApiError, isUnauthorized } from './api';
 
 const fetchMock = jest.fn();
 
@@ -165,5 +165,13 @@ describe('api', () => {
     const anon = createApi({ apiUrl: 'a', ingestionUrl: 'b', getToken: () => null });
     await expect(anon.getMe()).rejects.toMatchObject({ code: 'unauthorized' });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('isUnauthorized is true only for an ApiError with code unauthorized', () => {
+    expect(isUnauthorized(new ApiError(401, 'unauthorized'))).toBe(true);
+    expect(isUnauthorized(new ApiError(409, 'conflict', 'already_decided'))).toBe(false);
+    expect(isUnauthorized(new Error('unauthorized'))).toBe(false);
+    expect(isUnauthorized({ code: 'unauthorized' })).toBe(false);
+    expect(isUnauthorized(undefined)).toBe(false);
   });
 });

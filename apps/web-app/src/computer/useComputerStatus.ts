@@ -7,7 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { ComputerStatus, ComputerViewState } from '@magnet/api-contract';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { ComputerApi } from '../computerApi';
 import { IDLE_POLLER, pollDelay, startStatusPoller, type StatusPoller } from './statusPoller';
 
@@ -40,10 +40,6 @@ interface Options {
   /** Poll only while true: the Computer tab is open. */
   enabled: boolean;
   onUnauthorized?: () => void;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 function assumed(prev: ComputerStatus | null, state: ComputerViewState): ComputerStatus {

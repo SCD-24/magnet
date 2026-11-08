@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { ApiError, type Agent, type Api } from '../api';
+import { isUnauthorized, type Agent, type Api } from '../api';
 import { formatHandle } from '../chat/handle';
 import { Switch } from '../routines/Switch';
 import type { AgentSkillItem, AgentSkillsApi } from '../skills/skillsApi';
@@ -58,7 +58,7 @@ async function saveSwitch(props: AgentSkillsSectionProps, key: string, on: boole
     await props.api.setAgentSkill(props.agent.id, key, on);
     return true;
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'unauthorized') props.onUnauthorized();
+    if (isUnauthorized(error)) props.onUnauthorized();
     return false;
   }
 }

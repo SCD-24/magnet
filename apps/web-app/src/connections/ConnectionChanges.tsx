@@ -6,7 +6,7 @@ import type {
 import type { ToolRisk } from '@magnet/api-contract/tool-catalog';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
-import { ApiError } from '../api';
+import { ApiError, isUnauthorized } from '../api';
 import type { ConnectionsApi } from './connectionsApi';
 import { Description, RiskPicker, STRICTEST_RISK } from './ToolReviewList';
 
@@ -108,10 +108,6 @@ export interface ConnectionChangesProps {
   onClose: () => void;
   /** Called after the server accepted the approval. */
   onApproved: () => void;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 /** Loads the pending change on mount and holds the chosen classes. */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, type Api, type ChannelIdentity } from '../api';
+import { isUnauthorized, type Api, type ChannelIdentity } from '../api';
 
 const FAILED = 'Could not reach your linked channels. Try again.';
 
@@ -27,7 +27,7 @@ async function fetchAll(api: Api): Promise<ChannelIdentity[]> {
 function useFail(onUnauthorized: () => void, setStatus: (text: string) => void) {
   return useCallback(
     (error: unknown) => {
-      const expired = error instanceof ApiError && error.code === 'unauthorized';
+      const expired = isUnauthorized(error);
       if (expired) onUnauthorized();
       else setStatus(FAILED);
     },

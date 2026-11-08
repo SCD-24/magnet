@@ -1,8 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
+import { MOCK_URL } from './support/visual';
 
-const MOCK_URL = mockUrl();
 const ACCESS_TOKEN = 'e2e-access-token';
 const SECOND_ID = 'agent-2';
 const SECOND_ROW = '@second-bot';

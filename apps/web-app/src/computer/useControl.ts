@@ -4,7 +4,7 @@ import {
   type ComputerControlAction,
   type ComputerStatus,
 } from '@magnet/api-contract';
-import { ApiError } from '../api';
+import { isUnauthorized } from '../api';
 import type { ComputerApi } from '../computerApi';
 import type { StreamFactory } from '../stream';
 import {
@@ -127,7 +127,7 @@ function failControl(
   options: ControlOptions,
   dispatch: Dispatch,
 ): void {
-  if (error instanceof ApiError && error.code === 'unauthorized') options.onUnauthorized?.();
+  if (isUnauthorized(error)) options.onUnauthorized?.();
   const failure = describeFailure(error, action);
   if (failure.current) dispatch(failure.current);
   if (failure.refresh) options.refresh();

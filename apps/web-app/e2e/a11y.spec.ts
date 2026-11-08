@@ -1,11 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
 import { openLongThread, pushReply, scrollTo, threadRegion } from './support/long-thread';
 import { FORMATTED_REPLY, openReplyApp, sendAndReply } from './support/markdown';
+import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
 const PANEL_NAME = '@triage-bot details';
-const MENU_TRIGGER = 'Account menu for e2e-user';
 const ACCOUNT_ROOT = '.account';
 const PANEL_ROOT = 'aside.agent-panel';
 const DIALOG_ROOT = '[role="dialog"]';
@@ -62,9 +61,8 @@ test.describe('axe: Routines section', routinesTests);
 
 test.describe('axe: room members', () => {
   test.beforeEach(async ({ request }) => {
-    const mock = mockUrl();
-    await request.post(`${mock}/__mock/reset`);
-    await request.post(`${mock}/__mock/seed`, { data: { agents: 'three' } });
+    await request.post(`${MOCK_URL}/__mock/reset`);
+    await request.post(`${MOCK_URL}/__mock/seed`, { data: { agents: 'three' } });
   });
 
   test('room members popover and add view', async ({ page }) => {

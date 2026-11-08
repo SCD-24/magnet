@@ -1,5 +1,4 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors } from './support/a11y';
 import {
   CODE_REPLY,
@@ -9,8 +8,7 @@ import {
   sendAndReply,
   type ReplyApp,
 } from './support/markdown';
-
-const MOCK_URL = mockUrl();
+import { MOCK_URL } from './support/visual';
 const AGENT_BUBBLE = '.turn-agent:not(.turn-streaming) .turn-bubble';
 const LIVE_REGION = '.thread [aria-live="polite"]';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };

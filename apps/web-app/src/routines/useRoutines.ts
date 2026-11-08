@@ -8,7 +8,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import { ApiError, type ApiEvent, type ThreadItem } from '../api';
+import { ApiError, isUnauthorized, type ApiEvent, type ThreadItem } from '../api';
 import type { RoutineJson, RoutineRunJson, RoutinesApi } from '../routinesApi';
 import type { StreamFactory } from '../stream';
 import { usePatchState } from '../settings/usePatchState';
@@ -56,10 +56,6 @@ type RunsKeys = Record<string, number>;
 
 function statusOf(error: unknown): number {
   return error instanceof ApiError ? error.status : 0;
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.code === 'unauthorized';
 }
 
 function loadedText(count: number): string {

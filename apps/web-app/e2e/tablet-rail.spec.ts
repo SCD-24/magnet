@@ -1,10 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
 import { collectPageErrors, signIn } from './support/a11y';
+import { AGENT_HANDLE, MENU_TRIGGER, MOCK_URL } from './support/visual';
 
-/** Handle of the fixture agent served by the mock API (set-model.200.json). */
-const AGENT_HANDLE = 'triage-bot';
-const MOCK_URL = mockUrl();
 const TABLET_VIEWPORT = { width: 800, height: 844 };
 const ICON_RAIL_WIDTH = 64;
 const HALF = 2;
@@ -49,6 +46,6 @@ test('shows the handle in a tooltip on hover and keyboard focus', async ({ page 
 test('keeps the row name accessible and the account menu reachable', async ({ page }) => {
   await signIn(page);
   await expect(row(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Account menu for e2e-user' }).click();
+  await page.getByRole('button', { name: MENU_TRIGGER }).click();
   await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
 });

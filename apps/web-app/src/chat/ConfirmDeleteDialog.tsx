@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { ApiError, describeApiError } from '../api';
+import { describeApiError, isUnauthorized } from '../api';
 import { SettingsModal } from '../account/SettingsModal';
 import { COPIED_TEXT, COPY_FAILED_TEXT, selectContents, useCopy } from './useCopy';
 
@@ -43,7 +43,7 @@ function useConfirm(props: ConfirmDeleteDialogProps) {
       .then(onDeleted, (e: unknown) => {
         sending.current = false;
         setBusy(false);
-        if (e instanceof ApiError && e.code === 'unauthorized') onUnauthorized();
+        if (isUnauthorized(e)) onUnauthorized();
         else setError(describeError?.(e) ?? describeApiError(e));
       });
   };

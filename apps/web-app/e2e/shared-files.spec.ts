@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mockUrl } from './mock/http';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 import {
   collectPageErrors,
   expectNoSeriousViolations,
@@ -7,8 +7,6 @@ import {
   type PushEvent,
 } from './support/a11y';
 
-const MOCK_URL = mockUrl();
-const AGENT_HANDLE = 'triage-bot';
 const EMPTY_TEXT = 'Files your agents share show up here';
 const NARROW = { width: 390, height: 844 };
 
