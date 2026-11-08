@@ -1,5 +1,7 @@
 //! Host deny/allow lists and the request-shape rules for VM traffic.
 
+use service_kit::host::normalize_host;
+
 use crate::decision::{
     ReasonCode, DESTINATION_DENIED, DESTINATION_NOT_ALLOWED, METHOD_NOT_ALLOWED, PORT_NOT_ALLOWED,
 };
@@ -23,12 +25,6 @@ enum Entry {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostList {
     entries: Vec<Entry>,
-}
-
-/// Lower-cases `host` and strips one trailing dot.
-#[must_use]
-pub fn normalize_host(host: &str) -> String {
-    service_kit::host::normalize_host(host)
 }
 
 fn valid_name(name: &str) -> bool {
@@ -128,25 +124,5 @@ pub fn check_connect_port(port: u16) -> Result<(), ReasonCode> {
         Ok(())
     } else {
         Err(PORT_NOT_ALLOWED)
-    }
-}
-
-#[cfg(test)]
-mod normalize_tests {
-    use super::normalize_host;
-
-    #[test]
-    fn normalize_host_keeps_its_results() {
-        let cases = [
-            ("Example.COM", "example.com"),
-            ("example.com.", "example.com"),
-            ("EXAMPLE.com.", "example.com"),
-            ("example.com..", "example.com."),
-            ("*.Example.com.", "*.example.com"),
-            ("", ""),
-        ];
-        for (input, want) in cases {
-            assert_eq!(normalize_host(input), want, "{input}");
-        }
     }
 }

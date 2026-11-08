@@ -28,15 +28,12 @@ const DEFAULT_GRPC_PORT: u16 = 4241;
 const CONTROL_SCAN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 /// The only workload that may publish execution-token keys.
 const GUARD_WORKLOAD: &str = "/policy-guard";
-/// Default log level.
-const DEFAULT_LOG_LEVEL: &str = "info";
 /// Host the guests' sync relay dials: this process's own gRPC listener, over loopback.
 const SYNC_RELAY_HOST: &str = "127.0.0.1";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let log_level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| DEFAULT_LOG_LEVEL.to_string());
-    service_kit::init_tracing(SERVICE_NAME, &log_level);
+    service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let cfg = Config::from_env()?;
@@ -104,7 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let health = tokio::spawn(service_kit::serve(
         SocketAddr::from(([0, 0, 0, 0], port)),
         service_kit::health_router(SERVICE_NAME),
-        shutdown(),
+        service_kit::shutdown_signal(),
     ));
     let grpc = tonic::transport::Server::builder()
         .tls_config(tls.server_tls())?
@@ -120,7 +117,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             keys,
             GUARD_WORKLOAD,
         )))
-        .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), shutdown());
+        .serve_with_shutdown(
+            SocketAddr::from(([0, 0, 0, 0], grpc_port)),
+            service_kit::shutdown_signal(),
+        );
     grpc.await?;
     health.await??;
     Ok(())
@@ -193,8 +193,4 @@ async fn start_driver(cfg: &DriverConfig) -> Result<Arc<dyn VmDriver>, DriverErr
         ),
     }
     Ok(driver)
-}
-
-async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
 }

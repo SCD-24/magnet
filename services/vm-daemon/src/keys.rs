@@ -7,7 +7,6 @@
 
 use std::path::Path;
 use std::sync::{Arc, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use exec_token::{
     verify_key_set, KeySet, TokenError, CLOCK_SKEW_SECS, ED25519_PUBLIC_KEY_LEN, KEY_SET_ROOT_KID,
@@ -22,12 +21,7 @@ use tonic::{Request, Response, Status};
 /// configurable by env or `/etc/magnet`, which the VM provisioner writes.
 pub const KEY_SET_ROOT_PATH: &str = "/usr/local/share/magnet/keyset-root.pub";
 
-/// Current unix time in seconds.
-pub(crate) fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
+pub(crate) use service_kit::unix_now;
 
 /// Reads the root public key: 64 hex chars (surrounding whitespace ignored) of a raw 32-byte
 /// Ed25519 public key. The error names the reason, never the file's content.

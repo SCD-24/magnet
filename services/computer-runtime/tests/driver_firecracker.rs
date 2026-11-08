@@ -124,21 +124,15 @@ impl FirecrackerRig {
 /// Writes a throwaway issuer CA and trust bundle (the CA itself) into `dir`; returns the
 /// variables naming them.
 fn issuer(dir: &Path) -> [(&'static str, String); 3] {
-    let mut params = rcgen::CertificateParams::new(vec![]).unwrap();
-    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-    let key = rcgen::KeyPair::generate().unwrap();
-    let cert = params.self_signed(&key).unwrap();
+    let (cert, key) = service_kit::test_certs::self_signed_pems();
     let write = |name: &str, pem: String| {
         std::fs::write(dir.join(name), pem).unwrap();
         path(&dir.join(name))
     };
     [
-        ("VM_ISSUER_CA_CERT", write("issuer-ca.pem", cert.pem())),
-        (
-            "VM_ISSUER_CA_KEY",
-            write("issuer-ca.key", key.serialize_pem()),
-        ),
-        ("COMPUTER_TLS_BUNDLE", write("bundle.pem", cert.pem())),
+        ("VM_ISSUER_CA_CERT", write("issuer-ca.pem", cert.clone())),
+        ("VM_ISSUER_CA_KEY", write("issuer-ca.key", key)),
+        ("COMPUTER_TLS_BUNDLE", write("bundle.pem", cert)),
     ]
 }
 

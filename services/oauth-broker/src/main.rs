@@ -34,20 +34,17 @@ const SERVICE_NAME: &str = "oauth-broker";
 const DEFAULT_PORT: u16 = 4220;
 /// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4221;
-/// Default log level.
-const DEFAULT_LOG_LEVEL: &str = "info";
 /// Prefix of the `<PREFIX>_TLS_CERT` / `_KEY` / `_BUNDLE` variables.
 const TLS_ENV_PREFIX: &str = "OAUTH";
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
-    let log_level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| DEFAULT_LOG_LEVEL.to_string());
-    service_kit::init_tracing(SERVICE_NAME, &log_level);
+    service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let health = tokio::spawn(service_kit::serve(
         SocketAddr::from(([0, 0, 0, 0], port)),
         service_kit::health_router(SERVICE_NAME),
-        shutdown(),
+        service_kit::shutdown_signal(),
     ));
     if let Some(vault) = VaultStore::from_env() {
         serve_grpc(vault).await?;
@@ -127,22 +124,26 @@ async fn serve_grpc(vault: VaultStore) -> Result<(), BoxError> {
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let vault = Arc::new(vault);
     let (flow, refresher) = oauth_flow(&vault, &tls)?.unzip();
-    let refresh = refresher.map(|r| tokio::spawn(registry::run_refresh_loop(r, shutdown())));
+    let refresh = refresher.map(|r| {
+        tokio::spawn(registry::run_refresh_loop(
+            r,
+            service_kit::shutdown_signal(),
+        ))
+    });
     let creds: Arc<dyn CredentialVault> = vault;
     tonic::transport::Server::builder()
         .tls_config(tls.server_tls())?
         .add_service(Broker::new(creds).into_server())
         .add_optional_service(flow)
-        .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), shutdown())
+        .serve_with_shutdown(
+            SocketAddr::from(([0, 0, 0, 0], grpc_port)),
+            service_kit::shutdown_signal(),
+        )
         .await?;
     if let Some(task) = refresh {
         task.await?;
     }
     Ok(())
-}
-
-async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[cfg(test)]

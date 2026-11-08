@@ -15,10 +15,6 @@ use token_verify::input::{
     is_control_free, EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S, SCROLL_AMOUNT_MAX, SCROLL_AMOUNT_MIN,
 };
 
-/// Length of a ULID string.
-const ULID_LEN: usize = 26;
-/// Crockford base32 alphabet used by ULIDs.
-const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// Milliseconds `xdotool type` waits between characters.
 const TYPE_DELAY_MS: &str = "5";
 /// Milliseconds `xdotool click --repeat` waits between wheel notches.
@@ -56,11 +52,7 @@ enum Action {
     StartProgram(StartProgram),
 }
 
-pub(crate) fn is_ulid(s: &str) -> bool {
-    s.len() == ULID_LEN
-        && s.chars().all(|c| ULID_ALPHABET.contains(c))
-        && s.starts_with(|c: char| ('0'..='7').contains(&c))
-}
+pub(crate) use service_kit::mtls::is_ulid;
 
 pub(super) fn validate_agent(agent_id: &str) -> Result<String, DesktopError> {
     if is_ulid(agent_id) {

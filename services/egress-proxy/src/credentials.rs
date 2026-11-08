@@ -7,9 +7,8 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use service_kit::host::normalize_host;
 use tokio::time::Instant;
-
-use crate::vm::policy::normalize_host;
 
 /// Longest accepted `uid` / credential handle.
 pub const MAX_SEGMENT_LEN: usize = 128;

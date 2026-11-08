@@ -7,13 +7,8 @@ use crate::config::{
     AGENT_WORKER_WORKLOAD, ALLOWED_CALLERS, PLATFORM_API_WORKLOAD, VM_WORKLOAD_PREFIX,
 };
 
-/// Length of a ULID string.
-const ULID_LEN: usize = 26;
-
 /// The system user id: server-side context only; it must never come from a request.
 const SYSTEM_USER_ID: &str = "00000000000000000000000000";
-/// Crockford base32 alphabet used by ULIDs.
-const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// Refuses every workload except the Platform API and the Agent Runtime.
 pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
@@ -54,11 +49,7 @@ pub(super) fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
     check_caller(&peer_spiffe_id(request)?)
 }
 
-pub(crate) fn is_ulid(s: &str) -> bool {
-    s.len() == ULID_LEN
-        && s.chars().all(|c| ULID_ALPHABET.contains(c))
-        && s.starts_with(|c: char| ('0'..='7').contains(&c))
-}
+pub(crate) use service_kit::mtls::is_ulid;
 
 /// Validates the `user_id` of a request: a ULID, never the system user.
 pub(super) fn user_id(user_id: &str) -> Result<(), Status> {

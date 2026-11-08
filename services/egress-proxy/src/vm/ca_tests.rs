@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair, SanType};
+use rcgen::{CertificateParams, IsCa, KeyPair, SanType};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
@@ -24,10 +24,7 @@ const MAX_VALIDITY_SECS: i64 = 24 * 3600;
 
 /// A fresh self-signed CA as `(cert PEM, key PEM)`.
 pub(crate) fn test_ca() -> (String, String) {
-    let key = KeyPair::generate().unwrap();
-    let mut params = CertificateParams::new(Vec::new()).unwrap();
-    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    (params.self_signed(&key).unwrap().pem(), key.serialize_pem())
+    service_kit::test_certs::self_signed_pems()
 }
 
 pub(crate) fn test_vm_ca() -> (VmCa, String) {

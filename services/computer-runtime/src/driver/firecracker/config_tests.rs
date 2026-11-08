@@ -349,10 +349,7 @@ fn malformed_relay_targets_are_refused() {
 
 /// A throwaway CA certificate and a private key, both PEM.
 fn ca_and_key() -> (String, String) {
-    let key = rcgen::KeyPair::generate().unwrap();
-    let mut params = rcgen::CertificateParams::new(vec![]).unwrap();
-    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-    (params.self_signed(&key).unwrap().pem(), key.serialize_pem())
+    service_kit::test_certs::self_signed_pems()
 }
 
 #[test]

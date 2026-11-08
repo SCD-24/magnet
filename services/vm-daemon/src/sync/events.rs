@@ -230,6 +230,7 @@ impl Debouncer {
     }
 
     /// Removes and returns, in arrival order, the events whose window closed by `now`.
+    #[cfg(test)]
     pub fn take_due(&mut self, now: Instant) -> Vec<Due> {
         let (due, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
             .into_iter()

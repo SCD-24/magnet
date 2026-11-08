@@ -20,15 +20,12 @@ const SERVICE_NAME: &str = "egress-proxy";
 const DEFAULT_PORT: u16 = 4210;
 /// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4211;
-/// Default log level.
-const DEFAULT_LOG_LEVEL: &str = "info";
 /// Env prefix for `EGRESS_TLS_*` mTLS material.
 const TLS_ENV_PREFIX: &str = "EGRESS";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let log_level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| DEFAULT_LOG_LEVEL.to_string());
-    service_kit::init_tracing(SERVICE_NAME, &log_level);
+    service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
@@ -66,7 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let health = tokio::spawn(service_kit::serve(
         health_addr,
         service_kit::health_router(SERVICE_NAME),
-        shutdown(),
+        service_kit::shutdown_signal(),
     ));
     let grpc = tonic::transport::Server::builder()
         .tls_config(tls.server_tls())?
@@ -74,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             state,
             "/policy-guard",
         )))
-        .serve_with_shutdown(grpc_addr, shutdown());
+        .serve_with_shutdown(grpc_addr, service_kit::shutdown_signal());
     grpc.await?;
     health.await??;
     Ok(())
@@ -137,8 +134,4 @@ fn credential_store(vault: Option<VaultStore>) -> Arc<dyn CredentialStore> {
     }
     tracing::warn!("VAULT_ADDR/VAULT_TOKEN unset: credential lookups will fail closed");
     Arc::new(NoCredentials)
-}
-
-async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
 }

@@ -20,13 +20,10 @@ const SERVICE_NAME: &str = "vm-daemon";
 const DEFAULT_PORT: u16 = 4230;
 /// Default gRPC port (tcp transport; over vsock the port is fixed, see `vm_daemon::vsock`).
 const DEFAULT_GRPC_PORT: u16 = 4231;
-/// Default log level.
-const DEFAULT_LOG_LEVEL: &str = "info";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let log_level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| DEFAULT_LOG_LEVEL.to_string());
-    service_kit::init_tracing(SERVICE_NAME, &log_level);
+    service_kit::init_tracing_from_env(SERVICE_NAME);
     let transport = Transport::from_env()?;
     tracing::info!(?transport, "transport selected");
     // Before anything is served. Not fatal: exec and desktops work without it, and start_program
@@ -44,17 +41,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let health = tokio::spawn(service_kit::serve(
         transport.health_addr(port),
         service_kit::health_router(SERVICE_NAME),
-        shutdown(),
+        service_kit::shutdown_signal(),
     ));
     vm_daemon::trust::install(&SystemHost, Path::new("/")).await;
     if transport == Transport::Vsock {
         // Fatal: a daemon without the relay port would leave it to whoever binds it first.
-        transport::start_egress_relay(transport::EGRESS_PROXY_ADDR, shutdown())
+        transport::start_egress_relay(transport::EGRESS_PROXY_ADDR, service_kit::shutdown_signal())
             .await
             .inspect_err(|e| tracing::error!(error = %e, "egress relay not started: exiting"))?;
     }
     if let Ok(tls) = MtlsConfig::from_env(TLS_ENV_PREFIX) {
-        transport::start_sync(&tls, transport, shutdown);
+        transport::start_sync(&tls, transport, service_kit::shutdown_signal);
         let manager = Arc::new(DesktopManager::new(
             Arc::new(SystemHost),
             vm_daemon::desktop::scale_to_guest(DesktopConfig {
@@ -68,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .tls_config(tls.server_tls())?
             .add_service(desktop.into_server())
             .add_service(RootedKeyPublisher::new(keys).into_server());
-        transport::serve_grpc(grpc, transport, grpc_port, shutdown()).await?;
+        transport::serve_grpc(grpc, transport, grpc_port, service_kit::shutdown_signal()).await?;
     } else {
         tracing::warn!("VM_DAEMON_TLS_* not set: desktop gRPC API disabled");
     }
@@ -83,10 +80,6 @@ fn trusted_root() -> Option<[u8; ED25519_PUBLIC_KEY_LEN]> {
             tracing::error!(error = %e, "no key-set root key: every AgentInput will be refused");
         })
         .ok()
-}
-
-async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
 }
 
 #[cfg(test)]

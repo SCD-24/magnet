@@ -4,21 +4,13 @@ mod keys;
 mod push;
 mod root;
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use exec_token::{ActionClaims, Claims, ControlClaims};
 
 pub use keys::{KeyError, Keyring, LoadedKey, SharedKeyring, ROTATION_LEAD_SECS};
 pub use push::{next_delay, push_bounded, push_once, run_push_loop, PUSH_TIMEOUT};
 pub use root::{load_root_key, sign_key_set, ROOT_KEY_FILE};
 
-/// Current unix time in seconds.
-#[must_use]
-pub fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
+pub use service_kit::unix_now;
 
 /// No usable signing key, or signing failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

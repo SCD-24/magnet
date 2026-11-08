@@ -8,7 +8,7 @@ publish.workspace = true
 action-hash.workspace = true
 async-trait.workspace = true
 base64.workspace = true
-call-shape = { path = "../../crates/call-shape" }
+call-shape.workspace = true
 exec-token.workspace = true
 guard-proto.workspace = true
 hex.workspace = true
@@ -20,20 +20,20 @@ rcgen = { workspace = true, features = ["x509-parser"] }
 # Pattern matching of the files@1 grep and glob actions.
 regex = "1.13"
 reqwest.workspace = true
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 service-kit.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls.workspace = true
 tokio-stream.workspace = true
 token-verify.workspace = true
 tonic.workspace = true
 tower.workspace = true
 tracing.workspace = true
 ulid.workspace = true
-unicode-normalization = "0.1"
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 policy-guard = { path = "../policy-guard" }

@@ -14,6 +14,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
+use service_kit::host::normalize_host;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -28,7 +29,7 @@ use crate::decision::{
 };
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
 use crate::vm::gate::{enforce, Who};
-use crate::vm::policy::{check_connect_port, check_plain, normalize_host};
+use crate::vm::policy::{check_connect_port, check_plain};
 use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
 use crate::vm::preamble::{read_vm_head, PreambleError};
 use crate::vm::quota::{monotonic, VmQuota};

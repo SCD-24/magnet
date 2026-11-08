@@ -1,16 +1,16 @@
 //! Shadow gate: what the checker asks the Guard, what it logs, and that it never waits.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use guard_proto::guard::v1::EgressDecision;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use tokio::time::Instant;
-use tonic::{Code, Status};
+use tonic::Code;
 
+use super::gate::GuardAnswer;
+use super::gate_tests::{FakeGuard, Reply, ALLOW, ASK};
 use super::shadow::{
-    observe_request, EgressCheck, ShadowChecker, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES,
+    observe_request, ShadowChecker, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES,
     MAX_CONCURRENT_CHECKS,
 };
 use super::{GateMode, VmConfig, VM_GATE_ALLOW_OFF_ENV, VM_GATE_MODE_ENV};
@@ -19,58 +19,28 @@ use crate::decision::{GateEvent, GateOutcome};
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
-#[derive(Clone, Copy)]
-enum Answer {
-    Say(EgressDecision),
-    Fail(Code),
-    Hang,
-}
-
-struct Stub {
-    answer: Answer,
-    calls: AtomicUsize,
-    last_host: std::sync::Mutex<String>,
-}
-
-#[tonic::async_trait]
-impl EgressCheck for Stub {
-    async fn check(&self, _: &str, _: &str, host: &str) -> Result<EgressDecision, Status> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        *self.last_host.lock().unwrap() = host.to_owned();
-        match self.answer {
-            Answer::Say(d) => Ok(d),
-            Answer::Fail(c) => Err(Status::new(c, "stub")),
-            Answer::Hang => std::future::pending().await,
-        }
-    }
-}
-
 struct Rig {
-    stub: Arc<Stub>,
+    guard: Arc<FakeGuard>,
     checker: Arc<ShadowChecker>,
     events: UnboundedReceiver<GateEvent>,
 }
 
-fn rig(answer: Answer) -> Rig {
-    let stub = Arc::new(Stub {
-        answer,
-        calls: AtomicUsize::new(0),
-        last_host: std::sync::Mutex::new(String::new()),
-    });
+fn rig(answer: Reply<GuardAnswer>) -> Rig {
+    let guard = FakeGuard::new(answer);
     let (tx, events) = unbounded_channel();
     let sink = Arc::new(move |e: &GateEvent| {
         let _ = tx.send(e.clone());
     });
-    let checker = Arc::new(ShadowChecker::with_sink(stub.clone(), sink));
+    let checker = Arc::new(ShadowChecker::with_sink(guard.clone(), sink));
     Rig {
-        stub,
+        guard,
         checker,
         events,
     }
 }
 
 fn calls(r: &Rig) -> usize {
-    r.stub.calls.load(Ordering::SeqCst)
+    FakeGuard::count(&r.guard.shadow_checks)
 }
 
 fn config(mode: GateMode, r: &Rig) -> VmConfig {
@@ -87,7 +57,7 @@ fn observe(cfg: &VmConfig, user: Option<&str>, agent: Option<&str>, system: bool
 #[tokio::test(start_paused = true)]
 async fn off_and_enforce_make_no_call_and_log_nothing() {
     for mode in [GateMode::Off, GateMode::Enforce] {
-        let mut r = rig(Answer::Say(EgressDecision::Allow));
+        let mut r = rig(Reply::Say(ALLOW));
         let cfg = config(mode, &r);
         observe(&cfg, Some(USER), Some(AGENT), false, "a.example");
         tokio::time::advance(CHECK_TIMEOUT).await;
@@ -98,23 +68,23 @@ async fn off_and_enforce_make_no_call_and_log_nothing() {
 
 #[tokio::test(start_paused = true)]
 async fn shadow_logs_the_guards_answer() {
-    for (decision, outcome) in [
-        (EgressDecision::Allow, GateOutcome::WouldAllow),
-        (EgressDecision::ApprovalRequired, GateOutcome::WouldAsk),
+    for (answer, outcome) in [
+        (ALLOW, GateOutcome::WouldAllow),
+        (ASK, GateOutcome::WouldAsk),
     ] {
-        let mut r = rig(Answer::Say(decision));
+        let mut r = rig(Reply::Say(answer));
         let cfg = config(GateMode::Shadow, &r);
         observe(&cfg, Some(USER), Some(AGENT), false, "API.Example.com.");
         let e = r.events.recv().await.unwrap();
         assert_eq!((e.outcome, e.agent_id.as_str()), (outcome, AGENT));
         assert_eq!(e.host, "api.example.com");
-        assert_eq!(*r.stub.last_host.lock().unwrap(), "api.example.com");
+        assert_eq!(r.guard.last_host(), "api.example.com");
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn hanging_guard_never_delays_the_caller_and_times_out() {
-    let mut r = rig(Answer::Hang);
+    let mut r = rig(Reply::Hang);
     let cfg = config(GateMode::Shadow, &r);
     let start = Instant::now();
     observe(&cfg, Some(USER), Some(AGENT), false, "a.example");
@@ -132,7 +102,7 @@ async fn guard_errors_log_check_failed_with_the_code() {
         (Code::Unavailable, "unavailable"),
     ];
     for (code, reason) in cases {
-        let mut r = rig(Answer::Fail(code));
+        let mut r = rig(Reply::Fail(code));
         let cfg = config(GateMode::Shadow, &r);
         observe(&cfg, Some(USER), Some(AGENT), false, "1.2.3.4");
         let e = r.events.recv().await.unwrap();
@@ -142,7 +112,7 @@ async fn guard_errors_log_check_failed_with_the_code() {
 
 #[tokio::test(start_paused = true)]
 async fn cache_hit_makes_no_second_call_until_ttl_passes() {
-    let mut r = rig(Answer::Say(EgressDecision::Allow));
+    let mut r = rig(Reply::Say(ALLOW));
     let cfg = config(GateMode::Shadow, &r);
     for _ in 0..2 {
         observe(&cfg, Some(USER), Some(AGENT), false, "a.example");
@@ -157,7 +127,7 @@ async fn cache_hit_makes_no_second_call_until_ttl_passes() {
 
 #[tokio::test(start_paused = true)]
 async fn failures_are_not_cached() {
-    let mut r = rig(Answer::Fail(Code::Unavailable));
+    let mut r = rig(Reply::Fail(Code::Unavailable));
     let cfg = config(GateMode::Shadow, &r);
     for _ in 0..2 {
         observe(&cfg, Some(USER), Some(AGENT), false, "a.example");
@@ -168,7 +138,7 @@ async fn failures_are_not_cached() {
 
 #[tokio::test(start_paused = true)]
 async fn cache_never_exceeds_its_cap() {
-    let mut r = rig(Answer::Say(EgressDecision::Allow));
+    let mut r = rig(Reply::Say(ALLOW));
     let cfg = config(GateMode::Shadow, &r);
     for i in 0..MAX_CACHE_ENTRIES + 5 {
         observe(
@@ -185,7 +155,7 @@ async fn cache_never_exceeds_its_cap() {
 
 #[tokio::test(start_paused = true)]
 async fn concurrent_checks_are_capped() {
-    let mut r = rig(Answer::Hang);
+    let mut r = rig(Reply::Hang);
     let cfg = config(GateMode::Shadow, &r);
     let extra = 3;
     for i in 0..MAX_CONCURRENT_CHECKS + extra {
@@ -210,7 +180,7 @@ async fn concurrent_checks_are_capped() {
 
 #[tokio::test(start_paused = true)]
 async fn missing_identity_asks_without_calling_and_system_logs_nothing() {
-    let mut r = rig(Answer::Say(EgressDecision::Allow));
+    let mut r = rig(Reply::Say(ALLOW));
     let cfg = config(GateMode::Shadow, &r);
     observe(&cfg, None, Some(AGENT), false, "a.example");
     observe(&cfg, Some(USER), None, false, "a.example");

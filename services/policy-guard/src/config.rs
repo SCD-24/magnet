@@ -6,8 +6,6 @@ use std::time::Duration;
 
 /// Env prefix for `GUARD_TLS_*` mTLS material.
 pub const TLS_ENV_PREFIX: &str = "GUARD";
-/// SPIFFE URI of the guard's own SVID.
-pub const GUARD_SPIFFE_ID: &str = "spiffe://magnet.local/policy-guard";
 /// Workload path of the only service allowed to call the approval RPCs.
 pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
 /// Workload path of the agent runtime, allowed to propose agent messages and delegations.

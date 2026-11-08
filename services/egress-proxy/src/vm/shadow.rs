@@ -152,6 +152,7 @@ impl ShadowChecker {
     }
 
     /// Entries currently cached.
+    #[cfg(test)]
     #[must_use]
     pub fn cache_len(&self) -> usize {
         self.lock().len()

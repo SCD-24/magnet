@@ -48,6 +48,8 @@ pub(crate) struct FakeGuard {
     check: Mutex<Reply<GuardAnswer>>,
     raise: Mutex<Reply<EgressApprovalResult>>,
     delay: Mutex<Duration>,
+    last_host: Mutex<String>,
+    pub(super) shadow_checks: AtomicUsize,
     pub(crate) checks: AtomicUsize,
     pub(crate) raises: AtomicUsize,
     pub(crate) cards: AtomicUsize,
@@ -59,6 +61,8 @@ impl FakeGuard {
             check: Mutex::new(check),
             raise: Mutex::new(Reply::Say(EgressApprovalResult::Raised)),
             delay: Mutex::new(Duration::ZERO),
+            last_host: Mutex::new(String::new()),
+            shadow_checks: AtomicUsize::new(0),
             checks: AtomicUsize::new(0),
             raises: AtomicUsize::new(0),
             cards: AtomicUsize::new(0),
@@ -75,6 +79,11 @@ impl FakeGuard {
 
     pub(super) fn delaying(&self, delay: Duration) {
         *self.delay.lock().unwrap() = delay;
+    }
+
+    /// The host of the latest shadow-mode check.
+    pub(super) fn last_host(&self) -> String {
+        self.last_host.lock().unwrap().clone()
     }
 
     pub(crate) fn count(counter: &AtomicUsize) -> usize {
@@ -122,7 +131,9 @@ impl GateBackend for FakeGuard {
 /// So a shadow-mode test can run the real checker against the same script.
 #[tonic::async_trait]
 impl EgressCheck for FakeGuard {
-    async fn check(&self, _: &str, _: &str, _: &str) -> Result<EgressDecision, Status> {
+    async fn check(&self, _: &str, _: &str, host: &str) -> Result<EgressDecision, Status> {
+        self.shadow_checks.fetch_add(1, Ordering::SeqCst);
+        *self.last_host.lock().unwrap() = host.to_owned();
         let scripted = *self.check.lock().unwrap();
         reply(scripted).await.map(|(decision, _)| decision)
     }

@@ -48,11 +48,17 @@ tower = { version = "0.5", features = ["util"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tokio-vsock = { version = "0.7", features = ["tonic012"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rand = "0.8"
+futures-util = "0.3"
+unicode-normalization = "0.1"
 guard-proto = { path = "crates/guard-proto" }
 service-kit = { path = "crates/service-kit" }
 exec-token = { path = "crates/exec-token" }
 action-hash = { path = "crates/action-hash" }
 token-verify = { path = "crates/token-verify" }
+call-shape = { path = "crates/call-shape" }
 
 [workspace.lints.rust]
 missing_docs = "warn"

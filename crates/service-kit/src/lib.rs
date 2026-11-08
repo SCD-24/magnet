@@ -13,6 +13,7 @@ pub mod test_certs;
 
 use std::future::Future;
 use std::net::SocketAddr;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::{extract::State, routing::get, Json, Router};
 use serde_json::{json, Value};
@@ -32,6 +33,28 @@ pub fn init_tracing(service: &str, default_level: &str) {
         .with_env_filter(filter)
         .try_init();
     tracing::info!(service, "tracing initialised");
+}
+
+/// Log level used when `LOG_LEVEL` is unset.
+pub const DEFAULT_LOG_LEVEL: &str = "info";
+
+/// [`init_tracing`] with the default level read from `LOG_LEVEL` (default [`DEFAULT_LOG_LEVEL`]).
+pub fn init_tracing_from_env(service: &str) {
+    let log_level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| DEFAULT_LOG_LEVEL.to_string());
+    init_tracing(service, &log_level);
+}
+
+/// Resolves on Ctrl-C (SIGINT); a failure to install the handler resolves it at once.
+pub async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+/// Current unix time in seconds; 0 when the clock is before the epoch.
+#[must_use]
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 async fn healthz(State(service): State<&'static str>) -> Json<Value> {

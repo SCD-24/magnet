@@ -23,7 +23,7 @@ token-verify.workspace = true
 tonic.workspace = true
 tower.workspace = true
 tracing.workspace = true
-unicode-normalization = "0.1"
+unicode-normalization.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

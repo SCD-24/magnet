@@ -148,6 +148,7 @@ impl EnforceGate {
     }
 
     /// Connections being watched right now.
+    #[cfg(test)]
     #[must_use]
     pub fn live_tunnels(&self) -> usize {
         self.live.load(Ordering::SeqCst)

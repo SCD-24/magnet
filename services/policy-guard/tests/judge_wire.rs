@@ -3,22 +3,23 @@
 // tonic stubs return `Result<_, tonic::Status>`; that shape is fixed by tonic.
 #![allow(clippy::result_large_err)]
 mod common;
+// Not in `common`: computer-runtime includes `common/mod.rs` by path and has no tracing-subscriber.
+#[path = "common/log_capture.rs"]
+mod log_capture;
 
-use std::cell::RefCell;
-use std::io;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::stub::{serve, serve_delayed, Judge};
 use common::{connect, Harness, Seed};
 use guard_proto::guard::v1::{GrantMode, JudgeRequest, JudgeResponse, JudgeVerdict, Outcome};
+use log_capture::{start_log_capture, take_log};
 use policy_guard::clients::{ClientError, GrpcClients, IntentJudge};
 use policy_guard::store::Store;
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use tonic::{Code, Status};
-use tracing_subscriber::fmt::MakeWriter;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -177,51 +178,6 @@ async fn a_slow_judge_hits_the_deadline_and_returns_quickly() {
         "{:?}",
         started.elapsed()
     );
-}
-
-thread_local! {
-    static LOG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Appends to the current thread's buffer, so parallel tests never see each other's logs.
-#[derive(Clone, Copy)]
-struct ThreadLog;
-
-impl io::Write for ThreadLog {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        LOG.with(|l| l.borrow_mut().extend_from_slice(buf));
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for ThreadLog {
-    type Writer = ThreadLog;
-    fn make_writer(&'a self) -> Self::Writer {
-        *self
-    }
-}
-
-/// Installs one process-wide subscriber (a per-test `set_default` can lose events to
-/// callsite-interest caching when other test threads run without a subscriber) and clears
-/// this thread's buffer.
-fn start_log_capture() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let sub = tracing_subscriber::fmt()
-            .with_writer(ThreadLog)
-            .with_ansi(false)
-            .with_max_level(tracing::Level::TRACE)
-            .finish();
-        tracing::subscriber::set_global_default(sub).unwrap();
-    });
-    take_log();
-}
-
-fn take_log() -> String {
-    LOG.with(|l| String::from_utf8_lossy(&std::mem::take(&mut *l.borrow_mut())).into_owned())
 }
 
 #[tokio::test]

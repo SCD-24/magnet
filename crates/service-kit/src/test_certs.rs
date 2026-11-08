@@ -42,6 +42,12 @@ impl TestCa {
         self.cert.pem()
     }
 
+    /// The CA private key in PEM.
+    #[must_use]
+    pub fn key_pem(&self) -> String {
+        self.key.serialize_pem()
+    }
+
     /// Issues a client+server SVID carrying `spiffe_uri` as its URI SAN.
     ///
     /// # Panics
@@ -77,6 +83,16 @@ impl TestCa {
             key_pem: key.serialize_pem(),
         }
     }
+}
+
+/// A fresh self-signed CA as `(certificate PEM, private key PEM)`.
+///
+/// # Panics
+/// Panics if certificate generation fails.
+#[must_use]
+pub fn self_signed_pems() -> (String, String) {
+    let ca = TestCa::new();
+    (ca.ca_pem(), ca.key_pem())
 }
 
 impl Default for TestCa {

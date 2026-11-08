@@ -126,7 +126,9 @@ pub struct SpiffeId {
     path: String,
 }
 
-fn is_ulid(s: &str) -> bool {
+/// Whether `s` is a canonical uppercase ULID: 26 Crockford base32 characters, first one `0`-`7`.
+#[must_use]
+pub fn is_ulid(s: &str) -> bool {
     s.len() == ULID_LEN
         && s.chars().all(|c| ULID_ALPHABET.contains(c))
         && s.starts_with(|c: char| ('0'..='7').contains(&c))

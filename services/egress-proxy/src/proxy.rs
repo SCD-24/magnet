@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use bytes::Bytes;
 use exec_token::Claims;
@@ -286,12 +286,6 @@ impl ProxyState {
     }
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 fn forbidden(reason: Reason) -> Response<ProxyBody> {
     json_reason(StatusCode::FORBIDDEN, reason.as_str())
 }
@@ -355,7 +349,7 @@ async fn dispatch(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pro
         &body,
         &keys,
         &state.replay,
-        unix_now(),
+        service_kit::unix_now(),
     );
     let claims = match verified {
         Ok(c) => c,

@@ -39,7 +39,7 @@ struct CachedLeaf {
 /// A freshly signed leaf.
 pub(super) struct Minted {
     /// The leaf certificate.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(super) der: CertificateDer<'static>,
     config: Arc<ServerConfig>,
 }
@@ -152,10 +152,13 @@ impl VmCa {
         let cert = leaf_params(host, SystemTime::now())?
             .signed_by(&key, &self.cert, &self.key)
             .map_err(|e| format!("leaf certificate: {e}"))?;
-        let der = cert.der().clone();
         let pkcs8 = PrivatePkcs8KeyDer::from(key.serialize_der());
-        let config = tls_config(der.clone(), pkcs8.into())?;
-        Ok(Minted { der, config })
+        let config = tls_config(cert.der().clone(), pkcs8.into())?;
+        Ok(Minted {
+            #[cfg(test)]
+            der: cert.der().clone(),
+            config,
+        })
     }
 
     /// Leaves currently cached.

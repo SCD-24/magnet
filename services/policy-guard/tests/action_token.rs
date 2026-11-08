@@ -2,20 +2,21 @@
 //! batch; none on messages, ASK or BLOCK; never persisted; UNAVAILABLE without a signing key.
 //! DB-gated on `DATABASE_URL`, fake clients.
 mod common;
+// Not in `common`: computer-runtime includes `common/mod.rs` by path and has no tracing-subscriber.
+#[path = "common/log_capture.rs"]
+mod log_capture;
 
-use std::cell::RefCell;
-use std::sync::Once;
 use std::time::Duration;
 
 use common::{connect, Harness, Seed};
 use exec_token::{verify_action, ActionClaims, KeySet, AUDIENCE_AGENT_COMPUTER};
 use guard_proto::guard::v1::action_result::Result as Item;
 use guard_proto::guard::v1::{ActionBatch, ActionOutcome, ActionRequest, GrantMode, Outcome};
+use log_capture::{start_log_capture, take_log};
 use policy_guard::api::{propose_action, propose_actions};
 use policy_guard::eval::{action_hash, HashInput};
 use policy_guard::store::{insert_decision, NewDecision, Store};
 use policy_guard::token::{unix_now, Keyring, SharedKeyring};
-use tracing_subscriber::fmt::MakeWriter;
 
 /// The harness's `computer_decision_ttl_secs`.
 const TTL_SECS: u64 = 60;
@@ -100,49 +101,6 @@ async fn rows_holding(seed: &Seed, token: &str) -> i64 {
     .unwrap();
     tx.rollback().await.unwrap();
     n
-}
-
-thread_local! {
-    static LOG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Writes log lines into the current thread's buffer (each test runs on its own thread).
-#[derive(Clone, Copy)]
-struct ThreadLog;
-
-impl std::io::Write for ThreadLog {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        LOG.with(|l| l.borrow_mut().extend_from_slice(buf));
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> MakeWriter<'a> for ThreadLog {
-    type Writer = ThreadLog;
-    fn make_writer(&'a self) -> Self::Writer {
-        *self
-    }
-}
-
-/// Installs one process-wide subscriber and clears this thread's buffer.
-fn start_log_capture() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let sub = tracing_subscriber::fmt()
-            .with_writer(ThreadLog)
-            .with_ansi(false)
-            .with_max_level(tracing::Level::TRACE)
-            .finish();
-        tracing::subscriber::set_global_default(sub).unwrap();
-    });
-    take_log();
-}
-
-fn take_log() -> String {
-    LOG.with(|l| String::from_utf8_lossy(&std::mem::take(&mut *l.borrow_mut())).into_owned())
 }
 
 async fn propose(h: &Harness, seed: &Seed, req: &ActionRequest) -> ActionOutcome {
