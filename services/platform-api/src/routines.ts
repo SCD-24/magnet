@@ -10,11 +10,10 @@ import {
   withUserContext,
 } from '@magnet/db';
 import type { RoutinePatch } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 import { ULID, parsePaging } from './paging.js';
-import { fail, invalidBody, invalidField, send } from './rooms-http.js';
+import { fail, invalidBody, invalidField, readBody, send } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 import { readRuns } from './routine-runs.js';
 
@@ -58,15 +57,6 @@ export function isRoutineRoute(method: string | undefined, path: string): boolea
 const routineNotFound = (): Outcome => fail(HTTP_NOT_FOUND, 'not_found', 'routine not found');
 const invalidId = (what: string): Outcome =>
   fail(HTTP_BAD_REQUEST, 'invalid_id', `invalid ${what} id`);
-
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
-}
 
 /** Map a store failure to the API's error body; anything else is rethrown. */
 function storeFailure(err: unknown): Outcome {
@@ -165,7 +155,7 @@ async function create(
   req: IncomingMessage,
 ): Promise<Outcome> {
   if (!ULID.test(agentId)) return invalidId('agent');
-  const parsed = parseCreate(agentId, await readBody(req));
+  const parsed = parseCreate(agentId, await readBody(req, MAX_BODY_BYTES));
   if (!('value' in parsed)) return parsed;
   const { value } = parsed;
   return guarded(() => withUserContext(deps.pool, userId, (c) => insert(c, userId, value)));
@@ -184,7 +174,7 @@ async function update(
   req: IncomingMessage,
 ): Promise<Outcome> {
   if (!ULID.test(routineId)) return invalidId('routine');
-  const parsed = updateBody.safeParse(await readBody(req));
+  const parsed = updateBody.safeParse(await readBody(req, MAX_BODY_BYTES));
   if (!parsed.success) return invalidBody(parsed.error);
   const { expected_version: expected, ...patch } = parsed.data;
   if (Object.keys(patch).length === 0) {

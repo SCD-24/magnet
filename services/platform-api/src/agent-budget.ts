@@ -2,11 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AGENT_BUDGET_DEFAULT_TIMEZONE, PutAgentBudget } from '@magnet/api-contract';
 import type { AgentBudget } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { AGENT_USAGE_PATH, handleAgentUsage, isOwnAgent } from './agent-usage.js';
 import type { AgentUsageDeps } from './agent-usage.js';
 import { sendUpstreamError } from './upstream-errors.js';
+import { parseBody } from './validation.js';
 
 /** Path of the per-agent budget endpoint (GET, PUT); capture 1 is the agent id. */
 export const AGENT_BUDGET_PATH = /^\/v1\/agents\/([^/]+)\/budget$/;
@@ -18,7 +19,6 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
 const MAX_BODY_BYTES = 1024;
 /** Postgres insufficient_privilege, which a failed RLS WITH CHECK raises. */
 const PG_INSUFFICIENT_PRIVILEGE = '42501';
@@ -97,31 +97,14 @@ async function readBudget(
   };
 }
 
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 /** The validated PUT body, or undefined after answering 400 / 413. */
 async function parsePut(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<PutAgentBudget | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
-  const parsed = PutAgentBudget.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  const fields = parsed.error.issues.flatMap((i) =>
-    i.code === 'unrecognized_keys' ? i.keys : i.path.map(String),
-  );
-  const detail = fields.length > 0 ? [...new Set(fields)].join(', ') : 'body';
-  sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-  return undefined;
+  return parseBody(PutAgentBudget, raw, res);
 }
 
 type SaveOutcome = 'saved' | 'stale' | 'bad_zone' | 'not_found';

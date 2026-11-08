@@ -13,7 +13,7 @@ import {
   type SharedFile,
   type SharedFilesStore,
 } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
   SHARED_FILE_PREFIX,
@@ -277,13 +277,17 @@ async function remove(
   }
 }
 
-async function readMoveBody(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MOVE_BODY_MAX_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
+/** The validated move body, or undefined after answering 400 / 413. */
+async function parseMove(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<MoveSharedFileRequest | undefined> {
+  const raw = await readJsonOr413(req, res, MOVE_BODY_MAX_BYTES);
+  if (raw === null) return undefined;
+  const parsed = MoveSharedFileRequest.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  invalidRequest(res, 'invalid move body');
+  return undefined;
 }
 
 async function move(
@@ -292,13 +296,13 @@ async function move(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const parsed = MoveSharedFileRequest.safeParse(await readMoveBody(req));
-  if (!parsed.success) return invalidRequest(res, 'invalid move body');
-  const from = checkPath(res, parsed.data.from);
-  const to = from === undefined ? undefined : checkPath(res, parsed.data.to);
+  const body = await parseMove(req, res);
+  if (body === undefined) return;
+  const from = checkPath(res, body.from);
+  const to = from === undefined ? undefined : checkPath(res, body.to);
   if (from === undefined || to === undefined) return;
   if (isUploadsPath(to)) return reservedPath(res);
-  const { expected_version: expectedVersion } = parsed.data;
+  const { expected_version: expectedVersion } = body;
   try {
     const moved = await moveSharedFile(svc, {
       ...{ userId, from, to, actor: USER },

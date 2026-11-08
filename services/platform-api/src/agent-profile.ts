@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { UpdateAgentProfile } from '@magnet/api-contract';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { PROFILE_READ_BACK_MESSAGE, failRegistry, toAgentJson } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
+import { parseBody } from './validation.js';
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -13,15 +14,6 @@ const MAX_BODY_BYTES = 262_144;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-async function body(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
-}
-
 interface ProfileInput {
   v: number;
   title?: string;
@@ -30,17 +22,9 @@ interface ProfileInput {
 }
 
 function validate(res: ServerResponse, raw: unknown): ProfileInput | undefined {
-  const parsed = UpdateAgentProfile.safeParse(raw);
-  if (!parsed.success) {
-    const fields = parsed.error.issues.flatMap((i) =>
-      i.code === 'unrecognized_keys' ? i.keys : i.path.map(String),
-    );
-    const names = [...new Set(fields)];
-    const detail = names.length > 0 ? names.join(', ') : 'body';
-    sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-    return undefined;
-  }
-  const { expected_version: v, title, description, instructions } = parsed.data;
+  const parsed = parseBody(UpdateAgentProfile, raw, res);
+  if (parsed === undefined) return undefined;
+  const { expected_version: v, title, description, instructions } = parsed;
   if (v > MAX_INT32) {
     sendError(res, HTTP_BAD_REQUEST, 'invalid_body', 'invalid fields: expected_version');
     return undefined;
@@ -78,7 +62,9 @@ export async function patchAgentProfile(
   if (!ULID.test(agentId)) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
   }
-  const input = validate(res, await body(req));
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const input = validate(res, raw);
   if (input === undefined) return;
   try {
     await admin.updateAgentProfile(request(userId, agentId, input));

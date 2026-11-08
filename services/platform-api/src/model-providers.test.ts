@@ -280,6 +280,15 @@ describe('validation', () => {
     expect(res.status).toBe(400);
   });
 
+  it('rejects an oversized body with 413 payload_too_large', async () => {
+    const res = await call('PUT', '/openai/api-key', { apiKey: 'k'.repeat(9000) });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
+  });
+
   it('requires a bearer token and 404s unsupported methods', async () => {
     const anon = await fetch(`${withClient}/v1/model-providers`);
     expect(anon.status).toBe(401);

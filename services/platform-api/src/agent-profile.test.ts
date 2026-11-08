@@ -124,6 +124,10 @@ describe('PATCH /v1/agents/:id validation', () => {
   it('rejects an oversized body', async () => {
     const res = await patchJson({ expected_version: 3, instructions: 'x'.repeat(300_000) });
     expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
     expect(updateAgentProfile).not.toHaveBeenCalled();
   });
 });

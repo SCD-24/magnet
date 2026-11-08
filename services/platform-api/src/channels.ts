@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { ChannelLinks } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { BodyTooLargeError, readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 
@@ -126,13 +126,8 @@ function fail(res: ServerResponse, err: unknown): void {
   sendUpstreamError(res, err, 'registry_unavailable');
 }
 
-async function body(ctx: Ctx): Promise<unknown> {
-  try {
-    return await readJsonBody(ctx.req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
+function body(ctx: Ctx): Promise<unknown> {
+  return readJsonOr413(ctx.req, ctx.res, MAX_BODY_BYTES);
 }
 
 function bad(res: ServerResponse, code: string, fields?: unknown): void {
@@ -178,7 +173,9 @@ async function listIdentities(ctx: Ctx): Promise<void> {
 }
 
 async function previewLink(ctx: Ctx): Promise<void> {
-  const parsed = codeBody.safeParse(await body(ctx));
+  const raw = await body(ctx);
+  if (raw === null) return;
+  const parsed = codeBody.safeParse(raw);
   if (!parsed.success) return bad(ctx.res, 'invalid_code');
   const r = await ctx.channels.previewLinkCode({ code: parsed.data.code });
   sendJson(ctx.res, HTTP_OK, { kind: r.kind, display: r.display, address: r.address });
@@ -188,7 +185,9 @@ async function confirmLink(ctx: Ctx): Promise<void> {
   if (ctx.caller.acr !== STEP_UP_ACR) {
     return sendError(ctx.res, HTTP_UNAUTHORIZED, 'step_up_required', 'step-up required');
   }
-  const parsed = codeBody.safeParse(await body(ctx));
+  const raw = await body(ctx);
+  if (raw === null) return;
+  const parsed = codeBody.safeParse(raw);
   if (!parsed.success) return bad(ctx.res, 'invalid_code');
   const r = await ctx.channels.confirmLinkCode({
     userId: ctx.caller.userId,
@@ -238,7 +237,9 @@ async function getPrefs(ctx: Ctx, agentId: string): Promise<void> {
 
 async function putPrefs(ctx: Ctx, agentId: string): Promise<void> {
   if (!ULID.test(agentId)) return bad(ctx.res, 'invalid_id');
-  const parsed = prefsBody.safeParse(await body(ctx));
+  const raw = await body(ctx);
+  if (raw === null) return;
+  const parsed = prefsBody.safeParse(raw);
   if (!parsed.success) {
     return bad(ctx.res, 'invalid_prefs', parsed.error.flatten().fieldErrors);
   }

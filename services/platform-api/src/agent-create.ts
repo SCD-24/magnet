@@ -7,7 +7,7 @@ import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
 import type { AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
   PROVIDERS,
@@ -20,6 +20,7 @@ import type { AgentModelDeps } from './agent-model.js';
 import { userTemplate } from './agent-templates-store.js';
 import { userToolGrants } from './tool-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
+import { sendInvalidFields } from './validation.js';
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -138,15 +139,6 @@ function idempotencyKey(
   return undefined;
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
-}
-
 /** The 400 `invalid_handle` message: a reserved broadcast handle is named as such. */
 function handleMessage(raw: unknown): string {
   const handle = (raw as { handle?: unknown } | null)?.handle;
@@ -164,9 +156,7 @@ function parseRequest(res: ServerResponse, raw: unknown): Parsed | undefined {
     sendError(res, HTTP_BAD_REQUEST, 'invalid_handle', handleMessage(raw));
     return undefined;
   }
-  const fields = [...new Set(issues.flatMap((i) => i.path.map(String)))];
-  const detail = fields.length > 0 ? fields.join(', ') : 'body';
-  sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
+  sendInvalidFields(res, parsed.error);
   return undefined;
 }
 
@@ -349,7 +339,9 @@ export async function createAgent(
   }
   const header = idempotencyKey(req, res);
   if (header === undefined) return;
-  const parsed = parseRequest(res, await readBody(req));
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const parsed = parseRequest(res, raw);
   if (parsed === undefined) return;
   const c: Ctx = { deps, admin, userId, res };
   const model = await resolveModel(c, parsed);

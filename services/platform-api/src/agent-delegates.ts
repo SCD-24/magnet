@@ -4,10 +4,11 @@ import type { Client } from '@connectrpc/connect';
 import { PutAgentDelegatesRequest } from '@magnet/api-contract';
 import type { AgentDelegateTarget, AgentDelegatesResponse } from '@magnet/api-contract';
 import type { AgentAdmin, Agents } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { failRegistry } from './agent-model.js';
 import { sendUpstreamError } from './upstream-errors.js';
+import { parseBody } from './validation.js';
 
 /** Path of the agent delegates endpoint (GET, PUT); capture 1 is the agent id. */
 export const AGENT_DELEGATES_PATH = /^\/v1\/agents\/([^/]+)\/delegates$/;
@@ -25,7 +26,6 @@ type FullDeps = AgentDelegatesDeps & { agentAdmin: Client<typeof AgentAdmin> };
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
-const HTTP_TOO_LARGE = 413;
 const HTTP_UNAVAILABLE = 503;
 /** Room for 8 ids plus the other keys. */
 const MAX_BODY_BYTES = 4096;
@@ -48,30 +48,13 @@ export function isAgentDelegatesRoute(method: string | undefined, path: string):
 const notFound = (res: ServerResponse): void =>
   sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
 
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 async function parsePut(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<PutAgentDelegatesRequest | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
-  const parsed = PutAgentDelegatesRequest.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  const fields = parsed.error.issues.flatMap((i) =>
-    i.code === 'unrecognized_keys' ? i.keys : i.path.map(String),
-  );
-  const detail = fields.length > 0 ? [...new Set(fields)].join(', ') : 'body';
-  sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-  return undefined;
+  return parseBody(PutAgentDelegatesRequest, raw, res);
 }
 
 /** Targets with their handles; a target that no longer exists is left out. */

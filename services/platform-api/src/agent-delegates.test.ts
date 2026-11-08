@@ -143,6 +143,12 @@ describe('PUT /v1/agents/{id}/delegates', () => {
     expect(setDelegationTargets).not.toHaveBeenCalled();
   });
 
+  it('answers 413 payload_too_large for an oversized body', async () => {
+    const [status, res] = await call('PUT', path(), put([], { pad: 'x'.repeat(8192) }));
+    expect([status, res.code]).toEqual([413, 'payload_too_large']);
+    expect(setDelegationTargets).not.toHaveBeenCalled();
+  });
+
   it('maps registry errors', async () => {
     setDelegationTargets.mockRejectedValueOnce(
       new ConnectError('bad target', Code.InvalidArgument),

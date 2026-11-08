@@ -4,7 +4,7 @@ import type { Client } from '@connectrpc/connect';
 import { SetAgentNotificationsFields } from '@magnet/api-contract';
 import type { AgentNotifications } from '@magnet/api-contract';
 import type { ChannelLinks } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { BodyTooLargeError, readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 
@@ -107,15 +107,6 @@ async function fail(c: Ctx, err: unknown): Promise<void> {
   }
 }
 
-async function body(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
-}
-
 function invalidBody(res: ServerResponse, error: z.ZodError): void {
   const fields: Record<string, string[]> = {};
   for (const issue of error.issues) {
@@ -132,7 +123,9 @@ async function getNotifications(c: Ctx): Promise<void> {
 }
 
 async function putNotifications(c: Ctx, req: IncomingMessage): Promise<void> {
-  const parsed = notificationsBody.safeParse(await body(req));
+  const raw = await readJsonOr413(req, c.res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const parsed = notificationsBody.safeParse(raw);
   if (!parsed.success) return invalidBody(c.res, parsed.error);
   const v = parsed.data;
   const prefs = {

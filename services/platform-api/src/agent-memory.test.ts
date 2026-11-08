@@ -232,7 +232,7 @@ describe('POST /v1/agents/{id}/memories', () => {
       kind: 'fact',
       content: 'x'.repeat(40_000),
     });
-    expect([status, (body as { code: string }).code]).toEqual([413, 'body_too_large']);
+    expect([status, (body as { code: string }).code]).toEqual([413, 'payload_too_large']);
   });
 
   it('answers 409 memory_limit_reached at the cap', async () => {

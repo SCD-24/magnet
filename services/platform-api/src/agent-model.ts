@@ -5,8 +5,9 @@ import { SetAgentModelFields } from '@magnet/api-contract';
 import type { Agent, AgentDetail, EffectiveModel } from '@magnet/api-contract';
 import { ModelResolveStatus, ModelSource, TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { sendUpstreamError } from './upstream-errors.js';
+import { parseBody } from './validation.js';
 
 /** Path of the agent model endpoint; capture 1 is the agent id. */
 export const AGENT_MODEL_PATH = /^\/v1\/agents\/([^/]+)\/model$/;
@@ -142,15 +143,6 @@ export function toAgentDetailJson(
   return { ...toAgentJson(a), effective_model: effectiveModel };
 }
 
-async function body(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
-}
-
 /** What {@link failRegistry} needs to answer a failed registry call. */
 export interface FailCtx {
   deps: AgentModelDeps;
@@ -212,14 +204,9 @@ interface ModelInput {
 }
 
 function validate(res: ServerResponse, raw: unknown): ModelInput | undefined {
-  const parsed = modelBody.safeParse(raw);
-  if (!parsed.success) {
-    const fields = [...new Set(parsed.error.issues.flatMap((i) => i.path.map(String)))];
-    const detail = fields.length > 0 ? fields.join(', ') : 'body';
-    sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-    return undefined;
-  }
-  const { provider, model, expected_version: v, acknowledge = false } = parsed.data;
+  const parsed = parseBody(modelBody, raw, res);
+  if (parsed === undefined) return undefined;
+  const { provider, model, expected_version: v, acknowledge = false } = parsed;
   if (!checkModelPair(res, provider, model)) return undefined;
   return { provider, model, v, acknowledge };
 }
@@ -267,7 +254,9 @@ export async function putAgentModel(
   if (!ULID.test(agentId)) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
   }
-  const input = validate(res, await body(req));
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const input = validate(res, raw);
   if (input === undefined) return;
   if (!(await modelAvailable(deps, userId, input, res))) return;
   await save(deps, admin, { userId, agentId, res }, input);

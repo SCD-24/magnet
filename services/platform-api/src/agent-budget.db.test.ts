@@ -24,6 +24,7 @@ import { insertAgentPair, stubDirectory, stubVerifier } from './test-helpers.js'
 const databaseUrl = process.env.DATABASE_URL;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const TEST_ROLE = 'platform_api_budgets_test';
@@ -278,6 +279,12 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     }
     expect(await stored(agentW)).toEqual([]);
     expect((await call('GET', 'not-an-id', 'a')).status).toBe(HTTP_BAD_REQUEST);
+  });
+
+  it('answers 413 payload_too_large for an oversized body', async () => {
+    const res = await put(agentW, { ...limits(null, null, 'UTC', 0), pad: 'x'.repeat(2048) });
+    expect(res.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
+    expect(await res.json()).toMatchObject({ code: 'payload_too_large' });
   });
 
   it("answers 404 for another user's agent and leaves its budget alone", async () => {

@@ -21,6 +21,8 @@ const AGENT = ulid();
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const MAX_BODY_BYTES = 1024;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const PATH = `/v1/agents/${AGENT}/computer/settings`;
@@ -235,6 +237,20 @@ describe('computer settings', () => {
     }
     const extra = { isolated: true, shared_enabled: false, expected_version: 0, x: 1 };
     expect((await put(extra)).status).toBe(HTTP_BAD_REQUEST);
+  });
+
+  it('PUT answers 413 payload_too_large for an oversized body', async () => {
+    const res = await put({
+      isolated: true,
+      shared_enabled: false,
+      expected_version: 0,
+      x: 'x'.repeat(MAX_BODY_BYTES),
+    });
+    expect(res.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
   });
 
   it.each([

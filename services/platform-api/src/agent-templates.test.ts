@@ -174,6 +174,12 @@ describe('agent template routes', () => {
     expect((await call('PUT', tpl(`/${made.key}`), TEXTS)).status).toBe(HTTP_NOT_FOUND);
   });
 
+  it('answers 413 payload_too_large for an oversized body', async () => {
+    const res = await call('POST', tpl(), { ...TEXTS, pad: 'x'.repeat(100_000) });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ code: 'payload_too_large' });
+  });
+
   it('answers 404 for an unknown key', async () => {
     expect((await call('PUT', tpl('/custom'), TEXTS)).status).toBe(HTTP_NOT_FOUND);
     expect((await call('DELETE', tpl('/nope'))).status).toBe(HTTP_NOT_FOUND);

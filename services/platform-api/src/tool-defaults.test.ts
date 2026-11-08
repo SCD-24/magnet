@@ -30,6 +30,8 @@ const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const MAX_BODY_BYTES = 1024;
 const HTTP_BAD_GATEWAY = 502;
 const USER = ulid();
 const COMPUTER = 'computer';
@@ -153,6 +155,16 @@ describe('tool default routes', () => {
     ]) {
       expect((await call('PUT', `/${COMPUTER}`, raw)).status).toBe(HTTP_BAD_REQUEST);
     }
+    expect(store.size).toBe(0);
+  });
+
+  it('answers 413 payload_too_large for an oversized body', async () => {
+    const res = await put(COMPUTER, 'x'.repeat(MAX_BODY_BYTES));
+    expect(res.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
     expect(store.size).toBe(0);
   });
 

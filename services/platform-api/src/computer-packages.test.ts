@@ -14,6 +14,8 @@ const HTTP_ACCEPTED = 202;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const MAX_BODY_BYTES = 16_384;
 const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
 
@@ -143,6 +145,19 @@ describe('computer packages', () => {
     reset();
     const res = await send('POST', `${basePath}/offers/${OFFER}`, body);
     expect(res.status).toBe(HTTP_BAD_REQUEST);
+    expect(calls).toEqual([]);
+  });
+
+  it('POST answers 413 payload_too_large for an oversized body without calling the runtime', async () => {
+    reset();
+    const res = await send('POST', `${basePath}/offers/${OFFER}`, {
+      reinstall: ['x'.repeat(MAX_BODY_BYTES)],
+    });
+    expect(res.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
     expect(calls).toEqual([]);
   });
 

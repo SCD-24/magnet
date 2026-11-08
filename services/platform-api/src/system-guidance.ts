@@ -6,7 +6,7 @@ import {
 } from '@magnet/api-contract/system-guidance';
 import type { SystemGuidanceSection } from '@magnet/api-contract/system-guidance';
 import { readGuidanceOverrides, withUserContext } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 
 /** Path of the guidance list (GET). */
@@ -23,7 +23,6 @@ export interface SystemGuidanceDeps {
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
-const HTTP_TOO_LARGE = 413;
 /** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
 /** Room for the JSON braces, the `text` key and escapes' overhead. */
@@ -74,23 +73,12 @@ async function listSections(
   sendJson(res, HTTP_OK, { sections });
 }
 
-/** The parsed JSON body; null after answering 413, undefined when it is not JSON. */
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 /** The validated PUT body, or undefined after answering 400 / 413. */
 async function parseBody(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<PutSystemGuidance | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
   const parsed = PutSystemGuidance.safeParse(raw);
   if (parsed.success) return parsed.data;

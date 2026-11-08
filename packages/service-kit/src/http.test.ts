@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLogger } from './logger.js';
 import {
   applyCors,
   BodyTooLargeError,
   readJsonBody,
+  readJsonOr413,
   sendError,
   sendJson,
   requireHttpCaller,
@@ -153,5 +155,53 @@ describe('startHttpServer', () => {
       'authorization,content-type,idempotency-key,if-match,if-none-match',
     );
     expect(res.headers.get('access-control-expose-headers')).toBe('etag,content-disposition');
+  });
+});
+
+describe('readJsonOr413', () => {
+  const asReq = (...chunks: string[]): IncomingMessage =>
+    Readable.from(chunks.map((c) => Buffer.from(c))) as unknown as IncomingMessage;
+  const fakeRes = (): ServerResponse =>
+    ({ writeHead: vi.fn(), end: vi.fn() }) as unknown as ServerResponse;
+
+  it('resolves to the parsed value for a valid body', async () => {
+    const res = fakeRes();
+    expect(await readJsonOr413(asReq('{"a":', '1}'), res, LIMIT)).toEqual({ a: 1 });
+    expect(res.writeHead).not.toHaveBeenCalled();
+  });
+
+  it('resolves to undefined for malformed JSON without answering', async () => {
+    const res = fakeRes();
+    expect(await readJsonOr413(asReq('{nope'), res, LIMIT)).toBeUndefined();
+    expect(res.writeHead).not.toHaveBeenCalled();
+    expect(res.end).not.toHaveBeenCalled();
+  });
+
+  it('resolves to undefined for an empty body', async () => {
+    const res = fakeRes();
+    expect(await readJsonOr413(asReq(), res, LIMIT)).toBeUndefined();
+    expect(res.writeHead).not.toHaveBeenCalled();
+  });
+
+  it('maps a literal JSON null to undefined so null stays the 413 sentinel', async () => {
+    expect(await readJsonOr413(asReq('null'), fakeRes(), LIMIT)).toBeUndefined();
+  });
+
+  it('answers 413 and resolves to null for an oversized body', async () => {
+    const res = fakeRes();
+    expect(await readJsonOr413(asReq('x'.repeat(LIMIT + 1)), res, LIMIT)).toBeNull();
+    expect(res.writeHead).toHaveBeenCalledWith(HTTP_TOO_LARGE, expect.anything());
+    expect(res.end).toHaveBeenCalledWith(
+      JSON.stringify({ code: 'payload_too_large', message: 'request body too large' }),
+    );
+  });
+
+  it('rethrows stream errors', async () => {
+    const req = new Readable({
+      read() {
+        this.destroy(new Error('socket reset'));
+      },
+    }) as unknown as IncomingMessage;
+    await expect(readJsonOr413(req, fakeRes(), LIMIT)).rejects.toThrow('socket reset');
   });
 });

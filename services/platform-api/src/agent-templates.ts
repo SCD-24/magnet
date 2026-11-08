@@ -8,7 +8,7 @@ import {
   builtinAgentTemplate,
 } from '@magnet/api-contract/agent-templates';
 import { withUserContext } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
   createCustom,
@@ -19,6 +19,7 @@ import {
   updateCustom,
 } from './agent-templates-store.js';
 import { dispatchMeSettings, isToolDefaultsRoute } from './tool-defaults.js';
+import { parseBody as validate } from './validation.js';
 
 /** Path of the template list (GET) and of adding a custom template (POST). */
 export const AGENT_TEMPLATES_PATH = '/v1/me/agent-templates';
@@ -37,10 +38,8 @@ export interface AgentTemplatesDeps {
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
 /** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
 /** Room for the JSON braces, the keys and escapes' overhead. */
@@ -62,30 +61,14 @@ export function isAgentTemplatesRoute(method: string | undefined, path: string):
   return (method === 'PUT' || method === 'DELETE') && AGENT_TEMPLATE_PATH.test(path);
 }
 
-/** The parsed JSON body; null after answering 413, undefined when it is not JSON. */
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 /** The validated body, or undefined after answering 400 (naming the bad fields) / 413. */
-async function parseBody(
+async function parseJson(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<AgentTemplateBody | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
-  const parsed = AgentTemplateBody.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  const fields = [...new Set(parsed.error.issues.flatMap((i) => i.path.map(String)))];
-  const detail = fields.length > 0 ? fields.join(', ') : 'body';
-  sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-  return undefined;
+  return validate(AgentTemplateBody, raw, res);
 }
 
 function unknownTemplate(res: ServerResponse): void {
@@ -107,7 +90,7 @@ async function addCustom(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const body = await parseBody(req, res);
+  const body = await parseJson(req, res);
   if (body === undefined) return;
   const made = await withUserContext(deps.pool, userId, (c) => createCustom(c, userId, body));
   if (made === null) {
@@ -127,7 +110,7 @@ async function putTemplate(
   if (def === undefined && !CustomAgentTemplateKey.safeParse(key).success) {
     return unknownTemplate(res);
   }
-  const body = await parseBody(req, res);
+  const body = await parseJson(req, res);
   if (body === undefined) return;
   const saved = await withUserContext(deps.pool, userId, (c) =>
     def === undefined ? updateCustom(c, key, body) : saveOverride(c, def, body),

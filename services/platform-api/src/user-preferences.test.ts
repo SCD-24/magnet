@@ -90,6 +90,7 @@ describe('user preferences routes', () => {
   it('rejects an oversized body with 413 and stores nothing', async () => {
     const res = await call('PUT', { theme: 'x'.repeat(OVERSIZED_BODY_CHARS) });
     expect(res.status).toBe(HTTP_TOO_LARGE);
+    expect(await res.json()).toMatchObject({ code: 'payload_too_large' });
     expect(rows.size).toBe(0);
   });
 });

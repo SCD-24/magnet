@@ -9,11 +9,12 @@ import type {
   PutAgentToolsResponse,
 } from '@magnet/api-contract';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { failRegistry } from './agent-model.js';
 import { CONN_HANDLE_PREFIX } from './connector-shared.js';
 import { sendUpstreamError } from './upstream-errors.js';
+import { parseBody } from './validation.js';
 
 /** Path of the agent tools endpoint (GET, PUT); capture 1 is the agent id. */
 export const AGENT_TOOLS_PATH = /^\/v1\/agents\/([^/]+)\/tools$/;
@@ -31,7 +32,6 @@ export interface AgentToolsDeps {
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
-const HTTP_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_UNAVAILABLE = 503;
 /** Room for 20 grants of 20 long action names, plus the other keys. */
@@ -181,31 +181,13 @@ async function grantsValid(
   return false;
 }
 
-/** The parsed JSON body; undefined for malformed JSON, null after answering 413. */
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 async function parsePut(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<PutAgentToolsRequest | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
-  const parsed = PutAgentToolsRequest.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  const fields = parsed.error.issues.flatMap((i) =>
-    i.code === 'unrecognized_keys' ? i.keys : i.path.map(String),
-  );
-  const detail = fields.length > 0 ? [...new Set(fields)].join(', ') : 'body';
-  sendError(res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-  return undefined;
+  return parseBody(PutAgentToolsRequest, raw, res);
 }
 
 async function describeGrant(

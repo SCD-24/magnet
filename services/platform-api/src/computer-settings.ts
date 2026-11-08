@@ -14,7 +14,7 @@ import type {
 } from '@magnet/api-contract';
 import { VmState } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
@@ -30,7 +30,6 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
@@ -74,22 +73,12 @@ function toSettings(s: RuntimeSettings): ComputerSettings {
   };
 }
 
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 /** The validated PUT body, or undefined after answering 400 / 413. */
 async function parsePut(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<PutComputerSettings | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
   const parsed = PutComputerSettings.safeParse(raw);
   if (parsed.success) return parsed.data;
@@ -221,7 +210,7 @@ async function parseRestart(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<RestartComputer | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
   const parsed = RestartComputer.safeParse({ confirm_stop_programs: false, ...(raw as object) });
   if (parsed.success) return parsed.data;

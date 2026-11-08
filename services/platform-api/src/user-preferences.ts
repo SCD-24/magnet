@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PutUserPreferences, Theme } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 
 /** Path of the caller's preferences (GET, PUT). */
@@ -14,7 +14,6 @@ export interface UserPreferencesDeps {
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
-const HTTP_TOO_LARGE = 413;
 /** Largest accepted JSON body: the `{"theme":"..."}` envelope has room to spare. */
 const MAX_BODY_BYTES = 1024;
 /** Theme reported for a user with no stored row; matches the column default. */
@@ -45,23 +44,12 @@ async function getPreferences(
   sendJson(res, HTTP_OK, { theme: stored.success ? stored.data : DEFAULT_THEME });
 }
 
-/** The parsed JSON body; null after answering 413, undefined when it is not JSON. */
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 /** The validated PUT body, or undefined after answering 400 / 413. */
 async function parseBody(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<PutUserPreferences | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
   const parsed = PutUserPreferences.safeParse(raw);
   if (parsed.success) return parsed.data;

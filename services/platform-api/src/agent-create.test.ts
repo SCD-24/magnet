@@ -194,6 +194,10 @@ describe('POST /v1/agents validation', () => {
   it('413 when the body is too large', async () => {
     const res = await post({ ...body, title: 't'.repeat(5000) });
     expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
   });
 
   it.each(['', 'k'.repeat(129)])('400 invalid_body for Idempotency-Key %j', async (key) => {

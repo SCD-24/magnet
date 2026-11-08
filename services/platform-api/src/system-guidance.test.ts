@@ -19,6 +19,7 @@ import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
 const USER_A = ulid();
 const USER_B = ulid();
 const FIRST = SYSTEM_GUIDANCE_SECTIONS[0]?.key ?? '';
@@ -113,6 +114,21 @@ describe('system guidance routes', () => {
   ])('rejects %s with 400 and stores nothing', async (_name, method, path, body) => {
     expect((await call(method, path, body)).status).toBe(HTTP_BAD_REQUEST);
     expect(rows.size).toBe(0);
+  });
+
+  it('answers 413 payload_too_large for an oversized body and 400 for malformed JSON', async () => {
+    const big = await call('PUT', `/${FIRST}`, { text: 'x'.repeat(SYSTEM_GUIDANCE_MAX_CHARS * 7) });
+    expect(big.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
+    expect(await big.json()).toEqual({
+      code: 'payload_too_large',
+      message: 'request body too large',
+    });
+    const bad = await fetch(`${base}/v1/me/system-guidance/${FIRST}`, {
+      method: 'PUT',
+      headers: { authorization: 'Bearer good-a' },
+      body: '{not json',
+    });
+    expect(bad.status).toBe(HTTP_BAD_REQUEST);
   });
 
   it('accepts text of exactly the maximum length', async () => {

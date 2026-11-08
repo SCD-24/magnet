@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { SetDefaultAgentRequest } from '@magnet/api-contract';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
 
@@ -15,19 +15,6 @@ const NOT_ACTIVE = 'not_active';
 
 /** Path of the set-default-agent endpoint (PUT). */
 export const DEFAULT_AGENT_PATH = '/v1/me/default-agent';
-
-/**
- * Read the JSON body; undefined when it is not JSON (the schema check then answers 400).
- * @param req - request.
- */
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
-}
 
 /**
  * Validate the body against the contract; answers 400 `invalid_body` itself when it is not valid.
@@ -86,7 +73,9 @@ export async function setDefaultAgent(
   if (admin === undefined) {
     return sendError(res, HTTP_UNAVAILABLE, 'agent_admin_unavailable', 'agent admin unavailable');
   }
-  const input = parseBody(res, await readBody(req));
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const input = parseBody(res, raw);
   if (input === undefined) return;
   const ids = { userId, agentId: input.agentId };
   try {

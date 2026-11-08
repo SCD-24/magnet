@@ -71,10 +71,11 @@ export function invalidField(field: string, message: string): Outcome {
 /**
  * Read the JSON body; malformed JSON yields undefined (and then fails validation).
  * @param req - request.
+ * @param maxBytes - body size limit; larger bodies throw BodyTooLargeError (default 8192).
  */
-export async function readBody(req: IncomingMessage): Promise<unknown> {
+export async function readBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
+    return await readJsonBody(req, maxBytes);
   } catch (err) {
     if (err instanceof BodyTooLargeError) throw err;
     return undefined;

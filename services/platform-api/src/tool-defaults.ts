@@ -4,7 +4,7 @@ import type { AgentToolGrant, FirstPartyToolSeed } from '@magnet/api-contract';
 import { PutToolDefault, TOOL_DISPLAY_NAMES, ToolRisk } from '@magnet/api-contract/tool-catalog';
 import type { ToolCatalogAction, ToolCatalogEntry } from '@magnet/api-contract/tool-catalog';
 import { withUserContext } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { dispatchSystemGuidance } from './system-guidance.js';
 
@@ -23,7 +23,6 @@ const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
-const HTTP_TOO_LARGE = 413;
 /** Version of the first-party tool rows a default grant points at. */
 const FIRST_TOOL_VERSION = 1;
 /** Largest request body: a JSON object with one boolean. */
@@ -138,23 +137,12 @@ async function listTools(deps: ToolDefaultsDeps, userId: string, res: ServerResp
   sendJson(res, HTTP_OK, { tools });
 }
 
-/** The parsed JSON body; null after answering 413, undefined when it is not JSON. */
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 /** The validated PUT body, or undefined after answering 400 / 413. */
 async function parseBody(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<PutToolDefault | undefined> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
   const parsed = PutToolDefault.safeParse(raw);
   if (parsed.success) return parsed.data;

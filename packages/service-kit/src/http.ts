@@ -10,7 +10,8 @@ import { assertInsecureDevAuthAllowed, insecureDevAuthEnabled } from './insecure
 
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
-const HTTP_PAYLOAD_TOO_LARGE = 413;
+/** HTTP status for a request body over the size limit. */
+export const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_FORBIDDEN = 403;
 const HTTP_INTERNAL_ERROR = 500;
 const HEALTH_PATH = '/healthz';
@@ -90,6 +91,31 @@ export async function readJsonBody(req: IncomingMessage, maxBytes: number): Prom
     chunks.push(buf);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+/**
+ * Read a JSON request body, answering 413 itself when it is too large.
+ * Resolves to the parsed value; `undefined` when the body is not valid JSON
+ * (including empty, and a literal JSON `null`); `null` when the body exceeded
+ * `maxBytes` and a 413 `payload_too_large` response has already been sent.
+ * Any other error (e.g. a stream error) is rethrown.
+ * @param req - the request.
+ * @param res - the response; receives the 413 when the body is too large.
+ * @param maxBytes - size limit.
+ */
+export async function readJsonOr413(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBytes: number,
+): Promise<unknown> {
+  try {
+    return (await readJsonBody(req, maxBytes)) ?? undefined;
+  } catch (err) {
+    if (err instanceof SyntaxError) return undefined;
+    if (!(err instanceof BodyTooLargeError)) throw err;
+    sendError(res, HTTP_PAYLOAD_TOO_LARGE, 'payload_too_large', 'request body too large');
+    return null;
+  }
 }
 
 /**

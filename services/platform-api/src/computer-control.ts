@@ -5,7 +5,7 @@ import { ComputerControlRequest } from '@magnet/api-contract';
 import type { ComputerControlResponse } from '@magnet/api-contract';
 import { ControlLock } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
@@ -20,7 +20,6 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
 const noop = (): void => undefined;
@@ -55,15 +54,6 @@ export function toControlResponse(r: RuntimeLock): ComputerControlResponse {
     control_requested: r.lock === ControlLock.REQUESTED,
     expires_at: Math.max(0, Number(r.expiresAt)),
   };
-}
-
-async function readBody(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
 }
 
 async function conflict(
@@ -103,13 +93,8 @@ async function parseRequest(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<ComputerControlRequest | undefined> {
-  let raw: unknown;
-  try {
-    raw = await readBody(req);
-  } catch {
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return undefined;
-  }
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
+  if (raw === null) return undefined;
   const parsed = ComputerControlRequest.safeParse(raw);
   if (parsed.success) return parsed.data;
   sendError(res, HTTP_BAD_REQUEST, 'invalid_request', 'action and lock_version required');

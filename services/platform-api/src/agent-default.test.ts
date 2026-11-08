@@ -69,6 +69,15 @@ describe('PUT /v1/me/default-agent success', () => {
     expect(res.status).toBe(400);
     expect(setDefaultAgent).not.toHaveBeenCalled();
   });
+
+  it('rejects an oversized body with 413 payload_too_large', async () => {
+    const res = await putJson({ agentId: AGENT, pad: 'x'.repeat(5000) });
+    expect(await result(res)).toEqual([
+      413,
+      { code: 'payload_too_large', message: 'request body too large' },
+    ]);
+    expect(setDefaultAgent).not.toHaveBeenCalled();
+  });
 });
 
 describe('PUT /v1/me/default-agent validation', () => {

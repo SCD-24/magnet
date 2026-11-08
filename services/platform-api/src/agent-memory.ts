@@ -9,9 +9,10 @@ import {
 import type { AgentMemory, ListAgentMemoriesResponse } from '@magnet/api-contract';
 import { MemoryRecordSchema } from '@magnet/guard-proto';
 import type { Agents, MemoryAdmin, MemoryRecord } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
+import { parseBody as validate } from './validation.js';
 
 /** Path of the collection endpoint (GET, POST); capture 1 is the agent id. */
 export const AGENT_MEMORIES_PATH = /^\/v1\/agents\/([^/]+)\/memories$/;
@@ -31,7 +32,6 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
 const HTTP_UNAVAILABLE = 503;
 /** Room for 2000 characters of content in the worst-case JSON escaping, plus the other keys. */
 const MAX_BODY_BYTES = 16_384;
@@ -116,32 +116,11 @@ async function isOwnAgent(
   }
 }
 
-/** The parsed JSON body; undefined for malformed JSON, null after answering 413. */
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 /** Validate a body against a schema; answers 400 / 413 and returns undefined on failure. */
-async function parseBody<T>(
-  c: Ctx,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
-): Promise<T | undefined> {
-  const raw = await readBody(c.req, c.res);
+async function parseJson<T>(c: Ctx, schema: z.ZodType<T>): Promise<T | undefined> {
+  const raw = await readJsonOr413(c.req, c.res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
-  const parsed = schema.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  const fields = parsed.error.issues.flatMap((i) =>
-    i.code === 'unrecognized_keys' ? i.keys : i.path.map(String),
-  );
-  const detail = fields.length > 0 ? [...new Set(fields)].join(', ') : 'body';
-  sendError(c.res, HTTP_BAD_REQUEST, 'invalid_body', `invalid fields: ${detail}`);
-  return undefined;
+  return validate(schema, raw, c.res);
 }
 
 async function list(c: Ctx, q: URLSearchParams): Promise<void> {
@@ -164,7 +143,7 @@ async function list(c: Ctx, q: URLSearchParams): Promise<void> {
 }
 
 async function create(c: Ctx): Promise<void> {
-  const input = await parseBody(c, CreateAgentMemory);
+  const input = await parseJson(c, CreateAgentMemory);
   if (input === undefined) return;
   const record = await c.admin.createMemory({
     userId: c.userId,
@@ -176,7 +155,7 @@ async function create(c: Ctx): Promise<void> {
 }
 
 async function patch(c: Ctx, memoryId: string): Promise<void> {
-  const input = await parseBody(c, PatchAgentMemory);
+  const input = await parseJson(c, PatchAgentMemory);
   if (input === undefined) return;
   const record = await c.admin.updateMemory({
     userId: c.userId,

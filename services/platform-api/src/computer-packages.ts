@@ -9,7 +9,7 @@ import {
 } from '@magnet/api-contract';
 import type { ComputerPackages } from '@magnet/api-contract';
 import type { Computer } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { refuseNonOwner } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
@@ -28,7 +28,6 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 16_384;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -76,16 +75,6 @@ async function list(computer: Client<typeof Computer>, ids: Ids, res: ServerResp
   sendJson(res, HTTP_OK, body);
 }
 
-async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (!(err instanceof BodyTooLargeError)) return undefined;
-    sendError(res, HTTP_TOO_LARGE, 'body_too_large', 'request body too large');
-    return null;
-  }
-}
-
 async function answer(
   computer: Client<typeof Computer>,
   ids: Ids,
@@ -93,7 +82,7 @@ async function answer(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const raw = await readBody(req, res);
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return;
   const parsed = AnswerPackageOffer.safeParse(raw);
   if (!parsed.success) {

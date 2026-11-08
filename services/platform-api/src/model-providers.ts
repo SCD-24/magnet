@@ -8,7 +8,7 @@ import {
 } from '@magnet/api-contract';
 import type { WebSearchStatus } from '@magnet/api-contract';
 import type { ProviderConnections } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 
 /** Dependencies of the model-provider endpoints. */
@@ -105,15 +105,6 @@ function fail(res: ServerResponse, err: unknown): void {
   sendError(res, HTTP_BAD_GATEWAY, 'bad_gateway', 'model gateway error');
 }
 
-async function body(req: IncomingMessage): Promise<unknown> {
-  try {
-    return await readJsonBody(req, MAX_BODY_BYTES);
-  } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
-    return undefined;
-  }
-}
-
 function toRow(
   provider: string,
   conn: ConnectionLike | undefined,
@@ -171,7 +162,9 @@ async function list(ctx: Ctx): Promise<void> {
 async function putKey(ctx: Ctx): Promise<void> {
   const schema: z.ZodType<{ apiKey: string }> =
     ctx.provider === WEB_SEARCH_CONNECTION ? PutWebSearchApiKeyRequest : apiKeyBody;
-  const parsed = schema.safeParse(await body(ctx.req));
+  const raw = await readJsonOr413(ctx.req, ctx.res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) return bad(ctx.res, 'invalid_body');
   const { userId, provider } = ctx;
   const r = await ctx.client.putApiKey({ userId, provider, apiKey: parsed.data.apiKey });
@@ -187,7 +180,9 @@ async function startLink(ctx: Ctx): Promise<void> {
 
 async function completeLink(ctx: Ctx): Promise<void> {
   if (ctx.provider === WEB_SEARCH_CONNECTION) return bad(ctx.res, 'subscription_not_supported');
-  const parsed = codeBody.safeParse(await body(ctx.req));
+  const raw = await readJsonOr413(ctx.req, ctx.res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const parsed = codeBody.safeParse(raw);
   if (!parsed.success) return bad(ctx.res, 'invalid_body');
   const { userId, provider } = ctx;
   const r = await ctx.client.completeSubscriptionLink({ userId, provider, code: parsed.data.code });
@@ -238,7 +233,6 @@ export async function handleModelProviders(
     const { webSearchProvider } = deps;
     await hit[0]({ client, userId, provider: provider.data, webSearchProvider, req, res });
   } catch (err) {
-    if (err instanceof BodyTooLargeError) throw err;
     fail(res, err);
   }
 }
