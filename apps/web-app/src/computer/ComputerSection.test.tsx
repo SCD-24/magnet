@@ -41,6 +41,7 @@ class FakeSocket extends EventTarget {
 }
 
 jest.mock('./rfbLoader', () => ({ loadRfb: async () => FakeRfb }));
+const NO_PACKAGES = { approved: [], offer: null, shared: false, autoReinstall: true };
 
 function statusLine(): HTMLElement {
   return document.querySelector<HTMLElement>('.computer-status') as HTMLElement;
@@ -81,9 +82,10 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
       putComputerSettings,
       restartComputer: jest.fn(),
       deleteOwnComputer: jest.fn(),
-      listPackages: jest.fn(async () => ({ approved: [], offer: null, shared: false })),
+      listPackages: jest.fn(async () => NO_PACKAGES),
       answerOffer: jest.fn(),
       forgetPackage: jest.fn(),
+      setPackageSettings: jest.fn(),
     },
     streamUrl: 'ws://h/v1/computer/stream',
     getToken: () => 'tok',

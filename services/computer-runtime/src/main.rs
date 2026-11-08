@@ -63,6 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_settings(pg.clone())
         .with_actions(pg.clone())
         .with_claim_timeout(cfg.claim_timeout)
+        .with_pause_after(cfg.idle.pause_after)
         .with_locks(pg.clone())
         .with_packages(pg.clone())
         .with_programs(pg.clone()),

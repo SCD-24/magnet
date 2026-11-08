@@ -8,6 +8,7 @@ export const INSTALL_POLL_MS = 5000;
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
+const SETTING_FAILED = "Couldn't change this setting. Try again.";
 const ANSWER_FAILED = "Couldn't send your answer. Try again.";
 
 /** `loading` until the first read settles, then `ready` or `error`. */
@@ -37,6 +38,8 @@ export interface PackagesControl {
   answer: (offerId: string, answer: AnswerPackageOffer) => Promise<void>;
   /** Drops a package from the approved list, then reads again. Resolves true when it worked. */
   forget: (name: string) => Promise<boolean>;
+  /** Turns the automatic reinstall after a reset on or off, then reads again. Resolves true when it worked. */
+  setAutoReinstall: (autoReinstall: boolean) => Promise<boolean>;
 }
 
 /** True for the errors after which a fresh read shows the truth: the offer is gone or decided. */
@@ -130,7 +133,7 @@ function useFirstRead(enabled: boolean, refetch: () => void): void {
 
 type Run = (write: () => Promise<unknown>, failure: string) => Promise<boolean>;
 
-/** Answering the offer and dropping an approved package, each through `run`. */
+/** Answering the offer, dropping an approved package and the reinstall setting, each through `run`. */
 function useActions(latest: Latest, run: Run) {
   const answer = useCallback(
     async (offerId: string, body: AnswerPackageOffer): Promise<void> => {
@@ -146,7 +149,14 @@ function useActions(latest: Latest, run: Run) {
     },
     [latest, run],
   );
-  return { answer, forget };
+  const setAutoReinstall = useCallback(
+    (autoReinstall: boolean): Promise<boolean> => {
+      const { api, agentId } = latest.current;
+      return run(() => api.setPackageSettings(agentId, autoReinstall), SETTING_FAILED);
+    },
+    [latest, run],
+  );
+  return { answer, forget, setAutoReinstall };
 }
 
 /**
@@ -162,6 +172,6 @@ export function usePackages(options: PackagesOptions): PackagesControl {
   const { busy, actionError, run } = useWrite(latest, refetch, mounted);
   useFirstRead(options.enabled, refetch);
   useInstallPoll(options.enabled && packages?.offer?.status === 'installing', packages, refetch);
-  const { answer, forget } = useActions(latest, run);
-  return { phase, packages, busy, actionError, refetch, answer, forget };
+  const { answer, forget, setAutoReinstall } = useActions(latest, run);
+  return { phase, packages, busy, actionError, refetch, answer, forget, setAutoReinstall };
 }

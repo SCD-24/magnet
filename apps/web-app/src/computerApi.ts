@@ -8,6 +8,7 @@ import {
   ComputerSettingsSaved,
   ComputerStatus,
   ComputerViewTicket,
+  PackageSettings,
   type AnswerPackageOffer,
   type ComputerControlRequest,
   type PutComputerSettings,
@@ -68,6 +69,11 @@ export interface ComputerApi {
    * also when it was already gone (404).
    */
   forgetPackage(agentId: string, name: string): Promise<void>;
+  /**
+   * Turns the per-user automatic reinstall of approved packages after a reset on or off. Resolves
+   * with the stored value.
+   */
+  setPackageSettings(agentId: string, autoReinstall: boolean): Promise<PackageSettings>;
 }
 
 /** Everything the Computer tab needs to read the status and open the live view. */
@@ -99,7 +105,7 @@ type Call = (
 /** The approved-package calls of the computer client. */
 function packageCalls(
   call: Call,
-): Pick<ComputerApi, 'listPackages' | 'answerOffer' | 'forgetPackage'> {
+): Pick<ComputerApi, 'listPackages' | 'answerOffer' | 'forgetPackage' | 'setPackageSettings'> {
   return {
     listPackages: async (agentId) => ComputerPackages.parse(await call(agentId, '/packages')),
     answerOffer: async (agentId, offerId, answer) =>
@@ -111,6 +117,8 @@ function packageCalls(
         ignoreNotFound,
       );
     },
+    setPackageSettings: async (agentId, autoReinstall) =>
+      PackageSettings.parse(await call(agentId, '/package-settings', { autoReinstall }, 'PUT')),
   };
 }
 

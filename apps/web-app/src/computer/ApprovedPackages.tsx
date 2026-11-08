@@ -8,8 +8,10 @@ import { usePackages, type PackagesControl } from './usePackages';
 
 /** Skeleton rows shown while the packages load. */
 const SKELETON_ROWS = 2;
-const REMOVE_HELP =
-  'Removing a package only stops future reinstall offers. It does not uninstall it.';
+const REMOVE_HELP = 'Removing a package only stops it being reinstalled. It does not uninstall it.';
+const AUTO_LABEL = 'Reinstall approved packages automatically after a reset';
+const AUTO_HELP =
+  'Turn this off to be asked first after a reset. Approved packages are only reinstalled after a reset, never uninstalled.';
 const EMPTY_TEXT = 'No approved packages yet. Agents ask before installing anything.';
 const SHARED_TEXT = 'This computer is shared by all your agents.';
 
@@ -50,7 +52,17 @@ function ApprovedList({ approved, busy, onRemove }: ListProps) {
   );
 }
 
-/** Removes a package, then announces it and moves focus to the heading (its row is gone). */
+/** Notice after the switch changed, by the value now stored. */
+function autoNotice(autoReinstall: boolean): string {
+  return autoReinstall
+    ? 'Approved packages will reinstall automatically after a reset.'
+    : 'Approved packages will not reinstall automatically.';
+}
+
+/**
+ * Removes a package or flips the switch, then announces it. A removal also moves focus to the
+ * heading (its row is gone).
+ */
 function useRemove(control: PackagesControl) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [notice, setNotice] = useState('');
@@ -62,7 +74,33 @@ function useRemove(control: PackagesControl) {
       headingRef.current?.focus();
     });
   };
-  return { headingRef, notice, remove };
+  const toggle = (autoReinstall: boolean): void => {
+    setNotice('');
+    void control.setAutoReinstall(autoReinstall).then((ok) => {
+      if (ok) setNotice(autoNotice(autoReinstall));
+    });
+  };
+  return { headingRef, notice, remove, toggle };
+}
+
+function AutoSwitch(props: { checked: boolean; busy: boolean; onToggle: (next: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="package-auto">
+      <input
+        id={id}
+        type="checkbox"
+        checked={props.checked}
+        disabled={props.busy}
+        aria-describedby={`${id}-help`}
+        onChange={(event) => props.onToggle(event.target.checked)}
+      />{' '}
+      <label htmlFor={id}>{AUTO_LABEL}</label>
+      <p id={`${id}-help`} className="settings-help">
+        {AUTO_HELP}
+      </p>
+    </div>
+  );
 }
 
 function OfferBlock({ control }: { control: PackagesControl }) {
@@ -78,13 +116,14 @@ function OfferBlock({ control }: { control: PackagesControl }) {
   );
 }
 
-function Body({ control, notice, remove }: { control: PackagesControl } & RemoveParts) {
+function Body({ control, notice, remove, toggle }: { control: PackagesControl } & RemoveParts) {
   const { packages, busy, actionError } = control;
   if (!packages) return null;
   return (
     <>
       {packages.shared && <p className="settings-help">{SHARED_TEXT}</p>}
       <OfferBlock control={control} />
+      <AutoSwitch checked={packages.autoReinstall} busy={busy} onToggle={toggle} />
       <p className="settings-help">{REMOVE_HELP}</p>
       <ApprovedList approved={packages.approved} busy={busy} onRemove={remove} />
       <p className="settings-help computer-notice" role="status">
@@ -99,7 +138,7 @@ function Body({ control, notice, remove }: { control: PackagesControl } & Remove
   );
 }
 
-type RemoveParts = Pick<ReturnType<typeof useRemove>, 'notice' | 'remove'>;
+type RemoveParts = Pick<ReturnType<typeof useRemove>, 'notice' | 'remove' | 'toggle'>;
 
 /**
  * The Computer tab's packages: a pending reinstall offer (if any) and the approved list with a
@@ -110,7 +149,7 @@ type RemoveParts = Pick<ReturnType<typeof useRemove>, 'notice' | 'remove'>;
 export function ApprovedPackages({ api, agentId, active, onUnauthorized }: ApprovedPackagesProps) {
   const headingId = useId();
   const control = usePackages({ api, agentId, enabled: active, onUnauthorized });
-  const { headingRef, notice, remove } = useRemove(control);
+  const { headingRef, notice, remove, toggle } = useRemove(control);
   return (
     <section className="computer-packages" aria-labelledby={headingId}>
       <h4 id={headingId} ref={headingRef} tabIndex={-1}>
@@ -122,7 +161,7 @@ export function ApprovedPackages({ api, agentId, active, onUnauthorized }: Appro
       {control.phase === 'error' && (
         <InlineError message="Couldn't load the packages." onRetry={control.refetch} />
       )}
-      <Body control={control} notice={notice} remove={remove} />
+      <Body control={control} notice={notice} remove={remove} toggle={toggle} />
     </section>
   );
 }

@@ -10,9 +10,17 @@ function setup(...reads: ComputerPackages[]) {
   const listPackages = jest.fn(async () => (reads.length > 1 ? reads.shift() : reads[0]));
   const forgetPackage = jest.fn(async () => undefined);
   const answerOffer = jest.fn(async () => ({ status: 'installing' as const }));
-  const api = { listPackages, forgetPackage, answerOffer } as unknown as ComputerApi;
+  const setPackageSettings = jest.fn(async (_id: string, autoReinstall: boolean) => ({
+    autoReinstall,
+  }));
+  const api = {
+    listPackages,
+    forgetPackage,
+    answerOffer,
+    setPackageSettings,
+  } as unknown as ComputerApi;
   render(<ApprovedPackages api={api} agentId="a1" active onUnauthorized={jest.fn()} />);
-  return { listPackages, forgetPackage, answerOffer };
+  return { listPackages, forgetPackage, answerOffer, setPackageSettings };
 }
 
 async function flush(): Promise<void> {
@@ -21,9 +29,46 @@ async function flush(): Promise<void> {
   });
 }
 
+const SWITCH = 'Reinstall approved packages automatically after a reset';
+
 describe('ApprovedPackages', () => {
+  it('shows the switch as the server has it', async () => {
+    setup({ approved: [JQ], offer: null, shared: false, autoReinstall: false });
+    expect(await screen.findByRole('checkbox', { name: SWITCH })).not.toBeChecked();
+  });
+
+  it('sends the toggle, rereads and announces it', async () => {
+    const { setPackageSettings, listPackages } = setup(
+      { approved: [JQ], offer: null, shared: false, autoReinstall: true },
+      { approved: [JQ], offer: null, shared: false, autoReinstall: false },
+    );
+    fireEvent.click(await screen.findByRole('checkbox', { name: SWITCH }));
+    await flush();
+    expect(setPackageSettings).toHaveBeenCalledWith('a1', false);
+    expect(listPackages).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('checkbox', { name: SWITCH })).not.toBeChecked();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Approved packages will not reinstall automatically.',
+    );
+  });
+
+  it('says why the toggle failed and keeps the server value', async () => {
+    const { setPackageSettings } = setup({
+      approved: [JQ],
+      offer: null,
+      shared: false,
+      autoReinstall: true,
+    });
+    setPackageSettings.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: SWITCH }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't change this setting. Try again.",
+    );
+    expect(screen.getByRole('checkbox', { name: SWITCH })).toBeChecked();
+  });
+
   it('says when nothing is approved yet', async () => {
-    setup({ approved: [], offer: null, shared: false });
+    setup({ approved: [], offer: null, shared: false, autoReinstall: true });
     expect(
       await screen.findByText('No approved packages yet. Agents ask before installing anything.'),
     ).toBeInTheDocument();
@@ -31,14 +76,14 @@ describe('ApprovedPackages', () => {
   });
 
   it('notes a shared computer', async () => {
-    setup({ approved: [JQ], offer: null, shared: true });
+    setup({ approved: [JQ], offer: null, shared: true, autoReinstall: true });
     expect(await screen.findByText('This computer is shared by all your agents.')).toBeVisible();
   });
 
   it('removes a package, rereads and announces it', async () => {
     const { forgetPackage, listPackages } = setup(
-      { approved: [JQ, CURL], offer: null, shared: false },
-      { approved: [CURL], offer: null, shared: false },
+      { approved: [JQ, CURL], offer: null, shared: false, autoReinstall: true },
+      { approved: [CURL], offer: null, shared: false, autoReinstall: true },
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Remove jq' }));
     await flush();
@@ -50,7 +95,12 @@ describe('ApprovedPackages', () => {
   });
 
   it('says why a removal failed', async () => {
-    const { forgetPackage } = setup({ approved: [JQ], offer: null, shared: false });
+    const { forgetPackage } = setup({
+      approved: [JQ],
+      offer: null,
+      shared: false,
+      autoReinstall: true,
+    });
     forgetPackage.mockRejectedValueOnce(new Error('down'));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove jq' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove jq. Try again.");
@@ -65,7 +115,7 @@ describe('ApprovedPackages', () => {
       installed: [],
       failed: [],
     };
-    const { answerOffer } = setup({ approved: [JQ], offer, shared: false });
+    const { answerOffer } = setup({ approved: [JQ], offer, shared: false, autoReinstall: true });
     fireEvent.click(await screen.findByRole('button', { name: 'Reinstall selected' }));
     await flush();
     expect(answerOffer).toHaveBeenCalledWith('a1', 'o1', { reinstall: ['jq'], forget: [] });

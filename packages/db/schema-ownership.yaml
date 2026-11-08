@@ -75,7 +75,7 @@ schemas:
     owner: computer_owner
     writers:
       computer_service:
-        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner and VM-side shared-file rows (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102)."
+        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner and VM-side shared-file rows (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131)."
         tables:
           action_execution: [INSERT, UPDATE]
           agent_settings: [INSERT, UPDATE, DELETE]
@@ -85,6 +85,7 @@ schemas:
           package_offer: [INSERT, UPDATE, DELETE]
           shared_file: [INSERT, UPDATE, DELETE]
           shared_file_tombstone: [INSERT, UPDATE, DELETE]
+          user_package_settings: [INSERT, UPDATE, DELETE]
           vm: [INSERT, UPDATE, DELETE]
           vm_program_owner: [INSERT, UPDATE, DELETE]
       platform_api_computer:

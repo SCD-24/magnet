@@ -14,7 +14,12 @@ const OFFER: ComputerPackageOffer = {
 };
 
 function packages(offer: ComputerPackageOffer | null): ComputerPackages {
-  return { approved: [{ name: 'jq', approvedAt: OFFER.createdAt }], offer, shared: false };
+  return {
+    approved: [{ name: 'jq', approvedAt: OFFER.createdAt }],
+    offer,
+    shared: false,
+    autoReinstall: true,
+  };
 }
 
 function setup(first: ComputerPackages) {

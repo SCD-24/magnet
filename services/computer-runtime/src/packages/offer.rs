@@ -1,6 +1,8 @@
 //! Offers a reinstall when a VM comes up missing packages its user approved. The check runs on
-//! its own task once the bring-up settled RUNNING, so it never delays or fails the bring-up,
-//! and it installs nothing: the offer waits for the user's answer.
+//! its own task once the bring-up settled RUNNING, so it never delays or fails the bring-up.
+//! With the user's `auto_reinstall` switch on, the offer is started at once and the missing
+//! packages are installed without an answer; with it off, or unreadable, it installs nothing:
+//! the offer waits for the user's answer.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -8,7 +10,10 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::store::{PackageStore, EVENT_OFFER_OPENED};
+use super::budget::BUSY_BASE_DELAY_S;
+use super::store::{Offer, PackageStore, EVENT_OFFER_OPENED};
+use crate::api::packages::reinstall::{activity_interval, Reinstaller};
+use crate::clock::Clock;
 use crate::desktop::{PackageDriver, MAX_PACKAGES_PER_CALL};
 use crate::machine::VmState;
 use crate::store::{VmRow, VmStore};
@@ -17,6 +22,8 @@ use crate::store::{VmRow, VmStore};
 const SETTLE_POLL: Duration = Duration::from_secs(1);
 /// Most looks at a VM that has not settled before the check gives up (five minutes).
 const SETTLE_LOOKS: u32 = 300;
+/// Wait before an automatic reinstall's first busy retry.
+const BUSY_BASE_DELAY: Duration = Duration::from_secs(BUSY_BASE_DELAY_S);
 
 /// The VMs with an offer check in flight, so each VM has at most one at a time.
 #[derive(Debug, Clone, Default)]
@@ -55,6 +62,10 @@ pub(crate) struct OfferCheck {
     pub(crate) packages: Arc<dyn PackageStore>,
     /// The VM daemon's package calls.
     pub(crate) driver: Arc<dyn PackageDriver>,
+    /// The time an automatic reinstall records the VM's activity at.
+    pub(crate) clock: Arc<dyn Clock>,
+    /// The idle pause timeout, in seconds, an automatic reinstall paces its VM activity to.
+    pub(crate) pause_after: i64,
     /// The row the bring-up held.
     pub(crate) row: VmRow,
 }
@@ -72,7 +83,7 @@ impl OfferCheck {
         });
     }
 
-    /// Opens an offer for the approved packages the VM is missing, once it is RUNNING.
+    /// Acts on the approved packages the VM is missing, once it is RUNNING.
     async fn run(&self) {
         let vm_id = &self.row.id;
         if !self.settled_running().await {
@@ -90,8 +101,68 @@ impl OfferCheck {
             return;
         }
         if let Some(missing) = self.missing(&names).await.filter(|m| !m.is_empty()) {
-            self.open(&missing).await;
+            self.act_on(&missing).await;
         }
+    }
+
+    /// Reinstalls `missing` at once when the user's switch is on; otherwise opens an offer that
+    /// waits for the answer.
+    async fn act_on(&self, missing: &[String]) {
+        if self.auto().await {
+            self.reinstall(missing).await;
+        } else if let Some(offer) = self.open(missing).await {
+            self.record_opened(&offer, false).await;
+        }
+    }
+
+    /// The user's `auto_reinstall` switch; `false` (offer and wait) when it cannot be read.
+    async fn auto(&self) -> bool {
+        match self.packages.auto_reinstall(&self.row.user_id).await {
+            Ok(on) => on,
+            Err(e) => {
+                tracing::warn!(vm_id = %self.row.id, error = %e, "auto reinstall switch unreadable: offering");
+                false
+            }
+        }
+    }
+
+    /// Opens an offer for `missing`, starts it and spawns its reinstall on the RUNNING VM. An
+    /// offer that cannot be started stays pending for the user to answer.
+    async fn reinstall(&self, missing: &[String]) {
+        let Some(offer) = self.open(missing).await else {
+            return;
+        };
+        let started = self.start(&offer).await;
+        self.record_opened(&offer, started.is_some()).await;
+        let Some(started) = started else {
+            return;
+        };
+        let job = Reinstaller::running(
+            self.packages.clone(),
+            self.driver.clone(),
+            self.vms.clone(),
+            self.clock.clone(),
+            self.row.clone(),
+            started,
+            missing.to_vec(),
+        );
+        job.with_activity(activity_interval(self.pause_after))
+            .spawn(BUSY_BASE_DELAY);
+    }
+
+    /// Moves `offer` to installing; `None`, logged, when it could not be started.
+    async fn start(&self, offer: &Offer) -> Option<Offer> {
+        let vm_id = &self.row.id;
+        match self
+            .packages
+            .start_offer(&self.row.user_id, &offer.id)
+            .await
+        {
+            Ok(None) => tracing::debug!(vm_id = %vm_id, "package offer no longer pending"),
+            Err(e) => tracing::warn!(vm_id = %vm_id, error = %e, "auto reinstall not started"),
+            Ok(started) => return started,
+        }
+        None
     }
 
     /// Waits until no claim holds the VM; whether it is then RUNNING. `false` when the row is
@@ -124,15 +195,32 @@ impl OfferCheck {
         Some(missing)
     }
 
-    /// Opens an offer for `missing` and appends its event; nothing while one is already open.
-    async fn open(&self, missing: &[String]) {
+    /// Opens an offer for `missing`; the offer, or `None` while one is already open or when it
+    /// could not be opened.
+    async fn open(&self, missing: &[String]) -> Option<Offer> {
         let (user_id, vm_id) = (&self.row.user_id, &self.row.id);
-        let offer = match self.packages.open_offer(user_id, vm_id, missing).await {
-            Ok(Some(offer)) => offer,
-            Ok(None) => return tracing::debug!(vm_id = %vm_id, "a package offer is already open"),
-            Err(e) => return tracing::warn!(vm_id = %vm_id, error = %e, "package offer not opened"),
-        };
-        let payload = json!({ "vm_id": vm_id, "offer_id": offer.id, "packages": offer.packages });
+        match self.packages.open_offer(user_id, vm_id, missing).await {
+            Ok(Some(offer)) => Some(offer),
+            Ok(None) => {
+                tracing::debug!(vm_id = %vm_id, "a package offer is already open");
+                None
+            }
+            Err(e) => {
+                tracing::warn!(vm_id = %vm_id, error = %e, "package offer not opened");
+                None
+            }
+        }
+    }
+
+    /// Appends `offer`'s opened event, marked `auto: true` only when `auto`: the offer was
+    /// started without an answer.
+    async fn record_opened(&self, offer: &Offer, auto: bool) {
+        let (user_id, vm_id) = (&self.row.user_id, &self.row.id);
+        let mut payload =
+            json!({ "vm_id": vm_id, "offer_id": offer.id, "packages": offer.packages });
+        if auto {
+            payload["auto"] = json!(true);
+        }
         let appended = self
             .packages
             .append_event(user_id, vm_id, EVENT_OFFER_OPENED, &payload)
@@ -143,182 +231,6 @@ impl OfferCheck {
     }
 }
 
-/// A VM brought up by start, reset or restore gets an offer for the approved packages it is
-/// missing; a resume, an empty list, nothing missing or an open offer gets none.
 #[cfg(test)]
-mod tests {
-    use serde_json::Value;
-
-    use super::*;
-    use crate::clock::FakeClock;
-    use crate::desktop::FakeDesktopDriver;
-    use crate::driver::FakeDriver;
-    use crate::lifecycle::Lifecycle;
-    use crate::machine::VmKind;
-    use crate::memory::MemStore;
-    use crate::packages::PackagesMem;
-    use crate::store::VmKey;
-
-    const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-    const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
-    const START: i64 = 1_000_000;
-    /// Long enough for a bring-up to settle and its check to finish (virtual time).
-    const SETTLED: Duration = Duration::from_secs(5);
-
-    struct Fx {
-        lc: Lifecycle,
-        desktops: Arc<FakeDesktopDriver>,
-        packages: Arc<PackagesMem>,
-    }
-
-    fn fixture() -> Fx {
-        let store = Arc::new(MemStore::new());
-        let desktops = Arc::new(FakeDesktopDriver::new());
-        let packages = Arc::new(PackagesMem::new());
-        let lc = Lifecycle::new(
-            store,
-            Arc::new(FakeDriver::new()),
-            Arc::new(FakeClock::new(START)),
-            "img-1".into(),
-        )
-        .with_desktops(desktops.clone())
-        .with_packages(packages.clone());
-        Fx {
-            lc,
-            desktops,
-            packages,
-        }
-    }
-
-    fn key() -> VmKey {
-        VmKey {
-            user_id: USER.into(),
-            kind: VmKind::Shared,
-            agent_id: None,
-        }
-    }
-
-    impl Fx {
-        async fn approve(&self, names: &[&str]) {
-            let names: Vec<String> = names.iter().map(|&n| n.to_owned()).collect();
-            self.packages.approve(USER, AGENT, &names).await.unwrap();
-        }
-
-        /// Starts the VM with nothing approved yet, so the start itself opens no offer.
-        async fn start_then_approve(&self, names: &[&str]) -> VmRow {
-            let row = self.lc.ensure_running(&key()).await.unwrap();
-            tokio::time::sleep(SETTLED).await;
-            self.approve(names).await;
-            row
-        }
-
-        /// The payloads of every offer-opened event so far.
-        fn opened(&self) -> Vec<Value> {
-            let events = self.packages.events().into_iter();
-            events
-                .filter(|(_, _, t, _)| t == EVENT_OFFER_OPENED)
-                .map(|(_, _, _, payload)| payload)
-                .collect()
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_start_offers_the_approved_packages_it_is_missing() {
-        let f = fixture();
-        f.approve(&["htop", "jq"]).await;
-        f.desktops.set_installed(&["jq"]);
-        let row = f.lc.ensure_running(&key()).await.unwrap();
-        tokio::time::sleep(SETTLED).await;
-        let offer = f
-            .packages
-            .offer_for_vm(USER, &row.id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(offer.packages, vec!["htop".to_string()]);
-        let payload = json!({ "vm_id": row.id, "offer_id": offer.id, "packages": ["htop"] });
-        assert_eq!(f.opened(), vec![payload]);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_reset_offers_the_missing_packages() {
-        let f = fixture();
-        f.start_then_approve(&["htop"]).await;
-        f.lc.reset(&key()).await.unwrap();
-        f.lc.ensure_running(&key()).await.unwrap();
-        tokio::time::sleep(SETTLED).await;
-        assert_eq!(f.opened().len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_restore_offers_the_missing_packages_but_a_resume_does_not() {
-        let f = fixture();
-        f.start_then_approve(&["htop"]).await;
-        f.lc.sleep(&key()).await.unwrap();
-        f.lc.ensure_running(&key()).await.unwrap();
-        tokio::time::sleep(SETTLED).await;
-        assert!(f.desktops.package_checks().is_empty(), "a resume checked");
-        f.lc.sleep(&key()).await.unwrap();
-        f.lc.sleep(&key()).await.unwrap();
-        f.lc.ensure_running(&key()).await.unwrap();
-        tokio::time::sleep(SETTLED).await;
-        assert_eq!(f.opened().len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn no_approvals_or_nothing_missing_opens_no_offer() {
-        let f = fixture();
-        f.start_then_approve(&["htop"]).await;
-        assert!(
-            f.desktops.package_checks().is_empty(),
-            "checked an empty list"
-        );
-        f.desktops.set_installed(&["htop"]);
-        f.lc.reset(&key()).await.unwrap();
-        tokio::time::sleep(SETTLED).await;
-        assert_eq!(f.desktops.package_checks().len(), 1);
-        assert_eq!(f.opened(), Vec::<Value>::new());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_open_offer_blocks_a_second_one() {
-        let f = fixture();
-        let row = f.start_then_approve(&["htop"]).await;
-        let mine = vec!["jq".to_string()];
-        let open = f.packages.open_offer(USER, &row.id, &mine).await.unwrap();
-        f.lc.reset(&key()).await.unwrap();
-        tokio::time::sleep(SETTLED).await;
-        assert_eq!(f.opened(), Vec::<Value>::new());
-        assert_eq!(f.packages.offer_for_vm(USER, &row.id).await.unwrap(), open);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_slow_check_neither_delays_the_bring_up_nor_runs_twice() {
-        let f = fixture();
-        f.approve(&["htop"]).await;
-        let slow = Duration::from_secs(3600);
-        f.desktops.set_check_delay(slow);
-        let began = tokio::time::Instant::now();
-        f.lc.ensure_running(&key()).await.unwrap();
-        assert!(began.elapsed() < slow, "the bring-up waited for the check");
-        tokio::time::sleep(SETTLED).await;
-        f.lc.reset(&key()).await.unwrap();
-        tokio::time::sleep(slow * 2).await;
-        assert_eq!(f.desktops.package_checks().len(), 1);
-        assert_eq!(f.opened().len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn checks_never_exceed_the_daemon_limit() {
-        let f = fixture();
-        let names: Vec<String> = (0..=MAX_PACKAGES_PER_CALL)
-            .map(|i| format!("p{i}"))
-            .collect();
-        f.packages.approve(USER, AGENT, &names).await.unwrap();
-        f.lc.ensure_running(&key()).await.unwrap();
-        tokio::time::sleep(SETTLED).await;
-        let sizes: Vec<usize> = f.desktops.package_checks().iter().map(Vec::len).collect();
-        assert_eq!(sizes, vec![MAX_PACKAGES_PER_CALL, 1]);
-        assert_eq!(f.opened().len(), 1);
-    }
-}
+#[path = "offer_tests.rs"]
+mod tests;

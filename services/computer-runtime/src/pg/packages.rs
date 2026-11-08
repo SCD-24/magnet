@@ -1,4 +1,5 @@
-//! `PackageStore` over `computer.approved_package` and `computer.package_offer`.
+//! `PackageStore` over `computer.approved_package`, `computer.package_offer` and
+//! `computer.user_package_settings`.
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -221,6 +222,34 @@ impl PackageStore for PgStore {
         .map_err(|e| backend(&e))?;
         tx.commit().await.map_err(|e| backend(&e))?;
         Ok(done.rows_affected() > 0)
+    }
+
+    async fn auto_reinstall(&self, user_id: &str) -> Result<bool, StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let on: Option<bool> = sqlx::query_scalar(
+            "SELECT auto_reinstall FROM computer.user_package_settings WHERE user_id = $1::text",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        Ok(on.unwrap_or(true))
+    }
+
+    async fn set_auto_reinstall(&self, user_id: &str, on: bool) -> Result<(), StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        sqlx::query(
+            "INSERT INTO computer.user_package_settings (user_id, auto_reinstall) \
+             VALUES ($1::text, $2) ON CONFLICT (user_id) \
+             DO UPDATE SET auto_reinstall = EXCLUDED.auto_reinstall, updated_at = now()",
+        )
+        .bind(user_id)
+        .bind(on)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))
     }
 
     async fn append_event(

@@ -176,6 +176,13 @@ pub trait PackageStore: Send + Sync {
         result: &OfferResult,
     ) -> Result<bool, StoreError>;
 
+    /// Whether the user's approved packages are reinstalled on a reset VM without asking;
+    /// `true` when the user never set it.
+    async fn auto_reinstall(&self, user_id: &str) -> Result<bool, StoreError>;
+
+    /// Stores the user's `auto_reinstall` switch.
+    async fn set_auto_reinstall(&self, user_id: &str, on: bool) -> Result<(), StoreError>;
+
     /// Appends one system event of `event_type` about `vm_id`.
     async fn append_event(
         &self,

@@ -93,6 +93,14 @@ impl PackageStore for Faulty {
         self.mem.finish_offer(user_id, offer_id, result).await
     }
 
+    async fn auto_reinstall(&self, user_id: &str) -> Result<bool, StoreError> {
+        self.mem.auto_reinstall(user_id).await
+    }
+
+    async fn set_auto_reinstall(&self, user_id: &str, on: bool) -> Result<(), StoreError> {
+        self.mem.set_auto_reinstall(user_id, on).await
+    }
+
     async fn append_event(
         &self,
         user_id: &str,

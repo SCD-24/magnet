@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { AnswerPackageOfferResult, ComputerPackages } from '@magnet/api-contract';
+import { AnswerPackageOfferResult, ComputerPackages, PackageSettings } from '@magnet/api-contract';
 import type { Agents, Computer } from '@magnet/guard-proto';
 import { listenEphemeral } from '@magnet/service-kit/testing';
 import { ulid } from 'ulid';
@@ -10,6 +10,7 @@ import { handleComputerPackages, isComputerPackagesRoute } from './computer-pack
 
 const USER = ulid();
 const AGENT = ulid();
+const HTTP_OK = 200;
 const HTTP_ACCEPTED = 202;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
@@ -20,6 +21,7 @@ const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
 
 const basePath = `/v1/agents/${AGENT}/computer/packages`;
+const settingsPath = `/v1/agents/${AGENT}/computer/package-settings`;
 const OFFER = ulid();
 const failed = { package: 'ffmpeg', reason: 'no candidate' };
 const offer = {
@@ -49,6 +51,7 @@ beforeAll(async () => {
         listPackages: method('listPackages'),
         answerOffer: method('answerOffer'),
         forgetPackage: method('forgetPackage'),
+        setPackageSettings: method('setPackageSettings'),
       } as unknown as Client<typeof Computer>,
     };
     const path = new URL(req.url ?? '/', 'http://x').pathname;
@@ -79,6 +82,8 @@ describe('computer packages', () => {
     expect(isComputerPackagesRoute('GET', basePath)).toBe(true);
     expect(isComputerPackagesRoute('POST', `${basePath}/offers/${OFFER}`)).toBe(true);
     expect(isComputerPackagesRoute('DELETE', `${basePath}/htop`)).toBe(true);
+    expect(isComputerPackagesRoute('PUT', settingsPath)).toBe(true);
+    expect(isComputerPackagesRoute('GET', settingsPath)).toBe(false);
     expect(isComputerPackagesRoute('PUT', basePath)).toBe(false);
     expect(isComputerPackagesRoute('GET', `${basePath}/htop`)).toBe(false);
   });
@@ -90,6 +95,7 @@ describe('computer packages', () => {
         approved: [{ name: 'htop', approvedAt: '2026-11-01T09:00:00Z' }],
         offer,
         shared: true,
+        autoReinstall: false,
       });
     const res = await send('GET', basePath);
     const body = ComputerPackages.parse(await res.json());
@@ -97,15 +103,16 @@ describe('computer packages', () => {
       approved: [{ name: 'htop', approvedAt: '2026-11-01T09:00:00Z' }],
       offer: { ...offer, status: 'installing', failed: [failed] },
       shared: true,
+      autoReinstall: false,
     });
     expect(calls).toEqual([['listPackages', { userId: USER, agentId: AGENT }]]);
   });
 
   it('GET answers a null offer when the runtime has none', async () => {
     reset();
-    rpc = () => Promise.resolve({ approved: [], shared: false });
+    rpc = () => Promise.resolve({ approved: [], shared: false, autoReinstall: true });
     const body = ComputerPackages.parse(await (await send('GET', basePath)).json());
-    expect(body).toEqual({ approved: [], offer: null, shared: false });
+    expect(body).toEqual({ approved: [], offer: null, shared: false, autoReinstall: true });
   });
 
   it('POST answers 202 with the runtime status and forwards the choice', async () => {
@@ -187,8 +194,9 @@ describe('computer packages', () => {
       send('GET', basePath),
       send('POST', `${basePath}/offers/${OFFER}`, { reinstall: [], forget: [] }),
       send('DELETE', `${basePath}/htop`),
+      send('PUT', settingsPath, { autoReinstall: false }),
     ]);
-    expect(results.map((r) => r.status)).toEqual([HTTP_NOT_FOUND, HTTP_NOT_FOUND, HTTP_NOT_FOUND]);
+    expect(results.map((r) => r.status)).toEqual(Array(results.length).fill(HTTP_NOT_FOUND));
     expect(calls).toEqual([]);
   });
 
@@ -197,5 +205,43 @@ describe('computer packages', () => {
     rpc = reject(Code.Unavailable);
     expect((await send('GET', basePath)).status).toBe(HTTP_UNAVAILABLE);
     expect((await send('DELETE', `${basePath}/htop`)).status).toBe(HTTP_UNAVAILABLE);
+    const put = await send('PUT', settingsPath, { autoReinstall: true });
+    expect(put.status).toBe(HTTP_UNAVAILABLE);
+  });
+
+  it('PUT package-settings saves the switch and answers the runtime value', async () => {
+    reset();
+    rpc = () => Promise.resolve({ autoReinstall: false });
+    const res = await send('PUT', settingsPath, { autoReinstall: false });
+    expect(res.status).toBe(HTTP_OK);
+    expect(PackageSettings.parse(await res.json())).toEqual({ autoReinstall: false });
+    expect(calls).toEqual([['setPackageSettings', { userId: USER, autoReinstall: false }]]);
+  });
+
+  it.each([[{}], [{ autoReinstall: 'yes' }], [{ autoReinstall: true, extra: 1 }]])(
+    'PUT package-settings refuses the invalid body %j without calling the runtime',
+    async (body) => {
+      reset();
+      const res = await send('PUT', settingsPath, body);
+      expect(res.status).toBe(HTTP_BAD_REQUEST);
+      expect(((await res.json()) as { code: string }).code).toBe('invalid_body');
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('PUT package-settings answers 413 for an oversized body', async () => {
+    reset();
+    const res = await send('PUT', settingsPath, {
+      autoReinstall: true,
+      pad: 'x'.repeat(MAX_BODY_BYTES),
+    });
+    expect(res.status).toBe(HTTP_PAYLOAD_TOO_LARGE);
+    expect(calls).toEqual([]);
+  });
+
+  it('PUT package-settings maps a runtime NotFound to 404', async () => {
+    reset();
+    rpc = reject(Code.NotFound);
+    expect((await send('PUT', settingsPath, { autoReinstall: true })).status).toBe(HTTP_NOT_FOUND);
   });
 });

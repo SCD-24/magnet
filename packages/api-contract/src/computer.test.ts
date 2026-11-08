@@ -10,6 +10,9 @@ import {
   ComputerStreamClose,
   ComputerViewState,
   ComputerViewTicket,
+  ComputerPackages,
+  PackageSettings,
+  PutPackageSettings,
 } from './computer.js';
 
 describe('computer contract', () => {
@@ -102,5 +105,21 @@ describe('computer control contract', () => {
     expect(RestartComputer.safeParse({ confirm_stop_programs: true, vcpus: 4 }).success).toBe(
       false,
     );
+  });
+
+  it('requires autoReinstall on the packages list', () => {
+    const ok = { approved: [], offer: null, shared: true, autoReinstall: false };
+    expect(ComputerPackages.parse(ok)).toEqual(ok);
+    expect(ComputerPackages.safeParse({ approved: [], offer: null, shared: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('parses the package settings body strictly and its response', () => {
+    expect(PutPackageSettings.parse({ autoReinstall: true })).toEqual({ autoReinstall: true });
+    expect(PutPackageSettings.safeParse({}).success).toBe(false);
+    expect(PutPackageSettings.safeParse({ autoReinstall: 'yes' }).success).toBe(false);
+    expect(PutPackageSettings.safeParse({ autoReinstall: true, x: 1 }).success).toBe(false);
+    expect(PackageSettings.parse({ autoReinstall: false })).toEqual({ autoReinstall: false });
   });
 });

@@ -289,6 +289,8 @@ export const ComputerPackages = z.object({
   offer: ComputerPackageOffer.nullable(),
   /** True when the agent works on the shared VM. */
   shared: z.boolean(),
+  /** Whether approved packages reinstall by themselves after a VM reset (per user; default on). */
+  autoReinstall: z.boolean(),
 });
 /** Inferred type of {@link ComputerPackages}. */
 export type ComputerPackages = z.infer<typeof ComputerPackages>;
@@ -311,3 +313,13 @@ export const AnswerPackageOfferResult = z.object({
 });
 /** Inferred type of {@link AnswerPackageOfferResult}. */
 export type AnswerPackageOfferResult = z.infer<typeof AnswerPackageOfferResult>;
+
+/** Body of `PUT /v1/agents/{id}/computer/package-settings`. */
+export const PutPackageSettings = z.object({ autoReinstall: z.boolean() }).strict();
+/** Inferred type of {@link PutPackageSettings}. */
+export type PutPackageSettings = z.infer<typeof PutPackageSettings>;
+
+/** Response (200) of `PUT /v1/agents/{id}/computer/package-settings`: the saved switch. */
+export const PackageSettings = z.object({ autoReinstall: z.boolean() });
+/** Inferred type of {@link PackageSettings}. */
+export type PackageSettings = z.infer<typeof PackageSettings>;

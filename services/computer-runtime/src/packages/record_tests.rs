@@ -53,6 +53,12 @@ impl PackageStore for FailingStore {
     async fn finish_offer(&self, _: &str, _: &str, _: &OfferResult) -> Result<bool, StoreError> {
         unreachable!()
     }
+    async fn auto_reinstall(&self, _: &str) -> Result<bool, StoreError> {
+        unreachable!()
+    }
+    async fn set_auto_reinstall(&self, _: &str, _: bool) -> Result<(), StoreError> {
+        unreachable!()
+    }
     async fn append_event(&self, _: &str, _: &str, _: &str, _: &Value) -> Result<(), StoreError> {
         unreachable!()
     }

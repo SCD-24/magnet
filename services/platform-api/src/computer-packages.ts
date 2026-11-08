@@ -6,14 +6,16 @@ import {
   AnswerPackageOfferResult,
   ComputerPackageOffer,
   PACKAGE_NAME_PATTERN,
+  PutPackageSettings,
 } from '@magnet/api-contract';
-import type { ComputerPackages } from '@magnet/api-contract';
+import type { ComputerPackages, PackageSettings } from '@magnet/api-contract';
 import type { Computer } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { refuseNonOwner } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
+import { parseBody } from './validation.js';
 
 /** Path of an agent's computer packages (GET); capture 1 is the agent id. */
 export const COMPUTER_PACKAGES_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages$/;
@@ -21,6 +23,8 @@ export const COMPUTER_PACKAGES_PATH = /^\/v1\/agents\/([^/]+)\/computer\/package
 export const PACKAGE_OFFER_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages\/offers\/([^/]+)$/;
 /** Path of one approved package (DELETE); capture 1 is the agent id, 2 the package name. */
 export const PACKAGE_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages\/([^/]+)$/;
+/** Path of the per-user package settings (PUT); capture 1 is the agent id. */
+export const PACKAGE_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/package-settings$/;
 
 const HTTP_OK = 200;
 const HTTP_ACCEPTED = 202;
@@ -47,6 +51,7 @@ type Ids = { userId: string; agentId: string };
 export function isComputerPackagesRoute(method: string | undefined, path: string): boolean {
   if (COMPUTER_PACKAGES_PATH.test(path)) return method === 'GET';
   if (PACKAGE_OFFER_PATH.test(path)) return method === 'POST';
+  if (PACKAGE_SETTINGS_PATH.test(path)) return method === 'PUT';
   return PACKAGE_PATH.test(path) && method === 'DELETE';
 }
 
@@ -71,6 +76,7 @@ async function list(computer: Client<typeof Computer>, ids: Ids, res: ServerResp
     approved,
     offer: r.offer === undefined ? null : toOffer(r.offer),
     shared: r.shared,
+    autoReinstall: r.autoReinstall,
   };
   sendJson(res, HTTP_OK, body);
 }
@@ -91,6 +97,21 @@ async function answer(
   const r = await computer.answerOffer({ ...ids, offerId, ...parsed.data }, RPC);
   const status = AnswerPackageOfferResult.shape.status.catch('installing').parse(r.status);
   sendJson(res, HTTP_ACCEPTED, { status });
+}
+
+async function saveSettings(
+  computer: Client<typeof Computer>,
+  userId: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const input = parseBody(PutPackageSettings, raw, res);
+  if (input === undefined) return;
+  const r = await computer.setPackageSettings({ userId, autoReinstall: input.autoReinstall }, RPC);
+  const body: PackageSettings = { autoReinstall: r.autoReinstall };
+  sendJson(res, HTTP_OK, body);
 }
 
 async function forget(
@@ -119,6 +140,16 @@ function failPackages(err: unknown, res: ServerResponse): void {
   sendUpstreamError(res, err, 'computer_unavailable');
 }
 
+/** The agent id captured by whichever package route matches `path`; empty when none does. */
+function agentIdOf(path: string): string {
+  const m =
+    COMPUTER_PACKAGES_PATH.exec(path) ??
+    PACKAGE_OFFER_PATH.exec(path) ??
+    PACKAGE_SETTINGS_PATH.exec(path) ??
+    PACKAGE_PATH.exec(path);
+  return m?.[1] ?? '';
+}
+
 /** Decode a path segment; an undecodable one stays raw and fails the name check. */
 function decode(segment: string): string {
   try {
@@ -137,6 +168,7 @@ async function run(
 ): Promise<void> {
   const offer = PACKAGE_OFFER_PATH.exec(path);
   const pkg = PACKAGE_PATH.exec(path);
+  if (PACKAGE_SETTINGS_PATH.test(path)) return saveSettings(computer, ids.userId, req, res);
   if (offer !== null) return answer(computer, ids, decode(offer[OFFER_GROUP] ?? ''), req, res);
   if (pkg !== null) return forget(computer, ids.userId, decode(pkg[NAME_GROUP] ?? ''), res);
   return list(computer, ids, res);
@@ -145,7 +177,9 @@ async function run(
 /**
  * Handle the computer package routes: `GET .../computer/packages` (approved packages and the open
  * offer), `POST .../packages/offers/:offerId` (answer an offer; 202, 404, 409 `offer_not_pending`,
- * 400 `invalid_body`) and `DELETE .../packages/:name` (forget one; 204, 404, 400). Only the
+ * 400 `invalid_body`) and `DELETE .../packages/:name` (forget one; 204, 404, 400) and
+ * `PUT .../computer/package-settings` (set the per-user auto-reinstall switch; 200, 400
+ * `invalid_body`). Only the
  * agent's owner is served; anyone else gets the usual 404.
  * @param deps - registry and Computer Runtime clients.
  * @param userId - authenticated caller.
@@ -160,9 +194,7 @@ export async function handleComputerPackages(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const m =
-    COMPUTER_PACKAGES_PATH.exec(path) ?? PACKAGE_OFFER_PATH.exec(path) ?? PACKAGE_PATH.exec(path);
-  const agentId = m?.[1] ?? '';
+  const agentId = agentIdOf(path);
   if (!ULID.test(agentId)) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
   }

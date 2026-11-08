@@ -60,7 +60,7 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
-use crate::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS;
+use crate::config::{DEFAULT_PAUSE_AFTER_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
 use crate::control::{Control, LockStore, MemLockStore};
 use crate::desktop::{DesktopDriver, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
@@ -119,6 +119,9 @@ pub struct Lifecycle {
     programs: Arc<dyn ProgramStore>,
     /// How many seconds a VM claim lives without renewal (see the lease in the module doc).
     pub(crate) claim_timeout: i64,
+    /// Seconds of inactivity after which the idle loop pauses a RUNNING VM; an automatic
+    /// package reinstall paces its activity to it.
+    pub(crate) pause_after: i64,
 }
 
 fn driver_status(e: &DriverError) -> Status {
@@ -165,6 +168,7 @@ impl Lifecycle {
             offering: crate::packages::OfferGate::default(),
             programs,
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
+            pause_after: DEFAULT_PAUSE_AFTER_SECS,
         }
     }
 
@@ -172,6 +176,13 @@ impl Lifecycle {
     #[must_use]
     pub fn with_claim_timeout(mut self, secs: i64) -> Self {
         self.claim_timeout = secs;
+        self
+    }
+
+    /// Sets the idle pause timeout the automatic package reinstall keeps the VM awake against.
+    #[must_use]
+    pub fn with_pause_after(mut self, secs: i64) -> Self {
+        self.pause_after = secs;
         self
     }
 

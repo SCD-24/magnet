@@ -1,13 +1,17 @@
-//! The detached reinstall of one answered offer: the VM woken, daemon calls in chunks, busy
-//! retries, activity kept fresh so the idle loop does not pause the VM mid-install, then the
-//! offer finished and its outcome event appended. A VM that does not come up fails every name.
+//! The detached reinstall of one installing offer, answered by the user or started
+//! automatically right after a bring-up: the VM woken (answered only), daemon calls in chunks,
+//! busy retries, activity kept fresh so the idle loop does not pause the VM mid-install, then
+//! the offer finished and its outcome event appended. A VM that does not come up fails every
+//! name.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
 use tokio::task::JoinHandle;
+use tonic::Status;
 
+use crate::clock::Clock;
 use crate::config::DEFAULT_PAUSE_AFTER_SECS;
 use crate::desktop::{PackageDriver, Reinstall, ReinstallError, REINSTALL_PACKAGES_PER_CALL};
 use crate::driver::VmSpec;
@@ -16,7 +20,7 @@ use crate::packages::{
     FailedPackage, Offer, OfferResult, PackageStore, BUSY_ATTEMPTS, EVENT_REINSTALLED,
     EVENT_REINSTALL_FAILED,
 };
-use crate::store::{VmKey, VmRow};
+use crate::store::{VmKey, VmRow, VmStore};
 
 /// Failure reason of every name left when the daemon stayed busy.
 pub(super) const REASON_BUSY: &str = "install_busy";
@@ -34,18 +38,30 @@ const FINISH_RETRY_DELAY: Duration = Duration::from_secs(1);
 /// How often a running reinstall records activity on its VM when the idle loop pauses a VM
 /// `pause_after` seconds after its last activity: a tenth of that, at least
 /// [`MIN_ACTIVITY_INTERVAL`] (600 s gives 60 s).
-pub(super) fn activity_interval(pause_after: i64) -> Duration {
+pub(crate) fn activity_interval(pause_after: i64) -> Duration {
     let pause = Duration::from_secs(pause_after.unsigned_abs());
     (pause / TOUCHES_PER_PAUSE).max(MIN_ACTIVITY_INTERVAL)
 }
 
-/// The detached reinstall of one answered offer.
-pub(super) struct Reinstaller {
+/// How a reinstall reaches its RUNNING VM. An enum rather than an optional lifecycle, so a
+/// reinstall always has exactly one way to its VM.
+enum Target {
+    /// An answered offer: the VM placed at the key is woken (and waited for) first.
+    Wake(Arc<Lifecycle>, VmKey),
+    /// An automatic reinstall: the VM a bring-up just settled RUNNING, used as is.
+    Running(VmRow),
+}
+
+/// The detached reinstall of one installing offer.
+pub(crate) struct Reinstaller {
     store: Arc<dyn PackageStore>,
     driver: Arc<dyn PackageDriver>,
-    lifecycle: Arc<Lifecycle>,
-    /// Where the offer's VM is placed; woken before the reinstall.
-    key: VmKey,
+    /// Where the VM's activity is recorded.
+    vms: Arc<dyn VmStore>,
+    /// The time activity is recorded at.
+    clock: Arc<dyn Clock>,
+    /// The VM the reinstall runs on.
+    target: Target,
     /// The installing offer.
     offer: Offer,
     /// The approved names to reinstall, without duplicates.
@@ -67,30 +83,60 @@ impl Reinstaller {
         Self {
             store,
             driver: lifecycle.desktops.clone(),
-            lifecycle,
-            key,
+            vms: lifecycle.store.clone(),
+            clock: lifecycle.clock.clone(),
+            target: Target::Wake(lifecycle, key),
             offer,
             names,
             activity: activity_interval(DEFAULT_PAUSE_AFTER_SECS),
         }
     }
 
+    /// The automatic reinstall of `names` for the installing `offer` of `vm`, which a bring-up
+    /// just settled RUNNING: no wake, and its events carry `auto: true`. Activity is recorded
+    /// on `vms` at `clock`'s time, at the default pause timeout's pace.
+    pub(crate) fn running(
+        store: Arc<dyn PackageStore>,
+        driver: Arc<dyn PackageDriver>,
+        vms: Arc<dyn VmStore>,
+        clock: Arc<dyn Clock>,
+        vm: VmRow,
+        offer: Offer,
+        names: Vec<String>,
+    ) -> Self {
+        Self {
+            store,
+            driver,
+            vms,
+            clock,
+            target: Target::Running(vm),
+            offer,
+            names,
+            activity: activity_interval(DEFAULT_PAUSE_AFTER_SECS),
+        }
+    }
+
+    /// Whether this is an automatic reinstall rather than an answered one.
+    fn auto(&self) -> bool {
+        matches!(self.target, Target::Running(_))
+    }
+
     /// Records activity every `activity` while the reinstall runs.
-    pub(super) fn with_activity(mut self, activity: Duration) -> Self {
+    pub(crate) fn with_activity(mut self, activity: Duration) -> Self {
         self.activity = activity;
         self
     }
 
     /// Runs the reinstall on its own task, `base_delay` before the first busy retry.
-    pub(super) fn spawn(self, base_delay: Duration) -> JoinHandle<()> {
+    pub(crate) fn spawn(self, base_delay: Duration) -> JoinHandle<()> {
         tokio::spawn(self.run(base_delay))
     }
 
-    /// Wakes the VM and reinstalls, or fails every name ([`REASON_NOT_READY`]) when the VM
-    /// does not come up; then finishes the offer and appends its event. Store failures are
-    /// logged.
+    /// Wakes the VM (answered only) and reinstalls, or fails every name ([`REASON_NOT_READY`])
+    /// when the VM does not come up; then finishes the offer and appends its event. Store
+    /// failures are logged.
     async fn run(self, base_delay: Duration) {
-        let result = match self.lifecycle.wait_running(&self.key).await {
+        let result = match self.running_vm().await {
             Ok(vm) => self.install_active(&vm, base_delay).await,
             Err(e) => {
                 tracing::warn!(offer_id = %self.offer.id, error = %e, "reinstall vm not ready");
@@ -99,6 +145,14 @@ impl Reinstaller {
         };
         self.finish(&result).await;
         self.record(&result).await;
+    }
+
+    /// The RUNNING VM to reinstall on: woken and waited for, or the one already RUNNING.
+    async fn running_vm(&self) -> Result<VmRow, Status> {
+        match &self.target {
+            Target::Wake(lifecycle, key) => lifecycle.wait_running(key).await,
+            Target::Running(vm) => Ok(vm.clone()),
+        }
     }
 
     /// [`Self::install`] on the RUNNING `vm`, touching its activity every `activity` meanwhile.
@@ -117,8 +171,8 @@ impl Reinstaller {
 
     /// Records activity on `vm`; a failure is logged.
     async fn touch(&self, vm: &VmRow) {
-        let now = self.lifecycle.clock.now_secs();
-        if let Err(e) = self.lifecycle.store.touch(vm, now).await {
+        let now = self.clock.now_secs();
+        if let Err(e) = self.vms.touch(vm, now).await {
             tracing::warn!(vm_id = %vm.id, error = %e, "reinstall activity not recorded");
         }
     }
@@ -185,7 +239,7 @@ impl Reinstaller {
         Err(REASON_BUSY)
     }
 
-    /// Appends the outcome event: names and ids only.
+    /// Appends the outcome event: names and ids only, plus `auto: true` when automatic.
     async fn record(&self, result: &OfferResult) {
         let event = if result.failed.is_empty() {
             EVENT_REINSTALLED
@@ -194,10 +248,13 @@ impl Reinstaller {
         };
         let failed: Vec<&str> = result.failed.iter().map(|f| f.package.as_str()).collect();
         let (user, vm_id) = (&self.offer.user_id, &self.offer.vm_id);
-        let payload = json!({
+        let mut payload = json!({
             "vm_id": vm_id, "offer_id": self.offer.id,
             "installed": result.installed, "failed": failed,
         });
+        if self.auto() {
+            payload["auto"] = json!(true);
+        }
         if let Err(e) = self.store.append_event(user, vm_id, event, &payload).await {
             tracing::warn!(vm_id = %vm_id, error = %e, "package reinstall event not recorded");
         }
@@ -222,3 +279,7 @@ pub(super) fn failed(names: &[String], reason: &str) -> OfferResult {
         failed: failed.collect(),
     }
 }
+
+#[cfg(test)]
+#[path = "packages_reinstall_tests.rs"]
+mod tests;

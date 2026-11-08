@@ -148,7 +148,17 @@ async fn lists_the_approved_packages_and_the_shared_vms_latest_offer() {
     assert_eq!((listed.id, listed.packages), (offer.id, names(&["htop"])));
     assert_eq!(listed.status, "pending");
     assert_eq!(listed.created_at, rfc3339(offer.created_at));
-    assert!(list.shared);
+    assert!(list.shared && list.auto_reinstall);
+}
+
+#[tokio::test]
+async fn auto_reinstall_is_set_per_user_and_listed_as_stored() {
+    let f = fixture();
+    let svc = &f.svc;
+    let on = |user| async move { svc.package_list(user, AGENT).await.unwrap().auto_reinstall };
+    assert!(!svc.set_auto_reinstall(USER, false).await.unwrap() && !on(USER).await);
+    assert!(on(OTHER_USER).await, "other users keep the default");
+    assert!(svc.set_auto_reinstall(USER, true).await.unwrap() && on(USER).await);
 }
 
 #[tokio::test(start_paused = true)]
@@ -316,16 +326,6 @@ async fn a_failed_forget_finishes_the_offer_and_a_failed_finish_is_retried() {
     let stored = f.stored(&offer).await;
     assert_eq!(stored.status, OfferStatus::Done, "the retry landed");
     assert_eq!(stored.result.unwrap().installed, names(&["htop"]));
-}
-
-#[test]
-fn reinstall_activity_is_paced_to_the_configured_pause_timeout() {
-    assert_eq!(
-        activity_interval(DEFAULT_PAUSE_AFTER_SECS),
-        Duration::from_secs(60)
-    );
-    assert_eq!(activity_interval(30), Duration::from_secs(3));
-    assert_eq!(activity_interval(5), Duration::from_secs(1), "the floor");
 }
 
 #[tokio::test(start_paused = true)]

@@ -83,6 +83,21 @@ async fn approvals_are_invisible_to_other_users() {
 }
 
 #[tokio::test]
+async fn auto_reinstall_defaults_on_round_trips_and_is_per_user() {
+    let Some(e) = env().await else { return };
+    let (user, _) = seed(&e.admin).await;
+    let (other, _) = seed(&e.admin).await;
+    assert!(e.store.auto_reinstall(&user).await.unwrap());
+
+    e.store.set_auto_reinstall(&user, false).await.unwrap();
+    assert!(!e.store.auto_reinstall(&user).await.unwrap());
+    assert!(e.store.auto_reinstall(&other).await.unwrap());
+
+    e.store.set_auto_reinstall(&user, true).await.unwrap();
+    assert!(e.store.auto_reinstall(&user).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_bad_package_name_is_rejected_and_stores_nothing() {
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;

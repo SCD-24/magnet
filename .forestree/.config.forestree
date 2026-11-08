@@ -2695,6 +2695,11 @@
                   "desc": "",
                   "method": "PUT",
                   "path": "/v1/me/preferences"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/computer/package-settings"
                 }
               ]
             },
@@ -3110,11 +3115,6 @@
       "to": "operational-store"
     },
     {
-      "from": "computer-runtime",
-      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
-      "to": "operational-store"
-    },
-    {
       "from": "memory-engine",
       "protocol": "SQL (brain schema: lessons, evidence, served, thresholds, links; brain_writer) · event_log: SQL read (tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed, task.feedback; memory_engine_reader); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL",
       "to": "operational-store"
@@ -3148,6 +3148,11 @@
       "from": "agent-worker",
       "protocol": "Unix socket gRPC (SPIRE agent Delegated Identity API: fetch per-agent SVIDs; authorized delegate spiffe://magnet.local/agent-worker; optional, alternative to GUARD_TLS_DIR)",
       "to": "spire"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, user_package_settings, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
+      "to": "operational-store"
     }
   ],
   "definitions": [

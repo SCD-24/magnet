@@ -6,7 +6,7 @@
 mod auth;
 mod delete;
 mod execute;
-mod packages;
+pub(crate) mod packages;
 mod settings;
 mod shared;
 mod stream;
@@ -25,8 +25,8 @@ use guard_proto::computer::v1::{
     ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest,
     OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest,
     RequestControlRequest, ResetRequest, ResetResponse, RestartToApplyRequest,
-    RestartToApplyResponse, SharedFileResponse, SleepRequest, SleepResponse,
-    UpdateComputerSettingsRequest,
+    RestartToApplyResponse, SetPackageSettingsRequest, SetPackageSettingsResponse,
+    SharedFileResponse, SleepRequest, SleepResponse, UpdateComputerSettingsRequest,
 };
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::ReceiverStream;
@@ -352,6 +352,13 @@ impl Computer for ComputerService {
         request: Request<ForgetPackageRequest>,
     ) -> Result<Response<ForgetPackageResponse>, Status> {
         self.forget_package_of(request).await
+    }
+
+    async fn set_package_settings(
+        &self,
+        request: Request<SetPackageSettingsRequest>,
+    ) -> Result<Response<SetPackageSettingsResponse>, Status> {
+        self.set_package_settings_of(request).await
     }
 
     async fn reset(

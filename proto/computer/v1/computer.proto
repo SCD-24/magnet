@@ -170,6 +170,10 @@ service Computer {
   // Removes one package from the user's approved list; never uninstalls it. NOT_FOUND when it is
   // not approved; INVALID_ARGUMENT for a name not matching ^[a-z0-9][a-z0-9+.-]{1,62}$.
   rpc ForgetPackage(ForgetPackageRequest) returns (ForgetPackageResponse);
+  // Stores the user's package settings and returns them as stored. With auto_reinstall on (the
+  // default), previously approved packages are reinstalled automatically after a reset; with it
+  // off, an offer waits for the user's answer. INVALID_ARGUMENT for a user_id that is not a ULID.
+  rpc SetPackageSettings(SetPackageSettingsRequest) returns (SetPackageSettingsResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -656,6 +660,8 @@ message ListPackagesResponse {
   Offer offer = 2;
   // The agent's VM is the user's shared VM.
   bool shared = 3;
+  // The user's switch: reinstall approved packages automatically after a reset (default on).
+  bool auto_reinstall = 4;
 }
 
 message AnswerOfferRequest {
@@ -680,3 +686,14 @@ message ForgetPackageRequest {
 }
 
 message ForgetPackageResponse {}
+
+message SetPackageSettingsRequest {
+  string user_id = 1;
+  // Reinstall approved packages automatically after a reset.
+  bool auto_reinstall = 2;
+}
+
+message SetPackageSettingsResponse {
+  // The switch as stored.
+  bool auto_reinstall = 1;
+}

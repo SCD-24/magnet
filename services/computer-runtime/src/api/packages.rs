@@ -1,6 +1,8 @@
-//! The package RPCs of the `Computer` service: `ListPackages`, `AnswerOffer` and
-//! `ForgetPackage`. Nothing is reinstalled until the user answers an offer, and an answer's
-//! reinstall runs on its own task, which wakes the VM first: the answer never waits for it.
+//! The package RPCs of the `Computer` service: `ListPackages`, `AnswerOffer`, `ForgetPackage`
+//! and `SetPackageSettings`. With the user's `auto_reinstall` switch on, previously approved
+//! packages are reinstalled automatically after a reset; with it off, an offer waits for the
+//! user's answer. An answer's reinstall runs on its own task, which wakes the VM first: the
+//! answer never waits for it.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -9,7 +11,7 @@ use std::time::Duration;
 use guard_proto::computer::v1::{
     AnswerOfferRequest, AnswerOfferResponse, ApprovedPackage as PbApproved, ForgetPackageRequest,
     ForgetPackageResponse, ListPackagesRequest, ListPackagesResponse, Offer as PbOffer,
-    PackageFailure,
+    PackageFailure, SetPackageSettingsRequest, SetPackageSettingsResponse,
 };
 use tokio::task::JoinHandle;
 use tonic::{Request, Response, Status};
@@ -26,7 +28,7 @@ use crate::presign::rfc3339;
 use crate::store::{StoreError, VmKey, VmRow};
 
 #[path = "packages_reinstall.rs"]
-mod reinstall;
+pub(crate) mod reinstall;
 
 use reinstall::{activity_interval, failed, Reinstaller};
 
@@ -186,7 +188,8 @@ impl ComputerService {
             .map(Response::new)
     }
 
-    /// The user's approved packages and the latest offer of the agent's VM.
+    /// The user's approved packages, the latest offer of the agent's VM and the user's
+    /// `auto_reinstall` switch.
     async fn package_list(&self, user: &str, agent: &str) -> Result<ListPackagesResponse, Status> {
         let store = self.package_store()?;
         let (key, vm) = self.agent_vm(user, agent).await?;
@@ -199,6 +202,7 @@ impl ComputerService {
             approved: approved.into_iter().map(approved_of).collect(),
             offer: offer.map(offer_of),
             shared: matches!(key.kind, VmKind::Shared),
+            auto_reinstall: store.auto_reinstall(user).await?,
         })
     }
 
@@ -284,5 +288,26 @@ impl ComputerService {
         } else {
             Err(Status::not_found("package_not_approved"))
         }
+    }
+
+    /// `SetPackageSettings`.
+    pub(super) async fn set_package_settings_of(
+        &self,
+        request: Request<SetPackageSettingsRequest>,
+    ) -> Result<Response<SetPackageSettingsResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        user_id(&r.user_id)?;
+        let auto_reinstall = self
+            .set_auto_reinstall(&r.user_id, r.auto_reinstall)
+            .await?;
+        Ok(Response::new(SetPackageSettingsResponse { auto_reinstall }))
+    }
+
+    /// Stores the user's `auto_reinstall` switch and returns it as read back from the store.
+    async fn set_auto_reinstall(&self, user: &str, on: bool) -> Result<bool, Status> {
+        let store = self.package_store()?;
+        store.set_auto_reinstall(user, on).await?;
+        Ok(store.auto_reinstall(user).await?)
     }
 }

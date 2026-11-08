@@ -135,6 +135,8 @@ impl Lifecycle {
             vms: self.store.clone(),
             packages: packages.clone(),
             driver,
+            clock: self.clock.clone(),
+            pause_after: self.pause_after,
             row: row.clone(),
         };
         check.spawn(&self.offering);
