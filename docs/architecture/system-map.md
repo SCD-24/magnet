@@ -34,6 +34,7 @@ graph TD
     agent-orchestrator -->|gRPC (relevance / planning)| model-gateway
     agent-orchestrator -->|SQL (tasks, checkpoints, leases, insert-only agent_message; scheduling triggers, INSERT runtime.task on fire; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events, trigger.fired, webhook event subscribe; untrusted agent.message events, RLS-restricted)| operational-store
     agent-orchestrator -->|gRPC (action requests from runtime activities; approval resolution)| policy-engine
+    agent-orchestrator -->|gRPC (SPIRE Server Entry API: batchCreateEntry / batchDeleteEntry for per-agent entries; optional, off when SPIRE_SERVER_ADDRESS unset)| spire
     agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers; scheduler starts task workflow, mode normal \| proactive)| temporal
     agent-registry -->|SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)| operational-store
     agent-registry -->|gRPC (IntrospectMcpServer; MCP tools/list via Guard; the periodic refresh re-introspects custom servers)| policy-engine
@@ -43,10 +44,13 @@ graph TD
     agent-worker -->|SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL| operational-store
     agent-worker -->|HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)| platform-api
     agent-worker -->|gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)| policy-engine
+    agent-worker -->|Unix socket gRPC (SPIRE agent Delegated Identity API: fetch per-agent SVIDs; authorized delegate spiffe://magnet.local/agent-worker; optional, alternative to GUARD_TLS_DIR)| spire
     agent-worker -->|Temporal activities| temporal
     channel-gateway -->|gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)| agent-registry
+    channel-gateway -->|HTTPS / SMTP (outbound delivery: replies, approval prompts, digests)| channel-provider-apis
     channel-gateway -->|HTTPS mTLS (verified channel messages)| event-ingestion
     channel-gateway -->|gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)| policy-engine
+    channel-provider-apis -->|HTTPS signed webhooks (Slack events/interactivity, Teams Bot Framework, Mailgun inbound, Twilio SMS); untrusted, verified| channel-gateway
     computer-runtime -->|HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)| artifact-store
     computer-runtime -->|mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise| egress-proxy
     computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only| operational-store
@@ -118,6 +122,7 @@ graph TD
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (relevance / planning)`
 - [agent-orchestrator → operational-store](interactions/agent-orchestrator--operational-store.md) via `SQL (tasks, checkpoints, leases, insert-only agent_message; scheduling triggers, INSERT runtime.task on fire; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events, trigger.fired, webhook event subscribe; untrusted agent.message events, RLS-restricted)`
 - [agent-orchestrator → policy-engine](interactions/agent-orchestrator--policy-engine.md) via `gRPC (action requests from runtime activities; approval resolution)`
+- [agent-orchestrator → spire](interactions/agent-orchestrator--spire.md) via `gRPC (SPIRE Server Entry API: batchCreateEntry / batchDeleteEntry for per-agent entries; optional, off when SPIRE_SERVER_ADDRESS unset)`
 - [agent-orchestrator → temporal](interactions/agent-orchestrator--temporal.md) via `Temporal SDK (workflows, child workflows, timers; scheduler starts task workflow, mode normal | proactive)`
 - [agent-registry → operational-store](interactions/agent-registry--operational-store.md) via `SQL (registry and tools schemas; policy grants and registry-default per-action tool rules; tool / tool_version risk classes)`
 - [agent-registry → policy-engine](interactions/agent-registry--policy-engine.md) via `gRPC (IntrospectMcpServer; MCP tools/list via Guard; the periodic refresh re-introspects custom servers)`
@@ -127,10 +132,13 @@ graph TD
 - [agent-worker → operational-store](interactions/agent-worker--operational-store.md) via `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL`
 - [agent-worker → platform-api](interactions/agent-worker--platform-api.md) via `HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)`
 - [agent-worker → policy-engine](interactions/agent-worker--policy-engine.md) via `gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)`
+- [agent-worker → spire](interactions/agent-worker--spire.md) via `Unix socket gRPC (SPIRE agent Delegated Identity API: fetch per-agent SVIDs; authorized delegate spiffe://magnet.local/agent-worker; optional, alternative to GUARD_TLS_DIR)`
 - [agent-worker → temporal](interactions/agent-worker--temporal.md) via `Temporal activities`
 - [channel-gateway → agent-registry](interactions/channel-gateway--agent-registry.md) via `gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)`
+- [channel-gateway → channel-provider-apis](interactions/channel-gateway--channel-provider-apis.md) via `HTTPS / SMTP (outbound delivery: replies, approval prompts, digests)`
 - [channel-gateway → event-ingestion](interactions/channel-gateway--event-ingestion.md) via `HTTPS mTLS (verified channel messages)`
 - [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
+- [channel-provider-apis → channel-gateway](interactions/channel-provider-apis--channel-gateway.md) via `HTTPS signed webhooks (Slack events/interactivity, Teams Bot Framework, Mailgun inbound, Twilio SMS); untrusted, verified`
 - [computer-runtime → artifact-store](interactions/computer-runtime--artifact-store.md) via `HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)`
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
 - [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only`
@@ -170,9 +178,9 @@ graph TD
 - [Trusted Control Plane (TypeScript)](groups/agent-control-plane.md) (`agent-control-plane`, 5 member(s))
 - [Agent Execution (untrusted TypeScript)](groups/agent-execution-plane.md) (`agent-execution-plane`, 2 member(s))
 - [Enforcement & Credentials (Rust)](groups/enforcement-credentials-rust.md) (`enforcement-credentials-rust`, 3 member(s))
-- [External Services](groups/external-services.md) (`external-services`, 2 member(s))
+- [External Services](groups/external-services.md) (`external-services`, 3 member(s))
 - [Interaction Layer](groups/interaction-layer.md) (`interaction-layer`, 3 member(s))
 - [Isolated Sandboxes](groups/isolated-sandboxes.md) (`isolated-sandboxes`, 1 member(s))
 - [State](groups/persistent-state-memory.md) (`persistent-state-memory`, 2 member(s))
-- [Platform Infrastructure](groups/platform-infrastructure.md) (`platform-infrastructure`, 2 member(s))
+- [Platform Infrastructure](groups/platform-infrastructure.md) (`platform-infrastructure`, 3 member(s))
 <!-- generated:end file:system-map -->

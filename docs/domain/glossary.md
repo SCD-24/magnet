@@ -358,9 +358,9 @@ A flag on a connection: the user signed in with write scopes. Without it the OAu
 <!-- generated:end comp:temporal -->
 
 <!-- generated:start comp:spire -->
-- **SPIRE (workload identity)** (`spire`) - custom component.
+- **SPIRE (workload identity)** (`spire`) - custom component. Optional issuer of per-agent workload identities. Agent Runtime registers an entry per agent (spiffe://magnet.local/agent/<id>; infra/spire, services/agent-runtime/src/spire-entries.ts), and Agent Instances fetch those SVIDs through the SPIRE agent's Delegated Identity API to authenticate each agent to Policy Guard. SPIRE does not issue service certificates (see the group's Cross-cutting note). Its upstream authority is the same CA that Policy Guard trusts.
 <!-- generated:end comp:spire -->
 
 <!-- generated:start comp:channel-provider-apis -->
-- **Channel Provider APIs (Slack, Teams, Twilio, SMTP)** (`channel-provider-apis`) - custom component.
+- **Channel Provider APIs (Slack, Teams, Twilio, SMTP)** (`channel-provider-apis`) - custom component. Third-party messaging providers (Slack, Microsoft Teams, Twilio SMS, Mailgun/SMTP email). Inbound traffic is untrusted and signature-verified by Channel Gateway; outbound delivery only to user-owned destinations.
 <!-- generated:end comp:channel-provider-apis -->

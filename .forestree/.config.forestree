@@ -2817,7 +2817,20 @@
     },
     {
       "canvas": {
-        "widgets": []
+        "widgets": [
+          {
+            "data": {
+              "text": "Optional issuer of per-agent workload identities. Agent Runtime registers an entry per agent (spiffe://magnet.local/agent/<id>; infra/spire, services/agent-runtime/src/spire-entries.ts), and Agent Instances fetch those SVIDs through the SPIRE agent's Delegated Identity API to authenticate each agent to Policy Guard. SPIRE does not issue service certificates (see the group's Cross-cutting note). Its upstream authority is the same CA that Policy Guard trusts."
+            },
+            "h": 180,
+            "id": "widget-1794144016890-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
       },
       "id": "spire",
       "name": "SPIRE (workload identity)",
@@ -2825,7 +2838,20 @@
     },
     {
       "canvas": {
-        "widgets": []
+        "widgets": [
+          {
+            "data": {
+              "text": "Third-party messaging providers (Slack, Microsoft Teams, Twilio SMS, Mailgun/SMTP email). Inbound traffic is untrusted and signature-verified by Channel Gateway; outbound delivery only to user-owned destinations."
+            },
+            "h": 180,
+            "id": "widget-1794144016999-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          }
+        ]
       },
       "id": "channel-provider-apis",
       "name": "Channel Provider APIs (Slack, Teams, Twilio, SMTP)",
@@ -3102,6 +3128,26 @@
       "from": "computer-runtime",
       "protocol": "HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)",
       "to": "artifact-store"
+    },
+    {
+      "from": "channel-provider-apis",
+      "protocol": "HTTPS signed webhooks (Slack events/interactivity, Teams Bot Framework, Mailgun inbound, Twilio SMS); untrusted, verified",
+      "to": "channel-gateway"
+    },
+    {
+      "from": "channel-gateway",
+      "protocol": "HTTPS / SMTP (outbound delivery: replies, approval prompts, digests)",
+      "to": "channel-provider-apis"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "gRPC (SPIRE Server Entry API: batchCreateEntry / batchDeleteEntry for per-agent entries; optional, off when SPIRE_SERVER_ADDRESS unset)",
+      "to": "spire"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "Unix socket gRPC (SPIRE agent Delegated Identity API: fetch per-agent SVIDs; authorized delegate spiffe://magnet.local/agent-worker; optional, alternative to GUARD_TLS_DIR)",
+      "to": "spire"
     }
   ],
   "definitions": [
@@ -3725,10 +3771,10 @@
         "widgets": [
           {
             "data": {
-              "text": "Every service gets a SPIFFE identity from Workload Identity, and agent instances get a per-agent identity, so all internal gRPC uses mTLS. Those edges are implied and not drawn. Every dependency here and in State must stay self-hostable (Temporal, Keycloak, SPIRE, Vault, MinIO, Postgres). A managed service may be used only behind an adapter."
+              "text": "All internal gRPC/HTTPS uses mTLS with SPIFFE ids (spiffe://magnet.local/<workload>) in the certificate SAN; those edges are implied and not drawn. Service certificates are static leaves, not SPIRE SVIDs: in Compose they are signed by the dev CA from the tls-init job (scripts/dev-all-tls.mjs), and in Helm they are read from Vault at magnet/<svc>/tls through ExternalSecrets. SPIRE issues only per-agent SVIDs (spiffe://magnet.local/agent/<id>, entries created by agent-runtime and fetched by agent-worker over the Delegated Identity API); it is optional (Helm spire.enabled, and both services run without it). Every dependency here and in State must stay self-hostable (Temporal, Keycloak, SPIRE, Vault, MinIO, Postgres). A managed service may be used only behind an adapter."
             },
             "h": 200,
-            "id": "widget-1791971616079-0",
+            "id": "widget-1794144294775-0",
             "title": "Cross-cutting, self-hostable",
             "type": "note",
             "w": 350,
@@ -3743,11 +3789,12 @@
       "id": "platform-infrastructure",
       "members": [
         "identity-provider",
-        "temporal"
+        "temporal",
+        "spire"
       ],
       "name": "Platform Infrastructure",
-      "w": 680,
-      "x": -40,
+      "w": 1080,
+      "x": -56,
       "y": -280
     },
     {
@@ -3756,16 +3803,17 @@
       },
       "childGroups": [],
       "color": null,
-      "h": 476,
+      "h": 776,
       "id": "external-services",
       "members": [
+        "channel-provider-apis",
         "connected-apps",
         "llm-providers"
       ],
       "name": "External Services",
       "w": 280,
-      "x": 1560,
-      "y": 410
+      "x": 1544,
+      "y": 110
     }
   ],
   "projectName": "Forestree Agent Workspace",
@@ -3777,28 +3825,28 @@
       "y": 792
     },
     "agent-orchestrator": {
-      "x": 400,
+      "x": 384,
       "y": 150
     },
     "agent-registry": {
-      "x": 400,
+      "x": 384,
       "y": 300
     },
     "agent-worker": {
-      "x": 800,
+      "x": 784,
       "y": 150
     },
     "artifact-store": {
-      "x": 800,
+      "x": 784,
       "y": 1100
     },
     "channel-gateway": {
-      "x": 0,
+      "x": -16,
       "y": 150
     },
     "channel-provider-apis": {
-      "x": 857.626081053422,
-      "y": -238.2439331305684
+      "x": 1584,
+      "y": 150
     },
     "ci-pipeline": {
       "x": 2064,
@@ -3809,19 +3857,19 @@
       "y": 630
     },
     "computer-runtime": {
-      "x": 800,
+      "x": 784,
       "y": 650
     },
     "connected-apps": {
-      "x": 1600,
+      "x": 1584,
       "y": 450
     },
     "connector-runner": {
-      "x": 800,
+      "x": 784,
       "y": 300
     },
     "egress-proxy": {
-      "x": 1200,
+      "x": 1184,
       "y": 450
     },
     "evals-analytics": {
@@ -3829,7 +3877,7 @@
       "y": 1388
     },
     "event-ingestion": {
-      "x": 0,
+      "x": -16,
       "y": 300
     },
     "event-log": {
@@ -3837,7 +3885,7 @@
       "y": 880
     },
     "identity-provider": {
-      "x": 0,
+      "x": -16,
       "y": -240
     },
     "interaction-history": {
@@ -3845,11 +3893,11 @@
       "y": 1233
     },
     "llm-providers": {
-      "x": 1600,
+      "x": 1584,
       "y": 750
     },
     "memory-engine": {
-      "x": 400,
+      "x": 384,
       "y": 450
     },
     "memory-store": {
@@ -3861,23 +3909,23 @@
       "y": 791
     },
     "model-gateway": {
-      "x": 400,
+      "x": 384,
       "y": 750
     },
     "oauth-broker": {
-      "x": 1200,
+      "x": 1184,
       "y": 0
     },
     "operational-store": {
-      "x": 400,
+      "x": 384,
       "y": 1100
     },
     "platform-api": {
-      "x": 400,
+      "x": 384,
       "y": 0
     },
     "policy-engine": {
-      "x": 1200,
+      "x": 1184,
       "y": 300
     },
     "search-providers": {
@@ -3885,7 +3933,7 @@
       "y": 241
     },
     "secrets-vault": {
-      "x": 1200,
+      "x": 1184,
       "y": 1100
     },
     "semantic-index": {
@@ -3893,15 +3941,15 @@
       "y": 1250
     },
     "spire": {
-      "x": 1169.0949211412071,
-      "y": -236.3631741808897
+      "x": 784,
+      "y": -240
     },
     "task-scheduler": {
       "x": 1389,
       "y": 1064
     },
     "temporal": {
-      "x": 400,
+      "x": 384,
       "y": -240
     },
     "tool-executor": {
@@ -3917,7 +3965,7 @@
       "y": 1273
     },
     "web-app": {
-      "x": 0,
+      "x": -16,
       "y": 0
     },
     "workload-identity": {

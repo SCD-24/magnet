@@ -1,12 +1,13 @@
 <!-- generated:start group:external-services -->
 # Logical Group: External Services
 - **Identifier**: `external-services`
-- **Members**: 2
+- **Members**: 3
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
 ## Member Components
 
+- **Channel Provider APIs (Slack, Teams, Twilio, SMTP)** (`channel-provider-apis`)
 - **External APIs** (`connected-apps`)
 - **Hosted LLM Providers** (`llm-providers`)
 
