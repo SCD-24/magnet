@@ -12,7 +12,7 @@ const BUILTINS: SkillItem[] = BUILTIN_SKILLS.map((s) => ({
   builtin: true,
   customized: false,
 }));
-const [INSTALL, , RESEARCH] = BUILTINS as [SkillItem, SkillItem, SkillItem];
+const [INSTALL, , RESEARCH] = BUILTINS as [SkillItem, SkillItem, SkillItem, SkillItem, SkillItem];
 const CUSTOM_RESEARCH: SkillItem = { ...RESEARCH, customized: true, name: 'deep-research' };
 const NOTES: SkillItem = {
   key: 'release-notes',

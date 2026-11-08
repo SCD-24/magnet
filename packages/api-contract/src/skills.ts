@@ -22,6 +22,8 @@ export const BUILTIN_SKILL_KEYS = [
   'install-non-debian-app',
   'share-screenshot-or-file',
   'web-research',
+  'report-from-files',
+  'check-before-done',
 ] as const;
 export type BuiltinSkillKey = (typeof BUILTIN_SKILL_KEYS)[number];
 
@@ -80,6 +82,37 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '2. Cross-check the important facts across more than one source.',
       '3. Answer with the URLs you relied on cited next to the claims they support.',
       '4. Say plainly what you could not verify.',
+    ].join('\n'),
+  },
+  {
+    key: 'report-from-files',
+    name: 'report-from-files',
+    description: 'Write a report or summary from files without reading them whole.',
+    instructions: [
+      'Use this when the user wants a summary, report or answer drawn from files.',
+      '1. Find the files with files glob (by name) and files grep (by content); read only the ' +
+        'part you need (use the offset to skip ahead), not whole files.',
+      '2. Note the path and line of every fact you take from a file.',
+      '3. Write: one line that answers the question, then the findings with their paths, then ' +
+        'what you did not read or could not find.',
+      '4. If the report is longer than a screen, save it under /shared/<name>.md and link it in ' +
+        'your reply.',
+      'Never state a fact from a file you did not read.',
+    ].join('\n'),
+  },
+  {
+    key: 'check-before-done',
+    name: 'check-before-done',
+    description: 'Check your own work before you say it is done.',
+    instructions: [
+      'Use this before you report that a task is finished.',
+      '1. Re-run the command, test or check that proves the result, and read its full output; ' +
+        'do not rely on an earlier run.',
+      '2. Compare the result with what was asked, item by item.',
+      '3. Report in three parts: done (with the proof), not done (with the reason), not checked ' +
+        '(what you could not verify).',
+      '4. If a step failed, say so and show the output; never report success you did not see.',
+      'A report of how it will be done is not done.',
     ].join('\n'),
   },
 ];

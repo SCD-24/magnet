@@ -91,6 +91,8 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
     expect(skills.map((s) => s.key)).toEqual([
       'install-non-debian-app',
       'web-research',
+      'report-from-files',
+      'check-before-done',
       'mine-only',
     ]);
     expect(skills[1]).toMatchObject({ name: OVERRIDE.name, description: OVERRIDE.description });
@@ -112,6 +114,8 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
     expect(skills.map((s) => s.key)).toEqual([
       'install-non-debian-app',
       'web-research',
+      'report-from-files',
+      'check-before-done',
       'mine-only',
     ]);
     expect(skills[1]?.name).toBe(builtinSkill('web-research')?.name);
