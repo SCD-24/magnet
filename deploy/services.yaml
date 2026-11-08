@@ -50,14 +50,15 @@
 #                policy-guard and egress-proxy as EGRESS_VM_GATE_MODE. A per-service
 #                value that differs fails `pnpm deploy:check`.
 
-# Helm enforce also needs policy-guard GATE_MODE=enforce (helmEnv below): the proxy
-# answers gate_unavailable until the Guard enforces. Compose shadow sets the Guard's
-# own GATE_MODE=shadow so CheckEgress observations and the worker's GetGateMode match
-# the proxy. CheckEgress still answers allow or approval_required when GATE_MODE is
-# off; shadow is what makes that answer the gate's mode.
+# Helm and Compose both enforce. policy-guard GATE_MODE=enforce (helmEnv and compose env
+# below): the proxy answers gate_unavailable until the Guard enforces. The Guard's GATE_MODE,
+# policy-guard EGRESS_VM_GATE_MODE and egress-proxy EGRESS_VM_GATE_MODE must match, so
+# CheckEgress observations and the worker's GetGateMode report the proxy's mode.
+# CheckEgress still answers allow or approval_required when GATE_MODE is off; enforce is
+# what makes that answer the gate's mode.
 vmGateMode:
   helm: enforce
-  compose: shadow
+  compose: enforce
 
 services:
   - name: platform-api
@@ -835,7 +836,7 @@ services:
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
         # Matches vmGateMode.compose. Off would still answer CheckEgress, and would
         # tell the worker the destination gate is off.
-        GATE_MODE: shadow
+        GATE_MODE: enforce
       dependsOn: [postgres, temporal, keycloak]
     dependsOnMigrations: true
     deploy:

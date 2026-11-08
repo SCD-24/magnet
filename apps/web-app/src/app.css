@@ -325,6 +325,7 @@ img.agent-avatar {
 .thread {
   flex: 1;
   min-height: 0;
+  position: relative;
   overflow-y: auto;
   padding: var(--space-4) var(--thread-gutter);
 }

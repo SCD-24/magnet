@@ -255,6 +255,7 @@
   gap: var(--space-5);
   min-height: 0;
   padding: var(--agent-panel-padding);
+  position: relative;
   overflow-y: auto;
 }
 

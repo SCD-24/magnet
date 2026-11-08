@@ -233,7 +233,7 @@ describe('magnet umbrella chart (static checks)', () => {
     }
   });
 
-  it('enforces the VM gate on both services in Helm and shadows it in Compose', () => {
+  it('enforces the VM gate on both services in Helm and Compose', () => {
     const gate = (env: Record<string, string> | undefined) => env?.EGRESS_VM_GATE_MODE;
     const base = parse(read('values.yaml')) as HelmValues;
     for (const rel of ['values.yaml', 'values-saas.yaml', 'values-selfhost.yaml']) {
@@ -255,10 +255,9 @@ describe('magnet umbrella chart (static checks)', () => {
       ),
     ) as { services: Record<string, { environment?: Record<string, string> }> };
     const composeMode = (name: string) => compose.services[name]?.environment?.EGRESS_VM_GATE_MODE;
-    expect(composeMode('policy-guard')).toBe('shadow');
+    expect(composeMode('policy-guard')).toBe('enforce');
     expect(composeMode('egress-proxy')).toBe(composeMode('policy-guard'));
-    expect(composeMode('egress-proxy')).not.toBe('enforce');
-    expect(compose.services['policy-guard']?.environment?.GATE_MODE).toBe('shadow');
+    expect(compose.services['policy-guard']?.environment?.GATE_MODE).toBe('enforce');
   });
 
   // Rendered env of one service after `-f overlay`: maps merge per key, empty values are dropped.

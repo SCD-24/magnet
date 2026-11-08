@@ -86,6 +86,8 @@ Seed the allow list for the hosts you intend to keep reaching, then upgrade. A t
 write (including `exec`) stays allowed only while both modes are `enforce`; if either is `shadow`
 or `off`, that write asks.
 
+Docker Compose enforces the same way by default.
+
 Rollback is an overlay, not a chart default. Set `services.policy-guard.env.GATE_MODE` and
 `services.egress-proxy.env.EGRESS_VM_GATE_MODE` to the same mode (`shadow`, or `off`) and upgrade.
 Override both. Production (`NODE_ENV=production` on the proxy in the saas and self-host overlays)
