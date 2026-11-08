@@ -125,4 +125,20 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PUT** | `/v1/secrets/:id/value` |  |
 | **DELETE** | `/v1/secrets/:id` |  |
 | **POST** | `/v1/shared-files:upload` |  |
+| **PUT** | `/v1/agents/:id/tools` |  |
+| **GET** | `/v1/agents/:id/usage` |  |
+| **GET** | `/v1/connections` |  |
+| **PUT** | `/v1/agents/:id/delegates` |  |
+| **POST** | `/v1/agents/:id:unarchive` |  |
+| **POST** | `/v1/tasks/:taskId/feedback` |  |
+| **GET** | `/v1/computer/stream` |  |
+| **GET** | `/v1/gate/status` |  |
+| **GET** | `/v1/me/review/summary` |  |
+| **DELETE** | `/v1/secrets/:id/record` |  |
+| **GET** | `/v1/me/skills/:key/versions` |  |
+| **GET** | `/v1/agents/:id/notifications` |  |
+| **PUT** | `/v1/agents/:id/budget` |  |
+| **PUT** | `/v1/agents/:id/connections/:connId` |  |
+| **POST** | `/v1/routine-actions` |  |
+| **GET** | `/v1/agents/{id}/threads` |  |
 <!-- generated:end comp:platform-api -->

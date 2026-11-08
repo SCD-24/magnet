@@ -84,6 +84,7 @@ Use these exact names and ids when discussing the architecture.
 | Agent Instances & Ephemeral Workers | `agent-worker` | backend |
 | Files & Artifacts | `artifact-store` | storage |
 | Channel Gateway | `channel-gateway` | gateway |
+| Channel Provider APIs (Slack, Teams, Twilio, SMTP) | `channel-provider-apis` | custom |
 | Agent VMs | `computer-runtime` | custom |
 | External APIs | `connected-apps` | custom |
 | Connector Runner | `connector-runner` | backend |
@@ -98,6 +99,7 @@ Use these exact names and ids when discussing the architecture.
 | Platform API | `platform-api` | backend |
 | Policy Guard | `policy-engine` | backend |
 | Secrets Vault | `secrets-vault` | storage |
+| SPIRE (workload identity) | `spire` | custom |
 | Temporal | `temporal` | queue |
 | Web App | `web-app` | frontend |
 <!-- generated:end cap:canonical-names -->
@@ -105,5 +107,5 @@ Use these exact names and ids when discussing the architecture.
 <!-- generated:start cap:system-boundary -->
 ## System Boundary
 
-The declared system consists of 21 component(s) and 54 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
+The declared system consists of 23 component(s) and 54 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
 <!-- generated:end cap:system-boundary -->

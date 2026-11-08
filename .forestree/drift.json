@@ -92,7 +92,68 @@
     "9608f4da:ddf724af",
     "0c600c5e",
     "9608f4da:eb928936",
-    "eccdf052:670b62e2"
+    "eccdf052:670b62e2",
+    "bd8bcf6a",
+    "2ac1c6e1",
+    "3a54f367",
+    "acf5ffc7",
+    "5c61f299",
+    "47ef0f03",
+    "92e6e664",
+    "e708530b",
+    "509d6936",
+    "668b8545",
+    "560b8b91",
+    "ff3a5712",
+    "eb0c9bea",
+    "1906cedc",
+    "edcee2b8",
+    "88e86cb8",
+    "98395395",
+    "0719f8d6",
+    "43069581",
+    "c6ccd0b9",
+    "cad629d5",
+    "af2cda25",
+    "9fb5d57d",
+    "d225ee16",
+    "3a0ee1ca",
+    "183b9909",
+    "852326af",
+    "5b076be6",
+    "f7703de3",
+    "ad327a4d",
+    "c40d4149",
+    "dbde10d3",
+    "708e2269",
+    "bf09dea3",
+    "7ee2a32f",
+    "17f8cc5c",
+    "a6fb079e",
+    "59b5512f",
+    "c772da37",
+    "fbc6087c",
+    "88250645",
+    "c35e4f7a",
+    "aebea191",
+    "a87d8272",
+    "84d1c911",
+    "5f2ddc04",
+    "869067b7",
+    "75afef85",
+    "a703a101",
+    "256dedff",
+    "0b9defe8",
+    "4027477e",
+    "fb31d9c5",
+    "35943457",
+    "80c3305d",
+    "9f47faf8",
+    "46919708",
+    "09b761ff",
+    "0af69228",
+    "da0fc8b4",
+    "73133d11"
   ],
   "dismissals": [],
   "decisions": [
@@ -1096,6 +1157,655 @@
         "at": "2026-11-07T18:26:09.996Z",
         "verified": false
       }
+    },
+    {
+      "id": "3a54f367",
+      "title": "SPIRE server and agent provide workload identity, not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:29.813Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "acf5ffc7",
+      "title": "Desktop browsing routed via local proxy, declared as planned only",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:30.492Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5c61f299",
+      "title": "Agent tools list/update endpoint not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:31.131Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "47ef0f03",
+      "title": "Web search API key stored by Model Gateway",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:31.844Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "92e6e664",
+      "title": "Per-agent usage endpoint not in Platform API table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:32.471Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "e708530b",
+      "title": "Connections list endpoint not in Platform API table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:33.123Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "509d6936",
+      "title": "Delegation targets endpoint not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:33.775Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "668b8545",
+      "title": "Agent unarchive endpoint not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:34.467Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "560b8b91",
+      "title": "Task feedback endpoint missing from platform-api routing table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:35.129Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ff3a5712",
+      "title": "Web App computer control calls undeclared on platform-api",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:35.830Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "eb0c9bea",
+      "title": "VM live-view stream path differs from declared route",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:36.551Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "1906cedc",
+      "title": "Gate settings API routes missing from Platform API endpoint table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:37.201Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "edcee2b8",
+      "title": "Review routes missing from platform-api endpoint table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:37.913Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "88e86cb8",
+      "title": "Secret record-delete route missing from platform-api endpoint table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:38.568Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "98395395",
+      "title": "Skill version, rollback and widen routes missing from endpoint table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:39.213Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "0719f8d6",
+      "title": "Platform API has write access to shared files, declared as read-only",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:39.922Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "43069581",
+      "title": "Event delivery uses a direct trigger, not the declared outbox table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:40.573Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c6ccd0b9",
+      "title": "Event Ingestion reads room tables, though declared as write-only",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:41.372Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "cad629d5",
+      "title": "Per-agent budget enforcement sits in Agent Worker, not Model Gateway",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:42.020Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "af2cda25",
+      "title": "Group rooms and their tables not in declared Postgres schemas",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:42.667Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "9fb5d57d",
+      "title": "Policy Guard reads computer control lock and action execution rows",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:43.390Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "d225ee16",
+      "title": "Platform API writes live-view session state to Postgres",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:44.034Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "3a0ee1ca",
+      "title": "Computer Runtime reads Policy Guard decision table directly",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:44.754Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "183b9909",
+      "title": "Agent worker writes routines straight to Postgres",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:45.406Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "852326af",
+      "title": "Agent runtime reads per-user system guidance table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:46.121Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5b076be6",
+      "title": "Platform API writes agent templates and tool defaults straight to Postgres",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:46.774Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "f7703de3",
+      "title": "Policy Guard keeps gate switches, allowlists, run grants and room-chain approvals",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:47.420Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "ad327a4d",
+      "title": "Policy Guard reads runtime tasks, rooms and event payloads",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:48.140Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c40d4149",
+      "title": "Platform API reads policy_decision for routine re-check",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:48.788Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "dbde10d3",
+      "title": "External Secrets Operator reads Vault into Kubernetes Secrets",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:49.510Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "708e2269",
+      "title": "Agent notifications served at /v1/agents/:id/notifications, not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:50.166Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "bf09dea3",
+      "title": "Per-agent budget endpoints not declared on Platform API",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:50.813Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "7ee2a32f",
+      "title": "Per-agent connection grant route not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:51.527Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "17f8cc5c",
+      "title": "Policy Guard writes task taint floor in runtime.task",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:52.299Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "a6fb079e",
+      "title": "Agent purge deletes Guard-owned policy rows (allowlists, run grants, gate overrides)",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:52.896Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "59b5512f",
+      "title": "Execution Token to computer-runtime is built, not planned",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:53.610Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c772da37",
+      "title": "Execution Token verification in VM daemon is live, declared as planned",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:54.434Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "fbc6087c",
+      "title": "Channel identity linking runs in agent-registry, not the Identity Provider",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:54.917Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "88250645",
+      "title": "Agent Registry appends agent.deleted to the Event Log",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:55.639Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "c35e4f7a",
+      "title": "Agent runtime calls ProviderConnections, which is declared platform-api only",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:56.292Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "aebea191",
+      "title": "Agent SPIFFE identity registration lives in the runtime, not the registry",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:56.945Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "a87d8272",
+      "title": "Internal routine-mutation endpoint not in platform-api endpoint table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:57.657Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "84d1c911",
+      "title": "Channel gateway calls Slack, Teams, Twilio and SMTP directly, outside the Egress Proxy",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:58.367Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "5f2ddc04",
+      "title": "Shared-file presigned URLs minted by computer-runtime, not the agent runtime",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:59.028Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "869067b7",
+      "title": "computer-runtime reads registry.agent directly, beyond the declared definer-only reads",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:47:59.679Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "75afef85",
+      "title": "Arbitrary public web fetch in Connector Runner, not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:00.421Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "a703a101",
+      "title": "Egress Proxy holds its own signing CA for TLS interception",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:01.050Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "256dedff",
+      "title": "Tokenless read allowlist is global, not per-agent",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:01.693Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "0b9defe8",
+      "title": "Declared webhook and events endpoints absent from code",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:02.354Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "4027477e",
+      "title": "Brain job runs by default unless BRAIN_JOB_INTERVAL_MS is 0",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:03.071Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "fb31d9c5",
+      "title": "Token budgets and cost metering are not implemented",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:03.724Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "35943457",
+      "title": "Model Gateway exposes a UserSecrets gRPC service",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:04.380Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "80c3305d",
+      "title": "Platform API asks Policy Guard to mint VM control tokens",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:05.092Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "9f47faf8",
+      "title": "Per-agent thread list endpoint not in routing table",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:05.744Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "46919708",
+      "title": "Policy Guard applies per-user skip-all and agent override switches that lift rule and judge asks",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:06.395Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "09b761ff",
+      "title": "Policy Guard mints desktop control tokens for user viewer input",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:07.113Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "0af69228",
+      "title": "Policy Guard pushes signed key sets directly to Computer Runtime",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:07.759Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "da0fc8b4",
+      "title": "Scheduler never creates proactive tasks or runs proactive scans",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:08.475Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "73133d11",
+      "title": "Scheduler reads scheduling.routine directly",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-08T10:48:08.939Z",
+        "verified": false
+      }
     }
   ],
   "acceptances": [
@@ -2026,6 +2736,821 @@
           "to": "operational-store",
           "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL"
         }
+      }
+    },
+    {
+      "id": "bd8bcf6a",
+      "title": "VM daemon reaches object store directly, bypassing Egress Proxy",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "2ac1c6e1",
+      "title": "VM daemon calls computer-runtime shared-file RPCs over vsock",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "3a54f367",
+      "title": "SPIRE server and agent provide workload identity, not declared",
+      "target": {
+        "type": "component",
+        "id": "agent-worker"
+      },
+      "suggestion": {
+        "action": "create_component",
+        "args": {
+          "id": "spire",
+          "name": "SPIRE (workload identity)",
+          "type": "custom"
+        }
+      }
+    },
+    {
+      "id": "acf5ffc7",
+      "title": "Desktop browsing routed via local proxy, declared as planned only",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "5c61f299",
+      "title": "Agent tools list/update endpoint not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/agents/:id/tools"
+        }
+      }
+    },
+    {
+      "id": "47ef0f03",
+      "title": "Web search API key stored by Model Gateway",
+      "target": {
+        "type": "component",
+        "id": "model-gateway"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "92e6e664",
+      "title": "Per-agent usage endpoint not in Platform API table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/agents/:id/usage"
+        }
+      }
+    },
+    {
+      "id": "e708530b",
+      "title": "Connections list endpoint not in Platform API table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/connections"
+        }
+      }
+    },
+    {
+      "id": "509d6936",
+      "title": "Delegation targets endpoint not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/agents/:id/delegates"
+        }
+      }
+    },
+    {
+      "id": "668b8545",
+      "title": "Agent unarchive endpoint not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/agents/:id:unarchive"
+        }
+      }
+    },
+    {
+      "id": "560b8b91",
+      "title": "Task feedback endpoint missing from platform-api routing table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/tasks/:taskId/feedback"
+        }
+      }
+    },
+    {
+      "id": "ff3a5712",
+      "title": "Web App computer control calls undeclared on platform-api",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/computer/stream"
+        }
+      }
+    },
+    {
+      "id": "eb0c9bea",
+      "title": "VM live-view stream path differs from declared route",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "1906cedc",
+      "title": "Gate settings API routes missing from Platform API endpoint table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/gate/status"
+        }
+      }
+    },
+    {
+      "id": "edcee2b8",
+      "title": "Review routes missing from platform-api endpoint table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/me/review/summary"
+        }
+      }
+    },
+    {
+      "id": "88e86cb8",
+      "title": "Secret record-delete route missing from platform-api endpoint table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "DELETE",
+          "path": "/v1/secrets/:id/record"
+        }
+      }
+    },
+    {
+      "id": "98395395",
+      "title": "Skill version, rollback and widen routes missing from endpoint table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/me/skills/:key/versions"
+        }
+      }
+    },
+    {
+      "id": "0719f8d6",
+      "title": "Platform API has write access to shared files, declared as read-only",
+      "target": {
+        "type": "component",
+        "id": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "43069581",
+      "title": "Event delivery uses a direct trigger, not the declared outbox table",
+      "target": {
+        "type": "component",
+        "id": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "c6ccd0b9",
+      "title": "Event Ingestion reads room tables, though declared as write-only",
+      "target": {
+        "type": "connection",
+        "from": "event-ingestion",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "cad629d5",
+      "title": "Per-agent budget enforcement sits in Agent Worker, not Model Gateway",
+      "target": {
+        "type": "component",
+        "id": "agent-worker"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "af2cda25",
+      "title": "Group rooms and their tables not in declared Postgres schemas",
+      "target": {
+        "type": "component",
+        "id": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "9fb5d57d",
+      "title": "Policy Guard reads computer control lock and action execution rows",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "d225ee16",
+      "title": "Platform API writes live-view session state to Postgres",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "3a0ee1ca",
+      "title": "Computer Runtime reads Policy Guard decision table directly",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "183b9909",
+      "title": "Agent worker writes routines straight to Postgres",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "852326af",
+      "title": "Agent runtime reads per-user system guidance table",
+      "target": {
+        "type": "connection",
+        "from": "agent-orchestrator",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "5b076be6",
+      "title": "Platform API writes agent templates and tool defaults straight to Postgres",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "f7703de3",
+      "title": "Policy Guard keeps gate switches, allowlists, run grants and room-chain approvals",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "ad327a4d",
+      "title": "Policy Guard reads runtime tasks, rooms and event payloads",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "c40d4149",
+      "title": "Platform API reads policy_decision for routine re-check",
+      "target": {
+        "type": "connection",
+        "from": "platform-api",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "dbde10d3",
+      "title": "External Secrets Operator reads Vault into Kubernetes Secrets",
+      "target": {
+        "type": "component",
+        "id": "secrets-vault"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "708e2269",
+      "title": "Agent notifications served at /v1/agents/:id/notifications, not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/agents/:id/notifications"
+        }
+      }
+    },
+    {
+      "id": "bf09dea3",
+      "title": "Per-agent budget endpoints not declared on Platform API",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/agents/:id/budget"
+        }
+      }
+    },
+    {
+      "id": "7ee2a32f",
+      "title": "Per-agent connection grant route not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/agents/:id/connections/:connId"
+        }
+      }
+    },
+    {
+      "id": "17f8cc5c",
+      "title": "Policy Guard writes task taint floor in runtime.task",
+      "target": {
+        "type": "connection",
+        "from": "policy-engine",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "a6fb079e",
+      "title": "Agent purge deletes Guard-owned policy rows (allowlists, run grants, gate overrides)",
+      "target": {
+        "type": "connection",
+        "from": "agent-registry",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "59b5512f",
+      "title": "Execution Token to computer-runtime is built, not planned",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "c772da37",
+      "title": "Execution Token verification in VM daemon is live, declared as planned",
+      "target": {
+        "type": "connection",
+        "from": "policy-engine",
+        "to": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "fbc6087c",
+      "title": "Channel identity linking runs in agent-registry, not the Identity Provider",
+      "target": {
+        "type": "component",
+        "id": "identity-provider"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "88250645",
+      "title": "Agent Registry appends agent.deleted to the Event Log",
+      "target": {
+        "type": "connection",
+        "from": "agent-registry",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "c35e4f7a",
+      "title": "Agent runtime calls ProviderConnections, which is declared platform-api only",
+      "target": {
+        "type": "component",
+        "id": "model-gateway"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "aebea191",
+      "title": "Agent SPIFFE identity registration lives in the runtime, not the registry",
+      "target": {
+        "type": "component",
+        "id": "agent-orchestrator"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "a87d8272",
+      "title": "Internal routine-mutation endpoint not in platform-api endpoint table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/routine-actions"
+        }
+      }
+    },
+    {
+      "id": "84d1c911",
+      "title": "Channel gateway calls Slack, Teams, Twilio and SMTP directly, outside the Egress Proxy",
+      "target": {
+        "type": "component",
+        "id": "channel-gateway"
+      },
+      "suggestion": {
+        "action": "create_component",
+        "args": {
+          "id": "channel-provider-apis",
+          "name": "Channel Provider APIs (Slack, Teams, Twilio, SMTP)",
+          "type": "custom"
+        }
+      }
+    },
+    {
+      "id": "5f2ddc04",
+      "title": "Shared-file presigned URLs minted by computer-runtime, not the agent runtime",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "869067b7",
+      "title": "computer-runtime reads registry.agent directly, beyond the declared definer-only reads",
+      "target": {
+        "type": "connection",
+        "from": "computer-runtime",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "75afef85",
+      "title": "Arbitrary public web fetch in Connector Runner, not declared",
+      "target": {
+        "type": "component",
+        "id": "connector-runner"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "a703a101",
+      "title": "Egress Proxy holds its own signing CA for TLS interception",
+      "target": {
+        "type": "component",
+        "id": "egress-proxy"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "256dedff",
+      "title": "Tokenless read allowlist is global, not per-agent",
+      "target": {
+        "type": "component",
+        "id": "egress-proxy"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "0b9defe8",
+      "title": "Declared webhook and events endpoints absent from code",
+      "target": {
+        "type": "component",
+        "id": "event-ingestion"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "4027477e",
+      "title": "Brain job runs by default unless BRAIN_JOB_INTERVAL_MS is 0",
+      "target": {
+        "type": "component",
+        "id": "memory-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "fb31d9c5",
+      "title": "Token budgets and cost metering are not implemented",
+      "target": {
+        "type": "component",
+        "id": "model-gateway"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "35943457",
+      "title": "Model Gateway exposes a UserSecrets gRPC service",
+      "target": {
+        "type": "component",
+        "id": "model-gateway"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "80c3305d",
+      "title": "Platform API asks Policy Guard to mint VM control tokens",
+      "target": {
+        "type": "connection",
+        "from": "platform-api",
+        "to": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "9f47faf8",
+      "title": "Per-agent thread list endpoint not in routing table",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/agents/{id}/threads"
+        }
+      }
+    },
+    {
+      "id": "46919708",
+      "title": "Policy Guard applies per-user skip-all and agent override switches that lift rule and judge asks",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "09b761ff",
+      "title": "Policy Guard mints desktop control tokens for user viewer input",
+      "target": {
+        "type": "component",
+        "id": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "0af69228",
+      "title": "Policy Guard pushes signed key sets directly to Computer Runtime",
+      "target": {
+        "type": "connection",
+        "from": "policy-engine",
+        "to": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "da0fc8b4",
+      "title": "Scheduler never creates proactive tasks or runs proactive scans",
+      "target": {
+        "type": "component",
+        "id": "agent-orchestrator"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "73133d11",
+      "title": "Scheduler reads scheduling.routine directly",
+      "target": {
+        "type": "component",
+        "id": "agent-orchestrator"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
       }
     }
   ]

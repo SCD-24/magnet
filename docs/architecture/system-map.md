@@ -8,6 +8,7 @@ graph TD
     agent-worker["Agent Instances & Ephemeral Workers <br/> <small>(BACKEND)</small>"]
     artifact-store["Files & Artifacts <br/> <small>(STORAGE)</small>"]
     channel-gateway["Channel Gateway <br/> <small>(GATEWAY)</small>"]
+    channel-provider-apis["Channel Provider APIs (Slack, Teams, Twilio, SMTP) <br/> <small>(CUSTOM)</small>"]
     computer-runtime["Agent VMs <br/> <small>(CUSTOM)</small>"]
     connected-apps["External APIs <br/> <small>(CUSTOM)</small>"]
     connector-runner["Connector Runner <br/> <small>(BACKEND)</small>"]
@@ -22,6 +23,7 @@ graph TD
     platform-api["Platform API <br/> <small>(BACKEND)</small>"]
     policy-engine["Policy Guard <br/> <small>(BACKEND)</small>"]
     secrets-vault["Secrets Vault <br/> <small>(STORAGE)</small>"]
+    spire["SPIRE (workload identity) <br/> <small>(CUSTOM)</small>"]
     temporal["Temporal <br/> <small>(QUEUE)</small>"]
     web-app["Web App <br/> <small>(FRONTEND)</small>"]
     agent-orchestrator -->|gRPC (load pinned definition; crons & event filters; notification routes & prefs; tool lists per task)| agent-registry
@@ -45,7 +47,7 @@ graph TD
     channel-gateway -->|gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)| agent-registry
     channel-gateway -->|HTTPS mTLS (verified channel messages)| event-ingestion
     channel-gateway -->|gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)| policy-engine
-    computer-runtime -->|communicates| artifact-store
+    computer-runtime -->|HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)| artifact-store
     computer-runtime -->|mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise| egress-proxy
     computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only| operational-store
     connector-runner -->|HTTPS (proxied)| egress-proxy
@@ -87,6 +89,7 @@ graph TD
 - [Agent Instances & Ephemeral Workers](overview.md) (`agent-worker`, backend)
 - [Files & Artifacts](overview.md) (`artifact-store`, storage)
 - [Channel Gateway](overview.md) (`channel-gateway`, gateway)
+- [Channel Provider APIs (Slack, Teams, Twilio, SMTP)](overview.md) (`channel-provider-apis`, custom)
 - [Agent VMs](overview.md) (`computer-runtime`, custom)
 - [External APIs](overview.md) (`connected-apps`, custom)
 - [Connector Runner](overview.md) (`connector-runner`, backend)
@@ -101,6 +104,7 @@ graph TD
 - [Platform API](overview.md) (`platform-api`, backend)
 - [Policy Guard](overview.md) (`policy-engine`, backend)
 - [Secrets Vault](overview.md) (`secrets-vault`, storage)
+- [SPIRE (workload identity)](overview.md) (`spire`, custom)
 - [Temporal](overview.md) (`temporal`, queue)
 - [Web App](overview.md) (`web-app`, frontend)
 
@@ -127,7 +131,7 @@ graph TD
 - [channel-gateway → agent-registry](interactions/channel-gateway--agent-registry.md) via `gRPC mTLS (ChannelLinks: sender resolution, link codes, conversation threads, destination checks)`
 - [channel-gateway → event-ingestion](interactions/channel-gateway--event-ingestion.md) via `HTTPS mTLS (verified channel messages)`
 - [channel-gateway → policy-engine](interactions/channel-gateway--policy-engine.md) via `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
-- [computer-runtime → artifact-store](interactions/computer-runtime--artifact-store.md) via `communicates`
+- [computer-runtime → artifact-store](interactions/computer-runtime--artifact-store.md) via `HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)`
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
 - [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only`
 - [connector-runner → egress-proxy](interactions/connector-runner--egress-proxy.md) via `HTTPS (proxied)`

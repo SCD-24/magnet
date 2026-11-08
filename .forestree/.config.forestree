@@ -567,7 +567,7 @@
         "widgets": [
           {
             "data": {
-              "text": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days, except that a RUNNING VM stays awake while a background program's owner has an unfinished task and the daemon reports a running program. An agent can run background programs in its VM: transient units in their own PID namespace, with a per-agent cap and memory limit, loopback ports 41000-48999 and no unix sockets (except in desktop mode); by default a program has no display, but StartProgram.display gives it its own hidden, TCP-only Xvfb, separate from the agent's desktop, and StartProgram.desktop runs it on the real desktop display, where every start asks the user; they do not restart after a cold boot. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. It records which agent owns programs on which VM, and on agent delete, archive or placement change stops them itself with no Guard token (StopAgentPrograms; a sleeping VM at next wake), and asks ListAgentPrograms whether any still run. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT)."
+              "text": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days, except that a RUNNING VM stays awake while a background program's owner has an unfinished task and the daemon reports a running program. An agent can run background programs in its VM: transient units in their own PID namespace, with a per-agent cap and memory limit, loopback ports 41000-48999 and no unix sockets (except in desktop mode); by default a program has no display, but StartProgram.display gives it its own hidden, TCP-only Xvfb, separate from the agent's desktop, and StartProgram.desktop runs it on the real desktop display, where every start asks the user; they do not restart after a cold boot. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. The shared-file RPCs (PutSharedFile, CommitSharedFile, MoveSharedFile, DeleteSharedFile, ListSharedChanges) are called by the in-VM daemon itself, authenticated as spiffe://magnet.local/vm/<vm_id> and relayed host-side over vsock port 4241 to computer-runtime's gRPC port; this daemon-to-runtime sync is the VM's only call into computer-runtime, scoped to its own VM's /shared, and it never reaches the Platform API, Postgres or other control-plane services. It records which agent owns programs on which VM, and on agent delete, archive or placement change stops them itself with no Guard token (StopAgentPrograms; a sleeping VM at next wake), and asks ListAgentPrograms whether any still run. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT)."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -2605,6 +2605,86 @@
                   "desc": "",
                   "method": "POST",
                   "path": "/v1/shared-files:upload"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/tools"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/usage"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/connections"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/delegates"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/agents/:id:unarchive"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/tasks/:taskId/feedback"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/computer/stream"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/gate/status"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/me/review/summary"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/secrets/:id/record"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/me/skills/:key/versions"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/notifications"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/budget"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/connections/:connId"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/routine-actions"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/agents/{id}/threads"
                 }
               ]
             },
@@ -2724,6 +2804,22 @@
       "id": "identity-provider",
       "name": "Identity Provider",
       "type": "gateway"
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "id": "spire",
+      "name": "SPIRE (workload identity)",
+      "type": "custom"
+    },
+    {
+      "canvas": {
+        "widgets": []
+      },
+      "id": "channel-provider-apis",
+      "name": "Channel Provider APIs (Slack, Teams, Twilio, SMTP)",
+      "type": "custom"
     }
   ],
   "connections": [
@@ -2893,10 +2989,6 @@
       "to": "platform-api"
     },
     {
-      "from": "computer-runtime",
-      "to": "artifact-store"
-    },
-    {
       "from": "event-ingestion",
       "protocol": "event_log: SQL append",
       "to": "operational-store"
@@ -2995,6 +3087,11 @@
       "from": "agent-registry",
       "protocol": "gRPC (IntrospectMcpServer; MCP tools/list via Guard; the periodic refresh re-introspects custom servers)",
       "to": "policy-engine"
+    },
+    {
+      "from": "computer-runtime",
+      "protocol": "HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)",
+      "to": "artifact-store"
     }
   ],
   "definitions": [
@@ -3029,7 +3126,7 @@
       "term": "Checkpoint"
     },
     {
-      "description": "A canonical, inspectable and user-correctable fact, scoped as agent-private, team-shared or user-profile, that records which agent wrote it and from what source and trust level. It is distinct from interaction history and from task execution state.",
+      "description": "A canonical, inspectable and user-correctable fact, scoped as agent-private, team-shared or user-profile, that records which agent wrote it and from what source and trust level. It is distinct from interaction history and from task execution state. Lessons are not memory records; the brain keeps them in its own schema.",
       "lifecycle": "It is proposed by agents or consolidation and written only by the Memory & Context Engine. The user can correct or delete it, and a newer record can supersede it. Records from untrusted sources never become standing rules without user confirmation.",
       "structure": "id, user_id, scope, agent_id, kind, content, source, trust, confidence, embedding, updated_at",
       "term": "Memory Record"
@@ -3059,7 +3156,7 @@
       "term": "Handle"
     },
     {
-      "description": "A per-agent permission on a tool, MCP tool or collaboration primitive, with mode allow, approve or deny and optional limits. Attaching a tool to a definition never implies a grant.",
+      "description": "A per-agent permission on a tool, MCP tool or collaboration primitive, with mode allow, approve or deny and optional limits. Attaching a tool to a definition never implies a grant. Connecting an app grants nothing by itself: the user grants an agent a connection's tools, read-only by default.",
       "lifecycle": "",
       "structure": "agent_id, user_id, tool_id or mcp_tool, mode, limits",
       "term": "Grant"
@@ -3093,6 +3190,168 @@
       "lifecycle": "pending → approved (agent created) | rejected | expired",
       "structure": "",
       "term": "Agent Request"
+    },
+    {
+      "description": "A record of how one tool call ended: the call shape (argument names, never values), status ok, error or blocked, error class, taint, and when known the duration and result size. Stored as a tool.outcome event. Lessons are learned only from these.",
+      "lifecycle": "Written once when the call ends, by the Policy Guard, the Computer Runtime, or the Agent Worker for tools it runs itself (selfReported). Never changed.",
+      "structure": "taskId, agentId, toolRef (with version), action, requestId, decisionId?, callShape, status, errorClass, taint, durationMs?, resultBytes?, selfReported?",
+      "term": "Tool Outcome"
+    },
+    {
+      "description": "The names that identify a kind of tool call without any values: tool, optional program, optional subcommand and the sorted argument names.",
+      "lifecycle": "",
+      "structure": "tool, program?, subcommand?, argument names",
+      "term": "Call Shape"
+    },
+    {
+      "description": "The key a lesson is filed under. Keys form a ladder from general to specific: tool, program, subcommand, shape. Lookups try the most specific key first.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Shape Key"
+    },
+    {
+      "description": "The optional offline learner inside the Memory & Context Engine. It turns recorded tool outcomes into lessons for one user. It gives knowledge, never permission, and never changes a grant or a policy. It is off unless the operator runs its job and the user turns a mode on.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Brain"
+    },
+    {
+      "description": "How the brain acts for one agent: off (nothing recorded or served), shadow (records what it would have served) or on (serves lessons). The agent's own setting wins over the user default; no setting means off.",
+      "lifecycle": "",
+      "structure": "user_id, agent_id?, mode (off | shadow | on)",
+      "term": "Brain Mode"
+    },
+    {
+      "description": "A learned note about a kind of tool call: a fix, an order, a substitute, a dead end or a cheaper way. It stores the fix as names, never values, and is not a Memory Record. The shown text is built from the fix unless the user edited it. The user can pin, edit, delete or pause its group.",
+      "lifecycle": "candidate -> active -> strong -> archived. Demoted one state after 2 followed failures in a row, or a bad-signal rate well above the user's usual rate once 5 tasks were served. Archived after 60 unused days by default; comes back on new confirming evidence. Pinned lessons are never demoted or archived. Deleting leaves a tombstone so it is not relearned.",
+      "structure": "id, user_id, shape key, kind, fix (names only), user_text?, state, evidence counts, deleted_at?",
+      "term": "Lesson"
+    },
+    {
+      "description": "The dry run for agents in shadow mode: for each new tool outcome it records which lessons it would have served, so the user can judge the brain before turning it on.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Shadow Replay"
+    },
+    {
+      "description": "A lesson that reached an agent in mode on, or was recorded in shadow mode, or was withheld to retest it (dead ends only, 1 in 10 by default). After a tool error at most 2 lessons and 1 analogy are served; before a call at most 1 strong or pinned lesson on the exact key, once per task. Always wrapped as an untrusted record, never as an instruction.",
+      "lifecycle": "",
+      "structure": "id, user_id, lesson_id, task_id, agent_id, mode, stage, withheld, followed, worked, matched_own_recovery, analogy",
+      "term": "Served Lesson"
+    },
+    {
+      "description": "The note in a conversation thread saying a lesson was served: a brain.lesson_served event shown on the reply turn.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Marker"
+    },
+    {
+      "description": "The user's thumbs up or down on a finished task, stored once per task as a task.feedback event. The first vote wins; a task that is not finished refuses feedback.",
+      "lifecycle": "",
+      "structure": "taskId, threadId, agentId, verdict (up | down)",
+      "term": "Task Feedback"
+    },
+    {
+      "description": "A judgement of how a task went. Kinds: denied, takeover, task_failed, feedback_down, feedback_up, check_failed, check_passed. A lesson whose served tasks go bad clearly more often than the user's usual tasks is demoted one state.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Correctness Signal"
+    },
+    {
+      "description": "The stats view comparing tasks that had a lesson served with tasks that did not: count and bad count for each. It describes only and grants nothing.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Health Comparison"
+    },
+    {
+      "description": "A number the brain uses to decide when a lesson moves up, is demoted, is archived or is served. Each user has their own set. Every change is logged with a reason.",
+      "lifecycle": "Starts at the default. A weekly tuner may move it one step inside its band, and keeps the step only if a shadow replay is no worse. The user may lock it.",
+      "structure": "user_id, name, value, floor, ceiling, locked, reason, updated_at",
+      "term": "Threshold"
+    },
+    {
+      "description": "The range a threshold may move in: from its floor (the lowest allowed value) to its ceiling. The tuner never steps outside it. The retest rate may move either way inside 5..20; the others start at their floor.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Band"
+    },
+    {
+      "description": "A user's hold on one threshold. The tuner skips a locked threshold until the user unlocks it.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Lock"
+    },
+    {
+      "description": "A parent lesson added at the shared parent key when lessons under sibling keys hold the same fix. The children stay and still win where they exist. If a served roll-up is followed and fails under a child's key, that key is excluded from it. Roll-ups are never served before a call and never used for analogies.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Roll-up"
+    },
+    {
+      "description": "A fix seen in at least 3 programs, each with its own lesson, offered after an error only, with exact names. Generic fixes such as --force, -f, sudo or --yes never link.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Analogy"
+    },
+    {
+      "description": "A user's link to one outside app: provider, host, sign-in kind (pasted key or OAuth), scopes, status and a reference to the held credential. The OAuth Broker stores the credential in the vault; the Egress Proxy injects it. Connecting grants nothing to any agent.",
+      "lifecycle": "active -> needs_reconnect (refresh failed) or revoked (final). Reconnecting starts a fresh sign-in and a new connection.",
+      "structure": "id, user_id, provider, name, host, auth_kind (api_key | oauth), scopes, status, write_enabled, vault_ref, mcp_server_id",
+      "term": "Connection"
+    },
+    {
+      "description": "A connector shipped as reviewed release data (for example GitHub): endpoint, scopes, sign-in URLs and a pinned tool list with risk classes. Connected by OAuth sign-in. Tools are pinned from the data and re-pinned when it changes; they are never paused.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Listed Connector"
+    },
+    {
+      "description": "A user's own remote MCP server. The user previews its tools, lint findings and a hash, and registers by that hash. If the server changed since the preview, registration is refused.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Custom Connector"
+    },
+    {
+      "description": "The step that stops a changed custom-server tool running unreviewed. A refresh finds new, changed or removed tools. A changed input schema pauses that tool; a changed description does not. The user approves by hash and sets risk classes.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Change Review"
+    },
+    {
+      "description": "An MCP tool version that is paused because its input schema changed and is not approved yet. The Policy Guard blocks it with reason tool_paused. Other tools of the same server stay live.",
+      "lifecycle": "Approval adds a new approved version; the paused version stays paused. It returns to approved only if a refresh finds the server's schema matches it again. A tool gone from the server is revoked.",
+      "structure": "",
+      "term": "Paused Tool"
+    },
+    {
+      "description": "A flag on a connection: the user signed in with write scopes. Without it the OAuth Broker asks only for read scopes, and a write-class grant on that connection's tools is refused. Custom servers are not gated by it.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Write Enabled"
+    },
+    {
+      "description": "How the OAuth Broker renews tokens: a Vault KV check-and-set write, so a revoke or a new sign-in during a refresh wins over the refreshed token.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Check-and-Set Refresh"
+    },
+    {
+      "description": "A short how-to note, owned by one user and keyed by name, that the user's agents read on demand with skills@1:read. A skill is user-wide unless scoped to one agent, and any agent can be opted out of it. Reading a skill grants no action.",
+      "lifecycle": "Created or edited by the user on the Skills page, or by accepting an agent's Skill Proposal. Every save appends an immutable version (origin user, agent_proposal, rollback or reset); the user can restore an earlier one. A deleted custom skill keeps its history.",
+      "structure": "user_id, key, builtin, name, description, instructions, scope_agent_id?, updated_at",
+      "term": "Skill"
+    },
+    {
+      "description": "A skill shipped with the platform and present for every user, such as report-from-files and check-before-done. The user may edit its text or reset it to the shipped text; the key stays fixed.",
+      "lifecycle": "",
+      "structure": "",
+      "term": "Built-in Skill"
+    },
+    {
+      "description": "An agent's request to create or update a skill, filed with skills@1:propose. Nothing changes until the user accepts it; the user may edit the texts first. A new skill accepted this way is scoped to the proposing agent until the user widens it. At most 3 pending per agent. The Policy Guard allows propose only in an attended task the user started, with no hop and no delegation.",
+      "lifecycle": "pending -> accepted | rejected. Accept is refused if the base skill changed, is gone, the key is taken or the skill limit is reached.",
+      "structure": "id, user_id, agent_id, key, kind (new | update), name, description, instructions, base_hash?, from_outside_content, status",
+      "term": "Skill Proposal"
     }
   ],
   "forestreeFormatVersion": true,
@@ -3501,7 +3760,7 @@
   ],
   "projectName": "Forestree Agent Workspace",
   "repoId": "be8c56cb-f640-480e-9875-af1b7ae40882",
-  "systemIntent": "A multi-user, hosted and self-hostable platform where each user runs a team of long-lived agents they define themselves. Every agent has a versioned declarative definition (role, instructions, model, tools, MCP servers, permissions, triggers), an immutable ID, a globally unique @handle the user can address in any channel, its own sandboxed VM and its own service identity. Agents collaborate by delegating, messaging, reviewing and handing off work, and keep working between conversations on schedules, events and a read-only proactive mode. Principles: (1) agents are persistent, model sessions are disposable; (2) state is durable - every task is a resumable, auditable, cancellable workflow; (3) LLM output is never authority - every side effect, including inter-agent primitives, passes through a Rust Policy Guard no agent can modify, and credentials are injected only by the Egress Proxy after the guard has signed the action; (4) tenants are isolated - every tenant-owned row carries user_id under row-level security; (5) memory is a separate system agents read and propose to; (6) intelligence is replaceable behind one Model Gateway; (7) human-in-the-loop by default with full audit. v1 deployment scope: multi-tenant hosted service built only from self-hostable dependencies (Postgres with pgvector, Temporal, HashiCorp Vault, S3-compatible object storage such as MinIO, an OIDC identity provider such as Keycloak, SPIRE, Firecracker/Kata VMs; managed sandboxes such as E2B are an optional adapter), so the same deployment runs on a single self-hosted cluster. Non-goals v1: own frontier model, local-machine control, cross-organisation shared agents, confidential VMs.",
+  "systemIntent": "A multi-user, hosted and self-hostable platform where each user runs a team of long-lived agents they define themselves. Every agent has a versioned declarative definition (role, instructions, model, tools, MCP servers, permissions, triggers), an immutable ID, a globally unique @handle the user can address in any channel, its own sandboxed VM and its own service identity. Agents collaborate by delegating, messaging, reviewing and handing off work, and keep working between conversations on schedules, events and a read-only proactive mode. Users connect outside apps from a catalogue of reviewed connectors (such as GitHub, with OAuth sign-in) or register their own MCP servers by hash; a custom-server tool whose input schema changes stays paused until the user approves the change. Users also keep a library of versioned skills: short how-to notes, some built in, that agents read on demand and may propose changes to. Principles: (1) agents are persistent, model sessions are disposable; (2) state is durable - every task is a resumable, auditable, cancellable workflow; (3) LLM output is never authority - every side effect, including inter-agent primitives, passes through a Rust Policy Guard no agent can modify, and credentials are injected only by the Egress Proxy after the guard has signed the action; only the OAuth Broker writes connection credentials; (4) tenants are isolated - every tenant-owned row carries user_id under row-level security; (5) memory is a separate system agents read and propose to; an optional offline learner (the brain) turns tool outcomes into lessons that give agents knowledge, never permission, as untrusted, taint-bound text; (6) intelligence is replaceable behind one Model Gateway; (7) human-in-the-loop by default with full audit. v1 deployment scope: multi-tenant hosted service built only from self-hostable dependencies (Postgres with pgvector, Temporal, HashiCorp Vault, S3-compatible object storage such as MinIO, an OIDC identity provider such as Keycloak, Firecracker VMs; managed sandboxes such as E2B may later be added as an optional adapter), so the same deployment runs on a single self-hosted cluster. Services and agents use SPIFFE ids in mTLS certificates; SPIRE is optional and issues only per-agent certificates. Non-goals v1: own frontier model, local-machine control, cross-organisation shared agents, confidential VMs.",
   "topologyLayout": {
     "agent-bus": {
       "x": 930,
@@ -3526,6 +3785,10 @@
     "channel-gateway": {
       "x": 0,
       "y": 150
+    },
+    "channel-provider-apis": {
+      "x": 857.626081053422,
+      "y": -238.2439331305684
     },
     "ci-pipeline": {
       "x": 2064,
@@ -3618,6 +3881,10 @@
     "semantic-index": {
       "x": 284,
       "y": 1250
+    },
+    "spire": {
+      "x": 1169.0949211412071,
+      "y": -236.3631741808897
     },
     "task-scheduler": {
       "x": 1389,

@@ -2,7 +2,7 @@
 # Interaction: Agent VMs → Files & Artifacts
 
 - **Participants:** `computer-runtime` → `artifact-store`
-- **Transport:** `communicates`
+- **Transport:** `HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)`
 <!-- generated:end edge:computer-runtime→artifact-store -->
 
 ## Contract
