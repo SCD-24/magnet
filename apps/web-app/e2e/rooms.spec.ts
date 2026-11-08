@@ -178,7 +178,7 @@ test('a held agent that still has a running task keeps its thinking indicator un
   await expect(page.getByText(/No response from/)).toHaveCount(0);
 });
 
-test('S5 a visible @mention handoff chain shows each hop in order, then the exact pause copy', async ({
+test('a visible @mention handoff chain shows each hop in order, then the exact pause copy', async ({
   page,
   request,
 }) => {

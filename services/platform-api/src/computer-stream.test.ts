@@ -24,7 +24,7 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
-const SETTLE_MS = 150;
+const UNTIL = { timeout: 5000, interval: 5 };
 
 const VERSION = Buffer.from('RFB 003.008\n');
 const key = (): Buffer => Buffer.from([4, 1, 0, 0, 0, 0, 0, 65]);
@@ -134,7 +134,8 @@ afterEach(async () => {
     if (v.ws.readyState !== WebSocket.CLOSED) v.ws.terminate();
     await v.closed;
   }
-  await wait(20);
+  // The client sees the close before the hub has dropped the viewer row.
+  await until(() => expect(store.sessions.size).toBe(0));
 });
 
 beforeEach(() => {
@@ -183,7 +184,14 @@ function refusedStatus(v: Viewer): Promise<number> {
   });
 }
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Retry an assertion until it holds: the hub reaches the asserted state asynchronously. */
+const until = (check: () => void): Promise<void> => vi.waitFor(check, UNTIL);
+
+/** Resolves once the next desktop re-check has read the runtime (and so applied what it read). */
+async function nextPoll(): Promise<void> {
+  const seen = st.statusReqs.length;
+  await until(() => expect(st.statusReqs.length).toBeGreaterThan(seen));
+}
 
 function refusal(
   v: Viewer,
@@ -270,8 +278,8 @@ describe('computer stream relay', () => {
     const v = connect(ticket());
     await opened(v);
     v.ws.send(Buffer.concat([handshake(), update()]));
-    await wait(SETTLE_MS);
-    expect(v.frames.map(String)).toContain('FRAME');
+    await until(() => expect(v.frames.map(String)).toContain('FRAME'));
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), update()]));
     v.ws.close();
   });
@@ -280,7 +288,7 @@ describe('computer stream relay', () => {
     const v = connect(ticket());
     await opened(v);
     v.ws.send(Buffer.concat([handshake(), key(), pointer(), update()]));
-    await wait(SETTLE_MS);
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), update()]));
     v.ws.close();
   });
@@ -290,7 +298,7 @@ describe('computer stream relay', () => {
     const v = connect(ticket());
     await opened(v);
     v.ws.send(Buffer.concat([handshake(), key(), pointer()]));
-    await wait(SETTLE_MS);
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), key(), pointer()]));
     v.ws.close();
   });
@@ -300,24 +308,24 @@ describe('computer stream relay', () => {
     const viewerId = ulid();
     const v = connect(ticket({ s: viewerId }));
     await opened(v);
-    const settle = (): Promise<void> => wait(POLL_MS * 4);
+    const sent = (): Promise<void> => until(() => expect(st.received).not.toHaveLength(0));
     v.ws.send(Buffer.concat([handshake(), key()]));
-    await settle();
+    await sent();
     expect(Buffer.concat(st.received)).toEqual(handshake());
 
     st.lock = ControlLock.USER;
     await store.claimInput(USER_A, AGENT, viewerId);
-    await settle();
+    await nextPoll();
     st.received = [];
     v.ws.send(Buffer.concat([key(), pointer()]));
-    await settle();
+    await sent();
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([key(), pointer()]));
 
     st.lock = ControlLock.AGENT;
-    await settle();
+    await nextPoll();
     st.received = [];
     v.ws.send(Buffer.concat([key(), pointer(), update()]));
-    await settle();
+    await sent();
     expect(Buffer.concat(st.received)).toEqual(update());
     v.ws.close();
   });
@@ -348,12 +356,10 @@ describe('computer stream relay', () => {
   it('removes the shared viewer row when the viewer disconnects', async () => {
     const v = connect(ticket());
     await opened(v);
-    await wait(SETTLE_MS);
-    expect(store.sessions.size).toBe(1);
+    await until(() => expect(store.sessions.size).toBe(1));
     v.ws.close();
     await v.closed;
-    await wait(SETTLE_MS);
-    expect(store.sessions.size).toBe(0);
+    await until(() => expect(store.sessions.size).toBe(0));
   });
 
   it('closes when the agent is deleted', async () => {

@@ -44,9 +44,31 @@ export function randomUlid(): string {
   return '0' + randomChars(ULID_BODY_LENGTH);
 }
 
+/**
+ * One migration run per database URL per module instance. Vitest isolates modules per test file,
+ * so this is once per file; `migrate` still takes the advisory lock across files running in
+ * parallel. A failed run is dropped so the next call retries.
+ */
+const migrations = new Map<string, Promise<void>>();
+
+function migrateOnce(url: string): Promise<void> {
+  let run = migrations.get(url);
+  if (!run) {
+    run = migrate(url).then(
+      () => undefined,
+      (error: unknown) => {
+        migrations.delete(url);
+        throw error;
+      },
+    );
+    migrations.set(url, run);
+  }
+  return run;
+}
+
 /** Run `fn` on a migrated connection inside a transaction that is always rolled back. */
 export async function inTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
-  await migrate(dbUrl);
+  await migrateOnce(dbUrl);
   const c = new pg.Client({ connectionString: dbUrl });
   await c.connect();
   try {

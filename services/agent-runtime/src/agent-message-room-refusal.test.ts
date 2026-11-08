@@ -61,7 +61,7 @@ function setup(inRoom: boolean) {
   return { ...db, proposeAction, resolveHandle, call };
 }
 
-describe('send_agent_message from a room task (S3)', () => {
+describe('send_agent_message from a room task', () => {
   it('refuses a direct send with a clear error, wakes nobody and writes nothing', async () => {
     const s = setup(true);
     expect(await s.call({ recipient: '@peer', text: 'hi' })).toEqual({
@@ -83,7 +83,7 @@ describe('send_agent_message from a room task (S3)', () => {
     expect(s.writes).toEqual([]);
   });
 
-  it('still sends from a 1:1 task (S6)', async () => {
+  it('still sends from a 1:1 task', async () => {
     const s = setup(false);
     expect(await s.call({ recipient: '@peer', text: 'hi' })).toMatchObject({
       status: 'sent',

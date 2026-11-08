@@ -15,7 +15,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const MAX = 3;
 const LIVE_MS = 400;
 const PAST_LIVE_MS = 600;
-const SETTLE_MS = 150;
 const TICKET_TTL_S = 60;
 const VIEWERS = 4;
 const REPLICAS = 2;
@@ -27,8 +26,11 @@ const GRANT_LEFT_SQL = `SELECT extract(epoch FROM renew_until - now())::float8 A
 const LAPSE_SQL = `UPDATE computer.control_grant SET renew_until = now() - interval '1 second'
   WHERE agent_id = $1`;
 const GRANT_SECONDS = 80;
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Ages viewer rows as if their last heartbeat was `$2` seconds ago. */
+const AGE_SQL = `UPDATE computer.view_session SET last_seen_at = now() - make_interval(secs => $2)
+  WHERE session_id = ANY($1::text[])`;
+/** Sent after the store's own notifications; Postgres delivers them in commit order. */
+const SENTINEL = JSON.stringify({ sentinel: true });
 const nowS = (): number => Math.floor(Date.now() / 1000);
 
 describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_URL)', () => {
@@ -106,7 +108,7 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     for (const id of quiet) expect(await store.openSession(user, agent, id, MAX)).toBe(true);
     const extra = ulid();
     expect(await store.openSession(user, agent, extra, MAX)).toBe(false);
-    await sleep(PAST_LIVE_MS);
+    await withUserContext(admin, user, async (c) => c.query(AGE_SQL, [quiet, PAST_LIVE_MS / 1000]));
     expect(await store.openSession(user, agent, extra, MAX)).toBe(true);
     // A heartbeating viewer keeps its slot; one that was pruned reports it is gone.
     expect(await store.touchSession(user, extra)).toBe(true);
@@ -212,15 +214,22 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     pools.push(listener);
     const client = await listener.connect();
     const got: string[] = [];
-    client.on('notification', (m) => got.push(m.payload ?? ''));
+    const sentinel = new Promise<void>((resolve) =>
+      client.on('notification', (m) => {
+        got.push(m.payload ?? '');
+        if (m.payload === SENTINEL) resolve();
+      }),
+    );
     await client.query(`LISTEN ${INPUT_CHANNEL}`);
     await store.claimInput(user, agent, ulid());
     await store.releaseInput(user, agent);
-    await sleep(SETTLE_MS);
+    await admin.query('SELECT pg_notify($1, $2)', [INPUT_CHANNEL, SENTINEL]);
+    await sentinel;
     client.release();
     expect(got.map((p) => JSON.parse(p))).toEqual([
       { user_id: user, agent_id: agent },
       { user_id: user, agent_id: agent },
+      { sentinel: true },
     ]);
   });
 });

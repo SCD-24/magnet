@@ -200,7 +200,7 @@ describe('promptContext room members', () => {
     expect(new Set(words)).toEqual(new Set(['@coord', '@writer', '@everyone', '@mention']));
   });
 
-  it('S4: room prompt never names send_agent_message and guides @mention handoff', () => {
+  it('room prompt never names send_agent_message and guides @mention handoff', () => {
     const teammates = [{ handle: 'research', title: 'Researcher', description: 'Finds sources' }];
     const text = promptContext({ ...base, roomMembers, teammates, messaging: true });
     expect(text).not.toContain('send_agent_message');

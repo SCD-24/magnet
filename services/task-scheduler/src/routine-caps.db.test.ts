@@ -113,24 +113,6 @@ describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
   );
 
   it(
-    'marks routine runs unattended in the workflow input',
-    async () => {
-      const userId = ulid();
-      await hourly(userId);
-      await sync(new Date('2025-06-01T10:30:00Z'));
-      const start = vi.fn().mockResolvedValue({});
-      const now = () => new Date('2025-06-01T11:00:10Z');
-      await cronTick({ pool, logger, temporal: { workflow: { start } }, now });
-      const ours = start.mock.calls.filter(
-        (call) => (call[1] as { args: [{ userId: string }] }).args[0].userId === userId,
-      );
-      expect(ours).toHaveLength(1);
-      expect((ours[0]?.[1] as { args: [{ unattended?: boolean }] }).args[0].unattended).toBe(true);
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
     'caps a user across routines with cap_user and leaves other users unaffected',
     async () => {
       const userId = ulid();

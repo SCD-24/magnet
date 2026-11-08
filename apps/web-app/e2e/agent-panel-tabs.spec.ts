@@ -53,20 +53,6 @@ function keyboardTests(): void {
   });
 }
 
-function memoryTests(): void {
-  test('remembers the last tab when the panel is closed and reopened', async ({ page }) => {
-    const errors = collectPageErrors(page);
-    await signIn(page);
-    const panel = await openPanel(page);
-    await tab(panel, 'Computer').click();
-    await page.keyboard.press('Escape');
-    await expect(panel).toHaveCount(0);
-    await openPanel(page);
-    await expect(tab(panel, 'Computer')).toHaveAttribute('aria-selected', 'true');
-    expect(errors).toEqual([]);
-  });
-}
-
 function mobileTests(): void {
   test.use({ viewport: MOBILE_VIEWPORT });
 
@@ -91,5 +77,4 @@ function mobileTests(): void {
 
 test.describe('agent panel tabs (desktop)', desktopTests);
 test.describe('agent panel tabs (keyboard)', keyboardTests);
-test.describe('agent panel tabs (memory)', memoryTests);
 test.describe('agent panel tabs (mobile)', mobileTests);

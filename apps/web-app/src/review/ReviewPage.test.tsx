@@ -76,13 +76,16 @@ describe('ReviewPage', () => {
     api.reject.mockRejectedValueOnce(new ApiError(500, 'unknown'));
     const changed = jest.fn();
     window.addEventListener(REVIEW_CHANGED_EVENT, changed);
-    await renderPage(api);
-    const newer = within(screen.getByRole('region', { name: /^Newer/ }));
-    await act(async () => fireEvent.click(newer.getByRole('button', { name: 'Reject' })));
-    expect(changed).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(newer.getByRole('button', { name: 'Reject' })));
-    expect(changed).toHaveBeenCalledTimes(1);
-    window.removeEventListener(REVIEW_CHANGED_EVENT, changed);
+    try {
+      await renderPage(api);
+      const newer = within(screen.getByRole('region', { name: /^Newer/ }));
+      await act(async () => fireEvent.click(newer.getByRole('button', { name: 'Reject' })));
+      expect(changed).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(newer.getByRole('button', { name: 'Reject' })));
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(REVIEW_CHANGED_EVENT, changed);
+    }
   });
 
   it('shows a quiet empty state', async () => {

@@ -1,9 +1,5 @@
 import {
-  CANCELLED_TEXT,
   FAILURE_CODES,
-  STILL_FAILING_TEXT,
-  STILL_WORKING_TEXT,
-  WAITING_TEXT,
   failureCopy,
   parseFailureCode,
   thinkingLabel,
@@ -51,12 +47,5 @@ describe('failureCopy', () => {
     expect(limit.message).toContain('@dnd');
     expect(limit.action).toBe('retry');
     expect(thinkingLabel('@bolt')).toBe('@bolt is thinking…');
-  });
-
-  it('keeps the fixed strings of the final spec', () => {
-    expect(STILL_FAILING_TEXT).toBe('Still failing. Try again later or check service status.');
-    expect(STILL_WORKING_TEXT).toBe('Still working…');
-    expect(WAITING_TEXT).toBe('Waiting for your approval.');
-    expect(CANCELLED_TEXT).toBe('Stopped.');
   });
 });

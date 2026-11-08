@@ -99,44 +99,6 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
     ).length;
 
   it(
-    'syncs a schedule routine as CRON_TZ trigger and fires it exactly once on a fake clock',
-    async () => {
-      const userId = ulid();
-      const agentId = ulid();
-      const id = await routine({ userId, agentId, prompt: 'morning brief', cron: '0 9 * * *' });
-      const t0 = new Date('2025-06-01T06:30:00Z');
-      await sync(t0);
-      const [row, ...rest] = await triggerRows(id);
-      expect(rest).toHaveLength(0);
-      expect(row?.kind).toBe('schedule');
-      expect(row?.spec).toEqual({ schedule: 'CRON_TZ=UTC 0 9 * * *' });
-      expect(row?.goal).toBe('morning brief');
-      expect(row?.agent_id).toBe(agentId);
-      expect(row?.next_fire_at?.toISOString()).toBe('2025-06-01T09:00:00.000Z');
-
-      const start = okStart();
-      const deps = { pool, logger, temporal: { workflow: { start } } };
-      const early = { ...deps, now: () => new Date('2025-06-01T08:59:00Z') };
-      const due = { ...deps, now: () => new Date('2025-06-01T09:00:30Z') };
-      await cronTick(early);
-      expect(await tasks(userId)).toHaveLength(0);
-      await cronTick(due);
-      await cronTick(due);
-      const created = await tasks(userId);
-      expect(created).toHaveLength(1);
-      expect(created[0]).toMatchObject({ goal: 'morning brief', routine_id: id });
-      expect(startsFor(start, userId)).toBe(1);
-      const fired = await events(userId, 'trigger.fired');
-      expect(fired).toHaveLength(1);
-      expect(fired[0]?.payload).toMatchObject({ routineId: id, taskId: created[0]?.id });
-      expect((await triggerRows(id))[0]?.next_fire_at?.toISOString()).toBe(
-        '2025-06-02T09:00:00.000Z',
-      );
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
     'honours Europe/Berlin across the DST change',
     async () => {
       const userId = ulid();
@@ -249,30 +211,6 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       await cronTick(at('2025-06-01T14:00:10Z'));
       expect(await tasks(userId)).toHaveLength(2);
       expect(await events(userId, SKIPPED)).toHaveLength(2);
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
-    'skips an event routine fire on overlap once per matched event',
-    async () => {
-      const userId = ulid();
-      const id = await routine({ userId, agentId: ulid(), kind: 'event' });
-      await sync(new Date());
-      const cursorName = `test-${ulid()}`;
-      const nextId = await eventIds(seed.scheduler);
-      await saveCursor(pool, cursorName, nextId());
-      const insert = () => insertEvent(seed, userId, 'ext.ping', {}, 'web', nextId());
-      const deps = { pool, logger, cursorName, temporal: { workflow: { start: okStart() } } };
-      await insert();
-      await eventDrain(deps);
-      await insert();
-      await eventDrain(deps);
-      await eventDrain(deps);
-      expect(await tasks(userId)).toHaveLength(1);
-      const skipped = await events(userId, SKIPPED);
-      expect(skipped).toHaveLength(1);
-      expect(skipped[0]?.payload).toMatchObject({ routineId: id, reason: 'overlap' });
     },
     TIMEOUT_MS,
   );

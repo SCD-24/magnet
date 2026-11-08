@@ -17,6 +17,7 @@ const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const MIN_TOUCH_TARGET = 44;
 const COLUMNS = 14;
 const LONG_LINE = 'x'.repeat(240);
+const SENTINEL_IMAGE = 'https://img.example.test/sentinel.png';
 
 function clipboard(page: Page): Promise<string> {
   return page.evaluate(() => navigator.clipboard.readText());
@@ -57,8 +58,14 @@ function renderingTests(): void {
 
   test('markdown image is never fetched', async ({ page }) => {
     const requested: string[] = [];
-    await page.route('**/*pixel.png*', async (route) => {
-      requested.push(route.request().url());
+    let sentinelRouted!: () => void;
+    const sentinel = new Promise<void>((resolve) => {
+      sentinelRouted = resolve;
+    });
+    await page.route('https://img.example.test/**', async (route) => {
+      const url = route.request().url();
+      requested.push(url);
+      if (url === SENTINEL_IMAGE) sentinelRouted();
       await route.abort();
     });
     const text = 'Here:\n\n![diagram](https://img.example.test/pixel.png)';
@@ -66,8 +73,12 @@ function renderingTests(): void {
     const bubble = page.locator(AGENT_BUBBLE);
     await expect(bubble.getByRole('link', { name: /Image: diagram/ })).toBeVisible();
     await expect(bubble.locator('img')).toHaveCount(0);
-    await page.waitForTimeout(500);
-    expect(requested).toEqual([]);
+    // A sentinel image fetched after the render: once it arrives, any earlier fetch would have too.
+    await page.evaluate((src) => {
+      new Image().src = src;
+    }, SENTINEL_IMAGE);
+    await sentinel;
+    expect(requested).toEqual([SENTINEL_IMAGE]);
     expect(errors).toEqual([]);
   });
 

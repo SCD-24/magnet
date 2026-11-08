@@ -14,7 +14,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const QUOTA_BYTES = 1_000_000;
 const SECRET = 'a-private-document';
 const PATH_A = 'private/a.txt';
-const NO_EVENT_WAIT_MS = 300;
 const HTTP_NOT_FOUND = 404;
 const HTTP_OK = 200;
 
@@ -34,6 +33,22 @@ describe.skipIf(databaseUrl === undefined)(
         headers: { authorization: `Bearer good-${user}` },
         ...(body === undefined ? {} : { body }),
       });
+
+    /** A socket authenticated as `user`, after its ready frame. */
+    const login = async (user: 'a' | 'b'): Promise<WebSocket> => {
+      const ws = new WebSocket(h.wsUrl);
+      await new Promise((resolve) => ws.once('open', resolve));
+      const ready = new Promise((resolve) => ws.once('message', resolve));
+      ws.send(JSON.stringify({ type: 'auth', token: `good-${user}` }));
+      await ready;
+      return ws;
+    };
+
+    /** The event of the next frame the socket receives. */
+    const nextEvent = (ws: WebSocket): Promise<unknown> =>
+      new Promise((resolve) =>
+        ws.once('message', (d) => resolve((JSON.parse(String(d)) as { event?: unknown }).event)),
+      );
 
     beforeAll(async () => {
       h = await startHarness(databaseUrl ?? '', QUOTA_BYTES);
@@ -70,16 +85,17 @@ describe.skipIf(databaseUrl === undefined)(
     });
 
     it("does not stream A's shared_file events to B", async () => {
-      const ws = new WebSocket(h.wsUrl);
-      await new Promise((resolve) => ws.once('open', resolve));
-      const frames: string[] = [];
-      ws.on('message', (d) => frames.push(String(d)));
-      ws.send(JSON.stringify({ type: 'auth', token: 'good-b' }));
-      await new Promise((resolve) => setTimeout(resolve, NO_EVENT_WAIT_MS));
+      const [a, b] = [await login('a'), await login('b')];
+      const toA = nextEvent(a);
+      const toB = nextEvent(b);
       await as('a', 'PUT', '/v1/shared-files/private/other.txt', SECRET);
-      await new Promise((resolve) => setTimeout(resolve, NO_EVENT_WAIT_MS));
-      expect(frames.filter((f) => !f.includes('"ready"'))).toEqual([]);
-      ws.close();
+      // A's own frame means the hub has handled A's event; B's own later event is the sentinel,
+      // so anything of A's leaked to B would be B's first frame instead.
+      expect(await toA).toMatchObject({ payload: { path: 'private/other.txt' } });
+      await as('b', 'PUT', '/v1/shared-files/private/sentinel.txt', 'bee');
+      expect(await toB).toMatchObject({ payload: { path: 'private/sentinel.txt' } });
+      a.close();
+      b.close();
     });
 
     it('rejects traversal paths with 400 invalid_path for every verb', async () => {

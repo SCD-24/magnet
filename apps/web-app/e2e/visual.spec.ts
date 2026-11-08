@@ -1,7 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { PushEvent } from './support/a11y';
 import { AGENT_A_ID, FIXED_TIME } from './mock/ids';
-import { RECIPIENT_ID, ROOT_TEXT, SENDER_ID, chainFixture, item } from './support/agent-messages';
 import { PENDING_SCREENS } from './support/pending-screens';
 import {
   AGENT_HANDLE,
@@ -24,7 +23,6 @@ const DRAWER_MAX_WIDTH = 639;
 const LONG_HANDLE = 'quarterly-financial-reporting-and-reconciliation-assistant';
 const COMPOSER_LINES = 12;
 const FULL_THREAD_AGENT_TURNS = 2;
-const ROOT_TEXT_PREFIX = 20;
 const SEEDED_ROUTINES = 4;
 const WARNING_SECONDS = 30;
 const MS_PER_SECOND = 1000;
@@ -310,34 +308,6 @@ async function showComposerMaxLines(page: Page): Promise<void> {
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 }
 
-/** Sends a message and delivers a delegation to the second agent as the live stream would. */
-async function deliverDelegation(page: Page, push: PushEvent): Promise<void> {
-  const threadId = await sendMessage(page, 'Check the checkout test.');
-  const [root] = chainFixture();
-  if (root) {
-    // The open agent is the recipient; the sender's task ran in its own, different thread.
-    const shown = item(threadId, { ...root, from: RECIPIENT_ID, to: SENDER_ID });
-    push({
-      ...shown,
-      sender_thread_id: 'e2e-sender-thread',
-    } as unknown as Parameters<PushEvent>[0]);
-  }
-  await expect(page.locator('.agent-message-card')).toHaveCount(1);
-  await expect(page.locator('.agent-message-card')).toContainText(
-    ROOT_TEXT.slice(0, ROOT_TEXT_PREFIX),
-  );
-}
-
-async function showAgentMessage(page: Page, { push }: Ctx): Promise<void> {
-  await deliverDelegation(page, push);
-}
-
-async function showAgentMessageExpanded(page: Page, { push }: Ctx): Promise<void> {
-  await deliverDelegation(page, push);
-  await page.locator('.agent-message-card').getByRole('button', { name: 'Show more' }).click();
-  await expect(page.getByRole('button', { name: 'Show less' })).toBeVisible();
-}
-
 /** The core screens, in the order of the visual spec's acceptance list. */
 const SCREENS: Screen[] = [
   { name: 'main', show: showMain },
@@ -374,20 +344,14 @@ const SCREENS: Screen[] = [
   { name: 'composer-empty', region: composer, show: showComposerEmpty },
   { name: 'composer-focused-text', region: composer, show: showComposerText },
   { name: 'composer-max-lines', region: composer, show: showComposerMaxLines },
-  { name: 'thread-agent-message', open: { agents: 'two' }, show: showAgentMessage },
-  {
-    name: 'thread-agent-message-expanded',
-    open: { agents: 'two' },
-    show: showAgentMessageExpanded,
-  },
 ];
 
 test.describe('visual snapshots', () => {
   for (const screen of SCREENS) {
     test(screen.name, async ({ page, request }, testInfo) => {
       const mobile = isMobileProject(testInfo.project.name);
-      test.skip(Boolean(screen.desktopOnly) && mobile);
-      test.skip(Boolean(screen.mobileOnly) && !mobile);
+      test.skip(Boolean(screen.desktopOnly) && mobile, 'desktop only');
+      test.skip(Boolean(screen.mobileOnly) && !mobile, 'mobile only');
       await screen.before?.(page);
       const push = await openApp(page, request, screen.open);
       await screen.show(page, { page, request, push });

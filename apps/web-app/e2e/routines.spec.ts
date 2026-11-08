@@ -17,14 +17,10 @@ const ALL_RUNS = 25;
 const SKIPPED_RUN = 1;
 const LINKED_RUN = 2;
 const WEEKDAYS_RUNS = 2;
-const LOADING_DELAY_MS = 1500;
-/** Playwright's default expect timeout (its config sets no `expect.timeout`). */
-const DEFAULT_EXPECT_TIMEOUT_MS = 5_000;
-const LOADED_TIMEOUT_MS = DEFAULT_EXPECT_TIMEOUT_MS + LOADING_DELAY_MS;
 const CONFLICT_NOTE = 'This routine was changed elsewhere. Showing the latest.';
 
 type FaultTarget = 'routines' | 'routine-patch' | 'routine-delete' | 'routine-runs';
-type FaultMode = 'ok' | 'fail-once' | 'fail' | 'delay' | 'conflict' | 'unauthorized';
+type FaultMode = 'ok' | 'fail-once' | 'fail' | 'conflict' | 'unauthorized';
 
 async function fault(
   request: APIRequestContext,
@@ -343,16 +339,22 @@ function loadStateTests(): void {
     await expect(section.getByText(/Ask this agent in chat .* or use New routine\./)).toBeVisible();
   });
 
-  test('shows a loading state while the list loads', async ({ page, request }) => {
-    await fault(request, 'routines', 'delay', LOADING_DELAY_MS);
+  test('shows a loading state while the list loads', async ({ page }) => {
+    let release = (): void => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/v1\/agents\/[^/]+\/routines(\?|$)/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await released;
+      return route.fallback();
+    });
     const section = await openAfterSignIn(page);
     await expect(section.getByText('Loading routines…')).toBeVisible();
-    await expect(section.getByRole('listitem')).toHaveCount(ROUTINE_COUNT, {
-      timeout: LOADED_TIMEOUT_MS,
-    });
-    await expect(section.getByText('Loading routines…')).toHaveCount(0, {
-      timeout: LOADED_TIMEOUT_MS,
-    });
+    await expect(section.getByRole('listitem')).toHaveCount(0);
+    release();
+    await expect(section.getByRole('listitem')).toHaveCount(ROUTINE_COUNT);
+    await expect(section.getByText('Loading routines…')).toHaveCount(0);
   });
 }
 

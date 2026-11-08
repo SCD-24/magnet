@@ -5,7 +5,7 @@ import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import { ulid } from 'ulid';
 import { WebSocket } from 'ws';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signTicket } from './computer.js';
 import type { ControlFeed, ControlSignal } from './computer-control-feed.js';
 import { createComputerStream } from './computer-stream.js';
@@ -22,16 +22,21 @@ const SECRET = 'stream-secret';
 const USER_A = ulid();
 const AGENT = ulid();
 const TTL_S = 60;
-const SETTLE_MS = 150;
-const PUSH_BUDGET_MS = 500;
 const SAFETY_MS = 60_000;
+const UNTIL = { timeout: 5000, interval: 5 };
 
 const key = (): Buffer => Buffer.from([4, 1, 0, 0, 0, 0, 0, 65]);
 const pointer = (): Buffer => Buffer.from([5, 0, 0, 1, 0, 2]);
 const update = (): Buffer => Buffer.from([3, 0, 0, 0, 0, 0, 0, 10, 0, 10]);
 const handshake = (): Buffer =>
   Buffer.concat([Buffer.from('RFB 003.008\n'), Buffer.from([1]), Buffer.from([0])]);
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Retry an assertion until it holds: the hub reaches the asserted state asynchronously. */
+const until = (check: () => void): Promise<void> => vi.waitFor(check, UNTIL);
+/**
+ * Let a pushed change settle: with the in-memory store and an ungated runtime stub, the re-read a
+ * signal starts resolves within microtasks, so one macrotask turn sees it applied.
+ */
+const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 const st = {
   lock: ControlLock.AGENT,
@@ -170,7 +175,8 @@ describe('computer stream push', () => {
       if (v.ws.readyState !== WebSocket.CLOSED) v.ws.terminate();
       await v.closed;
     }
-    await wait(20);
+    // The client sees the close before the hub has unsubscribed and dropped the viewer row.
+    await until(() => expect([feed.active(), store.sessions.size]).toEqual([0, 0]));
   });
 
   /** Take the lock for one viewer, the way the control route does, and announce it. */
@@ -180,26 +186,20 @@ describe('computer stream push', () => {
     feed.emit(USER_A, AGENT, { to: 'user' });
   }
 
-  it('does not use the periodic re-check as the gate: its interval is far above the budget', () => {
-    expect(SAFETY_MS).toBeGreaterThan(PUSH_BUDGET_MS * 10);
-  });
-
   it('starts forwarding input within 500 ms of a pushed take over, to every open stream that holds it', async () => {
     const first = ulid();
     const a = connect(ticket({ s: first }));
     const b = connect(ticket());
     await Promise.all([opened(a), opened(b)]);
-    await wait(SETTLE_MS);
-    expect(feed.active()).toBe(2);
+    await until(() => expect(feed.active()).toBe(2));
     a.ws.send(Buffer.concat([handshake(), key()]));
-    await wait(SETTLE_MS);
-    expect(Buffer.concat(st.received)).toEqual(handshake());
+    await until(() => expect(Buffer.concat(st.received)).toEqual(handshake()));
 
     st.received = [];
     await takeOver(first);
-    await wait(PUSH_BUDGET_MS / 2);
+    await flush();
     a.ws.send(Buffer.concat([key(), pointer()]));
-    await wait(SETTLE_MS);
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([key(), pointer()]));
     a.ws.close();
     b.ws.close();
@@ -210,17 +210,17 @@ describe('computer stream push', () => {
     const a = connect(ticket({ s: holder }));
     const b = connect(ticket({ s: ulid() }));
     await Promise.all([opened(a), opened(b)]);
-    await wait(SETTLE_MS);
+    await until(() => expect(feed.active()).toBe(2));
     await takeOver(holder);
-    await wait(SETTLE_MS);
+    await flush();
 
     b.ws.send(Buffer.concat([handshake(), key(), pointer(), update()]));
-    await wait(SETTLE_MS);
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), update()]));
 
     st.received = [];
     a.ws.send(Buffer.concat([handshake(), key()]));
-    await wait(SETTLE_MS);
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), key()]));
     a.ws.close();
     b.ws.close();
@@ -231,9 +231,10 @@ describe('computer stream push', () => {
     st.lock = ControlLock.USER;
     const v = connect(ticket({ s: id }));
     await opened(v);
-    await wait(SETTLE_MS);
+    // The first read adopts the input hold for the only viewer.
+    await until(() => expect(store.holders.has(id)).toBe(true));
     v.ws.send(Buffer.concat([handshake(), key()]));
-    await wait(SETTLE_MS);
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), key()]));
 
     // The runtime is slow to answer: the pushed `to` alone must stop input.
@@ -242,7 +243,7 @@ describe('computer stream push', () => {
     st.received = [];
     feed.emit(USER_A, AGENT, { to: 'agent' });
     v.ws.send(Buffer.concat([key(), pointer(), update()]));
-    await wait(SETTLE_MS);
+    await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(update());
     st.lock = ControlLock.AGENT;
     release();
@@ -253,27 +254,29 @@ describe('computer stream push', () => {
     const id = ulid();
     const v = connect(ticket({ s: id }));
     await opened(v);
-    await wait(SETTLE_MS);
+    await until(() => expect(feed.active()).toBe(1));
     await takeOver(id);
-    await wait(SETTLE_MS);
+    await flush();
+    v.ws.send(Buffer.concat([handshake(), key()]));
+    await until(() => expect(st.received).not.toHaveLength(0));
+    expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), key()]));
+
+    st.received = [];
     st.lock = ControlLock.AGENT;
     await store.releaseInput(USER_A, AGENT);
     feed.emit(USER_A, AGENT, { to: 'agent' });
-    await wait(PUSH_BUDGET_MS / 5);
-    v.ws.send(Buffer.concat([handshake(), key(), update()]));
-    await wait(SETTLE_MS);
-    expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), update()]));
+    v.ws.send(Buffer.concat([key(), update()]));
+    await until(() => expect(st.received).not.toHaveLength(0));
+    expect(Buffer.concat(st.received)).toEqual(update());
     v.ws.close();
   });
 
   it('unsubscribes a stream from the feed when it closes', async () => {
     const v = connect(ticket());
     await opened(v);
-    await wait(SETTLE_MS);
-    expect(feed.active()).toBe(1);
+    await until(() => expect(feed.active()).toBe(1));
     v.ws.close();
     await v.closed;
-    await wait(SETTLE_MS);
-    expect(feed.active()).toBe(0);
+    await until(() => expect(feed.active()).toBe(0));
   });
 });

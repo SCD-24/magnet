@@ -3,8 +3,8 @@ import { openSettings } from './support/webSearch';
 
 const USERNAME = 'e2e-user';
 const TAB_NAMES = ['Account', 'Appearance', 'About'];
-/** Longer than the 2s row highlight so its removal can be observed. */
-const HIGHLIGHT_GONE_MS = 5000;
+/** The row highlight lasts 2s (HIGHLIGHT_MS in src/settings/useRowHighlight.ts). */
+const HIGHLIGHT_MS = 2000;
 const VIEWPORTS = {
   desktop: { width: 1280, height: 800 },
   phone: { width: 390, height: 844 },
@@ -67,6 +67,7 @@ test('the tab list is vertical, so Left and Right do nothing', async ({ page }) 
 
 test('deep link opens the row on the right tab', async ({ page }) => {
   const errors = collectPageErrors(page);
+  await page.clock.install();
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
   await page.goto('/settings#about-app');
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
@@ -75,7 +76,8 @@ test('deep link opens the row on the right tab', async ({ page }) => {
   await expect(row).toBeVisible();
   await expect(row).toBeInViewport();
   await expect(row).toHaveAttribute('data-highlighted', '');
-  await expect(row).not.toHaveAttribute('data-highlighted', { timeout: HIGHLIGHT_GONE_MS });
+  await page.clock.runFor(HIGHLIGHT_MS);
+  await expect(row).not.toHaveAttribute('data-highlighted');
   expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe('/settings#about-app');
   await page.getByRole('button', { name: 'Close settings' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

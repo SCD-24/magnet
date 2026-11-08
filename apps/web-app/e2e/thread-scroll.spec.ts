@@ -9,7 +9,8 @@ import {
   threadRegion,
 } from './support/long-thread';
 
-const PILL_DELAY_MS = 1500;
+/** Debounce before the count is announced (ANNOUNCE_DEBOUNCE_MS in src/chat/useThreadScroll.ts). */
+const ANNOUNCE_DEBOUNCE_MS = 1000;
 
 test.describe('thread scroll position', () => {
   test('opens at the latest message', async ({ page, request }) => {
@@ -67,12 +68,15 @@ test.describe('thread scrolled up', () => {
   });
 
   test('announces the count politely after a pause', async ({ page, request }) => {
+    await page.clock.install();
     const push = await openLongThread(page, request);
     await scrollTo(threadRegion(page), 0);
     await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
     pushReply(push, 1);
     const live = page.locator('.thread [aria-live="polite"]');
-    await expect(live).toHaveText('1 new message', { timeout: PILL_DELAY_MS * 2 });
+    await expect(page.getByRole('button', { name: 'Jump to 1 new message' })).toBeVisible();
+    await page.clock.runFor(ANNOUNCE_DEBOUNCE_MS);
+    await expect(live).toHaveText('1 new message');
   });
 
   test('the pill jumps to the latest reply and returns focus to the composer', async ({

@@ -93,7 +93,7 @@ describe('buildContext room members and authors', () => {
     ]);
   });
 
-  it('offers no send_agent_message tool and no teammates in a room (S1, S2)', async () => {
+  it('offers no send_agent_message tool and no teammates in a room', async () => {
     const mem = { buildContext: vi.fn().mockResolvedValue({ turns, memoryItems: [] }) };
     const everyone = [...ids.map(named), named('ID-z')];
     const a = {
@@ -116,7 +116,7 @@ describe('buildContext room members and authors', () => {
     expect(out.context.roomMembers).toHaveLength(3);
   });
 
-  it('keeps the tool and the teammates in a 1:1 thread (S6)', async () => {
+  it('keeps the tool and the teammates in a 1:1 thread', async () => {
     const { pool } = fakePool();
     const a = {
       getAgent: vi.fn().mockResolvedValue({ instructions: 'i', modelClass: 'triage' }),
