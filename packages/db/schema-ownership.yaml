@@ -28,6 +28,7 @@ logins:
       - platform_api_computer
       - platform_api_files
       - platform_api_guidance
+      - platform_api_preferences
       - platform_api_reader
       - platform_api_room_events
       - platform_api_rooms
@@ -309,6 +310,10 @@ schemas:
         reason: 'Platform API writes the per-user system guidance rows; the agent runtime reads them (0078).'
         tables:
           user_system_guidance: [INSERT, UPDATE, DELETE]
+      platform_api_preferences:
+        reason: 'Platform API reads and writes the per-user preferences row (theme); rows are never deleted (0130).'
+        tables:
+          user_preferences: [INSERT, UPDATE]
       platform_api_rooms:
         reason: 'Platform API manages rooms; members are immutable apart from wake (0030).'
         tables:

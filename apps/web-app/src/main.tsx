@@ -46,6 +46,7 @@ import { skillsApi } from './skills/skillsApi';
 import { brainApi } from './brain/brainApi';
 import { toolsApi } from './tools/toolsApi';
 import { connectionsApi } from './connections/connectionsApi';
+import { preferencesApi } from './theme/preferencesApi';
 import { reviewApi } from './review/reviewApi';
 import { openStream, type StreamFactory } from './stream';
 
@@ -93,6 +94,7 @@ function services(env: Env, auth: RenewableAuth) {
     tools: toolsApi({ apiUrl, ingestionUrl, getToken }),
     connections: connectionsApi({ apiUrl, ingestionUrl, getToken }),
     review: reviewApi({ apiUrl, ingestionUrl, getToken }),
+    preferences: preferencesApi({ apiUrl, ingestionUrl, getToken }),
     computer: {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),
       streamUrl: `${env.platformWsUrl}/v1/computer/stream`,

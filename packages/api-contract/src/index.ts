@@ -37,4 +37,5 @@ export * from './skill-proposals.js';
 export * from './skill-versions.js';
 export * from './task-feedback.js';
 export * from './threads.js';
+export * from './user-preferences.js';
 export * from './web-search.js';

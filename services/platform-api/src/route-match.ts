@@ -35,6 +35,8 @@ import { dispatchSkillVersions, isSkillVersionsRoute } from './skill-versions.js
 import { isSystemGuidanceRoute } from './system-guidance.js';
 import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
 import type { TaskFeedbackDeps } from './task-feedback.js';
+import { dispatchUserPreferences, isUserPreferencesRoute } from './user-preferences.js';
+import type { UserPreferencesDeps } from './user-preferences.js';
 
 /**
  * Whether a request belongs to one of the feature modules that own their routes (shared files,
@@ -68,7 +70,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
  * Whether a request is a `/v1/me` settings route, a skill route (including its versions and the
  * review of agent proposals), a secret route, a connector route
  * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
- * change review) or the task feedback route.
+ * change review) the task feedback route or the preferences route.
  * @param method - request method.
  * @param path - request path.
  */
@@ -82,7 +84,8 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isConnectionChangesRoute(method, path) ||
     isConnectorsListedRoute(method, path) ||
     isBrainRoute(method, path) ||
-    isTaskFeedbackRoute(method, path)
+    isTaskFeedbackRoute(method, path) ||
+    isUserPreferencesRoute(method, path)
   );
 }
 
@@ -94,7 +97,8 @@ type UserSettingsDeps = SkillsDeps &
   ConnectorsListedDeps &
   AgentConnectionsDeps &
   BrainDeps &
-  TaskFeedbackDeps;
+  TaskFeedbackDeps &
+  UserPreferencesDeps;
 
 /**
  * The `/v1/me` settings and skill routes, the secret routes, then the gate settings routes.
@@ -123,6 +127,7 @@ export function dispatchUserSettings(
     dispatchAgentConnections(deps, userId, req, path, res) ??
     dispatchBrain(deps, userId, req, path, res) ??
     dispatchTaskFeedback(deps, userId, req, path, res) ??
+    dispatchUserPreferences(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
 }

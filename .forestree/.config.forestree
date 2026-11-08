@@ -2685,6 +2685,16 @@
                   "desc": "",
                   "method": "GET",
                   "path": "/v1/agents/{id}/threads"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/me/preferences"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/me/preferences"
                 }
               ]
             },

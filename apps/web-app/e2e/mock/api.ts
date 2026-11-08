@@ -18,6 +18,7 @@ import { bootstrapOnMe, handleBootstrap } from './bootstrap.js';
 import { getAgent, getAgents, getCatalog, handlePatchProfile, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
+import { handlePreferences, resetPreferences } from './preferences.js';
 import { handleRooms } from './rooms.js';
 import { handleRoutines } from './routines.js';
 import { handleSecrets } from './secrets.js';
@@ -41,9 +42,13 @@ const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
 
 let chosenDefaultId: string | undefined;
 
-/** Forgets a default agent chosen through PUT /v1/me/default-agent. */
+/**
+ * Forgets a default agent chosen through PUT /v1/me/default-agent and the theme saved through
+ * PUT /v1/me/preferences (both are /v1/me state, reset together by POST /__mock/reset).
+ */
 export function resetDefaultAgent(): void {
   chosenDefaultId = undefined;
+  resetPreferences();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -186,6 +191,7 @@ export const handleApi: Handler = (req, res, url) => {
   }
   recordWrite(req.method, url.pathname);
   if (handlePrefs(req, res, url.pathname) || handleSharedFiles(req, res, url)) return true;
+  if (handlePreferences(req, res, url.pathname)) return true;
   if (handleRoutines(req, res, url) || handleTools(req, res, url.pathname)) return true;
   if (handleAgentTemplates(req, res, url.pathname) || handleSkills(req, res, url.pathname)) {
     return true;

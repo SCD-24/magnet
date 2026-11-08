@@ -97,6 +97,16 @@ border), the active row's accent-soft fill and semibold name, the secondary-colo
 and the 48px account row (28px avatar, 14/500 username, top hairline, menu opening upward). The
 rail and account rows appear in every screen, so a change to them shifts all the visual baselines.
 
+### Theme
+
+`theme.spec.ts` (project `chromium`) covers the Appearance tab's Theme radios against
+`e2e/mock/preferences.ts`, an in-memory `GET`/`PUT /v1/me/preferences` (`{ theme }`, default `auto`,
+only `auto`, `light` and `dark` accepted). It checks that Dark sets `data-theme="dark"` on `<html>`
+and survives a reload, that Light overrides an emulated dark OS, that Auto removes the attribute and
+follows the emulated scheme, and runs axe over the panel in light and dark. `POST /__mock/reset`
+restores the saved theme to `auto`, so the colour-scheme-emulating specs and the visual baselines
+always start from Auto.
+
 ### Hidden group
 
 `hidden-group.visual.spec.ts` hides `@second-bot`, expands the `Hidden (1)` group and snapshots the

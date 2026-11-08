@@ -141,4 +141,6 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PUT** | `/v1/agents/:id/connections/:connId` |  |
 | **POST** | `/v1/routine-actions` |  |
 | **GET** | `/v1/agents/{id}/threads` |  |
+| **GET** | `/v1/me/preferences` |  |
+| **PUT** | `/v1/me/preferences` |  |
 <!-- generated:end comp:platform-api -->

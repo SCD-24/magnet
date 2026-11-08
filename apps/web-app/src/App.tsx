@@ -30,6 +30,8 @@ import { SettingsOpenerProvider, type OpenSettingsAt } from './settingsOpener';
 import type { SettingsTarget } from './settingsLink';
 import type { StreamFactory } from './stream';
 import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
+import { ThemeProvider } from './theme/ThemeProvider';
+import type { PreferencesApi } from './theme/preferencesApi';
 import { useSession, type Session, type SessionControl } from './useSession';
 
 /** Injected dependencies of the app. */
@@ -53,6 +55,8 @@ export interface AppProps {
   connections?: ConnectionsApi;
   /** Skill proposals client; without it the Review page and menu item are not offered. */
   review?: ReviewApi;
+  /** Preferences client; without it the theme stays on the stored hint and is not saved. */
+  preferences?: PreferencesApi;
   /** Where the Tools page's "Request a tool" link goes. */
   toolRequestUrl?: string;
   /** Computer client and stream for the Computer tab of the agent panel. */
@@ -349,6 +353,17 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
+function ThemedMain(props: { api?: PreferencesApi; ready: boolean; children: ReactNode }) {
+  const { api, ready, children } = props;
+  const main = <main className="app">{children}</main>;
+  if (!api) return main;
+  return (
+    <ThemeProvider api={api} ready={ready}>
+      {main}
+    </ThemeProvider>
+  );
+}
+
 /**
  * Agent console: orchestrates auth state and renders sign-in, empty or chat views.
  * @param props - injected auth, api, stream and id generator.
@@ -362,7 +377,7 @@ export function App(props: AppProps) {
   const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
   const routes = useViewRoutes(session.phase === 'ready');
   return (
-    <main className="app">
+    <ThemedMain api={props.preferences} ready={session.phase === 'ready'}>
       <Body
         {...props}
         session={session}
@@ -376,6 +391,6 @@ export function App(props: AppProps) {
         onRetry={retry}
         onBootstrap={bootstrap}
       />
-    </main>
+    </ThemedMain>
   );
 }
