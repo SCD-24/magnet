@@ -3,6 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import { ExecuteResponseSchema } from '@magnet/guard-proto';
 import type { ExecuteRequest, ExecuteResponse } from '@magnet/guard-proto';
 import { userUlid } from '@magnet/runtime-contracts';
+import { invalidArgument } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { z } from 'zod';
 import { egressFetch } from './egress-client.js';
@@ -56,19 +57,15 @@ const STATUS_OK = 'ok';
 export const MCP_CONNECTOR_ID = 'mcp';
 const MCP_TOOL_PREFIX = 'mcp_';
 
-function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
-}
-
 function parseToolRef(toolRef: string): { toolId: string; action: string } {
   const groups = TOOL_REF.exec(toolRef)?.groups;
-  if (groups === undefined) throw invalid('invalid tool_ref');
+  if (groups === undefined) throw invalidArgument('invalid tool_ref');
   return { toolId: groups.toolId as string, action: groups.action as string };
 }
 
 function parseMethod(method: string): 'GET' | 'POST' {
   if (method === 'GET' || method === 'POST') return method;
-  throw invalid('invalid method');
+  throw invalidArgument('invalid method');
 }
 
 function parseArguments(bytes: Uint8Array): unknown {
@@ -76,7 +73,7 @@ function parseArguments(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    throw invalid('arguments must be JSON');
+    throw invalidArgument('arguments must be JSON');
   }
 }
 
@@ -131,7 +128,7 @@ export function createExecuteHandler(
 ): (req: ExecuteRequest) => Promise<ExecuteResponse> {
   const connectors = options.connectors ?? new Map<string, Connector>();
   return async (req) => {
-    if (!requestSchema.safeParse(req).success) throw invalid('invalid execute request');
+    if (!requestSchema.safeParse(req).success) throw invalidArgument('invalid execute request');
     const { toolId, action } = parseToolRef(req.toolRef);
     const method = parseMethod(req.method);
     const connector = findConnector(connectors, toolId, req.decisionId, options.logger);

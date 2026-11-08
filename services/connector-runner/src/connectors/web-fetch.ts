@@ -1,4 +1,4 @@
-import { Code, ConnectError } from '@connectrpc/connect';
+import { invalidArgument } from '@magnet/service-kit';
 import type { EgressResponse } from '../egress-client.js';
 import type { Connector } from '../executor.js';
 import { getThroughEgress, headerOf, isFailure } from './egress-util.js';
@@ -79,10 +79,6 @@ export function resolveTotalTimeoutMs(proxyMs: number, totalMs?: number): number
   return total < floor ? floor : total;
 }
 
-function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
-}
-
 interface FetchArgs {
   url: string;
   offset: number;
@@ -94,23 +90,23 @@ function assertHttpUrl(url: string): void {
   try {
     protocol = new URL(url).protocol;
   } catch {
-    throw invalid('url is malformed');
+    throw invalidArgument('url is malformed');
   }
-  if (protocol !== 'http:' && protocol !== 'https:') throw invalid('url must be http(s)');
+  if (protocol !== 'http:' && protocol !== 'https:') throw invalidArgument('url must be http(s)');
 }
 
 function parseArgs(args: unknown, destination: string): FetchArgs {
   const a = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>;
-  if (typeof a.url !== 'string' || a.url === '') throw invalid('url is required');
-  if (a.url !== destination) throw invalid('destination must equal arguments.url');
+  if (typeof a.url !== 'string' || a.url === '') throw invalidArgument('url is required');
+  if (a.url !== destination) throw invalidArgument('destination must equal arguments.url');
   assertHttpUrl(a.url);
   const offset = a.offset ?? 0;
   if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) {
-    throw invalid('offset must be a non-negative integer');
+    throw invalidArgument('offset must be a non-negative integer');
   }
   const requested = a.max_chars ?? DEFAULT_MAX_CHARS;
   if (typeof requested !== 'number' || !Number.isFinite(requested)) {
-    throw invalid('max_chars must be a number');
+    throw invalidArgument('max_chars must be a number');
   }
   const maxChars = Math.min(MAX_CHARS_LIMIT, Math.max(1, Math.floor(requested)));
   return { url: a.url, offset, maxChars };

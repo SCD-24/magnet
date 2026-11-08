@@ -1,8 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
 import { AgentAdmin } from '@magnet/guard-proto';
-import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
+import {
+  createGrpcClient,
+  createLogger,
+  loadConfig,
+  readGrpcTls,
+  runAsMain,
+  startHealthServer,
+} from '@magnet/service-kit';
 import type { HealthServer, Logger } from '@magnet/service-kit';
 import { Client, Connection } from '@temporalio/client';
 import { configSchema } from './config.js';
@@ -33,11 +38,7 @@ function isConfigured(config: Config): config is Configured {
 }
 
 function registryClient(config: Configured) {
-  const { GRPC_TLS_CERT: cert, GRPC_TLS_KEY: key, GRPC_TLS_CA: ca } = config;
-  const tls =
-    cert === undefined || key === undefined || ca === undefined
-      ? undefined
-      : { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
+  const tls = readGrpcTls(config);
   return createGrpcClient(AgentAdmin, {
     baseUrl: config.REGISTRY_URL,
     ...(tls === undefined ? {} : { tls }),
@@ -138,12 +139,4 @@ export async function start(config: Config): Promise<Running> {
   return startScheduler(config, logger, health);
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadConfig(configSchema));
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

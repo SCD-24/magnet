@@ -5,10 +5,9 @@
  * withUserContext(user_id) as brain_writer, so RLS scopes it to the tenant.
  */
 import { createHash } from 'node:crypto';
-import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
-import { requireCaller, spiffeId } from '@magnet/service-kit';
+import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import type { LessonFix, LessonKind } from './brain/candidates.js';
@@ -138,11 +137,10 @@ interface Analogy {
 }
 
 const EMPTY = { blockText: '', servedIds: [] as string[] };
-const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
 
 /** Throw InvalidArgument unless the value is a ULID. */
 export function checkId(name: string, value: string): void {
-  if (!ULID_PATTERN.test(value)) throw invalid(`${name} must be a ULID`);
+  if (!ULID_PATTERN.test(value)) throw invalidArgument(`${name} must be a ULID`);
 }
 
 function checkRequest(req: AfterErrorReq): CallShape {
@@ -151,9 +149,9 @@ function checkRequest(req: AfterErrorReq): CallShape {
   checkId('task_id', req.taskId);
   for (const id of req.alreadyServedIds) checkId('already_served_ids', id);
   if (req.callShape === undefined || req.callShape.tool === '') {
-    throw invalid('call_shape.tool must be set');
+    throw invalidArgument('call_shape.tool must be set');
   }
-  if (req.errorClass === '') throw invalid('error_class must be set');
+  if (req.errorClass === '') throw invalidArgument('error_class must be set');
   return req.callShape;
 }
 

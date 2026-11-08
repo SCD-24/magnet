@@ -1,9 +1,14 @@
-import { pathToFileURL } from 'node:url';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { SHARED_BUCKET, createPool, createS3Store } from '@magnet/db';
 import { ModelGateway } from '@magnet/guard-proto';
 import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
-import { createGrpcClient, createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
+import {
+  createGrpcClient,
+  createLogger,
+  loadConfig,
+  runAsMain,
+  startHealthServer,
+} from '@magnet/service-kit';
 import type { GrpcTlsOptions, HealthServer, Logger } from '@magnet/service-kit';
 import { readFileSync } from 'node:fs';
 import type pg from 'pg';
@@ -282,15 +287,8 @@ async function withWorker(
   };
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const config = loadConfig(configSchema);
-  const server = await start(config, () => {
+await runAsMain(import.meta.url, () =>
+  start(loadConfig(configSchema), () => {
     process.exit(1);
-  });
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+  }),
+);

@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext, ServiceImpl } from '@connectrpc/connect';
 import type { UserSecrets } from '@magnet/guard-proto';
-import { requireCaller } from '@magnet/service-kit';
+import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
@@ -25,10 +25,8 @@ type Scheme = (typeof SCHEMES)[number];
 /** The handle under which a user secret's credential is stored. */
 const handleOf = (name: string): string => `user.${name}`;
 
-const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
-
 function checkName(name: string): void {
-  if (!NAME_RE.test(name)) throw invalid('name must match [a-z0-9-]{1,40}');
+  if (!NAME_RE.test(name)) throw invalidArgument('name must match [a-z0-9-]{1,40}');
 }
 
 /** A lowercase DNS name: no port, wildcard or IP address (an IPv4 literal has a numeric last label). */
@@ -38,17 +36,17 @@ function checkHost(host: string): void {
     host.length <= MAX_HOST_LENGTH &&
     labels.every((l) => HOST_LABEL_RE.test(l)) &&
     !ALL_DIGITS_RE.test(labels[labels.length - 1] ?? '');
-  if (!dns) throw invalid('host must be a lowercase DNS name');
+  if (!dns) throw invalidArgument('host must be a lowercase DNS name');
 }
 
 function checkHeader(header: string): void {
   const lower = header.toLowerCase();
   const forbidden = FORBIDDEN_HEADERS.includes(lower) || lower.startsWith(FORBIDDEN_HEADER_PREFIX);
-  if (!HEADER_TOKEN_RE.test(header) || forbidden) throw invalid('header is not allowed');
+  if (!HEADER_TOKEN_RE.test(header) || forbidden) throw invalidArgument('header is not allowed');
 }
 
 function checkScheme(scheme: string): Scheme {
-  if (!(SCHEMES as readonly string[]).includes(scheme)) throw invalid('unknown scheme');
+  if (!(SCHEMES as readonly string[]).includes(scheme)) throw invalidArgument('unknown scheme');
   return scheme as Scheme;
 }
 
@@ -64,19 +62,19 @@ interface PutReq {
 
 /** Validate every field that is not the value, and require header/username only for their scheme. */
 function checkPut(req: PutReq): Scheme {
-  if (!isUserId(req.userId)) throw invalid('user_id must be a ULID');
+  if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
   checkName(req.name);
   checkHost(req.host);
   const scheme = checkScheme(req.scheme);
   if (scheme === 'header') checkHeader(req.header);
-  else if (req.header !== '') throw invalid('header is only valid for scheme header');
+  else if (req.header !== '') throw invalidArgument('header is only valid for scheme header');
   if (scheme === 'basic' && (req.username === '' || req.username.includes(':'))) {
-    throw invalid('username is required for scheme basic and must not contain a colon');
+    throw invalidArgument('username is required for scheme basic and must not contain a colon');
   }
   if (scheme !== 'basic' && req.username !== '')
-    throw invalid('username is only valid for scheme basic');
+    throw invalidArgument('username is only valid for scheme basic');
   if (req.value === '' || req.value.length > MAX_VALUE_LENGTH || CONTROL_CHARS_RE.test(req.value)) {
-    throw invalid('value is empty, too long or contains control characters');
+    throw invalidArgument('value is empty, too long or contains control characters');
   }
   return scheme;
 }
@@ -129,7 +127,7 @@ async function putSecret(deps: GenerateDeps, req: PutReq) {
 }
 
 async function deleteSecret(deps: GenerateDeps, req: { userId: string; name: string }) {
-  if (!isUserId(req.userId)) throw invalid('user_id must be a ULID');
+  if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
   checkName(req.name);
   const handle = handleOf(req.name);
   await vaultCall(deps, req.userId, () => secretStore(deps).deleteUserSecret(req.userId, handle));

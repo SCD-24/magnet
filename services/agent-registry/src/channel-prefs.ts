@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { invalidArgument as invalid } from '@magnet/service-kit';
 import type pg from 'pg';
 import { loadAgent } from './agents.js';
 import { notFound } from './common.js';
@@ -32,10 +33,6 @@ const DEFAULTS: Prefs = {
   batchWindowSecs: DEFAULT_BATCH_SECS,
   version: 0,
 };
-
-function invalid(msg: string): ConnectError {
-  return new ConnectError(msg, Code.InvalidArgument);
-}
 
 function validTimezone(tz: string): boolean {
   try {

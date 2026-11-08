@@ -1,6 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { GenerateRequest } from '@magnet/guard-proto';
 import { TaskClass } from '@magnet/guard-proto';
+import { invalidArgument } from '@magnet/service-kit';
 import { PROVIDERS, modelKey } from './config.js';
 import type { ModelRef, Provider } from './config.js';
 import type { GenerateDeps } from './deps.js';
@@ -9,7 +10,6 @@ import type { Credential, CredentialStore, GetOptions } from './vault.js';
 /** A user's stored credentials by provider. */
 export type Connected = Map<Provider, Credential>;
 
-const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
 const failed = (msg: string): ConnectError => new ConnectError(msg, Code.FailedPrecondition);
 
 async function fetchOne(
@@ -92,7 +92,8 @@ async function explicitModel(
   connected: Connected,
   deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
 ): Promise<ModelRef> {
-  if (!(PROVIDERS as readonly string[]).includes(provider)) throw invalid('unknown provider');
+  if (!(PROVIDERS as readonly string[]).includes(provider))
+    throw invalidArgument('unknown provider');
   const ref: ModelRef = { provider: provider as Provider, model };
   const key = modelKey(ref);
   const isDefault = [...deps.defaults.frontier, ...deps.defaults.cheap].some(
@@ -114,7 +115,7 @@ async function explicitModel(
 function classList(taskClass: TaskClass, defaults: GenerateDeps['defaults']): ModelRef[] {
   if (taskClass === TaskClass.COORDINATOR) return defaults.frontier;
   if (taskClass === TaskClass.TRIAGE) return defaults.cheap;
-  throw invalid('task_class must be COORDINATOR or TRIAGE');
+  throw invalidArgument('task_class must be COORDINATOR or TRIAGE');
 }
 
 /**
@@ -152,7 +153,8 @@ function isExplicit(req: GenerateRequest): boolean {
   const provider = req.provider ?? '';
   const model = req.model ?? '';
   if (provider !== '' && model !== '') return true;
-  if (provider !== '' || model !== '') throw invalid('provider and model must be set together');
+  if (provider !== '' || model !== '')
+    throw invalidArgument('provider and model must be set together');
   return false;
 }
 

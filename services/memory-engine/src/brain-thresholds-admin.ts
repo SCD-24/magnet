@@ -7,7 +7,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
-import { requireCaller } from '@magnet/service-kit';
+import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -67,10 +67,8 @@ interface Deps {
   readonly logger: Logger;
 }
 
-const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
-
 function checkUser(userId: string): void {
-  if (!ULID_PATTERN.test(userId)) throw invalid('user_id must be a ULID');
+  if (!ULID_PATTERN.test(userId)) throw invalidArgument('user_id must be a ULID');
 }
 
 function tunableOf(name: string): Tunable {
@@ -133,10 +131,12 @@ async function setLocked({ pool, logger }: Deps, req: LockReq, locked: boolean) 
     value !== undefined &&
     !(Number.isFinite(value) && tunable.floor <= value && value <= tunable.ceiling)
   ) {
-    throw invalid(`value must be between ${String(tunable.floor)} and ${String(tunable.ceiling)}`);
+    throw invalidArgument(
+      `value must be between ${String(tunable.floor)} and ${String(tunable.ceiling)}`,
+    );
   }
   if (value !== undefined && isWholeNumber(tunable.name) && !Number.isInteger(value)) {
-    throw invalid(`${tunable.name} must be a whole number`);
+    throw invalidArgument(`${tunable.name} must be a whole number`);
   }
   const row = await inBrain(pool, req.userId, (c) => writeLocked(c, req, tunable, locked));
   const kind = locked ? 'locked' : 'unlocked';

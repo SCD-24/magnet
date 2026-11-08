@@ -1,5 +1,10 @@
-import { pathToFileURL } from 'node:url';
-import { createLogger, loadConfig, spiffeId, startHttpServer } from '@magnet/service-kit';
+import {
+  createLogger,
+  loadConfig,
+  runAsMain,
+  spiffeId,
+  startHttpServer,
+} from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type { AdapterMap } from './adapters/types.js';
 import { createClients, loadTls } from './clients.js';
@@ -80,12 +85,4 @@ export async function start(config: Config, deps: GatewayDeps = {}): Promise<Gat
   return { port: pub.port, internalPort: internal?.port, close };
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadConfig(configSchema));
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

@@ -1,8 +1,15 @@
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { ToolAdmin, ToolCatalog } from '@magnet/guard-proto';
-import pg from 'pg';
-import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
+import { createPool } from '@magnet/db';
+import type pg from 'pg';
+import {
+  cleanupThenThrow,
+  createLogger,
+  loadConfig,
+  readGrpcTls,
+  runAsMain,
+  startGrpcServer,
+  startHealthServer,
+} from '@magnet/service-kit';
 import { DEFAULT_MCP_REFRESH_INTERVAL_MS, configSchema } from './config.js';
 import type { Config } from './config.js';
 import { createConnectionsAdmin } from './connections-admin.js';
@@ -30,25 +37,6 @@ export interface Running {
 
 /** Config accepted by start: only PORT and LOG_LEVEL are required. */
 export type StartConfig = Pick<Config, 'PORT' | 'LOG_LEVEL'> & Partial<Config>;
-
-type Tls = NonNullable<Parameters<typeof startGrpcServer>[0]['tls']>;
-
-function tlsOf(config: StartConfig): Tls | undefined {
-  const { GRPC_TLS_CERT: cert, GRPC_TLS_KEY: key, GRPC_TLS_CA: ca } = config;
-  if (cert === undefined || key === undefined || ca === undefined) return undefined;
-  return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
-}
-
-function cleanupThenThrow(
-  health: { close(): Promise<void> },
-  pool: pg.Pool,
-): (err: unknown) => Promise<never> {
-  return async (err) => {
-    await health.close();
-    await pool.end();
-    throw err;
-  };
-}
 
 function registerRoutes(
   router: Parameters<typeof registerToolRisk>[0],
@@ -109,7 +97,7 @@ async function startRpc(
   pool: pg.Pool,
   connectors: readonly ListedConnector[],
 ): Promise<Running> {
-  const tls = tlsOf(config);
+  const tls = readGrpcTls(config);
   const introspect = createMcpIntrospector(config.GUARD_URL, tls);
   const grpc = await startGrpcServer({
     service: SERVICE_NAME,
@@ -140,17 +128,9 @@ export async function start(config: StartConfig): Promise<Running> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
   const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
   if (config.DATABASE_URL === undefined || config.GRPC_PORT === undefined) return health;
-  const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+  const pool = createPool(config.DATABASE_URL);
   const connectors = await loadConnectors(config, logger).catch(cleanupThenThrow(health, pool));
   return startRpc(config, config.GRPC_PORT, logger, health, pool, connectors);
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadConfig(configSchema));
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

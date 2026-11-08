@@ -11,7 +11,7 @@ import type {
   RevokeConnectionToolsResponseSchema,
   ToolVersionSchema,
 } from '@magnet/guard-proto';
-import { requireCaller, spiffeId } from '@magnet/service-kit';
+import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
   TOOL_VERSION_COLUMNS,
@@ -41,10 +41,6 @@ function unsupportedKind(): ConnectError {
 
 type ToolVersionInit = MessageInitShape<typeof ToolVersionSchema>;
 
-function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
-}
-
 /** String values of the schema's optional `action_descriptions` map. */
 function actionDescriptions(schema: Record<string, unknown>): string[] {
   const raw = schema.action_descriptions;
@@ -63,7 +59,7 @@ function prepare(
 ): Record<string, unknown> {
   const schema = parseAndValidate(schemaJson, riskClasses);
   const domains = schema.allowed_domains;
-  if (Array.isArray(domains) && domains.includes('*')) throw invalid('wildcard_reserved');
+  if (Array.isArray(domains) && domains.includes('*')) throw invalidArgument('wildcard_reserved');
   const findings = [description, ...actionDescriptions(schema)].flatMap(lintDescription);
   if (findings.length > 0) {
     const text = formatFindings(findings).join('; ');
@@ -109,11 +105,11 @@ async function assertConnection(client: pg.PoolClient, id: string): Promise<void
 
 function validateRegister(req: Req<RegisterToolRequest>): Record<string, unknown> {
   requireUserId(req.userId);
-  if (!USER_KINDS.includes(req.kind)) throw invalid('kind must be http, code or prompt');
+  if (!USER_KINDS.includes(req.kind)) throw invalidArgument('kind must be http, code or prompt');
   if (req.kind === 'code') throw unsupportedKind();
-  if (req.name.trim() === '') throw invalid('name is required');
+  if (req.name.trim() === '') throw invalidArgument('name is required');
   if (req.oauthConnectionId !== '' && !ULID_RE.test(req.oauthConnectionId)) {
-    throw invalid('invalid oauth_connection_id');
+    throw invalidArgument('invalid oauth_connection_id');
   }
   return prepare(req.description, req.schemaJson, req.riskClasses);
 }
@@ -188,7 +184,7 @@ function createGetTool(pool: pg.Pool) {
   return async (req: Req<GetToolRequest>, ctx: HandlerContext): Promise<ToolVersionInit> => {
     requireCaller(ctx, USER_CALLERS);
     requireUserId(req.userId);
-    if (req.version < 0) throw invalid('version must be >= 0');
+    if (req.version < 0) throw invalidArgument('version must be >= 0');
     const row = await withUserContext(pool, req.userId, async (c) => {
       const res = await c.query<ToolVersionRow>(
         `SELECT ${TOOL_VERSION_COLUMNS} ${TOOL_VERSION_FROM}
@@ -204,7 +200,7 @@ function createGetTool(pool: pg.Pool) {
 }
 
 function pageSizeOf(requested: number): number {
-  if (requested < 0) throw invalid('page_size must be >= 0');
+  if (requested < 0) throw invalidArgument('page_size must be >= 0');
   return requested === 0 ? DEFAULT_PAGE_SIZE : Math.min(requested, MAX_PAGE_SIZE);
 }
 
@@ -264,7 +260,7 @@ function createRevokeConnectionTools(pool: pg.Pool, logger: ToolRiskLogger) {
   ): Promise<MessageInitShape<typeof RevokeConnectionToolsResponseSchema>> => {
     requireCaller(ctx, REVOKE_CALLERS);
     requireUserId(req.userId);
-    if (!ULID_RE.test(req.oauthConnectionId)) throw invalid('invalid oauth_connection_id');
+    if (!ULID_RE.test(req.oauthConnectionId)) throw invalidArgument('invalid oauth_connection_id');
     const ids = await revokeTools(pool, req);
     logger.info({ count: ids.length }, 'connection tools revoked');
     return { revokedToolIds: ids };

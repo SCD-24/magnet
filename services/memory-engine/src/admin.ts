@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { MemoryAdmin, MemoryRecordSchema } from '@magnet/guard-proto';
-import { requireCaller, spiffeId } from '@magnet/service-kit';
+import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid as newUlid } from 'ulid';
 import { ULID_PATTERN } from './context.js';
@@ -45,26 +45,25 @@ interface Row {
   updated_key: string;
 }
 
-const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
 const notFound = (): ConnectError => new ConnectError('not_found', Code.NotFound);
 
 function checkId(name: string, value: string): void {
-  if (!ULID_PATTERN.test(value)) throw invalid(`${name} must be a ULID`);
+  if (!ULID_PATTERN.test(value)) throw invalidArgument(`${name} must be a ULID`);
 }
 
 function checkKind(kind: string): void {
   if (!(MEMORY_KINDS as readonly string[]).includes(kind)) {
-    throw invalid(`kind must be one of ${MEMORY_KINDS.join(', ')}`);
+    throw invalidArgument(`kind must be one of ${MEMORY_KINDS.join(', ')}`);
   }
 }
 
 function checkContent(content: string): void {
-  if (content.trim() === '') throw invalid('content must not be empty');
+  if (content.trim() === '') throw invalidArgument('content must not be empty');
   if (content.length > MAX_CONTENT_CHARS) {
-    throw invalid(`content must be at most ${String(MAX_CONTENT_CHARS)} characters`);
+    throw invalidArgument(`content must be at most ${String(MAX_CONTENT_CHARS)} characters`);
   }
   // Postgres text cannot store NUL.
-  if (content.includes('\u0000')) throw invalid('content must not contain NUL');
+  if (content.includes('\u0000')) throw invalidArgument('content must not contain NUL');
 }
 
 function toRecord(r: Row) {
@@ -88,13 +87,13 @@ function encodeToken(row: Row): string {
 
 function decodeToken(token: string): { updated: string; id: string } {
   const m = TOKEN_PATTERN.exec(Buffer.from(token, 'base64url').toString('utf8'));
-  if (m === null) throw invalid('invalid page_token');
+  if (m === null) throw invalidArgument('invalid page_token');
   const [, updated, id] = m as unknown as [string, string, string];
   return { updated, id };
 }
 
 function pageSize(requested: number): number {
-  if (requested < 0) throw invalid('page_size must not be negative');
+  if (requested < 0) throw invalidArgument('page_size must not be negative');
   if (requested === 0) return DEFAULT_PAGE_SIZE;
   return Math.min(requested, MAX_PAGE_SIZE);
 }
@@ -188,9 +187,10 @@ function checkUpdate(req: UpdateReq): void {
   checkId('memory_id', req.memoryId);
   if (req.agentId !== '') checkId('agent_id', req.agentId);
   if (!Number.isInteger(req.expectedVersion) || req.expectedVersion < 1) {
-    throw invalid('expected_version must be a positive integer');
+    throw invalidArgument('expected_version must be a positive integer');
   }
-  if (req.kind === undefined && req.content === undefined) throw invalid('nothing to update');
+  if (req.kind === undefined && req.content === undefined)
+    throw invalidArgument('nothing to update');
   if (req.kind !== undefined) checkKind(req.kind);
   if (req.content !== undefined) checkContent(req.content);
 }

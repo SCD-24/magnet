@@ -1,4 +1,3 @@
-import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import type { RequestListener } from 'node:http';
 import type { HttpServer, Logger } from '@magnet/service-kit';
@@ -9,6 +8,7 @@ import {
   createGrpcClient,
   createLogger,
   loadConfig,
+  runAsMain,
   sendError,
   startHttpServer,
 } from '@magnet/service-kit';
@@ -145,12 +145,4 @@ export async function start(config: Config): Promise<Running> {
   return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler: notFound });
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadConfig(configSchema));
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

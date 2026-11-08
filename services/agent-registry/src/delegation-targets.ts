@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
-import { Code, ConnectError } from '@connectrpc/connect';
 import type { SetDelegationTargetsResponseSchema } from '@magnet/guard-proto';
+import { invalidArgument as invalid } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent, toAgent } from './agents.js';
@@ -24,10 +24,6 @@ const requestSchema = z.object({
   expectedVersion: z.number().int().min(1),
   canDelegateTo: z.array(ulidSchema).max(MAX_DELEGATION_TARGETS),
 });
-
-function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
-}
 
 /** Throw InvalidArgument unless the ids are unique, not the agent itself and active agents of the user. */
 async function requireTargets(

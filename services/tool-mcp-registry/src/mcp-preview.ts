@@ -6,7 +6,7 @@ import type {
   PreviewMcpServerRequest,
   PreviewMcpServerResponseSchema,
 } from '@magnet/guard-proto';
-import { requireCaller, spiffeId } from '@magnet/service-kit';
+import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import { requireUserId } from './admin-common.js';
 import type { Req } from './admin-common.js';
 import { formatFindings, lintDescription } from './lint.js';
@@ -28,9 +28,7 @@ type PreviewInit = MessageInitShape<typeof PreviewMcpServerResponseSchema>;
 type ToolPreviewInit = MessageInitShape<typeof McpToolPreviewSchema>;
 
 /** ConnectError InvalidArgument carrying the given message. */
-export function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
-}
+export { invalidArgument as invalid } from '@magnet/service-kit';
 
 /** @throws ConnectError InvalidArgument when url is not an http(s) URL. */
 export function assertUrl(url: string): void {
@@ -38,9 +36,9 @@ export function assertUrl(url: string): void {
   try {
     protocol = new URL(url).protocol;
   } catch {
-    throw invalid('invalid url');
+    throw invalidArgument('invalid url');
   }
-  if (protocol !== 'https:' && protocol !== 'http:') throw invalid('url must be http(s)');
+  if (protocol !== 'https:' && protocol !== 'http:') throw invalidArgument('url must be http(s)');
 }
 
 /** Introspect; an egress refusal of a private destination becomes FailedPrecondition 'mcp_server_private'. */
@@ -96,7 +94,7 @@ function previewOf({ tool, findings }: Reviewed): ToolPreviewInit {
 export function createPreview(introspect: McpIntrospector, logger: ToolRiskLogger) {
   return async (req: Req<PreviewMcpServerRequest>, ctx: HandlerContext): Promise<PreviewInit> => {
     requireCaller(ctx, CALLERS);
-    if (req.userId === '') throw invalid('user_id_required');
+    if (req.userId === '') throw invalidArgument('user_id_required');
     requireUserId(req.userId);
     assertUrl(req.url);
     const { userId, url, credentialHandle } = req;

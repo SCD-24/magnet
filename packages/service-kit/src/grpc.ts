@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createSecureServer, createServer } from 'node:http2';
 import type { Http2Server, Http2Session } from 'node:http2';
 import type { AddressInfo } from 'node:net';
@@ -106,6 +107,30 @@ export function requireCaller(ctx: HandlerContext, allowed: readonly string[]): 
   const peer = ctx.values.get(peerSpiffeId);
   if (peer === undefined ? insecureDevAuthEnabled() : allowed.includes(peer)) return;
   throw new ConnectError('caller_not_allowed', Code.PermissionDenied);
+}
+
+/**
+ * Read the gRPC mTLS material from the configured file paths.
+ * @param config - optional cert, key and CA file paths.
+ * @returns the TLS options, or undefined when any path is unset.
+ */
+export function readGrpcTls(config: {
+  GRPC_TLS_CERT?: string;
+  GRPC_TLS_KEY?: string;
+  GRPC_TLS_CA?: string;
+}): GrpcTlsOptions | undefined {
+  const { GRPC_TLS_CERT: cert, GRPC_TLS_KEY: key, GRPC_TLS_CA: ca } = config;
+  if (cert === undefined || key === undefined || ca === undefined) return undefined;
+  return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
+}
+
+/**
+ * Build an InvalidArgument ConnectError.
+ * @param message - error message.
+ * @returns the ConnectError.
+ */
+export function invalidArgument(message: string): ConnectError {
+  return new ConnectError(message, Code.InvalidArgument);
 }
 
 function createHttp2(options: GrpcServerOptions): Http2Server {

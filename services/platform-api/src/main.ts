@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import { createPool } from '@magnet/db';
 import {
   createBearerVerifier,
   createLogger,
   insecureDevAuthEnabled,
   loadConfig,
+  runAsMain,
   sendError,
   startHttpServer,
 } from '@magnet/service-kit';
@@ -294,12 +294,4 @@ export function start(config: Config): Promise<HttpServer> {
   return startFull(config, logger, { ...full, ...optionalDeps(config) });
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadConfig(configSchema));
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

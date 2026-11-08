@@ -1,5 +1,4 @@
-import { pathToFileURL } from 'node:url';
-import { createLogger, loadConfig, startHealthServer } from '@magnet/service-kit';
+import { createLogger, loadConfig, runAsMain, startHealthServer } from '@magnet/service-kit';
 import type { HealthServer, Logger } from '@magnet/service-kit';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
@@ -90,12 +89,4 @@ export function loadRuntimeConfig(
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadRuntimeConfig());
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+await runAsMain(import.meta.url, () => start(loadRuntimeConfig()));

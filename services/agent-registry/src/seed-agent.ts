@@ -4,9 +4,9 @@ import {
   DEFAULT_MODEL,
   buildDefaultAgentSpec,
 } from '@magnet/api-contract/agent-defaults';
-import { withUserContext } from '@magnet/db';
+import { createPool, withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
-import pg from 'pg';
+import type pg from 'pg';
 import { syncFirstPartyGrants } from './first-party-grants.js';
 import { validateSpec } from './spec/validate.js';
 import type { AgentSpec } from './spec/validate.js';
@@ -152,7 +152,7 @@ async function main(): Promise<void> {
   const args = parseSeedArgs(process.argv.slice(ARGV_USER_START));
   const url = process.env.DATABASE_URL;
   if (url === undefined || url === '') throw new Error('DATABASE_URL is required');
-  const pool = new pg.Pool({ connectionString: url });
+  const pool = createPool(url);
   try {
     const out = await seedAgent(pool, args);
     process.stdout.write(`${JSON.stringify(out)}\n`);

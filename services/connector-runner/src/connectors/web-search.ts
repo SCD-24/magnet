@@ -1,4 +1,4 @@
-import { Code, ConnectError } from '@connectrpc/connect';
+import { invalidArgument } from '@magnet/service-kit';
 import type { Connector } from '../executor.js';
 import { getThroughEgress, isFailure } from './egress-util.js';
 import type { SearchProvider, SearchResult } from './search/provider.js';
@@ -9,16 +9,13 @@ const MAX_SNIPPET_CHARS = 300;
 const STATUS_OK_MIN = 200;
 const STATUS_REDIRECT_MIN = 300;
 
-function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
-}
-
 function parseArgs(args: unknown): { query: string; count: number } {
   const a = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>;
-  if (typeof a.query !== 'string' || a.query.trim() === '') throw invalid('query is required');
+  if (typeof a.query !== 'string' || a.query.trim() === '')
+    throw invalidArgument('query is required');
   const requested = a.count ?? DEFAULT_COUNT;
   if (typeof requested !== 'number' || !Number.isFinite(requested)) {
-    throw invalid('count must be a number');
+    throw invalidArgument('count must be a number');
   }
   const count = Math.min(MAX_RESULTS, Math.max(1, Math.floor(requested)));
   return { query: a.query, count };
@@ -28,7 +25,7 @@ function hostOf(destination: string): string {
   try {
     return new URL(destination).host;
   } catch {
-    throw invalid('destination is malformed');
+    throw invalidArgument('destination is malformed');
   }
 }
 
@@ -53,7 +50,7 @@ export function createWebSearchConnector(provider: SearchProvider): Connector {
   return {
     async execute(input) {
       if (hostOf(input.destination) !== provider.host) {
-        throw invalid('destination host must be the search provider host');
+        throw invalidArgument('destination host must be the search provider host');
       }
       const { query, count } = parseArgs(input.arguments);
       const url = provider.buildUrl(input.destination, query, count);

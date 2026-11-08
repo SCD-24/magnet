@@ -5,8 +5,17 @@ export { startHealthServer } from './health.js';
 export type { HealthServer, HealthServerOptions } from './health.js';
 export { insecureDevAuthEnabled } from './insecure-dev-auth.js';
 /** Start a gRPC (HTTP/2) server; mTLS when configured, h2c only with MAGNET_INSECURE_DEV_AUTH=1. */
-export { startGrpcServer, requireCaller, peerSpiffeId, spiffeId } from './grpc.js';
+export {
+  startGrpcServer,
+  requireCaller,
+  peerSpiffeId,
+  spiffeId,
+  readGrpcTls,
+  invalidArgument,
+} from './grpc.js';
 export type { GrpcServer, GrpcServerOptions, GrpcTlsOptions } from './grpc.js';
+/** Service entrypoint helpers: run-as-main with graceful shutdown, and startup-failure cleanup. */
+export { runAsMain, cleanupThenThrow } from './main.js';
 /** HTTP server with /healthz plus JSON/CORS helpers. */
 export {
   startHttpServer,

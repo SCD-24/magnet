@@ -7,7 +7,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { BrainAdmin, BrainMode, GroupKind } from '@magnet/guard-proto';
-import { requireCaller } from '@magnet/service-kit';
+import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ADMIN_CALLERS } from './admin.js';
@@ -117,11 +117,10 @@ type GroupReq = UserReq & { kind: GroupKind; name: string };
 type SetModeReq = UserReq & { agentId?: string | undefined; mode: BrainMode };
 type StartOverReq = UserReq & { confirmClearDeleted: boolean };
 
-const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
 const notFound = (): ConnectError => new ConnectError('not_found', Code.NotFound);
 
 function checkId(name: string, value: string): void {
-  if (!ULID_PATTERN.test(value)) throw invalid(`${name} must be a ULID`);
+  if (!ULID_PATTERN.test(value)) throw invalidArgument(`${name} must be a ULID`);
 }
 
 function checkLesson(req: LessonReq): void {
@@ -132,22 +131,22 @@ function checkLesson(req: LessonReq): void {
 function checkEdit(req: EditReq): void {
   checkLesson(req);
   if (!Number.isInteger(req.expectedVersion) || req.expectedVersion < 1) {
-    throw invalid('expected_version must be a positive integer');
+    throw invalidArgument('expected_version must be a positive integer');
   }
-  if (req.userText.trim() === '') throw invalid('user_text must not be empty');
+  if (req.userText.trim() === '') throw invalidArgument('user_text must not be empty');
   if (req.userText.length > MAX_USER_TEXT_CHARS) {
-    throw invalid(`user_text must be at most ${String(MAX_USER_TEXT_CHARS)} characters`);
+    throw invalidArgument(`user_text must be at most ${String(MAX_USER_TEXT_CHARS)} characters`);
   }
   // Postgres text cannot store NUL.
-  if (req.userText.includes('\u0000')) throw invalid('user_text must not contain NUL');
+  if (req.userText.includes('\u0000')) throw invalidArgument('user_text must not contain NUL');
 }
 
 function groupColumn(req: GroupReq): 'tool' | 'program' {
   checkId('user_id', req.userId);
   const column = GROUP_COLUMN.get(req.kind);
-  if (column === undefined) throw invalid('kind must be tool or program');
+  if (column === undefined) throw invalidArgument('kind must be tool or program');
   if (req.name === '' || req.name.length > MAX_GROUP_NAME_CHARS) {
-    throw invalid(`name must be 1 to ${String(MAX_GROUP_NAME_CHARS)} characters`);
+    throw invalidArgument(`name must be 1 to ${String(MAX_GROUP_NAME_CHARS)} characters`);
   }
   return column;
 }
@@ -296,7 +295,7 @@ async function setMode({ pool }: Deps, req: SetModeReq) {
   checkId('user_id', req.userId);
   if (req.agentId !== undefined) checkId('agent_id', req.agentId);
   const mode = MODE_TO_DB.get(req.mode);
-  if (mode === undefined) throw invalid('mode must be off, shadow or on');
+  if (mode === undefined) throw invalidArgument('mode must be off, shadow or on');
   await inBrain(pool, req.userId, (c) =>
     c.query(SET_MODE_SQL, [req.userId, req.agentId ?? null, mode]),
   );

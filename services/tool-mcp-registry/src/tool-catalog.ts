@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { withUserContext } from '@magnet/db';
@@ -9,7 +8,7 @@ import type {
   ToolDescriptionSchema,
   ToolRef,
 } from '@magnet/guard-proto';
-import { requireCaller, spiffeId } from '@magnet/service-kit';
+import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { requireUserId } from './admin-common.js';
 import type { Req } from './admin-common.js';
@@ -51,10 +50,6 @@ interface Want {
   toolId: string;
   version: number;
   actions: Set<string>;
-}
-
-function invalid(message: string): ConnectError {
-  return new ConnectError(message, Code.InvalidArgument);
 }
 
 function isObj(v: unknown): v is Obj {
@@ -99,12 +94,12 @@ function uniqueName(name: string, salt: string, used: Set<string>): string {
 /** Validate sizes and ids; returns refs that are well-formed enough to query. */
 function validate(req: Req<DescribeToolsRequest>): { wants: Want[]; skipped: number } {
   requireUserId(req.userId);
-  if (req.refs.length > MAX_REFS) throw invalid(`at most ${MAX_REFS} refs`);
+  if (req.refs.length > MAX_REFS) throw invalidArgument(`at most ${MAX_REFS} refs`);
   const byKey = new Map<string, Want>();
   let skipped = 0;
   for (const ref of req.refs) {
     if (ref.actions.length > MAX_ACTIONS_PER_REF) {
-      throw invalid(`at most ${MAX_ACTIONS_PER_REF} actions per ref`);
+      throw invalidArgument(`at most ${MAX_ACTIONS_PER_REF} actions per ref`);
     }
     const bad = BAD_TOOL_ID.test(ref.toolId) || ref.toolId === '';
     if (bad || ref.version < 1 || ref.version > MAX_INT4) {

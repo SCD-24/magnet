@@ -1,8 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
-import { createLogger, loadConfig, startGrpcServer, startHealthServer } from '@magnet/service-kit';
+import {
+  createLogger,
+  loadConfig,
+  readGrpcTls,
+  runAsMain,
+  startGrpcServer,
+  startHealthServer,
+} from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
 import { configSchema, modelKey } from './config.js';
 import type { Config, Provider } from './config.js';
@@ -26,14 +31,7 @@ export interface Running extends HealthServer {
   grpcPort?: number;
 }
 
-type Tls = NonNullable<Parameters<typeof startGrpcServer>[0]['tls']>;
 type Logger = ReturnType<typeof createLogger>;
-
-function tlsOf(config: Config): Tls | undefined {
-  const { GRPC_TLS_CERT: cert, GRPC_TLS_KEY: key, GRPC_TLS_CA: ca } = config;
-  if (cert === undefined || key === undefined || ca === undefined) return undefined;
-  return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
-}
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -150,7 +148,7 @@ async function startRpc(
   vaultToken: string,
 ): Promise<Running> {
   const deps = buildDeps(config, logger, vaultAddr, vaultToken);
-  const tls = tlsOf(config);
+  const tls = readGrpcTls(config);
   const grpc = await startGrpcServer({
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
@@ -184,12 +182,4 @@ export async function start(config: Config): Promise<Running> {
   return startRpc(config, logger, health, addr, token);
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
-  const server = await start(loadConfig(configSchema));
-  const shutdown = (): void => {
-    void server.close().then(() => process.exit(0));
-  };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
-}
+await runAsMain(import.meta.url, () => start(loadConfig(configSchema)));

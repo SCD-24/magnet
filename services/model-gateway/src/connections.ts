@@ -1,7 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext, ServiceImpl } from '@connectrpc/connect';
 import { ProviderConnections } from '@magnet/guard-proto';
-import { requireCaller } from '@magnet/service-kit';
+import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS, PLATFORM } from './callers.js';
 import { CREDENTIAL_HANDLES, PROVIDERS, isCredentialHandle } from './config.js';
 import type { Provider } from './config.js';
@@ -26,14 +26,13 @@ interface ConnectionOut {
   status: string;
 }
 
-const invalid = (msg: string): ConnectError => new ConnectError(msg, Code.InvalidArgument);
-
 function checkUser(userId: string): void {
-  if (!isUserId(userId)) throw invalid('user_id must be a ULID');
+  if (!isUserId(userId)) throw invalidArgument('user_id must be a ULID');
 }
 
 function checkProvider(provider: string): Provider {
-  if (!(PROVIDERS as readonly string[]).includes(provider)) throw invalid('unknown provider');
+  if (!(PROVIDERS as readonly string[]).includes(provider))
+    throw invalidArgument('unknown provider');
   return provider as Provider;
 }
 
@@ -74,7 +73,7 @@ function verifyFailure(err: unknown): ConnectError {
     status >= HTTP_CLIENT_ERROR_MIN &&
     status < HTTP_SERVER_ERROR_MIN &&
     status !== HTTP_RATE_LIMITED;
-  if (rejected) return invalid('invalid_api_key');
+  if (rejected) return invalidArgument('invalid_api_key');
   return new ConnectError('provider unavailable', Code.Unavailable);
 }
 
@@ -83,7 +82,7 @@ async function putHandleKey(
   req: { userId: string; provider: string; apiKey: string },
 ) {
   const apiKey = req.apiKey.trim();
-  if (apiKey === '') throw invalid('invalid_api_key');
+  if (apiKey === '') throw invalidArgument('invalid_api_key');
   // No provider verification: the key is only ever used by the egress proxy.
   await deps.store.putHandle(req.userId, req.provider, apiKey);
   deps.logger.info({ userId: req.userId, provider: req.provider }, 'api key connected');
@@ -104,7 +103,7 @@ async function putApiKey(
   if (isCredentialHandle(req.provider)) return putHandleKey(deps, req);
   const provider = checkProvider(req.provider);
   const apiKey = req.apiKey.trim();
-  if (apiKey === '') throw invalid('invalid_api_key');
+  if (apiKey === '') throw invalidArgument('invalid_api_key');
   await deps.adapters[provider].verify({ kind: 'api_key', apiKey }).catch((e: unknown) => {
     throw verifyFailure(e);
   });
@@ -153,7 +152,7 @@ async function completeLink(
   deps: GenerateDeps,
   req: { userId: string; provider: string; code: string },
 ) {
-  if (req.code.trim() === '') throw invalid('invalid_code');
+  if (req.code.trim() === '') throw invalidArgument('invalid_code');
   const cred = await deps.oauth.complete(req.userId, req.provider, req.code);
   deps.logger.info({ userId: req.userId, provider: req.provider }, 'subscription connected');
   return { connection: toConnection(req.provider, cred) };
@@ -173,7 +172,7 @@ async function deleteConnection(deps: GenerateDeps, userId: string, provider: st
 
 /** Which of the requested handles the user has stored; metadata-only, never any secret. */
 async function hasCredentials(deps: GenerateDeps, req: { userId: string; handles: string[] }) {
-  for (const h of req.handles) if (!isCredentialHandle(h)) throw invalid('unknown handle');
+  for (const h of req.handles) if (!isCredentialHandle(h)) throw invalidArgument('unknown handle');
   const handles = [...new Set(req.handles)];
   const flags = await Promise.all(handles.map((h) => deps.store.hasHandle(req.userId, h)));
   return { present: handles.filter((_, i) => flags[i] === true) };

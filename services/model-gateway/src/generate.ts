@@ -1,4 +1,3 @@
-import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import {
   IntentJudge,
@@ -13,7 +12,7 @@ import type {
   GenerateRequest,
   ToolResultPart,
 } from '@magnet/guard-proto';
-import { requireCaller } from '@magnet/service-kit';
+import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef } from './config.js';
 import { loadConnections, providersFor, resolveCandidates } from './connected.js';
@@ -57,15 +56,11 @@ export const MAX_TOKENS_CEILING = 65536;
 export const MAX_TOOLS = 64;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
-function invalid(msg: string): ConnectError {
-  return new ConnectError(msg, Code.InvalidArgument);
-}
-
 function parseJson(raw: string, what: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
-    throw invalid(`${what} is not valid JSON`);
+    throw invalidArgument(`${what} is not valid JSON`);
   }
 }
 
@@ -80,7 +75,7 @@ function toResultPart(p: ToolResultPart): ToolResultPartNeutral {
     };
     return { type: 'image', source };
   }
-  throw invalid('tool_result part must be text or image');
+  throw invalidArgument('tool_result part must be text or image');
 }
 
 function toParamBlock(b: ContentBlock): ParamBlock {
@@ -96,23 +91,23 @@ function toParamBlock(b: ContentBlock): ParamBlock {
     const body = parts !== undefined && parts.length > 0 ? parts.map(toResultPart) : content;
     return { type: 'tool_result', tool_use_id: toolUseId, content: body, is_error: isError };
   }
-  throw invalid('content block must be text, tool_use or tool_result');
+  throw invalidArgument('content block must be text, tool_use or tool_result');
 }
 
 function toMessage(m: ChatMessage): NeutralMessage {
   let role: 'user' | 'assistant';
   if (m.role === MessageRole.USER) role = 'user';
   else if (m.role === MessageRole.ASSISTANT) role = 'assistant';
-  else throw invalid('message role must be USER or ASSISTANT');
+  else throw invalidArgument('message role must be USER or ASSISTANT');
   const blocks = m.blocks ?? [];
   return { role, content: blocks.length > 0 ? blocks.map(toParamBlock) : m.text };
 }
 
 function toTools(req: GenerateRequest): NeutralTool[] {
   const tools = req.tools ?? [];
-  if (tools.length > MAX_TOOLS) throw invalid(`at most ${MAX_TOOLS} tools allowed`);
+  if (tools.length > MAX_TOOLS) throw invalidArgument(`at most ${MAX_TOOLS} tools allowed`);
   return tools.map((t) => {
-    if (!TOOL_NAME.test(t.name)) throw invalid('tool name must match [a-zA-Z0-9_-]{1,64}');
+    if (!TOOL_NAME.test(t.name)) throw invalidArgument('tool name must match [a-zA-Z0-9_-]{1,64}');
     const parsed = parseJson(t.inputSchemaJson, 'tool input_schema_json');
     if (
       typeof parsed !== 'object' ||
@@ -120,7 +115,7 @@ function toTools(req: GenerateRequest): NeutralTool[] {
       Array.isArray(parsed) ||
       (parsed as { type?: unknown }).type !== 'object'
     ) {
-      throw invalid("tool input_schema_json must be a JSON object with type 'object'");
+      throw invalidArgument("tool input_schema_json must be a JSON object with type 'object'");
     }
     return { name: t.name, description: t.description, input_schema: parsed as ToolSchema };
   });
@@ -145,8 +140,8 @@ function modelMaxOf(deps: GenerateDeps, connected: Connected, ref: ModelRef): nu
 }
 
 function buildRequest(req: GenerateRequest, ref: ModelRef, maxTokens: number): ProviderRequest {
-  if (!isUlid(req.agentId)) throw invalid('agent_id must be a ULID');
-  if (req.messages.length === 0) throw invalid('messages must not be empty');
+  if (!isUlid(req.agentId)) throw invalidArgument('agent_id must be a ULID');
+  if (req.messages.length === 0) throw invalidArgument('messages must not be empty');
   const messages = req.messages.map(toMessage);
   const tools = canonicalTools(toTools(req));
   return {
@@ -223,7 +218,7 @@ function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
  */
 export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest) => {
-    if (!isUserId(req.userId)) throw invalid('user_id must be a ULID');
+    if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
     const connected = await loadConnections(deps.store, deps.logger, req.userId, providersFor(req));
     const candidates = await resolveCandidates(req, connected, deps);
     const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
