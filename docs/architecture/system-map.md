@@ -55,7 +55,7 @@ graph TD
     computer-runtime -->|mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise| egress-proxy
     computer-runtime -->|SQL (computer schema: vm, desktop, approved_package, package_offer, user_package_settings, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only| operational-store
     connector-runner -->|HTTPS (proxied)| egress-proxy
-    egress-proxy -->|HTTPS| connected-apps
+    egress-proxy -->|HTTPS; opaque TCP tunnel to a Guard-approved host:port when EGRESS_VM_ALLOW_NON_WEB_PORTS is on (off by default)| connected-apps
     egress-proxy -->|gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)| policy-engine
     egress-proxy -->|Credential read (injection)| secrets-vault
     event-ingestion -->|gRPC (resolve OIDC subject to user_id)| agent-registry
@@ -143,7 +143,7 @@ graph TD
 - [computer-runtime → egress-proxy](interactions/computer-runtime--egress-proxy.md) via `mTLS (SPIFFE computer-runtime to egress-proxy) over the vsock relay with MAGNET-VM preamble (v2 names the owner user id) and an optional MAGNET-AGENT line naming the agent or system traffic; TLS interception and credential injection for hosts with a user secret, opaque tunnel otherwise`
 - [computer-runtime → operational-store](interactions/computer-runtime--operational-store.md) via `SQL (computer schema: vm, desktop, approved_package, package_offer, user_package_settings, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only`
 - [connector-runner → egress-proxy](interactions/connector-runner--egress-proxy.md) via `HTTPS (proxied)`
-- [egress-proxy → connected-apps](interactions/egress-proxy--connected-apps.md) via `HTTPS`
+- [egress-proxy → connected-apps](interactions/egress-proxy--connected-apps.md) via `HTTPS; opaque TCP tunnel to a Guard-approved host:port when EGRESS_VM_ALLOW_NON_WEB_PORTS is on (off by default)`
 - [egress-proxy → policy-engine](interactions/egress-proxy--policy-engine.md) via `gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)`
 - [egress-proxy → secrets-vault](interactions/egress-proxy--secrets-vault.md) via `Credential read (injection)`
 - [event-ingestion → agent-registry](interactions/event-ingestion--agent-registry.md) via `gRPC (resolve OIDC subject to user_id)`

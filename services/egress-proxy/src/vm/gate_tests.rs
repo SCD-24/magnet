@@ -106,7 +106,7 @@ async fn reply<T: Copy>(reply: Reply<T>) -> Result<T, Status> {
 
 #[tonic::async_trait]
 impl GateBackend for FakeGuard {
-    async fn check(&self, _: &str, _: &str, _: &str) -> Result<GuardAnswer, Status> {
+    async fn check(&self, _: &str, _: &str, _: &str, _: u16) -> Result<GuardAnswer, Status> {
         self.checks.fetch_add(1, Ordering::SeqCst);
         let delay = *self.delay.lock().unwrap();
         sleep(delay).await;
@@ -114,7 +114,13 @@ impl GateBackend for FakeGuard {
         reply(scripted).await
     }
 
-    async fn raise(&self, _: &str, _: &str, _: &str) -> Result<EgressApprovalResult, Status> {
+    async fn raise(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: u16,
+    ) -> Result<EgressApprovalResult, Status> {
         self.raises.fetch_add(1, Ordering::SeqCst);
         let scripted = *self.raise.lock().unwrap();
         let answer = reply(scripted).await?;

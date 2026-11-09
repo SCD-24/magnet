@@ -135,12 +135,18 @@ impl Fixture {
         rows.into_iter().filter_map(|r| r.host).collect()
     }
 
-    /// Whether `CheckEgress` lets this fixture's agent reach `host`.
+    /// Whether `CheckEgress` lets this fixture's agent reach `host` with no port named.
     pub async fn egress_decision(&self, host: &str) -> EgressDecision {
+        self.egress_decision_on(host, 0).await
+    }
+
+    /// Whether `CheckEgress` lets this fixture's agent reach `host` on `port`.
+    pub async fn egress_decision_on(&self, host: &str, port: u32) -> EgressDecision {
         let req = CheckEgressRequest {
             user_id: self.seed.user.clone(),
             agent_id: self.seed.agent.clone(),
             host: host.into(),
+            port,
         };
         let out = check_egress(&self.h.deps, req).await.unwrap();
         out.decision()
@@ -151,10 +157,21 @@ impl Fixture {
     }
 
     pub async fn raise(&self, agent: &str, host: &str) -> RaiseEgressApprovalResponse {
+        self.raise_on(agent, host, 0).await
+    }
+
+    /// `RaiseEgressApproval` for `host` on `port`.
+    pub async fn raise_on(
+        &self,
+        agent: &str,
+        host: &str,
+        port: u32,
+    ) -> RaiseEgressApprovalResponse {
         let req = RaiseEgressApprovalRequest {
             user_id: self.seed.user.clone(),
             agent_id: agent.into(),
             host: host.into(),
+            port,
         };
         raise_egress_approval(&self.h.deps, req).await.unwrap()
     }

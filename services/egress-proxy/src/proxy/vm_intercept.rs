@@ -53,16 +53,16 @@ impl Interceptor {
     }
 }
 
-/// The handle to intercept `host` with; `None` means an opaque tunnel.
+/// The handle to intercept `host` with; `None` means an opaque tunnel, always off 443.
 ///
 /// # Errors
 /// The index could not be read: the caller refuses rather than tunnels.
 pub(super) async fn handle_for(
     state: &ProxyState,
     user_id: Option<&str>,
-    host: &str,
+    (host, port): (&str, u16),
 ) -> Result<Option<String>, CredError> {
-    let (Some(uid), Some(interceptor)) = (user_id, &state.vm.intercept) else {
+    let (Some(uid), Some(interceptor), HTTPS_PORT) = (user_id, &state.vm.intercept, port) else {
         return Ok(None);
     };
     let creds = state.creds.as_ref();

@@ -15,6 +15,29 @@ export function isEgressApproval(approval: Approval): boolean {
   return approval.action.toolRef === EGRESS_TOOL_REF;
 }
 
+/** The host and port of an egress key; port is null when the key carries none. */
+export interface EgressTarget {
+  host: string;
+  port: number | null;
+}
+
+/**
+ * The host and optional port of an egress card: the key after `egress:` is the bare host, or
+ * `host:port` for a port other than 80 and 443. A bracketed IPv6 host keeps its brackets; a bare
+ * IPv6 address has no port.
+ * @param destination - the action destination.
+ * @returns the host and port, or null when the destination is not an egress key.
+ */
+export function egressTarget(destination: unknown): EgressTarget | null {
+  if (typeof destination !== 'string' || !destination.startsWith(EGRESS_PREFIX)) return null;
+  const key = destination.slice(EGRESS_PREFIX.length);
+  const colon = key.lastIndexOf(':');
+  const tail = key.slice(colon + 1);
+  const bareIpv6 = key.slice(0, colon).includes(':') && !key.startsWith('[');
+  if (colon <= 0 || !/^\d+$/.test(tail) || bareIpv6) return { host: key, port: null };
+  return { host: key.slice(0, colon), port: Number(tail) };
+}
+
 /** The host an action reaches: of a URL destination or an egress card; agent messages have none. */
 function destinationHost(destination: unknown): string | null {
   if (typeof destination !== 'string') return null;

@@ -89,6 +89,7 @@ impl EgressCheck for GuardCheck {
             user_id: user_id.to_owned(),
             agent_id: agent_id.to_owned(),
             host: host.to_owned(),
+            port: 0,
         };
         let resp = self.client.clone().check_egress(req).await?.into_inner();
         Ok(EgressDecision::try_from(resp.decision).unwrap_or(EgressDecision::Unspecified))

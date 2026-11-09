@@ -9,6 +9,7 @@ use tonic::Status;
 
 use super::approval::{append_decided, reconcile, Actor};
 use super::convert::{new_ulid, store_err};
+use super::egress_key::{egress_key, split_key};
 use super::Deps;
 use crate::config::{
     GateMode, EGRESS_ACTION_KIND, EGRESS_DESTINATION_PREFIX, EGRESS_TOOL_REF, RUN_GRANT_TTL_SECS,
@@ -65,15 +66,18 @@ async fn grant_run(d: &Deps, ap: &ApprovalDetail) -> Result<String, Status> {
     run.ok_or_else(|| failed("run_scope_needs_run"))
 }
 
-/// The normalized host an approved action reaches: of a tool call's URL, or of a raised egress
-/// card. Agent messages and `internal:*` destinations have none.
+/// The normalized host an approved action reaches: of a tool call's URL, or the egress key of a
+/// raised egress card (`host:port` for a non-web port). Agent messages and `internal:*`
+/// destinations have none.
 fn action_host(action: &Value) -> Option<String> {
     let dest = action.get("destination")?.as_str()?;
-    let host = match dest.strip_prefix(EGRESS_DESTINATION_PREFIX) {
-        Some(host) => host.to_string(),
-        None => parse_destination(dest, "GET")?.host,
-    };
-    Some(normalize_host(&host))
+    match dest.strip_prefix(EGRESS_DESTINATION_PREFIX) {
+        Some(key) => {
+            let (host, port) = split_key(key);
+            Some(egress_key(&normalize_host(host), port))
+        }
+        None => Some(normalize_host(&parse_destination(dest, "GET")?.host)),
+    }
 }
 
 /// The grant a run-scoped approval of `ap` writes, or why it cannot have one.
@@ -85,7 +89,7 @@ async fn run_grant(d: &Deps, actor: &Actor, ap: &ApprovalDetail) -> Result<NewRu
         return Err(failed("run_scope_high_risk"));
     }
     let host = action_host(&ap.action).ok_or_else(|| failed("run_scope_needs_host"))?;
-    let exact = d.store.is_exact_host(&host).await;
+    let exact = d.store.is_egress_key(&host).await;
     if !exact.map_err(|e| store_err(&e))? {
         return Err(failed("host_not_exact"));
     }
@@ -204,6 +208,11 @@ mod tests {
         for (dest, want) in [
             ("https://API.example.com./v1", Some("api.example.com")),
             ("egress:api.example.com", Some("api.example.com")),
+            ("egress:git.example.com:22", Some("git.example.com:22")),
+            ("egress:Git.Example.com.:22", Some("git.example.com:22")),
+            ("egress:[::1]:22", Some("[::1]:22")),
+            ("egress:fe80::22", Some("fe80::22")),
+            ("https://git.example.com:8443/x", Some("git.example.com")),
             ("internal:files", None),
             ("agent:01ARZ3NDEKTSV4RRFFQ69G5FAV", None),
         ] {

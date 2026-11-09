@@ -4,6 +4,7 @@
 pub mod ca;
 pub mod gate;
 pub mod policy;
+pub mod ports;
 pub mod preamble;
 pub mod quota;
 pub mod report;
@@ -16,6 +17,8 @@ pub(crate) mod ca_tests;
 pub(crate) mod gate_tests;
 #[cfg(test)]
 mod gate_watch_tests;
+#[cfg(test)]
+pub(crate) mod ports_tests;
 #[cfg(test)]
 mod quota_tests;
 #[cfg(test)]
@@ -33,6 +36,7 @@ use crate::proxy::CONNECT_TIMEOUT_ENV;
 use ca::VmCa;
 use gate::EnforceGate;
 use policy::HostList;
+use ports::{PortPolicy, DEFAULT_MAX_CONNS_PER_VM_NON_WEB};
 use shadow::ShadowChecker;
 
 /// Env var with the VM listener port; unset disables the listener.
@@ -71,7 +75,7 @@ pub const DEFAULT_MAX_REQUEST_BYTES: u64 = 1_073_741_824;
 pub const DEFAULT_TUNNEL_IDLE_MS: u64 = 300_000;
 /// Default concurrent tunnel cap.
 pub const DEFAULT_MAX_TUNNELS: usize = 512;
-/// Default concurrent connections per VM.
+/// Default concurrent connections per VM; see `ports` for the non-web default.
 pub const DEFAULT_MAX_CONNS_PER_VM: usize = 64;
 /// Default bytes per VM per rolling 24 h window (20 GiB).
 pub const DEFAULT_DAILY_BYTES_PER_VM: u64 = 20 * 1024 * 1024 * 1024;
@@ -164,6 +168,8 @@ pub struct VmConfig {
     pub system_allowlist: HostList,
     /// The enforcing gate; set by the binary only in `enforce`. Unset there refuses all.
     pub gate: Option<Arc<EnforceGate>>,
+    /// Whether CONNECT may reach ports other than 443, and their idle timeout.
+    pub ports: PortPolicy,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -206,11 +212,13 @@ impl VmConfig {
         let idle = positive(get, VM_TUNNEL_IDLE_ENV, DEFAULT_TUNNEL_IDLE_MS)?;
         let max = positive(get, VM_MAX_TUNNELS_ENV, DEFAULT_MAX_TUNNELS as u64)?;
         let connect = positive(get, CONNECT_TIMEOUT_ENV, DEFAULT_CONNECT_TIMEOUT_MS)?;
-        let conns = positive(
-            get,
-            VM_MAX_CONNS_PER_VM_ENV,
-            DEFAULT_MAX_CONNS_PER_VM as u64,
-        )?;
+        let ports = PortPolicy::from_vars(get)?;
+        let conns = if ports.non_web {
+            DEFAULT_MAX_CONNS_PER_VM_NON_WEB
+        } else {
+            DEFAULT_MAX_CONNS_PER_VM
+        };
+        let conns = positive(get, VM_MAX_CONNS_PER_VM_ENV, conns as u64)?;
         Ok(Self {
             port: parse_port(get)?,
             denylist: parse_list(get, VM_DENYLIST_ENV)?,
@@ -229,6 +237,7 @@ impl VmConfig {
             shadow: None,
             system_allowlist: parse_list(get, VM_SYSTEM_ALLOWLIST_ENV)?,
             gate: None,
+            ports,
         })
     }
 

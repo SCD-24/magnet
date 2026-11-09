@@ -15,6 +15,7 @@ mod control_token;
 mod convert;
 mod convertible;
 mod decide;
+mod egress_key;
 mod gate_facts;
 mod gate_switches;
 mod introspect;

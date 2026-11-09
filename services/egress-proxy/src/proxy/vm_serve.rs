@@ -1,7 +1,7 @@
 //! Connection serving for both listeners (caller attribution, header/idle
 //! timeout, one decision log line per request) and the guest-VM path:
-//! preamble, CONNECT tunnels to port 443 and credential-free GET/HEAD
-//! forwarding. `EGRESS_PRIVATE_HOST_ALLOWLIST` never applies to the VM path.
+//! preamble, CONNECT tunnels to port 443 (other ports per `vm::ports`) and
+//! credential-free GET/HEAD forwarding. `EGRESS_PRIVATE_HOST_ALLOWLIST` never applies to the VM path.
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
@@ -28,9 +28,10 @@ use crate::decision::{
     VM_BYTE_BUDGET, VM_CONNECTION_CAP,
 };
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
-use crate::vm::gate::{enforce, Who};
-use crate::vm::policy::{check_connect_port, check_plain};
+use crate::vm::gate::{enforce, enforce_at, Who};
+use crate::vm::policy::check_plain;
 use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
+use crate::vm::ports::check_connect;
 use crate::vm::preamble::{read_vm_head, PreambleError};
 use crate::vm::quota::{monotonic, VmQuota};
 use crate::vm::shadow::observe_request;
@@ -225,11 +226,11 @@ async fn plain(
     forward(&state.vm.egress, parts, Bytes::new(), None, true, 0, meter).await
 }
 
-/// Validated CONNECT target: normalized host and port 443.
-fn connect_target(vm: &VmState, uri: &Uri) -> Result<(String, u16), ReasonCode> {
+/// Validated CONNECT target: normalized host and a port `check_connect` allows.
+fn connect_target(vm: &VmState, system: bool, uri: &Uri) -> Result<(String, u16), ReasonCode> {
     let authority = uri.authority().ok_or(PORT_NOT_ALLOWED)?;
     let port = authority.port_u16().ok_or(PORT_NOT_ALLOWED)?;
-    check_connect_port(port)?;
+    check_connect(&vm.config, system, port)?;
     let host = normalize_host(authority.host());
     vm.config.check_host(&host)?;
     Ok((host, port))
@@ -237,11 +238,11 @@ fn connect_target(vm: &VmState, uri: &Uri) -> Result<(String, u16), ReasonCode> 
 
 /// Checks a CONNECT, takes its per-VM slot and its global permit, then asks the gate.
 async fn admit(vm: &VmState, vm_id: &str, who: Who<'_>, uri: &Uri) -> Result<Tunnel, ReasonCode> {
-    let (host, port) = connect_target(vm, uri)?;
+    let (host, port) = connect_target(vm, who.system, uri)?;
     let slot = vm.quota.try_acquire(vm_id)?;
     let permit = vm.tunnels.clone().try_acquire_owned();
     let permit = permit.map_err(|_| TUNNEL_CAP)?;
-    let watch = enforce(&vm.config, who, &host).await?;
+    let watch = enforce_at(&vm.config, who, &host, port).await?;
     Ok(Tunnel {
         host,
         port,
@@ -267,7 +268,7 @@ async fn connect(
         Ok(addrs) => addrs,
         Err(reason) => return refuse(reason),
     };
-    match vm_intercept::handle_for(state, user_id, &tunnel.host).await {
+    match vm_intercept::handle_for(state, user_id, (&tunnel.host, tunnel.port)).await {
         Ok(None) => open_tunnel(vm, req, tunnel, checked).await,
         Ok(Some(handle)) => vm_intercept::begin(state, req, tunnel, (vm_id, user_id), handle),
         Err(e) => cred_failure(e),
@@ -285,7 +286,8 @@ async fn open_tunnel(
         Ok(s) => s,
         Err(e) => return refuse(dial_reason(&e)),
     };
-    spawn_tunnel(req, upstream, tunnel, vm.config.tunnel_idle);
+    let idle = vm.config.ports.idle_for(vm.config.tunnel_idle, tunnel.port);
+    spawn_tunnel(req, upstream, tunnel, idle);
     connect_ok()
 }
 
@@ -356,3 +358,7 @@ pub(super) async fn accept_loop(listener: TcpListener, on_accept: impl Fn(TcpStr
         }
     }
 }
+
+#[cfg(test)]
+#[path = "vm_ports_tests.rs"]
+mod vm_ports_tests;

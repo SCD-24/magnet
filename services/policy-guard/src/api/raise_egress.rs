@@ -1,6 +1,7 @@
 //! `RaiseEgressApproval`: an approval card for a host the egress proxy refused.
 //!
-//! The proxy knows only user, agent and host. The run is that of the agent's most recent unfinished
+//! The proxy knows only user, agent, host and port; the card names their egress key (the bare host
+//! for the web ports, `host:port` otherwise) wherever a host is named. The run is that of the agent's most recent unfinished
 //! task. The card is an ordinary approval of a synthetic action: its hash binds user, agent, task,
 //! host and run, and approving it writes the grant the proxy checks. A task nobody attends gets no
 //! card, and a host the user denied gets no new one in that run.
@@ -12,9 +13,10 @@ use serde_json::{json, Value};
 use tonic::Status;
 
 use super::channel_approval::new_channel_code;
-use super::check_egress::checked_host;
+use super::check_egress::checked_key;
 use super::convert::{new_ulid, store_err};
 use super::convertible::NOT_CONVERTIBLE;
+use super::egress_key::split_key;
 use super::gate_facts::note_refused_once;
 use super::gate_switches::load_gate_switches;
 use super::Deps;
@@ -183,6 +185,11 @@ fn new_card<'a>(
     }
 }
 
+/// Whether `key` is an egress key on a web port, the only ports the gate switches lift.
+fn is_web_key(key: &str) -> bool {
+    matches!(split_key(key).1, 0 | 80 | 443)
+}
+
 /// Whether nobody attends `task_id`. An unknown task counts as attended: it then gets a card.
 async fn task_unattended(d: &Deps, task_id: &str) -> Result<bool, sqlx::Error> {
     let task = d.store.task_principal(task_id).await?;
@@ -199,7 +206,9 @@ async fn raise_for_host(
     host: &str,
 ) -> Result<RaiseEgressApprovalResponse, sqlx::Error> {
     let lifted = || load_gate_switches(d, user_id, agent_id);
-    if d.store.egress_allowed(user_id, agent_id, host).await? || lifted().await.lifts_gate() {
+    if d.store.egress_allowed(user_id, agent_id, host).await?
+        || (is_web_key(host) && lifted().await.lifts_gate())
+    {
         return Ok(answer(EgressApprovalResult::Allowed, String::new()));
     }
     let Some((task_id, run_id)) = d.store.open_run(user_id, agent_id).await? else {
@@ -212,17 +221,17 @@ async fn raise_for_host(
     raise(d, &new_card((user_id, agent_id), host, &task_id, &run_id)).await
 }
 
-/// Raises at most one pending card per agent, run and host, after the agent's ownership check. Only
+/// Raises at most one pending card per agent, run and egress key, after the agent's ownership check. Only
 /// in enforce mode: in any other mode the gate has no effect, so nothing is asked of the user.
 pub async fn handle(
     d: &Deps,
     req: RaiseEgressApprovalRequest,
 ) -> Result<RaiseEgressApprovalResponse, Status> {
     let (user_id, agent_id) = (req.user_id.as_str(), req.agent_id.as_str());
-    let host = checked_host(d, user_id, agent_id, &req.host).await?;
+    let key = checked_key(d, user_id, agent_id, (&req.host, req.port)).await?;
     if d.gate_mode != GateMode::Enforce {
         return Ok(answer(EgressApprovalResult::NotEnforcing, String::new()));
     }
-    let raised = raise_for_host(d, user_id, agent_id, &host).await;
+    let raised = raise_for_host(d, user_id, agent_id, &key).await;
     raised.map_err(|e| store_err(&e))
 }

@@ -284,6 +284,17 @@ describe('DestinationCard', () => {
       expect(onDecide).toHaveBeenCalledWith([rows[0].approval, rows[1].approval], true, 'run');
     });
 
+    it.each([
+      ['egress:api.example.com', 'wants to run magnet.egress on egress:api.example.com'],
+      ['egress:git.example.com:22', 'Allow @atlas to connect to git.example.com on port 22?'],
+      ['egress:[::1]:22', 'Allow @atlas to connect to [::1] on port 22?'],
+    ])('states the destination of %s', (destination, sentence) => {
+      setup([
+        row(egress('E1', { action: { toolRef: 'magnet.egress', destination, arguments: {} } })),
+      ]);
+      expect(screen.getByRole('article')).toHaveTextContent(sentence);
+    });
+
     it('offers the run grant whatever the risk class says', () => {
       setup([row(egress('E1', { riskClass: 'mystery' }))]);
       expect(button('Approve for this run')).toBeInTheDocument();

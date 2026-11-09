@@ -30,6 +30,7 @@ fn request(user: &str, agent: &str, host: &str) -> CheckEgressRequest {
         user_id: user.into(),
         agent_id: agent.into(),
         host: host.into(),
+        port: 0,
     }
 }
 
@@ -351,6 +352,12 @@ async fn bad_ids_and_a_registry_outage_are_refused() {
         .await
         .unwrap_err();
     assert_status(&err, Code::InvalidArgument, "agent_id_must_be_ulid");
+    let far = CheckEgressRequest {
+        port: 65_536,
+        ..request(&user, &agent, HOST)
+    };
+    let err = check_egress(&h.deps, far).await.unwrap_err();
+    assert_status(&err, Code::InvalidArgument, "port_out_of_range");
     *h.principals.outage.lock().unwrap() = true;
     let err = check_egress(&h.deps, request(&user, &agent, HOST))
         .await
@@ -513,6 +520,7 @@ async fn call_as(
         user_id: new_id(),
         agent_id: agent.into(),
         host: HOST.into(),
+        port: 0,
     };
     let raised = client.raise_egress_approval(raise).await;
     let checked = client.check_egress(request(&new_id(), agent, HOST)).await;

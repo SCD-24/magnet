@@ -14,6 +14,7 @@ use service_kit::mtls::SpiffeId;
 use tonic::Status;
 
 use super::convert::{is_ulid, is_user_id, store_err};
+use super::egress_key::{checked_port, egress_key, split_key};
 use super::gate_switches::load_gate_switches;
 use super::Deps;
 use crate::clients::ClientError;
@@ -55,12 +56,13 @@ pub(super) async fn exact_host(d: &Deps, host: &str) -> Result<String, Status> {
     }
 }
 
-/// The normalized host of a proxy request, after the ids and the agent's ownership are checked.
-pub(super) async fn checked_host(
+/// The egress key of a proxy request's host and port, after the ids, the port and the agent's
+/// ownership are checked. The host must be exact on its own: a port arrives only in `port`.
+pub(super) async fn checked_key(
     d: &Deps,
     user_id: &str,
     agent_id: &str,
-    host: &str,
+    (host, port): (&str, u32),
 ) -> Result<String, Status> {
     if !is_user_id(user_id) {
         return Err(Status::invalid_argument("user_id_must_be_ulid"));
@@ -68,13 +70,14 @@ pub(super) async fn checked_host(
     if !is_ulid(agent_id) {
         return Err(Status::invalid_argument("agent_id_must_be_ulid"));
     }
+    let port = checked_port(port)?;
     let lookup = GetAgentPrincipalRequest {
         user_id: user_id.to_string(),
         agent_id: agent_id.to_string(),
     };
     let found = d.principals.get_agent_principal(lookup).await;
     found.map_err(|e| principal_status(&e))?;
-    exact_host(d, host).await
+    Ok(egress_key(&exact_host(d, host).await?, port))
 }
 
 /// Whether the user holds the agent's computer lock. Only enforce mode lets it allow, so other
@@ -114,18 +117,22 @@ async fn lift_reason(
     })
 }
 
-/// Answers `allow` or `approval_required` for `req.host`, after the agent's ownership check. An
-/// allow for a user-held computer lock carries reason `user_control`, one a switch made carries
+/// Answers `allow` or `approval_required` for the egress key of `req.host` and `req.port`, after
+/// the agent's ownership check. The lifts below apply to web keys only (a bare host); a non-web
+/// `host:port` key needs its own allowlist row or run grant. An allow for a user-held computer lock carries reason `user_control`, one a switch made carries
 /// `skip_all` (the user's or the agent's) or `agent_override`; neither writes a grant.
 pub async fn handle(d: &Deps, req: CheckEgressRequest) -> Result<CheckEgressResponse, Status> {
-    let host = checked_host(d, &req.user_id, &req.agent_id, &req.host).await?;
+    let target = (req.host.as_str(), req.port);
+    let key = checked_key(d, &req.user_id, &req.agent_id, target).await?;
     let allowed = d
         .store
-        .egress_allowed(&req.user_id, &req.agent_id, &host)
+        .egress_allowed(&req.user_id, &req.agent_id, &key)
         .await
         .map_err(|e| store_err(&e))?;
     let lifted = if allowed {
         Some(EgressAllowReason::Unspecified)
+    } else if split_key(&key).1 != 0 {
+        None
     } else {
         lift_reason(d, &req.user_id, &req.agent_id).await?
     };

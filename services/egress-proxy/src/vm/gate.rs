@@ -19,6 +19,8 @@ use tokio::sync::Semaphore;
 use tokio::time::{sleep, timeout, Instant};
 use tonic::Status;
 
+use super::policy::HTTPS_PORT;
+use super::ports::{check_gated, guard_port};
 use super::shadow::{
     code_reason, GuardCheck, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES, MAX_CONCURRENT_CHECKS,
     REASON_CAP, REASON_TIMEOUT, REASON_UNSPECIFIED,
@@ -49,24 +51,39 @@ pub type GuardAnswer = (EgressDecision, EgressAllowReason);
 /// The Guard's two egress calls, abstracted so tests need no network.
 #[tonic::async_trait]
 pub trait GateBackend: Send + Sync {
-    /// Asks whether `agent` of `user` may reach `host` without an approval.
-    async fn check(&self, user: &str, agent: &str, host: &str) -> Result<GuardAnswer, Status>;
-    /// Raises the approval card for a refused `host`.
+    /// Asks whether `agent` of `user` may reach `host` on `port` (0 for 80/443,
+    /// see [`guard_port`]) without an approval.
+    async fn check(
+        &self,
+        user: &str,
+        agent: &str,
+        host: &str,
+        port: u16,
+    ) -> Result<GuardAnswer, Status>;
+    /// Raises the approval card for a refused `host` and `port`.
     async fn raise(
         &self,
         user: &str,
         agent: &str,
         host: &str,
+        port: u16,
     ) -> Result<EgressApprovalResult, Status>;
 }
 
 #[tonic::async_trait]
 impl GateBackend for GuardCheck {
-    async fn check(&self, user: &str, agent: &str, host: &str) -> Result<GuardAnswer, Status> {
+    async fn check(
+        &self,
+        user: &str,
+        agent: &str,
+        host: &str,
+        port: u16,
+    ) -> Result<GuardAnswer, Status> {
         let req = CheckEgressRequest {
             user_id: user.to_owned(),
             agent_id: agent.to_owned(),
             host: host.to_owned(),
+            port: u32::from(port),
         };
         let resp = self.client.clone().check_egress(req).await?.into_inner();
         Ok((
@@ -80,11 +97,13 @@ impl GateBackend for GuardCheck {
         user: &str,
         agent: &str,
         host: &str,
+        port: u16,
     ) -> Result<EgressApprovalResult, Status> {
         let req = RaiseEgressApprovalRequest {
             user_id: user.to_owned(),
             agent_id: agent.to_owned(),
             host: host.to_owned(),
+            port: u32::from(port),
         };
         let mut client = self.client.clone();
         let result = client.raise_egress_approval(req).await?.into_inner().result;
@@ -103,7 +122,8 @@ pub struct Who<'a> {
     pub system: bool,
 }
 
-type Key = (String, String, String);
+/// User, agent, host and [`guard_port`]: keyed as the Guard keys approvals.
+type Key = (String, String, String, u16);
 
 /// What a recheck of a live tunnel found.
 #[derive(Debug, PartialEq, Eq)]
@@ -154,17 +174,33 @@ impl EnforceGate {
         self.live.load(Ordering::SeqCst)
     }
 
-    /// Admits a connection and returns its [`Watch`].
-    ///
-    /// # Errors
-    /// The refusal's reason. Bounded: this never waits on a human.
+    /// [`EnforceGate::admit_at`] for web traffic.
     pub async fn admit(
         self: &Arc<Self>,
         user: &str,
         agent: &str,
         host: &str,
     ) -> Result<Watch, ReasonCode> {
-        let key = (user.to_owned(), agent.to_owned(), host.to_owned());
+        self.admit_at(user, agent, host, HTTPS_PORT).await
+    }
+
+    /// Admits a connection to `host:port` and returns its [`Watch`].
+    ///
+    /// # Errors
+    /// The refusal's reason. Bounded: this never waits on a human.
+    pub async fn admit_at(
+        self: &Arc<Self>,
+        user: &str,
+        agent: &str,
+        host: &str,
+        port: u16,
+    ) -> Result<Watch, ReasonCode> {
+        let key = (
+            user.to_owned(),
+            agent.to_owned(),
+            host.to_owned(),
+            guard_port(port),
+        );
         if !self.cached(&key) {
             let Ok(_permit) = self.permits.try_acquire() else {
                 return failed(&key, REASON_CAP);
@@ -179,8 +215,8 @@ impl EnforceGate {
     }
 
     async fn ask(&self, key: &Key) -> Result<(), ReasonCode> {
-        let asked = timeout(CHECK_TIMEOUT, self.backend.check(&key.0, &key.1, &key.2)).await;
-        match asked {
+        let check = self.backend.check(&key.0, &key.1, &key.2, key.3);
+        match timeout(CHECK_TIMEOUT, check).await {
             Err(_) => failed(key, REASON_TIMEOUT),
             Ok(Err(status)) => failed(key, code_reason(status.code())),
             Ok(Ok((EgressDecision::Allow, EgressAllowReason::UserControl))) => {
@@ -197,8 +233,8 @@ impl EnforceGate {
     }
 
     async fn raise(&self, key: &Key) -> Result<(), ReasonCode> {
-        let asked = timeout(CHECK_TIMEOUT, self.backend.raise(&key.0, &key.1, &key.2)).await;
-        match asked {
+        let raise = self.backend.raise(&key.0, &key.1, &key.2, key.3);
+        match timeout(CHECK_TIMEOUT, raise).await {
             Err(_) => failed(key, REASON_TIMEOUT),
             Ok(Err(status)) => failed(key, code_reason(status.code())),
             Ok(Ok(EgressApprovalResult::Raised | EgressApprovalResult::AlreadyPending)) => {
@@ -215,16 +251,24 @@ impl EnforceGate {
 
     /// Asks the Guard fresh, past the cache: reading it would lengthen the time a
     /// tunnel can outlive its grant. Waits its turn rather than failing on a burst.
-    pub(super) async fn recheck(&self, user: &str, agent: &str, host: &str) -> Recheck {
+    async fn recheck_key(&self, key: &Key) -> Recheck {
         let turn = timeout(CHECK_TIMEOUT, self.recheck_permits.acquire()).await;
         let Ok(Ok(_permit)) = turn else {
             return Recheck::Failed;
         };
-        match timeout(CHECK_TIMEOUT, self.backend.check(user, agent, host)).await {
+        let check = self.backend.check(&key.0, &key.1, &key.2, key.3);
+        match timeout(CHECK_TIMEOUT, check).await {
             Ok(Ok((EgressDecision::Allow, _))) => Recheck::Keep,
             Ok(Ok((EgressDecision::ApprovalRequired, _))) => Recheck::Ended,
             _ => Recheck::Failed,
         }
+    }
+
+    /// [`EnforceGate::recheck_key`] for web traffic.
+    #[cfg(test)]
+    pub(super) async fn recheck(&self, user: &str, agent: &str, host: &str) -> Recheck {
+        let key = (user.to_owned(), agent.to_owned(), host.to_owned(), 0);
+        self.recheck_key(&key).await
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<Key, Instant>> {
@@ -267,11 +311,10 @@ impl Watch {
     /// Rechecks every [`RECHECK_EVERY`] and resolves with the cause once the
     /// connection must be cut.
     pub async fn until_cut(self) -> &'static str {
-        let (user, agent, host) = (&self.key.0, &self.key.1, &self.key.2);
         let mut failures = 0;
         loop {
             sleep(RECHECK_EVERY).await;
-            match self.gate.recheck(user, agent, host).await {
+            match self.gate.recheck_key(&self.key).await {
                 Recheck::Keep => failures = 0,
                 Recheck::Ended => return self.cut(CAUSE_GRANT_ENDED),
                 Recheck::Failed => failures += 1,
@@ -305,16 +348,28 @@ pub async fn until_cut(watch: Option<Watch>, served: impl Future<Output = ()>) {
     }
 }
 
-/// The gate's answer for one VM request to the normalized `host`. `off` and
-/// `shadow` always pass with no watch, and only an agent's connection is watched.
-///
-/// # Errors
-/// The refusal's reason.
+/// [`enforce_at`] for web traffic.
 pub async fn enforce(
     cfg: &VmConfig,
     who: Who<'_>,
     host: &str,
 ) -> Result<Option<Watch>, ReasonCode> {
+    enforce_at(cfg, who, host, HTTPS_PORT).await
+}
+
+/// The gate's answer for one VM request to the normalized `host` on `port`.
+/// `off` and `shadow` always pass web ports with no watch and refuse others, as
+/// does system traffic; only an agent's connection is watched.
+///
+/// # Errors
+/// The refusal's reason.
+pub async fn enforce_at(
+    cfg: &VmConfig,
+    who: Who<'_>,
+    host: &str,
+    port: u16,
+) -> Result<Option<Watch>, ReasonCode> {
+    check_gated(cfg.gate_mode, who.system, port)?;
     if cfg.gate_mode != GateMode::Enforce {
         return Ok(None);
     }
@@ -330,7 +385,7 @@ pub async fn enforce(
         return Err(NO_AGENT_IDENTITY);
     };
     let gate = cfg.gate.as_ref().ok_or(GATE_UNAVAILABLE)?;
-    gate.admit(user, agent, host).await.map(Some)
+    gate.admit_at(user, agent, host, port).await.map(Some)
 }
 
 /// Startup warning: enforcing with no system hosts refuses all package installs.

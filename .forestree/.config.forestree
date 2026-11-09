@@ -2901,11 +2901,6 @@
     },
     {
       "from": "egress-proxy",
-      "protocol": "HTTPS",
-      "to": "connected-apps"
-    },
-    {
-      "from": "egress-proxy",
       "protocol": "Credential read (injection)",
       "to": "secrets-vault"
     },
@@ -3153,6 +3148,11 @@
       "from": "computer-runtime",
       "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, user_package_settings, vm_program_owner); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
       "to": "operational-store"
+    },
+    {
+      "from": "egress-proxy",
+      "protocol": "HTTPS; opaque TCP tunnel to a Guard-approved host:port when EGRESS_VM_ALLOW_NON_WEB_PORTS is on (off by default)",
+      "to": "connected-apps"
     }
   ],
   "definitions": [

@@ -12,7 +12,7 @@ import type { CardUi } from './approvals';
 import { OriginLine } from './OriginLine';
 import { LIFT_DISCLOSURE } from '../gate/disclosure';
 import { useGate } from '../gate/GateContext';
-import { isEgressApproval, offersRunScope } from './runScope';
+import { egressTarget, isEgressApproval, offersRunScope } from './runScope';
 
 const RISK_LINE = 'Sends data outside Magnet.';
 const MIXED_TITLE = 'Decided';
@@ -47,6 +47,24 @@ function cardTitle(rows: DestinationRow[]): string {
   return titles.size === 1 ? [...titles][0] : MIXED_TITLE;
 }
 
+/** The one-line summary: an egress card with a port names the host and port; others name the tool. */
+function RowSummary({ approval, handle }: { approval: Approval; handle: string }) {
+  const { action } = approval;
+  const egress = egressTarget(action.destination);
+  if (egress && egress.port !== null) {
+    return (
+      <>
+        Allow {handle} to connect to {egress.host} on port {egress.port}?
+      </>
+    );
+  }
+  return (
+    <>
+      {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
+    </>
+  );
+}
+
 function RowItem({ row, now }: { row: DestinationRow; now: number }) {
   const { approval, ui, handle } = row;
   const { action } = approval;
@@ -58,7 +76,7 @@ function RowItem({ row, now }: { row: DestinationRow; now: number }) {
       className="approval-request"
     >
       <p id={summaryDomId(approval.id)} className="approval-row">
-        {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
+        <RowSummary approval={approval} handle={handle} />
       </p>
       <OriginLine origin={approval.origin} now={now} sayUnknown />
       <Arguments args={action.arguments} />

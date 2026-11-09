@@ -38,6 +38,9 @@ const INSERT_RUN_GRANT_SQL: &str = "INSERT INTO policy.run_grant \
 /// The one definition of an exact hostname.
 const IS_EXACT_HOST_SQL: &str = "SELECT policy.is_exact_host($1)";
 
+/// The one definition of an egress key: an exact hostname, or `host:port` for a non-web port.
+const IS_EGRESS_KEY_SQL: &str = "SELECT policy.is_egress_key($1)";
+
 /// Whether agent `$1` may reach host `$2`: an allowlist entry for all of the user's agents or for
 /// this one, or an unexpired grant to this agent whose run still has an unfinished task.
 const EGRESS_ALLOWED_SQL: &str = "SELECT EXISTS (SELECT 1 FROM policy.destination_allow \
@@ -144,8 +147,17 @@ impl Store {
         Ok(exact)
     }
 
-    /// True when `user_id` allows `agent_id` to reach the normalized `host`, by an allowlist entry
-    /// or a live run grant.
+    /// True when `key` is an egress key by `policy.is_egress_key`.
+    pub async fn is_egress_key(&self, key: &str) -> Result<bool, sqlx::Error> {
+        let (valid,): (bool,) = sqlx::query_as(IS_EGRESS_KEY_SQL)
+            .bind(key)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(valid)
+    }
+
+    /// True when `user_id` allows `agent_id` to reach the egress key `host` (the normalized host,
+    /// or `host:port` for a non-web port), by an allowlist entry or a live run grant.
     pub async fn egress_allowed(
         &self,
         user_id: &str,

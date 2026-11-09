@@ -340,8 +340,12 @@ message CheckEgressRequest {
   string user_id = 1;
   // ULID of the agent; must be owned by the user.
   string agent_id = 2;
-  // Destination host; lowercased and stripped of one trailing dot before matching.
+  // Destination host; lowercased and stripped of one trailing dot before matching. Never carries
+  // a port.
   string host = 3;
+  // Destination port; 0 means unspecified and is treated as 443. For 0, 80 and 443 the host alone is
+  // the key; for any other port the key is `host:port`. Above 65535 is refused.
+  uint32 port = 4;
 }
 
 // CheckEgressResponse carries the decision.
@@ -357,8 +361,11 @@ message RaiseEgressApprovalRequest {
   string user_id = 1;
   // ULID of the agent; must be owned by the user.
   string agent_id = 2;
-  // Refused host; lowercased and stripped of one trailing dot before use.
+  // Refused host; lowercased and stripped of one trailing dot before use. Never carries a port.
   string host = 3;
+  // Refused port, keyed as in CheckEgressRequest: the card and its grant name `host:port` for any
+  // port other than 0, 80 and 443.
+  uint32 port = 4;
 }
 
 // EgressApprovalResult says what RaiseEgressApproval did.
