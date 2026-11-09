@@ -223,7 +223,7 @@ async fn tcp_desktops_are_unix_only_with_no_ip_rules_or_proxy_env() {
 }
 
 #[tokio::test]
-async fn vsock_desktops_reach_loopback_and_the_pool_and_never_bind_ip() {
+async fn vsock_desktops_reach_loopback_and_never_bind_ip() {
     let args = unit_args(Transport::Vsock).await;
     let proxy = "http://127.0.0.1:3128";
     // NO_PROXY names the destination host, not the relay: the relay (127.0.0.1:3128) is still
@@ -231,7 +231,7 @@ async fn vsock_desktops_reach_loopback_and_the_pool_and_never_bind_ip() {
     for prop in [
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
         "IPAddressDeny=any".to_string(),
-        "IPAddressAllow=localhost 198.18.0.0/15".to_string(),
+        "IPAddressAllow=localhost".to_string(),
         "SocketBindDeny=any".to_string(),
         format!("Environment=HTTP_PROXY={proxy} HTTPS_PROXY={proxy} http_proxy={proxy} https_proxy={proxy} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1"),
     ] {
@@ -241,6 +241,17 @@ async fn vsock_desktops_reach_loopback_and_the_pool_and_never_bind_ip() {
         .iter()
         .filter(|a| a.starts_with("RestrictAddressFamilies="));
     assert_eq!(families.count(), 1, "{args:?}");
+}
+
+#[tokio::test]
+async fn vsock_desktops_carry_exactly_one_ip_allow_entry_for_localhost() {
+    let args = unit_args(Transport::Vsock).await;
+    let allows: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| a.starts_with("IPAddressAllow="))
+        .collect();
+    assert_eq!(allows, vec!["IPAddressAllow=localhost"], "{args:?}");
 }
 
 #[test]

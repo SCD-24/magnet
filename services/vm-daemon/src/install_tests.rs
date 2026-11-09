@@ -191,7 +191,7 @@ fn the_unit_runs_apt_as_root_behind_the_egress_relay_only() {
     for p in [
         "PrivateTmp=yes",
         "IPAddressDeny=any",
-        "IPAddressAllow=localhost 198.18.0.0/15",
+        "IPAddressAllow=localhost",
         "SocketBindDeny=any",
         "RuntimeMaxSec=605",
         "TimeoutStopSec=10",
