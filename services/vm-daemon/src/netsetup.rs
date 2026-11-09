@@ -100,7 +100,17 @@ impl Rule {
 /// line.
 pub async fn apply(host: &dyn Host) -> Result<(), SetupError> {
     run(host, &Cmd::new("ip", ["link", "set", "lo", "up"])).await?;
-    let route = ["route", "replace", "local", POOL_CIDR, "dev", "lo"];
+    // `src 127.0.0.1`: without it the kernel uses the pool address as source, and the SYN-ACK is lost.
+    let route = [
+        "route",
+        "replace",
+        "local",
+        POOL_CIDR,
+        "dev",
+        "lo",
+        "src",
+        "127.0.0.1",
+    ];
     run(host, &Cmd::new("ip", route)).await?;
     for rule in &RULES {
         let present = host

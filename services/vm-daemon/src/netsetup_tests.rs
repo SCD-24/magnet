@@ -6,7 +6,7 @@ use crate::netsetup::{apply, POOL_CIDR, REDIRECT_PORT};
 use crate::transparent::TRANSPARENT_ADDR;
 
 const LO_UP: &str = "ip link set lo up";
-const ROUTE: &str = "ip route replace local 198.18.0.0/15 dev lo";
+const ROUTE: &str = "ip route replace local 198.18.0.0/15 dev lo src 127.0.0.1";
 
 /// A reply exiting with `status`.
 fn exit(status: i32) -> LimitedReply {
