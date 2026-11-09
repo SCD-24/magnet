@@ -2,11 +2,11 @@
 # Desktop session of one agent, run by vm-daemon inside the agent's sandboxed systemd service:
 #   desktop-session <display-number> <vnc-unix-socket>
 # Starts Xvfb, a session D-Bus and the AT-SPI accessibility bus, an XFCE desktop (xfwm4, with
-# openbox as the fallback window manager, the panel and xfdesktop), Chromium on the agent's own
-# profile and x11vnc. Chromium is supervised: it is restarted after any exit (a crash, a kill, or
-# the user closing its window in live view), with a backoff so a crash loop does not spin. VNC is served on the unix socket only; there is no TCP listener (Xvfb
-# -nolisten tcp, x11vnc -rfbport 0 -rfbportv6 0). The session bus listens on <run dir>/bus (the
-# directory of the VNC socket), where vm-daemon's ui_tree helper finds it.
+# openbox as the fallback window manager, the panel and xfdesktop) and x11vnc. It starts no
+# browser: agents open Chromium themselves with open-browser. VNC is served on the unix socket
+# only; there is no TCP listener (Xvfb -nolisten tcp, x11vnc -rfbport 0 -rfbportv6 0). The session
+# bus listens on <run dir>/bus (the directory of the VNC socket), where vm-daemon's ui_tree helper
+# finds it.
 # X access control: Xvfb's abstract socket is reachable by every agent on the VM, so the server
 # runs with -auth on $XAUTHORITY (set by vm-daemon, in the agent's 0700 run directory) holding a
 # fresh random MIT-MAGIC-COOKIE-1; only clients that can read that file (this agent, root) connect.
@@ -19,7 +19,6 @@ case "$display" in '' | *[!0-9]*) echo "bad display: $display" >&2; exit 64 ;; e
 
 export DISPLAY=":$display"
 xauthority=${XAUTHORITY:?}
-profile="${HOME:?}/.config/chromium-profile"
 run_dir=$(dirname "$socket")
 bus="$run_dir/bus"
 export XDG_RUNTIME_DIR="$run_dir"
@@ -70,7 +69,7 @@ pids="$pids $!"
 # xfce-desktop:begin
 # An XFCE desktop, so a person who takes over can switch, minimize and restore windows (xfwm4 and
 # the panel's task list) and, from the desktop's right-click menu, open a terminal or the file
-# manager even after Chromium is closed. The parts are started one by one, not through
+# manager even after every app is closed. The parts are started one by one, not through
 # xfce4-session. None of them can stop the session: a missing binary or a failed start ends only
 # its own background job.
 
@@ -110,57 +109,6 @@ start_desktop() {
 # xfce-desktop:end
 
 start_desktop
-
-# chromium-supervision:begin
-# Restart delay: starts at the first value, doubles per exit up to the cap, and starts over after
-# a run that lasted at least the healthy time.
-chromium_delay_start=1
-chromium_delay_max=30
-chromium_healthy_secs=60
-
-# Runs in the supervisor subshell (which does not inherit the traps): stop what it waits on.
-stop_supervised() {
-  # shellcheck disable=SC2086
-  [ -z "$supervised" ] || kill $supervised 2>/dev/null || true
-  exit 0
-}
-
-# Chromium and the backoff sleep run in the background and are waited on, so TERM interrupts the
-# wait and stop_supervised can kill them; a foreground child would delay the trap and be orphaned.
-run_chromium() {
-  chromium --user-data-dir="$profile" --no-first-run --disable-dev-shm-usage --hide-crash-restore-bubble \
-    --disable-background-networking --disable-component-update --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 about:blank &
-  supervised=$!
-  status=0
-  wait "$supervised" || status=$?
-  supervised=""
-}
-
-back_off() {
-  sleep "$delay" &
-  supervised=$!
-  wait "$supervised" || true
-  supervised=""
-  delay=$((delay * 2))
-  [ "$delay" -le "$chromium_delay_max" ] || delay=$chromium_delay_max
-}
-
-supervise_chromium() {
-  trap stop_supervised TERM INT
-  supervised=""
-  delay=$chromium_delay_start
-  while :; do
-    started=$(date +%s)
-    run_chromium
-    [ $(($(date +%s) - started)) -lt "$chromium_healthy_secs" ] || delay=$chromium_delay_start
-    echo "chromium exited with status $status; restarting in ${delay}s" >&2
-    back_off
-  done
-}
-# chromium-supervision:end
-
-supervise_chromium &
-pids="$pids $!"
 
 rm -f "$socket"
 # The unit allows inet sockets (for the egress proxy), so the IPv6 listener is turned off too:

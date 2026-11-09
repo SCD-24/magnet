@@ -1,5 +1,5 @@
-/* eslint-disable max-lines -- the desktop-session supervision test harness lives beside the image-build tests */
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+/* eslint-disable max-lines -- the image-build tests and the desktop-start harness live together */
+import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -48,9 +48,6 @@ function markedBlock(script: string, name: string): string {
   expect(match, `desktop-session.sh has no ${name} block`).not.toBeNull();
   return match?.[0] ?? '';
 }
-
-/** The Chromium supervision block of desktop-session.sh (constants and functions), as shell text. */
-const supervisionBlock = (script: string): string => markedBlock(script, 'chromium-supervision');
 
 /**
  * Runs the xfce-desktop block's start_desktop under /bin/sh with only stand-ins on PATH. Stand-in
@@ -115,84 +112,6 @@ async function waitFor(condition: () => boolean, what: string): Promise<void> {
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
-/**
- * Runs the supervision block under /bin/sh with stand-in chromium, sleep and date on PATH. The
- * stand-in chromium takes its behaviour from the next line of `plan` (quick: exit 1; long: advance
- * the fake clock 100 s and exit 0; block: stay up until killed). Stand-in sleep logs its argument
- * and returns at once, or blocks while `hold` exists. Stand-in date prints the `now` file.
- */
-class Supervision {
-  readonly dir = mkdtempSync(join(tmpdir(), 'desktop-session-'));
-  stderr = '';
-  private child: ChildProcess | undefined;
-
-  constructor(script: string, plan: string[], hold = false) {
-    const bin = join(this.dir, 'bin');
-    mkdirSync(bin);
-    const standIn = (name: string, body: string): void => {
-      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
-      chmodSync(join(bin, name), 0o755);
-    };
-    standIn(
-      'chromium',
-      `echo "$*" >> "$T/chromium.log"; echo $$ >> "$T/chromium.pids"
-step=$(sed -n 1p "$T/plan"); sed -i 1d "$T/plan"
-case $step in
-  quick) exit 1 ;;
-  long) echo $(($(cat "$T/now") + 100)) > "$T/now"; exit 0 ;;
-  *) exec /bin/sleep 600 ;;
-esac`,
-    );
-    standIn(
-      'sleep',
-      `echo "$1" >> "$T/sleep.log"
-[ -e "$T/hold" ] || exit 0
-echo $$ >> "$T/sleep.pids"; exec /bin/sleep 600`,
-    );
-    standIn('date', 'cat "$T/now"');
-    writeFileSync(join(this.dir, 'plan'), `${plan.join('\n')}\n`);
-    writeFileSync(join(this.dir, 'now'), '1000\n');
-    if (hold) writeFileSync(join(this.dir, 'hold'), '');
-    const driver = `set -eu; profile=/p\n${supervisionBlock(script)}\nsupervise_chromium &\necho $! > "$T/supervisor.pid"; wait`;
-    this.child = spawn('/bin/sh', ['-c', driver], {
-      env: { PATH: `${bin}:${process.env.PATH ?? ''}`, T: this.dir },
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
-    this.child.stderr?.on('data', (chunk: Buffer) => (this.stderr += chunk.toString()));
-  }
-
-  lines(file: string): string[] {
-    const path = join(this.dir, file);
-    return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
-  }
-
-  pids(file: string): number[] {
-    return this.lines(file).map(Number);
-  }
-
-  get supervisor(): number {
-    return Number(this.lines('supervisor.pid')[0]);
-  }
-
-  dispose(): void {
-    for (const pid of [
-      ...this.pids('chromium.pids'),
-      ...this.pids('sleep.pids'),
-      this.supervisor,
-    ]) {
-      if (pid > 0) {
-        try {
-          process.kill(pid, 'SIGKILL');
-        } catch {
-          // already gone
-        }
-      }
-    }
-    this.child?.kill('SIGKILL');
-    rmSync(this.dir, { recursive: true, force: true });
   }
 }
 
@@ -387,68 +306,53 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(session).toContain('umask 077');
   });
 
-  it('sends Chromium through the egress relay on loopback', () => {
-    // The guest has no NIC: 127.0.0.1:3128 is the vm-daemon relay to the egress proxy.
-    expect(session).toContain('--proxy-server=http://127.0.0.1:3128');
-  });
-
-  it('supervises Chromium so it restarts with the same flags after any exit', () => {
-    expect(session).toContain('# chromium-supervision:begin');
-    expect(session).toMatch(/^supervise_chromium &$/m);
-    expect(session).not.toMatch(/^chromium .*&$/m);
+  it('does not start or supervise Chromium; the session ends with x11vnc', () => {
+    expect(session).not.toMatch(/\bchromium\b/);
+    expect(session).not.toContain('supervise');
+    expect(session).not.toContain('chromium-supervision');
     expect(session).toContain('wait "$x11vnc_pid"');
   });
 
-  describe('Chromium supervision loop', () => {
-    let run: Supervision | undefined;
-    afterEach(() => run?.dispose());
+  describe('open-browser', () => {
+    const helper = read('agent-vm/open-browser');
 
-    it('restarts a killed Chromium with the same arguments and leaves nothing behind on TERM', async () => {
-      run = new Supervision(session, ['block', 'block']);
-      await waitFor(() => run!.lines('chromium.log').length === 1, 'first chromium');
-      process.kill(run.pids('chromium.pids')[0]!, 'SIGKILL');
-      await waitFor(() => run!.lines('chromium.log').length === 2, 'restarted chromium');
-      const [first, second] = run.lines('chromium.log');
-      expect(second).toBe(first);
-      expect(first).toContain('--proxy-server=http://127.0.0.1:3128');
-      expect(first).toContain('--user-data-dir=/p ');
-      expect(run.stderr).toMatch(/chromium exited with status 137; restarting in 1s/);
-
-      const pids = [...run.pids('chromium.pids'), run.supervisor];
-      process.kill(run.supervisor, 'SIGTERM');
-      await waitFor(() => pids.every((pid) => !isAlive(pid)), 'supervisor and chromium to exit');
+    it('is installed and made executable by the Dockerfile', () => {
+      expect(lines).toContain('COPY agent-vm/open-browser /usr/local/bin/open-browser');
+      expect(
+        lines.some((line) => /^RUN chmod 0755 .*\/usr\/local\/bin\/open-browser\b/.test(line)),
+      ).toBe(true);
+      expect(statSync(`${root}agent-vm/open-browser`).mode & 0o111).not.toBe(0);
     });
 
-    it('doubles the delay up to the cap and resets it after a long run', async () => {
-      run = new Supervision(session, [...Array<string>(7).fill('quick'), 'long', 'quick', 'block']);
-      await waitFor(() => run!.lines('chromium.log').length === 10, 'ten chromium runs');
-      expect(run.lines('sleep.log')).toEqual(['1', '2', '4', '8', '16', '30', '30', '1', '2']);
+    it('sends Chromium through the egress relay on loopback and never disables the sandbox', () => {
+      // The guest has no NIC: 127.0.0.1:3128 is the vm-daemon relay to the egress proxy.
+      expect(helper).toContain('--proxy-server=http://127.0.0.1:3128');
+      expect(helper).not.toContain('--no-sandbox');
     });
 
-    it('stops during the backoff without starting another Chromium', async () => {
-      run = new Supervision(session, ['quick', 'block'], true);
-      await waitFor(() => run!.pids('sleep.pids').length === 1, 'backoff sleep');
-      const pids = [run.supervisor, ...run.pids('sleep.pids')];
-      process.kill(run.supervisor, 'SIGTERM');
-      await waitFor(() => pids.every((pid) => !isAlive(pid)), 'supervisor and sleep to exit');
-      expect(run.lines('chromium.log')).toHaveLength(1);
+    it('hides the Chromium restore-pages bubble after a cold boot', () => {
+      // A cold boot ends the previous session uncleanly; the bubble would sit over the agent's page.
+      expect(helper).toContain('--hide-crash-restore-bubble');
     });
-  });
 
-  it('hides the Chromium restore-pages bubble after a cold boot', () => {
-    // A cold boot ends the previous session uncleanly; the bubble would sit over the agent's page.
-    expect(session).toContain('--hide-crash-restore-bubble');
-  });
+    it('turns off Chromium background traffic to cut request noise', () => {
+      // Noise reduction only, not a security control: 292 of 430 observed requests were this traffic.
+      expect(helper).toContain('--disable-background-networking');
+      expect(helper).toContain('--disable-component-update');
+    });
 
-  it('turns off Chromium background traffic to cut request noise', () => {
-    // Noise reduction only, not a security control: 292 of 430 observed requests were this traffic.
-    expect(session).toContain('--disable-background-networking');
-    expect(session).toContain('--disable-component-update');
-  });
-
-  it('keeps each agent profile under its own 0700 home', () => {
-    expect(session).toContain('--user-data-dir="$profile"');
-    expect(session).toContain('profile="${HOME:?}/.config/chromium-profile"');
+    it('keeps each agent profile under its own 0700 home and reaches the session bus', () => {
+      expect(helper).toContain('--user-data-dir="${HOME:?}/.config/chromium-profile"');
+      for (const flag of [
+        '--no-first-run',
+        '--disable-dev-shm-usage',
+        '--force-renderer-accessibility',
+        '--window-size=1280,800',
+      ]) {
+        expect(helper).toContain(flag);
+      }
+      expect(helper).toContain('DBUS_SESSION_BUS_ADDRESS="unix:path=$run_dir/bus"');
+    });
   });
 
   it('ships its own ignore file listing every Cargo workspace member', () => {

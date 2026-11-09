@@ -226,12 +226,14 @@ async fn tcp_desktops_are_unix_only_with_no_ip_rules_or_proxy_env() {
 async fn vsock_desktops_reach_loopback_only_and_never_bind_ip() {
     let args = unit_args(Transport::Vsock).await;
     let proxy = "http://127.0.0.1:3128";
+    // NO_PROXY names the destination host, not the relay: the relay (127.0.0.1:3128) is still
+    // reached through the proxy, while loopback destinations such as a test server go direct.
     for prop in [
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
         "IPAddressDeny=any".to_string(),
         "IPAddressAllow=localhost".to_string(),
         "SocketBindDeny=any".to_string(),
-        format!("Environment=HTTP_PROXY={proxy} HTTPS_PROXY={proxy} http_proxy={proxy} https_proxy={proxy} NO_PROXY="),
+        format!("Environment=HTTP_PROXY={proxy} HTTPS_PROXY={proxy} http_proxy={proxy} https_proxy={proxy} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1"),
     ] {
         assert!(args.contains(&prop), "missing {prop}\n{args:?}");
     }
@@ -239,6 +241,25 @@ async fn vsock_desktops_reach_loopback_only_and_never_bind_ip() {
         .iter()
         .filter(|a| a.starts_with("RestrictAddressFamilies="));
     assert_eq!(families.count(), 1, "{args:?}");
+}
+
+#[test]
+fn exec_units_tell_node_to_use_the_proxy_on_vsock_only() {
+    let exec_args = |transport| {
+        let cfg = DesktopConfig {
+            transport,
+            ..DesktopConfig::default()
+        };
+        DesktopManager::with_probe(healthy_host(), cfg, FakeProbe::ready_after(0))
+            .exec_unit("01arz3ndektsv4rrffq69g5faw", "u", 3, "true", 30, false)
+            .args
+    };
+    let proxy = "http://127.0.0.1:3128";
+    let vsock = format!("Environment=HTTP_PROXY={proxy} HTTPS_PROXY={proxy} http_proxy={proxy} https_proxy={proxy} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1");
+    assert!(exec_args(Transport::Vsock).contains(&vsock));
+    assert!(!exec_args(Transport::Tcp)
+        .iter()
+        .any(|a| a.contains("NODE_USE_ENV_PROXY")));
 }
 
 #[tokio::test]

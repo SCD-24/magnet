@@ -6,7 +6,6 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::input::{user_name, InputOutput};
-use super::limits::program_limits;
 use super::programs::{json_output, PROGRAM_PORT_MAX, PROGRAM_PORT_MIN};
 use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
 use crate::error::DesktopError;
@@ -303,7 +302,7 @@ impl DesktopManager {
             format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}"),
             format!("Environment=USER={user} LOGNAME={user}"),
         ]);
-        props.extend(program_limits(memory));
+        props.extend(self.program_limits(screen, memory));
         props
     }
 

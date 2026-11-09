@@ -28,15 +28,13 @@ async fn stop_and_restart_keep_the_user_home_and_chromium_profile() {
     let uid = exec(&vm, &["id", "-u", &user]).must("id -u");
     let first_invocation = invocation(&vm, &id);
 
-    // Chromium writes its profile on first start; wait for it, then add our own markers.
+    // The desktop starts no browser, so the profile has no Chromium files yet: write the
+    // `Local State` Chromium would, plus our own markers.
     let local_state = format!("{profile}/Local State");
-    wait_until("Chromium to write its profile", || {
-        exec(&vm, &["test", "-s", &local_state]).ok()
-    });
     in_unit(
         &vm,
         &id,
-        &format!("mkdir -p '{profile}/Default' && echo cookie > '{profile}/Default/marker' && echo notes > '{home}/notes.txt'"),
+        &format!("mkdir -p '{profile}/Default' && echo '{{}}' > '{local_state}' && echo cookie > '{profile}/Default/marker' && echo notes > '{home}/notes.txt'"),
     )
     .must("write marker files");
 
@@ -85,7 +83,7 @@ async fn stop_and_restart_keep_the_user_home_and_chromium_profile() {
         exec(&vm, &["stat", "-c", "%a %U", &home]).must("stat home"),
         format!("700 {user}")
     );
-    // The profile Chromium wrote before the stop is the one it reopens.
+    // The profile written before the stop is the one a browser reopens.
     assert!(
         exec(&vm, &["test", "-s", &local_state]).ok(),
         "Chromium's Local State vanished"

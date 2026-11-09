@@ -72,10 +72,11 @@ RUN install -d -m 0755 /usr/local/share/magnet \
 
 COPY --from=build /src/target/release/vm-daemon /usr/local/bin/vm-daemon
 COPY agent-vm/desktop-session.sh /usr/local/libexec/magnet/desktop-session
+COPY agent-vm/open-browser /usr/local/bin/open-browser
 COPY agent-vm/vm-daemon.service /etc/systemd/system/vm-daemon.service
 
 # Agents must never be able to escalate: strip every setuid/setgid bit, then enable the daemon.
-RUN chmod 0755 /usr/local/libexec/magnet/desktop-session /usr/local/bin/vm-daemon \
+RUN chmod 0755 /usr/local/libexec/magnet/desktop-session /usr/local/bin/open-browser /usr/local/bin/vm-daemon \
  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} + \
  && systemctl enable vm-daemon.service
 

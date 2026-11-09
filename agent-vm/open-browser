@@ -1,0 +1,16 @@
+#!/bin/sh
+# Opens Chromium on the agent's own profile in the desktop session. Run it as a desktop unit:
+#   start_program {name: "browser", command: "open-browser", desktop: true}
+# with an optional URL argument (default about:blank). A desktop unit has DISPLAY and XAUTHORITY
+# but not the session bus variables, so they are derived here from the run directory (the
+# directory of XAUTHORITY, where desktop-session puts the bus).
+set -eu
+
+run_dir=${XAUTHORITY%/*}
+export XDG_RUNTIME_DIR="$run_dir"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$run_dir/bus"
+# Toolkits (Chromium included) export their accessibility tree to AT-SPI only when asked to.
+export ACCESSIBILITY_ENABLED=1
+
+exec chromium --user-data-dir="${HOME:?}/.config/chromium-profile" --no-first-run --disable-dev-shm-usage --hide-crash-restore-bubble \
+  --disable-background-networking --disable-component-update --force-renderer-accessibility --proxy-server=http://127.0.0.1:3128 --window-size=1280,800 "${1:-about:blank}"

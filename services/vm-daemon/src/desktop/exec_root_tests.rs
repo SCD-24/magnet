@@ -30,14 +30,18 @@ fn strip_line() -> String {
     format!("find {}", STRIP_SUID_ARGS.join(" "))
 }
 
-fn vsock_manager(home: &tempfile::TempDir) -> DesktopManager {
+fn manager_on(home: &tempfile::TempDir, transport: Transport) -> DesktopManager {
     let cfg = DesktopConfig {
         home_root: home.path().to_str().unwrap().into(),
-        transport: Transport::Vsock,
+        transport,
         ready_timeout: TEST_CAP,
         ..DesktopConfig::default()
     };
     DesktopManager::with_probe(healthy_host(), cfg, FakeProbe::ready_after(0))
+}
+
+fn vsock_manager(home: &tempfile::TempDir) -> DesktopManager {
+    manager_on(home, Transport::Vsock)
 }
 
 #[test]
@@ -69,7 +73,7 @@ fn the_root_unit_drops_the_sandbox_and_keeps_limits_proxy_and_timeout() {
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".into(),
         "IPAddressDeny=any".into(),
         "IPAddressAllow=localhost".into(),
-        format!("Environment=HTTP_PROXY={PROXY} HTTPS_PROXY={PROXY} http_proxy={PROXY} https_proxy={PROXY} NO_PROXY="),
+        format!("Environment=HTTP_PROXY={PROXY} HTTPS_PROXY={PROXY} http_proxy={PROXY} https_proxy={PROXY} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1"),
         format!("Environment=HOME={ROOT_HOME}"),
         CA_ENV.into(),
     ] {
@@ -88,6 +92,19 @@ fn the_root_unit_drops_the_sandbox_and_keeps_limits_proxy_and_timeout() {
         args[args.len() - 4..],
         strings(&["--", "/bin/sh", "-c", "apt-get -y upgrade"]),
         "the command is one argv element of the only shell"
+    );
+}
+
+#[test]
+fn tcp_root_units_get_no_proxy_env() {
+    let home = tempfile::tempdir().unwrap();
+    let m = manager_on(&home, Transport::Tcp);
+    let id = AGENT.to_ascii_lowercase();
+    let cmd = m.exec_root_unit(&id, UNIT_NAME, "true", 30, &strings(&[]));
+    assert!(
+        !cmd.args.iter().any(|a| a.contains("PROXY")),
+        "{:?}",
+        cmd.args
     );
 }
 

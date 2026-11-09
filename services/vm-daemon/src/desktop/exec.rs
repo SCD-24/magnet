@@ -315,7 +315,7 @@ impl DesktopManager {
         }
         vec![
             // IP reaches loopback only: the egress relay listens there. Chromium is launched with
-            // --proxy-server=http://127.0.0.1:3128 (agent-vm/desktop-session.sh) to reach it.
+            // --proxy-server=http://127.0.0.1:3128 (agent-vm/open-browser) to reach it.
             "IPAddressDeny=any".to_string(),
             "IPAddressAllow=localhost".to_string(),
             // Has no effect in the image: its systemd is built without BPF_FRAMEWORK, so this bind
@@ -323,8 +323,10 @@ impl DesktopManager {
             // floor the daemon sets at startup (`programs::raise_port_floor`), and the daemon
             // holding the port.
             "SocketBindDeny=any".to_string(),
-            // Proxy env points at the relay (see above).
-            format!("Environment=HTTP_PROXY={EGRESS_PROXY_URL} HTTPS_PROXY={EGRESS_PROXY_URL} http_proxy={EGRESS_PROXY_URL} https_proxy={EGRESS_PROXY_URL} NO_PROXY="),
+            // Proxy env points at the relay (see above). NO_PROXY keeps loopback direct, so a test
+            // server on 127.0.0.1 is not sent to the relay. Node 24+ ignores the proxy env unless
+            // told to honour it.
+            format!("Environment=HTTP_PROXY={EGRESS_PROXY_URL} HTTPS_PROXY={EGRESS_PROXY_URL} http_proxy={EGRESS_PROXY_URL} https_proxy={EGRESS_PROXY_URL} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1"),
         ]
     }
 }

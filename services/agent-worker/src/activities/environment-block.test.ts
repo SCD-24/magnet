@@ -51,7 +51,7 @@ describe('environmentBlock tools', () => {
     );
     expect(text).not.toContain('Installed commands');
     expect(text).not.toContain(guidanceDefault('computer_use'));
-    expect(text).not.toContain('Your browser is already open on your desktop');
+    expect(text).not.toContain('Chromium is not running by default');
     expect(text).not.toContain('start_program');
     expect(text).not.toContain('one of three modes');
     expect(text).not.toContain('DISPLAY is set for every exec command');
@@ -86,21 +86,33 @@ describe('environmentBlock computer', () => {
   it('lists the VM facts, installed commands by name and what is not installed', () => {
     const text = environmentBlock({ tools: [...COMPUTER, INSTALL], context: base });
     for (const fact of VM_FACTS) expect(text).toContain(fact);
-    expect(text).toMatch(/Installed commands: bash, sh, .*chromium, import\./);
+    expect(text).toMatch(/Installed commands: bash, sh, .*chromium, open-browser, import\./);
     expect(text).not.toContain('imagemagick');
     expect(text).toContain(`Not installed: ${VM_NOT_INSTALLED.join(', ')}.`);
   });
 
-  it('tells the agent how its browser works and does not say to background GUI apps', () => {
+  it('tells the agent how to open its browser and does not say to background GUI apps', () => {
     const text = environmentBlock({ tools: COMPUTER, context: base });
+    expect(text).toContain('Chromium is not running by default.');
     expect(text).toContain(
-      'Your browser is already open on your desktop and restarts by itself if it closes.',
+      `open it with start_program with name "browser", command "open-browser" (or "open-browser 'https://example.com/a?b=1&c=2'") and desktop:true`,
     );
+    expect(text).toContain('Always single-quote the URL, because the command runs through sh.');
+    expect(text).toContain('If it was closed, by you or the user, open it the same way.');
+    expect(text).toContain('do not use --no-sandbox or another profile');
     expect(text).toContain(
-      'Do not kill, start or restart Chromium. For this browser only, do not use --no-sandbox or another profile.',
+      'do not start a second copy while one is running (list_programs shows it)',
     );
     expect(text).toContain('Other Electron apps follow the install-non-debian-app skill.');
+    expect(text).not.toContain('Your browser is already open on your desktop');
     expect(text).not.toContain('Start GUI apps in the background');
+  });
+
+  it('says Chromium is installed but not started, and that open-browser starts it', () => {
+    const text = environmentBlock({ tools: COMPUTER, context: base });
+    expect(text).toContain(
+      'Chromium is installed but not running; open-browser starts it on your desktop through start_program with desktop:true.',
+    );
   });
 
   it('explains long-running programs, their limits and their actions', () => {

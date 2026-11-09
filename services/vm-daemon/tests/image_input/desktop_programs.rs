@@ -108,3 +108,44 @@ async fn a_desktop_program_opens_a_window_but_still_cannot_read_another_home_or_
     stop(&vm, &other).await;
     stop(&vm, &id).await;
 }
+
+/// Starts `open-browser` on the desktop and waits until Chromium has written its profile's
+/// `Local State` and a Chromium process of the profile runs. Returns the unit.
+fn open_browser(vm: &Vm, id: &str, display: i32, name: &str) -> String {
+    let unit = start_on_desktop(vm, id, display, name, "open-browser");
+    let profile = format!("/home/{}/.config/chromium-profile", user_of(id));
+    wait_until("Chromium to write its Local State", || {
+        sh(vm, &format!("test -e '{profile}/Local State'")).ok()
+    });
+    let procs =
+        sh(vm, &format!("pgrep -f -- '--user-data-dir={profile}'")).must("a Chromium process");
+    assert_eq!(
+        show(vm, &unit, "SubState"),
+        "running",
+        "{name} ended:\n{procs}"
+    );
+    unit
+}
+
+#[tokio::test]
+async fn open_browser_runs_chromium_in_a_desktop_unit_and_starts_again_after_a_stop() {
+    let Some(vm) = vm(Role::Isolated) else { return };
+    let id = new_agent();
+    let display = desktop_of(&vm, &id).await;
+
+    let first = open_browser(&vm, &id, display, "browser-1");
+    // 2G = 2147483648 bytes: the limits of the desktop unit the browser used to run in.
+    assert_eq!(show(&vm, &first, "TasksMax"), "512");
+    assert_eq!(show(&vm, &first, "MemoryMax"), "2147483648");
+    exec(&vm, &["systemctl", "stop", &first]).must("stop the browser");
+
+    let lock = format!(
+        "/home/{}/.config/chromium-profile/SingletonLock",
+        user_of(&id)
+    );
+    let stale = sh(&vm, &format!("test -L '{lock}'")).ok();
+    eprintln!("SINGLETON LOCK after a stop: stale={stale}");
+    let second = open_browser(&vm, &id, display, "browser-2");
+    exec(&vm, &["systemctl", "stop", &second]).must("stop the second browser");
+    stop(&vm, &id).await;
+}

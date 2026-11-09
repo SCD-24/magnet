@@ -1,7 +1,10 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use super::limits::*;
-use super::session::DesktopConfig;
+use super::programs_unit::Screen;
+use super::session::{DesktopConfig, DesktopManager};
+use crate::host::FakeHost;
 
 const KIB_PER_MIB: u64 = 1024;
 
@@ -65,15 +68,31 @@ fn an_odd_cpu_count_rounds_the_quota_down_to_whole_percent() {
     assert_eq!(limits(2048, 5).cpu_quota, "250%");
 }
 
+fn unit_args(cfg: DesktopConfig, screen: Screen) -> Vec<String> {
+    let m = DesktopManager::new(Arc::new(FakeHost::new()), cfg);
+    m.program_unit_on("abc", "u", "p", "true", false, screen)
+        .args
+}
+
 #[test]
-fn a_desktop_program_gets_half_the_agent_slice_so_it_scales_with_the_guest() {
-    let desktop = |mem_mib: u64| desktop_program_memory_max(&limits(mem_mib, 2).memory_max);
-    assert_eq!(desktop(2000), "1024M");
-    assert_eq!(desktop(4096), "1024M");
-    // A 6 GiB guest leaves room for a ~1 GiB Electron app, under the slice's 3000M.
-    assert_eq!(desktop(6000), "1500M");
-    assert_eq!(desktop(16384), "4096M");
-    assert_eq!(desktop_program_memory_max("lots"), "768M");
+fn a_desktop_program_gets_the_old_desktop_units_limits_and_others_keep_theirs() {
+    let desktop = unit_args(DesktopConfig::default(), Screen::Desktop(3));
+    for want in ["TasksMax=512", "MemoryMax=2G", "OOMScoreAdjust=500"] {
+        assert!(desktop.contains(&want.to_string()), "{want} in {desktop:?}");
+    }
+    for other in [Screen::None, Screen::Own] {
+        let args = unit_args(DesktopConfig::default(), other);
+        for want in ["TasksMax=128", "MemoryMax=768M"] {
+            assert!(args.contains(&want.to_string()), "{want} in {args:?}");
+        }
+    }
+}
+
+#[test]
+fn a_desktop_program_scales_with_the_agent_slice() {
+    let cfg = apply_guest_size(DesktopConfig::default(), Some(16384 * KIB_PER_MIB), None);
+    let args = unit_args(cfg, Screen::Desktop(3));
+    assert!(args.contains(&"MemoryMax=8192M".to_string()), "{args:?}");
 }
 
 #[test]

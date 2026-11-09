@@ -53,6 +53,7 @@ export const VM_BASE_COMMANDS: readonly VmBaseCommand[] = [
   installed('Xvfb', 'xvfb'),
   installed('xdotool'),
   installed('chromium'),
+  base('open-browser'),
   installed('import', 'imagemagick'),
 ];
 
@@ -80,4 +81,5 @@ export const VM_FACTS: readonly string[] = [
   'You have no root and no sudo.',
   "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",
   'The computer tool has a wait_for action that waits until text appears or disappears on screen; its input actions report whether the screen changed and which element has focus.',
+  'Chromium is installed but not running; open-browser starts it on your desktop through start_program with desktop:true.',
 ];

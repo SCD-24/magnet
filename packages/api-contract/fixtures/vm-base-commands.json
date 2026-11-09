@@ -136,6 +136,10 @@
     "package": "chromium"
   },
   {
+    "command": "open-browser",
+    "package": null
+  },
+  {
     "command": "import",
     "package": "imagemagick"
   }

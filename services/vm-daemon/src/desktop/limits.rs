@@ -46,9 +46,7 @@ const CGROUP_V2_PREFIX: &str = "0::";
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 /// The file holding a cgroup's memory limit, in bytes or `max`.
 const MEMORY_MAX_FILE: &str = "memory.max";
-/// The share of the agent slice's `MemoryMax` one program on the desktop may use.
-const DESKTOP_PROGRAM_DIVISOR: u64 = 2;
-const MIB_PER_GIB: u64 = 1024;
+/// `TasksMax` of a program without the desktop; one on the desktop gets `DesktopConfig::tasks_max`.
 const PROGRAM_TASKS_MAX: u32 = 128;
 /// Positive, so the OOM killer takes a program before the desktop.
 const PROGRAM_OOM_SCORE_ADJUST: i32 = 500;
@@ -104,19 +102,6 @@ fn mib_or(mib: u64, base_mib: u64, base: &str) -> String {
     }
 }
 
-/// `MemoryMax` of one program on the agent's desktop: half of the agent slice's `memory_max`, so
-/// 1024M up to a 4 GiB guest and a quarter of the guest above, always under the slice. A
-/// `memory_max` that is not `{n}G` or `{n}M` gives [`DEFAULT_PROGRAM_MEMORY_MAX`].
-pub(super) fn desktop_program_memory_max(memory_max: &str) -> String {
-    let gib = |g: &str| g.parse::<u64>().ok().map(|g| g * MIB_PER_GIB);
-    let mib = (memory_max.strip_suffix('G').and_then(gib))
-        .or_else(|| memory_max.strip_suffix('M')?.parse().ok());
-    mib.map_or_else(
-        || DEFAULT_PROGRAM_MEMORY_MAX.into(),
-        |mib| format!("{}M", mib / DESKTOP_PROGRAM_DIVISOR),
-    )
-}
-
 /// The agent's child slice: the dash nests it inside `magnet_agent_<id>.slice`. The cap sits here
 /// because the parent also holds the desktop and `exec`, whose limits must not change.
 pub(super) fn programs_slice(lower_id: &str) -> String {
@@ -145,35 +130,39 @@ impl DesktopManager {
     }
 
     /// The slice and `MemoryMax` of a program unit on `screen`. A desktop program sits in the agent
-    /// slice under a cap of its own, not in the programs slice under the shared one.
+    /// slice with the limit of the desktop unit it replaces (the slice's own `MemoryMax`), not in
+    /// the programs slice under the shared cap.
     pub(super) fn program_cgroup(&self, id: &str, screen: Screen) -> (String, String) {
         match screen {
-            Screen::Desktop(_) => {
-                let memory = desktop_program_memory_max(&self.cfg.memory_max);
-                (slice_name(id), memory)
-            }
+            Screen::Desktop(_) => (slice_name(id), self.cfg.memory_max.clone()),
             Screen::None | Screen::Own => (programs_slice(id), self.cfg.program_memory_max.clone()),
         }
     }
-}
 
-/// A program unit's resource limits, with `memory_max` as its `MemoryMax`, and how it ends.
-pub(super) fn program_limits(memory_max: &str) -> [String; 9] {
-    let no_proxy = "127.0.0.1,localhost";
-    [
-        format!("MemoryMax={memory_max}"),
-        "MemorySwapMax=0".into(),
-        format!("OOMScoreAdjust={PROGRAM_OOM_SCORE_ADJUST}"),
-        format!("CPUWeight={PROGRAM_CPU_WEIGHT}"),
-        format!("TasksMax={PROGRAM_TASKS_MAX}"),
-        format!("TimeoutStopSec={PROGRAM_STOP_TIMEOUT_S}"),
-        // A clean exit would otherwise unload the unit at once, and it could not be listed.
-        "RemainAfterExit=yes".into(),
-        // `NAMESPACE_INIT` keeps `unshare`, the main process, alive until the namespace is
-        // empty, and this holds the unit running until those last two have gone as well.
-        "ExitType=cgroup".into(),
-        format!("Environment=NO_PROXY={no_proxy} no_proxy={no_proxy}"),
-    ]
+    /// A program unit's resource limits on `screen`, with `memory_max` as its `MemoryMax`, and how
+    /// it ends. A desktop program keeps the desktop unit's `TasksMax`: a browser starts well over
+    /// [`PROGRAM_TASKS_MAX`] threads, and at the cap `pthread_create` fails and it crashes.
+    pub(super) fn program_limits(&self, screen: Screen, memory_max: &str) -> [String; 9] {
+        let tasks_max = match screen {
+            Screen::Desktop(_) => self.cfg.tasks_max,
+            Screen::None | Screen::Own => PROGRAM_TASKS_MAX,
+        };
+        let no_proxy = "127.0.0.1,localhost";
+        [
+            format!("MemoryMax={memory_max}"),
+            "MemorySwapMax=0".into(),
+            format!("OOMScoreAdjust={PROGRAM_OOM_SCORE_ADJUST}"),
+            format!("CPUWeight={PROGRAM_CPU_WEIGHT}"),
+            format!("TasksMax={tasks_max}"),
+            format!("TimeoutStopSec={PROGRAM_STOP_TIMEOUT_S}"),
+            // A clean exit would otherwise unload the unit at once, and it could not be listed.
+            "RemainAfterExit=yes".into(),
+            // `NAMESPACE_INIT` keeps `unshare`, the main process, alive until the namespace is
+            // empty, and this holds the unit running until those last two have gone as well.
+            "ExitType=cgroup".into(),
+            format!("Environment=NO_PROXY={no_proxy} no_proxy={no_proxy}"),
+        ]
+    }
 }
 
 /// `MemTotal` in KiB from the text of `/proc/meminfo`; `None` when absent or malformed.
@@ -260,7 +249,6 @@ pub fn scale_to_guest(cfg: DesktopConfig) -> DesktopConfig {
     tracing::info!(
         memory_max = %cfg.memory_max,
         program_memory_max = %cfg.program_memory_max,
-        desktop_program_memory_max = %desktop_program_memory_max(&cfg.memory_max),
         cpu_quota = %cfg.cpu_quota,
         "agent cgroup ceilings"
     );
