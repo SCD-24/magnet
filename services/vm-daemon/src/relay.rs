@@ -2,11 +2,13 @@
 //! Proxy relay (`127.0.0.1:3128` to host vsock 4212) and the object-store relay (a root-only
 //! unix socket to host vsock 4243). A relay never reads or logs the bytes it carries. A relay
 //! given a [`Head`] writes the head upstream before it carries any byte of the connection, so
-//! nothing the connecting process sends can come first.
+//! nothing the connecting process sends can come first. A relay given a [`Handshake`] runs it on
+//! the upstream after the head and before it carries any byte of the connection.
 
 use std::future::Future;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::sync::Arc;
@@ -15,7 +17,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use service_kit::pump::{pump, PumpCause};
 use tokio::io::AsyncWriteExt;
-use tokio::net::{TcpListener, UnixListener};
+use tokio::net::{TcpListener, TcpStream, UnixListener};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 
@@ -38,6 +40,9 @@ pub struct TcpEnds {
     pub peer: SocketAddr,
     /// The side the relay accepted on.
     pub local: SocketAddr,
+    /// Where the connecting side meant to go before a `REDIRECT` sent it here
+    /// (`SO_ORIGINAL_DST`); only a [`TransparentListener`] fills it.
+    pub orig_dst: Option<SocketAddrV4>,
 }
 
 /// A connection a relay accepted.
@@ -59,15 +64,65 @@ pub trait Accept: Send + Sync + 'static {
 impl Accept for TcpListener {
     async fn accept(&self) -> io::Result<Accepted> {
         let (stream, peer) = TcpListener::accept(self).await?;
-        let ends = stream
-            .local_addr()
-            .ok()
-            .map(|local| TcpEnds { peer, local });
+        let ends = stream.local_addr().ok().map(|local| TcpEnds {
+            peer,
+            local,
+            orig_dst: None,
+        });
         Ok(Accepted {
             io: Box::new(stream),
             ends,
         })
     }
+}
+
+/// A TCP listener that `REDIRECT`ed connections reach: each accepted connection's ends carry
+/// its original destination.
+pub struct TransparentListener(pub TcpListener);
+
+#[async_trait]
+impl Accept for TransparentListener {
+    async fn accept(&self) -> io::Result<Accepted> {
+        let (stream, peer) = self.0.accept().await?;
+        let orig_dst = original_dst(&stream);
+        let ends = stream.local_addr().ok().map(|local| TcpEnds {
+            peer,
+            local,
+            orig_dst,
+        });
+        Ok(Accepted {
+            io: Box::new(stream),
+            ends,
+        })
+    }
+}
+
+/// The destination `stream` was sent to before a `REDIRECT` (`SO_ORIGINAL_DST`); `None` when
+/// the kernel has none (a connection that was not redirected, or not IPv4).
+fn original_dst(stream: &TcpStream) -> Option<SocketAddrV4> {
+    let mut addr = libc::sockaddr_in {
+        sin_family: 0,
+        sin_port: 0,
+        sin_addr: libc::in_addr { s_addr: 0 },
+        sin_zero: [0; 8],
+    };
+    let mut len = libc::socklen_t::try_from(std::mem::size_of::<libc::sockaddr_in>()).ok()?;
+    // SAFETY: the fd is the open socket `stream` borrows; `addr` and `len` are live, writable
+    // and `len` is `addr`'s size, so the kernel writes at most that many bytes into it.
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_IP,
+            libc::SO_ORIGINAL_DST,
+            (&raw mut addr).cast(),
+            &raw mut len,
+        )
+    };
+    if rc != 0 || i32::from(addr.sin_family) != libc::AF_INET {
+        return None;
+    }
+    let ip = Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr));
+    Some(SocketAddrV4::new(ip, u16::from_be(addr.sin_port)))
 }
 
 #[async_trait]
@@ -89,13 +144,41 @@ pub trait Head: Send + Sync + 'static {
 }
 
 /// The head of a relay that adds nothing to what it carries.
-struct NoHead;
+pub(crate) struct NoHead;
 
 #[async_trait]
 impl Head for NoHead {
     async fn head(&self, _ends: Option<TcpEnds>) -> Option<Vec<u8>> {
         Some(Vec::new())
     }
+}
+
+/// What a relay does on the upstream after the head is written and before it carries any byte
+/// of the connection, such as asking the target for a tunnel and reading its answer. Bounding
+/// its time is up to the implementation.
+#[async_trait]
+pub trait Handshake: Send + Sync + 'static {
+    /// Runs on `upstream`; an error closes both sides with nothing forwarded.
+    ///
+    /// # Errors
+    /// When the target refuses or the exchange fails.
+    async fn run(&self, upstream: &mut BoxIo, ends: Option<TcpEnds>) -> io::Result<()>;
+}
+
+/// The handshake of a relay that exchanges nothing with its target.
+struct NoHandshake;
+
+#[async_trait]
+impl Handshake for NoHandshake {
+    async fn run(&self, _upstream: &mut BoxIo, _ends: Option<TcpEnds>) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A [`RelayTarget`] and the [`Handshake`] each of its connections runs.
+struct Route {
+    target: RelayTarget,
+    handshake: Arc<dyn Handshake>,
 }
 
 /// Where a relay sends its connections.
@@ -156,7 +239,19 @@ pub async fn serve_with_head(
     max: usize,
     shutdown: impl Future<Output = ()>,
 ) {
-    let target = Arc::new(target);
+    serve_with_handshake(target, Arc::new(NoHandshake), listener, max, shutdown).await;
+}
+
+/// [`serve_with_head`], and `handshake` runs on each upstream after its head; a connection whose
+/// handshake fails is closed on both sides.
+pub async fn serve_with_handshake(
+    target: RelayTarget,
+    handshake: Arc<dyn Handshake>,
+    listener: impl Accept,
+    max: usize,
+    shutdown: impl Future<Output = ()>,
+) {
+    let route = Arc::new(Route { target, handshake });
     let permits = Arc::new(Semaphore::new(max));
     let mut conns = JoinSet::new();
     tokio::pin!(shutdown);
@@ -165,9 +260,9 @@ pub async fn serve_with_head(
             () = &mut shutdown => break,
             Some(_) = conns.join_next(), if !conns.is_empty() => {}
             accepted = listener.accept() => match accepted {
-                Ok(conn) => admit(&target, conn, &permits, max, &mut conns),
+                Ok(conn) => admit(&route, conn, &permits, max, &mut conns),
                 Err(e) => {
-                    tracing::warn!(relay = target.name, error = %e, "relay accept failed");
+                    tracing::warn!(relay = route.target.name, error = %e, "relay accept failed");
                     tokio::time::sleep(ACCEPT_BACKOFF).await;
                 }
             },
@@ -178,30 +273,35 @@ pub async fn serve_with_head(
 
 /// Starts relaying `conn` when a slot is free; otherwise dropping it closes it.
 fn admit(
-    target: &Arc<RelayTarget>,
+    route: &Arc<Route>,
     conn: Accepted,
     permits: &Arc<Semaphore>,
     max: usize,
     conns: &mut JoinSet<()>,
 ) {
     if let Ok(permit) = permits.clone().try_acquire_owned() {
-        conns.spawn(relay_one(target.clone(), conn, permit));
+        conns.spawn(relay_one(route.clone(), conn, permit));
     } else {
         tracing::warn!(
-            relay = target.name,
+            relay = route.target.name,
             max,
             "relay at its cap: connection closed"
         );
     }
 }
 
-async fn relay_one(target: Arc<RelayTarget>, conn: Accepted, _permit: OwnedSemaphorePermit) {
-    let Some(head) = head_of(&target, conn.ends).await else {
+async fn relay_one(route: Arc<Route>, conn: Accepted, _permit: OwnedSemaphorePermit) {
+    let target = &route.target;
+    let Some(head) = head_of(target, conn.ends).await else {
         return;
     };
-    let Some(upstream) = open_upstream(&target, &head).await else {
+    let Some(mut upstream) = open_upstream(target, &head).await else {
         return;
     };
+    if let Err(e) = route.handshake.run(&mut upstream, conn.ends).await {
+        tracing::warn!(relay = target.name, error = %e, "relay handshake failed: closed");
+        return;
+    }
     // The first end of stream or error from either side closes both sides, so a half-closed
     // connection cannot hold its slot.
     let end = pump(conn.io, upstream, None).await;

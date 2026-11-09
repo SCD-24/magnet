@@ -12,6 +12,7 @@ use vm_daemon::desktop::{DesktopConfig, DesktopManager};
 use vm_daemon::host::SystemHost;
 use vm_daemon::keys::{load_root, RootedKeyPublisher, TrustedKeys, KEY_SET_ROOT_PATH};
 use vm_daemon::token::Ledger;
+use vm_daemon::transparent_start;
 use vm_daemon::transport::{self, Transport};
 
 /// Service name reported by the health endpoint.
@@ -49,6 +50,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         transport::start_egress_relay(transport::EGRESS_PROXY_ADDR, service_kit::shutdown_signal())
             .await
             .inspect_err(|e| tracing::error!(error = %e, "egress relay not started: exiting"))?;
+    }
+    let switch = std::env::var(transparent_start::TRANSPARENT_ENV).ok();
+    if transparent_start::wanted(switch.as_deref(), transport) {
+        // Fails open, in its own task: a failure or a hung setup command never stops the daemon.
+        tokio::spawn(transparent_start::start(
+            &SystemHost,
+            service_kit::shutdown_signal(),
+        ));
     }
     if let Ok(tls) = MtlsConfig::from_env(TLS_ENV_PREFIX) {
         transport::start_sync(&tls, transport, service_kit::shutdown_signal);

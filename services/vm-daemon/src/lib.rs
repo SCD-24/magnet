@@ -10,10 +10,12 @@ pub mod desktop;
 pub mod desktop_ready;
 pub mod displays;
 pub mod error;
+pub mod fakedns;
 pub mod host;
 pub mod install;
 pub mod keys;
 pub mod local_deb;
+pub mod netsetup;
 pub mod peer_uid;
 pub mod pkg_change;
 pub mod reinstall;
@@ -23,6 +25,8 @@ pub mod shared;
 pub mod stream;
 pub mod sync;
 pub mod token;
+pub mod transparent;
+pub mod transparent_start;
 pub mod transport;
 pub mod trust;
 mod ui_tree;
@@ -31,6 +35,8 @@ pub mod vsock;
 #[cfg(test)]
 mod api_stream_tests;
 #[cfg(test)]
+mod fakedns_tests;
+#[cfg(test)]
 mod install_task_tests;
 #[cfg(test)]
 mod install_tests;
@@ -38,6 +44,10 @@ mod install_tests;
 mod keys_tests;
 #[cfg(test)]
 mod local_deb_tests;
+#[cfg(test)]
+mod netsetup_tests;
+#[cfg(test)]
+mod peer_uid_orig_tests;
 #[cfg(test)]
 mod peer_uid_tests;
 #[cfg(test)]
@@ -48,5 +58,7 @@ mod reinstall_tests;
 mod relay_tests;
 #[cfg(test)]
 mod rfb_tests;
+#[cfg(test)]
+mod transparent_tests;
 #[cfg(test)]
 mod transport_tests;

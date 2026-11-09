@@ -60,6 +60,7 @@ fn ends() -> TcpEnds {
     TcpEnds {
         peer: SocketAddr::V4(peer()),
         local: SocketAddr::V4(relay_end()),
+        orig_dst: None,
     }
 }
 
@@ -339,6 +340,7 @@ async fn no_identity_closes_the_connection_with_nothing_forwarded() {
     let v6 = TcpEnds {
         peer: "[::1]:47680".parse().unwrap(),
         local: "[::1]:3128".parse().unwrap(),
+        orig_dst: None,
     };
     let cases = [
         ("unknown uid", Ok(table(&[&unknown_uid])), Some(ends())),

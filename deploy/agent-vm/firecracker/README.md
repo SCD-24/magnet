@@ -47,8 +47,11 @@ Files in `rootfs/` are copied over the exported container filesystem:
 
 - `etc/fstab`: `/dev/vda` is `/`; `/dev/vdb` is mounted ext4 at `/home` with `nofail`.
 - `etc/hostname`.
+- `etc/resolv.conf`: `nameserver 127.0.0.1` and `options timeout:1 attempts:2 single-request`. It
+  points every lookup at the daemon's fake DNS (see Transparent egress). The overlay ships it because
+  the container engine mounts its own `/etc/resolv.conf` while building and running the image.
 - `etc/systemd/system/vm-daemon.service.d/transport.conf`: a drop-in for the daemon's unit with
-  `Environment=VM_DAEMON_TRANSPORT=vsock`. A drop-in rather than `/etc/magnet/vm-daemon.env`: the
+  `Environment=VM_DAEMON_TRANSPORT=vsock` and `Environment=VM_DAEMON_TRANSPARENT=1`. A drop-in rather than `/etc/magnet/vm-daemon.env`: the
   unit reads that file too (`EnvironmentFile=-/etc/magnet/vm-daemon.env`), but `/etc/magnet` belongs
   to the provisioner, and the overlay ships nothing under it. A provisioner `vm-daemon.env` that
   sets `VM_DAEMON_TRANSPORT` overrides the drop-in (systemd gives `EnvironmentFile=` precedence
@@ -88,8 +91,24 @@ Host side, each relayed port is a unix socket `<vm run dir>/vsock.sock_<port>`, 
 VMM starts and released with the VM's other sockets; it carries at most 64 connections at once.
 Guest side, `VM_DAEMON_TRANSPORT=vsock` (the drop-in above) puts the daemon's gRPC server on vsock
 port 4231, its sync on host port 4241, its object-store relay on host port 4243 and its egress relay
-on host port 4212; `services/vm-daemon/README.md` has the details. The runtime's `FIRECRACKER_*`
-variables are in `services/computer-runtime/README.md`.
+on host port 4212; `services/vm-daemon/README.md` has the details.
+
+### Transparent egress
+
+`VM_DAEMON_TRANSPARENT=1` (set by the drop-in, and only on this transport; the container image never
+sets it) makes the daemon capture traffic from programs that ignore `HTTP_PROXY`. The NIC-less guest
+stays vsock-only. The image ships `iptables` (legacy backend; the guest kernel has no nf_tables)
+and `iproute2`.
+
+- DNS: `/etc/resolv.conf` points at `127.0.0.1`. The daemon answers on `127.0.0.1:53` with a fake
+  address per name.
+- Redirect: TCP to a fake address is redirected to the daemon's listener on `127.0.0.1:3129`, which
+  recovers the name and sends `CONNECT` for it to the Egress Proxy over vsock port 4212.
+- Fail open: if the route, rule or redirect setup fails, the daemon logs the failure and keeps the
+  explicit-proxy behaviour (`HTTP_PROXY` on `127.0.0.1:3128`). It does not exit.
+- Switch: remove `VM_DAEMON_TRANSPARENT=1` from the drop-in (or leave it unset) to run with the
+  explicit proxy only. The runtime's `FIRECRACKER_*`
+  variables are in `services/computer-runtime/README.md`.
 
 ## KVM host prerequisites (to run the image)
 

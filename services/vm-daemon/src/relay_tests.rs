@@ -10,9 +10,14 @@ use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::relay::{bind_private_unix, serve, Accept};
+use async_trait::async_trait;
+
+use crate::relay::{
+    bind_private_unix, serve, serve_with_handshake, Accept, Handshake, NoHead, RelayTarget,
+    TcpEnds, TransparentListener,
+};
 use crate::sync::{HttpObjectStore, ObjectStore};
-use crate::vsock::{Dial, TcpDial};
+use crate::vsock::{BoxIo, Dial, TcpDial};
 
 /// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
@@ -314,4 +319,79 @@ async fn object_store_requests_cross_the_relay_with_their_original_host_and_path
     );
     assert!(head.contains("\r\nhost: minio.example:9000\r\n"), "{head}");
     relay.finish().await;
+}
+
+type Seen = mpsc::UnboundedReceiver<Option<TcpEnds>>;
+
+/// Sends `HI`, then needs `OK` back, or fails without sending; reports the ends it was given.
+struct Greet {
+    fail: bool,
+    seen: mpsc::UnboundedSender<Option<TcpEnds>>,
+}
+
+#[async_trait]
+impl Handshake for Greet {
+    async fn run(&self, up: &mut BoxIo, ends: Option<TcpEnds>) -> std::io::Result<()> {
+        let _ = self.seen.send(ends);
+        if self.fail {
+            return Err(std::io::Error::other("refused"));
+        }
+        up.write_all(b"HI").await?;
+        let mut ok = [0u8; 2];
+        up.read_exact(&mut ok).await?;
+        Ok(())
+    }
+}
+
+/// A transparent relay to `target` with a [`Greet`] handshake, its address and the ends seen.
+async fn greeting_relay(target: SocketAddr, fail: bool) -> (JoinHandle<()>, SocketAddr, Seen) {
+    let (listener, addr) = relay_listener().await;
+    let (seen, ends) = mpsc::unbounded_channel();
+    let target = RelayTarget {
+        name: "test",
+        dial: Arc::new(TcpDial(target)),
+        head: Arc::new(NoHead),
+    };
+    let greet = Arc::new(Greet { fail, seen });
+    let task = tokio::spawn(serve_with_handshake(
+        target,
+        greet,
+        TransparentListener(listener),
+        4,
+        std::future::pending(),
+    ));
+    (task, addr, ends)
+}
+
+#[tokio::test]
+async fn the_handshake_runs_on_the_dialled_upstream_before_any_relayed_byte() {
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (relay, addr, mut seen) = greeting_relay(target.local_addr().unwrap(), false).await;
+    let mut client = TcpStream::connect(addr).await.unwrap();
+    client.write_all(b"x").await.unwrap();
+    let (mut up, _) = target.accept().await.unwrap();
+    let mut got = [0u8; 3];
+    let read = tokio::time::timeout(WAIT, async {
+        up.read_exact(&mut got[..2]).await?;
+        up.write_all(b"OK").await?;
+        up.read_exact(&mut got[2..]).await
+    });
+    read.await
+        .expect("the handshake or the byte did not arrive")
+        .unwrap();
+    assert_eq!(&got, b"HIx");
+    let ends = seen.recv().await.unwrap().unwrap();
+    assert_eq!(ends.peer, client.local_addr().unwrap());
+    relay.abort();
+}
+
+#[tokio::test]
+async fn a_failed_handshake_closes_both_sides() {
+    let target = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (relay, addr, _seen) = greeting_relay(target.local_addr().unwrap(), true).await;
+    let mut client = TcpStream::connect(addr).await.unwrap();
+    let (mut up, _) = target.accept().await.unwrap();
+    assert!(closed(&mut up).await, "the upstream stayed open");
+    assert!(closed(&mut client).await, "the client stayed open");
+    relay.abort();
 }

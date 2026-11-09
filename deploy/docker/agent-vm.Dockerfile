@@ -14,6 +14,9 @@
 # the computer@1:install_packages action. sudo, git, gcc, g++, clang, make, cmake, nodejs, npm,
 # docker, podman, playwright and selenium stay absent from the image.
 #
+# Transparent egress (Firecracker only): iptables and iproute2 are installed with the legacy
+# backend selected, because the guest kernel has no nf_tables.
+#
 # Build from the repo root:  docker build -f deploy/docker/agent-vm.Dockerfile .
 # Build context is narrowed by agent-vm.Dockerfile.dockerignore.
 # The toolchain version matches rust-toolchain.toml. The Rust image is pinned by digest; the Debian
@@ -55,7 +58,9 @@ RUN apt-get update \
       xvfb xauth x11vnc xdotool chromium openbox xterm \
       xfwm4 xfce4-panel xfdesktop4 thunar xfce4-terminal xfconf librsvg2-common \
       at-spi2-core python3-pyatspi python3-xlib imagemagick xfonts-base \
-      curl wget zip unzip nano \
+      curl wget zip unzip nano iptables iproute2 \
+ && update-alternatives --set iptables /usr/sbin/iptables-legacy \
+ && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system shared \

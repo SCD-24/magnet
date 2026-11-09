@@ -9,6 +9,7 @@ use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
 use super::uid_map::{create_user, UidMap};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Limits};
+use crate::netsetup::POOL_CIDR;
 use crate::shared::{self, run_ok};
 use crate::transport::{Transport, EGRESS_PROXY_URL};
 use crate::trust;
@@ -314,10 +315,13 @@ impl DesktopManager {
             return Vec::new();
         }
         vec![
-            // IP reaches loopback only: the egress relay listens there. Chromium is launched with
+            // IP reaches loopback (the egress relay) and the fake DNS pool 198.18.0.0/15, which
+            // transparent egress redirects to loopback. Chromium is launched with
             // --proxy-server=http://127.0.0.1:3128 (agent-vm/open-browser) to reach it.
             "IPAddressDeny=any".to_string(),
-            "IPAddressAllow=localhost".to_string(),
+            // The pool too: a TCP client's source becomes the pool IP, and its SYN-ACK comes back
+            // from the pool address after conntrack de-NAT, so loopback alone would drop it.
+            format!("IPAddressAllow=localhost {POOL_CIDR}"),
             // Has no effect in the image: its systemd is built without BPF_FRAMEWORK, so this bind
             // rule is accepted and not enforced. What keeps a unit off 127.0.0.1:3128 is the port
             // floor the daemon sets at startup (`programs::raise_port_floor`), and the daemon

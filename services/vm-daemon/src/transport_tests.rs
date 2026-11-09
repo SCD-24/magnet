@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 use tokio::net::TcpListener;
 
+use crate::transparent_start::{
+    parse_switch, start_transparent_egress, wanted, DNS_ADDR, TRANSPARENT_ENV,
+};
 use crate::transport::{
     start_egress_relay, SyncSettings, Transport, DEFAULT_SYNC_TLS_DOMAIN, EGRESS_PROXY_ADDR,
     EGRESS_PROXY_PORT, EGRESS_PROXY_URL, OBJECT_STORE_SOCKET,
@@ -146,4 +149,48 @@ fn a_sync_with_only_one_of_its_ids_is_refused() {
     )
     .unwrap_err();
     assert!(err.0.contains("VM_DAEMON_USER_ID"), "{err}");
+}
+
+#[test]
+fn the_transparent_switch_accepts_only_its_four_values() {
+    assert_eq!(parse_switch("1"), Some(true));
+    assert_eq!(parse_switch("true"), Some(true));
+    assert_eq!(parse_switch("0"), Some(false));
+    assert_eq!(parse_switch("false"), Some(false));
+    for bad in ["", "yes", "TRUE", " 1", "on"] {
+        assert_eq!(parse_switch(bad), None, "{bad:?}");
+    }
+    assert_eq!(TRANSPARENT_ENV, "VM_DAEMON_TRANSPARENT");
+    assert_eq!(DNS_ADDR.to_string(), "127.0.0.1:53");
+}
+
+#[test]
+fn transparent_egress_starts_only_when_switched_on_over_vsock() {
+    for (value, transport, on) in [
+        (Some("1"), Transport::Vsock, true),
+        (Some("true"), Transport::Vsock, true),
+        (Some("1"), Transport::Tcp, false),
+        (Some("0"), Transport::Vsock, false),
+        (Some("false"), Transport::Vsock, false),
+        (Some("garbage"), Transport::Vsock, false),
+        (None, Transport::Vsock, false),
+    ] {
+        assert_eq!(wanted(value, transport), on, "{value:?} {transport:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_transparent_port_already_taken_leaves_the_dns_port_free() {
+    let probe = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let dns_addr = probe.local_addr().unwrap();
+    drop(probe);
+    let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let addr = taken.local_addr().unwrap();
+    let Err(err) = start_transparent_egress(dns_addr, addr, std::future::pending()).await else {
+        panic!("bound a taken port");
+    };
+    assert_eq!(err.kind(), io::ErrorKind::AddrInUse, "{err}");
+    assert!(err.to_string().contains(&addr.to_string()), "{err}");
+    std::net::UdpSocket::bind(dns_addr).expect("the DNS UDP port is released");
+    std::net::TcpListener::bind(dns_addr).expect("the DNS TCP port is released");
 }
