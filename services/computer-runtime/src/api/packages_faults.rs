@@ -7,7 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::Value;
 
-use crate::packages::{ApprovedPackage, Offer, OfferResult, PackageStore, PackagesMem};
+use crate::packages::{ApprovedPackage, DebEntry, Offer, OfferResult, PackageStore, PackagesMem};
 use crate::store::StoreError;
 
 /// [`PackagesMem`] with switchable failures.
@@ -52,6 +52,15 @@ impl Faulty {
 impl PackageStore for Faulty {
     async fn approve(&self, user: &str, agent: &str, names: &[String]) -> Result<(), StoreError> {
         self.mem.approve(user, agent, names).await
+    }
+
+    async fn approve_deb(
+        &self,
+        user: &str,
+        agent: &str,
+        entry: &DebEntry,
+    ) -> Result<(), StoreError> {
+        self.mem.approve_deb(user, agent, entry).await
     }
 
     async fn approved(&self, user_id: &str) -> Result<Vec<ApprovedPackage>, StoreError> {

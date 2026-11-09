@@ -13,7 +13,9 @@ pub mod error;
 pub mod host;
 pub mod install;
 pub mod keys;
+pub mod local_deb;
 pub mod peer_uid;
+pub mod pkg_change;
 pub mod reinstall;
 pub mod relay;
 pub mod rfb;
@@ -35,7 +37,11 @@ mod install_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]
+mod local_deb_tests;
+#[cfg(test)]
 mod peer_uid_tests;
+#[cfg(test)]
+mod pkg_change_tests;
 #[cfg(test)]
 mod reinstall_tests;
 #[cfg(test)]

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vmdaemon/v1/desktop.proto.
  */
 export const file_vmdaemon_v1_desktop: GenFile = /*@__PURE__*/
-  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSIsChhTdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiGwoZU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZSIsChhMaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiLAoZTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZRIPCgdydW5uaW5nGAEgASgIIigKFENoZWNrUGFja2FnZXNSZXF1ZXN0EhAKCHBhY2thZ2VzGAEgAygJImcKFUNoZWNrUGFja2FnZXNSZXNwb25zZRIPCgdwcmVzZW50GAEgAygJEg8KB21pc3NpbmcYAiADKAkSLAoHaW52YWxpZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIiwKGFJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJsChlSZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEhEKCWluc3RhbGxlZBgBIAMoCRIPCgdwcmVzZW50GAIgAygJEisKBmZhaWxlZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIjEKDlBhY2thZ2VGYWlsdXJlEg8KB3BhY2thZ2UYASABKAkSDgoGcmVhc29uGAIgASgJInQKFEVuc3VyZURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEiEKBGtpbmQYAiABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSFgoOc2hhcmVkX2VuYWJsZWQYAyABKAgSDwoHZGlzcGxheRgEIAEoBSJKChVFbnN1cmVEZXNrdG9wUmVzcG9uc2USDAoEdXNlchgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEhIKCnZuY19zb2NrZXQYAyABKAkiJgoSU3RvcERlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhUKE1N0b3BEZXNrdG9wUmVzcG9uc2UiTQoUU3RyZWFtRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDAoEZGF0YRgCIAEoDBIVCg1jb250cm9sX3Rva2VuGAMgASgJIiUKFVN0cmVhbURlc2t0b3BSZXNwb25zZRIMCgRkYXRhGAEgASgMIjsKEVNldENvbnRyb2xSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhQKDGhlbGRfYnlfdXNlchgCIAEoCCIUChJTZXRDb250cm9sUmVzcG9uc2UiwAEKEUFnZW50SW5wdXRSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB2Rpc3BsYXkYAiABKAUSDAoEa2luZBgDIAEoCRIMCgRhcmdzGAQgAygJEhcKD2V4ZWN1dGlvbl90b2tlbhgFIAEoCRIQCgh0b29sX3JlZhgGIAEoCRIRCglhcmd1bWVudHMYByABKAwSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkiOgoSQWdlbnRJbnB1dFJlc3BvbnNlEg4KBnJlc3VsdBgBIAEoDBIUCgxjb250ZW50X3R5cGUYAiABKAkysQYKB0Rlc2t0b3ASVgoNRW5zdXJlRGVza3RvcBIhLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlc3BvbnNlElAKC1N0b3BEZXNrdG9wEh8udm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXNwb25zZRJaCg1TdHJlYW1EZXNrdG9wEiEudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVzcG9uc2UoATABEk0KClNldENvbnRyb2wSHi52bWRhZW1vbi52MS5TZXRDb250cm9sUmVxdWVzdBofLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXNwb25zZRJNCgpBZ2VudElucHV0Eh4udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlcXVlc3QaHy52bWRhZW1vbi52MS5BZ2VudElucHV0UmVzcG9uc2USVgoNQ2hlY2tQYWNrYWdlcxIhLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXF1ZXN0GiIudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1Jlc3BvbnNlEmIKEVJlaW5zdGFsbFBhY2thZ2VzEiUudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXF1ZXN0GiYudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRJiChFTdG9wQWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2USYgoRTGlzdEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlYgZwcm90bzM", [file_computer_v1_computer]);
+  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSIsChhTdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiGwoZU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZSIsChhMaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiLAoZTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZRIPCgdydW5uaW5nGAEgASgIIigKFENoZWNrUGFja2FnZXNSZXF1ZXN0EhAKCHBhY2thZ2VzGAEgAygJImcKFUNoZWNrUGFja2FnZXNSZXNwb25zZRIPCgdwcmVzZW50GAEgAygJEg8KB21pc3NpbmcYAiADKAkSLAoHaW52YWxpZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIiwKGFJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJsChlSZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEhEKCWluc3RhbGxlZBgBIAMoCRIPCgdwcmVzZW50GAIgAygJEisKBmZhaWxlZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIlEKD0xvY2FsRGViUmVxdWVzdBIPCgdwYWNrYWdlGAEgASgJEgwKBHBhdGgYAiABKAkSDgoGc2hhMjU2GAMgASgJEg8KB3ZlcnNpb24YBCABKAkiRwoZUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBIqCgRkZWJzGAEgAygLMhwudm1kYWVtb24udjEuTG9jYWxEZWJSZXF1ZXN0IjEKDlBhY2thZ2VGYWlsdXJlEg8KB3BhY2thZ2UYASABKAkSDgoGcmVhc29uGAIgASgJInQKFEVuc3VyZURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEiEKBGtpbmQYAiABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSFgoOc2hhcmVkX2VuYWJsZWQYAyABKAgSDwoHZGlzcGxheRgEIAEoBSJKChVFbnN1cmVEZXNrdG9wUmVzcG9uc2USDAoEdXNlchgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEhIKCnZuY19zb2NrZXQYAyABKAkiJgoSU3RvcERlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhUKE1N0b3BEZXNrdG9wUmVzcG9uc2UiTQoUU3RyZWFtRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDAoEZGF0YRgCIAEoDBIVCg1jb250cm9sX3Rva2VuGAMgASgJIiUKFVN0cmVhbURlc2t0b3BSZXNwb25zZRIMCgRkYXRhGAEgASgMIjsKEVNldENvbnRyb2xSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhQKDGhlbGRfYnlfdXNlchgCIAEoCCIUChJTZXRDb250cm9sUmVzcG9uc2UiwAEKEUFnZW50SW5wdXRSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB2Rpc3BsYXkYAiABKAUSDAoEa2luZBgDIAEoCRIMCgRhcmdzGAQgAygJEhcKD2V4ZWN1dGlvbl90b2tlbhgFIAEoCRIQCgh0b29sX3JlZhgGIAEoCRIRCglhcmd1bWVudHMYByABKAwSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkibQoSQWdlbnRJbnB1dFJlc3BvbnNlEg4KBnJlc3VsdBgBIAEoDBIUCgxjb250ZW50X3R5cGUYAiABKAkSMQoOaW5zdGFsbGVkX2RlYnMYAyADKAsyGS52bWRhZW1vbi52MS5JbnN0YWxsZWREZWIiTgoMSW5zdGFsbGVkRGViEg8KB3BhY2thZ2UYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnNoYTI1NhgEIAEoCTKXBwoHRGVza3RvcBJWCg1FbnN1cmVEZXNrdG9wEiEudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVzcG9uc2USUAoLU3RvcERlc2t0b3ASHy52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlcXVlc3QaIC52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlc3BvbnNlEloKDVN0cmVhbURlc2t0b3ASIS52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXNwb25zZSgBMAESTQoKU2V0Q29udHJvbBIeLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXF1ZXN0Gh8udm1kYWVtb24udjEuU2V0Q29udHJvbFJlc3BvbnNlEk0KCkFnZW50SW5wdXQSHi52bWRhZW1vbi52MS5BZ2VudElucHV0UmVxdWVzdBofLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXNwb25zZRJWCg1DaGVja1BhY2thZ2VzEiEudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1JlcXVlc3QaIi52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVzcG9uc2USYgoRUmVpbnN0YWxsUGFja2FnZXMSJS52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmQKElJlaW5zdGFsbExvY2FsRGVicxImLnZtZGFlbW9uLnYxLlJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmIKEVN0b3BBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZRJiChFMaXN0QWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2ViBnByb3RvMw", [file_computer_v1_computer]);
 
 /**
  * @generated from message vmdaemon.v1.StopAgentProgramsRequest
@@ -185,6 +185,57 @@ export const ReinstallPackagesResponseSchema: GenMessage<ReinstallPackagesRespon
   messageDesc(file_vmdaemon_v1_desktop, 7);
 
 /**
+ * One local .deb to reinstall, as an exec_root reported it in InstalledDeb.
+ *
+ * @generated from message vmdaemon.v1.LocalDebRequest
+ */
+export type LocalDebRequest = Message<"vmdaemon.v1.LocalDebRequest"> & {
+  /**
+   * @generated from field: string package = 1;
+   */
+  package: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+
+  /**
+   * @generated from field: string version = 4;
+   */
+  version: string;
+};
+
+/**
+ * Describes the message vmdaemon.v1.LocalDebRequest.
+ * Use `create(LocalDebRequestSchema)` to create a new message.
+ */
+export const LocalDebRequestSchema: GenMessage<LocalDebRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 8);
+
+/**
+ * @generated from message vmdaemon.v1.ReinstallLocalDebsRequest
+ */
+export type ReinstallLocalDebsRequest = Message<"vmdaemon.v1.ReinstallLocalDebsRequest"> & {
+  /**
+   * @generated from field: repeated vmdaemon.v1.LocalDebRequest debs = 1;
+   */
+  debs: LocalDebRequest[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.ReinstallLocalDebsRequest.
+ * Use `create(ReinstallLocalDebsRequestSchema)` to create a new message.
+ */
+export const ReinstallLocalDebsRequestSchema: GenMessage<ReinstallLocalDebsRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 9);
+
+/**
  * A package name and why it was not checked or installed.
  *
  * @generated from message vmdaemon.v1.PackageFailure
@@ -206,7 +257,7 @@ export type PackageFailure = Message<"vmdaemon.v1.PackageFailure"> & {
  * Use `create(PackageFailureSchema)` to create a new message.
  */
 export const PackageFailureSchema: GenMessage<PackageFailure> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 8);
+  messageDesc(file_vmdaemon_v1_desktop, 10);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopRequest
@@ -246,7 +297,7 @@ export type EnsureDesktopRequest = Message<"vmdaemon.v1.EnsureDesktopRequest"> &
  * Use `create(EnsureDesktopRequestSchema)` to create a new message.
  */
 export const EnsureDesktopRequestSchema: GenMessage<EnsureDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 9);
+  messageDesc(file_vmdaemon_v1_desktop, 11);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopResponse
@@ -277,7 +328,7 @@ export type EnsureDesktopResponse = Message<"vmdaemon.v1.EnsureDesktopResponse">
  * Use `create(EnsureDesktopResponseSchema)` to create a new message.
  */
 export const EnsureDesktopResponseSchema: GenMessage<EnsureDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 10);
+  messageDesc(file_vmdaemon_v1_desktop, 12);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopRequest
@@ -294,7 +345,7 @@ export type StopDesktopRequest = Message<"vmdaemon.v1.StopDesktopRequest"> & {
  * Use `create(StopDesktopRequestSchema)` to create a new message.
  */
 export const StopDesktopRequestSchema: GenMessage<StopDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 11);
+  messageDesc(file_vmdaemon_v1_desktop, 13);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopResponse
@@ -307,7 +358,7 @@ export type StopDesktopResponse = Message<"vmdaemon.v1.StopDesktopResponse"> & {
  * Use `create(StopDesktopResponseSchema)` to create a new message.
  */
 export const StopDesktopResponseSchema: GenMessage<StopDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 12);
+  messageDesc(file_vmdaemon_v1_desktop, 14);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopRequest
@@ -341,7 +392,7 @@ export type StreamDesktopRequest = Message<"vmdaemon.v1.StreamDesktopRequest"> &
  * Use `create(StreamDesktopRequestSchema)` to create a new message.
  */
 export const StreamDesktopRequestSchema: GenMessage<StreamDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 13);
+  messageDesc(file_vmdaemon_v1_desktop, 15);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopResponse
@@ -358,7 +409,7 @@ export type StreamDesktopResponse = Message<"vmdaemon.v1.StreamDesktopResponse">
  * Use `create(StreamDesktopResponseSchema)` to create a new message.
  */
 export const StreamDesktopResponseSchema: GenMessage<StreamDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 14);
+  messageDesc(file_vmdaemon_v1_desktop, 16);
 
 /**
  * @generated from message vmdaemon.v1.SetControlRequest
@@ -382,7 +433,7 @@ export type SetControlRequest = Message<"vmdaemon.v1.SetControlRequest"> & {
  * Use `create(SetControlRequestSchema)` to create a new message.
  */
 export const SetControlRequestSchema: GenMessage<SetControlRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 15);
+  messageDesc(file_vmdaemon_v1_desktop, 17);
 
 /**
  * @generated from message vmdaemon.v1.SetControlResponse
@@ -395,7 +446,7 @@ export type SetControlResponse = Message<"vmdaemon.v1.SetControlResponse"> & {
  * Use `create(SetControlResponseSchema)` to create a new message.
  */
 export const SetControlResponseSchema: GenMessage<SetControlResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 16);
+  messageDesc(file_vmdaemon_v1_desktop, 18);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputRequest
@@ -469,7 +520,7 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
  * Use `create(AgentInputRequestSchema)` to create a new message.
  */
 export const AgentInputRequestSchema: GenMessage<AgentInputRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 17);
+  messageDesc(file_vmdaemon_v1_desktop, 19);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputResponse
@@ -491,6 +542,14 @@ export type AgentInputResponse = Message<"vmdaemon.v1.AgentInputResponse"> & {
    * @generated from field: string content_type = 2;
    */
   contentType: string;
+
+  /**
+   * exec_root only: local .deb files under the agent's home named in the command that dpkg lists
+   * as installed at their own version after the command exited 0. Empty for every other kind.
+   *
+   * @generated from field: repeated vmdaemon.v1.InstalledDeb installed_debs = 3;
+   */
+  installedDebs: InstalledDeb[];
 };
 
 /**
@@ -498,7 +557,43 @@ export type AgentInputResponse = Message<"vmdaemon.v1.AgentInputResponse"> & {
  * Use `create(AgentInputResponseSchema)` to create a new message.
  */
 export const AgentInputResponseSchema: GenMessage<AgentInputResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 18);
+  messageDesc(file_vmdaemon_v1_desktop, 20);
+
+/**
+ * A local .deb an exec_root installed: its package and version as dpkg-deb read them, the path
+ * named in the command (resolved against the agent's home), and the sha256 of the file's bytes
+ * as root copied them before the command ran.
+ *
+ * @generated from message vmdaemon.v1.InstalledDeb
+ */
+export type InstalledDeb = Message<"vmdaemon.v1.InstalledDeb"> & {
+  /**
+   * @generated from field: string package = 1;
+   */
+  package: string;
+
+  /**
+   * @generated from field: string version = 2;
+   */
+  version: string;
+
+  /**
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string sha256 = 4;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message vmdaemon.v1.InstalledDeb.
+ * Use `create(InstalledDebSchema)` to create a new message.
+ */
+export const InstalledDebSchema: GenMessage<InstalledDeb> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 21);
 
 /**
  * Desktop is the in-VM control surface of the VM daemon for per-agent virtual desktops. Only the
@@ -595,6 +690,18 @@ export const Desktop: GenService<{
   reinstallPackages: {
     methodKind: "unary";
     input: typeof ReinstallPackagesRequestSchema;
+    output: typeof ReinstallPackagesResponseSchema;
+  },
+  /**
+   * Reinstalls local .deb files an exec_root installed earlier, from their recorded path, each only
+   * when the file's sha256 still matches. Takes the same caller check and single-run guard as
+   * ReinstallPackages.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.ReinstallLocalDebs
+   */
+  reinstallLocalDebs: {
+    methodKind: "unary";
+    input: typeof ReinstallLocalDebsRequestSchema;
     output: typeof ReinstallPackagesResponseSchema;
   },
   /**

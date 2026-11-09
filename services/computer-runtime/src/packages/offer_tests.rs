@@ -60,6 +60,20 @@ impl Fx {
         self.packages.approve(USER, AGENT, &names).await.unwrap();
     }
 
+    /// Approves a local `.deb` of `name` from the agent's home.
+    async fn approve_deb(&self, name: &str) {
+        let entry = crate::packages::DebEntry {
+            package: name.to_owned(),
+            version: "1.0-1".into(),
+            path: format!("/home/agent-x/dl/{name}.deb"),
+            sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".into(),
+        };
+        self.packages
+            .approve_deb(USER, AGENT, &entry)
+            .await
+            .unwrap();
+    }
+
     /// Starts the VM with nothing approved yet, so the start itself opens no offer.
     async fn start_then_approve(&self, names: &[&str]) -> VmRow {
         let row = self.lc.ensure_running(&key()).await.unwrap();
@@ -82,6 +96,7 @@ impl Fx {
 async fn a_start_offers_the_approved_packages_it_is_missing() {
     let f = fixture().await;
     f.approve(&["htop", "jq"]).await;
+    f.approve_deb("hello").await;
     f.desktops.set_installed(&["jq"]);
     let row = f.lc.ensure_running(&key()).await.unwrap();
     tokio::time::sleep(SETTLED).await;
@@ -91,8 +106,18 @@ async fn a_start_offers_the_approved_packages_it_is_missing() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(offer.packages, vec!["htop".to_string()]);
-    let payload = json!({ "vm_id": row.id, "offer_id": offer.id, "packages": ["htop"] });
+    assert_eq!(
+        offer.packages,
+        vec!["htop".to_string(), "hello".to_string()]
+    );
+    let checked = vec!["htop".to_string(), "jq".to_string(), "hello".to_string()];
+    assert_eq!(
+        f.desktops.package_checks(),
+        vec![checked],
+        "debs are checked by name"
+    );
+    let packages = ["htop", "hello"];
+    let payload = json!({ "vm_id": row.id, "offer_id": offer.id, "packages": packages });
     assert_eq!(f.opened(), vec![payload]);
 }
 

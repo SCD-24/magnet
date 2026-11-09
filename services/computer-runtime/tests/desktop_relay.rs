@@ -27,9 +27,10 @@ use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
     EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
-    ListAgentProgramsResponse, ReinstallPackagesRequest, ReinstallPackagesResponse,
-    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
-    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse,
+    ListAgentProgramsResponse, ReinstallLocalDebsRequest, ReinstallPackagesRequest,
+    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopAgentProgramsRequest,
+    StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
+    StreamDesktopResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -182,6 +183,13 @@ impl Desktop for StubDaemon {
         _: Request<ReinstallPackagesRequest>,
     ) -> Result<Response<ReinstallPackagesResponse>, Status> {
         Ok(Response::new(ReinstallPackagesResponse::default()))
+    }
+
+    async fn reinstall_local_debs(
+        &self,
+        _: Request<ReinstallLocalDebsRequest>,
+    ) -> Result<Response<ReinstallPackagesResponse>, Status> {
+        Err(Status::unimplemented("reinstall_local_debs"))
     }
 
     async fn stop_agent_programs(

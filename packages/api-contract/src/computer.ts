@@ -267,6 +267,8 @@ export const ApprovedPackage = z.object({
   name: z.string(),
   /** RFC 3339 time of the approval. */
   approvedAt: z.string(),
+  /** Where it installs from: `apt` (the VM's repositories) or `local` (a downloaded file). Absent means apt. */
+  source: z.enum(['apt', 'local']).optional(),
 });
 /** Inferred type of {@link ApprovedPackage}. */
 export type ApprovedPackage = z.infer<typeof ApprovedPackage>;

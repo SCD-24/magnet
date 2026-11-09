@@ -8,7 +8,9 @@ import { usePackages, type PackagesControl } from './usePackages';
 
 /** Skeleton rows shown while the packages load. */
 const SKELETON_ROWS = 2;
-const REMOVE_HELP = 'Removing a package only stops it being reinstalled. It does not uninstall it.';
+const REMOVE_HELP =
+  'Removing a package only stops it being reinstalled. It does not uninstall it. ' +
+  'Apps installed from a downloaded file are reinstalled from that file; if the file is deleted or changed, the reinstall is reported as failed.';
 const AUTO_LABEL = 'Reinstall approved packages automatically after a reset';
 const AUTO_HELP =
   'Turn this off to be asked first after a reset. Approved packages are only reinstalled after a reset, never uninstalled.';
@@ -34,9 +36,10 @@ function ApprovedList({ approved, busy, onRemove }: ListProps) {
   if (approved.length === 0) return <p className="settings-help">{EMPTY_TEXT}</p>;
   return (
     <ul className="package-list">
-      {approved.map(({ name }) => (
+      {approved.map(({ name, source }) => (
         <li key={name} className="package-row">
           <span className="package-name">{name}</span>
+          {source === 'local' && <span className="settings-help">local file</span>}
           <button
             type="button"
             className="button button-sm"

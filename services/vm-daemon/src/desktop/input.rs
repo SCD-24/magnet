@@ -1,5 +1,6 @@
 //! Agent input: validation of the input kinds, the `xdotool` argv, and the `agent_input` entry.
 
+use guard_proto::vmdaemon::v1::InstalledDeb;
 use serde_json::Map;
 
 use super::exec::EXEC_COMMAND_MAX_BYTES;
@@ -289,9 +290,27 @@ impl DesktopManager {
         kind: &str,
         args: &[String],
     ) -> Result<InputOutput, DesktopError> {
+        let with_debs = self.agent_input_with_debs(agent_id, display, kind, args);
+        with_debs.await.map(|(out, _)| out)
+    }
+
+    /// [`Self::agent_input`], with the local `.deb` files an `exec_root` installed (empty for
+    /// every other kind).
+    ///
+    /// # Errors
+    /// # Panics
+    /// As [`Self::agent_input`].
+    pub async fn agent_input_with_debs(
+        &self,
+        agent_id: &str,
+        display: i32,
+        kind: &str,
+        args: &[String],
+    ) -> Result<(InputOutput, Vec<InstalledDeb>), DesktopError> {
         let id = validate_agent(agent_id)?;
         if is_control_free(kind) {
-            return self.control_free_program_input(&id, kind, args).await;
+            let out = self.control_free_program_input(&id, kind, args).await;
+            return out.map(|out| (out, Vec::new()));
         }
         if !(1..=MAX_DISPLAY).contains(&display) {
             return Err(DesktopError::InvalidArgument(format!(
@@ -330,15 +349,15 @@ impl DesktopManager {
         &self,
         target: (&str, i32),
         action: Action,
-    ) -> Result<InputOutput, DesktopError> {
+    ) -> Result<(InputOutput, Vec<InstalledDeb>), DesktopError> {
         let (id, display) = target;
-        match action {
+        let out = match action {
             Action::Xdotool(xdo_args) => self.xdotool(target, xdo_args).await,
             Action::Exec { command, timeout_s } => {
                 self.exec(id, display, &command, timeout_s).await
             }
             Action::ExecRoot { command, timeout_s } => {
-                self.exec_root(id, &command, timeout_s).await
+                return self.exec_root(id, &command, timeout_s).await;
             }
             Action::UiTree => self.ui_tree(id, display).await,
             Action::Screenshot => self.screenshot(id, display).await,
@@ -346,7 +365,8 @@ impl DesktopManager {
             Action::WaitFor(w) => self.wait_for(target, &w).await,
             Action::SetValue(v) => self.set_value(target, &v).await,
             Action::StartProgram(p) => self.start_program(id, &p).await,
-        }
+        };
+        out.map(|out| (out, Vec::new()))
     }
 
     /// Runs one `xdotool` invocation as the agent, between a screen hash and the observation.

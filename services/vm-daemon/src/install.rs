@@ -111,19 +111,40 @@ pub fn parse(args: &[String]) -> Result<Vec<String>, DesktopError> {
     Ok(args.to_vec())
 }
 
-/// The `sh` script of the unit: apt's combined output goes to a log in the unit's private
-/// `/tmp`, and only its tail is printed. Package names arrive as `"$@"`, never as script text.
-fn apt_script() -> String {
-    let o = format!(
-        "-o Acquire::http::Proxy={EGRESS_PROXY_URL} -o Acquire::https::Proxy={EGRESS_PROXY_URL}"
-    );
+/// The `sh` script of a unit running `body`: its combined output goes to a log in the unit's
+/// private `/tmp`, and only its tail is printed.
+fn logged(body: &str) -> String {
     format!(
         "log=/tmp/install.log\n\
-         {{ apt-get {o} update && apt-get {o} install -y --no-install-recommends -- \"$@\"; }} >\"$log\" 2>&1\n\
+         {{ {body}; }} >\"$log\" 2>&1\n\
          rc=$?\n\
          tail -c {INSTALL_OUTPUT_TAIL_BYTES} \"$log\"\n\
          exit $rc"
     )
+}
+
+/// apt's options sending it through the Egress Proxy relay.
+fn proxy_opts() -> String {
+    format!(
+        "-o Acquire::http::Proxy={EGRESS_PROXY_URL} -o Acquire::https::Proxy={EGRESS_PROXY_URL}"
+    )
+}
+
+/// The script of an install. Package names arrive as `"$@"`, never as script text.
+fn apt_script() -> String {
+    let o = proxy_opts();
+    logged(&format!(
+        "apt-get {o} update && apt-get {o} install -y --no-install-recommends -- \"$@\""
+    ))
+}
+
+/// The script of a local `.deb` install: dpkg installs the file `"$1"`, and when its
+/// dependencies are missing apt installs them and finishes the configuration.
+fn deb_script() -> String {
+    let o = proxy_opts();
+    logged(&format!(
+        "apt-get {o} update && {{ dpkg -i \"$1\" || apt-get {o} install -f -y --no-install-recommends; }}"
+    ))
 }
 
 /// The unit's properties: root, loopback-only IP (as the agents' units on vsock), apt
@@ -146,7 +167,18 @@ fn unit_props() -> Vec<String> {
 /// empty when none) beside the unit's own. Public for the tests that pin it.
 #[must_use]
 pub fn install_unit(unit: &str, packages: &[String], ca_env: &[String]) -> Cmd {
-    let mut args: Vec<String> = vec![
+    unit_cmd(unit, apt_script(), packages, ca_env)
+}
+
+/// The `systemd-run` invocation of one local `.deb` install (of root's `copy`) as root.
+#[must_use]
+pub(crate) fn deb_unit(unit: &str, copy: &str, ca_env: &[String]) -> Cmd {
+    unit_cmd(unit, deb_script(), &[copy.to_string()], ca_env)
+}
+
+/// The `systemd-run` invocation running `script` with `args` as root.
+fn unit_cmd(unit: &str, script: String, args: &[String], ca_env: &[String]) -> Cmd {
+    let mut cmd: Vec<String> = vec![
         format!("--unit={unit}"),
         "--collect".into(),
         "--quiet".into(),
@@ -154,13 +186,13 @@ pub fn install_unit(unit: &str, packages: &[String], ca_env: &[String]) -> Cmd {
         "--pipe".into(),
     ];
     for p in unit_props().into_iter().chain(ca_env.iter().cloned()) {
-        args.push("--property".into());
-        args.push(p);
+        cmd.push("--property".into());
+        cmd.push(p);
     }
-    args.extend(["--".into(), "/bin/sh".into(), "-c".into(), apt_script()]);
-    args.push("sh".into());
-    args.extend(packages.iter().cloned());
-    Cmd::new("systemd-run", args)
+    cmd.extend(["--".into(), "/bin/sh".into(), "-c".into(), script]);
+    cmd.push("sh".into());
+    cmd.extend(args.iter().cloned());
+    Cmd::new("systemd-run", cmd)
 }
 
 /// The `name=version` lines new or changed between `before` and `after`, sorted.
@@ -256,20 +288,29 @@ impl Run {
         })
     }
 
-    /// Runs the apt unit; at the timeout the client is killed and the unit is stopped, which
-    /// returns once systemd has killed apt (within the unit's `TimeoutStopSec`).
+    /// Runs the apt unit; see [`Self::run_unit`].
     pub(crate) async fn run_apt(&self, packages: &[String]) -> Result<Limited, DesktopError> {
+        let ca_env = trust::ca_env(Path::new("/"));
+        self.run_unit(&install_unit(&self.unit, packages, &ca_env))
+            .await
+    }
+
+    /// Runs the unit installing root's `copy` of a local `.deb`; see [`Self::run_unit`].
+    pub(crate) async fn run_deb(&self, copy: &str) -> Result<Limited, DesktopError> {
+        let ca_env = trust::ca_env(Path::new("/"));
+        self.run_unit(&deb_unit(&self.unit, copy, &ca_env)).await
+    }
+
+    /// Runs `cmd`, a unit named [`Self::unit`]; at the timeout the client is killed and the unit
+    /// is stopped, which returns once systemd has killed apt (within the unit's `TimeoutStopSec`).
+    async fn run_unit(&self, cmd: &Cmd) -> Result<Limited, DesktopError> {
         let unit = &self.unit;
         let limits = Limits {
             timeout: Duration::from_secs(INSTALL_TIMEOUT_S),
             max_stdout: INSTALL_OUTPUT_TAIL_BYTES,
             max_stderr: INSTALL_STDERR_MAX_BYTES,
         };
-        let ca_env = trust::ca_env(Path::new("/"));
-        let out = self
-            .host
-            .run_limited(&install_unit(unit, packages, &ca_env), &limits)
-            .await?;
+        let out = self.host.run_limited(cmd, &limits).await?;
         if out.timed_out {
             let unit = format!("{unit}.service");
             tracing::warn!(unit, "install timed out");

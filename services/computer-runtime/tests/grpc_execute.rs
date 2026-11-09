@@ -523,6 +523,7 @@ async fn an_output_over_the_cap_is_refused_after_it_ran_and_audited_with_its_siz
     e.desktops.set_output(AgentOutput {
         result: vec![0u8; size],
         content_type: "image/png".into(),
+        ..Default::default()
     });
     let call = Call {
         tool_ref: "computer@1:screenshot".into(),

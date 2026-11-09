@@ -10,9 +10,9 @@ use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
     EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
-    ListAgentProgramsResponse, ReinstallPackagesRequest, ReinstallPackagesResponse,
-    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
-    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
+    ListAgentProgramsResponse, ReinstallLocalDebsRequest, ReinstallPackagesRequest,
+    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopAgentProgramsRequest,
+    StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio_stream::StreamExt;
@@ -22,6 +22,7 @@ use crate::control::{self, StreamGrant};
 use crate::desktop::{DesktopManager, DesktopRequest};
 use crate::error::DesktopError;
 use crate::keys::{unix_now, TrustedKeys};
+use crate::local_deb;
 use crate::reinstall;
 use crate::shared::VmKind;
 use crate::stream;
@@ -151,14 +152,15 @@ impl Desktop for DesktopService {
         let r = request.into_inner();
         let now = unix_now();
         token::authorize(&self.keys.snapshot(now), &self.ledger, &r, now)?;
-        let out = self
+        let (out, installed_debs) = self
             .manager
-            .agent_input(&r.agent_id, r.display, &r.kind, &r.args)
+            .agent_input_with_debs(&r.agent_id, r.display, &r.kind, &r.args)
             .await
             .map_err(|e| status_of(&e))?;
         Ok(Response::new(AgentInputResponse {
             result: out.result,
             content_type: out.content_type.into(),
+            installed_debs,
         }))
     }
 
@@ -181,6 +183,16 @@ impl Desktop for DesktopService {
         authorize(&request)?;
         let packages = request.into_inner().packages;
         let out = reinstall::reinstall(self.manager.installer(), &packages).await;
+        Ok(Response::new(out.map_err(|e| status_of(&e))?))
+    }
+
+    async fn reinstall_local_debs(
+        &self,
+        request: Request<ReinstallLocalDebsRequest>,
+    ) -> Result<Response<ReinstallPackagesResponse>, Status> {
+        authorize(&request)?;
+        let debs = request.into_inner().debs;
+        let out = local_deb::reinstall(self.manager.installer(), &debs).await;
         Ok(Response::new(out.map_err(|e| status_of(&e))?))
     }
 

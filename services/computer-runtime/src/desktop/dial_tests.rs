@@ -93,6 +93,7 @@ impl Desktop for StubDesktop {
         Ok(Response::new(AgentInputResponse {
             result: OBSERVED.to_vec(),
             content_type: OBSERVED_TYPE.into(),
+            ..AgentInputResponse::default()
         }))
     }
     async fn ensure_desktop(
@@ -130,6 +131,12 @@ impl Desktop for StubDesktop {
         _: Request<pb::ReinstallPackagesRequest>,
     ) -> Result<Response<pb::ReinstallPackagesResponse>, Status> {
         Err(Status::unimplemented("stub"))
+    }
+    async fn reinstall_local_debs(
+        &self,
+        _: Request<pb::ReinstallLocalDebsRequest>,
+    ) -> Result<Response<pb::ReinstallPackagesResponse>, Status> {
+        Err(Status::unimplemented("reinstall_local_debs"))
     }
 
     async fn stop_agent_programs(

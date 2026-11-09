@@ -15,6 +15,9 @@ use sqlx::PgPool;
 use crate::common::isolated;
 use crate::common::pg::{env, read_events, seed, vms_undisturbed, Env};
 
+#[path = "packages_deb.rs"]
+mod packages_deb;
+
 fn names(p: &[&str]) -> Vec<String> {
     p.iter().map(|s| (*s).to_owned()).collect()
 }

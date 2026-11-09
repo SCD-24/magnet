@@ -635,6 +635,8 @@ message ApprovedPackage {
   string name = 1;
   // When it was first approved (RFC 3339).
   string approved_at = 2;
+  // Where it installs from: "apt" (the VM's repositories) or "deb" (a local .deb file).
+  string source = 3;
 }
 
 // A package a reinstall did not install, and why.

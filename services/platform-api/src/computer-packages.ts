@@ -69,9 +69,18 @@ function toOffer(o: {
   return { ...o, status, failed };
 }
 
+/** The runtime's install source as the REST contract names it: a local `.deb` is `local`, all else `apt`. */
+function sourceOf(source: string): 'apt' | 'local' {
+  return source === 'deb' ? 'local' : 'apt';
+}
+
 async function list(computer: Client<typeof Computer>, ids: Ids, res: ServerResponse) {
   const r = await computer.listPackages(ids, RPC);
-  const approved = r.approved.map((a) => ({ name: a.name, approvedAt: a.approvedAt }));
+  const approved = r.approved.map((a) => ({
+    name: a.name,
+    approvedAt: a.approvedAt,
+    source: sourceOf(a.source),
+  }));
   const body: ComputerPackages = {
     approved,
     offer: r.offer === undefined ? null : toOffer(r.offer),

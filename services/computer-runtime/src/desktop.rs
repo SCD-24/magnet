@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::{
-    AgentInputRequest, EnsureDesktopRequest, SetControlRequest, StopDesktopRequest,
+    AgentInputRequest, EnsureDesktopRequest, InstalledDeb, SetControlRequest, StopDesktopRequest,
     StreamDesktopRequest,
 };
 use service_kit::mtls::MtlsConfig;
@@ -30,6 +30,7 @@ use tonic::transport::Channel;
 
 use crate::driver::{DriverError, VmSpec};
 use crate::execute::MAX_RESULT_BYTES;
+use crate::packages::DebEntry;
 
 pub use deadline::START_PROGRAM_DEADLINE_S;
 pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
@@ -96,6 +97,8 @@ pub struct AgentOutput {
     pub result: Vec<u8>,
     /// Media type of `result`; empty when `result` is empty.
     pub content_type: String,
+    /// The `.deb`s a clean `exec_root` installed; for the package record only, never shown.
+    pub installed_debs: Vec<DebEntry>,
 }
 
 impl std::fmt::Debug for AgentOutput {
@@ -103,7 +106,17 @@ impl std::fmt::Debug for AgentOutput {
         f.debug_struct("AgentOutput")
             .field("bytes", &self.result.len())
             .field("content_type", &self.content_type)
+            .field("installed_debs", &self.installed_debs.len())
             .finish()
+    }
+}
+
+fn deb_of(d: InstalledDeb) -> DebEntry {
+    DebEntry {
+        package: d.package,
+        version: d.version,
+        path: d.path,
+        sha256: d.sha256,
     }
 }
 
@@ -368,6 +381,7 @@ impl DesktopDriver for GrpcDesktopDriver {
                 Ok(AgentOutput {
                     result: r.result,
                     content_type: r.content_type,
+                    installed_debs: r.installed_debs.into_iter().map(deb_of).collect(),
                 })
             }
             Err(s)

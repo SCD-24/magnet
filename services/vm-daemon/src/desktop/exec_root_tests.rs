@@ -1,5 +1,7 @@
-//! Tests of `exec_root`: the root unit, its result, the setuid strip and the single-run guard.
+//! Tests of `exec_root`: the root unit, its result, the setuid strip, the single-run guard and
+//! the local `.deb` files it reports.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::exec::{EXEC_STDERR_MAX_BYTES, EXEC_STDOUT_MAX_BYTES, EXEC_UNIT_GRACE_S};
@@ -9,7 +11,8 @@ use super::session::{DesktopConfig, DesktopManager};
 use super::session_tests::{healthy_host, running, strings, AGENT, TEST_CAP, USER};
 use crate::desktop_ready::fake::FakeProbe;
 use crate::error::DesktopError;
-use crate::host::LimitedReply;
+use crate::host::{FakeHost, LimitedReply};
+use crate::pkg_change::DEB_DIR;
 use crate::transport::Transport;
 
 const ROOT_UNIT: &str = "systemd-run --unit=magnet-execroot-";
@@ -197,4 +200,91 @@ async fn malformed_exec_root_arguments_are_refused_before_anything_runs() {
         );
     }
     assert_eq!(host.lines().len(), before);
+}
+
+const SHA: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+/// Scripts `host` so that `<home>/hello.deb` is a regular file in the agent's home whose copy is
+/// package hello 1.0 and dpkg lists hello 1.0, and the root command answers `reply`.
+fn script_deb(host: &FakeHost, home: &str, reply: LimitedReply) -> String {
+    let deb = format!("{home}/hello.deb");
+    for path in [home, deb.as_str()] {
+        host.reply(&format!("readlink -e -- {path}"), 0, &format!("{path}\n"));
+    }
+    for path in [deb.as_str(), DEB_DIR] {
+        host.reply(&format!("stat -c %F:%s -- {path}"), 0, "regular file:9\n");
+    }
+    host.reply("sha256sum -- ", 0, &format!("{SHA}  copy\n"));
+    host.reply("dpkg-deb -f", 0, "Package: hello\nVersion: 1.0\n");
+    host.reply(
+        "dpkg-query -W --showformat=${Version} ${Status}\\n hello",
+        0,
+        "1.0 install ok installed\n",
+    );
+    host.reply_limited(ROOT_UNIT, reply);
+    deb
+}
+
+/// Runs `command` as an `exec_root` and returns its result and `.deb` list.
+async fn run_root(
+    host: &Arc<FakeHost>,
+    reply: LimitedReply,
+    command: &str,
+) -> (Vec<u8>, Vec<(String, String)>, Vec<String>) {
+    let (m, _) = running(host).await;
+    let deb = script_deb(host, &m.home(USER), reply);
+    let (out, debs) = m
+        .agent_input_with_debs(AGENT, 3, "exec_root", &strings(&[command, "20"]))
+        .await
+        .unwrap();
+    assert!(debs.iter().all(|d| d.path == deb && d.sha256 == SHA));
+    let found = debs.into_iter().map(|d| (d.package, d.version)).collect();
+    let removed = host
+        .lines()
+        .into_iter()
+        .filter(|l| l.starts_with("rm -f -- "))
+        .collect();
+    (out.result, found, removed)
+}
+
+fn exited(status: i32) -> LimitedReply {
+    LimitedReply {
+        status,
+        stdout: b"done\n".to_vec(),
+        ..LimitedReply::default()
+    }
+}
+
+#[tokio::test]
+async fn exec_root_reports_the_local_debs_it_installed_only_after_a_clean_exit() {
+    let host = healthy_host();
+    let (result, found, removed) = run_root(&host, exited(0), "dpkg -i ./hello.deb").await;
+    assert_eq!(found, [("hello".to_string(), "1.0".to_string())]);
+    assert_eq!(removed.len(), 1, "the copy is deleted");
+    let lines = host.lines();
+    let at = |prefix: &str| lines.iter().position(|l| l.starts_with(prefix)).unwrap();
+    assert!(
+        at("dpkg-deb -f") < at("rm -f -- ") && at("rm -f -- ") < at(ROOT_UNIT),
+        "the copy is gone before the command runs: {lines:?}"
+    );
+    let plain = run_root(&healthy_host(), exited(0), "dpkg -i ./hello").await;
+    assert_eq!(result, plain.0, "the result bytes do not change");
+    assert!(plain.1.is_empty(), "no .deb named");
+
+    let (_, found, removed) = run_root(&healthy_host(), exited(1), "dpkg -i ./hello.deb").await;
+    assert!(found.is_empty(), "nothing after a non-zero exit");
+    assert_eq!(removed.len(), 1, "the copy is still deleted");
+}
+
+#[tokio::test]
+async fn exec_root_reports_no_debs_after_a_timeout() {
+    let host = healthy_host();
+    let hangs = LimitedReply {
+        hangs: true,
+        ..LimitedReply::default()
+    };
+    let (_, found, removed) = run_root(&host, hangs, "dpkg -i ./hello.deb").await;
+    assert!(found.is_empty(), "nothing after a timeout");
+    assert_eq!(removed.len(), 1);
+    assert!(!host.lines().iter().any(|l| l.starts_with("dpkg-query")));
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComputerPackages } from '@magnet/api-contract';
 import type { ComputerApi } from '../computerApi';
 import { ApprovedPackages } from './ApprovedPackages';
@@ -104,6 +104,26 @@ describe('ApprovedPackages', () => {
     forgetPackage.mockRejectedValueOnce(new Error('down'));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove jq' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't remove jq. Try again.");
+  });
+
+  it('labels only a package installed from a local file', async () => {
+    const LOCAL = { name: 'mytool', approvedAt: '2026-01-04T00:00:00Z', source: 'local' as const };
+    const APT = { ...JQ, source: 'apt' as const };
+    setup({ approved: [LOCAL, APT, CURL], offer: null, shared: false, autoReinstall: true });
+    const rowOf = async (name: string) =>
+      (await screen.findByRole('button', { name: `Remove ${name}` })).closest('li') as HTMLElement;
+    expect(within(await rowOf('mytool')).getByText('local file')).toBeVisible();
+    expect(within(await rowOf('jq')).queryByText('local file')).toBeNull();
+    expect(within(await rowOf('curl')).queryByText('local file')).toBeNull();
+  });
+
+  it('explains that a local file is reinstalled from that file', async () => {
+    setup({ approved: [JQ], offer: null, shared: false, autoReinstall: true });
+    expect(
+      await screen.findByText(
+        /if the file is deleted or changed, the reinstall is reported as failed/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows a pending offer and sends the answer', async () => {

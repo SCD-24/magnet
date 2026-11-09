@@ -8,12 +8,14 @@
 //! involved. One root command or install runs at a time per VM: both take the installer's
 //! single-run guard. Afterwards, whether the command succeeded, failed or timed out, every
 //! setuid/setgid bit is stripped again, in a detached task that outlives a dropped caller.
+//! Local `.deb` files the command names are captured around the run (see [`pkg_change`]).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
+use guard_proto::vmdaemon::v1::InstalledDeb;
 use tokio::sync::OwnedMutexGuard;
 use tokio::task::JoinError;
 
@@ -21,7 +23,8 @@ use super::exec::{exec_result, EXEC_STDERR_MAX_BYTES, EXEC_STDOUT_MAX_BYTES, EXE
 use super::input::{slice_name, user_name, InputOutput, CONTENT_TYPE_JSON};
 use super::session::DesktopManager;
 use crate::error::DesktopError;
-use crate::host::{Cmd, Host, HostError, Limits};
+use crate::host::{Cmd, Host, HostError, Limited, Limits};
+use crate::pkg_change;
 use crate::shared::run_ok;
 use crate::trust;
 
@@ -45,11 +48,16 @@ struct RootRun {
     unit: String,
     cmd: Cmd,
     limits: Limits,
+    /// The agent's home, against which `debs` were resolved.
+    home: PathBuf,
+    /// The local `.deb` files the command names.
+    debs: Vec<PathBuf>,
 }
 
 impl DesktopManager {
     /// Runs `sh -c <command>` as root in a transient unit in the agent's slice and home, then
-    /// strips setuid/setgid bits. Returns the result shape of `exec`.
+    /// strips setuid/setgid bits. Returns the result shape of `exec`, and the local `.deb` files
+    /// the command installed when it exited 0 in time.
     ///
     /// # Errors
     /// [`DesktopError::InstallRunning`] while another root command or install runs; a host
@@ -59,7 +67,7 @@ impl DesktopManager {
         id: &str,
         command: &str,
         timeout_s: i64,
-    ) -> Result<InputOutput, DesktopError> {
+    ) -> Result<(InputOutput, Vec<InstalledDeb>), DesktopError> {
         let Ok(running) = Arc::clone(&self.installer.running).try_lock_owned() else {
             tracing::warn!(user = %user_name(id), "exec_root refused: a root run is in progress");
             return Err(DesktopError::InstallRunning);
@@ -73,7 +81,10 @@ impl DesktopManager {
         let n = self.exec_counter.fetch_add(1, Ordering::SeqCst) + 1;
         let unit = format!("magnet-execroot-{id}-{n}");
         let ca_env = trust::ca_env(Path::new("/"));
+        let home = PathBuf::from(self.home(&user_name(id)));
         RootRun {
+            debs: pkg_change::deb_candidates(command, &home),
+            home,
             host: Arc::clone(&self.host),
             cmd: self.exec_root_unit(id, &unit, command, timeout_s, &ca_env),
             unit,
@@ -134,22 +145,29 @@ impl DesktopManager {
 }
 
 impl RootRun {
-    /// Runs the command and the strip, holding `running` until both are done.
-    async fn guarded(self, running: OwnedMutexGuard<()>) -> Result<InputOutput, DesktopError> {
+    /// Runs the `.deb` capture, the command and the strip, holding `running` until all are done.
+    async fn guarded(
+        self,
+        running: OwnedMutexGuard<()>,
+    ) -> Result<(InputOutput, Vec<InstalledDeb>), DesktopError> {
+        let prepared = pkg_change::prepare(&self.host, &self.debs, &self.home).await;
         let out = self.run().await;
+        let clean = matches!(&out, Ok(o) if o.status == Some(0) && !o.timed_out);
+        let debs = pkg_change::finish(&self.host, prepared, clean).await;
         let stripped = strip_suid(self.host.as_ref()).await;
         drop(running);
         let out = out?;
         stripped?;
-        Ok(InputOutput {
+        let output = InputOutput {
             result: exec_result(&out),
             content_type: CONTENT_TYPE_JSON,
-        })
+        };
+        Ok((output, debs))
     }
 
     /// Runs the unit; at the timeout the client is killed and the unit is stopped, which kills
     /// everything the command started before the strip runs.
-    async fn run(&self) -> Result<crate::host::Limited, DesktopError> {
+    async fn run(&self) -> Result<Limited, DesktopError> {
         let out = self.host.run_limited(&self.cmd, &self.limits).await?;
         if out.timed_out {
             let unit = format!("{}.service", self.unit);

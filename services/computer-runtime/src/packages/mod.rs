@@ -4,6 +4,8 @@
 
 mod budget;
 mod mem;
+#[cfg(test)]
+mod mem_local_tests;
 mod offer;
 mod record;
 #[cfg(test)]
@@ -16,6 +18,6 @@ pub use budget::{
 pub use mem::PackagesMem;
 pub(crate) use offer::{OfferCheck, OfferGate};
 pub use store::{
-    ApprovedPackage, FailedPackage, Offer, OfferResult, OfferStatus, PackageStore,
-    EVENT_OFFER_OPENED, EVENT_REINSTALLED, EVENT_REINSTALL_FAILED,
+    ApprovedPackage, DebEntry, FailedPackage, LocalDeb, Offer, OfferResult, OfferStatus,
+    PackageSource, PackageStore, EVENT_OFFER_OPENED, EVENT_REINSTALLED, EVENT_REINSTALL_FAILED,
 };

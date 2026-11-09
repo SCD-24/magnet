@@ -41,6 +41,10 @@ service Desktop {
   // apt list cleanup run after apt, also when it fails. INVALID_ARGUMENT for more than 200 names;
   // FAILED_PRECONDITION "install_already_running" while another install runs.
   rpc ReinstallPackages(ReinstallPackagesRequest) returns (ReinstallPackagesResponse);
+  // Reinstalls local .deb files an exec_root installed earlier, from their recorded path, each only
+  // when the file's sha256 still matches. Takes the same caller check and single-run guard as
+  // ReinstallPackages.
+  rpc ReinstallLocalDebs(ReinstallLocalDebsRequest) returns (ReinstallPackagesResponse);
   // Stops every background program of the agent, for a stop the Computer Runtime starts itself
   // (agent deleted or archived, placement changed): no Guard token can be minted for those. Reaches
   // only that agent's program units, never a desktop or an exec; an agent with none is already
@@ -94,6 +98,18 @@ message ReinstallPackagesResponse {
   repeated string present = 2;
   // Names not installed: reason "invalid_name", "denied", "exit <code>", "timeout" or "killed".
   repeated PackageFailure failed = 3;
+}
+
+// One local .deb to reinstall, as an exec_root reported it in InstalledDeb.
+message LocalDebRequest {
+  string package = 1;
+  string path = 2;
+  string sha256 = 3;
+  string version = 4;
+}
+
+message ReinstallLocalDebsRequest {
+  repeated LocalDebRequest debs = 1;
 }
 
 // A package name and why it was not checked or installed.
@@ -180,4 +196,17 @@ message AgentInputResponse {
   // Media type of result: image/png for screenshot, application/json for every other kind
   // that returns a result; empty when result is empty.
   string content_type = 2;
+  // exec_root only: local .deb files under the agent's home named in the command that dpkg lists
+  // as installed at their own version after the command exited 0. Empty for every other kind.
+  repeated InstalledDeb installed_debs = 3;
+}
+
+// A local .deb an exec_root installed: its package and version as dpkg-deb read them, the path
+// named in the command (resolved against the agent's home), and the sha256 of the file's bytes
+// as root copied them before the command ran.
+message InstalledDeb {
+  string package = 1;
+  string version = 2;
+  string path = 3;
+  string sha256 = 4;
 }

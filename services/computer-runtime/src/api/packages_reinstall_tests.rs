@@ -23,15 +23,15 @@ use crate::store::{StoreError, VmKey, VmRow};
 
 use super::activity_interval;
 
-const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+pub(super) const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+pub(super) const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const START: i64 = 1_000_000;
 /// Long enough for a bring-up, its check and a quick reinstall to settle (virtual time).
-const SETTLED: Duration = Duration::from_secs(5);
+pub(super) const SETTLED: Duration = Duration::from_secs(5);
 /// A configured pause timeout far shorter than the default, in seconds.
 const SHORT_PAUSE: i64 = 30;
 /// Longer than every busy retry of one reinstall call (virtual time).
-const ALL_RETRIES: Duration = Duration::from_secs(600);
+pub(super) const ALL_RETRIES: Duration = Duration::from_secs(600);
 
 /// [`PackagesMem`] whose `auto_reinstall` switch cannot be read (`switch_fails`) or whose
 /// `start_offer` fails (`start_fails`).
@@ -46,6 +46,15 @@ struct Faults {
 impl PackageStore for Faults {
     async fn approve(&self, user: &str, agent: &str, names: &[String]) -> Result<(), StoreError> {
         self.mem.approve(user, agent, names).await
+    }
+
+    async fn approve_deb(
+        &self,
+        user: &str,
+        agent: &str,
+        entry: &crate::packages::DebEntry,
+    ) -> Result<(), StoreError> {
+        self.mem.approve_deb(user, agent, entry).await
     }
 
     async fn approved(&self, user_id: &str) -> Result<Vec<ApprovedPackage>, StoreError> {
@@ -109,10 +118,10 @@ impl PackageStore for Faults {
     }
 }
 
-struct Fx {
-    lc: Lifecycle,
-    desktops: Arc<FakeDesktopDriver>,
-    packages: Arc<dyn PackageStore>,
+pub(super) struct Fx {
+    pub(super) lc: Lifecycle,
+    pub(super) desktops: Arc<FakeDesktopDriver>,
+    pub(super) packages: Arc<dyn PackageStore>,
     clock: Arc<FakeClock>,
     /// Every event appended so far, as `(type, payload)`.
     events: Box<dyn Fn() -> Vec<(String, Value)>>,
@@ -148,13 +157,13 @@ fn events_of(mem: &PackagesMem) -> Vec<(String, Value)> {
     events.map(|(_, _, t, payload)| (t, payload)).collect()
 }
 
-fn fixture() -> Fx {
+pub(super) fn fixture() -> Fx {
     let mem = Arc::new(PackagesMem::new());
     let seen = mem.clone();
     fixture_over(mem, Box::new(move || events_of(&seen)))
 }
 
-fn key() -> VmKey {
+pub(super) fn key() -> VmKey {
     VmKey {
         user_id: USER.into(),
         kind: VmKind::Shared,
@@ -162,13 +171,13 @@ fn key() -> VmKey {
     }
 }
 
-fn names(list: &[&str]) -> Vec<String> {
+pub(super) fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|&n| n.to_owned()).collect()
 }
 
 impl Fx {
     /// Approves `approved` and brings the VM up; its row once the check settled.
-    async fn bring_up(&self, approved: &[&str]) -> VmRow {
+    pub(super) async fn bring_up(&self, approved: &[&str]) -> VmRow {
         let approved = names(approved);
         self.packages.approve(USER, AGENT, &approved).await.unwrap();
         let row = self.lc.ensure_running(&key()).await.unwrap();
@@ -177,13 +186,13 @@ impl Fx {
     }
 
     /// The VM's latest offer.
-    async fn offer(&self, row: &VmRow) -> Offer {
+    pub(super) async fn offer(&self, row: &VmRow) -> Offer {
         let latest = self.packages.offer_for_vm(USER, &row.id).await;
         latest.unwrap().unwrap()
     }
 
     /// The payloads of every event of `event_type`.
-    fn payloads(&self, event_type: &str) -> Vec<Value> {
+    pub(super) fn payloads(&self, event_type: &str) -> Vec<Value> {
         let events = (self.events)().into_iter();
         events
             .filter(|(t, _)| t == event_type)

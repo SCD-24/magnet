@@ -13,6 +13,9 @@ use crate::lifecycle::Lifecycle;
 /// The desktop input kind of `install_packages`.
 const INSTALL_KIND: &str = "install";
 
+/// The desktop input kind of `exec_root`, whose installed `.deb`s are recorded.
+const ROOT_KIND: &str = "exec_root";
+
 /// Whether the daemon's install result reports `exit_code` 0. The daemon answers Ok with the
 /// exit code even when apt failed, so an unreadable result counts as a failure.
 fn exited_cleanly(output: &AgentOutput) -> bool {
@@ -28,7 +31,13 @@ pub(crate) async fn record_install(
     input: &Input,
     output: &AgentOutput,
 ) {
-    if input.kind != INSTALL_KIND || !exited_cleanly(output) {
+    if !exited_cleanly(output) {
+        return;
+    }
+    if input.kind == ROOT_KIND {
+        return record_debs(store, req, output).await;
+    }
+    if input.kind != INSTALL_KIND {
         return;
     }
     if let Err(e) = store
@@ -36,6 +45,16 @@ pub(crate) async fn record_install(
         .await
     {
         tracing::warn!(error = %e, agent_id = %req.agent_id, "recording approved packages failed");
+    }
+}
+
+/// Approves each `.deb` a clean `exec_root` installed. A failed write is logged (without the
+/// path) and never fails the action.
+async fn record_debs(store: &dyn PackageStore, req: &ActionRequest, output: &AgentOutput) {
+    for deb in &output.installed_debs {
+        if let Err(e) = store.approve_deb(&req.user_id, &req.agent_id, deb).await {
+            tracing::warn!(error = %e, agent_id = %req.agent_id, package = %deb.package, "recording approved deb failed");
+        }
     }
 }
 

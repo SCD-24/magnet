@@ -302,6 +302,7 @@ mod tests {
         AgentOutput {
             result: json.as_bytes().to_vec(),
             content_type: "application/json".to_string(),
+            ..Default::default()
         }
     }
 

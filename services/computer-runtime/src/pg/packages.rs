@@ -6,7 +6,10 @@ use serde_json::Value;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
 
-use crate::packages::{abandoned, ApprovedPackage, Offer, OfferResult, OfferStatus, PackageStore};
+use crate::packages::{
+    abandoned, ApprovedPackage, DebEntry, LocalDeb, Offer, OfferResult, OfferStatus, PackageSource,
+    PackageStore,
+};
 use crate::store::StoreError;
 
 use super::{backend, PgStore, Tx, EVENT_SOURCE};
@@ -76,11 +79,27 @@ async fn finish_abandoned(
 }
 
 fn approved_of(r: &PgRow) -> Result<ApprovedPackage, sqlx::Error> {
+    let stored: String = r.try_get("source")?;
+    let source = PackageSource::parse(&stored)
+        .ok_or_else(|| sqlx::Error::Decode(format!("unknown package source {stored}").into()))?;
     Ok(ApprovedPackage {
         package: r.try_get("package")?,
         approved_by_agent: r.try_get("approved_by_agent")?,
         approved_at: r.try_get("approved_at")?,
+        source,
+        deb: local_deb_of(r)?,
     })
+}
+
+/// The row's local deb; `None` on an apt row (the table's CHECK keeps the three together).
+fn local_deb_of(r: &PgRow) -> Result<Option<LocalDeb>, sqlx::Error> {
+    let path: Option<String> = r.try_get("deb_path")?;
+    let Some(path) = path else { return Ok(None) };
+    Ok(Some(LocalDeb {
+        path,
+        sha256: r.try_get("deb_sha256")?,
+        version: r.try_get("deb_version")?,
+    }))
 }
 
 #[async_trait]
@@ -106,11 +125,39 @@ impl PackageStore for PgStore {
         tx.commit().await.map_err(|e| backend(&e))
     }
 
+    async fn approve_deb(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        entry: &DebEntry,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        sqlx::query(
+            "INSERT INTO computer.approved_package (user_id, package, approved_by_agent, source, \
+             deb_path, deb_sha256, deb_version) VALUES ($1::text, $2, $3::text, 'deb', $4, $5, $6) \
+             ON CONFLICT (user_id, package) DO UPDATE SET source = 'deb', \
+             deb_path = EXCLUDED.deb_path, deb_sha256 = EXCLUDED.deb_sha256, \
+             deb_version = EXCLUDED.deb_version, \
+             approved_by_agent = EXCLUDED.approved_by_agent, approved_at = now()",
+        )
+        .bind(user_id)
+        .bind(&entry.package)
+        .bind(agent_id)
+        .bind(&entry.path)
+        .bind(&entry.sha256)
+        .bind(&entry.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))
+    }
+
     async fn approved(&self, user_id: &str) -> Result<Vec<ApprovedPackage>, StoreError> {
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
         let rows = sqlx::query(
             "SELECT package, approved_by_agent::text AS approved_by_agent, \
-             EXTRACT(EPOCH FROM approved_at)::bigint AS approved_at \
+             EXTRACT(EPOCH FROM approved_at)::bigint AS approved_at, \
+             source, deb_path, deb_sha256, deb_version \
              FROM computer.approved_package WHERE user_id = $1::text \
              ORDER BY approved_at, package",
         )

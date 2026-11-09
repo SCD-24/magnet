@@ -58,6 +58,7 @@ pub struct FakeDesktopDriver {
     output_override: Mutex<Option<AgentOutput>>,
     ready_delay: Mutex<Duration>,
     packages: Mutex<FakePackages>,
+    debs: Mutex<seams::debs::FakeDebs>,
     programs: Mutex<super::fake_programs::RunningPrograms>,
 }
 
@@ -309,6 +310,7 @@ impl DesktopDriver for FakeDesktopDriver {
         Ok(AgentOutput {
             result: result.to_vec(),
             content_type: content_type.into(),
+            ..Default::default()
         })
     }
 

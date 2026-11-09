@@ -68,6 +68,7 @@ fn approved_of(a: ApprovedPackage) -> PbApproved {
     PbApproved {
         name: a.package,
         approved_at: rfc3339(a.approved_at),
+        source: a.source.as_str().to_owned(),
     }
 }
 

@@ -1,5 +1,8 @@
 use super::*;
 use common::actions::run_tool;
+use computer_runtime::desktop::AgentOutput;
+use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::packages::{DebEntry, PackageSource, PackageStore, PackagesMem};
 use serde_json::json;
 
 const ROOT_TOOL: &str = "computer@1:exec_root";
@@ -84,4 +87,39 @@ async fn plain_exec_is_unaffected_by_root_being_off() {
     .await
     .unwrap();
     assert_eq!(e.desktops.inputs()[0].kind, "exec");
+}
+
+#[tokio::test]
+async fn a_clean_exec_root_approves_the_deb_the_daemon_reports() {
+    let mut e = env();
+    let packages = Arc::new(PackagesMem::new());
+    e.lifecycle = Arc::new(
+        Lifecycle::new(
+            e.f.store.clone(),
+            e.f.driver.clone(),
+            e.f.clock.clone(),
+            common::IMAGE.into(),
+        )
+        .with_settings(e.f.store.clone())
+        .with_desktops(e.desktops.clone())
+        .with_locks(e.locks.clone() as Arc<dyn computer_runtime::control::LockStore>)
+        .with_actions(e.actions.clone() as Arc<dyn ActionStore>)
+        .with_packages(packages.clone()),
+    );
+    set_root(&e, true, 0).await;
+    e.desktops.set_output(AgentOutput {
+        result: br#"{"exit_code":0}"#.to_vec(),
+        content_type: "application/json".into(),
+        installed_debs: vec![DebEntry {
+            package: "hello".into(),
+            version: "1.0".into(),
+            path: "/home/agent/hello.deb".into(),
+            sha256: "ab".repeat(32),
+        }],
+    });
+    run_tool(&e, ROOT_TOOL, root_args()).await.unwrap();
+    let rows = packages.approved(USER).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].package, "hello");
+    assert_eq!(rows[0].source, PackageSource::Deb);
 }

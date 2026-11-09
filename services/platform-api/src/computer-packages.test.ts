@@ -100,7 +100,7 @@ describe('computer packages', () => {
     const res = await send('GET', basePath);
     const body = ComputerPackages.parse(await res.json());
     expect(body).toEqual({
-      approved: [{ name: 'htop', approvedAt: '2026-11-01T09:00:00Z' }],
+      approved: [{ name: 'htop', approvedAt: '2026-11-01T09:00:00Z', source: 'apt' }],
       offer: { ...offer, status: 'installing', failed: [failed] },
       shared: true,
       autoReinstall: false,
@@ -113,6 +113,34 @@ describe('computer packages', () => {
     rpc = () => Promise.resolve({ approved: [], shared: false, autoReinstall: true });
     const body = ComputerPackages.parse(await (await send('GET', basePath)).json());
     expect(body).toEqual({ approved: [], offer: null, shared: false, autoReinstall: true });
+  });
+
+  it('GET reports a local .deb as local and never exposes its file path', async () => {
+    reset();
+    rpc = () =>
+      Promise.resolve({
+        approved: [
+          {
+            name: 'mytool',
+            approvedAt: '2026-11-01T09:00:00Z',
+            source: 'deb',
+            path: '/srv/mytool.deb',
+          },
+          { name: 'htop', approvedAt: '2026-11-01T09:00:00Z', source: 'apt' },
+          { name: 'jq', approvedAt: '2026-11-01T09:00:00Z', source: '' },
+          { name: 'curl', approvedAt: '2026-11-01T09:00:00Z' },
+        ],
+        shared: false,
+        autoReinstall: true,
+      });
+    const raw = await (await send('GET', basePath)).text();
+    expect(raw).not.toContain('/srv/mytool.deb');
+    expect(ComputerPackages.parse(JSON.parse(raw)).approved).toEqual([
+      { name: 'mytool', approvedAt: '2026-11-01T09:00:00Z', source: 'local' },
+      { name: 'htop', approvedAt: '2026-11-01T09:00:00Z', source: 'apt' },
+      { name: 'jq', approvedAt: '2026-11-01T09:00:00Z', source: 'apt' },
+      { name: 'curl', approvedAt: '2026-11-01T09:00:00Z', source: 'apt' },
+    ]);
   });
 
   it('POST answers 202 with the runtime status and forwards the choice', async () => {

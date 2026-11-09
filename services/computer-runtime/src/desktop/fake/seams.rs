@@ -5,6 +5,9 @@ use async_trait::async_trait;
 use super::super::{PackageCheck, PackageDriver, ProgramDriver, Reinstall, ReinstallError};
 use super::{DesktopCall, FakeDesktopDriver};
 use crate::driver::{DriverError, VmSpec};
+use crate::packages::DebEntry;
+
+pub(super) mod debs;
 
 #[async_trait]
 impl ProgramDriver for FakeDesktopDriver {
@@ -80,6 +83,34 @@ impl PackageDriver for FakeDesktopDriver {
             p.busy -= 1;
             return Err(ReinstallError::Busy);
         }
+        self.debs
+            .lock()
+            .unwrap()
+            .log("reinstall_packages", packages.to_vec());
         Ok(p.reinstall(packages))
+    }
+
+    /// Fails while `fail_on("reinstall_local_debs")` holds; shares the apt reinstalls' busy
+    /// count, and answers each deb by its scripted outcome (installed by default).
+    async fn reinstall_local_debs(
+        &self,
+        _vm: &VmSpec,
+        debs: &[DebEntry],
+    ) -> Result<Reinstall, ReinstallError> {
+        if self
+            .failing
+            .lock()
+            .unwrap()
+            .contains("reinstall_local_debs")
+        {
+            let e = DriverError::new("reinstall_local_debs failed");
+            return Err(ReinstallError::Driver(e));
+        }
+        let mut p = self.packages.lock().unwrap();
+        if p.busy > 0 {
+            p.busy -= 1;
+            return Err(ReinstallError::Busy);
+        }
+        Ok(self.debs.lock().unwrap().reinstall(&mut p, debs))
     }
 }

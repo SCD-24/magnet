@@ -14,7 +14,10 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use super::budget::abandoned;
-use super::store::{ApprovedPackage, Offer, OfferResult, OfferStatus, PackageStore};
+use super::store::{
+    ApprovedPackage, DebEntry, LocalDeb, Offer, OfferResult, OfferStatus, PackageSource,
+    PackageStore,
+};
 use crate::clock::{Clock, SystemClock};
 use crate::store::StoreError;
 
@@ -115,9 +118,36 @@ impl PackageStore for PackagesMem {
                 package: package.clone(),
                 approved_by_agent: agent_id.to_owned(),
                 approved_at: self.now(),
+                source: PackageSource::Apt,
+                deb: None,
             };
             g.approved.push((user_id.to_owned(), row));
         }
+        Ok(())
+    }
+
+    async fn approve_deb(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        entry: &DebEntry,
+    ) -> Result<(), StoreError> {
+        let row = ApprovedPackage {
+            package: entry.package.clone(),
+            approved_by_agent: agent_id.to_owned(),
+            approved_at: self.now(),
+            source: PackageSource::Deb,
+            deb: Some(LocalDeb {
+                path: entry.path.clone(),
+                sha256: entry.sha256.clone(),
+                version: entry.version.clone(),
+            }),
+        };
+        let mut g = self.inner.lock().unwrap();
+        // Restamped, so it moves to the end of the oldest-first order, as in Postgres.
+        g.approved
+            .retain(|(u, p)| !(u == user_id && p.package == entry.package));
+        g.approved.push((user_id.to_owned(), row));
         Ok(())
     }
 

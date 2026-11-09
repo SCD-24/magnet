@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ApprovedPackage,
   COMPUTER_VIEW_TICKET_TTL_SECONDS,
   ComputerControlRequest,
   ComputerControlResponse,
@@ -142,6 +143,14 @@ describe('computer control contract', () => {
     expect(RestartComputer.safeParse({ confirm_stop_programs: true, vcpus: 4 }).success).toBe(
       false,
     );
+  });
+
+  it('parses an approved package with or without its source and rejects an unknown one', () => {
+    const base = { name: 'htop', approvedAt: '2026-11-01T09:00:00Z' };
+    expect(ApprovedPackage.parse(base)).toEqual(base);
+    expect(ApprovedPackage.parse({ ...base, source: 'local' }).source).toBe('local');
+    expect(ApprovedPackage.parse({ ...base, source: 'apt' }).source).toBe('apt');
+    expect(ApprovedPackage.safeParse({ ...base, source: 'deb' }).success).toBe(false);
   });
 
   it('requires autoReinstall on the packages list', () => {

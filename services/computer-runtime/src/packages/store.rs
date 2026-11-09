@@ -19,8 +19,67 @@ pub struct ApprovedPackage {
     pub package: String,
     /// The agent that asked for the approval.
     pub approved_by_agent: String,
-    /// When the package was first approved (unix seconds).
+    /// When the package was first approved (unix seconds); a newer local deb restamps it.
     pub approved_at: i64,
+    /// Where the package installs from.
+    pub source: PackageSource,
+    /// The local `.deb`; `Some` exactly when `source` is [`PackageSource::Deb`].
+    pub deb: Option<LocalDeb>,
+}
+
+/// Where an approved package installs from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PackageSource {
+    /// The VM's apt repositories.
+    #[default]
+    Apt,
+    /// A local `.deb` file in the user's home.
+    Deb,
+}
+
+impl PackageSource {
+    /// The value stored in `computer.approved_package.source`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Apt => "apt",
+            Self::Deb => "deb",
+        }
+    }
+
+    /// Parses a stored value.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "apt" => Self::Apt,
+            "deb" => Self::Deb,
+            _ => return None,
+        })
+    }
+}
+
+/// The local `.deb` an approved package installs from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalDeb {
+    /// Absolute path under `/home/`.
+    pub path: String,
+    /// Lowercase hex SHA-256 of the file.
+    pub sha256: String,
+    /// The package version inside the file.
+    pub version: String,
+}
+
+/// A local `.deb` to approve.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebEntry {
+    /// Debian package name.
+    pub package: String,
+    /// The package version inside the file.
+    pub version: String,
+    /// Absolute path under `/home/`.
+    pub path: String,
+    /// Lowercase hex SHA-256 of the file.
+    pub sha256: String,
 }
 
 /// Where an offer stands.
@@ -138,12 +197,21 @@ pub struct Offer {
 #[async_trait]
 pub trait PackageStore: Send + Sync {
     /// Records `packages` as approved by `agent_id`; a package already approved keeps its
-    /// original `approved_at` and approver.
+    /// original `approved_at` and approver (and a local-deb row stays a deb).
     async fn approve(
         &self,
         user_id: &str,
         agent_id: &str,
         packages: &[String],
+    ) -> Result<(), StoreError>;
+
+    /// Records `entry` as a local-deb approval by `agent_id`. A row of the same name (apt or
+    /// an older deb) becomes this deb, restamped with `agent_id` and now.
+    async fn approve_deb(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        entry: &DebEntry,
     ) -> Result<(), StoreError>;
 
     /// Every package the user approved, oldest first.
