@@ -13,6 +13,7 @@ import type {
   SendAgentMessageResult,
   StepResult,
   StepState,
+  TaskCompletedPayload,
   TaskFailedPayload,
   TaskWorkflowInput,
   ToolResultModelBlock,
@@ -172,7 +173,7 @@ function waitCounter(): () => void {
   };
 }
 
-type Suspension = Exclude<StepResult, { kind: 'replied' }>;
+type Suspension = Exclude<StepResult, { kind: 'replied' | 'silent' }>;
 type Waiters = { approvals: ApprovalWaiter; control: ControlWaiter; countWait: () => void };
 
 /** The task workflow's activities and waits, as a delegations step uses them. */
@@ -212,25 +213,33 @@ async function resumeState(
   if (result.kind === 'delegations') {
     return runDelegations(input, base, result, delegationDeps(input, base, waiters));
   }
+  // A kind this workflow does not know must not be waited on as an approval.
+  if (result.kind !== 'awaiting_approval') {
+    throw ApplicationFailure.nonRetryable(`unknown_step_result: ${(result as Suspension).kind}`);
+  }
   countWait();
   await deliverApprovals(input, result.approvalIds);
   await awaitApprovals(input, result.approvalIds, approvals);
   return result.state;
 }
 
-/** Run the step, suspending on approvals until it replies; returns the reply event id. */
+/**
+ * Run the step, suspending on approvals until it ends; returns the reply event id, or undefined
+ * when the step ended silently (a room turn with nothing to say).
+ */
 async function stepUntilReply(
   input: ChannelTaskInput,
   base: RunAgentStepInput,
   approvals: ApprovalWaiter,
   control: ControlWaiter,
-): Promise<string> {
+): Promise<string | undefined> {
   let resume: StepState | undefined;
   const countWait = waitCounter();
   for (let rounds = 0; rounds < MAX_STEP_ROUNDS; rounds += 1) {
     control.reset();
     const result = await worker.runAgentStep(resume === undefined ? base : { ...base, resume });
     if (result.kind === 'replied') return result.replyEventId;
+    if (result.kind === 'silent') return undefined;
     resume = await resumeState(input, base, result, { approvals, control, countWait });
   }
   throw ApplicationFailure.nonRetryable('too_many_step_rounds');
@@ -257,11 +266,25 @@ function toStepInput(
   };
 }
 
+/** What the task workflow returns: the agent.reply id, absent when the task ended silently. */
+type TaskResult = { replyEventId?: string };
+
+/** Mark the task done and record task.completed; a silent task has no reply to deliver. */
+async function complete(input: ChannelTaskInput, replyEventId?: string): Promise<TaskResult> {
+  const { taskId, userId, threadId } = input;
+  const reply = replyEventId === undefined ? {} : { replyEventId };
+  await runtime.setTaskStatus({ userId, taskId, status: 'done' });
+  const payload: TaskCompletedPayload = { taskId, threadId, ...reply };
+  await runtime.appendTaskEvent({ taskId, userId, type: EVENT_TYPES.taskCompleted, payload });
+  if (replyEventId !== undefined) await deliverReply(input, replyEventId);
+  return reply;
+}
+
 async function runStep(
   input: ChannelTaskInput,
   approvals: ApprovalWaiter,
   control: ControlWaiter,
-): Promise<{ replyEventId: string }> {
+): Promise<TaskResult> {
   const { taskId, userId, ownerAgentId, threadId } = input;
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
   const built = await runtime.buildContext({
@@ -269,16 +292,7 @@ async function runStep(
     ...(input.unattended === true ? { unattended: true } : {}),
   });
   const step = toStepInput(input, built);
-  const replyEventId = await stepUntilReply(input, step, approvals, control);
-  await runtime.setTaskStatus({ userId, taskId, status: 'done' });
-  await runtime.appendTaskEvent({
-    taskId,
-    userId,
-    type: EVENT_TYPES.taskCompleted,
-    payload: { taskId, threadId, replyEventId },
-  });
-  await deliverReply(input, replyEventId);
-  return { replyEventId };
+  return complete(input, await stepUntilReply(input, step, approvals, control));
 }
 
 async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Promise<void> {
@@ -298,9 +312,9 @@ async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Pr
 /**
  * Durable per-task workflow. Must remain deterministic: no node imports.
  * @param input - task workflow input.
- * @returns the id of the agent.reply event.
+ * @returns the id of the agent.reply event; absent when the task ended silently.
  */
-export async function taskWorkflow(input: ChannelTaskInput): Promise<{ replyEventId: string }> {
+export async function taskWorkflow(input: ChannelTaskInput): Promise<TaskResult> {
   const approvals = installApprovalHandler();
   const control = installControlHandler();
   try {

@@ -41,7 +41,7 @@ const held = { outcome: Outcome.BLOCK, reason: 'control_held_by_user' };
 const priced = (micros: bigint, known = true) => ({ costUsdMicros: micros, pricingKnown: known });
 
 function suspended(res: StepResult): StepState {
-  if (res.kind === 'replied') throw new Error('expected a suspended step');
+  if (res.kind === 'replied' || res.kind === 'silent') throw new Error('expected a suspended step');
   return res.state;
 }
 

@@ -8,6 +8,7 @@ import type {
   RuntimeActivities,
   SendAgentMessageInput,
 } from '@magnet/runtime-contracts';
+import type { DeliveryActivities } from '../delivery-types.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 
 /*
@@ -28,6 +29,9 @@ const input = {
   mode: 'normal',
   userText: 'hello',
 };
+
+/** An origin channel: a task run with it delivers its reply, which shows as loadReplyText. */
+export const CHANNEL = { kind: 'slack', conversationRef: 'C1', externalUserId: 'X1' };
 
 interface StepControl {
   impl: (i: { resume?: unknown }) => Promise<unknown>;
@@ -68,8 +72,13 @@ function recordingActivities(
   events: { type: string; payload: unknown }[],
   send: SendControl,
   roster: Harness['roster'],
-): RuntimeActivities {
+): RuntimeActivities & Pick<DeliveryActivities, 'loadReplyText'> {
   return {
+    // Recorded so a test with a channel can see whether the reply was delivered.
+    loadReplyText: () => {
+      calls.push('loadReplyText');
+      return Promise.resolve('reply');
+    },
     sendAgentMessage: (i) => {
       calls.push('sendAgentMessage');
       send.inputs.push(i);

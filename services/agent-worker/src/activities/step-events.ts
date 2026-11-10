@@ -1,9 +1,14 @@
 import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES, originField } from '@magnet/runtime-contracts';
-import type { RunAgentStepInput, StepModelCallPayload } from '@magnet/runtime-contracts';
+import type {
+  RunAgentStepInput,
+  StepModelCallPayload,
+  StepResult,
+} from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { withAttachmentMarker } from './attachment-refs.js';
+import { NO_REPLY_SENTINEL } from './prompt-context.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
 import type { Provenance } from './taint.js';
 import { hasUsage, modelUsageOf } from './usage.js';
@@ -24,6 +29,16 @@ const INSERT_MODEL_CALL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
 
+/** Inserts the user turn alone ($1-$8), for a silent step: it has no agent turn. */
+const INSERT_USER_TURN = `INSERT INTO history.interaction_turn
+  (id, user_id, thread_id, agent_id, role, content, task_id, taint, origin)
+  VALUES ($1, $2, $3, $4, 'user', $5, $6, $7::text[], $8::jsonb)
+  ON CONFLICT DO NOTHING RETURNING role`;
+
+/** The silent step.model_call of a task ($1 task, $2 type); the worker may read these (0045). */
+const FIND_SILENT_CALL = `SELECT id FROM event_log.event
+  WHERE task_id = $1 AND type = $2 AND payload->>'silent' = 'true' LIMIT 1`;
+
 /** Ids of the rows one step attempt inserts. */
 export type Ids = { userTurnId: string; replyId: string; callId: string };
 
@@ -37,6 +52,53 @@ export async function findAgentTurn(
     [taskId],
   );
   return prior.rows[0]?.id;
+}
+
+/** Whether the step is a room turn (it has room members), the only kind told to stay silent. */
+function isRoomTurn(input: RunAgentStepInput): boolean {
+  return (input.context.roomMembers?.length ?? 0) > 0;
+}
+
+/** Whether a final reply is a room turn's no-reply sentinel: nothing is posted for it. */
+export function isSilentReply(input: RunAgentStepInput, text: string): boolean {
+  return isRoomTurn(input) && text.trim() === NO_REPLY_SENTINEL;
+}
+
+/** What an earlier attempt of the step committed: its reply, or (a room turn) its silent end. */
+export async function priorResult(
+  client: pg.PoolClient,
+  input: RunAgentStepInput,
+): Promise<StepResult | undefined> {
+  const replyEventId = await findAgentTurn(client, input.taskId);
+  if (replyEventId !== undefined) return { kind: 'replied', replyEventId };
+  if (!isRoomTurn(input)) return undefined;
+  const silent = await client.query(FIND_SILENT_CALL, [input.taskId, EVENT_TYPES.stepModelCall]);
+  return silent.rows.length > 0 ? { kind: 'silent' } : undefined;
+}
+
+/**
+ * Persist a silent step in the caller's transaction: the user turn as always, then the step's
+ * spend flagged silent (what a retry looks for). Returns the agent turn of an attempt that
+ * replied instead, if one did.
+ */
+export async function persistSilent(
+  client: pg.PoolClient,
+  input: RunAgentStepInput,
+  result: StepOutcome,
+  ids: Ids,
+): Promise<string | undefined> {
+  const { userId, agentId, taskId, threadId } = input;
+  const content = withAttachmentMarker(input.userText, input.attachments);
+  const user = await client.query(INSERT_USER_TURN, [
+    ...[ids.userTurnId, userId, threadId, agentId, content, taskId],
+    ...[input.taint ?? [], JSON.stringify(input.origin ?? [])],
+  ]);
+  // Another attempt already ended the step and recorded its spend: this one adds nothing.
+  if (user.rows.length === 0) return findAgentTurn(client, taskId);
+  const payload = JSON.stringify({ ...modelCallPayload(input, result), silent: true });
+  const params = [ids.callId, agentId, taskId, EVENT_TYPES.stepModelCall, payload, userId];
+  await client.query(INSERT_MODEL_CALL, [...params, EVENT_SOURCE, EVENT_TRUST]);
+  return undefined;
 }
 
 /** Insert both turns; true when this attempt inserted the agent row. */

@@ -180,6 +180,8 @@ describe('task payloads', () => {
     };
     expect(done.threadId).toBe('th');
     expect(failed.threadId).toBe('th');
+    const silent: TaskCompletedPayload = { taskId: 't', threadId: 'th' };
+    expect(silent).not.toHaveProperty('replyEventId');
   });
 });
 

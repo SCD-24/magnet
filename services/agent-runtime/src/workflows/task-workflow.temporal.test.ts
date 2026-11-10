@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ApplicationFailure } from '@temporalio/workflow';
 import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js';
-import { type Harness, startHarness } from './task-workflow-harness.js';
+import { CHANNEL, type Harness, startHarness } from './task-workflow-harness.js';
 
 describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
   let h: Harness;
@@ -274,10 +274,14 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
     SERVER_TIMEOUT_MS,
   );
 
-  it(
-    'runs the happy path in order',
-    async () => {
-      expect(await h.run(false)).toEqual({ replyEventId: 'R' });
+  it.each([
+    ['a reply', { kind: 'replied', replyEventId: 'R' }, {}, { replyEventId: 'R' }],
+    ['a silent end, delivering nothing', { kind: 'silent' }, { channel: CHANNEL }, {}],
+  ])(
+    'runs the happy path in order to %s',
+    async (_end, result, extra, returned) => {
+      h.step.impl = () => Promise.resolve(result);
+      expect(await h.run(false, false, extra)).toEqual(returned);
       expect(h.calls).toEqual([
         'status:running',
         'buildContext',
@@ -285,7 +289,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
         'status:done',
         'event:task.completed',
       ]);
-      expect(h.events.at(-1)?.payload).toMatchObject({ taskId: 'T', threadId: 'TH' });
+      expect(h.events.at(-1)?.payload).toEqual({ taskId: 'T', threadId: 'TH', ...returned });
     },
     SERVER_TIMEOUT_MS,
   );

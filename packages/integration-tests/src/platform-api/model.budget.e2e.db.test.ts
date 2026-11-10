@@ -101,7 +101,7 @@ describe.skipIf(!process.env.DATABASE_URL)('agent spend budget enforcement', () 
   };
 
   const resume = (user: E2EUser, first: StepRun): Promise<StepRun> => {
-    if (first.result === undefined || first.result.kind === 'replied') throw new Error('no state');
+    if (first.result === undefined || !('state' in first.result)) throw new Error('no state');
     return e2e.runStep(user, {
       tools: [messageTool],
       taskId: first.taskId,

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
+import { fakePool as sharedFakePool } from '@magnet/db/testing';
 import { memoryCheckpoint, memoryResultStore, unavailableResultStore } from './checkpoint.js';
 import type { ResultStore } from './checkpoint.js';
 import type { GenerateResult } from './index.js';
-import { allow, base, harness, textRes, useRes } from './step-harness.js';
+import { NO_REPLY_SENTINEL } from './prompt-context.js';
+import { allow, base, harness, ID, textRes, useRes } from './step-harness.js';
 import type { OutcomeInit } from './step-harness.js';
 
 const priced = (res: GenerateResult): GenerateResult => ({
@@ -166,5 +168,56 @@ describe('runAgentStep round intents', () => {
     expect(h.proposed).toHaveLength(0);
     // Nothing carries the call on to a retry, so this attempt records it.
     expect(recorded(h)).toHaveLength(1);
+  });
+});
+
+describe('runAgentStep silent room turns', () => {
+  const member = { handle: 'coord', title: 'Coordinator', description: 'Leads' };
+  const room: RunAgentStepInput = { ...base, context: { ...base.context, roomMembers: [member] } };
+
+  /** A pool that inserts only a user turn and finds the silent step.model_call once written. */
+  function roomSetup(responses: GenerateResult[]) {
+    let silent = false;
+    const db = sharedFakePool({
+      handler: (sql, params) => {
+        if (sql.includes('INSERT INTO history.interaction_turn')) return [{ role: 'user' }];
+        if (sql.includes('INSERT INTO event_log.event')) {
+          silent ||= String(params[4]).includes('"silent":true');
+        }
+        return sql.includes('FROM event_log.event') && silent ? [{ id: ID }] : [];
+      },
+    });
+    const h = harness(responses, [allow('ok')], undefined, { pool: db.pool });
+    const turns = () =>
+      db.calls.filter((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
+    return { ...h, queries: db.calls, turns };
+  }
+  const replies = (h: { queries: { params: unknown[] }[] }) =>
+    h.queries.filter((q) => q.params.includes('agent.reply'));
+
+  it('posts nothing for the no-reply sentinel but records its spend once, flagged', async () => {
+    const h = roomSetup([priced(textRes(` ${NO_REPLY_SENTINEL}\n`))]);
+    expect(await h.acts.runAgentStep(room)).toEqual({ kind: 'silent' });
+    // Only the user turn is written.
+    expect(h.turns().map((q) => q.sql.includes("'agent'"))).toEqual([false]);
+    expect(replies(h)).toHaveLength(0);
+    expect(recorded(h)).toEqual([expect.objectContaining({ silent: true, costUsdMicros: 100 })]);
+  });
+
+  it('stays silent on a retry without calling the model or recording the spend again', async () => {
+    const h = roomSetup([priced(textRes(NO_REPLY_SENTINEL)), priced(textRes('late reply'))]);
+    await h.acts.runAgentStep(room);
+    expect(await h.acts.runAgentStep(room)).toEqual({ kind: 'silent' });
+    expect(h.requests).toHaveLength(1);
+    expect(recorded(h)).toHaveLength(1);
+    expect(h.turns()).toHaveLength(1);
+    expect(replies(h)).toHaveLength(0);
+  });
+
+  it('posts the sentinel as a normal reply outside a room', async () => {
+    const h = harness([textRes(NO_REPLY_SENTINEL)], [allow('ok')]);
+    expect((await h.acts.runAgentStep(base)).kind).toBe('replied');
+    const [reply] = replies(h);
+    expect(JSON.parse(reply?.params[10] as string)).toMatchObject({ text: NO_REPLY_SENTINEL });
   });
 });

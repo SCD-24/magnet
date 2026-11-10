@@ -12,7 +12,8 @@ export interface TaskCreatedPayload {
 export interface TaskCompletedPayload {
   taskId: string;
   threadId: string;
-  replyEventId: string;
+  /** The task's agent.reply; absent when the task ended silently (a room turn with nothing to say). */
+  replyEventId?: string;
 }
 
 /**
@@ -143,6 +144,11 @@ export interface StepModelCallPayload {
   costEstimated?: boolean;
   /** provider:model of the class default that was unavailable before the serving provider took over; absent when no failover happened. */
   fallbackFrom?: string;
+  /**
+   * True when the step ended silently: a room turn whose reply was the no-reply sentinel, so no
+   * agent turn or agent.reply was written. A retried step finds it and stays silent. Absent otherwise.
+   */
+  silent?: true;
 }
 
 /** `via` of an agent.reply that the rooms tool's post action wrote. */

@@ -239,6 +239,8 @@ export interface AgentMessageCall {
 /** Result of a runAgentStep activity. */
 export type StepResult =
   | { kind: 'replied'; replyEventId: string }
+  /** A room turn with nothing to say: no reply was written; only its model spend was recorded. */
+  | { kind: 'silent' }
   | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState }
   | { kind: 'awaiting_control'; state: StepState }
   | {

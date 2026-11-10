@@ -27,7 +27,7 @@ import {
   roundRecord,
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
-import { findAgentTurn, recordFailedUsage } from './step-events.js';
+import { priorResult, recordFailedUsage } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
@@ -363,8 +363,9 @@ async function rounds(
 
 /**
  * Create the worker activities. The agent turn id equals the agent.reply event
- * id because the worker role cannot SELECT from event_log.event. Re-running a
- * task after a committed run returns the existing reply id (idempotent).
+ * id because the worker role may SELECT only step.model_call rows from
+ * event_log.event (0045). Re-running a task after a committed run returns the
+ * existing reply id, or the silent end its flagged step.model_call marks (idempotent).
  * @param deps - model client, pool, Guard resolver and optional id generators.
  * @returns the activity implementations.
  */
@@ -372,10 +373,8 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
   const gate = createGateModeCache(deps.logger);
   return {
     async runAgentStep(input) {
-      const existing = await withUserContext(deps.pool, input.userId, (c) =>
-        findAgentTurn(c, input.taskId),
-      );
-      if (existing !== undefined) return { kind: 'replied', replyEventId: existing };
+      const prior = await withUserContext(deps.pool, input.userId, (c) => priorResult(c, input));
+      if (prior !== undefined) return prior;
       const ctx = toolContext(deps, input, gate);
       const checkpoint = checkpointFor(deps, input);
       return guarded(ctx, async () =>

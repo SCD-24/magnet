@@ -67,7 +67,7 @@ describe.skipIf(!process.env.DATABASE_URL)('usage across a suspended step', () =
     const first = await e2e.runStep(user, { tools: [messageTool] });
     expect(first.error).toBeUndefined();
     expect(first.kind).toBe('agent_messages');
-    if (first.result === undefined || first.result.kind === 'replied') throw new Error('no state');
+    if (first.result === undefined || !('state' in first.result)) throw new Error('no state');
     // The suspended step recorded nothing yet; its rounds travel in the state.
     expect((await e2e.usage(user)).totals).toMatchObject({ calls: 0, input_tokens: 0 });
 

@@ -3,6 +3,7 @@ import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import {
   COMPUTER_UNAVAILABLE_NOTICE,
+  NO_REPLY_SENTINEL,
   WEB_SEARCH_NEEDS_KEY_NOTICE,
   WEB_SEARCH_NEEDS_KEY_REPLY,
   WEB_SEARCH_UNAVAILABLE_NOTICE,
@@ -193,7 +194,7 @@ describe('promptContext room members', () => {
   it('mentions no @word in the room instructions except member handles and @everyone (#358)', () => {
     const text = promptContext({ ...base, roomMembers });
     const block = text.split('</room_members>')[1] ?? '';
-    expect(block).toContain('writing their handle exactly as listed above');
+    expect(block).toContain('Otherwise write their name without @.');
     const words = [...(text.split('<room_members>')[1]?.matchAll(/@[\w-]+/g) ?? [])].map(
       (m) => m[0],
     );
@@ -204,8 +205,9 @@ describe('promptContext room members', () => {
     const teammates = [{ handle: 'research', title: 'Researcher', description: 'Finds sources' }];
     const text = promptContext({ ...base, roomMembers, teammates, messaging: true });
     expect(text).not.toContain('send_agent_message');
-    expect(text).toContain('@mention them in your reply');
+    expect(text).toContain('@mention a member only to hand them work');
     expect(text).toContain('pauses after a few hops');
+    expect(text).toContain(`reply exactly ${NO_REPLY_SENTINEL}.`);
     expect(text).toContain('- @research — Researcher — Finds sources');
   });
 
@@ -216,9 +218,13 @@ describe('promptContext room members', () => {
     );
   });
 
-  it('adds no block outside rooms', () => {
+  it('adds no block or room guidance outside rooms', () => {
     expect(promptContext(base)).not.toContain('room_members');
     expect(promptContext({ ...base, roomMembers: [] })).not.toContain('room_members');
+    for (const text of [promptContext(base), promptContext({ ...base, roomMembers: [] })]) {
+      expect(text).not.toContain('@mention a member only');
+      expect(text).not.toContain(NO_REPLY_SENTINEL);
+    }
   });
 });
 

@@ -180,7 +180,7 @@ export interface AgentWake {
   senderHandle?: string;
   /** The message id, framed for the recipient; a room mention has none. */
   messageId?: string;
-  /** `message` or `reply`, framed for the recipient; unset for a room mention. */
+  /** `message` or `reply`, framed for the recipient; ignored for a room mention (framed as a handoff). */
   kind?: 'message' | 'reply';
   /** The sender turn's taint; the woken task starts with it and keeps it. */
   taint: readonly string[];
@@ -213,7 +213,7 @@ function framedUserText(w: AgentWake): string {
     text: w.text,
     senderHandle: w.senderHandle,
     messageId: w.messageId,
-    kind: w.kind,
+    kind: w.via === 'mention' ? 'handoff' : w.kind,
   });
 }
 

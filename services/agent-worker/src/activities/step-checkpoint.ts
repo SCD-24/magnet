@@ -12,7 +12,7 @@ import type {
   StepCheckpoint,
 } from './checkpoint.js';
 import type { StepBudget } from './budget.js';
-import { persist } from './step-events.js';
+import { isSilentReply, persist, persistSilent } from './step-events.js';
 import type { ActivityDeps, GenerateResult, Loop } from './step.js';
 import { finalText } from './final-reply.js';
 import { toModelBlocks } from './tools.js';
@@ -272,6 +272,32 @@ export function checkpointFor(
  */
 const newTurnId = monotonicFactory();
 
+/**
+ * Persist a step's final reply. A room turn's no-reply sentinel posts nothing: only the user turn
+ * and the step's spend are written, and the step ends silent.
+ */
+async function persistFinal(
+  deps: ActivityDeps,
+  input: RunAgentStepInput,
+  out: Extract<Loop, { kind: 'final' }>,
+): Promise<StepResult> {
+  const ids = {
+    userTurnId: (deps.newId ?? newTurnId)(),
+    replyId: (deps.newId ?? newTurnId)(),
+    callId: ulid(),
+  };
+  if (isSilentReply(input, out.result.text)) {
+    const replied = await withUserContext(deps.pool, input.userId, (c) =>
+      persistSilent(c, input, out.result, ids),
+    );
+    return replied === undefined ? { kind: 'silent' } : { kind: 'replied', replyEventId: replied };
+  }
+  const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>
+    persist(c, input, out.result, ids, out),
+  );
+  return { kind: 'replied', replyEventId };
+}
+
 /** Persist the final reply of a step (a suspension is returned as it is) and drop its checkpoint. */
 export async function finish(
   deps: ActivityDeps,
@@ -279,18 +305,7 @@ export async function finish(
   out: Loop,
   checkpoint: StepCheckpoint | undefined,
 ): Promise<StepResult> {
-  let result: StepResult = out as StepResult;
-  if (out.kind === 'final') {
-    const ids = {
-      userTurnId: (deps.newId ?? newTurnId)(),
-      replyId: (deps.newId ?? newTurnId)(),
-      callId: ulid(),
-    };
-    const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>
-      persist(c, input, out.result, ids, out),
-    );
-    result = { kind: 'replied', replyEventId };
-  }
+  const result = out.kind === 'final' ? await persistFinal(deps, input, out) : (out as StepResult);
   await checkpoint?.discard();
   return result;
 }

@@ -308,6 +308,10 @@ describe('room reply mentions: tainted wake guard', () => {
     handleOverride.value = 'alice';
     const r = await route('over to @a please', { guard: guardOf(Outcome.ALLOW).guard });
     expect(r.inputs[0]?.userText).toContain('sender="alice"');
+    expect(r.inputs[0]?.userText).toContain(
+      "@alice, a member of this room, handed the room's work",
+    );
+    expect(r.inputs[0]?.userText).not.toContain('Another agent sent you');
     expect(r.inputs[0]?.userText).not.toContain(SENDER);
   });
 
