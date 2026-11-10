@@ -29,6 +29,7 @@ import type { ChannelTaskInput } from '../delivery-types.js';
 import { failureReason, WORKER_SCHEDULE_TO_START_SECONDS } from './failure-reason.js';
 import type { TaskFailure } from './failure-reason.js';
 import { deliverApprovals, deliverBlocker, deliverReply } from './task-delivery.js';
+import { waitForTurn } from './turn-wait.js';
 
 export type { ChannelTaskInput } from '../delivery-types.js';
 export { notificationDigestWorkflow } from './notification-digest.js';
@@ -289,6 +290,7 @@ async function runStep(
   control: ControlWaiter,
 ): Promise<TaskResult> {
   const { taskId, userId, ownerAgentId, threadId } = input;
+  await waitForTurn({ userId, taskId });
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
   const built = await runtime.buildContext({
     ...{ userId, agentId: ownerAgentId, threadId, taskId },

@@ -19,6 +19,8 @@ import { compactTurn, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
 import type { TranscriptTurn } from './room-transcript.js';
 import type { SpireEntries } from './spire-entries.js';
 import type { WebSearchDeps } from './web-search-gate.js';
+import { threadTurnActivities } from './thread-turn.js';
+import type { ThreadTurnActivities } from './thread-turn.js';
 import { turnSetup } from './turn-setup.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
@@ -283,11 +285,14 @@ function warnDisabledTools(deps: RuntimeActivityDeps): void {
  * @param deps - pool, memory, agent and tool-catalog clients, optional id generator.
  * @returns the activity implementations.
  */
-export function createRuntimeActivities(deps: RuntimeActivityDeps): RuntimeActivities {
+export function createRuntimeActivities(
+  deps: RuntimeActivityDeps,
+): RuntimeActivities & ThreadTurnActivities {
   const messaging = messagingDeps(deps, deps.newId ?? ulid);
   warnDisabledTools(deps);
   return {
     ...delegationActivities({ messaging, getAgent: (r) => deps.agents.getAgent(r) }),
+    ...threadTurnActivities(deps),
     sendAgentMessage:
       messaging === undefined
         ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not available' })

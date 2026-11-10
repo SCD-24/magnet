@@ -363,3 +363,11 @@ describe('runtime activities (stubbed)', () => {
     ).rejects.toThrow(/task\.\*/);
   });
 });
+
+describe('thread-turn registration', () => {
+  it('registers mustWaitForTurn among the runtime activities', () => {
+    const { pool } = fakePool();
+    const acts = createRuntimeActivities({ pool, memory, agents, tools });
+    expect(typeof acts.mustWaitForTurn).toBe('function');
+  });
+});

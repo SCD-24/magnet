@@ -9,6 +9,7 @@ import type {
   SendAgentMessageInput,
 } from '@magnet/runtime-contracts';
 import type { DeliveryActivities } from '../delivery-types.js';
+import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 
 /*
@@ -50,9 +51,18 @@ interface SendControl {
   inputs: SendAgentMessageInput[];
 }
 
+/** The mustWaitForTurn activity: `impl` answers (default false = go); `inputs` records each check. */
+interface TurnControl {
+  impl: () => Promise<boolean>;
+  inputs: { userId: string; taskId: string }[];
+}
+
 interface Handle {
   signal(name: string, arg: unknown): Promise<void>;
   result(): Promise<unknown>;
+  cancel(): Promise<void>;
+  describe(): Promise<{ status: { name: string } }>;
+  fetchHistory(): Promise<unknown>;
 }
 
 export interface Harness {
@@ -60,10 +70,13 @@ export interface Harness {
   /** Extra RunContext fields buildContext returns (self/teammates); empty = an old context. */
   roster: Pick<RunContext, 'self' | 'teammates'>;
   send: SendControl;
+  turn: TurnControl;
   start(unattended?: boolean): Promise<Handle>;
   calls: string[];
   events: { type: string; payload: unknown }[];
   run(failStep: boolean, unattended?: boolean, extra?: object): Promise<unknown>;
+  /** Replay a history against the current workflow code; rejects on non-determinism. */
+  replay(history: unknown): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -72,8 +85,14 @@ function recordingActivities(
   events: { type: string; payload: unknown }[],
   send: SendControl,
   roster: Harness['roster'],
-): RuntimeActivities & Pick<DeliveryActivities, 'loadReplyText'> {
+  turn: TurnControl,
+): RuntimeActivities & Pick<DeliveryActivities, 'loadReplyText'> & ThreadTurnActivities {
   return {
+    // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
+    mustWaitForTurn: (i) => {
+      turn.inputs.push(i);
+      return turn.impl();
+    },
     // Recorded so a test with a channel can see whether the reply was delivered.
     loadReplyText: () => {
       calls.push('loadReplyText');
@@ -111,6 +130,28 @@ function recordingActivities(
 export interface HarnessOptions {
   /** Run a worker on the agent-worker queue; false simulates agent-worker being down. */
   withWorker?: boolean;
+  /** false bundles the workflow without the turn wait: the shape in-flight histories have. */
+  turnWait?: boolean;
+}
+
+const TURN_WAIT_REQUEST = './turn-wait.js';
+/** Stand-in for turn-wait.ts in a pre-turn-wait bundle: no patch marker, no activity. */
+const NO_TURN_WAIT = 'var ({ waitForTurn: function () { return Promise.resolve(); } })';
+
+type ExternalCallback = (err?: Error, result?: string) => void;
+
+/** Bundler options that replace the turn wait with a no-op module. */
+function withoutTurnWait(): object {
+  const noTurnWait = ({ request }: { request?: string }, callback: ExternalCallback): void => {
+    if (request === TURN_WAIT_REQUEST) callback(undefined, NO_TURN_WAIT);
+    else callback();
+  };
+  return {
+    webpackConfigHook: (config: { externals?: unknown }) => ({
+      ...config,
+      externals: [config.externals ?? [], noTurnWait].flat(),
+    }),
+  };
 }
 
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -130,6 +171,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     inputs: [],
   };
   const roster: Harness['roster'] = {};
+  const turn: TurnControl = { impl: () => Promise.resolve(false), inputs: [] };
   const workerActs = {
     runAgentStep: (i: {
       resume?: unknown;
@@ -145,15 +187,17 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
   };
   const workflowsPath = fileURLToPath(new URL('./task-workflow.ts', import.meta.url));
+  const bundlerOptions = options.turnWait === false ? withoutTurnWait() : undefined;
   const mk = (taskQueue: string, activities: object): unknown =>
     workerMod.Worker.create({
       connection: env.nativeConnection,
       taskQueue,
       workflowsPath,
       activities,
+      ...(bundlerOptions === undefined ? {} : { bundlerOptions }),
     });
   const [w1, w2] = (await Promise.all([
-    mk('agent-runtime', recordingActivities(calls, events, send, roster)),
+    mk('agent-runtime', recordingActivities(calls, events, send, roster, turn)),
     ...(options.withWorker === false ? [] : [mk('agent-worker', workerActs)]),
   ])) as { run(): Promise<void>; shutdown(): void }[];
   const running = Promise.all([w1?.run(), w2?.run()]);
@@ -161,6 +205,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     step,
     roster,
     send,
+    turn,
     start: async (unattended = false) => {
       failStep = false;
       runs += 1;
@@ -181,6 +226,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
         args: [{ ...(unattended ? { ...input, unattended: true } : input), ...extra }],
       });
     },
+    replay: (history) => workerMod.Worker.runReplayHistory({ workflowsPath }, history),
     close: async () => {
       w1?.shutdown();
       w2?.shutdown();

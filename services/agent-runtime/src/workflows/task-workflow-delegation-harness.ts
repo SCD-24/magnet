@@ -12,6 +12,7 @@ import type {
   RunAgentStepInput,
   RuntimeActivities,
 } from '@magnet/runtime-contracts';
+import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 
 const TESTING_MODULE = '@temporalio/testing';
@@ -88,7 +89,7 @@ function statusTracker(): Pick<DelegationHarness, 'statuses' | 'statusReached'> 
 function runtimeActivities(
   h: Pick<DelegationHarness, 'prepare' | 'collect'>,
   record: (key: string) => void,
-): Required<RuntimeActivities> {
+): Required<RuntimeActivities> & ThreadTurnActivities {
   return {
     sendAgentMessage: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
     prepareDelegation: recorded(h.prepare),
@@ -106,6 +107,7 @@ function runtimeActivities(
         definitionVersion: '7',
       }),
     appendTaskEvent: () => Promise.resolve({ eventId: 'EV' }),
+    mustWaitForTurn: () => Promise.resolve(false),
   };
 }
 

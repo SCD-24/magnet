@@ -48,6 +48,7 @@ async function startHarness() {
         definitionVersion: '',
       }),
     appendTaskEvent: () => Promise.resolve({ eventId: 'EV' }),
+    mustWaitForTurn: () => Promise.resolve(false),
     deliverNotify: async (r: { destination: unknown; items: Notify['items'] }) => {
       s.notifies.push({
         destination: r.destination,
