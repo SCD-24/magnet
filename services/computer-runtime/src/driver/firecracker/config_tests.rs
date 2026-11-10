@@ -40,7 +40,7 @@ fn defaults_apply_to_a_minimal_environment() {
     let cfg = parse(&base_env()).unwrap();
     assert_eq!(cfg.vcpus, 2);
     assert_eq!(cfg.mem_mib, 2048);
-    assert_eq!(cfg.workspace_gib, 10);
+    assert_eq!(cfg.workspace_gib, 100);
     assert!(!cfg.network);
     assert_eq!(cfg.jailer, None);
     assert_eq!(cfg.boot_args, DEFAULT_BOOT_ARGS);

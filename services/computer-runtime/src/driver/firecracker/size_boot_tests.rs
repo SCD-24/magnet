@@ -1,6 +1,7 @@
 //! A cold boot at a size, with a stand-in `firecracker` and API but a real volume. No guest runs.
 
 use super::super::archive::tests::{env, hibernated, Env};
+use super::super::files;
 use super::super::grow::filesystem_bytes;
 use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
@@ -67,7 +68,7 @@ async fn a_boot_uses_its_size_and_only_ever_grows_the_volume() {
 }
 
 #[tokio::test]
-async fn a_new_volume_starts_at_its_size_and_an_unsized_boot_leaves_a_volume_alone() {
+async fn a_new_volume_starts_at_its_size() {
     let env = env();
     let l = layout(&env);
     let (d, _seen, server) = driver(&env).await;
@@ -78,11 +79,72 @@ async fn a_new_volume_starts_at_its_size_and_an_unsized_boot_leaves_a_volume_alo
     d.start(&sized(large)).await.unwrap();
     assert_eq!(filesystem_bytes(&l.workspace()).unwrap(), Some(2 * GIB));
     d.stop(&spec(ID)).await.unwrap();
+    server.abort();
+}
 
-    // The file of a stand-in volume is not a filesystem: no size, no tool ever looks at it.
-    std::fs::write(l.workspace(), b"as it was").unwrap();
+/// A driver whose default workspace is `gib`, over a real volume of 1 GiB already in place.
+async fn driver_over_a_gib(
+    env: &Env,
+    gib: u32,
+) -> (
+    FirecrackerDriver,
+    std::path::PathBuf,
+    tokio::task::JoinHandle<()>,
+) {
+    image(env);
+    let api = env.cfg.image_dir.with_file_name("api.sock");
+    let (server, _seen) = serve_seen(&api, running);
+    let mut cfg = stand_in_cfg(env, &api, "");
+    cfg.workspace_gib = gib;
+    let l = layout(env);
+    std::fs::create_dir_all(l.root()).unwrap();
+    files::create_volume(&l.workspace(), GIB).await.unwrap();
+    (
+        FirecrackerDriver::open(cfg).await.unwrap(),
+        l.workspace(),
+        server,
+    )
+}
+
+#[tokio::test]
+async fn an_unsized_boot_grows_a_volume_below_the_default_to_it() {
+    let env = env();
+    let (d, volume, server) = driver_over_a_gib(&env, 2).await;
+    d.start(&spec(ID)).await.unwrap();
+    assert_eq!(filesystem_bytes(&volume).unwrap(), Some(2 * GIB));
+    assert_eq!(std::fs::metadata(&volume).unwrap().len(), 2 * GIB);
+    d.stop(&spec(ID)).await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+async fn an_unsized_boot_leaves_a_volume_at_or_above_the_default_alone() {
+    let env = env();
+    let (d, volume, server) = driver_over_a_gib(&env, 1).await;
+    let file = std::fs::File::options().write(true).open(&volume).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH).unwrap();
+    d.start(&spec(ID)).await.unwrap();
+    let written = std::fs::metadata(&volume).unwrap().modified().unwrap();
+    assert_eq!(written, std::time::UNIX_EPOCH, "no tool wrote the volume");
+    d.stop(&spec(ID)).await.unwrap();
+
+    // Larger than the default: never shrunk. It holds no filesystem, so a tool would fail on it.
+    file.set_len(2 * GIB).unwrap();
     d.reset(&spec(ID)).await.unwrap();
-    assert_eq!(std::fs::read(l.workspace()).unwrap(), b"as it was");
+    assert_eq!(std::fs::metadata(&volume).unwrap().len(), 2 * GIB);
+    d.stop(&spec(ID)).await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+async fn an_unsized_boot_whose_grow_fails_still_boots_on_the_volume() {
+    let env = env();
+    let l = layout(&env);
+    let (d, _seen, server) = driver(&env).await;
+    std::fs::create_dir_all(l.root()).unwrap();
+    std::fs::write(l.workspace(), vec![0u8; 8192]).unwrap();
+    d.start(&spec(ID)).await.unwrap();
+    assert_eq!(std::fs::metadata(l.workspace()).unwrap().len(), 8192);
     d.stop(&spec(ID)).await.unwrap();
     server.abort();
 }

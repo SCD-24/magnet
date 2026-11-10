@@ -15,7 +15,7 @@ pub const DEFAULT_VCPUS: u8 = 2;
 /// Guest memory in MiB when `FIRECRACKER_MEM_MIB` is unset.
 pub const DEFAULT_MEM_MIB: u32 = 2048;
 /// Workspace volume size in GiB when `FIRECRACKER_WORKSPACE_GIB` is unset.
-pub const DEFAULT_WORKSPACE_GIB: u32 = 10;
+pub const DEFAULT_WORKSPACE_GIB: u32 = 100;
 /// Kernel command line when `FIRECRACKER_BOOT_ARGS` is unset. No `root=`: Firecracker appends
 /// `root=/dev/vda rw` itself for the drive marked `is_root_device` (writable).
 pub const DEFAULT_BOOT_ARGS: &str = "console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init";

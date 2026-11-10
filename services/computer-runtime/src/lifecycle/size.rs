@@ -1,5 +1,6 @@
 //! The size of a cold boot, from the settings as they are right before it. Only an isolated VM has
-//! one: a shared VM always boots at the defaults. A boot that fails at a stored size records why,
+//! one: a shared VM has none and boots at the defaults (its volume is grown to the default by
+//! the driver, best effort). A boot that fails at a stored size records why,
 //! so the next boot falls back ([`boot_size`]) rather than retrying that size in a loop, and one
 //! that succeeds records what it booted at. Nothing here ever starts a boot: a saved size waits for
 //! the next cold boot.
@@ -39,7 +40,7 @@ fn failure_of(fault: &Fault) -> Option<SizeFailure> {
 
 impl Lifecycle {
     /// Reads the settings of `row`'s owner now and returns `spec` with the size a cold boot of it
-    /// must use, recording a stored value that a lowered cap now refuses. A shared VM gets none.
+    /// must use, recording a stored value that a lowered cap now refuses. A shared VM gets none, and records nothing.
     /// A failed read fails the boot rather than guess at a size.
     pub(super) async fn sized_spec(
         &self,

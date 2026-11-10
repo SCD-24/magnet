@@ -70,6 +70,9 @@ The Firecracker driver (`driver/firecracker/`):
   larger stored size grows it offline (`e2fsck -f -p`, extend the file, `resize2fs`), bounded by
   `GROW_TIMEOUT` (less when `VM_CLAIM_TIMEOUT_SECS` is short, so the grow fails as a grow before
   the lease drops the boot) and finished on the next boot after a crash; it never shrinks.
+  A cold boot of a shared VM grows a volume below `FIRECRACKER_WORKSPACE_GIB` to it, best effort:
+  a grow that fails is logged and the VM boots on the volume as it is. A snapshot restore never
+  resizes.
 - **Guest identity.** Every cold boot (start, reset) mints a new leaf certificate with a new key,
   signed by the issuer CA (`VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY`): SAN URI
   `spiffe://magnet.local/vm/<vm_id>`, SAN DNS `vm-daemon` (the default `VM_DAEMON_TLS_DOMAIN`),
@@ -342,8 +345,10 @@ An agent's isolated VM can be given a larger size within the deployment's caps
 (`UpdateComputerSettings`; only the Platform API may call it). Above a cap, below a default, or a
 workspace below the stored value is refused, never clamped. CPU and memory apply at the next cold
 boot only, read from the settings right before it; a snapshot restore keeps its old size and a
-shared VM always uses the defaults. A boot that fails at a stored size records why
-(`size_failure_reason`), and later boots use the last booted CPU and memory, else the defaults, until
+shared VM always uses the defaults (its workspace volume is grown to the default workspace on a
+cold boot, never down). The built-in default workspace and the built-in cap are both 100 GiB, so an
+isolated VM cannot be given a larger workspace until `FIRECRACKER_MAX_WORKSPACE_GIB` is raised. A
+boot that fails at a stored size records why (`size_failure_reason`), and later boots use the last booted CPU and memory, else the defaults, until
 the user saves a new size or calls `RestartToApply`. `RestartToApply` cold-boots the VM, refused with
 `restart_input_held`, `restart_tasks_unfinished` or `restart_programs_running` when that would hurt
 any agent on the VM (its desktops, its program owners, the owner of an isolated VM), and with
@@ -381,7 +386,7 @@ boot goes on after the answer.
 | `FIRECRACKER_OBJECT_STORE_ADDR`   | see note      | `host:port` of the object store, relayed from host port 4243; default the host and port of `SHARED_FILES_S3_PUBLIC_ENDPOINT`, else of `SHARED_FILES_S3_ENDPOINT`; none means no relay                                                                                                                                                                                   |
 | `FIRECRACKER_VCPUS`               | 2             | Guest vCPUs, 1 to 32                                                                                                                                                                                                                                                                                                                                                    |
 | `FIRECRACKER_MEM_MIB`             | 2048          | Guest memory in MiB, at least 128                                                                                                                                                                                                                                                                                                                                       |
-| `FIRECRACKER_WORKSPACE_GIB`       | 10            | Workspace volume size in GiB, greater than zero                                                                                                                                                                                                                                                                                                                         |
+| `FIRECRACKER_WORKSPACE_GIB`       | 100           | Workspace volume size in GiB, greater than zero                                                                                                                                                                                                                                                                                                                         |
 | `FIRECRACKER_MAX_VCPUS`           | 8             | Most vCPUs an isolated VM may be given, up to 32 and at least `FIRECRACKER_VCPUS` (unset: the larger of the two)                                                                                                                                                                                                                                                        |
 | `FIRECRACKER_MAX_MEM_MIB`         | 16384         | Most memory in MiB an isolated VM may be given, up to 1048576 and at least `FIRECRACKER_MEM_MIB` (unset: the larger of the two)                                                                                                                                                                                                                                         |
 | `FIRECRACKER_MAX_WORKSPACE_GIB`   | 100           | Largest workspace in GiB an isolated VM may be given, up to 16384 and at least `FIRECRACKER_WORKSPACE_GIB` (unset: the larger of the two)                                                                                                                                                                                                                               |

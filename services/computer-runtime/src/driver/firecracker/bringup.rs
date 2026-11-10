@@ -60,17 +60,16 @@ impl FirecrackerDriver {
         self.configure(&vmm_api(guard)?, layout, vm).await
     }
 
-    /// Grows the volume of a sized boot to what it asks for, or the default, never down. A boot
-    /// with no size leaves the volume alone. A grow that fails fails the boot, unless the size
-    /// says it is best effort: then the VM boots on the volume as it is, still usable.
+    /// Grows the volume to what the boot's size asks for, or the default, never down. A grow that
+    /// fails fails the boot, unless the size says it is best effort: then the VM boots on the
+    /// volume as it is, still usable. A boot with no size (a shared VM) grows to the default, always
+    /// best effort.
     async fn size_volume(&self, layout: &VmLayout, vm: &VmSpec) -> Result<(), DriverError> {
-        let Some(size) = vm.size else {
-            return Ok(());
-        };
+        let best_effort = vm.size.is_none_or(|size| size.grow_best_effort);
         let volume = layout.workspace();
         let target = self.cfg.volume_bytes(vm);
         match grow::grow_volume(&volume, target, self.cfg.grow_timeout()).await {
-            Err(e) if size.grow_best_effort => {
+            Err(e) if best_effort => {
                 tracing::warn!(vm_id = %vm.id, error = %e, "booting on the volume as it is");
                 Ok(())
             }

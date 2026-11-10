@@ -12,6 +12,8 @@ pub const DEFAULT_MAX_VCPUS: u8 = 8;
 /// Largest memory in MiB an agent may ask for when `FIRECRACKER_MAX_MEM_MIB` is unset.
 pub const DEFAULT_MAX_MEM_MIB: u32 = 16_384;
 /// Largest workspace in GiB an agent may ask for when `FIRECRACKER_MAX_WORKSPACE_GIB` is unset.
+/// The built-in default workspace is as large, so by default an isolated VM cannot be given more
+/// than the default until the cap is raised.
 pub const DEFAULT_MAX_WORKSPACE_GIB: u32 = 100;
 /// Most `FIRECRACKER_MAX_MEM_MIB` may say (1 TiB).
 const MEM_MIB_BOUND: u32 = 1 << 20;
@@ -194,6 +196,7 @@ mod tests {
         let mut env = base_env();
         env.insert("FIRECRACKER_MAX_VCPUS", "32".into());
         env.insert("FIRECRACKER_MAX_MEM_MIB", "2048".into());
+        env.insert("FIRECRACKER_WORKSPACE_GIB", "10".into());
         env.insert("FIRECRACKER_MAX_WORKSPACE_GIB", "10".into());
         let caps = parse(&env).unwrap().caps;
         assert_eq!(
