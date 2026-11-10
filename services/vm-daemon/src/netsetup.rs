@@ -1,9 +1,11 @@
 //! Guest network setup for transparent egress: `lo` up, the fake-DNS pool routed locally on
 //! `lo`, TCP to the pool `REDIRECT`ed to the transparent listener, and (best effort, where the
 //! guest kernel has it) every non-loopback IPv6 packet rejected. Each step is idempotent:
-//! `ip route replace`, and an `iptables -C` check
-//! before each `-A`, so a daemon restart adds no duplicate rule. Commands run as root through
-//! the [`Host`] seam, resolved through the daemon's PATH like every other host command.
+//! `ip route replace`, `sysctl -w net.ipv4.conf.lo.accept_local=1` (the pool route is local, so
+//! the kernel would otherwise drop the SYN-ACK arriving on `lo` from a pool source), and an
+//! `iptables -C` check before each `-A`, so a daemon restart adds no duplicate rule. Commands run
+//! as root through the [`Host`] seam, resolved through the daemon's PATH like every other host
+//! command.
 
 use std::fmt;
 use std::time::Duration;
@@ -14,6 +16,9 @@ use crate::host::{Cmd, Host, Limited, Limits};
 pub const POOL_CIDR: &str = "198.18.0.0/15";
 /// Loopback port the pool's TCP connections are redirected to (`transparent::TRANSPARENT_ADDR`).
 pub const REDIRECT_PORT: &str = "3129";
+/// Lets the kernel accept a packet on `lo` whose source is a local address (the pool route is
+/// local). Without it the SYN-ACK of a redirected connection is dropped as a martian.
+const LO_ACCEPT_LOCAL: &str = "net.ipv4.conf.lo.accept_local=1";
 /// Longest wait for one setup command; a hung `iptables` must not hang the setup.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 /// Bounds of each setup command; stderr is kept for the error.
@@ -112,6 +117,7 @@ pub async fn apply(host: &dyn Host) -> Result<(), SetupError> {
         "127.0.0.1",
     ];
     run(host, &Cmd::new("ip", route)).await?;
+    run(host, &Cmd::new("sysctl", ["-w", LO_ACCEPT_LOCAL])).await?;
     for rule in &RULES {
         let present = host
             .run_limited(&rule.cmd("-C"), &LIMITS)

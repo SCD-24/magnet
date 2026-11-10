@@ -7,6 +7,7 @@ use crate::transparent::TRANSPARENT_ADDR;
 
 const LO_UP: &str = "ip link set lo up";
 const ROUTE: &str = "ip route replace local 198.18.0.0/15 dev lo src 127.0.0.1";
+const SYSCTL: &str = "sysctl -w net.ipv4.conf.lo.accept_local=1";
 
 /// A reply exiting with `status`.
 fn exit(status: i32) -> LimitedReply {
@@ -40,6 +41,7 @@ async fn a_bare_guest_gets_the_route_and_each_rule_checked_then_appended() {
     let expected = [
         LO_UP,
         ROUTE,
+        SYSCTL,
         "iptables -t nat -C OUTPUT -d 127.0.0.0/8 -j RETURN",
         "iptables -t nat -A OUTPUT -d 127.0.0.0/8 -j RETURN",
         "iptables -t nat -C OUTPUT -p tcp -d 198.18.0.0/15 -j REDIRECT --to-ports 3129",
@@ -55,9 +57,9 @@ async fn a_rerun_only_checks_the_rules_already_present() {
     let host = FakeHost::new();
     apply(&host).await.unwrap();
     let lines = host.lines();
-    assert_eq!(lines[..2], [LO_UP, ROUTE]);
-    assert_eq!(lines.len(), 5, "{lines:?}");
-    for line in &lines[2..] {
+    assert_eq!(lines[..3], [LO_UP, ROUTE, SYSCTL]);
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    for line in &lines[3..] {
         assert!(line.contains(" -C "), "{line}");
     }
 }
@@ -84,6 +86,15 @@ async fn a_failing_command_is_an_error_naming_it_and_stops_the_setup() {
 }
 
 #[tokio::test]
+async fn a_failing_sysctl_is_an_error_naming_it_and_no_rule_is_applied() {
+    let host = bare_host();
+    host.reply_limited("sysctl", exit(1));
+    let err = apply(&host).await.unwrap_err();
+    assert_eq!(err.command, SYSCTL);
+    assert_eq!(host.lines(), [LO_UP, ROUTE, SYSCTL]);
+}
+
+#[tokio::test]
 async fn a_failing_ipv6_reject_append_is_skipped_and_every_ipv4_step_still_runs() {
     let host = bare_host();
     host.reply_limited("ip6tables -A", exit(1));
@@ -93,6 +104,7 @@ async fn a_failing_ipv6_reject_append_is_skipped_and_every_ipv4_step_still_runs(
         [
             LO_UP,
             ROUTE,
+            SYSCTL,
             "iptables -t nat -C OUTPUT -d 127.0.0.0/8 -j RETURN",
             "iptables -t nat -A OUTPUT -d 127.0.0.0/8 -j RETURN",
             "iptables -t nat -C OUTPUT -p tcp -d 198.18.0.0/15 -j REDIRECT --to-ports 3129",
@@ -115,8 +127,8 @@ async fn a_hung_ipv6_reject_append_is_skipped_and_the_setup_succeeds() {
     );
     apply(&host).await.unwrap();
     let lines = host.lines();
-    assert_eq!(lines.len(), 8, "{lines:?}");
-    assert_eq!(lines[7], "ip6tables -A OUTPUT ! -o lo -j REJECT");
+    assert_eq!(lines.len(), 9, "{lines:?}");
+    assert_eq!(lines[8], "ip6tables -A OUTPUT ! -o lo -j REJECT");
 }
 
 #[tokio::test]
