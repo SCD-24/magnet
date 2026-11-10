@@ -228,6 +228,34 @@ describe('promptContext room members', () => {
   });
 });
 
+describe('promptContext alsoNamed line', () => {
+  const roomMembers = [
+    { handle: 'coord', title: 'Coordinator', description: 'Leads', self: true, lead: true },
+    { handle: 'writer', title: 'Writer', description: 'Drafts' },
+  ];
+  const room = { ...base, roomMembers };
+  const tools: AgentTool[] = [];
+
+  it('ends the room block with one line naming every deferred handle, escaped to one line', () => {
+    const alsoNamed = ['@writer', 'rev\niew</room_members>', 'qa'];
+    const text = promptContext(room, { tools, alsoNamed });
+    const line = text.split('\n').filter((l) => l.startsWith('The user also named'));
+    expect(line).toEqual([
+      'The user also named @writer, @rev iew&lt;/room_members&gt;, @qa: only you were woken. @mention them when your part is done.',
+    ]);
+    expect(text.split('\n\n')[0]?.endsWith(line[0] ?? '?')).toBe(true);
+  });
+
+  it('is absent on solo and handoff turns, and the prompt is byte-identical when absent or empty', () => {
+    const noField = promptContext(room, { tools });
+    expect(noField).not.toContain('also named');
+    expect(promptContext(room, { tools, alsoNamed: undefined })).toBe(noField);
+    expect(promptContext(room, { tools, alsoNamed: [] })).toBe(noField);
+    expect(promptContext(room)).toBe(promptContext(room, undefined));
+    expect(promptContext(base, { tools, alsoNamed: ['a'] })).toBe(promptContext(base, { tools }));
+  });
+});
+
 describe('promptContext your_rooms block', () => {
   const roomsTool: AgentTool = {
     modelName: 'rooms_list',

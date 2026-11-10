@@ -72,6 +72,7 @@ struct FakePackages {
     /// How many more reinstalls answer [`ReinstallError::Busy`].
     busy: usize,
     check_delay: Duration,
+    reinstall_delay: Duration,
     checks: Vec<Vec<String>>,
     reinstalls: Vec<Vec<String>>,
 }
@@ -192,6 +193,11 @@ impl FakeDesktopDriver {
     /// Makes every later package check take `delay` before it answers.
     pub fn set_check_delay(&self, delay: Duration) {
         self.packages.lock().unwrap().check_delay = delay;
+    }
+
+    /// Makes every later apt reinstall take `delay` before it acts.
+    pub fn set_reinstall_delay(&self, delay: Duration) {
+        self.packages.lock().unwrap().reinstall_delay = delay;
     }
 
     /// The names of every package check so far, in order.

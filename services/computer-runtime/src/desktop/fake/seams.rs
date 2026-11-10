@@ -74,6 +74,8 @@ impl PackageDriver for FakeDesktopDriver {
         _vm: &VmSpec,
         packages: &[String],
     ) -> Result<Reinstall, ReinstallError> {
+        let delay = self.packages.lock().unwrap().reinstall_delay;
+        tokio::time::sleep(delay).await;
         if self.failing.lock().unwrap().contains("reinstall_packages") {
             let e = DriverError::new("reinstall_packages failed");
             return Err(ReinstallError::Driver(e));

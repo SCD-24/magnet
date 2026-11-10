@@ -4,13 +4,13 @@
 //! packages are installed without an answer; with it off, or unreadable, it installs nothing:
 //! the offer waits for the user's answer.
 
-use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
 
 use super::budget::BUSY_BASE_DELAY_S;
+use super::settle::{OfferGate, OfferHold};
 use super::store::{Offer, PackageStore, EVENT_OFFER_OPENED};
 use crate::api::packages::reinstall::{activity_interval, Reinstaller};
 use crate::clock::Clock;
@@ -24,35 +24,6 @@ const SETTLE_POLL: Duration = Duration::from_secs(1);
 const SETTLE_LOOKS: u32 = 300;
 /// Wait before an automatic reinstall's first busy retry.
 const BUSY_BASE_DELAY: Duration = Duration::from_secs(BUSY_BASE_DELAY_S);
-
-/// The VMs with an offer check in flight, so each VM has at most one at a time.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct OfferGate(Arc<Mutex<HashSet<String>>>);
-
-/// The gate's hold on one VM; dropping it lets the VM's next check in.
-struct Held {
-    gate: OfferGate,
-    vm_id: String,
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        if let Ok(mut vms) = self.gate.0.lock() {
-            vms.remove(&self.vm_id);
-        }
-    }
-}
-
-impl OfferGate {
-    /// Holds `vm_id`; `None` while another check holds it.
-    fn hold(&self, vm_id: &str) -> Option<Held> {
-        let fresh = self.0.lock().ok()?.insert(vm_id.to_owned());
-        fresh.then(|| Held {
-            gate: self.clone(),
-            vm_id: vm_id.to_owned(),
-        })
-    }
-}
 
 /// One check after one bring-up: what it reads and calls, and the VM it is about.
 pub(crate) struct OfferCheck {
@@ -71,20 +42,21 @@ pub(crate) struct OfferCheck {
 }
 
 impl OfferCheck {
-    /// Runs the check on its own task, unless one already runs for the VM.
+    /// Runs the check on its own task, unless one already runs for the VM. The VM's hold on
+    /// `gate` lasts until the check ends, or until the automatic reinstall it starts finished.
     pub(crate) fn spawn(self, gate: &OfferGate) {
         let Some(held) = gate.hold(&self.row.id) else {
             tracing::debug!(vm_id = %self.row.id, "package check already running");
             return;
         };
         tokio::spawn(async move {
-            self.run().await;
-            drop(held);
+            self.run(held).await;
         });
     }
 
-    /// Acts on the approved packages the VM is missing, once it is RUNNING.
-    async fn run(&self) {
+    /// Acts on the approved packages the VM is missing, once it is RUNNING; `held` is passed to
+    /// an automatic reinstall, or dropped when the check ends.
+    async fn run(&self, held: OfferHold) {
         let vm_id = &self.row.id;
         if !self.settled_running().await {
             tracing::debug!(vm_id = %vm_id, "vm not running: no package check");
@@ -101,15 +73,15 @@ impl OfferCheck {
             return;
         }
         if let Some(missing) = self.missing(&names).await.filter(|m| !m.is_empty()) {
-            self.act_on(&missing).await;
+            self.act_on(&missing, held).await;
         }
     }
 
-    /// Reinstalls `missing` at once when the user's switch is on; otherwise opens an offer that
-    /// waits for the answer.
-    async fn act_on(&self, missing: &[String]) {
+    /// Reinstalls `missing` at once, under `held`, when the user's switch is on; otherwise opens
+    /// an offer that waits for the answer.
+    async fn act_on(&self, missing: &[String], held: OfferHold) {
         if self.auto().await {
-            self.reinstall(missing).await;
+            self.reinstall(missing, held).await;
         } else if let Some(offer) = self.open(missing).await {
             self.record_opened(&offer, false).await;
         }
@@ -127,8 +99,9 @@ impl OfferCheck {
     }
 
     /// Opens an offer for `missing`, starts it and spawns its reinstall on the RUNNING VM. An
-    /// offer that cannot be started stays pending for the user to answer.
-    async fn reinstall(&self, missing: &[String]) {
+    /// offer that cannot be started stays pending for the user to answer. The reinstall keeps
+    /// `held` until it finished the offer.
+    async fn reinstall(&self, missing: &[String], held: OfferHold) {
         let Some(offer) = self.open(missing).await else {
             return;
         };
@@ -147,6 +120,7 @@ impl OfferCheck {
             missing.to_vec(),
         );
         job.with_activity(activity_interval(self.pause_after))
+            .holding(held)
             .spawn(BUSY_BASE_DELAY);
     }
 

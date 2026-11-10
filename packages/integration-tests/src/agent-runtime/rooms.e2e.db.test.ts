@@ -57,16 +57,16 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   }
 
   it(
-    'wakes only the mentioned members, once, with a shared correlation id',
+    'wakes only the first-named member, once, with a correlation id',
     async () => {
       const room = await e2e.createRoom({ agents: [a(), b(), c()] });
       const scope = e2e.scope();
       const posted = await scope.post('u', room, mention(a(), c()));
       expect(posted.status).toBe(HTTP_ACCEPTED);
       await scope.drain();
-      expect(owners(scope.starts)).toEqual(ids(a(), c()));
+      expect(owners(scope.starts)).toEqual(ids(a()));
       const tasks = await tasksFromEvent(e2e.pools.runtime, u().id, posted.eventId ?? '');
-      expect(tasks.map((t) => t.owner_agent_id).sort()).toEqual(ids(a(), c()));
+      expect(tasks.map((t) => t.owner_agent_id).sort()).toEqual(ids(a()));
       expect(new Set(tasks.map((t) => t.correlation_id)).size).toBe(1);
       expect(tasks.every((t) => t.requested_by === 'user' && t.hop === 0)).toBe(true);
       expect(scope.starts.every((s) => s.threadId === room)).toBe(true);
@@ -96,10 +96,10 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   it(
     'caps wakes per message, recording room.wake_capped and room.mention_ignored once',
     async () => {
-      const room = await e2e.createRoom({ agents: [a(), b(), c(), d(), e()] });
+      const room = await e2e.createRoom({ agents: [a(), b(), c(), d(), e()], wake: 'all' });
       const scope = e2e.scope();
       const stranger = u().agents.f;
-      const text = `${mention(a(), b(), c(), d(), e())} @${stranger.handle}`;
+      const text = `please look @${stranger.handle}`;
       const posted = await scope.post('u', room, text);
       const eventId = posted.eventId ?? '';
       await scope.drain();
@@ -162,14 +162,14 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   );
 
   it(
-    'records no mention_ignored for a handle that names no agent, and wakes the mentioned members together (#358)',
+    'records no mention_ignored for a handle that names no agent, and wakes the first-named member (#358)',
     async () => {
       const room = await e2e.createRoom({ agents: [a(), b(), c()], lead: c() });
       const scope = e2e.scope();
       const text = `${mention(a(), b())} and @nobody-${ulid().toLowerCase()} and @mention`;
       const posted = await scope.post('u', room, text);
       await scope.drain();
-      expect(owners(scope.starts)).toEqual(ids(a(), b()));
+      expect(owners(scope.starts)).toEqual(ids(a()));
       expect(await roomEvents(EVENT_TYPES.roomMentionIgnored, posted.eventId ?? '')).toEqual([]);
       const tasks = await tasksFromEvent(e2e.pools.runtime, u().id, posted.eventId ?? '');
       expect(new Set(tasks.map((t) => t.correlation_id)).size).toBe(1);
@@ -201,10 +201,10 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   it(
     'redelivery and parallel drains create no duplicate tasks, starts or room events',
     async () => {
-      const room = await e2e.createRoom({ agents: [a(), b(), c(), d(), e()] });
+      const room = await e2e.createRoom({ agents: [a(), b(), c(), d(), e()], wake: 'all' });
       const scope = e2e.scope();
       const stranger = u().agents.f;
-      const text = `${mention(a(), b(), c(), d(), e())} @${stranger.handle}`;
+      const text = `please look @${stranger.handle}`;
       const eventId = (await scope.post('u', room, text)).eventId ?? '';
       const subs = await Promise.all(
         Array.from({ length: PARALLEL_DRAINS }, () => scope.subscriber()),

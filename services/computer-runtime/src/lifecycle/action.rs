@@ -50,11 +50,15 @@ impl Lifecycle {
     /// resets the machine the user is working on, and answers `vm_not_running` when it is not up.
     /// An `exec_root` while the agent's `root_enabled` is off answers `FAILED_PRECONDITION`
     /// (`root_not_enabled`) before any wake or claim, leaving the decision unused and unaudited.
+    /// Once the VM is RUNNING, the action also waits for its package check and automatic
+    /// reinstall after a bring-up ([`Self::wait_packages`]), within the same `claim_timeout`
+    /// from arrival; a wait that runs out proceeds. A control-free input during a hold does not.
     pub async fn execute_action(
         self: &Arc<Self>,
         req: &ActionRequest,
         input: &Input,
     ) -> Result<Outcome, Status> {
+        let deadline = self.claim_deadline();
         let actions = self
             .actions
             .clone()
@@ -65,7 +69,8 @@ impl Lifecycle {
         let place = self.place(&req.user_id, &req.agent_id).await?;
         refuse_root_unless_enabled(input, &place.settings)?;
         if !self.control_free_during_hold(req, input).await? {
-            self.wait_running(&place.key).await?;
+            let vm = self.wait_running(&place.key).await?;
+            self.wait_packages(&vm.id, deadline).await;
         }
         let held = !is_control_free(input.kind)
             && self

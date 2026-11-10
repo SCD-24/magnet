@@ -280,6 +280,8 @@ export interface TaskWorkflowInput {
   origin?: OriginEntry[];
   /** Pinned attachment references of the waking message; optional for in-flight replay. */
   attachments?: AttachmentRef[];
+  /** Other members the waking room message named but did not wake (handles as written); absent = none. */
+  alsoNamed?: string[];
 }
 
 /** Input of the sendAgentMessage activity. */
@@ -368,6 +370,8 @@ export interface RunAgentStepInput {
   resume?: StepState;
   /** Pinned attachment references of the waking message; optional so in-flight workflows replay. */
   attachments?: AttachmentRef[];
+  /** Members the waking message also named but did not wake; optional so in-flight workflows replay. */
+  alsoNamed?: string[];
 }
 
 /** Activities implemented by agent-worker. */

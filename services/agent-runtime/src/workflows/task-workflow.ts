@@ -263,6 +263,9 @@ function toStepInput(
     ...(input.attachments === undefined || input.attachments.length === 0
       ? {}
       : { attachments: input.attachments }),
+    ...(input.alsoNamed === undefined || input.alsoNamed.length === 0
+      ? {}
+      : { alsoNamed: input.alsoNamed }),
   };
 }
 

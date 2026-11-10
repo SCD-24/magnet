@@ -34,4 +34,15 @@ describe.skipIf(!temporalEnabled)('taskWorkflow attachments', () => {
     },
     SERVER_TIMEOUT_MS,
   );
+
+  it(
+    'hands the step the alsoNamed handles, and no key without them',
+    async () => {
+      await h.run(false, false, { alsoNamed: ['b'] });
+      expect(h.step.inputs[0]).toHaveProperty('alsoNamed', ['b']);
+      await h.run(false);
+      expect(h.step.inputs[1]).not.toHaveProperty('alsoNamed');
+    },
+    SERVER_TIMEOUT_MS,
+  );
 });

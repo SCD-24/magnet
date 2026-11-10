@@ -41,11 +41,12 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
       ]);
       for (const id of agentIds) {
         await c.query(
-          'INSERT INTO runtime.room_member (room_id, user_id, agent_id) VALUES ($1, $2, $3)',
+          "INSERT INTO runtime.room_member (room_id, user_id, agent_id, wake) VALUES ($1, $2, $3, 'all')",
           [roomId, userId, id],
         );
       }
-      const mentions = [...agentIds.map((_, i) => `m${String(i)}`), 'outsider'];
+      // Only the outsider is named: no member is, so the members that wake on all messages wake.
+      const mentions = ['outsider'];
       const payload = JSON.stringify({ threadId: roomId, text: 'hello room', mentions });
       await c.query(
         `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)

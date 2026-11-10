@@ -8,9 +8,8 @@ import {
   ROOM_RESERVED_HANDLES,
   resolveReplyTargets,
 } from './room-routing.js';
-import { resolveTargets } from './routing.js';
 import type { RoutingDeps } from './routing.js';
-import { createSubscriber } from './subscriber.js';
+import { createSubscriber, resolveTargets } from './subscriber.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -104,16 +103,50 @@ async function route(payload: object, fx: Fixture, roomMaxWakes?: number) {
 
 const members = (...ids: string[]): Member[] => ids.map((agentId) => ({ agentId }));
 
+const inputOf = (call: unknown[]): Record<string, unknown> =>
+  (call[1] as { args: [Record<string, unknown>] }).args[0];
+const taskInput = (start: { mock: { calls: unknown[][] } }): Record<string, unknown> =>
+  inputOf(start.mock.calls[0] ?? []);
+
 describe('room wake rules', () => {
-  it('wakes each mentioned member, all under one correlation id', async () => {
+  it('wakes only the first-named member and hands the others to alsoNamed', async () => {
     const r = await route({ mentions: ['a', 'b'] }, { members: members('A', 'B', 'C') });
-    expect(r.tasks).toEqual([
-      { agentId: 'A', correlationId: EVENT },
-      { agentId: 'B', correlationId: EVENT },
-    ]);
-    expect(r.start).toHaveBeenCalledTimes(2);
+    expect(r.tasks).toEqual([{ agentId: 'A', correlationId: EVENT }]);
+    expect(r.start).toHaveBeenCalledTimes(1);
+    expect(taskInput(r.start)['alsoNamed']).toEqual(['b']);
     expect(r.roomEvents).toEqual([]);
     expect(r.agents.getDefaultAgent).not.toHaveBeenCalled();
+  });
+
+  it('lets mention order decide who wakes', async () => {
+    const r = await route({ mentions: ['b', 'a'] }, { members: members('A', 'B') });
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['B']);
+    expect(taskInput(r.start)['alsoNamed']).toEqual(['a']);
+  });
+
+  it('falls through a non-member named first to the next named member', async () => {
+    const r = await route({ mentions: ['outsider', 'a', 'b'] }, { members: members('A', 'B') });
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['A']);
+    expect(taskInput(r.start)['alsoNamed']).toEqual(['b']);
+    expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
+  });
+
+  it('wakes everyone for @everyone beside names, with no alsoNamed', async () => {
+    const r = await route(
+      { mentions: ['b', 'everyone', 'a'] },
+      { members: members('A', 'B', 'C') },
+    );
+    expect(r.tasks.map((t) => t.agentId)).toEqual(['A', 'B', 'C']);
+    expect(r.start).toHaveBeenCalledTimes(3);
+    for (const call of r.start.mock.calls) expect(inputOf(call)).not.toHaveProperty('alsoNamed');
+  });
+
+  it('sets no alsoNamed when one member, or none, was named', async () => {
+    const one = await route({ mentions: ['a'] }, { lead: 'C', members: members('A', 'C') });
+    expect(one.tasks.map((t) => t.agentId)).toEqual(['A']);
+    expect(taskInput(one.start)).not.toHaveProperty('alsoNamed');
+    const none = await route({}, { lead: 'C', members: members('A', 'C') });
+    expect(taskInput(none.start)).not.toHaveProperty('alsoNamed');
   });
 
   it('wakes the lead when nobody is mentioned', async () => {
@@ -183,10 +216,7 @@ describe('room wake rules', () => {
   });
 
   it('caps wakes at 3 by default and names the dropped members in one room.wake_capped', async () => {
-    const r = await route(
-      { mentions: ['a', 'b', 'c', 'd', 'e'] },
-      { members: members('A', 'B', 'C', 'D', 'E') },
-    );
+    const r = await route({}, { members: members('A', 'B', 'C', 'D', 'E') });
     expect(r.tasks.map((t) => t.agentId)).toEqual(['A', 'B', 'C']);
     expect(r.roomEvents).toEqual([
       {
@@ -197,7 +227,7 @@ describe('room wake rules', () => {
   });
 
   it('honours a configured cap', async () => {
-    const r = await route({ mentions: ['a', 'b'] }, { members: members('A', 'B') }, 1);
+    const r = await route({}, { members: members('A', 'B') }, 1);
     expect(r.tasks.map((t) => t.agentId)).toEqual(['A']);
     expect(r.roomEvents[0]?.payload['droppedAgentIds']).toEqual(['B']);
   });
@@ -240,7 +270,7 @@ describe('room wake rules', () => {
 
   it('starts every woken agent at once: three slow starts take about the slowest, not the sum', async () => {
     const f = routingPool(
-      { threadId: ROOM, text: 'hi', mentions: ['a', 'b', 'c'] },
+      { threadId: ROOM, text: 'hi', mentions: ['everyone'] },
       { members: members('A', 'B', 'C') },
     );
     const DELAY_MS = 150;
@@ -357,12 +387,10 @@ describe('resolveTargets outside rooms', () => {
   const base = { threadId: ROOM, text: 'hi', mentions: [] as string[] };
 
   it('prefers targetAgentId, then mentions, then the default agent', async () => {
-    expect(await resolveTargets(deps(), USER, { ...base, targetAgentId: ROOM })).toEqual([
-      'byTarget',
-    ]);
-    expect(await resolveTargets(deps(), USER, { ...base, mentions: ['a', 'a', 'ghost'] })).toEqual([
-      'A',
-    ]);
-    expect(await resolveTargets(deps(), USER, base)).toEqual(['default']);
+    const targetsOf = async (payload: typeof base & { targetAgentId?: string }) =>
+      (await resolveTargets(deps(), USER, payload)).targets;
+    expect(await targetsOf({ ...base, targetAgentId: ROOM })).toEqual(['byTarget']);
+    expect(await targetsOf({ ...base, mentions: ['a', 'a', 'ghost'] })).toEqual(['A']);
+    expect(await targetsOf(base)).toEqual(['default']);
   });
 });

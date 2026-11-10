@@ -1,6 +1,6 @@
 import { CURSOR_LOOKBACK_MS, lookbackFloor, readCursor, saveCursor } from '@magnet/db';
 import { messageReceivedSchema } from '@magnet/runtime-contracts';
-import type { AgentMessageLimits } from '@magnet/runtime-contracts';
+import type { AgentMessageLimits, MessageReceivedPayload } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -13,8 +13,9 @@ import type { GuardClient } from './agent-message-guard.js';
 import { forEachConcurrently } from './concurrently.js';
 import { createListener } from './listener.js';
 import type { ListenClient } from './listener.js';
-import { loadRoom } from './room-routing.js';
-import { createTask, resolveTargets } from './routing.js';
+import { loadRoom, resolveRoomTargets } from './room-routing.js';
+import type { RoomTargets, RoomWakeContext } from './room-routing.js';
+import { createTask, orSkip } from './routing.js';
 import type { AgentsClient, EventRow, RoutingDeps, WorkflowStarter } from './routing.js';
 
 export type { ListenClient } from './listener.js';
@@ -94,6 +95,41 @@ export function selectEventsSql(type: string, trust: string): string {
   ORDER BY id LIMIT ${String(BATCH_SIZE)}`;
 }
 
+/**
+ * Resolve the agents an event addresses: targetAgentId, else mentions, else the default agent.
+ * In a room (`room` given) the room's turn-taking rules apply instead: see resolveRoomTargets.
+ * @param deps - routing dependencies.
+ * @param userId - tenant id.
+ * @param payload - parsed message.received payload.
+ * @param room - the room the message was posted to; omitted for any other thread.
+ * @returns distinct agent ids (unknown agents are skipped), and in a room the handles of the
+ *   named members left unwoken (always empty outside a room).
+ */
+export async function resolveTargets(
+  deps: RoutingDeps,
+  userId: string,
+  payload: MessageReceivedPayload,
+  room?: RoomWakeContext,
+): Promise<RoomTargets> {
+  if (room !== undefined) {
+    const lookup = (handle: string): Promise<string | undefined> =>
+      orSkip(deps.agents.resolveHandle({ userId, handle }));
+    return resolveRoomTargets(deps, userId, payload, room, lookup);
+  }
+  let ids: (string | undefined)[];
+  if (payload.targetAgentId !== undefined) {
+    ids = [await orSkip(deps.agents.getAgent({ userId, agentId: payload.targetAgentId }))];
+  } else if (payload.mentions.length > 0) {
+    ids = await Promise.all(
+      payload.mentions.map((handle) => orSkip(deps.agents.resolveHandle({ userId, handle }))),
+    );
+  } else {
+    ids = [await orSkip(deps.agents.getDefaultAgent({ userId }))];
+  }
+  const targets = [...new Set(ids.filter((id): id is string => id !== undefined))];
+  return { targets, alsoNamed: [] };
+}
+
 const SELECT_MESSAGES = selectEventsSql('message.received', 'user');
 
 async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
@@ -104,7 +140,7 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
   }
   const room = await loadRoom(deps, row.user_id, parsed.data.threadId);
   const ctx = room === undefined ? undefined : { room, eventId: row.id };
-  const targets = await resolveTargets(deps, row.user_id, parsed.data, ctx);
+  const { targets, alsoNamed } = await resolveTargets(deps, row.user_id, parsed.data, ctx);
   if (targets.length === 0) {
     deps.logger.warn({ event: 'message.no_target', eventId: row.id }, 'no target agent');
   }
@@ -112,7 +148,7 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
   const correlationId = room === undefined ? null : row.id;
   // Every woken agent starts at once: one agent's slow start never delays the others.
   await forEachConcurrently(targets, (agentId) =>
-    createTask(deps, row, parsed.data, agentId, correlationId),
+    createTask(deps, row, parsed.data, agentId, correlationId, alsoNamed),
   );
 }
 

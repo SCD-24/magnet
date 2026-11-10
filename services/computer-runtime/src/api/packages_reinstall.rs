@@ -20,8 +20,8 @@ use crate::desktop::{PackageDriver, Reinstall, ReinstallError, REINSTALL_PACKAGE
 use crate::driver::VmSpec;
 use crate::lifecycle::Lifecycle;
 use crate::packages::{
-    ApprovedPackage, DebEntry, FailedPackage, Offer, OfferResult, PackageSource, PackageStore,
-    BUSY_ATTEMPTS, EVENT_REINSTALLED, EVENT_REINSTALL_FAILED,
+    ApprovedPackage, DebEntry, FailedPackage, Offer, OfferHold, OfferResult, PackageSource,
+    PackageStore, BUSY_ATTEMPTS, EVENT_REINSTALLED, EVENT_REINSTALL_FAILED,
 };
 use crate::store::{VmKey, VmRow, VmStore};
 
@@ -121,6 +121,8 @@ pub(crate) struct Reinstaller {
     names: Vec<String>,
     /// How often the VM's activity is recorded while the reinstall runs.
     activity: Duration,
+    /// The VM's package hold, kept until the offer is finished (automatic only).
+    hold: Option<OfferHold>,
 }
 
 impl Reinstaller {
@@ -142,6 +144,7 @@ impl Reinstaller {
             offer,
             names,
             activity: activity_interval(DEFAULT_PAUSE_AFTER_SECS),
+            hold: None,
         }
     }
 
@@ -166,6 +169,7 @@ impl Reinstaller {
             offer,
             names,
             activity: activity_interval(DEFAULT_PAUSE_AFTER_SECS),
+            hold: None,
         }
     }
 
@@ -180,15 +184,22 @@ impl Reinstaller {
         self
     }
 
+    /// Keeps `hold` until the offer is finished, so actions waiting on it run after the
+    /// reinstall.
+    pub(crate) fn holding(mut self, hold: OfferHold) -> Self {
+        self.hold = Some(hold);
+        self
+    }
+
     /// Runs the reinstall on its own task, `base_delay` before the first busy retry.
     pub(crate) fn spawn(self, base_delay: Duration) -> JoinHandle<()> {
         tokio::spawn(self.run(base_delay))
     }
 
     /// Wakes the VM (answered only) and reinstalls, or fails every name ([`REASON_NOT_READY`])
-    /// when the VM does not come up; then finishes the offer and appends its event. Store
-    /// failures are logged.
-    async fn run(self, base_delay: Duration) {
+    /// when the VM does not come up; then finishes the offer, releases its hold and appends its
+    /// event. Store failures are logged.
+    async fn run(mut self, base_delay: Duration) {
         let result = match self.running_vm().await {
             Ok(vm) => self.install_active(&vm, base_delay).await,
             Err(e) => {
@@ -197,6 +208,7 @@ impl Reinstaller {
             }
         };
         self.finish(&result).await;
+        drop(self.hold.take());
         self.record(&result).await;
     }
 

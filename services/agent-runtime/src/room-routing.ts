@@ -160,11 +160,19 @@ function pickCandidates(
   if (addressed.everyone) {
     return { candidates: room.members.map((m) => m.agentId), limit: ROOM_EVERYONE_MAX_WAKES };
   }
+  const [first] = addressed.mentioned;
   const candidates =
-    addressed.mentioned.length > 0
-      ? addressed.mentioned
-      : fallbackTargets(room, addressed.mentionedAnyone);
+    first === undefined ? fallbackTargets(room, addressed.mentionedAnyone) : [first];
   return { candidates, limit: defaultLimit };
+}
+
+/** The handles of the members a message named after the first one, who are not woken. */
+function deferredHandles(mentions: Mention[], mentioned: string[], everyone: boolean): string[] {
+  if (everyone) return [];
+  return mentioned.slice(1).flatMap((id) => {
+    const handle = mentions.find((m) => m.agentId === id)?.handle;
+    return handle === undefined ? [] : [handle];
+  });
 }
 
 async function recordEvent(
@@ -249,11 +257,19 @@ async function recordRoomEvents(
   });
 }
 
+/** The members a room message wakes, and the handles of members it named but did not wake. */
+export interface RoomTargets {
+  targets: string[];
+  alsoNamed: string[];
+}
+
 /**
  * Resolve which members of a room a message wakes.
  * @here wakes nobody and records nothing. @everyone / @all (users only) wakes every member, at most ROOM_EVERYONE_MAX_WAKES. Otherwise
- * mentioned members wake (mentions of real agents that are not members are ignored and recorded as
- * room.mention_ignored). With none mentioned, the lead wakes; with no lead, every member. At most
+ * only the first-named member wakes (text order; mentions of real agents that are not members are
+ * ignored and recorded as room.mention_ignored, so the first named member wakes); the other named
+ * members are not woken and their handles come back as alsoNamed, with no room.wake_capped note.
+ * With none mentioned, the lead wakes; with no lead, every member. At most
  * ROOM_MAX_WAKES_PER_MESSAGE of those wake; the rest are recorded as one room.wake_capped. A
  * message that wakes nobody is recorded as room.no_target.
  * @param deps - routing dependencies.
@@ -261,7 +277,8 @@ async function recordRoomEvents(
  * @param payload - parsed message.received payload.
  * @param ctx - the room and the id of the message event.
  * @param lookup - handle to agent id resolution.
- * @returns distinct member agent ids to wake, in mention order.
+ * @returns the member agent ids to wake, and the handles of the named members left unwoken
+ *   (empty unless more than one member was named and the message did not address everyone).
  */
 export async function resolveRoomTargets(
   deps: RoutingDeps,
@@ -269,11 +286,12 @@ export async function resolveRoomTargets(
   payload: MessageReceivedPayload,
   ctx: RoomWakeContext,
   lookup: HandleLookup,
-): Promise<string[]> {
+): Promise<RoomTargets> {
   const { room, eventId } = ctx;
-  if (room.archived) return [];
+  const none: RoomTargets = { targets: [], alsoNamed: [] };
+  if (room.archived) return none;
   const { mentions, everyone, reservedOnly } = await mentionsOf(payload, lookup);
-  if (reservedOnly) return [];
+  if (reservedOnly) return none;
   const { mentioned, ignored } = splitMentions(ctx, mentions);
   const defaultLimit = deps.roomMaxWakes ?? DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE;
   const { candidates, limit } = pickCandidates(
@@ -284,7 +302,7 @@ export async function resolveRoomTargets(
   const { woken, capped } = capWakes(ctx, candidates, limit);
   const noTarget = woken.length === 0 ? { roomId: room.id, eventId } : undefined;
   await recordRoomEvents(deps, userId, { ignored, capped, noTarget });
-  return woken;
+  return { targets: woken, alsoNamed: deferredHandles(mentions, mentioned, everyone) };
 }
 
 const REPLY_MENTION_PATTERN = /(?<![\w@.])@([a-z0-9-]+)/gi;

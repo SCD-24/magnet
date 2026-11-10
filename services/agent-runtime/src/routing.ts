@@ -22,8 +22,6 @@ import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
 import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
-import { resolveRoomTargets } from './room-routing.js';
-import type { RoomWakeContext } from './room-routing.js';
 
 /** A message.received row as read by the subscriber. */
 export interface EventRow {
@@ -117,7 +115,10 @@ export interface TaskSeed {
   /** Stored in runtime.task.run_id: a new run at its root, else the run of the waking task. */
   run: RunOrigin;
   /** Workflow input minus the ids derived from the row and the new task. */
-  input: Omit<ChannelTaskInput, 'taskId' | 'userId' | 'ownerAgentId' | 'sourceEventId'>;
+  input: Omit<ChannelTaskInput, 'taskId' | 'userId' | 'ownerAgentId' | 'sourceEventId'> & {
+    /** Handles of the room members the message named but did not wake; absent unless several were named. */
+    alsoNamed?: string[];
+  };
 }
 
 const INSERT_TASK = `INSERT INTO runtime.task
@@ -160,39 +161,6 @@ export async function orSkip(call: Promise<{ id: string }>): Promise<string | un
     }
     throw error;
   }
-}
-
-/**
- * Resolve the agents an event addresses: targetAgentId, else mentions, else the default agent.
- * In a room (`room` given) the room's turn-taking rules apply instead: see resolveRoomTargets.
- * @param deps - routing dependencies.
- * @param userId - tenant id.
- * @param payload - parsed message.received payload.
- * @param room - the room the message was posted to; omitted for any other thread.
- * @returns distinct agent ids (unknown agents are skipped).
- */
-export async function resolveTargets(
-  deps: RoutingDeps,
-  userId: string,
-  payload: MessageReceivedPayload,
-  room?: RoomWakeContext,
-): Promise<string[]> {
-  if (room !== undefined) {
-    const lookup = (handle: string): Promise<string | undefined> =>
-      orSkip(deps.agents.resolveHandle({ userId, handle }));
-    return resolveRoomTargets(deps, userId, payload, room, lookup);
-  }
-  let ids: (string | undefined)[];
-  if (payload.targetAgentId !== undefined) {
-    ids = [await orSkip(deps.agents.getAgent({ userId, agentId: payload.targetAgentId }))];
-  } else if (payload.mentions.length > 0) {
-    ids = await Promise.all(
-      payload.mentions.map((handle) => orSkip(deps.agents.resolveHandle({ userId, handle }))),
-    );
-  } else {
-    ids = [await orSkip(deps.agents.getDefaultAgent({ userId }))];
-  }
-  return [...new Set(ids.filter((id): id is string => id !== undefined))];
 }
 
 /** Whether the seed's conversation is at its wake cap and this seed has no task yet. */
@@ -366,6 +334,17 @@ export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Pro
   deps.logger.info({ event: 'task.routed', taskId, agentId, inserted }, 'task routed');
 }
 
+/** The workflow input a user message gives its task. */
+function messageInput(payload: MessageReceivedPayload): TaskSeed['input'] {
+  return {
+    threadId: payload.threadId,
+    mode: 'normal',
+    userText: userTextOfMessage(payload.text),
+    ...attachmentsInput(payload.attachments),
+    ...(payload.channel === undefined ? {} : { channel: payload.channel }),
+  };
+}
+
 /**
  * Create (idempotently) the task for one target agent of a message.received event.
  * @param deps - routing dependencies.
@@ -373,6 +352,8 @@ export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Pro
  * @param payload - parsed message.received payload.
  * @param agentId - owner agent.
  * @param correlationId - shared by the tasks of one room message; null outside rooms.
+ * @param alsoNamed - handles of the room members the message named but did not wake; set on the
+ *   task input as `alsoNamed` only when non-empty.
  */
 export async function createTask(
   deps: RoutingDeps,
@@ -380,6 +361,7 @@ export async function createTask(
   payload: MessageReceivedPayload,
   agentId: string,
   correlationId: string | null = null,
+  alsoNamed: string[] = [],
 ): Promise<void> {
   await createTaskFromSeed(deps, {
     row,
@@ -389,12 +371,6 @@ export async function createTask(
     hop: 0,
     correlationId,
     run: { root: row.id },
-    input: {
-      threadId: payload.threadId,
-      mode: 'normal',
-      userText: userTextOfMessage(payload.text),
-      ...attachmentsInput(payload.attachments),
-      ...(payload.channel === undefined ? {} : { channel: payload.channel }),
-    },
+    input: { ...messageInput(payload), ...(alsoNamed.length === 0 ? {} : { alsoNamed }) },
   });
 }
