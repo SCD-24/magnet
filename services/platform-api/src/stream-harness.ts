@@ -1,9 +1,10 @@
+import { EventEmitter } from 'node:events';
 import { createPool } from '@magnet/db';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { WebSocket } from 'ws';
-import { afterAll, afterEach, beforeAll, expect } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
 import { createStream } from './stream.js';
 import type { Stream, StreamDeps } from './stream.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
@@ -20,6 +21,15 @@ export interface StreamHarness {
 
 /** Per-test replacements of the harness stubs. */
 export type StreamOverrides = Partial<Pick<StreamDeps, 'verifier' | 'userDirectory' | 'logger'>>;
+
+/** EventEmitter stand-in for the dedicated LISTEN client; records each LISTEN query. */
+export function fakeListener() {
+  return Object.assign(new EventEmitter(), {
+    connect: vi.fn(() => Promise.resolve()),
+    query: vi.fn(() => Promise.resolve()),
+    end: vi.fn(() => Promise.resolve()),
+  });
+}
 
 export function closeCode(ws: WebSocket): Promise<number> {
   return new Promise((resolve) => ws.once('close', (code) => resolve(code)));
@@ -38,7 +48,10 @@ export function nextFrame(
 }
 
 /** Registers hooks serving createStream over a real socket; call at module top level. */
-export function useStreamServer(users: { a: string; b: string }): StreamHarness {
+export function useStreamServer(
+  users: { a: string; b: string },
+  listenClientFactory?: () => pg.Client,
+): StreamHarness {
   const databaseUrl = process.env.DATABASE_URL;
   const pool = createPool(databaseUrl ?? 'postgres://unused@localhost/unused');
   // The hub reads as platform_api_reader, as in production; `pool` seeds rows as the migrator.
@@ -67,6 +80,7 @@ export function useStreamServer(users: { a: string; b: string }): StreamHarness 
       },
       pool: databaseUrl === undefined ? pool : readerPool,
       authTimeoutMs: SHORT_TIMEOUT_MS,
+      ...(listenClientFactory === undefined ? {} : { listenClientFactory }),
       ...(databaseUrl === undefined ? {} : { databaseUrl }),
     });
     server = await startHttpServer({

@@ -8,6 +8,7 @@ const AGENT: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 function setup(
   postMessage: jest.Mock = jest.fn().mockResolvedValue(undefined),
   listApprovals: jest.Mock = jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
+  room?: { id: string },
 ) {
   const handlers: { current?: StreamHandlers } = {};
   const api = {
@@ -26,11 +27,13 @@ function setup(
     newId: () => 'NEW',
     stepUp: jest.fn(),
     onUnauthorized: jest.fn(),
+    ...(room ? { room } : {}),
   };
   const view = renderHook(() => useChat(deps));
   const emit = (event: { id: string; type: string; payload: Record<string, unknown> }): void =>
     act(() => handlers.current?.onEvent(event));
-  return { view, emit, postMessage };
+  const alive = (taskId: unknown): void => act(() => handlers.current?.onAlive?.(taskId as string));
+  return { view, emit, alive, postMessage };
 }
 
 const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: 'NEW' } };
@@ -188,5 +191,128 @@ describe('useChat pending turn', () => {
     expect(view.result.current.pending?.phase).toBe('thinking');
     advance(STILL_WORKING_AFTER_MS);
     expect(view.result.current.pending?.phase).toBe('still');
+  });
+
+  describe('alive frames', () => {
+    const room = { id: 'R1' };
+    const ALIVE_EVERY_MS = 20_000;
+    const FIVE_MINUTES_MS = 300_000;
+    const owned = (taskId: string, agentId: string) => ({
+      id: `C-${taskId}`,
+      type: 'task.created',
+      payload: { taskId, threadId: room.id, ownerAgentId: agentId },
+    });
+    const advanceToStalled = (): void => {
+      advance(STILL_WORKING_AFTER_MS);
+      advance(STALLED_AFTER_MS - STILL_WORKING_AFTER_MS);
+    };
+
+    it('keeps a pending 1:1 turn out of stalled while frames arrive, and stalls 60s after', async () => {
+      const { view, emit, alive } = setup();
+      await sendAndSettle(view);
+      emit(created);
+      for (let elapsed = 0; elapsed < FIVE_MINUTES_MS; elapsed += ALIVE_EVERY_MS) {
+        advance(ALIVE_EVERY_MS);
+        alive('T1');
+        expect(view.result.current.pending?.phase).not.toBe('stalled');
+      }
+      advanceToStalled();
+      expect(view.result.current.pending?.phase).toBe('stalled');
+    });
+
+    it('revives a stalled 1:1 turn and ignores a task that is not pending', async () => {
+      const { view, emit, alive } = setup();
+      await sendAndSettle(view);
+      emit(created);
+      advanceToStalled();
+      alive('OTHER');
+      expect(view.result.current.pending?.phase).toBe('stalled');
+      alive('T1');
+      expect(view.result.current.pending?.phase).toBe('thinking');
+    });
+
+    it('keeps each room task on its own clock and revives a stalled one', async () => {
+      const { view, emit, alive } = setup(undefined, undefined, room);
+      await sendAndSettle(view);
+      emit(owned('T1', 'A1'));
+      emit(owned('T2', 'A2'));
+      for (let elapsed = 0; elapsed < FIVE_MINUTES_MS; elapsed += ALIVE_EVERY_MS) {
+        advance(ALIVE_EVERY_MS);
+        alive('T1');
+      }
+      const { taskPhase } = view.result.current.state;
+      expect(taskPhase['T1']).toBe('thinking');
+      expect(taskPhase['T2']).toBe('stalled');
+      alive('T2');
+      expect(view.result.current.state.taskPhase['T2']).toBe('thinking');
+      advanceToStalled();
+      expect(view.result.current.state.taskPhase['T1']).toBe('stalled');
+    });
+
+    const aliveForFiveMinutes = (alive: (taskId: unknown) => void, taskId: string): void => {
+      for (let elapsed = 0; elapsed < FIVE_MINUTES_MS; elapsed += ALIVE_EVERY_MS) {
+        advance(ALIVE_EVERY_MS);
+        alive(taskId);
+      }
+    };
+    const approvalList = (taskId: string, open: boolean) => ({
+      approvals: open ? [{ id: 'AP1', agentId: 'A1', taskId }] : [],
+      nextAfter: null,
+    });
+    const toggleApproval = async (
+      list: jest.Mock,
+      emit: ReturnType<typeof setup>['emit'],
+      change: { threadId: string; taskId: string; open: boolean },
+    ): Promise<void> => {
+      list.mockResolvedValue(approvalList(change.taskId, change.open));
+      const type = change.open ? 'approval.requested' : 'approval.decided';
+      emit({ id: `AP-${type}`, type, payload: { threadId: change.threadId } });
+      await act(async () => undefined);
+    };
+
+    it('keeps a 1:1 turn waiting on its approval while frames arrive, then runs the clock', async () => {
+      const list = jest.fn().mockResolvedValue(approvalList('T1', false));
+      const { view, emit, alive } = setup(undefined, list);
+      await sendAndSettle(view);
+      emit(created);
+      await toggleApproval(list, emit, { threadId: 'NEW', taskId: 'T1', open: true });
+      aliveForFiveMinutes(alive, 'T1');
+      advanceToStalled();
+      expect(view.result.current.pending?.phase).toBe('waiting');
+      expect(view.result.current.state.phase).toBe('thinking');
+      expect(view.result.current.approvals.state.approvals).toHaveLength(1);
+      await toggleApproval(list, emit, { threadId: 'NEW', taskId: 'T1', open: false });
+      expect(view.result.current.pending?.phase).toBe('thinking');
+      advanceToStalled();
+      expect(view.result.current.pending?.phase).toBe('stalled');
+    });
+
+    it('keeps a room task waiting on its approval while frames arrive, then runs its clock', async () => {
+      const list = jest.fn().mockResolvedValue(approvalList('T1', false));
+      const { view, emit, alive } = setup(undefined, list, room);
+      await sendAndSettle(view);
+      emit(owned('T1', 'A1'));
+      emit(owned('T2', 'A2'));
+      await toggleApproval(list, emit, { threadId: room.id, taskId: 'T1', open: true });
+      aliveForFiveMinutes(alive, 'T1');
+      advanceToStalled();
+      expect(view.result.current.state.taskPhase['T1']).toBe('thinking');
+      expect(view.result.current.state.taskPhase['T2']).toBe('stalled');
+      expect(view.result.current.approvals.state.approvals).toHaveLength(1);
+      await toggleApproval(list, emit, { threadId: room.id, taskId: 'T1', open: false });
+      advanceToStalled();
+      expect(view.result.current.state.taskPhase['T1']).toBe('stalled');
+    });
+
+    it('adds no turn and leaves the seen ids alone', async () => {
+      const { view, emit, alive } = setup(undefined, undefined, room);
+      await sendAndSettle(view);
+      emit(owned('T1', 'A1'));
+      const { turns, seen } = view.result.current.state;
+      alive('T1');
+      alive('NOPE');
+      expect(view.result.current.state.turns).toEqual(turns);
+      expect(view.result.current.state.seen).toEqual(seen);
+    });
   });
 });

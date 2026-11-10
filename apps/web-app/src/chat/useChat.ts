@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
 import { describeApiError, isUnauthorized, type Agent, type Api, type ThreadItem } from '../api';
 import type { StepUpState } from '../auth';
-import type { StreamFactory } from '../stream';
+import type { StreamFactory, StreamHandlers } from '../stream';
 import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals';
 import {
   STALLED_AFTER_MS,
@@ -184,6 +184,15 @@ function historyRetry(resumed: boolean, setHistory: Dispatch<HistoryStatus>, loa
   };
 }
 
+function streamHandlers(
+  args: StreamArgs,
+  feed: StreamHandlers['onEvent'],
+  catchUp: () => void,
+): StreamHandlers {
+  const onAlive = (taskId: string): void => args.dispatch({ type: 'alive', taskId });
+  return { onEvent: feed, onAuthError: args.onUnauthorized, onReconnect: catchUp, onAlive };
+}
+
 function useStreamEvents(args: StreamArgs): () => void {
   const { stream, api, threadId, dispatch, onUnauthorized, refreshApprovals } = args;
   const { mode, setHistory } = args;
@@ -200,7 +209,7 @@ function useStreamEvents(args: StreamArgs): () => void {
     retryRef.current = historyRetry(resumed, setHistory, load);
     setHistory(resumed ? 'loading' : 'idle');
     if (resumed) load();
-    const close = stream({ onEvent: feed, onAuthError: onUnauthorized, onReconnect: catchUp });
+    const close = stream(streamHandlers(args, feed, catchUp));
     return () => {
       active = false;
       close();

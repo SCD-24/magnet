@@ -228,3 +228,34 @@ export async function recordFailedUsage(
     deps.logger?.warn({ taskId, agentId, error: message }, 'budget.record_failed_usage_failed');
   }
 }
+
+/** Notifies the task_alive channel ($1: JSON user_id and task_id); no event-log row is written. */
+const NOTIFY_TASK_ALIVE = "SELECT pg_notify('task_alive', $1)";
+/** Gap between liveness pings, well under the browser's 60 s stalled limit. */
+export const TASK_ALIVE_INTERVAL_MS = 20_000;
+
+/**
+ * Send one liveness ping for the step's task as a Postgres NOTIFY. A failure is logged at warn,
+ * never thrown: liveness must not fail or slow a step.
+ */
+export async function sendTaskAlive(deps: ActivityDeps, input: RunAgentStepInput): Promise<void> {
+  const { userId, taskId } = input;
+  try {
+    await deps.pool.query(NOTIFY_TASK_ALIVE, [
+      JSON.stringify({ user_id: userId, task_id: taskId }),
+    ]);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    deps.logger?.warn({ taskId, error: message }, 'task_alive.send_failed');
+  }
+}
+
+/** Ping now and every TASK_ALIVE_INTERVAL_MS until the returned function is called. */
+export function startTaskAlive(deps: ActivityDeps, input: RunAgentStepInput): () => void {
+  void sendTaskAlive(deps, input);
+  const timer = setInterval(() => void sendTaskAlive(deps, input), TASK_ALIVE_INTERVAL_MS);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+  };
+}

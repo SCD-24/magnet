@@ -1,17 +1,28 @@
+import type pg from 'pg';
 import { ulid } from 'ulid';
 import { WebSocket } from 'ws';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AuthError } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
-import { describe, expect, it, vi } from 'vitest';
-import { closeInfo, closeCode, useStreamServer } from './stream-harness.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fetchEvent, listEventsAfter } from './events.js';
+import { CLOSE_SLOW_CONSUMER, STREAM_MAX_BUFFERED_BYTES } from './stream.js';
+import { closeInfo, closeCode, fakeListener, useStreamServer } from './stream-harness.js';
 import type { StreamOverrides } from './stream-harness.js';
+
+vi.mock('./events.js', () => ({ fetchEvent: vi.fn(), listEventsAfter: vi.fn() }));
 
 const USER_A = ulid();
 const USER_B = ulid();
 const UNAUTHORIZED = 4401;
 const INTERNAL = 1011;
-const { url, override } = useStreamServer({ a: USER_A, b: USER_B });
+const RECONNECT_BASE_MS = 500;
+const OVERSIZED_ID_LENGTH = 10_000;
+const listeners: ReturnType<typeof fakeListener>[] = [];
+const { url, override, login } = useStreamServer({ a: USER_A, b: USER_B }, () => {
+  listeners.push(fakeListener());
+  return listeners[listeners.length - 1] as unknown as pg.Client;
+});
 
 function fakeLogger(): Logger {
   return { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } as unknown as Logger;
@@ -105,5 +116,131 @@ describe('stream auth', () => {
     const ws = new WebSocket(url().replace('/v1/stream', '/other'));
     const err = await new Promise((resolve) => ws.once('error', resolve));
     expect(err).toBeInstanceOf(Error);
+  });
+});
+
+type Frame = { type: string; taskId?: string; replayed?: number };
+
+describe('stream alive forwarding', () => {
+  const sockets: WebSocket[] = [];
+  const alivePayload = (userId: string, taskId: string) =>
+    JSON.stringify({ user_id: userId, task_id: taskId });
+  const notify = (channel: string, payload: string, l = listeners[0]) =>
+    l?.emit('notification', { channel, payload });
+
+  async function connect(user: 'a' | 'b'): Promise<Frame[]> {
+    const ws = await login(user);
+    sockets.push(ws);
+    const frames: Frame[] = [];
+    ws.on('message', (d) => frames.push(JSON.parse(String(d))));
+    return frames;
+  }
+
+  /** An event_log round trip: frames sent earlier on the same socket have arrived once it shows. */
+  async function barrier(...all: [string, Frame[]][]): Promise<void> {
+    for (const [user, frames] of all) {
+      const id = ulid();
+      vi.mocked(fetchEvent).mockResolvedValueOnce({ id } as never);
+      notify('event_log', JSON.stringify({ id, user_id: user }));
+      await vi.waitFor(() => expect(frames.some((f) => f.type === 'event')).toBe(true));
+    }
+  }
+
+  afterEach(() => {
+    for (const ws of sockets.splice(0)) ws.close();
+    vi.mocked(fetchEvent).mockReset();
+    vi.mocked(listEventsAfter).mockReset();
+  });
+
+  it('sends one alive frame to each socket of the named user only', async () => {
+    const a1 = await connect('a');
+    const a2 = await connect('a');
+    const b = await connect('b');
+    const taskId = ulid();
+    notify('task_alive', alivePayload(USER_A, taskId));
+    await barrier([USER_A, a1], [USER_A, a2], [USER_B, b]);
+    const alive = { type: 'alive', taskId };
+    expect([a1, a2].map((f) => f.filter((x) => x.type === 'alive'))).toEqual([[alive], [alive]]);
+    expect(b.filter((f) => f.type === 'alive')).toEqual([]);
+    expect(fetchEvent).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['not json', 'not json'],
+    ['missing task_id', JSON.stringify({ user_id: USER_A })],
+    ['wrong types', JSON.stringify({ user_id: 1, task_id: [] })],
+    ['non-ULID ids', alivePayload('abc', 'def')],
+    ['oversized ids', alivePayload('0'.repeat(OVERSIZED_ID_LENGTH), ulid())],
+  ])('ignores a malformed payload (%s) without logging', async (_name, payload) => {
+    const logger = fakeLogger();
+    override({ logger });
+    const a = await connect('a');
+    notify('task_alive', payload);
+    notify('other_channel', alivePayload(USER_A, ulid()));
+    await barrier([USER_A, a]);
+    expect(a.map((f) => f.type)).toEqual(['event']);
+    for (const level of ['warn', 'error', 'info', 'debug'] as const) {
+      expect(logger[level]).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still forwards event_log notices as event frames to their owner', async () => {
+    const a = await connect('a');
+    const b = await connect('b');
+    const event = { id: ulid(), type: 'message.received' };
+    vi.mocked(fetchEvent).mockResolvedValueOnce(event as never);
+    notify('event_log', JSON.stringify({ id: event.id, user_id: USER_A }));
+    await vi.waitFor(() => expect(a.map((f) => f.type)).toEqual(['event']));
+    expect(fetchEvent).toHaveBeenCalledWith(expect.anything(), USER_A, event.id);
+    expect(b).toEqual([]);
+  });
+
+  it('closes 4408 a slow consumer of the named user on an alive notice', async () => {
+    const a = await login('a');
+    sockets.push(a);
+    const over = vi
+      .spyOn(WebSocket.prototype, 'bufferedAmount', 'get')
+      .mockReturnValue(STREAM_MAX_BUFFERED_BYTES + 1);
+    try {
+      const closed = closeCode(a);
+      notify('task_alive', alivePayload(USER_A, ulid()));
+      expect(await closed).toBe(CLOSE_SLOW_CONSUMER);
+    } finally {
+      over.mockRestore();
+    }
+  });
+
+  it('leaves replay unchanged for a socket still catching up', async () => {
+    const item = { id: ulid(), type: 'message.received' };
+    let release: (v: { items: never[]; truncated: boolean }) => void = () => undefined;
+    vi.mocked(listEventsAfter).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const ws = new WebSocket(url());
+    sockets.push(ws);
+    const frames: Frame[] = [];
+    ws.on('message', (d) => frames.push(JSON.parse(String(d))));
+    await new Promise((resolve) => ws.once('open', resolve));
+    ws.send(JSON.stringify({ type: 'auth', token: 'good-a', after: ulid() }));
+    await vi.waitFor(() => expect(listEventsAfter).toHaveBeenCalled());
+    notify('task_alive', alivePayload(USER_A, ulid()));
+    release({ items: [item] as never[], truncated: false });
+    await vi.waitFor(() => expect(frames.some((f) => f.type === 'ready')).toBe(true));
+    expect(frames.filter((f) => f.type !== 'alive')).toEqual([
+      { type: 'event', event: item },
+      { type: 'ready', replayed: 1 },
+    ]);
+  });
+
+  it('listens on task_alive before event_log so the last statement still signals readiness', async () => {
+    const queries = (l: (typeof listeners)[number] | undefined) =>
+      l?.query.mock.calls.map((c) => (c as unknown[])[0]);
+    expect(queries(listeners[0])).toEqual(['LISTEN task_alive', 'LISTEN event_log']);
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    listeners[0]?.emit('end');
+    vi.advanceTimersByTime(RECONNECT_BASE_MS);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(listeners).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect(queries(listeners[1])).toEqual(['LISTEN task_alive', 'LISTEN event_log']),
+    );
   });
 });

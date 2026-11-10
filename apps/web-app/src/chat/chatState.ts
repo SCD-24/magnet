@@ -20,7 +20,7 @@ import {
 } from './roomNotes';
 import { PAUSE_EVENTS } from './droppedNotes';
 import { LESSON_EVENTS, finish, replyTurn } from './lessonEvents';
-import { forgetClock, openClock, setTaskPhase, taskStalled, touchTask } from './taskClocks';
+import { alive, forgetClock, openClock, setTaskPhase, taskStalled, touchTask } from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 
@@ -370,7 +370,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'cancelTask':
       return closeCancelled(state, action.taskId);
     case 'touch':
-      return state.working ? { ...state, phase: 'thinking', activity: state.activity + 1 } : state;
+    case 'alive':
+      return alive(state, action.type === 'alive' ? action.taskId : undefined);
     case 'cancel':
       return cancelTurn(state);
     case 'retried':

@@ -3105,11 +3105,6 @@
       "to": "operational-store"
     },
     {
-      "from": "agent-worker",
-      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL",
-      "to": "operational-store"
-    },
-    {
       "from": "memory-engine",
       "protocol": "SQL (brain schema: lessons, evidence, served, thresholds, links; brain_writer) · event_log: SQL read (tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed, task.feedback; memory_engine_reader); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL",
       "to": "operational-store"
@@ -3153,6 +3148,11 @@
       "from": "egress-proxy",
       "protocol": "HTTPS; opaque TCP tunnel to a Guard-approved host:port when EGRESS_VM_ALLOW_NON_WEB_PORTS is on (off by default)",
       "to": "connected-apps"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written)",
+      "to": "operational-store"
     }
   ],
   "definitions": [

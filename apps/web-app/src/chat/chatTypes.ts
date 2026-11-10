@@ -343,7 +343,9 @@ export type ChatAction =
   | { type: 'retried'; id: string; quiet?: boolean }
   /** The retry could not be sent: put the failure card back. */
   | { type: 'retryFailed'; turn?: Turn; quiet?: boolean; message: string }
-  | { type: 'event'; event: ThreadItem; threadId: string };
+  | { type: 'event'; event: ThreadItem; threadId: string }
+  /** The server says this task is still running: restarts its clock, adds nothing else. */
+  | { type: 'alive'; taskId: string };
 
 /** Empty conversation. */
 export const initialChatState: ChatState = {

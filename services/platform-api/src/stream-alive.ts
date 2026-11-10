@@ -1,0 +1,70 @@
+/** Postgres channel on which the worker announces that a task step is still running. */
+export const ALIVE_CHANNEL = 'task_alive';
+/** Shape of a ULID as the repo validates it (first char 0-7, Crockford base32). */
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+/** A parsed `task_alive` notification. */
+export interface AliveNotice {
+  userId: string;
+  taskId: string;
+}
+
+/**
+ * Parse a `task_alive` payload; the sender is untrusted, so anything malformed is rejected.
+ * @param payload - the raw notification payload.
+ * @returns the user and task ids, or undefined when the payload is not a valid notice.
+ */
+export function parseAlive(payload: string | undefined): AliveNotice | undefined {
+  try {
+    const n = JSON.parse(payload ?? '') as { user_id?: unknown; task_id?: unknown } | null;
+    if (typeof n !== 'object' || n === null || Array.isArray(n)) return undefined;
+    if (!isUlid(n.user_id) || !isUlid(n.task_id)) return undefined;
+    return { userId: n.user_id, taskId: n.task_id };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Send an alive frame for a task to each socket of its user through `send`, which owns the
+ * open check and the slow-consumer guard.
+ * @param sockets - the user's sockets, or undefined when the user has none.
+ * @param taskId - the task whose step is still running.
+ * @param send - delivers one frame to one socket.
+ */
+export function sendAlive<S>(
+  sockets: Iterable<S> | undefined,
+  taskId: string,
+  send: (ws: S, frame: unknown) => unknown,
+): void {
+  for (const ws of sockets ?? []) send(ws, { type: 'alive', taskId });
+}
+
+/**
+ * Parse a stream notice payload; the id and user id must both be strings.
+ * @param raw - the raw notification payload.
+ * @returns the event id and user id, or undefined when the payload is malformed.
+ */
+export function parseNotice(raw: string | undefined): { id: string; user_id: string } | undefined {
+  try {
+    const n = JSON.parse(raw ?? '') as { id?: unknown; user_id?: unknown };
+    if (typeof n.id !== 'string' || typeof n.user_id !== 'string') return undefined;
+    return { id: n.id, user_id: n.user_id };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Normalise a client-supplied resume cursor.
+ * @param after - the raw `after` value sent by the client.
+ * @returns the cursor, undefined when absent, or '' (never replayable) for a non-string.
+ */
+export function parseAfter(after: unknown): string | undefined {
+  if (after === undefined || after === null) return undefined;
+  return typeof after === 'string' ? after : '';
+}
+
+function isUlid(value: unknown): value is string {
+  return typeof value === 'string' && ULID.test(value);
+}

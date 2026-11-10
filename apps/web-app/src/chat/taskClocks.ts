@@ -51,15 +51,30 @@ export function forgetClock(state: ChatState, taskId: string): Clocks {
   };
 }
 
-/** An event of a pending task restarts that task's clock only, never a sibling's. */
-export function touchTask(state: ChatState, event: ThreadItem): ChatState {
-  if (isAgentMessageItem(event)) return state;
-  const raw = event.payload['taskId'];
-  const taskId = (typeof raw === 'string' ? raw : '') || (event.task_id ?? '');
+function restartTask(state: ChatState, taskId: string): ChatState {
   if (taskId === '' || !state.pending.includes(taskId)) return state;
   const taskPhase = { ...state.taskPhase, [taskId]: 'thinking' as const };
   const taskActivity = { ...state.taskActivity, [taskId]: (state.taskActivity[taskId] ?? 0) + 1 };
   return { ...state, taskPhase, taskActivity };
+}
+
+/** An event of a pending task restarts that task's clock only, never a sibling's. */
+export function touchTask(state: ChatState, event: ThreadItem): ChatState {
+  if (isAgentMessageItem(event)) return state;
+  const raw = event.payload['taskId'];
+  return restartTask(state, (typeof raw === 'string' ? raw : '') || (event.task_id ?? ''));
+}
+
+/**
+ * An alive frame of a pending task restarts that task's clock (reviving a stalled one) and, when
+ * a turn is working, the single 1:1 clock. A task that is not pending changes nothing. Without a
+ * task id it restarts only the single clock.
+ */
+export function alive(state: ChatState, taskId?: string): ChatState {
+  const next = taskId === undefined ? state : restartTask(state, taskId);
+  if (taskId !== undefined && next === state) return state;
+  if (!state.working) return next;
+  return { ...next, phase: 'thinking', activity: state.activity + 1 };
 }
 
 /** A task's timer fired: it moves on to this phase (a task that already finished is ignored). */

@@ -12,6 +12,7 @@ import type { RawData } from 'ws';
 import { fetchEvent, listEventsAfter } from './events.js';
 import type { ThreadItem } from './events.js';
 import type { Verifier } from './routes.js';
+import { ALIVE_CHANNEL, parseAfter, parseAlive, parseNotice, sendAlive } from './stream-alive.js';
 
 /** Dependencies of {@link createStream}. */
 export interface StreamDeps {
@@ -85,11 +86,6 @@ interface AuthFrame {
   after: string | undefined;
 }
 
-function parseAfter(after: unknown): string | undefined {
-  if (after === undefined || after === null) return undefined;
-  return typeof after === 'string' ? after : '';
-}
-
 function parseAuthFrame(data: RawData): AuthFrame | undefined {
   try {
     const f = JSON.parse(String(data)) as { type?: unknown; token?: unknown; after?: unknown };
@@ -106,16 +102,6 @@ function replayable(after: string): boolean {
     return Date.now() - decodeTime(after) <= STREAM_REPLAY_WINDOW_MS;
   } catch {
     return false;
-  }
-}
-
-function parseNotice(raw: string | undefined): { id: string; user_id: string } | undefined {
-  try {
-    const n = JSON.parse(raw ?? '') as { id?: unknown; user_id?: unknown };
-    if (typeof n.id !== 'string' || typeof n.user_id !== 'string') return undefined;
-    return { id: n.id, user_id: n.user_id };
-  } catch {
-    return undefined;
   }
 }
 
@@ -309,13 +295,16 @@ class StreamHub implements Stream {
     const client = factory();
     client.on('error', () => this.reconnect(client));
     client.on('end', () => this.reconnect(client));
-    client.on('notification', (m) => void this.onNotify(m.payload));
+    client.on('notification', (m) => void this.onNotification(m.channel, m.payload));
     this.listen(client).catch(() => this.reconnect(client));
   }
 
   private async listen(client: pg.Client): Promise<void> {
     await client.connect();
-    if (!this.closed) await client.query(`LISTEN ${CHANNEL}`);
+    // Readiness probes read pg_stat_activity.query: the last LISTEN must be event_log.
+    for (const channel of [ALIVE_CHANNEL, CHANNEL]) {
+      if (!this.closed) await client.query(`LISTEN ${channel}`);
+    }
     if (this.closed) {
       client.removeAllListeners();
       client.on('error', noop);
@@ -349,6 +338,16 @@ class StreamHub implements Stream {
       this.retry = undefined;
       this.connect();
     }, delay);
+  }
+
+  private async onNotification(channel: string, payload: string | undefined): Promise<void> {
+    if (channel === CHANNEL) await this.onNotify(payload);
+    else if (channel === ALIVE_CHANNEL) this.onAlive(payload);
+  }
+
+  private onAlive(payload: string | undefined): void {
+    const notice = parseAlive(payload);
+    if (notice) sendAlive(this.sockets.get(notice.userId), notice.taskId, sendFrame);
   }
 
   private async onNotify(raw: string | undefined): Promise<void> {
@@ -389,7 +388,7 @@ class StreamHub implements Stream {
 
 /**
  * Create the /v1/stream WebSocket hub: authenticates sockets, LISTENs on event_log and
- * forwards each new event only to its owner's sockets.
+ * task_alive, forwards each new event and each alive notice only to its owner's sockets.
  * @param deps - verifier, user directory, pool, logger and optional listener factory.
  */
 export function createStream(deps: StreamDeps): Stream {

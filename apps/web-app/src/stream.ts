@@ -15,6 +15,8 @@ export interface StreamHandlers {
    * Subscribers should reload what they show.
    */
   onReconnect: () => void;
+  /** A task of the account is still being worked on. Carries no event: only restarts clocks. */
+  onAlive?: (taskId: string) => void;
 }
 
 /** Opens a stream and returns its close function. */
@@ -48,21 +50,24 @@ interface StreamState {
   authRetried: boolean;
 }
 
+function handleReady(opts: StreamOptions, state: StreamState, replayedCount: unknown): void {
+  state.attempt = 0;
+  state.ready = true;
+  state.authRetried = false;
+  // A server that does not report `replayed` predates resume: nothing was replayed.
+  const replayed = state.resuming && typeof replayedCount === 'number';
+  if (state.connects > 1 && !replayed) opts.onReconnect();
+}
+
 function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): void {
-  let frame: { type?: string; event?: ThreadItem; replayed?: unknown };
+  let frame: { type?: string; event?: ThreadItem; replayed?: unknown; taskId?: unknown };
   try {
     frame = JSON.parse(String(data));
   } catch {
     return;
   }
-  if (frame.type === 'ready') {
-    state.attempt = 0;
-    state.ready = true;
-    state.authRetried = false;
-    // A server that does not report `replayed` predates resume: nothing was replayed.
-    const replayed = state.resuming && typeof frame.replayed === 'number';
-    if (state.connects > 1 && !replayed) opts.onReconnect();
-  }
+  if (frame.type === 'ready') handleReady(opts, state, frame.replayed);
+  if (frame.type === 'alive' && typeof frame.taskId === 'string') opts.onAlive?.(frame.taskId);
   if (frame.type === 'resync') {
     // The gap cannot be replayed: forget the cursor and let subscribers reload.
     state.lastId = null;

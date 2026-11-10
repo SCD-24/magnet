@@ -21,6 +21,7 @@ class FakeSocket {
 const onEvent = jest.fn();
 const onAuthError = jest.fn();
 const onReconnect = jest.fn();
+const BACKOFF_FIRST_MS = 500;
 const READY = JSON.stringify({ type: 'ready' });
 const event = (id: string): string => JSON.stringify({ type: 'event', event: { id } });
 
@@ -324,5 +325,56 @@ describe('openStream', () => {
       await flush();
       expect(FakeSocket.instances).toHaveLength(1);
     });
+  });
+});
+
+describe('alive frames', () => {
+  const alive = (taskId: unknown): string => JSON.stringify({ type: 'alive', taskId });
+  const onAlive = jest.fn();
+  beforeEach(() => onAlive.mockReset());
+
+  function opened(): FakeSocket {
+    openStream({
+      url: 'ws://x',
+      getToken: () => token,
+      onEvent,
+      onAuthError,
+      onReconnect,
+      onAlive,
+    });
+    const socket = FakeSocket.instances[0];
+    socket.onmessage?.({ data: READY });
+    return socket;
+  }
+
+  it('reports the task id and nothing else', () => {
+    const socket = opened();
+    socket.onmessage?.({ data: alive('T1') });
+    expect(onAlive).toHaveBeenCalledWith('T1');
+    expect(onEvent).not.toHaveBeenCalled();
+    expect(onReconnect).not.toHaveBeenCalled();
+  });
+
+  it('ignores a missing or non-string task id', () => {
+    const socket = opened();
+    for (const taskId of [undefined, 7, null, {}]) socket.onmessage?.({ data: alive(taskId) });
+    expect(onAlive).not.toHaveBeenCalled();
+  });
+
+  it('works for a caller without onAlive', () => {
+    open();
+    const socket = FakeSocket.instances[0];
+    expect(() => socket.onmessage?.({ data: alive('T1') })).not.toThrow();
+  });
+
+  it('does not move the resume cursor', () => {
+    const socket = opened();
+    socket.onmessage?.({ data: event('E5') });
+    socket.onmessage?.({ data: alive('T1') });
+    socket.onclose?.({ code: 1006 });
+    jest.advanceTimersByTime(BACKOFF_FIRST_MS);
+    const resumed = FakeSocket.instances[1];
+    resumed.onopen?.();
+    expect(JSON.parse(resumed.sent[0])).toEqual({ type: 'auth', token: 'tok', after: 'E5' });
   });
 });

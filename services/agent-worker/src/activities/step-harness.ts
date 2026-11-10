@@ -1,9 +1,11 @@
 import { create } from '@bufbuild/protobuf';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
-import type { AgentTool, RunAgentStepInput } from '@magnet/runtime-contracts';
+import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { fakePool as sharedFakePool } from '@magnet/db/testing';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { createActivities } from './index.js';
+import { TASK_ALIVE_INTERVAL_MS } from './step-events.js';
 import type { ActivityDeps, GenerateRequest, GenerateResult } from './index.js';
 import type { ComputerClient } from '../computer/client.js';
 import type { ProposeInput } from '../guard/client.js';
@@ -117,3 +119,90 @@ export const decided = (text: string): OutcomeInit => ({
   executionToken: 'tok1',
 });
 export const ask = (approvalId: string): OutcomeInit => ({ outcome: Outcome.ASK, approvalId });
+
+const SECOND_MS = 1000;
+const WINDOW_MS = 60 * SECOND_MS;
+type Recorded = { queries: { sql: string; params: unknown[] }[] };
+const later = <T>(ms: number, value: T) =>
+  new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+const alive = (h: Recorded) => h.queries.filter((q) => q.sql.includes("pg_notify('task_alive'"));
+
+/** Narrows a step result to `awaiting_approval`, failing the test otherwise. */
+export function awaiting(res: StepResult) {
+  if (res.kind !== 'awaiting_approval') throw new Error('expected awaiting_approval');
+  return res;
+}
+
+/** Helpers for the `task_alive` liveness-ping tests; all timing runs on the test's fake timers. */
+export const liveness = {
+  /** Registers hooks that run each test in the enclosing `describe` on fake timers. */
+  useFakeClock() {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+  },
+  /** One second, in ms. */
+  SECOND_MS,
+  /** The longest span a running step may go without a `task_alive` notify. */
+  WINDOW_MS,
+  /** The `task_alive` notify queries a harness pool has recorded. */
+  alive,
+  /** Every INSERT into the event log a harness pool has recorded; a healthy step writes none while its model call is in flight. */
+  eventInserts: (h: Recorded) =>
+    h.queries.filter((q) => q.sql.includes('INSERT INTO event_log.event')),
+  /** The pings a step sends `elapsedMs` after it starts: one at once, then one per interval. */
+  expectedPings: (elapsedMs: number) => 1 + Math.floor(elapsedMs / TASK_ALIVE_INTERVAL_MS),
+  /** `n` queries, each exactly the pg_notify statement carrying only the step's user and task ids. */
+  pings: (n: number) =>
+    Array.from({ length: n }, () => ({
+      sql: "SELECT pg_notify('task_alive', $1)",
+      params: [JSON.stringify({ user_id: base.userId, task_id: base.taskId })],
+    })),
+  /** Deps whose model takes `ms` to answer with a text reply. */
+  slowModel: (ms: number): HarnessExtra => ({
+    model: { generate: () => later(ms, textRes('x')) },
+  }),
+  /** Deps whose Guard takes `ms` to allow a proposal, so a tool round runs long. */
+  slowGuard: (ms: number): HarnessExtra => ({
+    guardClientFor: () => ({
+      proposeAction: () => later(ms, create(ActionOutcomeSchema, allow('ok'))),
+      getGateMode: () => Promise.resolve('off'),
+    }),
+  }),
+  /** Starts a step whose model call takes `ms`, returning its harness and the running step. */
+  startSlowStep(ms: number) {
+    const h = harness([], [], undefined, liveness.slowModel(ms));
+    return { h, run: h.acts.runAgentStep(base) };
+  },
+  /** A harness whose first model call outlasts `ms` because the Guard is slow; the step then replies. */
+  slowToolRound: (ms: number) =>
+    harness([useRes('echo'), textRes('done')], [], undefined, liveness.slowGuard(ms)),
+  /** Runs one step to its end (a thrown error is swallowed) and returns its harness. */
+  async endedStep(response: Response) {
+    const h = harness([response], []);
+    await h.acts.runAgentStep(base).catch(() => undefined);
+    return h;
+  },
+  /** A harness whose `pg_notify` fails while turn inserts still answer a row, with its warn spy. */
+  notifyFailingStep() {
+    const warn = vi.fn();
+    const pool = sharedFakePool({
+      handler: (sql) => (sql.includes('pg_notify') ? new Error('notify down') : turnHandler(sql)),
+    }).pool;
+    return { h: harness([textRes('x')], [], undefined, { pool, logger: { warn } }), warn };
+  },
+  /** Advances fake time one window at a time, returning how many pings each window added, then lets pending work settle. */
+  async pingsPerWindow(h: Recorded, windows: number): Promise<number[]> {
+    const added: number[] = [];
+    for (let w = 0; w < windows; w++) {
+      const before = alive(h).length;
+      await vi.advanceTimersByTimeAsync(WINDOW_MS);
+      added.push(alive(h).length - before);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    return added;
+  },
+};

@@ -27,7 +27,7 @@ import {
   roundRecord,
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
-import { priorResult, recordFailedUsage } from './step-events.js';
+import { priorResult, recordFailedUsage, startTaskAlive } from './step-events.js';
 import { promptContext, selfIdentityLine } from './prompt-context.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
@@ -289,6 +289,7 @@ async function loop(
   const routines = await loadAgentRoutines({ pool, userId, agentId, tools, logger });
   const state = await startState(ctx, deps, input, checkpoint);
   const stopKeepAlive = checkpoint?.keepAlive();
+  const stopAlive = startTaskAlive(deps, input);
   try {
     return await rounds(ctx, deps, input, state, routines);
   } catch (err) {
@@ -300,6 +301,7 @@ async function loop(
     throw err;
   } finally {
     stopKeepAlive?.();
+    stopAlive();
   }
 }
 
