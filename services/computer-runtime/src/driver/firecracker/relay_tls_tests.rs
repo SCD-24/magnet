@@ -11,7 +11,7 @@ use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
 use tokio::net::{TcpListener, UnixStream};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_rustls::{server, TlsAcceptor};
 
 use super::super::config::tests::{base_env, parse};
@@ -272,6 +272,50 @@ async fn a_relayed_write_reaches_the_target_without_a_later_write() {
     read.expect("the bytes stayed in the buffer").unwrap();
     assert_eq!(&got, b"tail");
     pump.abort();
+}
+
+/// What an SSH server sends first, before the client has written anything.
+const BANNER: &[u8] = b"SSH-2.0-test\r\n";
+/// How long a silent guest waits for the proxy's next bytes.
+const BANNER_WAIT: Duration = Duration::from_secs(1);
+/// The tunnel request the guest sends and the answer it gets.
+const REQUEST: &[u8] = b"CONNECT up.test:22 HTTP/1.1\r\n\r\n";
+const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\n\r\n";
+
+/// A proxy that answers the guest's request, then writes [`BANNER`] in a record of its own
+/// once `go` fires, and holds the connection open.
+async fn banner_proxy(listener: TcpListener, go: oneshot::Receiver<()>) {
+    let mut tls = accept_mtls(&listener).await;
+    let mut got = vec![0u8; format!("MAGNET-VM 1 {ID}\r\n").len() + REQUEST.len()];
+    tls.read_exact(&mut got).await.unwrap();
+    tls.write_all(ANSWER).await.unwrap();
+    tls.flush().await.unwrap();
+    let _ = go.await;
+    tls.write_all(BANNER).await.unwrap();
+    tls.flush().await.unwrap();
+    let _ = tls.read_to_end(&mut Vec::new()).await;
+}
+
+/// After the answer, the proxy speaks first: its banner reaches the guest, which writes nothing
+/// more, through the relay's real mTLS connection.
+#[tokio::test]
+async fn bytes_the_proxy_sends_first_reach_a_silent_guest() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = cfg_egress(dir.path(), target_of(&listener));
+    let (go, gone) = oneshot::channel();
+    let _proxy = Task(tokio::spawn(banner_proxy(listener, gone)));
+    let (relays, mut guest) = guest_of(&cfg).await;
+    guest.write_all(REQUEST).await.unwrap();
+    let mut answer = vec![0u8; ANSWER.len()];
+    let read = tokio::time::timeout(WAIT, guest.read_exact(&mut answer)).await;
+    read.expect("no answer").unwrap();
+    go.send(()).unwrap();
+    let mut banner = vec![0u8; BANNER.len()];
+    let read = tokio::time::timeout(BANNER_WAIT, guest.read_exact(&mut banner)).await;
+    read.expect("the banner was held back").unwrap();
+    assert_eq!(banner, BANNER);
+    drop(relays);
 }
 
 #[test]

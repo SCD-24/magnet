@@ -14,7 +14,8 @@ use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS, REASON_TI
 impl Lifecycle {
     /// Creates the VM if there is none, or wakes it from PAUSED, HIBERNATED or ARCHIVED (a
     /// cold-storage restore). Idempotent while STARTING or RUNNING. A FAILED VM is reset in the
-    /// same call, as is a RUNNING one whose driver holds no VMM (failed `vmm_lost` first), unless
+    /// same call, as is a RUNNING or PAUSED one whose driver holds no VMM (failed `vmm_lost`
+    /// first, so it cold-boots instead of resuming a VMM that is gone), unless
     /// the driver holds a local snapshot (a reset deletes it): a FAILED VM then answers
     /// `FAILED_PRECONDITION` and a RUNNING one is kept as is. A
     /// RUNNING or PAUSED VM whose guest identity is due for renewal is reset first
@@ -76,7 +77,10 @@ impl Lifecycle {
                     let driven = self.cold_boot(claimed, how).await;
                     return self.complete_start(driven).await;
                 }
-                (VmState::Running, None) if self.fail_vmm_lost(&row, now).await?.is_some() => {}
+                // A VMM gone with no snapshot (e.g. a runtime restart): a pause or resume cannot
+                // succeed, so fail it (`vmm_lost`) and the next pass resets it.
+                (VmState::Running | VmState::Paused, None)
+                    if self.fail_vmm_lost(&row, now).await?.is_some() => {}
                 (VmState::Running, None) => {
                     // `None`: the row moved (or got a claim) since the read; look again.
                     if let Some(active) = self.store.mark_active(&row, now).await? {

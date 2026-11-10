@@ -57,9 +57,16 @@ async fn startup_kills_a_vmm_whose_api_is_gone_but_spares_recycled_pids() {
         .spawn()
         .unwrap();
     std::fs::write(l.pidfile(), format!("{}\n", other.id())).unwrap();
-    driver(&env).await;
+    let d = driver(&env).await;
     assert!(process::alive(other.id()), "not a vmm: must not be killed");
     assert!(!l.pidfile().exists());
+    // The state a restart leaves a VM in: no VMM, so a resume (or a hibernate without a
+    // snapshot) fails; the lifecycle reads `has_vmm` to cold-boot it instead.
+    assert!(!d.has_vmm(&spec(ID)).await.unwrap());
+    for err in [d.resume(&spec(ID)).await, d.hibernate(&spec(ID)).await] {
+        assert!(err.unwrap_err().message().contains("has no vmm"));
+    }
+    assert!(process::alive(other.id()), "not a vmm: must not be killed");
 
     // Another VM's VMM (its own API socket) is not this VM's either.
     let o = VmLayout::new(&env.cfg, "01J9ZK3Q4R5S6T7V8W9XYZABCE").unwrap();

@@ -1,18 +1,26 @@
 //! CONNECT to non-web ports through the VM listener, against a fake Guard keyed
 //! as the real one keys approvals: bare host for 80/443, `host:port` otherwise.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rustls::pki_types::ServerName;
+use service_kit::mtls::MtlsConfig;
+use service_kit::mtls_stream::client_config;
+use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+use token_verify::keys::KeyState;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{timeout, Instant};
+use tokio_rustls::TlsConnector;
 
+use crate::credentials_tests::FakeStore;
 use crate::proxy::vm_intercept_tests::rig_cfg;
 use crate::proxy::vm_tests::{echo_harness, vm_harness};
-use crate::proxy::ProxyConfig;
-use crate::test_util::{raw, MapLookup};
+use crate::proxy::{serve_vm_mtls, vm_tls_acceptor, ProxyConfig, ProxyState};
+use crate::test_util::{raw, test_config, MapLookup};
 use crate::vm::ca_tests::guest_tls;
 use crate::vm::gate::EnforceGate;
 use crate::vm::gate_tests::AGENT;
@@ -179,6 +187,77 @@ async fn switch_on_keeps_non_web_ports_shut_without_an_enforcing_gate_or_for_sys
     .await;
     let reply = raw(h.vm, &connect_req(SYSTEM, &format!("{UP}:22"))).await;
     assert_refused(&reply, 403, "port_not_allowed");
+}
+
+/// What an SSH server sends first, before the client has written anything.
+const BANNER: &[u8] = b"SSH-2.0-test\r\n";
+/// How long a silent client waits for the upstream's first bytes.
+const BANNER_WAIT: Duration = Duration::from_secs(1);
+/// Public address the fake DNS returns for [`UP`].
+const PUBLIC_IP: &str = "93.184.216.34";
+const RUNTIME_ID: &str = "spiffe://magnet.local/computer-runtime";
+const PROXY_ID: &str = "spiffe://magnet.local/egress-proxy";
+
+/// An upstream that writes [`BANNER`] on accept, then holds the connection open.
+async fn banner_server() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let _ = s.write_all(BANNER).await;
+                let _ = s.read_to_end(&mut Vec::new()).await;
+            });
+        }
+    });
+    addr
+}
+
+/// The VM listener over mTLS, as production serves it, tunnelling [`UP`] to `upstream`.
+async fn mtls_vm(ca: &TestCa, upstream: SocketAddr, guard: &Arc<KeyedGuard>) -> SocketAddr {
+    let mut config = test_config(upstream);
+    config.lookup = MapLookup::of(&[(UP, PUBLIC_IP)]);
+    config.vm_test_route = Some((UP.into(), upstream));
+    enforcing_on(guard)(&mut config);
+    let store = Arc::new(FakeStore::new(INNER, "h", "v", None));
+    let state = ProxyState::with_config(Arc::new(KeyState::new()), store, HashSet::new(), config);
+    let own = ca.issue(PROXY_ID);
+    let mtls = MtlsConfig::from_pems(own.cert_pem, own.key_pem, ca.ca_pem());
+    let acceptor = vm_tls_acceptor(&mtls);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let vm = listener.local_addr().unwrap();
+    tokio::spawn(serve_vm_mtls(listener, Arc::new(state), acceptor.unwrap()));
+    vm
+}
+
+/// The upstream speaks first: its banner reaches a client that has sent nothing past the
+/// CONNECT, through the proxy's real mTLS VM listener.
+#[tokio::test]
+async fn a_banner_the_upstream_sends_first_reaches_a_silent_client_over_mtls() {
+    let guard = KeyedGuard::allowing(&[(UP, 22)]);
+    let ca = TestCa::new();
+    let vm = mtls_vm(&ca, banner_server().await, &guard).await;
+    let svid = ca.issue(RUNTIME_ID);
+    let mtls = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem());
+    let tcp = TcpStream::connect(vm).await.unwrap();
+    let name = ServerName::try_from(TEST_DNS_NAME).unwrap();
+    let connector = TlsConnector::from(client_config(&mtls).unwrap());
+    let mut tls = connector.connect(name, tcp).await.unwrap();
+    // As in production: the relay's preamble, then the daemon's line and CONNECT, which
+    // asks for no close.
+    tls.write_all(V2.as_bytes()).await.unwrap();
+    let t = format!("{UP}:22");
+    let request = format!("MAGNET-AGENT {AGENT}\r\nCONNECT {t} HTTP/1.1\r\nHost: {t}\r\n\r\n");
+    tls.write_all(request.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(tls.read_u8().await.unwrap());
+    }
+    assert!(head.starts_with(b"HTTP/1.1 200"), "{head:?}");
+    let mut got = vec![0u8; BANNER.len()];
+    let read = timeout(BANNER_WAIT, tls.read_exact(&mut got)).await;
+    read.expect("the banner was held back").unwrap();
+    assert_eq!(got, BANNER);
 }
 
 /// Waits for the peer to close; `None` if it is still open after `limit`.

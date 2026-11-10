@@ -131,7 +131,17 @@ impl Drop for Running {
 /// A relay with cap `max` whose connections were all sent to `orig_ip:PORT`, in front of a
 /// proxy that answers `answer`; `dns` maps [`NAME`].
 async fn start(dns: &FakeDns, orig_ip: Ipv4Addr, answer: &[u8], max: usize) -> Running {
-    let (proxy, seen) = fake_proxy(answer.to_vec()).await;
+    let proxy = fake_proxy(answer.to_vec()).await;
+    start_to(dns, orig_ip, proxy, max).await
+}
+
+/// [`start`] in front of the given proxy and its report channel.
+async fn start_to(
+    dns: &FakeDns,
+    orig_ip: Ipv4Addr,
+    (proxy, seen): (SocketAddr, mpsc::UnboundedReceiver<Seen>),
+    max: usize,
+) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let accept = Redirected(listener, SocketAddrV4::new(orig_ip, PORT));
@@ -214,6 +224,40 @@ async fn tunnel_bytes_sent_with_the_answer_reach_the_client() {
     tokio::time::timeout(WAIT, read).await.unwrap().unwrap();
     assert_eq!(&early, b"early");
     echo(&mut client, b"after").await;
+}
+
+/// What an SSH server sends first, before the client has written anything.
+const BANNER: &[u8] = b"SSH-2.0-test\r\n";
+/// How long a silent client waits for the upstream's first bytes.
+const BANNER_WAIT: Duration = Duration::from_secs(1);
+
+/// A fake Egress Proxy that answers [`OK`], then writes [`BANNER`] in a write of its own, and
+/// holds the connection open.
+async fn banner_proxy() -> (SocketAddr, mpsc::UnboundedReceiver<Seen>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (_tx, seen) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        read_until(&mut sock, b"\r\n\r\n").await;
+        sock.write_all(OK).await.unwrap();
+        sock.write_all(BANNER).await.unwrap();
+        let _ = sock.read_to_end(&mut Vec::new()).await;
+    });
+    (addr, seen)
+}
+
+/// Upstream bytes written after the answer, not with it, reach a client that has written
+/// nothing.
+#[tokio::test]
+async fn bytes_after_the_answer_reach_a_silent_client() {
+    let (dns, ip) = mapped();
+    let running = start_to(&dns, ip, banner_proxy().await, 4).await;
+    let mut client = TcpStream::connect(running.addr).await.unwrap();
+    let mut banner = vec![0u8; BANNER.len()];
+    let read = tokio::time::timeout(BANNER_WAIT, client.read_exact(&mut banner));
+    read.await.expect("the banner was held back").unwrap();
+    assert_eq!(banner, BANNER);
 }
 
 #[tokio::test]
