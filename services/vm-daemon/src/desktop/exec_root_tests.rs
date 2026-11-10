@@ -75,7 +75,7 @@ fn the_root_unit_drops_the_sandbox_and_keeps_limits_proxy_and_timeout() {
         format!("RuntimeMaxSec={}", 30 + EXEC_UNIT_GRACE_S),
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".into(),
         "IPAddressDeny=any".into(),
-        "IPAddressAllow=localhost".into(),
+        "IPAddressAllow=127.0.0.0/8 ::1/128 198.18.0.0/15".into(),
         format!("Environment=HTTP_PROXY={PROXY} HTTPS_PROXY={PROXY} http_proxy={PROXY} https_proxy={PROXY} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1"),
         format!("Environment=HOME={ROOT_HOME}"),
         CA_ENV.into(),

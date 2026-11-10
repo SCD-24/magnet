@@ -231,7 +231,7 @@ async fn vsock_desktops_reach_loopback_and_never_bind_ip() {
     for prop in [
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
         "IPAddressDeny=any".to_string(),
-        "IPAddressAllow=localhost".to_string(),
+        "IPAddressAllow=127.0.0.0/8 ::1/128 198.18.0.0/15".to_string(),
         "SocketBindDeny=any".to_string(),
         format!("Environment=HTTP_PROXY={proxy} HTTPS_PROXY={proxy} http_proxy={proxy} https_proxy={proxy} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1"),
     ] {
@@ -244,14 +244,41 @@ async fn vsock_desktops_reach_loopback_and_never_bind_ip() {
 }
 
 #[tokio::test]
-async fn vsock_desktops_carry_exactly_one_ip_allow_entry_for_localhost() {
+async fn vsock_desktops_carry_exactly_one_ip_allow_entry_for_loopback_and_pool() {
     let args = unit_args(Transport::Vsock).await;
     let allows: Vec<&str> = args
         .iter()
         .map(String::as_str)
         .filter(|a| a.starts_with("IPAddressAllow="))
         .collect();
-    assert_eq!(allows, vec!["IPAddressAllow=localhost"], "{args:?}");
+    assert_eq!(
+        allows,
+        vec!["IPAddressAllow=127.0.0.0/8 ::1/128 198.18.0.0/15"],
+        "{args:?}"
+    );
+}
+
+#[test]
+fn ip_allow_property_is_one_value_of_ip_prefixes() {
+    let prop = crate::netsetup::ip_allow_property();
+    let value = prop.strip_prefix("IPAddressAllow=").expect("property name");
+    let words: Vec<&str> = value.split(' ').collect();
+    for word in &words {
+        let (addr, len) = word
+            .split_once('/')
+            .unwrap_or_else(|| panic!("not a prefix: {word:?}"));
+        let addr: std::net::IpAddr = addr
+            .parse()
+            .unwrap_or_else(|_| panic!("bad address: {word:?}"));
+        let len: u8 = len
+            .parse()
+            .unwrap_or_else(|_| panic!("bad length: {word:?}"));
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        assert!(len <= max, "length out of range: {word:?}");
+    }
+    assert_eq!(value, words.join(" "));
+    assert!(words.iter().all(|w| !w.is_empty()), "{value:?}");
+    assert!(words.contains(&crate::netsetup::POOL_CIDR), "{value:?}");
 }
 
 #[test]

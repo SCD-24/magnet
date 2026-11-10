@@ -14,6 +14,15 @@ use crate::host::{Cmd, Host, Limited, Limits};
 
 /// The fake-DNS address pool (`fakedns::POOL_NET`, `fakedns::POOL_LEN` addresses).
 pub const POOL_CIDR: &str = "198.18.0.0/15";
+
+/// The `IPAddressAllow=` unit property of every vsock unit: loopback (both families) and the
+/// fake-DNS pool. The pool is allowed because a redirected connection's SYN-ACK comes back with a
+/// pool source address. Every word is an IP prefix: in systemd 252 keywords such as `localhost`
+/// are only recognised as the whole value, so a multi-word value must not use them.
+#[must_use]
+pub fn ip_allow_property() -> String {
+    format!("IPAddressAllow=127.0.0.0/8 ::1/128 {POOL_CIDR}")
+}
 /// Loopback port the pool's TCP connections are redirected to (`transparent::TRANSPARENT_ADDR`).
 pub const REDIRECT_PORT: &str = "3129";
 /// Lets the kernel accept a packet on `lo` whose source is a local address (the pool route is

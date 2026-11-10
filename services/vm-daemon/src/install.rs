@@ -21,6 +21,7 @@ use tokio::task::JoinError;
 use crate::desktop::{InputOutput, CONTENT_TYPE_JSON};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host, HostError, Limited, Limits};
+use crate::netsetup::ip_allow_property;
 use crate::shared::run_ok;
 use crate::transport::EGRESS_PROXY_URL;
 use crate::trust;
@@ -154,10 +155,9 @@ fn unit_props() -> Vec<String> {
     vec![
         "PrivateTmp=yes".into(),
         "IPAddressDeny=any".into(),
-        // Do NOT add the fake-IP pool (198.18.0.0/15) here: the IP filter is not enforced in this
-        // guest (systemd without BPF_FRAMEWORK), and a multi-entry IPAddressAllow made systemd-run
-        // exit 1 in the Firecracker guest.
-        "IPAddressAllow=localhost".into(),
+        // Loopback plus the fake-IP pool, as one value made only of prefixes: in systemd 252
+        // keywords like `localhost` are valid only as the whole value, so they cannot be mixed.
+        ip_allow_property(),
         "SocketBindDeny=any".into(),
         format!("RuntimeMaxSec={}", INSTALL_TIMEOUT_S + INSTALL_UNIT_GRACE_S),
         format!("TimeoutStopSec={INSTALL_STOP_TIMEOUT_S}"),
