@@ -563,6 +563,7 @@ services:
     environment:
       EGRESS_CONNECT_TIMEOUT_MS: '5000'
       EGRESS_CRED_HOST_PINS: 'web-search=api.search.brave.com'
+      EGRESS_EXTRA_CA_CERTS: '${EGRESS_EXTRA_CA_CERTS_HOST_PATH:+/var/run/magnet/extra-ca/ca.pem}'
       EGRESS_MAX_RESPONSE_BYTES: '5242880'
       EGRESS_TLS_BUNDLE: '/var/run/magnet/tls/bundle.pem'
       EGRESS_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -574,6 +575,7 @@ services:
       EGRESS_VM_DAILY_BYTES_PER_VM: '21474836480'
       EGRESS_VM_GATE_MODE: 'enforce'
       EGRESS_VM_MAX_CONNS_PER_VM: '64'
+      EGRESS_VM_PRIVATE_HOST_ALLOWLIST: '${EGRESS_VM_PRIVATE_HOST_ALLOWLIST:-}'
       EGRESS_VM_PROXY_PORT: '4213'
       EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org'
       GRPC_PORT: '4211'
@@ -588,6 +590,7 @@ services:
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy/vm-ca:/var/run/magnet/vm-ca:ro'
+      - '${EGRESS_EXTRA_CA_CERTS_HOST_PATH:-/dev/null}:/var/run/magnet/extra-ca/ca.pem:ro'
   oauth-broker:
     image: 'ghcr.io/scd-24/magnet-oauth-broker:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -644,6 +647,7 @@ services:
       COMPUTER_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
       COMPUTER_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
+      COMPUTER_VM_EXTRA_CA_CERTS: '${COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH:+/var/run/magnet/extra-ca/ca.pem}'
       DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       FIRECRACKER_ARCHIVE_DIR: '/var/lib/magnet/cold-tier'
       FIRECRACKER_BIN: '/opt/agent-vm/bin/firecracker'
@@ -671,6 +675,7 @@ services:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/computer-runtime:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/computer-runtime/vm-ca:/var/run/magnet/vm-ca:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/computer-runtime/vm-issuer:/var/run/magnet/vm-issuer:ro'
+      - '${COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH:-/dev/null}:/var/run/magnet/extra-ca/ca.pem:ro'
       - '${AGENT_VM_IMAGE_DIR:-../../.agent-vm-image}:/opt/agent-vm:ro'
       - 'computer-runtime-state:/var/lib/magnet/firecracker'
       - 'computer-runtime-cold-tier:/var/lib/magnet/cold-tier'

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::host::{FakeHost, LimitedReply, Limits};
-use crate::trust::{install, SOURCE_CA};
+use crate::trust::{install, install_extra, EXTRA_SOURCE_CA, SOURCE_CA};
 
 const CERT: &str = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ0FfVEVTVA==\nabc+/def=\n-----END CERTIFICATE-----\n";
 const USER_A: &str = "agent-01arz3ndektsv4rrffq69g5faw";
@@ -252,4 +252,125 @@ async fn a_hanging_or_failing_user_does_not_stop_the_next_and_every_command_is_b
             "every command but update-ca-certificates"
         );
     }
+}
+
+const CERT_3: &str =
+    "-----BEGIN CERTIFICATE-----\nMIIBuDCCAVagAwIBAgIUQ0VSVF8z\n-----END CERTIFICATE-----\n";
+const EXTRA_POLICY: &str = "etc/chromium/policies/managed/magnet-extra-ca.json";
+
+fn stage_extra(root: &Path, content: &str) {
+    let source = root.join(EXTRA_SOURCE_CA.trim_start_matches('/'));
+    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+    std::fs::write(source, content).unwrap();
+}
+
+/// A host as [`host_with`] for [`USER_A`], whose NSS db exists and holds the first `held` extra
+/// CAs (a lookup of any other extra nickname fails).
+fn host_with_extras(root: &Path, held: usize) -> FakeHost {
+    let host = host_with(root, &passwd(USER_A, 20_001), &[USER_A]);
+    host.add_path(&format!(
+        "{}/home/{USER_A}/.pki/nssdb/cert9.db",
+        root.display()
+    ));
+    let absent = LimitedReply {
+        status: 1,
+        ..LimitedReply::default()
+    };
+    host.reply_limited(&certutil(root, USER_A, "-L -n magnet-extra-ca-"), absent);
+    for i in 0..held {
+        let list = certutil(root, USER_A, &format!("-L -n magnet-extra-ca-{i}"));
+        host.reply_limited(&list, LimitedReply::default());
+    }
+    host
+}
+
+fn policy(root: &Path, file: &str) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(root.join(file)).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn extra_cas_reach_the_nss_db_and_the_policy_next_to_the_vm_ca() {
+    let root = tempfile::tempdir().unwrap();
+    stage(root.path(), CERT);
+    stage_extra(root.path(), &format!("{CERT_2}{CERT_3}"));
+    let host = host_with_extras(root.path(), 0);
+    assert!(install(&host, root.path()).await);
+    assert_eq!(install_extra(&host, root.path()).await, 2);
+    let lines = host.lines();
+    let dir = root.path().join("usr/local/share/ca-certificates");
+    let vm_add = format!(
+        "-A -n magnet-vm-ca -t C,, -i {}",
+        dir.join("magnet-vm-ca.crt").display()
+    );
+    assert!(
+        lines.contains(&certutil(root.path(), USER_A, &vm_add)),
+        "{lines:?}"
+    );
+    for (i, _) in [CERT_2, CERT_3].iter().enumerate() {
+        let file = dir.join(format!("magnet-extra-ca-{i}.crt"));
+        let add = format!("-A -n magnet-extra-ca-{i} -t C,, -i {}", file.display());
+        assert!(
+            lines.contains(&certutil(root.path(), USER_A, &add)),
+            "{lines:?}"
+        );
+    }
+    assert!(
+        !lines.iter().any(|l| l.contains(" -D -n magnet-extra-ca-")),
+        "{lines:?}"
+    );
+    let vm_der = "MIIBszCCAVmgAwIBAgIUQ0FfVEVTVA==abc+/def=";
+    let extra_ders = [
+        "MIIBtDCCAVqgAwIBAgIUTkVXX0NB",
+        "MIIBuDCCAVagAwIBAgIUQ0VSVF8z",
+    ];
+    assert_eq!(
+        policy(root.path(), POLICY),
+        serde_json::json!({"CACertificates": [vm_der]})
+    );
+    let both = serde_json::json!({"CACertificates": [vm_der, extra_ders[0], extra_ders[1]]});
+    assert_eq!(policy(root.path(), EXTRA_POLICY), both);
+}
+
+#[tokio::test]
+async fn retracted_extra_cas_leave_the_vm_ca_in_the_nss_db_and_the_policy() {
+    let root = tempfile::tempdir().unwrap();
+    stage(root.path(), CERT);
+    stage_extra(root.path(), &format!("{CERT_2}{CERT_3}"));
+    assert!(install(&FakeHost::new(), root.path()).await);
+    assert_eq!(install_extra(&FakeHost::new(), root.path()).await, 2);
+    std::fs::remove_file(root.path().join(EXTRA_SOURCE_CA.trim_start_matches('/'))).unwrap();
+    let host = host_with_extras(root.path(), 2);
+    assert_eq!(install_extra(&host, root.path()).await, 0);
+    let extra = |args: &str| certutil(root.path(), USER_A, args);
+    assert_eq!(
+        host.lines()[2..],
+        [
+            extra("-L -n magnet-extra-ca-0"),
+            extra("-D -n magnet-extra-ca-0"),
+            extra("-L -n magnet-extra-ca-1"),
+            extra("-D -n magnet-extra-ca-1"),
+            extra("-L -n magnet-extra-ca-2"),
+        ]
+    );
+    assert!(!root.path().join(EXTRA_POLICY).exists());
+    assert!(root.path().join(POLICY).exists());
+}
+
+#[tokio::test]
+async fn a_new_agent_user_gets_the_installed_extra_cas() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root
+        .path()
+        .join("usr/local/share/ca-certificates/magnet-extra-ca-0.crt");
+    let host = FakeHost::new();
+    host.add_path(&format!("{}/home/{USER_A}", root.path().display()));
+    host.add_path(&file.display().to_string());
+    crate::browser_trust::install_user(&host, root.path(), USER_A, &format!("/home/{USER_A}"))
+        .await;
+    let add = format!("-A -n magnet-extra-ca-0 -t C,, -i {}", file.display());
+    let lines = host.lines();
+    assert!(
+        lines.contains(&certutil(root.path(), USER_A, &add)),
+        "{lines:?}"
+    );
 }

@@ -369,12 +369,29 @@ pub async fn enforce_at(
     host: &str,
     port: u16,
 ) -> Result<Option<Watch>, ReasonCode> {
+    enforce_at_listed(cfg, who, host, port, false).await
+}
+
+/// [`enforce_at`] for a destination that may be in the VM private allowlist
+/// (`private_listed`): the private pre-check is skipped, every other rule and
+/// the Guard check still apply.
+///
+/// # Errors
+/// The refusal's reason.
+pub async fn enforce_at_listed(
+    cfg: &VmConfig,
+    who: Who<'_>,
+    host: &str,
+    port: u16,
+    private_listed: bool,
+) -> Result<Option<Watch>, ReasonCode> {
     check_gated(cfg.gate_mode, who.system, port)?;
     if cfg.gate_mode != GateMode::Enforce {
         return Ok(None);
     }
     // Refused below anyway; asking first would raise a card for a host nobody can reach.
-    if literal_ip(host).is_some_and(is_blocked_ip) || is_local_name(host) {
+    let private = literal_ip(host).is_some_and(is_blocked_ip) || is_local_name(host);
+    if private && !private_listed {
         return Err(DESTINATION_PRIVATE);
     }
     if who.system {

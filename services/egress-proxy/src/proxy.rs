@@ -57,6 +57,10 @@ pub const DEFAULT_PROXY_PORT: u16 = 4212;
 pub const ALLOWLIST_ENV: &str = "EGRESS_READONLY_ALLOWLIST";
 /// Env var with the comma-separated `host:port` private destination allowlist.
 pub const PRIVATE_ALLOWLIST_ENV: &str = "EGRESS_PRIVATE_HOST_ALLOWLIST";
+/// Env var with the comma-separated `host:port` private allowlist of the VM path.
+pub const VM_PRIVATE_ALLOWLIST_ENV: &str = "EGRESS_VM_PRIVATE_HOST_ALLOWLIST";
+/// Env var with the absolute path of a PEM file of extra upstream root CAs.
+pub const EXTRA_CA_ENV: &str = "EGRESS_EXTRA_CA_CERTS";
 /// Env var with the connect timeout in milliseconds.
 pub const CONNECT_TIMEOUT_ENV: &str = "EGRESS_CONNECT_TIMEOUT_MS";
 /// Env var with the total upstream budget in milliseconds (all redirect hops
@@ -84,6 +88,11 @@ const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
 /// Pause after an `accept` error.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
+/// Start of any PEM block.
+const PEM_BEGIN: &str = "-----BEGIN ";
+/// Label of the only PEM block `EGRESS_EXTRA_CA_CERTS` may hold.
+const CERT_LABEL: &str = "CERTIFICATE-----";
+
 /// Egress hardening settings.
 #[derive(Clone)]
 pub struct ProxyConfig {
@@ -106,9 +115,13 @@ pub struct ProxyConfig {
     pub idle_timeout: Duration,
     /// Guest-VM listener settings.
     pub vm: VmConfig,
-    /// Exact `host:port` entries the VM path may reach privately. Never read
-    /// from the environment (`EGRESS_PRIVATE_HOST_ALLOWLIST` does not apply).
+    /// Exact `host:port` entries the VM path may reach privately, read from
+    /// `EGRESS_VM_PRIVATE_HOST_ALLOWLIST` (`EGRESS_PRIVATE_HOST_ALLOWLIST` does
+    /// not apply); empty unless set.
     pub vm_private_allowlist: HashSet<String>,
+    /// Roots trusted by every upstream client in addition to the built-in web
+    /// roots, read from `EGRESS_EXTRA_CA_CERTS`; empty unless set.
+    pub extra_ca_roots: Vec<reqwest::Certificate>,
     /// Test only: VM traffic to this name is dialed at this address once
     /// every policy check passed (loopback test upstreams sit on random ports).
     #[cfg(test)]
@@ -131,6 +144,7 @@ impl Default for ProxyConfig {
             idle_timeout: Duration::from_millis(DEFAULT_IDLE_TIMEOUT_MS),
             vm: VmConfig::from_vars(|_| None).expect("VM defaults parse"),
             vm_private_allowlist: HashSet::new(),
+            extra_ca_roots: Vec::new(),
             #[cfg(test)]
             vm_test_route: None,
             #[cfg(test)]
@@ -147,6 +161,32 @@ fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Re
             _ => Err(format!("{key} must be a positive integer")),
         },
     }
+}
+
+/// Loads the certificates of the PEM file at `path`.
+///
+/// # Errors
+/// Fails if the file cannot be read, holds a PEM block that is not a
+/// certificate (a private key above all), or holds no certificate. Messages
+/// never include file contents.
+fn load_extra_roots(path: &str) -> Result<Vec<reqwest::Certificate>, String> {
+    let pem = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+    let foreign = pem
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix(PEM_BEGIN))
+        .find(|label| *label != CERT_LABEL);
+    if let Some(label) = foreign {
+        let label = label.trim_end_matches('-');
+        return Err(format!(
+            "{path} holds a non-certificate PEM block ({label})"
+        ));
+    }
+    let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
+        .map_err(|e| format!("{path} is not valid PEM certificates: {e}"))?;
+    if certs.is_empty() {
+        return Err(format!("{path} holds no certificate"));
+    }
+    Ok(certs)
 }
 
 impl ProxyConfig {
@@ -167,8 +207,10 @@ impl ProxyConfig {
         let upstream = positive(get, UPSTREAM_TIMEOUT_ENV, DEFAULT_UPSTREAM_TIMEOUT_MS)?;
         let max = positive(get, MAX_RESPONSE_ENV, DEFAULT_MAX_RESPONSE_BYTES)?;
         let private = get(PRIVATE_ALLOWLIST_ENV).unwrap_or_default();
+        let vm_private = get(VM_PRIVATE_ALLOWLIST_ENV).unwrap_or_default();
         let pins = get(CRED_PINS_ENV).unwrap_or_default();
         let idle = positive(get, IDLE_TIMEOUT_ENV, DEFAULT_IDLE_TIMEOUT_MS)?;
+        let extra = get(EXTRA_CA_ENV).filter(|p| !p.trim().is_empty());
         Ok(Self {
             connect_timeout: Duration::from_millis(connect),
             upstream_timeout: Duration::from_millis(upstream),
@@ -178,6 +220,14 @@ impl ProxyConfig {
             cred_pins: parse_cred_pins(&pins).map_err(|e| format!("{CRED_PINS_ENV}: {e}"))?,
             idle_timeout: Duration::from_millis(idle),
             vm: VmConfig::from_vars(get)?,
+            vm_private_allowlist: parse_private_allowlist(&vm_private)
+                .map_err(|e| format!("{VM_PRIVATE_ALLOWLIST_ENV}: {e}"))?,
+            extra_ca_roots: match extra {
+                Some(path) => {
+                    load_extra_roots(&path).map_err(|e| format!("{EXTRA_CA_ENV}: {e}"))?
+                }
+                None => Vec::new(),
+            },
             ..Self::default()
         })
     }
@@ -189,6 +239,9 @@ impl ProxyConfig {
             .connect_timeout(self.connect_timeout);
         if vm {
             builder = vm_serve::test_route(self, builder);
+        }
+        for root in &self.extra_ca_roots {
+            builder = builder.add_root_certificate(root.clone());
         }
         if public {
             let resolver = PublicResolver::new(self.lookup.clone());

@@ -374,3 +374,59 @@ async fn the_vm_ca_certificate_is_staged_only_when_configured_and_never_a_key() 
     assert!(stat.contains("Mode:  0644"), "{stat}");
     assert!(!debugfs(&drive, "cat /magnet-ca.crt").contains("PRIVATE KEY"));
 }
+
+/// With no extra CAs configured the drive has no `extra-ca.crt` and `magnet-ca.crt` is staged as
+/// before; with a file of two CAs and a key, staging is refused; with two CAs alone the drive
+/// holds exactly both certificates (0644) and `magnet-ca.crt` is unchanged.
+#[tokio::test]
+async fn the_extra_cas_are_staged_only_when_configured_and_never_a_key() {
+    let mut env = env();
+    let l = layout(&env);
+    std::fs::create_dir_all(l.root()).unwrap();
+    let build = |cfg: FirecrackerConfig| {
+        let (l, vm) = (l.clone(), spec(ID));
+        async move {
+            let mut guard = OpGuard::new(l.clone(), false);
+            let built = write_config_drive(&cfg, &l, &vm, &mut guard).await;
+            guard.disarm();
+            built
+        }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let vm_ca_key = KeyPair::generate().unwrap();
+    let vm_ca = ca_params("vm ca").self_signed(&vm_ca_key).unwrap().pem();
+    let vm_ca_file = dir.path().join("vm-ca.pem");
+    std::fs::write(&vm_ca_file, &vm_ca).unwrap();
+    env.cfg.issuer.vm_ca_cert = Some(vm_ca_file);
+    build(env.cfg.clone()).await.unwrap();
+    let drive = l.config_drive();
+    let listing = debugfs(&drive, "ls -l /");
+    assert!(!listing.contains(EXTRA_CA_FILE), "{listing}");
+    let magnet_ca = debugfs(&drive, "cat /magnet-ca.crt");
+    assert_eq!(magnet_ca, vm_ca.trim_end().to_string() + "\n");
+
+    let keys = [KeyPair::generate().unwrap(), KeyPair::generate().unwrap()];
+    let [first, second] = [("first ca", &keys[0]), ("second ca", &keys[1])]
+        .map(|(cn, key)| ca_params(cn).self_signed(key).unwrap().pem());
+    let source = dir.path().join("extra-ca.pem");
+    env.cfg.issuer.extra_ca_certs = Some(source.clone());
+    // A key after the certificates: the config accepts neither, and staging re-checks.
+    std::fs::write(
+        &source,
+        format!("{first}{second}{}", keys[0].serialize_pem()),
+    )
+    .unwrap();
+    let err = build(env.cfg.clone()).await.unwrap_err();
+    assert!(err.message().contains("extra CA certificates"), "{err}");
+
+    std::fs::write(&source, format!("junk\n{first}\n{second}\n")).unwrap();
+    build(env.cfg.clone()).await.unwrap();
+    let staged = debugfs(&drive, "cat /extra-ca.crt");
+    assert_eq!(
+        staged,
+        format!("{}\n{}\n", first.trim_end(), second.trim_end())
+    );
+    let stat = debugfs(&drive, "stat /extra-ca.crt");
+    assert!(stat.contains("Mode:  0644"), "{stat}");
+    assert_eq!(debugfs(&drive, "cat /magnet-ca.crt"), magnet_ca);
+}

@@ -882,6 +882,9 @@ services:
       # Package mirror the agent VM's apt sources name (debian:bookworm-slim); the only hosts system
       # traffic reaches when the gate enforces. Does nothing while the gate is off.
       EGRESS_VM_SYSTEM_ALLOWLIST: deb.debian.org
+      # Private hosts the agent VM listener may reach (exact lowercase host:port, comma-separated,
+      # e.g. magnet.home.arpa:443). Empty means none. Set via .env (Compose) or values (Helm).
+      EGRESS_VM_PRIVATE_HOST_ALLOWLIST: ''
     secretEnv:
       VAULT_TOKEN:
         path: magnet/egress-proxy/vault
@@ -893,6 +896,9 @@ services:
       - mountPath: /var/run/magnet/vm-ca
         path: magnet/egress-proxy/vm-ca
         keys: [ca.crt, ca.key]
+    # Extra upstream CA roots (PEM). Off unless EGRESS_EXTRA_CA_CERTS_HOST_PATH (Compose) or
+    # optionalCaFile.configMap (Helm) names a file; a set but invalid file is a startup error.
+    optionalCaFile: { env: EGRESS_EXTRA_CA_CERTS, mountPath: /var/run/magnet/extra-ca/ca.pem }
     # VM listener for the agent desktops. Compose only; 4213 is deliberately not in `ports`, so it is never published on the host.
     compose:
       env:
@@ -904,6 +910,7 @@ services:
         # Lets a VM app reach non-web TCP ports through the egress gate. Each new host:port still
         # needs an allowlist row, a run grant, or skip-all.
         EGRESS_VM_ALLOW_NON_WEB_PORTS: '1'
+        EGRESS_VM_PRIVATE_HOST_ALLOWLIST: '${EGRESS_VM_PRIVATE_HOST_ALLOWLIST:-}'
       dependsOn: [vault]
       unpublish: [proxy]
     dependsOnMigrations: false
@@ -1002,6 +1009,9 @@ services:
       - mountPath: /var/run/magnet/vm-ca
         path: magnet/computer-runtime/vm-ca
         keys: [ca.crt]
+    # Extra CA roots (PEM) staged into guest VMs. Off unless COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH
+    # (Compose) or optionalCaFile.configMap (Helm) names a file; a set but invalid file is a startup error.
+    optionalCaFile: { env: COMPUTER_VM_EXTRA_CA_CERTS, mountPath: /var/run/magnet/extra-ca/ca.pem }
     # Compose runs the real Firecracker driver by default (VM_DRIVER=fake in .env on hosts without
     # /dev/kvm). Privileged for /dev/kvm, the jailer (chroot, mknod, setuid) and `ip netns`. The
     # image dir is `pnpm vm:image`'s output: <dir>/<VM_IMAGE_VERSION>/{rootfs.ext4,vmlinux} and

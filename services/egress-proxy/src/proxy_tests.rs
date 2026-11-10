@@ -1,12 +1,20 @@
 //! End-to-end proxy tests with a local upstream and in-memory credentials.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::proxy::ProxyConfig;
+use token_verify::keys::KeyState;
+use tokio::net::TcpListener;
+
+use crate::credentials_tests::FakeStore;
+use crate::proxy::{serve_vm, ProxyConfig, ProxyState, EXTRA_CA_ENV};
 use crate::test_util::{
-    http_response, launch, raw, silent_server, start, start_cfg, start_with, Log, MapLookup,
+    http_response, launch, raw, silent_server, start, start_cfg, start_with, test_config, Harness,
+    Log, MapLookup,
 };
+use crate::vm::ca_tests::{exchange, guest_connect, guest_tls, test_vm_ca, tls_upstream};
 
 #[tokio::test]
 async fn valid_token_forwards_with_injected_credential() {
@@ -393,5 +401,166 @@ fn config_defaults_overrides_and_errors() {
     ] {
         let get = |key: &str| (key == k).then(|| v.to_string());
         assert!(ProxyConfig::from_vars(&get).is_err(), "{k}={v}");
+    }
+}
+
+const TLS_HOST: &str = "up.test";
+const PRIVATE_TLS_HOST: &str = "internal.test";
+const VM_V1: &str = "MAGNET-VM 1 VM01\r\n";
+const VM_V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
+const FAKE_BEARER: &str = "Bearer fake-secret-value";
+
+/// Runs `from_vars` with `EGRESS_EXTRA_CA_CERTS` set to a file holding
+/// `contents` (`None`: a path with no file); the file is gone before returning.
+fn config_with_extra_ca(tag: &str, contents: Option<&str>) -> Result<ProxyConfig, String> {
+    let path = std::env::temp_dir().join(format!("egress-proxy-{}-{tag}.pem", std::process::id()));
+    if let Some(contents) = contents {
+        std::fs::write(&path, contents).unwrap();
+    }
+    let value = path.to_str().unwrap().to_owned();
+    let result = ProxyConfig::from_vars(&|k| (k == EXTRA_CA_ENV).then(|| value.clone()));
+    let _ = std::fs::remove_file(&path);
+    result
+}
+
+/// Tweak making every upstream client trust `root_pem` through the real setting.
+fn trusting(root_pem: &str, tag: &str) -> impl FnOnce(&mut ProxyConfig) {
+    let roots = config_with_extra_ca(tag, Some(root_pem))
+        .unwrap()
+        .extra_ca_roots;
+    move |c| c.extra_ca_roots = roots
+}
+
+/// Proxy (token and VM plain listeners) in front of the TLS `upstream`, named
+/// both `TLS_HOST` (VM route) and `PRIVATE_TLS_HOST` (allowlisted private).
+async fn tls_harness(upstream: SocketAddr, log: Log, root: Option<&str>) -> Harness {
+    launch(upstream, log, true, |c| {
+        c.lookup = MapLookup::of(&[(TLS_HOST, "93.184.216.34"), (PRIVATE_TLS_HOST, "127.0.0.1")]);
+        c.vm_test_route = Some((TLS_HOST.into(), upstream));
+        if let Some(root) = root {
+            trusting(root, "harness")(c);
+        }
+    })
+    .await
+}
+
+async fn token_status(h: &Harness) -> u16 {
+    let port = h.upstream.port();
+    let token = h.token_with("t1", "u1", 1, |c| {
+        c.dst.scheme = "https".into();
+        c.dst.host = PRIVATE_TLS_HOST.into();
+    });
+    let req = format!(
+        "GET https://{PRIVATE_TLS_HOST}:{port}/v1/x HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+         X-Execution-Token: {token}\r\n\r\n"
+    );
+    raw(h.proxy, &req).await.0
+}
+
+async fn vm_plain_status(h: &Harness) -> u16 {
+    let req =
+        format!("{VM_V1}GET https://{TLS_HOST}/ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    raw(h.vm, &req).await.0
+}
+
+/// Status line of a GET through an intercepted CONNECT to the TLS upstream.
+async fn intercept_status(extra_ca: bool) -> String {
+    let (upstream, _log, root) = tls_upstream(TLS_HOST, http_response("200 OK", "", "ok")).await;
+    let (ca, proxy_root) = test_vm_ca();
+    let mut config = test_config(upstream);
+    config.lookup = MapLookup::of(&[(TLS_HOST, "93.184.216.34")]);
+    config.vm_test_route = Some((TLS_HOST.into(), upstream));
+    config.vm.ca = Some(Arc::new(ca));
+    if extra_ca {
+        trusting(&root, "intercept")(&mut config);
+    }
+    let store = FakeStore::new(TLS_HOST, "user.gh", FAKE_BEARER, Some(TLS_HOST));
+    let state = ProxyState::with_config(
+        Arc::new(KeyState::new()),
+        Arc::new(store),
+        HashSet::new(),
+        config,
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let vm = listener.local_addr().unwrap();
+    tokio::spawn(serve_vm(listener, Arc::new(state)));
+    let (s, head) = guest_connect(vm, VM_V2, TLS_HOST).await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let mut tls = guest_tls(s, &proxy_root, TLS_HOST).await.unwrap();
+    let req = format!("GET / HTTP/1.1\r\nHost: {TLS_HOST}\r\nConnection: close\r\n\r\n");
+    let text = exchange(&mut tls, &req).await;
+    text.lines().next().unwrap_or_default().to_owned()
+}
+
+#[tokio::test]
+async fn extra_ca_makes_the_token_path_trust_a_private_ca_upstream() {
+    let ok = http_response("200 OK", "", "ok");
+    let (upstream, log, root) = tls_upstream(PRIVATE_TLS_HOST, ok).await;
+    let untrusting = tls_harness(upstream, log.clone(), None).await;
+    assert_eq!(token_status(&untrusting).await, 502);
+    let trusting = tls_harness(upstream, log, Some(&root)).await;
+    assert_eq!(token_status(&trusting).await, 200);
+}
+
+#[tokio::test]
+async fn extra_ca_makes_the_vm_plain_path_trust_a_private_ca_upstream() {
+    let (upstream, log, root) = tls_upstream(TLS_HOST, http_response("200 OK", "", "ok")).await;
+    let untrusting = tls_harness(upstream, log.clone(), None).await;
+    assert_eq!(vm_plain_status(&untrusting).await, 502);
+    let trusting = tls_harness(upstream, log, Some(&root)).await;
+    assert_eq!(vm_plain_status(&trusting).await, 200);
+}
+
+#[tokio::test]
+async fn extra_ca_makes_the_vm_intercept_path_trust_a_private_ca_upstream() {
+    assert!(intercept_status(false).await.contains(" 502"));
+    assert!(intercept_status(true).await.starts_with("HTTP/1.1 200"));
+}
+
+#[test]
+fn extra_ca_setting_is_off_by_default_and_blank_is_off() {
+    assert!(ProxyConfig::from_vars(&|_| None)
+        .unwrap()
+        .extra_ca_roots
+        .is_empty());
+    let blank = |k: &str| (k == EXTRA_CA_ENV).then(|| "  ".to_owned());
+    assert!(ProxyConfig::from_vars(&blank)
+        .unwrap()
+        .extra_ca_roots
+        .is_empty());
+}
+
+#[test]
+fn extra_ca_accepts_a_bundle_of_certificates() {
+    let (_, a) = test_vm_ca();
+    let (_, b) = test_vm_ca();
+    let roots = config_with_extra_ca("bundle", Some(&format!("{a}\n{b}"))).unwrap();
+    assert_eq!(roots.extra_ca_roots.len(), 2);
+}
+
+#[test]
+fn extra_ca_refuses_a_key_block_a_certless_file_and_a_missing_file() {
+    let (_, key) = service_kit::test_certs::self_signed_pems();
+    let (_, cert) = test_vm_ca();
+    let with_key = format!("{cert}\n{key}");
+    let cases = [
+        (
+            "key",
+            Some(with_key.as_str()),
+            "non-certificate PEM block (PRIVATE KEY)",
+        ),
+        ("empty", Some("not a pem\n"), "holds no certificate"),
+        ("missing", None, "cannot read"),
+    ];
+    for (tag, contents, expect) in cases {
+        let err = config_with_extra_ca(tag, contents).err().expect(tag);
+        assert!(
+            err.starts_with(EXTRA_CA_ENV) && err.contains(expect),
+            "{err}"
+        );
+        assert!(
+            !err.contains(key.lines().nth(1).unwrap()),
+            "key body leaked"
+        );
     }
 }

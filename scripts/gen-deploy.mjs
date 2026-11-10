@@ -71,6 +71,31 @@ const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
 const VM_GATE_ENV = 'EGRESS_VM_GATE_MODE';
 const VM_GATE_SERVICES = ['policy-guard', 'egress-proxy'];
 const GATE_MODES = new Set(['off', 'shadow', 'enforce']);
+// optionalCaFile under Compose: the operator's .env sets `<env>_HOST_PATH` to a host PEM file;
+// unset, /dev/null is mounted instead and the service env var stays empty (off).
+const CA_HOST_PATH_SUFFIX = '_HOST_PATH';
+const NO_CA_FILE = '/dev/null';
+
+/**
+ * The .env variable naming the host file for a service's optionalCaFile.
+ * @param {{ env: string }} file - the service's optionalCaFile.
+ * @returns {string} the variable name.
+ */
+export const caHostPathVar = (file) => `${file.env}${CA_HOST_PATH_SUFFIX}`;
+
+/**
+ * Fail when optionalCaFile.env is also set in env, helmEnv or compose.env: the generator owns it.
+ * @param {any} svc - manifest service.
+ * @returns {string[]} problems found.
+ */
+export function optionalCaFileErrors(svc) {
+  const name = svc.optionalCaFile?.env;
+  if (name === undefined) return [];
+  const maps = { env: svc.env, helmEnv: svc.helmEnv, 'compose.env': svc.compose?.env };
+  return Object.entries(maps)
+    .filter(([, map]) => map !== undefined && Object.hasOwn(map, name))
+    .map(([where]) => `${svc.name}: ${where} sets ${name}, which optionalCaFile owns`);
+}
 
 /**
  * A service's own EGRESS_VM_GATE_MODE for one slot, if it set one.
@@ -170,6 +195,7 @@ function checkService(svc, names, ports) {
     ports.set(port, svc.name);
   }
   if (svc.mtls && svc.helmMtls) errors.push(`${svc.name}: set mtls or helmMtls, not both`);
+  errors.push(...optionalCaFileErrors(svc));
   for (const kind of svc.compose?.unpublish ?? []) {
     if (svc.ports[kind] === undefined)
       errors.push(`${svc.name}: compose.unpublish ${kind} is not a declared port`);
@@ -256,7 +282,8 @@ function healthcheck(svc) {
 }
 
 /**
- * Read-only bind mounts for mTLS material and secret files, then compose.volumes.
+ * Read-only bind mounts for mTLS material, secret files and the optional CA file, then
+ * compose.volumes.
  * @param {any} svc - manifest service.
  * @returns {string[]} volume specs.
  */
@@ -267,6 +294,8 @@ function composeVolumes(svc) {
   for (const file of secretFilesOf(svc)) {
     volumes.push(`${TLS_DIR}/${svc.name}/${basename(file.mountPath)}:${file.mountPath}:ro`);
   }
+  const ca = svc.optionalCaFile;
+  if (ca) volumes.push(`\${${caHostPathVar(ca)}:-${NO_CA_FILE}}:${ca.mountPath}:ro`);
   volumes.push(...(svc.compose?.volumes ?? []));
   return volumes;
 }
@@ -280,6 +309,8 @@ function composeEnv(svc) {
   const environment = { ...(svc.env ?? {}), PORT: String(svc.ports.http) };
   if (svc.ports.grpc !== undefined) environment.GRPC_PORT = String(svc.ports.grpc);
   Object.assign(environment, svc.compose?.env ?? {});
+  const ca = svc.optionalCaFile;
+  if (ca) environment[ca.env] = `\${${caHostPathVar(ca)}:+${ca.mountPath}}`;
   return sorted(Object.fromEntries(Object.entries(environment).filter(([, v]) => v !== '')));
 }
 
@@ -443,6 +474,10 @@ function helmService(svc) {
     resources: {},
     ...(svc.mtls || svc.helmMtls ? { mtls: svc.mtls ?? svc.helmMtls } : {}),
     ...(svc.secretFiles ? { secretFiles: svc.secretFiles } : {}),
+    // Off until an overlay names the ConfigMap and key holding the PEM file.
+    ...(svc.optionalCaFile
+      ? { optionalCaFile: { ...svc.optionalCaFile, configMap: '', key: '' } }
+      : {}),
   };
 }
 

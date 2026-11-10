@@ -186,6 +186,24 @@
               }
             }
           }
+        },
+        "optionalCaFile": {
+          "description": "PEM file of CA certificates mounted read-only at mountPath from an existing ConfigMap, with env set to mountPath. Off while configMap is empty.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["env", "mountPath", "configMap", "key"],
+          "properties": {
+            "env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+            "mountPath": { "type": "string", "pattern": "^/.*[^/]$" },
+            "configMap": {
+              "type": "string",
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
+              "maxLength": 253
+            },
+            "key": { "type": "string", "pattern": "^[-._a-zA-Z0-9]*$", "maxLength": 253 }
+          },
+          "if": { "properties": { "configMap": { "minLength": 1 } } },
+          "then": { "properties": { "key": { "minLength": 1 } } }
         }
       }
     }

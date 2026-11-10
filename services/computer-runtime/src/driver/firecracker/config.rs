@@ -3,7 +3,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Component, PathBuf};
 
-use rcgen::CertificateParams;
+use rcgen::{CertificateParams, IsCa};
 
 use super::relay_tls::EgressTarget;
 use super::size::{self, SizeCaps};
@@ -27,6 +27,10 @@ const MIN_MEM_MIB: u32 = 128;
 const MAX_DNS_NAME_LEN: usize = 253;
 /// Longest label of a DNS name.
 const MAX_DNS_LABEL_LEN: usize = 63;
+/// Most CA certificates `COMPUTER_VM_EXTRA_CA_CERTS` may hold. Must match vm-daemon's
+/// `MAX_EXTRA_CAS` (`services/vm-daemon/src/trust.rs`): the crates share no code, and the guest
+/// installs none of a file with more.
+const MAX_EXTRA_CA_CERTS: usize = 32;
 
 /// The jailer that confines each Firecracker process (chroot, uid/gid, network namespace).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +93,11 @@ pub struct IssuerCa {
     /// staged on each config drive; unset stages nothing. Only a certificate is accepted
     /// ([`ca_certificate_pem`]), so no key can reach a drive through it.
     pub vm_ca_cert: Option<PathBuf>,
+    /// A PEM file (`COMPUTER_VM_EXTRA_CA_CERTS`) of one or more operator CA certificates the
+    /// guests are to trust, staged on each config drive independently of `vm_ca_cert`; unset
+    /// stages nothing. Only CA certificates are accepted ([`ca_certificates_pem`]), so no key
+    /// can reach a drive through it.
+    pub extra_ca_certs: Option<PathBuf>,
 }
 
 /// How the Firecracker driver runs VMs.
@@ -254,6 +263,7 @@ fn issuer(get: &impl Fn(&str) -> Option<String>) -> Result<IssuerCa, ConfigError
         key: path(get, "VM_ISSUER_CA_KEY")?,
         bundle: path(get, "COMPUTER_TLS_BUNDLE")?,
         vm_ca_cert: vm_ca_cert(get)?,
+        extra_ca_certs: extra_ca_certs(get)?,
     })
 }
 
@@ -267,6 +277,49 @@ fn vm_ca_cert(get: &impl Fn(&str) -> Option<String>) -> Result<Option<PathBuf>, 
     let pem = std::fs::read_to_string(&file).map_err(|_| err(KEY))?;
     ca_certificate_pem(&pem).ok_or_else(|| err(KEY))?;
     Ok(Some(file))
+}
+
+/// The optional `COMPUTER_VM_EXTRA_CA_CERTS`: an absolute path to a file holding one or more PEM
+/// CA certificates ([`ca_certificates_pem`]).
+fn extra_ca_certs(get: &impl Fn(&str) -> Option<String>) -> Result<Option<PathBuf>, ConfigError> {
+    const KEY: &str = "COMPUTER_VM_EXTRA_CA_CERTS";
+    if get(KEY).is_none() {
+        return Ok(None);
+    }
+    let file = path(get, KEY)?;
+    let pem = std::fs::read_to_string(&file).map_err(|_| err(KEY))?;
+    ca_certificates_pem(&pem).ok_or_else(|| err(KEY))?;
+    Ok(Some(file))
+}
+
+/// Every PEM block in `pem`, each from its `BEGIN` line to its `END` line and followed by a
+/// newline, or `None` when any block is not a CA certificate that parses (a private key above
+/// all, a block of another type, a non-CA certificate, an unterminated block), when `pem` holds
+/// more than [`MAX_EXTRA_CA_CERTS`] certificates, or when `pem` holds no block at all. Text
+/// outside the blocks is dropped, so what is returned is all that may be written to a guest's
+/// drive.
+#[must_use]
+pub fn ca_certificates_pem(pem: &str) -> Option<String> {
+    const BEGIN: &str = "-----BEGIN ";
+    const CERT_BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const CERT_END: &str = "-----END CERTIFICATE-----";
+    let mut out = String::new();
+    let mut rest = pem;
+    while let Some(start) = rest.find(BEGIN) {
+        let tail = &rest[start..];
+        let end = tail.find(CERT_END)? + CERT_END.len();
+        let block = &tail[..end];
+        let body = block.strip_prefix(CERT_BEGIN)?;
+        let params = CertificateParams::from_ca_cert_pem(block).ok()?;
+        if body.contains(BEGIN) || !matches!(params.is_ca, IsCa::Ca(_)) {
+            return None;
+        }
+        out.push_str(block);
+        out.push('\n');
+        rest = &tail[end..];
+    }
+    let certs = out.matches(CERT_END).count();
+    (!out.is_empty() && certs <= MAX_EXTRA_CA_CERTS).then_some(out)
 }
 
 /// The one PEM certificate in `pem`, from its `BEGIN` line to its `END` line, or `None` when

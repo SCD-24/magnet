@@ -1,5 +1,6 @@
 //! Egress Proxy binary: health endpoint plus the mTLS `KeyDistribution` gRPC server.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -41,6 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     log_private_allowlist(&config);
+    log_vm_private_allowlist(&config);
     let guard = wire_gate(&mut config.vm, &tls)?;
     if let Some(guard) = guard {
         tokio::spawn(gate_report::run(guard, config.vm.gate_mode, REPORT_EVERY));
@@ -114,18 +116,29 @@ fn wire_gate(
     Ok(Some(backend))
 }
 
+/// Sorted, comma-joined entries of an allowlist, for one log field.
+fn sorted_entries(entries: &HashSet<String>) -> String {
+    let mut sorted: Vec<&str> = entries.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    sorted.join(",")
+}
+
 /// Private destinations weaken the public-only guarantee: always make them visible.
 fn log_private_allowlist(config: &ProxyConfig) {
     if config.private_allowlist.is_empty() {
         return;
     }
-    let mut entries: Vec<&str> = config
-        .private_allowlist
-        .iter()
-        .map(String::as_str)
-        .collect();
-    entries.sort_unstable();
-    tracing::warn!(entries = %entries.join(","), "egress.private_allowlist");
+    let entries = sorted_entries(&config.private_allowlist);
+    tracing::warn!(entries = %entries, "egress.private_allowlist");
+}
+
+/// Same visibility for the guest-VM path's private destinations.
+fn log_vm_private_allowlist(config: &ProxyConfig) {
+    if config.vm_private_allowlist.is_empty() {
+        return;
+    }
+    let entries = sorted_entries(&config.vm_private_allowlist);
+    tracing::warn!(entries = %entries, "egress.vm_private_allowlist");
 }
 
 fn credential_store(vault: Option<VaultStore>) -> Arc<dyn CredentialStore> {

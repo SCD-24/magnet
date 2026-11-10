@@ -3,8 +3,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error TS7016: the generator is an untyped .mjs script
-import { loadServices, renderCompose, renderHelm, validateSchema } from '../scripts/gen-deploy.mjs';
+import {
+  loadServices,
+  optionalCaFileErrors,
+  renderCompose,
+  renderHelm,
+  validateSchema,
+  // @ts-expect-error TS7016: the generator is an untyped .mjs script
+} from '../scripts/gen-deploy.mjs';
 
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -774,5 +780,60 @@ describe('compose-only privileges and mounts (generator)', () => {
       secretFiles: issuerFiles,
     };
     expect(renderHelm([withCompose(extra)])).toBe(plain);
+  });
+
+  describe('optionalCaFile', () => {
+    const caFile = { env: 'PLATFORM_EXTRA_CA_CERTS', mountPath: '/etc/magnet/extra-ca.pem' };
+    const withCa = { ...base, optionalCaFile: caFile };
+    const acceptsCa = (optionalCaFile: unknown): boolean => {
+      try {
+        validateSchema({ services: [{ ...base, optionalCaFile }] });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    it('accepts env + file mountPath and rejects malformed or unknown fields', () => {
+      expect(acceptsCa(caFile)).toBe(true);
+      expect(acceptsCa({ env: caFile.env })).toBe(false);
+      expect(acceptsCa({ ...caFile, env: 'lower' })).toBe(false);
+      expect(acceptsCa({ ...caFile, mountPath: 'rel/ca.pem' })).toBe(false);
+      expect(acceptsCa({ ...caFile, mountPath: '/etc/magnet/' })).toBe(false);
+      expect(acceptsCa({ ...caFile, key: 'ca.key' })).toBe(false);
+    });
+
+    it('mounts the host file read-only and sets env only when the host-path variable is set', () => {
+      const plain = render(base).services['platform-api'] as Svc;
+      const block = render(withCa).services['platform-api'] as Svc;
+      expect(block.volumes).toEqual([
+        ...(plain.volumes ?? []),
+        '${PLATFORM_EXTRA_CA_CERTS_HOST_PATH:-/dev/null}:/etc/magnet/extra-ca.pem:ro',
+      ]);
+      expect(block.environment.PLATFORM_EXTRA_CA_CERTS).toBe(
+        '${PLATFORM_EXTRA_CA_CERTS_HOST_PATH:+/etc/magnet/extra-ca.pem}',
+      );
+      const rest = { ...block.environment };
+      delete rest.PLATFORM_EXTRA_CA_CERTS;
+      expect({ ...block, volumes: plain.volumes, environment: rest }).toEqual(plain);
+    });
+
+    it('carries the declaration into Helm values, off (no configMap) by default', () => {
+      const values = (text: string) =>
+        (parse(text) as { services: Record<string, Svc> }).services['platform-api'] as Svc;
+      const plain = values(renderHelm([base]));
+      const { optionalCaFile, ...rest } = values(renderHelm([withCa]));
+      expect(optionalCaFile).toEqual({ ...caFile, configMap: '', key: '' });
+      expect(rest).toEqual(plain);
+    });
+
+    it('rejects a service that also sets the env var itself', () => {
+      expect(optionalCaFileErrors(withCa)).toEqual([]);
+      expect(optionalCaFileErrors(base)).toEqual([]);
+      const clash = { ...withCa, helmEnv: { ...base.helmEnv, [caFile.env]: '/x' } };
+      expect(optionalCaFileErrors(clash)).toEqual([
+        `platform-api: helmEnv sets ${caFile.env}, which optionalCaFile owns`,
+      ]);
+    });
   });
 });

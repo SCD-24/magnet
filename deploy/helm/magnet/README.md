@@ -93,6 +93,23 @@ Rollback is an overlay, not a chart default. Set `services.policy-guard.env.GATE
 Override both. Production (`NODE_ENV=production` on the proxy in the saas and self-host overlays)
 refuses to start when the VM gate is `off` unless `EGRESS_VM_GATE_ALLOW_OFF` is exactly `1`.
 
+## Private hosts and private CA
+
+Both settings are off by default. Do not set the `*_CA_CERTS` variables by hand: the chart sets them when a CA file is supplied.
+
+- `services.egress-proxy.env.EGRESS_VM_PRIVATE_HOST_ALLOWLIST`: comma-separated exact lowercase `host:port` entries that the guest-VM listener may reach when they resolve to a private address. Empty means none. Matching is exact: no wildcard, and another port or the IP literal is not opened.
+- CA file for `services.egress-proxy` and `services.computer-runtime`: create a ConfigMap holding a PEM file of CA certificates, then set `optionalCaFile.configMap` to its name and `optionalCaFile.key` to the key that holds the file. The chart mounts it read-only at `/var/run/magnet/extra-ca/ca.pem` and sets `EGRESS_EXTRA_CA_CERTS` or `COMPUTER_VM_EXTRA_CA_CERTS` to that path. An empty `configMap` means off. The ConfigMap holds certificates only, never a private key.
+
+```yaml
+services:
+  egress-proxy:
+    env:
+      EGRESS_VM_PRIVATE_HOST_ALLOWLIST: magnet.home.arpa:443
+    optionalCaFile:
+      configMap: home-ca
+      key: rootCA.pem
+```
+
 ## Adding a service
 
 Edit `deploy/services.yaml`, then run `pnpm deploy:gen`.

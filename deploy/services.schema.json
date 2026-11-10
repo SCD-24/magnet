@@ -135,6 +135,16 @@
             }
           }
         },
+        "optionalCaFile": {
+          "description": "Opt-in PEM file of CA certificates (never a key), off by default. Compose: .env sets <env>_HOST_PATH to the host file. Helm: services.<name>.optionalCaFile.configMap and key name a ConfigMap entry. When on, the file is mounted read-only at mountPath and env is set to mountPath.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["env", "mountPath"],
+          "properties": {
+            "env": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+            "mountPath": { "type": "string", "pattern": "^/.*[^/]$" }
+          }
+        },
         "compose": {
           "type": "object",
           "additionalProperties": false,

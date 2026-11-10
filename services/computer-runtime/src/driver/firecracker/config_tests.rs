@@ -381,3 +381,56 @@ fn the_vm_ca_is_optional_and_only_a_single_pem_certificate_is_accepted() {
     env.insert("COMPUTER_VM_CA_CERT", "/nonexistent/ca.pem".into());
     assert_eq!(parse(&env).unwrap_err().0, "COMPUTER_VM_CA_CERT");
 }
+
+/// A self-signed PEM certificate named `cn`, a CA or a leaf, with the key that signed it.
+fn pem_cert(cn: &str, is_ca: IsCa) -> (String, rcgen::KeyPair) {
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut params = CertificateParams::new(vec![]).unwrap();
+    params.is_ca = is_ca;
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, cn);
+    (params.self_signed(&key).unwrap().pem(), key)
+}
+
+#[test]
+fn the_extra_cas_are_optional_and_only_pem_ca_certificates_are_accepted() {
+    assert_eq!(parse(&base_env()).unwrap().issuer.extra_ca_certs, None);
+
+    let ca = || IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let ((first, key), (second, _)) = (pem_cert("first ca", ca()), pem_cert("second ca", ca()));
+    let (leaf, _) = pem_cert("leaf", IsCa::NoCa);
+    let key = key.serialize_pem();
+    let cases = [
+        (first.clone(), true),
+        (format!("{first}{second}"), true),
+        (format!("junk\n{first}\nmore junk\n{second}"), true),
+        (first.repeat(MAX_EXTRA_CA_CERTS), true),
+        (first.repeat(MAX_EXTRA_CA_CERTS + 1), false),
+        (key.clone(), false),
+        (format!("{first}{key}"), false),
+        (format!("{key}{first}"), false),
+        (leaf.clone(), false),
+        (format!("{first}{leaf}"), false),
+        (first.replace("-----END CERTIFICATE-----", ""), false),
+        ("not pem".to_string(), false),
+        (String::new(), false),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    for (n, (content, ok)) in cases.into_iter().enumerate() {
+        let file = dir.path().join(format!("extra{n}.pem"));
+        std::fs::write(&file, content).unwrap();
+        let mut env = base_env();
+        env.insert("COMPUTER_VM_EXTRA_CA_CERTS", file.display().to_string());
+        match parse(&env) {
+            Ok(cfg) => assert!(ok && cfg.issuer.extra_ca_certs == Some(file), "case {n}"),
+            Err(e) => assert!(
+                !ok && e.0 == "COMPUTER_VM_EXTRA_CA_CERTS",
+                "case {n}: {e:?}"
+            ),
+        }
+    }
+    let mut env = base_env();
+    env.insert("COMPUTER_VM_EXTRA_CA_CERTS", "/nonexistent/ca.pem".into());
+    assert_eq!(parse(&env).unwrap_err().0, "COMPUTER_VM_EXTRA_CA_CERTS");
+}

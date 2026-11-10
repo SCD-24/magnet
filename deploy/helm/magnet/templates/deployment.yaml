@@ -132,6 +132,14 @@ spec:
               mountPath: {{ $file.mountPath }}
               readOnly: true
             {{- end }}
+            {{- with $svc.optionalCaFile }}
+            {{- if .configMap }}
+            - name: optional-ca-file
+              mountPath: {{ .mountPath }}
+              subPath: {{ .key | quote }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
             {{- if eq $name "oauth-broker" }}
             - name: listed-connectors
               mountPath: /var/run/magnet/connectors
@@ -153,6 +161,16 @@ spec:
         - name: secret-files-{{ $i }}
           emptyDir:
             medium: Memory
+        {{- end }}
+        {{- with $svc.optionalCaFile }}
+        {{- if .configMap }}
+        - name: optional-ca-file
+          configMap:
+            name: {{ .configMap | quote }}
+            items:
+              - key: {{ .key | quote }}
+                path: {{ .key | quote }}
+        {{- end }}
         {{- end }}
         {{- if eq $name "oauth-broker" }}
         - name: listed-connectors

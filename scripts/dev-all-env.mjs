@@ -25,6 +25,8 @@ const MIN_QUOTED_LENGTH = 2;
  * VITE_TOOL_REQUEST_URL may be empty: the web app then links "Request a tool" to its built-in
  * issue template URL. OAUTH_REDIRECT_URI defaults in the manifest; OAUTH_CLIENT_ID_GITHUB and
  * OAUTH_CLIENT_SECRET_GITHUB are opt-in (empty disables GitHub sign-in in the oauth-broker).
+ * EGRESS_VM_PRIVATE_HOST_ALLOWLIST, EGRESS_EXTRA_CA_CERTS_HOST_PATH and
+ * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -51,6 +53,9 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'OAUTH_REDIRECT_URI',
   'OAUTH_CLIENT_ID_GITHUB',
   'OAUTH_CLIENT_SECRET_GITHUB',
+  'EGRESS_VM_PRIVATE_HOST_ALLOWLIST',
+  'EGRESS_EXTRA_CA_CERTS_HOST_PATH',
+  'COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH',
 ]);
 
 /**

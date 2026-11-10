@@ -561,6 +561,7 @@ services:
       EGRESS_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       EGRESS_VM_CA_KEY: '/var/run/magnet/vm-ca/ca.key'
       EGRESS_VM_GATE_MODE: 'enforce'
+      EGRESS_VM_PRIVATE_HOST_ALLOWLIST: ''
       EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
@@ -581,6 +582,11 @@ services:
         keys:
           - 'ca.crt'
           - 'ca.key'
+    optionalCaFile:
+      env: 'EGRESS_EXTRA_CA_CERTS'
+      mountPath: '/var/run/magnet/extra-ca/ca.pem'
+      configMap: ''
+      key: ''
   oauth-broker:
     enabled: true
     kind: 'deployment'
@@ -648,6 +654,11 @@ services:
         path: 'magnet/computer-runtime/vm-ca'
         keys:
           - 'ca.crt'
+    optionalCaFile:
+      env: 'COMPUTER_VM_EXTRA_CA_CERTS'
+      mountPath: '/var/run/magnet/extra-ca/ca.pem'
+      configMap: ''
+      key: ''
   web-app:
     enabled: true
     kind: 'static'

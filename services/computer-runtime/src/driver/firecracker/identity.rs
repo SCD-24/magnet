@@ -7,7 +7,7 @@
 //! The drive is [`VmLayout::config_drive`], attached as drive `config` (the third drive, guest
 //! `/dev/vdc`) and mounted by the guest at `/etc/magnet`. Its root holds [`ENV_FILE`],
 //! [`CERT_FILE`], [`KEY_FILE`] (mode 0600), [`BUNDLE_FILE`] and, when a VM CA is configured,
-//! [`VM_CA_FILE`]. The files are staged in
+//! [`VM_CA_FILE`] and, when operator CAs are configured, [`EXTRA_CA_FILE`]. The files are staged in
 //! [`VmLayout::config_staging`], inside the VM root, so the private key never leaves it; the
 //! staging directory is removed once the image is built.
 
@@ -23,7 +23,7 @@ use rcgen::{
     KeyUsagePurpose, SanType,
 };
 
-use super::config::{ca_certificate_pem, FirecrackerConfig};
+use super::config::{ca_certificate_pem, ca_certificates_pem, FirecrackerConfig};
 use super::files::{self, io_err};
 use super::layout::VmLayout;
 use super::process::OpGuard;
@@ -52,7 +52,11 @@ pub const BUNDLE_FILE: &str = "bundle.pem";
 /// [`super::config::IssuerCa::vm_ca_cert`] is set. The guest's VM daemon installs it into its trust
 /// store.
 pub const VM_CA_FILE: &str = "magnet-ca.crt";
-/// Mode of [`VM_CA_FILE`]: it is a public certificate.
+/// The operator CA certificates on the drive (mode 0644), staged only when
+/// [`super::config::IssuerCa::extra_ca_certs`] is set; the guest sees it at
+/// `/etc/magnet/extra-ca.crt`: PEM, one or more CA certificates.
+pub const EXTRA_CA_FILE: &str = "extra-ca.crt";
+/// Mode of [`VM_CA_FILE`] and [`EXTRA_CA_FILE`]: they are public certificates.
 const VM_CA_MODE: u32 = 0o644;
 /// Where the guest mounts the drive.
 const GUEST_DIR: &str = "/etc/magnet";
@@ -179,7 +183,8 @@ async fn stage(
     files::write_synced(&dir.join(CERT_FILE), chain.as_bytes()).await?;
     files::write_private(&dir.join(KEY_FILE), id.key_pem.as_bytes()).await?;
     files::write_synced(&dir.join(BUNDLE_FILE), bundle.as_bytes()).await?;
-    stage_vm_ca(cfg, dir).await
+    stage_vm_ca(cfg, dir).await?;
+    stage_extra_ca(cfg, dir).await
 }
 
 /// Writes [`VM_CA_FILE`] when a VM CA is configured. Only the one certificate
@@ -192,6 +197,21 @@ async fn stage_vm_ca(cfg: &FirecrackerConfig, dir: &Path) -> Result<(), DriverEr
         .ok_or_else(|| failed("VM CA certificate", &"not a single PEM certificate"))?;
     let staged = dir.join(VM_CA_FILE);
     files::write_synced(&staged, cert.as_bytes()).await?;
+    tokio::fs::set_permissions(&staged, Permissions::from_mode(VM_CA_MODE))
+        .await
+        .map_err(|e| io_err(&staged, &e))
+}
+
+/// Writes [`EXTRA_CA_FILE`] when operator CAs are configured. Only the CA certificates
+/// ([`ca_certificates_pem`]) of the configured file are written, never anything else it holds.
+async fn stage_extra_ca(cfg: &FirecrackerConfig, dir: &Path) -> Result<(), DriverError> {
+    let Some(file) = &cfg.issuer.extra_ca_certs else {
+        return Ok(());
+    };
+    let certs = ca_certificates_pem(&read(file).await?)
+        .ok_or_else(|| failed("extra CA certificates", &"not only PEM CA certificates"))?;
+    let staged = dir.join(EXTRA_CA_FILE);
+    files::write_synced(&staged, certs.as_bytes()).await?;
     tokio::fs::set_permissions(&staged, Permissions::from_mode(VM_CA_MODE))
         .await
         .map_err(|e| io_err(&staged, &e))

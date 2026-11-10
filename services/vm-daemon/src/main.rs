@@ -45,6 +45,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         service_kit::shutdown_signal(),
     ));
     vm_daemon::trust::install(&SystemHost, Path::new("/")).await;
+    vm_daemon::trust::install_extra(&SystemHost, Path::new("/")).await;
     if transport == Transport::Vsock {
         // Fatal: a daemon without the relay port would leave it to whoever binds it first.
         transport::start_egress_relay(transport::EGRESS_PROXY_ADDR, service_kit::shutdown_signal())

@@ -6,6 +6,7 @@
 //! loopback upstream after every check has passed.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Once;
@@ -14,16 +15,32 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::proxy::ProxyConfig;
+use std::sync::Arc;
+
+use token_verify::keys::KeyState;
+
+use crate::addr::{check_destination, Route};
+use crate::credentials::NoCredentials;
+use crate::proxy::{ProxyConfig, ProxyState};
 use crate::test_util::{
     default_reply, fake_server, http_response, launch, raw, start_cfg, Harness, MapLookup,
 };
+use crate::vm::ca_tests::guest_connect;
+use crate::vm::gate_tests::{FakeGuard, Reply, AGENT, ALLOW, ASK};
 use crate::vm::policy::HostList;
+use crate::vm::target::is_private_listed;
+use crate::vm::GateMode;
 
 /// Test destination name.
 const UP: &str = "up.test";
 /// Public address the fake DNS returns for [`UP`].
 const PUBLIC_IP: &str = "93.184.216.34";
+/// Name listed in the VM private allowlist by the tests below.
+const LISTED: &str = "magnet.home.arpa";
+/// Private address the fake DNS returns for [`LISTED`] and for [`OTHER`].
+const PRIVATE_IP: &str = "192.168.1.10";
+/// Private name that is never listed.
+const OTHER: &str = "other.home.arpa";
 /// Preamble sent by the test guest.
 const PREAMBLE: &str = "MAGNET-VM 1 VM01\r\n";
 /// Idle timeout used by the keep-alive test.
@@ -381,6 +398,7 @@ fn idle_timeout_and_vm_config_are_read_from_vars() {
     let vars = [
         ("EGRESS_IDLE_TIMEOUT_MS", "250"),
         ("EGRESS_VM_PROXY_PORT", "4213"),
+        ("EGRESS_VM_PRIVATE_HOST_ALLOWLIST", "Magnet.Home.Arpa:443"),
     ];
     let get = |k: &str| {
         vars.iter()
@@ -392,6 +410,147 @@ fn idle_timeout_and_vm_config_are_read_from_vars() {
         (c.idle_timeout, c.vm.port),
         (Duration::from_millis(250), Some(4213))
     );
+    assert_eq!(
+        c.vm_private_allowlist,
+        ["magnet.home.arpa:443".to_string()].into()
+    );
+    let service_only =
+        |k: &str| (k == "EGRESS_PRIVATE_HOST_ALLOWLIST").then(|| "a.test:443".into());
+    assert!(ProxyConfig::from_vars(&service_only)
+        .unwrap()
+        .vm_private_allowlist
+        .is_empty());
+    let bad =
+        |k: &str| (k == "EGRESS_VM_PRIVATE_HOST_ALLOWLIST").then(|| "magnet.home.arpa".into());
+    let Err(err) = ProxyConfig::from_vars(&bad) else {
+        panic!("malformed value must fail startup");
+    };
+    assert!(err.contains("EGRESS_VM_PRIVATE_HOST_ALLOWLIST"), "{err}");
     let zero = |k: &str| (k == "EGRESS_IDLE_TIMEOUT_MS").then(|| "0".to_string());
     assert!(ProxyConfig::from_vars(&zero).is_err());
+}
+
+/// Fake DNS: [`UP`] is public, [`LISTED`] and [`OTHER`] share one private address.
+fn private_dns(c: &mut ProxyConfig, listed: &str) {
+    c.lookup = MapLookup::of(&[(UP, PUBLIC_IP), (LISTED, PRIVATE_IP), (OTHER, PRIVATE_IP)]);
+    c.vm_private_allowlist.insert(listed.into());
+}
+
+fn assert_private(reply: &(u16, String)) {
+    assert_eq!(reply.0, 403, "{}", reply.1);
+    assert!(
+        reply.1.contains(r#"{"reason":"destination_private"}"#),
+        "{}",
+        reply.1
+    );
+}
+
+#[tokio::test]
+async fn listed_private_host_is_tunnelled_and_only_that_host_port() {
+    let h = echo_harness(|c| {
+        private_dns(c, "magnet.home.arpa:443");
+        let (_, echo) = c.vm_test_route.take().unwrap();
+        c.vm_test_route = Some((LISTED.into(), echo));
+    })
+    .await;
+    let (mut s, head) = guest_connect(h.vm, PREAMBLE, LISTED).await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    s.write_all(b"ping").await.unwrap();
+    let mut back = [0u8; 4];
+    s.read_exact(&mut back).await.unwrap();
+    assert_eq!(&back, b"ping");
+    for target in [OTHER, PRIVATE_IP] {
+        assert_private(&raw(h.vm, &connect_req(&format!("{target}:443"))).await);
+    }
+    let allow: HashSet<String> = ["magnet.home.arpa:443".to_string()].into();
+    assert!(is_private_listed(&allow, "MAGNET.home.arpa", 443));
+    for (host, port) in [
+        (LISTED, 80),
+        (OTHER, 443),
+        (PRIVATE_IP, 443),
+        ("x.magnet.home.arpa", 443),
+    ] {
+        assert!(!is_private_listed(&allow, host, port), "{host}:{port}");
+    }
+}
+
+/// Shows a listed name is forwarded end to end and other names and the IP
+/// literal are refused. `vm_test_route` pins both clients to the upstream, so
+/// this does not show the allowlist's effect: that is pinned by
+/// `vm_egress_uses_only_the_vm_private_allowlist` and by `proxy_tests`
+/// (`allowlisted_private_host_port_is_reachable`,
+/// `name_resolving_to_private_address_is_refused`,
+/// `allowlist_does_not_cover_other_ports`).
+#[tokio::test]
+async fn listed_private_host_is_forwarded_for_plain_get_and_only_that_host_port() {
+    let h = vm_harness(|c| {
+        private_dns(c, "magnet.home.arpa:80");
+        let (_, up) = c.vm_test_route.take().unwrap();
+        c.vm_test_route = Some((LISTED.into(), up));
+    })
+    .await;
+    let (status, text) = raw(h.vm, &vm_get("GET", &format!("http://{LISTED}/x"), "")).await;
+    assert_eq!(status, 200, "{text}");
+    for url in [format!("http://{OTHER}/"), format!("http://{PRIVATE_IP}/")] {
+        assert_private(&raw(h.vm, &vm_get("GET", &url, "")).await);
+    }
+    assert_private(&raw(h.vm, &connect_req(&format!("{LISTED}:443"))).await);
+}
+
+#[tokio::test]
+async fn service_private_allowlist_alone_does_not_open_listed_name() {
+    let h = echo_harness(|c| {
+        private_dns(c, "unrelated.test:443");
+        c.private_allowlist.insert("magnet.home.arpa:443".into());
+        c.private_allowlist.insert("magnet.home.arpa:80".into());
+    })
+    .await;
+    assert_private(&raw(h.vm, &connect_req(&format!("{LISTED}:443"))).await);
+    assert_private(&raw(h.vm, &vm_get("GET", &format!("http://{LISTED}/"), "")).await);
+}
+
+#[tokio::test]
+async fn guard_gate_still_runs_for_listed_host_in_enforce_mode() {
+    let guard = FakeGuard::new(Reply::Say(ASK));
+    let gate = guard.gate();
+    let h = echo_harness(move |c| {
+        private_dns(c, "magnet.home.arpa:443");
+        let (_, echo) = c.vm_test_route.take().unwrap();
+        c.vm_test_route = Some((LISTED.into(), echo));
+        c.vm.gate_mode = GateMode::Enforce;
+        c.vm.gate = Some(gate);
+    })
+    .await;
+    let head = format!("MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT {AGENT}\r\n");
+    let req =
+        format!("{head}CONNECT {LISTED}:443 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    let (status, text) = raw(h.vm, &req).await;
+    assert_eq!(status, 403, "{text}");
+    assert!(text.contains(r#"{"reason":"approval_required"}"#), "{text}");
+    assert!(FakeGuard::count(&guard.checks) >= 1);
+    guard.answer(Reply::Say(ALLOW));
+    let (_s, resp) = guest_connect(h.vm, &head, LISTED).await;
+    assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+}
+
+#[test]
+fn vm_egress_uses_only_the_vm_private_allowlist() {
+    let mut config = ProxyConfig::default();
+    config
+        .vm_private_allowlist
+        .insert("magnet.home.arpa:80".into());
+    config
+        .private_allowlist
+        .insert("service-only.test:80".into());
+    let state = ProxyState::with_config(
+        Arc::new(KeyState::new()),
+        Arc::new(NoCredentials),
+        HashSet::new(),
+        config,
+    );
+    let allow = &state.vm.egress.private_allowlist;
+    let route = |url: &str| check_destination(&url.parse().unwrap(), allow);
+    assert_eq!(route("http://magnet.home.arpa/"), Ok(Route::Allowlisted));
+    assert_eq!(route("http://service-only.test/"), Ok(Route::Public));
+    assert_eq!(route("http://magnet.home.arpa:8080/"), Ok(Route::Public));
 }

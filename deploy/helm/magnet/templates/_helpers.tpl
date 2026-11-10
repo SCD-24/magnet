@@ -132,6 +132,7 @@ Context: service map. Empty output means: keep the image's USER.
 {{/*
 Container env list. Context: dict "root" $ "name" <service> "svc" <service map>.
 Empty-string env values are not rendered; mTLS and secretFiles env are added when not set explicitly.
+optionalCaFile.env is set to its mountPath only while optionalCaFile.configMap is non-empty.
 Fails the render when env or secretEnv sets MAGNET_INSECURE_DEV_AUTH: caller auth in Helm is always mTLS.
 */}}
 {{- define "magnet.env" -}}
@@ -169,6 +170,12 @@ Fails the render when env or secretEnv sets MAGNET_INSECURE_DEV_AUTH: caller aut
 {{- end }}
 {{- range $svc.secretFiles }}
 {{- if and .env (not (hasKey $env .env)) }}
+- name: {{ .env }}
+  value: {{ .mountPath | quote }}
+{{- end }}
+{{- end }}
+{{- with $svc.optionalCaFile }}
+{{- if .configMap }}
 - name: {{ .env }}
   value: {{ .mountPath | quote }}
 {{- end }}

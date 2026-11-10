@@ -22,20 +22,22 @@ use tokio::sync::Semaphore;
 use super::caller::{logged, Caller};
 use super::vm_tunnel::{spawn_tunnel, Tunnel};
 use super::{cred_failure, vm_intercept, ProxyConfig, ProxyState, ACCEPT_BACKOFF};
-use crate::addr::PublicResolver;
+use crate::addr::{HostLookup, PublicResolver};
 use crate::decision::{
     ReasonCode, PORT_NOT_ALLOWED, TUNNEL_CAP, UPSTREAM_TIMEOUT, UPSTREAM_UNREACHABLE,
     VM_BYTE_BUDGET, VM_CONNECTION_CAP,
 };
 use crate::forward::{forward, json_reason, Egress, ProxyBody};
-use crate::vm::gate::{enforce, enforce_at, Who};
+use crate::vm::gate::{enforce_at_listed, Who};
 use crate::vm::policy::check_plain;
 use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
 use crate::vm::ports::check_connect;
 use crate::vm::preamble::{read_vm_head, PreambleError};
 use crate::vm::quota::{monotonic, VmQuota};
 use crate::vm::shadow::observe_request;
-use crate::vm::target::{dial, dial_reason, resolve_target};
+use crate::vm::target::{
+    dial, dial_reason, is_private_listed, resolve_listed_target, resolve_target,
+};
 use crate::vm::VmConfig;
 
 /// VM-path state: policy, its own egress clients, the tunnel cap and the
@@ -44,6 +46,7 @@ pub(super) struct VmState {
     pub(super) config: VmConfig,
     pub(super) egress: Egress,
     resolver: PublicResolver,
+    lookup: Arc<dyn HostLookup>,
     tunnels: Arc<Semaphore>,
     quota: Arc<VmQuota>,
     /// Present only with a configured CA.
@@ -58,6 +61,7 @@ impl VmState {
             config: config.vm.clone(),
             egress,
             resolver: PublicResolver::new(config.lookup.clone()),
+            lookup: config.lookup.clone(),
             tunnels: Arc::new(Semaphore::new(config.vm.max_tunnels)),
             quota: Arc::new(VmQuota::new(
                 config.vm.max_conns_per_vm,
@@ -68,6 +72,20 @@ impl VmState {
             #[cfg(test)]
             route: config.vm_test_route.clone(),
         }
+    }
+
+    /// True when exactly `host:port` is in the VM private allowlist.
+    fn listed(&self, host: &str, port: u16) -> bool {
+        is_private_listed(&self.egress.private_allowlist, host, port)
+    }
+
+    /// Checked addresses of a CONNECT target: a listed `host:port` may be
+    /// private (unfiltered lookup), anything else must be public.
+    async fn resolve(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, ReasonCode> {
+        if self.listed(host, port) {
+            return resolve_listed_target(host, port, self.lookup.as_ref()).await;
+        }
+        resolve_target(host, port, &self.resolver).await
     }
 }
 
@@ -183,8 +201,11 @@ pub(super) async fn handle_vm(
     plain(&state, vm_id, who, req).await
 }
 
-/// The normalized host of a plain request that passes the shape and list rules.
-fn plain_host(vm: &VmState, req: &Request<Incoming>) -> Result<String, Box<Response<ProxyBody>>> {
+/// The normalized host and port of a plain request that passes the shape and list rules.
+fn plain_host(
+    vm: &VmState,
+    req: &Request<Incoming>,
+) -> Result<(String, u16), Box<Response<ProxyBody>>> {
     let uri = req.uri();
     let (Some(scheme), Some(host)) = (uri.scheme_str(), uri.host()) else {
         let refusal = json_reason(StatusCode::BAD_REQUEST, "absolute_uri_required");
@@ -200,7 +221,7 @@ fn plain_host(vm: &VmState, req: &Request<Incoming>) -> Result<String, Box<Respo
     check_plain(req.method().as_str(), scheme, port)
         .and_then(|()| vm.config.check_host(&host))
         .map_err(|reason| Box::new(refuse(reason)))?;
-    Ok(host)
+    Ok((host, port))
 }
 
 async fn plain(
@@ -209,15 +230,16 @@ async fn plain(
     who: Who<'_>,
     req: Request<Incoming>,
 ) -> Response<ProxyBody> {
-    let host = match plain_host(&state.vm, &req) {
-        Ok(host) => host,
+    let (host, port) = match plain_host(&state.vm, &req) {
+        Ok(target) => target,
         Err(refusal) => return *refusal,
     };
     let slot = match state.vm.quota.try_acquire(vm_id) {
         Ok(slot) => slot,
         Err(reason) => return refuse(reason),
     };
-    if let Err(reason) = enforce(&state.vm.config, who, &host).await {
+    let listed = state.vm.listed(&host, port);
+    if let Err(reason) = enforce_at_listed(&state.vm.config, who, &host, HTTPS_PORT, listed).await {
         return refuse(reason);
     }
     // GET/HEAD only: any request body is dropped, never forwarded.
@@ -242,7 +264,8 @@ async fn admit(vm: &VmState, vm_id: &str, who: Who<'_>, uri: &Uri) -> Result<Tun
     let slot = vm.quota.try_acquire(vm_id)?;
     let permit = vm.tunnels.clone().try_acquire_owned();
     let permit = permit.map_err(|_| TUNNEL_CAP)?;
-    let watch = enforce_at(&vm.config, who, &host, port).await?;
+    let listed = vm.listed(&host, port);
+    let watch = enforce_at_listed(&vm.config, who, &host, port, listed).await?;
     Ok(Tunnel {
         host,
         port,
@@ -264,7 +287,7 @@ async fn connect(
         Ok(t) => t,
         Err(reason) => return refuse(reason),
     };
-    let checked = match resolve_target(&tunnel.host, tunnel.port, &vm.resolver).await {
+    let checked = match vm.resolve(&tunnel.host, tunnel.port).await {
         Ok(addrs) => addrs,
         Err(reason) => return refuse(reason),
     };

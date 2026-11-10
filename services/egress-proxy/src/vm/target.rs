@@ -1,6 +1,7 @@
 //! Destination resolution and dialing for VM traffic. The addresses that were
 //! checked are the only ones ever dialed (no second lookup, no hostnames).
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
@@ -8,7 +9,7 @@ use tokio::net::TcpStream;
 use tokio::time::Instant;
 
 use crate::addr::{
-    is_blocked_ip, is_local_name, is_private_destination, literal_ip, PublicResolver,
+    is_blocked_ip, is_local_name, is_private_destination, literal_ip, HostLookup, PublicResolver,
 };
 use crate::decision::{ReasonCode, DESTINATION_PRIVATE, UPSTREAM_TIMEOUT, UPSTREAM_UNREACHABLE};
 
@@ -45,6 +46,33 @@ pub async fn resolve_target(
         Ok(ips) => Ok(with_port(ips, port)),
         Err(e) if is_private_destination(e.as_ref()) => Err(DESTINATION_PRIVATE),
         Err(_) => Err(UPSTREAM_UNREACHABLE),
+    }
+}
+
+/// True when exactly `host:port` (host lower-cased) is in `allow`; no wildcard,
+/// suffix or IP-for-name matching.
+#[must_use]
+#[allow(clippy::implicit_hasher)]
+pub fn is_private_listed(allow: &HashSet<String>, host: &str, port: u16) -> bool {
+    allow.contains(&format!("{}:{port}", host.to_ascii_lowercase()))
+}
+
+/// Resolves a `host:port` listed in the VM private allowlist, with no address
+/// filtering: exactly one lookup, and only its addresses are dialed.
+///
+/// # Errors
+/// `upstream_unreachable` if the lookup fails or is empty.
+pub async fn resolve_listed_target(
+    host: &str,
+    port: u16,
+    lookup: &dyn HostLookup,
+) -> Result<Vec<SocketAddr>, ReasonCode> {
+    if let Some(ip) = literal_ip(host) {
+        return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    match lookup.lookup(host).await {
+        Ok(ips) if !ips.is_empty() => Ok(with_port(ips, port)),
+        _ => Err(UPSTREAM_UNREACHABLE),
     }
 }
 
