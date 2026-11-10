@@ -48,7 +48,7 @@ fn in_unit(root: &Path, user: &str, cmd: &str) -> String {
          --property ProtectHome=tmpfs --property BindPaths={home} \
          --property ReadWritePaths={home} --property PrivateTmp=yes \
          --property PrivateDevices=yes --property PrivateNetwork=yes \
-         --property RestrictAddressFamilies=none --property RestrictSUIDSGID=yes \
+         --property RestrictAddressFamilies=AF_UNIX --property RestrictSUIDSGID=yes \
          --property UMask=0077 --property MemoryMax=256M --property TasksMax=16 \
          --property RuntimeMaxSec=10 -- {cmd}"
     )
@@ -96,6 +96,47 @@ fn adds(host: &FakeHost) -> Vec<String> {
     let mut lines = host.lines();
     lines.retain(|l| l.contains(" -A -n magnet-vm-ca "));
     lines
+}
+
+#[tokio::test]
+async fn a_step_unit_allows_only_unix_sockets_as_address_families() {
+    let root = tempfile::tempdir().unwrap();
+    stage(root.path(), CERT);
+    let host = host_with(root.path(), &passwd(USER_A, 20_001), &[USER_A]);
+    assert!(install(&host, root.path()).await);
+    let lines = host.lines();
+    let unit = lines
+        .iter()
+        .find(|l| l.starts_with("systemd-run "))
+        .expect("a step");
+    assert!(
+        unit.contains("--property RestrictAddressFamilies=AF_UNIX"),
+        "{unit}"
+    );
+    assert!(!unit.contains("RestrictAddressFamilies=none"), "{unit}");
+}
+
+#[tokio::test]
+async fn a_failed_step_error_names_its_status_and_stderr() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home").join(USER_A);
+    let host = FakeHost::new();
+    let fails = LimitedReply {
+        status: 1,
+        stderr: b"certutil: no such database\n".to_vec(),
+        ..LimitedReply::default()
+    };
+    host.reply_limited(&format!("systemd-run --uid={USER_A} "), fails);
+    let args = ["/usr/bin/certutil", "-L", "-n", "magnet-vm-ca"];
+    let err = super::step_ok(&host, USER_A, &home, &args)
+        .await
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(
+        text.contains("`/usr/bin/certutil -L -n magnet-vm-ca` exited with 1"),
+        "{text}"
+    );
+    assert!(text.ends_with("certutil: no such database"), "{text}");
 }
 
 #[tokio::test]

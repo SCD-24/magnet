@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use crate::desktop::{MAX_AGENT_UID, MIN_AGENT_UID};
 use crate::error::DesktopError;
-use crate::host::{Cmd, Host, HostError, Limits};
+use crate::host::{Cmd, Host, HostError, Limited, Limits};
 use crate::trust::{self, under};
 
 /// Nickname of the VM CA in each agent user's NSS database.
@@ -51,7 +51,8 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(15);
 const STEP_MEMORY_MAX: &str = "256M";
 /// `TasksMax` of a per-user step's unit.
 const STEP_TASKS_MAX: u32 = 16;
-/// Bytes of a per-user step's stdout and of any command's stderr kept (neither is used).
+/// Bytes of a per-user step's stdout kept (unused) and of any command's stderr kept (a failed
+/// step's stderr is part of its error).
 const STEP_OUTPUT_MAX_BYTES: usize = 4_096;
 /// How long `getent passwd` may run.
 const GETENT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -239,37 +240,42 @@ async fn delete_if_present(
     sql: &str,
 ) -> Result<(), DesktopError> {
     let list = [CERTUTIL, "-d", sql, "-L", "-n", NSS_NICKNAME];
-    if step(host, user, home, &list).await? != 0 {
+    if step(host, user, home, &list).await?.status != Some(0) {
         return Ok(());
     }
     let delete = [CERTUTIL, "-d", sql, "-D", "-n", NSS_NICKNAME];
     step_ok(host, user, home, &delete).await
 }
 
-/// Runs `args` as `user` in a unit ([`in_unit`]) and fails unless it exits 0.
+/// Runs `args` as `user` in a unit ([`in_unit`]) and fails unless it exits 0. The error names the
+/// command, its exit status and the trimmed stderr of the step, bounded by [`STEP_LIMITS`].
 async fn step_ok(
     host: &dyn Host,
     user: &str,
     home: &Path,
     args: &[&str],
 ) -> Result<(), DesktopError> {
-    match step(host, user, home, args).await? {
-        0 => Ok(()),
-        status => Err(DesktopError::CommandFailed {
-            cmd: args.join(" "),
-            status,
-        }),
+    let out = step(host, user, home, args).await?;
+    if out.status == Some(0) {
+        return Ok(());
     }
+    let cmd = args.join(" ");
+    let status = out.status.unwrap_or(-1);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stderr = stderr.trim();
+    Err(DesktopError::Host(HostError(format!(
+        "`{cmd}` exited with {status}: {stderr}"
+    ))))
 }
 
-/// Runs `args` as `user` in a unit ([`in_unit`]), waiting at most [`STEP_TIMEOUT`]; returns its
-/// exit status (`-1` when killed by a signal). A timeout is an error.
+/// Runs `args` as `user` in a unit ([`in_unit`]), waiting at most [`STEP_TIMEOUT`]; returns what
+/// it printed and how it exited (no status when killed by a signal). A timeout is an error.
 async fn step(
     host: &dyn Host,
     user: &str,
     home: &Path,
     args: &[&str],
-) -> Result<i32, DesktopError> {
+) -> Result<Limited, DesktopError> {
     let out = host
         .run_limited(&in_unit(user, home, args), &STEP_LIMITS)
         .await?;
@@ -277,7 +283,7 @@ async fn step(
         let cmd = args.join(" ");
         return Err(DesktopError::Host(HostError(format!("`{cmd}` timed out"))));
     }
-    Ok(out.status.unwrap_or(-1))
+    Ok(out)
 }
 
 /// `args` run as `user` in a transient unit with no network, no devices, a read-only system, only
@@ -305,7 +311,7 @@ fn unit_props(home: &Path) -> [String; 14] {
         "PrivateTmp=yes".to_string(),
         "PrivateDevices=yes".to_string(),
         "PrivateNetwork=yes".to_string(),
-        "RestrictAddressFamilies=none".to_string(),
+        "RestrictAddressFamilies=AF_UNIX".to_string(),
         "RestrictSUIDSGID=yes".to_string(),
         "UMask=0077".to_string(),
         format!("MemoryMax={STEP_MEMORY_MAX}"),
