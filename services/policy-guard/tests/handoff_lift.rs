@@ -11,7 +11,8 @@ use common::gate::{Fixture, CONNECTOR_HOST, EXPIRED_TTL_SECS, TTL_SECS};
 use common::room::{delegation, tainted_message, DelegatingPrincipals};
 use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, JudgeVerdict, Outcome};
 use policy_guard::config::GateMode;
-use policy_guard::eval::{REASON_AGENT_SKIP_ALL_TAINT_LIFTED, REASON_HANDOFF_LIFTED};
+use policy_guard::eval::switches::REASON_SKIP_ALL_LIFTED;
+use policy_guard::eval::REASON_HANDOFF_LIFTED;
 
 const REASON_TAINTED: &str = "tainted_input";
 const REASON_LIFTED_HOST: &str = "taint_lifted_approved_host";
@@ -266,7 +267,7 @@ async fn enforce_keeps_the_ask_for_an_expired_foreign_or_missing_grant() {
 }
 
 #[tokio::test]
-async fn a_host_passed_only_by_the_override_or_the_user_skip_all_keeps_its_taint_ask() {
+async fn a_host_passed_only_by_the_override_keeps_its_taint_ask_and_a_skip_all_lifts_it() {
     let Some(f) = Fixture::new(GateMode::Enforce).await else {
         return;
     };
@@ -274,11 +275,9 @@ async fn a_host_passed_only_by_the_override_or_the_user_skip_all_keeps_its_taint
     f.override_on().await;
     assert_taint_ask(&f.propose(write()).await, "override");
     f.skip_all_on().await;
-    assert_taint_ask(&f.propose(write()).await, "skip-all");
-    f.agent_skip_all_on().await;
     let lifted = f.propose(write()).await;
     assert_eq!(lifted.outcome(), Outcome::Allow, "{lifted:?}");
-    assert_eq!(lifted.reason, REASON_AGENT_SKIP_ALL_TAINT_LIFTED);
+    assert_eq!(lifted.reason, REASON_SKIP_ALL_LIFTED);
     f.seed.cleanup().await;
 }
 

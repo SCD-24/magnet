@@ -1,19 +1,15 @@
 //! What the user's gate switches lift, once the destination gate enforces. Pure: the caller
 //! loads the facts and only in enforce mode, so a default [`GateSwitches`] changes nothing.
 //!
-//! The per-agent override lifts the destination gate. The user's skip-all and an agent's skip-all
-//! lift the gate, a judge ask and a plain rule ask; the agent's skip-all also lifts the taint ask
-//! of that agent's tool calls ([`super::lift_agent_skip_all`]). Both skip-alls also lift a desktop
-//! program start's built-in always-ask, never in an unattended task. Everything else keeps its
-//! answer: hard rules (spend limits and grant-level approve among them), deny and always-ask
-//! rules, the other built-in always-asks (`install_packages`, an irreversible or spending
-//! connector call), proactive mode, a judge block, an unavailable judge, and under the user's
-//! skip-all the taint ask.
+//! The per-agent override lifts the destination gate and nothing else. The user's skip-all, and an
+//! agent's skip-all for that agent's calls, count the call [`approved`]: the gate is not applied
+//! and every ask is satisfied (rule and always-ask rule asks, the built-in always-asks, grant-level
+//! approve, a spend with no cap, a judge ask or an unavailable judge, taint), so no ask is raised
+//! and no approval is opened. Every block stands: deny rules, hard rules (a spend cap exceeded, a
+//! denied grant, the user's control hold, an unattended high-risk action among them), proactive
+//! mode and a judge block. The judge still runs. A lifted ALLOW names the switch ([`mark_lifted`]).
 
-use super::builtin::lift_desktop_ask;
-use super::{
-    after_rules, mode_check, Decision, EvalCtx, JudgeResult, Outcome, Stage, STAGE_USER_RULES,
-};
+use super::{finish, run_stages, Decision, EvalCtx, JudgeResult, Outcome, Stage};
 use crate::config::GateMode;
 
 /// Reason of an ALLOW that the user's skip-all let through.
@@ -48,35 +44,64 @@ impl GateSwitches {
     }
 }
 
-/// Lifts a desktop program start's built-in ask, then a plain rule ask, under a skip-all; the bool
-/// says it did. The gate modes are forwarded so a lifted computer write keeps the same taint
-/// exemption as the stages that produced `stage`.
+/// `ctx` counted approved, as a skip-all counts every call it applies to.
 #[must_use]
-pub fn lift_rule_ask(
-    gate_mode: GateMode,
-    vm_gate: GateMode,
-    ctx: &EvalCtx<'_>,
-    stage: Stage,
-    switches: GateSwitches,
-) -> (Stage, bool) {
-    let (stage, desktop) = lift_desktop_ask(gate_mode, vm_gate, ctx, stage, switches.skips_all());
-    let rule_ask = matches!(&stage, Stage::Done(d) if d.outcome == Outcome::Ask && d.stage == STAGE_USER_RULES);
-    if !switches.skips_all() || !rule_ask {
-        return (stage, desktop);
+pub fn approved<'a>(ctx: &EvalCtx<'a>) -> EvalCtx<'a> {
+    EvalCtx {
+        approved: true,
+        ..*ctx
     }
-    if let Some(blocked) = mode_check(ctx) {
-        return (Stage::Done(blocked), false);
-    }
-    (after_rules(gate_mode, vm_gate, ctx), true)
 }
 
-/// Lifts a judge ask under a skip-all; the bool says it did.
+/// Whether the stages of the [`approved`] call wait for the judge.
 #[must_use]
-pub fn lift_judge_ask(judge: JudgeResult, switches: GateSwitches) -> (JudgeResult, bool) {
-    if switches.skips_all() && judge == JudgeResult::Ask {
-        return (JudgeResult::Allow, true);
+pub fn waits_for_judge(modes: (GateMode, GateMode), ctx: &EvalCtx<'_>) -> bool {
+    let stage = run_stages(modes.0, modes.1, &approved(ctx));
+    matches!(stage, Stage::NeedsJudge(_))
+}
+
+/// A tool call's decision under a skip-all, with the Guard destination gate and the VM egress gate
+/// in `modes`: the [`approved`] call's stages, finished with `judge`, named for the switch when the
+/// call as proposed would have asked at a stage, at the gate (`gate_stopped`), at the judge or at
+/// taint. The judge is asked when [`waits_for_judge`]; no answer counts as an unavailable judge, as
+/// a failed judge call does.
+#[must_use]
+pub fn skip_all_decision(
+    modes: (GateMode, GateMode),
+    ctx: &EvalCtx<'_>,
+    judge: Option<JudgeResult>,
+    gate_stopped: bool,
+    switches: GateSwitches,
+) -> Decision {
+    let decided = staged(modes, &approved(ctx), judge);
+    let asked = gate_stopped || staged(modes, ctx, judge).outcome == Outcome::Ask;
+    mark_lifted(decided, asked, switches)
+}
+
+/// The decision of `ctx`'s stages, finished with `judge` when they wait for it.
+fn staged(modes: (GateMode, GateMode), ctx: &EvalCtx<'_>, judge: Option<JudgeResult>) -> Decision {
+    match run_stages(modes.0, modes.1, ctx) {
+        Stage::Done(d) => d,
+        Stage::NeedsJudge(base) => {
+            let judge = judge.unwrap_or(JudgeResult::Unavailable);
+            finish(modes.0, modes.1, ctx, base, judge)
+        }
     }
-    (judge, false)
+}
+
+/// An agent message's or delegation's decision by `evaluate`: under a skip-all, a call that would
+/// ask is evaluated [`approved`] and a resulting ALLOW names the switch; any other answer stands.
+#[must_use]
+pub fn lift_hand_off(
+    ctx: &EvalCtx<'_>,
+    switches: GateSwitches,
+    evaluate: impl Fn(&EvalCtx<'_>) -> Decision,
+) -> Decision {
+    let asked = evaluate(ctx);
+    if !switches.skips_all() || asked.outcome != Outcome::Ask {
+        return asked;
+    }
+    mark_lifted(evaluate(&approved(ctx)), true, switches)
 }
 
 /// Names the switch on an ALLOW it let through; any other decision is returned unchanged. The
@@ -104,12 +129,12 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::super::{
-        finish, lift_agent_skip_all, run_stages, AgentMode, Grant, GrantMode, RiskClass, Rule,
-        RuleMode, Scope, REASON_AGENT_SKIP_ALL_TAINT_LIFTED, STAGE_ALWAYS_ASK, STAGE_GRANT,
-        STAGE_HARD, STAGE_JUDGE, STAGE_MODE, STAGE_TAINT,
+        evaluate_delegate, evaluate_message, AgentMode, Grant, GrantMode, Recipient, RiskClass,
+        Rule, RuleMode, Scope,
     };
     use super::*;
-    use crate::config::GateMode;
+    use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
+    use JudgeResult as J;
 
     const SKIP_ALL: GateSwitches = GateSwitches {
         skip_all: true,
@@ -126,6 +151,18 @@ mod tests {
         agent_skip_all: false,
         agent_override: true,
     };
+    /// Each skip-all with the reason of an ALLOW it lets through.
+    const SKIP_ALLS: [(GateSwitches, &str); 2] = [
+        (SKIP_ALL, REASON_SKIP_ALL_LIFTED),
+        (AGENT_SKIP_ALL, REASON_AGENT_SKIP_ALL_LIFTED),
+    ];
+    const MODES: (GateMode, GateMode) = (GateMode::Enforce, GateMode::Off);
+    const MCP: &str = "mcp_01HZX_github@1:create_issue";
+    const INSTALL: &str = "computer@1:install_packages";
+    const START: &str = "computer@1:start_program";
+    const SPEND: RiskClass = RiskClass::Spend;
+    const IRREVERSIBLE: RiskClass = RiskClass::WriteIrreversible;
+    const PROACTIVE: AgentMode = AgentMode::Proactive;
 
     fn user_rule(mode: RuleMode, always_ask: bool) -> Rule {
         Rule {
@@ -138,14 +175,11 @@ mod tests {
         }
     }
 
-    fn allow_grant() -> Grant {
-        Grant {
-            mode: GrantMode::Allow,
-            limits: Value::Null,
-        }
+    fn grant(mode: GrantMode, limits: Value) -> Grant {
+        Grant { mode, limits }
     }
 
-    fn ctx<'a>(args: &'a Value, grant: &'a Grant, rules: &'a [Rule]) -> EvalCtx<'a> {
+    fn ctx<'a>(args: &'a Value, grant: &'a Grant, domains: &'a [String]) -> EvalCtx<'a> {
         EvalCtx {
             agent_id: "A",
             tool_ref: "mail@1:send",
@@ -156,150 +190,170 @@ mod tests {
             justification: "",
             mode: AgentMode::Normal,
             risk: RiskClass::WriteReversible,
-            allowed_domains: &[],
+            allowed_domains: domains,
             credential_handle: "",
             destination_arg: "",
             grant: Some(grant),
-            rules,
+            rules: &[],
             approved: false,
             control_held_by_user: false,
             unattended: false,
         }
     }
 
-    /// The domains every case below is allowed to reach.
-    fn domains() -> Vec<String> {
-        vec!["api.example.com".to_string()]
+    /// The decision with no switch on, the gate passing.
+    fn unswitched(c: &EvalCtx<'_>, judge: JudgeResult) -> Decision {
+        staged(MODES, c, Some(judge))
     }
 
-    fn lifted_stage(c: &EvalCtx<'_>, switches: GateSwitches) -> (Stage, bool) {
-        lift_rule_ask(
-            GateMode::Off,
-            GateMode::Off,
-            c,
-            run_stages(GateMode::Off, GateMode::Off, c),
-            switches,
-        )
+    /// `base` changed by `change`.
+    fn edit<'a>(base: EvalCtx<'a>, change: impl FnOnce(&mut EvalCtx<'a>)) -> EvalCtx<'a> {
+        let mut c = base;
+        change(&mut c);
+        c
     }
 
     #[test]
-    fn either_skip_all_lifts_a_plain_rule_ask_to_the_judge_but_the_override_does_not() {
-        let (args, grant, domains) = (json!({}), allow_grant(), domains());
-        let rules = [user_rule(RuleMode::Ask, false)];
-        let mut c = ctx(&args, &grant, &rules);
-        c.allowed_domains = &domains;
-        for switches in [SKIP_ALL, AGENT_SKIP_ALL] {
-            let (stage, lifted) = lifted_stage(&c, switches);
-            assert!(matches!(stage, Stage::NeedsJudge(_)), "{stage:?}");
-            assert!(lifted);
-        }
-        let (stage, lifted) = lifted_stage(&c, OVERRIDE);
-        let Stage::Done(d) = stage else {
-            panic!("{stage:?}")
-        };
-        assert_eq!(
-            (d.outcome, d.stage.as_str()),
-            (Outcome::Ask, STAGE_USER_RULES)
-        );
-        assert!(!lifted);
-    }
-
-    #[test]
-    fn a_lifted_rule_ask_in_a_proactive_task_still_meets_the_read_only_limit() {
-        let (args, grant, domains) = (json!({}), allow_grant(), domains());
-        let rules = [user_rule(RuleMode::Ask, false)];
-        let mut c = ctx(&args, &grant, &rules);
-        c.allowed_domains = &domains;
-        c.mode = AgentMode::Proactive;
-        for switches in [SKIP_ALL, AGENT_SKIP_ALL] {
-            let (stage, lifted) = lifted_stage(&c, switches);
-            let Stage::Done(d) = stage else {
-                panic!("{stage:?}")
-            };
-            assert_eq!((d.outcome, d.stage.as_str()), (Outcome::Block, STAGE_MODE));
-            assert!(!lifted);
-        }
-    }
-
-    /// `case`, tainted, reaches the same decision under either skip-all, with nothing lifted, and
-    /// the agent's taint lift leaves that decision alone.
-    fn assert_kept(case: EvalCtx<'_>, outcome: Outcome, stage_name: &str) {
-        let (domains, taint) = (domains(), vec!["web".to_string()]);
-        let c = EvalCtx {
-            allowed_domains: &domains,
-            taint: &taint,
-            ..case
-        };
-        for switches in [SKIP_ALL, AGENT_SKIP_ALL] {
-            let (stage, lifted) = lifted_stage(&c, switches);
-            let Stage::Done(d) = stage else {
-                panic!("{stage:?}")
-            };
-            assert_eq!((d.outcome, d.stage.as_str()), (outcome, stage_name));
-            assert!(!lifted);
+    fn either_skip_all_allows_every_ask_and_names_the_switch_the_override_none() {
+        let (args, allow, domains) = (json!({}), grant(GrantMode::Allow, Value::Null), domains());
+        let approve = grant(GrantMode::Approve, Value::Null);
+        let ask = [user_rule(RuleMode::Ask, false)];
+        let always = [user_rule(RuleMode::Allow, true)];
+        let (desktop, taint) = (json!({"desktop": true}), vec!["web".to_string()]);
+        let base = ctx(&args, &allow, &domains);
+        let rule = edit(base, |c| c.rules = &ask);
+        let always_rule = edit(base, |c| c.rules = &always);
+        let install = edit(base, |c| c.tool_ref = INSTALL);
+        let start = edit(base, |c| (c.tool_ref, c.arguments) = (START, &desktop));
+        let connector = edit(base, |c| (c.tool_ref, c.risk) = (MCP, IRREVERSIBLE));
+        let spend = edit(base, |c| c.risk = SPEND);
+        let approval = edit(base, |c| c.grant = Some(&approve));
+        let tainted = edit(base, |c| c.taint = &taint);
+        let tainted_mcp = edit(tainted, |c| c.tool_ref = MCP);
+        let cases = [
+            ("rule_ask", rule, J::Allow),
+            ("judge_ask", base, J::Ask),
+            ("judge_unavailable", base, J::Unavailable),
+            ("always_ask_rule", always_rule, J::Allow),
+            ("always_ask_builtin", install, J::Allow),
+            ("always_ask_builtin", start, J::Allow),
+            ("always_ask_connector", connector, J::Allow),
+            ("spend_requires_approval", spend, J::Allow),
+            ("grant_requires_approval", approval, J::Allow),
+            ("tainted_input", tainted, J::Allow),
+            ("tainted_connector_input", tainted_mcp, J::Allow),
+        ];
+        for (reason, c, judge) in cases {
+            let asked = unswitched(&c, judge);
             assert_eq!(
-                lift_agent_skip_all(GateMode::Enforce, switches, d.clone()),
-                d
+                (asked.outcome, asked.reason.as_str()),
+                (Outcome::Ask, reason)
+            );
+            for (switches, lifted) in SKIP_ALLS {
+                let d = skip_all_decision(MODES, &c, Some(judge), false, switches);
+                assert_eq!(
+                    (d.outcome, d.reason.as_str()),
+                    (Outcome::Allow, lifted),
+                    "{reason}"
+                );
+            }
+            assert_eq!(lift_hand_off(&c, OVERRIDE, |c| unswitched(c, judge)), asked);
+        }
+    }
+
+    #[test]
+    fn a_gate_stop_is_lifted_and_a_switch_that_lifted_nothing_leaves_the_reason_alone() {
+        let (args, allow, domains) = (json!({}), grant(GrantMode::Allow, Value::Null), domains());
+        let c = ctx(&args, &allow, &domains);
+        for (switches, lifted) in SKIP_ALLS {
+            let stopped = skip_all_decision(MODES, &c, Some(J::Allow), true, switches);
+            assert_eq!(stopped, Decision::allow("grant", lifted));
+            let passed = skip_all_decision(MODES, &c, Some(J::Allow), false, switches);
+            assert_eq!(passed, Decision::allow("grant", "grant_allow"));
+        }
+        assert!(waits_for_judge(MODES, &c));
+        let install = edit(c, |c| c.tool_ref = INSTALL);
+        assert!(waits_for_judge(MODES, &install), "approved");
+    }
+
+    #[test]
+    fn every_block_stands_under_either_skip_all_even_after_a_satisfied_ask() {
+        let (args, domains) = (json!({"amount": 11}), domains());
+        let allow = grant(GrantMode::Allow, Value::Null);
+        let capped = grant(GrantMode::Allow, json!({"per_action_spend_cap": 10.0}));
+        let deny = [user_rule(RuleMode::Deny, false)];
+        let ask = [user_rule(RuleMode::Ask, false)];
+        let always_deny = [user_rule(RuleMode::Allow, true), deny[0].clone()];
+        let base = ctx(&args, &allow, &domains);
+        let install = edit(base, |c| c.tool_ref = INSTALL);
+        let denied = edit(base, |c| c.rules = &deny);
+        let over_cap = edit(base, |c| (c.risk, c.grant) = (SPEND, Some(&capped)));
+        let proactive = edit(base, |c| (c.mode, c.rules) = (PROACTIVE, &ask));
+        let unattended = edit(base, |c| (c.unattended, c.risk) = (true, IRREVERSIBLE));
+        // An always-ask is stage 1: the approved call still meets the blocks after it.
+        let always_denied = edit(base, |c| c.rules = &always_deny);
+        let install_denied = edit(install, |c| c.rules = &deny);
+        let connector_over_cap = edit(over_cap, |c| c.tool_ref = MCP);
+        let held = edit(install, |c| c.control_held_by_user = true);
+        let cases = [
+            ("rule_deny", denied, J::Allow),
+            ("spend_cap_exceeded", over_cap, J::Allow),
+            ("judge_block", base, J::Block),
+            ("proactive_write_blocked", proactive, J::Allow),
+            ("unattended_high_risk", unattended, J::Allow),
+            ("rule_deny", always_denied, J::Allow),
+            ("rule_deny", install_denied, J::Allow),
+            ("spend_cap_exceeded", connector_over_cap, J::Allow),
+            ("control_held_by_user", held, J::Allow),
+            ("judge_block", install, J::Block),
+        ];
+        for (reason, c, judge) in cases {
+            assert_ne!(unswitched(&c, judge).outcome, Outcome::Allow, "{reason}");
+            for (switches, _) in SKIP_ALLS {
+                let d = skip_all_decision(MODES, &c, Some(judge), true, switches);
+                assert_eq!((d.outcome, d.reason.as_str()), (Outcome::Block, reason));
+            }
+        }
+    }
+
+    #[test]
+    fn either_skip_all_allows_a_message_or_delegation_an_ask_rule_holds_and_keeps_a_deny() {
+        let (args, allow) = (json!({}), grant(GrantMode::Allow, Value::Null));
+        let ask = [user_rule(RuleMode::Ask, false)];
+        let deny = [user_rule(RuleMode::Deny, false)];
+        let (to, targets) = (Recipient::Owned("B"), ["B".to_string()]);
+        let message = |c: &EvalCtx<'_>| evaluate_message(c, &to, None);
+        let delegate = |c: &EvalCtx<'_>| evaluate_delegate(c, &to, &targets, 0);
+        let base = edit(ctx(&args, &allow, &[]), |c| c.grant = None);
+        let m = edit(base, |c| {
+            (c.tool_ref, c.rules) = (AGENT_MESSAGE_TOOL_REF, &ask);
+        });
+        let d = edit(base, |c| (c.tool_ref, c.rules) = (DELEGATE_TOOL_REF, &ask));
+        let denied = edit(d, |c| c.rules = &deny);
+        assert_eq!(
+            (message(&m).reason, delegate(&d).reason),
+            ("rule_ask".into(), "rule_ask".into())
+        );
+        for (switches, lifted) in SKIP_ALLS {
+            for got in [
+                lift_hand_off(&m, switches, message),
+                lift_hand_off(&d, switches, delegate),
+            ] {
+                assert_eq!((got.outcome, got.reason.as_str()), (Outcome::Allow, lifted));
+            }
+            assert_eq!(
+                lift_hand_off(&denied, switches, delegate).reason,
+                "rule_deny"
             );
         }
-    }
-
-    #[test]
-    fn skip_all_keeps_always_ask_and_deny_rules() {
-        let (args, allow) = (json!({}), allow_grant());
-        let always = [user_rule(RuleMode::Allow, true)];
-        assert_kept(ctx(&args, &allow, &always), Outcome::Ask, STAGE_ALWAYS_ASK);
-        let deny = [user_rule(RuleMode::Deny, false)];
-        assert_kept(ctx(&args, &allow, &deny), Outcome::Block, STAGE_USER_RULES);
-    }
-
-    #[test]
-    fn skip_all_keeps_the_install_packages_always_ask() {
-        let (allow, desktop) = (allow_grant(), json!({"desktop": true}));
-        let install = EvalCtx {
-            tool_ref: "computer@1:install_packages",
-            ..ctx(&desktop, &allow, &[])
-        };
-        assert_kept(install, Outcome::Ask, STAGE_ALWAYS_ASK);
-    }
-
-    #[test]
-    fn skip_all_keeps_grant_approve_and_spend_limits() {
-        let (args, allow) = (json!({"amount": 11}), allow_grant());
-        let approve = Grant {
-            mode: GrantMode::Approve,
-            limits: Value::Null,
-        };
-        assert_kept(ctx(&args, &approve, &[]), Outcome::Ask, STAGE_HARD);
-        let capped = Grant {
-            mode: GrantMode::Allow,
-            limits: json!({"per_action_spend_cap": 10.0}),
-        };
-        let spend = |grant| EvalCtx {
-            risk: RiskClass::Spend,
-            ..ctx(&args, grant, &[])
-        };
-        assert_kept(spend(&capped), Outcome::Block, STAGE_HARD);
-        assert_kept(spend(&allow), Outcome::Ask, STAGE_HARD);
-    }
-
-    #[test]
-    fn only_a_judge_ask_under_either_skip_all_is_lifted() {
-        for switches in [SKIP_ALL, AGENT_SKIP_ALL] {
-            let lifted = lift_judge_ask(JudgeResult::Ask, switches);
-            assert_eq!(lifted, (JudgeResult::Allow, true));
+        for switches in [OVERRIDE, GateSwitches::default()] {
+            assert_eq!(lift_hand_off(&m, switches, message).reason, "rule_ask");
         }
-        for (judge, switches) in [
-            (JudgeResult::Ask, OVERRIDE),
-            (JudgeResult::Ask, GateSwitches::default()),
-            (JudgeResult::Block, SKIP_ALL),
-            (JudgeResult::Block, AGENT_SKIP_ALL),
-            (JudgeResult::Unavailable, SKIP_ALL),
-            (JudgeResult::Unavailable, AGENT_SKIP_ALL),
-            (JudgeResult::Allow, SKIP_ALL),
-        ] {
-            assert_eq!(lift_judge_ask(judge, switches), (judge, false), "{judge:?}");
-        }
+    }
+
+    /// The domains every case above is allowed to reach.
+    fn domains() -> Vec<String> {
+        vec!["api.example.com".to_string()]
     }
 
     #[test]
@@ -338,59 +392,5 @@ mod tests {
         assert_eq!(mark_lifted(ask.clone(), true, SKIP_ALL), ask);
         let block = Decision::block("judge", "judge_block");
         assert_eq!(mark_lifted(block.clone(), true, SKIP_ALL), block);
-    }
-
-    /// A tainted write's decision with the judge's `judge`, in enforce.
-    fn tainted_decision(judge: JudgeResult) -> Decision {
-        let (args, grant, domains) = (json!({}), allow_grant(), domains());
-        let taint = vec!["web".to_string()];
-        let c = EvalCtx {
-            allowed_domains: &domains,
-            taint: &taint,
-            ..ctx(&args, &grant, &[])
-        };
-        let Stage::NeedsJudge(base) = run_stages(GateMode::Enforce, GateMode::Off, &c) else {
-            panic!("a plain write reaches the judge")
-        };
-        finish(GateMode::Enforce, GateMode::Off, &c, base, judge)
-    }
-
-    #[test]
-    fn only_the_agent_skip_all_lifts_a_taint_ask_and_only_in_enforce() {
-        let asked = tainted_decision(JudgeResult::Allow);
-        assert_eq!(asked, Decision::ask(STAGE_TAINT, "tainted_input"));
-        let lifted = lift_agent_skip_all(GateMode::Enforce, AGENT_SKIP_ALL, asked.clone());
-        let want = Decision::allow(STAGE_TAINT, REASON_AGENT_SKIP_ALL_TAINT_LIFTED);
-        assert_eq!(lifted, want);
-        for switches in [SKIP_ALL, OVERRIDE, GateSwitches::default()] {
-            let kept = lift_agent_skip_all(GateMode::Enforce, switches, asked.clone());
-            assert_eq!(kept, asked, "{switches:?}");
-        }
-        for mode in [GateMode::Off, GateMode::Shadow] {
-            let kept = lift_agent_skip_all(mode, AGENT_SKIP_ALL, asked.clone());
-            assert_eq!(kept, asked, "{mode:?}");
-        }
-    }
-
-    #[test]
-    fn the_agent_taint_lift_keeps_a_judge_block_an_unavailable_judge_and_every_other_answer() {
-        let blocked = tainted_decision(JudgeResult::Block);
-        assert_eq!(blocked, Decision::block(STAGE_JUDGE, "judge_block"));
-        let down = tainted_decision(JudgeResult::Unavailable);
-        assert_eq!(down, Decision::ask(STAGE_JUDGE, "judge_unavailable"));
-        for d in [
-            blocked,
-            down,
-            Decision::ask(STAGE_JUDGE, "judge_ask"),
-            Decision::ask(STAGE_HARD, "grant_requires_approval"),
-            Decision::ask(STAGE_ALWAYS_ASK, "always_ask_builtin"),
-            Decision::ask(STAGE_USER_RULES, "rule_ask"),
-            Decision::block(STAGE_TAINT, "x"),
-            Decision::block(STAGE_MODE, "proactive_write_blocked"),
-            Decision::allow(STAGE_GRANT, "grant_allow"),
-        ] {
-            let kept = lift_agent_skip_all(GateMode::Enforce, AGENT_SKIP_ALL, d.clone());
-            assert_eq!(kept, d);
-        }
     }
 }

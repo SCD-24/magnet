@@ -80,6 +80,9 @@
 }
 
 .gate-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--color-approval-border);
   background: var(--color-approval-bg);
@@ -93,6 +96,27 @@
 
 .gate-banner a {
   color: var(--color-accent-strong);
+}
+
+.gate-banner-dismiss {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gate-banner-dismiss:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
 }
 
 .origin-badge-wrap {

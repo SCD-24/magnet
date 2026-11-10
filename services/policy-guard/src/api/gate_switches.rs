@@ -1,6 +1,6 @@
 //! Loading the user's gate switches and applying them to a tool call. Only enforce mode reads them,
-//! so off and shadow make no new query. A failed read counts as off: the action asks as it does
-//! today, and nothing is lifted on an unknown.
+//! so off and shadow make no new query. A failed read counts as off: the action asks as it would
+//! with every switch off, and nothing is lifted on an unknown.
 
 use tonic::Status;
 
@@ -8,7 +8,7 @@ use super::gate_facts::{gate_verdict, load_facts};
 use super::propose::Call;
 use super::Deps;
 use crate::config::GateMode;
-use crate::eval::switches::{lift_judge_ask, lift_rule_ask, mark_lifted, GateSwitches};
+use crate::eval::switches::{self, mark_lifted, GateSwitches};
 use crate::eval::{self, Decision, EvalCtx, Stage};
 
 /// The switches of `agent_id`, or the read's failure. Off and shadow answer off without a query.
@@ -40,29 +40,52 @@ pub async fn load_gate_switches(d: &Deps, user_id: &str, agent_id: &str) -> Gate
 
 impl Call<'_> {
     /// The tool call's decision from the stages on: the rule stages, the gate, the judge and taint.
-    /// An approved action has nothing left to lift, so it reads nothing. A taint ASK an approved
-    /// host does not lift is lifted last by the agent's skip-all.
+    /// An approved action has nothing left to lift, so it reads nothing. Under a skip-all the
+    /// call counts approved ([`switches::skip_all_decision`]); else only the override lifts the
+    /// gate.
     pub(super) async fn staged_decision(&self, ctx: &EvalCtx<'_>) -> Result<Decision, Status> {
         let switches = if ctx.approved {
             GateSwitches::default()
         } else {
             load_gate_switches(self.d, &self.tp.user_id, ctx.agent_id).await
         };
+        if switches.skips_all() {
+            return self.skip_all_decision(ctx, switches).await;
+        }
         let (gate, vm_gate) = (self.d.gate_mode, self.d.effective_vm_gate());
         let staged = eval::run_stages(gate, vm_gate, ctx);
-        let (stage, rule_lifted) = lift_rule_ask(gate, vm_gate, ctx, staged, switches);
-        let (stage, gate_lifted) = self.gate_or_lift(ctx, stage, switches).await?;
-        let (decision, judge_lifted) = match stage {
-            Stage::Done(d) => (d, false),
-            Stage::NeedsJudge(base) => {
-                let (judge, lifted) = lift_judge_ask(self.judge().await, switches);
-                (eval::finish(gate, vm_gate, ctx, base, judge), lifted)
-            }
+        let (stage, gate_lifted) = self.gate_or_lift(ctx, staged, switches).await?;
+        let decision = match stage {
+            Stage::Done(d) => d,
+            Stage::NeedsJudge(base) => eval::finish(gate, vm_gate, ctx, base, self.judge().await),
         };
-        let lifted = rule_lifted || gate_lifted || judge_lifted;
-        let marked = mark_lifted(decision, lifted, switches);
-        let decision = self.lift_for_approved_host(ctx, marked).await?;
-        Ok(eval::lift_agent_skip_all(gate, switches, decision))
+        let marked = mark_lifted(decision, gate_lifted, switches);
+        self.lift_for_approved_host(ctx, marked).await
+    }
+
+    /// The decision under a skip-all: the judge is asked once, only when the approved call waits
+    /// for it, and the gate is read without effect, only for the audit reason.
+    async fn skip_all_decision(
+        &self,
+        ctx: &EvalCtx<'_>,
+        switches: GateSwitches,
+    ) -> Result<Decision, Status> {
+        let modes = (self.d.gate_mode, self.d.effective_vm_gate());
+        let judge = if switches::waits_for_judge(modes, ctx) {
+            Some(self.judge().await)
+        } else {
+            None
+        };
+        let staged = eval::run_stages(modes.0, modes.1, ctx);
+        let stopped = gate_verdict(self.d, &self.gate_input(), ctx, &staged).await?;
+        let gate_stopped = stopped.is_some();
+        Ok(switches::skip_all_decision(
+            modes,
+            ctx,
+            judge,
+            gate_stopped,
+            switches,
+        ))
     }
 
     /// Lifts a tainted write's ASK when its host is on the allowlist or granted for the run. It
@@ -80,8 +103,8 @@ impl Call<'_> {
         Ok(eval::lift_approved_host(mode, ctx, &facts, decision))
     }
 
-    /// Applies the gate, or under a switch only asks whether it would have stopped the action, which
-    /// is what the audit reason records. A lifted gate appends no refusal event.
+    /// Applies the gate, or under the override only asks whether it would have stopped the action,
+    /// which is what the audit reason records. A lifted gate appends no refusal event.
     async fn gate_or_lift(
         &self,
         ctx: &EvalCtx<'_>,

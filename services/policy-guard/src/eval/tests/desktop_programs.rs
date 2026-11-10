@@ -1,6 +1,6 @@
 use super::*;
 use crate::eval::switches::{
-    lift_rule_ask, mark_lifted, GateSwitches, REASON_AGENT_SKIP_ALL_LIFTED, REASON_SKIP_ALL_LIFTED,
+    skip_all_decision, GateSwitches, REASON_AGENT_SKIP_ALL_LIFTED, REASON_SKIP_ALL_LIFTED,
 };
 
 const START_PROGRAM: &str = "computer@1:start_program";
@@ -55,15 +55,14 @@ fn desktop_with(
 }
 
 fn switch_path(ctx: &EvalCtx<'_>, switches: GateSwitches) -> Decision {
-    let staged = run_stages(GateMode::Off, GateMode::Off, ctx);
-    let (stage, lifted) = lift_rule_ask(GateMode::Off, GateMode::Off, ctx, staged, switches);
-    let decision = match stage {
+    let modes = (GateMode::Off, GateMode::Off);
+    if switches.skips_all() {
+        return skip_all_decision(modes, ctx, Some(JudgeResult::Allow), false, switches);
+    }
+    match run_stages(modes.0, modes.1, ctx) {
         Stage::Done(d) => d,
-        Stage::NeedsJudge(base) => {
-            finish(GateMode::Off, GateMode::Off, ctx, base, JudgeResult::Allow)
-        }
-    };
-    mark_lifted(decision, lifted, switches)
+        Stage::NeedsJudge(base) => finish(modes.0, modes.1, ctx, base, JudgeResult::Allow),
+    }
 }
 
 fn desktop_eval(args: &Value, rules: &[Rule], mode: AgentMode, approved: bool) -> Decision {
@@ -138,7 +137,8 @@ fn either_skip_all_lets_a_desktop_start_through_with_an_audited_reason() {
 }
 
 #[test]
-fn skip_all_never_lets_a_desktop_start_through_unattended_or_proactive() {
+fn skip_all_lets_an_unattended_low_risk_desktop_start_through_but_never_a_high_risk_or_proactive_one(
+) {
     let unattended = |risk| {
         move |c: &mut EvalCtx<'_>| {
             c.unattended = true;
@@ -146,7 +146,10 @@ fn skip_all_never_lets_a_desktop_start_through_unattended_or_proactive() {
         }
     };
     let proactive = |c: &mut EvalCtx<'_>| c.mode = AgentMode::Proactive;
-    for switches in [SKIP_ALL, AGENT_SKIP_ALL] {
+    for (switches, reason) in [
+        (SKIP_ALL, REASON_SKIP_ALL_LIFTED),
+        (AGENT_SKIP_ALL, REASON_AGENT_SKIP_ALL_LIFTED),
+    ] {
         let high = desktop_with(
             &desktop_args(),
             &[],
@@ -160,27 +163,30 @@ fn skip_all_never_lets_a_desktop_start_through_unattended_or_proactive() {
             unattended(RiskClass::WriteReversible),
             switches,
         );
-        assert_eq!(low, Decision::ask("always_ask", "always_ask_builtin"));
+        assert_eq!((low.outcome, low.reason.as_str()), (Outcome::Allow, reason));
         let d = desktop_with(&desktop_args(), &[], proactive, switches);
         assert_eq!(d, Decision::block("mode", "proactive_write_blocked"));
     }
 }
 
 #[test]
-fn a_lifted_desktop_start_still_meets_always_ask_and_deny_rules_and_hard_rules() {
+fn a_lifted_desktop_start_satisfies_always_ask_rules_and_grant_approve_but_meets_deny_and_hold() {
     let mut always = rule(RuleMode::Allow, Scope::User, None);
     always.always_ask = true;
     let (always, deny) = ([always], [rule(RuleMode::Deny, Scope::User, None)]);
     let held = |c: &mut EvalCtx<'_>| c.control_held_by_user = true;
     let approve = |c: &mut EvalCtx<'_>| c.grant = Some(&APPROVE_GRANT);
-    for switches in [SKIP_ALL, AGENT_SKIP_ALL] {
+    for (switches, reason) in [
+        (SKIP_ALL, REASON_SKIP_ALL_LIFTED),
+        (AGENT_SKIP_ALL, REASON_AGENT_SKIP_ALL_LIFTED),
+    ] {
         let d = desktop_with(&desktop_args(), &always, |_| {}, switches);
-        assert_eq!(d, Decision::ask("always_ask", "always_ask_rule"));
+        assert_eq!((d.outcome, d.reason.as_str()), (Outcome::Allow, reason));
         let d = desktop_with(&desktop_args(), &deny, |_| {}, switches);
         assert_eq!(d, Decision::block("user_rules", "rule_deny"));
         let d = desktop_with(&desktop_args(), &[], held, switches);
         assert_eq!(d, Decision::block("hard_rules", "control_held_by_user"));
         let d = desktop_with(&desktop_args(), &[], approve, switches);
-        assert_eq!(d, Decision::ask("hard_rules", "grant_requires_approval"));
+        assert_eq!((d.outcome, d.reason.as_str()), (Outcome::Allow, reason));
     }
 }

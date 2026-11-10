@@ -5,8 +5,7 @@ import { AgentSkipAllSection } from './AgentSkipAllSection';
 import { AGENT, fakeGate, withGate } from './gateTestKit';
 
 const LABEL = 'Skip all approvals for this agent';
-const ACK =
-  'I understand a web page or message could trick this agent into acting without asking me';
+const ACK = 'I understand a web page or message could trick an agent into acting without asking me';
 const TURN_ON = 'Turn on skip all for this agent';
 
 async function show(gate: ReturnType<typeof fakeGate>, resumed = false) {
@@ -46,26 +45,23 @@ describe('turning agent skip-all on', () => {
     expect(gate.setAgentSkipAll).not.toHaveBeenCalled();
   });
 
-  it('says it lifts the check after outside content, and lists the agent tools', async () => {
+  it('lists what stops asking and what still blocks, and the agent tools', async () => {
     await show(fakeGate('enforce'));
     await ask();
     const box = within(question() as HTMLElement);
-    expect(box.getByText(/after it reads outside content/i)).toBeInTheDocument();
+    const lifted = within(box.getByRole('list', { name: 'What stops asking' }));
+    expect(lifted.getByText(/after reading outside content/i)).toBeInTheDocument();
+    expect(lifted.getByText(/root commands/i)).toBeInTheDocument();
+    const blocks = within(box.getByRole('list', { name: 'What still stops an agent' }));
+    expect(blocks.getByText(/deny rules/i)).toBeInTheDocument();
+    expect(blocks.getByText(/spend caps/i)).toBeInTheDocument();
+    expect(blocks.getByText(/read-only tasks/i)).toBeInTheDocument();
+    expect(blocks.getByText(/judge block/i)).toBeInTheDocument();
+    expect(blocks.getByText(/unattended runs/i)).toBeInTheDocument();
     expect(box.getByText(/act without asking you/i)).toBeInTheDocument();
     expect(box.getByText('Web fetch')).toBeInTheDocument();
     expect(box.getByText('CRM')).toBeInTheDocument();
-  });
-
-  it('does not list the outside-content check under what still asks', async () => {
-    await show(fakeGate('enforce'));
-    await ask();
-    const still = within(screen.getByRole('list', { name: 'What still asks' }));
-    expect(still.queryByText(/web content/i)).toBeNull();
-    expect(still.getByText(/install_packages/)).toBeInTheDocument();
-    expect(still.getByText(/desktop programs/i)).toBeInTheDocument();
-    expect(still.getByText(/spend limits/i)).toBeInTheDocument();
-    expect(still.getByText(/deny rules/i)).toBeInTheDocument();
-    expect(still.getByText(/proactive mode/i)).toBeInTheDocument();
+    expect(screen.queryByText(/still ask/i)).toBeNull();
   });
 
   it('keeps the confirm button off until the risk is acknowledged', async () => {

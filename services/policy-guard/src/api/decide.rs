@@ -11,9 +11,11 @@ use serde_json::Value;
 use tonic::Status;
 
 use super::convert::{client_err, is_ulid, store_err};
+use super::gate_switches::load_gate_switches;
 use super::propose::Call;
 use crate::clients::ClientError;
 use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
+use crate::eval::switches::{lift_hand_off, GateSwitches};
 use crate::eval::{
     self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
     GrantMode, JudgeResult, Recipient, RiskClass,
@@ -173,9 +175,10 @@ impl Call<'_> {
         let found = self.d.store.room_chain(&self.tp.user_id, &self.req.task_id);
         let chain = found.await.map_err(|e| Early::Fail(store_err(&e)))?;
         let facts = chain.as_ref().map(|c| c.facts(&self.tp.user_id));
+        let switches = self.hand_off_switches(approved).await;
         let ctx = self.agent_ctx(AGENT_MESSAGE_TOOL_REF, &rules, approved);
-        let d = eval::evaluate_message(&ctx, &recipient, facts.as_ref());
-        Ok(self.agent_evaluated(d))
+        let evaluate = |c: &EvalCtx<'_>| eval::evaluate_message(c, &recipient, facts.as_ref());
+        Ok(self.agent_evaluated(lift_hand_off(&ctx, switches, evaluate)))
     }
 
     /// Evaluates a delegation to another agent; the task text never reaches the guard, only its
@@ -184,9 +187,20 @@ impl Call<'_> {
         let sender = self.check_principal().await?;
         let recipient = self.recipient().await?;
         let rules = self.load_rules().await?;
+        let switches = self.hand_off_switches(approved).await;
         let ctx = self.agent_ctx(DELEGATE_TOOL_REF, &rules, approved);
         let (targets, depth) = (&sender.can_delegate_to, self.tp.delegation_depth);
-        Ok(self.agent_evaluated(eval::evaluate_delegate(&ctx, &recipient, targets, depth)))
+        let evaluate = |c: &EvalCtx<'_>| eval::evaluate_delegate(c, &recipient, targets, depth);
+        Ok(self.agent_evaluated(lift_hand_off(&ctx, switches, evaluate)))
+    }
+
+    /// The sending agent's switches, under which a skip-all lets the hand-off through as approved
+    /// ([`lift_hand_off`]); an approved hand-off has nothing to lift and reads none.
+    async fn hand_off_switches(&self, approved: bool) -> GateSwitches {
+        if approved {
+            return GateSwitches::default();
+        }
+        load_gate_switches(self.d, &self.tp.user_id, &self.req.agent_id).await
     }
 
     fn agent_evaluated(&self, decision: Decision) -> Evaluated {

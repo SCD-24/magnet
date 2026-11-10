@@ -1,6 +1,6 @@
 //! `CheckEgress` and `RaiseEgressApproval` with a gate switch on: the proxy gets an ALLOW with a
 //! distinct reason in enforce mode, writing no grant. Also the egress key of a non-web port, which
-//! no bare-host row, grant or card reaches. Owner of the other answers: `check_egress.rs`.
+//! no bare-host row, grant or card reaches and which only a skip-all lifts. Owner of the other answers: `check_egress.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -73,7 +73,13 @@ async fn skip_all_allows_any_agent_of_the_user_and_writes_no_grant() {
             EgressAllowReason::SkipAll,
         );
     }
-    assert_no_allow(answer_on(&f, &f.seed.agent, SSH_PORT).await);
+    for (agent, port) in [(&f.seed.agent, SSH_PORT), (&sibling, OTHER_PORT)] {
+        assert_answer(
+            answer_on(&f, agent, port).await,
+            EgressDecision::Allow,
+            EgressAllowReason::SkipAll,
+        );
+    }
     assert_eq!(f.seed.count_rows("policy.run_grant").await, 0);
     assert_eq!(f.seed.count_rows("policy.destination_allow").await, 0);
     f.seed.cleanup().await;
@@ -110,6 +116,12 @@ async fn the_agent_skip_all_allows_only_its_agent_as_skip_all() {
         EgressAllowReason::SkipAll,
     );
     assert_no_allow(answer(&f, &sibling).await);
+    assert_answer(
+        answer_on(&f, &f.seed.agent, SSH_PORT).await,
+        EgressDecision::Allow,
+        EgressAllowReason::SkipAll,
+    );
+    assert_no_allow(answer_on(&f, &sibling, SSH_PORT).await);
     let raised = f.raise(&f.seed.agent, CONNECTOR_HOST).await;
     assert_eq!(raised.result(), EgressApprovalResult::Allowed);
     assert_eq!(f.pending_cards().await, 0);
@@ -129,6 +141,7 @@ async fn off_and_shadow_ignore_the_switches() {
         f.agent_skip_all_on().await;
         f.h.deps.gate_mode = mode;
         assert_no_allow(answer(&f, &f.seed.agent).await);
+        assert_no_allow(answer_on(&f, &f.seed.agent, SSH_PORT).await);
         f.seed.cleanup().await;
     }
 }
@@ -145,6 +158,7 @@ async fn turning_a_switch_off_makes_the_proxy_ask_again() {
     );
     assert!(!f.set_skip_all(common::gate::TOKEN, false).await.unwrap());
     assert_no_allow(answer(&f, &f.seed.agent).await);
+    assert_no_allow(answer_on(&f, &f.seed.agent, SSH_PORT).await);
     f.seed.cleanup().await;
 }
 

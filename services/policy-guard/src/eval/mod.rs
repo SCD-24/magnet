@@ -49,9 +49,8 @@ pub use skills::{is_skills_tool, INTERNAL_SKILLS_DESTINATION, SKILLS_TOOL_PREFIX
 pub use skills_propose::skills_propose_check;
 use taint::apply_taint_in;
 pub use taint::{
-    apply_taint, judge_taint, labels_to_write, lift_agent_skip_all, lift_approved_host,
-    lift_handoff, lift_room_post, taint_lift_host, REASON_AGENT_SKIP_ALL_TAINT_LIFTED,
-    REASON_HANDOFF_LIFTED, REASON_TAINT_LIFTED_APPROVED_HOST,
+    apply_taint, judge_taint, labels_to_write, lift_approved_host, lift_handoff, lift_room_post,
+    taint_lift_host, REASON_HANDOFF_LIFTED, REASON_TAINT_LIFTED_APPROVED_HOST,
 };
 
 /// Stage name: always-ask rules.

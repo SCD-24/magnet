@@ -1,13 +1,13 @@
-//! MCP tool calls and taint: a connector result taints in every gate mode, no approved host and no
-//! agent skip-all lifts the taint ASK, and an irreversible or spending call always asks. Pure
-//! evaluation, no database.
+//! MCP tool calls and taint: a connector result taints in every gate mode, no approved host lifts
+//! the taint ASK, and an irreversible or spending call always asks; only a skip-all, which counts
+//! the call approved, lets either through. Pure evaluation, no database.
 
 use policy_guard::config::GateMode;
 use policy_guard::eval::gate::DestinationFacts;
-use policy_guard::eval::switches::GateSwitches;
+use policy_guard::eval::switches::{skip_all_decision, GateSwitches, REASON_AGENT_SKIP_ALL_LIFTED};
 use policy_guard::eval::{
-    finish, labels_to_write, lift_agent_skip_all, lift_approved_host, run_stages, AgentMode,
-    Decision, EvalCtx, Grant, GrantMode, JudgeResult, Outcome, RiskClass, Stage,
+    finish, labels_to_write, lift_approved_host, run_stages, AgentMode, Decision, EvalCtx, Grant,
+    GrantMode, JudgeResult, Outcome, RiskClass, Stage,
 };
 use serde_json::Value;
 
@@ -60,15 +60,24 @@ fn allow_grant() -> Grant {
     }
 }
 
-/// The decision of `risk` for a tainted agent whose grant allows the call, in `mode`.
-fn decide(risk: RiskClass, mode: GateMode) -> Decision {
+/// The decision of `risk` for a tainted agent whose grant allows the call, in `mode`, under
+/// `switches` when one skips all.
+fn decide_under(risk: RiskClass, mode: GateMode, switches: GateSwitches) -> Decision {
     let (args, grant) = (Value::Null, allow_grant());
     let (taint, domains) = (vec!["web".to_string()], vec![HOST.to_string()]);
     let c = ctx(risk, &args, &grant, &taint, &domains);
+    if switches.skips_all() {
+        return skip_all_decision((mode, mode), &c, Some(JudgeResult::Allow), false, switches);
+    }
     match run_stages(mode, mode, &c) {
         Stage::Done(d) => d,
         Stage::NeedsJudge(base) => finish(mode, mode, &c, base, JudgeResult::Allow),
     }
+}
+
+/// [`decide_under`] with every switch off.
+fn decide(risk: RiskClass, mode: GateMode) -> Decision {
+    decide_under(risk, mode, GateSwitches::default())
 }
 
 #[test]
@@ -114,26 +123,29 @@ fn a_tainted_reversible_mcp_write_asks_and_an_allowlisted_host_does_not_lift_it(
 }
 
 #[test]
-fn an_agent_skip_all_does_not_lift_the_taint_ask_of_an_mcp_write() {
-    for mode in ALL_MODES {
-        let asked = decide(RiskClass::WriteReversible, mode);
-        assert_eq!(
-            lift_agent_skip_all(mode, AGENT_SKIP_ALL, asked.clone()),
-            asked
-        );
-    }
+fn an_agent_skip_all_lets_a_tainted_mcp_write_through_with_an_audited_reason() {
+    let d = decide_under(
+        RiskClass::WriteReversible,
+        GateMode::Enforce,
+        AGENT_SKIP_ALL,
+    );
+    assert_eq!(
+        (d.outcome, d.reason.as_str()),
+        (Outcome::Allow, REASON_AGENT_SKIP_ALL_LIFTED)
+    );
 }
 
 #[test]
-fn an_irreversible_or_spending_mcp_call_always_asks_under_skip_all() {
+fn an_irreversible_or_spending_mcp_call_always_asks_unless_a_skip_all_is_on() {
     for risk in [RiskClass::WriteIrreversible, RiskClass::Spend] {
         for mode in ALL_MODES {
             let asked = decide(risk, mode);
             assert_eq!(asked.outcome, Outcome::Ask, "{risk:?} {mode:?}");
             assert_eq!(asked.reason, "always_ask_connector", "{risk:?} {mode:?}");
-            let kept = lift_agent_skip_all(mode, AGENT_SKIP_ALL, asked.clone());
-            assert_eq!(kept, asked, "{risk:?} {mode:?}");
         }
+        let lifted = decide_under(risk, GateMode::Enforce, AGENT_SKIP_ALL);
+        assert_eq!(lifted.outcome, Outcome::Allow, "{risk:?}");
+        assert_eq!(lifted.reason, REASON_AGENT_SKIP_ALL_LIFTED, "{risk:?}");
     }
 }
 

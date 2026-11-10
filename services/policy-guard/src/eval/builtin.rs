@@ -1,13 +1,11 @@
 //! Built-in always-ask: actions that need the user's approval on every request, whatever the
-//! user's rules, scope, grant, judge or sandbox exemptions say. Only a desktop program start's is
-//! lifted, by a skip-all and never in an unattended task ([`lift_desktop_ask`]).
+//! user's rules, scope, grant, judge or sandbox exemptions say. A skip-all counts the call
+//! approved, which satisfies them ([`super::switches`]); a proactive task is blocked, never asked.
 
 use super::mcp::is_mcp_tool;
 use super::{
-    after_desktop, AgentMode, Decision, EvalCtx, Outcome, RiskClass, Stage, COMPUTER_TOOL_PREFIX,
-    STAGE_ALWAYS_ASK, STAGE_MODE,
+    AgentMode, Decision, EvalCtx, RiskClass, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_MODE,
 };
-use crate::config::GateMode;
 use serde_json::Value;
 
 /// Canonical tool ref of the Debian package install action (runs as root in the agent's VM).
@@ -62,8 +60,7 @@ pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
     ask_unless_approved(ctx, builtin_reason(ctx)?)
 }
 
-/// Stage 1 for a desktop program start, run before the other always-asks so a skip-all can lift
-/// it alone ([`lift_desktop_ask`]).
+/// Stage 1 for a desktop program start, run before the other always-asks.
 pub(super) fn desktop_always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
     if !is_desktop_start_program(ctx.tool_ref, ctx.arguments) {
         return None;
@@ -76,25 +73,6 @@ fn ask_unless_approved(ctx: &EvalCtx<'_>, reason: &str) -> Option<Decision> {
         return Some(Decision::block(STAGE_MODE, REASON_PROACTIVE_WRITE));
     }
     (!ctx.approved).then(|| Decision::ask(STAGE_ALWAYS_ASK, reason))
-}
-
-/// Under a skip-all, runs the stages after a desktop program start's built-in ask, which then
-/// meet every other always-ask, hard and user rule; the bool says it did. An unattended task keeps
-/// the ask, and a proactive one was blocked, not asked.
-pub(super) fn lift_desktop_ask(
-    gate_mode: GateMode,
-    vm_gate: GateMode,
-    ctx: &EvalCtx<'_>,
-    stage: Stage,
-    skips_all: bool,
-) -> (Stage, bool) {
-    let asked = matches!(&stage, Stage::Done(d) if d.outcome == Outcome::Ask
-        && d.stage == STAGE_ALWAYS_ASK && d.reason == REASON_ALWAYS_ASK_BUILTIN);
-    let desktop = is_desktop_start_program(ctx.tool_ref, ctx.arguments);
-    if !skips_all || ctx.unattended || !asked || !desktop {
-        return (stage, false);
-    }
-    (after_desktop(gate_mode, vm_gate, ctx), true)
 }
 
 /// The mode stage: a proactive task may only read.

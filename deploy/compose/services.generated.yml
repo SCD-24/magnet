@@ -568,6 +568,7 @@ services:
       EGRESS_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       EGRESS_TLS_KEY: '/var/run/magnet/tls/tls.key'
       EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
+      EGRESS_VM_ALLOW_NON_WEB_PORTS: '1'
       EGRESS_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       EGRESS_VM_CA_KEY: '/var/run/magnet/vm-ca/ca.key'
       EGRESS_VM_DAILY_BYTES_PER_VM: '21474836480'

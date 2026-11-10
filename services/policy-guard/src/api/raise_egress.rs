@@ -1,8 +1,9 @@
 //! `RaiseEgressApproval`: an approval card for a host the egress proxy refused.
 //!
 //! The proxy knows only user, agent, host and port; the card names their egress key (the bare host
-//! for the web ports, `host:port` otherwise) wherever a host is named. The run is that of the agent's most recent unfinished
-//! task. The card is an ordinary approval of a synthetic action: its hash binds user, agent, task,
+//! for the web ports, `host:port` otherwise) wherever a host is named. A skip-all answers Allowed
+//! for any key and raises no card; the agent's override does so for a web key only. The run is
+//! that of the agent's most recent unfinished task. The card is an ordinary approval of a synthetic action: its hash binds user, agent, task,
 //! host and run, and approving it writes the grant the proxy checks. A task nobody attends gets no
 //! card, and a host the user denied gets no new one in that run.
 
@@ -185,9 +186,15 @@ fn new_card<'a>(
     }
 }
 
-/// Whether `key` is an egress key on a web port, the only ports the gate switches lift.
+/// Whether `key` is an egress key on a web port, the only ports the agent's override lifts.
 fn is_web_key(key: &str) -> bool {
     matches!(split_key(key).1, 0 | 80 | 443)
+}
+
+/// Whether a switch lifts the gate for `key`: a skip-all for any key, the override for a web key.
+async fn switch_lifts(d: &Deps, (user_id, agent_id): (&str, &str), key: &str) -> bool {
+    let switches = load_gate_switches(d, user_id, agent_id).await;
+    switches.skips_all() || (is_web_key(key) && switches.agent_override)
 }
 
 /// Whether nobody attends `task_id`. An unknown task counts as attended: it then gets a card.
@@ -205,9 +212,8 @@ async fn raise_for_host(
     agent_id: &str,
     host: &str,
 ) -> Result<RaiseEgressApprovalResponse, sqlx::Error> {
-    let lifted = || load_gate_switches(d, user_id, agent_id);
     if d.store.egress_allowed(user_id, agent_id, host).await?
-        || (is_web_key(host) && lifted().await.lifts_gate())
+        || switch_lifts(d, (user_id, agent_id), host).await
     {
         return Ok(answer(EgressApprovalResult::Allowed, String::new()));
     }

@@ -92,25 +92,27 @@ async fn user_holds_lock(d: &Deps, user_id: &str, agent_id: &str) -> Result<bool
         .map_err(|e| store_err(&e))
 }
 
-/// Why a host that no row allows may still be reached in enforce mode: the user holds the agent's
-/// lock, or a switch lifts the gate; the user's skip-all and the agent's both answer `skip_all`. A
-/// failed read of the switches answers none, so the proxy asks.
+/// Why a host that no row allows may still be reached in enforce mode: on a web key the user holds
+/// the agent's lock, or a switch lifts the gate; on a non-web key only a skip-all lifts it. The
+/// user's skip-all and the agent's both answer `skip_all`. A failed read of the switches answers
+/// none, so the proxy asks.
 async fn lift_reason(
     d: &Deps,
     user_id: &str,
     agent_id: &str,
+    web: bool,
 ) -> Result<Option<EgressAllowReason>, Status> {
     // This allow assumes the traffic is the user's browser. A background program started with
     // start_program keeps running during a hold and carries the same agent identity, so it could
     // reach any host during a hold. Program traffic must be told apart from desktop traffic before
     // enforce is turned on.
-    if user_holds_lock(d, user_id, agent_id).await? {
+    if web && user_holds_lock(d, user_id, agent_id).await? {
         return Ok(Some(EgressAllowReason::UserControl));
     }
     let switches = load_gate_switches(d, user_id, agent_id).await;
     Ok(if switches.skips_all() {
         Some(EgressAllowReason::SkipAll)
-    } else if switches.agent_override {
+    } else if web && switches.agent_override {
         Some(EgressAllowReason::AgentOverride)
     } else {
         None
@@ -118,9 +120,11 @@ async fn lift_reason(
 }
 
 /// Answers `allow` or `approval_required` for the egress key of `req.host` and `req.port`, after
-/// the agent's ownership check. The lifts below apply to web keys only (a bare host); a non-web
-/// `host:port` key needs its own allowlist row or run grant. An allow for a user-held computer lock carries reason `user_control`, one a switch made carries
-/// `skip_all` (the user's or the agent's) or `agent_override`; neither writes a grant.
+/// the agent's ownership check. A skip-all lifts every key, a web key (a bare host) and a non-web
+/// `host:port` key alike; the user-held computer lock and the agent's override lift web keys only,
+/// so a non-web key otherwise needs its own allowlist row or run grant. An allow for a user-held
+/// computer lock carries reason `user_control`, one a switch made carries `skip_all` (the user's or
+/// the agent's) or `agent_override`; neither writes a grant.
 pub async fn handle(d: &Deps, req: CheckEgressRequest) -> Result<CheckEgressResponse, Status> {
     let target = (req.host.as_str(), req.port);
     let key = checked_key(d, &req.user_id, &req.agent_id, target).await?;
@@ -131,10 +135,9 @@ pub async fn handle(d: &Deps, req: CheckEgressRequest) -> Result<CheckEgressResp
         .map_err(|e| store_err(&e))?;
     let lifted = if allowed {
         Some(EgressAllowReason::Unspecified)
-    } else if split_key(&key).1 != 0 {
-        None
     } else {
-        lift_reason(d, &req.user_id, &req.agent_id).await?
+        let web = split_key(&key).1 == 0;
+        lift_reason(d, &req.user_id, &req.agent_id, web).await?
     };
     let (decision, reason) = match lifted {
         Some(reason) => (EgressDecision::Allow, reason),

@@ -17,6 +17,9 @@ async function ask() {
   await act(async () => undefined);
 }
 
+const ACK = 'I understand a web page or message could trick an agent into acting without asking me';
+const TURN_ON = 'Turn on skip all';
+const acknowledge = () => fireEvent.click(screen.getByRole('checkbox', { name: ACK }));
 const confirm = () => screen.getByRole('group', { name: 'Turn on skip all approvals?' });
 
 describe('turning skip-all on', () => {
@@ -34,25 +37,43 @@ describe('turning skip-all on', () => {
     expect(gate.setSkipAll).not.toHaveBeenCalled();
   });
 
-  it('says what still asks', async () => {
+  it('says what stops asking and what still blocks, with no still-asks list', async () => {
     await open(fakeGate('enforce'));
     await ask();
-    const still = within(screen.getByRole('list', { name: 'What still asks' }));
-    expect(still.getByText(/install_packages/)).toBeInTheDocument();
-    expect(still.getByText(/always-ask rules/i)).toBeInTheDocument();
-    expect(still.getByText(/spend limits/i)).toBeInTheDocument();
-    expect(still.getByText(/grant-level approve/i)).toBeInTheDocument();
-    expect(
-      still.getByText(/writes based on web content to sites that are not allowed/i),
-    ).toBeInTheDocument();
+    const lifted = within(screen.getByRole('list', { name: 'What stops asking' }));
+    expect(lifted.getByText(/packages and programs/i)).toBeInTheDocument();
+    expect(lifted.getByText(/root commands/i)).toBeInTheDocument();
+    expect(lifted.getByText(/irreversible connector calls/i)).toBeInTheDocument();
+    expect(lifted.getByText(/spend money/i)).toBeInTheDocument();
+    expect(lifted.getByText(/after reading outside content/i)).toBeInTheDocument();
+    const blocks = within(screen.getByRole('list', { name: 'What still stops an agent' }));
+    expect(blocks.getByText(/deny rules/i)).toBeInTheDocument();
+    expect(blocks.getByText(/spend caps/i)).toBeInTheDocument();
+    expect(blocks.getByText(/read-only tasks/i)).toBeInTheDocument();
+    expect(blocks.getByText(/judge block/i)).toBeInTheDocument();
+    expect(blocks.getByText(/unattended runs/i)).toBeInTheDocument();
+    expect(screen.getByText(/act without asking you/i)).toBeInTheDocument();
+    expect(screen.queryByText(/still ask/i)).toBeNull();
+  });
+
+  it('keeps the confirm button off until the risk is acknowledged', async () => {
+    const gate = fakeGate('enforce');
+    await open(gate);
+    await ask();
+    expect(screen.getByRole('button', { name: TURN_ON })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: TURN_ON }));
+    expect(gate.setSkipAll).not.toHaveBeenCalled();
+    acknowledge();
+    expect(screen.getByRole('button', { name: TURN_ON })).toBeEnabled();
   });
 
   it('turns on, then reads the switches again', async () => {
     const gate = fakeGate('enforce');
     await open(gate);
     await ask();
+    acknowledge();
     gate.status.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on skip all' }));
+    fireEvent.click(screen.getByRole('button', { name: TURN_ON }));
     await act(async () => undefined);
     expect(gate.setSkipAll).toHaveBeenCalledWith(true);
     expect(gate.status).toHaveBeenCalled();
@@ -63,7 +84,8 @@ describe('turning skip-all on', () => {
     gate.setSkipAll.mockRejectedValue(new ApiError(403, 'step_up_required', 'step_up_required'));
     const stepUp = await open(gate);
     await ask();
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on skip all' }));
+    acknowledge();
+    fireEvent.click(screen.getByRole('button', { name: TURN_ON }));
     await act(async () => undefined);
     expect(stepUp).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Verify and turn on' }));
@@ -80,6 +102,7 @@ describe('turning skip-all on', () => {
     await open(gate, true);
     expect(within(confirm()).getByText('Web search')).toBeInTheDocument();
     expect(screen.getByText(/verified/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: TURN_ON })).toBeDisabled();
     expect(gate.setSkipAll).not.toHaveBeenCalled();
   });
 
@@ -88,7 +111,8 @@ describe('turning skip-all on', () => {
     gate.outbound.mockRejectedValue(new Error('down'));
     await open(gate);
     await ask();
-    expect(screen.getByRole('button', { name: 'Turn on skip all' })).toBeDisabled();
+    acknowledge();
+    expect(screen.getByRole('button', { name: TURN_ON })).toBeDisabled();
     expect(within(confirm()).getByText(/could not read/i)).toBeInTheDocument();
   });
 

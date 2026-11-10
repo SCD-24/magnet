@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 use common::gate::{files_read, Fixture, FETCH_HOST};
 use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome};
 use policy_guard::config::GateMode;
-use policy_guard::eval::REASON_AGENT_SKIP_ALL_TAINT_LIFTED;
+use policy_guard::eval::switches::REASON_AGENT_SKIP_ALL_LIFTED;
 
 /// The task's stored taint floor, read as the seeding role.
 async fn floor(f: &Fixture) -> Vec<String> {
@@ -127,9 +127,6 @@ async fn agent_skip_all_still_lifts_the_ask_of_a_floor_tainted_send() {
     f.agent_skip_all_on().await;
     let lifted = send(&f).await;
     assert_eq!(lifted.outcome(), Outcome::Allow, "{lifted:?}");
-    assert_eq!(
-        (lifted.stage.as_str(), lifted.reason.as_str()),
-        ("taint", REASON_AGENT_SKIP_ALL_TAINT_LIFTED)
-    );
+    assert_eq!(lifted.reason, REASON_AGENT_SKIP_ALL_LIFTED);
     f.seed.cleanup().await;
 }

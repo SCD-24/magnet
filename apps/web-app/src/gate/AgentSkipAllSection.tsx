@@ -13,27 +13,10 @@ import type { GateApi, OutboundTool } from '../gateApi';
 import { useGate } from './GateContext';
 import { gateErrorText, isUnauthorized } from './gateErrors';
 import { OutboundToolList } from './OutboundToolList';
-import { STILL_ASKS, StillAsks, TAINT_ASK } from './SkipAllSection';
+import { Acknowledge, SkipAllFacts } from './SkipAllSection';
 
 const LABEL = 'Skip all approvals for this agent';
 const QUESTION = 'Skip all approvals for this agent?';
-const ACK =
-  'I understand a web page or message could trick this agent into acting without asking me';
-const LIFTS = [
-  'The check on which sites it may reach',
-  'Questions from the judge',
-  'Questions from plain rules',
-  'The check after it reads outside content, such as web pages, mail or files',
-];
-const RISK =
-  'A page could hide instructions that trick the agent. This agent will then act without asking you.';
-/** The user's list without the outside-content ask, plus what no switch lifts. */
-const AGENT_STILL_ASKS = [
-  ...STILL_ASKS.filter((item) => item !== TAINT_ASK),
-  'Installing desktop programs',
-  'Deny rules',
-  'Proactive mode',
-];
 const VERIFIED = 'Verified. You can turn it on now.';
 const STEP_UP = "Confirm it's you to turn this on.";
 
@@ -76,20 +59,6 @@ function Tools({ tools, failed }: Outbound) {
   );
 }
 
-function Lifts() {
-  return (
-    <>
-      <p className="settings-help">This stops these asks for this agent:</p>
-      <ul className="gate-bullets" aria-label="What stops asking">
-        {LIFTS.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-      <p className="field-error">{RISK}</p>
-    </>
-  );
-}
-
 interface QuestionProps {
   outbound: Outbound;
   note: string;
@@ -116,16 +85,6 @@ function Buttons(props: QuestionProps & { acked: boolean; cancel: RefObject<HTML
         Cancel
       </button>
     </div>
-  );
-}
-
-function Acknowledge({ acked, onAck }: { acked: boolean; onAck: (acked: boolean) => void }) {
-  const onChange = (event: ChangeEvent<HTMLInputElement>): void => onAck(event.target.checked);
-  return (
-    <label className="gate-check">
-      <input type="checkbox" checked={acked} onChange={onChange} />
-      {ACK}
-    </label>
   );
 }
 
@@ -157,9 +116,8 @@ function Question(props: QuestionProps) {
       <h4 id={id} className="gate-agent">
         {QUESTION}
       </h4>
-      <Lifts />
+      <SkipAllFacts who="this agent" />
       <Tools {...props.outbound} />
-      <StillAsks items={AGENT_STILL_ASKS} />
       <Acknowledge acked={acked} onAck={setAcked} />
       <Note text={props.note} />
       <Buttons {...props} acked={acked} cancel={cancel} />
@@ -213,7 +171,7 @@ function Switch({ on, asking, onAsk, onOff }: SwitchProps) {
 
 /**
  * The agent's own skip-all switch, in the agent panel while the gate enforces. Unlike the user's
- * switch it also lifts the ask after outside content, so turning it on needs a ticked
+ * switch it lifts the same asks for one agent only. Turning it on needs a ticked
  * acknowledgement and a press; turning it off needs neither.
  * @param props - the agent, step-up trigger, unauthorized handler and whether a step-up returned.
  * @returns the section, or nothing outside enforce mode.

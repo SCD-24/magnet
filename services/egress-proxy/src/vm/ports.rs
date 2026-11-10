@@ -5,8 +5,9 @@
 //! only, as before. With it on, any port 1-65535 may be tunnelled, but a port
 //! other than 80/443 only for an agent behind an enforcing gate: the Guard keys
 //! those approvals by `host:port`, so an allow for the bare host never opens
-//! them. Off and shadow have no per-port allow to rely on, and the system
-//! allowlist is not port-scoped, so both stay web-only.
+//! them; only a row or grant for that `host:port`, or the Guard's skip-all
+//! (the user's or the agent's), does. Off and shadow have no per-port allow to
+//! rely on, and the system allowlist is not port-scoped, so both stay web-only.
 
 use std::time::Duration;
 
