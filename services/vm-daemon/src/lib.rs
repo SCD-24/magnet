@@ -5,6 +5,7 @@
 //! Firecracker VM every path in or out is a vsock port (see [`vsock`] and [`transport`]).
 
 pub mod api;
+pub mod browser_trust;
 pub mod control;
 pub mod desktop;
 pub mod desktop_ready;

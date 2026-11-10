@@ -12,7 +12,7 @@ use super::session::{DesktopConfig, DesktopManager};
 use super::session_tests::{healthy_host, manager, req, running, strings, AGENT, TEST_CAP, USER};
 use crate::desktop_ready::fake::FakeProbe;
 use crate::error::DesktopError;
-use crate::host::LimitedReply;
+use crate::host::{FakeHost, LimitedReply};
 use crate::shared::VmKind;
 use crate::transport::Transport;
 use token_verify::input::{EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};
@@ -394,4 +394,28 @@ fn the_agent_bin_dir_leads_a_path_that_keeps_every_systemd_default_directory() {
     let dirs: Vec<&str> = path["Environment=PATH=".len()..].split(':').collect();
     assert_eq!(dirs[0], format!("{}/{AGENT_BIN_DIR}", m.home(USER)));
     assert_eq!(dirs[1..].join(":"), SYSTEMD_DEFAULT_PATH);
+}
+
+#[tokio::test]
+async fn a_new_user_gets_the_vm_ca_and_a_failing_install_does_not_fail_ensure_user() {
+    for status in [0, 1] {
+        let host = std::sync::Arc::new(FakeHost::new());
+        host.reply("id -u", 1, "");
+        host.reply("getent group", 2, "");
+        let reply = LimitedReply {
+            status,
+            ..LimitedReply::default()
+        };
+        host.reply_limited("systemd-run", reply);
+        let m = manager(&host);
+        host.add_path(&m.home(USER));
+        host.add_path(crate::trust::INSTALLED_CA);
+        // The scripted host never reports the user afterwards: that, not the install, is the error.
+        m.ensure_user(USER).await.unwrap_err();
+        let lines = host.lines();
+        let add = format!("certutil -d sql:{}/.pki/nssdb -A ", m.home(USER));
+        let added = lines.iter().any(|l| l.contains(&add));
+        assert_eq!(added, status == 0, "{lines:?}");
+        assert_eq!(lines.last().unwrap(), &format!("id -u {USER}"), "{lines:?}");
+    }
 }

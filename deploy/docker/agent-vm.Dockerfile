@@ -58,7 +58,7 @@ RUN apt-get update \
       xvfb xauth x11vnc xdotool chromium openbox xterm \
       xfwm4 xfce4-panel xfdesktop4 thunar xfce4-terminal xfconf librsvg2-common \
       at-spi2-core python3-pyatspi python3-xlib imagemagick xfonts-base \
-      curl wget zip unzip nano iptables iproute2 \
+      curl wget zip unzip nano iptables iproute2 libnss3-tools \
  && update-alternatives --set iptables /usr/sbin/iptables-legacy \
  && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy \
  && apt-get purge -y --auto-remove sudo \

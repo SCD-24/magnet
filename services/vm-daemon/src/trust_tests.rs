@@ -30,7 +30,7 @@ async fn a_valid_certificate_is_installed_and_the_bundle_rebuilt() {
         std::fs::read_to_string(installed(root.path())).unwrap(),
         CERT
     );
-    assert_eq!(host.lines(), ["update-ca-certificates"]);
+    assert_eq!(host.lines(), ["update-ca-certificates", "getent passwd"]);
 }
 
 #[tokio::test]
@@ -59,13 +59,19 @@ async fn a_missing_or_invalid_certificate_installs_nothing() {
 }
 
 #[tokio::test]
-async fn a_failing_update_leaves_nothing_installed() {
+async fn a_failing_update_leaves_nothing_installed_not_even_an_earlier_browser_policy() {
     let root = tempfile::tempdir().unwrap();
     stage(root.path(), CERT);
+    assert!(install(&FakeHost::new(), root.path()).await);
+    let policy = root
+        .path()
+        .join(crate::browser_trust::POLICY_FILE.trim_start_matches('/'));
+    assert!(policy.exists());
     let host = FakeHost::new();
     host.reply("update-ca-certificates", 1, "");
     assert!(!install(&host, root.path()).await);
     assert!(!installed(root.path()).exists());
+    assert!(!policy.exists());
     assert_eq!(ca_env(root.path()), Vec::<String>::new());
 }
 
@@ -78,7 +84,10 @@ async fn a_certificate_that_is_gone_is_removed_with_a_fresh_bundle() {
     let host = FakeHost::new();
     assert!(!install(&host, root.path()).await);
     assert!(!installed(root.path()).exists());
-    assert_eq!(host.lines(), ["update-ca-certificates --fresh"]);
+    assert_eq!(
+        host.lines(),
+        ["update-ca-certificates --fresh", "getent passwd"]
+    );
 }
 
 #[tokio::test]

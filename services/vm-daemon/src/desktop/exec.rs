@@ -7,6 +7,7 @@ use std::time::Duration;
 use super::input::{service_name, slice_name, user_name, InputOutput, CONTENT_TYPE_JSON};
 use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
 use super::uid_map::{create_user, UidMap};
+use crate::browser_trust;
 use crate::error::DesktopError;
 use crate::host::{Cmd, Limits};
 use crate::netsetup::ip_allow_property;
@@ -114,7 +115,8 @@ impl DesktopManager {
     }
 
     /// Creates the user if missing, with the uid the map holds for it across VM resets, and checks
-    /// an existing user's uid against the agent range and the map.
+    /// an existing user's uid against the agent range and the map. A new user's browsers trust
+    /// the VM CA when it is installed; a failure there is logged and does not fail this call.
     pub(super) async fn ensure_user(&self, user: &str) -> Result<(), DesktopError> {
         let host = self.host.as_ref();
         let mut map = UidMap::load(&self.cfg.home_root)?;
@@ -128,6 +130,7 @@ impl DesktopManager {
         }
         let uid = map.uid_for_new_user(host, user).await?;
         create_user(host, user, &self.home(user), uid).await?;
+        browser_trust::install_user(host, Path::new("/"), user, &self.home(user)).await;
         match self.uid_of(user).await? {
             Some(u) if u == uid => Ok(()),
             Some(u) => Err(DesktopError::Policy(format!(
