@@ -47,6 +47,10 @@ Files in `rootfs/` are copied over the exported container filesystem:
 
 - `etc/fstab`: `/dev/vda` is `/`; `/dev/vdb` is mounted ext4 at `/home` with `nofail`.
 - `etc/hostname`.
+- `etc/hosts` maps `localhost` (IPv4 and IPv6) and the guest hostname to loopback. The overlay
+  ships it because the container engine mounts its own `/etc/hosts` while building and running
+  the image, so the exported file is empty, and the daemon's fake DNS does not answer names
+  without a dot.
 - `etc/resolv.conf`: `nameserver 127.0.0.1` and `options timeout:1 attempts:2 single-request`. It
   points every lookup at the daemon's fake DNS (see Transparent egress). The overlay ships it because
   the container engine mounts its own `/etc/resolv.conf` while building and running the image.

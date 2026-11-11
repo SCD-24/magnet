@@ -31,6 +31,19 @@ describe('agent VM image carries transparent egress userspace', () => {
     expect(lines).toEqual(['nameserver 127.0.0.1', 'options timeout:1 attempts:2 single-request']);
   });
 
+  it('ships an /etc/hosts in the Firecracker overlay that maps localhost and the guest hostname', () => {
+    const hostname = read(`${overlay}/hostname`).trim();
+    const lines = read(`${overlay}/hosts`)
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l !== '');
+    expect(lines).toEqual([
+      '127.0.0.1 localhost',
+      `127.0.1.1 ${hostname}`,
+      '::1 localhost ip6-localhost ip6-loopback',
+    ]);
+  });
+
   it('turns transparent egress on in the Firecracker vsock drop-in', () => {
     const dropIn = read(`${overlay}/systemd/system/vm-daemon.service.d/transport.conf`);
     expect(dropIn).toMatch(/^Environment=VM_DAEMON_TRANSPORT=vsock$/m);
