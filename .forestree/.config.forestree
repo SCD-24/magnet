@@ -2572,6 +2572,36 @@
                   "desc": "",
                   "method": "PUT",
                   "path": "/v1/agents/:id/computer/package-settings"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/computer"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/computer/restart"
+                },
+                {
+                  "desc": "",
+                  "method": "GET",
+                  "path": "/v1/computer/packages"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/computer/packages/offers/:offerId"
+                },
+                {
+                  "desc": "",
+                  "method": "DELETE",
+                  "path": "/v1/computer/packages/:name"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/computer/package-settings"
                 }
               ]
             },

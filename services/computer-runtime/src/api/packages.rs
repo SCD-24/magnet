@@ -47,8 +47,18 @@ const OFFER_NOT_PENDING: &str = "offer_not_pending";
 #[path = "packages_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "packages_shared_tests.rs"]
+mod shared_tests;
+
 fn not_pending() -> Status {
     Status::failed_precondition(OFFER_NOT_PENDING)
+}
+
+fn answered(status: OfferStatus) -> AnswerOfferResponse {
+    AnswerOfferResponse {
+        status: status.as_str().to_owned(),
+    }
 }
 
 fn offer_not_found() -> Status {
@@ -169,11 +179,14 @@ impl ComputerService {
         store.ok_or_else(|| Status::unavailable("packages_unavailable"))
     }
 
-    /// Where the agent's settings place its desktop, and that VM if it exists.
-    async fn agent_vm(&self, user: &str, agent: &str) -> Result<(VmKey, Option<VmRow>), Status> {
-        let place = self.lifecycle.place(user, agent).await?;
-        let row = self.lifecycle.store.get(&place.key).await?;
-        Ok((place.key, row))
+    /// The VM `key` if it exists.
+    async fn vm_of(&self, key: &VmKey) -> Result<Option<VmRow>, Status> {
+        Ok(self.lifecycle.store.get(key).await?)
+    }
+
+    /// Where the agent's settings place its desktop.
+    async fn agent_vm(&self, user: &str, agent: &str) -> Result<VmKey, Status> {
+        Ok(self.lifecycle.place(user, agent).await?.key)
     }
 
     /// `ListPackages`.
@@ -189,11 +202,22 @@ impl ComputerService {
             .map(Response::new)
     }
 
-    /// The user's approved packages, the latest offer of the agent's VM and the user's
-    /// `auto_reinstall` switch.
+    /// [`Self::package_list_of`] the VM the agent's settings place it on.
     async fn package_list(&self, user: &str, agent: &str) -> Result<ListPackagesResponse, Status> {
+        self.package_store()?;
+        self.package_list_of(&self.agent_vm(user, agent).await?)
+            .await
+    }
+
+    /// The user's approved packages, the latest offer of the VM `key` and the user's
+    /// `auto_reinstall` switch.
+    pub(super) async fn package_list_of(
+        &self,
+        key: &VmKey,
+    ) -> Result<ListPackagesResponse, Status> {
         let store = self.package_store()?;
-        let (key, vm) = self.agent_vm(user, agent).await?;
+        let user = key.user_id.as_str();
+        let vm = self.vm_of(key).await?;
         let offer = match vm {
             Some(row) => store.offer_for_vm(user, &row.id).await?,
             None => None,
@@ -216,21 +240,42 @@ impl ComputerService {
         let r = request.into_inner();
         ids(&r.user_id, &r.agent_id)?;
         let (status, _detached) = self.answer(&r, BUSY_BASE_DELAY).await?;
-        Ok(Response::new(AnswerOfferResponse {
-            status: status.as_str().to_owned(),
-        }))
+        Ok(Response::new(answered(status)))
     }
 
-    /// Validates and applies an answer without waiting for the VM: starts the offer, then
-    /// forgets, and either finishes it at once (nothing to reinstall) or spawns its reinstall,
-    /// which wakes the VM first, returned as its task.
+    /// `AnswerOffer` of an offer of the VM `key`, the reinstall detached.
+    pub(super) async fn answer_detached(
+        &self,
+        key: &VmKey,
+        r: &AnswerOfferRequest,
+    ) -> Result<AnswerOfferResponse, Status> {
+        let (status, _detached) = self.answer_at(key, r, BUSY_BASE_DELAY).await?;
+        Ok(answered(status))
+    }
+
+    /// [`Self::answer_at`] the VM the agent's settings place it on.
     async fn answer(
         &self,
         r: &AnswerOfferRequest,
         base_delay: Duration,
     ) -> Result<(OfferStatus, Option<JoinHandle<()>>), Status> {
+        self.package_store()?;
+        let key = self.agent_vm(&r.user_id, &r.agent_id).await?;
+        self.answer_at(&key, r, base_delay).await
+    }
+
+    /// Validates and applies an answer to an offer of the VM `key` without waiting for the VM:
+    /// starts the offer, then forgets, and either finishes it at once (nothing to reinstall) or
+    /// spawns its reinstall, which wakes the VM first, returned as its task. `r.agent_id` is not
+    /// read: `key` names the VM.
+    async fn answer_at(
+        &self,
+        key: &VmKey,
+        r: &AnswerOfferRequest,
+        base_delay: Duration,
+    ) -> Result<(OfferStatus, Option<JoinHandle<()>>), Status> {
         let store = self.package_store()?;
-        let (offer, key) = self.pending_offer(store.as_ref(), r).await?;
+        let offer = self.pending_offer(store.as_ref(), key, r).await?;
         let names = still_approved(store.as_ref(), &r.user_id, &r.reinstall).await?;
         let started = store.start_offer(&r.user_id, &offer.id).await?;
         started.ok_or_else(not_pending)?;
@@ -240,19 +285,20 @@ impl ComputerService {
             store.finish_offer(&r.user_id, &offer.id, &empty).await?;
             return Ok((OfferStatus::Done, None));
         }
-        let job = Reinstaller::new(store, self.lifecycle.clone(), key, offer, names)
+        let job = Reinstaller::new(store, self.lifecycle.clone(), key.clone(), offer, names)
             .with_activity(activity_interval(self.pause_after));
         Ok((OfferStatus::Installing, Some(job.spawn(base_delay))))
     }
 
-    /// The pending offer `r` answers, and where its VM is placed: the latest offer of the
-    /// agent's VM, scoped to the user, once the answer's names are checked against it.
+    /// The pending offer `r` answers: the latest offer of the VM `key`, scoped to the user,
+    /// once the answer's names are checked against it.
     async fn pending_offer(
         &self,
         store: &dyn PackageStore,
+        key: &VmKey,
         r: &AnswerOfferRequest,
-    ) -> Result<(Offer, VmKey), Status> {
-        let (key, vm) = self.agent_vm(&r.user_id, &r.agent_id).await?;
+    ) -> Result<Offer, Status> {
+        let vm = self.vm_of(key).await?;
         let row = vm.ok_or_else(offer_not_found)?;
         let latest = store.offer_for_vm(&r.user_id, &row.id).await?;
         let offer = latest
@@ -262,7 +308,7 @@ impl ComputerService {
             return Err(not_pending());
         }
         check_answer(&offer, &r.reinstall, &r.forget)?;
-        Ok((offer, key))
+        Ok(offer)
     }
 
     /// `ForgetPackage`.

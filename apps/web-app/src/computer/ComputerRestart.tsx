@@ -1,18 +1,45 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import type { ComputerSettings } from '@magnet/api-contract';
 import type { RestartControl } from './useComputerRestart';
 import type { ComputerSettingsControl } from './useComputerSettings';
 
-interface Props {
-  settings: ComputerSettingsControl;
-  restart: RestartControl;
+/** What the restart section needs to know about the computer it restarts. */
+export interface RestartSubject {
+  /** False while there is no computer to restart; the section is then not shown. */
+  exists: boolean;
+  /** Agents on the computer; more than one on a shared computer adds the warning line. */
+  agentsOnVm: number;
+  /** True for an agent's own computer: the button says 'Restart to apply'. */
+  isolated: boolean;
+  /** True while background programs run: the user must tick that they stop. */
+  programsRunning: boolean;
+  /** True while something else (unsaved changes, a save in flight) keeps the button off. */
+  held: boolean;
+}
+
+/** Props of ComputerRestart: the agent tab's settings control, or a plain description of the computer. */
+export type ComputerRestartProps = { restart: RestartControl } & (
+  { settings: ComputerSettingsControl } | { computer: RestartSubject }
+);
+
+/** The computer the props describe; null until the agent tab's settings have loaded. */
+function subjectOf(props: ComputerRestartProps): RestartSubject | null {
+  if ('computer' in props) return props.computer;
+  const { saved, dirty, saving } = props.settings;
+  if (saved === null) return null;
+  return {
+    exists: saved.agents_on_vm >= 1,
+    agentsOnVm: saved.agents_on_vm,
+    isolated: saved.isolated,
+    programsRunning: saved.programs_running,
+    held: dirty || saving,
+  };
 }
 
 /** The line telling a shared computer's owner that every agent on it restarts. */
-function Others({ saved }: { saved: ComputerSettings }) {
-  if (saved.agents_on_vm <= 1 || saved.isolated) return null;
+function Others({ subject }: { subject: RestartSubject }) {
+  if (subject.agentsOnVm <= 1 || subject.isolated) return null;
   return (
-    <p className="placement-option-help">{`All ${saved.agents_on_vm} agents on this computer will restart.`}</p>
+    <p className="placement-option-help">{`All ${subject.agentsOnVm} agents on this computer will restart.`}</p>
   );
 }
 
@@ -34,8 +61,12 @@ interface ConfirmProps {
   onChange: (checked: boolean) => void;
 }
 
-/** The required tick that background programs will stop and not come back. */
-function ProgramsConfirm({ id, checked, disabled, onChange }: ConfirmProps) {
+/**
+ * The required tick that background programs will stop and not come back.
+ * @param props - the input id, its state and the change callback.
+ * @returns the labelled checkbox.
+ */
+export function ProgramsConfirm({ id, checked, disabled, onChange }: ConfirmProps) {
   return (
     <label className="placement-restart-confirm" htmlFor={id}>
       <input
@@ -51,22 +82,22 @@ function ProgramsConfirm({ id, checked, disabled, onChange }: ConfirmProps) {
   );
 }
 
-function buttonText(saved: ComputerSettings, restarting: boolean): string {
+function buttonText(subject: RestartSubject, restarting: boolean): string {
   if (restarting) return 'Restarting…';
-  return saved.isolated ? 'Restart to apply' : 'Restart computer';
+  return subject.isolated ? 'Restart to apply' : 'Restart computer';
 }
 
 /** Whether the button is off, and the click that sends the tick along and resets it. */
-function useGate({ settings, restart }: Props) {
+function useGate(subject: RestartSubject | null, restart: RestartControl) {
   const [confirmed, setConfirmed] = useState(false);
-  const programs = settings.saved?.programs_running ?? false;
-  const { dirty, saving } = settings;
-  const isolated = settings.saved?.isolated ?? false;
+  const programs = subject?.programsRunning ?? false;
+  const held = subject?.held ?? false;
+  const isolated = subject?.isolated ?? false;
   return {
     confirmed,
     setConfirmed,
     programs,
-    blocked: dirty || saving || restart.restarting || (programs && !confirmed),
+    blocked: held || restart.restarting || (programs && !confirmed),
     go: (): void => {
       restart.restart(programs && confirmed, isolated);
       setConfirmed(false);
@@ -75,13 +106,13 @@ function useGate({ settings, restart }: Props) {
 }
 
 interface ButtonProps {
-  saved: ComputerSettings;
+  subject: RestartSubject;
   gate: { blocked: boolean; go: () => void };
   button: RefObject<HTMLButtonElement>;
   restarting: boolean;
 }
 
-function RestartButton({ saved, gate, button, restarting }: ButtonProps) {
+function RestartButton({ subject, gate, button, restarting }: ButtonProps) {
   return (
     <button
       ref={button}
@@ -91,7 +122,7 @@ function RestartButton({ saved, gate, button, restarting }: ButtonProps) {
       aria-busy={restarting ? 'true' : undefined}
       onClick={gate.go}
     >
-      {buttonText(saved, restarting)}
+      {buttonText(subject, restarting)}
     </button>
   );
 }
@@ -99,19 +130,20 @@ function RestartButton({ saved, gate, button, restarting }: ButtonProps) {
 /**
  * Restart to apply a stored size. Shown while the agent has a computer. If background programs run,
  * the user must tick that they will stop and not come back before the button works. It is off while
- * the form has unsaved changes or a save is in flight.
- * @param props - the settings control and the restart control.
+ * the form has unsaved changes or a save is in flight. It restarts whichever computer the restart
+ * control was made for (an agent's or the shared one).
+ * @param props - the settings control (agent tab) or the computer's description, and the restart control.
  * @returns the restart section, or nothing when no computer exists yet.
  */
-export function ComputerRestart(props: Props) {
-  const { saved } = props.settings;
-  const gate = useGate(props);
+export function ComputerRestart(props: ComputerRestartProps) {
+  const subject = subjectOf(props);
+  const gate = useGate(subject, props.restart);
   const confirmId = useId();
   const button = useRefocus(props.restart.restarting);
-  if (saved === null || saved.agents_on_vm < 1) return null;
+  if (subject === null || !subject.exists) return null;
   return (
     <section className="placement-restart" aria-label="Restart">
-      <Others saved={saved} />
+      <Others subject={subject} />
       {gate.programs && (
         <ProgramsConfirm
           id={confirmId}
@@ -120,7 +152,7 @@ export function ComputerRestart(props: Props) {
           onChange={gate.setConfirmed}
         />
       )}
-      <RestartButton {...{ saved, gate, button }} restarting={props.restart.restarting} />
+      <RestartButton {...{ subject, gate, button }} restarting={props.restart.restarting} />
     </section>
   );
 }

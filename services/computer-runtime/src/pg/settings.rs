@@ -193,4 +193,18 @@ impl SettingsStore for PgStore {
         .map_err(|e| backend(&e))?;
         tx.commit().await.map_err(|e| backend(&e))
     }
+
+    async fn shared_root_agents(&self, user_id: &str) -> Result<Vec<String>, StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let agents: Vec<String> = sqlx::query_scalar(
+            "SELECT agent_id FROM computer.agent_settings \
+             WHERE user_id = $1::text AND NOT isolated AND root_enabled ORDER BY agent_id",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        Ok(agents)
+    }
 }

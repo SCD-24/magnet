@@ -368,6 +368,18 @@ any agent on the VM (its desktops, its program owners, the owner of an isolated 
 `restart_in_progress` while the VM is already starting. It answers once the reset is claimed; the
 boot goes on after the answer.
 
+## Shared computer
+
+Four RPCs name the user's shared VM by `user_id` alone, with no agent; only the Platform API may
+call them (`PERMISSION_DENIED` for every other caller):
+
+| RPC                     | Behaviour                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GetSharedComputer`     | A read that never wakes or creates the VM. `exists` is false when the user has no shared VM. Otherwise: `vm_id`, `state`, `version`, the agents on the VM (desktops and program owners), `programs_running`, the booted size, and `root_agent_ids` (the user's non-isolated agents with root enabled, on the VM or not). |
+| `RestartSharedComputer` | `RestartToApply` of the shared VM with the same refusals, without requiring an agent on it; `NOT_FOUND` (`vm_not_found`) when the user has no shared VM.                                                                                                                                                                 |
+| `ListSharedPackages`    | `ListPackages` for the shared VM.                                                                                                                                                                                                                                                                                        |
+| `AnswerSharedOffer`     | `AnswerOffer` for an offer of the shared VM; an offer of any other VM answers `NOT_FOUND` (`offer_not_found`).                                                                                                                                                                                                           |
+
 ## Shutdown
 
 On SIGTERM or SIGINT the service, in this order:

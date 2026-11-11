@@ -38,7 +38,7 @@ import {
 } from './auth';
 import { createApi } from './api';
 import { getEnv, type Env } from './env';
-import { computerApi } from './computerApi';
+import { computerApi, sharedComputerApi } from './computerApi';
 import { sharedFilesApi } from './sharedFilesApi';
 import { agentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import { systemApi } from './system/systemApi';
@@ -97,6 +97,7 @@ function services(env: Env, auth: RenewableAuth) {
     preferences: preferencesApi({ apiUrl, ingestionUrl, getToken }),
     computer: {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),
+      shared: sharedComputerApi({ apiUrl, ingestionUrl, getToken }),
       streamUrl: `${env.platformWsUrl}/v1/computer/stream`,
       getToken,
       renew: () => auth.renew(),

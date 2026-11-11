@@ -12,6 +12,8 @@ import { isChannelRoute } from './channels.js';
 import { isComputerControlRoute } from './computer-control.js';
 import { isComputerRoute } from './computer.js';
 import { isComputerSettingsRoute } from './computer-settings.js';
+import { dispatchSharedComputer, isSharedComputerRoute } from './computer-shared.js';
+import type { SharedComputerDeps } from './computer-shared.js';
 import { dispatchConnectionChanges, isConnectionChangesRoute } from './connection-changes.js';
 import { dispatchConnectors, isConnectorsRoute } from './connectors.js';
 import type { ConnectorsDeps } from './connectors.js';
@@ -70,7 +72,8 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
  * Whether a request is a `/v1/me` settings route, a skill route (including its versions and the
  * review of agent proposals), a secret route, a connector route
  * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
- * change review) the task feedback route or the preferences route.
+ * change review) the task feedback route, the preferences route or a shared computer route
+ * (`/v1/computer...`).
  * @param method - request method.
  * @param path - request path.
  */
@@ -85,7 +88,8 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isConnectorsListedRoute(method, path) ||
     isBrainRoute(method, path) ||
     isTaskFeedbackRoute(method, path) ||
-    isUserPreferencesRoute(method, path)
+    isUserPreferencesRoute(method, path) ||
+    isSharedComputerRoute(method, path)
   );
 }
 
@@ -98,7 +102,8 @@ type UserSettingsDeps = SkillsDeps &
   AgentConnectionsDeps &
   BrainDeps &
   TaskFeedbackDeps &
-  UserPreferencesDeps;
+  UserPreferencesDeps &
+  SharedComputerDeps;
 
 /**
  * The `/v1/me` settings and skill routes, the secret routes, then the gate settings routes.
@@ -128,6 +133,7 @@ export function dispatchUserSettings(
     dispatchBrain(deps, userId, req, path, res) ??
     dispatchTaskFeedback(deps, userId, req, path, res) ??
     dispatchUserPreferences(deps, userId, req, path, res) ??
+    dispatchSharedComputer(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
 }

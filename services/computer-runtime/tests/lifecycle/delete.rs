@@ -69,6 +69,10 @@ impl SettingsStore for FlipAfterFirstRead {
             .set_size_failure(user_id, agent_id, failure)
             .await
     }
+
+    async fn shared_root_agents(&self, user_id: &str) -> Result<Vec<String>, StoreError> {
+        self.store.shared_root_agents(user_id).await
+    }
 }
 
 /// Starts the agent's own VM; returns its id.

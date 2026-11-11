@@ -67,13 +67,19 @@ impl Placement {
                 agent_id: Some(agent_id.to_string()),
             }
         } else {
-            VmKey {
-                user_id: user_id.to_string(),
-                kind: VmKind::Shared,
-                agent_id: None,
-            }
+            shared_vm(user_id)
         };
         Self { key, settings }
+    }
+}
+
+/// The key of `user_id`'s shared VM, the one VM every non-isolated agent of the user shares.
+#[must_use]
+pub fn shared_vm(user_id: &str) -> VmKey {
+    VmKey {
+        user_id: user_id.to_string(),
+        kind: VmKind::Shared,
+        agent_id: None,
     }
 }
 
@@ -130,6 +136,10 @@ pub trait SettingsStore: Send + Sync {
         agent_id: &str,
         failure: Option<SizeFailure>,
     ) -> Result<(), StoreError>;
+
+    /// The agents of `user_id` whose saved settings place them on the shared VM
+    /// (`isolated = false`) and enable root, in id order, whether or not they are on it yet.
+    async fn shared_root_agents(&self, user_id: &str) -> Result<Vec<String>, StoreError>;
 }
 
 /// The status of a stale `expected_version`.
@@ -184,6 +194,28 @@ impl SettingsStore for MemSettings {
         }
         Ok(())
     }
+
+    async fn shared_root_agents(&self, user_id: &str) -> Result<Vec<String>, StoreError> {
+        let g = self
+            .0
+            .lock()
+            .map_err(|e| StoreError::Backend(e.to_string()))?;
+        Ok(shared_root_agents_of(&g, user_id))
+    }
+}
+
+/// [`SettingsStore::shared_root_agents`] over the settings map of an in-memory store.
+pub(crate) fn shared_root_agents_of(
+    map: &std::collections::HashMap<(String, String), Settings>,
+    user_id: &str,
+) -> Vec<String> {
+    let mut agents: Vec<String> = map
+        .iter()
+        .filter(|((user, _), s)| user == user_id && !s.isolated && s.root_enabled)
+        .map(|((_, agent), _)| agent.clone())
+        .collect();
+    agents.sort();
+    agents
 }
 
 /// The compare-and-set shared by the in-memory stores.
@@ -277,5 +309,27 @@ mod tests {
         let off = store.save(USER, AGENT, &change(false, 1), 2).await.unwrap();
         assert!(!off.unwrap().root_enabled);
         assert!(!store.get(USER, AGENT).await.unwrap().root_enabled);
+    }
+
+    #[tokio::test]
+    async fn shared_root_agents_are_the_users_shared_agents_with_root() {
+        const ISOLATED: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+        const NO_ROOT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
+        const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
+        let store = MemSettings::default();
+        let save = |user, agent, isolated, root_enabled| {
+            let change = Change {
+                isolated,
+                root_enabled,
+                ..Change::default()
+            };
+            let store = &store;
+            async move { store.save(user, agent, &change, 1).await.unwrap() }
+        };
+        save(USER, AGENT, false, true).await;
+        save(USER, ISOLATED, true, true).await;
+        save(USER, NO_ROOT, false, false).await;
+        save(OTHER_USER, AGENT, false, true).await;
+        assert_eq!(store.shared_root_agents(USER).await.unwrap(), [AGENT]);
     }
 }

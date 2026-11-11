@@ -8,6 +8,8 @@ import {
   ComputerSettings,
   PutComputerSettings,
   RestartComputer,
+  RestartSharedComputer,
+  SharedComputerStatus,
   ComputerStatus,
   ComputerStreamClose,
   ComputerViewState,
@@ -143,6 +145,45 @@ describe('computer control contract', () => {
     expect(RestartComputer.safeParse({ confirm_stop_programs: true, vcpus: 4 }).success).toBe(
       false,
     );
+  });
+
+  it('accepts reset_system_disk in the agent restart body as a boolean or left out', () => {
+    const base = { confirm_stop_programs: false };
+    expect(RestartComputer.parse({ ...base, reset_system_disk: true }).reset_system_disk).toBe(
+      true,
+    );
+    expect(RestartComputer.safeParse(base).success).toBe(true);
+    expect(RestartComputer.safeParse({ ...base, reset_system_disk: 'yes' }).success).toBe(false);
+    expect(RestartComputer.safeParse({ ...base, reset_system_disk: null }).success).toBe(false);
+  });
+
+  it('parses the shared restart body with both flags optional and strict', () => {
+    expect(RestartSharedComputer.parse({})).toEqual({});
+    const both = { confirm_stop_programs: true, reset_system_disk: true };
+    expect(RestartSharedComputer.parse(both)).toEqual(both);
+    expect(RestartSharedComputer.safeParse({ reset_system_disk: 1 }).success).toBe(false);
+    expect(RestartSharedComputer.safeParse({ confirm_stop_programs: 'yes' }).success).toBe(false);
+    expect(RestartSharedComputer.safeParse({ vcpus: 4 }).success).toBe(false);
+  });
+
+  it('parses the shared computer status and refuses a malformed one', () => {
+    const agent = { id: '01JABCDEFGHJKMNPQRSTVWXYZ0', handle: 'ada', name: 'Ada' };
+    const ok = {
+      exists: true,
+      vm_id: 'vm-1',
+      state: 'running',
+      version: 3,
+      agents: [agent],
+      programs_running: false,
+      root_agents: [agent],
+    };
+    expect(SharedComputerStatus.parse(ok)).toEqual(ok);
+    const none = { ...ok, exists: false, vm_id: '', state: '', version: 0, agents: [] };
+    expect(SharedComputerStatus.parse({ ...none, root_agents: [] }).exists).toBe(false);
+    expect(SharedComputerStatus.safeParse({ ...ok, version: -1 }).success).toBe(false);
+    expect(SharedComputerStatus.safeParse({ ...ok, agents: [{ id: 'x' }] }).success).toBe(false);
+    expect(SharedComputerStatus.safeParse({ ...ok, root_agents: undefined }).success).toBe(false);
+    expect(SharedComputerStatus.safeParse({ ...ok, programs_running: 'no' }).success).toBe(false);
   });
 
   it('parses an approved package with or without its source and rejects an unknown one', () => {

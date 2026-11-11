@@ -138,4 +138,10 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/me/preferences` |  |
 | **PUT** | `/v1/me/preferences` |  |
 | **PUT** | `/v1/agents/:id/computer/package-settings` |  |
+| **GET** | `/v1/computer` |  |
+| **POST** | `/v1/computer/restart` |  |
+| **GET** | `/v1/computer/packages` |  |
+| **POST** | `/v1/computer/packages/offers/:offerId` |  |
+| **DELETE** | `/v1/computer/packages/:name` |  |
+| **PUT** | `/v1/computer/package-settings` |  |
 <!-- generated:end comp:platform-api -->

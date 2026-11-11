@@ -29,7 +29,8 @@ async function flush(): Promise<void> {
   });
 }
 
-const SWITCH = 'Reinstall approved packages automatically after a reset';
+const SWITCH =
+  'Reinstall approved packages automatically after the system disk is reset or updated';
 
 describe('ApprovedPackages', () => {
   it('shows the switch as the server has it', async () => {

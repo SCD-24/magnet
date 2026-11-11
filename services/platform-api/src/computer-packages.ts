@@ -74,8 +74,14 @@ function sourceOf(source: string): 'apt' | 'local' {
   return source === 'deb' ? 'local' : 'apt';
 }
 
-async function list(computer: Client<typeof Computer>, ids: Ids, res: ServerResponse) {
-  const r = await computer.listPackages(ids, RPC);
+type RuntimePackages = Awaited<ReturnType<Client<typeof Computer>['listPackages']>>;
+
+/**
+ * Answer 200 with the runtime's package list as the REST contract has it.
+ * @param res - response.
+ * @param r - the runtime's ListPackages answer.
+ */
+export function sendPackages(res: ServerResponse, r: RuntimePackages): void {
   const approved = r.approved.map((a) => ({
     name: a.name,
     approvedAt: a.approvedAt,
@@ -90,12 +96,20 @@ async function list(computer: Client<typeof Computer>, ids: Ids, res: ServerResp
   sendJson(res, HTTP_OK, body);
 }
 
-async function answer(
-  computer: Client<typeof Computer>,
-  ids: Ids,
-  offerId: string,
+async function list(computer: Client<typeof Computer>, ids: Ids, res: ServerResponse) {
+  sendPackages(res, await computer.listPackages(ids, RPC));
+}
+
+/**
+ * Validate an offer answer, send it through `call` and answer 202 with the runtime's status.
+ * @param req - request carrying the JSON body.
+ * @param res - response; receives the 202, 400 or 413.
+ * @param call - sends the validated answer to the runtime.
+ */
+export async function answerWith(
   req: IncomingMessage,
   res: ServerResponse,
+  call: (input: AnswerPackageOffer) => Promise<{ status: string }>,
 ): Promise<void> {
   const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return;
@@ -103,12 +117,19 @@ async function answer(
   if (!parsed.success) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_body', 'reinstall and forget required');
   }
-  const r = await computer.answerOffer({ ...ids, offerId, ...parsed.data }, RPC);
+  const r = await call(parsed.data);
   const status = AnswerPackageOfferResult.shape.status.catch('installing').parse(r.status);
   sendJson(res, HTTP_ACCEPTED, { status });
 }
 
-async function saveSettings(
+/**
+ * Handle a package-settings PUT: save the per-user auto-reinstall switch and answer it.
+ * @param computer - Computer Runtime client.
+ * @param userId - authenticated caller.
+ * @param req - request carrying the JSON body.
+ * @param res - response.
+ */
+export async function saveSettings(
   computer: Client<typeof Computer>,
   userId: string,
   req: IncomingMessage,
@@ -123,7 +144,14 @@ async function saveSettings(
   sendJson(res, HTTP_OK, body);
 }
 
-async function forget(
+/**
+ * Forget one approved package of the user; 204, or 400 `invalid_name` for a bad name.
+ * @param computer - Computer Runtime client.
+ * @param userId - authenticated caller.
+ * @param name - decoded package name from the path.
+ * @param res - response.
+ */
+export async function forget(
   computer: Client<typeof Computer>,
   userId: string,
   name: string,
@@ -136,8 +164,12 @@ async function forget(
   res.writeHead(HTTP_NO_CONTENT).end();
 }
 
-/** Answer a runtime failure: NOT_FOUND, an offer no longer pending, or a bad argument. */
-function failPackages(err: unknown, res: ServerResponse): void {
+/**
+ * Answer a runtime failure: NOT_FOUND, an offer no longer pending, or a bad argument.
+ * @param err - what the package RPC threw.
+ * @param res - response.
+ */
+export function failPackages(err: unknown, res: ServerResponse): void {
   const code = err instanceof ConnectError ? err.code : undefined;
   if (code === Code.NotFound) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
   if (code === Code.FailedPrecondition) {
@@ -159,8 +191,11 @@ function agentIdOf(path: string): string {
   return m?.[1] ?? '';
 }
 
-/** Decode a path segment; an undecodable one stays raw and fails the name check. */
-function decode(segment: string): string {
+/**
+ * Decode a path segment; an undecodable one stays raw and fails the name check.
+ * @param segment - raw path segment.
+ */
+export function decode(segment: string): string {
   try {
     return decodeURIComponent(segment);
   } catch {
@@ -178,7 +213,12 @@ async function run(
   const offer = PACKAGE_OFFER_PATH.exec(path);
   const pkg = PACKAGE_PATH.exec(path);
   if (PACKAGE_SETTINGS_PATH.test(path)) return saveSettings(computer, ids.userId, req, res);
-  if (offer !== null) return answer(computer, ids, decode(offer[OFFER_GROUP] ?? ''), req, res);
+  if (offer !== null) {
+    const offerId = decode(offer[OFFER_GROUP] ?? '');
+    return answerWith(req, res, (input) =>
+      computer.answerOffer({ ...ids, offerId, ...input }, RPC),
+    );
+  }
   if (pkg !== null) return forget(computer, ids.userId, decode(pkg[NAME_GROUP] ?? ''), res);
   return list(computer, ids, res);
 }

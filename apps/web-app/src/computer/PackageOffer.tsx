@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AnswerPackageOffer, ComputerPackageOffer } from '@magnet/api-contract';
 
-const OFFER_QUESTION = 'Your computer was reset. Reinstall approved packages?';
+const OFFER_QUESTION =
+  "Your computer's system disk was reset or updated. Reinstall approved packages?";
 
 /** Props of PackageOffer. */
 export interface PackageOfferProps {
@@ -178,8 +179,9 @@ function useFocusOnSettle(status: ComputerPackageOffer['status']) {
 }
 
 /**
- * A reinstall offer after the computer was reset: while pending, a checkbox per package (all
- * ticked), a 'Remove from approved' toggle per package and 'Reinstall selected' / 'Not now';
+ * A reinstall offer after the computer's system disk was reset or updated: while pending, a
+ * checkbox per package (all ticked), a 'Remove from approved' toggle per package and
+ * 'Reinstall selected' / 'Not now';
  * then the progress, and finally what was installed and what failed with why.
  * @param props - the offer, busy flag, last error and the answer callback.
  * @returns the offer block.

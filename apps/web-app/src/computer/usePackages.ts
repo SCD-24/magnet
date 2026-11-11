@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AnswerPackageOffer, ComputerPackages } from '@magnet/api-contract';
 import { ApiError, isUnauthorized } from '../api';
-import type { ComputerApi } from '../computerApi';
+import type { ComputerApi, SharedComputerApi } from '../computerApi';
 
 /** How often the packages are read again while a reinstall is running. */
 export const INSTALL_POLL_MS = 5000;
@@ -14,14 +14,16 @@ const ANSWER_FAILED = "Couldn't send your answer. Try again.";
 /** `loading` until the first read settles, then `ready` or `error`. */
 export type PackagesPhase = 'loading' | 'ready' | 'error';
 
+/** Which computer's packages: one agent's (`api` and `agentId`) or the shared one (no `agentId`). */
+export type PackagesTarget =
+  { api: ComputerApi; agentId: string } | { api: SharedComputerApi; agentId?: undefined };
+
 /** Options of {@link usePackages}. */
-export interface PackagesOptions {
-  api: ComputerApi;
-  agentId: string;
+export type PackagesOptions = PackagesTarget & {
   /** Read only while true; the first read happens the first time it is. */
   enabled: boolean;
   onUnauthorized?: (() => void) | undefined;
-}
+};
 
 /** Result of {@link usePackages}. */
 export interface PackagesControl {
@@ -51,6 +53,23 @@ function isStale(error: unknown): boolean {
 
 type Latest = { current: PackagesOptions };
 
+type PackageCalls = Pick<
+  SharedComputerApi,
+  'listPackages' | 'answerOffer' | 'forgetPackage' | 'setPackageSettings'
+>;
+
+/** The package calls of whichever computer `target` names, with the agent id applied. */
+function scoped(target: PackagesTarget): PackageCalls {
+  const { api, agentId } = target;
+  if (agentId === undefined) return api;
+  return {
+    listPackages: () => api.listPackages(agentId),
+    answerOffer: (offerId, body) => api.answerOffer(agentId, offerId, body),
+    forgetPackage: (name) => api.forgetPackage(agentId, name),
+    setPackageSettings: (autoReinstall) => api.setPackageSettings(agentId, autoReinstall),
+  };
+}
+
 /** A ref that is false once the component unmounted. */
 function useMounted() {
   const mounted = useRef(true);
@@ -69,9 +88,9 @@ function useRead(latest: Latest) {
   const [packages, setPackages] = useState<ComputerPackages | null>(null);
   const mounted = useMounted();
   const refetch = useCallback(() => {
-    const { api, agentId, onUnauthorized } = latest.current;
-    api
-      .listPackages(agentId)
+    const { onUnauthorized } = latest.current;
+    scoped(latest.current)
+      .listPackages()
       .then((next) => {
         if (!mounted.current) return;
         setPackages(next);
@@ -137,22 +156,22 @@ type Run = (write: () => Promise<unknown>, failure: string) => Promise<boolean>;
 function useActions(latest: Latest, run: Run) {
   const answer = useCallback(
     async (offerId: string, body: AnswerPackageOffer): Promise<void> => {
-      const { api, agentId } = latest.current;
-      await run(() => api.answerOffer(agentId, offerId, body), ANSWER_FAILED);
+      await run(() => scoped(latest.current).answerOffer(offerId, body), ANSWER_FAILED);
     },
     [latest, run],
   );
   const forget = useCallback(
     (name: string): Promise<boolean> => {
-      const { api, agentId } = latest.current;
-      return run(() => api.forgetPackage(agentId, name), `Couldn't remove ${name}. Try again.`);
+      return run(
+        () => scoped(latest.current).forgetPackage(name),
+        `Couldn't remove ${name}. Try again.`,
+      );
     },
     [latest, run],
   );
   const setAutoReinstall = useCallback(
     (autoReinstall: boolean): Promise<boolean> => {
-      const { api, agentId } = latest.current;
-      return run(() => api.setPackageSettings(agentId, autoReinstall), SETTING_FAILED);
+      return run(() => scoped(latest.current).setPackageSettings(autoReinstall), SETTING_FAILED);
     },
     [latest, run],
   );
@@ -160,9 +179,10 @@ function useActions(latest: Latest, run: Run) {
 }
 
 /**
- * Loads one agent's approved packages and reinstall offer, answers the offer and drops approved
+ * Loads one agent's (or, with the shared api and no `agentId`, the shared computer's) approved
+ * packages and reinstall offer, answers the offer and drops approved
  * packages. It reads when first enabled and on demand, and slowly while a reinstall runs.
- * @param options - api, agent, whether to read and the sign-out callback.
+ * @param options - api, agent (none for the shared computer), whether to read and the sign-out callback.
  * @returns the packages, status flags and actions.
  */
 export function usePackages(options: PackagesOptions): PackagesControl {

@@ -6,6 +6,7 @@ import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import type { AgentsRoute } from './agentsPage/useAgentsRoute';
 import type { NewAgentControl } from './agents/useNewAgent';
 import type { Agent, Api } from './api';
+import type { ComputerAccess } from './computerApi';
 import { ConnectionsPage } from './connections/ConnectionsPage';
 import type { ConnectionsApi } from './connections/connectionsApi';
 import { OAuthCallback, type OAuthCallbackRoute } from './connections/OAuthCallback';
@@ -16,6 +17,8 @@ import { ReviewPage } from './review/ReviewPage';
 import type { ReviewApi } from './review/reviewApi';
 import type { ReviewRoute } from './review/useReviewRoute';
 import type { SharedFilesApi } from './sharedFilesApi';
+import { SharedComputerPage } from './sharedComputer/SharedComputerPage';
+import type { ComputerRoute } from './sharedComputer/useComputerRoute';
 import type { StreamFactory } from './stream';
 import { SkillsPage } from './skills/SkillsPage';
 import type { SkillsApi } from './skills/skillsApi';
@@ -35,6 +38,8 @@ export interface PageViewsProps {
   onUnauthorized: () => void;
   sharedFiles?: SharedFilesApi;
   system?: SystemApi;
+  /** Its `shared` client offers the Computer page. */
+  computer?: Pick<ComputerAccess, 'shared'>;
   agentTemplates?: AgentTemplatesApi;
   skills?: SkillsApi;
   brain?: BrainApi;
@@ -44,6 +49,7 @@ export interface PageViewsProps {
   toolRequestUrl?: string;
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
+  computerRoute: ComputerRoute;
   agentsRoute: AgentsRoute;
   skillsRoute: SkillsRoute;
   brainRoute: BrainRoute;
@@ -79,6 +85,32 @@ function SystemView(props: PageViewsProps & { systemApi: SystemApi }) {
         api={props.systemApi}
         onUnauthorized={props.onUnauthorized}
         onBack={props.systemRoute.hide}
+      />
+    </div>
+  );
+}
+
+/** Opens Shared files from the Computer page; undefined when the app has no Shared files view. */
+function openSharedFor(props: PageViewsProps): (() => void) | undefined {
+  if (!props.sharedFiles) return undefined;
+  return () => {
+    props.sharedRoute.show();
+    // The address is /shared by now, so leaving adds no history entry; the files title takes focus.
+    props.computerRoute.leave();
+  };
+}
+
+/** The Computer page, when its path is open and the user-level computer client is given. */
+function ComputerView(props: PageViewsProps) {
+  const api = props.computerRoute.open ? props.computer?.shared : undefined;
+  if (!api) return null;
+  return (
+    <div className="view">
+      <SharedComputerPage
+        api={api}
+        onUnauthorized={props.onUnauthorized}
+        onBack={props.computerRoute.hide}
+        onOpenSharedFiles={openSharedFor(props)}
       />
     </div>
   );
@@ -219,6 +251,7 @@ export function PageViews(props: PageViewsProps) {
     <>
       {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
       {systemApi && <SystemView {...props} systemApi={systemApi} />}
+      <ComputerView {...props} />
       {templatesApi && <AgentsView {...props} templatesApi={templatesApi} />}
       {skillsApi && <SkillsView {...props} skillsApi={skillsApi} />}
       {brainApi && <BrainView {...props} brainApi={brainApi} />}
@@ -236,6 +269,7 @@ export function pageShown(props: Omit<PageViewsProps, 'onOpenAgent'>): boolean {
   return (
     shown(props.sharedRoute.open, props.sharedFiles) ||
     shown(props.systemRoute.open, props.system) ||
+    shown(props.computerRoute.open, props.computer?.shared) ||
     shown(props.agentsRoute.open, props.agentTemplates) ||
     shown(props.skillsRoute.open, props.skills) ||
     shown(props.brainRoute.open, props.brain) ||

@@ -135,6 +135,7 @@ function Chat(props: BodyProps) {
     <AccountMenu
       username={session.username}
       onSystem={props.system ? props.systemRoute.show : undefined}
+      onComputer={props.computer?.shared ? props.computerRoute.show : undefined}
       onAgents={props.agentTemplates ? props.agentsRoute.show : undefined}
       onSkills={props.skills ? props.skillsRoute.show : undefined}
       onBrain={props.brain ? props.brainRoute.show : undefined}
@@ -215,9 +216,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
   return (
     <ChatView
       {...sessionChatProps(session)}
-      api={api}
-      stream={stream}
-      newId={newId}
+      {...{ api, stream, newId }}
       stepUp={auth.stepUp}
       onUnauthorized={onUnauthorized}
       resume={resume?.returnTo === undefined ? resume : undefined}
@@ -225,6 +224,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       railFooter={props.menu}
       onOpenSettings={props.onOpenSettings}
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
+      onOpenComputer={props.computer?.shared ? props.computerRoute.show : undefined}
       computer={props.computer}
       connections={props.connections}
       {...agentCallbacks(props)}
@@ -307,8 +307,7 @@ function Ready(props: BodyProps) {
 }
 
 function SettingsBody(props: BodyProps) {
-  const { auth, api, onUnauthorized, onProvidersChanged } = props;
-  const { resume, refreshing } = props;
+  const { auth, api, onUnauthorized, onProvidersChanged, resume, refreshing } = props;
   if (refreshing) return <Status text="Refreshing your agents…" />;
   return (
     <ChannelsSettings

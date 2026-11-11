@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, isUnauthorized } from '../api';
 import type { ComputerViewState } from '@magnet/api-contract';
-import type { ComputerApi } from '../computerApi';
+import type { ComputerApi, SharedComputerApi } from '../computerApi';
 
 const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
@@ -31,16 +31,19 @@ export interface RestartControl {
   /**
    * Asks the server to restart; `confirmStopPrograms` is the user's tick in the box. `isolated`
    * says the computer is the agent's own, the only kind that has a size to apply.
+   * `resetSystemDisk` boots onto a fresh system disk instead of just restarting.
    */
-  restart: (confirmStopPrograms: boolean, isolated?: boolean) => void;
+  restart: (confirmStopPrograms: boolean, isolated?: boolean, resetSystemDisk?: boolean) => void;
   /** Forgets the message. */
   clear: () => void;
 }
 
+/** Which computer to restart: one agent's (`api` and `agentId`) or the shared one (no `agentId`). */
+export type RestartTarget =
+  { api: ComputerApi; agentId: string } | { api: SharedComputerApi; agentId?: undefined };
+
 /** Options of {@link useComputerRestart}. */
-export interface ComputerRestartOptions {
-  api: ComputerApi;
-  agentId: string;
+export type ComputerRestartOptions = RestartTarget & {
   /** Called after every attempt that reached the server, to read the settings again. */
   onSettled: () => void;
   /**
@@ -49,7 +52,7 @@ export interface ComputerRestartOptions {
    */
   onRestarted?: ((onBack: () => void) => void) | undefined;
   onUnauthorized?: (() => void) | undefined;
-}
+};
 
 function messageFor(error: unknown): string {
   if (error instanceof ApiError && error.status === HTTP_CONFLICT) {
@@ -59,15 +62,26 @@ function messageFor(error: unknown): string {
   return FAILED_TEXT;
 }
 
+/** Sends the restart to the shared computer or to the agent's, as `options` say. */
+function send(options: RestartTarget, confirmStopPrograms: boolean, reset: boolean) {
+  const body = {
+    confirm_stop_programs: confirmStopPrograms,
+    ...(reset ? { reset_system_disk: true } : {}),
+  };
+  return options.agentId === undefined
+    ? options.api.restartComputer(body)
+    : options.api.restartComputer(options.agentId, body);
+}
+
 /** Asks for the restart and answers what to tell the user, whatever happened. */
 function attempt(
   options: ComputerRestartOptions,
   confirmStopPrograms: boolean,
   isolated: boolean,
+  reset: boolean,
   forget: () => void,
 ): Promise<string> {
-  return options.api
-    .restartComputer(options.agentId, { confirm_stop_programs: confirmStopPrograms })
+  return send(options, confirmStopPrograms, reset)
     .then(() => {
       options.onRestarted?.(forget);
       return isolated ? RESTARTED_SIZE_TEXT : RESTARTED_TEXT;
@@ -78,16 +92,8 @@ function attempt(
     });
 }
 
-/**
- * Restarts one agent's computer so a stored size applies, and keeps what happened as a message.
- * Only the signed-in owner's session can call it; there is no agent-side path.
- * @param options - api, agent, the settings reload and the sign-out callback.
- * @returns the restart state and actions.
- */
-export function useComputerRestart(options: ComputerRestartOptions): RestartControl {
-  const [state, setState] = useState({ restarting: false, message: '' });
-  const latest = useRef(options);
-  latest.current = options;
+/** A ref that is false once the component unmounted. */
+function useMounted(): { current: boolean } {
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -95,14 +101,32 @@ export function useComputerRestart(options: ComputerRestartOptions): RestartCont
       mounted.current = false;
     };
   }, []);
+  return mounted;
+}
+
+/**
+ * Restarts one agent's computer so a stored size applies, or the shared computer (give the shared
+ * api and no `agentId`), and keeps what happened as a message. Only the signed-in owner's session
+ * can call it; there is no agent-side path.
+ * @param options - api, agent (none for the shared computer), the settings reload and the sign-out callback.
+ * @returns the restart state and actions.
+ */
+export function useComputerRestart(options: ComputerRestartOptions): RestartControl {
+  const [state, setState] = useState({ restarting: false, message: '' });
+  const latest = useRef(options);
+  latest.current = options;
+  const mounted = useMounted();
   const clear = useCallback(() => setState((s) => (s.message ? { ...s, message: '' } : s)), []);
   const restart = useCallback(
-    (confirmStopPrograms: boolean, isolated = false) => {
+    (confirmStopPrograms: boolean, isolated = false, resetSystemDisk = false) => {
       setState({ restarting: true, message: '' });
-      void attempt(latest.current, confirmStopPrograms, isolated, clear).then((message) => {
-        latest.current.onSettled();
-        if (mounted.current) setState({ restarting: false, message });
-      });
+      const { current } = latest;
+      void attempt(current, confirmStopPrograms, isolated, resetSystemDisk, clear).then(
+        (message) => {
+          latest.current.onSettled();
+          if (mounted.current) setState({ restarting: false, message });
+        },
+      );
     },
     [clear],
   );

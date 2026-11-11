@@ -85,6 +85,7 @@ mod reconcile;
 mod renew;
 mod reset;
 mod restart;
+mod shared_computer;
 mod shutdown;
 mod size;
 mod state;
@@ -94,6 +95,7 @@ use desktop::DaemonGate;
 pub(crate) use lease::DEADLINE_LEASES;
 
 pub use restart::SettingsView;
+pub use shared_computer::SharedComputer;
 pub use shutdown::{ShutdownReport, SHUTDOWN_HIBERNATE_CONCURRENCY};
 
 /// How many times a call re-reads after losing a race before giving up.

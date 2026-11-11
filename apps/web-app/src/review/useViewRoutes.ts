@@ -3,6 +3,7 @@ import { useBrainRoute } from '../brain/useBrainRoute';
 import { useOAuthCallbackRoute } from '../connections/OAuthCallback';
 import { useConnectionsRoute } from '../connections/useConnectionsRoute';
 import { useSharedRoute } from '../files/useSharedRoute';
+import { useComputerRoute } from '../sharedComputer/useComputerRoute';
 import { useSkillsRoute } from '../skills/useSkillsRoute';
 import { useSystemRoute } from '../system/useSystemRoute';
 import { useToolsRoute } from '../tools/useToolsRoute';
@@ -17,6 +18,7 @@ export function useViewRoutes(enabled: boolean) {
   return {
     sharedRoute: useSharedRoute(enabled),
     systemRoute: useSystemRoute(enabled),
+    computerRoute: useComputerRoute(enabled),
     agentsRoute: useAgentsRoute(enabled),
     skillsRoute: useSkillsRoute(enabled),
     brainRoute: useBrainRoute(enabled),

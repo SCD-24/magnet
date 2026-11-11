@@ -287,3 +287,42 @@ async fn root_enabled_is_off_by_default_per_agent_audited_and_cleared_by_a_save_
     let logged: Vec<_> = events.iter().map(|p| p["root_enabled"].clone()).collect();
     assert_eq!(logged, [true, false]);
 }
+
+#[tokio::test]
+async fn shared_root_agents_are_read_under_the_users_tenant_only() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (user, agent) = seed(&e.admin).await;
+    let (other_user, other) = seed(&e.admin).await;
+    let change = |isolated, expected_version| Change {
+        isolated,
+        root_enabled: true,
+        expected_version,
+        ..Change::default()
+    };
+    for (u, a) in [(&user, &agent), (&other_user, &other)] {
+        e.lifecycle
+            .update_settings(u, a, &change(false, 0))
+            .await
+            .unwrap();
+    }
+    let roots = |u: &str| {
+        let (store, u) = (e.store.clone(), u.to_string());
+        async move { SettingsStore::shared_root_agents(&store, &u).await }
+    };
+    assert_eq!(roots(&user).await.unwrap(), std::slice::from_ref(&agent));
+    assert_eq!(
+        roots(&other_user).await.unwrap(),
+        std::slice::from_ref(&other)
+    );
+
+    e.lifecycle
+        .update_settings(&user, &agent, &change(true, 1))
+        .await
+        .unwrap();
+    assert!(
+        roots(&user).await.unwrap().is_empty(),
+        "an isolated agent is not shared"
+    );
+    assert_eq!(roots(&other_user).await.unwrap(), [other]);
+}

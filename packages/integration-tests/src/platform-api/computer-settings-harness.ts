@@ -77,6 +77,10 @@ export interface ComputerSettingsHarness {
   failRpc(rpc: ComputerRpc, code?: Code): void;
   /** Keep the registry bound but make its Agents service answer UNAVAILABLE (until closed). */
   failRegistry(): void;
+  /** Agent ids the stub reports on the shared computer (until {@link reset}). */
+  setSharedAgents(agentIds: string[]): void;
+  /** GET the caller's shared computer status. */
+  sharedStatus(user: Caller): Promise<Response>;
   /** The VM the stub currently resolves for an agent, from the settings it stores. */
   vmOf(user: Caller, agentId: string): string;
   /** Fields of recorded requests that go beyond what each RPC may carry from a caller. */
@@ -115,12 +119,14 @@ function createStubState() {
   const running = new Set<string>();
   const failures = new Map<ComputerRpc, Code>();
   const calls: StubCall[] = [];
+  const sharedAgents: string[] = [];
   const settingsOf = (u: string, a: string): Settings => settings.get(`${u}/${a}`) ?? DEFAULTS;
   return {
     settings,
     running,
     failures,
     calls,
+    sharedAgents,
     settingsOf,
     vmOf: (u: string, a: string): string =>
       settingsOf(u, a).isolated ? `vm-isolated-${a}` : `vm-shared-${u}`,
@@ -185,6 +191,13 @@ function computerRoutes(state: StubState): (router: ConnectRouter) => void {
       getControl(req) {
         state.enter('getControl', req);
         return { agentId: req.agentId, lock: ControlLock.AGENT, lockVersion: 0 };
+      },
+      getSharedComputer(req) {
+        state.enter('getSharedComputer', req);
+        return {
+          ...{ exists: true, vmId: `vm-shared-${req.userId}`, state: VmState.RUNNING, version: 3 },
+          ...{ agentIds: state.sharedAgents, programsRunning: false, rootAgentIds: [] },
+        };
       },
       async *openStream(requests) {
         const incoming = requests[Symbol.asyncIterator]();
@@ -325,7 +338,10 @@ export async function startComputerSettingsHarness(
       state.settings.clear();
       state.running.clear();
       state.failures.clear();
+      state.sharedAgents.length = 0;
     },
+    setSharedAgents: (ids) => void state.sharedAgents.splice(0, Infinity, ...ids),
+    sharedStatus: (user) => send('GET', '/v1/computer', user),
     failRpc: (rpc, code = Code.Internal) => void state.failures.set(rpc, code),
     failRegistry() {
       registryDown = true;

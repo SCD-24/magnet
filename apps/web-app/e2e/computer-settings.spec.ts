@@ -14,6 +14,7 @@ const SECTION = '[data-testid="computer-section"]';
 const OWN = 'Its own computer';
 const SHARED = 'Shared computer';
 const FILES = 'Can use Shared files';
+const SHARED_LINK = 'Shared computer settings';
 const CONFLICT = 'These settings changed in another tab. Review and save again.';
 const PHONE = { width: 390, height: 844 };
 
@@ -104,7 +105,21 @@ test('shows the defaults, saves "Its own computer" with Shared files, and keeps 
   const again = await openComputer(page);
   await expect(again.getByRole('radio', { name: OWN })).toBeChecked();
   await expect(again.getByRole('checkbox', { name: FILES })).toBeChecked();
+  await expect(again.getByRole('link', { name: 'Computer page' })).toBeVisible();
+  await expect(again.getByRole('link', { name: SHARED_LINK })).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('a shared agent links to the Computer page instead of restart and packages', async ({
+  page,
+}) => {
+  const computer = await openComputer(page);
+  await expect(computer.getByText('This agent works on your shared computer.')).toBeVisible();
+  await expect(computer.getByRole('button', { name: /^Restart/ })).toHaveCount(0);
+  await expect(computer.getByRole('heading', { name: 'Approved packages' })).toHaveCount(0);
+  await computer.getByRole('link', { name: SHARED_LINK }).click();
+  await expect(page).toHaveURL(/\/computer$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Computer' })).toBeFocused();
 });
 
 test('hides the Shared files option under "Shared computer" and restores it', async ({ page }) => {

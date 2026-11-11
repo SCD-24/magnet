@@ -1,9 +1,21 @@
 import { ApiError } from './api';
-import { computerApi, computerStreamTarget } from './computerApi';
+import { computerApi, computerStreamTarget, sharedComputerApi } from './computerApi';
 import { savedFixture, settingsFixture } from './computer/computerFixtures';
 
 const fetchMock = jest.fn();
-const api = computerApi({ apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => 'tok' });
+const config = { apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => 'tok' };
+const api = computerApi(config);
+const shared = sharedComputerApi(config);
+const packagesBody = { approved: [], offer: null, shared: true, autoReinstall: false };
+
+function lastCall(): { url: string; method: string | undefined; body: unknown } {
+  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+  return {
+    url,
+    method: init.method,
+    body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+  };
+}
 
 function reply(status: number, body: unknown): void {
   fetchMock.mockResolvedValueOnce({ ok: status < 300, status, json: async () => body });
@@ -162,6 +174,97 @@ describe('restartComputer', () => {
     await expect(api.restartComputer('a', { confirm_stop_programs: false })).rejects.toMatchObject({
       status: 409,
       reason: 'restart_input_held',
+    });
+  });
+});
+
+describe('restartComputer reset_system_disk', () => {
+  const restarted = { vm_id: 'vm1', state: 'STARTING', version: 3 };
+
+  it('sends reset_system_disk only when asked', async () => {
+    reply(200, restarted);
+    await api.restartComputer('a', { confirm_stop_programs: false, reset_system_disk: true });
+    expect(lastCall().body).toEqual({ confirm_stop_programs: false, reset_system_disk: true });
+  });
+});
+
+describe('sharedComputerApi', () => {
+  it('GETs the shared computer status and parses it', async () => {
+    const status = {
+      exists: true,
+      vm_id: 'vm1',
+      state: 'RUNNING',
+      version: 2,
+      agents: [{ id: 'a1', handle: 'ada', name: 'Ada' }],
+      programs_running: false,
+      root_agents: [],
+    };
+    reply(200, status);
+    await expect(shared.getSharedComputer()).resolves.toEqual(status);
+    expect(lastCall()).toMatchObject({ url: 'http://api/v1/computer', method: 'GET' });
+  });
+
+  it('rejects a status that does not match the contract', async () => {
+    reply(200, { exists: 'yes' });
+    await expect(shared.getSharedComputer()).rejects.toThrow();
+  });
+
+  it('POSTs the restart body and parses the new state', async () => {
+    const body = { vm_id: 'vm1', state: 'STARTING', version: 3 };
+    reply(200, body);
+    await expect(
+      shared.restartComputer({ confirm_stop_programs: true, reset_system_disk: true }),
+    ).resolves.toEqual(body);
+    expect(lastCall()).toEqual({
+      url: 'http://api/v1/computer/restart',
+      method: 'POST',
+      body: { confirm_stop_programs: true, reset_system_disk: true },
+    });
+  });
+
+  it('rejects with the refusal code of a 409', async () => {
+    reply(409, { code: 'restart_programs_running', message: 'programs' });
+    await expect(shared.restartComputer({})).rejects.toMatchObject({
+      status: 409,
+      reason: 'restart_programs_running',
+    });
+  });
+
+  it('GETs the packages', async () => {
+    reply(200, packagesBody);
+    await expect(shared.listPackages()).resolves.toEqual(packagesBody);
+    expect(lastCall()).toMatchObject({ url: 'http://api/v1/computer/packages', method: 'GET' });
+  });
+
+  it('POSTs the answer to an offer', async () => {
+    const answer = { reinstall: ['vim'], forget: [] };
+    reply(202, { status: 'installing' });
+    await expect(shared.answerOffer('o/1', answer)).resolves.toEqual({ status: 'installing' });
+    expect(lastCall()).toEqual({
+      url: 'http://api/v1/computer/packages/offers/o%2F1',
+      method: 'POST',
+      body: answer,
+    });
+  });
+
+  it('DELETEs a package and treats a 404 as done', async () => {
+    reply(204, undefined);
+    await shared.forgetPackage('vim/x');
+    expect(lastCall()).toMatchObject({
+      url: 'http://api/v1/computer/packages/vim%2Fx',
+      method: 'DELETE',
+    });
+    reply(404, { code: 'not_found' });
+    await expect(shared.forgetPackage('vim')).resolves.toBeUndefined();
+  });
+
+  it('PUTs the reinstall switch', async () => {
+    reply(200, { autoReinstall: true });
+    await expect(shared.setPackageSettings(true)).resolves.toEqual({ autoReinstall: true });
+    expect(lastCall()).toEqual({
+      url: 'http://api/v1/computer/package-settings',
+      method: 'PUT',
+      body: { autoReinstall: true },
     });
   });
 });

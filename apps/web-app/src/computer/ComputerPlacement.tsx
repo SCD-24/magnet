@@ -3,7 +3,7 @@ import type { ComputerViewState, OwnComputer } from '@magnet/api-contract';
 import type { ComputerApi } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import { SkeletonRows } from '../states/Skeleton';
-import { ComputerRestart } from './ComputerRestart';
+import { AgentComputerExtras, type PlacementAside } from './AgentComputerExtras';
 import { ComputerRootOption } from './ComputerRootOption';
 import { ComputerSize } from './ComputerSize';
 import { OwnComputerNotice, useOwnDelete, type OwnDeleteControl } from './OwnComputerNotice';
@@ -25,6 +25,8 @@ export interface ComputerPlacementProps {
   /** Called once a restart was accepted, to show the computer as waking. */
   onRestarted?: (() => void) | undefined;
   onUnauthorized: () => void;
+  /** What follows the controls once the settings load, by the saved placement. */
+  aside?: PlacementAside | undefined;
 }
 
 /** States in which the computer runs or is starting, so a saved change waits for the next wake. */
@@ -284,14 +286,7 @@ function Body(props: FormProps) {
   if (phase === 'error') {
     return <InlineError message={"Couldn't load computer settings."} onRetry={retry} />;
   }
-  if (phase === 'ready') {
-    return (
-      <>
-        <PlacementForm {...props} />
-        <ComputerRestart settings={props.settings} restart={props.restart} />
-      </>
-    );
-  }
+  if (phase === 'ready') return <PlacementForm {...props} />;
   return (
     <SkeletonRows count={2} label="Loading computer settings…" className="placement-skeleton" />
   );
@@ -328,6 +323,9 @@ export function ComputerPlacement(props: ComputerPlacementProps) {
         owned={owned}
         restart={restart}
       />
+      {settings.phase === 'ready' && (
+        <AgentComputerExtras settings={settings} restart={restart} aside={props.aside} />
+      )}
       <LeftoverOwn settings={settings} own={own} owned={owned} />
     </div>
   );

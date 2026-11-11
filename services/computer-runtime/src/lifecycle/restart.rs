@@ -10,10 +10,10 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::control::ControlState;
-use crate::machine::VmState;
+use crate::machine::{VmKind, VmState};
 use crate::settings::Settings;
 use crate::size::{SizeLimits, VmSize};
-use crate::store::{StoreError, VmRow};
+use crate::store::{StoreError, VmKey, VmRow};
 
 use super::reset::ResetClaim;
 use super::{conflict, Lifecycle, MAX_ATTEMPTS};
@@ -26,6 +26,15 @@ const RESTART_TASKS_UNFINISHED: &str = "restart_tasks_unfinished";
 const RESTART_PROGRAMS_RUNNING: &str = "restart_programs_running";
 /// Refused: the VM is already starting (a restart, reset or start is booting it).
 const RESTART_IN_PROGRESS: &str = "restart_in_progress";
+
+/// What a restart was asked for.
+#[derive(Debug, Clone, Copy)]
+struct Ask {
+    /// Restart even though programs run on the VM.
+    confirm_stop_programs: bool,
+    /// Cold-boot on a fresh system disk.
+    fresh_system_disk: bool,
+}
 
 /// The settings of an agent with what its VM and deployment add to them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,23 +105,66 @@ impl Lifecycle {
         }
     }
 
-    /// [`Self::restart_to_apply`] for the RPC: answers the claimed, STARTING row once the checks
-    /// passed and the reset is claimed, and leaves the boot to its own task. The checks and the
-    /// claim run on their own task too: dropping the caller never drops a driver call that holds
-    /// the VM's claim, least of all one growing its volume.
+    /// [`Self::restart_agent_detached`] on the system disk the VM has.
     pub async fn restart_detached(
         self: &Arc<Self>,
         user_id: String,
         agent_id: String,
         confirm_stop_programs: bool,
     ) -> Result<VmRow, Status> {
+        self.restart_agent_detached(user_id, agent_id, confirm_stop_programs, false)
+            .await
+    }
+
+    /// [`Self::restart_to_apply`] for the RPC: answers the claimed, STARTING row once the checks
+    /// passed and the reset is claimed, and leaves the boot to its own task. The checks and the
+    /// claim run on their own task too: dropping the caller never drops a driver call that holds
+    /// the VM's claim, least of all one growing its volume. With `fresh_system_disk` the boot
+    /// uses a fresh system disk ([`Self::claim_restart_of`]).
+    pub async fn restart_agent_detached(
+        self: &Arc<Self>,
+        user_id: String,
+        agent_id: String,
+        confirm_stop_programs: bool,
+        fresh_system_disk: bool,
+    ) -> Result<VmRow, Status> {
+        let ask = Ask {
+            confirm_stop_programs,
+            fresh_system_disk,
+        };
+        self.detach_restart(user_id, Some(agent_id), ask).await
+    }
+
+    /// `RestartSharedComputer`: [`Self::restart_agent_detached`] of the user's shared VM, named by
+    /// the user alone. No agent need be on it and no agent's size failure is cleared. `NOT_FOUND`
+    /// (`vm_not_found`) when the user has no shared VM.
+    pub async fn restart_shared_detached(
+        self: &Arc<Self>,
+        user_id: String,
+        confirm_stop_programs: bool,
+        fresh_system_disk: bool,
+    ) -> Result<VmRow, Status> {
+        let ask = Ask {
+            confirm_stop_programs,
+            fresh_system_disk,
+        };
+        self.detach_restart(user_id, None, ask).await
+    }
+
+    /// Claims the restart of `agent_id`'s VM, or of the user's shared VM without one, on a task
+    /// of its own, answers the STARTING row and boots it on a second task.
+    async fn detach_restart(
+        self: &Arc<Self>,
+        user_id: String,
+        agent_id: Option<String>,
+        ask: Ask,
+    ) -> Result<VmRow, Status> {
         let this = Arc::clone(self);
         tokio::spawn(async move {
-            let starting = this
-                .claim_restart(&user_id, &agent_id, confirm_stop_programs)
-                .await?;
+            let agent = agent_id.as_deref();
+            let starting = this.claim_restart(&user_id, agent, ask).await?;
             let claimed = starting.clone();
-            tokio::spawn(async move { this.boot_restart(claimed, &agent_id).await });
+            tokio::spawn(async move { this.boot_restart(claimed, agent_id.as_deref()).await });
             Ok(starting)
         })
         .await
@@ -123,21 +175,23 @@ impl Lifecycle {
     }
 
     /// Cold-boots the VM the agent's settings place it on, after every check passed, and clears
-    /// any recorded size failure so the stored size is tried again ([`Self::claim_restart`]).
+    /// any recorded size failure so the stored size is tried again ([`Self::claim_restart_of`]).
     pub async fn restart_to_apply(
         &self,
         user_id: &str,
         agent_id: &str,
         confirm_stop_programs: bool,
     ) -> Result<VmRow, Status> {
-        let starting = self
-            .claim_restart(user_id, agent_id, confirm_stop_programs)
-            .await?;
-        self.boot_restart(starting, agent_id).await
+        let ask = Ask {
+            confirm_stop_programs,
+            fresh_system_disk: false,
+        };
+        let starting = self.claim_restart(user_id, Some(agent_id), ask).await?;
+        self.boot_restart(starting, Some(agent_id)).await
     }
 
     /// Boots the reset-claimed `starting` and logs how it went.
-    async fn boot_restart(&self, starting: VmRow, agent_id: &str) -> Result<VmRow, Status> {
+    async fn boot_restart(&self, starting: VmRow, agent_id: Option<&str>) -> Result<VmRow, Status> {
         let restarted = self.boot_reset(starting).await;
         match &restarted {
             Ok(row) => tracing::info!(vm_id = %row.id, agent_id, "restarted to apply the size"),
@@ -146,39 +200,70 @@ impl Lifecycle {
         restarted
     }
 
-    /// Checks a restart of the VM the agent's settings place it on and claims its reset; no driver
-    /// call is made. A row that moves during the checks is judged again, up to `MAX_ATTEMPTS`
-    /// times, then answers `ABORTED`. `NOT_FOUND` (`vm_not_found`) when the VM does not exist or
-    /// the agent is not on it, as with an agent of another user: nothing boots.
-    /// `FAILED_PRECONDITION` (`restart_in_progress`) while the VM is STARTING under a live claim,
-    /// so a second click never boots it again.
+    /// [`Self::claim_restart_of`] the VM `agent_id`'s settings place it on, or, without an agent,
+    /// the user's shared VM.
     async fn claim_restart(
         &self,
         user_id: &str,
-        agent_id: &str,
-        confirm_stop_programs: bool,
+        agent_id: Option<&str>,
+        ask: Ask,
     ) -> Result<VmRow, Status> {
-        let place = self.place(user_id, agent_id).await?;
+        let key = match agent_id {
+            Some(agent) => self.place(user_id, agent).await?.key,
+            None => VmKey {
+                user_id: user_id.to_owned(),
+                kind: VmKind::Shared,
+                agent_id: None,
+            },
+        };
+        self.claim_restart_of(&key, agent_id, ask).await
+    }
+
+    /// Checks a restart of the VM `key` and claims its reset; no driver call is made. With an
+    /// agent, that agent must be on the VM and its recorded size failure is cleared. A row that
+    /// moves during the checks is judged again, up to `MAX_ATTEMPTS` times, then answers
+    /// `ABORTED`. `NOT_FOUND` (`vm_not_found`) when the VM does not exist or the agent is not on
+    /// it, as with an agent of another user: nothing boots. `FAILED_PRECONDITION`
+    /// (`restart_in_progress`) while the VM is STARTING under a live claim, so a second click
+    /// never boots it again. With `fresh_system_disk` the claimed row asks for a fresh system
+    /// disk before its boot starts, as a reset does, so a boot that fails leaves the ask set.
+    async fn claim_restart_of(
+        &self,
+        key: &VmKey,
+        agent_id: Option<&str>,
+        ask: Ask,
+    ) -> Result<VmRow, Status> {
         for _ in 0..MAX_ATTEMPTS {
-            let row = self.status(&place.key).await?;
+            let row = self.status(key).await?;
             let agents = self.agents_on_vm(&row).await?;
-            if !agents.contains(agent_id) {
+            if agent_id.is_some_and(|agent| !agents.contains(agent)) {
                 return Err(Status::not_found("vm_not_found"));
             }
             if self.booting(&row) {
                 return Err(Status::failed_precondition(RESTART_IN_PROGRESS));
             }
-            self.check_restart(&row, &agents, confirm_stop_programs)
+            self.check_restart(&row, &agents, ask.confirm_stop_programs)
                 .await?;
-            self.settings
-                .set_size_failure(user_id, agent_id, None)
-                .await?;
-            let claim = self.claim_reset_unless_moved(&place.key, Some(row.version));
+            if let Some(agent) = agent_id {
+                self.settings
+                    .set_size_failure(&key.user_id, agent, None)
+                    .await?;
+            }
+            let claim = self.claim_reset_unless_moved(key, Some(row.version));
             if let ResetClaim::Claimed(starting) = claim.await? {
-                return Ok(starting);
+                return Ok(self.fresh_if_asked(starting, ask).await);
             }
         }
         Err(conflict())
+    }
+
+    /// The reset-claimed `starting`, asking for a fresh system disk when `ask` does.
+    async fn fresh_if_asked(&self, starting: VmRow, ask: Ask) -> VmRow {
+        if ask.fresh_system_disk {
+            self.distrust_root(starting).await
+        } else {
+            starting
+        }
     }
 
     /// Whether `vm` is STARTING under a live claim: a restart, reset or start is booting it.
@@ -216,7 +301,7 @@ impl Lifecycle {
     }
 
     /// Every agent on `vm`: its desktops, its program owners and the owner of an isolated VM.
-    async fn agents_on_vm(&self, vm: &VmRow) -> Result<BTreeSet<String>, StoreError> {
+    pub(super) async fn agents_on_vm(&self, vm: &VmRow) -> Result<BTreeSet<String>, StoreError> {
         let mut agents: BTreeSet<String> =
             self.store.desktop_agents(vm).await?.into_iter().collect();
         let owners = self.programs.owners(vm).await?;
@@ -227,7 +312,7 @@ impl Lifecycle {
 
     /// Whether programs run on `vm`, asking the daemon as the idle scan does. A VM that is not
     /// RUNNING cannot be asked, so its recorded owners count as running.
-    async fn programs_running(&self, vm: &VmRow) -> Result<bool, StoreError> {
+    pub(super) async fn programs_running(&self, vm: &VmRow) -> Result<bool, StoreError> {
         let owners = self.programs.owners(vm).await?;
         if owners.is_empty() {
             return Ok(false);

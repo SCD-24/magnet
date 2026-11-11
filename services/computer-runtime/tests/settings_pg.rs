@@ -795,6 +795,10 @@ impl SettingsStore for BrokenSettings {
     ) -> Result<(), StoreError> {
         Err(StoreError::Backend("settings down".into()))
     }
+
+    async fn shared_root_agents(&self, _: &str) -> Result<Vec<String>, StoreError> {
+        Err(StoreError::Backend("settings down".into()))
+    }
 }
 
 #[tokio::test]

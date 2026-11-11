@@ -1,8 +1,9 @@
 //! The computer-settings RPCs of the `Computer` service: reading and saving an agent's settings,
-//! and `RestartToApply`. Saving and restarting answer only the Platform API.
+//! `RestartToApply`, `Reset` and `Sleep`. Saving and restarting answer only the Platform API.
 
 use guard_proto::computer::v1::{
-    ComputerSettings, GetComputerSettingsRequest, RestartToApplyRequest, RestartToApplyResponse,
+    ComputerSettings, GetComputerSettingsRequest, ResetRequest, ResetResponse,
+    RestartToApplyRequest, RestartToApplyResponse, SleepRequest, SleepResponse,
     UpdateComputerSettingsRequest,
 };
 use service_kit::mtls::peer_spiffe_id;
@@ -103,9 +104,48 @@ impl ComputerService {
         ids(&r.user_id, &r.agent_id)?;
         let row = self
             .lifecycle
-            .restart_detached(r.user_id, r.agent_id, r.confirm_stop_programs)
+            .restart_agent_detached(
+                r.user_id,
+                r.agent_id,
+                r.confirm_stop_programs,
+                r.fresh_system_disk,
+            )
             .await?;
         Ok(Response::new(RestartToApplyResponse {
+            state: row.state.to_proto() as i32,
+            version: row.version,
+            vm_id: row.id,
+        }))
+    }
+
+    /// `Reset`.
+    pub(super) async fn reset_of(
+        &self,
+        request: Request<ResetRequest>,
+    ) -> Result<Response<ResetResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        ids(&r.user_id, &r.agent_id)?;
+        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
+        let row = self.lifecycle.reset(&place.key).await?;
+        Ok(Response::new(ResetResponse {
+            state: row.state.to_proto() as i32,
+            version: row.version,
+            vm_id: row.id,
+        }))
+    }
+
+    /// `Sleep`.
+    pub(super) async fn sleep_of(
+        &self,
+        request: Request<SleepRequest>,
+    ) -> Result<Response<SleepResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        ids(&r.user_id, &r.agent_id)?;
+        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
+        let row = self.lifecycle.sleep(&place.key).await?;
+        Ok(Response::new(SleepResponse {
             state: row.state.to_proto() as i32,
             version: row.version,
             vm_id: row.id,

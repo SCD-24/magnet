@@ -9,22 +9,25 @@ mod execute;
 pub(crate) mod packages;
 mod settings;
 mod shared;
+mod shared_computer;
 mod stream;
 
 use std::sync::Arc;
 
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
-    AcquireControlRequest, AnswerOfferRequest, AnswerOfferResponse, CommitSharedFileRequest,
-    ComputerSettings, ControlLock, ControlResponse, DeleteOwnComputerRequest,
-    DeleteOwnComputerResponse, DeleteSharedFileRequest, DeleteSharedFileResponse,
-    EnsureRunningRequest, EnsureRunningResponse, ExecuteComputerActionRequest,
-    ExecuteComputerActionResponse, ExecuteFileActionRequest, ExecuteFileActionResponse,
-    ForgetPackageRequest, ForgetPackageResponse, GetComputerSettingsRequest, GetControlRequest,
-    GetStatusRequest, GetStatusResponse, ListPackagesRequest, ListPackagesResponse,
-    ListSharedChangesRequest, ListSharedChangesResponse, MoveSharedFileRequest, OpenStreamRequest,
-    OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest,
-    RequestControlRequest, ResetRequest, ResetResponse, RestartToApplyRequest,
+    AcquireControlRequest, AnswerOfferRequest, AnswerOfferResponse, AnswerSharedOfferRequest,
+    CommitSharedFileRequest, ComputerSettings, ControlLock, ControlResponse,
+    DeleteOwnComputerRequest, DeleteOwnComputerResponse, DeleteSharedFileRequest,
+    DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
+    ExecuteComputerActionRequest, ExecuteComputerActionResponse, ExecuteFileActionRequest,
+    ExecuteFileActionResponse, ForgetPackageRequest, ForgetPackageResponse,
+    GetComputerSettingsRequest, GetControlRequest, GetSharedComputerRequest,
+    GetSharedComputerResponse, GetStatusRequest, GetStatusResponse, ListPackagesRequest,
+    ListPackagesResponse, ListSharedChangesRequest, ListSharedChangesResponse,
+    ListSharedPackagesRequest, MoveSharedFileRequest, OpenStreamRequest, OpenStreamResponse,
+    PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest, RequestControlRequest,
+    ResetRequest, ResetResponse, RestartSharedComputerRequest, RestartToApplyRequest,
     RestartToApplyResponse, SetPackageSettingsRequest, SetPackageSettingsResponse,
     SharedFileResponse, SleepRequest, SleepResponse, UpdateComputerSettingsRequest,
 };
@@ -265,16 +268,7 @@ impl Computer for ComputerService {
         &self,
         request: Request<SleepRequest>,
     ) -> Result<Response<SleepResponse>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
-        let row = self.lifecycle.sleep(&place.key).await?;
-        Ok(Response::new(SleepResponse {
-            state: row.state.to_proto() as i32,
-            version: row.version,
-            vm_id: row.id,
-        }))
+        self.sleep_of(request).await
     }
 
     async fn put_shared_file(
@@ -365,16 +359,7 @@ impl Computer for ComputerService {
         &self,
         request: Request<ResetRequest>,
     ) -> Result<Response<ResetResponse>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let place = self.lifecycle.place(&r.user_id, &r.agent_id).await?;
-        let row = self.lifecycle.reset(&place.key).await?;
-        Ok(Response::new(ResetResponse {
-            state: row.state.to_proto() as i32,
-            version: row.version,
-            vm_id: row.id,
-        }))
+        self.reset_of(request).await
     }
 
     async fn restart_to_apply(
@@ -382,5 +367,33 @@ impl Computer for ComputerService {
         request: Request<RestartToApplyRequest>,
     ) -> Result<Response<RestartToApplyResponse>, Status> {
         self.restart_to_apply_of(request).await
+    }
+
+    async fn get_shared_computer(
+        &self,
+        request: Request<GetSharedComputerRequest>,
+    ) -> Result<Response<GetSharedComputerResponse>, Status> {
+        self.get_shared_computer_of(request).await
+    }
+
+    async fn restart_shared_computer(
+        &self,
+        request: Request<RestartSharedComputerRequest>,
+    ) -> Result<Response<RestartToApplyResponse>, Status> {
+        self.restart_shared_computer_of(request).await
+    }
+
+    async fn list_shared_packages(
+        &self,
+        request: Request<ListSharedPackagesRequest>,
+    ) -> Result<Response<ListPackagesResponse>, Status> {
+        self.list_shared_packages_of(request).await
+    }
+
+    async fn answer_shared_offer(
+        &self,
+        request: Request<AnswerSharedOfferRequest>,
+    ) -> Result<Response<AnswerOfferResponse>, Status> {
+        self.answer_shared_offer_of(request).await
     }
 }

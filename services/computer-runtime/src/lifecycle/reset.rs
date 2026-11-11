@@ -42,7 +42,7 @@ impl Lifecycle {
 
     /// Records on the reset-claimed `starting` that its next cold boot must use a fresh system
     /// disk. A flag that cannot be recorded is logged and this boot is fresh all the same.
-    async fn distrust_root(&self, starting: VmRow) -> VmRow {
+    pub(super) async fn distrust_root(&self, starting: VmRow) -> VmRow {
         match self.store.set_fresh_root_next(&starting, true).await {
             Ok(Some(marked)) => return marked,
             Ok(None) => {

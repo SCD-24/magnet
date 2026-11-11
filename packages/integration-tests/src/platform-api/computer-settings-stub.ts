@@ -8,7 +8,8 @@ export type ComputerRpc =
   | 'ensureRunning'
   | 'getStatus'
   | 'getControl'
-  | 'openStream';
+  | 'openStream'
+  | 'getSharedComputer';
 
 export interface Settings {
   isolated: boolean;
@@ -40,11 +41,12 @@ export const ALLOWED: Record<ComputerRpc, string[]> = {
     ...[...IDS, 'isolated', 'sharedEnabled', 'expectedVersion'],
     ...['vcpus', 'memMib', 'workspaceGib', 'rootEnabled'],
   ],
-  restartToApply: [...IDS, 'confirmStopPrograms'],
+  restartToApply: [...IDS, 'confirmStopPrograms', 'freshSystemDisk'],
   ensureRunning: IDS,
   getStatus: IDS,
   getControl: IDS,
   openStream: [...IDS, 'data'],
+  getSharedComputer: ['userId'],
 };
 
 /** The message without protobuf bookkeeping, as a plain record. */

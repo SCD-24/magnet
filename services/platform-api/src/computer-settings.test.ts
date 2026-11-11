@@ -342,6 +342,12 @@ describe('computer settings', () => {
       expect(calls.map((c) => c.req['confirmStopPrograms'])).toEqual([false, false]);
     });
 
+    it('passes reset_system_disk through as freshSystemDisk', async () => {
+      await restart({ confirm_stop_programs: true, reset_system_disk: true });
+      await restart({ reset_system_disk: false });
+      expect(calls.map((c) => c.req['freshSystemDisk'])).toEqual([true, false]);
+    });
+
     it('rejects a body with other fields', async () => {
       expect((await restart({ confirm_stop_programs: 'yes' })).status).toBe(HTTP_BAD_REQUEST);
       expect((await restart({ vcpus: 8 })).status).toBe(HTTP_BAD_REQUEST);

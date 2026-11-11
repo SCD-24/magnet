@@ -3,7 +3,7 @@ import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import type { StreamFactory } from '../stream';
-import { ApprovedPackages } from './ApprovedPackages';
+import { computerPageAside } from './AgentComputerExtras';
 import { ComputerToolSwitch, type ComputerToolSwitchProps } from './ComputerToolSwitch';
 import { ComputerPlacement } from './ComputerPlacement';
 import { ComputerStatusLine } from './ComputerStatusLine';
@@ -24,6 +24,8 @@ export interface ComputerSectionProps {
   onUnauthorized: () => void;
   /** Adds a 'Shared files' button. */
   onOpenSharedFiles?: () => void;
+  /** Opens the Computer page from the links under the placement. */
+  onOpenComputer?: () => void;
   /** Live events for the input lock; without it the lock follows status reads and responses. */
   stream?: StreamFactory;
   /** The agent's handle, named in the control banner and the live view labels. */
@@ -237,7 +239,7 @@ function Expanded({ session, owner, banner }: ExpandedProps) {
   );
 }
 
-/** Where the computer runs; an accepted restart shows the computer waking at once. */
+/** Where the computer runs, then links to the Computer page; a restart shows it waking at once. */
 function Placement({
   body,
   handle,
@@ -254,12 +256,10 @@ function Placement({
     onUnauthorized: body.onUnauthorized,
   };
   const onRestarted = (): void => session.assume('waking');
+  const aside = computerPageAside({ ...common, onOpenComputer: body.onOpenComputer });
   const state = session.control.status?.state;
   return (
-    <>
-      <ComputerPlacement {...common} {...{ handle, onRestarted }} computerState={state} />
-      <ApprovedPackages {...common} />
-    </>
+    <ComputerPlacement {...common} {...{ handle, onRestarted, aside }} computerState={state} />
   );
 }
 
@@ -330,8 +330,8 @@ function ToolSwitch({ tools, agentId, onUnauthorized }: ComputerSectionProps) {
 /**
  * Computer tab of the agent panel: the state of the agent's computer, a Wake and watch / Watch live
  * action, a live desktop that can expand into a dialog, Take over / Hand back with the banner
- * that says who is in control, where the computer runs (shared or its own), and the approved
- * packages with any reinstall offer.
+ * that says who is in control and where the computer runs. On its own computer: restart, reset of
+ * the system disk and any reinstall offer; the shared computer's controls are on the Computer page.
  * The status is read only while the tab is open and never wakes the computer; watching does.
  * @param props - access, agent, tab activity, stream and callbacks.
  * @returns the section.

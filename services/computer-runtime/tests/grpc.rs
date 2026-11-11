@@ -176,6 +176,7 @@ async fn only_the_platform_api_may_save_settings_or_restart_a_vm() {
         user_id: USER.into(),
         agent_id: AGENT.into(),
         confirm_stop_programs: true,
+        fresh_system_disk: false,
     };
     for uri in [
         "spiffe://magnet.local/agent-worker",
@@ -255,6 +256,7 @@ async fn a_saved_size_comes_back_with_the_limits_and_a_refused_one_says_why() {
             user_id: USER.into(),
             agent_id: AGENT.into(),
             confirm_stop_programs: false,
+            fresh_system_disk: false,
         })
         .await
         .unwrap()

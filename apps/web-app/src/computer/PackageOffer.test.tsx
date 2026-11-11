@@ -21,7 +21,7 @@ describe('PackageOffer', () => {
   it('asks with every package ticked and answers with the selection', () => {
     const onAnswer = renderOffer();
     const group = screen.getByRole('group', {
-      name: 'Your computer was reset. Reinstall approved packages?',
+      name: "Your computer's system disk was reset or updated. Reinstall approved packages?",
     });
     expect(within(group).getAllByRole('checkbox', { checked: true })).toHaveLength(3);
     fireEvent.click(screen.getByRole('checkbox', { name: 'ripgrep' }));

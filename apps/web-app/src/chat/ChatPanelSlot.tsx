@@ -218,6 +218,7 @@ function ComputerTab(props: ChatPanelProps) {
       active={panel.tab === 'computer'}
       onUnauthorized={props.onUnauthorized}
       onOpenSharedFiles={thenClose(panel.close, props.onOpenSharedFiles)}
+      onOpenComputer={thenClose(panel.close, props.onOpenComputer)}
     />
   );
 }

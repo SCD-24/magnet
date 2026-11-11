@@ -106,20 +106,11 @@ describe('ComputerRestart', () => {
     expect(screen.getByRole('status')).toHaveTextContent('The new size applies when it is back.');
   });
 
-  it('does not mention a size when a shared computer restarts', async () => {
+  it('is not shown for an agent on the shared computer, whose restart is on the Computer page', async () => {
     setup(settingsFixture({ agents_on_vm: 3 }));
     await settle();
-    fireEvent.click(button('Restart computer'));
-    await settle();
-    expect(screen.getByRole('status')).toHaveTextContent('Restarting the computer.');
-    expect(screen.getByRole('status')).not.toHaveTextContent('new size');
-  });
-
-  it('uses the plain wording on a shared computer and warns that every agent restarts', async () => {
-    setup(settingsFixture({ agents_on_vm: 3 }));
-    await settle();
-    expect(button('Restart computer')).toBeEnabled();
-    expect(screen.getByText('All 3 agents on this computer will restart.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Restart' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Restart/ })).not.toBeInTheDocument();
   });
 
   it('does not warn about other agents on an isolated computer', async () => {
@@ -186,13 +177,13 @@ describe('ComputerRestart', () => {
   it('keeps the programs box and the section after a save whose answer cannot know them', async () => {
     const { putComputerSettings } = setup(settingsFixture({ ...RUNNING, programs_running: true }));
     await settle();
-    putComputerSettings.mockResolvedValue(savedFixture({ isolated: false, version: 3 }));
-    fireEvent.click(screen.getByRole('radio', { name: 'Shared computer' }));
+    putComputerSettings.mockResolvedValue(savedFixture({ isolated: true, version: 3 }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Can use Shared files' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await settle();
     expect(putComputerSettings).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('checkbox', { name: /Background programs/ })).toBeRequired();
-    expect(button('Restart computer')).toBeDisabled();
+    expect(button()).toBeDisabled();
   });
 
   it('leaves an unsaved edit alone when an ordinary wake ends', async () => {

@@ -6,6 +6,8 @@ export interface AccountMenuProps {
   username: string;
   /** Opens the System page; the item is omitted when not given. */
   onSystem?: () => void;
+  /** Opens the Computer page (the shared computer); the item is omitted when not given. */
+  onComputer?: () => void;
   /** Opens the Agents page; the item is omitted when not given. */
   onAgents?: () => void;
   /** Opens the Skills page; the item is omitted when not given. */
@@ -83,8 +85,7 @@ function ReviewItem({ count = 0, action }: { count?: number; action: () => void 
 
 function MenuPopover(props: PopoverProps) {
   const { username, onSystem, onAgents, onSkills, onBrain, onTools, onConnections } = props;
-  const { root, close } = props;
-  const { onSettings, onSignOut, onReview, reviewCount } = props;
+  const { root, close, onComputer, onSettings, onSignOut, onReview, reviewCount } = props;
   const onKeyDown = useMenuKeyboard(root, close);
   const choose = (action: () => void) => (): void => {
     close();
@@ -94,6 +95,7 @@ function MenuPopover(props: PopoverProps) {
     <div role="menu" tabIndex={-1} className="account-menu" onKeyDown={onKeyDown}>
       <p className="account-name">{username}</p>
       {onSystem && <MenuItem label="System" action={choose(onSystem)} />}
+      {onComputer && <MenuItem label="Computer" action={choose(onComputer)} />}
       {onAgents && <MenuItem label="Agents" action={choose(onAgents)} />}
       {onSkills && <MenuItem label="Skills" action={choose(onSkills)} />}
       {onBrain && <MenuItem label="Lessons" action={choose(onBrain)} />}
@@ -137,8 +139,8 @@ function RowContent({ initials, username }: { initials: string; username: string
 }
 
 /**
- * Account row (avatar, username, chevron) that opens a menu with System, Agents, Skills, Lessons, Tools,
- * Connections, Review (with its pending count), Settings and Sign out.
+ * Account row (avatar, username, chevron) that opens a menu with System, Computer, Agents, Skills,
+ * Lessons, Tools, Connections, Review (with its pending count), Settings and Sign out.
  * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
  * @param props - username and the action callbacks.
  * @returns the account menu.

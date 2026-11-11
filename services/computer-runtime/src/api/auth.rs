@@ -162,4 +162,115 @@ mod tests {
             assert_eq!(bad.unwrap_err().code(), tonic::Code::InvalidArgument);
         }
     }
+
+    /// The shared-computer RPCs over a real mTLS channel, so each handler sees the peer's SVID.
+    mod shared_computer {
+        use std::sync::Arc;
+
+        use guard_proto::computer::v1::computer_client::ComputerClient;
+        use guard_proto::computer::v1::{
+            AnswerSharedOfferRequest, GetSharedComputerRequest, ListSharedPackagesRequest,
+            RestartSharedComputerRequest,
+        };
+        use service_kit::mtls::MtlsConfig;
+        use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+        use tokio_stream::wrappers::TcpListenerStream;
+        use tonic::transport::{Channel, Endpoint, Server};
+        use tonic::{Code, Status};
+
+        use super::USER;
+        use crate::api::ComputerService;
+        use crate::clock::FakeClock;
+        use crate::driver::FakeDriver;
+        use crate::lifecycle::Lifecycle;
+        use crate::memory::MemStore;
+
+        /// How many shared-computer RPCs there are.
+        const SHARED_RPCS: usize = 4;
+        /// The fake clock's start, in Unix seconds.
+        const START: i64 = 1_000_000;
+
+        fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
+            let svid = ca.issue(uri);
+            MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
+        }
+
+        /// Serves the service over an in-memory lifecycle on a loopback port.
+        async fn serve() -> (TestCa, u16) {
+            let ca = TestCa::new();
+            let lifecycle = Lifecycle::new(
+                Arc::new(MemStore::new()),
+                Arc::new(FakeDriver::new()),
+                Arc::new(FakeClock::new(START)),
+                "img-1".into(),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = Server::builder()
+                .tls_config(cfg(&ca, "spiffe://magnet.local/computer-runtime").server_tls())
+                .unwrap()
+                .add_service(ComputerService::new(Arc::new(lifecycle)).into_server())
+                .serve_with_incoming(TcpListenerStream::new(listener));
+            tokio::spawn(server);
+            (ca, port)
+        }
+
+        fn client(ca: &TestCa, port: u16, uri: &str) -> ComputerClient<Channel> {
+            let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
+                .unwrap()
+                .tls_config(cfg(ca, uri).client_tls(TEST_DNS_NAME))
+                .unwrap()
+                .connect_lazy();
+            ComputerClient::new(channel)
+        }
+
+        /// The status code each shared-computer RPC answers `c`; `OK` for an answer.
+        async fn codes(mut c: ComputerClient<Channel>) -> [Code; SHARED_RPCS] {
+            let user_id = || USER.to_owned();
+            let get = GetSharedComputerRequest { user_id: user_id() };
+            let restart = RestartSharedComputerRequest {
+                user_id: user_id(),
+                ..Default::default()
+            };
+            let list = ListSharedPackagesRequest { user_id: user_id() };
+            let answer = AnswerSharedOfferRequest {
+                user_id: user_id(),
+                ..Default::default()
+            };
+            let code = |s: Status| s.code();
+            [
+                c.get_shared_computer(get)
+                    .await
+                    .map_or_else(code, |_| Code::Ok),
+                c.restart_shared_computer(restart)
+                    .await
+                    .map_or_else(code, |_| Code::Ok),
+                c.list_shared_packages(list)
+                    .await
+                    .map_or_else(code, |_| Code::Ok),
+                c.answer_shared_offer(answer)
+                    .await
+                    .map_or_else(code, |_| Code::Ok),
+            ]
+        }
+
+        #[tokio::test]
+        async fn only_the_platform_api_gets_past_the_caller_check() {
+            let (ca, port) = serve().await;
+            let api = codes(client(&ca, port, "spiffe://magnet.local/platform-api")).await;
+            // No shared VM: an empty read, no VM to restart; no package store configured.
+            let no_packages = Code::Unavailable;
+            assert_eq!(api, [Code::Ok, Code::NotFound, no_packages, no_packages]);
+            for uri in [
+                "spiffe://magnet.local/agent-runtime",
+                "spiffe://magnet.local/agent-worker",
+                "spiffe://magnet.local/policy-guard",
+                "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAX",
+            ] {
+                let denied = codes(client(&ca, port, uri)).await;
+                assert_eq!(denied, [Code::PermissionDenied; SHARED_RPCS], "{uri}");
+            }
+        }
+    }
 }

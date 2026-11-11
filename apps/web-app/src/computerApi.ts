@@ -9,10 +9,12 @@ import {
   ComputerStatus,
   ComputerViewTicket,
   PackageSettings,
+  SharedComputerStatus,
   type AnswerPackageOffer,
   type ComputerControlRequest,
   type PutComputerSettings,
   type RestartComputer,
+  type RestartSharedComputer,
 } from '@magnet/api-contract';
 import { ApiError, send, type ApiConfig } from './api';
 import type { RenewResult } from './auth';
@@ -46,6 +48,7 @@ export interface ComputerApi {
    * Restarts the computer so a stored size applies. Rejects with a 409 ApiError whose `reason` is
    * `restart_input_held`, `restart_tasks_unfinished`, `restart_programs_running`,
    * `restart_in_progress` or `restart_conflict`, and with a 404 (`vm_not_found`) when the computer is not running.
+   * `reset_system_disk: true` boots onto a fresh system disk instead (the workspace is kept).
    */
   restartComputer(agentId: string, request: RestartComputer): Promise<ComputerRestarted>;
   /**
@@ -76,6 +79,28 @@ export interface ComputerApi {
   setPackageSettings(agentId: string, autoReinstall: boolean): Promise<PackageSettings>;
 }
 
+/**
+ * Calls of the user-level computer API (`/v1/computer`): the one computer shared by all the user's
+ * agents. No call takes an agent id. Failures reject with an ApiError.
+ */
+export interface SharedComputerApi {
+  /** The shared computer's state, its agents and the agents with root. Never wakes it. */
+  getSharedComputer(): Promise<SharedComputerStatus>;
+  /**
+   * Restarts the shared computer, or with `reset_system_disk: true` boots it onto a fresh system
+   * disk. Rejects like {@link ComputerApi.restartComputer}.
+   */
+  restartComputer(request: RestartSharedComputer): Promise<ComputerRestarted>;
+  /** The approved packages, the open reinstall offer (if any) and the automatic-reinstall switch. */
+  listPackages(): Promise<ComputerPackages>;
+  /** Answers a reinstall offer; rejects like {@link ComputerApi.answerOffer}. */
+  answerOffer(offerId: string, answer: AnswerPackageOffer): Promise<AnswerPackageOfferResult>;
+  /** Drops a package from the approved list. Resolves also when it was already gone (404). */
+  forgetPackage(name: string): Promise<void>;
+  /** Turns the automatic reinstall of approved packages on or off; resolves with the stored value. */
+  setPackageSettings(autoReinstall: boolean): Promise<PackageSettings>;
+}
+
 /** Everything the Computer tab needs to read the status and open the live view. */
 export interface ComputerAccess {
   api: ComputerApi;
@@ -88,6 +113,8 @@ export interface ComputerAccess {
    * a 4401 ends the live view as signed out.
    */
   renew?: () => Promise<RenewResult>;
+  /** The user-level (shared computer) client; absent where only the agent tab is wired. */
+  shared?: SharedComputerApi;
 }
 
 function computerUrl(base: string, agentId: string, suffix = ''): string {
@@ -102,23 +129,44 @@ type Call = (
   method?: 'POST' | 'PUT' | 'DELETE',
 ) => Promise<unknown>;
 
-/** The approved-package calls of the computer client. */
+/** One request to a path under one computer (the agent's, or the shared one). */
+type ScopedCall = (
+  suffix: string,
+  body?: unknown,
+  method?: 'POST' | 'PUT' | 'DELETE',
+) => Promise<unknown>;
+
+/** The approved-package calls against one computer; both clients build theirs from these. */
 function packageCalls(
-  call: Call,
-): Pick<ComputerApi, 'listPackages' | 'answerOffer' | 'forgetPackage' | 'setPackageSettings'> {
+  call: ScopedCall,
+): Omit<SharedComputerApi, 'getSharedComputer' | 'restartComputer'> {
   return {
-    listPackages: async (agentId) => ComputerPackages.parse(await call(agentId, '/packages')),
-    answerOffer: async (agentId, offerId, answer) =>
+    listPackages: async () => ComputerPackages.parse(await call('/packages')),
+    answerOffer: async (offerId, answer) =>
       AnswerPackageOfferResult.parse(
-        await call(agentId, `/packages/offers/${encodeURIComponent(offerId)}`, answer, 'POST'),
+        await call(`/packages/offers/${encodeURIComponent(offerId)}`, answer, 'POST'),
       ),
-    forgetPackage: async (agentId, name) => {
-      await call(agentId, `/packages/${encodeURIComponent(name)}`, undefined, 'DELETE').catch(
+    forgetPackage: async (name) => {
+      await call(`/packages/${encodeURIComponent(name)}`, undefined, 'DELETE').catch(
         ignoreNotFound,
       );
     },
-    setPackageSettings: async (agentId, autoReinstall) =>
-      PackageSettings.parse(await call(agentId, '/package-settings', { autoReinstall }, 'PUT')),
+    setPackageSettings: async (autoReinstall) =>
+      PackageSettings.parse(await call('/package-settings', { autoReinstall }, 'PUT')),
+  };
+}
+
+/** The package calls of the agent client: the agent id selects the computer. */
+function agentPackageCalls(
+  call: Call,
+): Pick<ComputerApi, 'listPackages' | 'answerOffer' | 'forgetPackage' | 'setPackageSettings'> {
+  const scoped = (agentId: string) => packageCalls((...args) => call(agentId, ...args));
+  return {
+    listPackages: (agentId) => scoped(agentId).listPackages(),
+    answerOffer: (agentId, offerId, answer) => scoped(agentId).answerOffer(offerId, answer),
+    forgetPackage: (agentId, name) => scoped(agentId).forgetPackage(name),
+    setPackageSettings: (agentId, autoReinstall) =>
+      scoped(agentId).setPackageSettings(autoReinstall),
   };
 }
 
@@ -145,6 +193,22 @@ export function computerApi(config: ApiConfig): ComputerApi {
       ComputerControlResponse.parse(await call(agentId, '/control', request, 'POST')),
     createViewTicket: async (agentId) =>
       ComputerViewTicket.parse(await call(agentId, '/view-ticket', {}, 'POST')),
+    ...agentPackageCalls(call),
+  };
+}
+
+/**
+ * Creates the user-level client of the shared computer. Every call sends the current bearer token.
+ * @param config - base URLs and token getter.
+ * @returns the shared computer client.
+ */
+export function sharedComputerApi(config: ApiConfig): SharedComputerApi {
+  const call: ScopedCall = (suffix, body, method) =>
+    send<unknown>(config, `${config.apiUrl}/v1/computer${suffix}`, body, method);
+  return {
+    getSharedComputer: async () => SharedComputerStatus.parse(await call('')),
+    restartComputer: async (request) =>
+      ComputerRestarted.parse(await call('/restart', request, 'POST')),
     ...packageCalls(call),
   };
 }

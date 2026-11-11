@@ -67,6 +67,8 @@ export interface ChatViewProps extends PanelConnections {
   onOpenSettings?: () => void;
   /** Opens the Shared files view; adds a 'Shared files' rail item and a link in the agent panel. */
   onOpenSharedFiles?: () => void;
+  /** Opens the Computer page; the agent panel's Computer tab links to it. */
+  onOpenComputer?: () => void;
   /** Computer status and live view for the Computer tab; without it the tab says it is unavailable. */
   computer?: ComputerAccess;
   /**
@@ -219,16 +221,9 @@ function useRailLayout(
   lifecycle?: AgentLifecycle,
 ) {
   const { drawer } = controls;
-  const { railState, ...menu } = useRailMenu(props, selection, controls, lifecycle);
+  const { railState: rail, ...menu } = useRailMenu(props, selection, controls, lifecycle);
   const { working } = menu;
-  const jump = useQuickSwitcherControl({
-    props,
-    selection,
-    rooms,
-    rail: railState,
-    working,
-    drawer,
-  });
+  const jump = useQuickSwitcherControl({ props, selection, rooms, rail, working, drawer });
   return {
     working,
     unreadIds: menu.unreadIds,

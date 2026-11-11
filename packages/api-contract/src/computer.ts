@@ -237,10 +237,50 @@ export const RestartComputer = z
   .object({
     /** True when the user agreed that background programs stop and do not come back. */
     confirm_stop_programs: z.boolean(),
+    /** True to boot onto a fresh system disk; the workspace volume is kept. Absent means false. */
+    reset_system_disk: z.boolean().optional(),
   })
   .strict();
 /** Inferred type of {@link RestartComputer}. */
 export type RestartComputer = z.infer<typeof RestartComputer>;
+
+/** Body of `POST /v1/computer/restart`: restarts the user's shared computer. */
+export const RestartSharedComputer = z
+  .object({
+    /** True when the user agreed that background programs stop and do not come back. Absent means false. */
+    confirm_stop_programs: z.boolean().optional(),
+    /** True to boot onto a fresh system disk; the workspace volume is kept. Absent means false. */
+    reset_system_disk: z.boolean().optional(),
+  })
+  .strict();
+/** Inferred type of {@link RestartSharedComputer}. */
+export type RestartSharedComputer = z.infer<typeof RestartSharedComputer>;
+
+/** An agent on or placed on the shared computer, as the registry names it. */
+export const SharedComputerAgent = z.object({
+  id: z.string(),
+  handle: z.string(),
+  name: z.string(),
+});
+/** Inferred type of {@link SharedComputerAgent}. */
+export type SharedComputerAgent = z.infer<typeof SharedComputerAgent>;
+
+/** Response of `GET /v1/computer`: the user's shared computer. It never wakes the VM. */
+export const SharedComputerStatus = z.object({
+  /** False when the user has no shared computer yet; the other fields are then empty. */
+  exists: z.boolean(),
+  vm_id: z.string(),
+  state: z.string(),
+  version: z.number().int().min(0),
+  /** The agents on the computer. */
+  agents: z.array(SharedComputerAgent),
+  /** Whether programs run on the computer; true when that cannot be told. */
+  programs_running: z.boolean(),
+  /** The agents placed on the shared computer whose settings enable root. */
+  root_agents: z.array(SharedComputerAgent),
+});
+/** Inferred type of {@link SharedComputerStatus}. */
+export type SharedComputerStatus = z.infer<typeof SharedComputerStatus>;
 
 /** Response of `POST /v1/agents/{id}/computer/restart`: the computer after the restart began. */
 export const ComputerRestarted = z.object({

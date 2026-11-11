@@ -199,6 +199,27 @@ describe('AccountMenu', () => {
     expect(screen.queryByRole('menuitem', { name: /^Review/ })).toBeNull();
   });
 
+  it('lists Computer after System and calls onComputer; omits it without a handler', () => {
+    const onComputer = jest.fn();
+    const { unmount } = render(
+      <AccountMenu
+        username="sam"
+        onSystem={jest.fn()}
+        onComputer={onComputer}
+        onSettings={jest.fn()}
+        onSignOut={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
+    const names = screen.getAllByRole('menuitem').map((item) => item.textContent);
+    expect(names).toEqual(['System', 'Computer', 'Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Computer' }));
+    expect(onComputer).toHaveBeenCalledTimes(1);
+    unmount();
+    fireEvent.click(setup().button);
+    expect(screen.queryByRole('menuitem', { name: 'Computer' })).toBeNull();
+  });
+
   it('omits System when no handler is given', () => {
     const { button } = setup();
     fireEvent.click(button);

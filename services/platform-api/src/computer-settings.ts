@@ -15,6 +15,7 @@ import type {
 import { VmState } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import type { z } from 'zod';
 import { answerOwnership, checkOwnership } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
@@ -197,8 +198,12 @@ function failSettings(err: unknown, res: ServerResponse): void {
   sendError(res, HTTP_BAD_GATEWAY, 'settings_unavailable', 'settings unavailable');
 }
 
-/** Answer a refused restart: 409 with the runtime's code, 404 `vm_not_found`, else as settings. */
-function failRestart(err: unknown, res: ServerResponse): void {
+/**
+ * Answer a refused restart: 409 with the runtime's code, 404 `vm_not_found`, else as settings.
+ * @param err - what the restart RPC threw.
+ * @param res - response.
+ */
+export function failRestart(err: unknown, res: ServerResponse): void {
   if (!(err instanceof ConnectError)) return failSettings(err, res);
   if (err.code === Code.Aborted) {
     return sendError(res, HTTP_CONFLICT, 'restart_conflict', 'the computer changed; try again');
@@ -213,17 +218,40 @@ function failRestart(err: unknown, res: ServerResponse): void {
   failSettings(err, res);
 }
 
-/** The restart body; a missing body or field means "not confirmed". Undefined after a 400. */
-async function parseRestart(
+/**
+ * The restart body; a missing body or field means "not confirmed". Undefined after a 400 / 413.
+ * @param req - request carrying the JSON body.
+ * @param res - response; receives the 400 or 413.
+ * @param schema - the restart body schema of the route.
+ */
+export async function parseRestart<T>(
   req: IncomingMessage,
   res: ServerResponse,
-): Promise<RestartComputer | undefined> {
+  schema: z.ZodType<T>,
+): Promise<T | undefined> {
   const raw = await readJsonOr413(req, res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
-  const parsed = RestartComputer.safeParse({ confirm_stop_programs: false, ...(raw as object) });
+  const parsed = schema.safeParse({ confirm_stop_programs: false, ...(raw as object) });
   if (parsed.success) return parsed.data;
   sendError(res, HTTP_BAD_REQUEST, 'invalid_request', 'confirm_stop_programs must be a boolean');
   return undefined;
+}
+
+/**
+ * Answer 200 with the computer after a restart began.
+ * @param res - response.
+ * @param done - the runtime's restart answer.
+ */
+export function sendRestarted(
+  res: ServerResponse,
+  done: { vmId: string; state: VmState; version: number },
+): void {
+  const body: ComputerRestarted = {
+    vm_id: done.vmId,
+    state: VmState[done.state] ?? 'UNSPECIFIED',
+    version: done.version,
+  };
+  sendJson(res, HTTP_OK, body);
 }
 
 /** Restart the computer so a stored size applies; the runtime decides whether it may. */
@@ -233,19 +261,19 @@ async function restart(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  const input = await parseRestart(req, res);
+  const input = await parseRestart(req, res, RestartComputer);
   if (input === undefined) return;
+  const fresh = input.reset_system_disk;
   try {
     const done = await computer.restartToApply(
-      { ...ids, confirmStopPrograms: input.confirm_stop_programs },
+      {
+        ...ids,
+        confirmStopPrograms: input.confirm_stop_programs,
+        ...(fresh === undefined ? {} : { freshSystemDisk: fresh }),
+      },
       RPC,
     );
-    const body: ComputerRestarted = {
-      vm_id: done.vmId,
-      state: VmState[done.state] ?? 'UNSPECIFIED',
-      version: done.version,
-    };
-    sendJson(res, HTTP_OK, body);
+    sendRestarted(res, done);
   } catch (err) {
     failRestart(err, res);
   }

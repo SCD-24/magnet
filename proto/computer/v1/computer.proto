@@ -12,8 +12,11 @@ package computer.v1;
 // Placement: the Computer Runtime owns which VM hosts an agent's desktop. Every lifecycle RPC
 // names only (user_id, agent_id); the runtime reads the agent's computer settings and resolves
 // the VM itself: the user's one shared VM (with the /shared folder) by default, or the agent's
-// own isolated VM (without /shared unless the settings enable it). Callers cannot choose a VM
-// kind; the retired `kind` request fields are reserved and any value sent for them is ignored.
+// own isolated VM (without /shared unless the settings enable it). Lifecycle callers cannot
+// choose a VM kind; the retired `kind` request fields are reserved and any value sent for them
+// is ignored. The one exception are the shared-computer RPCs (GetSharedComputer,
+// RestartSharedComputer, ListSharedPackages, AnswerSharedOffer): they name only user_id and
+// address the user's shared VM directly, and only the Platform API may call them.
 // The control RPCs (GetControl, AcquireControl, ReleaseControl, RequestControl) move the
 // per-agent input lock between the agent and the user; OpenStream only relays the desktop's RFB
 // bytes.
@@ -174,6 +177,26 @@ service Computer {
   // default), previously approved packages are reinstalled automatically after a reset; with it
   // off, an offer waits for the user's answer. INVALID_ARGUMENT for a user_id that is not a ULID.
   rpc SetPackageSettings(SetPackageSettingsRequest) returns (SetPackageSettingsResponse);
+
+  // Shared computer: the user's one shared VM, named by user_id alone (no agent). Only the
+  // Platform API may call these; every other caller gets PERMISSION_DENIED.
+  //
+  // The user's shared VM: its row, the agents on it, whether programs run and which of the
+  // user's shared agents may run commands as root. A plain read: it never wakes or creates a VM.
+  // exists = false (other fields at their defaults) when the user has no shared VM yet.
+  rpc GetSharedComputer(GetSharedComputerRequest) returns (GetSharedComputerResponse);
+  // Cold-boots the user's shared VM, as RestartToApply does, with the same checks over every
+  // agent on it and the same refusals ("restart_input_held", "restart_tasks_unfinished",
+  // "restart_programs_running", "restart_in_progress"), but without requiring any agent to be on
+  // it. NOT_FOUND ("vm_not_found") when the user has no shared VM. Never clears an agent's
+  // recorded size failure. Answers the STARTING row once the checks passed and the reset is
+  // claimed.
+  rpc RestartSharedComputer(RestartSharedComputerRequest) returns (RestartToApplyResponse);
+  // As ListPackages, for the user's shared VM.
+  rpc ListSharedPackages(ListSharedPackagesRequest) returns (ListPackagesResponse);
+  // As AnswerOffer, for an offer of the user's shared VM; an offer of any other VM is NOT_FOUND
+  // as AnswerOffer answers it.
+  rpc AnswerSharedOffer(AnswerSharedOfferRequest) returns (AnswerOfferResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -394,6 +417,9 @@ message RestartToApplyRequest {
   string agent_id = 2;
   // Stop running programs too: a cold boot ends them. Without it, running programs refuse the restart.
   bool confirm_stop_programs = 3;
+  // Boot onto a fresh system disk (the workspace volume is kept). A failed boot leaves the
+  // request standing, so the next cold boot is fresh too.
+  bool fresh_system_disk = 4;
 }
 
 message RestartToApplyResponse {
@@ -704,4 +730,50 @@ message SetPackageSettingsRequest {
 message SetPackageSettingsResponse {
   // The switch as stored.
   bool auto_reinstall = 1;
+}
+
+message GetSharedComputerRequest {
+  string user_id = 1;
+}
+
+message GetSharedComputerResponse {
+  // False when the user has no shared VM yet; every other field is then at its default.
+  bool exists = 1;
+  string vm_id = 2;
+  VmState state = 3;
+  // Optimistic-concurrency version of the VM row.
+  int32 version = 4;
+  // The agents on the VM: its desktops, its program owners.
+  repeated string agent_ids = 5;
+  // Whether programs run on the VM, for any agent; true when the daemon cannot say.
+  bool programs_running = 6;
+  // The user's agents placed on the shared VM (isolated = false) whose settings enable root,
+  // whether or not they are on the VM yet.
+  repeated string root_agent_ids = 7;
+  // What the VM last cold-booted at, when known.
+  optional uint32 booted_vcpus = 8;
+  optional uint32 booted_mem_mib = 9;
+  optional uint32 booted_workspace_gib = 10;
+}
+
+message RestartSharedComputerRequest {
+  string user_id = 1;
+  // Stop running programs too: a cold boot ends them. Without it, running programs refuse the restart.
+  bool confirm_stop_programs = 2;
+  // Boot onto a fresh system disk (the workspace volume is kept), as in RestartToApplyRequest.
+  bool fresh_system_disk = 3;
+}
+
+message ListSharedPackagesRequest {
+  string user_id = 1;
+}
+
+// Same fields and meaning as AnswerOfferRequest, without an agent.
+message AnswerSharedOfferRequest {
+  string user_id = 1;
+  string offer_id = 2;
+  // Offer packages to reinstall.
+  repeated string reinstall = 3;
+  // Offer packages to remove from the approved list.
+  repeated string forget = 4;
 }

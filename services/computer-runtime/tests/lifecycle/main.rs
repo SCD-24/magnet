@@ -17,6 +17,8 @@ mod ready;
 mod renewal;
 mod reset;
 mod restart;
+mod restart_shared;
+mod shared_computer;
 mod shutdown;
 mod size;
 mod wake_sleep;

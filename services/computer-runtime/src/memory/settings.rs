@@ -2,7 +2,9 @@
 
 use async_trait::async_trait;
 
-use crate::settings::{apply, Change, Settings, SettingsChange, SettingsStore};
+use crate::settings::{
+    apply, shared_root_agents_of, Change, Settings, SettingsChange, SettingsStore,
+};
 use crate::size::SizeFailure;
 use crate::store::StoreError;
 
@@ -56,5 +58,10 @@ impl SettingsStore for MemStore {
             settings.size_failure = failure;
         }
         Ok(())
+    }
+
+    async fn shared_root_agents(&self, user_id: &str) -> Result<Vec<String>, StoreError> {
+        let g = self.0.lock().unwrap();
+        Ok(shared_root_agents_of(&g.settings, user_id))
     }
 }
