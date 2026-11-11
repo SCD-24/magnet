@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 const TOOL_PREFIX: &str = "computer@1:";
 
@@ -50,17 +50,30 @@ pub const PROGRAM_LOG_LINES_MIN: i64 = 1;
 pub const PROGRAM_LOG_LINES_MAX: i64 = 1_000;
 /// Lines of one `program_logs` when the call names none.
 pub const PROGRAM_LOG_LINES_DEFAULT: i64 = 200;
+/// Fewest minutes of a keep-awake time (`start_program`'s `keep_awake_minutes`,
+/// `keep_program_awake`'s `minutes`).
+pub const KEEP_AWAKE_MINUTES_MIN: i64 = 1;
+/// Most minutes of a keep-awake time the codec accepts: one week. This is only the shape check;
+/// the Computer Runtime enforces the deployment's own, tighter limits.
+pub const KEEP_AWAKE_MINUTES_CODEC_MAX: i64 = 10_080;
+/// The optional keys of `start_program`, besides the required `name` and `command`.
+const START_PROGRAM_OPTIONAL_KEYS: [&str; 3] = ["display", "desktop", "keep_awake_minutes"];
 /// The only inputs allowed while the user holds control or the desktop is broken or absent. They
 /// never touch the display, and an agent must always be able to see and stop its own programs. One
 /// definition, because the VM daemon, the Computer Runtime and the Policy Guard must all agree.
-pub const CONTROL_FREE_KINDS: [&str; 3] = ["list_programs", "program_logs", "stop_program"];
+pub const CONTROL_FREE_KINDS: [&str; 4] = [
+    "list_programs",
+    "program_logs",
+    "stop_program",
+    "keep_program_awake",
+];
 
 /// One input action for the VM daemon's `AgentInput`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree`, `screenshot`,
-    /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs` or
-    /// `stop_program`.
+    /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs`,
+    /// `stop_program` or `keep_program_awake`.
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
     pub args: Vec<String>,
@@ -216,7 +229,9 @@ fn program_name(arguments: &Value) -> Option<&str> {
 /// optional boolean `display` asks for a hidden display of the program's own; `true` appends
 /// `"true"` as a third argument, while `false` and an absent key both leave `[name, command]`.
 /// The optional boolean `desktop` asks for the real desktop display; `true` appends `"desktop"`
-/// instead, and `desktop` together with `display: true` maps to nothing.
+/// instead, and `desktop` together with `display: true` maps to nothing. The optional integer
+/// `keep_awake_minutes` must lie in [`KEEP_AWAKE_MINUTES_MIN`] to
+/// [`KEEP_AWAKE_MINUTES_CODEC_MAX`] and never changes the arguments.
 fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
     let name = program_name(arguments)?;
     let command = arguments.get("command")?.as_str().filter(|c| {
@@ -224,18 +239,18 @@ fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
             && !c.contains('\0')
     })?;
     let obj = arguments.as_object()?;
-    let flag = |key: &str| match obj.get(key) {
-        None => Some(false),
-        Some(v) => v.as_bool(),
-    };
-    let display = flag("display")?;
-    let desktop = flag("desktop")?;
-    if display && desktop {
-        return None;
-    }
-    let keys =
-        2 + usize::from(obj.contains_key("display")) + usize::from(obj.contains_key("desktop"));
-    (obj.len() == keys).then(|| {
+    let (display, desktop) = start_flags(obj)?;
+    optional_int(
+        arguments,
+        "keep_awake_minutes",
+        KEEP_AWAKE_MINUTES_MIN..=KEEP_AWAKE_MINUTES_CODEC_MAX,
+    )
+    .ok()?;
+    let optional = START_PROGRAM_OPTIONAL_KEYS
+        .iter()
+        .filter(|k| obj.contains_key(**k))
+        .count();
+    (obj.len() == 2 + optional).then(|| {
         let mut args = vec![name.to_owned(), command.to_owned()];
         if display {
             args.push(display.to_string());
@@ -244,6 +259,17 @@ fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
         }
         args
     })
+}
+
+/// The `display` and `desktop` flags of `start_program`, `false` when absent; `None` when either
+/// is not a boolean or both are `true`.
+fn start_flags(obj: &Map<String, Value>) -> Option<(bool, bool)> {
+    let flag = |key: &str| match obj.get(key) {
+        None => Some(false),
+        Some(v) => v.as_bool(),
+    };
+    let (display, desktop) = (flag("display")?, flag("desktop")?);
+    (!(display && desktop)).then_some((display, desktop))
 }
 
 /// `program_logs` is always `[name, tail_lines]`, with the default filled in.
@@ -270,6 +296,17 @@ fn stop_program_args(arguments: &Value) -> Option<Vec<String>> {
     (arguments.as_object()?.len() == 1).then(|| vec![name.to_owned()])
 }
 
+/// `keep_program_awake` is `[name, minutes]`: a valid name and an integer of
+/// [`KEEP_AWAKE_MINUTES_MIN`] to [`KEEP_AWAKE_MINUTES_CODEC_MAX`] minutes, both required.
+fn keep_program_awake_args(arguments: &Value) -> Option<Vec<String>> {
+    let name = program_name(arguments)?;
+    let minutes = arguments
+        .get("minutes")?
+        .as_i64()
+        .filter(|m| (KEEP_AWAKE_MINUTES_MIN..=KEEP_AWAKE_MINUTES_CODEC_MAX).contains(m))?;
+    (arguments.as_object()?.len() == 2).then(|| vec![name.to_owned(), minutes.to_string()])
+}
+
 /// The input kind and argument mapping of a tool whose arguments are more than a fixed key
 /// list; `None` for any other tool.
 fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
@@ -281,6 +318,7 @@ fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
         "start_program" => Some(("start_program", start_program_args)),
         "program_logs" => Some(("program_logs", program_logs_args)),
         "stop_program" => Some(("stop_program", stop_program_args)),
+        "keep_program_awake" => Some(("keep_program_awake", keep_program_awake_args)),
         _ => None,
     }
 }

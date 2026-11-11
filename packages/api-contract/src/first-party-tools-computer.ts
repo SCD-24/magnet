@@ -46,6 +46,9 @@ const PROGRAM_LOG_LINES_MAX = 1000;
 const PROGRAM_LOG_LINES_DEFAULT = 200;
 
 /** The `name` argument shared by every action that addresses one program. */
+/** Smallest keep-awake minute count the schema accepts; the platform applies its own bounds. */
+const PROGRAM_KEEP_AWAKE_MINUTES_MIN = 1;
+
 const PROGRAM_NAME_PROPERTY = {
   type: 'string',
   pattern: PROGRAM_NAME_PATTERN,
@@ -149,7 +152,7 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
       },
     ),
     start_program: computerAction(
-      'Start a long-running command (a server or daemon) in your VM so it keeps running after this call returns, unlike exec. Ask the user first by default. The VM stays awake only while you have an unfinished task; after that the program freezes with the VM until its next wake. It does not restart after the VM boots cold. It must listen on a loopback TCP port in 41000-48999. It cannot use unix domain sockets, so set any software that needs one to TCP.',
+      'Start a long-running command (a server or daemon) in your VM so it keeps running after this call returns, unlike exec. Ask the user first by default. The VM stays awake only while you have an unfinished task, unless you set keep_awake_minutes: then the VM stays awake while the program runs, even after your task ends, until a check that many minutes away. At the check you are asked whether you still need it awake; answer with keep_program_awake (keeps it awake and sets the next check) or stop_program. With no answer the VM sleeps and the program freezes until the next wake. The platform bounds the minutes (by default 10 to 1440) and refuses a value outside the bounds. Without keep_awake_minutes the program freezes with the VM after your task, until its next wake. It does not restart after the VM boots cold. It must listen on a loopback TCP port in 41000-48999. It cannot use unix domain sockets, so set any software that needs one to TCP.',
       {
         name: {
           ...PROGRAM_NAME_PROPERTY,
@@ -171,8 +174,14 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
           description:
             'Set true to run the program on your real desktop so its windows stay visible after this call ends. Needs the user approval; cannot be combined with display. Omit for none.',
         },
+        keep_awake_minutes: {
+          type: 'integer',
+          minimum: PROGRAM_KEEP_AWAKE_MINUTES_MIN,
+          description:
+            'Minutes until the first check on whether the program still needs the VM awake. Omit to keep the VM awake only while you have an unfinished task.',
+        },
       },
-      ['display', 'desktop'],
+      ['display', 'desktop', 'keep_awake_minutes'],
     ),
     list_programs: computerAction(
       'List your background programs with their name and state: running, exited or failed.',
@@ -193,5 +202,16 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
     stop_program: computerAction('Stop a background program you started.', {
       name: PROGRAM_NAME_PROPERTY,
     }),
+    keep_program_awake: computerAction(
+      'Keep a background program awake: answer to the check that asks whether it still needs the VM awake. Sets the next check minutes from now; the platform refuses minutes outside its bounds (by default 10 to 1440). To end the program use stop_program instead.',
+      {
+        name: PROGRAM_NAME_PROPERTY,
+        minutes: {
+          type: 'integer',
+          minimum: PROGRAM_KEEP_AWAKE_MINUTES_MIN,
+          description: 'Minutes until the next check.',
+        },
+      },
+    ),
   },
 };

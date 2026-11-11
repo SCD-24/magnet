@@ -16,6 +16,8 @@ mod home_repair;
 mod input;
 mod limits;
 mod programs;
+mod programs_awake;
+mod programs_names;
 mod programs_unit;
 mod session;
 mod set_value;
@@ -34,6 +36,8 @@ mod input_tests;
 mod limits_tests;
 #[cfg(test)]
 mod programs_access_tests;
+#[cfg(test)]
+mod programs_awake_tests;
 #[cfg(test)]
 mod programs_lifecycle_tests;
 #[cfg(test)]

@@ -135,9 +135,24 @@ describe('environmentBlock computer', () => {
     expect(text).toContain('after that a program freezes with the VM until its next wake.');
     expect(text).toContain('they do not restart by themselves.');
     expect(text).toContain(
-      'The actions are start_program, list_programs, program_logs and stop_program.',
+      'The actions are start_program, list_programs, program_logs, stop_program and keep_program_awake.',
     );
     expect(text).not.toContain('exec cannot keep');
+  });
+
+  it('explains keep_awake_minutes, the check-in answer and stopping, with no numeric bounds', () => {
+    const text = environmentBlock({ tools: COMPUTER, context: base });
+    expect(text).toContain('set keep_awake_minutes on start_program');
+    expect(text).toContain('for a job that must outlive the task');
+    expect(text).toContain('leave it out otherwise');
+    expect(text).toContain('Choose a realistic number of minutes');
+    expect(text).toContain('answer with keep_program_awake {name, minutes}');
+    expect(text).toContain('or with stop_program');
+    expect(text).toContain('Stop the program with stop_program as soon as its work is done.');
+    expect(text).toContain(
+      'With no answer the VM sleeps and the program freezes until its next wake.',
+    );
+    expect(text).not.toMatch(/keep_awake_minutes[^.]*\d/);
   });
 
   it('drops the install_packages sentence when that action is not granted', () => {

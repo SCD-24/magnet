@@ -29,6 +29,7 @@ use token_verify::input::{
 };
 
 use super::input::{bad_input, user_name, validate_agent, InputOutput, CONTENT_TYPE_JSON};
+use super::programs_awake::parse_name;
 use super::programs_unit::{program_unit_name, unit_prefix, Mode};
 use super::session::{DesktopManager, SYSTEMCTL_NOT_LOADED};
 use crate::error::DesktopError;
@@ -76,7 +77,7 @@ pub(super) struct StartProgram {
 
 /// What systemd says about a loaded program unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum State {
+pub(super) enum State {
     /// Still has processes (or is starting or stopping).
     Running,
     /// Ended with status 0.
@@ -97,10 +98,10 @@ impl State {
 
 /// One of an agent's loaded program units.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Program {
-    unit: String,
-    name: String,
-    state: State,
+pub(super) struct Program {
+    pub(super) unit: String,
+    pub(super) name: String,
+    pub(super) state: State,
 }
 
 /// Validates `start_program`'s `[name, command]`, with `"true"` (own display) or `"desktop"`.
@@ -124,14 +125,6 @@ pub(super) fn parse_start(args: &[String]) -> Result<StartProgram, DesktopError>
         command: command.clone(),
         mode,
     })
-}
-
-fn parse_name(name: &str) -> Result<&str, DesktopError> {
-    if program_name_ok(name) {
-        Ok(name)
-    } else {
-        Err(bad_input("malformed input arguments"))
-    }
 }
 
 fn parse_tail_lines(lines: &str) -> Result<i64, DesktopError> {
@@ -257,6 +250,7 @@ impl DesktopManager {
                 self.program_logs(id, parse_name(name)?, lines).await
             }
             ("stop_program", [name]) => self.stop_program(id, parse_name(name)?).await,
+            ("keep_program_awake", [n, m]) => self.keep_program_awake(id, n, m).await,
             _ => Err(bad_input("malformed input arguments")),
         }
     }
@@ -316,7 +310,7 @@ impl DesktopManager {
     }
 
     /// The agent's loaded program units; none after a cold boot, which is a normal answer.
-    async fn loaded_programs(&self, id: &str) -> Result<Vec<Program>, DesktopError> {
+    pub(super) async fn loaded_programs(&self, id: &str) -> Result<Vec<Program>, DesktopError> {
         let prefix = unit_prefix(id);
         let pattern = format!("{prefix}*.service");
         let list = ["list-units", "--all", "--plain", "--no-legend", &pattern];

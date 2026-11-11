@@ -204,8 +204,8 @@ pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, D
         }
         _ => Err(bad_input(
             "kind must be move, click, scroll, type, key, set_value, wait_for, exec, exec_root, \
-             ui_tree, screenshot, install, start_program, list_programs, program_logs or \
-             stop_program",
+             ui_tree, screenshot, install, start_program, list_programs, program_logs, \
+             stop_program or keep_program_awake",
         )),
     }
 }

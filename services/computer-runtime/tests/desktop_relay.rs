@@ -205,7 +205,10 @@ impl Desktop for StubDaemon {
         request: Request<ListAgentProgramsRequest>,
     ) -> Result<Response<ListAgentProgramsResponse>, Status> {
         self.record(Seen::ListPrograms(request.into_inner()));
-        Ok(Response::new(ListAgentProgramsResponse { running: true }))
+        Ok(Response::new(ListAgentProgramsResponse {
+            running: true,
+            running_names: Vec::new(),
+        }))
     }
 }
 

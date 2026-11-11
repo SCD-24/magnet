@@ -9,6 +9,7 @@ pub mod driver;
 pub mod execute;
 pub mod files;
 pub mod idle;
+pub mod keep_awake;
 pub mod lifecycle;
 pub mod machine;
 pub mod memory;

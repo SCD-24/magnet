@@ -25,6 +25,7 @@ import {
 } from './agent-reply-return.js';
 import { createControlSubscriber } from './control-subscriber.js';
 import { createHeldWakeApprovalSubscriber } from './held-wake-approval-subscriber.js';
+import { createKeepAwakeCheckSubscriber } from './keep-awake-check-subscriber.js';
 import { grpcClients, providerConnectionsClient, tlsMaterial } from './runtime-clients.js';
 import type { RuntimeConfig, RuntimeOverrides } from './runtime-clients.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
@@ -224,7 +225,7 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins. */
 export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
@@ -234,6 +235,7 @@ export const SUBSCRIBERS = [
   createHeldWakeApprovalSubscriber,
   createControlSubscriber,
   createAgentDeletedSubscriber,
+  createKeepAwakeCheckSubscriber,
 ] as const;
 
 function allActivities(p: {

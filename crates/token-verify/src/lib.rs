@@ -8,6 +8,8 @@ pub mod keys;
 #[cfg(test)]
 mod action_tests;
 #[cfg(test)]
+mod input_keep_awake_tests;
+#[cfg(test)]
 mod input_root_tests;
 #[cfg(test)]
 mod input_tests;

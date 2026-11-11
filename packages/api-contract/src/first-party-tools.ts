@@ -77,6 +77,7 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
       'list_programs',
       'program_logs',
       'stop_program',
+      'keep_program_awake',
     ],
   },
   {
@@ -219,7 +220,7 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       'changed (null when unknown); focused is the focused element {window_title, role, name, ' +
       'value?} or null. wait_for returns JSON {found, waited_ms, match?}. exec stops when its ' +
       'command ends; use start_program for a server or daemon that must keep running, then ' +
-      'list_programs, program_logs and stop_program. exec_root runs a command as root, only ' +
+      'list_programs, program_logs and stop_program; keep_program_awake answers the check that asks whether a program started with keep_awake_minutes still needs the VM awake. exec_root runs a command as root, only ' +
       'when the user has allowed root for you; use it only for system changes exec cannot make.',
     schema: COMPUTER_SCHEMA,
     riskClasses: {
@@ -240,6 +241,8 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       list_programs: 'read',
       program_logs: 'read',
       stop_program: 'write-reversible',
+      // Reversible, not irreversible: the check-in runs unattended and the Guard blocks irreversible actions there.
+      keep_program_awake: 'write-reversible',
     },
   },
   {

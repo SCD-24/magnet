@@ -21,8 +21,12 @@ const LIST: &str = "systemctl list-units --all --plain --no-legend magnet-prog-"
 const RUNTIME: &str = "spiffe://magnet.local/computer-runtime";
 
 fn unit(sub: &str) -> String {
+    named_unit("web", sub)
+}
+
+fn named_unit(name: &str, sub: &str) -> String {
     let id = AGENT.to_ascii_lowercase();
-    format!("magnet-prog-{id}-0123456789abcdef-web.service loaded active {sub} program web\n")
+    format!("magnet-prog-{id}-0123456789abcdef-{name}.service loaded active {sub} program {name}\n")
 }
 
 async fn serve(ca: &TestCa, host: &Arc<FakeHost>) -> u16 {
@@ -70,6 +74,36 @@ async fn the_runtime_learns_whether_a_program_runs_and_nothing_is_stopped() {
     assert_eq!(bad.code(), tonic::Code::InvalidArgument);
     let lines = host.lines();
     assert!(lines.iter().all(|l| l.starts_with(LIST)), "{lines:?}");
+}
+
+#[tokio::test]
+async fn running_names_lists_exactly_the_running_programs() {
+    let (ca, host) = (TestCa::new(), Arc::new(FakeHost::new()));
+    let port = serve(&ca, &host).await;
+    let mut runtime = client(port, cfg(&ca, RUNTIME).client_tls(TEST_DNS_NAME));
+    let units = [
+        named_unit("web", "running"),
+        named_unit("api", "running"),
+        named_unit("done", "exited"),
+    ]
+    .concat();
+    host.reply(LIST, 0, &units);
+    let mut answer = runtime
+        .list_agent_programs(ask(AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    answer.running_names.sort();
+    assert!(answer.running);
+    assert_eq!(answer.running_names, ["api", "web"]);
+    host.reply(LIST, 0, &named_unit("done", "exited"));
+    let answer = runtime
+        .list_agent_programs(ask(AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!answer.running);
+    assert_eq!(answer.running_names, Vec::<String>::new());
 }
 
 #[tokio::test]

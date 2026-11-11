@@ -8,6 +8,13 @@ use crate::driver::firecracker::grow::grow_budget;
 use crate::lifecycle::DEADLINE_LEASES;
 use crate::presign::S3Config;
 
+mod keep_awake;
+
+pub use keep_awake::{
+    KeepAwakeLimits, DEFAULT_KEEP_AWAKE_GRACE_SECS, DEFAULT_KEEP_AWAKE_MAX_MINUTES,
+    DEFAULT_KEEP_AWAKE_MIN_MINUTES,
+};
+
 /// Env prefix for `COMPUTER_TLS_*` mTLS material.
 pub const TLS_ENV_PREFIX: &str = "COMPUTER";
 /// Workload path of the Platform API, allowed to call the lifecycle RPCs.
@@ -137,6 +144,9 @@ pub struct Config {
     /// How long a start or wake waits for the VM daemon to answer over mTLS
     /// (`VM_READY_TIMEOUT_SECS`, at least one second and under `claim_timeout`).
     pub vm_ready_timeout: Duration,
+    /// Bounds of a background program's keep-awake time and the grace of an unanswered check
+    /// (`PROGRAM_KEEP_AWAKE_*`).
+    pub keep_awake: KeepAwakeLimits,
 }
 
 impl Config {
@@ -237,6 +247,7 @@ impl Config {
             )?,
             claim_timeout,
             vm_ready_timeout,
+            keep_awake: KeepAwakeLimits::from_lookup(&get)?,
         })
     }
 }

@@ -10,6 +10,7 @@ mod action_release;
 mod actions;
 mod control;
 mod desktop;
+mod keep_awake;
 mod packages;
 mod program_clear;
 mod program_epoch;

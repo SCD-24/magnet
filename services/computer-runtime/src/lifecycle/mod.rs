@@ -60,11 +60,12 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
-use crate::config::{DEFAULT_PAUSE_AFTER_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
+use crate::config::{KeepAwakeLimits, DEFAULT_PAUSE_AFTER_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
 use crate::control::{Control, LockStore, MemLockStore};
 use crate::desktop::{DesktopDriver, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
 use crate::execute::ActionStore;
+use crate::keep_awake::{KeepAwakeStore, MemKeepAwake};
 use crate::machine::VmKind;
 use crate::packages::PackageStore;
 use crate::programs::{MemPrograms, ProgramStore};
@@ -75,6 +76,8 @@ mod action;
 mod delete;
 mod desktop;
 mod fence;
+mod keep_awake;
+mod keep_awake_hold;
 mod lease;
 mod programs;
 mod ready;
@@ -117,6 +120,11 @@ pub struct Lifecycle {
     pub(crate) offering: crate::packages::OfferGate,
     /// Who may have background programs where; in memory until [`Lifecycle::with_programs`].
     programs: Arc<dyn ProgramStore>,
+    /// Keep-awake check times of background programs; in memory until
+    /// [`Lifecycle::with_keep_awake`].
+    pub(crate) keep_awake: Arc<dyn KeepAwakeStore>,
+    /// Bounds of a keep-awake time and the grace of an unanswered check.
+    pub(crate) keep_awake_limits: KeepAwakeLimits,
     /// How many seconds a VM claim lives without renewal (see the lease in the module doc).
     pub(crate) claim_timeout: i64,
     /// Seconds of inactivity after which the idle loop pauses a RUNNING VM; an automatic
@@ -154,6 +162,7 @@ impl Lifecycle {
         let desktops: Arc<dyn DesktopDriver> = Arc::new(FakeDesktopDriver::new());
         let control = Self::wire(&locks, &clock, &store, &desktops);
         let programs = Arc::new(MemPrograms::new(store.clone()));
+        let keep_awake = Arc::new(MemKeepAwake::new(store.clone()));
         Self {
             store,
             driver,
@@ -167,6 +176,8 @@ impl Lifecycle {
             packages: None,
             offering: crate::packages::OfferGate::default(),
             programs,
+            keep_awake,
+            keep_awake_limits: KeepAwakeLimits::default(),
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
             pause_after: DEFAULT_PAUSE_AFTER_SECS,
         }
@@ -204,6 +215,20 @@ impl Lifecycle {
     #[must_use]
     pub fn with_programs(mut self, programs: Arc<dyn ProgramStore>) -> Self {
         self.programs = programs;
+        self
+    }
+
+    /// Records keep-awake check times of background programs in `keep_awake`.
+    #[must_use]
+    pub fn with_keep_awake(mut self, keep_awake: Arc<dyn KeepAwakeStore>) -> Self {
+        self.keep_awake = keep_awake;
+        self
+    }
+
+    /// Sets the bounds of a keep-awake time and the grace of an unanswered check.
+    #[must_use]
+    pub fn with_keep_awake_limits(mut self, limits: KeepAwakeLimits) -> Self {
+        self.keep_awake_limits = limits;
         self
     }
 

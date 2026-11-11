@@ -20,7 +20,7 @@ const SWEEP_PAGE: usize = 100;
 /// The input kind that starts a background program.
 pub(super) const START_PROGRAM_KIND: &str = "start_program";
 /// The input kind with which an agent stops one of its programs.
-const STOP_PROGRAM_KIND: &str = "stop_program";
+pub(super) const STOP_PROGRAM_KIND: &str = "stop_program";
 /// A start refused because the agent's programs here must stop.
 const PROGRAMS_STOP_DUE: &str = "programs_stop_due";
 /// A start refused for now because a pending stop of the agent's programs has not run.
@@ -55,11 +55,13 @@ impl Lifecycle {
         }
     }
 
-    /// Re-reads the listed `vm` under its tenant and sweeps it when it is RUNNING and unclaimed.
+    /// Re-reads the listed `vm` under its tenant and sweeps it when it is RUNNING and unclaimed:
+    /// its due stops, then its keep-awake checks.
     async fn sweep_listed(&self, vm: &IdleVm) {
         match self.store.get_by_id(&vm.user_id, &vm.id).await {
             Ok(Some(row)) if row.state == VmState::Running && row.pending.is_none() => {
                 self.stop_due_programs(&row).await;
+                self.sweep_keep_awake(&row).await;
             }
             Ok(_) => {}
             Err(e) => tracing::warn!(error = %e, vm_id = %vm.id, "program sweep re-read failed"),
@@ -100,7 +102,11 @@ impl Lifecycle {
     /// place it elsewhere, or it was archived or no longer exists. The placement is read here too
     /// because a settings write and its stop mark are two writes: a lost mark must not lose the
     /// stop.
-    async fn stop_due(&self, vm: &VmRow, owner: &ProgramOwner) -> Result<bool, StoreError> {
+    pub(super) async fn stop_due(
+        &self,
+        vm: &VmRow,
+        owner: &ProgramOwner,
+    ) -> Result<bool, StoreError> {
         Ok(owner.stop_pending || self.must_leave(vm, &owner.agent_id).await?)
     }
 
@@ -121,6 +127,7 @@ impl Lifecycle {
     async fn stop_owner(&self, vm: &VmRow, owner: &ProgramOwner) -> Result<(), DriverError> {
         ProgramDriver::stop_programs(self.desktops.as_ref(), &vm.spec(), &owner.agent_id).await?;
         tracing::info!(vm_id = %vm.id, agent_id = %owner.agent_id, "programs stopped");
+        self.forget_agent_keep_awake(vm, &owner.agent_id).await;
         if let Err(e) = self.programs.forget_owner(owner).await {
             // The row stays; the next stop of it is a no-op on the daemon.
             tracing::warn!(error = %e, vm_id = %vm.id, "stopped program owner not forgotten");
@@ -129,7 +136,8 @@ impl Lifecycle {
     }
 
     /// Whether the RUNNING `vm` stays awake: an owner of programs on it that keeps them has an
-    /// unfinished task and a running program. An owner whose programs must stop never counts. A
+    /// unfinished task and a running program, or a running program whose keep-awake check time
+    /// still holds ([`Self::keep_awake_holds`]). An owner whose programs must stop never counts. A
     /// read that fails keeps the VM awake for this scan, so a database hiccup never freezes a
     /// program mid-task. Called only for a VM whose idle timer ran out.
     pub(crate) async fn held_awake(&self, vm: &VmRow) -> bool {
@@ -163,7 +171,10 @@ impl Lifecycle {
         let unfinished = self
             .programs
             .has_unfinished_task(&vm.user_id, &owner.agent_id);
-        Ok(unfinished.await? && self.still_has_programs(vm, owner).await)
+        if unfinished.await? && self.still_has_programs(vm, owner).await {
+            return Ok(true);
+        }
+        Ok(self.keep_awake_holds(vm, owner).await)
     }
 
     /// Whether `owner` may still have programs on `vm`. Asks the daemon, and forgets `owner` when
@@ -183,6 +194,7 @@ impl Lifecycle {
                 if let Err(e) = self.programs.forget_owner(owner).await {
                     tracing::warn!(error = %e, vm_id = %vm.id, "idle program owner not forgotten");
                 }
+                self.forget_agent_keep_awake(vm, &owner.agent_id).await;
                 false
             }
             Err(e) => {
@@ -317,5 +329,6 @@ impl Lifecycle {
         if let Err(e) = self.programs.clear_vm(vm, now).await {
             tracing::warn!(error = %e, vm_id = %vm.id, "program owners not cleared after a cold boot");
         }
+        self.clear_keep_awake(vm).await;
     }
 }

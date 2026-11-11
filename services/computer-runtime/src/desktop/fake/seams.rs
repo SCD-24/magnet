@@ -40,6 +40,23 @@ impl ProgramDriver for FakeDesktopDriver {
         })?;
         Ok(self.programs.lock().unwrap().any(&vm.id, agent_id))
     }
+
+    /// Fails while `fail_on("running_program_names")` holds; names in order.
+    async fn running_program_names(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+    ) -> Result<Vec<String>, DriverError> {
+        self.record(DesktopCall {
+            op: "running_program_names",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user: false,
+        })?;
+        Ok(self.programs.lock().unwrap().names_on(&vm.id, agent_id))
+    }
 }
 
 #[async_trait]

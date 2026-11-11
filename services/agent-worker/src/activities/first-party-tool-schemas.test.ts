@@ -66,6 +66,7 @@ describe('seeded first-party tool input schemas', () => {
     'computer.list_programs': {},
     'computer.program_logs': { name: 'web', tail_lines: 50 },
     'computer.stop_program': { name: 'web' },
+    'computer.keep_program_awake': { name: 'web', minutes: 60 },
     'routines.list': {},
     'routines.create': { name: 'n', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' },
     'routines.update': { routine_id: 'r', name: 'n' },
@@ -110,6 +111,17 @@ describe('seeded first-party tool input schemas', () => {
     expect(inputProblem(start, { ...base, desktop: 'yes' })).toBeDefined();
   });
 
+  it('declares start_program keep_awake_minutes as an optional integer', () => {
+    const start = schemaOf('computer', 'start_program') as {
+      properties: Record<string, { type?: string }>;
+      required: string[];
+    };
+    expect(start.properties['keep_awake_minutes']?.type).toBe('integer');
+    expect(start.required).not.toContain('keep_awake_minutes');
+    const base = { name: 'web', command: 'ls' };
+    expect(inputProblem(start, { ...base, keep_awake_minutes: 30 })).toBeUndefined();
+  });
+
   it('has a valid sample for every seeded action', () => {
     expect(Object.keys(VALID).sort()).toEqual(allActions.map(([i, a]) => `${i}.${a}`).sort());
   });
@@ -142,6 +154,9 @@ describe('seeded first-party tool input schemas', () => {
     ['computer.start_program', { command: 'ls' }],
     ['computer.program_logs', {}],
     ['computer.stop_program', {}],
+    ['computer.keep_program_awake', {}],
+    ['computer.keep_program_awake', { minutes: 60 }],
+    ['computer.keep_program_awake', { name: 'web' }],
     ['routines.create', { name: 'n' }],
     ['routines.update', { routine_id: 'r' }],
     ['routines.pause', {}],
@@ -161,6 +176,9 @@ describe('seeded first-party tool input schemas', () => {
     ['files.write', { path: 'a', content: 1 }],
     ['computer.click', { button: '1', x: 1.5, y: 2 }],
     ['computer.click', { button: '1', x: '1', y: 2 }],
+    ['computer.start_program', { name: 'web', command: 'ls', keep_awake_minutes: '30' }],
+    ['computer.keep_program_awake', { name: 'web', minutes: '60' }],
+    ['computer.keep_program_awake', { name: 1, minutes: 60 }],
     ['computer.exec_root', { command: 1, timeout_s: 5 }],
     ['computer.exec_root', { command: 'ls', timeout_s: '5' }],
     ['routines.create', { name: 1, cron: 'c', timezone: 'UTC', prompt: 'p' }],
@@ -205,6 +223,8 @@ describe('seeded first-party tool input schemas', () => {
     ['computer.program_logs', { name: 'web', tail_lines: 0 }],
     ['computer.program_logs', { name: 'web', tail_lines: 1001 }],
     ['computer.stop_program', { name: '-web' }],
+    ['computer.start_program', { name: 'web', command: 'ls', keep_awake_minutes: 0 }],
+    ['computer.keep_program_awake', { name: 'web', minutes: 0 }],
     ['routines.create', { name: '', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' }],
     ['routines.create', { name: 'x'.repeat(121), cron: 'c', timezone: 'UTC', prompt: 'p' }],
     ['routines.create', { name: 'n', cron: 'c', timezone: 'UTC', prompt: 'x'.repeat(16385) }],

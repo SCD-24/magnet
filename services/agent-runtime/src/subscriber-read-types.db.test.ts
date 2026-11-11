@@ -7,13 +7,13 @@ import type { SubscriberDeps } from './subscriber.js';
 
 /*
  * Drift check between the runtime subscribers and the runtime_subscriber_read policy
- * (db/migrations/0110_narrow_event_read.sql). That policy admits, across tenants, only an
+ * (db/migrations/0138_keep_awake_check_read.sql). That policy admits, across tenants, only an
  * allow-list of event types; a subscriber whose type is missing from it silently reads nothing.
  * Static: no database. Each subscriber drains once against a pool that records its queries and
  * returns no rows, and the event batch query it issues is its selectSql.
  */
 
-const MIGRATION = new URL('../../../db/migrations/0110_narrow_event_read.sql', import.meta.url);
+const MIGRATION = new URL('../../../db/migrations/0138_keep_awake_check_read.sql', import.meta.url);
 const POLICY_RE = /CREATE POLICY runtime_subscriber_read\b[\s\S]*?\btype IN \(([\s\S]*?)\)/;
 const LITERAL_RE = /'([^']+)'/g;
 const TYPE_EQ_RE = /\btype\s*=\s*'([^']+)'/g;

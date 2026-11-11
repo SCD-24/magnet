@@ -20,7 +20,14 @@ const ROUTINES: Entry = {
 const COMPUTER: Entry = {
   tool_id: 'computer',
   version: 1,
-  actions: ['exec', 'start_program', 'list_programs', 'program_logs', 'stop_program'],
+  actions: [
+    'exec',
+    'start_program',
+    'list_programs',
+    'program_logs',
+    'stop_program',
+    'keep_program_awake',
+  ],
 };
 
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -233,6 +240,7 @@ describe.skipIf(!hasDb)('Get/SetToolPermissions (requires DATABASE_URL)', () => 
     expect(await levels(id, 'computer')).toMatchObject({
       exec: Level.ALLOW,
       stop_program: Level.ALLOW,
+      keep_program_awake: Level.ALLOW,
     });
   });
 

@@ -79,6 +79,7 @@ mod tests {
             "list_programs",
             "program_logs",
             "stop_program",
+            "keep_program_awake",
         ] {
             assert_eq!(input_deadline(kind), None, "{kind}");
         }

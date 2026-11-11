@@ -144,14 +144,16 @@ fn the_guards_control_free_list_is_the_shared_definition() {
         super::super::hard::CONTROL_FREE_ACTIONS,
         token_verify::input::CONTROL_FREE_KINDS
     );
+    assert!(super::super::hard::CONTROL_FREE_ACTIONS.contains(&"keep_program_awake"));
 }
 
 #[test]
-fn the_three_program_actions_pass_during_a_hold() {
+fn the_four_control_free_program_actions_pass_during_a_hold() {
     for tool in [
         "computer@1:list_programs",
         "computer@1:program_logs",
         "computer@1:stop_program",
+        "computer@1:keep_program_awake",
     ] {
         assert_eq!(held_allowed(tool, false).outcome, Outcome::Allow, "{tool}");
     }

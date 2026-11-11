@@ -423,8 +423,13 @@ fn invalid_program_logs_stop_and_list_arguments_map_to_nothing() {
 }
 
 #[test]
-fn only_the_three_exact_program_kinds_are_control_free() {
-    for kind in ["list_programs", "program_logs", "stop_program"] {
+fn only_the_four_exact_program_kinds_are_control_free() {
+    for kind in [
+        "list_programs",
+        "program_logs",
+        "stop_program",
+        "keep_program_awake",
+    ] {
         assert!(is_control_free(kind), "{kind}");
     }
     for kind in [

@@ -217,12 +217,15 @@ impl Desktop for DesktopService {
         request: Request<ListAgentProgramsRequest>,
     ) -> Result<Response<ListAgentProgramsResponse>, Status> {
         authorize(&request)?;
-        let running = self
+        let running_names = self
             .manager
-            .agent_has_running_programs(&request.into_inner().agent_id)
+            .running_program_names(&request.into_inner().agent_id)
             .await
             .map_err(|e| status_of(&e))?;
-        Ok(Response::new(ListAgentProgramsResponse { running }))
+        Ok(Response::new(ListAgentProgramsResponse {
+            running: !running_names.is_empty(),
+            running_names,
+        }))
     }
 
     type StreamDesktopStream = stream::Outbound;

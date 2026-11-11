@@ -75,7 +75,7 @@ schemas:
     owner: computer_owner
     writers:
       computer_service:
-        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner and VM-side shared-file rows (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131)."
+        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake and VM-side shared-file rows (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137)."
         tables:
           action_execution: [INSERT, UPDATE]
           agent_settings: [INSERT, UPDATE, DELETE]
@@ -83,6 +83,7 @@ schemas:
           control_lock: [INSERT, UPDATE]
           desktop: [INSERT, UPDATE, DELETE]
           package_offer: [INSERT, UPDATE, DELETE]
+          program_keep_awake: [INSERT, UPDATE, DELETE]
           shared_file: [INSERT, UPDATE, DELETE]
           shared_file_tombstone: [INSERT, UPDATE, DELETE]
           user_package_settings: [INSERT, UPDATE, DELETE]
@@ -140,7 +141,7 @@ schemas:
         tables:
           event: [INSERT]
       computer_service:
-        reason: 'Computer Runtime appends its computer.* events and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113).'
+        reason: 'Computer Runtime appends its computer.* events (computer.keep_awake_check_due joins in 0137) and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113, 0137).'
         tables:
           event: [INSERT]
       event_ingestion_writer:

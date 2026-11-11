@@ -1,0 +1,193 @@
+//! Keep-awake check times from the action path. A `start_program` with `keep_awake_minutes` and a
+//! `keep_program_awake` the daemon answered with a running program set the program's check time;
+//! a `keep_program_awake` of an ended program and a `stop_program` drop it, and so does every
+//! removal of the agent's or the VM's owner rows. Minutes outside the deployment's limits are
+//! refused before anything reaches the daemon. Every row is the calling agent's own on the VM its
+//! action ran on. Like the owner bookkeeping, a failed write is logged and never fails the action.
+
+use serde_json::{json, Value};
+use tonic::Status;
+
+use crate::desktop::{AgentInput, AgentOutput, InputError};
+use crate::execute::{ActionRequest, Input};
+use crate::keep_awake::KeepAwakeRow;
+use crate::store::VmRow;
+
+use super::programs::{START_PROGRAM_KIND, STOP_PROGRAM_KIND};
+use super::Lifecycle;
+
+/// The input kind with which an agent renews, or asks after, a program's keep-awake time.
+const KEEP_PROGRAM_AWAKE_KIND: &str = "keep_program_awake";
+/// `start_program`'s optional key of its keep-awake minutes.
+const START_MINUTES_KEY: &str = "keep_awake_minutes";
+/// `keep_program_awake`'s required key of its minutes.
+const KEEP_MINUTES_KEY: &str = "minutes";
+/// Error of a keep-awake time outside the deployment's limits; it consumes nothing.
+const OUT_OF_RANGE: &str = "keep_awake_minutes_out_of_range";
+const SECS_PER_MINUTE: i64 = 60;
+
+fn out_of_range() -> Status {
+    Status::invalid_argument(OUT_OF_RANGE)
+}
+
+/// The keep-awake minutes an input of `kind` with the JSON `arguments` asks for: `Ok(None)` when
+/// it asks for none, an error when they cannot be read as a whole number.
+fn requested_minutes(kind: &str, arguments: &[u8]) -> Result<Option<i64>, Status> {
+    let key = match kind {
+        START_PROGRAM_KIND => START_MINUTES_KEY,
+        KEEP_PROGRAM_AWAKE_KIND => KEEP_MINUTES_KEY,
+        _ => return Ok(None),
+    };
+    let arguments: Value = serde_json::from_slice(arguments).map_err(|_| out_of_range())?;
+    match arguments.get(key) {
+        None if kind == START_PROGRAM_KIND => Ok(None),
+        minutes => minutes
+            .and_then(Value::as_i64)
+            .map(Some)
+            .ok_or_else(out_of_range),
+    }
+}
+
+/// Whether the daemon's answer to a `keep_program_awake` says the program runs; `None` when the
+/// answer cannot be read.
+fn answered_running(output: &AgentOutput) -> Option<bool> {
+    let answer: Value = serde_json::from_slice(&output.result).ok()?;
+    answer.get("running")?.as_bool()
+}
+
+/// The agent's answer to a `keep_program_awake` of `name`: `{name, running}`, plus `check_at`
+/// when a new check time was recorded.
+fn answer_of(name: &str, running: bool, check_at: Option<i64>) -> Value {
+    let mut answer = json!({ "name": name, "running": running });
+    if let Some(check_at) = check_at {
+        answer["check_at"] = json!(check_at);
+    }
+    answer
+}
+
+impl Lifecycle {
+    /// Refuses (`INVALID_ARGUMENT`, `keep_awake_minutes_out_of_range`) a `start_program` or
+    /// `keep_program_awake` of `req` whose minutes lie outside the deployment's limits.
+    pub(super) fn refuse_keep_awake_out_of_range(
+        &self,
+        req: &ActionRequest,
+        input: &Input,
+    ) -> Result<(), Status> {
+        let limits = self.keep_awake_limits;
+        match requested_minutes(input.kind, &req.arguments)? {
+            Some(m) if !(limits.min_minutes..=limits.max_minutes).contains(&m) => {
+                Err(out_of_range())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// What the daemon's answer `sent` to `input` on `vm` means for the program's check time. A
+    /// `keep_program_awake` answer is replaced by `{name, running}`, plus the new `check_at` when
+    /// one was recorded. Any other answer, and every failure, passes through unchanged.
+    pub(super) async fn settle_keep_awake(
+        &self,
+        vm: &VmRow,
+        req: &ActionRequest,
+        input: &AgentInput,
+        sent: Result<AgentOutput, InputError>,
+    ) -> Result<AgentOutput, InputError> {
+        let (Ok(output), Some(name)) = (&sent, input.args.first()) else {
+            return sent;
+        };
+        let minutes = requested_minutes(&input.kind, &input.arguments);
+        match (input.kind.as_str(), minutes.ok().flatten()) {
+            (START_PROGRAM_KIND, Some(minutes)) => {
+                self.renew_keep_awake(vm, req, name, minutes).await;
+            }
+            (STOP_PROGRAM_KIND, _) => self.drop_keep_awake(vm, req, name).await,
+            (KEEP_PROGRAM_AWAKE_KIND, Some(minutes)) => {
+                let answer = self.answer_keep_awake(vm, req, name, minutes, output).await;
+                return Ok(answer.unwrap_or_else(|| output.clone()));
+            }
+            _ => {}
+        }
+        sent
+    }
+
+    /// Renews or drops `name`'s check time by the daemon's `output` to a `keep_program_awake`,
+    /// and the answer for the agent; `None` when `output` cannot be read, which changes nothing.
+    async fn answer_keep_awake(
+        &self,
+        vm: &VmRow,
+        req: &ActionRequest,
+        name: &str,
+        minutes: i64,
+        output: &AgentOutput,
+    ) -> Option<AgentOutput> {
+        let Some(running) = answered_running(output) else {
+            tracing::warn!(vm_id = %vm.id, agent_id = %req.agent_id,
+                "keep_program_awake answer unreadable; check time unchanged");
+            return None;
+        };
+        let check_at = if running {
+            self.renew_keep_awake(vm, req, name, minutes).await
+        } else {
+            self.drop_keep_awake(vm, req, name).await;
+            None
+        };
+        let result = answer_of(name, running, check_at).to_string().into_bytes();
+        Some(AgentOutput {
+            result,
+            ..output.clone()
+        })
+    }
+
+    /// Records `name`'s check time `minutes` from now for `req`'s agent and task on `vm`, not yet
+    /// asked; the time when it was recorded.
+    async fn renew_keep_awake(
+        &self,
+        vm: &VmRow,
+        req: &ActionRequest,
+        name: &str,
+        minutes: i64,
+    ) -> Option<i64> {
+        let check_at = self.clock.now_secs() + minutes * SECS_PER_MINUTE;
+        let row = KeepAwakeRow {
+            vm_id: vm.id.clone(),
+            agent_id: req.agent_id.clone(),
+            user_id: vm.user_id.clone(),
+            name: name.to_owned(),
+            task_id: req.task_id.clone(),
+            check_at,
+            notified_at: 0,
+        };
+        let put = self.keep_awake.put_keep_awake(&row).await;
+        put.inspect_err(|e| {
+            tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %req.agent_id,
+                "keep-awake time not recorded");
+        })
+        .ok()
+        .map(|()| check_at)
+    }
+
+    /// Drops `name`'s check time of `req`'s agent on `vm`.
+    async fn drop_keep_awake(&self, vm: &VmRow, req: &ActionRequest, name: &str) {
+        let dropped = (self.keep_awake).drop_keep_awake(&vm.user_id, &vm.id, &req.agent_id, name);
+        if let Err(e) = dropped.await {
+            tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %req.agent_id,
+                "keep-awake time not dropped");
+        }
+    }
+
+    /// Drops every check time of `agent_id` on `vm`, whose owner row goes or whose programs ended.
+    pub(super) async fn forget_agent_keep_awake(&self, vm: &VmRow, agent_id: &str) {
+        let dropped = (self.keep_awake).drop_agent_keep_awake(&vm.user_id, &vm.id, agent_id);
+        if let Err(e) = dropped.await {
+            tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "keep-awake times not dropped");
+        }
+    }
+
+    /// Drops every check time on `vm`, which just cold-booted; as for the owner rows, nothing
+    /// goes when the row has moved on since `vm` was read.
+    pub(super) async fn clear_keep_awake(&self, vm: &VmRow) {
+        if let Err(e) = self.keep_awake.clear_vm_keep_awake(vm).await {
+            tracing::warn!(error = %e, vm_id = %vm.id, "keep-awake times not cleared after a cold boot");
+        }
+    }
+}

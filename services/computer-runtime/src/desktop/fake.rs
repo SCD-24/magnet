@@ -301,7 +301,7 @@ impl DesktopDriver for FakeDesktopDriver {
             arguments: input.arguments.clone(),
         });
         let mut programs = self.programs.lock().unwrap();
-        programs.apply(&vm.id, &input.agent_id, &input.kind, &input.args);
+        let running = programs.apply(&vm.id, &input.agent_id, &input.kind, &input.args);
         drop(programs);
         if let Some(o) = self.output_override.lock().unwrap().clone() {
             return Ok(o);
@@ -311,7 +311,7 @@ impl DesktopDriver for FakeDesktopDriver {
             "install" => (FAKE_INSTALL_RESULT, "application/json"),
             "ui_tree" => (FAKE_UI_TREE_RESULT, "application/json"),
             "screenshot" => (FAKE_SCREENSHOT_RESULT, "image/png"),
-            other => super::fake_programs::program_output(other).unwrap_or((&b""[..], "")),
+            other => super::fake_programs::program_output(other, running).unwrap_or((&b""[..], "")),
         };
         Ok(AgentOutput {
             result: result.to_vec(),

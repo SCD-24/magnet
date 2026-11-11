@@ -247,3 +247,58 @@ fn missing_or_malformed_values_are_errors() {
         assert_eq!(err.0, "IDLE_PAUSE_AFTER_SECS");
     }
 }
+
+#[test]
+fn keep_awake_limits_default_and_follow_the_environment() {
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    let defaults = KeepAwakeLimits {
+        min_minutes: 10,
+        max_minutes: 1_440,
+        grace_secs: 900,
+    };
+    assert_eq!(cfg.keep_awake, defaults);
+    assert_eq!(cfg.keep_awake, KeepAwakeLimits::default());
+    let cfg = parse(&[
+        ("DATABASE_URL", "postgres://x"),
+        ("PROGRAM_KEEP_AWAKE_MIN_MINUTES", "5"),
+        ("PROGRAM_KEEP_AWAKE_MAX_MINUTES", "60"),
+        ("PROGRAM_KEEP_AWAKE_GRACE_SECS", "120"),
+    ])
+    .unwrap();
+    let set = KeepAwakeLimits {
+        min_minutes: 5,
+        max_minutes: 60,
+        grace_secs: 120,
+    };
+    assert_eq!(cfg.keep_awake, set);
+    let equal = [
+        ("DATABASE_URL", "postgres://x"),
+        ("PROGRAM_KEEP_AWAKE_MIN_MINUTES", "30"),
+        ("PROGRAM_KEEP_AWAKE_MAX_MINUTES", "30"),
+    ];
+    assert_eq!(parse(&equal).unwrap().keep_awake.max_minutes, 30);
+}
+
+#[test]
+fn bad_keep_awake_limits_are_refused() {
+    let min = "PROGRAM_KEEP_AWAKE_MIN_MINUTES";
+    let max = "PROGRAM_KEEP_AWAKE_MAX_MINUTES";
+    let grace = "PROGRAM_KEEP_AWAKE_GRACE_SECS";
+    for (key, value) in [
+        (min, "0"),
+        (min, "-1"),
+        (min, "ten"),
+        (max, "0"),
+        (max, "1.5"),
+        (max, "10081"),
+        (grace, "0"),
+        (grace, ""),
+    ] {
+        let err = parse(&[("DATABASE_URL", "postgres://x"), (key, value)]).unwrap_err();
+        assert_eq!(err.0, key, "{key}={value}");
+    }
+    let err = parse(&[("DATABASE_URL", "postgres://x"), (min, "61"), (max, "60")]).unwrap_err();
+    assert_eq!(err.0, min, "min above max");
+    let err = parse(&[("DATABASE_URL", "postgres://x"), (min, "1441")]).unwrap_err();
+    assert_eq!(err.0, min, "min above the default max");
+}

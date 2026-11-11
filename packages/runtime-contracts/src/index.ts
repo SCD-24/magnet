@@ -15,6 +15,7 @@ export * from './action-hash.js';
 export * from './agent-message.js';
 export * from './control.js';
 export * from './delegation.js';
+export * from './keep-awake.js';
 export * from './provenance.js';
 export * from './room-events.js';
 export * from './run-context.js';

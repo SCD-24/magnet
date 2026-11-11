@@ -9,6 +9,7 @@ mod actions;
 mod control;
 mod delete;
 mod files;
+mod keep_awake;
 mod packages;
 mod programs;
 mod rows;

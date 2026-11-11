@@ -50,6 +50,8 @@ impl Lifecycle {
     /// resets the machine the user is working on, and answers `vm_not_running` when it is not up.
     /// An `exec_root` while the agent's `root_enabled` is off answers `FAILED_PRECONDITION`
     /// (`root_not_enabled`) before any wake or claim, leaving the decision unused and unaudited.
+    /// A keep-awake time outside the deployment's limits answers `INVALID_ARGUMENT`
+    /// (`keep_awake_minutes_out_of_range`) the same way.
     /// Once the VM is RUNNING, the action also waits for its package check and automatic
     /// reinstall after a bring-up ([`Self::wait_packages`]), within the same `claim_timeout`
     /// from arrival; a wait that runs out proceeds. A control-free input during a hold does not.
@@ -66,6 +68,7 @@ impl Lifecycle {
         if let Some(summary) = actions.executed(req).await? {
             return Ok(Outcome::Replayed(summary));
         }
+        self.refuse_keep_awake_out_of_range(req, input)?;
         let place = self.place(&req.user_id, &req.agent_id).await?;
         refuse_root_unless_enabled(input, &place.settings)?;
         if !self.control_free_during_hold(req, input).await? {
@@ -203,7 +206,7 @@ impl Lifecycle {
 
     /// Forwards `input` to the daemon of a prepared desktop, with `req`'s action token and the
     /// Action Hash inputs the daemon checks it against, then settles what the answer means for
-    /// the agent's program record.
+    /// the agent's program record and keep-awake times.
     async fn send(
         &self,
         vm: &VmRow,
@@ -225,6 +228,7 @@ impl Lifecycle {
         let sent = self.desktops.agent_input(&vm.spec(), &input).await;
         self.settle_program_input(vm, &req.agent_id, &input.kind, &sent)
             .await;
+        let sent = self.settle_keep_awake(vm, req, &input, sent).await;
         sent.map_err(|e| match e {
             InputError::HeldByUser => Status::failed_precondition("control_held_by_user"),
             InputError::Rejected => Status::invalid_argument("input_rejected"),

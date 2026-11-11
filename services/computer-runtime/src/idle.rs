@@ -19,7 +19,11 @@ impl Lifecycle {
     /// FAILED VM is retired `archive_after` its failure: retiring stops its VMM and archives
     /// its workspace volume (and any snapshot) to cold storage. Programs due to stop are stopped
     /// first, so a stopped owner holds nothing awake. A RUNNING VM stays awake only while the
-    /// owner of a running program on it has an unfinished task. Returns the steps taken.
+    /// owner of a running program on it has an unfinished task, or while one of its running
+    /// programs has a keep-awake check time that is not yet due, or is due and either not yet
+    /// asked or asked less than the grace time ago. The program sweep asks a due check once, with
+    /// a `computer.keep_awake_check_due` event, when its owner has no unfinished task; a check
+    /// with no answer inside the grace time holds no more. Returns the steps taken.
     pub async fn idle_tick(&self, timers: &IdleTimers) -> usize {
         let failed = self.fail_stale_claims().await;
         self.sweep_programs().await;

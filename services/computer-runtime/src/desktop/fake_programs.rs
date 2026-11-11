@@ -13,15 +13,30 @@ pub const FAKE_PROGRAM_LIST_RESULT: &[u8] = br#"{"programs":[]}"#;
 /// What the fake desktop answers to a `program_logs` input.
 pub const FAKE_PROGRAM_LOGS_RESULT: &[u8] =
     br#"{"name":"web","lines":["fake-log"],"truncated":false}"#;
+/// What the fake desktop answers to a `keep_program_awake` of a program it runs.
+pub const FAKE_KEEP_AWAKE_RUNNING_RESULT: &[u8] = br#"{"name":"web","running":true}"#;
+/// What the fake desktop answers to a `keep_program_awake` of a program it does not run.
+pub const FAKE_KEEP_AWAKE_ENDED_RESULT: &[u8] = br#"{"name":"web","running":false}"#;
+
+const KEEP_PROGRAM_AWAKE_KIND: &str = "keep_program_awake";
 
 /// The programs the fake desktops run, as (VM, agent, name).
 #[derive(Debug, Default)]
 pub(super) struct RunningPrograms(BTreeSet<(String, String, String)>);
 
 impl RunningPrograms {
-    /// Starts or stops the program an accepted input of `kind` names.
-    pub(super) fn apply(&mut self, vm_id: &str, agent_id: &str, kind: &str, args: &[String]) {
-        let Some(name) = args.first() else { return };
+    /// Starts or stops the program an accepted input of `kind` names; true when that program
+    /// runs once the input is applied.
+    pub(super) fn apply(
+        &mut self,
+        vm_id: &str,
+        agent_id: &str,
+        kind: &str,
+        args: &[String],
+    ) -> bool {
+        let Some(name) = args.first() else {
+            return false;
+        };
         match kind {
             "start_program" => self.start(vm_id, agent_id, name),
             "stop_program" => {
@@ -30,6 +45,8 @@ impl RunningPrograms {
             }
             _ => {}
         }
+        self.0
+            .contains(&(vm_id.to_string(), agent_id.to_string(), name.clone()))
     }
 
     pub(super) fn start(&mut self, vm_id: &str, agent_id: &str, name: &str) {
@@ -52,15 +69,27 @@ impl RunningPrograms {
         let mine = self.0.iter().filter(|(_, agent, _)| agent == agent_id);
         mine.map(|(_, _, name)| name.clone()).collect()
     }
+
+    /// The names of `agent_id`'s programs on `vm_id`, in order.
+    pub(super) fn names_on(&self, vm_id: &str, agent_id: &str) -> Vec<String> {
+        let mine = self
+            .0
+            .iter()
+            .filter(|(vm, agent, _)| vm == vm_id && agent == agent_id);
+        mine.map(|(_, _, name)| name.clone()).collect()
+    }
 }
 
-/// The fake answer and content type to a program input of `kind`; `None` for any other kind.
-pub(super) fn program_output(kind: &str) -> Option<(&'static [u8], &'static str)> {
+/// The fake answer and content type to a program input of `kind`; `None` for any other kind. A
+/// `keep_program_awake` is answered by `running`, what [`RunningPrograms::apply`] returned.
+pub(super) fn program_output(kind: &str, running: bool) -> Option<(&'static [u8], &'static str)> {
     let result = match kind {
         "start_program" => FAKE_PROGRAM_RESULT,
         "stop_program" => FAKE_PROGRAM_STOP_RESULT,
         "list_programs" => FAKE_PROGRAM_LIST_RESULT,
         "program_logs" => FAKE_PROGRAM_LOGS_RESULT,
+        KEEP_PROGRAM_AWAKE_KIND if running => FAKE_KEEP_AWAKE_RUNNING_RESULT,
+        KEEP_PROGRAM_AWAKE_KIND => FAKE_KEEP_AWAKE_ENDED_RESULT,
         _ => return None,
     };
     Some((result, "application/json"))

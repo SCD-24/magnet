@@ -70,6 +70,8 @@ message ListAgentProgramsRequest {
 message ListAgentProgramsResponse {
   // At least one of the agent's programs is running. An exited or failed one does not count.
   bool running = 1;
+  // The names of the agent's programs in state running; empty exactly when `running` is false.
+  repeated string running_names = 2;
 }
 
 message CheckPackagesRequest {

@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod driver_contract;
 pub mod grpc;
+pub mod keep_awake;
 pub mod pg;
 
 use std::sync::atomic::{AtomicI64, Ordering};
