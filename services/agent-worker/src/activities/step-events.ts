@@ -8,6 +8,7 @@ import type {
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { withAttachmentMarker } from './attachment-refs.js';
+import { callLogUsageFields, type CallLog } from './call-log.js';
 import { NO_REPLY_SENTINEL } from './prompt-context.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
 import type { Provenance } from './taint.js';
@@ -160,8 +161,14 @@ function optionalFields(result: GenerateResult): Partial<StepModelCallPayload> {
   return { ...costFields(result), ...estimated, ...failover };
 }
 
-/** The step.model_call payload summarising a step's (or one attempt's) model calls. */
-function modelCallPayload(input: RunAgentStepInput, result: StepOutcome) {
+/** The call-log fields of step.model_call: `callLog` when it has entries, `callLogDropped` when above 0. */
+function callLogFields(result: Partial<CallLog>): Partial<StepModelCallPayload> {
+  const { callLog = [], callLogDropped = 0 } = result;
+  return callLogUsageFields({ callLog, callLogDropped });
+}
+
+/** The step.model_call payload summarising a step's (or one attempt's) model calls and their log. */
+function modelCallPayload(input: RunAgentStepInput, result: StepOutcome & Partial<CallLog>) {
   const { taskId } = input;
   const { model, inputTokens, outputTokens, provider = '' } = result;
   const { cacheReadTokens = 0, cacheWriteTokens = 0 } = result;
@@ -178,6 +185,7 @@ function modelCallPayload(input: RunAgentStepInput, result: StepOutcome) {
     cacheWriteTokens,
     calls,
     byModel,
+    ...callLogFields(result),
     ...optionalFields(result),
   };
 }

@@ -47,6 +47,10 @@ function totalsList(): HTMLElement {
   return document.querySelector('.usage-totals') as HTMLElement;
 }
 
+function statValue(totals: HTMLElement, label: string): string | null | undefined {
+  return within(totals).getByText(label).nextElementSibling?.textContent;
+}
+
 function setup(result: AgentUsage | Error) {
   const getAgentUsage = jest.fn();
   if (result instanceof Error) getAgentUsage.mockRejectedValue(result);
@@ -73,7 +77,7 @@ describe('AgentUsageSection', () => {
     expect(getAgentUsage).toHaveBeenCalledWith('A1');
     const totals = totalsList();
     expect(within(totals).getByText('4')).toBeInTheDocument();
-    expect(within(totals).getByText('24,000')).toBeInTheDocument();
+    expect(statValue(totals, 'Input tokens (total)')).toBe('24,000');
     expect(within(totals).getByText('$2.00')).toBeInTheDocument();
     const table = screen.getByRole('table');
     const rows = within(table).getAllByRole('row');
@@ -91,9 +95,61 @@ describe('AgentUsageSection', () => {
       'Model',
       'Calls',
       'Input',
+      'Cache read',
+      'Cache write',
       'Output',
       'Cost',
     ]);
+    headers.forEach((h) => expect(h).toHaveAttribute('scope', 'col'));
+  });
+
+  it('shows cache read, cache write and the uncached remainder in the totals and a model row', async () => {
+    const row = model('claude-sonnet-4', {
+      input_tokens: 10_000,
+      cache_read_tokens: 4_000,
+      cache_write_tokens: 3_000,
+    });
+    const result = usage([row]);
+    result.totals.cache_read_tokens = 4_000;
+    result.totals.cache_write_tokens = 3_000;
+    setup(result);
+    const table = await screen.findByRole('table');
+    const totals = totalsList();
+    expect(statValue(totals, 'Input tokens (total)')).toBe('10,000');
+    expect(statValue(totals, 'Cache read tokens')).toBe('4,000');
+    expect(statValue(totals, 'Cache write tokens')).toBe('3,000');
+    expect(statValue(totals, 'Uncached input tokens')).toBe('3,000');
+    const cells = within(within(table).getAllByRole('row')[1] as HTMLElement).getAllByRole('cell');
+    expect(cells[1]).toHaveTextContent('10,000');
+    expect(cells[1]).toHaveTextContent('3,000 uncached');
+    expect(cells[2]).toHaveTextContent(/^4,000$/);
+    expect(cells[3]).toHaveTextContent(/^3,000$/);
+  });
+
+  it('shows 0 uncached, not a negative number, when cache read plus write exceeds input', async () => {
+    const row = model('odd', {
+      input_tokens: 1_000,
+      cache_read_tokens: 800,
+      cache_write_tokens: 700,
+    });
+    const result = usage([row]);
+    result.totals.cache_read_tokens = 800;
+    result.totals.cache_write_tokens = 700;
+    setup(result);
+    const table = await screen.findByRole('table');
+    expect(statValue(totalsList(), 'Uncached input tokens')).toBe('0');
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('0 uncached');
+    expect(table).not.toHaveTextContent('-');
+  });
+
+  it('shows 0 cache tokens for rows without cache activity', async () => {
+    setup(usage([model('plain')]));
+    const table = await screen.findByRole('table');
+    const cells = within(within(table).getAllByRole('row')[1] as HTMLElement).getAllByRole('cell');
+    expect(cells[2]).toHaveTextContent(/^0$/);
+    expect(cells[3]).toHaveTextContent(/^0$/);
+    expect(statValue(totalsList(), 'Cache read tokens')).toBe('0');
+    expect(statValue(totalsList(), 'Cache write tokens')).toBe('0');
   });
 
   it('sorts the model rows by cost, highest first', async () => {

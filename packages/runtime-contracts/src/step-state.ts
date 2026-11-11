@@ -1,7 +1,12 @@
 /** Model conversation messages and the JSON-safe state of a suspended agent step. */
 import { z } from 'zod';
 import { originEntrySchema, type OriginEntry } from './provenance.js';
-import { stepModelUsageSchema, type StepModelUsage } from './task-events.js';
+import {
+  stepCallLogEntrySchema,
+  stepModelUsageSchema,
+  type StepCallLogEntry,
+  type StepModelUsage,
+} from './task-events.js';
 
 /** One piece of structured tool-result content: text, or a base64 image (e.g. a screenshot). */
 export type ToolResultPart =
@@ -63,6 +68,10 @@ export interface StepUsage {
   calls?: number;
   /** Usage per (provider, model) so far; absent in usage written before it existed. */
   byModel?: StepModelUsage[];
+  /** Per-call usage of the first calls so far; absent in usage written before it existed. */
+  callLog?: StepCallLogEntry[];
+  /** Calls beyond the log's cap; present only when above 0. */
+  callLogDropped?: number;
 }
 
 /** JSON-serialisable state of a step suspended on approvals or agent message sends. */
@@ -134,6 +143,8 @@ export const stepUsageSchema = z
     fallbackFrom: z.string().optional(),
     calls: tokenCount.optional(),
     byModel: z.array(stepModelUsageSchema).optional(),
+    callLog: z.array(stepCallLogEntrySchema).optional(),
+    callLogDropped: tokenCount.optional(),
   })
   .strict();
 

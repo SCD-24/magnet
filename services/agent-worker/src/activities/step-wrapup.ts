@@ -1,5 +1,6 @@
 import { CancelledFailure } from '@temporalio/activity';
 import type { ModelMessage } from '@magnet/runtime-contracts';
+import { WRAP_UP_ROUND } from './call-log.js';
 import { CUT_OFF_NOTICE } from './final-reply.js';
 import type { RoundState } from './step-checkpoint.js';
 import type { GenerateResult } from './step.js';
@@ -32,17 +33,19 @@ function replyText(reply: GenerateResult): string {
  * answer now. Only its text is used; a tool use in the reply is never run. A failed call never
  * fails the step: the stock cap text is the reply. Temporal cancellation is rethrown.
  * @param state - the round state; its history is left unchanged.
- * @param call - the budgeted model call, run over the state it is given.
+ * @param call - the budgeted model call, run over the state it is given and logged under the round
+ * it is given (WRAP_UP_ROUND).
  * @param onError - told of a swallowed failure.
  * @returns the model's text, or the stock cap text when it has none or the call failed.
  */
 export async function wrapUpReply(
   state: RoundState,
-  call: (s: RoundState) => Promise<GenerateResult>,
+  call: (s: RoundState, round: number) => Promise<GenerateResult>,
   onError?: (error: unknown) => void,
 ): Promise<string> {
   try {
-    return replyText(await call({ ...state, messages: withWrapUp(state.messages) }));
+    const wrapUp = { ...state, messages: withWrapUp(state.messages) };
+    return replyText(await call(wrapUp, WRAP_UP_ROUND));
   } catch (error) {
     if (error instanceof CancelledFailure) throw error;
     onError?.(error);

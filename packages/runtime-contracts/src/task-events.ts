@@ -123,6 +123,44 @@ export const stepModelUsageSchema = z
   })
   .strict();
 
+/** One model call's usage inside a step: numbers and short strings only, never prompt or reply text. */
+export interface StepCallLogEntry {
+  /** Round index of the call within the step; -1 for the wrap-up call. */
+  round: number;
+  provider: string;
+  model: string;
+  /** Total input tokens, including cached ones. */
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  /** Cost of the call in micro-dollars; absent when the call was not priced. */
+  costUsdMicros?: number;
+  pricingKnown: boolean;
+  stopReason?: string;
+  /** Wall-clock epoch milliseconds when the call started. */
+  at: number;
+  durationMs: number;
+}
+
+/** Zod schema of StepCallLogEntry; strict so unknown keys and bigint are rejected. */
+export const stepCallLogEntrySchema = z
+  .object({
+    round: z.number().int().min(-1),
+    provider: z.string(),
+    model: z.string(),
+    inputTokens: usageCount,
+    cacheReadTokens: usageCount,
+    cacheWriteTokens: usageCount,
+    outputTokens: usageCount,
+    costUsdMicros: usageCount.optional(),
+    pricingKnown: z.boolean(),
+    stopReason: z.string().optional(),
+    at: usageCount,
+    durationMs: usageCount,
+  })
+  .strict();
+
 /** Payload of step.model_call (summary only). */
 export interface StepModelCallPayload {
   taskId: string;
@@ -133,6 +171,10 @@ export interface StepModelCallPayload {
   calls?: number;
   /** Usage per (provider, model) the step's calls were served by; absent on older events. */
   byModel?: StepModelUsage[];
+  /** Per-call usage of the step's first calls, in call order; absent on older events. */
+  callLog?: StepCallLogEntry[];
+  /** Calls beyond the log's cap that were left out of callLog; present only when above 0. */
+  callLogDropped?: number;
   /** Cost of the step's model calls in micro-dollars (USD x 1e6) from catalogue pricing. */
   costUsdMicros?: number;
   /** True when catalogue pricing was known for every call; false means costUsdMicros is a floor. */

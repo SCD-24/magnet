@@ -1,8 +1,9 @@
 import type { StepModelUsage, StepUsage } from '@magnet/runtime-contracts';
+import { callLogFromUsage, callLogUsageFields, mergeCallLogs, type CallLog } from './call-log.js';
 import type { GenerateResult } from './step.js';
 
 /** Running totals of a step's model calls; cost fields stay unset until a call reports. */
-export interface UsageTotal extends Omit<GenerateResult, 'text'> {
+export interface UsageTotal extends Omit<GenerateResult, 'text'>, CallLog {
   provider: string;
   cacheReadTokens: number;
   cacheWriteTokens: number;
@@ -26,6 +27,8 @@ export function emptyUsage(): UsageTotal {
     cacheWriteTokens: 0,
     calls: 0,
     byModel: [],
+    callLog: [],
+    callLogDropped: 0,
   };
 }
 
@@ -96,6 +99,7 @@ export function addStepUsage(total: UsageTotal, usage: StepUsage | undefined): v
   if (usage === undefined) return;
   const { byModel, calls, ...aggregate } = usage;
   foldTotals(total, { ...aggregate, text: '' });
+  Object.assign(total, mergeCallLogs(total, callLogFromUsage(usage)));
   if (byModel === undefined) {
     const legacyCalls = calls ?? 1;
     total.calls += legacyCalls;
@@ -118,6 +122,7 @@ export function toStepUsage(total: UsageTotal): StepUsage {
     cacheWriteTokens,
     calls: total.calls,
     byModel: total.byModel.map((e) => ({ ...e })),
+    ...callLogUsageFields(total),
   };
   // int64 micros are far below 2^53, and bigint cannot be JSON-serialised.
   if (total.costUsdMicros !== undefined) usage.costUsdMicros = Number(total.costUsdMicros);

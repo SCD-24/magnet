@@ -1,7 +1,7 @@
 /**
  * Static first-party price tables, USD per million tokens.
  *
- * Sources (fetched 2026-11-01):
+ * Sources (fetched 2026-11-11):
  * - Anthropic pricing: https://platform.claude.com/docs/en/about-claude/pricing
  *   (redirected from https://docs.claude.com/en/docs/about-claude/pricing)
  * - Anthropic model ids: https://platform.claude.com/docs/en/about-claude/models/overview
@@ -32,13 +32,20 @@ interface AnthropicPrice {
 }
 
 /** ISO date the price tables were fetched from the official pages. */
-export const PRICES_AS_OF = '2026-11-01';
+export const PRICES_AS_OF = '2026-11-11';
 
 const DEFAULT_CACHE_TTL: StaticCacheTtl = '5m';
 const ANTHROPIC_DATED_SUFFIX = /-\d{8}$/;
 const OPENAI_DATED_SUFFIX = /-\d{4}-\d{2}-\d{2}$/;
 
 const ANTHROPIC_PRICES: Readonly<Record<string, AnthropicPrice>> = {
+  'claude-fable-5-2': {
+    inputPerMillion: 8,
+    outputPerMillion: 40,
+    cacheReadPerMillion: 0.2,
+    cacheWrite5mPerMillion: 10,
+    cacheWrite1hPerMillion: 16,
+  },
   'claude-fable-5-1': {
     inputPerMillion: 10,
     outputPerMillion: 50,

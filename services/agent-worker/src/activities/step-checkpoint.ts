@@ -1,9 +1,10 @@
 import { withUserContext } from '@magnet/db';
 import type { ModelMessage, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { monotonicFactory, ulid } from 'ulid';
-import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
+import type { ModelBlock, StepCallLogEntry, StepUsage } from '@magnet/runtime-contracts';
 import { stepUsageSchema } from '@magnet/runtime-contracts';
 import { z } from 'zod';
+import { appendCall, callEntryOf } from './call-log.js';
 import { heartbeatCheckpoint, inActivity, unavailableResultStore } from './checkpoint.js';
 import type {
   CheckpointRound,
@@ -11,7 +12,7 @@ import type {
   ResultStore,
   StepCheckpoint,
 } from './checkpoint.js';
-import type { StepBudget } from './budget.js';
+import type { CostedReply, StepBudget } from './budget.js';
 import { isSilentReply, persist, persistSilent } from './step-events.js';
 import type { ActivityDeps, GenerateResult, Loop } from './step.js';
 import { finalText } from './final-reply.js';
@@ -75,6 +76,35 @@ export interface RoundState {
   /** Index of the first round this attempt runs; the rounds before it come from the checkpoint. */
   firstRound: number;
   progress?: Progress;
+  /** Call-log entry of the latest call this attempt folded in; a frozen intent carries it on. */
+  lastCall?: StepCallLogEntry;
+}
+
+/**
+ * Make one gateway call timed by the step's clock (`deps.now`, else Date.now), settle its cost and
+ * fold it into `total`, `own` and `unsaved`, with one call-log entry under `round`. The clock is
+ * read just around `gateway`, so the entry's `at` and `durationMs` cover the model call only. A
+ * settle failure is returned with the reply, after the call is folded in.
+ */
+export async function loggedCall(
+  deps: ActivityDeps,
+  state: RoundState,
+  round: number,
+  gateway: () => Promise<GenerateResult>,
+): Promise<CostedReply> {
+  const clock = deps.now ?? Date.now;
+  const at = clock();
+  const raw = await gateway();
+  // A wall clock can step back; a negative duration would not pass the log's schema.
+  const durationMs = Math.max(0, clock() - at);
+  const settled = await state.budget.settle(raw);
+  const entry = callEntryOf(settled.reply, round, at, durationMs);
+  for (const usage of [state.total, state.own, state.unsaved]) {
+    addUsage(usage, settled.reply);
+    appendCall(usage, entry);
+  }
+  state.lastCall = entry;
+  return settled;
 }
 
 /** Rebuild the conversation of the checkpointed rounds on top of the starting messages. */
@@ -199,6 +229,7 @@ async function freezeIntent(
   if (state.progress === undefined) return;
   const usage = emptyUsage();
   addUsage(usage, reply);
+  if (state.lastCall !== undefined) appendCall(usage, state.lastCall);
   const frozen = await state.progress.checkpoint.saveIntent({
     ...intent,
     usage: toStepUsage(usage),

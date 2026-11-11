@@ -78,6 +78,20 @@ describe('runAgentStep usage across suspension', () => {
           pricingKnown: true,
         },
       ],
+      callLog: [
+        expect.objectContaining({
+          round: 0,
+          provider: 'p',
+          model: 'm',
+          inputTokens: 1,
+          outputTokens: 2,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          costUsdMicros: 300,
+          pricingKnown: true,
+          stopReason: 'tool_use',
+        }),
+      ],
     });
     expect(stepStateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state);
   });
@@ -271,9 +285,11 @@ describe('runAgentStep usage across suspension', () => {
     const h1 = harness([{ ...useRes('echo'), ...priced(300n) }], [ask('ap1')]);
     const state = suspended(await h1.acts.runAgentStep(base));
     const snapshot = structuredClone(state);
-    const h2 = harness([{ ...textRes('x'), ...priced(1n) }], [allow('ok')]);
+    // Both reruns share one fixed clock, so their call logs (and `at`) compare equal.
+    const clock = { now: () => 0 };
+    const h2 = harness([{ ...textRes('x'), ...priced(1n) }], [allow('ok')], undefined, clock);
     await h2.acts.runAgentStep({ ...base, resume: state });
-    const h3 = harness([{ ...textRes('x'), ...priced(1n) }], [allow('ok')]);
+    const h3 = harness([{ ...textRes('x'), ...priced(1n) }], [allow('ok')], undefined, clock);
     await h3.acts.runAgentStep({ ...base, resume: state });
     expect(modelCall(h3)).toEqual(modelCall(h2));
     expect(modelCall(h3)).toMatchObject({ costUsdMicros: 301 });

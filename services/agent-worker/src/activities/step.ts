@@ -22,6 +22,7 @@ import {
   checkpointFor,
   checkpointRound,
   finish,
+  loggedCall,
   modelTurn,
   restore,
   roundRecord,
@@ -39,14 +40,7 @@ import { wrapUpReply } from './step-wrapup.js';
 import { suspensionOf, type Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
-import {
-  addStepUsage,
-  addUsage,
-  emptyUsage,
-  fromStepUsage,
-  spentMicros,
-  toStepUsage,
-} from './usage.js';
+import { addStepUsage, emptyUsage, fromStepUsage, spentMicros, toStepUsage } from './usage.js';
 import type { StepOutcome } from './usage.js';
 
 /** Max tokens per call; 0 asks the model gateway for the model's own output cap. */
@@ -129,6 +123,8 @@ export interface ActivityDeps {
   brainClient?: BrainClient;
   /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); absent = the default. */
   roomPostMaxPerTask?: number;
+  /** Clock (epoch ms) that times each model call for the call log; absent = Date.now. */
+  now?: () => number;
 }
 
 function toChatMessage(m: ModelMessage): GenerateRequest['messages'][number] {
@@ -305,22 +301,19 @@ async function loop(
   }
 }
 
-/** One budgeted gateway call: enforce the limits, call, settle the cost and fold it into the usage. */
+/** One budgeted gateway call: enforce the limits, call, settle the cost, fold it in (log: `round`). */
 async function budgetedCall(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   state: RoundState,
   routines: RoutinesSnapshot | undefined,
+  round: number,
 ): Promise<GenerateResult> {
-  const { messages, total, own, budget } = state;
-  await budget.check(spentMicros(total));
-  const recent = keepRecentImages(messages, KEEP_RECENT_SCREENSHOTS);
+  await state.budget.check(spentMicros(state.total));
+  const recent = keepRecentImages(state.messages, KEEP_RECENT_SCREENSHOTS);
   const request = buildGenerateRequest(input, recent, routines);
-  const raw = await generateOrFail(deps, request);
-  const { reply, failure } = await budget.settle(raw);
-  addUsage(total, reply);
-  addUsage(own, reply);
-  addUsage(state.unsaved, reply);
+  const gateway = () => generateOrFail(deps, request);
+  const { reply, failure } = await loggedCall(deps, state, round, gateway);
   if (failure !== undefined) throw failure;
   return reply;
 }
@@ -345,8 +338,9 @@ async function rounds(
   routines: RoutinesSnapshot | undefined,
 ): Promise<Loop> {
   const { messages, total } = state;
+  const call = (s: RoundState, r: number) => budgetedCall(deps, input, s, routines, r);
   for (let round = state.firstRound; round < MAX_TOOL_ROUNDS; round++) {
-    const turn = await modelTurn(state, round, () => budgetedCall(deps, input, state, routines));
+    const turn = await modelTurn(state, round, () => call(state, round));
     if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text);
     const before = messages.length;
     ctx.round = before;
@@ -355,10 +349,8 @@ async function rounds(
     if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
   }
-  const text = await wrapUpReply(
-    state,
-    (s) => budgetedCall(deps, input, s, routines),
-    (e) => deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed'),
+  const text = await wrapUpReply(state, call, (e) =>
+    deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed'),
   );
   return finalLoop(ctx, state, input, text);
 }

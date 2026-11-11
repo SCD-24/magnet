@@ -41,8 +41,16 @@ test('usage shows totals and per-model rows, most expensive first', async ({ pag
   const errors = collectPageErrors(page);
   const panel = await openOverview(page);
   const usage = panel.getByRole('region', { name: 'Usage, last 30 days' });
-  for (const label of ['Calls', 'Input tokens', 'Output tokens', 'Cost']) {
-    await expect(usage.locator('.usage-totals dt', { hasText: label })).toBeVisible();
+  for (const label of [
+    'Calls',
+    'Input tokens (total)',
+    'Cache read tokens',
+    'Cache write tokens',
+    'Uncached input tokens',
+    'Output tokens',
+    'Cost',
+  ]) {
+    await expect(usage.locator('.usage-totals dt').getByText(label, { exact: true })).toBeVisible();
   }
   await expect(usage.locator('.usage-totals')).toContainText('1,200');
   await expect(usage.locator('.usage-totals')).toContainText('$0.15');
@@ -51,6 +59,8 @@ test('usage shows totals and per-model rows, most expensive first', async ({ pag
     'Model',
     'Calls',
     'Input',
+    'Cache read',
+    'Cache write',
     'Output',
     'Cost',
   ]);

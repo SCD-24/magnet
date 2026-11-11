@@ -1,7 +1,34 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_MODEL_CHEAP, DEFAULT_MODEL_FRONTIER, parseModelRef } from './config.js';
 import { PRICES_AS_OF, allStaticPrices, staticPricing } from './static-pricing.js';
 
 describe('staticPricing', () => {
+  it('prices claude-fable-5-2 from the official page for both cache lifetimes', () => {
+    expect(staticPricing('anthropic', 'claude-fable-5-2', '5m')).toEqual({
+      inputPerMillion: 8,
+      outputPerMillion: 40,
+      cacheReadPerMillion: 0.2,
+      cacheWritePerMillion: 10,
+    });
+    expect(staticPricing('anthropic', 'claude-fable-5-2', '1h')?.cacheWritePerMillion).toBe(16);
+  });
+
+  it('resolves a dated suffix on claude-fable-5-2', () => {
+    expect(staticPricing('anthropic', 'claude-fable-5-2-20261101')).toEqual(
+      staticPricing('anthropic', 'claude-fable-5-2'),
+    );
+  });
+
+  it('has a static price for every Anthropic and OpenAI default model in the gateway config', () => {
+    const refs = [...DEFAULT_MODEL_FRONTIER.split(','), ...DEFAULT_MODEL_CHEAP.split(',')]
+      .map((raw) => parseModelRef(raw.trim()))
+      .filter((ref) => ref.provider !== 'openrouter');
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of refs) {
+      expect(staticPricing(ref.provider, ref.model), `${ref.provider}:${ref.model}`).toBeDefined();
+    }
+  });
+
   it('returns the exact-match Anthropic price with the default 5m cache write', () => {
     expect(staticPricing('anthropic', 'claude-sonnet-4-5')).toEqual({
       inputPerMillion: 3,

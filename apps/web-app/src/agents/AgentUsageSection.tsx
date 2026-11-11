@@ -19,25 +19,32 @@ const REFRESH_EVENTS = new Set(['step.model_call', 'task.completed']);
 
 const COUNT = new Intl.NumberFormat('en-US');
 
+/** Input tokens that were neither read from nor written to the cache; never below 0. */
+function uncachedInput(
+  t: Pick<AgentUsageTotals, 'input_tokens' | 'cache_read_tokens' | 'cache_write_tokens'>,
+): number {
+  return Math.max(0, t.input_tokens - t.cache_read_tokens - t.cache_write_tokens);
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
 function Totals({ totals }: { totals: AgentUsageTotals }) {
   return (
     <dl className="usage-totals">
-      <div>
-        <dt>Calls</dt>
-        <dd>{COUNT.format(totals.calls)}</dd>
-      </div>
-      <div>
-        <dt>Input tokens</dt>
-        <dd>{COUNT.format(totals.input_tokens)}</dd>
-      </div>
-      <div>
-        <dt>Output tokens</dt>
-        <dd>{COUNT.format(totals.output_tokens)}</dd>
-      </div>
-      <div>
-        <dt>Cost</dt>
-        <dd>{formatCost(totals.cost_usd_micros, totals.cost_complete)}</dd>
-      </div>
+      <Stat label="Calls" value={COUNT.format(totals.calls)} />
+      <Stat label="Input tokens (total)" value={COUNT.format(totals.input_tokens)} />
+      <Stat label="Cache read tokens" value={COUNT.format(totals.cache_read_tokens)} />
+      <Stat label="Cache write tokens" value={COUNT.format(totals.cache_write_tokens)} />
+      <Stat label="Uncached input tokens" value={COUNT.format(uncachedInput(totals))} />
+      <Stat label="Output tokens" value={COUNT.format(totals.output_tokens)} />
+      <Stat label="Cost" value={formatCost(totals.cost_usd_micros, totals.cost_complete)} />
     </dl>
   );
 }
@@ -50,7 +57,12 @@ function Row({ row }: { row: AgentUsageModel }) {
         {row.provider !== '' && <span className="usage-provider"> {row.provider}</span>}
       </th>
       <td>{COUNT.format(row.calls)}</td>
-      <td>{COUNT.format(row.input_tokens)}</td>
+      <td>
+        {COUNT.format(row.input_tokens)}
+        <div className="usage-provider">{COUNT.format(uncachedInput(row))} uncached</div>
+      </td>
+      <td>{COUNT.format(row.cache_read_tokens)}</td>
+      <td>{COUNT.format(row.cache_write_tokens)}</td>
       <td>{COUNT.format(row.output_tokens)}</td>
       <td>{formatCost(row.cost_usd_micros, row.cost_complete)}</td>
     </tr>
@@ -67,6 +79,8 @@ function ByModel({ rows }: { rows: AgentUsageModel[] }) {
             <th scope="col">Model</th>
             <th scope="col">Calls</th>
             <th scope="col">Input</th>
+            <th scope="col">Cache read</th>
+            <th scope="col">Cache write</th>
             <th scope="col">Output</th>
             <th scope="col">Cost</th>
           </tr>
