@@ -202,7 +202,8 @@ async function startServer(pools: RoomPools, fx: RoomFixtures): Promise<HttpServ
   const messages = createMessagesHandler({
     verifier: stubVerifier as unknown as BearerVerifier,
     users: {
-      resolveUser: (req) => Promise.resolve({ userId: subjects[req.subject as RoomUser] }),
+      resolveUser: (req) =>
+        Promise.resolve({ userId: subjects[req.subject as RoomUser], status: 'approved' }),
     },
     pool: pools.ingestion,
     webOrigin: 'https://app.example',

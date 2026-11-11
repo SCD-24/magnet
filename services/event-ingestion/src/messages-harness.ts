@@ -11,6 +11,10 @@ import type { MessagesDeps } from './messages.js';
 export const ORIGIN = 'http://web.test';
 export const OK_TOKEN = 'Bearer good';
 export const NEW_TOKEN = 'Bearer new';
+export const PENDING_TOKEN = 'Bearer pending';
+export const REJECTED_TOKEN = 'Bearer rejected';
+export const WEIRD_TOKEN = 'Bearer weird';
+export const BLANK_TOKEN = 'Bearer blank';
 export const userId = ulid();
 export const threadId = ulid();
 
@@ -19,14 +23,27 @@ export const verifyCalls = { n: 0 };
 export const verifier = {
   verify: async (h: string | undefined) => {
     verifyCalls.n += 1;
-    if (h !== OK_TOKEN && h !== NEW_TOKEN) throw new AuthError('invalid', 'bad');
-    return { issuer: 'iss', subject: h === NEW_TOKEN ? 'new' : 'sub', preferredUsername: 'u' };
+    const subjects: Record<string, string> = {
+      [OK_TOKEN]: 'sub',
+      [NEW_TOKEN]: 'new',
+      [PENDING_TOKEN]: 'pending',
+      [REJECTED_TOKEN]: 'rejected',
+      [WEIRD_TOKEN]: 'weird',
+      [BLANK_TOKEN]: 'blank',
+    };
+    const subject = h === undefined ? undefined : subjects[h];
+    if (subject === undefined) throw new AuthError('invalid', 'bad');
+    return { issuer: 'iss', subject, preferredUsername: 'u', emailVerified: false };
   },
 };
 export const users = {
   resolveUser: async (req: { issuer: string; subject: string }) => {
     if (req.subject === 'new') throw new ConnectError('nf', Code.NotFound);
-    return { userId };
+    if (req.subject === 'pending') return { userId, status: 'pending' };
+    if (req.subject === 'rejected') return { userId, status: 'rejected' };
+    if (req.subject === 'weird') return { userId, status: 'bogus' };
+    if (req.subject === 'blank') return { userId } as { userId: string; status: string };
+    return { userId, status: 'approved' };
   },
 };
 

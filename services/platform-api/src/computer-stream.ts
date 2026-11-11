@@ -10,11 +10,12 @@ import {
 import type { ControlLock } from '@magnet/guard-proto';
 import { VmState } from '@magnet/guard-proto';
 import type { Agents, Computer, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
-import { AuthError } from '@magnet/service-kit';
+import { AuthError, isAdminEmail } from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
 import { ulid } from 'ulid';
+import { AccountGateError, assertAccountApproved } from './account-gate.js';
 import { checkOwnership, getDesktopStatus, verifyTicket } from './computer.js';
 import type { TicketClaims } from './computer.js';
 import { createPgControlFeed } from './computer-control-feed.js';
@@ -208,10 +209,17 @@ class ComputerStreamHub implements Stream {
       const authorization = authorizationOf(req);
       const id = await this.deps.verifier.verify(authorization);
       const { issuer, subject, preferredUsername } = id;
-      const user = await this.deps.userDirectory.ensureUser({ issuer, subject, preferredUsername });
+      const user = await this.deps.userDirectory.ensureUser({
+        ...{ issuer, subject, preferredUsername },
+        email: id.email ?? '',
+        emailVerified: id.emailVerified,
+        name: id.name ?? '',
+      });
+      assertAccountApproved(user.status, isAdminEmail(id.email, id.emailVerified));
       const bearer = (authorization ?? '').replace(/^Bearer\s+/i, '');
       return { userId: user.userId, expiresAt: id.expiresAt, bearer };
     } catch (err) {
+      if (err instanceof AccountGateError) throw new Rejection(HTTP_FORBIDDEN, err.code);
       if (err instanceof AuthError && err.reason === 'discovery') {
         throw new Rejection(HTTP_UNAVAILABLE, 'auth_unavailable');
       }

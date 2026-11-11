@@ -11,7 +11,7 @@ import { ApiError, isUnauthorized, type Agent, type AgentBootstrapStatus, type A
 import type { AuthClient } from './auth';
 
 /** Lifecycle of the signed-in session. */
-export type Phase = 'loading' | 'signedOut' | 'ready' | 'error';
+export type Phase = 'loading' | 'signedOut' | 'ready' | 'error' | 'pending' | 'rejected';
 
 /** What the app knows about the session. */
 export interface Session {
@@ -35,6 +35,8 @@ export interface Session {
    * greet the user; null otherwise. Kept across background refreshes.
    */
   firstAgentId: string | null;
+  /** True when GET /v1/me says the user is an admin. */
+  isAdmin: boolean;
 }
 
 /** Cause of the signed-out phase. */
@@ -51,6 +53,7 @@ const LOADING: Session = {
   signedOutReason: null,
   agentBootstrap: null,
   firstAgentId: null,
+  isAdmin: false,
 };
 const SIGNED_OUT: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'ended' };
 const NO_SESSION: Session = { ...LOADING, phase: 'signedOut', signedOutReason: 'noSession' };
@@ -94,11 +97,18 @@ export async function loadSession(api: Api): Promise<Session> {
     signedOutReason: null,
     agentBootstrap: me.agentBootstrap ?? null,
     firstAgentId: me.agentBootstrap === 'created' ? me.defaultAgentId : null,
+    isAdmin: me.isAdmin === true,
   };
 }
 
 function failed(error: unknown): Session {
   if (isUnauthorized(error)) return SIGNED_OUT;
+  if (error instanceof ApiError && error.code === 'account_pending') {
+    return { ...LOADING, phase: 'pending' };
+  }
+  if (error instanceof ApiError && error.code === 'account_rejected') {
+    return { ...LOADING, phase: 'rejected' };
+  }
   const notProvisioned = error instanceof ApiError && error.code === 'not_provisioned';
   const message = notProvisioned ? NOT_PROVISIONED : LOAD_FAILED;
   return { ...LOADING, phase: 'error', error: message };

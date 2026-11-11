@@ -51,6 +51,8 @@ export const EVENT_TYPES = {
   toolOutcome: 'tool.outcome',
   taskFeedback: 'task.feedback',
   brainLessonServed: 'brain.lesson_served',
+  accountApproved: 'account.approved',
+  accountRejected: 'account.rejected',
 } as const;
 
 /** Every event type the platform itself emits; triggers never fire on these. */

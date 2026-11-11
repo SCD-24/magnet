@@ -42,6 +42,7 @@ import { computerApi, sharedComputerApi } from './computerApi';
 import { sharedFilesApi } from './sharedFilesApi';
 import { agentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import { systemApi } from './system/systemApi';
+import { adminApi } from './admin/adminApi';
 import { skillsApi } from './skills/skillsApi';
 import { brainApi } from './brain/brainApi';
 import { toolsApi } from './tools/toolsApi';
@@ -88,6 +89,7 @@ function services(env: Env, auth: RenewableAuth) {
     api: createApi({ apiUrl, ingestionUrl, getToken }),
     sharedFiles: sharedFilesApi({ apiUrl, ingestionUrl, getToken }),
     system: systemApi({ apiUrl, ingestionUrl, getToken }),
+    admin: adminApi({ apiUrl, ingestionUrl, getToken }),
     agentTemplates: agentTemplatesApi({ apiUrl, ingestionUrl, getToken }),
     skills: skillsApi({ apiUrl, ingestionUrl, getToken }),
     brain: brainApi({ apiUrl, ingestionUrl, getToken }),

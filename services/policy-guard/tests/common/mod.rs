@@ -22,7 +22,8 @@ use guard_proto::guard::v1::{
 };
 use policy_guard::api::Deps;
 use policy_guard::clients::{
-    ClientError, Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals,
+    ClientError, Executor, IntentJudge, Principals, ResolvedUser, ToolRisk, UserDirectory,
+    WorkflowSignals,
 };
 use policy_guard::oidc::{Identity, OidcError, StepUp, TokenVerifier};
 use policy_guard::store::Store;
@@ -373,23 +374,29 @@ impl TokenVerifier for FakeOidc {
 /// Fake user directory keyed by subject.
 #[derive(Default)]
 pub struct FakeUsers {
-    pub users: Mutex<std::collections::HashMap<String, String>>,
+    pub users: Mutex<std::collections::HashMap<String, (String, String)>>,
 }
 
 impl FakeUsers {
     pub fn link(&self, subject: &str, user_id: &str) {
+        self.link_with_status(subject, user_id, "approved");
+    }
+
+    pub fn link_with_status(&self, subject: &str, user_id: &str, status: &str) {
         self.users
             .lock()
             .unwrap()
-            .insert(subject.into(), user_id.into());
+            .insert(subject.into(), (user_id.into(), status.into()));
     }
 }
 
 #[async_trait]
 impl UserDirectory for FakeUsers {
-    async fn resolve_user(&self, _: &str, subject: &str) -> Result<String, ClientError> {
+    async fn resolve_user(&self, _: &str, subject: &str) -> Result<ResolvedUser, ClientError> {
         let found = self.users.lock().unwrap().get(subject).cloned();
-        found.ok_or(ClientError::NotFound)
+        found
+            .map(|(user_id, status)| ResolvedUser { user_id, status })
+            .ok_or(ClientError::NotFound)
     }
 }
 

@@ -121,6 +121,7 @@ async fn resolve_user_maps_replies_and_errors() {
             assert_eq!(req.issuer, "https://idp.test");
             Ok(ResolveUserResponse {
                 user_id: "U1".into(),
+                status: "approved".into(),
             })
         }
         "missing" => Err(Status::new(Code::NotFound, "no user")),
@@ -128,7 +129,11 @@ async fn resolve_user_maps_replies_and_errors() {
     })
     .await;
     let idp = "https://idp.test";
-    assert_eq!(client.resolve_user(idp, "known").await.unwrap(), "U1");
+    let known = client.resolve_user(idp, "known").await.unwrap();
+    assert_eq!(
+        (known.user_id.as_str(), known.status.as_str()),
+        ("U1", "approved")
+    );
     assert_eq!(
         client.resolve_user(idp, "missing").await,
         Err(ClientError::NotFound)

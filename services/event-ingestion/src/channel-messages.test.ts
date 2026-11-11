@@ -23,6 +23,8 @@ const OVERSIZE = 70 * 1024;
 const channel = { kind: 'slack', conversationRef: 'C1:T1', externalUserId: 'U1' };
 
 const { pool: fake, calls: queries } = fakePool();
+let lookup: () => Promise<{ status: string }> = () => Promise.resolve({ status: 'approved' });
+const users = { getAccountStatus: () => lookup() };
 
 let server: HttpServer;
 beforeAll(async () => {
@@ -36,6 +38,7 @@ beforeAll(async () => {
     handler: createChannelMessagesHandler({
       pool: fake,
       logger,
+      users,
       allowedCallers: [spiffeId('allowed')],
     }),
   });
@@ -71,6 +74,7 @@ describe('POST /v1/channel-messages without peer identity', () => {
     const handler = createChannelMessagesHandler({
       pool: fake,
       logger: createLogger('test', 'silent'),
+      users,
     });
     const req = { url: '/v1/channel-messages', method: 'POST', socket: {} };
     let status = 0;
@@ -104,6 +108,28 @@ describe('POST /v1/channel-messages', () => {
       mentions: ['bot'],
       channel,
     });
+  });
+  it.each([
+    ['pending', 'account_pending'],
+    ['rejected', 'account_rejected'],
+    ['bogus', 'account_pending'],
+    ['', 'account_pending'],
+  ])('403 and no insert for a %s account', async (status, code) => {
+    lookup = () => Promise.resolve({ status });
+    queries.length = 0;
+    const res = await post('allowed', { userId, threadId, text: 'hi', channel });
+    lookup = () => Promise.resolve({ status: 'approved' });
+    expect(res.status).toBe(403);
+    expect(JSON.parse(res.body)).toEqual({ error: code });
+    expect(queries.some((q) => q.sql.includes('INSERT INTO event_log.event'))).toBe(false);
+  });
+  it('503 and no insert when the registry lookup fails', async () => {
+    lookup = () => Promise.reject(new Error('down'));
+    queries.length = 0;
+    const res = await post('allowed', { userId, threadId, text: 'hi', channel });
+    lookup = () => Promise.resolve({ status: 'approved' });
+    expect(res.status).toBe(503);
+    expect(queries.some((q) => q.sql.includes('INSERT INTO event_log.event'))).toBe(false);
   });
   it('403 for another caller', async () => {
     expect((await post('other', { userId, threadId, text: 'hi', channel })).status).toBe(403);

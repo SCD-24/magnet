@@ -23,6 +23,11 @@ export interface VerifiedIdentity {
   subject: string;
   preferredUsername: string;
   acr?: string;
+  /** `email` claim, when present. */
+  email?: string;
+  /** True only when the `email_verified` claim is strictly boolean true. */
+  emailVerified: boolean;
+  name?: string;
   authTime?: number;
   /** Token expiry as epoch seconds (`exp`); absent when the token carries none. */
   expiresAt?: number;
@@ -70,7 +75,10 @@ function toIdentity(p: JWTPayload): VerifiedIdentity {
     issuer: String(p.iss),
     subject: String(p.sub),
     preferredUsername: String(p['preferred_username'] ?? ''),
+    emailVerified: p['email_verified'] === true,
   };
+  if (typeof p['email'] === 'string') id.email = p['email'];
+  if (typeof p['name'] === 'string') id.name = p['name'];
   if (typeof p['acr'] === 'string') id.acr = p['acr'];
   if (typeof p['auth_time'] === 'number') id.authTime = p['auth_time'];
   if (typeof p.exp === 'number') id.expiresAt = p.exp;

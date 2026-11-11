@@ -15,6 +15,12 @@ dependencies gated by `temporal.enabled`, `keycloak.enabled` and `spire.enabled`
 
 Helm sets no `MAGNET_INSECURE_DEV_AUTH`, and the chart refuses to render if a service env sets it. Every service that calls or serves another service runs inter-service mTLS (all but the static web-app): its certificate comes from Vault at `magnet/<svc>/tls` through the existing ExternalSecret path (`tls.crt`, `tls.key`, `bundle.pem`, mounted read-only), and its peer identity is `spiffe://magnet.local/<service-name>`. The SaaS and self-host overlays run the Node services with `NODE_ENV=production`.
 
+## Admin emails
+
+`services.platform-api.env.MAGNET_ADMIN_EMAILS` and `services.agent-registry.env.MAGNET_ADMIN_EMAILS` take a
+comma-separated, case-insensitive list of admin emails. The default is empty, which renders no variable and
+means no admins; installs that never set it keep booting.
+
 ## Hook order
 
 1. Hook ExternalSecrets (weight -20)

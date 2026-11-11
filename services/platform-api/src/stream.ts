@@ -2,17 +2,19 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { AuthError } from '@magnet/service-kit';
+import { AuthError, isAdminEmail } from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
 import pg from 'pg';
 import { decodeTime } from 'ulid';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
+import { AccountGateError, assertAccountApproved } from './account-gate.js';
 import { fetchEvent, listEventsAfter } from './events.js';
 import type { ThreadItem } from './events.js';
 import type { Verifier } from './routes.js';
-import { ALIVE_CHANNEL, parseAfter, parseAlive, parseNotice, sendAlive } from './stream-alive.js';
+import { ALIVE_CHANNEL, parseAlive, parseNotice, sendAlive } from './stream-alive.js';
+import { ensureUserRequest, parseAuthFrame } from './stream-auth.js';
 
 /** Dependencies of {@link createStream}. */
 export interface StreamDeps {
@@ -57,6 +59,7 @@ const BACKOFF_FACTOR = 2;
 const CHANNEL = 'event_log';
 const MS_PER_SECOND = 1000;
 const noop = (): void => undefined;
+const CLOSE_FORBIDDEN = 4403;
 
 type AuthStage = 'verify' | 'ensureUser' | 'register';
 
@@ -78,22 +81,6 @@ export function sendFrame(ws: FrameSink, frame: unknown): boolean {
   }
   ws.send(JSON.stringify(frame));
   return true;
-}
-
-interface AuthFrame {
-  token: string;
-  /** Resume cursor; '' (never replayable) when the client sent something that is not a string. */
-  after: string | undefined;
-}
-
-function parseAuthFrame(data: RawData): AuthFrame | undefined {
-  try {
-    const f = JSON.parse(String(data)) as { type?: unknown; token?: unknown; after?: unknown };
-    if (f.type !== 'auth' || typeof f.token !== 'string') return undefined;
-    return { token: f.token, after: parseAfter(f.after) };
-  } catch {
-    return undefined;
-  }
 }
 
 /** Whether events after this cursor can still be replayed (valid ULID, inside the window). */
@@ -163,14 +150,28 @@ class StreamHub implements Stream {
     const id = await this.step(ws, 'verify', () => this.deps.verifier.verify(auth.token));
     if (id === undefined) return;
     const user = await this.step(ws, 'ensureUser', () =>
-      this.deps.userDirectory.ensureUser({
-        issuer: id.issuer,
-        subject: id.subject,
-        preferredUsername: id.preferredUsername,
-      }),
+      ensureUserRequest(this.deps.userDirectory, id),
     );
-    if (user === undefined) return;
+    if (user === undefined || !this.gate(ws, user.status, id)) return;
     await this.step(ws, 'register', () => this.register(ws, user.userId, auth.after));
+  }
+
+  /** Account-approval gate; false (socket closed 4403) when the account may not connect. */
+  private gate(
+    ws: WebSocket,
+    status: string,
+    id: { email?: string | undefined; emailVerified: boolean },
+  ): boolean {
+    try {
+      assertAccountApproved(status, isAdminEmail(id.email, id.emailVerified));
+      return true;
+    } catch (err) {
+      if (!(err instanceof AccountGateError)) throw err;
+      this.deps.logger.warn({ event: 'stream.auth_rejected', reason: err.code }, 'auth rejected');
+      sendFrame(ws, { type: 'error', code: err.code });
+      ws.close(CLOSE_FORBIDDEN, err.code);
+      return false;
+    }
   }
 
   /** Runs one auth stage; on failure closes the socket (4401 for a rejected token, else 1011). */

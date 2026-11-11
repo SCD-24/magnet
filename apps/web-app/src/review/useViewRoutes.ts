@@ -5,6 +5,7 @@ import { useConnectionsRoute } from '../connections/useConnectionsRoute';
 import { useSharedRoute } from '../files/useSharedRoute';
 import { useComputerRoute } from '../sharedComputer/useComputerRoute';
 import { useSkillsRoute } from '../skills/useSkillsRoute';
+import { useAdminRoute } from '../admin/useAdminRoute';
 import { useSystemRoute } from '../system/useSystemRoute';
 import { useToolsRoute } from '../tools/useToolsRoute';
 import { useReviewRoute } from './useReviewRoute';
@@ -18,6 +19,7 @@ export function useViewRoutes(enabled: boolean) {
   return {
     sharedRoute: useSharedRoute(enabled),
     systemRoute: useSystemRoute(enabled),
+    adminRoute: useAdminRoute(enabled),
     computerRoute: useComputerRoute(enabled),
     agentsRoute: useAgentsRoute(enabled),
     skillsRoute: useSkillsRoute(enabled),

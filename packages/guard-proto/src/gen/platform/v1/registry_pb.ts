@@ -5,12 +5,104 @@
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import {
+  DescriptorProtoSchema,
+  FieldDescriptorProto_Label,
+  FieldDescriptorProto_Type,
+  FieldDescriptorProtoSchema,
+  FileDescriptorProtoSchema,
+  MethodDescriptorProtoSchema,
+} from "@bufbuild/protobuf/wkt";
+import { base64Decode, base64Encode } from "@bufbuild/protobuf/wire";
+
+// Hand-applied delta over the previously generated descriptor (buf was not runnable);
+// `pnpm proto:gen` replaces this with the regular embedded descriptor.
+function patchDescriptor(base: string): string {
+  const fd = fromBinary(FileDescriptorProtoSchema, base64Decode(base));
+  const field = (name: string, number: number, type: FieldDescriptorProto_Type, typeName = "", repeated = false) =>
+    create(FieldDescriptorProtoSchema, {
+      name,
+      number,
+      label: repeated ? FieldDescriptorProto_Label.REPEATED : FieldDescriptorProto_Label.OPTIONAL,
+      type,
+      typeName,
+    });
+  const S = FieldDescriptorProto_Type.STRING;
+  const msg = (name: string, ...fields: ReturnType<typeof field>[]) =>
+    create(DescriptorProtoSchema, { name, field: fields });
+  const byName = (name: string) => {
+    const m = fd.messageType.find((x) => x.name === name);
+    if (m === undefined) throw new Error(`descriptor message ${name} missing`);
+    return m;
+  };
+  byName("EnsureUserRequest").field.push(
+    field("email", 4, S),
+    field("email_verified", 5, FieldDescriptorProto_Type.BOOL),
+    field("name", 6, S),
+  );
+  byName("EnsureUserResponse").field.push(field("status", 5, S));
+  byName("ResolveUserResponse").field.push(field("status", 2, S));
+  fd.messageType.push(
+    msg(
+      "ListPendingAccountsRequest",
+      field("actor_user_id", 1, S),
+      field("actor_email", 2, S),
+      field("actor_email_verified", 3, FieldDescriptorProto_Type.BOOL),
+      field("status", 4, S),
+    ),
+    msg(
+      "PendingAccount",
+      field("user_id", 1, S),
+      field("email", 2, S),
+      field("signed_up_at", 4, S),
+      field("status", 5, S),
+      field("username", 6, S),
+      field("email_verified", 7, FieldDescriptorProto_Type.BOOL),
+    ),
+    msg(
+      "ListPendingAccountsResponse",
+      field("accounts", 1, FieldDescriptorProto_Type.MESSAGE, ".platform.v1.PendingAccount", true),
+    ),
+    msg(
+      "DecideAccountRequest",
+      field("actor_user_id", 1, S),
+      field("target_user_id", 2, S),
+      field("approve", 3, FieldDescriptorProto_Type.BOOL),
+      field("actor_email", 4, S),
+      field("actor_email_verified", 5, FieldDescriptorProto_Type.BOOL),
+    ),
+    msg("DecideAccountResponse"),
+    msg("GetAccountStatusRequest", field("user_id", 1, S)),
+    msg("GetAccountStatusResponse", field("status", 1, S)),
+  );
+  const users = fd.service[0];
+  if (users === undefined) throw new Error("descriptor service UserDirectory missing");
+  users.method.push(
+    create(MethodDescriptorProtoSchema, {
+      name: "ListPendingAccounts",
+      inputType: ".platform.v1.ListPendingAccountsRequest",
+      outputType: ".platform.v1.ListPendingAccountsResponse",
+    }),
+    create(MethodDescriptorProtoSchema, {
+      name: "DecideAccount",
+      inputType: ".platform.v1.DecideAccountRequest",
+      outputType: ".platform.v1.DecideAccountResponse",
+    }),
+    create(MethodDescriptorProtoSchema, {
+      name: "GetAccountStatus",
+      inputType: ".platform.v1.GetAccountStatusRequest",
+      outputType: ".platform.v1.GetAccountStatusResponse",
+    }),
+  );
+  return base64Encode(toBinary(FileDescriptorProtoSchema, fd));
+}
 
 /**
  * Describes the file platform/v1/registry.proto.
  */
 export const file_platform_v1_registry: GenFile = /*@__PURE__*/
-  fileDesc("ChpwbGF0Zm9ybS92MS9yZWdpc3RyeS5wcm90bxILcGxhdGZvcm0udjEiUAoRRW5zdXJlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkSGgoScHJlZmVycmVkX3VzZXJuYW1lGAMgASgJImIKEkVuc3VyZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhgKEGRlZmF1bHRfYWdlbnRfaWQYAyABKAkSDwoHY3JlYXRlZBgEIAEoCCI1ChJSZXNvbHZlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkiJgoTUmVzb2x2ZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJIooCCgVBZ2VudBIKCgJpZBgBIAEoCRIOCgZoYW5kbGUYAiABKAkSDgoGc3RhdHVzGAMgASgJEhoKEmRlZmluaXRpb25fdmVyc2lvbhgEIAEoCRIUCgxpbnN0cnVjdGlvbnMYBSABKAkSEwoLbW9kZWxfY2xhc3MYBiABKAkSKAoFdG9vbHMYByADKAsyGS5wbGF0Zm9ybS52MS5BZ2VudFRvb2xSZWYSFgoObW9kZWxfcHJvdmlkZXIYCCABKAkSEAoIbW9kZWxfaWQYCSABKAkSDAoEbmFtZRgKIAEoCRITCgtkZXNjcmlwdGlvbhgLIAEoCRIXCg9jYW5fZGVsZWdhdGVfdG8YDCADKAkiQQoMQWdlbnRUb29sUmVmEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRIPCgdhY3Rpb25zGAMgAygJImUKEUxpc3RBZ2VudHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJcGFnZV9zaXplGAIgASgFEhIKCnBhZ2VfdG9rZW4YAyABKAkSGAoQaW5jbHVkZV9hcmNoaXZlZBgEIAEoCCJRChJMaXN0QWdlbnRzUmVzcG9uc2USIgoGYWdlbnRzGAEgAygLMhIucGxhdGZvcm0udjEuQWdlbnQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJImoKD0dldEFnZW50UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhgKEGluY2x1ZGVfYXJjaGl2ZWQYAyABKAgSGgoSZGVmaW5pdGlvbl92ZXJzaW9uGAQgASgFIjcKFFJlc29sdmVIYW5kbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDgoGaGFuZGxlGAIgASgJIikKFkdldERlZmF1bHRBZ2VudFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCTKwAQoNVXNlckRpcmVjdG9yeRJNCgpFbnN1cmVVc2VyEh4ucGxhdGZvcm0udjEuRW5zdXJlVXNlclJlcXVlc3QaHy5wbGF0Zm9ybS52MS5FbnN1cmVVc2VyUmVzcG9uc2USUAoLUmVzb2x2ZVVzZXISHy5wbGF0Zm9ybS52MS5SZXNvbHZlVXNlclJlcXVlc3QaIC5wbGF0Zm9ybS52MS5SZXNvbHZlVXNlclJlc3BvbnNlMqkCCgZBZ2VudHMSTQoKTGlzdEFnZW50cxIeLnBsYXRmb3JtLnYxLkxpc3RBZ2VudHNSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuTGlzdEFnZW50c1Jlc3BvbnNlEjwKCEdldEFnZW50EhwucGxhdGZvcm0udjEuR2V0QWdlbnRSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnQSRgoNUmVzb2x2ZUhhbmRsZRIhLnBsYXRmb3JtLnYxLlJlc29sdmVIYW5kbGVSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnQSSgoPR2V0RGVmYXVsdEFnZW50EiMucGxhdGZvcm0udjEuR2V0RGVmYXVsdEFnZW50UmVxdWVzdBoSLnBsYXRmb3JtLnYxLkFnZW50YgZwcm90bzM");
+  fileDesc(patchDescriptor("ChpwbGF0Zm9ybS92MS9yZWdpc3RyeS5wcm90bxILcGxhdGZvcm0udjEiUAoRRW5zdXJlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkSGgoScHJlZmVycmVkX3VzZXJuYW1lGAMgASgJImIKEkVuc3VyZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhgKEGRlZmF1bHRfYWdlbnRfaWQYAyABKAkSDwoHY3JlYXRlZBgEIAEoCCI1ChJSZXNvbHZlVXNlclJlcXVlc3QSDgoGaXNzdWVyGAEgASgJEg8KB3N1YmplY3QYAiABKAkiJgoTUmVzb2x2ZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJIooCCgVBZ2VudBIKCgJpZBgBIAEoCRIOCgZoYW5kbGUYAiABKAkSDgoGc3RhdHVzGAMgASgJEhoKEmRlZmluaXRpb25fdmVyc2lvbhgEIAEoCRIUCgxpbnN0cnVjdGlvbnMYBSABKAkSEwoLbW9kZWxfY2xhc3MYBiABKAkSKAoFdG9vbHMYByADKAsyGS5wbGF0Zm9ybS52MS5BZ2VudFRvb2xSZWYSFgoObW9kZWxfcHJvdmlkZXIYCCABKAkSEAoIbW9kZWxfaWQYCSABKAkSDAoEbmFtZRgKIAEoCRITCgtkZXNjcmlwdGlvbhgLIAEoCRIXCg9jYW5fZGVsZWdhdGVfdG8YDCADKAkiQQoMQWdlbnRUb29sUmVmEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRIPCgdhY3Rpb25zGAMgAygJImUKEUxpc3RBZ2VudHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEQoJcGFnZV9zaXplGAIgASgFEhIKCnBhZ2VfdG9rZW4YAyABKAkSGAoQaW5jbHVkZV9hcmNoaXZlZBgEIAEoCCJRChJMaXN0QWdlbnRzUmVzcG9uc2USIgoGYWdlbnRzGAEgAygLMhIucGxhdGZvcm0udjEuQWdlbnQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJImoKD0dldEFnZW50UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEhgKEGluY2x1ZGVfYXJjaGl2ZWQYAyABKAgSGgoSZGVmaW5pdGlvbl92ZXJzaW9uGAQgASgFIjcKFFJlc29sdmVIYW5kbGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDgoGaGFuZGxlGAIgASgJIikKFkdldERlZmF1bHRBZ2VudFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCTKwAQoNVXNlckRpcmVjdG9yeRJNCgpFbnN1cmVVc2VyEh4ucGxhdGZvcm0udjEuRW5zdXJlVXNlclJlcXVlc3QaHy5wbGF0Zm9ybS52MS5FbnN1cmVVc2VyUmVzcG9uc2USUAoLUmVzb2x2ZVVzZXISHy5wbGF0Zm9ybS52MS5SZXNvbHZlVXNlclJlcXVlc3QaIC5wbGF0Zm9ybS52MS5SZXNvbHZlVXNlclJlc3BvbnNlMqkCCgZBZ2VudHMSTQoKTGlzdEFnZW50cxIeLnBsYXRmb3JtLnYxLkxpc3RBZ2VudHNSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuTGlzdEFnZW50c1Jlc3BvbnNlEjwKCEdldEFnZW50EhwucGxhdGZvcm0udjEuR2V0QWdlbnRSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnQSRgoNUmVzb2x2ZUhhbmRsZRIhLnBsYXRmb3JtLnYxLlJlc29sdmVIYW5kbGVSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnQSSgoPR2V0RGVmYXVsdEFnZW50EiMucGxhdGZvcm0udjEuR2V0RGVmYXVsdEFnZW50UmVxdWVzdBoSLnBsYXRmb3JtLnYxLkFnZW50YgZwcm90bzM"));
 
 /**
  * EnsureUserRequest identifies the OIDC identity.
@@ -32,6 +124,21 @@ export type EnsureUserRequest = Message<"platform.v1.EnsureUserRequest"> & {
    * @generated from field: string preferred_username = 3;
    */
   preferredUsername: string;
+
+  /**
+   * @generated from field: string email = 4;
+   */
+  email: string;
+
+  /**
+   * @generated from field: bool email_verified = 5;
+   */
+  emailVerified: boolean;
+
+  /**
+   * @generated from field: string name = 6;
+   */
+  name: string;
 };
 
 /**
@@ -68,6 +175,13 @@ export type EnsureUserResponse = Message<"platform.v1.EnsureUserResponse"> & {
    * @generated from field: bool created = 4;
    */
   created: boolean;
+
+  /**
+   * Approval state: pending, approved or rejected.
+   *
+   * @generated from field: string status = 5;
+   */
+  status: string;
 };
 
 /**
@@ -111,6 +225,13 @@ export type ResolveUserResponse = Message<"platform.v1.ResolveUserResponse"> & {
    * @generated from field: string user_id = 1;
    */
   userId: string;
+
+  /**
+   * Account approval state: pending, approved or rejected.
+   *
+   * @generated from field: string status = 2;
+   */
+  status: string;
 };
 
 /**
@@ -379,6 +500,202 @@ export const GetDefaultAgentRequestSchema: GenMessage<GetDefaultAgentRequest> = 
   messageDesc(file_platform_v1_registry, 10);
 
 /**
+ * ListPendingAccountsRequest identifies the admin actor; the registry checks its own admin list.
+ *
+ * @generated from message platform.v1.ListPendingAccountsRequest
+ */
+export type ListPendingAccountsRequest = Message<"platform.v1.ListPendingAccountsRequest"> & {
+  /**
+   * @generated from field: string actor_user_id = 1;
+   */
+  actorUserId: string;
+
+  /**
+   * @generated from field: string actor_email = 2;
+   */
+  actorEmail: string;
+
+  /**
+   * @generated from field: bool actor_email_verified = 3;
+   */
+  actorEmailVerified: boolean;
+
+  /**
+   * Which list: pending (default when empty) or rejected; anything else is InvalidArgument.
+   *
+   * @generated from field: string status = 4;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message platform.v1.ListPendingAccountsRequest.
+ * Use `create(ListPendingAccountsRequestSchema)` to create a new message.
+ */
+export const ListPendingAccountsRequestSchema: GenMessage<ListPendingAccountsRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 11);
+
+/**
+ * PendingAccount is one account awaiting (or refused) a decision. The token display name is
+ * never exposed; email is display-only, trusted only when email_verified.
+ *
+ * @generated from message platform.v1.PendingAccount
+ */
+export type PendingAccount = Message<"platform.v1.PendingAccount"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string email = 2;
+   */
+  email: string;
+
+  /**
+   * @generated from field: string signed_up_at = 4;
+   */
+  signedUpAt: string;
+
+  /**
+   * @generated from field: string status = 5;
+   */
+  status: string;
+
+  /**
+   * Registry username.
+   *
+   * @generated from field: string username = 6;
+   */
+  username: string;
+
+  /**
+   * @generated from field: bool email_verified = 7;
+   */
+  emailVerified: boolean;
+};
+
+/**
+ * Describes the message platform.v1.PendingAccount.
+ * Use `create(PendingAccountSchema)` to create a new message.
+ */
+export const PendingAccountSchema: GenMessage<PendingAccount> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 12);
+
+/**
+ * ListPendingAccountsResponse lists pending accounts.
+ *
+ * @generated from message platform.v1.ListPendingAccountsResponse
+ */
+export type ListPendingAccountsResponse = Message<"platform.v1.ListPendingAccountsResponse"> & {
+  /**
+   * @generated from field: repeated platform.v1.PendingAccount accounts = 1;
+   */
+  accounts: PendingAccount[];
+};
+
+/**
+ * Describes the message platform.v1.ListPendingAccountsResponse.
+ * Use `create(ListPendingAccountsResponseSchema)` to create a new message.
+ */
+export const ListPendingAccountsResponseSchema: GenMessage<ListPendingAccountsResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 13);
+
+/**
+ * DecideAccountRequest approves or rejects a target account.
+ *
+ * @generated from message platform.v1.DecideAccountRequest
+ */
+export type DecideAccountRequest = Message<"platform.v1.DecideAccountRequest"> & {
+  /**
+   * @generated from field: string actor_user_id = 1;
+   */
+  actorUserId: string;
+
+  /**
+   * @generated from field: string target_user_id = 2;
+   */
+  targetUserId: string;
+
+  /**
+   * True approves, false rejects.
+   *
+   * @generated from field: bool approve = 3;
+   */
+  approve: boolean;
+
+  /**
+   * @generated from field: string actor_email = 4;
+   */
+  actorEmail: string;
+
+  /**
+   * @generated from field: bool actor_email_verified = 5;
+   */
+  actorEmailVerified: boolean;
+};
+
+/**
+ * Describes the message platform.v1.DecideAccountRequest.
+ * Use `create(DecideAccountRequestSchema)` to create a new message.
+ */
+export const DecideAccountRequestSchema: GenMessage<DecideAccountRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 14);
+
+/**
+ * DecideAccountResponse is empty.
+ *
+ * @generated from message platform.v1.DecideAccountResponse
+ */
+export type DecideAccountResponse = Message<"platform.v1.DecideAccountResponse"> & {
+};
+
+/**
+ * Describes the message platform.v1.DecideAccountResponse.
+ * Use `create(DecideAccountResponseSchema)` to create a new message.
+ */
+export const DecideAccountResponseSchema: GenMessage<DecideAccountResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 15);
+
+/**
+ * GetAccountStatusRequest identifies the user.
+ *
+ * @generated from message platform.v1.GetAccountStatusRequest
+ */
+export type GetAccountStatusRequest = Message<"platform.v1.GetAccountStatusRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message platform.v1.GetAccountStatusRequest.
+ * Use `create(GetAccountStatusRequestSchema)` to create a new message.
+ */
+export const GetAccountStatusRequestSchema: GenMessage<GetAccountStatusRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 16);
+
+/**
+ * GetAccountStatusResponse carries pending, approved or rejected.
+ *
+ * @generated from message platform.v1.GetAccountStatusResponse
+ */
+export type GetAccountStatusResponse = Message<"platform.v1.GetAccountStatusResponse"> & {
+  /**
+   * @generated from field: string status = 1;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message platform.v1.GetAccountStatusResponse.
+ * Use `create(GetAccountStatusResponseSchema)` to create a new message.
+ */
+export const GetAccountStatusResponseSchema: GenMessage<GetAccountStatusResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 17);
+
+/**
  * UserDirectory is hosted by agent-registry; maps OIDC identities to users.
  *
  * @generated from service platform.v1.UserDirectory
@@ -403,6 +720,36 @@ export const UserDirectory: GenService<{
     methodKind: "unary";
     input: typeof ResolveUserRequestSchema;
     output: typeof ResolveUserResponseSchema;
+  },
+  /**
+   * ListPendingAccounts lists accounts awaiting approval.
+   *
+   * @generated from rpc platform.v1.UserDirectory.ListPendingAccounts
+   */
+  listPendingAccounts: {
+    methodKind: "unary";
+    input: typeof ListPendingAccountsRequestSchema;
+    output: typeof ListPendingAccountsResponseSchema;
+  },
+  /**
+   * DecideAccount approves or rejects an account; unknown target is NotFound.
+   *
+   * @generated from rpc platform.v1.UserDirectory.DecideAccount
+   */
+  decideAccount: {
+    methodKind: "unary";
+    input: typeof DecideAccountRequestSchema;
+    output: typeof DecideAccountResponseSchema;
+  },
+  /**
+   * GetAccountStatus reads a user's approval status (read-only); no row or unknown user is pending.
+   *
+   * @generated from rpc platform.v1.UserDirectory.GetAccountStatus
+   */
+  getAccountStatus: {
+    methodKind: "unary";
+    input: typeof GetAccountStatusRequestSchema;
+    output: typeof GetAccountStatusResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_registry, 0);

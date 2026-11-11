@@ -5,6 +5,8 @@ import { useNewAgent, type NewAgentControl } from './agents/useNewAgent';
 import { PageViews, pageShown } from './PageViews';
 import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import type { SystemApi } from './system/systemApi';
+import type { AdminApi } from './admin/adminApi';
+import { AccountStatusScreen } from './AccountStatusScreen';
 import type { ToolsApi } from './tools/toolsApi';
 import type { ConnectionsApi } from './connections/connectionsApi';
 import type { SkillsApi } from './skills/skillsApi';
@@ -43,6 +45,8 @@ export interface AppProps {
   sharedFiles?: SharedFilesApi;
   /** System guidance client; without it the System page is not offered. */
   system?: SystemApi;
+  /** Admin client; without it the Admin page and menu item are not offered. */
+  admin?: AdminApi;
   /** Agent definitions client; without it the Agents page is not offered. */
   agentTemplates?: AgentTemplatesApi;
   /** Skills client; without it the Skills page is not offered. */
@@ -92,41 +96,7 @@ type BodyProps = RoutedApp & {
   settingsTarget?: SettingsTarget;
 };
 
-function Status({ text }: { text: string }) {
-  return (
-    <p className="notice" role="status">
-      {text}
-    </p>
-  );
-}
-
-function ConnectNotice({ onConnect }: { onConnect: () => void }) {
-  return (
-    <div className="notice">
-      <p>Connect a model provider to start using your agents.</p>
-      <button type="button" className="button button-primary" onClick={onConnect}>
-        Connect a model provider
-      </button>
-    </div>
-  );
-}
-
-function WithMenu({ children, menu }: { children: ReactNode; menu: ReactNode }) {
-  return (
-    <>
-      {children}
-      <div className="account-fallback">{menu}</div>
-    </>
-  );
-}
-
-function GatedNotice({ menu, onConnect }: { menu: ReactNode; onConnect: () => void }) {
-  return (
-    <WithMenu menu={menu}>
-      <ConnectNotice onConnect={onConnect} />
-    </WithMenu>
-  );
-}
+import { GatedNotice, Status, WithMenu } from './AppNotices';
 
 function Chat(props: BodyProps) {
   const { session, auth } = props;
@@ -135,6 +105,7 @@ function Chat(props: BodyProps) {
     <AccountMenu
       username={session.username}
       onSystem={props.system ? props.systemRoute.show : undefined}
+      onAdmin={props.admin && session.isAdmin ? props.adminRoute.show : undefined}
       onComputer={props.computer?.shared ? props.computerRoute.show : undefined}
       onAgents={props.agentTemplates ? props.agentsRoute.show : undefined}
       onSkills={props.skills ? props.skillsRoute.show : undefined}
@@ -328,6 +299,11 @@ function Body(props: BodyProps) {
   if (session.phase === 'error') {
     const message = session.error ?? 'Could not load your agents.';
     return <ChatShell mode="error" message={message} onRetry={props.onRetry} />;
+  }
+  if (session.phase === 'pending' || session.phase === 'rejected') {
+    return (
+      <AccountStatusScreen status={session.phase} onSignOut={() => void props.auth.signOut()} />
+    );
   }
   if (session.phase === 'signedOut') {
     return (

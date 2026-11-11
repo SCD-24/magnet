@@ -1,0 +1,147 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Code, ConnectError } from '@connectrpc/connect';
+import type { Client } from '@connectrpc/connect';
+import { isAdminEmail, sendError, sendJson } from '@magnet/service-kit';
+import type { UserDirectory } from '@magnet/guard-proto';
+
+/** Dependencies of the admin routes. */
+export interface AdminDeps {
+  userDirectory: Client<typeof UserDirectory>;
+}
+
+/** The caller facts the admin check needs. */
+export interface AdminCaller {
+  userId: string;
+  email?: string | undefined;
+  emailVerified: boolean;
+}
+
+const HTTP_OK = 200;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const LIST_PATH = '/v1/admin/users';
+const DECIDE_PATH = /^\/v1\/admin\/users\/([^/]+)\/(approve|reject)$/;
+const BASE = 'http://localhost';
+/** Capture group of the approve/reject verb in {@link DECIDE_PATH}. */
+const DECISION_GROUP = 2;
+
+/**
+ * Whether the caller is an admin: a verified token email in MAGNET_ADMIN_EMAILS, read per call.
+ * @param c - the caller.
+ */
+export function isAdminCaller(c: AdminCaller): boolean {
+  return isAdminEmail(c.email, c.emailVerified);
+}
+
+/** Whether the request targets an admin route. */
+export function isAdminRoute(method: string | undefined, path: string): boolean {
+  if (method === 'GET') return path === LIST_PATH;
+  return method === 'POST' && DECIDE_PATH.test(path);
+}
+
+function mapRegistryError(err: unknown, res: ServerResponse): boolean {
+  if (!(err instanceof ConnectError)) return false;
+  if (err.code === Code.PermissionDenied) {
+    sendError(res, HTTP_FORBIDDEN, 'forbidden', 'forbidden');
+  } else if (err.code === Code.InvalidArgument) {
+    sendError(res, HTTP_BAD_REQUEST, 'cannot_decide_self', 'cannot decide own account');
+  } else if (err.code === Code.FailedPrecondition) {
+    sendError(res, HTTP_CONFLICT, 'invalid_transition', 'invalid transition');
+  } else if (err.code === Code.NotFound) {
+    sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
+  } else return false;
+  return true;
+}
+
+type Account = Awaited<
+  ReturnType<AdminDeps['userDirectory']['listPendingAccounts']>
+>['accounts'][number];
+
+function toUserView(a: Account): object {
+  return {
+    id: a.userId,
+    username: a.username,
+    email: a.email,
+    emailVerified: a.emailVerified,
+    signedUpAt: a.signedUpAt,
+    status: a.status,
+  };
+}
+
+async function listUsers(
+  deps: AdminDeps,
+  c: AdminCaller,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const status = new URL(req.url ?? '/', BASE).searchParams.get('status') ?? 'pending';
+  if (status !== 'pending' && status !== 'rejected') {
+    return sendError(res, HTTP_BAD_REQUEST, 'invalid_status', 'invalid status');
+  }
+  let accounts;
+  try {
+    ({ accounts } = await deps.userDirectory.listPendingAccounts({
+      actorUserId: c.userId,
+      actorEmail: c.email ?? '',
+      actorEmailVerified: c.emailVerified,
+      status,
+    }));
+  } catch (err) {
+    if (mapRegistryError(err, res)) return;
+    throw err;
+  }
+  sendJson(res, HTTP_OK, { users: accounts.map(toUserView) });
+}
+
+async function decide(
+  deps: AdminDeps,
+  c: AdminCaller,
+  targetUserId: string,
+  approve: boolean,
+  res: ServerResponse,
+): Promise<void> {
+  try {
+    await deps.userDirectory.decideAccount({
+      actorUserId: c.userId,
+      targetUserId,
+      approve,
+      actorEmail: c.email ?? '',
+      actorEmailVerified: c.emailVerified,
+    });
+  } catch (err) {
+    if (mapRegistryError(err, res)) return;
+    throw err;
+  }
+  sendJson(res, HTTP_OK, { id: targetUserId, status: approve ? 'approved' : 'rejected' });
+}
+
+/**
+ * Handle the admin account routes (list pending, approve, reject); non-admins get 403.
+ * @param deps - admin dependencies.
+ * @param c - authenticated caller.
+ * @param req - request.
+ * @param path - request path.
+ * @param res - response.
+ */
+export async function handleAdmin(
+  deps: AdminDeps,
+  c: AdminCaller,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> {
+  if (!isAdminCaller(c)) {
+    return sendError(res, HTTP_FORBIDDEN, 'forbidden', 'forbidden', { error: 'forbidden' });
+  }
+  if (req.method === 'GET') return listUsers(deps, c, req, res);
+  const m = DECIDE_PATH.exec(path);
+  const id = m?.[1] ?? '';
+  if (!ULID.test(id)) return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid id');
+  if (id === c.userId) {
+    return sendError(res, HTTP_BAD_REQUEST, 'cannot_decide_self', 'cannot decide own account');
+  }
+  return decide(deps, c, id, m?.[DECISION_GROUP] === 'approve', res);
+}

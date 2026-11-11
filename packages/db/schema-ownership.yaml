@@ -161,7 +161,7 @@ schemas:
         tables:
           event: [INSERT]
       registry_owner:
-        reason: 'The purge functions append the audit event as their owner (0051).'
+        reason: 'The purge functions append the audit event as their owner (0051); decide_account appends account.approved / account.rejected (0136).'
         tables:
           event: [INSERT]
       runtime_owner:
@@ -265,10 +265,26 @@ schemas:
           handle: [INSERT, UPDATE, DELETE]
           user: [INSERT, UPDATE]
     securityDefiner:
-      'registry.ensure_user(ulid,text,text,text)':
+      'registry.decide_account(ulid,ulid,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
-        reason: 'Identity link: returns the existing user or inserts one (0014).'
+        reason: 'Approves or rejects an account and appends account.approved / account.rejected as owner (0136).'
+      'registry.ensure_user(ulid,text,text,text,text,boolean,text,boolean)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Identity link: returns the existing user or inserts one with its approval status (0014, 0136).'
+      'registry.get_account_status(ulid)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: "Read-only account status for a user, 'pending' when there is no row; account_status has no tenant policy (0136)."
+      'registry.list_rejected_accounts()':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Rejected accounts for the admin list: username, email, email_verified, signup time (0136).'
+      'registry.list_pending_accounts()':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Pending sign-ups for the admin queue; account_status has no tenant policy (0136).'
       'registry.list_trigger_sources(ulid,integer)':
         owner: registry_owner
         execute: [registry_owner, registry_service]

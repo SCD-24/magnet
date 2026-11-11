@@ -25,9 +25,14 @@ beforeAll(async () => {
 
 afterAll(() => stopServer());
 
-const sign = async (opts: { iss?: string; aud?: string; exp?: string }): Promise<string> =>
+const sign = async (opts: {
+  iss?: string;
+  aud?: string;
+  exp?: string;
+  claims?: Record<string, unknown>;
+}): Promise<string> =>
   (await testSigningKey()).sign(
-    { preferred_username: 'alice' },
+    { preferred_username: 'alice', ...opts.claims },
     {
       issuer: opts.iss ?? issuer,
       audience: opts.aud ?? AUD,
@@ -49,6 +54,21 @@ describe('createBearerVerifier', () => {
     const id = await v.verify(`Bearer ${t}`);
     expect(id).toMatchObject({ issuer, subject: 'user-1', preferredUsername: 'alice' });
     expect((await v.verify(t)).subject).toBe('user-1');
+  });
+
+  it('parses email, name and strictly-boolean email_verified', async () => {
+    const v = createBearerVerifier({ issuer, audience: AUD });
+    const ok = await v.verify(
+      await sign({ claims: { email: 'a@x.io', email_verified: true, name: 'Alice' } }),
+    );
+    expect(ok).toMatchObject({ email: 'a@x.io', emailVerified: true, name: 'Alice' });
+    const no = await v.verify(await sign({ claims: { email: 'a@x.io', email_verified: false } }));
+    expect(no.emailVerified).toBe(false);
+    const missing = await v.verify(await sign({}));
+    expect(missing.emailVerified).toBe(false);
+    expect(missing.email).toBeUndefined();
+    const str = await v.verify(await sign({ claims: { email_verified: 'true' } }));
+    expect(str.emailVerified).toBe(false);
   });
 
   it('discovers via discoveryUrl while checking iss against issuer', async () => {

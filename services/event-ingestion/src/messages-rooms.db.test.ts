@@ -58,9 +58,15 @@ describe.skipIf(databaseUrl === undefined)('POST /v1/messages to a room (db)', (
     });
     const deps = {
       verifier: {
-        verify: () => Promise.resolve({ issuer: 'i', subject: 's', preferredUsername: 'u' }),
+        verify: () =>
+          Promise.resolve({
+            issuer: 'i',
+            subject: 's',
+            preferredUsername: 'u',
+            emailVerified: false,
+          }),
       },
-      users: { resolveUser: () => Promise.resolve({ userId }) },
+      users: { resolveUser: () => Promise.resolve({ userId, status: 'approved' }) },
       pool,
       webOrigin: 'http://web.test',
       logger: createLogger('test', 'silent'),

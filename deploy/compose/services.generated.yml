@@ -61,6 +61,7 @@ services:
       GUARD_URL: 'https://policy-guard:4201'
       INTERNAL_PORT: '4001'
       LOG_LEVEL: 'info'
+      MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
       MAGNET_INSECURE_DEV_AUTH: '1'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
@@ -345,6 +346,7 @@ services:
       DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GRPC_PORT: '4101'
       LOG_LEVEL: 'info'
+      MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
       MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4060'
     ports:

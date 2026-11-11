@@ -2574,6 +2574,21 @@
                   "path": "/v1/agents/:id/computer/package-settings"
                 },
                 {
+                  "desc": "Admin only (403 otherwise): list pending sign-ups",
+                  "method": "GET",
+                  "path": "/v1/admin/users"
+                },
+                {
+                  "desc": "Admin only: approve a sign-up",
+                  "method": "POST",
+                  "path": "/v1/admin/users/:id/approve"
+                },
+                {
+                  "desc": "Admin only: reject a sign-up",
+                  "method": "POST",
+                  "path": "/v1/admin/users/:id/reject"
+                },
+                {
                   "desc": "",
                   "method": "GET",
                   "path": "/v1/computer"

@@ -15,6 +15,10 @@ import {
   users,
   verifyCalls,
   NEW_TOKEN,
+  PENDING_TOKEN,
+  REJECTED_TOKEN,
+  WEIRD_TOKEN,
+  BLANK_TOKEN,
 } from './messages-harness.js';
 
 const OVERSIZE = 70 * 1024;
@@ -80,6 +84,21 @@ describe('POST /v1/messages (no db)', () => {
   });
   it('403 when user not provisioned', async () => {
     expect((await post(server, { threadId, text: 'hi' }, NEW_TOKEN)).status).toBe(403);
+  });
+  it('403 account_pending / account_rejected before any write', async () => {
+    const pending = await post(server, { threadId, text: 'hi' }, PENDING_TOKEN);
+    expect(pending.status).toBe(403);
+    expect(await pending.json()).toEqual({ error: 'account_pending' });
+    const rejected = await post(server, { threadId, text: 'hi' }, REJECTED_TOKEN);
+    expect(rejected.status).toBe(403);
+    expect(await rejected.json()).toEqual({ error: 'account_rejected' });
+  });
+  it('403 account_pending for unknown or missing status', async () => {
+    for (const t of [WEIRD_TOKEN, BLANK_TOKEN]) {
+      const res = await post(server, { threadId, text: 'hi' }, t);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'account_pending' });
+    }
   });
   it('413 on oversized body', async () => {
     const res = await post(server, { threadId, text: 'a'.repeat(OVERSIZE) });

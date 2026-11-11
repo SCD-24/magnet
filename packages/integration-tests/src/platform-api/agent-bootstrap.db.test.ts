@@ -104,6 +104,7 @@ describe.skipIf(!hasDb)('first-agent bootstrap against Postgres (requires DATABA
           userId: u.id,
           username: byUser.get(u.id)?.username ?? '',
           defaultAgentId: row.rows[0]?.default_agent_id ?? '',
+          status: 'approved',
         };
       },
     } as unknown as Client<typeof UserDirectory>;

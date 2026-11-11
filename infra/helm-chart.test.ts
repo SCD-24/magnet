@@ -209,6 +209,19 @@ describe('magnet umbrella chart (static checks)', () => {
     for (const name of names) expect(generated.services?.[name], name).toHaveProperty('mtls');
   });
 
+  it('defaults optional MAGNET_ADMIN_EMAILS to empty for platform-api and agent-registry only', () => {
+    const generated = parse(read('values.yaml')) as HelmValues;
+    for (const s of manifestServices()) {
+      const has = s.name === 'platform-api' || s.name === 'agent-registry';
+      if (!has) {
+        expect(s.env ?? {}, s.name).not.toHaveProperty('MAGNET_ADMIN_EMAILS');
+        continue;
+      }
+      expect(s.env, s.name).toHaveProperty('MAGNET_ADMIN_EMAILS', '');
+      expect(generated.services?.[s.name]?.env, s.name).toHaveProperty('MAGNET_ADMIN_EMAILS', '');
+    }
+  });
+
   it('fails the render when a service env sets MAGNET_INSECURE_DEV_AUTH', () => {
     const helpers = read('templates/_helpers.tpl');
     expect(helpers).toContain(

@@ -61,7 +61,12 @@ interface Rejection {
 /** Dependencies of the messages handler. */
 export interface MessagesDeps {
   verifier: BearerVerifier;
-  users: { resolveUser(req: { issuer: string; subject: string }): Promise<{ userId: string }> };
+  users: {
+    resolveUser(req: {
+      issuer: string;
+      subject: string;
+    }): Promise<{ userId: string; status: string }>;
+  };
   pool: pg.Pool;
   webOrigin: string;
   logger: Logger;
@@ -79,14 +84,17 @@ export function extractMentions(text: string): string[] {
   return [...new Set(found)].slice(0, MAX_MENTIONS);
 }
 
-async function resolveUserId(deps: MessagesDeps, req: IncomingMessage): Promise<string | null> {
+type Resolved = { userId: string } | { blocked: 'account_pending' | 'account_rejected' } | null;
+
+async function resolveUserId(deps: MessagesDeps, req: IncomingMessage): Promise<Resolved> {
   const identity = await deps.verifier.verify(req.headers.authorization);
   try {
-    const { userId } = await deps.users.resolveUser({
+    const { userId, status } = await deps.users.resolveUser({
       issuer: identity.issuer,
       subject: identity.subject,
     });
-    return userId;
+    if (status === 'approved') return { userId };
+    return { blocked: status === 'rejected' ? 'account_rejected' : 'account_pending' };
   } catch (err) {
     if (err instanceof ConnectError && err.code === Code.NotFound) return null;
     throw err;
@@ -222,11 +230,16 @@ async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: Serve
     return undefined;
   }
   try {
-    const userId = await resolveUserId(deps, req);
-    if (userId === null) {
+    const resolved = await resolveUserId(deps, req);
+    if (resolved === null) {
       sendError(res, HTTP_FORBIDDEN, 'user_not_provisioned', 'user not provisioned');
+      return undefined;
     }
-    return userId ?? undefined;
+    if ('blocked' in resolved) {
+      sendJson(res, HTTP_FORBIDDEN, { error: resolved.blocked });
+      return undefined;
+    }
+    return resolved.userId;
   } catch (err) {
     if (!(err instanceof AuthError)) throw err;
     sendAuthError(res, err);

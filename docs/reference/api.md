@@ -138,6 +138,9 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/me/preferences` |  |
 | **PUT** | `/v1/me/preferences` |  |
 | **PUT** | `/v1/agents/:id/computer/package-settings` |  |
+| **GET** | `/v1/admin/users` | Admin only (403 otherwise): list pending sign-ups |
+| **POST** | `/v1/admin/users/:id/approve` | Admin only: approve a sign-up |
+| **POST** | `/v1/admin/users/:id/reject` | Admin only: reject a sign-up |
 | **GET** | `/v1/computer` |  |
 | **POST** | `/v1/computer/restart` |  |
 | **GET** | `/v1/computer/packages` |  |
@@ -145,3 +148,5 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **DELETE** | `/v1/computer/packages/:name` |  |
 | **PUT** | `/v1/computer/package-settings` |  |
 <!-- generated:end comp:platform-api -->
+
+Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).

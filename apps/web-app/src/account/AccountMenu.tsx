@@ -6,6 +6,8 @@ export interface AccountMenuProps {
   username: string;
   /** Opens the System page; the item is omitted when not given. */
   onSystem?: () => void;
+  /** Opens the Admin page; the item is omitted when not given. */
+  onAdmin?: () => void;
   /** Opens the Computer page (the shared computer); the item is omitted when not given. */
   onComputer?: () => void;
   /** Opens the Agents page; the item is omitted when not given. */
@@ -83,9 +85,26 @@ function ReviewItem({ count = 0, action }: { count?: number; action: () => void 
   );
 }
 
+function PageItems(props: PopoverProps & { choose: (action: () => void) => () => void }) {
+  const { onAdmin, onComputer, onSystem, onAgents, onSkills, onBrain, onTools, onConnections } = props;
+  const { onReview, reviewCount, choose } = props;
+  return (
+    <>
+      {onSystem && <MenuItem label="System" action={choose(onSystem)} />}
+      {onComputer && <MenuItem label="Computer" action={choose(onComputer)} />}
+      {onAdmin && <MenuItem label="Admin" action={choose(onAdmin)} />}
+      {onAgents && <MenuItem label="Agents" action={choose(onAgents)} />}
+      {onSkills && <MenuItem label="Skills" action={choose(onSkills)} />}
+      {onBrain && <MenuItem label="Lessons" action={choose(onBrain)} />}
+      {onTools && <MenuItem label="Tools" action={choose(onTools)} />}
+      {onConnections && <MenuItem label="Connections" action={choose(onConnections)} />}
+      {onReview && <ReviewItem count={reviewCount} action={choose(onReview)} />}
+    </>
+  );
+}
+
 function MenuPopover(props: PopoverProps) {
-  const { username, onSystem, onAgents, onSkills, onBrain, onTools, onConnections } = props;
-  const { root, close, onComputer, onSettings, onSignOut, onReview, reviewCount } = props;
+  const { username, root, close, onSettings, onSignOut } = props;
   const onKeyDown = useMenuKeyboard(root, close);
   const choose = (action: () => void) => (): void => {
     close();
@@ -94,14 +113,7 @@ function MenuPopover(props: PopoverProps) {
   return (
     <div role="menu" tabIndex={-1} className="account-menu" onKeyDown={onKeyDown}>
       <p className="account-name">{username}</p>
-      {onSystem && <MenuItem label="System" action={choose(onSystem)} />}
-      {onComputer && <MenuItem label="Computer" action={choose(onComputer)} />}
-      {onAgents && <MenuItem label="Agents" action={choose(onAgents)} />}
-      {onSkills && <MenuItem label="Skills" action={choose(onSkills)} />}
-      {onBrain && <MenuItem label="Lessons" action={choose(onBrain)} />}
-      {onTools && <MenuItem label="Tools" action={choose(onTools)} />}
-      {onConnections && <MenuItem label="Connections" action={choose(onConnections)} />}
-      {onReview && <ReviewItem count={reviewCount} action={choose(onReview)} />}
+      <PageItems {...props} choose={choose} />
       <MenuItem label="Settings" action={choose(onSettings)} />
       <hr className="account-separator" />
       <MenuItem label="Sign out" action={choose(onSignOut)} />

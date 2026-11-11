@@ -20,6 +20,10 @@
 #    Vault magnet/<svc>/tls, SPIFFE ID spiffe://magnet.local/<svc>) and the chart fails the render when
 #    any service env sets MAGNET_INSECURE_DEV_AUTH (a Compose / dev:all-only flag).
 
+# Optional MAGNET_ADMIN_EMAILS (comma-separated, case-insensitive; empty = no admins) is set per
+# service in deploy/services.yaml (platform-api, agent-registry); override it via
+# services.<name>.env.MAGNET_ADMIN_EMAILS. An empty value is not rendered.
+
 global:
   imageRegistry: ''
   imageTag: ''

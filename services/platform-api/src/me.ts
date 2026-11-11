@@ -55,7 +55,7 @@ async function providersReady(deps: MeDeps, userId: string): Promise<boolean | n
  */
 export async function sendMe(
   deps: MeDeps,
-  c: { userId: string; username: string; defaultAgentId: string },
+  c: { userId: string; username: string; defaultAgentId: string; isAdmin?: boolean },
   res: ServerResponse,
 ): Promise<void> {
   const { userId, username, defaultAgentId } = c;
@@ -67,5 +67,6 @@ export async function sendMe(
   sendJson(res, HTTP_OK, {
     ...{ userId, username, defaultAgentId: dflt, modelProvidersReady },
     agentBootstrap: boot.status,
+    isAdmin: c.isAdmin === true,
   });
 }

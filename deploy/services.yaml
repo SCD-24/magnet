@@ -102,6 +102,8 @@ services:
       # SECRET_KEY or none (config.ts); unset => the routes answer 503. The keys come from Vault
       # (secretEnv). Override the endpoint per environment (Helm) with the real S3 URL.
       SHARED_FILES_S3_ENDPOINT: http://minio:9000
+      # Optional: comma-separated admin emails (case-insensitive). Empty => no admins.
+      MAGNET_ADMIN_EMAILS: ''
     secretEnv:
       DATABASE_URL:
         path: magnet/platform-api/db
@@ -159,6 +161,7 @@ services:
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
         COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
+        MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
         # Shared folder: platform-api's own MinIO user (not root); the minio-init one-shot creates
         # the magnet-shared bucket and the user with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
@@ -558,6 +561,8 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
+      # Optional: comma-separated admin emails (case-insensitive). Empty => no admins.
+      MAGNET_ADMIN_EMAILS: ''
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-registry/db
@@ -572,6 +577,7 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
         # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'
       dependsOn: [postgres]

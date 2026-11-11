@@ -89,11 +89,20 @@ pub trait IntentJudge: Send + Sync {
     async fn judge(&self, req: JudgeRequest) -> Result<JudgeVerdict, ClientError>;
 }
 
+/// A resolved user: id plus account approval status (`approved` is the only passing value).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedUser {
+    /// User ULID.
+    pub user_id: String,
+    /// Account status as reported by the registry.
+    pub status: String,
+}
+
 /// Maps OIDC identities to users (hosted by the Agent Registry).
 #[async_trait]
 pub trait UserDirectory: Send + Sync {
-    /// Resolves an existing user by OIDC issuer and subject.
-    async fn resolve_user(&self, issuer: &str, subject: &str) -> Result<String, ClientError>;
+    /// Resolves an existing user by OIDC issuer and subject; returns the id and account status.
+    async fn resolve_user(&self, issuer: &str, subject: &str) -> Result<ResolvedUser, ClientError>;
 }
 
 /// Delivers approval outcomes to the task workflow.

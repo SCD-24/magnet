@@ -34,6 +34,8 @@ export type ApiCode =
   | 'conflict'
   | 'not_found'
   | 'auth_unavailable'
+  | 'account_pending'
+  | 'account_rejected'
   | 'unknown';
 
 /** Error raised for any non-2xx response. */
@@ -77,6 +79,8 @@ export interface Me {
    * Absent from older backends.
    */
   agentBootstrap?: AgentBootstrapStatus;
+  /** Whether the user may use the admin API; absent from older backends. */
+  isAdmin?: boolean;
 }
 
 /** Outcome of the first-agent bootstrap. */
@@ -217,6 +221,8 @@ function codeFor(status: number, serverCode: unknown): ApiCode {
   if (stepUp && serverCode === 'step_up_required') return 'step_up_required';
   if (status === HTTP_UNAUTHORIZED) return 'unauthorized';
   if (status === HTTP_FORBIDDEN && serverCode === 'user_not_provisioned') return 'not_provisioned';
+  if (status === HTTP_FORBIDDEN && serverCode === 'account_pending') return 'account_pending';
+  if (status === HTTP_FORBIDDEN && serverCode === 'account_rejected') return 'account_rejected';
   if (status === HTTP_CONFLICT) return 'conflict';
   if (status === HTTP_NOT_FOUND) return 'not_found';
   if (status === HTTP_BAD_REQUEST) return 'validation';
@@ -241,7 +247,8 @@ export async function toError(res: Response): Promise<ApiError> {
     message?: unknown;
   } | null;
   const reason = reasonOf(res.status, body);
-  return new ApiError(res.status, codeFor(res.status, body?.code), reason, body);
+  const serverCode = body?.code ?? (res.status === HTTP_FORBIDDEN ? body?.error : undefined);
+  return new ApiError(res.status, codeFor(res.status, serverCode), reason, body);
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -358,6 +365,8 @@ const ERROR_TEXT: Record<ApiCode, string> = {
   conflict: 'That request was already handled.',
   not_found: 'That request no longer exists.',
   auth_unavailable: 'Sign-in service is temporarily unavailable. Try again in a moment.',
+  account_pending: 'Your account is awaiting approval.',
+  account_rejected: 'Your account does not have access.',
   unknown: 'Could not send your message.',
 };
 

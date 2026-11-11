@@ -8,6 +8,12 @@ service UserDirectory {
   rpc EnsureUser(EnsureUserRequest) returns (EnsureUserResponse);
   // ResolveUser looks up an existing user by OIDC identity.
   rpc ResolveUser(ResolveUserRequest) returns (ResolveUserResponse);
+  // ListPendingAccounts lists accounts awaiting approval, or rejected ones (request status).
+  rpc ListPendingAccounts(ListPendingAccountsRequest) returns (ListPendingAccountsResponse);
+  // DecideAccount approves or rejects an account; unknown target is NotFound.
+  rpc DecideAccount(DecideAccountRequest) returns (DecideAccountResponse);
+  // GetAccountStatus reads a user's approval status (read-only); no row or unknown user is pending.
+  rpc GetAccountStatus(GetAccountStatusRequest) returns (GetAccountStatusResponse);
 }
 
 // Agents is hosted by agent-registry.
@@ -27,6 +33,9 @@ message EnsureUserRequest {
   string issuer = 1;
   string subject = 2;
   string preferred_username = 3;
+  string email = 4;
+  bool email_verified = 5;
+  string name = 6;
 }
 
 // EnsureUserResponse describes the user.
@@ -36,6 +45,9 @@ message EnsureUserResponse {
   string default_agent_id = 3;
   // True when the user was created by this call.
   bool created = 4;
+  // Approval state: pending, approved or rejected.
+  string status = 5;
+  reserved 6;
 }
 
 // ResolveUserRequest identifies the OIDC identity.
@@ -47,6 +59,8 @@ message ResolveUserRequest {
 // ResolveUserResponse carries the user id.
 message ResolveUserResponse {
   string user_id = 1;
+  // Account approval state: pending, approved or rejected.
+  string status = 2;
 }
 
 // Agent is the registry's runtime view of an agent.
@@ -113,4 +127,54 @@ message ResolveHandleRequest {
 // GetDefaultAgentRequest identifies the user.
 message GetDefaultAgentRequest {
   string user_id = 1;
+}
+
+// ListPendingAccountsRequest identifies the admin actor; the registry checks its own admin list.
+message ListPendingAccountsRequest {
+  string actor_user_id = 1;
+  string actor_email = 2;
+  bool actor_email_verified = 3;
+  // Which list: pending (default when empty) or rejected; anything else is InvalidArgument.
+  string status = 4;
+}
+
+// PendingAccount is one account awaiting (or refused) a decision. The token display name is
+// never exposed; email is display-only, trusted only when email_verified.
+message PendingAccount {
+  reserved 3;
+  string user_id = 1;
+  string email = 2;
+  string signed_up_at = 4;
+  string status = 5;
+  // Registry username.
+  string username = 6;
+  bool email_verified = 7;
+}
+
+// ListPendingAccountsResponse lists pending accounts.
+message ListPendingAccountsResponse {
+  repeated PendingAccount accounts = 1;
+}
+
+// DecideAccountRequest approves or rejects a target account.
+message DecideAccountRequest {
+  string actor_user_id = 1;
+  string target_user_id = 2;
+  // True approves, false rejects.
+  bool approve = 3;
+  string actor_email = 4;
+  bool actor_email_verified = 5;
+}
+
+// DecideAccountResponse is empty.
+message DecideAccountResponse {}
+
+// GetAccountStatusRequest identifies the user.
+message GetAccountStatusRequest {
+  string user_id = 1;
+}
+
+// GetAccountStatusResponse carries pending, approved or rejected.
+message GetAccountStatusResponse {
+  string status = 1;
 }

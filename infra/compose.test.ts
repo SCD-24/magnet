@@ -119,6 +119,19 @@ describe('docker-compose.yml', () => {
     expect(guard.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
   });
 
+  it('plumbs optional MAGNET_ADMIN_EMAILS to platform-api and agent-registry only', () => {
+    const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
+      services: Record<string, { env: Record<string, string> }>;
+    };
+    for (const name of ['platform-api', 'agent-registry']) {
+      const env = Object.fromEntries(envEntries(generated[name] as Service));
+      expect(env.MAGNET_ADMIN_EMAILS, name).toBe('${MAGNET_ADMIN_EMAILS:-}');
+      expect(helm.services[name]?.env.MAGNET_ADMIN_EMAILS, name).toBe('');
+    }
+    expect(generatedText.match(/^\s+MAGNET_ADMIN_EMAILS:/gm)).toHaveLength(2);
+    expect(read('../.env.example')).toMatch(/^MAGNET_ADMIN_EMAILS=$/m);
+  });
+
   it('gives every web search service the same provider, defaulting to brave (#351)', () => {
     for (const name of ['platform-api', 'agent-runtime', 'connector-runner']) {
       const env = Object.fromEntries(envEntries(generated[name] as Service));

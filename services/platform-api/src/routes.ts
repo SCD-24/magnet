@@ -1,6 +1,5 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import type { Client } from '@connectrpc/connect';
-import { isSystemUserId } from '@magnet/db';
 import {
   AuthError,
   applyCors,
@@ -38,6 +37,10 @@ import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
 import { dispatchAgentSpend } from './agent-budget.js';
 import { AGENT_USAGE_PATH } from './agent-usage.js';
+import { AccountGateError } from './account-gate.js';
+import { authenticate } from './route-auth.js';
+import type { Caller } from './route-auth.js';
+import { handleAdmin, isAdminCaller, isAdminRoute } from './admin-routes.js';
 import { sendAuthError } from './auth-unavailable.js';
 import {
   AGENT_APPROVALS_PATH,
@@ -110,15 +113,9 @@ export interface RoutesDeps extends SecretsDeps {
   logger?: Logger | undefined;
 }
 
-interface Caller {
-  userId: string;
-  username: string;
-  defaultAgentId: string;
-  acr?: string | undefined;
-}
-
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 /** Default page size for list endpoints. */
 export const DEFAULT_LIMIT = 50;
@@ -134,18 +131,6 @@ function parseLimit(raw: string | null, max: number): number | undefined {
   if (raw === null) return DEFAULT_LIMIT;
   if (!/^\d+$/.test(raw) || Number(raw) < 1) return undefined;
   return Math.min(Number(raw), max);
-}
-
-async function authenticate(deps: RoutesDeps, req: IncomingMessage): Promise<Caller> {
-  const id = await deps.verifier.verify(req.headers.authorization);
-  const user = await deps.userDirectory.ensureUser({
-    issuer: id.issuer,
-    subject: id.subject,
-    preferredUsername: id.preferredUsername,
-  });
-  const { userId, username, defaultAgentId } = user;
-  if (isSystemUserId(userId)) throw new AuthError('invalid', 'system user id');
-  return { userId, username, defaultAgentId, acr: id.acr };
 }
 
 function badRequest(res: ServerResponse, error: string): void {
@@ -190,6 +175,7 @@ function isAgentCreatePath(path: string): boolean {
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
+  if (isAdminRoute(req.method, path)) return true;
   if (isFeatureRoute(req.method, path) || isUserSettingsRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path) || path === DEFAULT_AGENT_PATH;
@@ -267,7 +253,7 @@ function dispatchRead(
   res: ServerResponse,
 ): Promise<void> | void {
   if (path === APPROVALS_PATH) return listApprovals(deps, c.userId, q, res);
-  if (path === '/v1/me') return sendMe(deps, c, res);
+  if (path === '/v1/me') return sendMe(deps, { ...c, isAdmin: isAdminCaller(c) }, res);
   if (path === '/v1/agents') return listAgents(deps, c.userId, q, res);
   if (path === MODELS_PATH) return listModels(deps, c.userId, res);
   const agentApprovals = AGENT_APPROVALS_PATH.exec(path);
@@ -360,6 +346,7 @@ async function dispatch(
     return handleSharedFiles(deps.sharedFiles, c.userId, req, path, q, res);
   }
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
+  if (isAdminRoute(req.method, path)) return handleAdmin(deps, c, req, path, res);
   const feature = dispatchRouted(deps, c, req, path, q, res);
   if (feature !== null) return feature;
   const spend = dispatchAgentSpend(deps, c.userId, req, path, q, res);
@@ -392,6 +379,9 @@ export function createRoutes(deps: RoutesDeps): RequestListener {
     try {
       caller = await authenticate(deps, req);
     } catch (err) {
+      if (err instanceof AccountGateError) {
+        return sendError(res, HTTP_FORBIDDEN, err.code, err.message, { error: err.code });
+      }
       if (!(err instanceof AuthError)) throw err;
       return sendAuthError(res, err);
     }

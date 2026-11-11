@@ -4,6 +4,8 @@ export type { Logger } from './logger.js';
 export { startHealthServer } from './health.js';
 export type { HealthServer, HealthServerOptions } from './health.js';
 export { insecureDevAuthEnabled } from './insecure-dev-auth.js';
+/** Admin-ness derived per call from a verified email and MAGNET_ADMIN_EMAILS; never stored. */
+export { isAdminEmail, parseAdminEmails } from './admin-email.js';
 /** Start a gRPC (HTTP/2) server; mTLS when configured, h2c only with MAGNET_INSECURE_DEV_AUTH=1. */
 export {
   startGrpcServer,

@@ -77,9 +77,13 @@ fn user_status(e: &ClientError) -> Status {
 pub(super) async fn authenticate(d: &Deps, token: &str) -> Result<Actor, Status> {
     let id = d.oidc.verify(token).await.map_err(oidc_status)?;
     let user = d.users.resolve_user(&id.issuer, &id.subject).await;
+    let user = user.map_err(|e| user_status(&e))?;
+    if user.status != "approved" {
+        return Err(Status::permission_denied("account_not_approved"));
+    }
     let now = i64::try_from(unix_now()).unwrap_or(i64::MAX);
     Ok(Actor {
-        user_id: user.map_err(|e| user_status(&e))?,
+        user_id: user.user_id,
         step_up: step_up_satisfied(&id, &d.step_up, now),
     })
 }

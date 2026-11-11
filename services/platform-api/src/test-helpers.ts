@@ -15,6 +15,8 @@ export const stubVerifier: Verifier = {
       issuer: 'https://issuer',
       subject: token.slice('good-'.length),
       preferredUsername: 'name',
+      email: `${token.slice('good-'.length)}@example.com`,
+      emailVerified: true,
     });
   },
 };
@@ -25,7 +27,10 @@ export function stubDirectory(
   defaultAgentId = '',
 ): Client<typeof UserDirectory> {
   const ensureUser = (req: { subject: string }): Promise<unknown> =>
-    Promise.resolve({ userId: ids[req.subject], username: `u-${req.subject}`, defaultAgentId });
+    Promise.resolve({
+      ...{ userId: ids[req.subject], username: `u-${req.subject}`, defaultAgentId },
+      status: 'approved',
+    });
   return { ensureUser } as unknown as Client<typeof UserDirectory>;
 }
 

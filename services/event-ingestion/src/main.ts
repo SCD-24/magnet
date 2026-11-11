@@ -79,21 +79,37 @@ function buildHandler(config: FullConfig, logger: Logger, pool: ReturnType<typeo
   });
 }
 
-async function startChannel(
-  config: Config,
-  logger: Logger,
-  pool: ReturnType<typeof createPool>,
-): Promise<HttpServer | undefined> {
+function channelPrereqs(config: Config, logger: Logger) {
   const { CHANNEL_TLS_CERT: cert, CHANNEL_TLS_KEY: key, CHANNEL_TLS_CA: ca } = config;
   if (cert === undefined || key === undefined || ca === undefined) {
     logger.warn('channel TLS not configured; POST /v1/channel-messages disabled');
     return undefined;
   }
+  const registryUrl = config.REGISTRY_URL;
+  if (registryUrl === undefined) {
+    logger.warn('REGISTRY_URL not configured; POST /v1/channel-messages disabled');
+    return undefined;
+  }
+  return { cert, key, ca, registryUrl };
+}
+
+async function startChannel(
+  config: Config,
+  logger: Logger,
+  pool: ReturnType<typeof createPool>,
+): Promise<HttpServer | undefined> {
+  const prereqs = channelPrereqs(config, logger);
+  if (prereqs === undefined) return undefined;
+  const { cert, key, ca, registryUrl } = prereqs;
   return startHttpServer({
     service: SERVICE_NAME,
     port: config.CHANNEL_PORT,
     logger,
-    handler: createChannelMessagesHandler({ pool, logger }),
+    handler: createChannelMessagesHandler({
+      pool,
+      logger,
+      users: userDirectoryClient(registryUrl, config),
+    }),
     tls: { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) },
   });
 }

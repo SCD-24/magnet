@@ -23,6 +23,9 @@ import type { StreamFactory } from './stream';
 import { SkillsPage } from './skills/SkillsPage';
 import type { SkillsApi } from './skills/skillsApi';
 import type { SkillsRoute } from './skills/useSkillsRoute';
+import { AdminPage } from './admin/AdminPage';
+import type { AdminApi } from './admin/adminApi';
+import type { AdminRoute } from './admin/useAdminRoute';
 import { SystemPage } from './system/SystemPage';
 import type { SystemApi } from './system/systemApi';
 import type { SystemRoute } from './system/useSystemRoute';
@@ -32,12 +35,18 @@ import type { ToolsRoute } from './tools/useToolsRoute';
 
 /** What the full-page views need from the app. */
 export interface PageViewsProps {
-  session: { agents: Agent[]; archivedAgents: Agent[]; defaultAgentId: string | null };
+  session: {
+    agents: Agent[];
+    archivedAgents: Agent[];
+    defaultAgentId: string | null;
+    isAdmin: boolean;
+  };
   api: Api;
   stream: StreamFactory;
   onUnauthorized: () => void;
   sharedFiles?: SharedFilesApi;
   system?: SystemApi;
+  admin?: AdminApi;
   /** Its `shared` client offers the Computer page. */
   computer?: Pick<ComputerAccess, 'shared'>;
   agentTemplates?: AgentTemplatesApi;
@@ -49,6 +58,7 @@ export interface PageViewsProps {
   toolRequestUrl?: string;
   sharedRoute: SharedRoute;
   systemRoute: SystemRoute;
+  adminRoute: AdminRoute;
   computerRoute: ComputerRoute;
   agentsRoute: AgentsRoute;
   skillsRoute: SkillsRoute;
@@ -85,6 +95,19 @@ function SystemView(props: PageViewsProps & { systemApi: SystemApi }) {
         api={props.systemApi}
         onUnauthorized={props.onUnauthorized}
         onBack={props.systemRoute.hide}
+      />
+    </div>
+  );
+}
+
+function AdminView(props: PageViewsProps & { adminApi: AdminApi }) {
+  return (
+    <div className="view">
+      <AdminPage
+        api={props.adminApi}
+        isAdmin={props.session.isAdmin}
+        onUnauthorized={props.onUnauthorized}
+        onBack={props.adminRoute.hide}
       />
     </div>
   );
@@ -238,9 +261,31 @@ function OAuthCallbackView(props: PageViewsProps & { connectionsApi: Connections
 
 /** The full-page view whose path is open, if any; each is offered only when its client is given. */
 export function PageViews(props: PageViewsProps) {
+  return (
+    <>
+      <FirstViews {...props} />
+      <LastViews {...props} />
+    </>
+  );
+}
+
+function FirstViews(props: PageViewsProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
   const systemApi = props.systemRoute.open ? props.system : undefined;
+  const adminApi = props.adminRoute.open ? props.admin : undefined;
   const templatesApi = props.agentsRoute.open ? props.agentTemplates : undefined;
+  return (
+    <>
+      {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
+      {systemApi && <SystemView {...props} systemApi={systemApi} />}
+      {adminApi && <AdminView {...props} adminApi={adminApi} />}
+      <ComputerView {...props} />
+      {templatesApi && <AgentsView {...props} templatesApi={templatesApi} />}
+    </>
+  );
+}
+
+function LastViews(props: PageViewsProps) {
   const skillsApi = props.skillsRoute.open ? props.skills : undefined;
   const brainApi = props.brainRoute.open ? props.brain : undefined;
   const toolsApi = props.toolsRoute.open ? props.tools : undefined;
@@ -249,10 +294,6 @@ export function PageViews(props: PageViewsProps) {
   const callbackApi = props.oauthCallbackRoute.open ? props.connections : undefined;
   return (
     <>
-      {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
-      {systemApi && <SystemView {...props} systemApi={systemApi} />}
-      <ComputerView {...props} />
-      {templatesApi && <AgentsView {...props} templatesApi={templatesApi} />}
       {skillsApi && <SkillsView {...props} skillsApi={skillsApi} />}
       {brainApi && <BrainView {...props} brainApi={brainApi} />}
       {toolsApi && <ToolsView {...props} toolsApi={toolsApi} />}
@@ -269,6 +310,7 @@ export function pageShown(props: Omit<PageViewsProps, 'onOpenAgent'>): boolean {
   return (
     shown(props.sharedRoute.open, props.sharedFiles) ||
     shown(props.systemRoute.open, props.system) ||
+    shown(props.adminRoute.open, props.admin) ||
     shown(props.computerRoute.open, props.computer?.shared) ||
     shown(props.agentsRoute.open, props.agentTemplates) ||
     shown(props.skillsRoute.open, props.skills) ||

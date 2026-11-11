@@ -140,9 +140,25 @@ export const e2eVerifier: Verifier = {
       issuer: 'https://issuer',
       subject: token.slice('good-'.length),
       preferredUsername: `u${token.slice(-8).toLowerCase()}`,
+      emailVerified: false,
     });
   },
 };
+
+/** The registry user directory with every ensured user reported as approved (the account gate is not under test here). */
+function approvedUsers(users: Client<typeof UserDirectory>): Client<typeof UserDirectory> {
+  return {
+    ...users,
+    ensureUser: async (req: Parameters<typeof users.ensureUser>[0]) => ({
+      ...(await users.ensureUser(req)),
+      status: 'approved',
+    }),
+    resolveUser: async (req: Parameters<typeof users.resolveUser>[0]) => ({
+      ...(await users.resolveUser(req)),
+      status: 'approved',
+    }),
+  } as unknown as Client<typeof UserDirectory>;
+}
 
 function rolePool(url: string, role: string): pg.Pool {
   const pool = createPool(url);
@@ -196,7 +212,7 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
     registry: {
       agents: createClient(Agents, regT),
       admin: createClient(AgentAdmin, regT),
-      users: createClient(UserDirectory, regT),
+      users: approvedUsers(createClient(UserDirectory, regT)),
     },
     gateway: {
       models: createClient(ModelGateway, gwT),

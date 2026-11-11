@@ -20,7 +20,8 @@ use tonic::transport::{Channel, Endpoint};
 use tonic::Code;
 
 use super::{
-    ClientError, Executor, IntentJudge, KeyDistribution, Principals, ToolRisk, UserDirectory,
+    ClientError, Executor, IntentJudge, KeyDistribution, Principals, ResolvedUser, ToolRisk,
+    UserDirectory,
 };
 use crate::eval::parse_destination;
 
@@ -176,14 +177,20 @@ impl KeyDistribution for GrpcClients {
 
 #[async_trait]
 impl UserDirectory for GrpcClients {
-    async fn resolve_user(&self, issuer: &str, subject: &str) -> Result<String, ClientError> {
+    async fn resolve_user(&self, issuer: &str, subject: &str) -> Result<ResolvedUser, ClientError> {
         let mut c = UserDirectoryClient::new(self.channel.clone());
         let req = ResolveUserRequest {
             issuer: issuer.to_string(),
             subject: subject.to_string(),
         };
         let res = c.resolve_user(req).await;
-        res.map(|r| r.into_inner().user_id)
-            .map_err(|s| map_status(&s))
+        res.map(|r| {
+            let r = r.into_inner();
+            ResolvedUser {
+                user_id: r.user_id,
+                status: r.status,
+            }
+        })
+        .map_err(|s| map_status(&s))
     }
 }

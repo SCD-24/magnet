@@ -81,6 +81,8 @@ export const configSchema = z
       (v) => (v === '' ? undefined : v),
       z.enum(WEB_SEARCH_PROVIDERS).optional(),
     ),
+    // Comma-separated admin emails (verified, case-insensitive); unset or empty means nobody.
+    MAGNET_ADMIN_EMAILS: optionalString,
     MEMORY_ENGINE_URL: optionalString,
     TOOL_REGISTRY_URL: optionalString,
     OAUTH_BROKER_URL: optionalString,

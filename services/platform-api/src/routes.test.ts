@@ -70,6 +70,7 @@ describe('routes', () => {
       defaultAgentId: USER_A,
       modelProvidersReady: null,
       agentBootstrap: 'unavailable',
+      isAdmin: false,
     });
   });
 
@@ -178,6 +179,7 @@ describe('routes', () => {
         defaultAgentId: null,
         modelProvidersReady: null,
         agentBootstrap: 'unavailable',
+        isAdmin: false,
       });
     } finally {
       await srv.close();

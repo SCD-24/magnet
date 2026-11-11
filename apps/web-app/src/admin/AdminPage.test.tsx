@@ -1,0 +1,133 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { ApiError } from '../api';
+import { baseAppApi, renderApp } from '../test/appHarness';
+
+const USER = {
+  id: 'u1',
+  username: 'alice',
+  email: 'a@x.io',
+  emailVerified: true,
+  signedUpAt: '2026-01-01',
+  status: 'pending',
+};
+const USER2 = { ...USER, id: 'u2', username: 'bob', email: 'b@x.io', emailVerified: false };
+const GONE = { ...USER, id: 'u3', username: 'carol', email: 'c@x.io', status: 'rejected' };
+
+function makeAdmin(pending: unknown[] = [USER], rejected: unknown[] = []) {
+  return {
+    listUsers: jest
+      .fn()
+      .mockImplementation((s: string) => Promise.resolve(s === 'pending' ? pending : rejected)),
+    approveUser: jest.fn().mockResolvedValue({ id: 'u1', status: 'approved' }),
+    rejectUser: jest.fn().mockResolvedValue({ id: 'u1', status: 'rejected' }),
+  };
+}
+
+function meApi(isAdmin: boolean) {
+  return baseAppApi({
+    getMe: jest
+      .fn()
+      .mockResolvedValue({ userId: 'U', username: 's', defaultAgentId: null, isAdmin }),
+    listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
+  });
+}
+
+async function openMenu() {
+  fireEvent.click(await screen.findByRole('button', { name: /Account menu/ }));
+}
+
+async function openAdmin(admin: ReturnType<typeof makeAdmin>) {
+  renderApp({ api: meApi(true), admin });
+  await openMenu();
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Admin' }));
+}
+
+describe('Admin page', () => {
+  afterEach(() => window.history.pushState({}, '', '/'));
+
+  it('offers the nav entry to admins and approves', async () => {
+    const admin = makeAdmin();
+    await openAdmin(admin);
+    expect(await screen.findByText('alice (a@x.io)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve alice' }));
+    await waitFor(() => expect(admin.approveUser).toHaveBeenCalledWith('u1'));
+    await waitFor(() => expect(screen.queryByText('alice (a@x.io)')).toBeNull());
+  });
+
+  it('rejects a sign-up through the API', async () => {
+    const admin = makeAdmin();
+    await openAdmin(admin);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject alice' }));
+    await waitFor(() => expect(admin.rejectUser).toHaveBeenCalledWith('u1'));
+  });
+
+  it('shows username and email, labels unverified email, never a token name', async () => {
+    await openAdmin(makeAdmin([USER, { ...USER2, name: 'Token Name' }]));
+    expect(await screen.findByText('alice (a@x.io)')).toBeInTheDocument();
+    expect(screen.getByText('bob (b@x.io unverified)')).toBeInTheDocument();
+    expect(screen.queryByText(/Token Name/)).toBeNull();
+  });
+
+  it('lists rejected users with only an Approve button', async () => {
+    const admin = makeAdmin([USER], [GONE]);
+    await openAdmin(admin);
+    expect(await screen.findByText('carol (c@x.io)')).toBeInTheDocument();
+    expect(admin.listUsers).toHaveBeenCalledWith('rejected');
+    expect(screen.queryByRole('button', { name: 'Reject carol' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve carol' }));
+    await waitFor(() => expect(admin.approveUser).toHaveBeenCalledWith('u3'));
+    await waitFor(() => expect(screen.queryByText('carol (c@x.io)')).toBeNull());
+  });
+
+  it('disables buttons in flight, announces, focuses the next row, shows the admin note', async () => {
+    const admin = makeAdmin([USER, USER2]);
+    let done: (v: unknown) => void = () => undefined;
+    admin.approveUser.mockReturnValue(new Promise((r) => (done = r)));
+    await openAdmin(admin);
+    expect(await screen.findByText('Admins are set in the server configuration')).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve alice' }));
+    expect(screen.getByRole('button', { name: 'Approve alice' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reject alice' })).toBeDisabled();
+    done({ id: 'u1', status: 'approved' });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Approved alice'));
+    expect(screen.getByRole('button', { name: 'Approve bob' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject bob' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Rejected bob'));
+    expect(screen.getByRole('heading', { name: 'Pending sign-ups' })).toHaveFocus();
+  });
+
+  it('shows inline errors for cannot_decide_self and other failures', async () => {
+    const admin = makeAdmin();
+    admin.approveUser.mockRejectedValueOnce(new ApiError(400, 'validation', 'cannot_decide_self'));
+    admin.approveUser.mockRejectedValueOnce(new ApiError(500, 'unknown'));
+    await openAdmin(admin);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve alice' }));
+    expect(await screen.findByText('You cannot decide your own account.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve alice' }));
+    const alert = await screen.findByText('That did not work. Try again.');
+    expect(within(alert.parentElement as HTMLElement).getByText('Pending sign-ups')).toBeTruthy();
+  });
+
+  it('hides the nav entry from non-admins and shows 403 at /admin', async () => {
+    const admin = makeAdmin();
+    window.history.pushState({}, '', '/admin');
+    renderApp({ api: meApi(false), admin });
+    expect(await screen.findByRole('heading', { name: '403 Forbidden' })).toBeInTheDocument();
+    expect(admin.listUsers).not.toHaveBeenCalled();
+  });
+
+  it('has no Admin menu entry for non-admins', async () => {
+    window.history.pushState({}, '', '/');
+    renderApp({ api: meApi(false), admin: makeAdmin() });
+    await openMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Admin' })).toBeNull();
+  });
+
+  it('shows the 403 page when the API answers 403', async () => {
+    const admin = makeAdmin();
+    admin.listUsers.mockRejectedValue(new ApiError(403, 'unknown'));
+    window.history.pushState({}, '', '/admin');
+    renderApp({ api: meApi(true), admin });
+    expect(await screen.findByRole('heading', { name: '403 Forbidden' })).toBeInTheDocument();
+  });
+});

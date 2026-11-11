@@ -93,6 +93,28 @@ async fn the_user_comes_from_the_oidc_token_and_must_own_the_agent() {
 }
 
 #[tokio::test]
+async fn only_an_approved_account_may_act() {
+    let (h, _) = harness();
+    let agent = new_id();
+    for (subject, status) in [
+        ("p", "pending"),
+        ("r", "rejected"),
+        ("e", ""),
+        ("w", "bogus"),
+    ] {
+        h.users.link_with_status(subject, &new_id(), status);
+        let err = issue_control_token(&h.deps, request(subject, &agent))
+            .await
+            .unwrap_err();
+        assert_status(&err, Code::PermissionDenied, "account_not_approved");
+    }
+    h.users.link_with_status("a", &new_id(), "approved");
+    assert!(issue_control_token(&h.deps, request("a", &agent))
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
 async fn bad_agent_id_and_registry_outage_are_refused() {
     let (h, _) = harness();
     let err = issue_control_token(&h.deps, request(SUBJECT, "not-a-ulid"))

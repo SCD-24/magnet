@@ -112,6 +112,26 @@ describe('stream auth', () => {
     );
   });
 
+  it.each([
+    ['pending', 'account_pending'],
+    ['rejected', 'account_rejected'],
+    ['bogus', 'account_pending'],
+  ])('refuses a %s account with an error frame', async (status, code) => {
+    override({
+      userDirectory: {
+        ensureUser: () => Promise.resolve({ userId: USER_A, status }),
+      } as unknown as StreamOverrides['userDirectory'],
+    });
+    const ws = new WebSocket(url());
+    await new Promise((resolve) => ws.once('open', resolve));
+    const frames: unknown[] = [];
+    ws.on('message', (d) => frames.push(JSON.parse(String(d))));
+    const closed = closeInfo(ws);
+    ws.send(JSON.stringify({ type: 'auth', token: 'good-a' }));
+    expect((await closed).reason).toBe(code);
+    expect(frames).toEqual([{ type: 'error', code }]);
+  });
+
   it('destroys upgrades on other paths', async () => {
     const ws = new WebSocket(url().replace('/v1/stream', '/other'));
     const err = await new Promise((resolve) => ws.once('error', resolve));

@@ -69,6 +69,8 @@ interface RenderAppOptions {
   auth?: ReturnType<typeof makeAuth>;
   resume?: unknown;
   agentTemplates?: ReturnType<typeof makeAgentTemplates>;
+  admin?: unknown;
+  stream?: () => () => void;
 }
 
 /**
@@ -79,11 +81,13 @@ interface RenderAppOptions {
  */
 export function renderApp(options: RenderAppOptions) {
   const { api, auth = makeAuth(), resume, agentTemplates = makeAgentTemplates() } = options;
+  const { admin, stream = () => () => undefined } = options;
   render(
     <App
       auth={auth}
       api={api as never}
-      stream={() => () => undefined}
+      stream={stream as never}
+      admin={admin as never}
       newId={() => 'N1'}
       resume={resume as never}
       agentTemplates={agentTemplates}
