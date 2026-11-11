@@ -19,8 +19,12 @@ const CATALOG_CALLERS = [spiffeId('agent-runtime')];
 
 /** Maximum refs per DescribeTools request. */
 export const MAX_REFS = 32;
-/** Maximum actions per ref. */
-export const MAX_ACTIONS_PER_REF = 16;
+/**
+ * Maximum actions per ref. Equal to the most actions one agent grant can list
+ * (`AGENT_TOOLS_MAX_ACTIONS` in `@magnet/api-contract`): a lower value here rejects the whole
+ * request for an agent whose grant is valid, and the turn then runs with no catalog tools.
+ */
+export const MAX_ACTIONS_PER_REF = 20;
 /** Maximum model-facing tool name length. */
 export const MAX_MODEL_NAME = 64;
 

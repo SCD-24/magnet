@@ -62,6 +62,15 @@ describe('DescribeTools validation (no DB)', () => {
     expect(await codeOf(describeTools({ userId: user, refs }, runtime))).toBe(Code.InvalidArgument);
   });
 
+  it('accepts as many actions per ref as an agent grant may list', async () => {
+    // AGENT_TOOLS_MAX_ACTIONS in @magnet/api-contract; the computer tool lists 17.
+    const grantMaxActions = 20;
+    expect(MAX_ACTIONS_PER_REF).toBeGreaterThanOrEqual(grantMaxActions);
+    const actions = Array.from({ length: grantMaxActions }, (_, i) => `a${i}`);
+    const refs = [{ toolId: 'a@b', version: 1, actions }];
+    expect(await describeTools({ userId: user, refs }, runtime)).toEqual({ tools: [] });
+  });
+
   it('returns nothing without querying when all refs are malformed', async () => {
     const refs = [{ toolId: 'a@b', version: 1, actions: ['x'] }];
     expect(await describeTools({ userId: user, refs }, runtime)).toEqual({ tools: [] });
