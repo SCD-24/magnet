@@ -6,6 +6,7 @@ use sqlx::postgres::{PgPool, PgPoolOptions};
 use crate::store::StoreError;
 
 mod actions;
+mod boot;
 mod control;
 mod delete;
 mod files;

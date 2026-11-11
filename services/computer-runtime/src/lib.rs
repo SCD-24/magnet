@@ -20,5 +20,6 @@ pub mod programs;
 pub mod settings;
 pub mod shared;
 pub mod shared_path;
+pub mod shutdown;
 pub mod size;
 pub mod store;

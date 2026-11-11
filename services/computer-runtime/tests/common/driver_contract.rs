@@ -40,6 +40,7 @@ pub fn spec<R: Rig>(rig: &R) -> VmSpec {
         agent_id: None,
         image_version: rig.image(),
         size: None,
+        fresh_root: false,
     }
 }
 

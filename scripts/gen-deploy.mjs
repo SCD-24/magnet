@@ -398,6 +398,9 @@ function composeBlock(svc, byName) {
     ...(volumes.length > 0 ? { volumes } : {}),
     ...(svc.compose?.privileged ? { privileged: true } : {}),
     ...(svc.compose?.devices?.length ? { devices: svc.compose.devices } : {}),
+    ...(svc.compose?.stopGracePeriodSeconds
+      ? { stop_grace_period: `${svc.compose.stopGracePeriodSeconds}s` }
+      : {}),
   };
   const check = healthcheck(svc);
   if (check) block.healthcheck = check;

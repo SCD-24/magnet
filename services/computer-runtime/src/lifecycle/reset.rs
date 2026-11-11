@@ -27,9 +27,35 @@ impl Lifecycle {
     /// A live claim excludes the reset like any other driver call: it re-reads up to
     /// `MAX_ATTEMPTS` times, `RESET_BACKOFF` apart, then answers `UNAVAILABLE` (`vm_busy`). An
     /// expired claim is taken over (its holder is dead or hung); the call that held it is fenced
-    /// when it returns (see the module doc).
+    /// when it returns (see the module doc). Unlike any other reset, the VM boots on a fresh
+    /// system disk: the flag is recorded under the reset's claim, so a boot that fails leaves it
+    /// set for the next one.
     pub async fn reset(&self, key: &VmKey) -> Result<VmRow, Status> {
-        self.reset_unless_moved(key, None).await
+        match self.claim_reset_unless_moved(key, None).await? {
+            ResetClaim::Claimed(starting) => {
+                let fresh = self.distrust_root(starting).await;
+                self.boot_reset(fresh).await
+            }
+            ResetClaim::Moved(row) => Ok(row),
+        }
+    }
+
+    /// Records on the reset-claimed `starting` that its next cold boot must use a fresh system
+    /// disk. A flag that cannot be recorded is logged and this boot is fresh all the same.
+    async fn distrust_root(&self, starting: VmRow) -> VmRow {
+        match self.store.set_fresh_root_next(&starting, true).await {
+            Ok(Some(marked)) => return marked,
+            Ok(None) => {
+                tracing::warn!(vm_id = %starting.id, "fresh root not recorded: row moved on");
+            }
+            Err(e) => {
+                tracing::error!(vm_id = %starting.id, error = %e, "fresh root not recorded");
+            }
+        }
+        VmRow {
+            fresh_root_next: true,
+            ..starting
+        }
     }
 
     /// [`Self::reset`], except that with `Some(version)` the reset is skipped, returning the row

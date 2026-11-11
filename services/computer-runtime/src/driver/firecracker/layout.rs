@@ -121,6 +121,13 @@ impl VmLayout {
         self.root.join("rootfs.ext4")
     }
 
+    /// The digest of the image the [`Self::rootfs`] copy was made from, written once the copy is
+    /// complete ([`super::rootfs`]).
+    #[must_use]
+    pub fn rootfs_image(&self) -> PathBuf {
+        self.root.join("rootfs.image")
+    }
+
     /// Per-boot copy of the image kernel, inside the chroot so the jailed VMM can read it.
     #[must_use]
     pub fn kernel(&self) -> PathBuf {

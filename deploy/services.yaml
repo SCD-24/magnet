@@ -1045,6 +1045,9 @@ services:
           keys: [vm-issuer.crt, vm-issuer.key]
       target: computer-runtime-firecracker
       privileged: true
+      # SIGTERM hibernates the VMs within SHUTDOWN_HIBERNATE_DEADLINE_SECS (120 s); Docker's
+      # default 10 s would SIGKILL it first.
+      stopGracePeriodSeconds: 150
       volumes:
         - '${AGENT_VM_IMAGE_DIR:-../../.agent-vm-image}:/opt/agent-vm:ro'
         - 'computer-runtime-state:/var/lib/magnet/firecracker'

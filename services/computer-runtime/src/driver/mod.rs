@@ -43,6 +43,9 @@ pub struct VmSpec {
     /// as it is: every shared VM, and every call that is not a cold boot. A snapshot restore never
     /// uses it. CPU and memory apply at the next cold boot only.
     pub size: Option<BootSize>,
+    /// Whether a cold boot must copy the root disk fresh from the image, even when the VM's kept
+    /// copy was made from the current image. Ignored by every call that is not a cold boot.
+    pub fresh_root: bool,
 }
 
 /// Builds the driver `cfg` selects. The Firecracker driver checks the host and adopts running

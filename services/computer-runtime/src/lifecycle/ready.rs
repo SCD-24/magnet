@@ -39,6 +39,14 @@ fn fault_names_size(fault: &Fault) -> bool {
     )
 }
 
+/// The spec `how` brings `row` up with: a start or reset (a cold boot from the image) uses a fresh
+/// system disk when the row says its next cold boot must; a resume or restore never asks for one.
+fn boot_spec(row: &VmRow, how: BringUp) -> VmSpec {
+    let mut spec = row.spec();
+    spec.fresh_root = row.fresh_root_next && matches!(how, BringUp::Start | BringUp::Reset);
+    spec
+}
+
 /// The driver call that brings a claimed VM up.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum BringUp {
@@ -73,7 +81,7 @@ impl Lifecycle {
     /// how it went ([`Self::note_cold_boot`]). A resume or a snapshot restore keeps its old size.
     async fn bring_up_staged(&self, claimed: VmRow, how: BringUp) -> (Leased, bool) {
         let row = claimed.clone();
-        let mut spec = claimed.spec();
+        let mut spec = boot_spec(&claimed, how);
         let mut sized = None;
         let mut driven = false;
         let mut restored = Restored::Guest;

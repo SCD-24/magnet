@@ -680,6 +680,7 @@ services:
       - 'computer-runtime-state:/var/lib/magnet/firecracker'
       - 'computer-runtime-cold-tier:/var/lib/magnet/cold-tier'
     privileged: true
+    stop_grace_period: '150s'
   web-app:
     image: 'ghcr.io/scd-24/magnet-web-app:${MAGNET_IMAGE_TAG:-dev}'
     build:

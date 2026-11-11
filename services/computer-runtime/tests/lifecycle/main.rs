@@ -3,6 +3,7 @@
 mod common;
 
 mod delete;
+mod fresh_root;
 mod identity;
 mod image;
 mod inflight;
@@ -16,6 +17,7 @@ mod ready;
 mod renewal;
 mod reset;
 mod restart;
+mod shutdown;
 mod size;
 mod wake_sleep;
 

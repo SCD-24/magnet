@@ -1,6 +1,5 @@
-//! Tests of `FirecrackerDriver` that need no KVM: observation of the filesystem, refusal
-//! paths, the per-VM lock, archiving, stop and cleanup with stand-in processes. Adoption is in
-//! `adopt_tests.rs`.
+//! Tests of `FirecrackerDriver` that need no KVM: observation of the filesystem, refusal paths,
+//! the per-VM lock, archiving, stop and cleanup with stand-in processes. Adoption: `adopt_tests.rs`.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener;
@@ -22,6 +21,7 @@ pub(super) fn spec(id: &str) -> VmSpec {
         agent_id: None,
         image_version: "base-1".into(),
         size: None,
+        fresh_root: false,
     }
 }
 

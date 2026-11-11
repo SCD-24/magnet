@@ -129,6 +129,7 @@ pub struct FakeDriver {
     renewals: Mutex<HashSet<String>>,
     image_digest: Mutex<Option<String>>,
     boots: Mutex<Vec<Option<BootSize>>>,
+    fresh_roots: Mutex<Vec<bool>>,
     max_boot_mem_mib: Mutex<Option<u32>>,
     strict: bool,
 }
@@ -198,6 +199,12 @@ impl FakeDriver {
         self.boots.lock().unwrap().clone()
     }
 
+    /// Whether each cold boot asked for a fresh root disk, in order, failed ones too.
+    #[must_use]
+    pub fn fresh_roots(&self) -> Vec<bool> {
+        self.fresh_roots.lock().unwrap().clone()
+    }
+
     /// Makes every call take `delay`, widening race windows in tests.
     pub fn set_delay(&self, delay: Duration) {
         *self.delay.lock().unwrap() = delay;
@@ -258,6 +265,7 @@ impl FakeDriver {
     /// Records a cold boot of `vm`, refused when it asks for more memory than allowed.
     fn cold_boot(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.boots.lock().unwrap().push(vm.size);
+        self.fresh_roots.lock().unwrap().push(vm.fresh_root);
         let asked = vm.size.and_then(|s| s.mem_mib);
         let most = *self.max_boot_mem_mib.lock().unwrap();
         if asked.zip(most).is_some_and(|(asked, most)| asked > most) {
@@ -386,19 +394,8 @@ mod tests;
 
 #[cfg(test)]
 mod destroy_tests {
+    use super::tests::spec;
     use super::{DriverError, FakeDriver, Observe, Observed, VmDriver, VmSpec};
-    use crate::machine::VmKind;
-
-    fn spec(id: &str) -> VmSpec {
-        VmSpec {
-            id: id.into(),
-            user_id: "user".into(),
-            kind: VmKind::Shared,
-            agent_id: None,
-            image_version: "img".into(),
-            size: None,
-        }
-    }
 
     async fn run(d: &FakeDriver, op: &str, vm: &VmSpec) -> Result<(), DriverError> {
         match op {

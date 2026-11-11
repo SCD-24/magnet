@@ -47,6 +47,7 @@ pub mod vsock;
 mod adopt;
 mod bringup;
 mod ops;
+mod rootfs;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

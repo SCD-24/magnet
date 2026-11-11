@@ -11,12 +11,14 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 
 use crate::machine::{DeleteReason, VmKind, VmState};
-use crate::settings::{apply, Change, Settings, SettingsChange, SettingsStore};
-use crate::size::{SizeFailure, VmSize};
+use crate::settings::{Settings, SettingsChange, SettingsStore};
+use crate::size::VmSize;
 use crate::store::{
-    DesktopRow, DesktopState, IdleVm, NewVm, Pending, StateChange, StoreError, VmDeleted, VmKey,
-    VmOp, VmRow, VmStore,
+    fresh_root_after, DesktopRow, DesktopState, IdleVm, NewVm, Pending, StateChange, StoreError,
+    VmDeleted, VmKey, VmOp, VmRow, VmStore,
 };
+
+mod settings;
 
 #[derive(Default)]
 struct Inner {
@@ -95,6 +97,9 @@ impl Inner {
         stored.pending = pending;
         if active {
             stored.last_active_at = now;
+        }
+        if let Some(fresh) = fresh_root_after(to, reason) {
+            stored.fresh_root_next = fresh;
         }
         let updated = stored.clone();
         self.events.push(StateChange {
@@ -236,6 +241,7 @@ impl VmStore for MemStore {
             image_version: new.image_version.clone(),
             image_digest: None,
             booted: None,
+            fresh_root_next: false,
             last_active_at: now,
             state_changed_at: now,
             version: 1,
@@ -398,6 +404,24 @@ impl VmStore for MemStore {
         Ok(Some(stored.clone()))
     }
 
+    async fn set_fresh_root_next(
+        &self,
+        row: &VmRow,
+        fresh: bool,
+    ) -> Result<Option<VmRow>, StoreError> {
+        let mut g = self.0.lock().unwrap();
+        let Some(stored) = g
+            .rows
+            .iter_mut()
+            .find(|r| r.id == row.id && r.user_id == row.user_id && r.version == row.version)
+        else {
+            return Ok(None);
+        };
+        stored.fresh_root_next = fresh;
+        stored.version += 1;
+        Ok(Some(stored.clone()))
+    }
+
     async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError> {
         let g = self.0.lock().unwrap();
         let on_vm = g.desktops.iter().filter(|d| d.vm_id == vm.id);
@@ -545,56 +569,5 @@ impl VmStore for MemStore {
                 user_id: r.user_id.clone(),
             })
             .collect())
-    }
-}
-
-#[async_trait]
-impl SettingsStore for MemStore {
-    async fn get(&self, user_id: &str, agent_id: &str) -> Result<Settings, StoreError> {
-        let g = self.0.lock().unwrap();
-        Ok(g.settings
-            .get(&(user_id.to_string(), agent_id.to_string()))
-            .copied()
-            .unwrap_or(Settings::DEFAULT))
-    }
-
-    async fn save(
-        &self,
-        user_id: &str,
-        agent_id: &str,
-        change: &Change,
-        now: i64,
-    ) -> Result<Option<Settings>, StoreError> {
-        let mut g = self.0.lock().unwrap();
-        if !g
-            .agents
-            .contains(&(user_id.to_string(), agent_id.to_string()))
-        {
-            return Err(StoreError::AgentNotOwned);
-        }
-        let saved = apply(&mut g.settings, user_id, agent_id, *change);
-        if let Some(settings) = saved {
-            g.settings_events.push(SettingsChange {
-                user_id: user_id.to_string(),
-                agent_id: agent_id.to_string(),
-                settings,
-                at: now,
-            });
-        }
-        Ok(saved)
-    }
-
-    async fn set_size_failure(
-        &self,
-        user_id: &str,
-        agent_id: &str,
-        failure: Option<SizeFailure>,
-    ) -> Result<(), StoreError> {
-        let mut g = self.0.lock().unwrap();
-        let key = (user_id.to_string(), agent_id.to_string());
-        if let Some(settings) = g.settings.get_mut(&key) {
-            settings.size_failure = failure;
-        }
-        Ok(())
     }
 }

@@ -67,12 +67,18 @@ Each overlay file replaces its counterpart in the exported filesystem.
 second drive; it holds the agents' home directories and survives reset, hibernate and archive. No
 serial getty is enabled; the kernel console is `ttyS0` (see `boot_args`).
 
+`/dev/vda` is the writable system disk, a copy of the image rootfs. A cold boot keeps it or replaces
+it as `services/computer-runtime/README.md` (Per-VM layout, System disk) describes. Changes made to
+it persist until the image changes or a reset replaces it. `/shared`'s local copy and its sync cursor
+live on it.
+
 ### Upgrading from images before Set 8
 
 Images before Set 8 gave the guest an `eth0` on a host tap. A VM hibernated on such an image has
 that device in its snapshot, and the snapshot cannot be restored on this runtime: the tap is gone,
 and Firecracker refuses a snapshot whose devices are not all present. Reset each such VM once; that
-is a cold boot of the current image, and `/home` (on `/dev/vdb`) and `/shared` are kept. VMs
+is a cold boot of the current image, and `/home` (on `/dev/vdb`) is kept. The system disk is
+replaced, so `/shared` is synced again from the store. VMs
 hibernated on a Set 8 image restore as usual.
 
 ## Network

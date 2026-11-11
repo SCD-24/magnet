@@ -57,6 +57,7 @@ fn vm() -> VmSpec {
         agent_id: None,
         image_version: "base-1".to_string(),
         size: None,
+        fresh_root: false,
     }
 }
 

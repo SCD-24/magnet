@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::{FakeDriver, Observe, Observed, VmDriver, VmSpec, VmmState};
 use crate::machine::VmKind;
 
-fn spec(id: &str) -> VmSpec {
+pub(super) fn spec(id: &str) -> VmSpec {
     VmSpec {
         id: id.into(),
         user_id: "user".into(),
@@ -13,6 +13,7 @@ fn spec(id: &str) -> VmSpec {
         agent_id: None,
         image_version: "img".into(),
         size: None,
+        fresh_root: false,
     }
 }
 
@@ -202,4 +203,21 @@ async fn a_dropped_call_changes_nothing() {
     assert!(dropped.is_err());
     assert_eq!(seen(&d, &vm).await, Observed::default());
     assert_eq!(d.calls().len(), 0);
+}
+
+#[tokio::test]
+async fn each_cold_boot_records_whether_it_asked_for_a_fresh_root() {
+    let d = FakeDriver::new();
+    let vm = spec("vm");
+    let fresh = VmSpec {
+        fresh_root: true,
+        ..spec("vm")
+    };
+    d.start(&vm).await.unwrap();
+    d.pause(&vm).await.unwrap();
+    d.reset(&fresh).await.unwrap();
+    d.stop(&vm).await.unwrap();
+    d.set_renewal_due("vm");
+    d.restore(&vm).await.unwrap();
+    assert_eq!(d.fresh_roots(), [false, true, false]);
 }

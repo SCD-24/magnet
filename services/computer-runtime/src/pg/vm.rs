@@ -4,7 +4,8 @@ use crate::machine::{DeleteReason, VmState};
 use crate::settings::SettingsStore;
 use crate::size::VmSize;
 use crate::store::{
-    DesktopRow, DesktopState, IdleVm, NewVm, Pending, StoreError, VmKey, VmRow, VmStore,
+    fresh_root_after, DesktopRow, DesktopState, IdleVm, NewVm, Pending, StoreError, VmKey, VmRow,
+    VmStore,
 };
 use async_trait::async_trait;
 
@@ -104,7 +105,8 @@ impl VmStore for PgStore {
             "UPDATE computer.vm SET state = $3, version = version + 1, \
              last_active_at = CASE WHEN $4 THEN to_timestamp($5::bigint) ELSE last_active_at END, \
              state_changed_at = to_timestamp($5::bigint), \
-             pending_op = $7::text, pending_until = to_timestamp($8::bigint) \
+             pending_op = $7::text, pending_until = to_timestamp($8::bigint), \
+             fresh_root_next = COALESCE($9, fresh_root_next) \
              WHERE id = $1::text AND user_id = $2::text AND version = $6 RETURNING {COLUMNS}"
         );
         let updated = sqlx::query(&sql)
@@ -116,6 +118,7 @@ impl VmStore for PgStore {
             .bind(row.version)
             .bind(pending.map(|p| p.op.as_str()))
             .bind(pending.map(|p| p.until))
+            .bind(fresh_root_after(to, reason))
             .fetch_optional(&mut *tx)
             .await
             .map_err(|e| backend(&e))?;
@@ -239,29 +242,15 @@ impl VmStore for PgStore {
         row: &VmRow,
         size: VmSize,
     ) -> Result<Option<VmRow>, StoreError> {
-        let column = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
-        let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
-        let sql = format!(
-            "UPDATE computer.vm SET booted_vcpus = $3, booted_mem_mib = $4, \
-             booted_workspace_gib = $5, version = version + 1 \
-             WHERE id = $1::text AND user_id = $2::text AND version = $6 \
-             RETURNING {COLUMNS}"
-        );
-        let updated = sqlx::query(&sql)
-            .bind(&row.id)
-            .bind(&row.user_id)
-            .bind(column(size.vcpus))
-            .bind(column(size.mem_mib))
-            .bind(column(size.workspace_gib))
-            .bind(row.version)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|e| backend(&e))?;
-        tx.commit().await.map_err(|e| backend(&e))?;
-        updated
-            .map(|r| row_of(&r))
-            .transpose()
-            .map_err(|e| backend(&e))
+        self.write_booted_size(row, size).await
+    }
+
+    async fn set_fresh_root_next(
+        &self,
+        row: &VmRow,
+        fresh: bool,
+    ) -> Result<Option<VmRow>, StoreError> {
+        self.write_fresh_root_next(row, fresh).await
     }
 
     async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError> {

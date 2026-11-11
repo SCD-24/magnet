@@ -1,18 +1,19 @@
 //! Persistence seam: the lifecycle talks to `VmStore`; `pg::PgStore` is the production
 //! implementation and `memory::MemStore` the in-memory one for tests.
 
-use std::fmt;
-
 use async_trait::async_trait;
-use tonic::Status;
 
 use crate::driver::VmSpec;
 use crate::machine::{DeleteReason, VmKind, VmState};
 use crate::size::VmSize;
 
 mod deleted;
+mod error;
+mod fresh_root;
 
 pub use deleted::VmDeleted;
+pub use error::StoreError;
+pub(crate) use fresh_root::fresh_root_after;
 
 /// Identifies one VM: the user's shared VM, or the isolated VM of one agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,14 +118,16 @@ pub struct VmRow {
     /// The size the VM last cold-booted at; `None` until a cold boot recorded one. A snapshot
     /// restore leaves it, as the guest keeps the size it was taken at.
     pub booted: Option<VmSize>,
+    /// Whether the next cold boot must use a fresh system disk (`fresh_root_after` says when
+    /// a state change sets or clears it; a Reset request also sets it).
+    pub fresh_root_next: bool,
     /// Unix seconds of the last activity.
     pub last_active_at: i64,
     /// Unix seconds of the last state change (for a FAILED VM: when it failed).
     pub state_changed_at: i64,
     /// Optimistic-concurrency version, bumped by every state change.
     pub version: i32,
-    /// The driver operation in flight, if any. The state stays at its settled value until the
-    /// driver returns.
+    /// The driver operation in flight, if any; the state stays at its settled value until then.
     pub pending: Option<Pending>,
 }
 
@@ -139,6 +142,7 @@ impl VmRow {
             agent_id: self.agent_id.clone(),
             image_version: self.image_version.clone(),
             size: None,
+            fresh_root: false,
         }
     }
 
@@ -260,38 +264,6 @@ pub struct StateChange {
     pub at: i64,
 }
 
-/// A storage failure.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StoreError {
-    /// An isolated VM was requested for an agent the caller does not own.
-    AgentNotOwned,
-    /// The database failed.
-    Backend(String),
-}
-
-impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::AgentNotOwned => f.write_str("agent_not_owned"),
-            Self::Backend(e) => write!(f, "store error: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for StoreError {}
-
-impl From<StoreError> for Status {
-    fn from(e: StoreError) -> Self {
-        match e {
-            StoreError::AgentNotOwned => Status::permission_denied(e.to_string()),
-            StoreError::Backend(_) => {
-                tracing::error!(error = %e, "store failure");
-                Status::internal("store failure")
-            }
-        }
-    }
-}
-
 /// VM persistence. Every state change also appends one `computer.state_changed` event in the
 /// same transaction.
 #[async_trait]
@@ -309,8 +281,8 @@ pub trait VmStore: Send + Sync {
 
     /// Moves `row` to `to` if its stored `version` still equals `row.version`, bumping the
     /// version, refreshing `last_active_at` when `active`, setting the claim to `pending`
-    /// (`None` clears it) in the same write, and appending the event. `Ok(None)` when another
-    /// writer got there first.
+    /// (`None` clears it) and `fresh_root_next` as `fresh_root_after` says in the same write,
+    /// and appending the event. `Ok(None)` when another writer got there first.
     async fn transition(
         &self,
         row: &VmRow,
@@ -373,6 +345,15 @@ pub trait VmStore: Send + Sync {
     /// another writer got there first. Appends no event.
     async fn set_booted_size(&self, row: &VmRow, size: VmSize)
         -> Result<Option<VmRow>, StoreError>;
+
+    /// Records on the VM row whether its next cold boot must use a fresh system disk, if its
+    /// stored `version` still equals `row.version`, bumping the version. `Ok(None)` when another
+    /// writer got there first. Appends no event.
+    async fn set_fresh_root_next(
+        &self,
+        row: &VmRow,
+        fresh: bool,
+    ) -> Result<Option<VmRow>, StoreError>;
 
     /// The agents with a `computer.desktop` row on `vm`, in any desktop state.
     async fn desktop_agents(&self, vm: &VmRow) -> Result<Vec<String>, StoreError>;

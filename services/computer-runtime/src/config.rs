@@ -49,6 +49,10 @@ pub const MIN_VM_CLAIM_TIMEOUT_SECS: i64 = 12;
 pub const DEFAULT_VM_READY_TIMEOUT_SECS: i64 = 90;
 /// Image new and reset VMs boot from.
 pub const DEFAULT_IMAGE_VERSION: &str = "base-1";
+/// Seconds the shutdown hibernate may take when `SHUTDOWN_HIBERNATE_DEADLINE_SECS` is unset
+/// (2 minutes).
+pub const DEFAULT_SHUTDOWN_HIBERNATE_DEADLINE_SECS: u64 = 120;
+const SHUTDOWN_HIBERNATE_DEADLINE_KEY: &str = "SHUTDOWN_HIBERNATE_DEADLINE_SECS";
 
 /// Workload path prefix of a VM's own identity: `/vm/<vm_id>`.
 pub const VM_WORKLOAD_PREFIX: &str = "/vm/";
@@ -147,6 +151,22 @@ pub struct Config {
     /// Bounds of a background program's keep-awake time and the grace of an unanswered check
     /// (`PROGRAM_KEEP_AWAKE_*`).
     pub keep_awake: KeepAwakeLimits,
+    /// How long the shutdown hibernate may take (`SHUTDOWN_HIBERNATE_DEADLINE_SECS`); zero
+    /// turns it off.
+    pub shutdown_hibernate_deadline: Duration,
+}
+
+/// `SHUTDOWN_HIBERNATE_DEADLINE_SECS` as whole seconds, zero included, or the default when unset.
+fn shutdown_hibernate_deadline(
+    get: &impl Fn(&str) -> Option<String>,
+) -> Result<Duration, ConfigError> {
+    let secs = match get(SHUTDOWN_HIBERNATE_DEADLINE_KEY) {
+        None => DEFAULT_SHUTDOWN_HIBERNATE_DEADLINE_SECS,
+        Some(v) => v
+            .parse::<u64>()
+            .map_err(|_| ConfigError(SHUTDOWN_HIBERNATE_DEADLINE_KEY.into()))?,
+    };
+    Ok(Duration::from_secs(secs))
 }
 
 impl Config {
@@ -248,6 +268,7 @@ impl Config {
             claim_timeout,
             vm_ready_timeout,
             keep_awake: KeepAwakeLimits::from_lookup(&get)?,
+            shutdown_hibernate_deadline: shutdown_hibernate_deadline(&get)?,
         })
     }
 }

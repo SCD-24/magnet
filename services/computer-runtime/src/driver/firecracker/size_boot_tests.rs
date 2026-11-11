@@ -14,6 +14,7 @@ const GIB: u64 = 1 << 30;
 fn sized(size: BootSize) -> VmSpec {
     VmSpec {
         size: Some(size),
+        fresh_root: false,
         ..spec(ID)
     }
 }

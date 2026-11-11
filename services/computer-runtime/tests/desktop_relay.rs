@@ -471,6 +471,7 @@ async fn only_the_daemons_own_answer_counts_as_a_failed_input() {
         agent_id: None,
         image_version: common::IMAGE.into(),
         size: None,
+        fresh_root: false,
     };
     let input = AgentInput {
         agent_id: AGENT.into(),

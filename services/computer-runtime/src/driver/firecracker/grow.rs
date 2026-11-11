@@ -166,9 +166,14 @@ fn extend(path: &Path, target: u64) -> std::io::Result<()> {
         .set_len(target)
 }
 
-/// `e2fsck -f -p`: an exit below [`E2FSCK_FAILED_FROM`] means the filesystem is clean now. The
-/// child is killed if the call is dropped.
+/// [`fsck`] as a step of a grow.
 async fn check_filesystem(path: &Path) -> Result<(), DriverError> {
+    fsck(path).await.map_err(|why| grow_failed(path, why))
+}
+
+/// `e2fsck -f -p`: an exit below [`E2FSCK_FAILED_FROM`] means the filesystem is clean now; `Err`
+/// says why it is not. The child is killed if the call is dropped.
+pub(super) async fn fsck(path: &Path) -> Result<(), String> {
     let out = Command::new("e2fsck")
         .args(["-f", "-p"])
         .arg(path)
@@ -176,16 +181,13 @@ async fn check_filesystem(path: &Path) -> Result<(), DriverError> {
         .kill_on_drop(true)
         .output()
         .await
-        .map_err(|e| grow_failed(path, format!("e2fsck: {e}")))?;
+        .map_err(|e| format!("e2fsck: {e}"))?;
     match out.status.code() {
         Some(code) if code < E2FSCK_FAILED_FROM => Ok(()),
-        _ => Err(grow_failed(
-            path,
-            format!(
-                "e2fsck: {}: {}",
-                out.status,
-                String::from_utf8_lossy(&out.stdout).trim()
-            ),
+        _ => Err(format!(
+            "e2fsck: {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout).trim()
         )),
     }
 }

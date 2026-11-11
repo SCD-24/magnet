@@ -151,12 +151,12 @@ impl FirecrackerDriver {
         self.rebuild(vm, &layout).await
     }
 
-    /// With no VMM: drops the snapshot and rootfs copy, then boots from the image (fetching an
-    /// archived volume back when there is no local one) and discards any archive copy.
+    /// With no VMM: drops the snapshot, then boots from the image (fetching an archived volume
+    /// back when there is no local one; the boot keeps or replaces the rootfs copy) and discards
+    /// any archive copy.
     async fn rebuild(&self, vm: &VmSpec, layout: &VmLayout) -> Result<(), DriverError> {
         let copy = archive::for_boot(&self.cfg, layout)?;
         files::remove(&layout.snapshot_dir()).await?;
-        files::remove(&layout.rootfs()).await?;
         let mut guard = self.guard(layout);
         self.boot(&mut guard, layout, vm, copy.as_ref()).await?;
         self.finish(guard, layout, VmmState::Running)?;
@@ -249,7 +249,6 @@ impl FirecrackerDriver {
         let restore = snapshot && !renewal::restore_refused(layout)?;
         if fetch {
             files::remove(&layout.snapshot_dir()).await?;
-            files::remove(&layout.rootfs()).await?;
             files::mkdir(layout.root())?;
             archive::fetch(&self.cfg, layout, manifest, restore, guard).await?;
         }

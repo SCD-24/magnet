@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::api::ApiClient;
 use super::config::FirecrackerConfig;
 use super::layout::{self, VmLayout};
-use super::{archive, files, grow, identity, net, process, size};
+use super::{archive, files, grow, identity, net, process, rootfs, size};
 use super::{FirecrackerDriver, OpGuard, API_TIMEOUT};
 use crate::driver::{DriverError, VmSpec};
 
@@ -16,7 +16,8 @@ const GUEST_CID: u32 = 3;
 impl FirecrackerDriver {
     /// Cold boot into `guard`: refuses a size the host lacks the memory for, fetches the volume
     /// back from `manifest` if it is only in cold storage, drops any (now stale) snapshot, ensures
-    /// and grows the volume ([`Self::size_volume`]), copies kernel and rootfs from the image,
+    /// and grows the volume ([`Self::size_volume`]), copies the kernel and keeps or copies the
+    /// rootfs ([`Self::copy_image`]),
     /// builds the config drive with a fresh identity ([`identity::write_config_drive`]), then
     /// launches and configures the VMM at `vm`'s size.
     pub(super) async fn boot(
@@ -36,20 +37,7 @@ impl FirecrackerDriver {
         files::remove(&layout.snapshot_dir()).await?;
         self.ensure_volume(guard, layout, vm).await?;
         self.size_volume(layout, vm).await?;
-        let image = [
-            (
-                layout::image_kernel(&self.cfg, &vm.image_version)?,
-                layout.kernel(),
-            ),
-            (
-                layout::image_rootfs(&self.cfg, &vm.image_version)?,
-                layout.rootfs(),
-            ),
-        ];
-        for (src, dst) in &image {
-            files::remove(dst).await?;
-            files::sparse_copy(src, dst).await?;
-        }
+        self.copy_image(layout, vm).await?;
         for path in [layout.kernel(), layout.rootfs(), layout.workspace()] {
             files::own(&self.cfg, &path)?;
         }
@@ -58,6 +46,21 @@ impl FirecrackerDriver {
         self.network_up(layout).await?;
         process::launch(guard, &self.cfg, layout, API_TIMEOUT).await?;
         self.configure(&vmm_api(guard)?, layout, vm).await
+    }
+
+    /// Copies the kernel from the image, and keeps the root disk or copies it fresh
+    /// ([`rootfs::prepare`]). A manifest that cannot be read counts as an image without a digest:
+    /// the root disk is copied fresh.
+    async fn copy_image(&self, layout: &VmLayout, vm: &VmSpec) -> Result<(), DriverError> {
+        let kernel = layout::image_kernel(&self.cfg, &vm.image_version)?;
+        files::remove(&layout.kernel()).await?;
+        files::sparse_copy(&kernel, &layout.kernel()).await?;
+        let image = layout::image_rootfs(&self.cfg, &vm.image_version)?;
+        let digest = image_digest(&self.cfg, &vm.image_version).unwrap_or_else(|e| {
+            tracing::warn!(vm_id = %vm.id, error = %e, "reading the image digest failed");
+            None
+        });
+        rootfs::prepare(layout, &image, digest.as_deref(), vm.fresh_root).await
     }
 
     /// Grows the volume to what the boot's size asks for, or the default, never down. A grow that

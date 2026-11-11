@@ -132,6 +132,21 @@ fn ready_timeout_defaults_to_90_seconds_under_the_claim_timeout() {
 }
 
 #[test]
+fn shutdown_hibernate_deadline_defaults_to_two_minutes_and_zero_turns_it_off() {
+    let key = "SHUTDOWN_HIBERNATE_DEADLINE_SECS";
+    let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(cfg.shutdown_hibernate_deadline, Duration::from_secs(120));
+    for (set, secs) in [("30", 30), ("0", 0)] {
+        let cfg = parse(&[("DATABASE_URL", "postgres://x"), (key, set)]).unwrap();
+        assert_eq!(cfg.shutdown_hibernate_deadline, Duration::from_secs(secs));
+    }
+    for bad in ["-1", "soon", "", "1.5"] {
+        let err = parse(&[("DATABASE_URL", "postgres://x"), (key, bad)]).unwrap_err();
+        assert_eq!(err.0, key, "{bad}");
+    }
+}
+
+#[test]
 fn vm_driver_defaults_to_the_fake_and_rejects_unknown_values() {
     let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
     assert_eq!(cfg.vm_driver, DriverConfig::Fake);

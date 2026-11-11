@@ -164,6 +164,7 @@
             "devices": { "type": "array", "items": { "type": "string", "minLength": 1 } },
             "volumes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
             "target": { "type": "string", "minLength": 1 },
+            "stopGracePeriodSeconds": { "type": "integer", "minimum": 1 },
             "unpublish": {
               "type": "array",
               "uniqueItems": true,

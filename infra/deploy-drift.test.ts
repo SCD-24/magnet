@@ -72,6 +72,17 @@ describe('compose-only long-running dependencies (generator)', () => {
     });
   });
 
+  it('emits stop_grace_period only for a service that sets stopGracePeriodSeconds', () => {
+    const out = parse(
+      renderCompose([
+        { ...worker, compose: { ...worker.compose, stopGracePeriodSeconds: 150 } },
+        { ...worker, name: 'agent-worker-default' },
+      ]),
+    ) as { services: Record<string, { stop_grace_period?: string }> };
+    expect(out.services['agent-worker']?.stop_grace_period).toBe('150s');
+    expect(out.services['agent-worker-default']).not.toHaveProperty('stop_grace_period');
+  });
+
   it('makes agent-worker wait for spire-agent and agent-runtime for spire-server', () => {
     const out = parse(renderCompose(services)) as Out;
     expect(out.services['agent-worker']?.depends_on?.['spire-agent']).toEqual({

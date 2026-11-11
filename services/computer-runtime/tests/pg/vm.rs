@@ -3,6 +3,7 @@
 mod archive;
 mod claims;
 mod delete;
+mod fresh_root;
 mod lease;
 mod vmm_lost;
 

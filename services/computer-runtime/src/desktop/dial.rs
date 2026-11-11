@@ -279,6 +279,7 @@ mod url_tests {
             agent_id: None,
             image_version: "img".into(),
             size: None,
+            fresh_root: false,
         };
         assert_eq!(
             dialer.url(&vm),
@@ -359,6 +360,7 @@ mod inline_tests {
             agent_id: None,
             image_version: "base-1".to_string(),
             size: None,
+            fresh_root: false,
         };
 
         let err = dialer.connect(&vm).await.unwrap_err();

@@ -26,12 +26,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::driver_contract::{contract_tests, Rig};
+use common::driver_contract::{contract_tests, spec, Rig};
 use computer_runtime::driver::firecracker::archive;
 use computer_runtime::driver::firecracker::config::FirecrackerConfig;
 use computer_runtime::driver::firecracker::layout::VmLayout;
 use computer_runtime::driver::firecracker::FirecrackerDriver;
-use computer_runtime::driver::{Observe, VmSpec, VmmState};
+use computer_runtime::driver::{Observe, Restored, VmDriver, VmSpec, VmmState};
 
 /// How long a `start` may take to show its VMM.
 const VMM_WAIT: Duration = Duration::from_secs(120);
@@ -110,15 +110,39 @@ impl FirecrackerRig {
         }
         let cfg = FirecrackerConfig::from_lookup(|k| vars.get(k).cloned())
             .unwrap_or_else(|e| panic!("invalid FIRECRACKER_IT_* configuration: {e:?}"));
-        let driver = FirecrackerDriver::new(cfg)
-            .await
-            .unwrap_or_else(|e| panic!("the Firecracker driver did not start: {e}"));
         Self {
-            driver: Arc::new(driver),
+            driver: open(cfg).await,
             image,
             _dirs: dirs,
         }
     }
+
+    /// Drops the driver (the rig must hold its only reference) and opens a new one on the same
+    /// state and archive directories, as a restart of the service does.
+    async fn reopen(self) -> Self {
+        let Self {
+            driver,
+            image,
+            _dirs: dirs,
+        } = self;
+        let cfg = driver.config().clone();
+        assert!(
+            Arc::into_inner(driver).is_some(),
+            "the old driver is still referenced"
+        );
+        Self {
+            driver: open(cfg).await,
+            image,
+            _dirs: dirs,
+        }
+    }
+}
+
+async fn open(cfg: FirecrackerConfig) -> Arc<FirecrackerDriver> {
+    let driver = FirecrackerDriver::new(cfg)
+        .await
+        .unwrap_or_else(|e| panic!("the Firecracker driver did not start: {e}"));
+    Arc::new(driver)
 }
 
 /// Writes a throwaway issuer CA and trust bundle (the CA itself) into `dir`; returns the
@@ -197,3 +221,31 @@ contract_tests!(
     #[tokio::test]
     FirecrackerRig::new().await
 );
+
+/// A VM hibernated by one driver is restored from its snapshot (not cold-booted) by a new driver
+/// on the same state directory, as after the service hibernates on SIGTERM and restarts.
+#[tokio::test]
+async fn restore_after_a_driver_restart_loads_the_snapshot() {
+    let rig = FirecrackerRig::new().await;
+    let (d, vm) = (rig.driver(), spec(&rig));
+    d.start(&vm).await.unwrap();
+    d.hibernate(&vm).await.unwrap();
+    let before = d.observe(&vm).await.unwrap();
+    assert_eq!(
+        (before.vmm, before.snapshot),
+        (VmmState::None, true),
+        "{before:?}"
+    );
+    drop(d);
+    let rig = rig.reopen().await;
+    let d = rig.driver();
+    assert_eq!(d.restore(&vm).await.unwrap(), Restored::Guest);
+    let after = d.observe(&vm).await.unwrap();
+    assert_eq!(
+        (after.vmm, after.snapshot, after.archived),
+        (VmmState::Running, false, false),
+        "{after:?}"
+    );
+    assert_eq!(after.volume_id, before.volume_id);
+    d.stop(&vm).await.unwrap();
+}

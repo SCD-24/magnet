@@ -14,6 +14,7 @@ use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::pg::PgStore;
 use computer_runtime::shared::{ObjectStore, S3Objects, SharedFiles};
+use computer_runtime::shutdown::{shutdown_on, stop_servers, termination_signal};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
 use token_verify::keys::{KeyPublisher, KeyState};
@@ -91,20 +92,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(SystemClock),
         cfg.shared_quota_bytes,
     ));
-    tokio::spawn(run_idle_loop(
+    let idle_loop = tokio::spawn(run_idle_loop(
         lifecycle.clone(),
         cfg.idle,
         cfg.idle_scan_interval,
     ));
-    tokio::spawn(run_control_loop(
+    let control_loop = tokio::spawn(run_control_loop(
         lifecycle.control.clone(),
         CONTROL_SCAN_INTERVAL,
+    ));
+    let (release, stop) = stop_servers();
+    tokio::spawn(shutdown_on(
+        termination_signal()?,
+        vec![idle_loop, control_loop],
+        lifecycle.clone(),
+        cfg.shutdown_hibernate_deadline,
+        release,
     ));
 
     let health = tokio::spawn(service_kit::serve(
         SocketAddr::from(([0, 0, 0, 0], port)),
         service_kit::health_router(SERVICE_NAME),
-        service_kit::shutdown_signal(),
+        stop.clone().wait(),
     ));
     let grpc = tonic::transport::Server::builder()
         .tls_config(tls.server_tls())?
@@ -120,10 +129,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             keys,
             GUARD_WORKLOAD,
         )))
-        .serve_with_shutdown(
-            SocketAddr::from(([0, 0, 0, 0], grpc_port)),
-            service_kit::shutdown_signal(),
-        );
+        .serve_with_shutdown(SocketAddr::from(([0, 0, 0, 0], grpc_port)), stop.wait());
     grpc.await?;
     health.await??;
     Ok(())
