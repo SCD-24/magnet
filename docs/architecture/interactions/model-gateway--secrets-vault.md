@@ -1,5 +1,5 @@
 <!-- generated:start edge:model-gateway→secrets-vault -->
-# Interaction: Model Gateway → Secrets Vault
+# Interaction: Model & Memory Services → Secrets Vault
 
 - **Participants:** `model-gateway` → `secrets-vault`
 - **Transport:** `Per-user credential read/write (secret/users/<uid>/llm/*, creds/user.*, hosts/*)`

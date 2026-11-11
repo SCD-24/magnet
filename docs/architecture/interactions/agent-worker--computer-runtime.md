@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-worker→computer-runtime -->
-# Interaction: Agent Instances & Ephemeral Workers → Agent VMs
+# Interaction: Agent Execution → Agent VMs
 
 - **Participants:** `agent-worker` → `computer-runtime`
 - **Transport:** `gRPC mTLS (ExecuteComputerAction, ExecuteFileAction; a fresh computer action returns size-capped result + content_type, treated as untrusted; replay returns the redacted summary only)`

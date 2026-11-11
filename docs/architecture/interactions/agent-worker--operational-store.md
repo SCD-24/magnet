@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-worker→operational-store -->
-# Interaction: Agent Instances & Ephemeral Workers → Postgres
+# Interaction: Agent Execution → Postgres
 
 - **Participants:** `agent-worker` → `operational-store`
 - **Transport:** `SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written)`

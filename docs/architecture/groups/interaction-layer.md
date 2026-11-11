@@ -1,15 +1,14 @@
 <!-- generated:start group:interaction-layer -->
-# Logical Group: Interaction Layer
+# Logical Group: Interaction
 - **Identifier**: `interaction-layer`
-- **Members**: 3
+- **Members**: 2
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
 ## Member Components
 
 - **Web App** (`web-app`)
-- **Channel Gateway** (`channel-gateway`)
-- **Event Ingestion API** (`event-ingestion`)
+- **Ingress Gateway** (`event-ingestion`)
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:interaction-layer -->

@@ -1,23 +1,31 @@
 <!-- generated:start cap:overview-intro -->
 # Architecture Overview
 
-23 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
+14 component(s) declared on the architecture canvas. Topology: [system-map.md](system-map.md).
 <!-- generated:end cap:overview-intro -->
 
 <!-- generated:start comp:agent-orchestrator -->
-## Agent Runtime & Scheduler (`agent-orchestrator`, BACKEND)
+## Agent Control (`agent-orchestrator`, BACKEND)
 
-Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules. The scheduler half starts work the user did not directly address: it reads crons and event filters from each agent's pinned definition, materialises them as trigger rows (scheduling schema), fires schedules, matches webhook events from the Event Log against event filters (polling where a service has no push), and runs opt-in proactive scans within a per-agent daily budget. Every firing inserts runtime.task, appends trigger.fired and task.created, and starts a Temporal task workflow; proactive tasks start with mode=proactive, which Policy Guard enforces as read-only. Canvas-level merge: in code the scheduler is still its own deployment (services/task-scheduler) on the same Temporal task queue.
+Trusted control card that owns agents and tools and runs their task workflows. Code: services/agent-runtime, services/task-scheduler, services/agent-registry, services/tool-mcp-registry (four deployments).
 
-**Tech:** TypeScript, Node.js, Zod, Temporal TypeScript SDK, OpenTelemetry, cron expressions, Temporal client
+Agent Runtime & Scheduler (services/agent-runtime, services/task-scheduler): Trusted TypeScript workflow code (its own deployment unit on Temporal). It runs one durable workflow per task, where every model turn and tool call is a checkpointed activity with an idempotency key. Approvals, follow-ups and external waits are timers resolved by Policy Guard signals. A delegation or handoff runs as a child workflow that the guard starts once it has approved it; there is no separate message bus in v1. Plain inter-agent messages are the exception: the runtime itself inserts the immutable runtime.agent_message row (text stored only there, never in the event payload) and appends an untrusted agent.message event (source agent:<id>) to the Event Log via the runtime_service role. That role is restricted by RLS to same-owner, non-self sender/recipient pairs and to task.* (system trust) and agent.message (untrusted) event types; the message's hop and correlation_id carry onto the task it starts. It routes unaddressed goals from trust=user events to the user's default (coordinator) agent, creates one linked task per mentioned agent, and holds resource leases. It compacts transcripts past a token threshold, and issues task-scoped presigned artifact URLs to the in-VM daemon. It cannot write approvals, grants or rules. The scheduler half starts work the user did not directly address: it reads crons and event filters from each agent's pinned definition, materialises them as trigger rows (scheduling schema), fires schedules, matches webhook events from the Event Log against event filters (polling where a service has no push), and runs opt-in proactive scans within a per-agent daily budget. Every firing inserts runtime.task, appends trigger.fired and task.created, and starts a Temporal task workflow; proactive tasks start with mode=proactive, which Policy Guard enforces as read-only. Canvas-level merge: in code the scheduler is still its own deployment (services/task-scheduler) on the same Temporal task queue.
+
+Agent & Tool Registry (services/agent-registry, services/tool-mcp-registry): Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed with its eval status recorded as not_required; no eval gate blocks a deploy, and rollback re-pins the previous version. Also registers catalogue tools, user HTTP and prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend), and lints descriptions for injection. A custom MCP server is previewed through the Policy Guard and registered by the hash of what the user reviewed; a listed connector (shipped data such as GitHub) pins its reviewed tool set without introspection and is re-pinned when that data changes. A refresh sweep (hourly by default) re-introspects custom servers: a removed tool is revoked at once, a tool whose input schema changed is paused (the guard blocks it) while the others stay live, and the change waits for the user to approve it by hash. It also owns the connection records (tools.oauth_connection: status active, needs_reconnect or revoked; write_enabled), is the only writer of them, and refuses tools whose connection needs reconnecting. Tool lists are served lazily per task (tool search). Canvas-level merge: in code this is still two deployments (services/agent-registry owning the registry schema, services/tool-mcp-registry owning the tools schema) sharing the registry/v1 proto package.
+
+**Tech:** TypeScript, Node.js, Zod, Temporal TypeScript SDK, OpenTelemetry, cron expressions, Temporal client, JSON Schema, SPIFFE, Postgres, OpenAPI, MCP
 <!-- generated:end comp:agent-orchestrator -->
 
 <!-- generated:start comp:agent-worker -->
-## Agent Instances & Ephemeral Workers (`agent-worker`, BACKEND)
+## Agent Execution (`agent-worker`, BACKEND)
 
-Untrusted TypeScript (it runs as Temporal activity workers, its own deployment unit). It executes each user-defined agent's steps under its pinned definition and its own SPIFFE identity. It loads context through the Memory & Context Engine, calls models through the Model Gateway, and proposes every action and inter-agent primitive (delegate, message, request_review, handoff, broadcast, agent_request) to the Policy Guard over the versioned gRPC contract. It has no direct path to tools, the internet, secrets, other agents or approvals. Agents may spawn ephemeral workers for parallel sub-steps; workers inherit a subset of the parent's grants and die with the task. Messages from other agents are semi-trusted input and never grant permissions. It writes conversation turns to Interaction History and step events to the Event Log. When a Memory & Context Engine address is configured it asks BrainLookup, with a 300 ms deadline and failing open, for lessons after a failed tool call and for a strong lesson before a call; a before-call lesson stands in for the first call of that shape in the task (nothing is proposed or run) and the text arrives as an untrusted record. It also appends a tool.outcome event for the tools it runs itself. The skills tool can read a skill or, in an attended task only, file a proposal for a new or changed skill that waits for the user's review; the worker never saves a skill.
+Untrusted execution card: everything that runs agent steps and tool calls outside the VMs. Code: services/agent-worker and services/connector-runner (two deployments).
 
-**Tech:** TypeScript, Node.js, Zod, MCP TypeScript SDK, Temporal activities (TS), OpenTelemetry
+Agent Instances & Ephemeral Workers (services/agent-worker): Untrusted TypeScript (it runs as Temporal activity workers, its own deployment unit). It executes each user-defined agent's steps under its pinned definition and its own SPIFFE identity. It loads context through the Memory & Context Engine, calls models through the Model Gateway, and proposes every action and inter-agent primitive (delegate, message, request_review, handoff, broadcast, agent_request) to the Policy Guard over the versioned gRPC contract. It has no direct path to tools, the internet, secrets, other agents or approvals. Agents may spawn ephemeral workers for parallel sub-steps; workers inherit a subset of the parent's grants and die with the task. Messages from other agents are semi-trusted input and never grant permissions. It writes conversation turns to Interaction History and step events to the Event Log. When a Memory & Context Engine address is configured it asks BrainLookup, with a 300 ms deadline and failing open, for lessons after a failed tool call and for a strong lesson before a call; a before-call lesson stands in for the first call of that shape in the task (nothing is proposed or run) and the text arrives as an untrusted record. It also appends a tool.outcome event for the tools it runs itself. The skills tool can read a skill or, in an attended task only, file a proposal for a new or changed skill that waits for the user's review; the worker never saves a skill.
+
+Connector Runner (services/connector-runner): A separate TypeScript service, outside every agent VM and untrusted, that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token. It holds no secrets: every outbound call goes through the Egress Proxy, which injects the credential. It also performs MCP tools/list introspection for the Tool & MCP Registry. Its outputs are tagged untrusted before they reach agent context.
+
+**Tech:** TypeScript, Node.js, Zod, MCP TypeScript SDK, Temporal activities (TS), OpenTelemetry, MCP TypeScript SDK (Streamable HTTP client)
 <!-- generated:end comp:agent-worker -->
 
 <!-- generated:start comp:artifact-store -->
@@ -28,13 +36,6 @@ Object storage for file artifacts, the team-scoped shared workspace (each item w
 **Tech:** Filesystem / S3-compatible object storage, S3-compatible (MinIO self-hosted), Presigned URLs
 <!-- generated:end comp:artifact-store -->
 
-<!-- generated:start comp:channel-gateway -->
-## Channel Gateway (`channel-gateway`, GATEWAY)
-
-Normalises messages from web/mobile, Slack, Teams, email and SMS and parses @handle mentions: each mentioned agent gets a task (linked as a group), unaddressed messages go to the user's default agent. Delivers replies, approval prompts and batched notifications (results, blockers, approvals only) with per-agent quiet hours; an agent keeps the same context across channels.
-
-**Tech:** Node.js, Slack API, Microsoft Teams Bot Framework, Email (inbound parse / SMTP), SMS gateway, Web Push, OpenTelemetry, APNs, FCM, Mailgun inbound routes, Twilio, nodemailer (SMTP), jose (Bot Framework JWT)
-<!-- generated:end comp:channel-gateway -->
 
 <!-- generated:start comp:computer-runtime -->
 ## Agent VMs (`computer-runtime`, CUSTOM)
@@ -47,42 +48,44 @@ One VM per user by default, shared by that user's agents: each agent runs as its
 Full design: [Agent computer](agent-computer.md).
 
 <!-- generated:start comp:connected-apps -->
-## External APIs (`connected-apps`, CUSTOM)
+## External Services (`connected-apps`, CUSTOM)
 
-Third-party APIs reached only through the Egress Proxy: connected applications (email, calendar, docs, etc.) the agent acts on and receives webhooks from, and web search APIs used for research tasks.
+Third-party services outside the system boundary. All are untrusted.
+
+External APIs: Third-party APIs reached only through the Egress Proxy: connected applications (email, calendar, docs, etc.) the agent acts on and receives webhooks from, and web search APIs used for research tasks.
+
+Channel Provider APIs (Slack, Teams, Twilio, SMTP): Third-party messaging providers (Slack, Microsoft Teams, Twilio SMS, Mailgun/SMTP email). Inbound traffic is untrusted and signature-verified by Channel Gateway; outbound delivery only to user-owned destinations.
+
+Hosted LLM Providers: Hosted model APIs (Anthropic, OpenAI and others) used as stateless, interchangeable backends behind the Model Gateway; open-weight models are self-hosted via vLLM.
 <!-- generated:end comp:connected-apps -->
 
 <!-- generated:start comp:event-ingestion -->
-## Event Ingestion API (`event-ingestion`, GATEWAY)
+## Ingress Gateway (`event-ingestion`, GATEWAY)
 
-Write-only entry point (deployment unit: own TypeScript service) that turns inbound user messages, connector webhooks and system signals into durable events on the Event Log. Webhooks must pass per-source signature verification. Only messages from verified identities of the owning user (OIDC token, or a channel identity linked in the Identity Provider) are recorded as instructions (trust=user). Everything else - such as email from strangers addressed to a handle, or webhook payloads - is recorded as untrusted content that can inform a task but never command it. It serves no reads; reads go through the Platform API. It writes to the single event table owned by the Event Log.
+Single ingress card for everything entering the system from users and outside providers. Code: services/event-ingestion and services/channel-gateway (two deployments).
 
-**Tech:** Node.js, TypeScript, jose, Connect (gRPC)
+Event Ingestion API (services/event-ingestion): Write-only entry point (deployment unit: own TypeScript service) that turns inbound user messages, connector webhooks and system signals into durable events on the Event Log. Webhooks must pass per-source signature verification. Only messages from verified identities of the owning user (OIDC token, or a channel identity linked in the Identity Provider) are recorded as instructions (trust=user). Everything else - such as email from strangers addressed to a handle, or webhook payloads - is recorded as untrusted content that can inform a task but never command it. It serves no reads; reads go through the Platform API. It writes to the single event table owned by the Event Log.
+
+Channel Gateway (services/channel-gateway): Normalises messages from web/mobile, Slack, Teams, email and SMS and parses @handle mentions: each mentioned agent gets a task (linked as a group), unaddressed messages go to the user's default agent. Delivers replies, approval prompts and batched notifications (results, blockers, approvals only) with per-agent quiet hours; an agent keeps the same context across channels.
+
+**Tech:** Node.js, TypeScript, jose, Connect (gRPC), Slack API, Microsoft Teams Bot Framework, Email (inbound parse / SMTP), SMS gateway, Web Push, OpenTelemetry, APNs, FCM, Mailgun inbound routes, Twilio, nodemailer (SMTP), jose (Bot Framework JWT)
 <!-- generated:end comp:event-ingestion -->
 
 
 
-<!-- generated:start comp:llm-providers -->
-## Hosted LLM Providers (`llm-providers`, CUSTOM)
 
-Hosted model APIs (Anthropic, OpenAI and others) used as stateless, interchangeable backends behind the Model Gateway; open-weight models are self-hosted via vLLM.
-<!-- generated:end comp:llm-providers -->
-
-<!-- generated:start comp:memory-engine -->
-## Memory & Context Engine (`memory-engine`, BACKEND)
-
-A trusted TypeScript service (its own deployment unit, reached over gRPC). It builds the context for each model call from the user profile, plus the top-k agent-private and team memories for the goal within a token budget. It consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API. Every record carries user_id, scope, agent_id, source, trust, kind and confidence. Records from untrusted sources never become standing rules without user confirmation. All queries are tenant-scoped. It also hosts the brain, an optional offline learner. A job reads each user's recorded tool.outcome, approval, task and feedback events and keeps per-user lessons in the brain schema, keyed by call shape (tool > program > subcommand > shape). Each agent runs the brain off, shadow (records what it would have served) or on, with a user default. Per-user thresholds (with floors and ceilings, tuned weekly, lockable) decide when a lesson moves up or is served; lessons for one fix under sibling keys roll up into one, and a fix seen in three or more programs is offered as an analogy after an error. BrainAdmin (Platform API only) lists, pins, edits, deletes and pauses lessons, sets modes, locks thresholds and returns stats. BrainLookup (Agent Worker only) serves at most two short lessons after a tool error, or one strong lesson in place of a call, as a tagged record the agent may ignore, and appends a brain.lesson_served event. It gives knowledge, never permission: lessons hold call shapes (names), not values; a lesson learned from tainted input goes only to a tainted task; no lesson can approve, grant or change a rule. The job is off unless BRAIN_JOB_INTERVAL_MS is set above 0 (it is 0 in the shipped deployments).
-
-**Tech:** Node.js, Embeddings, TypeScript, gRPC, pgvector
-<!-- generated:end comp:memory-engine -->
 
 
 <!-- generated:start comp:model-gateway -->
-## Model Gateway (`model-gateway`, BACKEND)
+## Model & Memory Services (`model-gateway`, BACKEND)
 
-A single internal gRPC service (its own TypeScript deployment unit) in front of all model providers: Anthropic, OpenAI, and open-weight models via self-hostable vLLM. It routes by task class (frontier model for planner and coordinator, cheap model for triage, summarisation and proactive scans). It owns prompt caching, retries, rate limits, per-user and per-agent token budgets and cost metering, and runs user prompt tools with no network access. The Policy Guard's intent judge gets a reserved quota that agent load cannot starve. It also owns linking a user's own model-provider account: the ProviderConnections gRPC service (StartSubscriptionLink / CompleteSubscriptionLink, callable only by the Platform API) runs the Claude and ChatGPT subscription sign-in flows (enabled by ANTHROPIC_OAUTH_CLIENT_ID / OPENAI_OAUTH_CLIENT_ID) and stores the resulting per-user credentials in the Secrets Vault. OAuth consent for Connected Applications stays with the OAuth Broker.
+Trusted card for model access and agent memory. Code: services/model-gateway and services/memory-engine (two deployments).
 
-**Tech:** TypeScript, Node.js, Anthropic SDK, OpenAI SDK, vLLM (open-weight serving), OpenTelemetry
+Model Gateway (services/model-gateway): A single internal gRPC service (its own TypeScript deployment unit) in front of all model providers: Anthropic, OpenAI, and open-weight models via self-hostable vLLM. It routes by task class (frontier model for planner and coordinator, cheap model for triage, summarisation and proactive scans). It owns prompt caching, retries, rate limits, per-user and per-agent token budgets and cost metering, and runs user prompt tools with no network access. The Policy Guard's intent judge gets a reserved quota that agent load cannot starve. It also owns linking a user's own model-provider account: the ProviderConnections gRPC service (StartSubscriptionLink / CompleteSubscriptionLink, callable only by the Platform API) runs the Claude and ChatGPT subscription sign-in flows (enabled by ANTHROPIC_OAUTH_CLIENT_ID / OPENAI_OAUTH_CLIENT_ID) and stores the resulting per-user credentials in the Secrets Vault. OAuth consent for Connected Applications stays with the OAuth Broker.
+
+Memory & Context Engine (services/memory-engine): A trusted TypeScript service (its own deployment unit, reached over gRPC). It builds the context for each model call from the user profile, plus the top-k agent-private and team memories for the goal within a token budget. It consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API. Every record carries user_id, scope, agent_id, source, trust, kind and confidence. Records from untrusted sources never become standing rules without user confirmation. All queries are tenant-scoped. It also hosts the brain, an optional offline learner. A job reads each user's recorded tool.outcome, approval, task and feedback events and keeps per-user lessons in the brain schema, keyed by call shape (tool > program > subcommand > shape). Each agent runs the brain off, shadow (records what it would have served) or on, with a user default. Per-user thresholds (with floors and ceilings, tuned weekly, lockable) decide when a lesson moves up or is served; lessons for one fix under sibling keys roll up into one, and a fix seen in three or more programs is offered as an analogy after an error. BrainAdmin (Platform API only) lists, pins, edits, deletes and pauses lessons, sets modes, locks thresholds and returns stats. BrainLookup (Agent Worker only) serves at most two short lessons after a tool error, or one strong lesson in place of a call, as a tagged record the agent may ignore, and appends a brain.lesson_served event. It gives knowledge, never permission: lessons hold call shapes (names), not values; a lesson learned from tainted input goes only to a tainted task; no lesson can approve, grant or change a rule. The job is off unless BRAIN_JOB_INTERVAL_MS is set above 0 (it is 0 in the shipped deployments).
+
+**Tech:** TypeScript, Node.js, Anthropic SDK, OpenAI SDK, vLLM (open-weight serving), OpenTelemetry, Embeddings, gRPC, pgvector
 <!-- generated:end comp:model-gateway -->
 
 <!-- generated:start comp:operational-store -->
@@ -132,49 +135,40 @@ The user's browser console for their team of agents: chat with any agent by @han
 <!-- generated:end comp:web-app -->
 
 
-<!-- generated:start comp:agent-registry -->
-## Agent & Tool Registry (`agent-registry`, BACKEND)
-
-Owns user-defined agents: JSON-Schema-validated, immutable versioned definitions; immutable ULID agent IDs; globally unique @owner-handle handles (renameable, old handle reserved and redirecting for 30 days); templates; SPIFFE workload identities; and agent_request approvals - only a user's approval creates a persistent agent. A new definition version is deployed with its eval status recorded as not_required; no eval gate blocks a deploy, and rollback re-pins the previous version. Also registers catalogue tools, user HTTP and prompt tools and user remote MCP servers as immutable versions with a per-action risk class (read, write-reversible, write-irreversible, spend), and lints descriptions for injection. A custom MCP server is previewed through the Policy Guard and registered by the hash of what the user reviewed; a listed connector (shipped data such as GitHub) pins its reviewed tool set without introspection and is re-pinned when that data changes. A refresh sweep (hourly by default) re-introspects custom servers: a removed tool is revoked at once, a tool whose input schema changed is paused (the guard blocks it) while the others stay live, and the change waits for the user to approve it by hash. It also owns the connection records (tools.oauth_connection: status active, needs_reconnect or revoked; write_enabled), is the only writer of them, and refuses tools whose connection needs reconnecting. Tool lists are served lazily per task (tool search). Canvas-level merge: in code this is still two deployments (services/agent-registry owning the registry schema, services/tool-mcp-registry owning the tools schema) sharing the registry/v1 proto package.
-
-**Tech:** Node.js, JSON Schema, SPIFFE, Postgres, OpenAPI, MCP
-<!-- generated:end comp:agent-registry -->
 
 
-<!-- generated:start comp:connector-runner -->
-## Connector Runner (`connector-runner`, BACKEND)
-
-A separate TypeScript service, outside every agent VM and untrusted, that runs first-party and vetted MCP connectors, user HTTP tools and calls to user-registered remote MCP servers. It executes only actions forwarded by the Policy Guard with a valid Execution Token. It holds no secrets: every outbound call goes through the Egress Proxy, which injects the credential. It also performs MCP tools/list introspection for the Tool & MCP Registry. Its outputs are tagged untrusted before they reach agent context.
-
-**Tech:** TypeScript, Node.js, MCP TypeScript SDK (Streamable HTTP client), OpenTelemetry
-<!-- generated:end comp:connector-runner -->
 
 <!-- generated:start comp:egress-proxy -->
-## Egress Proxy (`egress-proxy`, GATEWAY)
+## Credential Egress (`egress-proxy`, GATEWAY)
 
-The only route to the internet from Agent VMs, the Code Tool Sandbox and the Connector Runner, and the only component that injects credentials. It is a Rust deployment unit. Each request must carry a single-use Execution Token signed by the Policy Guard. The proxy verifies the signature, expiry, jti replay and the destination, then resolves the credential handle (e.g. cred:amazon) from the Secrets Vault and injects it. Requests without a token may reach only the per-agent read-only domain allowlist, with no credentials. It enforces domains and tokens only; recipient checks happen in the Policy Guard against structured arguments. It also forwards task-scoped presigned uploads and downloads to Files & Artifacts. It never exposes secrets to the caller.
+Rust card that owns outside-app credentials and is the only route to the internet from Agent VMs, the Code Tool Sandbox and the Connector Runner. Code: services/egress-proxy and services/oauth-broker (two deployments).
 
-**Tech:** Rust, hyper, rustls, tokio, Ed25519 token verification
+Egress Proxy (services/egress-proxy): The only route to the internet from Agent VMs, the Code Tool Sandbox and the Connector Runner, and the only component that injects credentials. It is a Rust deployment unit. Each request must carry a single-use Execution Token signed by the Policy Guard. The proxy verifies the signature, expiry, jti replay and the destination, then resolves the credential handle (e.g. cred:amazon) from the Secrets Vault and injects it. Requests without a token may reach only the per-agent read-only domain allowlist, with no credentials. It enforces domains and tokens only; recipient checks happen in the Policy Guard against structured arguments. It also forwards task-scoped presigned uploads and downloads to Files & Artifacts. It never exposes secrets to the caller.
+
+OAuth Broker (services/oauth-broker): Holds the credentials behind a user's connections to outside apps and is the only writer of connection credentials (Vault creds/conn.<id>, refresh records under oauth/conn.<id>); Platform API is its only caller. It stores pasted API keys; runs OAuth authorization-code + PKCE sign-in for listed connectors at read scopes, adding write scopes only when the user asks for write; renews access tokens before expiry with Vault check-and-set so a revoke or new sign-in wins; sets a connection to needs_reconnect when the provider refuses the refresh token; and on disconnect deletes the stored credential and marks the connection revoked in the registry. The Egress Proxy, never the broker or an agent, injects the credential into a call.
+
+**Tech:** Rust, hyper, rustls, tokio, Ed25519 token verification, OAuth 2.0, axum
 <!-- generated:end comp:egress-proxy -->
 
-<!-- generated:start comp:oauth-broker -->
-## OAuth Broker (`oauth-broker`, BACKEND)
-
-Holds the credentials behind a user's connections to outside apps and is the only writer of connection credentials (Vault creds/conn.<id>, refresh records under oauth/conn.<id>); Platform API is its only caller. It stores pasted API keys; runs OAuth authorization-code + PKCE sign-in for listed connectors at read scopes, adding write scopes only when the user asks for write; renews access tokens before expiry with Vault check-and-set so a revoke or new sign-in wins; sets a connection to needs_reconnect when the provider refuses the refresh token; and on disconnect deletes the stored credential and marks the connection revoked in the registry. The Egress Proxy, never the broker or an agent, injects the credential into a call.
-
-**Tech:** OAuth 2.0, Rust, tokio, axum
-<!-- generated:end comp:oauth-broker -->
 
 
 
 
 
 <!-- generated:start comp:identity-provider -->
-## Identity Provider (`identity-provider`, GATEWAY)
+## Platform Infrastructure (`identity-provider`, CUSTOM)
 
-Self-hostable OIDC provider for user authentication, including step-up (WebAuthn) for high-risk approvals, and for verifying the channel identities linked to each user (Slack ID, email, phone).
+Cross-cutting, self-hostable infrastructure used by many components: identity, durable workflows and workload identity.
 
-**Tech:** OIDC, Keycloak, WebAuthn
+Identity Provider (Keycloak): Self-hostable OIDC provider for user authentication, including step-up (WebAuthn) for high-risk approvals, and for verifying the channel identities linked to each user (Slack ID, email, phone).
+
+Temporal: Self-hosted durable workflow engine: one workflow per task, delegations as child workflows, approvals and waits as timers. Its history exists only to execute workflows; it is not the audit trail.
+
+SPIRE (workload identity): Optional issuer of per-agent workload identities. Agent Runtime registers an entry per agent (spiffe://magnet.local/agent/<id>; infra/spire, services/agent-runtime/src/spire-entries.ts), and Agent Instances fetch those SVIDs through the SPIRE agent's Delegated Identity API to authenticate each agent to Policy Guard. SPIRE does not issue service certificates (see Cross-cutting below). Its upstream authority is the same CA that Policy Guard trusts.
+
+Cross-cutting: All internal gRPC/HTTPS uses mTLS with SPIFFE ids (spiffe://magnet.local/<workload>) in the certificate SAN; those edges are implied and not drawn. Service certificates are static leaves, not SPIRE SVIDs: in Compose they are signed by the dev CA from the tls-init job (scripts/dev-all-tls.mjs), and in Helm they are read from Vault at magnet/<svc>/tls through ExternalSecrets. SPIRE issues only per-agent SVIDs (spiffe://magnet.local/agent/<id>, entries created by agent-runtime and fetched by agent-worker over the Delegated Identity API); it is optional (Helm spire.enabled, and both services run without it). Every dependency here and in State must stay self-hostable (Temporal, Keycloak, SPIRE, Vault, MinIO, Postgres). A managed service may be used only behind an adapter.
+
+**Tech:** OIDC, Keycloak, WebAuthn, Temporal Server, PostgreSQL persistence, SPIRE
 <!-- generated:end comp:identity-provider -->
 
 <!-- generated:start comp:platform-api -->
@@ -185,22 +179,5 @@ Authenticated read/write API for the web and mobile apps (deployment unit: own T
 **Tech:** TypeScript, Node.js, Zod, OpenTelemetry, ws, jose
 <!-- generated:end comp:platform-api -->
 
-<!-- generated:start comp:temporal -->
-## Temporal (`temporal`, QUEUE)
 
-Self-hosted durable workflow engine: one workflow per task, delegations as child workflows, approvals and waits as timers. Its history exists only to execute workflows; it is not the audit trail.
 
-**Tech:** Temporal Server, PostgreSQL persistence
-<!-- generated:end comp:temporal -->
-
-<!-- generated:start comp:spire -->
-## SPIRE (workload identity) (`spire`, CUSTOM)
-
-Optional issuer of per-agent workload identities. Agent Runtime registers an entry per agent (spiffe://magnet.local/agent/<id>; infra/spire, services/agent-runtime/src/spire-entries.ts), and Agent Instances fetch those SVIDs through the SPIRE agent's Delegated Identity API to authenticate each agent to Policy Guard. SPIRE does not issue service certificates (see the group's Cross-cutting note). Its upstream authority is the same CA that Policy Guard trusts.
-<!-- generated:end comp:spire -->
-
-<!-- generated:start comp:channel-provider-apis -->
-## Channel Provider APIs (Slack, Teams, Twilio, SMTP) (`channel-provider-apis`, CUSTOM)
-
-Third-party messaging providers (Slack, Microsoft Teams, Twilio SMS, Mailgun/SMTP email). Inbound traffic is untrusted and signature-verified by Channel Gateway; outbound delivery only to user-owned destinations.
-<!-- generated:end comp:channel-provider-apis -->

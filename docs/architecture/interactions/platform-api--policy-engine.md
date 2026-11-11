@@ -36,7 +36,7 @@
 2. The workflow waits on the `approvalResolved` signal with a timer = `expires_at`.
 3. The user sees the card (Web/Mobile via Platform API, or low-risk SMS/email via Channel Gateway).
 4. The client calls `DecideApproval` with the echoed hash and OIDC token; the guard validates the token, checks hash, step-up and expiry, and records the decision idempotently.
-5. The guard signals `approvalResolved` (see [policy-engine--temporal.md](policy-engine--temporal.md)).
+5. The guard signals `approvalResolved` (see [policy-engine--identity-provider.md](policy-engine--identity-provider.md)).
 6. On approve, the worker re-submits the identical ActionRequest with the same `request_id`. The guard recomputes the Action Hash from the re-sent request and allows only if it equals the approved hash, then re-checks deny rules, approval expiry, spend limit and agent mode as they stand now. It consumes the single-use approval, records ALLOW and forwards the action in one transaction, so the action runs exactly once (see [agent-worker--policy-engine.md](agent-worker--policy-engine.md)).
 7. On deny or timeout the workflow continues without executing. A re-sent request gets DENY for a denied approval or EXPIRED for an expired one; after EXPIRED the agent must re-propose with a new `request_id`. The sweeper marks expired approvals.
 

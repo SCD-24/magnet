@@ -1,5 +1,5 @@
 <!-- generated:start edge:web-app→identity-provider -->
-# Interaction: Web App → Identity Provider
+# Interaction: Web App → Platform Infrastructure
 
 - **Participants:** `web-app` → `identity-provider`
 - **Transport:** `OIDC (login, step-up)`

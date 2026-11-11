@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-orchestrator→agent-worker -->
-# Interaction: Agent Runtime & Scheduler → Agent Instances & Ephemeral Workers
+# Interaction: Agent Control → Agent Execution
 
 - **Participants:** `agent-orchestrator` → `agent-worker`
 - **Transport:** `Task dispatch`

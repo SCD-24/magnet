@@ -1,9 +1,9 @@
-<!-- generated:start edge:policy-engine→temporal -->
-# Interaction: Policy Guard → Temporal
+<!-- generated:start edge:policy-engine→identity-provider -->
+# Interaction: Policy Guard → Platform Infrastructure
 
-- **Participants:** `policy-engine` → `temporal`
+- **Participants:** `policy-engine` → `identity-provider`
 - **Transport:** `Temporal client (signal approval resolved; start guard-approved delegation / handoff child workflow)`
-<!-- generated:end edge:policy-engine→temporal -->
+<!-- generated:end edge:policy-engine→identity-provider -->
 
 ## Contract
 

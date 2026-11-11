@@ -1,5 +1,5 @@
 <!-- generated:start edge:policy-engine→model-gateway -->
-# Interaction: Policy Guard → Model Gateway
+# Interaction: Policy Guard → Model & Memory Services
 
 - **Participants:** `policy-engine` → `model-gateway`
 - **Transport:** `gRPC (intent judge, dedicated quota; guard fails closed)`

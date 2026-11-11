@@ -1,9 +1,9 @@
-<!-- generated:start edge:policy-engine→connector-runner -->
-# Interaction: Policy Guard → Connector Runner
+<!-- generated:start edge:policy-engine→agent-worker -->
+# Interaction: Policy Guard → Agent Execution
 
-- **Participants:** `policy-engine` → `connector-runner`
-- **Transport:** `gRPC (authorized action + Execution Token)`
-<!-- generated:end edge:policy-engine→connector-runner -->
+- **Participants:** `policy-engine` → `agent-worker`
+- **Transport:** `gRPC (authorized action + Execution Token to Connector Runner)`
+<!-- generated:end edge:policy-engine→agent-worker -->
 
 ## Contract
 

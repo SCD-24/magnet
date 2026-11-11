@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-worker→policy-engine -->
-# Interaction: Agent Instances & Ephemeral Workers → Policy Guard
+# Interaction: Agent Execution → Policy Guard
 
 - **Participants:** `agent-worker` → `policy-engine`
 - **Transport:** `gRPC / protobuf (action request, gate mode read; TS→Rust trust boundary)`
@@ -63,7 +63,7 @@ rpc ProposeAction(ActionRequest) returns (ActionOutcome);
 4. The guard recomputes the Action Hash and performs the idempotency check.
 5. The guard evaluates grants, rules and risk class (taint only tightens) and persists the policy_decision.
 6. Outcome:
-   - ALLOW: mint an Execution Token (see [policy-engine--egress-proxy.md](policy-engine--egress-proxy.md)), dispatch to the executor, and return the result tagged untrusted. DELEGATE/HANDOFF instead start a workflow (see [policy-engine--temporal.md](policy-engine--temporal.md)).
+   - ALLOW: mint an Execution Token (see [policy-engine--egress-proxy.md](policy-engine--egress-proxy.md)), dispatch to the executor, and return the result tagged untrusted. DELEGATE/HANDOFF instead start a workflow (see [policy-engine--identity-provider.md](policy-engine--identity-provider.md)).
    - ASK: the guard writes the approval and returns `approval_id`; the workflow waits (see [platform-api--policy-engine.md](platform-api--policy-engine.md)). After approval the worker re-submits the identical request with the same `request_id` and the guard applies the exception above: it recomputes the hash, re-checks deny rules, expiry, spend limit and mode, then atomically consumes the approval, records ALLOW and forwards the action. A denied approval returns DENY and an expired one returns EXPIRED; nothing is executed in either case.
    - BLOCK: return stage and reason; nothing is executed.
 7. If the guard is unreachable the activity fails and Temporal retries; there is no fallback.

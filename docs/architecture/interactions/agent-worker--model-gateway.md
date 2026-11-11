@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-worker→model-gateway -->
-# Interaction: Agent Instances & Ephemeral Workers → Model Gateway
+# Interaction: Agent Execution → Model & Memory Services
 
 - **Participants:** `agent-worker` → `model-gateway`
-- **Transport:** `gRPC (model calls)`
+- **Transport:** `gRPC mTLS (model calls; BrainLookup lessons, fail-open, knowledge only)`
 <!-- generated:end edge:agent-worker→model-gateway -->
 
 ## Contract

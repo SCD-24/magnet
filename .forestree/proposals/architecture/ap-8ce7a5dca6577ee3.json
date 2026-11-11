@@ -1,0 +1,80 @@
+{
+  "id": "ap-8ce7a5dca6577ee3",
+  "status": "pending",
+  "title": "Agent VMs: keep-awake check times hold a RUNNING VM and append computer.keep_awake_check_due",
+  "rationale": "Plan set 3e92eee3 (plan p-22546082) built keep-awake check times for background programs: migration 0137 adds computer.program_keep_awake, start_program's keep_awake_minutes and keep_program_awake set or renew a check time, the idle scan holds a RUNNING VM while such a program runs and its check is not due, unasked, or asked less than PROGRAM_KEEP_AWAKE_GRACE_SECS ago, and appends one computer.keep_awake_check_due event (trust system, source computer-runtime) when the check is due and the owner has no unfinished task. This updates the computer-runtime description's awake rule and the computer-runtime -> operational-store edge (new table, new event type). docs/domain/glossary.md already carries the same sentence. Not covered by this tool and still describing the old rule: the hand prose in docs/architecture/agent-computer.md §4 (Idle paragraph) and §5 (Owner rows bullet), for the human to update.",
+  "components": [
+    {
+      "id": "computer-runtime",
+      "name": "Agent VMs",
+      "type": "custom",
+      "canvas": {
+        "widgets": [
+          {
+            "data": {
+              "text": "One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days, except that a RUNNING VM stays awake while a background program's owner has an unfinished task and the daemon reports a running program, or while the daemon reports running a program whose keep-awake check time (set by start_program's keep_awake_minutes or renewed by keep_program_awake) is not yet due, is due but not yet asked, or was asked less than the grace time ago (PROGRAM_KEEP_AWAKE_GRACE_SECS, 15 min by default). When the check time comes and the owner has no unfinished task, computer-runtime appends one computer.keep_awake_check_due event (trust system) for the owner; a check left unanswered for the grace time ends the hold, and an owner whose programs must stop never holds. An agent can run background programs in its VM: transient units in their own PID namespace, with a per-agent cap and memory limit, loopback ports 41000-48999 and no unix sockets (except in desktop mode); by default a program has no display, but StartProgram.display gives it its own hidden, TCP-only Xvfb, separate from the agent's desktop, and StartProgram.desktop runs it on the real desktop display, where every start asks the user; they do not restart after a cold boot. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. The shared-file RPCs (PutSharedFile, CommitSharedFile, MoveSharedFile, DeleteSharedFile, ListSharedChanges) are called by the in-VM daemon itself, authenticated as spiffe://magnet.local/vm/<vm_id> and relayed host-side over vsock port 4241 to computer-runtime's gRPC port; this daemon-to-runtime sync is the VM's only call into computer-runtime, scoped to its own VM's /shared, and it never reaches the Platform API, Postgres or other control-plane services. It records which agent owns programs on which VM, and on agent delete, archive or placement change stops them itself with no Guard token (StopAgentPrograms; a sleeping VM at next wake), and asks ListAgentPrograms whether any still run. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT)."
+            },
+            "h": 180,
+            "id": "widget-1791968689690-0",
+            "title": "Intent & Scope Description",
+            "type": "text",
+            "w": 350,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "data": {
+              "techs": [
+                "Firecracker (primary real driver, dev default)",
+                "Rust (in-VM daemon, VM orchestrator)",
+                "rcgen (per-VM leaf certificates)",
+                "Playwright over CDP (planned)",
+                "Chromium",
+                "noVNC/WebRTC",
+                "E2B/Modal (later, optional managed adapter)"
+              ]
+            },
+            "h": 200,
+            "id": "widget-1791970781486-1",
+            "title": "Tech Stack Profiles",
+            "type": "techstack",
+            "w": 350,
+            "x": 60,
+            "y": 60
+          },
+          {
+            "data": {
+              "text": "Each VM runs on an isolated network: its own network namespace with no interface, and vsock ports as the only path in or out. It never holds credentials or reaches the control plane or databases directly. Only computer-runtime calls the Rust in-VM daemon, over mTLS on vsock, and only for agent actions Policy Guard allowed (planned: each carrying a signed Execution Token that both computer-runtime and the daemon verify), plus the runtime's own StopAgentPrograms and ListAgentPrograms, which need no token and are peer-checked as computer-runtime only. Its only route out is the Egress Proxy. Treat all output from it as untrusted."
+            },
+            "h": 200,
+            "id": "widget-1791970781872-2",
+            "title": "Isolation boundary",
+            "type": "note",
+            "w": 350,
+            "x": 90,
+            "y": 90
+          }
+        ]
+      }
+    }
+  ],
+  "addConnections": [
+    {
+      "from": "computer-runtime",
+      "to": "operational-store",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, user_package_settings, vm_program_owner, program_keep_awake); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task and computer.agent_programs_should_stop only · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, computer.keep_awake_check_due, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only"
+    }
+  ],
+  "removeConnections": [
+    {
+      "from": "computer-runtime",
+      "to": "operational-store"
+    }
+  ],
+  "proposedBy": {
+    "actor": "human"
+  },
+  "harness": null,
+  "chapter": null,
+  "createdAt": "2026-11-11T10:23:34.729Z"
+}

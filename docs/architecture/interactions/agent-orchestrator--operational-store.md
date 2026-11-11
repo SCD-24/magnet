@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-orchestrator→operational-store -->
-# Interaction: Agent Runtime & Scheduler → Postgres
+# Interaction: Agent Control → Postgres
 
 - **Participants:** `agent-orchestrator` → `operational-store`
-- **Transport:** `SQL (tasks, checkpoints, leases, insert-only agent_message; scheduling triggers, INSERT runtime.task on fire; no write to approvals, grants or rules) · event_log: Subscribe / append (task.* system events, trigger.fired, webhook event subscribe; untrusted agent.message events, RLS-restricted)`
+- **Transport:** `SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; RLS-restricted)`
 <!-- generated:end edge:agent-orchestrator→operational-store -->
 
 ## Contract

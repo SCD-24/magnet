@@ -1,5 +1,5 @@
 <!-- generated:start edge:web-app→event-ingestion -->
-# Interaction: Web App → Event Ingestion API
+# Interaction: Web App → Ingress Gateway
 
 - **Participants:** `web-app` → `event-ingestion`
 - **Transport:** `HTTPS / WebSocket`

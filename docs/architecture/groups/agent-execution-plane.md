@@ -1,5 +1,5 @@
 <!-- generated:start group:agent-execution-plane -->
-# Logical Group: Agent Execution (untrusted TypeScript)
+# Logical Group: Untrusted Execution
 - **Identifier**: `agent-execution-plane`
 - **Members**: 2
 
@@ -7,8 +7,8 @@
 
 ## Member Components
 
-- **Agent Instances & Ephemeral Workers** (`agent-worker`)
-- **Connector Runner** (`connector-runner`)
+- **Agent Execution** (`agent-worker`)
+- **Agent VMs** (`computer-runtime`)
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:agent-execution-plane -->

@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-orchestrator→model-gateway -->
-# Interaction: Agent Runtime & Scheduler → Model Gateway
+# Interaction: Agent Control → Model & Memory Services
 
 - **Participants:** `agent-orchestrator` → `model-gateway`
-- **Transport:** `gRPC (relevance / planning)`
+- **Transport:** `gRPC (context build; relevance / planning)`
 <!-- generated:end edge:agent-orchestrator→model-gateway -->
 
 ## Contract

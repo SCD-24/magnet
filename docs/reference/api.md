@@ -4,17 +4,9 @@
 Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not extracted from source. Reconciliation against live routes is tooling-owned and will operate inside these same generated blocks.
 <!-- generated:end cap:api-intro -->
 
-<!-- generated:start comp:channel-gateway -->
-## Channel Gateway (`channel-gateway`)
-
-| Method | Path | Description |
-|---|---|---|
-| **POST** | `/channels/:channel/webhook` | Signed inbound webhooks for Slack (events + interactivity), Teams (Bot Framework), email (Mailgun) and SMS (Twilio). Untrusted: verified, normalised and capped. Only linked senders are forwarded; `link` issues a link code; approval replies go to Policy Guard |
-| **POST** | `/internal/notify` | mTLS, agent-runtime only: deliver a reply, approval prompt or digest to a destination the user owns |
-<!-- generated:end comp:channel-gateway -->
 
 <!-- generated:start comp:event-ingestion -->
-## Event Ingestion API (`event-ingestion`)
+## Ingress Gateway (`event-ingestion`)
 
 | Method | Path | Description |
 |---|---|---|
@@ -22,6 +14,8 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 | **POST** | `/api/webhooks/:source` | Inbound webhook; per-source signature verification (HMAC/JWS) required, unsigned or invalid requests rejected; payload is untrusted content, never an instruction |
 | **POST** | `/v1/messages` | Chat messages posted by the Web App (apps/web-app/src/api.ts postMessage) |
 | **POST** | `/v1/channel-messages` | mTLS, channel-gateway only: verified channel message → message.received (source=<channel>, trust=user, payload.channel) |
+| **POST** | `/channels/:channel/webhook` | Signed inbound webhooks for Slack (events + interactivity), Teams (Bot Framework), email (Mailgun) and SMS (Twilio). Untrusted: verified, normalised and capped. Only linked senders are forwarded; `link` issues a link code; approval replies go to Policy Guard |
+| **POST** | `/internal/notify` | mTLS, agent-runtime only: deliver a reply, approval prompt or digest to a destination the user owns |
 <!-- generated:end comp:event-ingestion -->
 
 ### Message attachments (`POST /v1/messages`)

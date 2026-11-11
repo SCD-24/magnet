@@ -1,9 +1,9 @@
-<!-- generated:start edge:agent-orchestrator→channel-gateway -->
-# Interaction: Agent Runtime & Scheduler → Channel Gateway
+<!-- generated:start edge:agent-orchestrator→event-ingestion -->
+# Interaction: Agent Control → Ingress Gateway
 
-- **Participants:** `agent-orchestrator` → `channel-gateway`
+- **Participants:** `agent-orchestrator` → `event-ingestion`
 - **Transport:** `HTTPS mTLS (replies, approval prompts, notification digests)`
-<!-- generated:end edge:agent-orchestrator→channel-gateway -->
+<!-- generated:end edge:agent-orchestrator→event-ingestion -->
 
 ## Contract
 

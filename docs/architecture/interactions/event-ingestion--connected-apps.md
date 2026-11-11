@@ -1,9 +1,9 @@
-<!-- generated:start edge:channel-gateway→channel-provider-apis -->
-# Interaction: Channel Gateway → Channel Provider APIs (Slack, Teams, Twilio, SMTP)
+<!-- generated:start edge:event-ingestion→connected-apps -->
+# Interaction: Ingress Gateway → External Services
 
-- **Participants:** `channel-gateway` → `channel-provider-apis`
+- **Participants:** `event-ingestion` → `connected-apps`
 - **Transport:** `HTTPS / SMTP (outbound delivery: replies, approval prompts, digests)`
-<!-- generated:end edge:channel-gateway→channel-provider-apis -->
+<!-- generated:end edge:event-ingestion→connected-apps -->
 
 ## Contract
 

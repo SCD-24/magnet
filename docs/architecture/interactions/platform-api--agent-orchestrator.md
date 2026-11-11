@@ -1,0 +1,22 @@
+<!-- generated:start edge:platform-api→agent-orchestrator -->
+# Interaction: Platform API → Agent Control
+
+- **Participants:** `platform-api` → `agent-orchestrator`
+- **Transport:** `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs; tool, MCP and connection admin)`
+<!-- generated:end edge:platform-api→agent-orchestrator -->
+
+## Contract
+
+_TODO (agent-owned): request/response shapes and invariants._
+
+## Auth
+
+_TODO (agent-owned): how this interaction is authenticated._
+
+## Flow
+
+_TODO (agent-owned): the sequence of the interaction._
+
+## Code
+
+_TODO (agent-owned): entry points on both sides._

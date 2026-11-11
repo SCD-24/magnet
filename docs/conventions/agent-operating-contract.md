@@ -79,33 +79,24 @@ Use these exact names and ids when discussing the architecture.
 
 | Name | Id | Type |
 |---|---|---|
-| Agent Runtime & Scheduler | `agent-orchestrator` | backend |
-| Agent & Tool Registry | `agent-registry` | backend |
-| Agent Instances & Ephemeral Workers | `agent-worker` | backend |
+| Agent Control | `agent-orchestrator` | backend |
+| Agent Execution | `agent-worker` | backend |
 | Files & Artifacts | `artifact-store` | storage |
-| Channel Gateway | `channel-gateway` | gateway |
-| Channel Provider APIs (Slack, Teams, Twilio, SMTP) | `channel-provider-apis` | custom |
 | Agent VMs | `computer-runtime` | custom |
-| External APIs | `connected-apps` | custom |
-| Connector Runner | `connector-runner` | backend |
-| Egress Proxy | `egress-proxy` | gateway |
-| Event Ingestion API | `event-ingestion` | gateway |
-| Identity Provider | `identity-provider` | gateway |
-| Hosted LLM Providers | `llm-providers` | custom |
-| Memory & Context Engine | `memory-engine` | backend |
-| Model Gateway | `model-gateway` | backend |
-| OAuth Broker | `oauth-broker` | backend |
+| External Services | `connected-apps` | custom |
+| Credential Egress | `egress-proxy` | gateway |
+| Ingress Gateway | `event-ingestion` | gateway |
+| Platform Infrastructure | `identity-provider` | custom |
+| Model & Memory Services | `model-gateway` | backend |
 | Postgres | `operational-store` | database |
 | Platform API | `platform-api` | backend |
 | Policy Guard | `policy-engine` | backend |
 | Secrets Vault | `secrets-vault` | storage |
-| SPIRE (workload identity) | `spire` | custom |
-| Temporal | `temporal` | queue |
 | Web App | `web-app` | frontend |
 <!-- generated:end cap:canonical-names -->
 
 <!-- generated:start cap:system-boundary -->
 ## System Boundary
 
-The declared system consists of 23 component(s) and 58 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
+The declared system consists of 14 component(s) and 46 connection(s) - see [the system map](../architecture/system-map.md). Anything not declared there is external to this system.
 <!-- generated:end cap:system-boundary -->

@@ -1,9 +1,9 @@
-<!-- generated:start edge:channel-gateway→policy-engine -->
-# Interaction: Channel Gateway → Policy Guard
+<!-- generated:start edge:event-ingestion→policy-engine -->
+# Interaction: Ingress Gateway → Policy Guard
 
-- **Participants:** `channel-gateway` → `policy-engine`
+- **Participants:** `event-ingestion` → `policy-engine`
 - **Transport:** `gRPC mTLS (DecideChannelApproval; Slack/Teams ≤ write_reversible, SMS/email read only)`
-<!-- generated:end edge:channel-gateway→policy-engine -->
+<!-- generated:end edge:event-ingestion→policy-engine -->
 
 ## Contract
 

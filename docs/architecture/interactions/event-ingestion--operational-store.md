@@ -1,5 +1,5 @@
 <!-- generated:start edge:event-ingestion→operational-store -->
-# Interaction: Event Ingestion API → Postgres
+# Interaction: Ingress Gateway → Postgres
 
 - **Participants:** `event-ingestion` → `operational-store`
 - **Transport:** `event_log: SQL append`

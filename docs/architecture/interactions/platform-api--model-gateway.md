@@ -1,8 +1,8 @@
 <!-- generated:start edge:platform-api→model-gateway -->
-# Interaction: Platform API → Model Gateway
+# Interaction: Platform API → Model & Memory Services
 
 - **Participants:** `platform-api` → `model-gateway`
-- **Transport:** `gRPC (ListModels per user; ProviderConnections, platform-api peer only)`
+- **Transport:** `gRPC (ListModels, ProviderConnections; memory list/correct/delete, BrainAdmin; platform-api peer only)`
 <!-- generated:end edge:platform-api→model-gateway -->
 
 ## Contract

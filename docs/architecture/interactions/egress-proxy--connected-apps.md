@@ -1,8 +1,8 @@
 <!-- generated:start edge:egress-proxy→connected-apps -->
-# Interaction: Egress Proxy → External APIs
+# Interaction: Credential Egress → External Services
 
 - **Participants:** `egress-proxy` → `connected-apps`
-- **Transport:** `HTTPS; opaque TCP tunnel to a Guard-approved host:port when EGRESS_VM_ALLOW_NON_WEB_PORTS is on (off by default)`
+- **Transport:** `HTTPS (proxied calls; OAuth 2.0 token exchange and refresh; opaque TCP tunnel when EGRESS_VM_ALLOW_NON_WEB_PORTS is on)`
 <!-- generated:end edge:egress-proxy→connected-apps -->
 
 ## Contract

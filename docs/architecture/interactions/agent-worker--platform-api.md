@@ -1,5 +1,5 @@
 <!-- generated:start edge:agent-worker→platform-api -->
-# Interaction: Agent Instances & Ephemeral Workers → Platform API
+# Interaction: Agent Execution → Platform API
 
 - **Participants:** `agent-worker` → `platform-api`
 - **Transport:** `HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)`

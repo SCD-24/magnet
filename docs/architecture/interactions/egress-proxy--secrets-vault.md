@@ -1,8 +1,8 @@
 <!-- generated:start edge:egress-proxy→secrets-vault -->
-# Interaction: Egress Proxy → Secrets Vault
+# Interaction: Credential Egress → Secrets Vault
 
 - **Participants:** `egress-proxy` → `secrets-vault`
-- **Transport:** `Credential read (injection)`
+- **Transport:** `Vault KV v2 (credential read for injection; connection credential and refresh-record writes with check-and-set)`
 <!-- generated:end edge:egress-proxy→secrets-vault -->
 
 ## Contract

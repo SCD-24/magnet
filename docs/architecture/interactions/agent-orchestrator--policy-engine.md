@@ -1,8 +1,8 @@
 <!-- generated:start edge:agent-orchestrator→policy-engine -->
-# Interaction: Agent Runtime & Scheduler → Policy Guard
+# Interaction: Agent Control → Policy Guard
 
 - **Participants:** `agent-orchestrator` → `policy-engine`
-- **Transport:** `gRPC (action requests from runtime activities; approval resolution)`
+- **Transport:** `gRPC (action requests, approval resolution; IntrospectMcpServer for MCP tools/list)`
 <!-- generated:end edge:agent-orchestrator→policy-engine -->
 
 ## Contract

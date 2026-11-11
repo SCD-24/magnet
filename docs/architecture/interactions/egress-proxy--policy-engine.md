@@ -1,5 +1,5 @@
 <!-- generated:start edge:egress-proxy→policy-engine -->
-# Interaction: Egress Proxy → Policy Guard
+# Interaction: Credential Egress → Policy Guard
 
 - **Participants:** `egress-proxy` → `policy-engine`
 - **Transport:** `gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)`

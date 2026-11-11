@@ -1,15 +1,14 @@
 <!-- generated:start group:enforcement-credentials-rust -->
 # Logical Group: Enforcement & Credentials (Rust)
 - **Identifier**: `enforcement-credentials-rust`
-- **Members**: 3
+- **Members**: 2
 
 > A logical grouping of components (deployment boundary, bounded context, or scope marker). Groups have no connections of their own.
 
 ## Member Components
 
-- **OAuth Broker** (`oauth-broker`)
 - **Policy Guard** (`policy-engine`)
-- **Egress Proxy** (`egress-proxy`)
+- **Credential Egress** (`egress-proxy`)
 
 *No specific widgets have been placed in this group yet. Define guidelines, stack tech, or schemas in the workspace.*
 <!-- generated:end group:enforcement-credentials-rust -->

@@ -1,5 +1,5 @@
 <!-- generated:start edge:policy-engine→egress-proxy -->
-# Interaction: Policy Guard → Egress Proxy
+# Interaction: Policy Guard → Credential Egress
 
 - **Participants:** `policy-engine` → `egress-proxy`
 - **Transport:** `Signed Execution Token (Ed25519; agent, action hash, destination, credential handle, expiry) + key distribution`
