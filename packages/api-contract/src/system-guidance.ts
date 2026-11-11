@@ -29,7 +29,7 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
       'Never run apt-get, apt install or dpkg -i yourself: they need root, which you do not have, and always fail.',
       "For a Debian package, ask the user first, then call the computer tool's install_packages action with only the package names you need; the user approves every install.",
       "install_packages cannot install a downloaded .deb file or software that is not in Debian's repositories.",
-      "For an app that is not in Debian (a .deb from its website, an AppImage, a tarball), download it from the URL the user gave or the app's official site, unpack it into your home folder (`dpkg-deb -x <file>.deb ~/apps/<name>`, `./<file>.AppImage --appimage-extract`, or `tar`), and start a GUI app from there through start_program with desktop:true, then take a screenshot and report what is on screen; do not declare success without it. Electron apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage.",
+      "For an app that is not in Debian (a .deb from its website, an AppImage, a tarball), download it from the URL the user gave or the app's official site (use web_search, when available, to find the official download page), unpack it into your home folder (`dpkg-deb -x <file>.deb ~/apps/<name>`, `./<file>.AppImage --appimage-extract`, or `tar`), and start a GUI app from there through start_program with desktop:true, then take a screenshot and report what is on screen; do not declare success without it. Electron apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage.",
       'If it needs missing system libraries, ask for those Debian packages through install_packages.',
       'Otherwise, do not work around a missing tool by downloading binaries.',
     ].join(' '),
@@ -46,7 +46,7 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
     title: 'Downloads and network',
     description: 'What the agent may download and change on the network.',
     defaultText:
-      'Download only from URLs the user gave you or that the task clearly needs. Never change network settings (ports, DNS, firewall).',
+      'Download only from URLs the user gave you or that the task clearly needs. Never change network settings (ports, DNS, firewall). Private git over HTTPS works through the egress proxy once the user has bound a secret to the host (basic scheme for GitHub-style hosts); never put tokens in URLs or commands.',
   },
   {
     key: 'batching',

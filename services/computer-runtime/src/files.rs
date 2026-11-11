@@ -3,7 +3,7 @@
 //! single leading `/`, relative to the user's whole shared root (other agents' folders included;
 //! results then show `/`-prefixed paths, but only while the agent's live computer settings give
 //! it shared files: an isolated agent with `shared_enabled` off gets `path_outside_agent_folder`);
-//! `write` and `delete` never leave the agent's folder. `view` reads a chat attachment by pinned
+//! `write` and `delete` accept it too (same gate); `edit` never leaves the agent's folder. `view` reads a chat attachment by pinned
 //! reference (see [`attachment`]); `read` and `list` never show the `uploads/` it lives in.
 //! The runtime re-checks the Policy Guard's
 //! decision exactly as for computer actions (same refusal reasons, claim and audit events, and
@@ -51,7 +51,7 @@ use attachment::{pdf_limit, pdf_or_text};
 use fail::{backend, persisted, Fail};
 pub use mem::{MemFileEvent, MemFiles, MemObjects};
 pub use parse::{action_of, folder_of, Action, Edit, Search};
-use parse::{rel_of, scope, scope_list, scope_read, shown};
+use parse::{scope_list, scope_read, scope_write, shown};
 pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
 
 /// Prefix of the tool references this module executes.
@@ -298,15 +298,23 @@ impl FileActions {
                 content,
                 expected_version,
             } => {
-                let full = scope(agent, path)?;
-                self.write(objects, &caller, &full, content, *expected_version)
-                    .await
+                let (full, shared) = scope_write(agent, path)?;
+                self.guard_root(&caller, shared).await?;
+                self.write(
+                    objects,
+                    &caller,
+                    (&full, shared),
+                    content,
+                    *expected_version,
+                )
+                .await
             }
             Action::Delete {
                 path,
                 expected_version,
             } => {
-                let full = scope(agent, path)?;
+                let (full, shared) = scope_write(agent, path)?;
+                self.guard_root(&caller, shared).await?;
                 let removed = self
                     .files
                     .remove(&caller, &full, *expected_version)
@@ -315,7 +323,7 @@ impl FileActions {
                 if let Some(key) = &removed.discard {
                     self.discard(objects, key).await;
                 }
-                Ok(json!({ "path": rel_of(agent, &removed.file.path), "deleted": true }))
+                Ok(json!({ "path": shown(agent, shared, &removed.file.path), "deleted": true }))
             }
         }
     }
@@ -388,7 +396,7 @@ impl FileActions {
         &self,
         objects: &dyn ObjectStore,
         caller: &Caller,
-        full: &str,
+        (full, shared): (&str, bool),
         content: &str,
         expected_version: Option<i32>,
     ) -> Result<Value, Fail> {
@@ -409,13 +417,22 @@ impl FileActions {
             .map_err(backend)?;
         let write = FileWrite {
             path: full.to_string(),
-            folder: folder_of(&caller.agent_id),
+            folder: if shared {
+                String::new()
+            } else {
+                folder_of(&caller.agent_id)
+            },
             object_key: object_key.clone(),
             sha256: hex::encode(Sha256::digest(content.as_bytes())),
             size_bytes,
             content_type: content_type.to_string(),
             expected_version,
-            folder_quota: self.limits.agent_quota,
+            // A root write is bounded by the user quota only: its empty folder spans every file.
+            folder_quota: if shared {
+                self.limits.user_quota
+            } else {
+                self.limits.agent_quota
+            },
             user_quota: self.limits.user_quota,
         };
         match self.files.write(caller, &write).await {
@@ -424,7 +441,7 @@ impl FileActions {
                     self.discard(objects, old).await;
                 }
                 Ok(json!({
-                    "path": rel_of(&caller.agent_id, &done.file.path),
+                    "path": shown(&caller.agent_id, shared, &done.file.path),
                     "version": done.file.version,
                     "size_bytes": done.file.size_bytes,
                 }))

@@ -28,6 +28,20 @@ describe('listFolder', () => {
     ]);
   });
 
+  it('lists the agents folder after the user folders and files at the root only', () => {
+    const withAgents = [file('agents/x.md'), file('zed/y.md'), ...files];
+    expect(listFolder(withAgents, '').map((entry) => entry.path)).toEqual([
+      'docs',
+      'other',
+      'zed',
+      'a.txt',
+      'b.txt',
+      'agents',
+    ]);
+    const nested = listFolder([file('docs/agents/x.md'), file('docs/a.md')], 'docs');
+    expect(nested.map((entry) => entry.path)).toEqual(['docs/agents', 'docs/a.md']);
+  });
+
   it('counts files below a folder and reports its newest change', () => {
     const [docs] = listFolder(files, '');
     expect(docs).toMatchObject({ kind: 'folder', path: 'docs', count: 2 });
@@ -56,6 +70,15 @@ describe('breadcrumbs', () => {
       { name: 'Shared files', path: '' },
       { name: 'a', path: 'a' },
       { name: 'b', path: 'a/b' },
+    ]);
+  });
+
+  it('labels the root agents folder, not deeper folders named agents', () => {
+    expect(breadcrumbs('agents/x/agents')).toEqual([
+      { name: 'Shared files', path: '' },
+      { name: 'Agent folders', path: 'agents' },
+      { name: 'x', path: 'agents/x' },
+      { name: 'agents', path: 'agents/x/agents' },
     ]);
   });
 });

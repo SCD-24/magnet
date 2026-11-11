@@ -224,7 +224,13 @@ impl FileActions {
         let rest = &text[at + edit.old_string.len()..];
         let new_text = format!("{}{}{rest}", &text[..at], edit.new_string);
         let done = self
-            .write(objects, caller, &full, &new_text, Some(file.version))
+            .write(
+                objects,
+                caller,
+                (&full, false),
+                &new_text,
+                Some(file.version),
+            )
             .await?;
         Ok(with_changes(done, &new_text, at, &edit.new_string))
     }

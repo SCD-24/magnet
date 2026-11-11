@@ -1,5 +1,5 @@
 use super::*;
-use crate::files::parse::scope_prefix;
+use crate::files::parse::{scope, scope_prefix, scope_write};
 
 #[test]
 fn calls_parse_strictly() {
@@ -36,6 +36,21 @@ fn calls_parse_strictly() {
 }
 
 #[test]
+fn scope_write_mirrors_scope_read() {
+    assert_eq!(
+        scope_write(AGENT, "a.md").unwrap(),
+        (format!("agents/{AGENT}/a.md"), false)
+    );
+    assert_eq!(
+        scope_write(AGENT, "/a/b.md").unwrap(),
+        ("a/b.md".to_string(), true)
+    );
+    assert_eq!(scope_write(AGENT, "/../x"), Err(PATH_OUTSIDE));
+    assert_eq!(scope_write(AGENT, "/foo"), Ok(("foo".to_string(), true)));
+    assert_eq!(scope_write(AGENT, "/"), Err("invalid_path"));
+}
+
+#[test]
 fn scope_accepts_ordinary_relative_paths_and_nothing_else() {
     assert_eq!(
         scope(AGENT, "a/b.md").unwrap(),
@@ -59,4 +74,32 @@ fn scope_accepts_ordinary_relative_paths_and_nothing_else() {
         scope_prefix(AGENT, "d/na").unwrap(),
         format!("agents/{AGENT}/d/na")
     );
+}
+
+#[test]
+fn scope_write_keeps_the_shared_root_away_from_other_agents_and_uploads() {
+    for bad in [
+        "/agents/other/x.md",
+        "/agents/other",
+        "/agents",
+        "/agents/x.md",
+        "/uploads/a/b.png",
+        "/uploads",
+        "/agents/%2e%2e/other/x",
+    ] {
+        assert_eq!(scope_write(AGENT, bad), Err(PATH_OUTSIDE), "{bad}");
+    }
+    let own = format!("/agents/{AGENT}/notes.md");
+    assert_eq!(
+        scope_write(AGENT, &own).unwrap(),
+        (format!("agents/{AGENT}/notes.md"), false),
+        "B9: the own folder through the shared root is the relative path"
+    );
+    // B10: no climbing out of the own folder into another agent's.
+    for bad in [
+        format!("/agents/{AGENT}/../other/x"),
+        format!("/agents/{AGENT}/%2e%2e/other/x"),
+    ] {
+        assert_eq!(scope_write(AGENT, &bad), Err(PATH_OUTSIDE), "{bad}");
+    }
 }

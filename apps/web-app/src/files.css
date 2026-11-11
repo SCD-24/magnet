@@ -287,3 +287,10 @@
     white-space: nowrap;
   }
 }
+
+/* Item 13: the agents' folders sit after the user's own files and read as secondary.
+   The "Agent folders" label carries the meaning; the muted colour only supports it. */
+.files-folder.files-folder-agents {
+  color: var(--color-text-2);
+  font-weight: var(--weight-regular, 400);
+}

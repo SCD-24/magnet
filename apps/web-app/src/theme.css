@@ -76,7 +76,7 @@
   --avatar-size: 32px;
   --avatar-size-account: 28px;
   --unread-dot-size: 8px;
-  --thread-max: 760px;
+  --thread-max: clamp(760px, 90%, 1200px);
   --thread-gutter: 24px;
   --thread-column: calc(var(--thread-max) + 2 * var(--thread-gutter));
   --chat-header-height: 56px;

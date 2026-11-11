@@ -3,7 +3,7 @@
 //! A path without a leading `/` is relative to the agent's folder `agents/<agent_id>/`. For
 //! `read`, `list`, `grep` and `glob` only, a single leading `/` makes the rest relative to the user's shared
 //! root instead (`/notes.txt` is the stored path `notes.txt`), with the same validation of the
-//! rest. `write`, `edit` and `delete` never accept a leading `/`.
+//! rest. `write` and `delete` accept it too; `edit` never does.
 
 use serde_json::{Map, Value};
 
@@ -299,6 +299,28 @@ pub(super) fn scope_read(agent_id: &str, path: &str) -> Result<(String, bool), &
         Some(rest) => checked(rest).map(|p| (p, true)),
         None => scope(agent_id, path).map(|p| (p, false)),
     }
+}
+
+/// Like [`scope_read`] for writes and deletes: a leading `/` addresses the shared root. Through
+/// the shared root the tool may reach top-level files and folders and the agent's own folder,
+/// but never another agent's folder, the `agents` name itself, or the reserved `uploads/`.
+pub(super) fn scope_write(agent_id: &str, path: &str) -> Result<(String, bool), &'static str> {
+    let (full, shared) = scope_read(agent_id, path)?;
+    if shared {
+        let own = folder_of(agent_id);
+        let in_agents = full == "agents" || full.starts_with("agents/");
+        let in_uploads = full == "uploads" || full.starts_with(super::attachment::UPLOADS_PREFIX);
+        if in_uploads || (in_agents && !full.starts_with(&own)) || full == own.trim_end_matches('/')
+        {
+            return Err(PATH_OUTSIDE);
+        }
+        // B9: the agent's own folder through the shared root is the relative path, with the
+        // agent quota and no shared-files gate.
+        if full.starts_with(&own) {
+            return Ok((full, false));
+        }
+    }
+    Ok((full, shared))
 }
 
 /// Like [`scope_prefix`] for lists: a leading `/` addresses the shared root, and `/` alone

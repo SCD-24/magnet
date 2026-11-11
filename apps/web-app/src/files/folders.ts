@@ -39,9 +39,15 @@ function newer(a: SharedFile, b: SharedFile): SharedFile {
   return Date.parse(b.updated_at) > Date.parse(a.updated_at) ? b : a;
 }
 
+/** Root folder holding the agents' own files; listed last and labelled apart from the user's. */
+export const AGENTS_FOLDER = 'agents';
+
+/** Label shown for the agents folder at the root. */
+export const AGENTS_FOLDER_LABEL = 'Agent folders';
+
 /**
  * Rows of one folder: its direct files and the sub-folders implied by deeper paths. Folders come
- * first, each group sorted by name.
+ * first, each group sorted by name. At the root the agents folder comes after everything else.
  * @param files - every file of the shared folder.
  * @param folder - folder path without a trailing slash; '' is the root.
  * @returns the rows to show.
@@ -68,8 +74,17 @@ export function listFolder(files: readonly SharedFile[], folder: string): Entry[
       latest: known ? newer(known.latest, file) : file,
     });
   }
+  return orderRows([...folders.values()], direct, folder === '');
+}
+
+/** Folders then files, each by name; at the root the agents folder goes last. */
+function orderRows(folders: FolderEntry[], direct: FileEntry[], atRoot: boolean): Entry[] {
   const byName = (a: Entry, b: Entry): number => a.name.localeCompare(b.name);
-  return [...[...folders.values()].sort(byName), ...direct.sort(byName)];
+  const sorted = folders.sort(byName);
+  if (!atRoot) return [...sorted, ...direct.sort(byName)];
+  const own = sorted.filter((entry) => entry.path !== AGENTS_FOLDER);
+  const agentFolders = sorted.filter((entry) => entry.path === AGENTS_FOLDER);
+  return [...own, ...direct.sort(byName), ...agentFolders];
 }
 
 /**
@@ -82,7 +97,7 @@ export function breadcrumbs(folder: string): Crumb[] {
   let path = '';
   for (const name of folder.split('/').filter((segment) => segment !== '')) {
     path = path === '' ? name : `${path}/${name}`;
-    crumbs.push({ name, path });
+    crumbs.push({ name: path === AGENTS_FOLDER ? AGENTS_FOLDER_LABEL : name, path });
   }
   return crumbs;
 }

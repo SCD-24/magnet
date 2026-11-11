@@ -3,7 +3,7 @@ import type { Agent } from '../api';
 import { AgentAvatar } from '../chat/AgentAvatar';
 import { formatHandle } from '../chat/handle';
 import { FileIcon, FolderIcon } from './icons';
-import { formatSize, formatWhen, type Entry } from './folders';
+import { AGENTS_FOLDER, AGENTS_FOLDER_LABEL, formatSize, formatWhen, type Entry } from './folders';
 
 const UNKNOWN_AGENT = { id: 'unknown', handle: 'agent' };
 
@@ -47,9 +47,13 @@ function EntryName({ entry, onOpenFolder }: Pick<RowProps, 'entry' | 'onOpenFold
     );
   }
   return (
-    <button type="button" className="files-folder" onClick={() => onOpenFolder(entry.path)}>
+    <button
+      type="button"
+      className={entry.path === AGENTS_FOLDER ? 'files-folder files-folder-agents' : 'files-folder'}
+      onClick={() => onOpenFolder(entry.path)}
+    >
       <FolderIcon />
-      <span>{entry.name}</span>
+      <span>{entry.path === AGENTS_FOLDER ? AGENTS_FOLDER_LABEL : entry.name}</span>
       <span className="visually-hidden"> (folder)</span>
     </button>
   );

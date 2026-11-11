@@ -89,14 +89,15 @@ export const FILES_SCHEMA: Record<string, unknown> = {
     },
     write: {
       description:
-        "Create or replace a text file in the agent's own folder. Paths starting with '/' are rejected.",
+        "Create or replace a text file in the agent's own folder, or in the user's shared root when the path starts with '/' (e.g. '/notes.md'). Through '/', 'uploads/' and other agents' folders are refused.",
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: "Path relative to the agent's folder. Must not start with '/'.",
+            description:
+              "Path relative to the agent's folder, or starting with '/' for the user's shared root.",
           },
           content: { type: 'string', description: 'New UTF-8 text content.' },
           expected_version: {
@@ -111,14 +112,15 @@ export const FILES_SCHEMA: Record<string, unknown> = {
     },
     delete: {
       description:
-        "Delete a file from the agent's own folder. Paths starting with '/' are rejected.",
+        "Delete a file from the agent's own folder, or from the user's shared root when the path starts with '/'. Through '/', 'uploads/' and other agents' folders are refused.",
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: "Path relative to the agent's folder. Must not start with '/'.",
+            description:
+              "Path relative to the agent's folder, or starting with '/' for the user's shared root.",
           },
           expected_version: {
             type: 'integer',

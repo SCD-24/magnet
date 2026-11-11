@@ -1,5 +1,6 @@
 //! `files@1:write` through the public `FileActions` executor: whatever path a (tainted) call names,
-//! the only rows it can create live under `agents/<agent_id>/`. The Guard does not read the path
+//! the only rows it can create live under `agents/<agent_id>/` or, with a leading `/`, at the
+//! user's shared root (never another agent's folder or `uploads/`). The Guard does not read the path
 //! (`policy-guard/tests/handoff_lift_followups.rs`), so this executor is the layer that confines it.
 
 use std::sync::Arc;
@@ -82,13 +83,12 @@ impl Env {
 }
 
 #[tokio::test]
-async fn a_write_names_no_path_outside_the_agents_folder() {
+async fn a_write_never_reaches_another_agents_folder_or_the_reserved_uploads() {
     let e = env();
     let outside = [
-        "/shared/x",
         "/uploads/x",
         "/agents/01ARZ3NDEKTSV4RRFFQ69G5FAX/x",
-        "/etc/passwd",
+        "/../x",
         "../01ARZ3NDEKTSV4RRFFQ69G5FAX/x",
         "../../uploads/x",
     ];
@@ -118,4 +118,16 @@ async fn a_relative_shared_or_uploads_name_is_a_folder_inside_the_agents_own_fol
     assert!(stored
         .iter()
         .all(|p| !p.contains(OTHER_AGENT) && p.starts_with(&format!("agents/{AGENT}/"))));
+}
+
+#[tokio::test]
+async fn a_leading_slash_write_lands_at_the_shared_root() {
+    let e = env();
+    for (n, path) in ["/shared/x", "/etc/passwd"].into_iter().enumerate() {
+        let got = e.write(200 + n, path).await;
+        assert_eq!(got["path"], path);
+    }
+    let mut stored: Vec<String> = e.files.files_of(USER).into_iter().map(|f| f.path).collect();
+    stored.sort();
+    assert_eq!(stored, ["etc/passwd", "shared/x"]);
 }

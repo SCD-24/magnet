@@ -92,6 +92,15 @@ describe('SharedFilesView', () => {
     expect(screen.getByText('top.txt', { selector: '.files-file-name' })).toBeInTheDocument();
   });
 
+  it('labels the agents folder and lists it last at the root', async () => {
+    setup([file('agents/x.md', AGENT), file('a.txt', ME), file('docs/b.md', ME)]);
+    await screen.findByRole('table');
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('docs');
+    expect(rows[1]).toHaveTextContent('a.txt');
+    expect(rows[2]).toHaveTextContent('Agent folders');
+  });
+
   it('downloads a file', async () => {
     const { api } = setup([file('docs/a.md', ME)]);
     fireEvent.click(await screen.findByRole('button', { name: /docs/ }));

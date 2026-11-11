@@ -135,7 +135,7 @@ There is one Linux user per agent (`agent-<agent_id_lowercase>`, uid ≥ 20000),
 - Content moves through presigned URLs, not through the Egress Proxy. On a Firecracker VM, vm-daemon sends these requests to a root-only unix socket (`/run/vm-daemon/object-store.sock`) that is relayed over vsock port 4243 to the one object-store address the host configures (`services/vm-daemon/src/transport.rs`; `FIRECRACKER_OBJECT_STORE_ADDR` in `services/computer-runtime/src/driver/firecracker/config.rs`).
 - Conflicts resolve as last writer wins on `version`. The losing local copy is uploaded as `name (conflict <agent>).ext` unless the server refuses it (over quota, name too long, too large, no free name); then the server version is recorded as diverged and the local file is kept unchanged.
 
-**Layout:** a flat user namespace. The UI shows folders; paths are normalised and must not contain `..`, a leading `/` or control characters. Limits: 1,024 bytes per path, 100 MB per file, and a 5 GB quota per user (configurable). There is no per-agent subfolder by default, but agents may create one.
+**Layout:** a flat user namespace. The UI shows folders; paths are normalised and must not contain `..` or control characters (stored paths have no leading `/`; in `files` tool calls a leading `/` on read, list, grep, glob, write and delete addresses the shared root, and a plain path is the agent's own folder). Root writes count against the user quota only. Limits: 1,024 bytes per path, 100 MB per file, and a 5 GB quota per user (configurable). There is no per-agent subfolder by default, but agents may create one.
 
 **Permissions:**
 - On the platform side, RLS on `app.user_id` covers both the index row and the event.

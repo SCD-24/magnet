@@ -18,8 +18,6 @@ async fn paths_outside_the_agent_folder_are_expected_failures() {
         "a/../../../etc",
     ];
     for tool in ["read", "write", "delete"] {
-        // A leading slash is only legal for read (and list); write and delete reject it.
-        let slash = tool != "read";
         for p in bad {
             let args = if tool == "write" {
                 json!({"path": p, "content": "x"})
@@ -29,14 +27,16 @@ async fn paths_outside_the_agent_folder_are_expected_failures() {
             let got = e.call(tool, args).await;
             assert_eq!(got["error"], PATH_OUTSIDE, "{tool} {p:?}");
         }
-        if slash {
-            let args = if tool == "write" {
-                json!({"path": "/etc/passwd", "content": "x"})
-            } else {
-                json!({"path": "/etc/passwd"})
-            };
-            assert_eq!(e.call(tool, args).await["error"], PATH_OUTSIDE, "{tool} /");
-        }
+        let args = if tool == "write" {
+            json!({"path": "/../x", "content": "x"})
+        } else {
+            json!({"path": "/../x"})
+        };
+        assert_eq!(
+            e.call(tool, args).await["error"],
+            PATH_OUTSIDE,
+            "{tool} /../x"
+        );
     }
     assert_eq!(e.files.files_of(USER).len(), 0);
     assert!(e.objects.is_empty());
@@ -216,4 +216,91 @@ async fn a_deleted_path_written_again_continues_past_its_version() {
         .call("write", json!({"path": "a.txt", "content": "y"}))
         .await;
     assert_eq!(again["version"], 2);
+}
+
+#[tokio::test]
+async fn a_shared_root_write_is_bounded_by_the_shared_quota() {
+    let actions = Arc::new(MemActions::new());
+    let files = Arc::new(MemFiles::new());
+    let objects = Arc::new(MemObjects::new());
+    files.insert(USER, "big.bin", "k", 990);
+    let control = control();
+    let svc = FileActions::new(
+        actions.clone(),
+        files.clone(),
+        Some(objects.clone()),
+        control.clone(),
+        Arc::new(FakeClock::new(T0)),
+        Arc::new(MemSettings::default()),
+        FileLimits {
+            agent_quota: 5,
+            user_quota: 1000,
+        },
+    );
+    let e = Env {
+        svc,
+        actions,
+        files,
+        objects,
+        control,
+        settings: Arc::new(MemSettings::default()),
+        n: Mutex::new(0),
+    };
+    let over = e
+        .call(
+            "write",
+            json!({"path": "/a.txt", "content": "a".repeat(11)}),
+        )
+        .await;
+    assert_eq!(over["error"], "quota_exceeded");
+    // Over the agent quota but within the shared quota: the shared quota is the bound.
+    let fit = e
+        .call(
+            "write",
+            json!({"path": "/a.txt", "content": "a".repeat(10)}),
+        )
+        .await;
+    assert_eq!(fit["version"], 1, "{fit}");
+    assert_eq!(fit["path"], "/a.txt");
+    assert!(e.files.files_of(USER).iter().any(|f| f.path == "a.txt"));
+}
+
+#[tokio::test]
+async fn the_own_folder_through_the_shared_root_keeps_the_agent_quota() {
+    // B9: "/agents/<own>/x" is the relative path "x", so the agent quota bounds it.
+    let actions = Arc::new(MemActions::new());
+    let files = Arc::new(MemFiles::new());
+    let objects = Arc::new(MemObjects::new());
+    let control = control();
+    let svc = FileActions::new(
+        actions.clone(),
+        files.clone(),
+        Some(objects.clone()),
+        control.clone(),
+        Arc::new(FakeClock::new(T0)),
+        Arc::new(MemSettings::default()),
+        FileLimits {
+            agent_quota: 5,
+            user_quota: 1000,
+        },
+    );
+    let e = Env {
+        svc,
+        actions,
+        files,
+        objects,
+        control,
+        settings: Arc::new(MemSettings::default()),
+        n: Mutex::new(0),
+    };
+    let own = format!("/agents/{AGENT}/x.txt");
+    let over = e
+        .call("write", json!({"path": own, "content": "abcdef"}))
+        .await;
+    assert_eq!(over["error"], "quota_exceeded", "{over}");
+    let fit = e
+        .call("write", json!({"path": own, "content": "abcde"}))
+        .await;
+    assert_eq!(fit["version"], 1, "{fit}");
+    assert_eq!(fit["path"], "x.txt");
 }

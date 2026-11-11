@@ -38,6 +38,41 @@ async fn isolated_agent_without_shared_access_cannot_use_the_shared_root() {
 }
 
 #[tokio::test]
+async fn root_writes_and_deletes_follow_the_same_gate() {
+    let e = env();
+    configure(&e, true, false).await;
+    for (tool, args) in [
+        ("write", json!({"path": "/n.md", "content": "x"})),
+        ("delete", json!({"path": "/n.md"})),
+    ] {
+        assert_eq!(e.call(tool, args).await, json!({"error": PATH_OUTSIDE}));
+    }
+    assert_eq!(e.files.files_of(USER).len(), 0);
+    assert!(e.objects.is_empty());
+
+    let e = env();
+    configure(&e, false, false).await;
+    let w = e
+        .call("write", json!({"path": "/n.md", "content": "x"}))
+        .await;
+    assert_eq!(w["path"], "/n.md");
+    assert_eq!(w["version"], 1);
+    e.call("write", json!({"path": "n.md", "content": "y"}))
+        .await;
+    let paths: Vec<String> = e
+        .files
+        .files_of(USER)
+        .iter()
+        .map(|f| f.path.clone())
+        .collect();
+    assert!(paths.contains(&"n.md".to_string()));
+    assert!(paths.contains(&format!("agents/{AGENT}/n.md")));
+    let d = e.call("delete", json!({"path": "/n.md"})).await;
+    assert_eq!(d, json!({"path": "/n.md", "deleted": true}));
+    assert_eq!(e.files.files_of(USER).len(), 1);
+}
+
+#[tokio::test]
 async fn shared_root_is_open_to_shared_vm_and_isolated_with_shared_files() {
     for (isolated, shared_enabled) in [(false, false), (true, true)] {
         let e = env();
