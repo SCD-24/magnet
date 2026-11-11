@@ -48,7 +48,7 @@ async function resolveTools(
     );
     return [];
   }
-  const tools = await describeOrSkip(deps.tools, userId, refs);
+  const tools = await describeOrSkip(deps.tools, userId, refs, deps.logger);
   if (tools === undefined) return [];
   const mapped = tools.map(toAgentTool).filter((t): t is AgentTool => t !== undefined);
   const dropped = tools.length - mapped.length;

@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { AGENT_TOOLS_MAX_ACTIONS } from './agent-tools.js';
 
 /** Most actions one permission change can list; matches the registry cap. */
-const MAX_ACTIONS = 20;
+const MAX_ACTIONS = AGENT_TOOLS_MAX_ACTIONS;
 
 /** What an agent may do with one tool action. */
 export const ToolPermissionLevel = z.enum(['allow', 'ask', 'deny']);

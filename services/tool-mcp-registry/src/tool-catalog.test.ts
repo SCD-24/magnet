@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { Code } from '@connectrpc/connect';
+import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { spiffeId } from '@magnet/service-kit';
 import pg from 'pg';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newUlid } from './admin-common.js';
 import { codeOf, ctxOf, logger, loose, runtime } from './test-support.js';
 import type { RefInit } from './test-support.js';
@@ -57,16 +58,67 @@ describe('DescribeTools validation (no DB)', () => {
     expect(await codeOf(describeTools({ userId: user, refs: many }, runtime))).toBe(
       Code.InvalidArgument,
     );
-    const actions = Array.from({ length: MAX_ACTIONS_PER_REF + 1 }, (_, i) => `a${i}`);
-    const refs = [{ toolId: 't', version: 1, actions }];
-    expect(await codeOf(describeTools({ userId: user, refs }, runtime))).toBe(Code.InvalidArgument);
+  });
+
+  const oversized = Array.from({ length: MAX_ACTIONS_PER_REF + 1 }, (_, i) => `a${i}`);
+  const oversizedRefs = [
+    { toolId: 't', version: 1, actions: oversized },
+    { toolId: 'a@b', version: 1, actions: ['x'] },
+  ];
+
+  it('skips an oversized ref and warns once with the event and fields', async () => {
+    const warn = vi.fn();
+    const info = vi.fn();
+    const tools = loose(createDescribeTools(undefined as unknown as pg.Pool, { info, warn }));
+    expect(await tools({ userId: user, refs: oversizedRefs }, runtime)).toEqual({ tools: [] });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'tool_catalog.ref_oversized',
+        toolId: 't',
+        version: 1,
+        actions: MAX_ACTIONS_PER_REF + 1,
+        limit: MAX_ACTIONS_PER_REF,
+      },
+      expect.any(String),
+    );
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ refs: 2, skippedRefs: 2 }),
+      'tools described',
+    );
+  });
+
+  it('skips a malformed and oversized ref without logging its tool id', async () => {
+    const warn = vi.fn();
+    const info = vi.fn();
+    const tools = loose(createDescribeTools(undefined as unknown as pg.Pool, { info, warn }));
+    const refs = [{ toolId: 'bad id@x', version: 1, actions: oversized }];
+    expect(await tools({ userId: user, refs }, runtime)).toEqual({ tools: [] });
+    expect(warn).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'tool_catalog.ref_oversized' }),
+      expect.any(String),
+    );
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ refs: 1, skippedRefs: 1 }),
+      'tools described',
+    );
+  });
+
+  it('logs the oversized ref through info when the logger has no warn', async () => {
+    const info = vi.fn();
+    const tools = loose(createDescribeTools(undefined as unknown as pg.Pool, { info }));
+    await tools({ userId: user, refs: oversizedRefs }, runtime);
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'tool_catalog.ref_oversized', toolId: 't' }),
+      expect.any(String),
+    );
   });
 
   it('accepts as many actions per ref as an agent grant may list', async () => {
-    // AGENT_TOOLS_MAX_ACTIONS in @magnet/api-contract; the computer tool lists 17.
-    const grantMaxActions = 20;
-    expect(MAX_ACTIONS_PER_REF).toBeGreaterThanOrEqual(grantMaxActions);
-    const actions = Array.from({ length: grantMaxActions }, (_, i) => `a${i}`);
+    // The computer tool lists 17.
+    expect(MAX_ACTIONS_PER_REF).toBeGreaterThanOrEqual(AGENT_TOOLS_MAX_ACTIONS);
+    const actions = Array.from({ length: AGENT_TOOLS_MAX_ACTIONS }, (_, i) => `a${i}`);
     const refs = [{ toolId: 'a@b', version: 1, actions }];
     expect(await describeTools({ userId: user, refs }, runtime)).toEqual({ tools: [] });
   });

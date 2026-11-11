@@ -2,7 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ToolPermissionLevel } from '@magnet/guard-proto';
 import type { ToolPermissionsResponseSchema } from '@magnet/guard-proto';
-import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
+import { AGENT_TOOLS_MAX_ACTIONS, FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
 import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent } from './agents.js';
@@ -14,7 +14,7 @@ type PermissionsInit = MessageInitShape<typeof ToolPermissionsResponseSchema>;
 
 /** Risk class reported for an action the catalogue has no class for. */
 const UNKNOWN_RISK = 'unknown';
-const MAX_ACTIONS = 20;
+const MAX_ACTIONS = AGENT_TOOLS_MAX_ACTIONS;
 const FIRST_PARTY_MESSAGE =
   'built-in tool levels cannot be changed except files delete, routines delete and computer start_program';
 const LEVELS = [

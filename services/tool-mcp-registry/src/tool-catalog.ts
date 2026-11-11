@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { HandlerContext } from '@connectrpc/connect';
 import type { MessageInitShape } from '@bufbuild/protobuf';
+import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import type {
   DescribeToolsRequest,
@@ -21,10 +22,10 @@ const CATALOG_CALLERS = [spiffeId('agent-runtime')];
 export const MAX_REFS = 32;
 /**
  * Maximum actions per ref. Equal to the most actions one agent grant can list
- * (`AGENT_TOOLS_MAX_ACTIONS` in `@magnet/api-contract`): a lower value here rejects the whole
- * request for an agent whose grant is valid, and the turn then runs with no catalog tools.
+ * (`AGENT_TOOLS_MAX_ACTIONS` in `@magnet/api-contract`): a lower value here makes the catalog
+ * skip that ref for an agent whose grant is valid, so the agent loses that tool.
  */
-export const MAX_ACTIONS_PER_REF = 20;
+export const MAX_ACTIONS_PER_REF = AGENT_TOOLS_MAX_ACTIONS;
 /** Maximum model-facing tool name length. */
 export const MAX_MODEL_NAME = 64;
 
@@ -95,18 +96,60 @@ function uniqueName(name: string, salt: string, used: Set<string>): string {
   return candidate;
 }
 
-/** Validate sizes and ids; returns refs that are well-formed enough to query. */
-function validate(req: Req<DescribeToolsRequest>): { wants: Want[]; skipped: number } {
+/**
+ * Logger surface of the catalog. `warn` is optional; without it the oversized-ref event is
+ * logged through `info` so it is never dropped.
+ */
+export interface CatalogLogger extends ToolRiskLogger {
+  warn?(obj: object, msg?: string): void;
+}
+
+/** Log at warn when the logger has it, else at info with the same object and message. */
+function warnOrInfo(logger: CatalogLogger, obj: object, msg: string): void {
+  if (logger.warn) logger.warn(obj, msg);
+  else logger.info(obj, msg);
+}
+
+/** Warn that a ref lists more actions than MAX_ACTIONS_PER_REF and is skipped (ids and counts only). */
+function logOversized(logger: CatalogLogger, ref: ToolRef): void {
+  warnOrInfo(
+    logger,
+    {
+      event: 'tool_catalog.ref_oversized',
+      toolId: ref.toolId,
+      version: ref.version,
+      actions: ref.actions.length,
+      limit: MAX_ACTIONS_PER_REF,
+    },
+    'tool ref skipped: too many actions',
+  );
+}
+
+/** True when the ref's tool id or version cannot name a tool version. */
+function isMalformed(ref: ToolRef): boolean {
+  const bad = BAD_TOOL_ID.test(ref.toolId) || ref.toolId === '';
+  return bad || ref.version < 1 || ref.version > MAX_INT4;
+}
+
+/**
+ * Validate sizes and ids; returns refs that are well-formed enough to query. A malformed or
+ * oversized ref is skipped (counted, the others still described); too many refs rejects the request.
+ */
+function validate(
+  req: Req<DescribeToolsRequest>,
+  logger: CatalogLogger,
+): { wants: Want[]; skipped: number } {
   requireUserId(req.userId);
   if (req.refs.length > MAX_REFS) throw invalidArgument(`at most ${MAX_REFS} refs`);
   const byKey = new Map<string, Want>();
   let skipped = 0;
   for (const ref of req.refs) {
-    if (ref.actions.length > MAX_ACTIONS_PER_REF) {
-      throw invalidArgument(`at most ${MAX_ACTIONS_PER_REF} actions per ref`);
+    if (isMalformed(ref)) {
+      skipped++;
+      continue;
     }
-    const bad = BAD_TOOL_ID.test(ref.toolId) || ref.toolId === '';
-    if (bad || ref.version < 1 || ref.version > MAX_INT4) {
+    if (ref.actions.length > MAX_ACTIONS_PER_REF) {
+      logOversized(logger, ref);
       skipped++;
       continue;
     }
@@ -202,13 +245,13 @@ function actionDef(row: CatalogRow, schema: Obj, action: string): Obj | undefine
  * @param logger - structured logger (counts only, never tool content).
  * @returns handler returning one description per requested (tool, version, action) found.
  */
-export function createDescribeTools(pool: pg.Pool, logger: ToolRiskLogger) {
+export function createDescribeTools(pool: pg.Pool, logger: CatalogLogger) {
   return async (
     req: Req<DescribeToolsRequest>,
     ctx: HandlerContext,
   ): Promise<MessageInitShape<typeof DescribeToolsResponseSchema>> => {
     requireCaller(ctx, CATALOG_CALLERS);
-    const { wants, skipped } = validate(req);
+    const { wants, skipped } = validate(req, logger);
     const rows = await fetchRows(pool, req.userId, wants);
     const byKey = new Map(wants.map((w) => [`${w.toolId}@${w.version}`, w]));
     const used = new Set<string>();

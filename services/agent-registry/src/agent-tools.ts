@@ -1,5 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { SetAgentToolsResponseSchema } from '@magnet/guard-proto';
+import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import type pg from 'pg';
 import { z } from 'zod';
 import { loadAgent, toAgent } from './agents.js';
@@ -17,7 +18,7 @@ import type { AgentSpec } from './spec/validate.js';
 type SetToolsInit = MessageInitShape<typeof SetAgentToolsResponseSchema>;
 
 const MAX_TOOLS = 20;
-const MAX_ACTIONS_PER_TOOL = 20;
+const MAX_ACTIONS_PER_TOOL = AGENT_TOOLS_MAX_ACTIONS;
 
 // Duplicate tool_id, version >= 1 and non-empty actions are enforced by parseSpec on the new spec.
 const setToolsSchema = z.object({

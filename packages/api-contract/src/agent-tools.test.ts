@@ -4,6 +4,7 @@ import {
   AGENT_TOOLS_MAX_ACTIONS,
   AGENT_TOOLS_MAX_TOOLS,
   AGENT_TOOLS_PUT_FIXTURE,
+  DEFAULT_AGENT_TOOLS,
   GetAgentToolsResponse,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
@@ -55,5 +56,12 @@ describe('agent tools contract', () => {
       { expected_version: 1 },
     ];
     for (const b of bad) expect(PutAgentToolsRequest.safeParse(b).success).toBe(false);
+  });
+
+  it('keeps every default tool within the grant limits', () => {
+    expect(DEFAULT_AGENT_TOOLS.length).toBeLessThanOrEqual(AGENT_TOOLS_MAX_TOOLS);
+    for (const tool of DEFAULT_AGENT_TOOLS) {
+      expect(tool.actions.length, tool.tool_id).toBeLessThanOrEqual(AGENT_TOOLS_MAX_ACTIONS);
+    }
   });
 });

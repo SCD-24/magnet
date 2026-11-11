@@ -1,11 +1,12 @@
 import { createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
+import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { newUlid } from './admin-common.js';
 import { enc, logger, loose, runtime } from './test-support.js';
-import { createDescribeTools } from './tool-catalog.js';
+import { MAX_ACTIONS_PER_REF, createDescribeTools } from './tool-catalog.js';
 import { createToolsAdmin } from './tools-admin.js';
 
 describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () => {
@@ -244,5 +245,26 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     const toolId = await seedMcp('active', 'paused');
     const refs = [{ toolId, version: 1, actions: ['call'] }];
     expect((await describeTools({ userId: user, refs }, runtime)).tools).toEqual([]);
+  });
+
+  describe('first-party computer tool', () => {
+    const grant = DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'computer');
+    const computer = { toolId: 'computer', version: 1, actions: [...(grant?.actions ?? [])] };
+    const oversized = {
+      toolId: 'files',
+      version: 1,
+      actions: Array.from({ length: MAX_ACTIONS_PER_REF + 1 }, (_, i) => `a${i}`),
+    };
+
+    it('describes every action of the default computer grant', async () => {
+      expect(computer.actions.length).toBeGreaterThan(0);
+      const res = await describeTools({ userId: user, refs: [computer] }, runtime);
+      expect((res.tools ?? []).map((t) => t.action).sort()).toEqual([...computer.actions].sort());
+    });
+
+    it('still describes the computer tool beside an oversized ref of another tool', async () => {
+      const res = await describeTools({ userId: user, refs: [oversized, computer] }, runtime);
+      expect(res.tools).toHaveLength(computer.actions.length);
+    });
   });
 });
