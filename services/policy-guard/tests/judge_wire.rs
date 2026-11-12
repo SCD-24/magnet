@@ -15,7 +15,7 @@ use common::stub::{serve, serve_delayed, Judge};
 use common::{connect, Harness, Seed};
 use guard_proto::guard::v1::{GrantMode, JudgeRequest, JudgeResponse, JudgeVerdict, Outcome};
 use log_capture::{start_log_capture, take_log};
-use policy_guard::clients::{ClientError, GrpcClients, IntentJudge};
+use policy_guard::clients::{check_peers, check_plaintext, ClientError, GrpcClients, IntentJudge};
 use policy_guard::store::Store;
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -220,14 +220,44 @@ async fn failures_log_codes_never_request_text() {
 }
 
 #[test]
-fn plaintext_url_warns_and_https_does_not() {
+fn plaintext_peer_warns_outside_production_and_https_passes() {
     start_log_capture();
-    policy_guard::clients::warn_if_plaintext("INTENT_JUDGE_URL", "https://model-gateway:4102");
+    check_plaintext("INTENT_JUDGE_URL", "https://model-gateway:4102", true).unwrap();
+    check_plaintext("INTENT_JUDGE_URL", "https://model-gateway:4102", false).unwrap();
     assert_eq!(take_log(), "");
-    policy_guard::clients::warn_if_plaintext("INTENT_JUDGE_URL", "http://model-gateway:4102");
+    check_plaintext("EXECUTOR_URL", "http://connector-runner:4121", false).unwrap();
     let log = take_log();
-    assert!(log.contains("intent_judge_plaintext"), "{log}");
-    assert!(!log.contains("model-gateway"), "{log}");
+    assert!(log.contains("grpc_peer_plaintext"), "{log}");
+    assert!(log.contains("EXECUTOR_URL"), "{log}");
+    assert!(!log.contains("connector-runner"), "{log}");
+}
+
+#[test]
+fn plaintext_peer_refuses_production_naming_the_setting() {
+    start_log_capture();
+    let err = check_plaintext("EXECUTOR_URL", "http://connector-runner:4121", true).unwrap_err();
+    assert!(err.contains("EXECUTOR_URL"), "{err}");
+    assert!(!err.contains("connector-runner"), "{err}");
+    assert!(!take_log().contains("connector-runner"));
+}
+
+#[test]
+fn peer_check_skips_unset_optional_peer_and_stops_at_plaintext() {
+    start_log_capture();
+    let unset = [
+        ("PRINCIPALS_URL", Some("https://agent-registry:4101")),
+        ("COMPUTER_KEYS_URL", None),
+    ];
+    check_peers(&unset, true).unwrap();
+    assert_eq!(take_log(), "");
+    let plain = [
+        ("PRINCIPALS_URL", Some("https://agent-registry:4101")),
+        ("EGRESS_KEYS_URL", Some("http://egress-proxy:4211")),
+    ];
+    let err = check_peers(&plain, true).unwrap_err();
+    assert!(err.contains("EGRESS_KEYS_URL"), "{err}");
+    check_peers(&plain, false).unwrap();
+    assert!(take_log().contains("EGRESS_KEYS_URL"));
 }
 
 // ---- the guard's use of the judge (database) ----

@@ -77,5 +77,9 @@ services:
   egress-proxy:
     env:
       NODE_ENV: production
+  # Rust, not Node: NODE_ENV=production makes a plaintext gRPC peer URL refuse to start.
+  policy-guard:
+    env:
+      NODE_ENV: production
   web-app:
     replicas: 2

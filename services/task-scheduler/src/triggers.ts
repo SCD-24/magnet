@@ -16,8 +16,7 @@ export const MAX_ATTR_CHARS = 200;
 export const MAX_GOAL_CHARS_WITH_EVENT = 2000;
 /** Source stamped on events the scheduler emits. */
 export const SCHEDULER_SOURCE = 'task-scheduler';
-/** Shared-file prefix reserved for chat attachments (platform-api UPLOADS_PREFIX); never triggers. */
-export const UPLOADS_PREFIX = 'uploads/';
+/** Type prefix of shared-file events, which the platform writes; never triggers. */
 const SHARED_FILE_EVENT_PREFIX = 'shared_file.';
 
 /** Filter an event trigger matches against. */
@@ -181,31 +180,22 @@ export function matchesEvent(filter: EventSpec, event: EventLike): boolean {
   return entries.every(([key, expected]) => key in record && record[key] === expected);
 }
 
-/** Whether a shared_file.* event concerns a chat attachment under the reserved prefix. */
-function isUploadEvent(event: { type: string; payload?: unknown }): boolean {
-  if (!event.type.startsWith(SHARED_FILE_EVENT_PREFIX)) return false;
-  const payload = event.payload;
-  if (typeof payload !== 'object' || payload === null) return false;
-  const p = payload as Record<string, unknown>;
-  return [p['path'], p['from'], p['to']].some(
-    (v) => typeof v === 'string' && v.startsWith(UPLOADS_PREFIX),
-  );
-}
-
 /**
- * Whether an event was emitted by the platform itself (never fires triggers), or is a chat
- * attachment upload event, which must not fire a user's event trigger by accident.
- * @param event - type, source and (optionally) payload of the event.
+ * Whether the platform wrote this event itself, so it never fires a trigger: a registered
+ * platform type, a scheduler-sourced event, any system-trust event, or any shared_file.* event
+ * (written by platform-api and computer-runtime with trust user or untrusted).
+ * @param event - type, source and (optionally) trust of the event; no trust = not system.
  */
 export function isInternalEvent(event: {
   type: string;
   source: string;
-  payload?: unknown;
+  trust?: EventLike['trust'];
 }): boolean {
   return (
     INTERNAL_EVENT_TYPES.has(event.type) ||
     event.source === SCHEDULER_SOURCE ||
-    isUploadEvent(event)
+    event.trust === 'system' ||
+    event.type.startsWith(SHARED_FILE_EVENT_PREFIX)
   );
 }
 

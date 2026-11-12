@@ -87,10 +87,14 @@ describe.skipIf(!DATABASE_URL)('loops against postgres', () => {
       const userId = ulid();
       await seed(userId, 'event', { type: 'ext.ping', match: { folder: 'inbox' } }, null);
       await seed(userId, 'event', { type: 'task.created' }, null);
+      await seed(userId, 'event', { type: 'computer.action_executed' }, null);
+      await seed(userId, 'event', { type: 'shared_file.created' }, null);
       const cursorName = `test-${ulid()}`;
       await saveCursor(pool, cursorName, ulid());
       await insertEvent(userId, 'ext.ping', 'web', 'user');
       await insertEvent(userId, 'task.created', 'agent-runtime', 'system');
+      await insertEvent(userId, 'computer.action_executed', 'computer-runtime', 'system');
+      await insertEvent(userId, 'shared_file.created', 'platform-api', 'user');
       const start = okStart();
       const deps = { pool, logger, cursorName, temporal: { workflow: { start } } };
       expect(await eventDrain(deps)).toBe(1);

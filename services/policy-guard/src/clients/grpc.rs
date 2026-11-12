@@ -58,16 +58,33 @@ impl GrpcClients {
     }
 }
 
-/// Warns when a dependency URL is not `https`, so its traffic is unencrypted and
-/// unauthenticated. `name` is the dependency's setting, never a URL or secret.
-pub fn warn_if_plaintext(name: &str, url: &str) {
-    if !url.starts_with("https://") {
-        tracing::warn!(
-            event = "intent_judge_plaintext",
-            setting = name,
-            "dependency URL is not https; the connection is not encrypted or mutually authenticated"
-        );
+/// Checks one gRPC peer URL. tonic sends plaintext for any scheme but `https`, so such a
+/// URL warns outside production and is refused in production. `name` is the peer's setting;
+/// neither the log line nor the error carries the URL.
+pub fn check_plaintext(name: &str, url: &str, production: bool) -> Result<(), String> {
+    if url.starts_with("https://") {
+        return Ok(());
     }
+    if production {
+        return Err(format!(
+            "{name} is not https while NODE_ENV=production; gRPC peers must use https with mTLS"
+        ));
+    }
+    tracing::warn!(
+        event = "grpc_peer_plaintext",
+        setting = name,
+        "gRPC peer URL is not https; the connection is not encrypted or mutually authenticated"
+    );
+    Ok(())
+}
+
+/// Runs [`check_plaintext`] over `(setting, url)` pairs, skipping unset optional peers, and
+/// stops at the first refusal.
+pub fn check_peers(peers: &[(&str, Option<&str>)], production: bool) -> Result<(), String> {
+    peers
+        .iter()
+        .filter_map(|(name, url)| url.map(|u| (*name, u)))
+        .try_for_each(|(name, url)| check_plaintext(name, url, production))
 }
 
 fn map_status(s: &tonic::Status) -> ClientError {

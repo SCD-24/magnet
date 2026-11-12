@@ -2,7 +2,7 @@ import type { AgentUsage, AgentUsageModel } from '@magnet/api-contract';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type ThreadItem } from '../api';
 import type { StreamFactory, StreamHandlers } from '../stream';
-import { AgentUsageSection } from './AgentUsageSection';
+import { AgentUsageSection, MAX_TRACKED_TASKS } from './AgentUsageSection';
 
 const FIELDS = {
   cache_read_tokens: 0,
@@ -271,8 +271,12 @@ describe('AgentUsageSection refresh', () => {
       handlers = given;
       return close;
     };
-    const emit = (item: { type: string; agent_id?: string; payload?: Record<string, unknown> }) =>
-      act(() => handlers?.onEvent({ id: 'E', payload: {}, ...item } as ThreadItem));
+    const emit = (item: {
+      type: string;
+      agent_id?: string | null;
+      task_id?: string | null;
+      payload?: Record<string, unknown>;
+    }) => act(() => handlers?.onEvent({ id: 'E', payload: {}, ...item } as ThreadItem));
     const getAgentUsage = jest.fn().mockResolvedValue(usage([model('gpt-5')]));
     const view = render(
       <AgentUsageSection
@@ -285,31 +289,77 @@ describe('AgentUsageSection refresh', () => {
     return { getAgentUsage, emit, close, view };
   }
 
-  it('fetches again after a model call of this agent, keeping the shown rows', async () => {
+  /** task.completed as the runtime writes it: agent_id NULL, the agent known only via task_id. */
+  const completed = (taskId: string) => ({
+    type: 'task.completed',
+    agent_id: null,
+    task_id: taskId,
+    payload: { taskId, threadId: 'TH1', replyEventId: 'R1' },
+  });
+
+  /** task.failed as the runtime writes it: agent_id NULL, the owner in payload.agentId. */
+  const failed = (taskId: string, agentId: string) => ({
+    type: 'task.failed',
+    agent_id: null,
+    task_id: taskId,
+    payload: { taskId, threadId: 'TH1', agentId, error: 'boom', code: 'internal' },
+  });
+
+  it('does not fetch on a model call alone', async () => {
+    const { getAgentUsage, emit } = setupStream();
+    await screen.findByRole('table');
+    emit({ type: 'step.model_call', agent_id: 'A1', task_id: 'T1' });
+    emit({ type: 'step.model_call', agent_id: 'A1', task_id: 'T1' });
+    expect(getAgentUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches once when a task of this agent completes, keeping the shown rows', async () => {
     const { getAgentUsage, emit } = setupStream();
     await screen.findByRole('table');
     getAgentUsage.mockResolvedValue(usage([model('gpt-5', { calls: 7 })]));
-    emit({ type: 'step.model_call', agent_id: 'A1' });
+    emit({ type: 'step.model_call', agent_id: 'A1', task_id: 'T1' });
+    expect(getAgentUsage).toHaveBeenCalledTimes(1);
+    emit(completed('T1'));
     expect(screen.getByRole('table')).toBeInTheDocument();
     await waitFor(() =>
       expect(within(screen.getByRole('table')).getAllByRole('row')[1]).toHaveTextContent('7'),
     );
+    emit(completed('T1'));
     expect(getAgentUsage).toHaveBeenCalledTimes(2);
   });
 
-  it('also refreshes on task.completed carrying the agent id in the payload', async () => {
+  it('fetches once when a task of this agent fails', async () => {
     const { getAgentUsage, emit } = setupStream();
     await screen.findByRole('table');
-    emit({ type: 'task.completed', payload: { agentId: 'A1' } });
+    emit({ type: 'step.model_call', agent_id: 'A1', task_id: 'T9' });
+    expect(getAgentUsage).toHaveBeenCalledTimes(1);
+    emit(failed('T9', 'A1'));
     expect(getAgentUsage).toHaveBeenCalledTimes(2);
+    emit(failed('T8', 'A1'));
+    expect(getAgentUsage).toHaveBeenCalledTimes(3);
   });
 
   it('ignores other agents and other events', async () => {
     const { getAgentUsage, emit } = setupStream();
     await screen.findByRole('table');
-    emit({ type: 'step.model_call', agent_id: 'A2' });
-    emit({ type: 'agent.reply', agent_id: 'A1' });
+    emit({ type: 'step.model_call', agent_id: 'A2', task_id: 'T2' });
+    emit(completed('T2'));
+    emit(failed('T3', 'A2'));
+    emit({ type: 'agent.reply', agent_id: 'A1', task_id: 'T1' });
+    emit(completed('T1'));
     expect(getAgentUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets the oldest task ids beyond the cap', async () => {
+    const { getAgentUsage, emit } = setupStream();
+    await screen.findByRole('table');
+    for (let i = 0; i <= MAX_TRACKED_TASKS; i += 1) {
+      emit({ type: 'step.model_call', agent_id: 'A1', task_id: `T${i}` });
+    }
+    emit(completed('T0'));
+    expect(getAgentUsage).toHaveBeenCalledTimes(1);
+    emit(completed(`T${MAX_TRACKED_TASKS}`));
+    expect(getAgentUsage).toHaveBeenCalledTimes(2);
   });
 
   it('stops listening when it unmounts', async () => {

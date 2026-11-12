@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use policy_guard::api::{run_resignal_loop, Deps, Guard};
 use policy_guard::clients::TemporalSignals;
-use policy_guard::clients::{warn_if_plaintext, GrpcClients};
+use policy_guard::clients::{check_peers, GrpcClients};
 use policy_guard::config::{
     Config, APPROVAL_TTL_SECS, KEY_PUSH_BACKOFF_MAX, KEY_PUSH_BACKOFF_MIN, KEY_PUSH_INTERVAL,
     TLS_ENV_PREFIX,
@@ -21,6 +21,26 @@ const SERVICE_NAME: &str = "policy-guard";
 const DEFAULT_PORT: u16 = 4200;
 /// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4201;
+/// Production marker: a plaintext gRPC peer refuses to start when this is `production`.
+const NODE_ENV: &str = "NODE_ENV";
+
+/// Whether the stack is marked as production (`NODE_ENV=production`).
+fn is_production() -> bool {
+    std::env::var(NODE_ENV).as_deref() == Ok("production")
+}
+
+/// Every outbound gRPC peer as `(setting, url)`; only `COMPUTER_KEYS_URL` may be unset.
+fn grpc_peers(cfg: &Config) -> [(&'static str, Option<&str>); 7] {
+    [
+        ("PRINCIPALS_URL", Some(cfg.principals_url.as_str())),
+        ("TOOL_RISK_URL", Some(cfg.tool_risk_url.as_str())),
+        ("EXECUTOR_URL", Some(cfg.executor_url.as_str())),
+        ("INTENT_JUDGE_URL", Some(cfg.intent_judge_url.as_str())),
+        ("USER_DIRECTORY_URL", Some(cfg.user_directory_url.as_str())),
+        ("EGRESS_KEYS_URL", Some(cfg.egress_keys_url.as_str())),
+        ("COMPUTER_KEYS_URL", cfg.computer_keys_url.as_deref()),
+    ]
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -29,7 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
     let cfg = Config::from_env()?;
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
-    warn_if_plaintext("INTENT_JUDGE_URL", &cfg.intent_judge_url);
+    check_peers(&grpc_peers(&cfg), is_production())?;
     let keyring = SharedKeyring::new(Keyring::load_dir(&cfg.signing_key_dir)?);
     let keyset_root = if let Some(dir) = &cfg.keyset_root_key_dir {
         Some(Arc::new(load_root_key(dir)?))

@@ -11,6 +11,11 @@ import { formatHandle } from './handle';
  * ends, so a long tool loop would otherwise show no card until it finished.
  */
 export const SECRET_POLL_MS = 10_000;
+/**
+ * The shortest gap between two reads that thread changes ask for. Every stream event changes the
+ * thread, so a card may show up to this late; a steady stream still reads once per gap.
+ */
+export const SECRET_THROTTLE_MS = 1_000;
 /** Name of the agent when the summary names none this client knows. */
 const UNKNOWN_AGENT = 'An agent';
 
@@ -66,10 +71,40 @@ function useSecretList(secrets: SecretsApi, onUnauthorized: () => void) {
   return { rows, setRows, refresh };
 }
 
-/** Reads on mount and on every change of the thread, and on a timer while a task runs. */
+/**
+ * Reads at once on mount; after that a change of `key` starts one trailing read
+ * SECRET_THROTTLE_MS later unless one is already pending. A throttle, not a debounce: the pending
+ * timer lives in a ref and a later change never postpones it, so a steady stream still reads.
+ */
+function useThrottledRefresh(key: string, refresh: () => void): void {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mounted = useRef(false);
+  const latestRefresh = useRef(refresh);
+  latestRefresh.current = refresh;
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      latestRefresh.current();
+      return;
+    }
+    if (timer.current !== null) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      latestRefresh.current();
+    }, SECRET_THROTTLE_MS);
+  }, [refresh, key]);
+  useEffect(() => () => clearPending(timer), []);
+}
+
+/** Cancels a pending throttled read. */
+function clearPending(timer: { current: ReturnType<typeof setTimeout> | null }): void {
+  if (timer.current !== null) clearTimeout(timer.current);
+  timer.current = null;
+}
+
+/** Reads on mount and, throttled, on changes of the thread, and on a timer while a task runs. */
 function useRefreshSchedule(state: ChatState, refresh: () => void): void {
-  const key = refreshKey(state);
-  useEffect(() => refresh(), [refresh, key]);
+  useThrottledRefresh(refreshKey(state), refresh);
   const { working } = state;
   useEffect(() => {
     if (!working) return undefined;

@@ -10,12 +10,29 @@ export interface AgentUsageSectionProps {
   api: Pick<Api, 'getAgentUsage'>;
   agent: { id: string };
   onUnauthorized: () => void;
-  /** Live stream; the usage is fetched again after a model call of this agent. */
+  /** Live stream; the usage is fetched again once a task of this agent finishes. */
   stream?: StreamFactory;
 }
 
-/** Stream event types after which the agent's usage has changed. */
-const REFRESH_EVENTS = new Set(['step.model_call', 'task.completed']);
+/** The stream event of one model call; its task id is remembered, it does not fetch by itself. */
+const MODEL_CALL = 'step.model_call';
+
+/** Stream event types that end a task; a failed task counts as finished. */
+const FINISH_EVENTS = new Set(['task.completed', 'task.failed']);
+
+/** The failure event, the one finish event that names its agent in the payload. */
+const TASK_FAILED = 'task.failed';
+
+/** Most task ids remembered at once; beyond it the oldest is forgotten. */
+export const MAX_TRACKED_TASKS = 100;
+
+/** The fields of a stream event this section reads. */
+type StreamEvent = {
+  type: string;
+  agent_id?: string | null;
+  task_id?: string | null;
+  payload?: Record<string, unknown>;
+};
 
 const COUNT = new Intl.NumberFormat('en-US');
 
@@ -112,15 +129,34 @@ function Loaded({ usage }: { usage: AgentUsage }) {
   );
 }
 
-/** Whether a stream item says this agent made a model call or finished a task. */
-function changesUsage(item: ThreadItem, agentId: string): boolean {
-  if (!REFRESH_EVENTS.has(item.type)) return false;
-  const fromPayload = (item as { payload?: Record<string, unknown> }).payload?.agentId;
-  const owner = typeof fromPayload === 'string' && fromPayload !== '' ? fromPayload : undefined;
-  return (owner ?? (item as { agent_id?: string | null }).agent_id) === agentId;
+/** Remembers a task id, forgetting the oldest one beyond MAX_TRACKED_TASKS. */
+function track(tasks: Set<string>, taskId: string): void {
+  tasks.delete(taskId);
+  tasks.add(taskId);
+  if (tasks.size <= MAX_TRACKED_TASKS) return;
+  const oldest = tasks.values().next().value;
+  if (oldest !== undefined) tasks.delete(oldest);
 }
 
-/** Fetches again, keeping the shown usage, whenever the stream reports a usage change. */
+/** Whether a finish event ends a task of this agent; a remembered task id is forgotten. */
+function finishesOwnTask(event: StreamEvent, agentId: string, tasks: Set<string>): boolean {
+  if (!FINISH_EVENTS.has(event.type)) return false;
+  const known = typeof event.task_id === 'string' && tasks.delete(event.task_id);
+  return known || (event.type === TASK_FAILED && event.payload?.agentId === agentId);
+}
+
+/**
+ * Whether a stream item says a task of this agent finished. A model call of the agent only remembers
+ * its task id, since task.completed carries no agent id.
+ */
+function changesUsage(item: ThreadItem, agentId: string, tasks: Set<string>): boolean {
+  const event = item as StreamEvent;
+  if (event.type !== MODEL_CALL) return finishesOwnTask(event, agentId, tasks);
+  if (event.agent_id === agentId && typeof event.task_id === 'string') track(tasks, event.task_id);
+  return false;
+}
+
+/** Fetches again, keeping the shown usage, once per finished task of this agent. */
 function useRefreshOnStream(
   stream: StreamFactory | undefined,
   agentId: string,
@@ -131,8 +167,9 @@ function useRefreshOnStream(
   useEffect(() => {
     if (!stream) return undefined;
     const noop = (): void => undefined;
+    const tasks = new Set<string>();
     return stream({
-      onEvent: (item) => changesUsage(item, agentId) && latest.current(),
+      onEvent: (item) => changesUsage(item, agentId, tasks) && latest.current(),
       onAuthError: noop,
       onReconnect: noop,
     });

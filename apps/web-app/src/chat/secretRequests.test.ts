@@ -5,6 +5,7 @@ import type { SecretsApi } from '../secretsApi';
 import { initialChatState, type ChatState } from './chatTypes';
 import {
   SECRET_POLL_MS,
+  SECRET_THROTTLE_MS,
   secretAgentName,
   secretsOfThread,
   useSecretRequests,
@@ -111,11 +112,13 @@ describe('useSecretRequests', () => {
     expect(api.list).not.toHaveBeenCalled();
 
     await update({ tasks: ['T1'], pending: ['T1'], working: true });
+    await tick(SECRET_THROTTLE_MS);
     api.list.mockClear();
     await tick(SECRET_POLL_MS);
     expect(api.list).toHaveBeenCalledTimes(1);
 
     await update({ tasks: ['T1'] });
+    await tick(SECRET_THROTTLE_MS);
     api.list.mockClear();
     await tick(SECRET_POLL_MS * 3);
     expect(api.list).not.toHaveBeenCalled();
@@ -132,13 +135,60 @@ describe('useSecretRequests', () => {
     ['a new task', { tasks: ['T1', 'T2'] }],
     ['the task ending', { pending: ['T1'] }],
     ['the reply', { turns: [{ id: 'R', role: 'agent' as const, text: 'hi' }] }],
-  ])('fetches again on %s', async (_name, change) => {
+  ])('fetches again on %s, a throttle step later', async (_name, change) => {
     const api = client([]);
     const { update } = setup(api, { tasks: ['T1'] });
     await flush();
     api.list.mockClear();
     await update({ tasks: ['T1'], ...change });
+    expect(api.list).not.toHaveBeenCalled();
+    await tick(SECRET_THROTTLE_MS);
     expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads at once on mount', () => {
+    const api = client([]);
+    setup(api, { tasks: ['T1'] });
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads once for several updates within a throttle step, and shows the last state', async () => {
+    const api = client([ROW, OTHER]);
+    const { result, update } = setup(api, { tasks: ['T1'] });
+    await flush();
+    api.list.mockClear();
+    await update({ tasks: ['T1'], activity: 1 });
+    await tick(SECRET_THROTTLE_MS / 2);
+    await update({ tasks: ['T1'], activity: 2 });
+    await update({ tasks: ['T1', 'T2'], activity: 3 });
+    await tick(SECRET_THROTTLE_MS / 2);
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(result.current.requests).toEqual([ROW, OTHER]);
+  });
+
+  it('keeps reading about once a step during a steady stream of events', async () => {
+    const api = client([]);
+    const { update } = setup(api, { tasks: ['T1'] });
+    await flush();
+    api.list.mockClear();
+    const gap = SECRET_THROTTLE_MS / 5;
+    const steps = 5;
+    for (let activity = 1; activity <= steps * 5; activity += 1) {
+      await update({ tasks: ['T1'], activity });
+      await tick(gap);
+    }
+    expect(api.list).toHaveBeenCalledTimes(steps);
+  });
+
+  it('does not read after unmount when a throttled read is pending', async () => {
+    const api = client([]);
+    const { update, unmount } = setup(api, { tasks: ['T1'] });
+    await flush();
+    api.list.mockClear();
+    await update({ tasks: ['T1'], activity: 1 });
+    unmount();
+    await tick(SECRET_THROTTLE_MS * 2);
+    expect(api.list).not.toHaveBeenCalled();
   });
 
   it('keeps a saved row on show after it leaves the pending list', async () => {
@@ -168,7 +218,10 @@ describe('useSecretRequests', () => {
     const answers: Array<(rows: SecretSummary[]) => void> = [];
     api.list.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
     await update({ tasks: ['T1'], activity: 1 });
+    await tick(SECRET_THROTTLE_MS);
     await update({ tasks: ['T1'], activity: 2 });
+    await tick(SECRET_THROTTLE_MS);
+    expect(answers).toHaveLength(2);
     await act(async () => answers[1]?.([]));
     await act(async () => answers[0]?.([ROW]));
     expect(result.current.requests).toEqual([]);
@@ -180,10 +233,13 @@ describe('useSecretRequests', () => {
     await flush();
     api.list.mockRejectedValueOnce(new ApiError(503, 'unknown'));
     await update({ tasks: ['T1'], activity: 1 });
+    await tick(SECRET_THROTTLE_MS);
+    expect(api.list).toHaveBeenCalledTimes(2);
     expect(result.current.requests).toEqual([ROW]);
     expect(onUnauthorized).not.toHaveBeenCalled();
     api.list.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
     await update({ tasks: ['T1'], activity: 2 });
+    await tick(SECRET_THROTTLE_MS);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });

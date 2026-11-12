@@ -115,23 +115,28 @@ describe('isInternalEvent', () => {
     expect(isInternalEvent({ type: 'custom', source: 'web' })).toBe(false);
   });
 
-  it('flags shared_file events about the reserved uploads/ prefix only', () => {
+  it('flags system-trust events whatever their type', () => {
+    for (const type of ['computer.action_executed', 'agent.deleted', 'room.deleted']) {
+      expect(isInternalEvent({ type, source: 'x', trust: 'system' })).toBe(true);
+    }
+  });
+
+  it('flags every shared_file event, whatever its path or trust', () => {
     const at = (payload: unknown, type = 'shared_file.created') => ({
       type,
       source: 'platform-api',
       payload,
+      trust: 'user' as const,
     });
-    expect(isInternalEvent(at({ path: 'uploads/t1/01A-a.png' }))).toBe(true);
+    expect(isInternalEvent(at({ path: 'docs/a.md' }))).toBe(true);
     expect(isInternalEvent(at({ path: 'uploads/t1/01A-a.png' }, 'shared_file.deleted'))).toBe(true);
-    expect(
-      isInternalEvent(at({ from: 'uploads/t1/01A-a.png', to: 'b.png' }, 'shared_file.moved')),
-    ).toBe(true);
-    expect(isInternalEvent(at({ path: 'docs/a.md' }))).toBe(false);
-    expect(isInternalEvent(at({ path: 'uploads.txt' }))).toBe(false);
-    expect(isInternalEvent(at(null))).toBe(false);
-    expect(isInternalEvent({ type: 'custom', source: 'web', payload: { path: 'uploads/x' } })).toBe(
-      false,
-    );
+    expect(isInternalEvent({ ...at(null, 'shared_file.moved'), trust: 'untrusted' })).toBe(true);
+  });
+
+  it('leaves outside events with user or untrusted trust non-internal', () => {
+    expect(isInternalEvent({ type: 'ext.ping', source: 'web', trust: 'user' })).toBe(false);
+    expect(isInternalEvent({ type: 'ext.ping', source: 'web', trust: 'untrusted' })).toBe(false);
+    expect(isInternalEvent({ type: 'ext.ping', source: 'web' })).toBe(false);
   });
 });
 
