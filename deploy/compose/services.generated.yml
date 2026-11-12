@@ -210,6 +210,7 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
+      AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
       CHANNEL_GATEWAY_NOTIFY_URL: 'https://channel-gateway:4021'
       COMPUTER_URL: 'https://computer-runtime:4241'
       COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'

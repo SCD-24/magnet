@@ -41,6 +41,7 @@ const FIXED_VALUES = Object.freeze({
   VM_DRIVER: 'fake',
   COMPUTER_VMS_AVAILABLE: 'false',
   SHARED_SYNC_WRITE_SCOPE: 'off',
+  AGENT_MESSAGE_MAX_HOPS: '6',
   OIDC_ISSUER: KEYCLOAK_ISSUER,
   OIDC_AUDIENCE: 'magnet-api',
   REGISTRY_URL: 'http://localhost:4101',

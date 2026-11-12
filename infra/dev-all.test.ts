@@ -187,7 +187,9 @@ describe('buildServiceList over the real manifest', () => {
     const dotenv = localDotenv({ VM_DRIVER: '', COMPUTER_VMS_AVAILABLE: '' });
     expect(forService('computer-runtime', dotenv).env.VM_DRIVER).toBe('fake');
     expect(forService('platform-api', dotenv).env.COMPUTER_VMS_AVAILABLE).toBe('false');
-    expect(forService('agent-runtime', dotenv).env.COMPUTER_VMS_AVAILABLE).toBe('false');
+    const agent = forService('agent-runtime', { ...dotenv, AGENT_MESSAGE_MAX_HOPS: '' }).env;
+    expect(agent.COMPUTER_VMS_AVAILABLE).toBe('false');
+    expect(agent.AGENT_MESSAGE_MAX_HOPS).toBe('6');
   });
 
   it('keeps an explicit VM_DRIVER and the compose COMPUTER_VMS_AVAILABLE default', () => {

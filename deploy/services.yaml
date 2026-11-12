@@ -352,6 +352,8 @@ services:
       CHANNEL_GATEWAY_NOTIFY_URL: https://channel-gateway:4021
       REGISTRY_MTLS_URL: http://agent-registry:4101
       WEB_APP_URL: http://localhost:5173
+      # Agent-message hop limit (code default 3; direct messages, reply returns, room cap min(max(this, agents), 8)).
+      AGENT_MESSAGE_MAX_HOPS: '6'
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-runtime/db
@@ -389,6 +391,7 @@ services:
         # offered (no dependsOn: chat starts while computer-runtime is down).
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
+        AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
       tls:
         prefix: RUNTIME
         mountPath: /var/run/magnet/tls

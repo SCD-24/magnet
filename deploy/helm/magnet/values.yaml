@@ -247,6 +247,7 @@ services:
       http: 4030
     healthPath: '/healthz'
     env:
+      AGENT_MESSAGE_MAX_HOPS: '6'
       CHANNEL_GATEWAY_NOTIFY_URL: 'https://channel-gateway:4021'
       COMPUTER_URL: ''
       GUARD_URL: ''

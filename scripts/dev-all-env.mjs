@@ -29,6 +29,8 @@ const MIN_QUOTED_LENGTH = 2;
  * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
  * MAGNET_GIT_SHA and MAGNET_BUILT_AT are only baked into images (empty shows no version).
  * MAGNET_RESTART_POLICY is only read by Compose (empty means `no`).
+ * AGENT_MESSAGE_MAX_HOPS may be empty (empty means 6: the compose default; agent-runtime rejects
+ * an empty value, so dev-all-services drops empties and keeps the manifest value).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -47,6 +49,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'COMPUTER_URL',
   'VM_DRIVER',
   'COMPUTER_VMS_AVAILABLE',
+  'AGENT_MESSAGE_MAX_HOPS',
   'VM_IMAGE_VERSION',
   'AGENT_VM_IMAGE_DIR',
   'SHARED_FILES_S3_ENDPOINT',
