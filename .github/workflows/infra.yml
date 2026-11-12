@@ -109,7 +109,7 @@ jobs:
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.10.6
+          tofu_version: 1.10.10
 
       - name: Setup TFLint
         uses: terraform-linters/setup-tflint@v4
@@ -165,7 +165,7 @@ jobs:
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.10.6
+          tofu_version: 1.10.10
 
       # Credential-free: the smoke root needs a live cluster and Vault to plan, so it is validated only.
       - name: Validate smoke root
@@ -295,7 +295,7 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.17.0
+          version: v3.17.4
 
       # Pinned release; the archive is verified against the checksums published with that release.
       - name: Install kubeconform
@@ -370,12 +370,12 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.17.0
+          version: v3.17.4
 
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.10.6
+          tofu_version: 1.10.10
 
       - name: Create kind cluster
         uses: helm/kind-action@v1

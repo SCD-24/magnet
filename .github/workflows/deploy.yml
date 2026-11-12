@@ -184,13 +184,13 @@ jobs:
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.10.6
+          tofu_version: 1.10.10
           tofu_wrapper: false
 
       - name: Setup Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.17.0
+          version: v3.17.4
 
       - name: Download images-values.yaml
         uses: actions/download-artifact@v4
@@ -268,13 +268,13 @@ jobs:
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: 1.10.6
+          tofu_version: 1.10.10
           tofu_wrapper: false
 
       - name: Setup Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.17.0
+          version: v3.17.4
 
       - name: Download images-values.yaml
         uses: actions/download-artifact@v4

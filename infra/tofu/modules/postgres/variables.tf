@@ -30,7 +30,7 @@ variable "cnpg_chart_version" {
 variable "pg_image" {
   description = "Pinned pgvector-capable PostgreSQL 16 image."
   type        = string
-  default     = "ghcr.io/cloudnative-pg/postgresql:16.11-202602020815-standard-bookworm@sha256:fa066a98a1f86ab55bcb11fa65c6dc3d69f435cad3856694c89a908166edc5bf"
+  default     = "ghcr.io/cloudnative-pg/postgresql:16.15-202611090810-standard-bookworm@sha256:4f151a9907fd7e8e487e4dc28c53e84b3bced2bd77a1590c0daaf237bd9bc4d9"
 }
 
 variable "cluster_name" {
