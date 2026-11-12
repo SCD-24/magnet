@@ -3,6 +3,8 @@ import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
+import { createRunningSpend } from './budget-running.js';
+import type { BudgetSpendRow } from './budget-running.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
 
 /** Temporal failure type when the agent's daily or monthly spend limit is reached. */
@@ -12,9 +14,10 @@ export const AGENT_BUDGET_UNPRICED = WORKER_FAILURE_TYPES.agentBudgetUnpriced;
 
 /**
  * The agent's budget limits and its spend so far today and this month in the budget's timezone,
- * from the one period-spend function the budget API also uses (migration 0049). The timezone is
- * read from the budget row on every call, so a PUT that changes it applies to the next call. No
- * budget row = no result row = unlimited. Estimated spend counts; unpriced calls add 0.
+ * from the one period-spend function the budget API also uses (migration 0049). The limits and
+ * timezone are read with the spend (see budget-running.ts for when), so a PUT that changes them
+ * applies at the next read. No budget row = no result row = unlimited. Estimated spend counts;
+ * unpriced calls add 0.
  */
 const BUDGET_SPEND_SQL = `SELECT b.daily_usd_micros::text AS daily, b.monthly_usd_micros::text AS monthly,
     d.spent::text AS today, m.spent::text AS month
@@ -22,13 +25,6 @@ const BUDGET_SPEND_SQL = `SELECT b.daily_usd_micros::text AS daily, b.monthly_us
   CROSS JOIN LATERAL usage.agent_period_spend(b.agent_id, 'day', b.timezone) d
   CROSS JOIN LATERAL usage.agent_period_spend(b.agent_id, 'month', b.timezone) m
   WHERE b.user_id = $1 AND b.agent_id = $2`;
-
-interface BudgetSpendRow {
-  daily: string | null;
-  monthly: string | null;
-  today: string;
-  month: string;
-}
 
 /** Model prices the worker can read from the gateway catalogue (USD per million tokens). */
 export interface CatalogueModel {
@@ -38,7 +34,7 @@ export interface CatalogueModel {
 }
 
 /** Where the per-step budget guard reads its collaborators from. */
-export type BudgetDeps = Pick<ActivityDeps, 'pool' | 'model' | 'logger'>;
+export type BudgetDeps = Pick<ActivityDeps, 'pool' | 'model' | 'logger' | 'now'>;
 
 /** A model reply with its cost settled, or the failure to throw once its usage is recorded. */
 export interface CostedReply {
@@ -157,10 +153,11 @@ async function estimated(
 }
 
 /**
- * Create the budget guard of one step attempt. It reads the budget and the recorded spend from
- * the shared period-spend function on every `check` (no cache), and loads the model catalogue at
- * most once, only when a reply needs an estimate.
- * @param deps - pool (row-level security keyed on the user), gateway client and logger.
+ * Create the budget guard of one step attempt. Each `check` compares the recorded spend from the
+ * shared period-spend function plus this step's unrecorded calls with the limits; the recorded
+ * spend is read at the first check and refreshed as budget-running.ts describes (always near a
+ * limit). The model catalogue is loaded at most once, only when a reply needs an estimate.
+ * @param deps - pool (row-level security keyed on the user), gateway client, logger and clock.
  * @param input - the step input (user, agent, task).
  * @returns the guard.
  */
@@ -168,9 +165,10 @@ export function createStepBudget(deps: BudgetDeps, input: RunAgentStepInput): St
   let limited = false;
   let loggedUnpriced = false;
   const models = catalogueLoader(deps, input.userId);
+  const spend = createRunningSpend(() => readSpend(deps, input), deps.now ?? Date.now);
   return {
     async check(pendingMicros) {
-      const row = await readSpend(deps, input);
+      const row = await spend(pendingMicros);
       limited = row !== undefined && (row.daily !== null || row.monthly !== null);
       if (row !== undefined) enforce(row, pendingMicros);
     },

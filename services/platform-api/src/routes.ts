@@ -39,7 +39,7 @@ import { dispatchAgentSpend } from './agent-budget.js';
 import { AGENT_USAGE_PATH } from './agent-usage.js';
 import { AccountGateError } from './account-gate.js';
 import { authenticate } from './route-auth.js';
-import type { Caller } from './route-auth.js';
+import type { AuthDeps, Caller } from './route-auth.js';
 import { handleAdmin, isAdminCaller, isAdminRoute } from './admin-routes.js';
 import { sendAuthError } from './auth-unavailable.js';
 import {
@@ -79,6 +79,8 @@ export type Verifier = Pick<ReturnType<typeof createBearerVerifier>, 'verify'>;
 export interface RoutesDeps extends SecretsDeps {
   verifier: Verifier;
   userDirectory: Client<typeof UserDirectory>;
+  /** EnsureUser cache (see route-auth); absent means every request calls EnsureUser. */
+  userCache?: AuthDeps['userCache'];
   agents: Client<typeof Agents>;
   pool: pg.Pool;
   webOrigin: string;

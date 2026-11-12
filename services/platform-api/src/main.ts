@@ -27,6 +27,7 @@ import { buildSharedFilesService } from './shared-files-service.js';
 import type { SharedFilesSettings } from './shared-files-service.js';
 import { createStream } from './stream.js';
 import type { Stream } from './stream.js';
+import { createUserCache, invalidatingAgentAdmin } from './user-cache.js';
 
 const SERVICE_NAME = 'platform-api';
 const HTTP_NOT_FOUND = 404;
@@ -72,6 +73,21 @@ function bearerVerifierOf(deps: FullDeps) {
   });
 }
 
+/**
+ * The registry clients plus an EnsureUser cache; the AgentAdmin client drops a user's entry on
+ * the calls that can change their default agent.
+ * @param clients - the built clients.
+ */
+function withUserCache(clients: ReturnType<typeof buildClients>) {
+  const userCache = createUserCache();
+  const admin = clients.agentAdmin;
+  return {
+    ...clients,
+    userCache,
+    agentAdmin: admin === undefined ? undefined : invalidatingAgentAdmin(admin, userCache),
+  };
+}
+
 function buildFull(logger: Logger, deps: FullDeps) {
   const pool = createPool(deps.db);
   const verifier = bearerVerifierOf(deps);
@@ -88,7 +104,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
     webSearchProvider: deps.webSearchProvider,
     server: deps.server,
     logger,
-    ...clients,
+    ...withUserCache(clients),
   });
   const stream = buildStream({ logger, deps, verifier, pool, clients });
   const closePools = async (): Promise<void> => {

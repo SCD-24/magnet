@@ -19,16 +19,16 @@ use crate::test_util::{http_response, test_config, Log, MapLookup};
 use crate::vm::ca_tests::{exchange, guest_connect, guest_tls, test_vm_ca, tls_upstream};
 use crate::vm::policy::HostList;
 
-const UP: &str = "up.test";
+pub(super) const UP: &str = "up.test";
 const V1: &str = "MAGNET-VM 1 VM01\r\n";
-const V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
-const HANDLE: &str = "user.gh";
+pub(super) const V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
+pub(super) const HANDLE: &str = "user.gh";
 /// Obvious fake credential value.
 const FAKE_SECRET: &str = "Bearer fake-secret-value";
 /// Lower-case part of [`FAKE_SECRET`] to look for in upstream requests.
-const FAKE_SECRET_LOWER: &str = "bearer fake-secret-value";
-const MISMATCH: &str = r#"{"reason":"credential_host_mismatch"}"#;
-const SPOOFY_GET: &str = "GET /repo.git/info/refs?service=upload HTTP/1.1\r\nHost: evil.test\r\n\
+pub(super) const FAKE_SECRET_LOWER: &str = "bearer fake-secret-value";
+pub(super) const MISMATCH: &str = r#"{"reason":"credential_host_mismatch"}"#;
+pub(super) const SPOOFY_GET: &str = "GET /repo.git/info/refs?service=upload HTTP/1.1\r\nHost: evil.test\r\n\
     Connection: close\r\nAuthorization: Bearer client-supplied\r\n\
     Proxy-Authorization: Basic client-proxy\r\nX-Execution-Token: client-token\r\nCookie: vm=1\r\n\r\n";
 
@@ -38,8 +38,8 @@ fn store_pinned_to(host: Option<&str>) -> FakeStore {
 
 pub(super) struct Rig {
     pub(super) vm: SocketAddr,
-    log: Log,
-    store: Arc<FakeStore>,
+    pub(super) log: Log,
+    pub(super) store: Arc<FakeStore>,
     /// Trusted by the guest for intercepted connections.
     pub(super) proxy_root: String,
     /// The upstream's own root: what a guest sees through an opaque tunnel.
@@ -80,7 +80,7 @@ async fn start_proxy(store: Arc<FakeStore>, config: ProxyConfig) -> SocketAddr {
     vm
 }
 
-async fn rig() -> Rig {
+pub(super) async fn rig() -> Rig {
     rig_with(default_reply(), store_pinned_to(Some(UP)), |_| {}).await
 }
 
@@ -88,7 +88,7 @@ pub(super) async fn rig_cfg(tweak: impl FnOnce(&mut ProxyConfig)) -> Rig {
     rig_with(default_reply(), store_pinned_to(Some(UP)), tweak).await
 }
 
-async fn connect(vm: SocketAddr, preamble: &str) -> (TcpStream, String) {
+pub(super) async fn connect(vm: SocketAddr, preamble: &str) -> (TcpStream, String) {
     guest_connect(vm, preamble, UP).await
 }
 
@@ -96,7 +96,7 @@ async fn tls_to(s: TcpStream, root: &str) -> std::io::Result<TlsStream<TcpStream
     guest_tls(s, root, UP).await
 }
 
-async fn through(vm: SocketAddr, preamble: &str, root: &str, request: &str) -> String {
+pub(super) async fn through(vm: SocketAddr, preamble: &str, root: &str, request: &str) -> String {
     let (s, head) = connect(vm, preamble).await;
     assert_status(&head, 200);
     let mut tls = tls_to(s, root).await.expect("guest trusts the certificate");
@@ -104,7 +104,7 @@ async fn through(vm: SocketAddr, preamble: &str, root: &str, request: &str) -> S
 }
 
 /// [`through`] for an intercepted connection.
-async fn intercepted(r: &Rig, request: &str) -> String {
+pub(super) async fn intercepted(r: &Rig, request: &str) -> String {
     through(r.vm, V2, &r.proxy_root, request).await
 }
 
@@ -114,19 +114,19 @@ fn post(framing: &str, body: &str) -> String {
     )
 }
 
-fn seen(log: &Log) -> Vec<String> {
+pub(super) fn seen(log: &Log) -> Vec<String> {
     let requests = log.lock().unwrap();
     requests.iter().map(|r| r.to_ascii_lowercase()).collect()
 }
 
-fn assert_status(text: &str, code: u16) {
+pub(super) fn assert_status(text: &str, code: u16) {
     assert!(
         text.starts_with(&format!("HTTP/1.1 {code}")),
         "{code}: {text}"
     );
 }
 
-fn assert_has(text: &str, part: impl AsRef<str>) {
+pub(super) fn assert_has(text: &str, part: impl AsRef<str>) {
     assert!(text.contains(part.as_ref()), "{}: {text}", part.as_ref());
 }
 

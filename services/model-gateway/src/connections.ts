@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { MODEL_GATEWAY_CALLERS, PLATFORM } from './callers.js';
 import { CREDENTIAL_HANDLES, PROVIDERS, isCredentialHandle } from './config.js';
 import type { Provider } from './config.js';
-import { isSubscriptionAvailable, loadDocuments } from './connected.js';
+import { CACHED_MISS, isSubscriptionAvailable, loadDocuments } from './connected.js';
 import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { Credential } from './vault.js';
@@ -185,8 +185,7 @@ function listedDocument(
 
 /** A row per stored provider connection: the stored part for the mode, never a fallback. */
 async function providerRows(deps: GenerateDeps, userId: string): Promise<ConnectionOut[]> {
-  // A status listing may show a miss up to NEGATIVE_CACHE_TTL_MS old; run steps never do.
-  const docs = await loadDocuments(deps, userId, PROVIDERS, { allowCachedMiss: true });
+  const docs = await loadDocuments(deps, userId, PROVIDERS, CACHED_MISS);
   const rows: ConnectionOut[] = [];
   for (const [p, stored] of docs) {
     const doc = listedDocument(p, stored, deps.subscriptionProviders);

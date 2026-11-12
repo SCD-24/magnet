@@ -266,7 +266,7 @@ async fn service_path_enforces_the_record_pin_before_upstream() {
     }
 }
 
-/// Fake store for proxy tests: one record and a host index, counting index reads.
+/// Fake store for proxy tests: one record and a host index, counting reads of each.
 pub(crate) struct FakeStore {
     pub(crate) index: Mutex<HashMap<String, Result<Option<String>, CredError>>>,
     pub(crate) handle: &'static str,
@@ -274,6 +274,7 @@ pub(crate) struct FakeStore {
     pub(crate) record_header: &'static str,
     pub(crate) value: &'static str,
     pub(crate) index_reads: AtomicUsize,
+    pub(crate) record_reads: AtomicUsize,
 }
 
 impl FakeStore {
@@ -293,6 +294,7 @@ impl FakeStore {
             record_header: "Authorization",
             value,
             index_reads: AtomicUsize::new(0),
+            record_reads: AtomicUsize::new(0),
         }
     }
 }
@@ -304,6 +306,7 @@ impl CredentialStore for FakeStore {
     }
 
     async fn resolve_record(&self, uid: &str, handle: &str) -> Result<CredentialRecord, CredError> {
+        self.record_reads.fetch_add(1, Ordering::SeqCst);
         if uid != "u1" || handle != self.handle {
             return Err(CredError::NotOwned);
         }

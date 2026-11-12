@@ -15,7 +15,7 @@ import type {
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef } from './config.js';
-import { loadConnections, providersFor, resolveCandidates } from './connected.js';
+import { CACHED_MISS, loadConnections, providersFor, resolveCandidates } from './connected.js';
 import type { Connected } from './connected.js';
 import { createProviderConnections } from './connections.js';
 import { createUserSecrets } from './secrets.js';
@@ -219,7 +219,7 @@ function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
 export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest) => {
     if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
-    const connected = await loadConnections(deps, req.userId, providersFor(req));
+    const connected = await loadConnections(deps, req.userId, providersFor(req), CACHED_MISS);
     const candidates = await resolveCandidates(req, connected, deps);
     const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
       buildRequest(req, ref, resolveMaxTokens(req.maxTokens, modelMaxOf(deps, connected, ref))),

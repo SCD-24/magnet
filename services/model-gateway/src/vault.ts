@@ -268,32 +268,32 @@ function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['get
   };
 }
 
-/** Run a Vault write, bumping the generation before and after; returns the write's result. */
-async function mutate<T>(bump: Generations['bump'], write: () => Promise<T>): Promise<T> {
+/** Run a Vault write between generation bumps; `drop` runs even if it fails (it may have applied). */
+async function mutate<T>(bump: () => void, write: () => Promise<T>, drop: () => void): Promise<T> {
   bump();
-  const out = await write();
-  bump();
-  return out;
+  try {
+    return await write();
+  } finally {
+    bump();
+    drop();
+  }
 }
 
 function credApi(call: Call, cache: Cache): CredApi {
   const gens = createGenerations();
   const bump = gens.bump;
   const getConnection = cachedGet(call, cache, gens);
+  const drop = (u: string, p: string) => (): void => cache.drop(cacheKey(u, p));
   const update = async (u: string, p: string, change: DocumentChange): Promise<void> => {
-    const path = llmPath(u, p);
-    cache.write(cacheKey(u, p), await mutate(bump, () => casUpdate(call, path, change)));
+    const doc = await mutate(bump, () => casUpdate(call, llmPath(u, p), change), drop(u, p));
+    cache.write(cacheKey(u, p), doc);
   };
   return {
     get: async (u, p, opts) => activeCredential(await getConnection(u, p, opts)),
     getConnection,
     put: (u, p, cred) => update(u, p, putPart(cred)),
     setAuthMode: (u, p, authMode) => update(u, p, withMode(authMode)),
-    async delete(userId, provider) {
-      const key = cacheKey(userId, provider);
-      await mutate(bump, () => removeSecret(call, llmPath(userId, provider)));
-      cache.drop(key);
-    },
+    delete: (u, p) => mutate(bump, () => removeSecret(call, llmPath(u, p)), drop(u, p)),
     invalidate(userId, provider) {
       checkIds(userId, provider);
       bump();
@@ -333,18 +333,17 @@ function handleRef(u: string, handle: string): [string, string, CredentialHandle
 function handleApi(call: Call, now: () => number): HandleApi {
   const gens = createGenerations();
   const presence = createPresenceCache(now, CACHE_MAX_ENTRIES);
+  const drop = (key: string) => (): void => void presence.drop(key);
   return {
     async putHandle(userId, handle, apiKey) {
       const [path, key, h] = handleRef(userId, handle);
       const data = { header: HANDLE_HEADERS[h], value: apiKey };
-      await mutate(gens.bump, () => writeSecret(call, path, data));
-      presence.drop(key);
+      await mutate(gens.bump, () => writeSecret(call, path, data), drop(key));
     },
     getHandleInfo: (userId, handle) => readHandleInfo(call, handleRef(userId, handle)[0]),
     async deleteHandle(userId, handle) {
       const [path, key] = handleRef(userId, handle);
-      await mutate(gens.bump, () => removeSecret(call, path));
-      presence.drop(key);
+      await mutate(gens.bump, () => removeSecret(call, path), drop(key));
     },
     async hasHandle(userId, handle) {
       const [path, key] = handleRef(userId, handle);

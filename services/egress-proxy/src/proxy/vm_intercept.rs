@@ -24,9 +24,10 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_rustls::TlsAcceptor;
 
+use super::vm_cred_cache::{pinned_credential, CredCache};
 use super::vm_serve::{connect_ok, refuse};
 use super::vm_tunnel::Tunnel;
-use super::{cred_failure, pin_mismatch, ProxyState};
+use super::{cred_failure, ProxyState};
 use crate::addr::{check_destination, Route};
 use crate::credentials::{CredError, Credential, HostIndexCache};
 use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict, VM_BYTE_BUDGET};
@@ -42,6 +43,7 @@ use crate::vm::quota::VmSlot;
 pub(super) struct Interceptor {
     ca: Arc<VmCa>,
     index: HostIndexCache,
+    creds: Arc<CredCache>,
 }
 
 impl Interceptor {
@@ -49,6 +51,7 @@ impl Interceptor {
         Self {
             ca,
             index: HostIndexCache::default(),
+            creds: Arc::default(),
         }
     }
 }
@@ -77,6 +80,7 @@ struct Session {
     handle: String,
     host: String,
     slot: Arc<VmSlot>,
+    creds: Arc<CredCache>,
 }
 
 /// Mints the leaf, answers the CONNECT and serves the connection in the
@@ -102,6 +106,7 @@ pub(super) fn begin(
         handle,
         host: tunnel.host,
         slot: Arc::new(tunnel.slot),
+        creds: interceptor.creds.clone(),
     };
     let served = run(session, hyper::upgrade::on(req), tls, tunnel.permit);
     tokio::spawn(crate::vm::gate::until_cut(tunnel.watch, served));
@@ -175,8 +180,9 @@ async fn respond(session: &Session, req: Request<Incoming>) -> Response<ProxyBod
         Ok(url) => url,
         Err(refusal) => return *refusal,
     };
-    match pinned_credential(session).await {
-        Ok(cred) => send(session, url, req, &cred).await,
+    let (state, uid) = (&session.state, &session.uid);
+    match pinned_credential(state, &session.creds, (uid, &session.handle, &session.host)).await {
+        Ok(record) => send(session, url, req, &record.cred).await,
         Err(e) => cred_failure(e),
     }
 }
@@ -202,20 +208,6 @@ fn target_url(
         return Err(bad_target());
     }
     reqwest::Url::parse(&format!("https://{host}{path}")).map_err(|_| bad_target())
-}
-
-/// The session's credential, only if pinned to exactly this host: the record
-/// must name it, and `EGRESS_CRED_HOST_PINS` is honoured as on the service path.
-async fn pinned_credential(session: &Session) -> Result<Credential, CredError> {
-    let (state, handle, host) = (&session.state, &session.handle, &session.host);
-    if pin_mismatch(state, handle, host) {
-        return Err(CredError::HostMismatch);
-    }
-    let record = state.creds.resolve_record(&session.uid, handle).await?;
-    if record.host.is_none() || !record.allows(host) {
-        return Err(CredError::HostMismatch);
-    }
-    Ok(record.cred)
 }
 
 fn too_large() -> Response<ProxyBody> {

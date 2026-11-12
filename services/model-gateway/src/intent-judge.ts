@@ -1,9 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { JudgeVerdict, TaskClass } from '@magnet/guard-proto';
 import type { JudgeRequest } from '@magnet/guard-proto';
-import { DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY } from './config.js';
+import { DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY, PROVIDERS } from './config.js';
 import type { Provider } from './config.js';
-import { classCandidates, loadConnections } from './connected.js';
+import { CACHED_MISS, classCandidates, loadConnections } from './connected.js';
 import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import { callWithFailover } from './failover.js';
@@ -152,7 +152,7 @@ export function createIntentJudge(deps: GenerateDeps) {
 }
 
 async function judge(deps: GenerateDeps, req: JudgeRequest): Promise<ParsedVerdict> {
-  const connected = await loadConnections(deps, req.userId);
+  const connected = await loadConnections(deps, req.userId, PROVIDERS, CACHED_MISS);
   const candidates = classCandidates(TaskClass.TRIAGE, connected, deps.defaults);
   if (candidates.length === 0) {
     throw new ConnectError('no_model_connected', Code.FailedPrecondition);

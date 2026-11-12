@@ -194,6 +194,19 @@ describe('credential store', () => {
     expect(fetchMock).toHaveBeenCalledTimes(8);
   });
 
+  it('drops the cached credential or miss when a write fails, as it may still have applied', async () => {
+    const { store, fetchMock } = setup();
+    const allow = { allowCachedMiss: true };
+    await store.get(UID, 'anthropic');
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
+    await store.get(UID, 'openai', allow);
+    fetchMock.mockImplementation(async () => reply({ errors: [] }, 503));
+    await expect(store.delete(UID, 'anthropic')).rejects.toThrow('HTTP 503');
+    await expect(store.setAuthMode(UID, 'openai', 'api_key')).rejects.toThrow('HTTP 503');
+    await expect(store.get(UID, 'anthropic')).rejects.toThrow('HTTP 503');
+    await expect(store.get(UID, 'openai', allow)).rejects.toThrow('HTTP 503');
+  });
+
   it('does not let a miss read before put repopulate the cache over it', async () => {
     const { store, fetchMock } = setup();
     let release: (r: Response) => void = () => undefined;

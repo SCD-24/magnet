@@ -16,6 +16,14 @@ export type Connected = Map<Provider, Credential>;
 /** A user's stored connection documents by provider. */
 export type Documents = Map<Provider, ConnectionDocument>;
 
+/**
+ * Accept a "not connected" cached up to NEGATIVE_CACHE_TTL_MS, so a provider the user has not
+ * connected costs no Vault read per call. Used by the status listing, Generate and the intent
+ * judge. Every credential write goes through this process's store, which drops the cached entry,
+ * so a connect is seen by the next call; this relies on model-gateway running one replica.
+ */
+export const CACHED_MISS: Readonly<GetOptions> = Object.freeze({ allowCachedMiss: true });
+
 const failed = (msg: string): ConnectError => new ConnectError(msg, Code.FailedPrecondition);
 
 type StoreDeps = Pick<GenerateDeps, 'store' | 'logger'>;
@@ -107,7 +115,7 @@ export function providersFor(req: { provider?: string; model?: string }): readon
  * @param userId - owner.
  * @param providers - providers to load; each costs one store read.
  * @param opts - `allowCachedMiss` accepts a briefly cached "not connected"; by default a miss is
- *   re-read so a Vault outage still fails closed. Only status listings should opt in.
+ *   re-read so a Vault outage still fails closed. See {@link CACHED_MISS} for who opts in.
  * @returns the stored documents by provider.
  * @throws ConnectError Unavailable when Vault fails.
  */

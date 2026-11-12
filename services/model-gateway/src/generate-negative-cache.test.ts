@@ -1,6 +1,8 @@
 import { Code } from '@connectrpc/connect';
+import type { JudgeRequest } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConnections } from './connected.js';
+import type { GenerateDeps } from './deps.js';
 import {
   ID,
   KEY,
@@ -14,6 +16,7 @@ import {
   sub,
 } from './generate.test.helpers.js';
 import type { Stored } from './generate.test.helpers.js';
+import { createIntentJudge } from './intent-judge.js';
 import { NEGATIVE_CACHE_TTL_MS, createCredentialStore } from './vault.js';
 import type { AuthMode } from './vault-document.js';
 
@@ -36,7 +39,9 @@ function fakeVault(initial: Record<string, unknown> = {}) {
       const hit = data.get(provider);
       return hit === undefined
         ? new Response(JSON.stringify({ errors: [] }), { status: 404 })
-        : new Response(JSON.stringify({ data: { data: hit } }), { status: 200 });
+        : new Response(JSON.stringify({ data: { data: hit, metadata: { version: 1 } } }), {
+            status: 200,
+          });
     }
     if (init.method === 'POST') {
       data.set(provider, (JSON.parse(init.body as string) as { data: unknown }).data);
@@ -70,26 +75,41 @@ describe('Generate with a negative credential cache', () => {
       undefined,
       vault.store,
     );
+  const keyAuth = { kind: 'api_key', apiKey: KEY };
+  const subAuth = { kind: 'oauth', accessToken: 'at-old', accountId: 'acc' };
 
-  it('fails Unavailable while Vault is down even when the missing providers were just read as misses', async () => {
+  it('makes no Vault read for an unconnected provider within NEGATIVE_CACHE_TTL_MS', async () => {
     const vault = fakeVault(onlyAnthropic);
     const { handler, adapters } = run(vault);
     await handler(req());
     expect(vault.reads).toHaveBeenCalledTimes(3);
-    vault.setMode('down');
-    const err = await errOf(handler(req()));
-    expect([err.code, err.rawMessage]).toEqual([Code.Unavailable, 'vault unavailable']);
-    expect(adapters.anthropic.generate).toHaveBeenCalledTimes(1);
+    vault.advance(NEGATIVE_CACHE_TTL_MS - 1);
+    expect((await handler(req())).provider).toBe('anthropic');
+    expect(vault.reads).toHaveBeenCalledTimes(3);
+    vault.advance(2);
+    await handler(req());
+    expect(vault.reads.mock.calls).toEqual([
+      ['anthropic'],
+      ['openai'],
+      ['openrouter'],
+      ['openai'],
+      ['openrouter'],
+    ]);
+    expect(adapters.anthropic.generate).toHaveBeenCalledTimes(3);
   });
 
-  it('fails Unavailable, not provider_not_connected, on a Vault route 404 after a cached miss', async () => {
-    const vault = fakeVault(onlyAnthropic);
-    const { handler } = run(vault);
-    await handler(req());
-    vault.setMode('route-404');
-    const err = await errOf(handler(req()));
-    expect([err.code, err.rawMessage]).toEqual([Code.Unavailable, 'vault unavailable']);
-  });
+  it.each(['down', 'route-404'] as const)(
+    'fails Unavailable when Vault is %s once the cached misses expire',
+    async (mode) => {
+      const vault = fakeVault(onlyAnthropic);
+      const { handler } = run(vault);
+      await handler(req());
+      vault.setMode(mode);
+      vault.advance(NEGATIVE_CACHE_TTL_MS + 1);
+      const err = await errOf(handler(req()));
+      expect([err.code, err.rawMessage]).toEqual([Code.Unavailable, 'vault unavailable']);
+    },
+  );
 
   it('keeps serving from cache while Vault is down when every provider credential is cached', async () => {
     const vault = fakeVault();
@@ -102,27 +122,71 @@ describe('Generate with a negative credential cache', () => {
     expect(adapters.anthropic.generate).toHaveBeenCalledTimes(1);
   });
 
-  it('reports provider_needs_reauth for a subscription written out of band after a cached miss', async () => {
+  it('sees a subscription written out of band (not through this store) once the cached miss expires', async () => {
     const vault = fakeVault(onlyAnthropic);
-    const { handler, adapters } = run(vault);
+    const { handler } = run(vault);
     await handler(req());
     vault.setOutOfBand('openai', sub({ status: 'needs_reauth' }));
-    const err = await errOf(handler(req({ provider: 'openai', model: 'gpt-5' })));
+    const pinned = req({ provider: 'openai', model: 'gpt-5' });
+    expect((await errOf(handler(pinned))).rawMessage).toBe('provider_not_connected');
+    vault.advance(NEGATIVE_CACHE_TTL_MS + 1);
+    const err = await errOf(handler(pinned));
     expect([err.code, err.rawMessage]).toEqual([Code.FailedPrecondition, 'provider_needs_reauth']);
-    expect(adapters.openai.generate).not.toHaveBeenCalled();
   });
 
-  it('sees a key stored (PUT) or removed (DELETE) on the same instance immediately', async () => {
+  it('sees a connect, sign-in, auth-mode change and disconnect on the next call', async () => {
     const vault = fakeVault();
-    const { handler } = run(vault);
-    const before = await errOf(handler(req()));
-    expect(before.rawMessage).toBe('provider_not_connected');
+    const { handler, adapters } = run(vault);
+    const authOfLastCall = () => adapters.anthropic.generate.mock.lastCall?.[0];
+    expect((await errOf(handler(req()))).rawMessage).toBe('provider_not_connected');
     await vault.store.put(ID, 'anthropic', apiKey(KEY));
-    // The fake Vault is keyed by provider only, so the stored key is readable after PUT.
-    expect((await handler(req())).provider).toBe('anthropic');
+    await handler(req());
+    expect(authOfLastCall()).toEqual(keyAuth);
+    await vault.store.put(ID, 'anthropic', sub());
+    await vault.store.setAuthMode(ID, 'anthropic', 'subscription');
+    await handler(req());
+    expect(authOfLastCall()).toEqual(subAuth);
     await vault.store.delete(ID, 'anthropic');
-    const after = await errOf(handler(req()));
-    expect(after.rawMessage).toBe('provider_not_connected');
+    expect((await errOf(handler(req()))).rawMessage).toBe('provider_not_connected');
+    await vault.store.put(ID, 'anthropic', sub());
+    await handler(req());
+    expect(authOfLastCall()).toEqual(subAuth);
+  });
+});
+
+describe('intent judge with a negative credential cache', () => {
+  const judgeOver = (vault: ReturnType<typeof fakeVault>) => {
+    const adapter = () => ({ generate: vi.fn(async () => okReply), verify: vi.fn() });
+    const adapters = { anthropic: adapter(), openai: adapter(), openrouter: adapter() };
+    const deps = {
+      store: vault.store,
+      adapters,
+      subscriptionProviders: [],
+      defaults: { frontier: [], cheap: [{ provider: 'openai', model: 'small' }] },
+      allowlist: new Set<string>(),
+      sleep: vi.fn(async () => undefined),
+      logger,
+    } as unknown as GenerateDeps;
+    return { judge: createIntentJudge(deps), adapters };
+  };
+  const judgeReq = {
+    ...{ userId: ID, taskId: ID, agentId: ID, toolRef: 'mail.send@1', taint: [] },
+    ...{ actionSummary: 'a', destination: 'd', justification: 'j' },
+    ...{ taskGoal: 'g', taskGoalTrusted: true },
+  } as unknown as JudgeRequest;
+
+  it('makes no Vault read for unconnected providers and sees a connect and disconnect at once', async () => {
+    const vault = fakeVault();
+    const { judge, adapters } = judgeOver(vault);
+    expect((await errOf(judge(judgeReq))).rawMessage).toBe('no_model_connected');
+    expect((await errOf(judge(judgeReq))).rawMessage).toBe('no_model_connected');
+    expect(vault.reads).toHaveBeenCalledTimes(3);
+    await vault.store.put(ID, 'openai', apiKey('sk-openai'));
+    await judge(judgeReq);
+    expect(adapters.openai.generate).toHaveBeenCalledTimes(1);
+    await vault.store.delete(ID, 'openai');
+    expect((await errOf(judge(judgeReq))).rawMessage).toBe('no_model_connected');
+    expect(adapters.openai.generate).toHaveBeenCalledTimes(1);
   });
 });
 
