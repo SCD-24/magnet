@@ -29,6 +29,7 @@ mod skills;
 mod skills_propose;
 #[cfg(test)]
 mod skills_tests;
+pub mod spawn;
 pub mod switches;
 mod taint;
 #[cfg(test)]

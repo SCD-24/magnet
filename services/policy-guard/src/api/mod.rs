@@ -29,6 +29,7 @@ mod record_ask;
 pub mod report_gate_mode;
 mod resignal;
 mod resume;
+mod route;
 mod set_switches;
 
 use std::sync::Arc;
@@ -99,6 +100,12 @@ pub struct Deps {
     pub approval_ttl_secs: i64,
     /// Seconds a computer ALLOW stays executable before a fresh proposal supersedes it.
     pub computer_decision_ttl_secs: i64,
+    /// Most sub-agents running at once under one root task.
+    pub sub_agent_max_concurrent: i32,
+    /// Deepest a sub-agent may sit below the user's task.
+    pub sub_agent_max_depth: i32,
+    /// Most sub-agents one root task may ever create.
+    pub sub_agent_max_total: i32,
     /// User OIDC token validation.
     pub oidc: Arc<dyn TokenVerifier>,
     /// Step-up requirements.
@@ -150,8 +157,9 @@ fn caller_of<T>(request: &Request<T>) -> Result<String, Status> {
 /// The agent a single proposal acts for: the agent runtime may only propose messages and
 /// delegations, on behalf of the request's agent; any other peer must be that agent itself.
 fn proposer_of(peer: &SpiffeId, req: &ActionRequest) -> Result<String, Status> {
-    let runtime_only =
-        req.kind == ActionKind::Message as i32 || req.kind == ActionKind::Delegate as i32;
+    let runtime_only = req.kind == ActionKind::Message as i32
+        || req.kind == ActionKind::Delegate as i32
+        || req.kind == ActionKind::SpawnSubagent as i32;
     if peer.workload() == AGENT_RUNTIME_WORKLOAD {
         if runtime_only {
             return Ok(req.agent_id.clone());

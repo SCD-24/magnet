@@ -11,6 +11,7 @@ import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PackageOfferCard } from './PackageOfferCard';
 import { SecretRequests } from './SecretRequestCard';
+import { SubAgentSignals } from './TaskSubAgents';
 import { Thread } from './Thread';
 import { historyProps } from './historyProps';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
@@ -207,17 +208,19 @@ export function Conversation(props: ConversationProps) {
   const handle = formatHandle(agent.handle);
   return (
     <section className="conversation" aria-label={`Conversation with ${handle}`}>
-      <ConversationThread
-        agent={agent}
-        agents={agents}
-        chat={chat}
-        focusId={focus?.approvalId}
-        focusMessageId={reopen?.messageId}
-        onOpenAgentChat={props.onOpenAgentChat}
-        onPick={pick}
-        onVote={props.api.taskFeedback}
-        greeting={agent.id === props.greetAgentId}
-      />
+      <SubAgentSignals state={chat.state}>
+        <ConversationThread
+          agent={agent}
+          agents={agents}
+          chat={chat}
+          focusId={focus?.approvalId}
+          focusMessageId={reopen?.messageId}
+          onOpenAgentChat={props.onOpenAgentChat}
+          onPick={pick}
+          onVote={props.api.taskFeedback}
+          greeting={agent.id === props.greetAgentId}
+        />
+      </SubAgentSignals>
       {renderFooter(props, chat, draft)}
     </section>
   );

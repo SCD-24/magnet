@@ -148,6 +148,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **DELETE** | `/v1/computer/packages/:name` |  |
 | **PUT** | `/v1/computer/package-settings` |  |
 | **PUT** | `/v1/model-providers/:provider/auth-mode` |  |
+| **GET** | `/v1/tasks/:id/sub-agents` | List sub-agents for a task (client: apps/web-app/src/subAgentsApi.ts; response: packages/api-contract/src/sub-agents.ts) |
 <!-- generated:end comp:platform-api -->
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).

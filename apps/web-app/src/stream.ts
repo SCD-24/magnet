@@ -17,6 +17,11 @@ export interface StreamHandlers {
   onReconnect: () => void;
   /** A task of the account is still being worked on. Carries no event: only restarts clocks. */
   onAlive?: (taskId: string) => void;
+  /**
+   * The alive frame was repeated for this task because one of its sub-agents is running: the
+   * task has sub-agents to list. Follows onAlive for the same frame.
+   */
+  onSubAgents?: (taskId: string) => void;
 }
 
 /** Opens a stream and returns its close function. */
@@ -59,15 +64,27 @@ function handleReady(opts: StreamOptions, state: StreamState, replayedCount: unk
   if (state.connects > 1 && !replayed) opts.onReconnect();
 }
 
+interface AliveFields {
+  taskId?: unknown;
+  subAgents?: unknown;
+}
+
+/** An alive frame; one repeated for a task waiting on a sub-agent also carries that notice. */
+function handleAlive(opts: StreamOptions, frame: AliveFields): void {
+  if (typeof frame.taskId !== 'string') return;
+  opts.onAlive?.(frame.taskId);
+  if (frame.subAgents === true) opts.onSubAgents?.(frame.taskId);
+}
+
 function handleMessage(opts: StreamOptions, state: StreamState, data: unknown): void {
-  let frame: { type?: string; event?: ThreadItem; replayed?: unknown; taskId?: unknown };
+  let frame: { type?: string; event?: ThreadItem; replayed?: unknown } & AliveFields;
   try {
     frame = JSON.parse(String(data));
   } catch {
     return;
   }
   if (frame.type === 'ready') handleReady(opts, state, frame.replayed);
-  if (frame.type === 'alive' && typeof frame.taskId === 'string') opts.onAlive?.(frame.taskId);
+  if (frame.type === 'alive') handleAlive(opts, frame);
   if (frame.type === 'resync') {
     // The gap cannot be replayed: forget the cursor and let subscribers reload.
     state.lastId = null;

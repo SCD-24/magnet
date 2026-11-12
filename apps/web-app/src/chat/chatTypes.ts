@@ -342,6 +342,8 @@ export interface ChatState {
   toolProgress?: Record<string, ToolProgressItem[]>;
   /** Approval marks of each pending task's request ids (asked before its start, or decided); dropped with the task's tool lines. */
   toolApprovals?: Record<string, Record<string, 'asked' | 'decided'>>;
+  /** By task id: present once the task has sub-agents, changed when their list may have changed. */
+  subAgents?: Record<string, number>;
 }
 
 /** Actions accepted by chatReducer. */

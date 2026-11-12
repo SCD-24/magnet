@@ -16,6 +16,28 @@ pub const AGENT_MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
 pub const DELEGATE_TOOL_REF: &str = "magnet.delegate";
 /// Deepest a delegated task may sit below the user's own task.
 pub const MAX_DELEGATION_DEPTH: i32 = 2;
+/// Tool ref that sub-agent spawn rules and approvals are evaluated under.
+pub const SPAWN_SUBAGENT_TOOL_REF: &str = "magnet.spawn_subagent";
+/// Default most sub-agents running at once under one root task (`SUB_AGENT_MAX_CONCURRENT`).
+pub const DEFAULT_SUB_AGENT_MAX_CONCURRENT: i32 = 20;
+/// Default deepest a sub-agent may sit below the user's task (`SUB_AGENT_MAX_DEPTH`).
+pub const DEFAULT_SUB_AGENT_MAX_DEPTH: i32 = 2;
+/// Default most sub-agents one root task may ever create (`SUB_AGENT_MAX_TOTAL`).
+pub const DEFAULT_SUB_AGENT_MAX_TOTAL: i32 = 50;
+/// What a sub-agent can never be granted nor use, whatever its parent holds. An entry is
+/// `tool_id:action`, `tool_id:*` (every action) or a bare tool ref. Every non-tool action kind
+/// (message, `request_review`, handoff, broadcast, `agent_request`, delegate) is refused from a
+/// sub-agent task separately. Approval-requiring actions are grantable and still ask the user.
+pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
+    "secrets:*",
+    "routines:*",
+    "skills:propose",
+    "rooms:post",
+    "computer:exec_root",
+    "computer:install_packages",
+    DELEGATE_TOOL_REF,
+    AGENT_MESSAGE_TOOL_REF,
+];
 /// Deepest a delegation started in a room may go: the lead's delegate cannot delegate again.
 pub const MAX_ROOM_DELEGATION_DEPTH: i32 = 1;
 /// Tool ref of the approval raised for a host the egress proxy refused.
@@ -158,6 +180,12 @@ pub struct Config {
     pub temporal_namespace: String,
     /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`): an older, never-executed ALLOW is superseded by a fresh proposal.
     pub computer_decision_ttl_secs: i64,
+    /// Most sub-agents running at once under one root task (`SUB_AGENT_MAX_CONCURRENT`).
+    pub sub_agent_max_concurrent: i32,
+    /// Deepest a sub-agent may sit below the user's task (`SUB_AGENT_MAX_DEPTH`).
+    pub sub_agent_max_depth: i32,
+    /// Most sub-agents one root task may ever create (`SUB_AGENT_MAX_TOTAL`).
+    pub sub_agent_max_total: i32,
     /// Destination gate mode (`GATE_MODE`).
     pub gate_mode: GateMode,
     /// VM egress gate (`EGRESS_VM_GATE_MODE`). Off and shadow ask on a tainted computer write.
@@ -201,7 +229,24 @@ impl Config {
                 .ok_or_else(|| ConfigError("COMPUTER_DECISION_TTL_SECS".to_string()))?,
             None => DEFAULT_COMPUTER_DECISION_TTL_SECS,
         };
+        let positive = |k: &str, d: i32| -> Result<i32, ConfigError> {
+            match get(k).filter(|v| !v.is_empty()) {
+                Some(v) => v
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| ConfigError(k.to_string())),
+                None => Ok(d),
+            }
+        };
+        let sub_agent_max_concurrent =
+            positive("SUB_AGENT_MAX_CONCURRENT", DEFAULT_SUB_AGENT_MAX_CONCURRENT)?;
+        let sub_agent_max_depth = positive("SUB_AGENT_MAX_DEPTH", DEFAULT_SUB_AGENT_MAX_DEPTH)?;
+        let sub_agent_max_total = positive("SUB_AGENT_MAX_TOTAL", DEFAULT_SUB_AGENT_MAX_TOTAL)?;
         Ok(Self {
+            sub_agent_max_concurrent,
+            sub_agent_max_depth,
+            sub_agent_max_total,
             computer_keys_url: get("COMPUTER_KEYS_URL").filter(|v| !v.is_empty()),
             database_url: req("DATABASE_URL")?,
             user_directory_url: req("USER_DIRECTORY_URL")?,
@@ -269,6 +314,34 @@ mod tests {
         assert_eq!(cfg.step_up_max_age_secs, 300);
         assert_eq!(cfg.intent_judge_timeout, Duration::from_millis(5000));
         assert_eq!(cfg.computer_decision_ttl_secs, 60);
+    }
+
+    #[test]
+    fn sub_agent_limits_default_and_reject_bad_values() {
+        let cfg = parse(&env(&[])).unwrap();
+        assert_eq!(cfg.sub_agent_max_concurrent, 20);
+        assert_eq!(cfg.sub_agent_max_depth, 2);
+        assert_eq!(cfg.sub_agent_max_total, 50);
+        let set = parse(&env(&[
+            ("SUB_AGENT_MAX_CONCURRENT", "5"),
+            ("SUB_AGENT_MAX_DEPTH", "3"),
+            ("SUB_AGENT_MAX_TOTAL", "7"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            (set.sub_agent_max_concurrent, set.sub_agent_max_depth),
+            (5, 3)
+        );
+        assert_eq!(set.sub_agent_max_total, 7);
+        for key in [
+            "SUB_AGENT_MAX_CONCURRENT",
+            "SUB_AGENT_MAX_DEPTH",
+            "SUB_AGENT_MAX_TOTAL",
+        ] {
+            for bad in ["0", "-1", "x", "1.5"] {
+                assert_eq!(parse(&env(&[(key, bad)])).unwrap_err().0, key, "{bad}");
+            }
+        }
     }
 
     #[test]

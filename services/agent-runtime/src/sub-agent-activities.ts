@@ -1,0 +1,38 @@
+import type { RuntimeActivities } from '@magnet/runtime-contracts';
+import type { RuntimeActivityDeps } from './activities.js';
+import type { AgentMessageDeps } from './agent-message.js';
+import { collectSubAgentResult, endSubAgents } from './sub-agent-lifecycle.js';
+import { prepareSubAgent } from './sub-agent.js';
+
+type Activities = Pick<
+  RuntimeActivities,
+  'prepareSubAgent' | 'collectSubAgentResult' | 'endSubAgents'
+>;
+
+/** The prepareSubAgent stand-in when sub-agents are not configured. */
+const unavailable: NonNullable<Activities['prepareSubAgent']> = () =>
+  Promise.resolve({ status: 'rejected', error: 'sub-agents are not available' });
+
+/** The sub-agent activities; prepare refuses unless the Guard and the limits are configured. */
+export function subAgentActivities(
+  deps: RuntimeActivityDeps,
+  messaging: AgentMessageDeps | undefined,
+): Activities {
+  const { pool, subAgentLimits: limits, guard, alerts, workspaces } = deps;
+  const lifecycle = { pool, ...(workspaces === undefined ? {} : { workspaces }) };
+  const common = {
+    collectSubAgentResult: collectSubAgentResult(lifecycle),
+    endSubAgents: endSubAgents(lifecycle),
+  };
+  if (limits === undefined || guard === undefined || messaging === undefined) {
+    return { ...common, prepareSubAgent: unavailable };
+  }
+  return {
+    ...common,
+    prepareSubAgent: prepareSubAgent({
+      ...{ pool, guard, limits, newId: messaging.newId, agents: deps.agents },
+      ...(alerts === undefined ? {} : { alerts }),
+      ...(workspaces === undefined ? {} : { workspaces }),
+    }),
+  };
+}

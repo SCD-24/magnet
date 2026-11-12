@@ -17,9 +17,11 @@ export type Suspended = Extract<
 export function suspensionOf(done: ToolBatch, messages: ModelMessage[]): Suspended | undefined {
   const state = { messages, pending: done.pending };
   const { approvalIds } = done;
-  if (done.delegateCalls.length > 0) {
+  if (done.delegateCalls.length > 0 || done.spawnCalls.length > 0) {
     const calls = done.delegateCalls;
-    return { kind: 'delegations', calls, messageCalls: done.messageCalls, approvalIds, state };
+    const spawn = done.spawnCalls.length > 0 ? { spawnCalls: done.spawnCalls } : {};
+    const messageCalls = done.messageCalls;
+    return { kind: 'delegations', calls, ...spawn, messageCalls, approvalIds, state };
   }
   if (done.messageCalls.length > 0) {
     return { kind: 'agent_messages', calls: done.messageCalls, approvalIds, state };

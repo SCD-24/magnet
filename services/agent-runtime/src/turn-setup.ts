@@ -6,6 +6,8 @@ import { COMPUTER_TOOL_PREFIX, withoutDisabledComputer } from './computer-gate.j
 import { contextFlags } from './context-flags.js';
 import { delegationOffer } from './delegation-context.js';
 import { withoutUnenabledRoot } from './root-gate.js';
+import { applyCeiling, spawnTool } from './sub-agent-context.js';
+import type { SubAgentTurn } from './sub-agent-context.js';
 import { withoutDisabledWebSearch } from './web-search-gate.js';
 import { describeOrSkip } from './tool-describe.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
@@ -103,17 +105,25 @@ function turnFlags(
 
 /**
  * The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms,
- * `solo` (not a room) gates the rooms tool, and `delegateTo` lists the agents delegate_task may
- * name (see delegationTargets).
+ * `solo` (not a room) gates the rooms tool, `delegateTo` lists the agents delegate_task may
+ * name (see delegationTargets), and `spawn` is off in rooms and for a task delegated out of one.
  */
 export async function turnSetup(
   deps: RuntimeActivityDeps,
   req: { userId: string; agentId: string; threadId: string },
   agent: TurnAgent,
-  gates: { messaging: boolean; solo: boolean; delegateTo: string[] },
+  gates: { messaging: boolean; solo: boolean; delegateTo: string[]; spawn: boolean },
+  sub?: SubAgentTurn,
 ) {
-  const { messaging, solo } = gates;
-  const found = await contextTools(deps, req, offeredRefs(agent.tools ?? [], solo), messaging);
-  const offer = await delegationOffer(deps.agents, gates.delegateTo, { userId: req.userId, found });
-  return { found, offer, flags: turnFlags(deps, messaging, found, offer.handles) };
+  const offered = offeredRefs(agent.tools ?? [], gates.solo);
+  const refs = sub === undefined ? offered : applyCeiling(offered, sub.ceiling);
+  // A sub-agent never delegates or messages; spawn is withheld at the depth limit.
+  const turnMessaging = sub === undefined && gates.messaging;
+  const found = await contextTools(deps, req, refs, turnMessaging);
+  const delegateTo = sub === undefined ? gates.delegateTo : [];
+  const base = await delegationOffer(deps.agents, delegateTo, { userId: req.userId, found });
+  const limits = deps.subAgentLimits;
+  const spawn = gates.spawn && limits !== undefined && (sub?.depth ?? 0) < limits.maxDepth;
+  const offer = spawn ? { ...base, tools: [...base.tools, spawnTool()] } : base;
+  return { found, offer, flags: turnFlags(deps, turnMessaging, found, offer.handles) };
 }

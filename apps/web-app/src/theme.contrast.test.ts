@@ -60,6 +60,10 @@ describe('theme text contrast (WCAG AA)', () => {
       // Gate banner link and the skip-all question's error on the approval background.
       ['--color-accent-strong', '--color-approval-bg'],
       ['--color-destructive', '--color-approval-bg'],
+      // Sub-agent status labels on the sub-agents card.
+      ['--color-accent', '--color-surface'],
+      ['--color-positive', '--color-surface'],
+      ['--color-destructive', '--color-surface'],
     ])('%s on %s is at least 4.5:1', (fg, bg) => {
       const fgHex = tokens[fg];
       const bgHex = tokens[bg];

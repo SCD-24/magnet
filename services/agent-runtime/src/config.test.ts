@@ -1,6 +1,6 @@
 import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { agentMessageLimits, configSchema, partialRuntimeTls } from './config.js';
+import { agentMessageLimits, configSchema, partialRuntimeTls, subAgentLimits } from './config.js';
 
 const TLS = {
   TOOL_REGISTRY_URL: 'https://tools',
@@ -143,6 +143,40 @@ describe('configSchema', () => {
     expect(configSchema.parse({}).WAKE_RETRY_MAX_ATTEMPTS).toBe(20);
     expect(configSchema.parse({ WAKE_RETRY_MAX_ATTEMPTS: '5' }).WAKE_RETRY_MAX_ATTEMPTS).toBe(5);
     expect(configSchema.safeParse({ WAKE_RETRY_MAX_ATTEMPTS: '0' }).success).toBe(false);
+  });
+
+  it('defaults the sub-agent limits, reads them from the environment, rejects bad values', () => {
+    const d = configSchema.parse({});
+    expect([d.SUB_AGENT_MAX_CONCURRENT, d.SUB_AGENT_MAX_DEPTH]).toEqual([20, 2]);
+    const c = configSchema.parse({ SUB_AGENT_MAX_CONCURRENT: '5', SUB_AGENT_MAX_DEPTH: '3' });
+    expect([c.SUB_AGENT_MAX_CONCURRENT, c.SUB_AGENT_MAX_DEPTH]).toEqual([5, 3]);
+    for (const bad of ['0', '', 'x', '1.5', '100000']) {
+      expect(configSchema.safeParse({ SUB_AGENT_MAX_CONCURRENT: bad }).success).toBe(false);
+    }
+    for (const bad of ['0', '', 'x', '11']) {
+      expect(configSchema.safeParse({ SUB_AGENT_MAX_DEPTH: bad }).success).toBe(false);
+    }
+  });
+
+  it('defaults the sub-agent total to 50, reads it from the environment, rejects bad values', () => {
+    expect(configSchema.parse({}).SUB_AGENT_MAX_TOTAL).toBe(50);
+    expect(configSchema.parse({ SUB_AGENT_MAX_TOTAL: '7' }).SUB_AGENT_MAX_TOTAL).toBe(7);
+    expect(configSchema.parse({ SUB_AGENT_MAX_TOTAL: '10000' }).SUB_AGENT_MAX_TOTAL).toBe(10000);
+    for (const bad of ['0', '', 'x', '1.5', '-1', '10001']) {
+      expect(configSchema.safeParse({ SUB_AGENT_MAX_TOTAL: bad }).success).toBe(false);
+    }
+  });
+
+  it('hands the activities the sub-agent limits the Guard also defaults to', () => {
+    const defaults = { maxConcurrent: 20, maxDepth: 2, maxTotal: 50 };
+    expect(subAgentLimits(configSchema.parse({}))).toEqual(defaults);
+    const env = {
+      SUB_AGENT_MAX_CONCURRENT: '5',
+      SUB_AGENT_MAX_DEPTH: '3',
+      SUB_AGENT_MAX_TOTAL: '7',
+    };
+    const set = configSchema.parse(env);
+    expect(subAgentLimits(set)).toEqual({ maxConcurrent: 5, maxDepth: 3, maxTotal: 7 });
   });
 
   it('accepts production with everything set', () => {

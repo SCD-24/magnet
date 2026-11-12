@@ -12,6 +12,7 @@ import {
 } from '@magnet/api-contract';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import type { RoutineJson } from '@magnet/db';
+import { neverGrantableToSubAgents, SPAWN_SUBAGENT_TOOL_REF } from '@magnet/runtime-contracts';
 import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 
 /** Most routines listed; the rest are counted. */
@@ -58,6 +59,10 @@ const PROGRAM_RULES =
 /** How stored secrets reach their host and what the agent cannot do with them; said when the secrets tool is granted. */
 const SECRET_RULES =
   'You can use a stored secret without seeing it: once the user sets a secret for a host, requests from your computer to that host carry it automatically, git over HTTPS included, and no value goes in the URL. Choose its scheme to match the host: bearer sends a token, basic sends a username and password (it needs a username), header sends a custom header. For git over HTTPS to github.com, GitHub documents basic with username x-access-token and the token as the password. A changed scheme or a revoked secret needs a new name: a revoked name stays taken, and the scheme cannot be edited, so the user revokes the old secret and adds the new one under a new name. git is not installed by default: install it with install_packages, which needs user approval; if you do not have install_packages, tell the user. You cannot revoke or replace a secret yourself: the user does that in the account menu, Settings, Account tab, Secrets section. For a host that has a stored secret, do not suggest SSH keys or a credential helper.';
+
+/** Qualitative guidance for spawn_subagent; carries no numbers by design. */
+export const SPAWN_GUIDANCE =
+  'Use sub-agents when the work splits into independent pieces, or to keep bulky output out of your own context; do small things yourself. Each sub-agent spends its own tokens. Several spawn_subagent calls in one round run in parallel: parallelise read-heavy work, and give writers disjoint files. At most one running sub-agent can use the mouse and keyboard at a time.';
 
 /** Escape markup and flatten line breaks so stored text cannot close a block or fake lines. */
 export function escapeField(value: string): string {
@@ -205,6 +210,45 @@ function skillLines(context: RunContext): string[] {
 }
 
 /**
+ * Tools and skills a sub-agent may be granted: what the parent itself has, minus built-ins and
+ * what the Guard never lets a sub-agent hold (a spawn naming one of those is always blocked).
+ */
+function grantableLines(tools: readonly AgentTool[], context: RunContext): string[] {
+  const groups = new Map<string, string[]>();
+  for (const t of tools) {
+    if (t.toolId === BUILTIN_TOOL || neverGrantableToSubAgents(t.toolId, t.action)) continue;
+    groups.set(t.toolId, [...(groups.get(t.toolId) ?? []), escapeField(t.action)]);
+  }
+  const rows = [...groups].map(([id, a]) => `- ${escapeField(id)}: ${a.join(', ')}`);
+  const skills = (context.skills ?? []).map((s) => escapeField(s.key));
+  return [
+    rows.length === 0 ? 'You may grant a sub-agent no tools.' : 'You may grant a sub-agent:',
+    ...rows,
+    skills.length === 0 ? '' : `Skills you may grant: ${skills.join(', ')}.`,
+  ];
+}
+
+/** The spawn_subagent guidance and grant lists; only when the spawn tool is offered. */
+function spawnLines(tools: readonly AgentTool[], context: RunContext): string[] {
+  if (!tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF)) return [];
+  return [SPAWN_GUIDANCE, ...grantableLines(tools, context)];
+}
+
+/** A sub-agent's ceiling (the tools it was granted) and that it has no memory. */
+function subAgentLines(context: RunContext): string[] {
+  const sub = context.subAgent;
+  if (sub === undefined) return [];
+  const grants = sub.tools.map(
+    (t) => `- ${escapeField(t.tool_id)}: ${t.actions.map(escapeField).join(', ')}`,
+  );
+  return [
+    'You are a sub-agent. You can use only the tools you were granted; you cannot grant more than you have.',
+    ...(grants.length === 0 ? ['You were granted no tools.'] : ['Your granted tools:', ...grants]),
+    'You have no memory: you start with only your brief and your skills.',
+  ];
+}
+
+/**
  * The delimited <routines> block, or why there is none; empty when no routines tool is granted.
  * Per task: next runs and the list change, so it is not part of the environment block.
  * @param tools - the tools offered this turn.
@@ -257,6 +301,8 @@ export function environmentBlock(input: EnvironmentInput): string {
     ...computerLines(tools, context),
     ...secretLines(tools),
     ...skillLines(context),
+    ...spawnLines(tools, context),
+    ...subAgentLines(context),
     ...guidanceLines(tools, context),
     '</your_environment>',
   ]

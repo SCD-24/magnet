@@ -325,10 +325,15 @@ describe('runtime activities (stubbed)', () => {
     const { pool } = fakePool({ handler: query });
     const acts = createRuntimeActivities({ pool, memory, agents, tools });
     await acts.setTaskStatus({ userId: USER, taskId: TASK, status: 'running' });
-    expect(query).toHaveBeenCalledWith('UPDATE runtime.task SET status = $1 WHERE id = $2', [
-      'running',
-      TASK,
-    ]);
+    const calls = query.mock.calls as [string, unknown[]][];
+    const updates = calls.filter(([text]) => text.startsWith('UPDATE runtime.task'));
+    expect(updates).toHaveLength(1);
+    const [sql, params] = updates[0] ?? ['', []];
+    expect(params).toEqual(['running', TASK]);
+    expect(sql.replace(/\s+/g, ' ')).toBe(
+      'UPDATE runtime.task SET status = $1 WHERE id = $2 AND (status IS NULL' +
+        " OR status NOT IN ('done', 'failed', 'cancelled') OR $1 IN ('done', 'failed', 'cancelled'))",
+    );
   });
 
   it('appendTaskEvent inserts and returns the id', async () => {

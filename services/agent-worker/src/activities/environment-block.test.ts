@@ -41,6 +41,32 @@ function guidanceDefault(key: string): string {
   return SYSTEM_GUIDANCE_SECTIONS.find((s) => s.key === key)?.defaultText ?? '';
 }
 
+describe('environmentBlock sub-agents', () => {
+  const spawn = { ...tool('magnet', 'spawn_subagent'), toolRef: 'magnet.spawn_subagent' };
+  it('documents spawn_subagent and what may be granted, only when offered', () => {
+    const on = environmentBlock({ tools: [spawn, ...COMPUTER], context: base });
+    expect(on).toContain('run in parallel');
+    expect(on).toContain('- computer: exec, click, screenshot');
+    expect(environmentBlock({ tools: COMPUTER, context: base })).not.toContain('run in parallel');
+  });
+
+  it('offers no grant the Guard never lets a sub-agent hold', () => {
+    const held =
+      'secrets:use routines:list skills:read skills:propose computer:click computer:exec_root files:read';
+    const tools = held.split(' ').map((p) => tool(...(p.split(':') as [string, string])));
+    const text = environmentBlock({ tools: [spawn, ...tools], context: base });
+    const rows = '- skills: read\n- computer: click\n- files: read';
+    expect(text).toMatch(new RegExp(`You may grant a sub-agent:\n${rows}(\n[^-]|$)`));
+  });
+
+  it('shows a sub-agent its ceiling and that it has no memory', () => {
+    const subAgent = { depth: 1, maxDepth: 2, tools: [{ tool_id: 'computer', actions: ['exec'] }] };
+    const text = environmentBlock({ tools: COMPUTER, context: { ...base, subAgent } });
+    expect(text).toContain('- computer: exec');
+    expect(text).toContain('You have no memory');
+  });
+});
+
 describe('environmentBlock tools', () => {
   it('says there is no computer and lists missing first-party tools when nothing is granted', () => {
     const text = environmentBlock({ tools: [], context: base });

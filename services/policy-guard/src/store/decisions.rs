@@ -33,6 +33,8 @@ pub struct NewDecision<'a> {
     pub reason: &'a str,
     /// Tool reference.
     pub tool_ref: &'a str,
+    /// The sub-agent that acted, when the task is a sub-agent's.
+    pub sub_agent_id: Option<&'a str>,
 }
 
 /// A recorded decision.
@@ -175,9 +177,9 @@ pub async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<(), sqlx::Err
 pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<i64, sqlx::Error> {
     let (decided_at,): (i64,) = sqlx::query_as(
         "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
-         outcome, stage, reason, decided_at, request_id, tool_ref) \
+         outcome, stage, reason, decided_at, request_id, tool_ref, sub_agent_id) \
          VALUES ($1::text, $2::text, $3::text, $4::text, $5, $6, $7, $8, clock_timestamp(), \
-         $9::text, $10) RETURNING extract(epoch FROM decided_at)::bigint",
+         $9::text, $10, $11::text) RETURNING extract(epoch FROM decided_at)::bigint",
     )
     .bind(d.id)
     .bind(d.user_id)
@@ -189,6 +191,7 @@ pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<i64, sq
     .bind(d.reason)
     .bind(d.request_id)
     .bind(d.tool_ref)
+    .bind(d.sub_agent_id)
     .fetch_one(&mut **tx)
     .await?;
     Ok(decided_at)

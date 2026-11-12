@@ -331,7 +331,11 @@ describe('openStream', () => {
 describe('alive frames', () => {
   const alive = (taskId: unknown): string => JSON.stringify({ type: 'alive', taskId });
   const onAlive = jest.fn();
-  beforeEach(() => onAlive.mockReset());
+  const onSubAgents = jest.fn();
+  beforeEach(() => {
+    onAlive.mockReset();
+    onSubAgents.mockReset();
+  });
 
   function opened(): FakeSocket {
     openStream({
@@ -341,6 +345,7 @@ describe('alive frames', () => {
       onAuthError,
       onReconnect,
       onAlive,
+      onSubAgents,
     });
     const socket = FakeSocket.instances[0];
     socket.onmessage?.({ data: READY });
@@ -353,6 +358,15 @@ describe('alive frames', () => {
     expect(onAlive).toHaveBeenCalledWith('T1');
     expect(onEvent).not.toHaveBeenCalled();
     expect(onReconnect).not.toHaveBeenCalled();
+    expect(onSubAgents).not.toHaveBeenCalled();
+  });
+
+  it("also reports a frame repeated for a waiting task as that task's sub-agents notice", () => {
+    const socket = opened();
+    socket.onmessage?.({ data: JSON.stringify({ type: 'alive', taskId: 'T1', subAgents: true }) });
+    socket.onmessage?.({ data: JSON.stringify({ type: 'alive', taskId: 'T2', subAgents: 'yes' }) });
+    expect(onAlive.mock.calls).toEqual([['T1'], ['T2']]);
+    expect(onSubAgents.mock.calls).toEqual([['T1']]);
   });
 
   it('ignores a missing or non-string task id', () => {

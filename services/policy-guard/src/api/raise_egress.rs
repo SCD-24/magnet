@@ -94,6 +94,7 @@ async fn insert_ask(
         stage: STAGE_GATE,
         reason: REASON_NOT_ALLOWED,
         tool_ref: EGRESS_TOOL_REF,
+        sub_agent_id: None,
     };
     store::insert_decision(tx, &decision).await.map(|_| ())
 }
@@ -130,6 +131,7 @@ async fn insert_card_approval(
         // No worker proposal behind a proxy-raised card: the origin is unknown, not empty.
         origin: None,
         destination_gate: true,
+        sub_agent_id: None,
     };
     store::insert_approval(tx, &approval).await
 }

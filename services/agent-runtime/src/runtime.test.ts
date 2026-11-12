@@ -140,3 +140,23 @@ describe('startRuntime SPIRE entries client', () => {
     await runtime.close();
   });
 });
+
+describe('startRuntime sub-agent limits', () => {
+  const limitsPassed = () => vi.mocked(createRuntimeActivities).mock.calls[0]?.[0]?.subAgentLimits;
+
+  it('passes the default limits to the activities, so spawn_subagent is offered', async () => {
+    const runtime = await startRuntime(config, logger);
+
+    expect(limitsPassed()).toEqual({ maxConcurrent: 20, maxDepth: 2, maxTotal: 50 });
+    await runtime.close();
+  });
+
+  it('passes the SUB_AGENT_MAX_* limits from the environment', async () => {
+    const limits = { SUB_AGENT_MAX_CONCURRENT: 5, SUB_AGENT_MAX_DEPTH: 3, SUB_AGENT_MAX_TOTAL: 7 };
+    const set = { ...config, ...limits };
+    const runtime = await startRuntime(set, logger);
+
+    expect(limitsPassed()).toEqual({ maxConcurrent: 5, maxDepth: 3, maxTotal: 7 });
+    await runtime.close();
+  });
+});

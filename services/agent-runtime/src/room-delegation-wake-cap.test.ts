@@ -20,8 +20,9 @@ const B = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 const MSG = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
 const HANDLES: Record<string, string> = { lead: LEAD, a: A, b: B };
 const { maxWakesPerCorrelation: BACKSTOP } = DEFAULT_AGENT_MESSAGE_LIMITS;
-const COUNT_CORRELATION_TASKS =
-  'SELECT count(*)::int AS n FROM runtime.task WHERE correlation_id = $1';
+const COUNT_CORRELATION_TASKS = `SELECT count(*)::int AS n FROM runtime.task t
+  WHERE t.correlation_id = $1
+    AND NOT EXISTS (SELECT 1 FROM runtime.sub_agent s WHERE s.child_task_id = t.id)`;
 
 /** A 3-member room led by LEAD. */
 const room: RoomInfo = {
@@ -41,7 +42,8 @@ interface Row {
 
 /**
  * A pool holding runtime.task rows, answering the routing reads the way the SQL does: the
- * conversation count is every task with the correlation id, delegated or not.
+ * conversation count is every task with the correlation id, delegated or not (this store holds
+ * no sub-agent child task, the one kind the count leaves out; see sub-agent-wake-cap.db.test.ts).
  */
 function taskStore() {
   const tasks: Row[] = [];

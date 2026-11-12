@@ -11,7 +11,6 @@ import {
 } from './useTaskTimers';
 import { gateByLookup, streamMode, useThreadChoice, type StreamMode } from './useThreadChoice';
 import {
-  chatReducer,
   initialChatState,
   pendingView,
   retryTurn,
@@ -21,6 +20,8 @@ import {
   type Turn,
 } from './chatState';
 import { postBody, sentTurn } from './messageBody';
+import { singleFlight } from './singleFlight';
+import { chatWithSubAgents, type ChatSignalAction } from './subAgentSignals';
 
 /** Dependencies of a conversation. */
 export interface ChatDeps {
@@ -84,7 +85,7 @@ interface StreamArgs {
   stream: StreamFactory;
   api: Api;
   threadId: string;
-  dispatch: Dispatch<ChatAction>;
+  dispatch: Dispatch<ChatSignalAction>;
   onUnauthorized: () => void;
   refreshApprovals: () => void;
   /** Whether to wait for the thread lookup, start a new thread or load an existing one. */
@@ -106,24 +107,6 @@ async function pageThrough(
     page.events.forEach(feed);
     cursor = page.nextAfter ?? undefined;
   } while (cursor);
-}
-
-function singleFlight(run: () => Promise<void>, isActive: () => boolean): () => void {
-  let running = false;
-  let again = false;
-  const loop = async (): Promise<void> => {
-    if (running) {
-      again = true;
-      return;
-    }
-    running = true;
-    do {
-      again = false;
-      await run();
-    } while (again && isActive());
-    running = false;
-  };
-  return () => void loop();
 }
 
 interface LoaderArgs {
@@ -190,7 +173,9 @@ function streamHandlers(
   catchUp: () => void,
 ): StreamHandlers {
   const onAlive = (taskId: string): void => args.dispatch({ type: 'alive', taskId });
-  return { onEvent: feed, onAuthError: args.onUnauthorized, onReconnect: catchUp, onAlive };
+  const onSubAgents = (taskId: string): void => args.dispatch({ type: 'subAgents', taskId });
+  const live = { onAlive, onSubAgents };
+  return { onEvent: feed, onAuthError: args.onUnauthorized, onReconnect: catchUp, ...live };
 }
 
 function useStreamEvents(args: StreamArgs): () => void {
@@ -386,7 +371,7 @@ export function useChat(deps: ChatDeps): Chat {
     fresh: deps.fresh,
   });
   const { threadId } = choice;
-  const [state, dispatch] = useReducer(chatReducer, initialChatState);
+  const [state, dispatch] = useReducer(chatWithSubAgents, initialChatState);
   const approvals = useApprovals({ api, threadId, stepUp, onUnauthorized });
   const refreshApprovals = approvals.refresh;
   const [history, setHistory] = useState<HistoryStatus>(choice.initialHistory);

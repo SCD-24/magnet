@@ -10,10 +10,11 @@ import { decodeTime } from 'ulid';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
 import { AccountGateError, assertAccountApproved } from './account-gate.js';
+import { AliveRelay } from './alive-relay.js';
 import { fetchEvent, listEventsAfter } from './events.js';
 import type { ThreadItem } from './events.js';
 import type { Verifier } from './routes.js';
-import { ALIVE_CHANNEL, parseAlive, parseNotice, sendAlive } from './stream-alive.js';
+import { ALIVE_CHANNEL, parseAlive, parseNotice } from './stream-alive.js';
 import { ensureUserRequest, parseAuthFrame } from './stream-auth.js';
 
 /** Dependencies of {@link createStream}. */
@@ -95,6 +96,7 @@ function replayable(after: string): boolean {
 class StreamHub implements Stream {
   private readonly sockets = new Map<string, Set<WebSocket>>();
   private readonly alive = new WeakSet<WebSocket>();
+  private readonly relay = new AliveRelay<WebSocket>(sendFrame);
   /** Live items held back for sockets that are still replaying. */
   private readonly buffers = new WeakMap<WebSocket, ThreadItem[]>();
   /** Replaying sockets that saw a listener outage meanwhile, so must resync once live. */
@@ -348,7 +350,7 @@ class StreamHub implements Stream {
 
   private onAlive(payload: string | undefined): void {
     const notice = parseAlive(payload);
-    if (notice) sendAlive(this.sockets.get(notice.userId), notice.taskId, sendFrame);
+    if (notice) void this.relay.forward(this.deps, notice, this.sockets.get(notice.userId));
   }
 
   private async onNotify(raw: string | undefined): Promise<void> {

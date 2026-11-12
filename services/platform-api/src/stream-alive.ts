@@ -31,13 +31,17 @@ export function parseAlive(payload: string | undefined): AliveNotice | undefined
  * @param sockets - the user's sockets, or undefined when the user has none.
  * @param taskId - the task whose step is still running.
  * @param send - delivers one frame to one socket.
+ * @param subAgents - true when the frame repeats a sub-agent's liveness for a task waiting on
+ *   it; the frame then says so, which is how a chat learns that the task has sub-agents to list.
  */
 export function sendAlive<S>(
   sockets: Iterable<S> | undefined,
   taskId: string,
   send: (ws: S, frame: unknown) => unknown,
+  subAgents = false,
 ): void {
-  for (const ws of sockets ?? []) send(ws, { type: 'alive', taskId });
+  const frame = subAgents ? { type: 'alive', taskId, subAgents } : { type: 'alive', taskId };
+  for (const ws of sockets ?? []) send(ws, frame);
 }
 
 /**

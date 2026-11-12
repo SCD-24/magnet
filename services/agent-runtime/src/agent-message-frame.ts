@@ -20,9 +20,10 @@ export interface AgentMessageFrameInput {
   /**
    * `message`: a send_agent_message delivery; `reply`: an answer to an earlier message;
    * `delegation`: a task delegated to the recipient; `delegation_result`: a delegate's result;
-   * `handoff`: a room member's @mention handing the room's work over, framed instead of the preamble.
+   * `handoff`: a room member's @mention handing the room's work over, framed instead of the preamble;
+   * `sub_agent_brief`: the brief a parent agent wrote for the sub-agent it spawned.
    */
-  kind?: 'message' | 'reply' | 'delegation' | 'delegation_result' | 'handoff';
+  kind?: 'message' | 'reply' | 'delegation' | 'delegation_result' | 'handoff' | 'sub_agent_brief';
 }
 
 /** Quote an attribute value after stripping quotes and angle brackets. */
@@ -57,6 +58,9 @@ function handoffHead(input: AgentMessageFrameInput): string {
 /** The one plain line that tells the recipient what happens to its answer; undefined without a kind. */
 function kindLine(input: AgentMessageFrameInput): string | undefined {
   if (input.kind === undefined) return undefined;
+  if (input.kind === 'sub_agent_brief') {
+    return 'Your parent agent wrote this brief for you as its sub-agent. Your final answer is returned to your parent agent automatically.';
+  }
   const handle = senderName(input).replace(/["<>]/g, '');
   if (input.kind === 'reply') return `This is @${handle}'s answer to your earlier message.`;
   if (input.kind === 'delegation') {

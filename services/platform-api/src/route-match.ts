@@ -34,6 +34,7 @@ import {
 import type { SkillsDeps } from './skills.js';
 import { dispatchSkillProposals, isSkillProposalsRoute } from './skill-proposals.js';
 import { dispatchSkillVersions, isSkillVersionsRoute } from './skill-versions.js';
+import { isSubAgentsRoute } from './sub-agents.js';
 import { isSystemGuidanceRoute } from './system-guidance.js';
 import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
 import type { TaskFeedbackDeps } from './task-feedback.js';
@@ -64,7 +65,8 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isComputerControlRoute(method, path) ||
     isRoomRoute(method, path) ||
     isRoomPauseRoute(method, path) ||
-    isSystemGuidanceRoute(method, path)
+    isSystemGuidanceRoute(method, path) ||
+    isSubAgentsRoute(method, path)
   );
 }
 

@@ -5,6 +5,7 @@ pub mod gate;
 pub mod room;
 pub mod settings;
 pub mod stub;
+pub mod sub_agent;
 pub mod switches;
 
 use std::collections::HashSet;
@@ -467,6 +468,9 @@ impl Harness {
             keyring: SharedKeyring::new(ring),
             approval_ttl_secs: 3600,
             computer_decision_ttl_secs: 60,
+            sub_agent_max_concurrent: 20,
+            sub_agent_max_depth: 2,
+            sub_agent_max_total: 50,
             oidc: Arc::new(FakeOidc),
             step_up: StepUp {
                 acr: "stepup".into(),
@@ -910,6 +914,7 @@ impl Seed {
             justification: String::new(),
             unattended: false,
             origin_json: None,
+            sub_agent_id: None,
         }
     }
 }

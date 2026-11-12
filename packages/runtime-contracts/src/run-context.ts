@@ -64,6 +64,8 @@ export interface RunContext {
    * the list could not be read. Optional for replay.
    */
   skills?: { key: string; name: string; description: string }[];
+  /** Set only on a sub-agent's turn: its depth and the tools it was granted. Optional for replay. */
+  subAgent?: { depth: number; maxDepth: number; tools: { tool_id: string; actions: string[] }[] };
 }
 
 /** One turn of a run's conversation context. */

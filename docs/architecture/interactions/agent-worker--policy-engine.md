@@ -21,7 +21,7 @@ rpc ProposeAction(ActionRequest) returns (ActionOutcome);
 | `task_id` | string | Task the action belongs to. |
 | `agent_id` | string | Must match the agent id in the caller's SPIFFE ID. |
 | `definition_version` | string | Must match the task's pinned definition version. |
-| `kind` | enum | TOOL_CALL, DELEGATE, MESSAGE, REQUEST_REVIEW, HANDOFF, BROADCAST, AGENT_REQUEST. |
+| `kind` | enum | TOOL_CALL, DELEGATE, MESSAGE, REQUEST_REVIEW, HANDOFF, BROADCAST, AGENT_REQUEST, SPAWN_SUBAGENT. |
 | `tool_ref` | string | Tool being invoked. |
 | `arguments` | bytes | RFC 8785 (JCS) canonical JSON. |
 | `destination` | string | Target of the action. |

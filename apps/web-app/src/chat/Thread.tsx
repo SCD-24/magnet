@@ -4,6 +4,7 @@ import { AgentAvatar } from './AgentAvatar';
 import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './AgentMessageCard';
 import { groupTurns, type ThreadEntry } from './agentMessageGroups';
 import { approvalDomId } from './ApprovalCard';
+import { stampOf } from './chainTaskId';
 import { ApprovalCards } from './ApprovalCards';
 import type { Approvals } from './approvals';
 import {
@@ -33,6 +34,7 @@ import { AgentText } from './AgentText';
 import { UserTurn } from './UserTurn';
 import { ReplyActions } from './ReplyActions';
 import { LessonMarker } from './LessonMarker';
+import { ReplySubAgents } from './TaskSubAgents';
 import { dayBreaks, type DayLabel } from './dayDivider';
 import { timeOf } from './turnTime';
 import { entryKey, ScrollChrome, useThreadScrolling } from './ThreadScrollChrome';
@@ -194,6 +196,7 @@ function AgentTurn(props: AgentTurnProps) {
         {turn.lessons?.map((lesson) => (
           <LessonMarker key={lesson.servedId} lesson={lesson} />
         ))}
+        <ReplySubAgents turns={turns} index={index} />
         <AgentActions {...props} />
       </div>
     </li>
@@ -307,11 +310,6 @@ function EntryItem({ entry, ...props }: { entry: ThreadEntry } & ThreadView) {
       focusMessageId={props.focusMessageId}
     />
   );
-}
-
-/** ISO time an entry happened, when it carries one (a chain is stamped by its first message). */
-function stampOf(entry: ThreadEntry): string | undefined {
-  return entry.type === 'turn' ? entry.turn.at : entry.chain.root.at;
 }
 
 function DayDivider({ day }: { day: DayLabel }) {

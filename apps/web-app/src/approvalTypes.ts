@@ -33,6 +33,8 @@ export interface Approval {
   runId?: string | null;
   /** Whether the destination gate raised this approval. Absent reads as false. */
   destinationGate?: boolean;
+  /** The sub-agent that raised the approval; absent or null for an ordinary approval. */
+  sub_agent?: { id: string; name: string } | null;
 }
 
 /** One source of content behind an approval, as reported by the worker. */

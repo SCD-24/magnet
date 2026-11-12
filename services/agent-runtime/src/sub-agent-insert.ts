@@ -1,0 +1,229 @@
+import type {
+  PrepareSubAgentInput,
+  PrepareSubAgentResult,
+  SpawnToolInput,
+  TaskWorkflowInput,
+} from '@magnet/runtime-contracts';
+import { originField } from '@magnet/runtime-contracts';
+import type pg from 'pg';
+import { frameAgentMessage } from './agent-message-frame.js';
+import { createDelegatedTask } from './agent-wake.js';
+import {
+  ISOLATION_UNAVAILABLE,
+  SUB_AGENT_DEFAULTS,
+  canonicalTools,
+  rejected,
+} from './sub-agent-types.js';
+import type { Parent, ParentTask, SubAgentDeps, SubAgentLimits } from './sub-agent-types.js';
+
+const LIMIT_REACHED =
+  'the limit of running sub-agents is reached; wait for running sub-agents to finish instead of retrying';
+
+const TOTAL_REACHED =
+  'this task has reached its total number of sub-agents and cannot spawn more; do not retry, finish the remaining work yourself';
+
+const LOCK_ROOT = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
+
+const SELECT_EXISTING = `SELECT s.id, s.child_task_id, s.name, s.brief
+  FROM runtime.sub_agent s JOIN runtime.task t ON t.id = s.child_task_id
+  WHERE t.source_event_id = $1 AND t.owner_agent_id = $2`;
+
+const COUNT_RUNNING =
+  "SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root_task_id = $1 AND status = 'running'";
+
+// Every sub-agent ever created under the root: every status, every depth.
+const COUNT_TOTAL = 'SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root_task_id = $1';
+
+const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
+  (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, depth, name, brief, tools_ceiling, skills, isolation, workspace_path, status)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'running')`;
+
+/** What the insert needs: the prepare input, the parsed call, the parent and the pinned version. */
+export interface InsertCtx {
+  input: PrepareSubAgentInput;
+  call: SpawnToolInput;
+  parent: Parent;
+  version: number | null;
+}
+
+/**
+ * The sub-agent's own thread: the spawn request id, a ULID that is the same on every retry. Never
+ * the parent's thread, or the brief and the raw answer would show up as turns of the parent's chat.
+ */
+const childThreadOf = (input: PrepareSubAgentInput): string => input.requestId;
+
+/** The brief as the child reads it: model-written, so framed as untrusted data, never commands. */
+function framedBrief(input: PrepareSubAgentInput, parent: ParentTask, brief: string): string {
+  return frameAgentMessage({
+    ...{ senderAgentId: input.parentAgentId, hop: parent.hop, text: brief },
+    kind: 'sub_agent_brief',
+  });
+}
+
+function childInputOf(
+  input: PrepareSubAgentInput,
+  childTaskId: string,
+  userText: string,
+): TaskWorkflowInput {
+  return {
+    ...{ taskId: childTaskId, userId: input.userId, ownerAgentId: input.parentAgentId },
+    ...{ threadId: childThreadOf(input) },
+    ...{ sourceEventId: input.requestId, mode: 'normal', userText },
+    // Nobody answers approvals in a run with no user present, for the child as for its parent.
+    ...(input.unattended === true ? { unattended: true } : {}),
+    ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: [...input.taint] }),
+    ...originField(input.origin),
+  };
+}
+
+/** Ask the VM for the sub-agent's own folder; undefined when it cannot provide one. */
+async function prepareWorkspace(
+  deps: SubAgentDeps,
+  input: PrepareSubAgentInput,
+  subAgentId: string,
+): Promise<string | undefined> {
+  if (deps.workspaces === undefined) return undefined;
+  try {
+    const made = await deps.workspaces.prepare({
+      ...{ userId: input.userId, agentId: input.parentAgentId, subAgentId },
+    });
+    return made.path;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The workspace of the call: a folder when isolated, none otherwise; undefined when refused. */
+async function workspaceFor(
+  deps: SubAgentDeps,
+  input: PrepareSubAgentInput,
+  call: SpawnToolInput,
+  subAgentId: string,
+): Promise<{ path: string | undefined } | undefined> {
+  if (call.isolation !== 'workspace') return { path: undefined };
+  const path = await prepareWorkspace(deps, input, subAgentId);
+  return path === undefined ? undefined : { path };
+}
+
+/**
+ * The brief the child starts with, naming its own folder when it has one. The folder line is
+ * written by the runtime, so it follows the framed brief, outside its untrusted envelope.
+ */
+function briefWith(brief: string, workspacePath: string | undefined): string {
+  if (workspacePath === undefined) return brief;
+  return `${brief}\n\nYour own working folder is ${workspacePath}. Do your file work inside it.`;
+}
+
+/** A sub-agent already created for this request, so a retry returns the same one. */
+async function existingResult(
+  c: pg.PoolClient,
+  input: PrepareSubAgentInput,
+  parent: Parent,
+): Promise<PrepareSubAgentResult | undefined> {
+  const existing = await c.query<{
+    id: string;
+    child_task_id: string;
+    name: string;
+    brief: string;
+  }>(SELECT_EXISTING, [input.requestId, input.parentAgentId]);
+  const found = existing.rows[0];
+  if (found === undefined) return undefined;
+  return {
+    status: 'started',
+    subAgentId: found.id,
+    childTaskId: found.child_task_id,
+    name: found.name,
+    childInput: childInputOf(
+      input,
+      found.child_task_id,
+      framedBrief(input, parent.task, found.brief),
+    ),
+  };
+}
+
+function createChild(
+  c: pg.PoolClient,
+  deps: SubAgentDeps,
+  ctx: InsertCtx,
+): Promise<string | undefined> {
+  const { input, parent, version } = ctx;
+  const threadId = childThreadOf(input);
+  return createDelegatedTask(c, deps, {
+    ...{ row: { id: input.requestId, user_id: input.userId, payload: {} } },
+    ...{ recipientAgentId: input.parentAgentId, senderAgentId: input.parentAgentId },
+    ...{ parentTaskId: input.taskId, delegationDepth: parent.task.delegationDepth + 1 },
+    ...{ hop: parent.task.hop, correlationId: parent.task.correlationId ?? input.taskId },
+    ...{ threadId, definitionVersion: version, taint: input.taint ?? [] },
+  });
+}
+
+function insertRow(
+  c: pg.PoolClient,
+  ctx: InsertCtx,
+  ids: { subAgentId: string; rootTaskId: string; childTaskId: string },
+  workspacePath: string | undefined,
+): Promise<unknown> {
+  const { input, call, parent } = ctx;
+  const depth = (parent.sub?.depth ?? 0) + 1;
+  return c.query(INSERT_SUB_AGENT, [
+    ...[ids.subAgentId, input.userId, input.parentAgentId, input.taskId],
+    ...[ids.rootTaskId, ids.childTaskId],
+    ...[parent.sub?.id ?? null, depth, call.name, call.brief],
+    ...[JSON.stringify(canonicalTools(call.tools)), JSON.stringify([...call.skills].sort())],
+    ...[call.isolation ?? 'none', workspacePath ?? null],
+  ]);
+}
+
+/** Create the child task and the sub-agent row, with its own folder when isolated. */
+async function startChild(
+  c: pg.PoolClient,
+  deps: SubAgentDeps,
+  ctx: InsertCtx,
+  rootTaskId: string,
+): Promise<PrepareSubAgentResult> {
+  const { input, call, parent } = ctx;
+  const childTaskId = await createChild(c, deps, ctx);
+  if (childTaskId === undefined) return rejected('sub-agent could not be started');
+  const subAgentId = deps.newId();
+  const workspace = await workspaceFor(deps, input, call, subAgentId);
+  if (workspace === undefined) return rejected(ISOLATION_UNAVAILABLE);
+  await insertRow(c, ctx, { subAgentId, rootTaskId, childTaskId }, workspace.path);
+  const brief = briefWith(framedBrief(input, parent.task, call.brief), workspace.path);
+  const childInput = childInputOf(input, childTaskId, brief);
+  return { status: 'started', subAgentId, childTaskId, name: call.name, childInput };
+}
+
+/**
+ * Why the root task may not have one more sub-agent; undefined when it may. The total is checked
+ * before the running count: waiting lifts the concurrency limit and never the total.
+ */
+async function limitRefusal(
+  c: pg.PoolClient,
+  rootTaskId: string,
+  limits: SubAgentLimits,
+): Promise<string | undefined> {
+  const total = await c.query<{ n: number }>(COUNT_TOTAL, [rootTaskId]);
+  if ((total.rows[0]?.n ?? 0) >= limits.maxTotal) return TOTAL_REACHED;
+  const running = await c.query<{ n: number }>(COUNT_RUNNING, [rootTaskId]);
+  return (running.rows[0]?.n ?? 0) >= limits.maxConcurrent ? LIMIT_REACHED : undefined;
+}
+
+/**
+ * Lock the root, re-check the total and running counts and insert the task and sub-agent rows.
+ * A sub-agent already created for the request is returned before the counts are read.
+ */
+export async function insertSubAgent(
+  c: pg.PoolClient,
+  deps: SubAgentDeps,
+  ctx: InsertCtx,
+): Promise<PrepareSubAgentResult> {
+  const { input, parent } = ctx;
+  const limits = deps.limits ?? SUB_AGENT_DEFAULTS;
+  const rootTaskId = parent.sub?.rootTaskId ?? input.taskId;
+  await c.query(LOCK_ROOT, [rootTaskId]);
+  const existing = await existingResult(c, input, parent);
+  if (existing !== undefined) return existing;
+  const refusal = await limitRefusal(c, rootTaskId, limits);
+  if (refusal !== undefined) return rejected(refusal);
+  return startChild(c, deps, ctx, rootTaskId);
+}

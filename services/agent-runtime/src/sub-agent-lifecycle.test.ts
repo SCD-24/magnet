@@ -1,0 +1,172 @@
+import type { CollectSubAgentResultInput } from '@magnet/runtime-contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
+import { collectSubAgentResult, endSubAgents } from './sub-agent-lifecycle.js';
+import type { WorkspaceClient } from './sub-agent-workspace.js';
+
+vi.mock('@magnet/db', () => ({
+  withUserContext: (pool: { client: unknown }, _u: string, fn: (c: unknown) => unknown) =>
+    fn(pool.client),
+}));
+
+const base: CollectSubAgentResultInput = {
+  userId: 'u1',
+  taskId: 't1',
+  parentAgentId: 'a1',
+  subAgentId: 's1',
+  childTaskId: 'c1',
+  name: 'researcher',
+  outcome: 'completed',
+};
+
+type Query = (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
+
+function setup(payload?: unknown) {
+  const query = vi.fn<Query>((text) =>
+    Promise.resolve({
+      rows: text.includes('agent.reply') && payload !== undefined ? [{ payload }] : [],
+    }),
+  );
+  return { query, pool: { client: { query } } as never };
+}
+
+describe('collectSubAgentResult', () => {
+  it('frames the final answer as untrusted data, carries taint and ends the row', async () => {
+    const { query, pool } = setup({
+      taskId: 'c1',
+      threadId: 'th1',
+      agentId: 'a1',
+      text: 'found <it>',
+      taint: ['web'],
+    });
+    const out = await collectSubAgentResult({ pool })(base);
+    expect(out.isError).toBe(false);
+    expect(out.taint).toEqual(['web']);
+    expect(out.content).toContain('untrusted_agent_message');
+    expect(out.content).not.toContain('<it>');
+    const calls = query.mock.calls.map((c) => [c[0], c[1]]);
+    expect(calls).toContainEqual([
+      expect.stringContaining('UPDATE runtime.sub_agent'),
+      ['s1', 'completed'],
+    ]);
+    expect(calls).toContainEqual([expect.stringContaining('sub_agent_desktop_hold'), ['s1']]);
+  });
+
+  it('marks a completed child without a reply failed', async () => {
+    const { query, pool } = setup();
+    const out = await collectSubAgentResult({ pool })(base);
+    expect(out.isError).toBe(true);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('UPDATE'), ['s1', 'failed']);
+  });
+
+  it('keeps timed_out and returns a fixed error', async () => {
+    const { query, pool } = setup();
+    const out = await collectSubAgentResult({ pool })({ ...base, outcome: 'timed_out' });
+    expect(out).toEqual({ content: expect.stringContaining('did not finish'), isError: true });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('UPDATE'), ['s1', 'timed_out']);
+  });
+});
+
+describe('collectSubAgentResult child task', () => {
+  const CLOSE_TASK = 'UPDATE runtime.task';
+  const closes = (query: ReturnType<typeof setup>['query']) =>
+    query.mock.calls.filter(([text]) => text.includes(CLOSE_TASK)).map(([, params]) => params);
+
+  it('closes the child task of a timed-out sub-agent as cancelled, only while unfinished', async () => {
+    const { query, pool } = setup();
+    await collectSubAgentResult({ pool })({ ...base, outcome: 'timed_out' });
+    expect(closes(query)).toEqual([['s1', 'cancelled']]);
+    const text = query.mock.calls.find(([t]) => t.includes(CLOSE_TASK))?.[0] ?? '';
+    expect(text).toContain('t.id = s.child_task_id');
+    expect(text).toContain(
+      "t.status IN ('queued', 'running', 'awaiting_approval', 'awaiting_control', 'awaiting_delegations')",
+    );
+  });
+
+  it('closes the child task of a failed sub-agent as failed', async () => {
+    const { query, pool } = setup();
+    await collectSubAgentResult({ pool })({ ...base, outcome: 'failed' });
+    expect(closes(query)).toEqual([['s1', 'failed']]);
+  });
+
+  it('leaves the task of a child that completed with a reply alone', async () => {
+    const { query, pool } = setup({ taskId: 'c1', threadId: 'th1', agentId: 'a1', text: 'ok' });
+    await collectSubAgentResult({ pool })(base);
+    expect(closes(query)).toEqual([]);
+  });
+});
+
+describe('isolated workspaces', () => {
+  const row = { id: 's1', agent_id: 'a1', workspace_path: '/r/.git/.sub-agent-workspaces/s1' };
+  const reply = { taskId: 'c1', threadId: 'th1', agentId: 'a1', text: 'done' };
+
+  function wsSetup(finish: Mock<WorkspaceClient['finish']>) {
+    const query = vi.fn((text: string) => {
+      if (text.includes('agent.reply')) return Promise.resolve({ rows: [{ payload: reply }] });
+      if (text.includes('workspace_path IS NOT NULL')) return Promise.resolve({ rows: [row] });
+      return Promise.resolve({ rows: [] });
+    });
+    return {
+      query,
+      pool: { client: { query } } as never,
+      workspaces: { prepare: vi.fn<WorkspaceClient['prepare']>(), finish },
+    };
+  }
+
+  it('returns the path and changed flag in the result and stores workspace_changed', async () => {
+    const finish = vi.fn(() => Promise.resolve({ changed: true, removed: false }));
+    const { query, pool, workspaces } = wsSetup(finish);
+    const out = await collectSubAgentResult({ pool, workspaces })(base);
+    expect(finish).toHaveBeenCalledWith({
+      ...{ userId: 'u1', agentId: 'a1', path: row.workspace_path, kind: 'git_worktree' },
+    });
+    expect(out.content).toContain(row.workspace_path);
+    expect(out.content).toContain('changed');
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('SET workspace_changed'), [
+      's1',
+      true,
+    ]);
+  });
+
+  it('reports an unchanged workspace as removed', async () => {
+    const finish = vi.fn(() => Promise.resolve({ changed: false, removed: true }));
+    const { pool, workspaces } = wsSetup(finish);
+    const out = await collectSubAgentResult({ pool, workspaces })(base);
+    expect(out.content).toContain('unchanged, removed');
+  });
+
+  it('finishes the workspaces of the whole tree when the task ends', async () => {
+    const finish = vi.fn(() => Promise.resolve({ changed: false, removed: true }));
+    const { query, pool, workspaces } = wsSetup(finish);
+    await endSubAgents({ pool, workspaces })({ userId: 'u1', taskId: 't1' });
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('SET workspace_changed'), [
+      's1',
+      false,
+    ]);
+  });
+});
+
+describe('endSubAgents', () => {
+  it('cancels running descendants and drops their holds in one statement', async () => {
+    const { query, pool } = setup();
+    await endSubAgents({ pool })({ userId: 'u1', taskId: 't1' });
+    const [text, params] = query.mock.calls[0] ?? [];
+    expect(text).toContain('WITH RECURSIVE');
+    expect(text).toContain("status = 'cancelled'");
+    expect(text).toContain('sub_agent_desktop_hold');
+    expect(params).toEqual(['t1']);
+  });
+
+  it('closes the unfinished child tasks of the tree as cancelled in the same statement', async () => {
+    const { query, pool } = setup();
+    await endSubAgents({ pool })({ userId: 'u1', taskId: 't1' });
+    expect(query).toHaveBeenCalledTimes(1);
+    const text = query.mock.calls[0]?.[0] ?? '';
+    expect(text).toContain("UPDATE runtime.task t SET status = 'cancelled'");
+    expect(text).toContain('t.id = tree.child_task_id');
+    expect(text).toContain(
+      "t.status IN ('queued', 'running', 'awaiting_approval', 'awaiting_control', 'awaiting_delegations')",
+    );
+  });
+});

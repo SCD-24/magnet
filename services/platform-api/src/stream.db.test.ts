@@ -1,4 +1,5 @@
 import { AgentMessageStreamFrame } from '@magnet/api-contract';
+import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { describe, expect, it } from 'vitest';
 import { nextFrame, useStreamServer } from './stream-harness.js';
@@ -19,6 +20,23 @@ async function expectNothingBefore(firstToB: ReturnType<typeof nextFrame>): Prom
   expect((await firstToB).event?.id).toBe(sentinel);
 }
 
+const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
+  (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, depth, name, brief,
+   tools_ceiling, status)
+  VALUES ($1, $2, $3, $4, $4, $5, 1, 'helper', 'b', '[]', 'running')`;
+
+/** The task ids of the next `count` alive frames a socket receives. */
+function aliveTasks(ws: Awaited<ReturnType<typeof login>>, count: number): Promise<string[]> {
+  const seen: string[] = [];
+  return new Promise((resolve) => {
+    ws.on('message', (d) => {
+      const frame = JSON.parse(String(d)) as { type: string; taskId: string };
+      if (frame.type === 'alive') seen.push(frame.taskId);
+      if (seen.length === count) resolve(seen);
+    });
+  });
+}
+
 describe.skipIf(databaseUrl === undefined)('stream delivery (requires DATABASE_URL)', () => {
   it('delivers a user event to that user only', async () => {
     const a = await login('a');
@@ -30,6 +48,31 @@ describe.skipIf(databaseUrl === undefined)('stream delivery (requires DATABASE_U
     expect(frame.type).toBe('event');
     expect(frame.event?.id).toBe(id);
     await expectNothingBefore(toB);
+    a.close();
+    b.close();
+  });
+
+  it("repeats a sub-agent's alive notice for its waiting root task, to its owner only", async () => {
+    const [root, child] = [ulid(), ulid()];
+    await withUserContext(pool, USER_A, (c) =>
+      c.query(INSERT_SUB_AGENT, [ulid(), USER_A, ulid(), root, child]),
+    );
+    const a = await login('a');
+    const b = await login('b');
+    const toB = nextFrame(b);
+    const got = aliveTasks(a, 2);
+    // A notice naming A's child task under B's user id reaches B as B's own frame only.
+    const forged = aliveTasks(b, 1);
+    await pool.query("SELECT pg_notify('task_alive', $1)", [
+      JSON.stringify({ user_id: USER_A, task_id: child }),
+    ]);
+    expect(await got).toEqual([child, root]);
+    await expectNothingBefore(toB);
+    await pool.query("SELECT pg_notify('task_alive', $1)", [
+      JSON.stringify({ user_id: USER_B, task_id: child }),
+    ]);
+    expect(await forged).toEqual([child]);
+    await expectNothingBefore(nextFrame(b));
     a.close();
     b.close();
   });

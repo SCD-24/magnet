@@ -79,16 +79,31 @@ interface ApprovalRow {
   /** Absent reads as unmarked. */
   destination_gate?: boolean | undefined;
   run_id: string | null;
+  /** Absent reads as an ordinary approval. */
+  sub_agent_id?: string | null | undefined;
+  sub_agent_name?: string | null | undefined;
 }
 
+/**
+ * An approval's thread is the one its task was created in. A sub-agent's task (at any depth) runs
+ * on a private thread nobody opens, so its approval is listed in the thread of its root task, the
+ * chat the user is in. runtime.sub_agent is read under the caller's row-level security.
+ */
 const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS thread_id, a.action,
     a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at,
-    a.convertible, a.not_convertible_reason, a.origin, a.destination_gate, t.run_id
+    a.convertible, a.not_convertible_reason, a.origin, a.destination_gate, t.run_id,
+    a.sub_agent_id, sa.name AS sub_agent_name
   FROM policy.approval a
+  LEFT JOIN runtime.sub_agent sa ON sa.id = a.sub_agent_id
   LEFT JOIN runtime.task t ON t.id = a.task_id
   LEFT JOIN LATERAL (
+    SELECT s.root_task_id FROM runtime.sub_agent s
+    WHERE s.child_task_id = a.task_id
+    ORDER BY s.id LIMIT 1
+  ) spawned ON true
+  LEFT JOIN LATERAL (
     SELECT ev.payload FROM event_log.event ev
-    WHERE ev.task_id = a.task_id AND ev.type = 'task.created'
+    WHERE ev.task_id = COALESCE(spawned.root_task_id, a.task_id) AND ev.type = 'task.created'
     ORDER BY ev.id LIMIT 1
   ) e ON true
   WHERE a.status = $1 AND ($2::text IS NULL OR e.payload->>'threadId' = $2)
@@ -124,6 +139,7 @@ export function toApproval(r: ApprovalRow): Record<string, unknown> {
     origin: normalizeOrigin(r.origin),
     destinationGate: r.destination_gate === true,
     runId: r.run_id,
+    sub_agent: r.sub_agent_id == null ? null : { id: r.sub_agent_id, name: r.sub_agent_name ?? '' },
     ...(r.convertible === null ? {} : { convertible: r.convertible }),
     ...(r.not_convertible_reason === null
       ? {}

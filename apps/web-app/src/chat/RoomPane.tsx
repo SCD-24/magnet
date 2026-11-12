@@ -16,6 +16,7 @@ import { Thread } from './Thread';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { historyProps } from './historyProps';
+import { SubAgentSignals } from './TaskSubAgents';
 import { useChat } from './useChat';
 import type { RailDrawer } from './useRailDrawer';
 import { PickLeadPrompt } from './PickLeadPrompt';
@@ -111,6 +112,15 @@ function RoomThread({
   );
 }
 
+/** The room's thread, told which of its tasks have sub-agents to list. */
+function RoomThreadWithSubAgents(props: Parameters<typeof RoomThread>[0]) {
+  return (
+    <SubAgentSignals state={props.chat.state}>
+      <RoomThread {...props} />
+    </SubAgentSignals>
+  );
+}
+
 /** The handles the composer offers: every member, plus @everyone once two or more can be woken. */
 export function mentionHandles(members: Agent[]): string[] {
   const handles = members.map((member) => member.handle.replace(/^@/, ''));
@@ -189,7 +199,7 @@ function RoomConversation(props: ConversationProps) {
         control={<MembersControl {...props} chat={chat} membership={membership} />}
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
-        <RoomThread room={room} agents={agents} api={api} chat={chat} />
+        <RoomThreadWithSubAgents room={room} agents={agents} api={api} chat={chat} />
         <SecretRequests {...{ api, agents, onUnauthorized }} state={chat.state} />
         {needsLead(detail) && <PickLeadPrompt members={members} onPick={membership.setLead} />}
         <div className="status" aria-live="polite">

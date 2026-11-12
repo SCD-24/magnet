@@ -1,12 +1,15 @@
 /** Tools the worker executes itself after a Guard ALLOW: none of them is a Guard-run action. */
 import { isRoomsTool, runRoomsCall } from '../rooms/executor.js';
-import type { RoomsStep } from '../rooms/executor.js';
+import type { RoomsScope, RoomsStep } from '../rooms/executor.js';
 import { isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool } from '../secrets/executor.js';
 import { isSkillsTool } from '../skills/executor.js';
+import type { SkillsScope } from '../skills/executor.js';
 
 export { isRoomsTool };
 export type { RoomsScope } from '../rooms/executor.js';
+/** What the worker-executed tools need from the step beyond its ids: the rooms and skills scopes. */
+export type WorkerScope = RoomsScope & SkillsScope;
 
 /** An ALLOWed rooms tool use: the call, the tool's action and its proposal's request id. */
 interface AllowedRooms {

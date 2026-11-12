@@ -89,13 +89,17 @@ impl Call<'_> {
             stage: &d.stage,
             reason: &d.reason,
             tool_ref: &self.req.tool_ref,
+            sub_agent_id: self.sub.as_ref().map(|s| s.id.as_str()),
         };
         let decided_at = store::insert_decision(tx, &new).await?;
-        let payload = json!({
+        let mut payload = json!({
             "decision_id": id, "request_id": self.req.request_id,
             "outcome": outcome_str(d.outcome), "stage": d.stage, "reason": d.reason,
             "action_hash": hex::encode(self.hash), "tool_ref": self.req.tool_ref,
         });
+        if let Some(sub) = &self.sub {
+            payload["sub_agent_id"] = json!(sub.id);
+        }
         let ids = (new_ulid(), user, agent, task);
         store::insert_event(tx, (&ids.0, ids.1, ids.2, ids.3), EVENT_DECISION, &payload).await?;
         Ok(decided_at)
@@ -405,6 +409,9 @@ impl Call<'_> {
             "decisionId": did, "callShape": call, "status": o.status,
             "errorClass": o.error_class, "taint": self.req.taint,
         });
+        if let Some(sub) = &self.sub {
+            payload["subAgentId"] = json!(sub.id);
+        }
         if let Some(ms) = o.duration_ms {
             payload["durationMs"] = json!(ms);
         }

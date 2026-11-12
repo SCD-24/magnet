@@ -89,9 +89,9 @@ fn is_liftable_taint_ask(d: &Decision) -> bool {
 }
 
 /// Lifts a hand-off's taint ASK to ALLOW when the gate enforces; every other decision (a block, a
-/// deny, a rule or always-ask ASK) is returned unchanged. Agent messages and delegations come
-/// through here, and `rooms@1:post` through [`lift_room_post`]. A tool call to a host keeps its
-/// taint ASK unless [`lift_approved_host`] lifts it.
+/// deny, a rule or always-ask ASK) is returned unchanged. Agent messages, delegations and sub-agent
+/// spawns come through here, and `rooms@1:post` through [`lift_room_post`]. A tool call to a host
+/// keeps its taint ASK unless [`lift_approved_host`] lifts it.
 #[must_use]
 pub fn lift_handoff(gate_mode: GateMode, d: Decision) -> Decision {
     let taint_ask = d.outcome == Outcome::Ask && d.stage == STAGE_TAINT;

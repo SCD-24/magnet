@@ -101,6 +101,9 @@ enum ActionKind {
   ACTION_KIND_HANDOFF = 5;
   ACTION_KIND_BROADCAST = 6;
   ACTION_KIND_AGENT_REQUEST = 7;
+  // Creation of a sub-agent: a child task with a frozen tool ceiling. The arguments carry
+  // `tools` ({tool_id, actions}) and `skills`.
+  ACTION_KIND_SPAWN_SUBAGENT = 8;
 }
 
 // Outcome is the guard's decision for an action.
@@ -144,6 +147,10 @@ message ActionRequest {
   // Absent means the proposer recorded none (the approval reads as unknown); "[]" means a proposal
   // with no origin. Capped and normalised by the Guard; a malformed value is stored as absent.
   optional string origin_json = 13;
+  // UNTRUSTED (worker-supplied), informational: the sub-agent that acts. The Guard resolves the
+  // sub-agent from the task itself and records that id on its decision and approval; this field
+  // is never authority and is not part of the action hash.
+  optional string sub_agent_id = 14;
 }
 
 // ActionBatch groups actions of one task and agent.

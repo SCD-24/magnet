@@ -276,6 +276,11 @@ function Details({ approval, handle, now, summaryId }: DetailsProps) {
       <p id={summaryId} className="approval-row">
         {handle} wants to run <strong>{action.toolRef}</strong> on {action.destination}
       </p>
+      {approval.sub_agent && (
+        <p className="approval-row approval-sub-agent">
+          Requested by sub-agent {approval.sub_agent.name} of {handle}
+        </p>
+      )}
       {usesDesktop(action) && <p className="approval-row">{DESKTOP_PROGRAM_TEXT}</p>}
       {status.mode === 'enforce' && (
         <OriginLine origin={approval.origin} now={now} sayUnknown={false} />

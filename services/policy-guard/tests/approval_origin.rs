@@ -22,6 +22,7 @@ async fn setup() -> Option<(Seed, Harness)> {
 async fn propose(h: &Harness, seed: &Seed, origin: Option<&str>) -> ActionOutcome {
     let req = ActionRequest {
         origin_json: origin.map(str::to_string),
+        sub_agent_id: None,
         ..seed.request()
     };
     propose_action(&h.deps, &seed.agent, req).await.unwrap()

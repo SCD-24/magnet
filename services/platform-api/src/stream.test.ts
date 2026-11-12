@@ -9,8 +9,10 @@ import { fetchEvent, listEventsAfter } from './events.js';
 import { CLOSE_SLOW_CONSUMER, STREAM_MAX_BUFFERED_BYTES } from './stream.js';
 import { closeInfo, closeCode, fakeListener, useStreamServer } from './stream-harness.js';
 import type { StreamOverrides } from './stream-harness.js';
+import { fetchWaitingTasks } from './sub-agents.js';
 
 vi.mock('./events.js', () => ({ fetchEvent: vi.fn(), listEventsAfter: vi.fn() }));
+vi.mock('./sub-agents.js', () => ({ fetchWaitingTasks: vi.fn(() => Promise.resolve([])) }));
 
 const USER_A = ulid();
 const USER_B = ulid();
@@ -183,6 +185,22 @@ describe('stream alive forwarding', () => {
     expect([a1, a2].map((f) => f.filter((x) => x.type === 'alive'))).toEqual([[alive], [alive]]);
     expect(b.filter((f) => f.type === 'alive')).toEqual([]);
     expect(fetchEvent).toHaveBeenCalledTimes(3);
+  });
+
+  it("repeats a sub-agent's alive notice for the task waiting on it, to its user only", async () => {
+    const a = await connect('a');
+    const b = await connect('b');
+    const [child, root] = [ulid(), ulid()];
+    vi.mocked(fetchWaitingTasks).mockResolvedValueOnce([root]);
+    notify('task_alive', alivePayload(USER_A, child));
+    await vi.waitFor(() => expect(a.filter((f) => f.type === 'alive')).toHaveLength(2));
+    await barrier([USER_A, a], [USER_B, b]);
+    expect(a.filter((f) => f.type === 'alive')).toEqual([
+      { type: 'alive', taskId: child },
+      { type: 'alive', taskId: root, subAgents: true },
+    ]);
+    expect(b.filter((f) => f.type === 'alive')).toEqual([]);
+    expect(fetchWaitingTasks).toHaveBeenCalledWith(expect.anything(), USER_A, child);
   });
 
   it.each([

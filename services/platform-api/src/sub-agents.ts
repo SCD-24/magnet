@@ -1,0 +1,170 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { SubAgentView, SubAgentsResponse } from '@magnet/api-contract';
+import { withUserContext } from '@magnet/db';
+import { sendError, sendJson } from '@magnet/service-kit';
+import type pg from 'pg';
+
+/** Path of the task sub-agents endpoint; capture 1 is the task id. */
+export const TASK_SUB_AGENTS_PATH = /^\/v1\/tasks\/([^/]+)\/sub-agents$/;
+
+/** Dependencies of the sub-agents endpoint. */
+export interface SubAgentsDeps {
+  pool: pg.Pool;
+}
+
+const HTTP_OK = 200;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_NOT_FOUND = 404;
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+/**
+ * Most sub-agents one response lists. A root task may create 50 in total by default (20 running at
+ * once) and operators may raise that, so this leaves room above the default while keeping the
+ * response and the chat's list bounded. The oldest are kept: a parent is always older than its
+ * own sub-agents, so a listed sub-agent's parent is listed too.
+ */
+export const SUB_AGENTS_LIST_MAX = 200;
+
+const TASK_SQL = 'SELECT 1 FROM runtime.task WHERE id = $1';
+const LIST_SQL = `SELECT id, name, status, depth, parent_sub_agent_id, tools_ceiling, skills,
+    isolation, workspace_path, workspace_changed, created_at, ended_at
+  FROM runtime.sub_agent
+  WHERE parent_task_id = $1 OR root_task_id = $1
+  ORDER BY created_at, id LIMIT $2`;
+
+const WAITING_SQL = `SELECT parent_task_id, root_task_id FROM runtime.sub_agent
+  WHERE child_task_id = $1`;
+
+/**
+ * The tasks that wait on a sub-agent's child task: the task that spawned it and the root task of
+ * its tree (the one whose chat the user is in). A waiting task runs no step, so it sends no
+ * liveness of its own; the stream reports the child's liveness for these too. Read under the
+ * user's row-level security, so another user's task id finds nothing.
+ * @param pool - connection pool.
+ * @param userId - tenant ULID.
+ * @param childTaskId - the task that reported it is alive.
+ * @returns the waiting task ids, root first; empty when the task is not a sub-agent's.
+ */
+export async function fetchWaitingTasks(
+  pool: pg.Pool,
+  userId: string,
+  childTaskId: string,
+): Promise<string[]> {
+  const res = await withUserContext(pool, userId, (c) =>
+    c.query<{ parent_task_id: string; root_task_id: string }>(WAITING_SQL, [childTaskId]),
+  );
+  return [...new Set(res.rows.flatMap((r) => [r.root_task_id, r.parent_task_id]))];
+}
+
+interface SubAgentRow {
+  id: string;
+  name: string;
+  status: SubAgentView['status'];
+  depth: number;
+  parent_sub_agent_id: string | null;
+  tools_ceiling: unknown;
+  skills: unknown;
+  isolation: SubAgentView['isolation'];
+  workspace_path: string | null;
+  workspace_changed: boolean | null;
+  created_at: Date;
+  ended_at: Date | null;
+}
+
+function toTools(raw: unknown): SubAgentView['tools'] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((t: unknown) => {
+    if (typeof t === 'string') return { tool_id: t, actions: [] };
+    const o = (t ?? {}) as { tool_id?: unknown; actions?: unknown };
+    const actions = Array.isArray(o.actions) ? o.actions.map(String) : [];
+    return { tool_id: String(o.tool_id ?? ''), actions };
+  });
+}
+
+function toSkills(raw: unknown): SubAgentView['skills'] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((s: unknown) => {
+    if (typeof s === 'string') return { key: s, name: s };
+    const o = (s ?? {}) as { key?: unknown; name?: unknown };
+    const key = String(o.key ?? '');
+    return { key, name: typeof o.name === 'string' ? o.name : key };
+  });
+}
+
+function iso(d: Date | string): string {
+  return d instanceof Date ? d.toISOString() : d;
+}
+
+/**
+ * Shape one runtime.sub_agent row for the API.
+ * @param r - the row.
+ */
+export function toSubAgent(r: SubAgentRow): SubAgentView {
+  return {
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    depth: r.depth,
+    parent_sub_agent_id: r.parent_sub_agent_id,
+    tools: toTools(r.tools_ceiling),
+    skills: toSkills(r.skills),
+    isolation: r.isolation,
+    workspace_path: r.workspace_path,
+    workspace_changed: r.workspace_changed,
+    created_at: iso(r.created_at),
+    ended_at: r.ended_at === null ? null : iso(r.ended_at),
+  };
+}
+
+/**
+ * Whether a request is the task sub-agents route.
+ * @param method - HTTP method.
+ * @param path - request path.
+ */
+export function isSubAgentsRoute(method: string | undefined, path: string): boolean {
+  return method === 'GET' && TASK_SUB_AGENTS_PATH.test(path);
+}
+
+/**
+ * Handle `GET /v1/tasks/:id/sub-agents`: the sub-agents of the task (ended ones included), oldest
+ * first and at most {@link SUB_AGENTS_LIST_MAX}, RLS-scoped; 404 for an unknown or another user's
+ * task. `truncated` is set when the task has more than were listed.
+ */
+async function handleSubAgents(
+  deps: SubAgentsDeps,
+  userId: string,
+  path: string,
+  res: ServerResponse,
+): Promise<void> {
+  const taskId = TASK_SUB_AGENTS_PATH.exec(path)?.[1] ?? '';
+  if (!ULID.test(taskId)) return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid task id');
+  const rows = await withUserContext(deps.pool, userId, async (c) => {
+    const task = await c.query(TASK_SQL, [taskId]);
+    if (task.rows.length === 0) return undefined;
+    return (await c.query<SubAgentRow>(LIST_SQL, [taskId, SUB_AGENTS_LIST_MAX + 1])).rows;
+  });
+  if (rows === undefined) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'task not found');
+  const listed = rows.slice(0, SUB_AGENTS_LIST_MAX).map(toSubAgent);
+  const truncated = rows.length > SUB_AGENTS_LIST_MAX ? { truncated: true } : {};
+  sendJson(res, HTTP_OK, { sub_agents: listed, ...truncated } satisfies SubAgentsResponse);
+}
+
+/**
+ * Route a request to the sub-agents handler.
+ * @param deps - database pool.
+ * @param userId - authenticated caller.
+ * @param req - request.
+ * @param path - request path.
+ * @param res - response.
+ * @returns the handler promise, or null when the request is not the route.
+ */
+export function dispatchSubAgents(
+  deps: SubAgentsDeps,
+  userId: string,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> | null {
+  if (!isSubAgentsRoute(req.method, path)) return null;
+  return handleSubAgents(deps, userId, path, res);
+}

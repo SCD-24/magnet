@@ -1,4 +1,4 @@
-import { ApplicationFailure, proxyActivities } from '@temporalio/workflow';
+import { ApplicationFailure, CancellationScope, log, proxyActivities } from '@temporalio/workflow';
 import {
   AGENT_RUNTIME_QUEUE,
   AGENT_WORKER_QUEUE,
@@ -58,8 +58,11 @@ const runtime = proxyActivities<RuntimeActivities>({
   retry: { maximumAttempts: RUNTIME_MAX_ATTEMPTS },
 });
 
-// Same options as `runtime`; only a 'delegations' step calls these.
-const delegation = proxyActivities<DelegationActivities>({
+// Same options as `runtime`; only a 'delegations' step calls these, and a task that spawned
+// sub-agents ends them on the way out.
+const delegation = proxyActivities<
+  DelegationActivities & Required<Pick<RuntimeActivities, 'endSubAgents'>>
+>({
   taskQueue: AGENT_RUNTIME_QUEUE,
   startToCloseTimeout: '30s',
   retry: { maximumAttempts: RUNTIME_MAX_ATTEMPTS },
@@ -175,17 +178,23 @@ function waitCounter(): () => void {
 }
 
 type Suspension = Exclude<StepResult, { kind: 'replied' | 'silent' }>;
-type Waiters = { approvals: ApprovalWaiter; control: ControlWaiter; countWait: () => void };
+type Waiters = {
+  approvals: ApprovalWaiter;
+  control: ControlWaiter;
+  countWait: () => void;
+  onSpawn: () => void;
+};
 
 /** The task workflow's activities and waits, as a delegations step uses them. */
 function delegationDeps(
   input: ChannelTaskInput,
   base: RunAgentStepInput,
-  { approvals, countWait }: Waiters,
+  { approvals, countWait, onSpawn }: Waiters,
 ): DelegationDeps {
   const { userId, taskId } = input;
   return {
     acts: delegation,
+    onSpawn,
     setTaskStatus: (status) => runtime.setTaskStatus({ userId, taskId, status }),
     runMessages: (step) => runMessages(input, base, step, approvals, countWait),
     waitApprovals: async (ids) => {
@@ -233,6 +242,7 @@ async function stepUntilReply(
   base: RunAgentStepInput,
   approvals: ApprovalWaiter,
   control: ControlWaiter,
+  onSpawn: () => void,
 ): Promise<string | undefined> {
   let resume: StepState | undefined;
   const countWait = waitCounter();
@@ -241,7 +251,7 @@ async function stepUntilReply(
     const result = await worker.runAgentStep(resume === undefined ? base : { ...base, resume });
     if (result.kind === 'replied') return result.replyEventId;
     if (result.kind === 'silent') return undefined;
-    resume = await resumeState(input, base, result, { approvals, control, countWait });
+    resume = await resumeState(input, base, result, { approvals, control, countWait, onSpawn });
   }
   throw ApplicationFailure.nonRetryable('too_many_step_rounds');
 }
@@ -288,6 +298,7 @@ async function runStep(
   input: ChannelTaskInput,
   approvals: ApprovalWaiter,
   control: ControlWaiter,
+  onSpawn: () => void,
 ): Promise<TaskResult> {
   const { taskId, userId, ownerAgentId, threadId } = input;
   await waitForTurn({ userId, taskId });
@@ -297,7 +308,7 @@ async function runStep(
     ...(input.unattended === true ? { unattended: true } : {}),
   });
   const step = toStepInput(input, built);
-  return complete(input, await stepUntilReply(input, step, approvals, control));
+  return complete(input, await stepUntilReply(input, step, approvals, control, onSpawn));
 }
 
 async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Promise<void> {
@@ -315,6 +326,20 @@ async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Pr
 }
 
 /**
+ * End the task's sub-agents; survives cancellation. A cleanup that fails (retries exhausted) is
+ * logged and never thrown: thrown from the workflow's `finally` it would replace the task's own
+ * result, and a task that replied would be reported to its parent as failed.
+ */
+async function endSpawned(input: TaskWorkflowInput): Promise<void> {
+  const { userId, taskId } = input;
+  try {
+    await CancellationScope.nonCancellable(() => delegation.endSubAgents({ userId, taskId }));
+  } catch (error) {
+    log.error('sub_agents.end_failed', { taskId, err: String(error) });
+  }
+}
+
+/**
  * Durable per-task workflow. Must remain deterministic: no node imports.
  * @param input - task workflow input.
  * @returns the id of the agent.reply event; absent when the task ended silently.
@@ -322,12 +347,18 @@ async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Pr
 export async function taskWorkflow(input: ChannelTaskInput): Promise<TaskResult> {
   const approvals = installApprovalHandler();
   const control = installControlHandler();
+  let spawned = false;
   try {
-    return await runStep(input, approvals, control);
+    return await runStep(input, approvals, control, () => {
+      spawned = true;
+    });
   } catch (error) {
     const failure = failureReason(error);
     await recordFailure(input, failure);
     await deliverBlocker(input, error instanceof Error ? failure.message : undefined);
     throw error;
+  } finally {
+    // Whatever ended the task, no sub-agent may stay running; cleanup survives cancellation.
+    if (spawned) await endSpawned(input);
   }
 }

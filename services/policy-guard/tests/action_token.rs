@@ -254,6 +254,7 @@ async fn race_loser_gets_a_token_for_the_winners_decision() {
         stage: "grant",
         reason: "allowed",
         tool_ref: &req.tool_ref,
+        sub_agent_id: None,
     };
     let winner_at = insert_decision(&mut held, &row).await.unwrap();
     let loser = propose_action(&h.deps, &seed.agent, req.clone());

@@ -8,13 +8,14 @@ import type {
   ModelMessage,
   OriginEntry,
   PendingToolUse,
+  SpawnCall,
 } from '@magnet/runtime-contracts';
 import { ConnectError } from '@connectrpc/connect';
 import { isComputerTool, isFilesTool } from '../computer/client.js';
 import type { ComputerClient, ExecuteResult } from '../computer/client.js';
 import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
-import { isWorkerExecutedTool, type RoomsScope } from './worker-tools.js';
+import { isWorkerExecutedTool, type WorkerScope } from './worker-tools.js';
 import { errorResult, recordedWorkerCall, settle, type Settled } from './worker-outcome.js';
 import { recordToolEnded, recordToolStarted } from './tool-outcome.js';
 import { endedResult, ENDINGS, settleDecided, type StartedCall } from './tool-ended.js';
@@ -61,7 +62,7 @@ export type ToolUseBlock = Extract<ModelBlock, { type: 'tool_use' }>;
 export type ToolResultBlock = Extract<ModelBlock, { type: 'tool_result' }>;
 
 /** What the tool executor needs from the step. */
-export interface ToolContext extends RoomsScope, GateScope, RoutinesScope, BeforeCallScope {
+export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, BeforeCallScope {
   taskId: string;
   userId: string;
   agentId: string;
@@ -82,6 +83,8 @@ export interface ToolContext extends RoomsScope, GateScope, RoutinesScope, Befor
   taint?: string[];
   /** Origin of the current round, sent to the Guard as display-only data beside the taint. */
   origin?: OriginEntry[];
+  /** Set when the parent's budget is exhausted: every spawn_subagent use is answered with this error. */
+  spawnRefusal?: string;
   /** Set once the Guard has executed an action (ALLOW) in this attempt. */
   executed?: boolean;
   /** After-error lookup client; absent = no lookup. */
@@ -101,6 +104,8 @@ export interface ToolBatch {
   messageCalls: AgentMessageCall[];
   /** delegate_task calls: never proposed here; the runtime proposes DELEGATE and the workflow runs them. */
   delegateCalls: DelegateCall[];
+  /** spawn_subagent calls: never proposed here; the runtime proposes SPAWN_SUBAGENT and the workflow runs them. */
+  spawnCalls: SpawnCall[];
 }
 
 export type Call = { toolUseId: string; modelName: string; input: unknown };
@@ -347,7 +352,7 @@ export async function runToolUses(
 ): Promise<ToolBatch> {
   const batch: ToolBatch = {
     ...{ results: [], pending: [], approvalIds: [] },
-    ...{ messageCalls: [], delegateCalls: [] },
+    ...{ messageCalls: [], delegateCalls: [], spawnCalls: [] },
   };
   for (const [ordinal, u] of uses.entries()) {
     if (collectBuiltinCall(ctx, u, batch)) continue;

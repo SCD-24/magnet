@@ -249,6 +249,48 @@ describe('useChat pending turn', () => {
       expect(view.result.current.state.taskPhase['T1']).toBe('stalled');
     });
 
+    /** A sub-agent's child task: same agent, its own private thread (the spawn request id). */
+    const subAgentCreated = {
+      id: 'C-SUB1',
+      type: 'task.created',
+      payload: { taskId: 'SUB1', threadId: 'REQ1', ownerAgentId: 'A1' },
+    };
+    const subAgentTool = (id: string) => ({
+      id,
+      type: 'tool.started',
+      payload: { taskId: 'SUB1', requestId: id, toolRef: 'shell', action: 'run' },
+    });
+
+    // The sub-agent's own events and frames name its child task and private thread, so they are
+    // not this chat's; the stream repeats each of its alive frames for the waiting parent task.
+    it('keeps a parent waiting on a live sub-agent out of stalled by the frames sent for it', async () => {
+      const { view, emit, alive } = setup();
+      await sendAndSettle(view);
+      emit(created);
+      emit(subAgentCreated);
+      for (let elapsed = 0; elapsed < FIVE_MINUTES_MS; elapsed += ALIVE_EVERY_MS) {
+        advance(ALIVE_EVERY_MS);
+        emit(subAgentTool(`TS-${String(elapsed)}`));
+        alive('SUB1');
+        alive('T1');
+        expect(view.result.current.pending?.phase).not.toBe('stalled');
+      }
+      expect(view.result.current.state.pending).toEqual(['T1']);
+      expect(view.result.current.state.turns.map((turn) => turn.role)).toEqual(['user']);
+    });
+
+    it('stalls the waiting parent once its sub-agent stops being alive', async () => {
+      const { view, emit, alive } = setup();
+      await sendAndSettle(view);
+      emit(created);
+      emit(subAgentCreated);
+      advance(ALIVE_EVERY_MS);
+      alive('SUB1');
+      alive('T1');
+      advanceToStalled();
+      expect(view.result.current.pending?.phase).toBe('stalled');
+    });
+
     const aliveForFiveMinutes = (alive: (taskId: unknown) => void, taskId: string): void => {
       for (let elapsed = 0; elapsed < FIVE_MINUTES_MS; elapsed += ALIVE_EVERY_MS) {
         advance(ALIVE_EVERY_MS);

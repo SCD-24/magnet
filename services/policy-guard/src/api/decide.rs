@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use guard_proto::guard::v1::{
-    ActionKind, AgentPrincipal, GetAgentPrincipalRequest, GetToolRiskRequest, Grant as PbGrant,
+    AgentPrincipal, GetAgentPrincipalRequest, GetToolRiskRequest, Grant as PbGrant,
     GrantMode as PbGrantMode, JudgeRequest, JudgeVerdict, ListGrantsRequest, LookupError,
     RiskClass as PbRisk, ToolRiskInfo,
 };
@@ -13,8 +13,10 @@ use tonic::Status;
 use super::convert::{client_err, is_ulid, store_err};
 use super::gate_switches::load_gate_switches;
 use super::propose::Call;
+use super::route::{route, Route};
 use crate::clients::ClientError;
-use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
+use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF, SPAWN_SUBAGENT_TOOL_REF};
+use crate::eval::spawn::{self, Ceiling, Limits, SpawnFacts};
 use crate::eval::switches::{lift_hand_off, GateSwitches};
 use crate::eval::{
     self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
@@ -132,25 +134,110 @@ fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
 impl Call<'_> {
     /// Evaluates the proposal, consulting dependencies; `approved` marks a satisfied approval.
     pub(super) async fn decide(&self, approved: bool) -> Result<Evaluated, Status> {
-        if self.req.kind == ActionKind::Message as i32 && self.pre.is_none() {
-            return Self::settle(self.message_decision(approved).await);
-        }
-        if self.req.kind == ActionKind::Delegate as i32 && self.pre.is_none() {
-            return Self::settle(self.delegate_decision(approved).await);
-        }
-        if self.req.kind != ActionKind::ToolCall as i32 {
-            let decision = Decision::block("kind", "kind_not_supported");
-            return Ok(Evaluated {
-                decision,
-                risk: None,
-                redirects: None,
-                mcp_tool: None,
-            });
+        let stop = match route(self.req.kind, self.sub.is_some(), self.pre.is_none()) {
+            Route::Tool => None,
+            Route::Message => Some(self.message_decision(approved).await),
+            Route::Delegate => Some(self.delegate_decision(approved).await),
+            Route::Spawn => Some(self.spawn_decision(approved).await),
+            Route::Refused { stage, reason } => {
+                Some(Err(Early::Done(Decision::block(stage, reason))))
+            }
+        };
+        if let Some(settled) = stop {
+            return Self::settle(settled);
         }
         match self.facts().await {
-            Ok(facts) => self.run(facts, approved).await,
+            Ok(facts) => {
+                if let Some(decision) = self.sub_agent_gate(&facts).await? {
+                    return Ok(Evaluated {
+                        decision,
+                        risk: Some(facts.risk),
+                        redirects: None,
+                        mcp_tool: None,
+                    });
+                }
+                self.run(facts, approved).await
+            }
             Err(early) => Self::settle(Err(early)),
         }
+    }
+
+    /// A sub-agent's call: within its ceiling and the parent's current grants, and the desktop
+    /// hold for mouse and keyboard actions. `Some` is a BLOCK.
+    async fn sub_agent_gate(&self, facts: &Facts) -> Result<Option<Decision>, Status> {
+        let Some(sub) = &self.sub else {
+            return Ok(None);
+        };
+        let ceiling = Ceiling::from_json(&sub.tools_ceiling, &sub.skills);
+        if let Some(d) = spawn::check_call(&self.req.tool_ref, facts.grant.as_ref(), &ceiling) {
+            return Ok(Some(d));
+        }
+        if !spawn::is_desktop_held(&self.req.tool_ref) {
+            return Ok(None);
+        }
+        let claim = self
+            .d
+            .store
+            .claim_desktop(&self.tp.user_id, &sub.root_task_id, &sub.id)
+            .await;
+        if claim.map_err(|e| store_err(&e))? {
+            Ok(None)
+        } else {
+            Ok(Some(Decision::block(
+                "hard_rules",
+                spawn::REASON_DESKTOP_HELD,
+            )))
+        }
+    }
+
+    /// Evaluates the creation of a sub-agent; only hashes of the brief and name reach the Guard.
+    /// Room work never spawns: neither a task that runs in a room nor one delegated out of a room.
+    async fn spawn_decision(&self, approved: bool) -> Result<Evaluated, Early> {
+        let grants = self.principal_and_grants().await?;
+        // The room of the task itself, not of its chain: a room task need not be in a chain.
+        // A task delegated out of a room (its parent task is a room task) is room work too.
+        let found = self
+            .d
+            .store
+            .room_delegation(&self.tp.user_id, &self.req.task_id);
+        let found = found.await.map_err(|e| Early::Fail(store_err(&e)))?;
+        let in_room = found.room.is_some() || found.parent_in_room;
+        let (parent_depth, root) = self.sub.as_ref().map_or_else(
+            || (0, self.req.task_id.clone()),
+            |s| (s.depth, s.root_task_id.clone()),
+        );
+        let counted = self
+            .d
+            .store
+            .running_sub_agent_count(&self.tp.user_id, &root);
+        let running = counted.await.map_err(|e| Early::Fail(store_err(&e)))?;
+        let counted = self.d.store.total_sub_agent_count(&self.tp.user_id, &root);
+        let total = counted.await.map_err(|e| Early::Fail(store_err(&e)))?;
+        let ceiling = self
+            .sub
+            .as_ref()
+            .map(|s| Ceiling::from_json(&s.tools_ceiling, &s.skills));
+        let holds =
+            |tool: &str| pick_grant(&grants, tool).is_some_and(|g| g.mode != GrantMode::Deny);
+        let facts = SpawnFacts {
+            in_room,
+            parent_depth,
+            running,
+            total,
+            limits: Limits {
+                max_depth: self.d.sub_agent_max_depth,
+                max_concurrent: self.d.sub_agent_max_concurrent,
+                max_total: self.d.sub_agent_max_total,
+            },
+            holds: &holds,
+            parent_ceiling: ceiling.as_ref(),
+        };
+        let hard = spawn::check_spawn(&self.args, &facts);
+        let rules = self.load_rules().await?;
+        let switches = self.hand_off_switches(approved).await;
+        let ctx = self.agent_ctx(SPAWN_SUBAGENT_TOOL_REF, &rules, approved);
+        let evaluate = |c: &EvalCtx<'_>| spawn::evaluate_spawn(c, hard.clone());
+        Ok(self.agent_evaluated(lift_hand_off(&ctx, switches, evaluate)))
     }
 
     /// Turns an early stop of an evaluation into its outcome.

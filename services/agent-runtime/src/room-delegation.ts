@@ -45,8 +45,11 @@ async function roomIdOf(c: pg.PoolClient, taskId: string): Promise<string | unde
   return res.rows[0]?.room_id;
 }
 
-/** Whether the task's parent task is a room task, on the caller's transaction. */
-async function parentInRoomOf(c: pg.PoolClient, taskId: string): Promise<boolean> {
+/**
+ * Whether the task's parent task is a room task, on the caller's transaction. Exported so a spawn
+ * is placed by the same read as a delegation: a task delegated out of a room does neither.
+ */
+export async function parentInRoomOf(c: pg.PoolClient, taskId: string): Promise<boolean> {
   const res = await c.query<{ parent: string | null }>(SELECT_TASK_PARENT, [taskId]);
   const parent = res.rows[0]?.parent ?? null;
   return parent !== null && (await roomIdOf(c, parent)) !== undefined;

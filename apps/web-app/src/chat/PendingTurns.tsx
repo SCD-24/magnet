@@ -13,6 +13,7 @@ import {
   type OutcomeKind,
 } from './failureCopy';
 import { formatHandle } from './handle';
+import { TaskSubAgents } from './TaskSubAgents';
 import { ToolProgressList } from './ToolProgressList';
 import { timeOf } from './turnTime';
 
@@ -173,6 +174,7 @@ export function FailureCard(props: FailureCardProps) {
           )}
           <CardActions {...props} action={copy.action} panelId={`${titleId}-details`} />
         </div>
+        <TaskSubAgents taskId={props.details.taskId} pending={kind === 'stalled'} />
       </div>
     </li>
   );
@@ -194,6 +196,8 @@ export interface PendingRowProps {
   /** The pending turn's phase; without it the plain typing indicator shows. */
   pending?: PendingView;
   onCancel?: () => void;
+  /** The task the row waits for (a room's agent); a 1:1 chat's row stands for every pending task. */
+  taskId?: string;
 }
 
 function StillWorking({ onCancel }: { onCancel?: () => void }) {
@@ -233,6 +237,7 @@ export function PendingRow(props: PendingRowProps) {
           </>
         )}
         <ToolProgressList tools={pending?.tools} />
+        <TaskSubAgents taskId={props.taskId} pending />
       </div>
     </li>
   );

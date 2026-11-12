@@ -6,6 +6,15 @@ import type { ActivityDeps } from './step.js';
 import type { ToolContext } from './tools.js';
 
 /**
+ * A sub-agent's granted skill keys: on its turn `context.skills` is already limited to them (an
+ * unreadable list grants none). Nothing on an ordinary turn, where every listed skill may be read.
+ */
+function grantedSkills(context: RunAgentStepInput['context']): { grantedSkills?: string[] } {
+  if (context.subAgent === undefined) return {};
+  return { grantedSkills: (context.skills ?? []).map((s) => s.key) };
+}
+
+/**
  * The tool executor's context for one step attempt.
  * @param deps - worker activity dependencies.
  * @param input - the step input.
@@ -30,6 +39,7 @@ export function toolContext(
     ...(deps.brainClient === undefined ? {} : { brainClient: deps.brainClient }),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
+    ...grantedSkills(input.context),
     ...{ pool: deps.pool, routines: deps.routinesClient },
     ...(deps.logger === undefined ? {} : { logger: deps.logger }),
   };

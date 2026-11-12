@@ -132,6 +132,13 @@ async function agentSkills(
   }
 }
 
+/** The skills limited to a sub-agent's snapshot keys; all of them when it has none. */
+function onlyKeys(skills: RunContext['skills'], keys: string[] | undefined) {
+  return keys === undefined || skills === undefined
+    ? skills
+    : skills.filter((s) => keys.includes(s.key));
+}
+
 /**
  * The run-context fields read from the environment at task start.
  * @param deps - pool, optional computer-runtime client and logger.
@@ -149,6 +156,8 @@ export async function environmentFacts(
     computerGuidance?: boolean;
     unattended?: boolean;
     skillsGranted?: boolean;
+    /** A sub-agent's snapshot: only these skill keys are listed. */
+    skillKeys?: string[];
   },
 ): Promise<EnvironmentFacts> {
   const { userId, agentId } = req;
@@ -157,10 +166,11 @@ export async function environmentFacts(
     userGuidance(deps, userId),
     req.skillsGranted === true ? agentSkills(deps, { userId, agentId }) : undefined,
   ]);
+  const listed = onlyKeys(skills, req.skillKeys);
   return {
     ...(computer === undefined ? {} : { computer }),
     ...(req.unattended === true ? { unattended: true } : {}),
-    ...(skills === undefined ? {} : { skills }),
+    ...(listed === undefined ? {} : { skills: listed }),
     guidance,
   };
 }

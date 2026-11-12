@@ -1,6 +1,15 @@
 import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
 import type { AgentMessageLimits } from '@magnet/runtime-contracts';
 import { z } from 'zod';
+import {
+  DEFAULT_SUB_AGENT_MAX_CONCURRENT,
+  DEFAULT_SUB_AGENT_MAX_DEPTH,
+  DEFAULT_SUB_AGENT_MAX_TOTAL,
+  MAX_SUB_AGENT_CONCURRENT,
+  MAX_SUB_AGENT_DEPTH,
+  MAX_SUB_AGENT_TOTAL,
+} from './sub-agent-limits.js';
+import type { SubAgentLimits } from './sub-agent-types.js';
 
 /** Supported WEB_SEARCH_PROVIDER values (unset or empty disables web_search). */
 export const SEARCH_PROVIDERS = ['brave'] as const;
@@ -102,6 +111,27 @@ export const configSchema = z
       .int()
       .min(1)
       .default(DEFAULT_AGENT_MESSAGE_LIMITS.maxFanOutPerTask),
+    /** Max sub-agents running at once per root task (the Guard reads the same name). */
+    SUB_AGENT_MAX_CONCURRENT: z.coerce
+      .number()
+      .int()
+      .min(1, 'SUB_AGENT_MAX_CONCURRENT must be an integer >= 1')
+      .max(MAX_SUB_AGENT_CONCURRENT, 'SUB_AGENT_MAX_CONCURRENT must be <= 1000')
+      .default(DEFAULT_SUB_AGENT_MAX_CONCURRENT),
+    /** Deepest sub-agent nesting (the Guard reads the same name). */
+    SUB_AGENT_MAX_DEPTH: z.coerce
+      .number()
+      .int()
+      .min(1, 'SUB_AGENT_MAX_DEPTH must be an integer >= 1')
+      .max(MAX_SUB_AGENT_DEPTH, 'SUB_AGENT_MAX_DEPTH must be <= 10')
+      .default(DEFAULT_SUB_AGENT_MAX_DEPTH),
+    /** Max sub-agents one root task may ever create (the Guard reads the same name). */
+    SUB_AGENT_MAX_TOTAL: z.coerce
+      .number()
+      .int()
+      .min(1, 'SUB_AGENT_MAX_TOTAL must be an integer >= 1')
+      .max(MAX_SUB_AGENT_TOTAL, 'SUB_AGENT_MAX_TOTAL must be <= 10000')
+      .default(DEFAULT_SUB_AGENT_MAX_TOTAL),
     /** Max room members woken by one message posted to a room. */
     ROOM_MAX_WAKES_PER_MESSAGE: z.coerce
       .number()
@@ -202,6 +232,19 @@ export function agentMessageLimits(config: Config): AgentMessageLimits {
     maxWakesPerCorrelation: config.AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION,
     maxFanOutPerTask: config.AGENT_MESSAGE_MAX_FANOUT_PER_TASK,
     maxPerUserPerHour: config.AGENT_MESSAGE_MAX_PER_USER_PER_HOUR,
+  };
+}
+
+/**
+ * The sub-agent limits from configuration; the Guard reads the same variables with the same
+ * defaults, so both refuse at the same point.
+ * @param config - parsed configuration.
+ */
+export function subAgentLimits(config: Config): SubAgentLimits {
+  return {
+    maxConcurrent: config.SUB_AGENT_MAX_CONCURRENT,
+    maxDepth: config.SUB_AGENT_MAX_DEPTH,
+    maxTotal: config.SUB_AGENT_MAX_TOTAL,
   };
 }
 

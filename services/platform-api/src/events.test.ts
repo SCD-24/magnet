@@ -69,6 +69,26 @@ describe('listThreadEvents', () => {
     expect(q?.text).toContain('ORDER BY e.id LIMIT $3');
   });
 
+  it("says how many sub-agents a task event's task has, and nothing when it has none", async () => {
+    const rows = [
+      { ...row('A', 'task.created'), sub_agent_count: 3 },
+      { ...row('B', 'task.created'), sub_agent_count: 0 },
+      { ...row('C', 'tool.started'), sub_agent_count: null },
+    ];
+    const { pool, calls } = setup(rows);
+    const items = await listThreadEvents(pool, USER, THREAD, null, LIMIT);
+    expect(items.map((i) => ('sub_agents' in i ? i.sub_agents : undefined))).toEqual([
+      3,
+      undefined,
+      undefined,
+    ]);
+    const q = calls.find((c) => c.text.includes('event_log.event'));
+    expect(q?.text).toContain('FROM runtime.sub_agent s');
+    expect(q?.text).toContain("'task.created','task.completed','task.failed','task.cancelled'");
+    // The brief is the sub-agent's private instruction: the thread query never reads it.
+    expect(q?.text).not.toContain('brief');
+  });
+
   it('returns plain events and drops agent.message events without a visible message', async () => {
     const { pool } = setup([row('A', 'task.cancelled'), row('B', 'agent.message')]);
     const items = await listThreadEvents(pool, USER, THREAD, 'Z', LIMIT);

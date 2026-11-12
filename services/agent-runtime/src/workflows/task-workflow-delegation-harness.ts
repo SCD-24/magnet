@@ -7,8 +7,13 @@ import { fileURLToPath } from 'node:url';
 import type {
   CollectDelegationResultInput,
   CollectDelegationResultResult,
+  CollectSubAgentResultInput,
+  CollectSubAgentResultResult,
+  EndSubAgentsInput,
   PrepareDelegationInput,
   PrepareDelegationResult,
+  PrepareSubAgentInput,
+  PrepareSubAgentResult,
   RunAgentStepInput,
   RuntimeActivities,
 } from '@magnet/runtime-contracts';
@@ -35,6 +40,12 @@ export interface DelegationHarness {
   step: Stub<RunAgentStepInput, unknown>;
   prepare: Stub<PrepareDelegationInput, PrepareDelegationResult>;
   collect: Stub<CollectDelegationResultInput, CollectDelegationResultResult>;
+  /** prepareSubAgent; rejects every spawn until a test replaces `impl`. */
+  prepareSub: Stub<PrepareSubAgentInput, PrepareSubAgentResult>;
+  /** collectSubAgentResult; an error result until a test replaces `impl`. */
+  collectSub: Stub<CollectSubAgentResultInput, CollectSubAgentResultResult>;
+  /** endSubAgents; `inputs` holds every call, in order. */
+  endSub: Stub<EndSubAgentsInput, void>;
   /** `<taskId>:status:<status>` per setTaskStatus call, in order. */
   statuses: string[];
   /** Resolves once the task records the status (now or later). */
@@ -86,14 +97,34 @@ function statusTracker(): Pick<DelegationHarness, 'statuses' | 'statusReached'> 
   };
 }
 
+type ActivityStubs = Pick<
+  DelegationHarness,
+  'prepare' | 'collect' | 'prepareSub' | 'collectSub' | 'endSub'
+>;
+
+/** The activity stubs with their defaults: delegation unset, sub-agents refused, cleanup a no-op. */
+function activityStubs(): ActivityStubs {
+  const rejected = (): Promise<never> => Promise.reject(new Error('unset'));
+  return {
+    prepare: stub(rejected),
+    collect: stub(rejected),
+    prepareSub: stub(() => Promise.resolve({ status: 'rejected', error: 'not stubbed' })),
+    collectSub: stub(() => Promise.resolve({ content: 'not stubbed', isError: true })),
+    endSub: stub(() => Promise.resolve()),
+  };
+}
+
 function runtimeActivities(
-  h: Pick<DelegationHarness, 'prepare' | 'collect'>,
+  h: ActivityStubs,
   record: (key: string) => void,
 ): Required<RuntimeActivities> & ThreadTurnActivities {
   return {
     sendAgentMessage: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
     prepareDelegation: recorded(h.prepare),
     collectDelegationResult: recorded(h.collect),
+    prepareSubAgent: recorded(h.prepareSub),
+    collectSubAgentResult: recorded(h.collectSub),
+    endSubAgents: recorded(h.endSub),
     setTaskStatus: (i) => {
       record(`${i.taskId}:status:${i.status}`);
       return Promise.resolve();
@@ -137,18 +168,16 @@ export async function startDelegationHarness(): Promise<DelegationHarness> {
   const testing: any = await import(TESTING_MODULE);
   const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
   const tracker = statusTracker();
-  const rejected = (): Promise<never> => Promise.reject(new Error('unset'));
-  const step = stub<RunAgentStepInput, unknown>(rejected);
-  const prepare = stub<PrepareDelegationInput, PrepareDelegationResult>(rejected);
-  const collect = stub<CollectDelegationResultInput, CollectDelegationResultResult>(rejected);
+  const step = stub<RunAgentStepInput, unknown>(() => Promise.reject(new Error('unset')));
+  const stubs = activityStubs();
   const workers = await startWorkers(env, {
-    'agent-runtime': runtimeActivities({ prepare, collect }, (k) => tracker.record(k)),
+    'agent-runtime': runtimeActivities(stubs, (k) => tracker.record(k)),
     'agent-worker': { runAgentStep: recorded(step) },
   });
   const running = Promise.all(workers.map((w) => w.run()));
   let runs = 0;
   return {
-    ...{ step, prepare, collect, statuses: tracker.statuses, statusReached: tracker.statusReached },
+    ...{ step, ...stubs, statuses: tracker.statuses, statusReached: tracker.statusReached },
     start: () => {
       runs += 1;
       const workflowId = `dwf-${String(runs)}`;

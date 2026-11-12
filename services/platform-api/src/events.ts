@@ -14,6 +14,15 @@ const LESSON_SERVED_EVENT = 'brain.lesson_served';
 /** runtime.agent_message.kind of a delegation row, shown in its sender's (parent) thread. */
 const DELEGATION_KIND = 'delegation';
 
+/**
+ * Event types that carry their task's sub-agent count: the ones that open or close a task in a
+ * chat. A client lists a task's sub-agents only when one of these says the task has any, so a
+ * chat whose tasks never spawned costs no request.
+ * The count is a sub-select of the same query, by the task's indexed ids (IN, not COALESCE: with
+ * COALESCE the planner scanned the whole table instead of using the indexes).
+ */
+const SUB_AGENT_COUNT_EVENTS = `'task.created','task.completed','task.failed','task.cancelled','agent.reply'`;
+
 /** One event_log.event row as exposed to clients. */
 export interface EventRow {
   id: string;
@@ -24,6 +33,8 @@ export interface EventRow {
   occurred_at: Date;
   source: string;
   trust: string;
+  /** Sub-agents of the event's task when it was read; absent when none (or not a task event). */
+  sub_agents?: number;
 }
 
 /** What a thread history page or a stream frame carries: a plain event or an agent message. */
@@ -43,6 +54,7 @@ interface JoinedRow extends EventRow {
   m_sender_thread_id: string | null;
   m_kind: string | null;
   m_in_reply_to: string | null;
+  sub_agent_count?: number | null;
 }
 
 const JOINED_SELECT = `SELECT e.id, e.agent_id, e.task_id, e.type, e.payload, e.occurred_at, e.source,
@@ -50,13 +62,18 @@ const JOINED_SELECT = `SELECT e.id, e.agent_id, e.task_id, e.type, e.payload, e.
     m.recipient_agent_id AS m_recipient_agent_id, m.correlation_id AS m_correlation_id,
     m.hop AS m_hop, m.room_id AS m_room_id, m.text AS m_text, m.created_at AS m_created_at,
     e.payload->>'senderThreadId' AS m_sender_thread_id, m.kind AS m_kind,
-    m.in_reply_to AS m_in_reply_to
+    m.in_reply_to AS m_in_reply_to,
+    CASE WHEN e.type IN (${SUB_AGENT_COUNT_EVENTS}) THEN (
+      SELECT count(*)::int FROM runtime.sub_agent s
+      WHERE s.root_task_id IN (e.task_id, e.payload->>'taskId')
+        OR s.parent_task_id IN (e.task_id, e.payload->>'taskId')) END AS sub_agent_count
   FROM event_log.event e
   LEFT JOIN runtime.agent_message m ON m.event_id = e.id`;
 
 function toEventRow(r: JoinedRow): EventRow {
   const { id, agent_id, task_id, type, payload, occurred_at, source, trust } = r;
-  return { id, agent_id, task_id, type, payload, occurred_at, source, trust };
+  const counted = r.sub_agent_count ? { sub_agents: r.sub_agent_count } : {};
+  return { id, agent_id, task_id, type, payload, occurred_at, source, trust, ...counted };
 }
 
 /** The kind key of an agent message item; absent for an ordinary message (absent means 'message'). */

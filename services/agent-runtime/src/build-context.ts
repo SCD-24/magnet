@@ -12,6 +12,8 @@ import { roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
 import { compactTurn, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import { subAgentTurnOf } from './sub-agent-context.js';
+import type { SubAgentTurn } from './sub-agent-context.js';
 import { turnSetup } from './turn-setup.js';
 
 type Ids = { userId: string; agentId: string };
@@ -68,18 +70,36 @@ async function turnsView(
   return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
 }
 
-/** The agent at the definition version the task was pinned to; the active one when unpinned. */
-async function loadAgent(deps: RuntimeActivityDeps, ids: Ids, taskId: string | undefined) {
+/** The task's pinned definition version and its sub-agent row, read on one pool client. */
+async function taskFacts(c: pg.PoolClient, taskId: string) {
   const sql = 'SELECT definition_version FROM runtime.task WHERE id = $1';
-  const pin = (c: pg.PoolClient) => c.query<{ definition_version: number | null }>(sql, [taskId]);
-  const found =
-    taskId === undefined ? undefined : await withUserContext(deps.pool, ids.userId, pin);
-  const definitionVersion = found?.rows[0]?.definition_version ?? undefined;
-  return deps.agents.getAgent({ ...ids, ...(definitionVersion ? { definitionVersion } : {}) });
+  const pin = await c.query<{ definition_version: number | null }>(sql, [taskId]);
+  return {
+    pin: pin.rows[0]?.definition_version ?? undefined,
+    sub: await subAgentTurnOf(c, taskId),
+  };
 }
 
+/**
+ * The agent at the definition version the task was pinned to (the active one when unpinned), and
+ * the task's sub-agent row when it is a sub-agent's.
+ */
+async function loadAgent(deps: RuntimeActivityDeps, ids: Ids, taskId: string | undefined) {
+  const read = (c: pg.PoolClient) => taskFacts(c, taskId ?? '');
+  const facts =
+    taskId === undefined ? undefined : await withUserContext(deps.pool, ids.userId, read);
+  const definitionVersion = facts?.pin;
+  const agent = await deps.agents.getAgent({
+    ...ids,
+    ...(definitionVersion ? { definitionVersion } : {}),
+  });
+  return { agent, sub: facts?.sub };
+}
+
+type LoadedAgent = Awaited<ReturnType<typeof loadAgent>>['agent'];
+
 /** The agent-derived fields of the buildContext result: instructions, offered tools, pinned model. */
-function agentFields(agent: Awaited<ReturnType<typeof loadAgent>>, tools: AgentTool[]) {
+function agentFields(agent: LoadedAgent, tools: AgentTool[]) {
   return {
     ...{ instructions: agent.instructions, modelClass: agent.modelClass },
     ...{ tools, definitionVersion: agent.definitionVersion ?? '' },
@@ -94,9 +114,11 @@ function turnEnvironment(
   flags: ReturnType<typeof contextFlags>,
   tools: AgentTool[],
   unattended: boolean | undefined,
+  skillKeys?: string[],
 ) {
   return environmentFacts(deps, {
     ...ids,
+    ...(skillKeys === undefined ? {} : { skillKeys }),
     computerGuidance: flags.computerGuidance === true,
     skillsGranted: hasSkillsTool(tools),
     ...(unattended === true ? { unattended } : {}),
@@ -116,6 +138,13 @@ function taskPlace(
   return roomDelegationFacts(deps, ids.userId, ids.taskId);
 }
 
+/** The `subAgent` context field of a sub-agent's turn; nothing for an ordinary task. */
+function subAgentField(deps: RuntimeActivityDeps, sub: SubAgentTurn | undefined) {
+  if (sub === undefined) return {};
+  const maxDepth = deps.subAgentLimits?.maxDepth ?? sub.depth;
+  return { subAgent: { depth: sub.depth, maxDepth, tools: sub.ceiling } };
+}
+
 /**
  * The reads that need nothing but the request, all started together. Error precedence is the one
  * buildContext always had: the first of thread, agent and roster to fail (in time, as
@@ -127,7 +156,7 @@ async function firstReads(
   req: ThreadReq & { taskId: string | undefined },
 ) {
   const { userId, agentId, threadId, taskId } = req;
-  const [[thread, agent, page], place] = await allInOrder([
+  const [[thread, loaded, page], place] = await allInOrder([
     Promise.all([
       readThread(deps, { userId, agentId, threadId }),
       loadAgent(deps, { userId, agentId }, taskId),
@@ -135,22 +164,26 @@ async function firstReads(
     ]),
     taskPlace(deps, messagingOn, { userId, taskId }),
   ]);
-  return [thread, agent, page, place] as const;
+  return [thread, loaded.agent, page, place, loaded.sub] as const;
 }
 
 /**
- * What a turn may offer: send_agent_message outside rooms, and the agents delegate_task may name
- * (none without the Guard).
+ * What a turn may offer: send_agent_message outside rooms, the agents delegate_task may name
+ * (none without the Guard, and none for a sub-agent: it only answers its parent), and whether
+ * spawn_subagent may be offered: outside rooms, and never to a task delegated out of a room.
  */
 async function turnGates(
   deps: RuntimeActivityDeps,
   messagingOn: boolean,
   turn: Parameters<typeof delegationTargets>[1],
   place: RoomDelegationFacts | undefined,
+  isSubAgent: boolean,
 ) {
   const solo = turn.room === undefined;
-  const delegateTo = messagingOn ? await delegationTargets(deps, turn, place) : [];
-  return { messaging: messagingOn && solo, solo, delegateTo };
+  const delegates = messagingOn && !isSubAgent;
+  const delegateTo = delegates ? await delegationTargets(deps, turn, place) : [];
+  const messaging = messagingOn && solo;
+  return { messaging, solo, delegateTo, spawn: messaging && place?.parentInRoom !== true };
 }
 
 /** The deps of one buildContext: the computer settings are read at most once per agent. */
@@ -164,7 +197,7 @@ type First = Awaited<ReturnType<typeof firstReads>>;
 /**
  * The reads that need the agent and thread: the delegation gates, then the tools and the
  * transcript view together, then the room list and the environment together (error precedence:
- * as listed).
+ * as listed). A sub-agent starts fresh (its brief only, no transcript) and never delegates.
  */
 async function laterReads(
   deps: RuntimeActivityDeps,
@@ -172,18 +205,18 @@ async function laterReads(
   req: ThreadReq & { taskId: string | undefined; unattended: boolean | undefined },
   first: First,
 ) {
-  const [thread, agent, page, place] = first;
+  const [thread, agent, page, place, sub] = first;
   const ids = { userId: req.userId, agentId: req.agentId };
   const turn = { ...req, room: thread.room, canDelegateTo: agent.canDelegateTo };
-  const gates = await turnGates(deps, messagingOn, turn, place);
+  const gates = await turnGates(deps, messagingOn, turn, place, sub !== undefined);
   const [setup, view] = await allInOrder([
-    turnSetup(deps, req, agent, gates),
-    turnsView(deps, req, thread, { page, agent }),
+    turnSetup(deps, req, agent, gates, sub),
+    sub === undefined ? turnsView(deps, req, thread, { page, agent }) : { turns: [] },
   ]);
   const { found, flags } = setup;
   const [rooms, environment] = await allInOrder([
     memberRooms(deps, ids, found.tools, gates.solo),
-    turnEnvironment(deps, ids, flags, found.tools, req.unattended),
+    turnEnvironment(deps, ids, flags, found.tools, req.unattended, sub?.skills),
   ]);
   return { offer: setup.offer, view, flags, rooms, environment };
 }
@@ -205,14 +238,16 @@ export function buildContextActivity(
     const turnDeps = perTurnDeps(deps);
     const req = { userId, agentId, threadId, taskId };
     const first = await firstReads(turnDeps, messagingOn, req);
-    const [thread, agent, page] = first;
+    const [thread, agent, page, , sub] = first;
     const later = await laterReads(turnDeps, messagingOn, { ...req, unattended }, first);
     const { offer, view, flags, rooms, environment } = later;
-    const roster = rosterOf(page, agentId, agent, thread.room === undefined);
+    // A sub-agent has no memory and no teammates (it only answers its parent); it keeps its identity.
+    const own = sub === undefined;
+    const roster = rosterOf(page, agentId, agent, own && thread.room === undefined);
     return {
       context: {
-        ...{ memoryItems: thread.memoryItems, ...view, ...roster },
-        ...{ ...flags, ...rooms, ...environment },
+        ...{ memoryItems: own ? thread.memoryItems : [], ...view, ...roster },
+        ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub) },
       },
       ...agentFields(agent, offer.tools),
     };

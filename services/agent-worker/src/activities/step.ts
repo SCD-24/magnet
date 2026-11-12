@@ -15,7 +15,8 @@ import { loadStrongKeys } from '../brain/before-call.js';
 import type { BrainClient } from '../brain/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { createGateModeCache } from '../guard/gate-mode.js';
-import { createStepBudget } from './budget.js';
+import { createStepBudget, type StepBudget } from './budget.js';
+import { checkSpawnBudget } from './step-spawn-budget.js';
 import type { CatalogueModel } from './budget.js';
 import type { ResultStore, StepCheckpoint } from './checkpoint.js';
 import {
@@ -201,8 +202,10 @@ async function toolRound(
   messages: ModelMessage[],
   blocks: ModelBlock[],
   uses: ToolUseBlock[],
+  budget: StepBudget,
 ): Promise<Suspended | undefined> {
   messages.push({ role: 'assistant', blocks });
+  await checkSpawnBudget(ctx, uses, budget);
   await loadStrongKeys(ctx);
   const done = await runToolUses(ctx, uses, messages);
   if (done.results.length > 0) messages.push({ role: 'user', blocks: done.results });
@@ -362,7 +365,7 @@ async function rounds(
     const before = messages.length;
     ctx.round = before;
     Object.assign(ctx, await roundProvenance(messages, ctx, input));
-    const waiting = await toolRound(ctx, messages, turn.blocks, turn.uses);
+    const waiting = await toolRound(ctx, messages, turn.blocks, turn.uses, state.budget);
     if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, endRound(messages, before, round, toolRoundCap(deps)));
   }

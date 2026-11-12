@@ -17,6 +17,11 @@ export const UNKNOWN_SKILL = 'unknown_skill';
 /** Tool error when the skill store could not be read. */
 export const SKILLS_FAILED_TEXT = 'skills_failed: the skills store is unavailable, try again later';
 const UNKNOWN_ACTION_TEXT = 'invalid: unknown skills action';
+/** Tool error when a sub-agent names a skill its parent did not grant it. */
+export const SKILL_NOT_GRANTED_TEXT =
+  'skill_not_granted: you were not granted that skill; use only the skills listed for you';
+/** The input field that carries the skill key, per action. */
+const KEY_FIELD: Record<string, string> = { read: 'name', propose: 'key' };
 /** The only role granted to read skills and file proposals for the worker; transaction-local. */
 export const SKILLS_ROLE_SQL = 'SET LOCAL ROLE agent_worker_skills';
 /** Tool result of a filed proposal: the agent does not wait for the user's review. */
@@ -43,8 +48,17 @@ const PROPOSE_INPUT_SCHEMA = (() => {
   return actions?.['propose']?.input_schema;
 })();
 
+/** The skill ceiling of the turn, from trusted step state. */
+export interface SkillsScope {
+  /**
+   * Set only on a sub-agent's turn: the skill keys it was granted. A key outside it is refused
+   * here, because the Guard checks the tool ceiling but does not know skill keys.
+   */
+  grantedSkills?: readonly string[] | undefined;
+}
+
 /** One skills tool call, with its scope from trusted step state. */
-export interface SkillsCall {
+export interface SkillsCall extends SkillsScope {
   pool: pg.Pool;
   userId: string;
   /** The calling agent: opt-outs and skill scopes of this agent apply. */
@@ -138,9 +152,17 @@ async function read(call: SkillsCall): Promise<SkillsOutcome> {
   return { ok: true, result: instructions === null ? { error: UNKNOWN_SKILL } : { instructions } };
 }
 
+/** True when a sub-agent's call names a skill key outside the keys it was granted. */
+function outsideGrant(call: SkillsCall): boolean {
+  if (call.grantedSkills === undefined) return false;
+  const key = call.input[KEY_FIELD[call.action] ?? ''];
+  return typeof key !== 'string' || !call.grantedSkills.includes(key);
+}
+
 /**
  * Run one ALLOWed skills action as `agent_worker_skills` in the user's row-level-security
- * context. Never throws: a database error comes back as a tool error.
+ * context. Never throws: a database error comes back as a tool error. On a sub-agent's turn a
+ * key it was not granted is refused before anything is read.
  * @param call - action, model input and the trusted scope.
  * @returns for read `{ instructions }` or `{ error: 'unknown_skill' }`; for propose
  *   `{ message, id }`; or a tool error text.
@@ -149,6 +171,7 @@ export async function executeSkills(call: SkillsCall): Promise<SkillsOutcome> {
   if (call.action !== 'read' && call.action !== 'propose') {
     return { ok: false, text: UNKNOWN_ACTION_TEXT };
   }
+  if (outsideGrant(call)) return { ok: false, text: SKILL_NOT_GRANTED_TEXT };
   try {
     return await (call.action === 'read' ? read(call) : propose(call));
   } catch (err) {
@@ -159,7 +182,7 @@ export async function executeSkills(call: SkillsCall): Promise<SkillsOutcome> {
 }
 
 /** The scope and tool use a skills call needs from the step. */
-export interface SkillsStep {
+export interface SkillsStep extends SkillsScope {
   pool: pg.Pool;
   userId: string;
   agentId: string;

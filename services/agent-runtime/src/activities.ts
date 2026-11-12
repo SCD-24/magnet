@@ -14,6 +14,9 @@ import type { SpireEntries } from './spire-entries.js';
 import type { WebSearchDeps } from './web-search-gate.js';
 import { threadTurnActivities } from './thread-turn.js';
 import type { ThreadTurnActivities } from './thread-turn.js';
+import { subAgentActivities } from './sub-agent-activities.js';
+import type { SubAgentLimits } from './sub-agent.js';
+import type { WorkspaceClient } from './sub-agent-workspace.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
 export type { DescribedTool, ToolRef } from './tool-describe.js';
@@ -88,6 +91,10 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   filesConfigured?: boolean;
   /** computer-runtime client for the agent's placement; unset reports the placement as unknown. */
   computerRuntime?: ComputerSettingsClient;
+  /** Sub-agent guardrails; unset disables the spawn_subagent tool. */
+  subAgentLimits?: SubAgentLimits;
+  /** The VM's workspace operations for isolated sub-agents; absent when the computer lacks them. */
+  workspaces?: WorkspaceClient;
 }
 
 /** Agent messaging is on only when both the Guard and the handle resolver are wired. */
@@ -187,6 +194,25 @@ function warnDisabledTools(deps: RuntimeActivityDeps): void {
   }
 }
 
+/** A task that ended: done, failed or cancelled (0095). Every other status is unfinished. */
+const TERMINAL_LIST = "'done', 'failed', 'cancelled'";
+
+/**
+ * A finished task is never reopened: a row that is already terminal takes only another terminal
+ * status. Something else may have closed it first (its parent's cleanup, its agent's deletion)
+ * while its own workflow was still writing, and a task reopened then would never be closed again.
+ */
+const SET_TASK_STATUS = `UPDATE runtime.task SET status = $1
+  WHERE id = $2
+    AND (status IS NULL OR status NOT IN (${TERMINAL_LIST}) OR $1 IN (${TERMINAL_LIST}))`;
+
+/** Record a task's status; a finished task keeps its status unless the new one is final too. */
+function setTaskStatusActivity(deps: RuntimeActivityDeps): RuntimeActivities['setTaskStatus'] {
+  return async ({ userId, taskId, status }) => {
+    await withUserContext(deps.pool, userId, (c) => c.query(SET_TASK_STATUS, [status, taskId]));
+  };
+}
+
 /**
  * Create the activities served on the agent-runtime task queue.
  * @param deps - pool, memory, agent and tool-catalog clients, optional id generator.
@@ -200,15 +226,12 @@ export function createRuntimeActivities(
   return {
     ...delegationActivities({ messaging, getAgent: (r) => deps.agents.getAgent(r) }),
     ...threadTurnActivities(deps),
+    ...subAgentActivities(deps, messaging),
     sendAgentMessage:
       messaging === undefined
         ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not available' })
         : createSendAgentMessage(messaging),
-    async setTaskStatus({ userId, taskId, status }) {
-      await withUserContext(deps.pool, userId, (c) =>
-        c.query('UPDATE runtime.task SET status = $1 WHERE id = $2', [status, taskId]),
-      );
-    },
+    setTaskStatus: setTaskStatusActivity(deps),
     buildContext: withAgentEntry(
       deps.spire,
       deps.logger,

@@ -15,6 +15,7 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     decideApproval: jest.fn(),
+    listSubAgents: jest.fn().mockResolvedValue({ sub_agents: [] }),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
     putProviderApiKey: jest.fn(),

@@ -2622,6 +2622,11 @@
                   "desc": "",
                   "method": "PUT",
                   "path": "/v1/model-providers/:provider/auth-mode"
+                },
+                {
+                  "desc": "List sub-agents for a task (client: apps/web-app/src/subAgentsApi.ts; response: packages/api-contract/src/sub-agents.ts)",
+                  "method": "GET",
+                  "path": "/v1/tasks/:id/sub-agents"
                 }
               ]
             },

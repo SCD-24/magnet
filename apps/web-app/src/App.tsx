@@ -19,6 +19,7 @@ import type { Agent, Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
 import { ChatView } from './chat/ChatView';
+import { SubAgentsProvider } from './agents/SubAgentsSection';
 import { SharedImageProvider, type SharedImageAccess } from './chat/sharedImageContext';
 import { loadIds } from './chat/railPrefs';
 import { useDeepLink, type DeepLink } from './deepLink';
@@ -266,14 +267,16 @@ function Ready(props: BodyProps) {
   return (
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
       <SharedImageProvider value={sharedImages}>
-        <GateProvider gate={props.api.gate}>
-          <VersionBanner />
-          <div className="view" hidden={pageShown(props)}>
-            <Chat {...props} />
-          </div>
-          <PageViews {...props} onOpenAgent={openAgentFor(props)} />
-          <Overlays {...props} />
-        </GateProvider>
+        <SubAgentsProvider value={props.api.listSubAgents}>
+          <GateProvider gate={props.api.gate}>
+            <VersionBanner />
+            <div className="view" hidden={pageShown(props)}>
+              <Chat {...props} />
+            </div>
+            <PageViews {...props} onOpenAgent={openAgentFor(props)} />
+            <Overlays {...props} />
+          </GateProvider>
+        </SubAgentsProvider>
       </SharedImageProvider>
     </SettingsOpenerProvider>
   );

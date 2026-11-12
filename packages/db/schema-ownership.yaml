@@ -220,6 +220,10 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: 'A read-only answer the Policy Guard needs and cannot read itself; EXECUTE only for policy_owner (0097).'
+      'policy.claim_desktop(ulid,ulid)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: 'Atomically claims the per-tree desktop hold for a sub-agent; policy_owner has no write on runtime tables (0147).'
       'policy.has_private_data_tool(text[])':
         owner: tools_owner
         execute: [policy_owner, tools_owner]
@@ -236,6 +240,18 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: "The Policy Guard's role has no UPDATE on runtime.task, so it gets this one write instead (0109)."
+      'policy.running_sub_agent_count(ulid)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: 'Counts running sub-agents across a whole task tree; the Guard has no read on runtime.sub_agent (0147).'
+      'policy.total_sub_agent_count(ulid)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: 'Counts every sub-agent ever created under a root task, for the per-task total; the Guard has no read on runtime.sub_agent (0147).'
+      'policy.task_sub_agent(ulid)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard looks up a child task's sub-agent ceiling; it has no read on runtime.sub_agent (0147)."
       'policy.task_principal(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -364,10 +380,12 @@ schemas:
         tables:
           user_tool_defaults: [INSERT, UPDATE, DELETE]
       runtime_service:
-        reason: 'Agent runtime: tasks, its subscriber cursor and immutable agent messages (0012, 0013, 0020).'
+        reason: 'Agent runtime: tasks, its subscriber cursor, immutable agent messages, sub-agents and releasing desktop holds (0012, 0013, 0020, 0147).'
         tables:
           agent_message: [INSERT]
           subscription_cursor: [INSERT, UPDATE]
+          sub_agent: [INSERT, UPDATE, DELETE]
+          sub_agent_desktop_hold: [DELETE]
           task: [INSERT, UPDATE]
       scheduler_service:
         reason: 'The scheduler creates tasks and holds its own cursor (0016).'

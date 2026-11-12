@@ -8,7 +8,12 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
-import { agentMessageLimits, missingDeliveryKeys, wakeRetryLimits } from './config.js';
+import {
+  agentMessageLimits,
+  missingDeliveryKeys,
+  subAgentLimits,
+  wakeRetryLimits,
+} from './config.js';
 import type { Config } from './config.js';
 import { eventLogAlerts } from './event-log-alerts.js';
 import { logAlerts } from './guard-error.js';
@@ -167,6 +172,7 @@ function runtimeActivities(
   return createRuntimeActivities({
     ...{ pool, memory, agents, logger, agentMessageLimits: limits, spire, ...computer },
     alerts: logAlerts(logger),
+    subAgentLimits: subAgentLimits(config),
     ...(config.WEB_SEARCH_PROVIDER === undefined
       ? {}
       : { webSearchProvider: config.WEB_SEARCH_PROVIDER }),

@@ -4,6 +4,7 @@ import {
   TemporalFailure,
   WorkflowIdReusePolicy,
   condition,
+  isCancellation,
   startChild,
 } from '@temporalio/workflow';
 import {
@@ -15,9 +16,12 @@ import {
 import type {
   DelegateCall,
   DelegationOutcome,
+  OriginEntry,
   PrepareDelegationResult,
+  PrepareSubAgentResult,
   RunAgentStepInput,
   RuntimeActivities,
+  SpawnCall,
   StepResult,
   StepState,
   TaskWorkflowInput,
@@ -26,15 +30,24 @@ import type {
 
 /** Tool result text of a call whose approval was not granted before the wait ran out. */
 export const APPROVAL_NOT_GRANTED_TEXT = 'approval not granted in time';
+/** Tool result text of a sub-agent whose result could not be collected. */
+export const SUB_AGENT_COLLECT_FAILED_TEXT = 'the sub-agent result could not be collected';
 
-/** The delegation activities, required once a step actually delegates. */
+/**
+ * The delegation and sub-agent activities, required once a step actually delegates or spawns;
+ * agent-runtime always serves them (rejecting stand-ins when not configured).
+ */
 export type DelegationActivities = Required<
-  Pick<RuntimeActivities, 'prepareDelegation' | 'collectDelegationResult'>
+  Pick<
+    RuntimeActivities,
+    'prepareDelegation' | 'collectDelegationResult' | 'prepareSubAgent' | 'collectSubAgentResult'
+  >
 >;
 
 type MessagesStep = Extract<StepResult, { kind: 'agent_messages' }>;
 type DelegationsStep = Extract<StepResult, { kind: 'delegations' }>;
 type Delegated = Extract<PrepareDelegationResult, { status: 'delegated' }>;
+type Started = Extract<PrepareSubAgentResult, { status: 'started' }>;
 
 /** What runDelegations needs from the task workflow. */
 export interface DelegationDeps {
@@ -44,48 +57,87 @@ export interface DelegationDeps {
   runMessages(step: MessagesStep): Promise<StepState>;
   /** Count, deliver and wait out approvals (as for an awaiting_approval step). */
   waitApprovals(ids: string[]): Promise<void>;
+  /** Called once when the step spawns sub-agents, so the workflow ends them on the way out. */
+  onSpawn?(): void;
 }
 
-interface Prepared {
-  call: DelegateCall;
-  res: Delegated;
-}
+/** One call of the step, delegation or spawn. */
+type AnyCall = { kind: 'delegate'; call: DelegateCall } | { kind: 'spawn'; call: SpawnCall };
+
+type Prepared =
+  | { kind: 'delegate'; call: DelegateCall; res: Delegated }
+  | { kind: 'spawn'; call: SpawnCall; res: Started };
+
+type PrepareResult = PrepareDelegationResult | PrepareSubAgentResult;
 
 interface ChildRun {
   prepared: Prepared;
   scope: CancellationScope;
   done: Promise<void>;
   outcome?: DelegationOutcome;
+  /** Set when the run was still going at the wait limit and was cancelled for it. */
+  timedOut?: boolean;
 }
+
+/** A spawn's collected tool result, or the error that stopped its collection (a cancellation). */
+type Collected = { block: ToolResultModelBlock } | { error: unknown };
 
 function prepareOne(
   input: TaskWorkflowInput,
   base: RunAgentStepInput,
-  call: DelegateCall,
+  entry: AnyCall,
   acts: DelegationActivities,
-): Promise<PrepareDelegationResult> {
-  return acts.prepareDelegation({
+): Promise<PrepareResult> {
+  const { call } = entry;
+  const common = {
     userId: input.userId,
     taskId: input.taskId,
     threadId: input.threadId,
-    senderAgentId: input.ownerAgentId,
     definitionVersion: base.definitionVersion,
     requestId: call.requestId,
     input: call.input,
     ...(call.taint === undefined ? {} : { taint: call.taint }),
     ...(call.origin === undefined ? {} : { origin: call.origin }),
+  };
+  if (entry.kind === 'delegate') {
+    return acts.prepareDelegation({ ...common, senderAgentId: input.ownerAgentId });
+  }
+  return acts.prepareSubAgent({
+    ...{ ...common, parentAgentId: input.ownerAgentId },
+    ...(input.unattended === true ? { unattended: true } : {}),
   });
 }
 
-function refusal(call: DelegateCall, res: PrepareDelegationResult): ToolResultModelBlock {
+function refusal(call: { toolUseId: string }, res: PrepareResult): ToolResultModelBlock {
   const content = res.status === 'rejected' ? res.error : APPROVAL_NOT_GRANTED_TEXT;
   return { type: 'tool_result', toolUseId: call.toolUseId, content, isError: true };
 }
 
+/** Every call of the step: delegations first, then spawns. */
+function callsOf(step: DelegationsStep): AnyCall[] {
+  return [
+    ...step.calls.map((call): AnyCall => ({ kind: 'delegate', call })),
+    ...(step.spawnCalls ?? []).map((call): AnyCall => ({ kind: 'spawn', call })),
+  ];
+}
+
+/** File a prepared call as a child to start, or its refusal as an error result. */
+function settleCall(
+  out: { started: Prepared[]; completed: ToolResultModelBlock[] },
+  entry: AnyCall,
+  res: PrepareResult,
+): void {
+  if (res.status === 'delegated' && entry.kind === 'delegate') {
+    out.started.push({ kind: 'delegate', call: entry.call, res });
+  } else if (res.status === 'started' && entry.kind === 'spawn') {
+    out.started.push({ kind: 'spawn', call: entry.call, res });
+  } else out.completed.push(refusal(entry.call, res));
+}
+
 /**
- * Prepare every delegation. A call the Guard ASKs about waits for its approval, then is retried
- * once under the same request id; refused calls get their error tool result in `completed`.
- * @returns the delegations to start as child workflows.
+ * Prepare every delegation and spawn. A call the Guard ASKs about waits for its approval, then is
+ * retried once under the same request id; refused calls get their error tool result in `completed`.
+ * @returns the children to start as child workflows.
  */
 async function prepareAll(
   input: TaskWorkflowInput,
@@ -94,24 +146,27 @@ async function prepareAll(
   deps: DelegationDeps,
   completed: ToolResultModelBlock[],
 ): Promise<Prepared[]> {
-  const delegated: Prepared[] = [];
-  const asked: { call: DelegateCall; approvalId: string }[] = [];
-  const settle = (call: DelegateCall, res: PrepareDelegationResult): void => {
-    if (res.status === 'delegated') delegated.push({ call, res });
-    else completed.push(refusal(call, res));
-  };
-  for (const call of step.calls) {
-    const res = await prepareOne(input, base, call, deps.acts);
-    if (res.status === 'awaiting_approval') asked.push({ call, approvalId: res.approvalId });
-    else settle(call, res);
+  const started: Prepared[] = [];
+  const asked: { entry: AnyCall; approvalId: string }[] = [];
+  const settle = (entry: AnyCall, res: PrepareResult): void =>
+    settleCall({ started, completed }, entry, res);
+  const entries = callsOf(step);
+  if (entries.some((e) => e.kind === 'spawn')) deps.onSpawn?.();
+  for (const entry of entries) {
+    const res = await prepareOne(input, base, entry, deps.acts);
+    if (res.status === 'awaiting_approval') asked.push({ entry, approvalId: res.approvalId });
+    else settle(entry, res);
   }
   if (asked.length > 0) await deps.waitApprovals(asked.map((a) => a.approvalId));
-  for (const { call } of asked) settle(call, await prepareOne(input, base, call, deps.acts));
-  return delegated;
+  for (const { entry } of asked) settle(entry, await prepareOne(input, base, entry, deps.acts));
+  return started;
 }
 
-/** Start the child task workflow and wait for it; a Temporal failure means it did not finish. */
-async function childOutcome(res: Delegated): Promise<DelegationOutcome> {
+/**
+ * Start the child task workflow and wait for it; a Temporal failure means it did not finish. Any
+ * other error ends only a sub-agent as failed (its call becomes an error result), never the parent.
+ */
+async function childOutcome({ kind, res }: Prepared): Promise<DelegationOutcome> {
   try {
     const child = await startChild(TASK_WORKFLOW_NAME, {
       workflowId: workflowIdFor(res.childTaskId),
@@ -124,6 +179,7 @@ async function childOutcome(res: Delegated): Promise<DelegationOutcome> {
     return 'completed';
   } catch (error) {
     if (error instanceof TemporalFailure) return 'failed';
+    if (kind === 'spawn' && !isCancellation(error)) return 'failed';
     throw error;
   }
 }
@@ -134,7 +190,7 @@ function startRun(prepared: Prepared): ChildRun {
   const scope = new CancellationScope({ cancellable: true });
   const run: ChildRun = { prepared, scope, done: Promise.resolve() };
   run.done = scope
-    .run(() => childOutcome(prepared.res))
+    .run(() => childOutcome(prepared))
     .then((outcome) => {
       run.outcome = outcome;
     });
@@ -148,17 +204,60 @@ function startRun(prepared: Prepared): ChildRun {
 async function awaitRuns(runs: ChildRun[], waitMs: number): Promise<DelegationOutcome[]> {
   const finished = await condition(() => runs.every((r) => r.outcome !== undefined), waitMs);
   const late = finished ? [] : runs.filter((r) => r.outcome === undefined);
-  for (const run of late) run.scope.cancel();
+  for (const run of late) {
+    run.timedOut = true;
+    run.scope.cancel();
+  }
   await Promise.all(late.map((r) => r.done));
   return runs.map((r) => (late.includes(r) ? 'timed_out' : (r.outcome ?? 'failed')));
 }
 
-async function collect(
+function framed(
+  toolUseId: string,
+  out: { content: string; isError: boolean; taint?: string[]; origin?: OriginEntry[] },
+): ToolResultModelBlock {
+  const taint = out.taint === undefined || out.taint.length === 0 ? {} : { taint: out.taint };
+  const { content, isError } = out;
+  const origin = out.origin === undefined ? {} : { origin: out.origin };
+  return { type: 'tool_result', toolUseId, content, isError, ...taint, ...origin };
+}
+
+function collectFailed(toolUseId: string): ToolResultModelBlock {
+  const content = SUB_AGENT_COLLECT_FAILED_TEXT;
+  return { type: 'tool_result', toolUseId, content, isError: true };
+}
+
+async function collectSpawn(
   input: TaskWorkflowInput,
-  { call, res }: Prepared,
+  { call, res }: Extract<Prepared, { kind: 'spawn' }>,
   outcome: DelegationOutcome,
   acts: DelegationActivities,
 ): Promise<ToolResultModelBlock> {
+  try {
+    const out = await acts.collectSubAgentResult({
+      userId: input.userId,
+      taskId: input.taskId,
+      parentAgentId: input.ownerAgentId,
+      subAgentId: res.subAgentId,
+      childTaskId: res.childTaskId,
+      name: res.name,
+      outcome,
+    });
+    return framed(call.toolUseId, out);
+  } catch (error) {
+    if (isCancellation(error)) throw error;
+    return collectFailed(call.toolUseId);
+  }
+}
+
+async function collect(
+  input: TaskWorkflowInput,
+  prepared: Prepared,
+  outcome: DelegationOutcome,
+  acts: DelegationActivities,
+): Promise<ToolResultModelBlock> {
+  if (prepared.kind === 'spawn') return collectSpawn(input, prepared, outcome, acts);
+  const { call, res } = prepared;
   const out = await acts.collectDelegationResult({
     userId: input.userId,
     taskId: input.taskId,
@@ -169,35 +268,72 @@ async function collect(
     recipientAgentId: res.recipientAgentId,
     outcome,
   });
-  const taint = out.taint === undefined || out.taint.length === 0 ? {} : { taint: out.taint };
-  const { content, isError } = out;
-  const origin = out.origin === undefined ? {} : { origin: out.origin };
-  return { type: 'tool_result', toolUseId: call.toolUseId, content, isError, ...taint, ...origin };
+  return framed(call.toolUseId, out);
 }
 
-/** Fan out: start every child, wait for all of them (bounded), collect one result per child. */
+/**
+ * Collect a spawned child as soon as its own run ends, so its row stops counting as running and
+ * its desktop hold is released while its siblings still work. A delegation is not collected here
+ * (undefined): it keeps its place after the whole wait. Never rejects: a cancellation is kept as
+ * `error` for the fan-in to rethrow, so a cancelled parent leaves no unhandled rejection.
+ */
+function collectWhenDone(
+  input: TaskWorkflowInput,
+  run: ChildRun,
+  acts: DelegationActivities,
+): Promise<Collected> | undefined {
+  const { prepared } = run;
+  if (prepared.kind !== 'spawn') return undefined;
+  return run.done
+    .then(() => {
+      const outcome = run.timedOut === true ? 'timed_out' : (run.outcome ?? 'failed');
+      return collectSpawn(input, prepared, outcome, acts);
+    })
+    .then(
+      (block) => ({ block }),
+      (error: unknown) => ({ error }),
+    );
+}
+
+/** The tool result of a spawn collected on its own; a cancellation of its collection is rethrown. */
+async function earlyResult(collected: Promise<Collected>): Promise<ToolResultModelBlock> {
+  const out = await collected;
+  if ('error' in out) throw out.error;
+  return out.block;
+}
+
+/**
+ * Fan out: start every child, wait for all of them (bounded), one result per child in call
+ * order. Each spawn is collected when its own run ends; delegations after the whole wait.
+ */
 async function fanIn(
   input: TaskWorkflowInput,
   prepared: Prepared[],
   deps: DelegationDeps,
 ): Promise<ToolResultModelBlock[]> {
   const runs = prepared.map(startRun);
+  const early = runs.map((run) => collectWhenDone(input, run, deps.acts));
   await deps.setTaskStatus('awaiting_delegations');
   const outcomes = await awaitRuns(runs, DEFAULT_DELEGATION_LIMITS.waitMs);
   await deps.setTaskStatus('running');
   return Promise.all(
-    runs.map((run, i) => collect(input, run.prepared, outcomes[i] ?? 'failed', deps.acts)),
+    runs.map((run, i) => {
+      const collected = early[i];
+      if (collected !== undefined) return earlyResult(collected);
+      return collect(input, run.prepared, outcomes[i] ?? 'failed', deps.acts);
+    }),
   );
 }
 
 /**
  * Run a delegations step: its agent messages and approvals first (as agent_messages), then every
- * delegate_task call as a child task workflow; all results come back in one resume.
+ * delegate_task and spawn_subagent call as a child task workflow; all results come back in one
+ * resume.
  * @param input - the coordinator's task input.
  * @param base - the coordinator's step input.
  * @param step - the suspended delegations step.
  * @param deps - activities and waits of the task workflow.
- * @returns the step state to resume with, carrying one tool_result per message and delegate call.
+ * @returns the step state to resume with, carrying one tool_result per message, delegate and spawn call.
  */
 export async function runDelegations(
   input: TaskWorkflowInput,
@@ -213,7 +349,7 @@ export async function runDelegations(
     state: stepState,
   });
   const completed = [...(state.completed ?? [])];
-  const delegated = await prepareAll(input, base, step, deps, completed);
-  if (delegated.length > 0) completed.push(...(await fanIn(input, delegated, deps)));
+  const started = await prepareAll(input, base, step, deps, completed);
+  if (started.length > 0) completed.push(...(await fanIn(input, started, deps)));
   return { ...state, completed };
 }

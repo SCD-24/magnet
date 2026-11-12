@@ -38,6 +38,11 @@ export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps)
     );
   }
   return (
-    <PendingRow agent={item.agent} pending={{ phase: item.phase, retryCount: 0 }} onCancel={stop} />
+    <PendingRow
+      agent={item.agent}
+      pending={{ phase: item.phase, retryCount: 0 }}
+      onCancel={stop}
+      taskId={item.taskId}
+    />
   );
 }

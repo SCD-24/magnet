@@ -1687,6 +1687,11 @@ export enum ActionKind {
    * @generated from enum value: ACTION_KIND_AGENT_REQUEST = 7;
    */
   AGENT_REQUEST = 7,
+
+  /**
+   * @generated from enum value: ACTION_KIND_SPAWN_SUBAGENT = 8;
+   */
+  SPAWN_SUBAGENT = 8,
 }
 
 /**

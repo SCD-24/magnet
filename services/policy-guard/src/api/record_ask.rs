@@ -72,6 +72,8 @@ impl Call<'_> {
             "MESSAGE"
         } else if self.req.kind == ActionKind::Delegate as i32 {
             "DELEGATE"
+        } else if self.req.kind == ActionKind::SpawnSubagent as i32 {
+            "SPAWN_SUBAGENT"
         } else {
             "TOOL_CALL"
         };
@@ -103,6 +105,7 @@ impl Call<'_> {
             not_convertible_reason: super::convertible::not_convertible_reason(&action),
             origin: origin.as_ref(),
             destination_gate: ev.decision.stage == STAGE_GATE,
+            sub_agent_id: self.sub.as_ref().map(|s| s.id.as_str()),
         };
         store::insert_approval(tx, &approval).await?;
         let payload = json!({"approval_id": approval_id, "decision_id": id, "request_id": self.req.request_id});

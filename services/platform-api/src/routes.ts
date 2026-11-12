@@ -32,6 +32,7 @@ import { getAgentRoute, listAgents } from './agent-read.js';
 import { dispatchAgentMemory } from './agent-memory.js';
 import { dispatchAgentToolPermissions } from './agent-tool-permissions.js';
 import { dispatchAgentDelegates } from './agent-delegates.js';
+import { dispatchSubAgents } from './sub-agents.js';
 import { dispatchAgentTools } from './agent-tools.js';
 import { patchAgentProfile } from './agent-profile.js';
 import { AGENT_NOTIFICATIONS_PATH, handleAgentNotifications } from './agent-notifications.js';
@@ -316,6 +317,7 @@ function dispatchRouted(
     dispatchAgentToolPermissions(deps, c.userId, req, path, res) ??
     dispatchAgentTools(deps, c.userId, req, path, res) ??
     dispatchAgentDelegates(deps, c.userId, req, path, res) ??
+    dispatchSubAgents(deps, c.userId, req, path, res) ??
     dispatchDefaultAgent(deps, c.userId, req, path, res) ??
     dispatchFeature(deps, c, req, path, q, res)
   );

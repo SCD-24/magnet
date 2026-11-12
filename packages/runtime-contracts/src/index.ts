@@ -7,6 +7,7 @@ import type {
   CollectDelegationResultInput,
   CollectDelegationResultResult,
 } from './delegation.js';
+import type { SpawnCall, SubAgentActivities } from './sub-agent.js';
 import type { RunContext } from './run-context.js';
 import type { OriginEntry } from './provenance.js';
 import type { JsonValue, StepState } from './step-state.js';
@@ -21,6 +22,7 @@ export * from './provenance.js';
 export * from './room-events.js';
 export * from './run-context.js';
 export * from './step-state.js';
+export * from './sub-agent.js';
 export * from './task-events.js';
 export * from './task-feedback.js';
 export * from './tool-outcome.js';
@@ -260,6 +262,8 @@ export type StepResult =
   | {
       kind: 'delegations';
       calls: DelegateCall[];
+      /** spawn_subagent calls of the same round, run alongside the delegations; absent = none. */
+      spawnCalls?: SpawnCall[];
       /** send_agent_message calls of the same round, run as in agent_messages. */
       messageCalls: AgentMessageCall[];
       /** Approvals of other tool calls in the same round that still need a decision. */
@@ -316,7 +320,7 @@ export type SendAgentMessageResult =
   | { status: 'rejected'; error: string };
 
 /** Activities implemented by agent-runtime. */
-export interface RuntimeActivities {
+export interface RuntimeActivities extends SubAgentActivities {
   sendAgentMessage(input: SendAgentMessageInput): Promise<SendAgentMessageResult>;
   /** Optional until agent-runtime implements delegation; callers must not call it when unset. */
   prepareDelegation?(input: PrepareDelegationInput): Promise<PrepareDelegationResult>;

@@ -1,4 +1,4 @@
-import type { AgentMessageItem, AgentThreadList } from '@magnet/api-contract';
+import type { AgentMessageItem, AgentThreadList, SubAgentsResponse } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import { isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
 import type { PostMessageInput } from './messageInput';
@@ -11,6 +11,7 @@ import type { ModelProvidersApi } from './modelProviderTypes';
 import { modelsApi, type ModelsApi } from './modelsApi';
 import { roomsApi, type RoomsApi } from './roomsApi';
 import { routinesApi, type RoutinesApi } from './routinesApi';
+import { subAgentsApi } from './subAgentsApi';
 import { secretsApi, type SecretsApi } from './secretsApi';
 import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
 import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
@@ -122,6 +123,8 @@ export interface ApiEvent {
   occurred_at?: string;
   source?: string;
   trust?: string;
+  /** Sub-agents of the event's task, on the events that open or close a task; absent when none. */
+  sub_agents?: number;
 }
 
 /** Item of a thread's history and of the stream: an event-log event or an agent message. */
@@ -206,6 +209,8 @@ export interface Api
   decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
   /** Casts a thumbs verdict on a finished task; resolves the stored one. Optional for partial fakes. */
   taskFeedback?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
+  /** The sub-agents of a task, running or ended. Optional for partial fakes. */
+  listSubAgents?: (taskId: string) => Promise<SubAgentsResponse>;
   /** Always set by createApi; optional so partial Api fakes need no secrets client. */
   secrets?: SecretsApi;
   /** Always set by createApi; without it the destination gate reads as off. */
@@ -354,6 +359,7 @@ export function createApi(config: ApiConfig): Api {
     ...modelProvidersApi(config),
     ...roomsApi(config),
     ...routinesApi(config),
+    ...subAgentsApi(config),
     secrets: secretsApi(config),
     gate: gateApi(config),
   };

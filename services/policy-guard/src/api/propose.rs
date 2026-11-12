@@ -11,7 +11,7 @@ use crate::eval::{
     action_hash, canonical_arguments, is_runtime_executed, skills_propose_check, Decision,
     HashInput, Outcome,
 };
-use crate::store::{DecisionRow, TaskPrincipal};
+use crate::store::{DecisionRow, SubAgentRow, TaskPrincipal};
 
 /// A validated proposal bound to its task lookup and recomputed hash.
 pub(super) struct Call<'a> {
@@ -23,6 +23,8 @@ pub(super) struct Call<'a> {
     pub hash: [u8; 32],
     /// The request's taint joined with the task's inherited taint: what every stage reads.
     pub taint: Vec<String>,
+    /// The sub-agent whose child task this is, resolved by the Guard itself.
+    pub sub: Option<SubAgentRow>,
 }
 
 pub(super) fn validate_ids(req: &ActionRequest) -> Result<(), Status> {
@@ -120,7 +122,10 @@ pub(super) async fn process(
     pre: Option<&Prefetched>,
 ) -> Result<ActionOutcome, Status> {
     let (args, hash) = hash_request(tp, req)?;
+    let sub = d.store.task_sub_agent(&tp.user_id, &req.task_id).await;
+    let sub = sub.map_err(|e| store_err(&e))?;
     let call = Call {
+        sub,
         d,
         tp,
         req,
@@ -225,6 +230,7 @@ mod tests {
             tool_ref: "t@1:run".into(),
             arguments: br#"{"a":1}"#.to_vec(),
             origin_json: origin_json.map(str::to_string),
+            sub_agent_id: None,
             ..Default::default()
         }
     }

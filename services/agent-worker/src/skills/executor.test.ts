@@ -12,6 +12,7 @@ import {
   executeSkills,
   isSkillsTool,
   runSkillsCall,
+  SKILL_NOT_GRANTED_TEXT,
   SKILLS_ROLE_SQL,
   UNKNOWN_SKILL,
 } from './executor.js';
@@ -68,10 +69,51 @@ describe('executeSkills', () => {
   });
 });
 
+describe('executeSkills on a sub-agent turn', () => {
+  beforeEach(() => vi.resetAllMocks());
+  const granted = (input: Record<string, unknown>, grantedSkills: string[]) => ({
+    ...call(input),
+    grantedSkills,
+  });
+
+  it('refuses a skill the sub-agent was not granted, without loading it', async () => {
+    mocks.skillInstructions.mockResolvedValue('Secret steps.');
+    const out = await executeSkills(granted({ name: 'b' }, ['a']));
+    expect(out).toEqual({ ok: false, text: SKILL_NOT_GRANTED_TEXT });
+    expect(mocks.skillInstructions).not.toHaveBeenCalled();
+    expect(await executeSkills(granted({ name: 'a' }, []))).toEqual(out);
+    expect(mocks.skillInstructions).not.toHaveBeenCalled();
+  });
+
+  it('loads a granted skill', async () => {
+    mocks.skillInstructions.mockResolvedValue('Do the thing.');
+    const out = await executeSkills(granted({ name: 'a' }, ['a']));
+    expect(out).toEqual({ ok: true, result: { instructions: 'Do the thing.' } });
+    expect(mocks.skillInstructions).toHaveBeenCalledWith(expect.anything(), 'u1', 'a1', 'a');
+  });
+
+  it('refuses a proposal for a key outside the grant before anything is filed', async () => {
+    const input = { key: 'b', kind: 'update', name: 'B', description: 'd', instructions: 'i' };
+    const out = await executeSkills({ ...granted(input, ['a']), action: 'propose', taskId: 't1' });
+    expect(out).toEqual({ ok: false, text: SKILL_NOT_GRANTED_TEXT });
+    expect(mocks.skillInstructions).not.toHaveBeenCalled();
+  });
+});
+
 describe('runSkillsCall', () => {
   beforeEach(() => vi.resetAllMocks());
   const step = { pool, userId: 'u1', agentId: 'a1' };
   const use = { toolUseId: 't1', action: 'read', input: { name: 'web-research' } };
+
+  it('answers an ungranted skill on a sub-agent turn with an error result, not the skill', async () => {
+    mocks.skillInstructions.mockResolvedValue('Secret steps.');
+    const { result } = await runSkillsCall({ ...step, grantedSkills: ['a'] }, use);
+    expect(result).toEqual({
+      ...{ type: 'tool_result', toolUseId: 't1' },
+      ...{ content: SKILL_NOT_GRANTED_TEXT, isError: true },
+    });
+    expect(mocks.skillInstructions).not.toHaveBeenCalled();
+  });
 
   it('returns the instructions as written, not wrapped as untrusted output or tainted', async () => {
     mocks.skillInstructions.mockResolvedValue('Use <b>care</b>.');

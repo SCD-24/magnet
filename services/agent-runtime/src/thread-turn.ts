@@ -15,7 +15,11 @@ const UNFINISHED_STATUSES = [
   'awaiting_delegations',
 ] as const;
 
-const UNFINISHED_LIST = UNFINISHED_STATUSES.map((s) => `'${s}'`).join(', ');
+/**
+ * The unfinished statuses as a SQL list. Shared so every statement that asks "is this task still
+ * open" (and computer.agent_has_unfinished_task, which keeps a VM awake) means the same five.
+ */
+export const UNFINISHED_LIST = UNFINISHED_STATUSES.map((s) => `'${s}'`).join(', ');
 
 /**
  * A user-started root task waits while an earlier unfinished user-started task of the same agent

@@ -108,8 +108,8 @@ export interface TaskSeed {
   /** Stored in runtime.task.correlation_id; null for tasks outside an agent conversation. */
   correlationId: string | null;
   /**
-   * Per-conversation wake cap: when the correlation already has `limit` tasks (and none is this
-   * seed's own, idempotent one), no task is created and `dropped` is recorded instead.
+   * Per-conversation wake cap: when the correlation already has `limit` tasks, sub-agent child
+   * tasks aside (and none is this seed's own, idempotent one), no task is created and `dropped` is recorded instead.
    */
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
   /** Stored in runtime.task.run_id: a new run at its root, else the run of the waking task. */
@@ -144,8 +144,11 @@ const SELECT_TASK_PARENT =
 // Serializes wake-cap checks per conversation so concurrent deliveries cannot overshoot.
 const LOCK_CORRELATION = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
-const COUNT_CORRELATION_TASKS =
-  'SELECT count(*)::int AS n FROM runtime.task WHERE correlation_id = $1';
+// A sub-agent's child task carries its parent's correlation id (the Guard reads the room chain from
+// it) but is internal work of one agent's task, not a wake of another agent: it is not counted.
+const COUNT_CORRELATION_TASKS = `SELECT count(*)::int AS n FROM runtime.task t
+  WHERE t.correlation_id = $1
+    AND NOT EXISTS (SELECT 1 FROM runtime.sub_agent s WHERE s.child_task_id = t.id)`;
 
 /**
  * Await a registry lookup, mapping NotFound to undefined.

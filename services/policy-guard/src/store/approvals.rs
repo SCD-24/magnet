@@ -34,6 +34,8 @@ pub struct NewApproval<'a> {
     pub origin: Option<&'a Value>,
     /// Whether the destination gate asked for it (or the egress proxy raised it); display only.
     pub destination_gate: bool,
+    /// The sub-agent that asked, when the task is a sub-agent's.
+    pub sub_agent_id: Option<&'a str>,
 }
 
 /// An approval's channel code, for matching.
@@ -209,9 +211,9 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     sqlx::query(
         "INSERT INTO policy.approval (id, task_id, agent_id, action, status, expires_at, \
          user_id, action_hash, risk_class, request_id, channel_code, convertible, \
-         not_convertible_reason, origin, destination_gate) VALUES ($1::text, $2::text, $3::text, $4, 'pending', \
+         not_convertible_reason, origin, destination_gate, sub_agent_id) VALUES ($1::text, $2::text, $3::text, $4, 'pending', \
          now() + make_interval(secs => $5::bigint), $6::text, $7, $8, $9::text, $10, $11, $12, \
-         $13, $14)",
+         $13, $14, $15::text)",
     )
     .bind(a.id)
     .bind(a.task_id)
@@ -227,6 +229,7 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     .bind(a.not_convertible_reason)
     .bind(a.origin)
     .bind(a.destination_gate)
+    .bind(a.sub_agent_id)
     .execute(&mut **tx)
     .await?;
     Ok(())
