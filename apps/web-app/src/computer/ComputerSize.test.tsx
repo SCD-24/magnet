@@ -17,7 +17,15 @@ function setup(first: ComputerSettings) {
     getComputerStatus: jest.fn(async () => ({ state: 'asleep', eta_seconds: 0, lock_version: 0 })),
   } as unknown as ComputerApi;
   render(
-    <ComputerPlacement api={api} agentId="a1" handle="@bot" active onUnauthorized={jest.fn()} />,
+    <ComputerPlacement
+      api={api}
+      agentId="a1"
+      handle="@bot"
+      active
+      status={null}
+      refreshStatus={jest.fn()}
+      onUnauthorized={jest.fn()}
+    />,
   );
   return { putComputerSettings };
 }

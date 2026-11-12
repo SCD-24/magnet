@@ -10,6 +10,7 @@ import {
   PG_INSUFFICIENT_PRIVILEGE,
 } from './__fixtures__/db.js';
 import { migrate } from './migrate.js';
+import { countProposals } from './skill-proposals.js';
 
 const AGENT = fixture('AG1');
 const OTHER_AGENT = fixture('AG2');
@@ -94,6 +95,20 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
         status: 'pending',
         decided_at: null,
       });
+    });
+  });
+
+  it('counts the proposals of a status as a number, for the user only', async () => {
+    await asRole('agent_worker_skills', A, async () => {
+      await file();
+      await file(AGENT, { key: 'second' });
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE platform_api_skills');
+      const client = c as unknown as pg.PoolClient;
+      expect(await countProposals(client, 'pending')).toBe(2);
+      expect(await countProposals(client, 'accepted')).toBe(0);
+      await asTenant(c, B);
+      expect(await countProposals(client, 'pending')).toBe(0);
     });
   });
 

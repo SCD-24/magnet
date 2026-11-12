@@ -28,6 +28,11 @@ import { ApiError, send, type ApiConfig } from '../api';
 /** Input of a new connection. `header` and `scheme` may be omitted to take the server defaults. */
 export type NewConnection = z.input<typeof CreateConnectionRequest>;
 
+/** Options of the connection list. `counts: false` sends `counts=0`, which leaves the counts out. */
+export interface ListConnectionsOptions {
+  counts: false;
+}
+
 /** Calls of the connections API (`/v1/connectors`, `/v1/connections`, agent grants). */
 export interface ConnectionsApi {
   /** Introspects a remote MCP server and hashes its tools. Registers nothing. */
@@ -38,6 +43,8 @@ export interface ConnectionsApi {
   listConnectors(): Promise<ConnectorListItem[]>;
   /** The caller's connections that are not revoked. */
   listConnections(): Promise<ConnectionItem[]>;
+  /** The same list without `pending_changes` and `paused_tools`, unparsed; the caller parses it. */
+  listConnections(options: ListConnectionsOptions): Promise<unknown>;
   /** The pending change of a connection's custom server; `schema_hash` is empty when none. */
   getConnectionChanges(id: string): Promise<ConnectionChangesResponse>;
   /** Approves the reviewed change with a risk class per tool; the server re-checks the hash. */
@@ -83,7 +90,7 @@ export function connectionsApi(config: ApiConfig): ConnectionsApi {
       RegisterConnectorResponse.parse(await send(config, customConnectors, body)),
     listConnectors: async () =>
       ConnectorListItem.array().parse(await send(config, `${base}/connectors`)),
-    listConnections: async () => ConnectionList.parse(await send(config, connections)),
+    listConnections: listConnections(config, connections),
     ...changeCalls(config, connections),
     deleteConnection: async (id) => {
       await send<void>(config, `${connections}/${encodeURIComponent(id)}`, undefined, 'DELETE');
@@ -92,6 +99,17 @@ export function connectionsApi(config: ApiConfig): ConnectionsApi {
     ...agentCalls(config, base),
     ...listedCalls(config, `${base}/connectors/listed`),
   };
+}
+
+/** The list call: parsed with its counts by default, the raw lean list with `counts: false`. */
+function listConnections(config: ApiConfig, url: string): ConnectionsApi['listConnections'] {
+  async function list(): Promise<ConnectionItem[]>;
+  async function list(options: ListConnectionsOptions): Promise<unknown>;
+  async function list(options?: ListConnectionsOptions): Promise<unknown> {
+    if (options?.counts === false) return send(config, `${url}?counts=0`);
+    return ConnectionList.parse(await send(config, url));
+  }
+  return list;
 }
 
 /** The calls that read and approve the pending change of a connection. */

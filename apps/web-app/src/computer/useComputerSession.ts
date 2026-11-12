@@ -162,6 +162,8 @@ export interface ComputerSession {
   takeOverRef: RefObject<HTMLButtonElement>;
   /** Shows a state at once (waking after an accepted restart) and polls on from it. */
   assume: (state: ComputerViewState) => void;
+  /** Reads the status now and restarts the poll timer. */
+  refresh: () => void;
 }
 
 /** The polled status and the input lock merged over it. */
@@ -258,6 +260,7 @@ export function useComputerSession(options: SessionOptions): ComputerSession {
     loading: polled.loading,
     failed: polled.failed,
     assume: polled.assume,
+    refresh: polled.refresh,
     live,
     expanded,
     setExpanded,

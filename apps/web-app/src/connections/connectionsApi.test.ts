@@ -101,6 +101,17 @@ describe('connections api', () => {
     expect(init.method).toBe('GET');
   });
 
+  it('lists connections without counts with counts=0 and leaves the parse to the caller', async () => {
+    const lean: Partial<typeof connection> = { ...connection };
+    delete lean.pending_changes;
+    delete lean.paused_tools;
+    reply(200, [lean]);
+    await expect(api.listConnections({ counts: false })).resolves.toEqual([lean]);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/connections?counts=0');
+    expect(init.method).toBe('GET');
+  });
+
   it('reads the pending changes of a connection with GET', async () => {
     const changes = { server_id: CONN_ID, schema_hash: SCHEMA_HASH, changes: [] };
     reply(200, changes);

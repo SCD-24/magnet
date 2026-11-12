@@ -201,6 +201,27 @@ describe('uploadSharedFile', () => {
     controller.abort();
     await expect(aborted).rejects.toMatchObject({ status: 0, reason: 'aborted' });
   });
+
+  it.each([
+    [401, 'step_up_required', 'step_up_required'],
+    [403, 'user_not_provisioned', 'not_provisioned'],
+    [503, 'auth_unavailable', 'auth_unavailable'],
+  ])('classifies a %i %s like a fetch call does', async (status, serverCode, code) => {
+    const body = { code: serverCode, message: 'm' };
+    reply(status, body);
+    const fetched = (await api.listSharedFiles().catch((e: unknown) => e)) as ApiError;
+    const done = api.uploadSharedFile('a.txt', blob);
+    xhr.status = status;
+    xhr.responseText = JSON.stringify(body);
+    xhr.onload?.();
+    const uploaded = (await done.catch((e: unknown) => e)) as ApiError;
+    expect(fetched.code).toBe(code);
+    expect([uploaded.status, uploaded.code, uploaded.reason]).toEqual([
+      fetched.status,
+      fetched.code,
+      fetched.reason,
+    ]);
+  });
 });
 
 describe('downloadSharedFile and deleteSharedFile', () => {

@@ -60,6 +60,8 @@ interface Version {
 
 /** In-memory runtime.skill_proposal, user_skills and skill_version of every user. */
 const db = { proposals: [] as Proposal[], skills: [] as SkillRow[], versions: [] as Version[] };
+/** Every SQL text the fake pool has been asked to run. */
+const seenSql: string[] = [];
 const rowsOf = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });
 const done = (rowCount: number) => Promise.resolve({ rows: [], rowCount });
 
@@ -70,6 +72,10 @@ function proposalQuery(tenant: string, sql: string, p: unknown[]) {
     if (row === undefined) return rowsOf([]);
     Object.assign(row, { status: p[1], decidedAt: new Date() });
     return rowsOf([{ ...row }]);
+  }
+  if (sql.includes('count(*)')) {
+    const n = mine.filter((r) => r.status === p[0]).length;
+    return rowsOf([{ count: String(n) }]);
   }
   if (sql.includes('WHERE id = $1')) return rowsOf(mine.filter((r) => r.id === p[0]));
   const status = p[0] as string | null;
@@ -118,6 +124,7 @@ function fakePool(): pg.Pool {
   const connect = () => {
     let tenant = '';
     const query = vi.fn((sql: string, p: unknown[] = []) => {
+      seenSql.push(sql);
       if (sql.includes("set_config('app.user_id'")) tenant = p[0] as string;
       if (sql.includes('runtime.skill_proposal')) return proposalQuery(tenant, sql, p);
       if (sql.includes('runtime.skill_version')) return versionQuery(tenant, p);
@@ -210,9 +217,24 @@ beforeEach(() => {
   db.proposals = [];
   db.skills = [];
   db.versions = [];
+  seenSql.length = 0;
 });
 
 describe('skill proposal review routes', () => {
+  it('counts pending proposals in SQL for zero, one and several, as a number', async () => {
+    expect(await pendingCount()).toBe(0);
+    file();
+    expect(await pendingCount()).toBe(1);
+    file({ key: 'b' });
+    file({ key: 'c', status: 'rejected' });
+    file({ key: 'd', userId: OTHER });
+    seenSql.length = 0;
+    const body = (await (await call('GET', '/v1/me/review/summary')).json()) as ReviewSummary;
+    expect(body).toEqual({ pending_count: 2 });
+    expect(seenSql.some((s) => s.includes('count(*)'))).toBe(true);
+    expect(seenSql.some((s) => s.includes('ORDER BY created_at'))).toBe(false);
+  });
+
   it('lists pending proposals newest first, all with ?status=all, and gets one with its current text', async () => {
     custom('sort-mail', 'Old steps.');
     const older = file();

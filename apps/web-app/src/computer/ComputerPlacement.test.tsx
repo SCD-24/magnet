@@ -36,6 +36,8 @@ function setup(first: ComputerSettings = settings(), props: Partial<ComputerPlac
       agentId="a1"
       handle="@bot"
       active
+      status={null}
+      refreshStatus={jest.fn()}
       onUnauthorized={onUnauthorized}
       {...props}
       {...over}
@@ -322,7 +324,15 @@ describe('ComputerPlacement', () => {
     render(
       <>
         <button type="button">Wake and watch</button>
-        <ComputerPlacement api={api} agentId="a1" handle="@bot" active onUnauthorized={jest.fn()} />
+        <ComputerPlacement
+          api={api}
+          agentId="a1"
+          handle="@bot"
+          active
+          status={null}
+          refreshStatus={jest.fn()}
+          onUnauthorized={jest.fn()}
+        />
       </>,
     );
     await settle();
@@ -343,6 +353,8 @@ describe('ComputerPlacement', () => {
         agentId="a1"
         handle="@bot"
         active
+        status={null}
+        refreshStatus={jest.fn()}
         onUnauthorized={onUnauthorized}
       />,
     );
@@ -357,6 +369,8 @@ describe('ComputerPlacement', () => {
         agentId="a1"
         handle="@bot"
         active
+        status={null}
+        refreshStatus={jest.fn()}
         onUnauthorized={jest.fn()}
       />,
     );

@@ -8,6 +8,7 @@ import type {
 } from '@magnet/api-contract';
 import type { ConnectionCredentials, ToolConnection } from '@magnet/guard-proto';
 import { sendError, sendJson } from '@magnet/service-kit';
+import { z } from 'zod';
 import {
   CONNECTION_PATH,
   CONN_HANDLE_PREFIX,
@@ -42,12 +43,20 @@ const OAUTH_AUTH_KIND = 'oauth';
 export type Ids = { userId: string; connectionId: string };
 
 const NO_CHANGES: ChangeCounts = { pending_changes: 0, paused_tools: 0 };
+const BASE = 'http://localhost';
+/** `counts=0` on GET /v1/connections leaves the change counts out; any other value keeps them. */
+const CountsOptOut = z.literal('0');
 
 function toItem(
   x: ToolConnection,
   serverId = x.mcpServerId,
   counts: ChangeCounts = NO_CHANGES,
 ): ConnectionItem {
+  return itemOf(x, serverId, counts);
+}
+
+/** The list item of a connection with `counts` spread before `created_at` (empty leaves them out). */
+function itemOf<T extends Partial<ChangeCounts>>(x: ToolConnection, serverId: string, counts: T) {
   const ts = x.createdAt;
   const ms = ts ? Number(ts.seconds) * MS_PER_SECOND + Math.floor(ts.nanos / NS_PER_MS) : 0;
   return {
@@ -61,9 +70,22 @@ function toItem(
   };
 }
 
+/** Whether the request opts out of the change counts with exactly `counts=0`. */
+function skipsCounts(c: Ctx): boolean {
+  const raw = new URL(c.req.url ?? '/', BASE).searchParams.get('counts');
+  return CountsOptOut.safeParse(raw).success;
+}
+
 async function listConnections(c: Ctx): Promise<void> {
   try {
     const r = await c.tools.listConnections({ userId: c.userId });
+    if (skipsCounts(c)) {
+      return sendJson(
+        c.res,
+        HTTP_OK,
+        r.connections.map((x) => itemOf(x, x.mcpServerId, {})),
+      );
+    }
     const counts = await changeCounts(c, r.connections);
     sendJson(
       c.res,

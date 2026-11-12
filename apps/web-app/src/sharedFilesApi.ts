@@ -4,13 +4,9 @@ import {
   type ListSharedFilesQuery,
   type SharedFile as SharedFileRow,
 } from '@magnet/api-contract';
-import { ApiError, toError, withQuery, type ApiCode, type ApiConfig } from './api';
+import { ApiError, errorOf, toError, withQuery, type ApiConfig } from './api';
 
 const HTTP_UNAUTHORIZED = 401;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_TOO_LARGE = 413;
-const HTTP_BAD_REQUEST = 400;
 const HTTP_OK_MIN = 200;
 const HTTP_OK_MAX = 299;
 /** Most files one list page returns; the client pages through the rest. */
@@ -66,24 +62,6 @@ export function sharedFileUrl(base: string, path: string): string {
   return `${base}/v1/shared-files/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-function listUrl(base: string, query: ListSharedFilesQuery): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined) params.set(key, String(value));
-  }
-  const text = params.toString();
-  return `${base}/v1/shared-files${text ? `?${text}` : ''}`;
-}
-
-function codeOf(status: number): ApiCode {
-  if (status === HTTP_UNAUTHORIZED) return 'unauthorized';
-  if (status === HTTP_NOT_FOUND) return 'not_found';
-  if (status === HTTP_CONFLICT) return 'conflict';
-  if (status === HTTP_TOO_LARGE) return 'too_large';
-  if (status === HTTP_BAD_REQUEST) return 'validation';
-  return 'unknown';
-}
-
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
@@ -92,10 +70,9 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** Turns an XHR failure into an ApiError with the same mapping as every fetch call. */
 function errorFrom(status: number, text: string): ApiError {
-  const body = parseJson(text);
-  const code = (body as { code?: unknown } | null)?.code;
-  return new ApiError(status, codeOf(status), typeof code === 'string' ? code : '', body);
+  return errorOf(status, parseJson(text));
 }
 
 function token(config: ApiConfig): string {
@@ -218,7 +195,7 @@ async function download(config: ApiConfig, path: string): Promise<{ blob: Blob; 
  */
 export function sharedFilesApi(config: ApiConfig): SharedFilesApi {
   const listSharedFiles: SharedFilesApi['listSharedFiles'] = async (query = {}) => {
-    const res = await call(config, listUrl(config.apiUrl, query));
+    const res = await call(config, withQuery(`${config.apiUrl}/v1/shared-files`, query));
     return ListSharedFilesResponse.parse(await res.json());
   };
   return {

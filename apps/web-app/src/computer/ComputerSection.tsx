@@ -257,10 +257,9 @@ function Placement({
   };
   const onRestarted = (): void => session.assume('waking');
   const aside = computerPageAside({ ...common, onOpenComputer: body.onOpenComputer });
-  const state = session.control.status?.state;
-  return (
-    <ComputerPlacement {...common} {...{ handle, onRestarted, aside }} computerState={state} />
-  );
+  const status = session.control.status;
+  const polled = { status, refreshStatus: session.refresh, computerState: status?.state };
+  return <ComputerPlacement {...common} {...{ handle, onRestarted, aside }} {...polled} />;
 }
 
 function canTakeOver({ control, live }: ComputerSession): boolean {

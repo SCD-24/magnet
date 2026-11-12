@@ -242,16 +242,16 @@ function reasonOf(status: number, body: { code?: unknown; error?: unknown } | nu
   return !auth && typeof body?.error === 'string' ? body.error : '';
 }
 
+/** Converts a status and parsed JSON error body (or null) into an ApiError; `code` is the reason. */
+export function errorOf(status: number, parsed: unknown): ApiError {
+  const body = parsed as { code?: unknown; error?: unknown } | null;
+  const serverCode = body?.code ?? (status === HTTP_FORBIDDEN ? body?.error : undefined);
+  return new ApiError(status, codeFor(status, serverCode), reasonOf(status, body), body);
+}
+
 /** Converts a non-2xx response into an ApiError; the JSON error body's `code` is the reason. */
 export async function toError(res: Response): Promise<ApiError> {
-  const body = (await res.json().catch(() => null)) as {
-    code?: unknown;
-    error?: unknown;
-    message?: unknown;
-  } | null;
-  const reason = reasonOf(res.status, body);
-  const serverCode = body?.code ?? (res.status === HTTP_FORBIDDEN ? body?.error : undefined);
-  return new ApiError(res.status, codeFor(res.status, serverCode), reason, body);
+  return errorOf(res.status, await res.json().catch(() => null));
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

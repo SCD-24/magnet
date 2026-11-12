@@ -36,6 +36,8 @@ function setup(first: ComputerSettings, after: ComputerSettings = first) {
       handle="@bot"
       active
       computerState={computerState}
+      status={null}
+      refreshStatus={jest.fn()}
       onRestarted={onRestarted}
       onUnauthorized={jest.fn()}
     />

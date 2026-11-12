@@ -121,7 +121,8 @@ async function openReview(key = '') {
 
 describe('ConnectionsPage', () => {
   it('lists connections with their status and the custom connectors', async () => {
-    await renderPage();
+    const api = await renderPage();
+    expect(api.listConnections).toHaveBeenCalledWith();
     expect(screen.getByRole('heading', { name: 'Connections', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('mcp.tracker.example')).toBeInTheDocument();
     expect(screen.getByText('Status: Active')).toBeInTheDocument();

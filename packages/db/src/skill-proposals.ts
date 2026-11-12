@@ -58,6 +58,7 @@ const COLUMNS = `id, user_id AS "userId", agent_id AS "agentId", task_id AS "tas
 const FILE_SQL = `SELECT runtime.file_skill_proposal($1, $2, $3, $4, $5, $6, $7, $8, $9) AS id`;
 const LIST_SQL = `SELECT ${COLUMNS} FROM runtime.skill_proposal
   WHERE ($1::text IS NULL OR status = $1) ORDER BY created_at, id`;
+const COUNT_SQL = `SELECT count(*) AS count FROM runtime.skill_proposal WHERE status = $1`;
 const GET_SQL = `SELECT ${COLUMNS} FROM runtime.skill_proposal WHERE id = $1`;
 const DECIDE_SQL = `UPDATE runtime.skill_proposal SET status = $2, decided_at = now()
   WHERE id = $1 AND status = 'pending' RETURNING ${COLUMNS}`;
@@ -112,6 +113,20 @@ export async function listProposals(
   filter: { status?: ProposalStatus } = {},
 ): Promise<ProposalRow[]> {
   return (await client.query<ProposalRow>(LIST_SQL, [filter.status ?? null])).rows;
+}
+
+/**
+ * How many proposals of the user have a status, counted in SQL.
+ * @param client - client scoped to the user.
+ * @param status - the status to count.
+ * @returns the count as a number (pg returns bigint as a string).
+ */
+export async function countProposals(
+  client: pg.PoolClient,
+  status: ProposalStatus,
+): Promise<number> {
+  const res = await client.query<{ count: string }>(COUNT_SQL, [status]);
+  return Number(res.rows[0]!.count);
 }
 
 /**

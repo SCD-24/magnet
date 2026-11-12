@@ -3,9 +3,17 @@ import type { ComputerSettings, ComputerStatus, OwnComputer } from '@magnet/api-
 import { ApiError } from '../api';
 import type { ComputerApi } from '../computerApi';
 import { settingsFixture } from './computerFixtures';
-import { ComputerPlacement } from './ComputerPlacement';
+import { ComputerPlacement, type ComputerPlacementProps } from './ComputerPlacement';
+import { useComputerStatus } from './useComputerStatus';
 
 const SETTLE_TICKS = 6;
+
+/** The placement fed as the Computer tab feeds it: one status poll whose refresh reads again. */
+function Polled(props: Omit<ComputerPlacementProps, 'status' | 'refreshStatus'>) {
+  const { api, agentId, active, onUnauthorized } = props;
+  const polled = useComputerStatus({ api, agentId, enabled: active, onUnauthorized });
+  return <ComputerPlacement {...props} status={polled.status} refreshStatus={polled.refresh} />;
+}
 
 const settings = settingsFixture;
 
@@ -26,13 +34,7 @@ function setup(first: ComputerSettings, own?: OwnComputer) {
   } as unknown as ComputerApi;
   const onUnauthorized = jest.fn();
   const element = (agentId: string) => (
-    <ComputerPlacement
-      api={api}
-      agentId={agentId}
-      handle="@bot"
-      active
-      onUnauthorized={onUnauthorized}
-    />
+    <Polled api={api} agentId={agentId} handle="@bot" active onUnauthorized={onUnauthorized} />
   );
   const { rerender } = render(element('a1'));
   const switchAgent = (agentId: string) => rerender(element(agentId));

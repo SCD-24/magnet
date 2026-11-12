@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type FormEvent, type RefObject } from 'react';
-import type { ComputerViewState, OwnComputer } from '@magnet/api-contract';
+import type { ComputerStatus, ComputerViewState, OwnComputer } from '@magnet/api-contract';
 import type { ComputerApi } from '../computerApi';
 import { InlineError } from '../states/InlineError';
 import { SkeletonRows } from '../states/Skeleton';
@@ -10,7 +10,6 @@ import { OwnComputerNotice, useOwnDelete, type OwnDeleteControl } from './OwnCom
 import { useComputerRestart, useRestartRefresh, type RestartControl } from './useComputerRestart';
 import { useComputerSettings, type ComputerSettingsControl } from './useComputerSettings';
 import { sizePending } from './sizeRange';
-import { useComputerStatus } from './useComputerStatus';
 
 /** Props of ComputerPlacement. */
 export interface ComputerPlacementProps {
@@ -22,6 +21,10 @@ export interface ComputerPlacementProps {
   active: boolean;
   /** The computer's state when known: decides whether a save waits for the next wake. */
   computerState?: ComputerViewState | undefined;
+  /** The Computer tab's polled status; its own_computer drives the leftover notice. */
+  status: ComputerStatus | null;
+  /** Reads the tab's status again now, as after a placement save or a delete. */
+  refreshStatus: () => void;
   /** Called once a restart was accepted, to show the computer as waking. */
   onRestarted?: (() => void) | undefined;
   onUnauthorized: () => void;
@@ -347,20 +350,17 @@ function useForgetting(raw: ComputerSettingsControl, ...forget: (() => void)[]) 
 }
 
 /**
- * The status read for the leftover own computer and the delete that goes with it. A placement
- * edit or save forgets the delete message, and a saved placement reads the status again at once
- * rather than waiting for the 30 s poll of asleep or offline.
+ * The leftover own computer from the tab's status, and its delete. A placement edit or save forgets
+ * the delete message; a saved placement reads the tab's status again at once, not after its poll.
  */
 function useOwnComputer(
   props: ComputerPlacementProps,
   raw: ComputerSettingsControl,
   restart: RestartControl,
 ) {
-  const { api, agentId, handle, active, onUnauthorized } = props;
-  const polled = useComputerStatus({ api, agentId, enabled: active, onUnauthorized });
-  const own = polled.status?.own_computer;
+  const { api, agentId, handle, onUnauthorized, refreshStatus: refresh } = props;
+  const own = props.status?.own_computer;
   const present = own !== undefined;
-  const refresh = polled.refresh;
   const owned = useOwnDelete({ api, agentId, handle, present, refresh, onUnauthorized });
   const settings = useForgetting(raw, owned.clearMessage, restart.clear);
   useEffect(() => {

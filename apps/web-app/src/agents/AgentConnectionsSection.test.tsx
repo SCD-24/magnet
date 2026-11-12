@@ -1,13 +1,14 @@
-import type { ConnectionItem, ConnectorListItem } from '@magnet/api-contract';
+import type { ConnectorListItem } from '@magnet/api-contract';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError, type Agent } from '../api';
 import { AgentConnectionsSection } from './AgentConnectionsSection';
+import type { LeanConnection } from './agentConnectionsLoad';
 
 const AGENT: Agent = { id: '01ARZ3NDEKTSV4RRFFQ69G5FA0', handle: '@lead', status: 'active' };
 const CONN_A = '01HZX3K5M7N9P2Q4R6S8T0V2A1';
 const CONN_B = '01HZX3K5M7N9P2Q4R6S8T0V2B2';
 
-function connection(id: string, name: string, server: string): ConnectionItem {
+function connection(id: string, name: string, server: string): LeanConnection {
   return {
     id,
     name,
@@ -17,8 +18,6 @@ function connection(id: string, name: string, server: string): ConnectionItem {
     mcp_server_id: server,
     write_enabled: false,
     listed_id: '',
-    pending_changes: 0,
-    paused_tools: 0,
     created_at: '2026-01-01T00:00:00.000Z',
   };
 }
@@ -44,7 +43,7 @@ const grantResponse = (write: boolean, replaced: string[] = []) => ({
 interface Setup {
   held?: string[];
   risk?: string;
-  connections?: ConnectionItem[];
+  connections?: LeanConnection[];
   listFails?: boolean;
 }
 
@@ -93,8 +92,9 @@ const writeSwitch = (name = 'Docs') =>
 
 describe('AgentConnectionsSection', () => {
   it('lists the connections with their tools and says writes can change data', async () => {
-    setup();
+    const { api } = setup();
     expect(await screen.findByText('Tools: find, edit.')).toBeTruthy();
+    expect(api.listConnections).toHaveBeenCalledWith({ counts: false });
     expect(screen.getByText(/create, edit or delete/)).toBeTruthy();
     expect(screen.getByText('Docs.example.com. No access.')).toBeTruthy();
   });
@@ -162,6 +162,19 @@ describe('AgentConnectionsSection', () => {
   it('says there are no connections', async () => {
     setup({ connections: [] });
     expect(await screen.findByText(/No connections yet/)).toBeTruthy();
+  });
+
+  it('loads items that still carry the change counts, as a server ignoring counts=0 answers', async () => {
+    const counted = { ...connection(CONN_A, 'Docs', 'srv_a'), pending_changes: 0, paused_tools: 0 };
+    const { api } = setup({ connections: [counted as LeanConnection] });
+    expect(await screen.findByText('Tools: find, edit.')).toBeTruthy();
+    expect(api.listConnections).toHaveBeenCalledWith({ counts: false });
+  });
+
+  it('still refuses an item with another unknown key', async () => {
+    const odd = { ...connection(CONN_A, 'Docs', 'srv_a'), api_key: 'secret' };
+    setup({ connections: [odd as LeanConnection] });
+    expect(await screen.findByText('Could not load the connections.')).toBeTruthy();
   });
 
   it('shows an error with a retry when the load fails', async () => {

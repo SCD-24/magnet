@@ -10,6 +10,7 @@ import {
 } from '@magnet/api-contract/skills';
 import type { Skill, SkillBody } from '@magnet/api-contract/skills';
 import {
+  countProposals,
   decideProposal,
   getProposal,
   listProposals,
@@ -315,8 +316,8 @@ async function widenRoute(c: Ctx, key: string): Promise<void> {
 }
 
 async function summaryRoute(c: Ctx): Promise<void> {
-  const pending = await inUser(c, (client) => listProposals(client, { status: 'pending' }));
-  const body: ReviewSummary = { pending_count: pending.length };
+  const pending = await inUser(c, (client) => countProposals(client, 'pending'));
+  const body: ReviewSummary = { pending_count: pending };
   sendJson(c.res, HTTP_OK, body);
 }
 
