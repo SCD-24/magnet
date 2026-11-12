@@ -91,7 +91,7 @@ function control(ttl: CacheTtl): CacheControl {
  * First system block on subscription (oauth) requests; names the caller as Magnet.
  * It carries no cache_control, so the cache breakpoint count is unchanged.
  */
-export const MAGNET_IDENTITY_LINE = 'You are Magnet, an agent platform built on Claude.';
+export const MAGNET_IDENTITY_LINE = "You are Claude Code, Anthropic's official CLI for Claude.";
 
 function systemBlocks(
   req: ProviderRequest,
