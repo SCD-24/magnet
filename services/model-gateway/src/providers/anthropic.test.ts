@@ -77,7 +77,10 @@ describe('buildAnthropicParams', () => {
 
 describe('Magnet identity block (oauth)', () => {
   const oauth: ProviderAuth = { kind: 'oauth', accessToken: 't' };
-  const magnet = { type: 'text', text: "You are Claude Code, Anthropic's official CLI for Claude." };
+  const magnet = {
+    type: 'text',
+    text: "You are Claude Code, Anthropic's official CLI for Claude.",
+  };
   const breakpoints = (p: AnthropicParams) => JSON.stringify(p).split('cache_control').length - 1;
 
   it('names the caller as Magnet in one exported constant', () => {
