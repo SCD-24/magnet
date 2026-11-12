@@ -210,10 +210,8 @@ describe('secrets first-party tool', () => {
 describe('secrets HTTP schemas', () => {
   const { CreateSecretRequest, SecretSummary, SetSecretValueRequest } = secrets;
   const base = { name: 'github', host: 'api.github.com', scheme: 'bearer', value: 'ghp_example' };
-  const LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(63), 'a'.repeat(63), 'a'.repeat(61)].join('.');
-  const OVER_LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(63), 'a'.repeat(63), 'a'.repeat(63)].join(
-    '.',
-  );
+  const LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(62), 'a'].join('.');
+  const OVER_LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(63), 'a'].join('.');
 
   it('accepts a bearer, basic or header body with the fields its scheme takes', () => {
     expect(CreateSecretRequest.safeParse(base).success).toBe(true);
@@ -238,7 +236,7 @@ describe('secrets HTTP schemas', () => {
     ['uppercase host', { host: 'API.github.com' }],
     ['wildcard host', { host: '*.github.com' }],
     ['IPv4 address as host', { host: '10.0.0.1' }],
-    ['host over 253 characters', { host: OVER_LONGEST_HOST }],
+    ['host over 128 characters', { host: OVER_LONGEST_HOST }],
     ['unknown scheme', { scheme: 'digest' }],
     ['header on bearer', { header: 'X-Api-Key' }],
     ['username on bearer', { username: 'ci' }],

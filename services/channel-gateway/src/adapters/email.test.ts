@@ -112,6 +112,30 @@ describe('email', () => {
     expect(parsed).toMatchObject({ text: 'Hi there' });
   });
 
+  describe('HTML fallback fidelity', () => {
+    const htmlText = (html: string) => {
+      const rest: Record<string, string> = { ...mail };
+      delete rest['stripped-text'];
+      return (adapter.parse(req, form({ ...rest, 'body-html': html })) as { text: string }).text;
+    };
+
+    it('decodes each entity exactly once', () => {
+      expect(htmlText('&amp;lt;b&amp;gt;')).toBe('&lt;b&gt;');
+    });
+
+    it('drops a comment containing ">" without leaking its tail', () => {
+      expect(htmlText('<!-- a > b -->')).toBe('');
+    });
+
+    it('keeps text between two comments', () => {
+      expect(htmlText('<!-- one -->kept<!-- two -->')).toBe('kept');
+    });
+
+    it('still decodes single-encoded entities and strips tags', () => {
+      expect(htmlText('<p>a&nbsp;b &amp; &lt;c&gt;</p>')).toBe('a b & <c>');
+    });
+  });
+
   it('parses APPROVE / REJECT commands', () => {
     expect(
       adapter.parse(req, form({ ...mail, 'stripped-text': 'approve ABC123\nthanks' })),

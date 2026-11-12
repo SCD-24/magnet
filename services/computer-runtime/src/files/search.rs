@@ -6,6 +6,7 @@
 //! the text files among them. Either answers `{"text", "scanned"}`: one result per line, a final
 //! line saying how many more were cut, at most [`MAX_READ_CHARS`] characters in all.
 
+use futures_util::{stream, StreamExt, TryStreamExt};
 use regex::{Regex, RegexBuilder};
 use serde_json::{json, Value};
 
@@ -24,6 +25,8 @@ pub const MAX_GREP_RESULTS: usize = 100;
 pub const MAX_SCANNED: usize = 2_000;
 /// Most files one `grep` fetches.
 pub const MAX_GREP_FILES: usize = 200;
+/// Most objects one `grep` fetches at once; results are still taken in scan order.
+pub const GREP_FETCH_CONCURRENCY: usize = 8;
 /// Most characters of a matching line a `grep` result shows.
 pub const MAX_LINE_CHARS: usize = 200;
 /// Leading bytes in which a NUL marks a file as binary.
@@ -186,9 +189,16 @@ impl FileActions {
         let (rows, _, shared) = self.scanned(caller, &search.path).await?;
         let fetch_limit = i64::try_from(MAX_FETCH_BYTES).unwrap_or(i64::MAX);
         let candidates = rows.iter().filter(|f| f.size_bytes <= fetch_limit);
+        let files: Vec<&SharedFile> = candidates.take(MAX_GREP_FILES).collect();
+        // Built before streaming: a stream that maps through a closure is not `Send` here.
+        let fetches: Vec<_> = files
+            .iter()
+            .map(|file| self.fetched_text(objects, file))
+            .collect();
+        let mut texts = stream::iter(fetches).buffered(GREP_FETCH_CONCURRENCY);
         let (mut lines, mut total) = (Vec::new(), 0);
-        for file in candidates.take(MAX_GREP_FILES) {
-            let Some(text) = self.fetched_text(objects, file).await? else {
+        for file in &files {
+            let Some(text) = texts.try_next().await?.flatten() else {
                 continue;
             };
             let path = shown(&caller.agent_id, shared, &file.path);

@@ -1,5 +1,9 @@
 import { withUserContext } from '@magnet/db';
-import { KEEP_AWAKE_CHECK_DUE_EVENT, keepAwakeCheckDueSchema } from '@magnet/runtime-contracts';
+import {
+  escapeMarkup,
+  KEEP_AWAKE_CHECK_DUE_EVENT,
+  keepAwakeCheckDueSchema,
+} from '@magnet/runtime-contracts';
 import type { KeepAwakeCheckDue } from '@magnet/runtime-contracts';
 import { createTaskFromSeed, orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
@@ -32,11 +36,6 @@ const SELECT_CHECK_DUE = selectEventsSql(KEEP_AWAKE_CHECK_DUE_EVENT, 'system');
 const SELECT_THREAD = `SELECT payload->>'threadId' AS thread_id FROM event_log.event
   WHERE type = 'task.created' AND task_id = $1 AND payload->>'ownerAgentId' = $2
   LIMIT 1`;
-
-/** Escape markup characters so the text cannot close or forge the frame. */
-function escapeMarkup(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 /** The check time as ISO 8601, or the raw epoch seconds when out of the Date range. */
 function checkTime(checkAt: number): string {

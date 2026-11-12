@@ -58,15 +58,21 @@ export function stripQuotedText(text: string): string {
   return kept.join('\n').trim();
 }
 
+/**
+ * Reduce an HTML body to plain text: drop comments, style/script and tags, then
+ * decode entities once (`&amp;` last so `&amp;lt;` stays `&lt;`).
+ * @param html - HTML body.
+ */
 function htmlToText(html: string): string {
   return html
+    .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
     .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }
 
 function lowerKeys(fields: Record<string, string>): Record<string, string> {

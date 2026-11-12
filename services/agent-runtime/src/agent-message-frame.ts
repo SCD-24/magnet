@@ -1,3 +1,5 @@
+import { escapeMarkup } from '@magnet/runtime-contracts';
+
 /** Tag wrapping the untrusted text of an agent message. */
 export const AGENT_MESSAGE_TAG = 'untrusted_agent_message';
 
@@ -21,11 +23,6 @@ export interface AgentMessageFrameInput {
    * `handoff`: a room member's @mention handing the room's work over, framed instead of the preamble.
    */
   kind?: 'message' | 'reply' | 'delegation' | 'delegation_result' | 'handoff';
-}
-
-/** Escape markup characters so the text cannot close or forge the envelope. */
-function escapeMarkup(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 /** Quote an attribute value after stripping quotes and angle brackets. */

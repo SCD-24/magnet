@@ -10,6 +10,13 @@ import { createCredentialStore } from './vault.js';
 const UID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const VALUE = 'fake-secret-value-123';
 const HOST = 'api.example.com';
+const MAX_LABEL_LENGTH = 63;
+const MAX_HOST_LENGTH = 128;
+const HOST_TAIL = '.c';
+
+/** A valid DNS host of exactly `total` characters, so only its length can make it invalid. */
+const hostOfLength = (total: number): string =>
+  `${'a'.repeat(MAX_LABEL_LENGTH)}.${'b'.repeat(total - MAX_LABEL_LENGTH - HOST_TAIL.length - 1)}${HOST_TAIL}`;
 const platform = {
   values: createContextValues().set(peerSpiffeId, spiffeId('platform-api')),
 } as HandlerContext;
@@ -93,6 +100,7 @@ describe('UserSecrets.PutSecret', () => {
     ['host with port', { host: 'a.example.com:443' }],
     ['wildcard host', { host: '*.example.com' }],
     ['uppercase host', { host: 'API.example.com' }],
+    ['host one over the length limit', { host: hostOfLength(MAX_HOST_LENGTH + 1) }],
     ['ipv4 host', { host: '10.0.0.1' }],
     ['bracketed ipv6 host', { host: '[::1]' }],
     ['bad scheme', { scheme: 'digest' }],
@@ -115,6 +123,14 @@ describe('UserSecrets.PutSecret', () => {
     expect(
       JSON.stringify([String(err), logger.info.mock.calls, logger.warn.mock.calls]),
     ).not.toContain(VALUE);
+  });
+
+  it('accepts a host of exactly the length limit', async () => {
+    const { kv, impl } = setup();
+    const host = hostOfLength(MAX_HOST_LENGTH);
+    expect(host).toHaveLength(MAX_HOST_LENGTH);
+    await impl.putSecret(put({ host }), platform);
+    expect(kv.get(hostPath(host))).toEqual({ handle: 'user.github' });
   });
 
   it('refuses a second secret for the same host with AlreadyExists', async () => {

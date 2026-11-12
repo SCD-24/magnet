@@ -1,6 +1,11 @@
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use async_trait::async_trait;
+
 use super::*;
 use crate::files::parse::Search;
-use crate::files::search::{glob_regex, MAX_GREP_FILES, MAX_SCANNED};
+use crate::files::search::{glob_regex, GREP_FETCH_CONCURRENCY, MAX_GREP_FILES, MAX_SCANNED};
 use crate::settings::{Change, SettingsStore};
 
 /// Stores `bytes` at `path` of the agent's folder with a matching size.
@@ -185,6 +190,126 @@ async fn grep_fetches_and_glob_scans_a_bounded_number_of_files() {
     }
     let glob = e.call("glob", json!({"pattern": "*"})).await;
     assert_eq!(glob["scanned"], MAX_SCANNED);
+}
+
+/// An [`ObjectStore`] over the env's objects whose `get_object` yields `yields(key)` times
+/// before answering (so fetches overlap and finish out of scan order without a clock), fails
+/// for the keys in `failing`, and records the most calls in flight at once.
+struct Gated {
+    inner: Arc<MemObjects>,
+    yields: fn(&str) -> usize,
+    failing: HashSet<String>,
+    in_flight: AtomicUsize,
+    max_in_flight: AtomicUsize,
+}
+
+impl Gated {
+    fn new(e: &Env, yields: fn(&str) -> usize, failing: &[&str]) -> Self {
+        Self {
+            inner: e.objects.clone(),
+            yields,
+            failing: failing.iter().map(|k| (*k).to_string()).collect(),
+            in_flight: AtomicUsize::new(0),
+            max_in_flight: AtomicUsize::new(0),
+        }
+    }
+}
+
+#[async_trait]
+impl ObjectStore for Gated {
+    fn put_url(&self, key: &str, sha256: &str, size: i64, now: i64) -> Result<String, String> {
+        self.inner.put_url(key, sha256, size, now)
+    }
+
+    fn get_url(&self, key: &str, now: i64) -> String {
+        self.inner.get_url(key, now)
+    }
+
+    async fn size(&self, key: &str, now: i64) -> Result<Option<i64>, String> {
+        self.inner.size(key, now).await
+    }
+
+    async fn get_object(&self, key: &str, max: usize, now: i64) -> Result<Option<Vec<u8>>, String> {
+        let now_in_flight = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight
+            .fetch_max(now_in_flight, Ordering::SeqCst);
+        for _ in 0..(self.yields)(key) {
+            tokio::task::yield_now().await;
+        }
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        if self.failing.contains(key) {
+            return Err(format!("{key} failed"));
+        }
+        self.inner.get_object(key, max, now).await
+    }
+}
+
+/// Files in the grep scan of the concurrency tests: more than one window of fetches.
+const SCAN_FILES: usize = 12;
+
+/// The scan index `i` of key `k/fNN.txt`.
+fn index_of(key: &str) -> usize {
+    key[3..5].parse().unwrap()
+}
+
+/// `grep` for `pattern` in the agent folder, reading objects through `objects`.
+async fn grep_via(e: &Env, objects: &dyn ObjectStore, pattern: &str) -> Result<Value, Fail> {
+    let caller = Caller {
+        user_id: USER.into(),
+        vm_id: String::new(),
+        agent_id: AGENT.into(),
+    };
+    let search = Search {
+        path: String::new(),
+        pattern: pattern.into(),
+        ignore_case: false,
+        max_results: 50,
+    };
+    e.svc.grep(objects, &caller, &search).await
+}
+
+#[tokio::test]
+async fn grep_fetches_concurrently_but_keeps_scan_order() {
+    let e = env();
+    for i in 0..SCAN_FILES {
+        let body = if i % 3 == 0 {
+            format!("miss\nhit {i}")
+        } else {
+            "miss".into()
+        };
+        put(&e, &format!("f{i:02}.txt"), body.as_bytes());
+    }
+    // Earlier files answer later, so completion order is the reverse of scan order.
+    let gated = Gated::new(&e, |k| 1 + SCAN_FILES - index_of(k), &[]);
+    let got = grep_via(&e, &gated, "hit").await.ok().unwrap();
+    let want = [
+        "f00.txt:2: hit 0",
+        "f03.txt:2: hit 3",
+        "f06.txt:2: hit 6",
+        "f09.txt:2: hit 9",
+    ];
+    assert_eq!(text(&got), want);
+    assert_eq!(got, e.call("grep", json!({"pattern": "hit"})).await);
+    let max = gated.max_in_flight.load(Ordering::SeqCst);
+    assert!((2..=GREP_FETCH_CONCURRENCY).contains(&max), "{max}");
+}
+
+#[tokio::test]
+async fn grep_returns_the_error_of_the_earliest_failing_object() {
+    let e = env();
+    for i in 0..SCAN_FILES {
+        put(&e, &format!("f{i:02}.txt"), b"hit");
+    }
+    // The later failing object answers first; the earlier one's error must still win.
+    let gated = Gated::new(
+        &e,
+        |k| SCAN_FILES - index_of(k),
+        &["k/f03.txt", "k/f05.txt"],
+    );
+    match grep_via(&e, &gated, "hit").await {
+        Err(Fail::Backend(SharedError::Backend(m))) => assert_eq!(m, "k/f03.txt failed"),
+        _ => panic!("expected the backend error of k/f03.txt"),
+    }
 }
 
 #[tokio::test]

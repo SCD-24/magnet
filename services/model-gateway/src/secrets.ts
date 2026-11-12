@@ -15,7 +15,9 @@ const HEADER_TOKEN_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const ALL_DIGITS_RE = /^[0-9]+$/;
-const MAX_HOST_LENGTH = 253;
+// Must match the egress proxy handle segment limit (MAX_SEGMENT_LEN in services/egress-proxy/src/credentials.rs):
+// a longer host is stored but can never be injected.
+const MAX_HOST_LENGTH = 128;
 const MAX_VALUE_LENGTH = 8_192;
 const FORBIDDEN_HEADERS = ['host', 'cookie'];
 const FORBIDDEN_HEADER_PREFIX = 'proxy-';

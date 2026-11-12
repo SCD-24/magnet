@@ -1,3 +1,4 @@
+import { escapeMarkup, MAX_TOOL_RESULT_CHARS } from '@magnet/runtime-contracts';
 import { invalidArgument } from '@magnet/service-kit';
 import type { EgressResponse } from '../egress-client.js';
 import type { Connector } from '../executor.js';
@@ -6,9 +7,9 @@ import { htmlToText } from './html-text.js';
 
 const DEFAULT_MAX_CHARS = 6000;
 const MAX_CHARS_LIMIT = 8000;
-// The worker (services/agent-worker/src/activities/tools.ts, MAX_TOOL_RESULT_CHARS) escapes the
+// The worker (MAX_TOOL_RESULT_CHARS in packages/runtime-contracts/src/markup.ts) escapes the
 // serialised result and cuts it at this many characters; a window must fit before that cut.
-const WORKER_RESULT_CAP = 8000;
+const WORKER_RESULT_CAP = MAX_TOOL_RESULT_CHARS;
 const SAFETY_MARGIN = 100;
 const BMP_LIMIT = 0x10000;
 const PAIR_UNITS = 2;
@@ -186,11 +187,6 @@ function resolveLocation(location: string, base: string): string {
 function finalUrlOf(res: EgressResponse, args: FetchArgs): string {
   const header = headerOf(res, FINAL_URL_HEADER);
   return header === undefined || header === '' ? args.url : header;
-}
-
-/** Mirrors escapeMarkup in services/agent-worker/src/activities/tools.ts (& < > only). */
-function escapeMarkup(s: string): string {
-  return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 /** Characters one source chunk adds to the worker-escaped JSON serialisation of a string. */

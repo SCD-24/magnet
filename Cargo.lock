@@ -291,6 +291,7 @@ dependencies = [
  "base64 0.22.1",
  "call-shape",
  "exec-token",
+ "futures-util",
  "guard-proto",
  "hex",
  "hyper-util",
