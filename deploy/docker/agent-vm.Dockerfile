@@ -19,8 +19,8 @@
 #
 # Build from the repo root:  docker build -f deploy/docker/agent-vm.Dockerfile .
 # Build context is narrowed by agent-vm.Dockerfile.dockerignore.
-# The toolchain version matches rust-toolchain.toml. The Rust image is pinned by digest; the Debian
-# base follows the bookworm-slim tag (pin it with --build-arg VM_BASE_IMAGE=...@sha256:... in release builds).
+# The toolchain version matches rust-toolchain.toml. The Rust and Debian base images are pinned
+# by digest; refresh deliberately (override with --build-arg RUST_IMAGE / VM_BASE_IMAGE).
 #
 # Isolation properties pinned by infra/image-build.test.ts:
 #   - no sudo and no setuid/setgid binaries anywhere in the image;
@@ -37,7 +37,7 @@
 # AgentInput (fail closed). Rotating the root needs a rebuild. The private key never enters the
 # image, and nothing here is written under /etc/magnet (the provisioner owns that directory).
 ARG RUST_IMAGE=rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
-ARG VM_BASE_IMAGE=debian:bookworm-slim
+ARG VM_BASE_IMAGE=debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
 
 FROM ${RUST_IMAGE} AS build
 ENV CARGO_INCREMENTAL=0

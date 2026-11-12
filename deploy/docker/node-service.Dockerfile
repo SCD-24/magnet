@@ -10,7 +10,7 @@
 # `docker buildx bake` (deploy/ci/list-images.mjs --bake) builds `node-workspace` as its own target and
 # hands it to every Node image as the named context `node-workspace-ext` by setting NODE_WORKSPACE.
 # A named context cannot override a stage of the same name, hence the indirection (default: local stage).
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 ARG NODE_WORKSPACE=node-workspace
 
 FROM ${NODE_IMAGE} AS base

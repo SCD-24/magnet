@@ -4,8 +4,8 @@
 # Build context is narrowed by web-app.Dockerfile.dockerignore (replaces the root .dockerignore).
 # VITE_* values are public client configuration baked into the bundle; never pass secrets.
 # Base images are pinned by digest; refresh deliberately (override with NODE_IMAGE / NGINX_IMAGE).
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
-ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.28-bookworm@sha256:cd33960e98e93d4d63385790ff7f8f5bf2ca95184c581b7f42ae8aea1139fbfc
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.30-trixie@sha256:ec0f7ecb1fbd84959ac114e65fb36074ffc97d4d51db0f18ee925162d889dcef
 
 FROM ${NODE_IMAGE} AS build
 ARG VITE_OIDC_ISSUER
