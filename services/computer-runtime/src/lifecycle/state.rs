@@ -78,9 +78,12 @@ impl Lifecycle {
                     return self.complete_start(driven).await;
                 }
                 // A VMM gone with no snapshot (e.g. a runtime restart): a pause or resume cannot
-                // succeed, so fail it (`vmm_lost`) and the next pass resets it.
+                // succeed, so fail it (`vmm_lost`), forget its guest, and the next pass resets it.
                 (VmState::Running | VmState::Paused, None)
-                    if self.fail_vmm_lost(&row, now).await?.is_some() => {}
+                    if self.fail_vmm_lost(&row, now).await?.is_some() =>
+                {
+                    self.forget_guest(&row.id);
+                }
                 (VmState::Running, None) => {
                     // `None`: the row moved (or got a claim) since the read; look again.
                     if let Some(active) = self.store.mark_active(&row, now).await? {
@@ -141,7 +144,8 @@ impl Lifecycle {
     /// rootfs (and daemon) would otherwise outlive every rebuild of the image. A VM with no
     /// recorded digest (booted before digests were recorded, or from an image without one)
     /// counts as stale once its image has a digest; an image without a digest never makes a VM
-    /// stale. Returns the reset row, or `None` when the VM is on its current image.
+    /// stale. The digest on disk is read at most once a minute per guest ([`Self::cached_digest`]).
+    /// Returns the reset row, or `None` when the VM is on its current image.
     async fn reset_if_stale(&self, key: &VmKey, row: &VmRow) -> Result<Option<VmRow>, Status> {
         let settled = matches!(
             row.state,
@@ -150,7 +154,7 @@ impl Lifecycle {
         if !settled || row.pending.is_some() {
             return Ok(None);
         }
-        let Some(current) = self.current_digest(row).await else {
+        let Some(current) = self.cached_digest(row).await else {
             return Ok(None);
         };
         if row.image_digest.as_deref() == Some(current.as_str()) {
@@ -167,18 +171,6 @@ impl Lifecycle {
         self.reset_unless_moved(key, Some(row.version))
             .await
             .map(Some)
-    }
-
-    /// The digest of `row`'s image now on disk; `None` when it has none or cannot be read (then
-    /// the VM is never judged stale).
-    async fn current_digest(&self, row: &VmRow) -> Option<String> {
-        match self.driver.image_digest(&row.spec()).await {
-            Ok(digest) => digest,
-            Err(e) => {
-                tracing::warn!(vm_id = %row.id, error = %e, "image digest unreadable");
-                None
-            }
-        }
     }
 
     /// Cold-boots the start- or reset-claimed `claimed` ([`Self::bring_up`]), first recording on
@@ -357,6 +349,7 @@ impl Lifecycle {
         else {
             return Err(conflict());
         };
+        self.forget_guest(&claimed.id);
         let spec = claimed.spec();
         let Leased {
             row: claimed,

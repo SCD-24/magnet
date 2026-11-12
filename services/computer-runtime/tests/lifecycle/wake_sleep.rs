@@ -1,13 +1,84 @@
 //! Ensure, wake and sleep, failed driver calls, isolated VMs and activity.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::common::{self, isolated, shared, Fixture, AGENT, USER};
+use computer_runtime::desktop::FakeDesktopDriver;
+use computer_runtime::driver::VmDriver;
+use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::VmState;
 use computer_runtime::store::{VmOp, VmStore};
 use tonic::Code;
 
 use crate::states;
+
+/// `f` with its lifecycle rebuilt over a desktop driver that records which guests it forgot.
+pub(crate) fn recording_forgets(mut f: Fixture) -> (Fixture, Arc<FakeDesktopDriver>) {
+    let desktops = Arc::new(FakeDesktopDriver::new());
+    let lifecycle = Lifecycle::new(
+        f.store.clone(),
+        f.driver.clone(),
+        f.clock.clone(),
+        common::IMAGE.into(),
+    );
+    let lifecycle = lifecycle.with_settings(f.store.clone());
+    f.lifecycle = Arc::new(lifecycle.with_desktops(desktops.clone()));
+    (f, desktops)
+}
+
+/// Every sleep and wake replaces or stops the guest, so each one forgets it (its daemon channel
+/// and image digest) before anything else reaches the VM; an ensure of a RUNNING VM forgets
+/// nothing.
+#[tokio::test]
+async fn each_sleep_and_wake_forgets_the_guest_and_running_forgets_nothing() {
+    let (f, desktops) = recording_forgets(Fixture::new());
+    let key = shared(USER);
+    let id = f.lifecycle.ensure_running(&key).await.unwrap().id;
+    f.lifecycle.ensure_running(&key).await.unwrap();
+    assert_eq!(
+        desktops.forgotten(),
+        std::slice::from_ref(&id),
+        "only the start"
+    );
+
+    for (step, forgets) in [
+        ("pause", 2),
+        ("resume", 3),
+        ("pause", 4),
+        ("hibernate", 5),
+        ("restore", 6),
+    ] {
+        if matches!(step, "resume" | "restore") {
+            f.lifecycle.ensure_running(&key).await.unwrap();
+        } else {
+            f.lifecycle.sleep(&key).await.unwrap();
+        }
+        assert_eq!(
+            f.driver.count(step),
+            if step == "pause" { forgets / 2 } else { 1 }
+        );
+        assert_eq!(desktops.forgotten().len(), forgets, "{step}");
+    }
+    assert!(desktops.forgotten().iter().all(|v| *v == id));
+}
+
+/// A VM whose VMM is gone is failed `vmm_lost` and forgotten, then reset (forgotten again by
+/// its bring-up).
+#[tokio::test]
+async fn a_vm_failed_vmm_lost_is_forgotten() {
+    let (f, desktops) = recording_forgets(Fixture::strict());
+    let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.driver.stop(&row.spec()).await.unwrap();
+
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+
+    let reasons: Vec<_> = states(&f).into_iter().map(|(_, _, r)| r).collect();
+    assert!(reasons.iter().any(|r| r == "vmm_lost"), "{reasons:?}");
+    assert_eq!(f.driver.count("reset"), 1);
+    // The start, the `vmm_lost` failure, the reset.
+    assert_eq!(desktops.forgotten(), vec![row.id.clone(); 3]);
+}
 
 #[tokio::test]
 async fn ensure_running_creates_a_vm_and_starts_it() {

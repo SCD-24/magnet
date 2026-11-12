@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use common::actions::{self, refusal, token_keys, Call, DECISION, TOKEN_KID, TOKEN_TTL};
 use common::grpc::{serve, serve_actions, status, Env, AGENT2, OTHER_USER};
-use common::{Fixture, AGENT, T0, USER};
+use common::{shared, Fixture, AGENT, T0, USER};
 use computer_runtime::desktop::{
     AgentOutput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT, FAKE_PROGRAM_LIST_RESULT,
     FAKE_PROGRAM_LOGS_RESULT, FAKE_PROGRAM_RESULT, FAKE_PROGRAM_STOP_RESULT,
@@ -295,6 +295,27 @@ async fn execute_calls_without_a_token_for_exactly_this_request_are_refused_on_a
         .await
         .unwrap_err();
     assert_eq!(err.message(), "decision_not_found");
+}
+
+/// An action on a paused VM wakes it, and the resume forgets the guest (its daemon channel)
+/// before the input is sent.
+#[tokio::test]
+async fn an_action_on_a_paused_vm_forgets_the_guest_before_its_input() {
+    let env = serve_actions(Some(token_keys())).await;
+    let e = &env.fixture;
+    e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    e.lifecycle.sleep(&shared(USER)).await.unwrap();
+    // The start and the pause.
+    assert_eq!(e.desktops.forgotten().len(), 2);
+
+    env.worker()
+        .execute_computer_action(exec_of(&Call::click()))
+        .await
+        .unwrap();
+
+    assert_eq!(e.f.driver.count("resume"), 1);
+    assert_eq!(e.desktops.forgotten().len(), 3);
+    assert_eq!(e.desktops.inputs().len(), 1);
 }
 
 #[tokio::test]

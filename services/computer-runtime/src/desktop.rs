@@ -1,6 +1,7 @@
 //! The seam to the in-VM daemon's per-agent desktops. `GrpcDesktopDriver` calls the VM
 //! daemon's mTLS `Desktop` service; `FakeDesktopDriver` is the in-memory test double.
 
+mod channel_cache;
 mod deadline;
 mod dial;
 mod fake;
@@ -16,7 +17,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, EnsureDesktopRequest, InstalledDeb, SetControlRequest, StopDesktopRequest,
@@ -32,6 +32,7 @@ use tonic::transport::Channel;
 use crate::driver::{DriverError, VmSpec};
 use crate::execute::MAX_RESULT_BYTES;
 use crate::packages::DebEntry;
+use channel_cache::{publish_keys, ChannelCache};
 
 pub use deadline::START_PROGRAM_DEADLINE_S;
 pub use dial::{DaemonDialer, UrlDialer, VsockDialer, VM_ID_PLACEHOLDER};
@@ -237,13 +238,18 @@ pub trait DesktopDriver: PackageDriver + ProgramDriver + FlushDriver + Send + Sy
     /// Waits until the VM's daemon completes an mTLS call, so a VM is RUNNING only once its
     /// desktops can be reached. An error when it does not within the driver's cap.
     async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Drops what the driver keeps open to VM `vm_id`'s daemon. The lifecycle calls it whenever
+    /// that guest is replaced or stops running, so no call reaches a new guest on an old channel.
+    fn forget(&self, vm_id: &str);
 }
 
-/// Talks to the VM daemon of each VM over mTLS, on a channel its dialer opens per call.
+/// Talks to the VM daemon of each VM over mTLS. Desktop starts, control locks, key pushes and
+/// inputs share one cached channel per VM (`channel_cache`); every other call dials its own.
 pub struct GrpcDesktopDriver {
     dialer: Arc<dyn DaemonDialer>,
     keys: Arc<KeyState>,
     ready_wait: dial::ReadyWait,
+    channels: ChannelCache,
 }
 
 impl GrpcDesktopDriver {
@@ -270,6 +276,7 @@ impl GrpcDesktopDriver {
             dialer,
             keys,
             ready_wait: dial::ReadyWait::default(),
+            channels: ChannelCache::default(),
         }
     }
 
@@ -282,10 +289,6 @@ impl GrpcDesktopDriver {
 
     async fn client(&self, vm: &VmSpec) -> Result<DesktopClient<Channel>, DriverError> {
         Ok(desktop_client(self.dialer.connect(vm).await?))
-    }
-
-    async fn publish_keys(&self, channel: Channel) {
-        publish_keys(&self.keys, channel).await;
     }
 }
 
@@ -300,19 +303,33 @@ fn daemon_answered_failure(s: &tonic::Status) -> bool {
     )
 }
 
-/// Relays the runtime's key set (its `signed_key_set` unchanged) to the daemon. A refusal is
-/// only logged: the daemon then checks the token with the keys it already trusts.
 /// A `Desktop` client on `channel` that decodes responses up to [`MAX_DAEMON_RESPONSE_BYTES`].
 fn desktop_client(channel: Channel) -> DesktopClient<Channel> {
     DesktopClient::new(channel).max_decoding_message_size(MAX_DAEMON_RESPONSE_BYTES)
 }
 
-async fn publish_keys(keys: &KeyState, channel: Channel) {
-    if let Err(s) = KeyDistributionClient::new(channel)
-        .publish_keys(keys.published())
-        .await
-    {
-        tracing::warn!(code = ?s.code(), message = s.message(), "vm-daemon refused the key set");
+/// The driver error of a call the daemon answered with `s`, or that failed with it.
+fn daemon_error(s: &tonic::Status) -> DriverError {
+    DriverError::new(format!("vm-daemon: {}", s.code()))
+}
+
+/// What a failed `AgentInput` call means: the daemon's refusals and failure answers, else no
+/// answer of the daemon's own (the input may still have run).
+fn input_error(s: &tonic::Status) -> InputError {
+    let (code, message) = (s.code(), s.message());
+    match code {
+        tonic::Code::FailedPrecondition if message == HELD_BY_USER => InputError::HeldByUser,
+        tonic::Code::FailedPrecondition if message == DISPLAY_MISMATCH => {
+            tracing::warn!("vm-daemon refused the input: display_mismatch");
+            InputError::DisplayMismatch
+        }
+        tonic::Code::FailedPrecondition if message.starts_with(TOKEN_REFUSAL_PREFIX) => {
+            tracing::warn!(reason = message, "vm-daemon refused the action token");
+            InputError::TokenRefused
+        }
+        tonic::Code::InvalidArgument => InputError::Rejected,
+        _ if daemon_answered_failure(s) => InputError::Failed(daemon_error(s)),
+        _ => InputError::Driver(daemon_error(s)),
     }
 }
 
@@ -349,13 +366,15 @@ impl DesktopDriver for GrpcDesktopDriver {
         dial::wait_ready(self.dialer.as_ref(), vm, self.ready_wait).await
     }
 
+    fn forget(&self, vm_id: &str) {
+        self.channels.forget(vm_id);
+    }
+
     async fn agent_input(
         &self,
         vm: &VmSpec,
         input: &AgentInput,
     ) -> Result<AgentOutput, InputError> {
-        let channel = self.dialer.connect(vm).await.map_err(InputError::Driver)?;
-        let mut client = desktop_client(channel.clone());
         let request = AgentInputRequest {
             agent_id: input.agent_id.clone(),
             display: input.display,
@@ -369,51 +388,26 @@ impl DesktopDriver for GrpcDesktopDriver {
         };
         // The key push counts too: a deadline bounds when the input can still land.
         let call = async {
-            self.publish_keys(channel).await;
-            client.agent_input(request).await
+            let keyed = self.channels.keyed(self.dialer.as_ref(), vm, &self.keys);
+            let channel = keyed.await.map_err(InputError::Driver)?;
+            let sent = desktop_client(channel).agent_input(request).await;
+            sent.map_err(|s| input_error(&s))
         };
-        let Some(res) = deadline::within(deadline::input_deadline(&input.kind), call).await else {
-            return Err(InputError::Driver(DriverError::new(
-                "vm-daemon: input deadline exceeded",
-            )));
-        };
-        match res {
-            Ok(r) => {
-                let r = r.into_inner();
-                Ok(AgentOutput {
-                    result: r.result,
-                    content_type: r.content_type,
-                    installed_debs: r.installed_debs.into_iter().map(deb_of).collect(),
-                })
-            }
-            Err(s)
-                if s.code() == tonic::Code::FailedPrecondition && s.message() == HELD_BY_USER =>
-            {
-                Err(InputError::HeldByUser)
-            }
-            Err(s)
-                if s.code() == tonic::Code::FailedPrecondition
-                    && s.message() == DISPLAY_MISMATCH =>
-            {
-                tracing::warn!("vm-daemon refused the input: display_mismatch");
-                Err(InputError::DisplayMismatch)
-            }
-            Err(s)
-                if s.code() == tonic::Code::FailedPrecondition
-                    && s.message().starts_with(TOKEN_REFUSAL_PREFIX) =>
-            {
-                tracing::warn!(reason = s.message(), "vm-daemon refused the action token");
-                Err(InputError::TokenRefused)
-            }
-            Err(s) if s.code() == tonic::Code::InvalidArgument => Err(InputError::Rejected),
-            Err(s) if daemon_answered_failure(&s) => Err(InputError::Failed(DriverError::new(
-                format!("vm-daemon: {}", s.code()),
-            ))),
-            Err(s) => Err(InputError::Driver(DriverError::new(format!(
-                "vm-daemon: {}",
-                s.code()
-            )))),
+        let res = deadline::within(deadline::input_deadline(&input.kind), call)
+            .await
+            .unwrap_or_else(|| {
+                let late = DriverError::new("vm-daemon: input deadline exceeded");
+                Err(InputError::Driver(late))
+            });
+        if matches!(res, Err(InputError::Driver(_))) {
+            self.channels.evict(&vm.id);
         }
+        let r = res?.into_inner();
+        Ok(AgentOutput {
+            result: r.result,
+            content_type: r.content_type,
+            installed_debs: r.installed_debs.into_iter().map(deb_of).collect(),
+        })
     }
 
     async fn set_control(
@@ -422,14 +416,17 @@ impl DesktopDriver for GrpcDesktopDriver {
         agent_id: &str,
         held_by_user: bool,
     ) -> Result<(), DriverError> {
-        self.client(vm)
-            .await?
-            .set_control(SetControlRequest {
-                agent_id: agent_id.to_string(),
-                held_by_user,
+        let request = SetControlRequest {
+            agent_id: agent_id.to_string(),
+            held_by_user,
+        };
+        self.channels
+            .idempotent(self.dialer.as_ref(), vm, |channel| {
+                let request = request.clone();
+                async move { desktop_client(channel).set_control(request).await }
             })
-            .await
-            .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?;
+            .await?
+            .map_err(|s| daemon_error(&s))?;
         Ok(())
     }
 
@@ -438,17 +435,20 @@ impl DesktopDriver for GrpcDesktopDriver {
         vm: &VmSpec,
         desktop: &DesktopSpec,
     ) -> Result<DesktopHandle, DriverError> {
+        let request = EnsureDesktopRequest {
+            agent_id: desktop.agent_id.clone(),
+            kind: vm.kind.to_proto() as i32,
+            shared_enabled: desktop.shared_enabled,
+            display: desktop.display,
+        };
         let res = self
-            .client(vm)
-            .await?
-            .ensure_desktop(EnsureDesktopRequest {
-                agent_id: desktop.agent_id.clone(),
-                kind: vm.kind.to_proto() as i32,
-                shared_enabled: desktop.shared_enabled,
-                display: desktop.display,
+            .channels
+            .idempotent(self.dialer.as_ref(), vm, |channel| {
+                let request = request.clone();
+                async move { desktop_client(channel).ensure_desktop(request).await }
             })
-            .await
-            .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?
+            .await?
+            .map_err(|s| daemon_error(&s))?
             .into_inner();
         Ok(DesktopHandle {
             user: res.user,
@@ -470,7 +470,7 @@ impl DesktopDriver for GrpcDesktopDriver {
 
     async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
         let channel = self.dialer.connect(vm).await?;
-        self.publish_keys(channel.clone()).await;
+        publish_keys(&self.keys, channel.clone()).await;
         let (to_desktop, to_rx) = mpsc::channel::<ToDesktop>(STREAM_BUFFER);
         let (out_tx, out_rx) = mpsc::channel(STREAM_BUFFER);
         let first = StreamDesktopRequest {

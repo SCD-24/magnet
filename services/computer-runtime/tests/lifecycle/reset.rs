@@ -11,7 +11,66 @@ use computer_runtime::memory::{Write, WriteFault};
 use computer_runtime::store::{Pending, VmOp, VmRow, VmStore};
 use tonic::Code;
 
+use crate::wake_sleep::recording_forgets;
 use crate::{reasons_of, row_of, states, SHORT_LEASE};
+
+/// How long the lifecycle uses an image digest it read before reading it again (seconds).
+const DIGEST_REFRESH_SECS: i64 = 60;
+
+/// A reset, an archive and a retire each replace or stop the guest, so each forgets it.
+#[tokio::test]
+async fn reset_archive_and_retire_forget_the_guest() {
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert_eq!(desktops.forgotten().len(), 2, "start, reset");
+
+    let archived = archive(&f.lifecycle).await;
+    // Pause, hibernate, archive.
+    assert_eq!(desktops.forgotten().len(), 5, "archive");
+
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.driver.fail_on("start");
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+    let failed = f.lifecycle.status(&shared(USER)).await.unwrap();
+    assert_eq!(failed.state, VmState::Failed);
+    f.lifecycle
+        .advance(&failed, Transition::Retire)
+        .await
+        .unwrap();
+    assert_eq!(
+        desktops.forgotten(),
+        vec![failed.id.clone(); 2],
+        "start, retire"
+    );
+    assert_ne!(archived.id, failed.id);
+}
+
+/// The digest of a RUNNING VM's image is read again at most every [`DIGEST_REFRESH_SECS`]: a
+/// rebuild is not noticed by every ensure, but by the first one that long after the last read,
+/// and the reset that follows forgets the guest.
+#[tokio::test]
+async fn a_rebuilt_image_under_a_running_vm_is_noticed_within_the_refresh() {
+    let (f, desktops) = recording_forgets(Fixture::strict());
+    f.driver.set_image_digest(Some("digest-a"));
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+
+    f.driver.set_image_digest(Some("digest-b"));
+    f.clock.advance(DIGEST_REFRESH_SECS - 1);
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(
+        f.driver.count("reset"),
+        0,
+        "the digest was read again too soon"
+    );
+
+    f.clock.advance(1);
+    let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(f.driver.count("reset"), 1);
+    assert_eq!(row.image_digest.as_deref(), Some("digest-b"));
+    assert_eq!(desktops.forgotten().len(), 2, "start, reset");
+}
 
 #[tokio::test]
 async fn reset_rebuilds_from_any_state_and_keeps_the_vm() {

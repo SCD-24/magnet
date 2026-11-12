@@ -56,18 +56,27 @@ impl Lifecycle {
             }
             return Ok(None);
         };
-        let now = self.clock.now_secs();
-        if row.pending.is_some_and(|p| p.live(now)) {
-            return Err(vm_busy());
-        }
-        let claim = Some(self.claim_until(VmOp::Delete, now));
-        let claimed = self.store.claim(&row, claim).await?.ok_or_else(vm_busy)?;
+        let claimed = self.claim_for_delete(&row).await?;
         self.recheck_unused(&claimed, user_id, agent_id, reason)
             .await?;
         let spec = claimed.spec();
         let destroyed = self.leased(claimed, self.driver.destroy(&spec)).await;
         self.finish_delete(destroyed, reason).await?;
         Ok(Some(row.id))
+    }
+
+    /// Claims `row` for a delete (`UNAVAILABLE`, `vm_busy`, while another claim is live or the
+    /// row moved on) and drops what is kept about its guest ([`Self::forget_guest`]): the guest
+    /// is about to be destroyed.
+    async fn claim_for_delete(&self, row: &VmRow) -> Result<VmRow, Status> {
+        let now = self.clock.now_secs();
+        if row.pending.is_some_and(|p| p.live(now)) {
+            return Err(vm_busy());
+        }
+        let claim = Some(self.claim_until(VmOp::Delete, now));
+        let claimed = self.store.claim(row, claim).await?.ok_or_else(vm_busy)?;
+        self.forget_guest(&claimed.id);
+        Ok(claimed)
     }
 
     /// Re-reads the settings of an `Unused` delete under its claim, so an agent switched back to

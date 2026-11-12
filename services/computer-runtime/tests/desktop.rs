@@ -30,6 +30,24 @@ fn with_desktops() -> (Fixture, Arc<FakeDesktopDriver>) {
     (f, desktops)
 }
 
+/// Desktops brought up on one RUNNING VM keep its guest's daemon channel; a pause and the wake
+/// after it each forget the guest before the next desktop is brought up.
+#[tokio::test]
+async fn desktops_on_a_running_vm_forget_nothing_until_it_sleeps() {
+    let (f, desktops) = with_desktops();
+    let key = shared(USER);
+    f.lifecycle.ensure_running(&key).await.unwrap();
+    for _ in 0..2 {
+        f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
+    }
+    assert_eq!(desktops.forgotten().len(), 1, "only the start");
+
+    f.lifecycle.sleep(&key).await.unwrap();
+    f.lifecycle.ensure_running(&key).await.unwrap();
+    f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
+    assert_eq!(desktops.forgotten().len(), 3, "the pause and the resume");
+}
+
 async fn save_shared(f: &Fixture, shared_enabled: bool, expected_version: i32) {
     f.lifecycle
         .update_settings(

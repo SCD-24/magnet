@@ -76,6 +76,7 @@ mod action;
 mod delete;
 mod desktop;
 mod fence;
+mod guest_cache;
 mod keep_awake;
 mod keep_awake_hold;
 mod lease;
@@ -134,6 +135,8 @@ pub struct Lifecycle {
     /// Seconds of inactivity after which the idle loop pauses a RUNNING VM; an automatic
     /// package reinstall paces its activity to it.
     pub(crate) pause_after: i64,
+    /// The image digests read for `reset_if_stale`, per VM ([`guest_cache`]).
+    digests: guest_cache::Digests,
 }
 
 fn driver_status(e: &DriverError) -> Status {
@@ -184,6 +187,7 @@ impl Lifecycle {
             keep_awake_limits: KeepAwakeLimits::default(),
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
             pause_after: DEFAULT_PAUSE_AFTER_SECS,
+            digests: guest_cache::Digests::default(),
         }
     }
 

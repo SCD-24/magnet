@@ -12,6 +12,7 @@ use computer_runtime::settings::{Change, Settings, SettingsStore};
 use computer_runtime::store::{StoreError, VmDeleted, VmStore};
 use tonic::Code;
 
+use crate::wake_sleep::recording_forgets;
 use crate::{assert_busy, row_of, LEASE};
 
 /// The agent's first settings, with `isolated`.
@@ -368,4 +369,17 @@ async fn assert_failed_then_retry_deletes(f: &TimedFixture, vm_id: &str) {
     assert_eq!(got.as_deref(), Some(vm_id));
     assert_eq!(f.store.rows(), vec![]);
     assert_eq!(f.store.deleted_events().len(), 1);
+}
+
+/// Both delete reasons drop the VM's cached daemon channel and digest once it is claimed.
+#[tokio::test]
+async fn a_delete_forgets_the_deleted_vms_guest() {
+    for reason in [DeleteReason::Unused, DeleteReason::AgentDeleted] {
+        let (f, desktops) = recording_forgets(Fixture::new());
+        let vm_id = own_vm(&f).await;
+        let before = desktops.forgotten().len();
+
+        delete(&f, reason).await.unwrap();
+        assert_eq!(desktops.forgotten()[before..], [vm_id], "{reason:?}");
+    }
 }

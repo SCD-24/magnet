@@ -60,6 +60,7 @@ pub struct FakeDesktopDriver {
     debs: Mutex<seams::debs::FakeDebs>,
     programs: Mutex<super::fake_programs::RunningPrograms>,
     flush: Mutex<flush::FakeFlush>,
+    forgotten: Mutex<Vec<String>>,
 }
 
 /// The fake daemon's packages: what dpkg lists, how reinstalls answer, and what was asked.
@@ -173,45 +174,6 @@ impl FakeDesktopDriver {
         *self.ready_delay.lock().unwrap() = delay;
     }
 
-    /// Makes dpkg list `packages`, as if they were installed.
-    pub fn set_installed(&self, packages: &[&str]) {
-        let mut p = self.packages.lock().unwrap();
-        p.installed.extend(packages.iter().map(|&n| n.to_owned()));
-    }
-
-    /// Makes every later reinstall fail to install `package`, reporting `reason`.
-    pub fn fail_reinstall(&self, package: &str, reason: &str) {
-        let mut p = self.packages.lock().unwrap();
-        p.failing.insert(package.to_owned(), reason.to_owned());
-    }
-
-    /// Makes the next `times` reinstalls answer [`ReinstallError::Busy`] without running.
-    pub fn busy_reinstalls(&self, times: usize) {
-        self.packages.lock().unwrap().busy = times;
-    }
-
-    /// Makes every later package check take `delay` before it answers.
-    pub fn set_check_delay(&self, delay: Duration) {
-        self.packages.lock().unwrap().check_delay = delay;
-    }
-
-    /// Makes every later apt reinstall take `delay` before it acts.
-    pub fn set_reinstall_delay(&self, delay: Duration) {
-        self.packages.lock().unwrap().reinstall_delay = delay;
-    }
-
-    /// The names of every package check so far, in order.
-    #[must_use]
-    pub fn package_checks(&self) -> Vec<Vec<String>> {
-        self.packages.lock().unwrap().checks.clone()
-    }
-
-    /// The names of every reinstall that ran so far, in order.
-    #[must_use]
-    pub fn reinstalls(&self) -> Vec<Vec<String>> {
-        self.packages.lock().unwrap().reinstalls.clone()
-    }
-
     /// Makes `name` a running program of `agent_id` on `vm_id`, as a start the runtime never heard
     /// the end of would.
     pub fn run_program(&self, vm_id: &str, agent_id: &str, name: &str) {
@@ -227,6 +189,12 @@ impl FakeDesktopDriver {
     #[must_use]
     pub fn running_programs(&self, agent_id: &str) -> Vec<String> {
         self.programs.lock().unwrap().names(agent_id)
+    }
+
+    /// The VM id of every `forget` so far, in order.
+    #[must_use]
+    pub fn forgotten(&self) -> Vec<String> {
+        self.forgotten.lock().unwrap().clone()
     }
 
     /// Every byte the streams opened so far delivered to the fake desktop.
@@ -261,6 +229,11 @@ impl DesktopDriver for FakeDesktopDriver {
             return Err(DriverError::new("ready failed"));
         }
         Ok(())
+    }
+
+    /// Recorded in [`FakeDesktopDriver::forgotten`], not in [`FakeDesktopDriver::calls`].
+    fn forget(&self, vm_id: &str) {
+        self.forgotten.lock().unwrap().push(vm_id.to_string());
     }
 
     /// While `fail_on("agent_input")` holds, fails as if the daemon gave no answer; while

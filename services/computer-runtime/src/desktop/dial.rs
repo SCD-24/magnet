@@ -10,7 +10,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use hyper_util::rt::TokioIo;
 use service_kit::mtls::MtlsConfig;
-use tokio::net::UnixStream;
+use tokio::net::{TcpStream, UnixStream};
 use tokio::time::Instant;
 use tonic::codec::ProstCodec;
 use tonic::codegen::http::uri::PathAndQuery;
@@ -35,6 +35,12 @@ const READY_RETRY: Duration = Duration::from_millis(250);
 /// gRPC method the readiness probe calls. No daemon serves it, so the call has no effect on
 /// the guest; the daemon's `UNIMPLEMENTED` answer proves the mTLS handshake finished.
 const PROBE_PATH: &str = "/magnet.computer_runtime.v1.ReadyProbe/Probe";
+/// Why a channel's second connect fails ([`once`]).
+const RECONNECT_REFUSED: &str = "vm-daemon channel lost its connection: dial a new one";
+/// Port of an `https` daemon URL that names none.
+const HTTPS_PORT: u16 = 443;
+/// Port of an `http` daemon URL that names none.
+const HTTP_PORT: u16 = 80;
 
 /// Opens an mTLS gRPC channel to the daemon of a VM.
 #[async_trait]
@@ -177,10 +183,58 @@ impl DaemonDialer for UrlDialer {
             .tls_config(self.tls.client_tls(&self.tls_domain))
             .map_err(|e| fail(&e))?
             .connect_timeout(CONNECT_TIMEOUT)
-            .connect()
+            .connect_with_connector(once(tcp_connect))
             .await
             .map_err(|e| fail(&e))
     }
+}
+
+/// Opens a TCP connection to the host and port of `uri` (the port its scheme implies when it
+/// names none), with Nagle's algorithm off as tonic's own connector has it.
+async fn tcp_connect(uri: Uri) -> io::Result<TokioIo<TcpStream>> {
+    let host = uri.host().unwrap_or_default();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let https = uri.scheme_str() == Some("https");
+    let port = uri
+        .port_u16()
+        .unwrap_or(if https { HTTPS_PORT } else { HTTP_PORT });
+    let stream = TcpStream::connect((host, port)).await?;
+    stream.set_nodelay(true)?;
+    Ok(TokioIo::new(stream))
+}
+
+/// A connector that runs `connect` for its first connect only. A tonic channel runs its
+/// connector again once its connection is lost, and the runtime keeps channels open across calls:
+/// such a reconnect could reach a guest that replaced the one the channel was dialed to, and would
+/// skip the checks a dial makes first. So a second connect fails ([`RECONNECT_REFUSED`]), the call
+/// that needed it fails in transport, and its caller drops the channel and dials a new one.
+fn once<T, F, Fut>(
+    mut connect: F,
+) -> impl Service<
+    Uri,
+    Response = T,
+    Error = io::Error,
+    Future = impl Future<Output = io::Result<T>> + Send,
+> + Send
+       + 'static
+where
+    F: FnMut(Uri) -> Fut + Send + 'static,
+    Fut: Future<Output = io::Result<T>> + Send + 'static,
+{
+    let mut spent = false;
+    tower::service_fn(move |uri: Uri| {
+        let first = !std::mem::replace(&mut spent, true);
+        let dial = first.then(|| connect(uri));
+        async move {
+            match dial {
+                Some(dial) => dial.await,
+                None => Err(io::Error::new(
+                    io::ErrorKind::NotConnected,
+                    RECONNECT_REFUSED,
+                )),
+            }
+        }
+    })
 }
 
 /// Dials the daemon through the VM's vsock device: guest port [`DAEMON_PORT`] behind the host
@@ -228,7 +282,7 @@ impl DaemonDialer for VsockDialer {
 }
 
 /// A connector that ignores the endpoint's URI and opens guest port [`DAEMON_PORT`] through
-/// the vsock socket `uds`.
+/// the vsock socket `uds`, for the channel's first connect only ([`once`]).
 fn vsock_connector(
     uds: PathBuf,
 ) -> impl Service<
@@ -238,7 +292,7 @@ fn vsock_connector(
     Future = impl Future<Output = io::Result<TokioIo<UnixStream>>> + Send,
 > + Send
        + 'static {
-    tower::service_fn(move |_: Uri| {
+    once(move |_: Uri| {
         let uds = uds.clone();
         async move {
             vsock::connect(&uds, DAEMON_PORT, CONNECT_TIMEOUT)
@@ -251,42 +305,6 @@ fn vsock_connector(
 #[cfg(test)]
 #[path = "dial_tests.rs"]
 mod tests;
-
-/// The URL dialer's template.
-#[cfg(test)]
-mod url_tests {
-    use service_kit::mtls::MtlsConfig;
-    use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
-
-    use super::*;
-    use crate::machine::VmKind;
-
-    const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-
-    #[test]
-    fn the_url_dialer_substitutes_the_vm_id() {
-        let ca = TestCa::new();
-        let svid = ca.issue("spiffe://magnet.local/computer-runtime");
-        let dialer = UrlDialer::new(
-            MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem()),
-            "https://{vm_id}.vms.internal:4231".to_string(),
-            TEST_DNS_NAME.to_string(),
-        );
-        let vm = VmSpec {
-            id: VM_ID.into(),
-            user_id: "user".into(),
-            kind: VmKind::Shared,
-            agent_id: None,
-            image_version: "img".into(),
-            size: None,
-            fresh_root: false,
-        };
-        assert_eq!(
-            dialer.url(&vm),
-            format!("https://{VM_ID}.vms.internal:4231")
-        );
-    }
-}
 
 /// Tests kept in this file: the socket check before a vsock dial and the text of [`fail`].
 #[cfg(test)]

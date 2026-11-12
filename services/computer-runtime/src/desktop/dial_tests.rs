@@ -139,21 +139,18 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::ReinstallPackagesResponse>, Status> {
         Err(Status::unimplemented("reinstall_local_debs"))
     }
-
     async fn stop_agent_programs(
         &self,
         _: Request<pb::StopAgentProgramsRequest>,
     ) -> Result<Response<pb::StopAgentProgramsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
-
     async fn list_agent_programs(
         &self,
         _: Request<pb::ListAgentProgramsRequest>,
     ) -> Result<Response<pb::ListAgentProgramsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
-
     async fn flush_shared(
         &self,
         _: Request<pb::FlushSharedRequest>,
@@ -414,3 +411,6 @@ async fn new_input_kinds_reach_the_daemon_unchanged_and_its_observation_comes_ba
     }
     rig.stop().await;
 }
+
+#[path = "dial_conn_tests.rs"]
+mod conn;

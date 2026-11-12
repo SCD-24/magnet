@@ -79,7 +79,9 @@ impl Lifecycle {
     /// ([`Self::forget_programs`]): a holder that stalled past a takeover forgets nothing. Anything
     /// that may cold-boot reads the VM's size right before the call, and a real cold boot records
     /// how it went ([`Self::note_cold_boot`]). A resume or a snapshot restore keeps its old size.
+    /// Whatever was kept about the VM's guest is dropped first ([`Self::forget_guest`]).
     async fn bring_up_staged(&self, claimed: VmRow, how: BringUp) -> (Leased, bool) {
+        self.forget_guest(&claimed.id);
         let row = claimed.clone();
         let mut spec = boot_spec(&claimed, how);
         let mut sized = None;

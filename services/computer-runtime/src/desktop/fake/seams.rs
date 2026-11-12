@@ -1,5 +1,7 @@
 //! The fake daemon's package and program seams.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 
 use super::super::{PackageCheck, PackageDriver, ProgramDriver, Reinstall, ReinstallError};
@@ -131,5 +133,46 @@ impl PackageDriver for FakeDesktopDriver {
             return Err(ReinstallError::Busy);
         }
         Ok(self.debs.lock().unwrap().reinstall(&mut p, debs))
+    }
+}
+
+impl FakeDesktopDriver {
+    /// Makes dpkg list `packages`, as if they were installed.
+    pub fn set_installed(&self, packages: &[&str]) {
+        let mut p = self.packages.lock().unwrap();
+        p.installed.extend(packages.iter().map(|&n| n.to_owned()));
+    }
+
+    /// Makes every later reinstall fail to install `package`, reporting `reason`.
+    pub fn fail_reinstall(&self, package: &str, reason: &str) {
+        let mut p = self.packages.lock().unwrap();
+        p.failing.insert(package.to_owned(), reason.to_owned());
+    }
+
+    /// Makes the next `times` reinstalls answer [`ReinstallError::Busy`] without running.
+    pub fn busy_reinstalls(&self, times: usize) {
+        self.packages.lock().unwrap().busy = times;
+    }
+
+    /// Makes every later package check take `delay` before it answers.
+    pub fn set_check_delay(&self, delay: Duration) {
+        self.packages.lock().unwrap().check_delay = delay;
+    }
+
+    /// Makes every later apt reinstall take `delay` before it acts.
+    pub fn set_reinstall_delay(&self, delay: Duration) {
+        self.packages.lock().unwrap().reinstall_delay = delay;
+    }
+
+    /// The names of every package check so far, in order.
+    #[must_use]
+    pub fn package_checks(&self) -> Vec<Vec<String>> {
+        self.packages.lock().unwrap().checks.clone()
+    }
+
+    /// The names of every reinstall that ran so far, in order.
+    #[must_use]
+    pub fn reinstalls(&self) -> Vec<Vec<String>> {
+        self.packages.lock().unwrap().reinstalls.clone()
     }
 }
