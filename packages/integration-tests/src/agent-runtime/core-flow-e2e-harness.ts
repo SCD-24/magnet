@@ -194,6 +194,8 @@ export interface CoreFlowOptions {
    * stay out of its env): `send_agent_message` is then on. Absent, agent messaging is off.
    */
   guard?: GuardStub;
+  /** AGENT_MESSAGE_MAX_HOPS the real agent-runtime runs with, in place of the manifest's value. */
+  maxHops?: number;
 }
 
 /** The whole core-flow stack. */
@@ -235,6 +237,12 @@ interface Infra {
   dbUrl: string;
   targets: Targets;
   guard?: GuardStub;
+  maxHops?: number;
+}
+
+/** agent-runtime's config env: the derived env, with the pinned hop limit when there is one. */
+function runtimeConfigEnv(env: Record<string, string>, maxHops?: number): Record<string, string> {
+  return maxHops === undefined ? env : { ...env, AGENT_MESSAGE_MAX_HOPS: String(maxHops) };
 }
 
 async function bootServices(
@@ -242,7 +250,7 @@ async function bootServices(
   omit: Partial<Record<RealService, readonly string[]>> = {},
 ): Promise<RunningServices> {
   const closers: Closer[] = [];
-  const { dbUrl, targets, guard } = infra;
+  const { dbUrl, targets, guard, maxHops } = infra;
   const workerFatal: unknown[] = [];
   try {
     const runtimeEnv = deriveEnv('agent-runtime', dbUrl, targets, omit['agent-runtime']);
@@ -253,7 +261,7 @@ async function bootServices(
       logs.destination,
     );
     const runtime: HealthServer = await startRuntime(
-      loadRuntimeConfig(runtimeEnv.env, logger),
+      loadRuntimeConfig(runtimeConfigEnv(runtimeEnv.env, maxHops), logger),
       logger,
       guard === undefined ? {} : { guard },
     );
@@ -293,7 +301,8 @@ async function seedCursors(admin: pg.Pool): Promise<void> {
  * Boot the whole core-flow stack and run the preflight on the real agent-runtime and
  * agent-worker. Needs DATABASE_URL (a migrated Postgres whose service logins share the
  * DATABASE_URL password, as in CI) and TEMPORAL_TEST_SERVER.
- * @param options - opt-ins; `guard` turns agent messaging on with a Policy Guard stand-in.
+ * @param options - opt-ins; `guard` turns agent messaging on with a Policy Guard stand-in;
+ *   `maxHops` pins agent-runtime's hop limit.
  * @throws Error naming the missing key when a real service came up idle.
  */
 export async function startCoreFlow(options: CoreFlowOptions = {}): Promise<CoreFlow> {
@@ -328,7 +337,10 @@ export async function startCoreFlow(options: CoreFlowOptions = {}): Promise<Core
       memory: `127.0.0.1:${String(edge.memory.port)}`,
       temporal: temporal.address,
     };
-    const infra: Infra = { dbUrl, targets, ...(options.guard ? { guard: options.guard } : {}) };
+    const infra: Infra = {
+      ...{ dbUrl, targets, ...(options.guard ? { guard: options.guard } : {}) },
+      ...(options.maxHops === undefined ? {} : { maxHops: options.maxHops }),
+    };
     const services = await bootServices(infra);
     closers.push(() => services.close());
     const sockets: NonNullable<Parameters<typeof openStreamCapture>[2]> = [];

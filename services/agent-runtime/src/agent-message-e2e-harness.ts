@@ -285,8 +285,7 @@ export async function startE2eTemporal(options: E2eTemporalOptions): Promise<E2e
   const workerMod = await import('@temporalio/worker');
   const env = await testing.TestWorkflowEnvironment.createTimeSkipping(timeSkippingOptions());
   const record: RuntimeRecord = {
-    ...{ sends: [], steps: [], statuses: [], events: [] },
-    ...{ starts: [], rejectedStarts: [] },
+    ...{ sends: [], steps: [], statuses: [], events: [], starts: [], rejectedStarts: [] },
   };
   let script: StepScript = options.runAgentStep ?? repliesWith();
   const runtimeActs = {
@@ -311,6 +310,7 @@ export async function startE2eTemporal(options: E2eTemporalOptions): Promise<E2e
       record.events.push({ taskId: i.taskId, type: i.type });
       return Promise.resolve({ eventId: ulid() });
     },
+    mustWaitForTurn: () => Promise.resolve(false),
   };
   const workerActs: WorkerActivities = {
     runAgentStep: (input) => {

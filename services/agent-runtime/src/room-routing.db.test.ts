@@ -2,7 +2,7 @@ import { withUserContext } from '@magnet/db';
 import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ulid } from 'ulid';
+import { monotonicFactory, ulid } from 'ulid';
 import { createSubscriber } from './subscriber.js';
 import { scopeAgentsToTenant, scopePoolToTenant } from './tenant-agents-harness.js';
 
@@ -18,7 +18,8 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
   const userId = ulid();
   const roomId = ulid();
   const eventId = ulid();
-  const agentIds = Array.from({ length: MEMBER_COUNT }, () => ulid());
+  const newAgentId = monotonicFactory();
+  const agentIds = Array.from({ length: MEMBER_COUNT }, () => newAgentId());
   const outsiderId = ulid();
   const cursorName = `test-room-${ulid()}`;
 

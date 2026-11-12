@@ -41,7 +41,8 @@ const isType =
  * reply router wakes the mentioned member (hop + 1, same correlation) until the hop limit, then
  * records one `agent.message.dropped` (hop_limit) event in the room's thread, which the stream
  * delivers to the web-app (its reducer shows "Agents paused after 3 handoffs. Reply to continue.").
- * Run with the manifest-derived env (agent messaging off) and with a Policy Guard stand-in.
+ * Run with the manifest-derived env (agent messaging off) and with a Policy Guard stand-in, both
+ * with the hop limit pinned to HOP_LIMIT in place of the manifest's AGENT_MESSAGE_MAX_HOPS.
  */
 const HANDOFF_TIMEOUT_MS = 30_000;
 const HOP_LIMIT = 3;
@@ -57,7 +58,10 @@ const VARIANTS = [
     let flow: CoreFlow;
 
     beforeAll(async () => {
-      flow = await startCoreFlow(withGuard ? { guard: createGuardStub() } : {});
+      flow = await startCoreFlow({
+        maxHops: HOP_LIMIT,
+        ...(withGuard ? { guard: createGuardStub() } : {}),
+      });
     }, SERVER_TIMEOUT_MS);
 
     afterAll(async () => {

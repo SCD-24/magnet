@@ -10,7 +10,7 @@
 import { withUserContext } from '@magnet/db';
 import type { SendAgentMessageInput, SendAgentMessageResult } from '@magnet/runtime-contracts';
 import pg from 'pg';
-import { ulid } from 'ulid';
+import { monotonicFactory, ulid } from 'ulid';
 
 /* ------------------------------------------------------------------ pools */
 
@@ -84,8 +84,9 @@ export async function insertUser(
   agentNames: string[],
 ): Promise<Record<string, AgentFixture>> {
   const agents: Record<string, AgentFixture> = {};
+  const newAgentId = monotonicFactory();
   for (const n of agentNames) {
-    agents[n] = { id: ulid(), handle: `${n}${suffix}`, ownerId: id };
+    agents[n] = { id: newAgentId(), handle: `${n}${suffix}`, ownerId: id };
   }
   await withUserContext(admin, id, async (c) => {
     await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [

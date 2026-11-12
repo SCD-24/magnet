@@ -138,6 +138,7 @@ async function startRig(): Promise<Rig> {
         model: { provider: 'openai', id: 'gpt-x' },
       }),
     appendTaskEvent: () => Promise.resolve({ eventId: 'EV' }),
+    mustWaitForTurn: () => Promise.resolve(false),
   };
   const workflowsPath = fileURLToPath(
     new URL(
