@@ -87,8 +87,11 @@ imagePullPolicy: {{ $policy }}
 
 {{/*
 Env value with in-cluster defaults for Temporal, Keycloak (OIDC_ISSUER: externalUrl, else the public
-ingress /auth URL, else the in-cluster URL), WEB_ORIGIN (public ingress origin, so CORS matches
-the host-based routing) and VAULT_ADDR (secrets.vaultAddr). Context: dict "root" $ "key" <env name> "value" <configured value>.
+ingress /auth URL, else the in-cluster URL) and VAULT_ADDR (secrets.vaultAddr). Any env value on the
+local web origin (http://localhost:5173, alone or followed by /<path>) is rendered on the public ingress
+origin with the same path while the ingress has a host, so browser-facing URLs (WEB_ORIGIN for CORS,
+WEB_APP_URL, OAUTH_REDIRECT_URI) match the host-based routing.
+Context: dict "root" $ "key" <env name> "value" <configured value>.
 The override only applies while the value is still the manifest default.
 */}}
 {{- define "magnet.envValue" -}}
@@ -98,6 +101,8 @@ The override only applies while the value is still the manifest default.
 {{- $ingress := .root.Values.ingress -}}
 {{- $scheme := ternary "https" "http" (default false $ingress.tls.enabled) -}}
 {{- $oidcDefault := and (eq .key "OIDC_ISSUER") (eq $v "http://keycloak:8080/realms/magnet") -}}
+{{- $localOrigin := "http://localhost:5173" -}}
+{{- $onLocalOrigin := or (eq $v $localOrigin) (hasPrefix (printf "%s/" $localOrigin) $v) -}}
 {{- if and (eq .key "TEMPORAL_ADDRESS") (eq $v "temporal:7233") $temporal.externalAddress -}}
 {{- $temporal.externalAddress -}}
 {{- else if and (eq .key "TEMPORAL_ADDRESS") (eq $v "temporal:7233") $temporal.enabled -}}
@@ -108,8 +113,8 @@ temporal-frontend:7233
 {{- printf "%s://%s/auth/realms/magnet" $scheme $ingress.host -}}
 {{- else if and $oidcDefault $keycloak.enabled -}}
 http://keycloak-http/auth/realms/magnet
-{{- else if and (eq .key "WEB_ORIGIN") (eq $v "http://localhost:5173") $ingress.enabled $ingress.host -}}
-{{- printf "%s://%s" $scheme $ingress.host -}}
+{{- else if and $onLocalOrigin $ingress.enabled $ingress.host -}}
+{{- printf "%s://%s%s" $scheme $ingress.host (trimPrefix $localOrigin $v) -}}
 {{- else if and (eq .key "VAULT_ADDR") (eq $v "http://vault:8200") .root.Values.secrets.vaultAddr -}}
 {{- .root.Values.secrets.vaultAddr -}}
 {{- else -}}

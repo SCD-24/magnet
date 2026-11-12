@@ -6,6 +6,9 @@
 # 63 chars with resolvable Secret references, and release "magnet" and asserts the historical names.
 # No overlay render may set MAGNET_INSECURE_DEV_AUTH on any Deployment, and a render that sets it in a
 # service env must fail.
+# Web origins: with an ingress host every env value on the localhost web origin (alone or with a path) is
+# rendered on the ingress origin (values-saas), stays on localhost without ingress (default values), and
+# operator-set values are rendered unchanged (one extra render with ingress on).
 # Usage: deploy/ci/render-chart.sh [output-dir]
 # Needs: helm (dependencies built via deploy/ci/helm-deps.sh), kubeconform, node + `pnpm install` (yaml package).
 # Env: HELM, KUBECONFORM (binary names), SKIP_KUBECONFORM=1 to render + grep only.
@@ -235,4 +238,69 @@ if (missing.length > 0) {
 " "$out/default-release-names.yaml"
 echo "::endgroup::"
 
-echo "Rendered and validated $((${#overlays[@]} + 4)) renders into ${out}"
+# check_env <render> <forbidden substring, or ''> <KEY=value>...: every container env entry named KEY in
+# any rendered object (at least one) must equal value, and no env value may contain the substring.
+check_env() {
+  node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parseAllDocuments } from 'yaml';
+const [file, forbidden, ...pairs] = process.argv.slice(1);
+const env = [];
+const collect = (o) => {
+  if (!o || typeof o !== 'object') return;
+  for (const [k, v] of Object.entries(o)) {
+    if (k === 'env' && Array.isArray(v)) env.push(...v);
+    else collect(v);
+  }
+};
+parseAllDocuments(readFileSync(file, 'utf8')).forEach((d) => collect(d.toJS()));
+const errors = [];
+if (forbidden) {
+  for (const e of env) if (String(e.value ?? '').includes(forbidden)) errors.push(e.name + '=' + e.value);
+}
+for (const pair of pairs) {
+  const sep = pair.indexOf('=');
+  const [key, expected] = [pair.slice(0, sep), pair.slice(sep + 1)];
+  const values = env.filter((e) => e.name === key).map((e) => e.value);
+  if (values.length === 0) errors.push(key + ' not rendered');
+  for (const v of values) if (v !== expected) errors.push(key + '=' + v + ' (expected ' + expected + ')');
+}
+if (errors.length > 0) {
+  console.log('::error::' + file + ': ' + errors.join('; '));
+  process.exit(1);
+}
+" "$@"
+}
+
+# The manifest default web origin (deploy/services.yaml) and the values-saas ingress origin.
+local_origin=http://localhost:5173
+callback_path=/oauth/callback
+saas_origin=$(node --input-type=module -e "
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+const { host, tls } = parse(readFileSync(process.argv[1], 'utf8')).ingress;
+console.log((tls?.enabled ? 'https' : 'http') + '://' + host);
+" "${chart}/values-saas.yaml")
+
+echo "::group::web origins"
+check_env "$out/values-saas.yaml" "${local_origin#http://}" "WEB_ORIGIN=${saas_origin}" \
+  "WEB_APP_URL=${saas_origin}" "OAUTH_REDIRECT_URI=${saas_origin}${callback_path}"
+check_env "$out/values.yaml" '' "WEB_ORIGIN=${local_origin}" "WEB_APP_URL=${local_origin}" \
+  "OAUTH_REDIRECT_URI=${local_origin}${callback_path}"
+echo "::endgroup::"
+
+# Ingress on (no TLS) with operator-set values: an unrelated URL and a different localhost port stay as set.
+override_host=override.magnet.example
+operator_redirect=https://other.example/cb
+other_port_url=http://localhost:51730/x
+echo "::group::render web-origin-overrides"
+"$helm_bin" template magnet "$chart" --namespace magnet \
+  --set ingress.enabled=true --set-string "ingress.host=${override_host}" \
+  --set-string "services.oauth-broker.env.OAUTH_REDIRECT_URI=${operator_redirect}" \
+  --set-string "services.channel-gateway.env.WEB_APP_URL=${other_port_url}" \
+  >"$out/web-origin-overrides.yaml"
+check_env "$out/web-origin-overrides.yaml" '' "WEB_ORIGIN=http://${override_host}" \
+  "OAUTH_REDIRECT_URI=${operator_redirect}" "WEB_APP_URL=${other_port_url}"
+echo "::endgroup::"
+
+echo "Rendered and validated $((${#overlays[@]} + 5)) renders into ${out}"
