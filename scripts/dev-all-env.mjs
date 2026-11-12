@@ -28,11 +28,13 @@ const MIN_QUOTED_LENGTH = 2;
  * EGRESS_VM_PRIVATE_HOST_ALLOWLIST, EGRESS_EXTRA_CA_CERTS_HOST_PATH and
  * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
  * MAGNET_GIT_SHA and MAGNET_BUILT_AT are only baked into images (empty shows no version).
+ * MAGNET_RESTART_POLICY is only read by Compose (empty means `no`).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
   'MAGNET_ADMIN_EMAILS',
   'MAGNET_IMAGE_TAG',
+  'MAGNET_RESTART_POLICY',
   'SLACK_SIGNING_SECRET',
   'SLACK_BOT_TOKEN',
   'MODEL_ALLOWLIST',

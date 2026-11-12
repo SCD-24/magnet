@@ -27,6 +27,7 @@ interface Service {
   command?: string[];
   depends_on?: Record<string, { condition: string }>;
   healthcheck?: { test?: string[] };
+  restart?: string;
 }
 const services = (parse(composeText) as { services: Record<string, Service> }).services;
 const generated = (parse(generatedText) as { services: Record<string, Service> }).services;
@@ -410,6 +411,31 @@ describe('docker-compose.yml', () => {
     const env = Object.fromEntries(envEntries(registry));
     expect(env.DATABASE_URL).toContain('${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}');
     expect(env.DATABASE_URL).not.toContain('TOOL_REGISTRY_DB_PASSWORD:?');
+  });
+
+  it('gives every long-running service MAGNET_RESTART_POLICY; one-shots keep their fixed policy', () => {
+    // Restarting a one-shot would re-run its job, so these never follow the variable.
+    const fixed: Record<string, string> = {
+      migrate: 'no',
+      'tls-init': 'no',
+      'db-bootstrap': 'no',
+      'vault-init': 'no',
+      'seed-agent': 'no',
+      'minio-init': 'no',
+      'computer-cold-tier-init': 'no',
+      'spire-socket-init': 'no',
+      'spire-agent-preflight': 'no',
+      'spire-bootstrap': 'no',
+    };
+    // Long-running services that follow the variable with their own default.
+    const ownDefault: Record<string, string> = {
+      // Bounded while the variable is unset: a persistent failure stops after 5 retries.
+      'spire-agent': '${MAGNET_RESTART_POLICY:-on-failure:5}',
+    };
+    for (const [name, svc] of Object.entries(allServices)) {
+      const expected = fixed[name] ?? ownDefault[name] ?? '${MAGNET_RESTART_POLICY:-no}';
+      expect(svc.restart, name).toBe(expected);
+    }
   });
 
   it('pins every image to a non-latest tag', () => {

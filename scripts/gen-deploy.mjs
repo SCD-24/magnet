@@ -68,6 +68,9 @@ const longRunningCondition = (dep) =>
   Object.hasOwn(COMPOSE_LONG_RUNNING, dep) ? COMPOSE_LONG_RUNNING[dep] : undefined;
 const isComposeOnly = (dep) => COMPOSE_ONE_SHOTS.includes(dep) || !!longRunningCondition(dep);
 const nonEmpty = (obj) => obj !== undefined && Object.keys(obj).length > 0;
+// Restart policy of every long-running Compose service: off by default; a deployment sets
+// MAGNET_RESTART_POLICY=unless-stopped so the stack returns after a daemon restart or reboot.
+const COMPOSE_RESTART = '${MAGNET_RESTART_POLICY:-no}';
 const VM_GATE_ENV = 'EGRESS_VM_GATE_MODE';
 const VM_GATE_SERVICES = ['policy-guard', 'egress-proxy'];
 const GATE_MODES = new Set(['off', 'shadow', 'enforce']);
@@ -446,7 +449,9 @@ export function renderCompose(services) {
     },
   };
   out[TLS_INIT] = tlsInitBlock();
-  for (const svc of enabled) out[svc.name] = composeBlock(svc, byName);
+  for (const svc of enabled) {
+    out[svc.name] = { ...composeBlock(svc, byName), restart: COMPOSE_RESTART };
+  }
   const notes = [
     HEADER,
     '# Included by docker-compose.yml. `docker compose up` starts `migrate`, `tls-init` and the default stack;',

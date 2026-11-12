@@ -94,6 +94,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   event-ingestion:
     image: 'ghcr.io/scd-24/magnet-event-ingestion:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -139,6 +140,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   channel-gateway:
     image: 'ghcr.io/scd-24/magnet-channel-gateway:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -182,6 +184,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   agent-runtime:
     image: 'ghcr.io/scd-24/magnet-agent-runtime:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -242,6 +245,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   agent-worker:
     image: 'ghcr.io/scd-24/magnet-agent-worker:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -302,6 +306,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   task-scheduler:
     image: 'ghcr.io/scd-24/magnet-task-scheduler:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -337,6 +342,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   agent-registry:
     image: 'ghcr.io/scd-24/magnet-agent-registry:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -369,6 +375,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   tool-mcp-registry:
     image: 'ghcr.io/scd-24/magnet-tool-mcp-registry:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -408,6 +415,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   memory-engine:
     image: 'ghcr.io/scd-24/magnet-memory-engine:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -440,6 +448,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   model-gateway:
     image: 'ghcr.io/scd-24/magnet-model-gateway:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -478,6 +487,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   connector-runner:
     image: 'ghcr.io/scd-24/magnet-connector-runner:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -508,6 +518,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   policy-guard:
     image: 'ghcr.io/scd-24/magnet-policy-guard:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -558,6 +569,7 @@ services:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard/guard-keys:/var/run/magnet/guard-keys:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard/guard-root-key:/var/run/magnet/guard-root-key:ro'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   egress-proxy:
     image: 'ghcr.io/scd-24/magnet-egress-proxy:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -601,6 +613,7 @@ services:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy/vm-ca:/var/run/magnet/vm-ca:ro'
       - '${EGRESS_EXTRA_CA_CERTS_HOST_PATH:-/dev/null}:/var/run/magnet/extra-ca/ca.pem:ro'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   oauth-broker:
     image: 'ghcr.io/scd-24/magnet-oauth-broker:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -633,6 +646,7 @@ services:
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/oauth-broker:/var/run/magnet/tls:ro'
       - '../../services/tool-mcp-registry/connectors:/var/run/magnet/connectors:ro'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   computer-runtime:
     image: 'ghcr.io/scd-24/magnet-computer-runtime:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -692,6 +706,7 @@ services:
       - 'computer-runtime-cold-tier:/var/lib/magnet/cold-tier'
     privileged: true
     stop_grace_period: '150s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
   web-app:
     image: 'ghcr.io/scd-24/magnet-web-app:${MAGNET_IMAGE_TAG:-dev}'
     build:
@@ -720,6 +735,7 @@ services:
       timeout: '5s'
       retries: 5
       start_period: '20s'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 volumes:
   computer-runtime-cold-tier: {}
   computer-runtime-state: {}

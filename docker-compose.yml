@@ -63,6 +63,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 
   # One-shot: re-runs the idempotent role/database bootstrap (infra/postgres/init/01-databases.sh)
   # as the superuser on every `up`. The postgres image only runs its initdb scripts on an EMPTY
@@ -116,6 +117,7 @@ services:
       VISIBILITY_DBNAME: temporal_visibility
     ports:
       - '7233:7233'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 
   temporal-ui:
     image: temporalio/ui:2.31.2
@@ -125,6 +127,7 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
     ports:
       - '8233:8080'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.0.7
@@ -143,6 +146,7 @@ services:
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
     ports:
       - '8080:8080'
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 
   # Persistent (file-storage) Vault, not dev mode: secrets such as users' provider API keys survive
   # `docker compose down`/`up` and restarts. entrypoint.sh auto-unseals it with the key vault-init
@@ -166,6 +170,7 @@ services:
       timeout: 5s
       retries: 20
       start_period: 5s
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 
   # One-shot: initialises Vault on first boot, makes sure it is unsealed, enables KV v2 at secret/
   # and creates the VAULT_DEV_ROOT_TOKEN token. Safe on every `up`; services that use Vault wait
@@ -210,6 +215,7 @@ services:
       - '9001:9001'
     volumes:
       - minio-data:/data
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 
   # One-shot: creates the private magnet-shared bucket (shared folder bytes) and one scoped MinIO
   # user per service on every `up`; existing buckets and objects are left as they are.
@@ -329,6 +335,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    restart: '${MAGNET_RESTART_POLICY:-no}'
 
   # One-shot: registers agent-worker's SPIRE entry (infra/spire/bootstrap.sh) on every `up`.
   # The spire-server image has no shell, so this image adds its CLI to alpine.
@@ -355,7 +362,8 @@ services:
     image: ghcr.io/spiffe/spire-agent:1.11.0
     command: ['-config', '/opt/spire/conf/agent/agent.conf']
     # Bounded: a persistent failure (e.g. untrusted CA) stops after 5 retries instead of looping.
-    restart: 'on-failure:5'
+    # The 5-try limit applies only while MAGNET_RESTART_POLICY is unset.
+    restart: '${MAGNET_RESTART_POLICY:-on-failure:5}'
     pid: host
     security_opt: ['label=disable']
     depends_on:
