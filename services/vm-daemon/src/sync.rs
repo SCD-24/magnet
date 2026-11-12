@@ -58,6 +58,8 @@
 
 mod api;
 mod events;
+pub mod flush;
+mod local_only;
 mod objects;
 mod pull;
 mod push;
@@ -75,7 +77,6 @@ use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, MissedTickBehavior};
-use tonic::transport::Channel;
 
 use crate::shared::SHARED_PATH;
 
@@ -83,8 +84,11 @@ pub use api::{endpoint, GrpcShared, SharedApi, SyncError};
 pub use events::{
     is_ignored, is_ignored_name, normalize, Debouncer, Due, EventSource, FsChange, FsEvent,
 };
+pub use flush::{serve, FlushHandle, FlushReport};
+pub use local_only::{list_local_only, KeptLocal, LocalOnlyFile, LocalOnlyReason};
 pub use objects::{HttpObjectStore, ObjectStore};
 pub use pull::{conflict_name, handle_of};
+pub use rescan::Rescanned;
 pub use resolver::{gid_of_group, AgentResolver, PasswdResolver};
 pub use state::Known;
 
@@ -191,8 +195,12 @@ pub struct Syncer {
     /// skipped once it reaches the budget so it cannot stall the pull.
     apply_failures: BTreeMap<(String, i32), pull::Failing>,
     debouncer: Debouncer,
+    /// Why each path whose local content did not reach the server stayed here, as last seen.
+    kept_local: BTreeMap<String, KeptLocal>,
     /// The path whose local content the event being handled carries (a write or a move target).
     in_flight: Option<String>,
+    /// Flush requests, answered by the run loop.
+    flushes: flush::FlushInbox,
 }
 
 impl Syncer {
@@ -215,7 +223,9 @@ impl Syncer {
             diverged: BTreeMap::new(),
             apply_failures: BTreeMap::new(),
             debouncer,
+            kept_local: BTreeMap::new(),
             in_flight: None,
+            flushes: flush::FlushInbox::default(),
         }
     }
 
@@ -270,18 +280,25 @@ impl Syncer {
     /// tries is logged and left to the next rescan.
     pub async fn flush_due(&mut self, now: Instant) {
         while let Some(due) = self.debouncer.take_next_due(now) {
-            let Err(e) = self.handle(&due).await else {
-                continue;
-            };
-            let change = &due.event.change;
-            if e.is_refused() {
-                tracing::warn!(error = %e, change = ?change, "shared sync event refused: not retried");
-            } else if self.debouncer.requeue(due.clone(), now) {
-                tracing::error!(error = %e, change = ?change, "shared sync event dropped after its retries: rescan requested");
-                self.request_rescan(now);
-            } else {
-                tracing::warn!(error = %e, change = ?change, "shared sync event failed: will retry");
-            }
+            self.settle(due, now).await;
+        }
+    }
+
+    /// Handles `due` at `now`; see [`Self::flush_due`] for what follows a failure.
+    async fn settle(&mut self, due: Due, now: Instant) {
+        let Err(e) = self.handle(&due).await else {
+            return;
+        };
+        let change = &due.event.change;
+        if e.is_refused() {
+            tracing::warn!(error = %e, change = ?change, "shared sync event refused: not retried");
+            self.keep_local_after(&due, KeptLocal::refused(&e));
+        } else if self.debouncer.requeue(due.clone(), now) {
+            self.keep_local_after(&due, KeptLocal::Dropped);
+            tracing::error!(error = %e, change = ?change, "shared sync event dropped after its retries: rescan requested");
+            self.request_rescan(now);
+        } else {
+            tracing::warn!(error = %e, change = ?change, "shared sync event failed: will retry");
         }
     }
 
@@ -335,6 +352,7 @@ impl Syncer {
                     Some(ev) => self.ingest(ev, Instant::now()),
                     None => break,
                 },
+                request = self.flushes.recv() => self.answer_flush(request).await,
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                     self.flush_due(Instant::now()).await;
                 }
@@ -351,37 +369,6 @@ impl Syncer {
         // Do not lose what is still waiting out its debounce window.
         self.flush_due(Instant::now() + self.cfg.debounce).await;
     }
-}
-
-/// Waits for `/shared` to exist (the desktop provisioning creates it), then watches and syncs it
-/// until `shutdown` resolves, moving bytes through `store`.
-pub async fn serve(
-    mut cfg: SyncConfig,
-    channel: Channel,
-    store: HttpObjectStore,
-    shutdown: impl Future<Output = ()>,
-) {
-    tokio::pin!(shutdown);
-    while !cfg.root.is_dir() {
-        tokio::select! {
-            () = &mut shutdown => return,
-            () = tokio::time::sleep(Duration::from_secs(5)) => {}
-        }
-    }
-    if cfg.gid.is_none() {
-        let groups = std::fs::read_to_string("/etc/group").unwrap_or_default();
-        cfg.gid = gid_of_group(&groups, crate::shared::SHARED_GROUP);
-    }
-    let Ok(source) = watch::open(&cfg.root)
-        .inspect_err(|e| tracing::error!(error = %e, "cannot watch /shared: sync disabled"))
-    else {
-        return;
-    };
-    let api = Arc::new(GrpcShared::new(channel));
-    let agents = Arc::new(PasswdResolver::system());
-    Syncer::new(cfg, api, Arc::new(store), agents)
-        .run(source, shutdown)
-        .await;
 }
 
 #[cfg(test)]

@@ -135,6 +135,8 @@ fn moved(from: &str, to: &str) -> FsChange {
 mod conflict;
 mod events;
 mod fake;
+mod flush;
+mod local_only;
 mod pull;
 mod push;
 mod run;

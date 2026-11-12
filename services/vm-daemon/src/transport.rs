@@ -28,7 +28,7 @@ use tonic::transport::Channel;
 
 use crate::peer_uid::{EgressIdentity, ProcTables};
 use crate::relay::{self, RelayTarget, MAX_CONNECTIONS};
-use crate::sync::{self, HttpObjectStore, SyncConfig};
+use crate::sync::{self, FlushHandle, HttpObjectStore, SyncConfig};
 use crate::vsock::{self, VsockDial};
 
 /// Environment variable selecting the transport.
@@ -261,22 +261,24 @@ pub async fn start_egress_relay(
 
 /// Starts the `/shared` sync when it is configured, and over vsock its object-store relay
 /// first; each task runs until the future `shutdown` gives it resolves. A bad setting is
-/// logged and the sync stays off.
-pub fn start_sync<S>(tls: &MtlsConfig, transport: Transport, shutdown: impl Fn() -> S)
+/// logged and the sync stays off. Returns the handle that flushes the sync; `None` when it is off.
+pub fn start_sync<S>(
+    tls: &MtlsConfig,
+    transport: Transport,
+    shutdown: impl Fn() -> S,
+) -> Option<FlushHandle>
 where
     S: Future<Output = ()> + Send + 'static,
 {
-    let Some((settings, channel)) = sync_setup(tls, transport) else {
-        return;
-    };
+    let (settings, channel) = sync_setup(tls, transport)?;
     let socket = settings.object_socket();
     if let Some(path) = &socket {
         if !start_object_store_relay(path, shutdown()) {
-            return;
+            return None;
         }
     }
     let store = object_store(socket.as_deref());
-    tokio::spawn(sync::serve(settings.config, channel, store, shutdown()));
+    Some(sync::serve(settings.config, channel, store, shutdown()))
 }
 
 /// The sync settings and the channel to the Computer Runtime from the process environment;

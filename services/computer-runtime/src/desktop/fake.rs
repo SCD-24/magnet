@@ -2,7 +2,6 @@
 
 // Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,7 +15,7 @@ use super::{
 };
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::FailedPackage;
-
+mod flush;
 mod seams;
 
 /// What the fake desktop answers to an `exec` input.
@@ -60,6 +59,7 @@ pub struct FakeDesktopDriver {
     packages: Mutex<FakePackages>,
     debs: Mutex<seams::debs::FakeDebs>,
     programs: Mutex<super::fake_programs::RunningPrograms>,
+    flush: Mutex<flush::FakeFlush>,
 }
 
 /// The fake daemon's packages: what dpkg lists, how reinstalls answer, and what was asked.

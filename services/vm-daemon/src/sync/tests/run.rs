@@ -194,3 +194,29 @@ async fn a_file_that_fails_does_not_stop_the_rescan() {
     assert!(err.is_refused(), "{err}");
     assert_eq!(env.fake.paths(), ["b.txt"]);
 }
+
+#[tokio::test]
+async fn a_fresh_disk_gets_the_server_files_back_and_deletes_nothing_on_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("shared")).unwrap();
+    let fake = Arc::new(Fake::default());
+    fake.server_write("a.txt", "one", AGENT_B);
+    fake.server_write("d/b.txt", "two", AGENT_B);
+    // A new shared dir and no state dir at all: what a replaced system disk starts with.
+    assert!(!dir.path().join("state").exists());
+    let s = syncer(config(dir.path()), &fake, Some(AGENT_A));
+    let (_, rx) = mpsc::channel::<FsEvent>(1);
+    s.run(rx, std::future::pending()).await;
+    let shared = dir.path().join("shared");
+    assert_eq!(
+        std::fs::read_to_string(shared.join("a.txt")).unwrap(),
+        "one"
+    );
+    assert_eq!(
+        std::fs::read_to_string(shared.join("d/b.txt")).unwrap(),
+        "two"
+    );
+    let calls = fake.calls();
+    assert!(calls.iter().all(|c| c.starts_with("list")), "{calls:?}");
+    assert_eq!(fake.paths(), ["a.txt", "d/b.txt"]);
+}

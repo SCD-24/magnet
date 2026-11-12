@@ -55,6 +55,14 @@ service Desktop {
   // token: the runtime asks about an agent with no action in hand. INVALID_ARGUMENT for a malformed
   // agent_id.
   rpc ListAgentPrograms(ListAgentProgramsRequest) returns (ListAgentProgramsResponse);
+  // Pushes the VM's /shared files that have not reached the server yet, for a system-disk
+  // replacement the Computer Runtime has planned (reset, restart with a fresh system disk, image
+  // change, destroy): /shared and the sync state live on that disk and are lost with it. Drives
+  // every pending and retry-queued write at once, ignoring debounce and backoff, until nothing is
+  // pending or deadline_ms has passed, then reports counts only: never a path or a file name. Like
+  // ListAgentPrograms takes no Guard token. A VM with sync off answers sync_enabled=false and zero
+  // counts.
+  rpc FlushShared(FlushSharedRequest) returns (FlushSharedResponse);
 }
 
 message StopAgentProgramsRequest {
@@ -72,6 +80,28 @@ message ListAgentProgramsResponse {
   bool running = 1;
   // The names of the agent's programs in state running; empty exactly when `running` is false.
   repeated string running_names = 2;
+}
+
+message FlushSharedRequest {
+  // How long the flush may run, in milliseconds. It stops at this point and reports what is left.
+  uint64 deadline_ms = 1;
+}
+
+// Counts of /shared files by what happened to them. A file counted in a local-only field is still
+// only on the VM system disk.
+message FlushSharedResponse {
+  // False when the daemon runs no /shared sync; every count is then zero.
+  bool sync_enabled = 1;
+  // Files the flush uploaded to the server.
+  uint32 uploaded = 2;
+  // Local-only files whose write is still queued (debounce, retry or deadline reached).
+  uint32 pending = 3;
+  // Local-only files the server refused.
+  uint32 refused = 4;
+  // Local-only files with no agent to attribute them to.
+  uint32 unattributable = 5;
+  // Local-only files whose change event was dropped before it was queued.
+  uint32 dropped = 6;
 }
 
 message CheckPackagesRequest {

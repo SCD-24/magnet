@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vmdaemon/v1/desktop.proto.
  */
 export const file_vmdaemon_v1_desktop: GenFile = /*@__PURE__*/
-  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSIsChhTdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiGwoZU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZSIsChhMaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiQwoZTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZRIPCgdydW5uaW5nGAEgASgIEhUKDXJ1bm5pbmdfbmFtZXMYAiADKAkiKAoUQ2hlY2tQYWNrYWdlc1JlcXVlc3QSEAoIcGFja2FnZXMYASADKAkiZwoVQ2hlY2tQYWNrYWdlc1Jlc3BvbnNlEg8KB3ByZXNlbnQYASADKAkSDwoHbWlzc2luZxgCIAMoCRIsCgdpbnZhbGlkGAMgAygLMhsudm1kYWVtb24udjEuUGFja2FnZUZhaWx1cmUiLAoYUmVpbnN0YWxsUGFja2FnZXNSZXF1ZXN0EhAKCHBhY2thZ2VzGAEgAygJImwKGVJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USEQoJaW5zdGFsbGVkGAEgAygJEg8KB3ByZXNlbnQYAiADKAkSKwoGZmFpbGVkGAMgAygLMhsudm1kYWVtb24udjEuUGFja2FnZUZhaWx1cmUiUQoPTG9jYWxEZWJSZXF1ZXN0Eg8KB3BhY2thZ2UYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZzaGEyNTYYAyABKAkSDwoHdmVyc2lvbhgEIAEoCSJHChlSZWluc3RhbGxMb2NhbERlYnNSZXF1ZXN0EioKBGRlYnMYASADKAsyHC52bWRhZW1vbi52MS5Mb2NhbERlYlJlcXVlc3QiMQoOUGFja2FnZUZhaWx1cmUSDwoHcGFja2FnZRgBIAEoCRIOCgZyZWFzb24YAiABKAkidAoURW5zdXJlRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSIQoEa2luZBgCIAEoDjITLmNvbXB1dGVyLnYxLlZtS2luZBIWCg5zaGFyZWRfZW5hYmxlZBgDIAEoCBIPCgdkaXNwbGF5GAQgASgFIkoKFUVuc3VyZURlc2t0b3BSZXNwb25zZRIMCgR1c2VyGAEgASgJEg8KB2Rpc3BsYXkYAiABKAUSEgoKdm5jX3NvY2tldBgDIAEoCSImChJTdG9wRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiFQoTU3RvcERlc2t0b3BSZXNwb25zZSJNChRTdHJlYW1EZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIMCgRkYXRhGAIgASgMEhUKDWNvbnRyb2xfdG9rZW4YAyABKAkiJQoVU3RyZWFtRGVza3RvcFJlc3BvbnNlEgwKBGRhdGEYASABKAwiOwoRU2V0Q29udHJvbFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSFAoMaGVsZF9ieV91c2VyGAIgASgIIhQKElNldENvbnRyb2xSZXNwb25zZSLAAQoRQWdlbnRJbnB1dFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDwoHZGlzcGxheRgCIAEoBRIMCgRraW5kGAMgASgJEgwKBGFyZ3MYBCADKAkSFwoPZXhlY3V0aW9uX3Rva2VuGAUgASgJEhAKCHRvb2xfcmVmGAYgASgJEhEKCWFyZ3VtZW50cxgHIAEoDBITCgtkZXN0aW5hdGlvbhgIIAEoCRIZChFjcmVkZW50aWFsX2hhbmRsZRgJIAEoCSJtChJBZ2VudElucHV0UmVzcG9uc2USDgoGcmVzdWx0GAEgASgMEhQKDGNvbnRlbnRfdHlwZRgCIAEoCRIxCg5pbnN0YWxsZWRfZGVicxgDIAMoCzIZLnZtZGFlbW9uLnYxLkluc3RhbGxlZERlYiJOCgxJbnN0YWxsZWREZWISDwoHcGFja2FnZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgwKBHBhdGgYAyABKAkSDgoGc2hhMjU2GAQgASgJMpcHCgdEZXNrdG9wElYKDUVuc3VyZURlc2t0b3ASIS52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXNwb25zZRJQCgtTdG9wRGVza3RvcBIfLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVxdWVzdBogLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVzcG9uc2USWgoNU3RyZWFtRGVza3RvcBIhLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlc3BvbnNlKAEwARJNCgpTZXRDb250cm9sEh4udm1kYWVtb24udjEuU2V0Q29udHJvbFJlcXVlc3QaHy52bWRhZW1vbi52MS5TZXRDb250cm9sUmVzcG9uc2USTQoKQWdlbnRJbnB1dBIeLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXF1ZXN0Gh8udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlc3BvbnNlElYKDUNoZWNrUGFja2FnZXMSIS52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXNwb25zZRJiChFSZWluc3RhbGxQYWNrYWdlcxIlLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USZAoSUmVpbnN0YWxsTG9jYWxEZWJzEiYudm1kYWVtb24udjEuUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USYgoRU3RvcEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1Jlc3BvbnNlEmIKEUxpc3RBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZWIGcHJvdG8z", [file_computer_v1_computer]);
+  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSIsChhTdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiGwoZU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZSIsChhMaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiQwoZTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZRIPCgdydW5uaW5nGAEgASgIEhUKDXJ1bm5pbmdfbmFtZXMYAiADKAkiKQoSRmx1c2hTaGFyZWRSZXF1ZXN0EhMKC2RlYWRsaW5lX21zGAEgASgEIogBChNGbHVzaFNoYXJlZFJlc3BvbnNlEhQKDHN5bmNfZW5hYmxlZBgBIAEoCBIQCgh1cGxvYWRlZBgCIAEoDRIPCgdwZW5kaW5nGAMgASgNEg8KB3JlZnVzZWQYBCABKA0SFgoOdW5hdHRyaWJ1dGFibGUYBSABKA0SDwoHZHJvcHBlZBgGIAEoDSIoChRDaGVja1BhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJnChVDaGVja1BhY2thZ2VzUmVzcG9uc2USDwoHcHJlc2VudBgBIAMoCRIPCgdtaXNzaW5nGAIgAygJEiwKB2ludmFsaWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSIsChhSZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QSEAoIcGFja2FnZXMYASADKAkibAoZUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRIRCglpbnN0YWxsZWQYASADKAkSDwoHcHJlc2VudBgCIAMoCRIrCgZmYWlsZWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSJRCg9Mb2NhbERlYlJlcXVlc3QSDwoHcGFja2FnZRgBIAEoCRIMCgRwYXRoGAIgASgJEg4KBnNoYTI1NhgDIAEoCRIPCgd2ZXJzaW9uGAQgASgJIkcKGVJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QSKgoEZGVicxgBIAMoCzIcLnZtZGFlbW9uLnYxLkxvY2FsRGViUmVxdWVzdCIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJ0ChRFbnN1cmVEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIhCgRraW5kGAIgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEhYKDnNoYXJlZF9lbmFibGVkGAMgASgIEg8KB2Rpc3BsYXkYBCABKAUiSgoVRW5zdXJlRGVza3RvcFJlc3BvbnNlEgwKBHVzZXIYASABKAkSDwoHZGlzcGxheRgCIAEoBRISCgp2bmNfc29ja2V0GAMgASgJIiYKElN0b3BEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIVChNTdG9wRGVza3RvcFJlc3BvbnNlIk0KFFN0cmVhbURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRhdGEYAiABKAwSFQoNY29udHJvbF90b2tlbhgDIAEoCSIlChVTdHJlYW1EZXNrdG9wUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI7ChFTZXRDb250cm9sUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxoZWxkX2J5X3VzZXIYAiABKAgiFAoSU2V0Q29udHJvbFJlc3BvbnNlIsABChFBZ2VudElucHV0UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEgwKBGtpbmQYAyABKAkSDAoEYXJncxgEIAMoCRIXCg9leGVjdXRpb25fdG9rZW4YBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJIm0KEkFnZW50SW5wdXRSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJEjEKDmluc3RhbGxlZF9kZWJzGAMgAygLMhkudm1kYWVtb24udjEuSW5zdGFsbGVkRGViIk4KDEluc3RhbGxlZERlYhIPCgdwYWNrYWdlGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDAoEcGF0aBgDIAEoCRIOCgZzaGEyNTYYBCABKAky6QcKB0Rlc2t0b3ASVgoNRW5zdXJlRGVza3RvcBIhLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlc3BvbnNlElAKC1N0b3BEZXNrdG9wEh8udm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXNwb25zZRJaCg1TdHJlYW1EZXNrdG9wEiEudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVzcG9uc2UoATABEk0KClNldENvbnRyb2wSHi52bWRhZW1vbi52MS5TZXRDb250cm9sUmVxdWVzdBofLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXNwb25zZRJNCgpBZ2VudElucHV0Eh4udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlcXVlc3QaHy52bWRhZW1vbi52MS5BZ2VudElucHV0UmVzcG9uc2USVgoNQ2hlY2tQYWNrYWdlcxIhLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXF1ZXN0GiIudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1Jlc3BvbnNlEmIKEVJlaW5zdGFsbFBhY2thZ2VzEiUudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXF1ZXN0GiYudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRJkChJSZWluc3RhbGxMb2NhbERlYnMSJi52bWRhZW1vbi52MS5SZWluc3RhbGxMb2NhbERlYnNSZXF1ZXN0GiYudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRJiChFTdG9wQWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2USYgoRTGlzdEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlElAKC0ZsdXNoU2hhcmVkEh8udm1kYWVtb24udjEuRmx1c2hTaGFyZWRSZXF1ZXN0GiAudm1kYWVtb24udjEuRmx1c2hTaGFyZWRSZXNwb25zZWIGcHJvdG8z", [file_computer_v1_computer]);
 
 /**
  * @generated from message vmdaemon.v1.StopAgentProgramsRequest
@@ -88,6 +88,82 @@ export const ListAgentProgramsResponseSchema: GenMessage<ListAgentProgramsRespon
   messageDesc(file_vmdaemon_v1_desktop, 3);
 
 /**
+ * @generated from message vmdaemon.v1.FlushSharedRequest
+ */
+export type FlushSharedRequest = Message<"vmdaemon.v1.FlushSharedRequest"> & {
+  /**
+   * How long the flush may run, in milliseconds. It stops at this point and reports what is left.
+   *
+   * @generated from field: uint64 deadline_ms = 1;
+   */
+  deadlineMs: bigint;
+};
+
+/**
+ * Describes the message vmdaemon.v1.FlushSharedRequest.
+ * Use `create(FlushSharedRequestSchema)` to create a new message.
+ */
+export const FlushSharedRequestSchema: GenMessage<FlushSharedRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 4);
+
+/**
+ * Counts of /shared files by what happened to them. A file counted in a local-only field is still
+ * only on the VM system disk.
+ *
+ * @generated from message vmdaemon.v1.FlushSharedResponse
+ */
+export type FlushSharedResponse = Message<"vmdaemon.v1.FlushSharedResponse"> & {
+  /**
+   * False when the daemon runs no /shared sync; every count is then zero.
+   *
+   * @generated from field: bool sync_enabled = 1;
+   */
+  syncEnabled: boolean;
+
+  /**
+   * Files the flush uploaded to the server.
+   *
+   * @generated from field: uint32 uploaded = 2;
+   */
+  uploaded: number;
+
+  /**
+   * Local-only files whose write is still queued (debounce, retry or deadline reached).
+   *
+   * @generated from field: uint32 pending = 3;
+   */
+  pending: number;
+
+  /**
+   * Local-only files the server refused.
+   *
+   * @generated from field: uint32 refused = 4;
+   */
+  refused: number;
+
+  /**
+   * Local-only files with no agent to attribute them to.
+   *
+   * @generated from field: uint32 unattributable = 5;
+   */
+  unattributable: number;
+
+  /**
+   * Local-only files whose change event was dropped before it was queued.
+   *
+   * @generated from field: uint32 dropped = 6;
+   */
+  dropped: number;
+};
+
+/**
+ * Describes the message vmdaemon.v1.FlushSharedResponse.
+ * Use `create(FlushSharedResponseSchema)` to create a new message.
+ */
+export const FlushSharedResponseSchema: GenMessage<FlushSharedResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 5);
+
+/**
  * @generated from message vmdaemon.v1.CheckPackagesRequest
  */
 export type CheckPackagesRequest = Message<"vmdaemon.v1.CheckPackagesRequest"> & {
@@ -104,7 +180,7 @@ export type CheckPackagesRequest = Message<"vmdaemon.v1.CheckPackagesRequest"> &
  * Use `create(CheckPackagesRequestSchema)` to create a new message.
  */
 export const CheckPackagesRequestSchema: GenMessage<CheckPackagesRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 4);
+  messageDesc(file_vmdaemon_v1_desktop, 6);
 
 /**
  * @generated from message vmdaemon.v1.CheckPackagesResponse
@@ -137,7 +213,7 @@ export type CheckPackagesResponse = Message<"vmdaemon.v1.CheckPackagesResponse">
  * Use `create(CheckPackagesResponseSchema)` to create a new message.
  */
 export const CheckPackagesResponseSchema: GenMessage<CheckPackagesResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 5);
+  messageDesc(file_vmdaemon_v1_desktop, 7);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallPackagesRequest
@@ -156,7 +232,7 @@ export type ReinstallPackagesRequest = Message<"vmdaemon.v1.ReinstallPackagesReq
  * Use `create(ReinstallPackagesRequestSchema)` to create a new message.
  */
 export const ReinstallPackagesRequestSchema: GenMessage<ReinstallPackagesRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 6);
+  messageDesc(file_vmdaemon_v1_desktop, 8);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallPackagesResponse
@@ -189,7 +265,7 @@ export type ReinstallPackagesResponse = Message<"vmdaemon.v1.ReinstallPackagesRe
  * Use `create(ReinstallPackagesResponseSchema)` to create a new message.
  */
 export const ReinstallPackagesResponseSchema: GenMessage<ReinstallPackagesResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 7);
+  messageDesc(file_vmdaemon_v1_desktop, 9);
 
 /**
  * One local .deb to reinstall, as an exec_root reported it in InstalledDeb.
@@ -223,7 +299,7 @@ export type LocalDebRequest = Message<"vmdaemon.v1.LocalDebRequest"> & {
  * Use `create(LocalDebRequestSchema)` to create a new message.
  */
 export const LocalDebRequestSchema: GenMessage<LocalDebRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 8);
+  messageDesc(file_vmdaemon_v1_desktop, 10);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallLocalDebsRequest
@@ -240,7 +316,7 @@ export type ReinstallLocalDebsRequest = Message<"vmdaemon.v1.ReinstallLocalDebsR
  * Use `create(ReinstallLocalDebsRequestSchema)` to create a new message.
  */
 export const ReinstallLocalDebsRequestSchema: GenMessage<ReinstallLocalDebsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 9);
+  messageDesc(file_vmdaemon_v1_desktop, 11);
 
 /**
  * A package name and why it was not checked or installed.
@@ -264,7 +340,7 @@ export type PackageFailure = Message<"vmdaemon.v1.PackageFailure"> & {
  * Use `create(PackageFailureSchema)` to create a new message.
  */
 export const PackageFailureSchema: GenMessage<PackageFailure> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 10);
+  messageDesc(file_vmdaemon_v1_desktop, 12);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopRequest
@@ -304,7 +380,7 @@ export type EnsureDesktopRequest = Message<"vmdaemon.v1.EnsureDesktopRequest"> &
  * Use `create(EnsureDesktopRequestSchema)` to create a new message.
  */
 export const EnsureDesktopRequestSchema: GenMessage<EnsureDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 11);
+  messageDesc(file_vmdaemon_v1_desktop, 13);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopResponse
@@ -335,7 +411,7 @@ export type EnsureDesktopResponse = Message<"vmdaemon.v1.EnsureDesktopResponse">
  * Use `create(EnsureDesktopResponseSchema)` to create a new message.
  */
 export const EnsureDesktopResponseSchema: GenMessage<EnsureDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 12);
+  messageDesc(file_vmdaemon_v1_desktop, 14);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopRequest
@@ -352,7 +428,7 @@ export type StopDesktopRequest = Message<"vmdaemon.v1.StopDesktopRequest"> & {
  * Use `create(StopDesktopRequestSchema)` to create a new message.
  */
 export const StopDesktopRequestSchema: GenMessage<StopDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 13);
+  messageDesc(file_vmdaemon_v1_desktop, 15);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopResponse
@@ -365,7 +441,7 @@ export type StopDesktopResponse = Message<"vmdaemon.v1.StopDesktopResponse"> & {
  * Use `create(StopDesktopResponseSchema)` to create a new message.
  */
 export const StopDesktopResponseSchema: GenMessage<StopDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 14);
+  messageDesc(file_vmdaemon_v1_desktop, 16);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopRequest
@@ -399,7 +475,7 @@ export type StreamDesktopRequest = Message<"vmdaemon.v1.StreamDesktopRequest"> &
  * Use `create(StreamDesktopRequestSchema)` to create a new message.
  */
 export const StreamDesktopRequestSchema: GenMessage<StreamDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 15);
+  messageDesc(file_vmdaemon_v1_desktop, 17);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopResponse
@@ -416,7 +492,7 @@ export type StreamDesktopResponse = Message<"vmdaemon.v1.StreamDesktopResponse">
  * Use `create(StreamDesktopResponseSchema)` to create a new message.
  */
 export const StreamDesktopResponseSchema: GenMessage<StreamDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 16);
+  messageDesc(file_vmdaemon_v1_desktop, 18);
 
 /**
  * @generated from message vmdaemon.v1.SetControlRequest
@@ -440,7 +516,7 @@ export type SetControlRequest = Message<"vmdaemon.v1.SetControlRequest"> & {
  * Use `create(SetControlRequestSchema)` to create a new message.
  */
 export const SetControlRequestSchema: GenMessage<SetControlRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 17);
+  messageDesc(file_vmdaemon_v1_desktop, 19);
 
 /**
  * @generated from message vmdaemon.v1.SetControlResponse
@@ -453,7 +529,7 @@ export type SetControlResponse = Message<"vmdaemon.v1.SetControlResponse"> & {
  * Use `create(SetControlResponseSchema)` to create a new message.
  */
 export const SetControlResponseSchema: GenMessage<SetControlResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 18);
+  messageDesc(file_vmdaemon_v1_desktop, 20);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputRequest
@@ -527,7 +603,7 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
  * Use `create(AgentInputRequestSchema)` to create a new message.
  */
 export const AgentInputRequestSchema: GenMessage<AgentInputRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 19);
+  messageDesc(file_vmdaemon_v1_desktop, 21);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputResponse
@@ -564,7 +640,7 @@ export type AgentInputResponse = Message<"vmdaemon.v1.AgentInputResponse"> & {
  * Use `create(AgentInputResponseSchema)` to create a new message.
  */
 export const AgentInputResponseSchema: GenMessage<AgentInputResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 20);
+  messageDesc(file_vmdaemon_v1_desktop, 22);
 
 /**
  * A local .deb an exec_root installed: its package and version as dpkg-deb read them, the path
@@ -600,7 +676,7 @@ export type InstalledDeb = Message<"vmdaemon.v1.InstalledDeb"> & {
  * Use `create(InstalledDebSchema)` to create a new message.
  */
 export const InstalledDebSchema: GenMessage<InstalledDeb> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 21);
+  messageDesc(file_vmdaemon_v1_desktop, 23);
 
 /**
  * Desktop is the in-VM control surface of the VM daemon for per-agent virtual desktops. Only the
@@ -736,6 +812,22 @@ export const Desktop: GenService<{
     methodKind: "unary";
     input: typeof ListAgentProgramsRequestSchema;
     output: typeof ListAgentProgramsResponseSchema;
+  },
+  /**
+   * Pushes the VM's /shared files that have not reached the server yet, for a system-disk
+   * replacement the Computer Runtime has planned (reset, restart with a fresh system disk, image
+   * change, destroy): /shared and the sync state live on that disk and are lost with it. Drives
+   * every pending and retry-queued write at once, ignoring debounce and backoff, until nothing is
+   * pending or deadline_ms has passed, then reports counts only: never a path or a file name. Like
+   * ListAgentPrograms takes no Guard token. A VM with sync off answers sync_enabled=false and zero
+   * counts.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.FlushShared
+   */
+  flushShared: {
+    methodKind: "unary";
+    input: typeof FlushSharedRequestSchema;
+    output: typeof FlushSharedResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_vmdaemon_v1_desktop, 0);

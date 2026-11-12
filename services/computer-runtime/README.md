@@ -76,7 +76,7 @@ The Firecracker driver (`driver/firecracker/`):
   is caught by the marker. Changes made as root inside the VM (`exec_root` and package installs)
   persist across restarts and identity renewals until the image changes or a fresh disk is asked
   for. `/shared` contents and its sync cursor live on the system disk and are kept with it. The
-  archive removes the local disk; a missing disk gets a fresh copy.
+  archive removes the local disk; a missing disk gets a fresh copy. `/shared` files that have not reached the server are lost when the system disk is replaced (Reset, a restart onto a fresh disk, an image change, destroy). The daemon offers `FlushShared` to push them and the runtime has a client for it (`src/desktop/flush.rs`), but no lifecycle path calls it: a planned replacement of the system disk does not flush `/shared` first.
 - **Workspace volume.** Each VM has one persistent sparse ext4 volume of `FIRECRACKER_WORKSPACE_GIB`,
   created on the first start (with the host's `mkfs.ext4`) and attached as the second drive (`/dev/vdb`, mounted at `/home`).
   It survives pause, hibernate, restore, reset and archive. A cold boot of an isolated VM with a
@@ -183,7 +183,7 @@ The Firecracker driver (`driver/firecracker/`):
     view, and `KeyDistribution`; mTLS as before) on guest port 4231 by connecting to
     `run/vsock.sock` and asking Firecracker for the port (`CONNECT 4231`). With
     `VM_DRIVER=firecracker` this is the only path to the daemon: `VM_DAEMON_URL_TEMPLATE` is
-    ignored, with a warning.
+    ignored, with a warning. `FlushShared` is one of these calls; the runtime has a client for it but no lifecycle path calls it (see System disk).
   - _Guest to host._ A guest connection to host port `P` makes Firecracker connect to
     `run/vsock.sock_P`, where a relay (`driver/firecracker/relay.rs`) copies it to that port's one
     fixed `host:port`. The relays are bound before the VMM starts and released with the VM's other
@@ -366,7 +366,7 @@ the user saves a new size or calls `RestartToApply`. `RestartToApply` cold-boots
 `restart_input_held`, `restart_tasks_unfinished` or `restart_programs_running` when that would hurt
 any agent on the VM (its desktops, its program owners, the owner of an isolated VM), and with
 `restart_in_progress` while the VM is already starting. It answers once the reset is claimed; the
-boot goes on after the answer.
+boot goes on after the answer. A restart onto a fresh system disk loses the `/shared` files that have not reached the server; nothing flushes them first (see System disk).
 
 ## Shared computer
 

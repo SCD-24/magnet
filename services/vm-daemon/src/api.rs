@@ -9,15 +9,17 @@ use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
-    ListAgentProgramsResponse, ReinstallLocalDebsRequest, ReinstallPackagesRequest,
-    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopAgentProgramsRequest,
-    StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
+    EnsureDesktopRequest, EnsureDesktopResponse, FlushSharedRequest, FlushSharedResponse,
+    ListAgentProgramsRequest, ListAgentProgramsResponse, ReinstallLocalDebsRequest,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, SetControlRequest, SetControlResponse,
+    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
+    StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
+use crate::api_flush;
 use crate::control::{self, StreamGrant};
 use crate::desktop::{DesktopManager, DesktopRequest};
 use crate::error::DesktopError;
@@ -26,6 +28,7 @@ use crate::local_deb;
 use crate::reinstall;
 use crate::shared::VmKind;
 use crate::stream;
+use crate::sync::FlushHandle;
 use crate::token::{self, Ledger};
 
 /// Workload path of the Computer Runtime, the only permitted caller.
@@ -38,6 +41,8 @@ pub struct DesktopService {
     manager: Arc<DesktopManager>,
     keys: Arc<TrustedKeys>,
     ledger: Arc<Ledger>,
+    /// The `/shared` sync `FlushShared` flushes; `None` while the sync is off.
+    sync: Option<FlushHandle>,
 }
 
 impl DesktopService {
@@ -49,7 +54,15 @@ impl DesktopService {
             manager,
             keys,
             ledger,
+            sync: None,
         }
+    }
+
+    /// The service flushing `sync` on `FlushShared`; `None` answers that the sync is off.
+    #[must_use]
+    pub fn with_sync(mut self, sync: Option<FlushHandle>) -> Self {
+        self.sync = sync;
+        self
     }
 
     /// Wraps the service for a tonic server.
@@ -226,6 +239,14 @@ impl Desktop for DesktopService {
             running: !running_names.is_empty(),
             running_names,
         }))
+    }
+
+    // Takes no Guard token, like ListAgentPrograms: the runtime asks before a planned replacement.
+    async fn flush_shared(
+        &self,
+        request: Request<FlushSharedRequest>,
+    ) -> Result<Response<FlushSharedResponse>, Status> {
+        api_flush::flush_shared(&request, self.sync.as_ref()).await
     }
 
     type StreamDesktopStream = stream::Outbound;

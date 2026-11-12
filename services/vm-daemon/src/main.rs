@@ -61,7 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
     if let Ok(tls) = MtlsConfig::from_env(TLS_ENV_PREFIX) {
-        transport::start_sync(&tls, transport, service_kit::shutdown_signal);
+        let sync = transport::start_sync(&tls, transport, service_kit::shutdown_signal);
         let manager = Arc::new(DesktopManager::new(
             Arc::new(SystemHost),
             vm_daemon::desktop::scale_to_guest(DesktopConfig {
@@ -70,7 +70,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         ));
         let keys = Arc::new(TrustedKeys::new(trusted_root()));
-        let desktop = DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new()));
+        let desktop =
+            DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new())).with_sync(sync);
         let grpc = tonic::transport::Server::builder()
             .tls_config(tls.server_tls())?
             .add_service(desktop.into_server())

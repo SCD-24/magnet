@@ -26,11 +26,11 @@ use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublicKey, PublishKeysRespon
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
-    ListAgentProgramsResponse, ReinstallLocalDebsRequest, ReinstallPackagesRequest,
-    ReinstallPackagesResponse, SetControlRequest, SetControlResponse, StopAgentProgramsRequest,
-    StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
-    StreamDesktopResponse,
+    EnsureDesktopRequest, EnsureDesktopResponse, FlushSharedRequest, FlushSharedResponse,
+    ListAgentProgramsRequest, ListAgentProgramsResponse, ReinstallLocalDebsRequest,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, SetControlRequest, SetControlResponse,
+    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
+    StreamDesktopRequest, StreamDesktopResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -209,6 +209,13 @@ impl Desktop for StubDaemon {
             running: true,
             running_names: Vec::new(),
         }))
+    }
+
+    async fn flush_shared(
+        &self,
+        _: Request<FlushSharedRequest>,
+    ) -> Result<Response<FlushSharedResponse>, Status> {
+        Err(Status::unimplemented("stub"))
     }
 }
 

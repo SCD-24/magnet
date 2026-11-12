@@ -274,6 +274,33 @@ impl Debouncer {
         })
     }
 
+    /// The paths whose local content is waiting to be handled (written files or directories and
+    /// move targets), in arrival order, retries included.
+    pub fn pending_paths(&self) -> impl Iterator<Item = &str> {
+        self.pending
+            .iter()
+            .filter_map(|p| match &p.due.event.change {
+                FsChange::Written { path } | FsChange::Moved { to: path, .. } => {
+                    Some(path.as_str())
+                }
+                FsChange::Deleted { .. } | FsChange::Rescan => None,
+            })
+    }
+
+    /// Makes every waiting event due by `now`, ignoring debounce windows and retry backoff. Tries
+    /// are untouched: each failure still counts once toward the event's drop.
+    pub fn expedite(&mut self, now: Instant) {
+        for p in &mut self.pending {
+            p.at = p.at.min(now);
+        }
+    }
+
+    /// Whether a rescan is waiting.
+    #[must_use]
+    pub fn rescan_pending(&self) -> bool {
+        self.find(None).is_some()
+    }
+
     /// The wait before try number `attempts + 1`: `RETRY_BASE` doubled per failure, capped.
     fn backoff(attempts: u8) -> Duration {
         let doublings = u32::from(attempts.saturating_sub(1)).min(16);

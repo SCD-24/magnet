@@ -6,6 +6,7 @@ use guard_proto::computer::v1::{CommitSharedFileRequest, PutSharedFileRequest};
 use tonic::Code;
 use unicode_normalization::{is_nfc, UnicodeNormalization};
 
+use super::local_only::KeptLocal;
 use super::state::Known;
 use super::{is_ignored, safe_fs, sha_hex, SyncError, Syncer, MAX_FILE_BYTES};
 
@@ -108,7 +109,7 @@ impl Syncer {
             Err(e) => return Err(e.into()),
         };
         if !is_dir {
-            return self.upload_file(rel, uid).await;
+            return self.upload_file(rel, uid).await.map(|_| ());
         }
         let entries = match self.list_normalized(rel) {
             Ok(entries) => entries,
@@ -133,21 +134,27 @@ impl Syncer {
         first_error.map_or(Ok(()), Err)
     }
 
+    /// Uploads the local file `rel` as the agent of `uid`; returns whether the server now holds
+    /// its content (`false`: no agent to attribute it to, or kept local), recording why not.
     pub(super) async fn upload_file(
         &mut self,
         rel: &str,
         uid: Option<u32>,
-    ) -> Result<(), SyncError> {
+    ) -> Result<bool, SyncError> {
         let Some(agent) = self.attribute(uid) else {
             tracing::warn!(
                 path = rel,
                 "no agent to attribute the write to: not uploaded"
             );
-            return Ok(());
+            self.keep_local(rel, KeptLocal::Unattributable);
+            return Ok(false);
         };
-        let rel = &self.normalize_on_disk(rel)?;
-        self.push_guarded(rel, &agent).await?;
-        Ok(())
+        let rel = &self
+            .normalize_on_disk(rel)
+            .inspect_err(|e| self.note_upload(rel, Err(e)))?;
+        let saved = self.push_guarded(rel, &agent).await;
+        self.note_upload(rel, saved.as_ref().copied());
+        saved
     }
 
     /// Uploads the local `rel` without overwriting a server version this VM has not seen.
@@ -334,6 +341,7 @@ impl Syncer {
                 sha256,
             },
         );
+        self.forget_kept_local(rel);
         self.persist().await?;
         Ok(Pushed::Done)
     }
