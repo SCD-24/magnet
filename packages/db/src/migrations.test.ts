@@ -10,8 +10,48 @@ const tables = [...all.matchAll(/CREATE TABLE IF NOT EXISTS ([\w."]+)/g)].map((m
 // channel_link_code rows exist before any user is known (unlinked sender); only
 // registry_service can reach it, and codes are stored hashed (0017).
 const NO_RLS_TABLES = ['runtime.subscription_cursor', 'registry.channel_link_code'];
-const tenantTables = tables.filter((t) => !NO_RLS_TABLES.includes(t));
+/** Tables with RLS but no tenant policy: only their owner role reads or writes them. */
+// account_status is reached only through registry_owner SECURITY DEFINER functions (0136).
+const OWNER_ONLY_TABLES = ['registry.account_status'];
+const tenantTables = tables.filter(
+  (t) => !NO_RLS_TABLES.includes(t) && !OWNER_ONLY_TABLES.includes(t),
+);
 const esc = (t: string): string => t.replace('.', '\\.');
+
+/**
+ * Names of the owner-only requirements that `sql` does not meet for `table`: ENABLE and FORCE
+ * RLS, an `_owner` role as owner, no PUBLIC grants, and one policy restricted to that owner
+ * role whose USING and WITH CHECK both compare current_user to it.
+ */
+const ownerOnlyFailures = (sql: string, table: string): string[] => {
+  const t = esc(table);
+  const role = new RegExp(`ALTER TABLE ${t} OWNER TO (\\w+_owner);`).exec(sql)?.[1] ?? '\\w+_owner';
+  const checks: Record<string, RegExp> = {
+    enable: new RegExp(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;`),
+    force: new RegExp(`ALTER TABLE ${t} FORCE ROW LEVEL SECURITY;`),
+    owner: new RegExp(`ALTER TABLE ${t} OWNER TO \\w+_owner;`),
+    revoke: new RegExp(`REVOKE ALL ON ${t} FROM PUBLIC;`),
+    policy: new RegExp(
+      `CREATE POLICY \\w+ ON ${t}\\s+FOR ALL TO ${role}\\s+` +
+        `USING \\(current_user = '${role}'\\)\\s+WITH CHECK \\(current_user = '${role}'\\);`,
+    ),
+  };
+  return Object.keys(checks).filter((name) => !checks[name]?.test(sql));
+};
+
+/** Each mutation breaks one owner-only requirement in the SQL; `fails` is the check it must trip. */
+const ownerOnlyMutations = (t: string): [fails: string, from: RegExp, to: string][] => {
+  const policy = `(ON ${t}\\s+FOR ALL)( TO \\w+_owner)?(\\s+USING )(\\(current_user = '\\w+'\\))(\\s+WITH CHECK )`;
+  return [
+    ['enable', new RegExp(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;`), ''],
+    ['force', new RegExp(`ALTER TABLE ${t} FORCE ROW LEVEL SECURITY;`), ''],
+    ['owner', new RegExp(`ALTER TABLE ${t} OWNER TO \\w+_owner;`), ''],
+    ['revoke', new RegExp(`REVOKE ALL ON ${t} FROM PUBLIC;`), ''],
+    ['policy', new RegExp(`(ON ${t}\\s+FOR ALL) TO \\w+_owner`), '$1'],
+    ['policy', new RegExp(`${policy}`), '$1$2$3(true)$5'],
+    ['policy', new RegExp(`${policy}\\(current_user = '\\w+'\\)`), '$1$2$3$4$5(true)'],
+  ];
+};
 
 describe('migration SQL (static)', () => {
   it('finds tables', () => {
@@ -24,6 +64,21 @@ describe('migration SQL (static)', () => {
     expect(all).toMatch(new RegExp(`ALTER TABLE ${esc(table)} OWNER TO \\w+_owner;`));
     expect(all).toMatch(new RegExp(`CREATE POLICY \\w+ ON ${esc(table)}\\s+USING`));
     expect(all).toMatch(new RegExp(`ON ${esc(table)}\\s+USING \\(.*(user_id|owner_id|id) `, 's'));
+  });
+
+  it.each(OWNER_ONLY_TABLES)(
+    '%s is owner-only: RLS, owner, no PUBLIC grant, owner policy',
+    (table) => {
+      expect(ownerOnlyFailures(all, table)).toEqual([]);
+    },
+  );
+
+  it.each(
+    OWNER_ONLY_TABLES.flatMap((t) => ownerOnlyMutations(esc(t)).map((m) => [t, ...m] as const)),
+  )('%s owner-only check fails when %s requirement is broken (%#)', (table, fails, from, to) => {
+    const mutated = all.replace(from, to);
+    expect(mutated).not.toBe(all);
+    expect(ownerOnlyFailures(mutated, table)).toContain(fails);
   });
 
   it('makes the event log append-only', () => {

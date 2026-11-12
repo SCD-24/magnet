@@ -86,7 +86,8 @@ function ReviewItem({ count = 0, action }: { count?: number; action: () => void 
 }
 
 function PageItems(props: PopoverProps & { choose: (action: () => void) => () => void }) {
-  const { onAdmin, onComputer, onSystem, onAgents, onSkills, onBrain, onTools, onConnections } = props;
+  const { onAdmin, onComputer, onSystem, onAgents, onSkills, onBrain, onTools, onConnections } =
+    props;
   const { onReview, reviewCount, choose } = props;
   return (
     <>
