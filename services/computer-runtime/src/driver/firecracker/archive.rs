@@ -1,5 +1,5 @@
-//! Cold storage: moving a VM's workspace volume (and snapshot) to `<archive_dir>/<vm_id>/` and
-//! back.
+//! Cold storage: moving a VM's workspace volume, shared disk (and snapshot) to
+//! `<archive_dir>/<vm_id>/` and back.
 //!
 //! An archive is complete once its `manifest.json` exists. Files are copied into
 //! `<archive_dir>/<vm_id>.tmp-<ulid>/` and fsynced, the manifest is written last, and the
@@ -9,6 +9,9 @@
 //! Every read or write of the archive directory first checks for the operator's cold-tier
 //! marker ([`COLD_TIER_MARKER`]) and fails without it: an unmounted mountpoint must never read
 //! as "nothing archived" (a fresh empty volume) nor have an archive written into it.
+//!
+//! The shared disk is recorded under its own key ([`SHARED_KEY`]), never in `files`, whose unknown
+//! paths an older runtime refuses. An archive without it fetches none; the boot creates one.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +21,7 @@ use super::config::FirecrackerConfig;
 use super::files;
 use super::layout::{archive_dir, VmLayout};
 use super::process::OpGuard;
+use super::shared_disk::ArchivedDisk;
 use crate::driver::DriverError;
 
 /// Written last; its presence makes an archive complete.
@@ -32,6 +36,10 @@ const VMSTATE: &str = "snapshot/vmstate";
 const MEM: &str = "snapshot/mem";
 /// Every file an archive may hold, relative to the VM root and the archive directory.
 const KNOWN: [&str; 5] = [VOLUME, VOLUME_ID, ROOTFS, VMSTATE, MEM];
+/// The shared disk, relative to the VM root and the archive directory; not in [`KNOWN`].
+const SHARED: &str = "shared.ext4";
+/// The manifest key recording the archived shared disk ([`ArchivedDisk`]); `null` if none.
+pub(super) const SHARED_KEY: &str = "shared_disk";
 /// Suffix of a file being copied back from cold storage.
 const STAGED: &str = ".restore";
 
@@ -46,6 +54,8 @@ pub struct Manifest {
     pub volume_id_sha256: Option<String>,
     /// A snapshot (and the rootfs copy it runs on) was archived.
     pub has_snapshot: bool,
+    /// The archived shared disk, stored as [`SHARED`] beside the other files.
+    pub shared_disk: Option<ArchivedDisk>,
 }
 
 impl Manifest {
@@ -53,6 +63,12 @@ impl Manifest {
     #[must_use]
     pub fn has_volume(&self) -> bool {
         self.files.iter().any(|(p, _)| p == VOLUME)
+    }
+
+    /// Every archived file (relative path, length): `files`, then the shared disk.
+    fn objects(&self) -> Vec<(String, u64)> {
+        let shared = self.shared_disk.iter().map(|d| (SHARED.to_string(), d.len));
+        self.files.iter().cloned().chain(shared).collect()
     }
 
     fn to_json(&self) -> Value {
@@ -66,10 +82,12 @@ impl Manifest {
             "files": files,
             "volume_id_sha256": self.volume_id_sha256,
             "has_snapshot": self.has_snapshot,
+            SHARED_KEY: self.shared_disk.as_ref().map(ArchivedDisk::to_json),
         })
     }
 
-    /// Parses a manifest; only [`KNOWN`] paths are accepted.
+    /// Parses a manifest; only [`KNOWN`] paths are accepted, and a [`SHARED_KEY`] value must be
+    /// `null` or a well-formed [`ArchivedDisk`].
     fn parse(v: &Value) -> Option<Self> {
         let file = |f: &Value| -> Option<(String, u64)> {
             let path = f.get("path")?.as_str()?;
@@ -91,6 +109,7 @@ impl Manifest {
                 s => Some(s.as_str()?.to_string()),
             },
             has_snapshot: v.get("has_snapshot")?.as_bool()?,
+            shared_disk: ArchivedDisk::parse(v.get(SHARED_KEY)).ok()?,
         })
     }
 }
@@ -163,10 +182,10 @@ pub fn archived_volume_id(
         .map(|s| s.trim().to_string()))
 }
 
-/// Moves the local workspace volume, volume id and snapshot (with its rootfs copy) to cold
-/// storage. The caller ensures no VMM runs. Idempotent: with a complete archive and no local
-/// volume it only clears local leftovers. Removes `.tmp-` directories of earlier interrupted
-/// calls; a dropped call leaves only its own, which `guard` removes.
+/// Moves the local workspace volume, volume id, shared disk and snapshot (with its rootfs copy)
+/// to cold storage. The caller ensures no VMM runs. Idempotent: with a complete archive and no
+/// local volume it only clears local leftovers. Removes `.tmp-` directories of earlier
+/// interrupted calls; a dropped call leaves only its own, which `guard` removes.
 pub async fn archive(
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
@@ -184,28 +203,15 @@ pub async fn archive(
         .join(format!("{vm_id}.tmp-{}", ulid::Ulid::new()));
     guard.track_temp(tmp.clone());
     files::mkdir(&tmp.join("snapshot"))?;
-    let mut entries = Vec::new();
     for rel in &local {
-        let src = layout.root().join(rel);
-        files::sparse_copy(&src, &tmp.join(rel)).await?;
-        let len = std::fs::metadata(&src).map_err(|e| files::io_err(&src, &e))?;
-        entries.push(((*rel).to_string(), len.len()));
+        files::sparse_copy(&layout.root().join(rel), &tmp.join(rel)).await?;
     }
     let mut synced: Vec<PathBuf> = local.iter().map(|rel| tmp.join(rel)).collect();
     synced.push(tmp.join("snapshot"));
     files::sync(synced).await?;
-    let sha = local
-        .contains(&VOLUME_ID)
-        .then(|| files::sha256_file(&layout.volume_id()))
-        .transpose()?;
-    let manifest = Manifest {
-        vm_id: vm_id.to_string(),
-        files: entries,
-        volume_id_sha256: sha,
-        has_snapshot: local.contains(&VMSTATE),
-    };
+    let manifest = manifest_of(layout, &local)?;
     verify(
-        &manifest.files,
+        &manifest.objects(),
         manifest.volume_id_sha256.as_deref(),
         |rel| tmp.join(rel),
     )?;
@@ -221,9 +227,9 @@ pub async fn archive(
     remove_local(layout).await
 }
 
-/// Copies the archived volume and volume id (and, when `with_snapshot`, the snapshot and its
-/// rootfs) back under the VM root: staged as `<name>.restore`, verified against the manifest,
-/// fsynced, then renamed into place with the volume last. The archive is left as it is.
+/// Copies the archived volume, volume id and shared disk (and, when `with_snapshot`, the snapshot
+/// and its rootfs) back under the VM root: staged as `<name>.restore`, verified against the
+/// manifest, fsynced, then renamed into place with the volume last. The archive is left as it is.
 pub async fn fetch(
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
@@ -234,10 +240,9 @@ pub async fn fetch(
     cold_tier(cfg)?;
     let dir = archive_dir(cfg, layout.vm_id())?;
     let mut wanted: Vec<(String, u64)> = manifest
-        .files
-        .iter()
-        .filter(|(rel, _)| with_snapshot || rel == VOLUME || rel == VOLUME_ID)
-        .cloned()
+        .objects()
+        .into_iter()
+        .filter(|(rel, _)| with_snapshot || [VOLUME, VOLUME_ID, SHARED].contains(&rel.as_str()))
         .collect();
     wanted.sort_by_key(|(rel, _)| rel == VOLUME);
     let sha = manifest.volume_id_sha256.as_deref();
@@ -290,13 +295,17 @@ pub(crate) async fn clean_tmp(cfg: &FirecrackerConfig, vm_id: &str) -> Result<()
     Ok(())
 }
 
-/// The local files to archive: none without a workspace volume; the snapshot only with the
-/// rootfs copy it runs on.
+/// The local files to archive: the shared disk whenever it exists; nothing else without a
+/// workspace volume; the snapshot only with the rootfs copy it runs on.
 fn local_files(layout: &VmLayout) -> Result<Vec<&'static str>, DriverError> {
-    if !layout.workspace().exists() {
-        return Ok(Vec::new());
+    let mut local = Vec::new();
+    if layout.shared_disk().exists() {
+        local.push(SHARED);
     }
-    let mut local = vec![VOLUME];
+    if !layout.workspace().exists() {
+        return Ok(local);
+    }
+    local.push(VOLUME);
     if layout.volume_id().exists() {
         local.push(VOLUME_ID);
     }
@@ -312,10 +321,38 @@ fn local_files(layout: &VmLayout) -> Result<Vec<&'static str>, DriverError> {
     Ok(local)
 }
 
+/// The manifest of the `local` files as they are under the VM root: the shared disk under
+/// [`SHARED_KEY`] with its length, everything else in `files`.
+fn manifest_of(layout: &VmLayout, local: &[&str]) -> Result<Manifest, DriverError> {
+    let mut entries = Vec::new();
+    for rel in local.iter().filter(|rel| **rel != SHARED) {
+        let src = layout.root().join(rel);
+        let len = std::fs::metadata(&src).map_err(|e| files::io_err(&src, &e))?;
+        entries.push(((*rel).to_string(), len.len()));
+    }
+    let shared_disk = if local.contains(&SHARED) {
+        Some(ArchivedDisk::of(&layout.shared_disk())?)
+    } else {
+        None
+    };
+    let sha = local
+        .contains(&VOLUME_ID)
+        .then(|| files::sha256_file(&layout.volume_id()))
+        .transpose()?;
+    Ok(Manifest {
+        vm_id: layout.vm_id().to_string(),
+        files: entries,
+        volume_id_sha256: sha,
+        has_snapshot: local.contains(&VMSTATE),
+        shared_disk,
+    })
+}
+
 /// Deletes the local copies, the volume first (without it the rest are leftovers).
 async fn remove_local(layout: &VmLayout) -> Result<(), DriverError> {
     for path in [
         layout.workspace(),
+        layout.shared_disk(),
         layout.volume_id(),
         layout.snapshot_dir(),
         layout.rootfs(),

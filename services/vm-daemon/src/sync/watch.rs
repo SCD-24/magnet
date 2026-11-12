@@ -5,8 +5,9 @@
 //!   `FAN_MOVED_FROM`, `FAN_MOVED_TO` and `FAN_DELETE`. The writer is the event's pid, mapped to
 //!   its real uid through `/proc/<pid>/status`, so a file several agents touch is attributed to
 //!   whoever wrote it last. Needs `CAP_SYS_ADMIN` and `CAP_DAC_READ_SEARCH` (the daemon runs as
-//!   root) and a kernel of 5.9 or newer. `/shared` is a volume of its own, so a filesystem mark
-//!   sees nothing else.
+//!   root) and a kernel of 5.9 or newer. In disk mode `/shared` is a bind of the shared disk's files
+//!   directory, and that disk holds only the shared files and the sync's state, so a filesystem
+//!   mark sees nothing else.
 //! - [`InotifySource`] (fallback when fanotify is refused): recursive inotify watches. inotify
 //!   reports no writer, so the event is attributed to the **owner of the file** (the agent that
 //!   created it); deletions have no owner left and are attributed to the daemon's default agent.

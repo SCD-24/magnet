@@ -82,6 +82,7 @@ fn jailed_api_paths_are_chroot_relative() {
     assert_eq!(api(layout.workspace()), PathBuf::from("/workspace.ext4"));
     assert_eq!(api(layout.rootfs()), PathBuf::from("/rootfs.ext4"));
     assert_eq!(api(layout.config_drive()), PathBuf::from("/config.ext4"));
+    assert_eq!(api(layout.shared_disk()), PathBuf::from("/shared.ext4"));
     assert_eq!(layout.config_staging(), layout.root().join("config.d"));
     assert_eq!(
         api(layout.snapshot_vmstate()),

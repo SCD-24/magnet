@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::api::ApiClient;
 use super::config::FirecrackerConfig;
 use super::layout::{self, VmLayout};
-use super::{archive, files, grow, identity, net, process, rootfs, size};
+use super::{archive, files, grow, identity, net, process, rootfs, shared_disk, size};
 use super::{FirecrackerDriver, OpGuard, API_TIMEOUT};
 use crate::driver::{DriverError, VmSpec};
 
@@ -16,8 +16,9 @@ const GUEST_CID: u32 = 3;
 impl FirecrackerDriver {
     /// Cold boot into `guard`: refuses a size the host lacks the memory for, fetches the volume
     /// back from `manifest` if it is only in cold storage, drops any (now stale) snapshot, ensures
-    /// and grows the volume ([`Self::size_volume`]), copies the kernel and keeps or copies the
-    /// rootfs ([`Self::copy_image`]),
+    /// and grows the volume ([`Self::size_volume`]), checks, creates or grows the shared disk
+    /// ([`shared_disk::prepare`]), copies the kernel and keeps or copies the rootfs
+    /// ([`Self::copy_image`]),
     /// builds the config drive with a fresh identity ([`identity::write_config_drive`]), then
     /// launches and configures the VMM at `vm`'s size.
     pub(super) async fn boot(
@@ -37,8 +38,14 @@ impl FirecrackerDriver {
         files::remove(&layout.snapshot_dir()).await?;
         self.ensure_volume(guard, layout, vm).await?;
         self.size_volume(layout, vm).await?;
+        shared_disk::prepare(&self.cfg, layout, guard).await?;
         self.copy_image(layout, vm).await?;
-        for path in [layout.kernel(), layout.rootfs(), layout.workspace()] {
+        for path in [
+            layout.kernel(),
+            layout.rootfs(),
+            layout.workspace(),
+            layout.shared_disk(),
+        ] {
             files::own(&self.cfg, &path)?;
         }
         identity::write_config_drive(&self.cfg, layout, vm, guard).await?;
@@ -105,8 +112,8 @@ impl FirecrackerDriver {
         files::sync(vec![layout.root().to_path_buf()]).await
     }
 
-    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`, read-only config `vdc`), vsock,
-    /// then `InstanceStart`.
+    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`, read-only config `vdc`, shared
+    /// `vdd`), vsock, then `InstanceStart`.
     /// No network interface: the vsock ports are the guest's only way out.
     async fn configure(
         &self,
@@ -135,6 +142,9 @@ impl FirecrackerDriver {
             true,
         )
         .await?;
+        let shared = layout.api_path(&layout.shared_disk())?;
+        api.drive(shared_disk::DRIVE_ID, &shared, false, false)
+            .await?;
         api.vsock(GUEST_CID, &layout.api_path(&layout.vsock_socket())?)
             .await?;
         api.instance_start().await
@@ -142,7 +152,8 @@ impl FirecrackerDriver {
 
     /// Restores the local snapshot into `guard` so that every step that can fail happens
     /// before the guest runs: refuses a snapshot from before the config drive, or without one
-    /// ([`identity::check_snapshot`]: the VM needs a reset), deletes a leftover
+    /// ([`identity::check_snapshot`]: the VM needs a reset), or one naming a missing shared disk
+    /// ([`shared_disk::check_snapshot`]), deletes a leftover
     /// [`VmLayout::snapshot_consumed`] before any VMM exists, launches a VMM over the config
     /// drive as it is (the restored daemon keeps the identity it loaded at boot; the caller
     /// checked it is not due, [`super::renewal`]), loads the snapshot paused, moves it to the consumed name (synced), and only then resumes the guest, so a
@@ -157,6 +168,7 @@ impl FirecrackerDriver {
         layout: &VmLayout,
     ) -> Result<(), DriverError> {
         identity::check_snapshot(layout).await?;
+        shared_disk::check_snapshot(layout).await?;
         let consumed = layout.snapshot_consumed();
         files::remove(&consumed).await?;
         self.network_up(layout).await?;

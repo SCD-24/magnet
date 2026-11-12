@@ -70,7 +70,7 @@ async fn a_restore_of_an_identity_due_for_renewal_cold_boots_and_keeps_the_works
         assert!(d.renewal_due(&spec(ID)).await.unwrap().is_some());
         assert_eq!(d.restore(&spec(ID)).await.unwrap(), Restored::ColdBoot);
         assert_eq!(count(&seen, "PUT /snapshot/load"), 0, "{expiry:?}");
-        assert_eq!(count(&seen, "PUT /drives/"), 3, "a cold boot");
+        assert_eq!(count(&seen, "PUT /drives/"), 4, "a cold boot");
         assert!(!archive::has_snapshot(&l) && !l.snapshot_consumed().exists());
         assert!(l.workspace().exists());
         assert_eq!(std::fs::read_to_string(l.volume_id()).unwrap(), "VOL1");
@@ -100,7 +100,7 @@ async fn an_archived_snapshot_due_for_renewal_is_left_and_the_vm_cold_boots() {
     let restored = d.restore_archived(&spec(ID)).await.unwrap();
     assert_eq!(restored, Restored::ColdBoot);
     assert_eq!(count(&seen, "PUT /snapshot/load"), 0);
-    assert_eq!(count(&seen, "PUT /drives/"), 3, "a cold boot");
+    assert_eq!(count(&seen, "PUT /drives/"), 4, "a cold boot");
     assert!(!l.snapshot_vmstate().exists() && !l.snapshot_mem().exists());
     assert_eq!(std::fs::read_to_string(l.volume_id()).unwrap(), "VOL1");
     assert!(archive::complete(&env.cfg, ID).unwrap().is_none());

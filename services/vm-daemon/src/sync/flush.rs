@@ -30,6 +30,7 @@ use super::{
     gid_of_group, watch, GrpcShared, HttpObjectStore, LocalOnlyFile, LocalOnlyReason,
     PasswdResolver, SharedApi, SyncConfig, SyncError, Syncer,
 };
+use crate::shared_disk::{read_mountinfo, root_ready};
 
 /// Flush requests that wait while the syncer is busy; a caller beyond that waits for room.
 const QUEUE: usize = 4;
@@ -321,7 +322,8 @@ async fn watch_and_sync(
     shutdown: impl Future<Output = ()>,
 ) {
     tokio::pin!(shutdown);
-    while !cfg.root.is_dir() {
+    // A root on the shared disk counts only while the disk is mounted (fail closed).
+    while !(cfg.root.is_dir() && root_ready(&cfg.root, read_mountinfo)) {
         tokio::select! {
             () = &mut shutdown => return,
             () = tokio::time::sleep(ROOT_POLL) => {}

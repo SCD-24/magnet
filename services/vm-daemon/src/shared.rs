@@ -8,9 +8,16 @@
 //!   removed (only if empty: user data is never deleted, and a non-empty `/shared` is left in
 //!   place without failing the desktop). A kept `/shared` is logged with a warning and has its
 //!   owner and mode (`root:shared`, `2770`) re-applied.
+//! - In disk mode (see [`crate::shared_disk`]) `/shared` is a bind mount of the disk's files
+//!   directory, which carries that owner, mode and ACL. Removing `/shared` unmounts the bind and
+//!   removes the mount point; the files stay on the disk. With the disk unavailable `/shared` is
+//!   not provisioned at all.
+
+use std::io;
 
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
+use crate::shared_disk::{is_files_bound, is_mounted, DiskMode, DISK_FILES, DISK_MOUNT};
 
 /// Mount point of the shared folder.
 pub const SHARED_PATH: &str = "/shared";
@@ -94,6 +101,54 @@ pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopErro
     } else {
         Ok(())
     }
+}
+
+/// Provisions `/shared` for the disk `mode`: [`provision`] in legacy mode; in disk mode a
+/// bind of [`DISK_FILES`] at `/shared` when `allowed` (made once: `mountinfo` shows an existing
+/// bind) and the same removal as legacy when not, which leaves the files on the disk.
+///
+/// # Errors
+/// Fails closed when `allowed` and the disk is unavailable or not mounted: no `/shared` is made.
+pub async fn provision_for(
+    host: &dyn Host,
+    allowed: bool,
+    mode: &DiskMode,
+    mountinfo: impl FnOnce() -> io::Result<String>,
+) -> Result<(), DesktopError> {
+    match (mode, allowed) {
+        (DiskMode::Legacy, _) | (_, false) => provision(host, allowed).await,
+        (DiskMode::Unavailable(why), true) => Err(DesktopError::Policy(format!(
+            "shared disk unavailable, /shared not provisioned: {why}"
+        ))),
+        (DiskMode::Mounted, true) => bind_files(host, mountinfo).await,
+    }
+}
+
+/// Binds [`DISK_FILES`] at `/shared` unless that bind is already there; refuses when the disk
+/// is not mounted, so the bind never shows a directory of the system disk.
+async fn bind_files(
+    host: &dyn Host,
+    mountinfo: impl FnOnce() -> io::Result<String>,
+) -> Result<(), DesktopError> {
+    let table = mountinfo().map_err(|e| {
+        DesktopError::Policy(format!("cannot read the mount table for /shared: {e}"))
+    })?;
+    if !is_mounted(&table, DISK_MOUNT) {
+        return Err(DesktopError::Policy(
+            "shared disk not mounted, /shared not provisioned".into(),
+        ));
+    }
+    if is_files_bound(&table, SHARED_PATH) {
+        return Ok(());
+    }
+    run_ok(host, &Cmd::new("mkdir", ["-p", SHARED_PATH])).await?;
+    run_ok(
+        host,
+        &Cmd::new("mount", ["--bind", DISK_FILES, SHARED_PATH]),
+    )
+    .await?;
+    tracing::info!(path = SHARED_PATH, "shared disk files bound at /shared");
+    Ok(())
 }
 
 /// Adds `user` to group `shared` when `allowed`, removes it otherwise. Idempotent.
@@ -206,6 +261,92 @@ mod tests {
         provision(&host, false).await.unwrap();
         provision(&host, true).await.unwrap();
         assert!(host.lines().contains(&"chmod 2770 /shared".to_string()));
+    }
+
+    /// The shared disk mounted at its mount point (device 254:48).
+    const DISK_LINE: &str =
+        "36 25 254:48 / /var/lib/magnet/shared-disk rw,relatime shared:1 - ext4 /dev/vdd rw\n";
+    /// The disk's files directory bound at `/shared`.
+    const BIND_LINE: &str = "40 25 254:48 /files /shared rw,relatime shared:1 - ext4 /dev/vdd rw\n";
+    const BIND_LINES: [&str; 2] = [
+        "mkdir -p /shared",
+        "mount --bind /var/lib/magnet/shared-disk/files /shared",
+    ];
+
+    fn table(text: &str) -> impl FnOnce() -> io::Result<String> {
+        let text = text.to_string();
+        move || Ok(text)
+    }
+
+    #[tokio::test]
+    async fn disk_mode_binds_the_files_at_shared_once() {
+        let host = FakeHost::new();
+        provision_for(&host, true, &DiskMode::Mounted, table(DISK_LINE))
+            .await
+            .unwrap();
+        assert_eq!(host.lines(), BIND_LINES);
+        let bound = format!("{DISK_LINE}{BIND_LINE}");
+        provision_for(&host, true, &DiskMode::Mounted, table(&bound))
+            .await
+            .unwrap();
+        assert_eq!(host.lines(), BIND_LINES);
+    }
+
+    #[tokio::test]
+    async fn disk_mode_off_unbinds_and_on_again_binds_again() {
+        let host = FakeHost::new();
+        host.add_path(SHARED_PATH);
+        let bound = format!("{DISK_LINE}{BIND_LINE}");
+        provision_for(&host, false, &DiskMode::Mounted, table(&bound))
+            .await
+            .unwrap();
+        assert_eq!(host.lines(), ["umount --lazy /shared", "rmdir /shared"]);
+        assert!(host.lines().iter().all(|l| !l.contains(DISK_FILES)));
+        provision_for(&host, true, &DiskMode::Mounted, table(DISK_LINE))
+            .await
+            .unwrap();
+        assert_eq!(host.lines()[2..], BIND_LINES);
+    }
+
+    #[tokio::test]
+    async fn a_mount_at_shared_that_is_not_the_files_bind_is_bound_over() {
+        let host = FakeHost::new();
+        let other = "40 25 254:0 /srv /shared rw shared:1 - ext4 /dev/vda rw\n";
+        provision_for(
+            &host,
+            true,
+            &DiskMode::Mounted,
+            table(&format!("{DISK_LINE}{other}")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(host.lines(), BIND_LINES);
+    }
+
+    #[tokio::test]
+    async fn disk_mode_without_the_disk_fails_closed_and_makes_no_shared() {
+        for (mode, mounts) in [
+            (DiskMode::Unavailable("no device".into()), DISK_LINE),
+            (DiskMode::Mounted, ""),
+        ] {
+            let host = FakeHost::new();
+            let err = provision_for(&host, true, &mode, table(mounts))
+                .await
+                .unwrap_err();
+            assert!(matches!(err, DesktopError::Policy(_)), "{err}");
+            assert_eq!(host.lines(), Vec::<String>::new());
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_mode_runs_the_legacy_commands() {
+        let host = FakeHost::new();
+        provision_for(&host, true, &DiskMode::Legacy, table(DISK_LINE))
+            .await
+            .unwrap();
+        let legacy = FakeHost::new();
+        provision(&legacy, true).await.unwrap();
+        assert_eq!(host.lines(), legacy.lines());
     }
 
     #[tokio::test]

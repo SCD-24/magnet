@@ -137,7 +137,8 @@ async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
          VM_DAEMON_TLS_KEY=/etc/magnet/tls.key\n\
          VM_DAEMON_TLS_BUNDLE=/etc/magnet/bundle.pem\n\
          VM_DAEMON_USER_ID=user\n\
-         VM_DAEMON_VM_ID=01J9ZK3Q4R5S6T7V8W9XYZABCD\n"
+         VM_DAEMON_VM_ID=01J9ZK3Q4R5S6T7V8W9XYZABCD\n\
+         VM_DAEMON_SHARED_DISK=/dev/vdd\n"
     );
     let bundle = std::fs::read_to_string(&env.cfg.issuer.bundle).unwrap();
     assert_eq!(debugfs(&drive, "cat /bundle.pem"), bundle);
@@ -249,7 +250,7 @@ async fn the_drive_certificate_chains_to_the_bundle_root() {
 }
 
 #[tokio::test]
-async fn a_cold_boot_attaches_rootfs_workspace_then_the_read_only_config_drive() {
+async fn a_cold_boot_attaches_rootfs_workspace_the_read_only_config_drive_then_shared() {
     let env = env();
     let l = layout(&env);
     image(&env);
@@ -261,12 +262,28 @@ async fn a_cold_boot_attaches_rootfs_workspace_then_the_read_only_config_drive()
     d.start(&spec(ID)).await.unwrap();
     let drives = drives(&seen);
     let ids: Vec<_> = drives.iter().map(|d| d["drive_id"].clone()).collect();
-    assert_eq!(ids, ["rootfs", "workspace", "config"]);
+    assert_eq!(ids, ["rootfs", "workspace", "config", "shared"]);
     let read_only: Vec<_> = drives.iter().map(|d| d["is_read_only"].clone()).collect();
-    assert_eq!(read_only, [false, false, true]);
+    assert_eq!(read_only, [false, false, true, false]);
+    let root: Vec<_> = drives.iter().map(|d| d["is_root_device"].clone()).collect();
+    assert_eq!(root, [true, false, false, false]);
     let path = PathBuf::from(drives[2]["path_on_host"].as_str().unwrap());
     assert_eq!(path, l.config_drive());
     assert!(path.is_file());
+    let shared = PathBuf::from(drives[3]["path_on_host"].as_str().unwrap());
+    assert_eq!(shared, l.shared_disk());
+    assert!(shared.is_file());
+    let vsock = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .position(|r| r.starts_with("PUT /vsock"));
+    let last_drive = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .rposition(|r| r.starts_with("PUT /drives/"));
+    assert!(last_drive < vsock, "the drives come before the vsock");
     d.stop(&spec(ID)).await.unwrap();
     server.abort();
 }

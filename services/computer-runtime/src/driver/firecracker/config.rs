@@ -119,6 +119,8 @@ pub struct FirecrackerConfig {
     pub mem_mib: u32,
     /// Workspace volume size in GiB.
     pub workspace_gib: u32,
+    /// Shared disk size in GiB (`FIRECRACKER_SHARED_GIB`, [`super::shared_disk`]).
+    pub shared_gib: u32,
     /// The most an agent's VM may be given.
     pub caps: SizeCaps,
     /// Run each jailed VMM in its own empty network namespace (requires the jailer). The guest
@@ -183,6 +185,7 @@ impl FirecrackerConfig {
             vcpus,
             mem_mib,
             workspace_gib,
+            shared_gib: super::shared_disk::size_gib(&get)?,
             caps,
             network,
             boot_args: get("FIRECRACKER_BOOT_ARGS").unwrap_or_else(|| DEFAULT_BOOT_ARGS.into()),

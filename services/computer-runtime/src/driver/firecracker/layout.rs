@@ -161,6 +161,13 @@ impl VmLayout {
         self.root.join("config.ext4")
     }
 
+    /// The shared disk (`/dev/vdd`), holding the guest's `/shared`: created when missing and kept
+    /// by every later cold boot ([`super::shared_disk`]).
+    #[must_use]
+    pub fn shared_disk(&self) -> PathBuf {
+        self.root.join("shared.ext4")
+    }
+
     /// When the identity on the config drive expires: its leaf's notAfter, in seconds since the
     /// Unix epoch ([`super::renewal`]).
     #[must_use]

@@ -15,6 +15,7 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, Host, HostError};
 use crate::install::Installer;
 use crate::shared::{self, run_ok, VmKind};
+use crate::shared_disk;
 use crate::transport::Transport;
 
 /// Lowest uid given to an agent user.
@@ -237,7 +238,8 @@ impl DesktopManager {
             return Err(DesktopError::DisplayMismatch);
         }
 
-        shared::provision(host, shared).await?;
+        let disk = shared_disk::mode();
+        shared::provision_for(host, shared, disk, shared_disk::read_mountinfo).await?;
         self.ensure_user(&user).await?;
         self.repair_home(&user).await?;
         self.ensure_dirs(&user).await?;

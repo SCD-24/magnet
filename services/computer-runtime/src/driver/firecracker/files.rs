@@ -54,10 +54,26 @@ pub async fn sparse_copy(src: &Path, dst: &Path) -> Result<(), DriverError> {
 
 /// Creates an ext4 filesystem of `bytes` in a new sparse file at `path`.
 pub async fn create_volume(path: &Path, bytes: u64) -> Result<(), DriverError> {
+    make_volume(path, bytes, &[]).await
+}
+
+/// [`create_volume`] with the filesystem label `label` (at most 16 bytes, `mkfs.ext4 -L`).
+pub async fn create_labelled_volume(
+    path: &Path,
+    bytes: u64,
+    label: &str,
+) -> Result<(), DriverError> {
+    make_volume(path, bytes, &[OsStr::new("-L"), OsStr::new(label)]).await
+}
+
+/// Creates the sparse file at `path` and runs `mkfs.ext4 -F -q <extra...> <path>` on it.
+async fn make_volume(path: &Path, bytes: u64, extra: &[&OsStr]) -> Result<(), DriverError> {
     let file = File::create(path).map_err(|e| io_err(path, &e))?;
     file.set_len(bytes).map_err(|e| io_err(path, &e))?;
     drop(file);
-    let args: [&OsStr; 3] = [OsStr::new("-F"), OsStr::new("-q"), path.as_os_str()];
+    let mut args: Vec<&OsStr> = vec![OsStr::new("-F"), OsStr::new("-q")];
+    args.extend_from_slice(extra);
+    args.push(path.as_os_str());
     run("mkfs.ext4", &args).await
 }
 

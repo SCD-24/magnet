@@ -48,6 +48,7 @@ mod adopt;
 mod bringup;
 mod ops;
 mod rootfs;
+mod shared_disk;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -45,7 +45,8 @@ The rootfs is packed with `mkfs.ext4 -d`, so no loop mount or root is needed.
 
 Files in `rootfs/` are copied over the exported container filesystem:
 
-- `etc/fstab`: `/dev/vda` is `/`; `/dev/vdb` is mounted ext4 at `/home` with `nofail`.
+- `etc/fstab`: `/dev/vda` is `/`; `/dev/vdb` is mounted ext4 at `/home` with `nofail`. The shared
+  disk (`/dev/vdd`) is not in it: the VM daemon mounts it.
 - `etc/hostname`.
 - `etc/hosts` maps `localhost` (IPv4 and IPv6) and the guest hostname to loopback. The overlay
   ships it because the container engine mounts its own `/etc/hosts` while building and running
@@ -69,16 +70,28 @@ serial getty is enabled; the kernel console is `ttyS0` (see `boot_args`).
 
 `/dev/vda` is the writable system disk, a copy of the image rootfs. A cold boot keeps it or replaces
 it as `services/computer-runtime/README.md` (Per-VM layout, System disk) describes. Changes made to
-it persist until the image changes or a reset replaces it. `/shared`'s local copy and its sync cursor
-live on it. A `/shared` file that has not reached the server is lost when the disk is replaced. Nothing flushes `/shared` before a planned replacement of the disk.
+it persist until the image changes or a reset replaces it. `/shared` and its sync state are not on it.
+
+`/dev/vdd` is the per-VM shared disk, an ext4 labelled `magnet-shared`, attached as the fourth drive
+after the system disk, the workspace volume and the config drive. The VM daemon (told the device by
+`VM_DAEMON_SHARED_DISK` in its env file on the config drive) verifies the label and mounts it at
+`/var/lib/magnet/shared-disk`; the shared files are in `files` there, `/shared` is a bind mount of
+it, and the sync state is in `state`. The disk survives reset, a fresh system disk, an image change
+and archive. The driver creates it on a cold boot when it is missing, sized by
+`FIRECRACKER_SHARED_GIB` (default 10) and grown, never shrunk, when the setting is larger. Every
+cold boot checks it with `e2fsck`; a disk that fails is moved to `shared.ext4.corrupt` and replaced
+by an empty one, and the daemon pulls the files back from the server. An existing VM's first boot
+gives it an empty shared disk; its files that never synced to the server are not carried over. If
+the daemon cannot verify or mount the disk, the sync does not start and `/shared` is not provided.
+An image from before the disk ignores the variable and keeps `/shared` on the system disk.
 
 ### Upgrading from images before Set 8
 
 Images before Set 8 gave the guest an `eth0` on a host tap. A VM hibernated on such an image has
 that device in its snapshot, and the snapshot cannot be restored on this runtime: the tap is gone,
 and Firecracker refuses a snapshot whose devices are not all present. Reset each such VM once; that
-is a cold boot of the current image, and `/home` (on `/dev/vdb`) is kept. The system disk is
-replaced, so `/shared` is synced again from the store. Files in `/shared` that had not reached the server are lost. VMs
+is a cold boot of the current image, and `/home` (on `/dev/vdb`) and the shared disk (`/dev/vdd`) are
+kept. The system disk is replaced. VMs
 hibernated on a Set 8 image restore as usual.
 
 ## Network

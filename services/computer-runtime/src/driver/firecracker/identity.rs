@@ -60,6 +60,9 @@ pub const EXTRA_CA_FILE: &str = "extra-ca.crt";
 const VM_CA_MODE: u32 = 0o644;
 /// Where the guest mounts the drive.
 const GUEST_DIR: &str = "/etc/magnet";
+/// Where the guest sees the shared disk, the fourth drive after the root, workspace and config
+/// drives.
+const SHARED_DISK_DEVICE: &str = "/dev/vdd";
 /// Size of the drive image: an ext4 without a journal, holding four small files.
 const DRIVE_BYTES: u64 = 1 << 20;
 
@@ -224,7 +227,8 @@ fn chain_pem(leaf: &str, issuer: &str) -> String {
 }
 
 /// The VM daemon's environment: `VM_DAEMON_TLS_*` naming the files where the guest mounts them,
-/// and `VM_DAEMON_USER_ID` and `VM_DAEMON_VM_ID`, which switch on its `/shared` sync. An
+/// and `VM_DAEMON_USER_ID` and `VM_DAEMON_VM_ID`, which switch on its `/shared` sync, and
+/// `VM_DAEMON_SHARED_DISK`, the device holding `/shared` and the sync state. An
 /// own-computer (isolated) VM also gets `VM_DAEMON_SYNC_AGENT_ID`, the agent the sync pulls and
 /// writes for; a shared VM has none.
 ///
@@ -237,7 +241,8 @@ fn daemon_env(vm: &VmSpec) -> Result<String, DriverError> {
          VM_DAEMON_TLS_KEY={GUEST_DIR}/{KEY_FILE}\n\
          VM_DAEMON_TLS_BUNDLE={GUEST_DIR}/{BUNDLE_FILE}\n\
          VM_DAEMON_USER_ID={}\n\
-         VM_DAEMON_VM_ID={}\n",
+         VM_DAEMON_VM_ID={}\n\
+         VM_DAEMON_SHARED_DISK={SHARED_DISK_DEVICE}\n",
         env_id("user id", &vm.user_id)?,
         env_id("vm id", &vm.id)?
     );

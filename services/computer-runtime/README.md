@@ -62,7 +62,8 @@ The Firecracker driver (`driver/firecracker/`):
   chroot root, so file paths are identical across boots and restores. It holds `rootfs.ext4` (the
   system disk, a sparse copy of the image rootfs), `rootfs.image` (the digest of that image),
   `vmlinux` (a copy of the image kernel), `workspace.ext4` and `volume-id` (the workspace
-  volume), `config.ext4` (the config drive; `config.d/` while it is built), `identity-expiry` (its
+  volume), `shared.ext4` (the shared disk; `shared.ext4.corrupt` holds one that failed its check),
+  `config.ext4` (the config drive; `config.d/` while it is built), `identity-expiry` (its
   leaf's notAfter, in Unix seconds), `snapshot/{vmstate,mem}`, and `run/` (API socket, vsock socket and its relay sockets,
   pidfile, log). Images are read from `<FIRECRACKER_IMAGE_DIR>/<image_version>/{rootfs.ext4,vmlinux}`.
 - **System disk.** A cold boot keeps `rootfs.ext4` only when a fresh disk is not asked for, the disk
@@ -75,8 +76,26 @@ The Firecracker driver (`driver/firecracker/`):
   cold-boot fallback of a refused snapshot restore and archive restore do not set it. A changed image
   is caught by the marker. Changes made as root inside the VM (`exec_root` and package installs)
   persist across restarts and identity renewals until the image changes or a fresh disk is asked
-  for. `/shared` contents and its sync cursor live on the system disk and are kept with it. The
-  archive removes the local disk; a missing disk gets a fresh copy. `/shared` files that have not reached the server are lost when the system disk is replaced (Reset, a restart onto a fresh disk, an image change, destroy). The daemon offers `FlushShared` to push them and the runtime has a client for it (`src/desktop/flush.rs`), but no lifecycle path calls it: a planned replacement of the system disk does not flush `/shared` first.
+  for. `/shared` and its sync state are not on the system disk: they live on the shared disk (see
+  Shared disk), so replacing the system disk (Reset, a restart onto a fresh disk, an image change)
+  does not touch them. The archive removes the local disk; a missing disk gets a fresh copy.
+- **Shared disk.** `shared.ext4` is a sparse ext4 labelled `magnet-shared`, attached as the fourth
+  drive, id `shared` (`/dev/vdd`), after the system disk, the workspace volume and the config drive.
+  The guest's daemon mounts it at `/var/lib/magnet/shared-disk` and keeps the shared files there
+  (`files`, of which `/shared` is a bind mount) and the sync state (`state`). It is never replaced
+  by a reset, a fresh system disk or an image change. Its size is `FIRECRACKER_SHARED_GIB`, the same
+  for every VM. A cold boot creates it when it is missing (first start, an existing VM's first boot,
+  an archive restored without one) and grows a smaller one to the setting; it never shrinks. A
+  restore from a snapshot never creates, grows or replaces it, and refuses a snapshot that names
+  the disk while the file is missing (reset the VM). Every cold boot runs `e2fsck` on it. When the
+  check fails (exit code 4 or more) the file is moved to `shared.ext4.corrupt` (replacing an older
+  one), a fresh labelled disk is created and a warning is logged. The sync state is on the same
+  disk and the server is the source of truth, so the guest pulls the files back from the server.
+  Files an existing VM held before this disk that never synced to the server are not carried over:
+  its shared disk starts empty and fills from the server. If the guest cannot verify the label or
+  mount the disk, the sync does not start and `/shared` is not provided. The guest reads the disk
+  from `VM_DAEMON_SHARED_DISK`, which an image from before the disk ignores; no image is rolled out
+  by the disk itself.
 - **Workspace volume.** Each VM has one persistent sparse ext4 volume of `FIRECRACKER_WORKSPACE_GIB`,
   created on the first start (with the host's `mkfs.ext4`) and attached as the second drive (`/dev/vdb`, mounted at `/home`).
   It survives pause, hibernate, restore, reset and archive. A cold boot of an isolated VM with a
@@ -95,8 +114,9 @@ The Firecracker driver (`driver/firecracker/`):
   never leaves the VM root) and attached read-only as the third drive, id `config` (`/dev/vdc`,
   mounted at `/etc/magnet`). Its root holds `vm-daemon.env` (setting `VM_DAEMON_TLS_CERT`,
   `_KEY` and `_BUNDLE` to the files below under `/etc/magnet`, `VM_DAEMON_USER_ID` and
-  `VM_DAEMON_VM_ID` to the VM's owner and id, which turn on the guest's `/shared` sync, and, for
-  an isolated VM only, `VM_DAEMON_SYNC_AGENT_ID` to its agent; an id that is empty or not ASCII
+  `VM_DAEMON_VM_ID` to the VM's owner and id, which turn on the guest's `/shared` sync,
+  `VM_DAEMON_SHARED_DISK` to `/dev/vdd`, the shared disk holding `/shared` and its sync state, and,
+  for an isolated VM only, `VM_DAEMON_SYNC_AGENT_ID` to its agent; an id that is empty or not ASCII
   letters and digits fails the cold boot), `tls.crt`, `tls.key` (mode 0600)
   and `bundle.pem` (a copy of `COMPUTER_TLS_BUNDLE`). The image is mode 0600 and, with the jailer,
   owned by the jailer uid like the other drives. The cold boot records the leaf's notAfter in
@@ -127,11 +147,14 @@ The Firecracker driver (`driver/firecracker/`):
   stale; nor does a manifest that cannot be parsed, which is logged as a warning.
 - **Archive directory.** `FIRECRACKER_ARCHIVE_DIR` is a directory on a cold-tier volume, outside
   `FIRECRACKER_STATE_DIR`. Archive requires that no VMM runs. It copies the workspace volume, the
-  volume id and any snapshot (with the rootfs copy it runs on) into a temporary directory
+  volume id, the shared disk whenever it exists (with or without a snapshot) and any snapshot (with
+  the rootfs copy it runs on) into a temporary directory
   `<archive_dir>/<vm_id>.tmp-<ulid>/`, fsyncs them, writes `manifest.json` last, renames the
   directory to `<archive_dir>/<vm_id>/`, and only then deletes the local copies. An archive is
-  complete only once its manifest exists. Restore copies the files back, verifies them against the
-  manifest, and deletes the archive only after the VM is up. While a local workspace volume
+  complete only once its manifest exists. The manifest records the shared disk under `shared_disk`
+  (`{"len": <bytes>}`, or null when there is none), not in `files`. Restore copies the files back,
+  including the shared disk, verifies them against the manifest, and deletes the archive only after
+  the VM is up. An archive without a shared disk restores, and the next cold boot creates a fresh one. While a local workspace volume
   exists it is authoritative, so a leftover archive never overwrites it. Cold storage is a plain
   directory; tiering to object storage is not built.
 - **Cold-tier marker.** The operator creates an empty file `.magnet-cold-tier` once in
@@ -366,7 +389,7 @@ the user saves a new size or calls `RestartToApply`. `RestartToApply` cold-boots
 `restart_input_held`, `restart_tasks_unfinished` or `restart_programs_running` when that would hurt
 any agent on the VM (its desktops, its program owners, the owner of an isolated VM), and with
 `restart_in_progress` while the VM is already starting. It answers once the reset is claimed; the
-boot goes on after the answer. A restart onto a fresh system disk loses the `/shared` files that have not reached the server; nothing flushes them first (see System disk).
+boot goes on after the answer. A restart onto a fresh system disk keeps `/shared` (see Shared disk).
 
 ## Shared computer
 
@@ -423,6 +446,7 @@ A VM not hibernated within the deadline stays as it was. Its VMM ends with the p
 | `FIRECRACKER_VCPUS`                | 2             | Guest vCPUs, 1 to 32                                                                                                                                                                                                                                                                                                                                                    |
 | `FIRECRACKER_MEM_MIB`              | 2048          | Guest memory in MiB, at least 128                                                                                                                                                                                                                                                                                                                                       |
 | `FIRECRACKER_WORKSPACE_GIB`        | 100           | Workspace volume size in GiB, greater than zero                                                                                                                                                                                                                                                                                                                         |
+| `FIRECRACKER_SHARED_GIB`           | 10            | Shared disk size in GiB, greater than zero; a cold boot grows a smaller disk to it, never shrinks                                                                                                                                                                                                                                                                       |
 | `FIRECRACKER_MAX_VCPUS`            | 8             | Most vCPUs an isolated VM may be given, up to 32 and at least `FIRECRACKER_VCPUS` (unset: the larger of the two)                                                                                                                                                                                                                                                        |
 | `FIRECRACKER_MAX_MEM_MIB`          | 16384         | Most memory in MiB an isolated VM may be given, up to 1048576 and at least `FIRECRACKER_MEM_MIB` (unset: the larger of the two)                                                                                                                                                                                                                                         |
 | `FIRECRACKER_MAX_WORKSPACE_GIB`    | 100           | Largest workspace in GiB an isolated VM may be given, up to 16384 and at least `FIRECRACKER_WORKSPACE_GIB` (unset: the larger of the two)                                                                                                                                                                                                                               |

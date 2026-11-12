@@ -56,7 +56,10 @@ pub(super) async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SyncEr
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
     };
-    fs::create_dir_all(dir).await?;
+    // The state directory on the shared disk is made only when the disk is mounted, never here.
+    if crate::shared_disk::may_create_state_dir(dir) {
+        fs::create_dir_all(dir).await?;
+    }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);

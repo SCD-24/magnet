@@ -24,6 +24,7 @@ pub mod reinstall;
 pub mod relay;
 pub mod rfb;
 pub mod shared;
+pub mod shared_disk;
 pub mod stream;
 pub mod sync;
 pub mod token;
@@ -62,6 +63,8 @@ mod reinstall_tests;
 mod relay_tests;
 #[cfg(test)]
 mod rfb_tests;
+#[cfg(test)]
+mod shared_disk_tests;
 #[cfg(test)]
 mod transparent_tests;
 #[cfg(test)]

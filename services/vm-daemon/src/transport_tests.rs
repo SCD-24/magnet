@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::net::TcpListener;
 
+use crate::shared_disk::{DiskMode, DISK_CURSOR_PATH, DISK_FILES};
 use crate::transparent_start::{
     parse_switch, start_transparent_egress, wanted, DNS_ADDR, TRANSPARENT_ENV,
 };
@@ -149,6 +150,27 @@ fn a_sync_with_only_one_of_its_ids_is_refused() {
     )
     .unwrap_err();
     assert!(err.0.contains("VM_DAEMON_USER_ID"), "{err}");
+}
+
+#[test]
+fn the_sync_follows_the_shared_disk_and_never_starts_on_an_unverified_one() {
+    let mut vars = IDS.to_vec();
+    vars.push(("VM_DAEMON_SYNC_URL", "https://r:1"));
+    let legacy = SyncSettings::from_env_on(Transport::Tcp, &DiskMode::Legacy, env(&vars));
+    assert_eq!(legacy.unwrap().unwrap().config.root, Path::new("/shared"));
+    let on_disk = SyncSettings::from_env_on(Transport::Tcp, &DiskMode::Mounted, env(&vars));
+    let cfg = on_disk.unwrap().unwrap().config;
+    assert_eq!(
+        (cfg.root.as_path(), cfg.cursor_path.as_path()),
+        (Path::new(DISK_FILES), Path::new(DISK_CURSOR_PATH))
+    );
+    vars.push(("VM_DAEMON_SYNC_CURSOR", "/tmp/cursor"));
+    let overridden = SyncSettings::from_env_on(Transport::Tcp, &DiskMode::Mounted, env(&vars));
+    let cfg = overridden.unwrap().unwrap().config;
+    assert_eq!(cfg.cursor_path, Path::new("/tmp/cursor"));
+    let unverified = DiskMode::Unavailable("no device".into());
+    let err = SyncSettings::from_env_on(Transport::Tcp, &unverified, env(&vars)).unwrap_err();
+    assert!(err.0.contains("no device"), "{err}");
 }
 
 #[test]

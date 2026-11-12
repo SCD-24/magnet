@@ -9,6 +9,9 @@ use super::super::identity::tests::issuer_files;
 use super::super::renewal::tests::expires_in;
 use super::*;
 
+#[path = "archive_shared_tests.rs"]
+mod shared;
+
 const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
 const OTHER: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCE";
 
@@ -105,6 +108,7 @@ fn archive_names_match_the_vm_layout() {
     assert_eq!(root.join(ROOTFS), l.rootfs());
     assert_eq!(root.join(VMSTATE), l.snapshot_vmstate());
     assert_eq!(root.join(MEM), l.snapshot_mem());
+    assert_eq!(root.join(SHARED), l.shared_disk());
 }
 
 #[tokio::test]

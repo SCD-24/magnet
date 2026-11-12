@@ -60,8 +60,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             service_kit::shutdown_signal(),
         ));
     }
+    // Before the sync and any desktop: fails closed (sync off) when the disk is not verified.
+    let disk = vm_daemon::shared_disk::start(&SystemHost).await;
     if let Ok(tls) = MtlsConfig::from_env(TLS_ENV_PREFIX) {
-        let sync = transport::start_sync(&tls, transport, service_kit::shutdown_signal);
+        let sync = transport::start_sync(&tls, transport, &disk, service_kit::shutdown_signal);
         let manager = Arc::new(DesktopManager::new(
             Arc::new(SystemHost),
             vm_daemon::desktop::scale_to_guest(DesktopConfig {

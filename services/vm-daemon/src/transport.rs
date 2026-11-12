@@ -28,6 +28,7 @@ use tonic::transport::Channel;
 
 use crate::peer_uid::{EgressIdentity, ProcTables};
 use crate::relay::{self, RelayTarget, MAX_CONNECTIONS};
+use crate::shared_disk::{self, DiskMode};
 use crate::sync::{self, FlushHandle, HttpObjectStore, SyncConfig};
 use crate::vsock::{self, VsockDial};
 
@@ -159,6 +160,25 @@ impl SyncSettings {
         }))
     }
 
+    /// As [`Self::from_env`], with the sync placed for the shared disk `mode`: on the disk when it
+    /// is mounted (`VM_DAEMON_SYNC_CURSOR` still sets the state path), as before in legacy mode.
+    ///
+    /// # Errors
+    /// As [`Self::from_env`], and when the sync is on but the shared disk is unavailable.
+    pub fn from_env_on(
+        transport: Transport,
+        mode: &DiskMode,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<Option<Self>, ConfigError> {
+        let cursor_overridden = env("VM_DAEMON_SYNC_CURSOR").is_some();
+        let Some(mut settings) = Self::from_env(transport, &env)? else {
+            return Ok(None);
+        };
+        shared_disk::place_sync(&mut settings.config, mode, cursor_overridden)
+            .map_err(ConfigError)?;
+        Ok(Some(settings))
+    }
+
     /// `VM_DAEMON_USER_ID` and `VM_DAEMON_VM_ID`; `None` over vsock when neither is set.
     fn ids(
         transport: Transport,
@@ -261,16 +281,18 @@ pub async fn start_egress_relay(
 
 /// Starts the `/shared` sync when it is configured, and over vsock its object-store relay
 /// first; each task runs until the future `shutdown` gives it resolves. A bad setting is
-/// logged and the sync stays off. Returns the handle that flushes the sync; `None` when it is off.
+/// logged and the sync stays off, as it does on an unavailable shared disk (`disk`). Returns the
+/// handle that flushes the sync; `None` when it is off.
 pub fn start_sync<S>(
     tls: &MtlsConfig,
     transport: Transport,
+    disk: &DiskMode,
     shutdown: impl Fn() -> S,
 ) -> Option<FlushHandle>
 where
     S: Future<Output = ()> + Send + 'static,
 {
-    let (settings, channel) = sync_setup(tls, transport)?;
+    let (settings, channel) = sync_setup(tls, transport, disk)?;
     let socket = settings.object_socket();
     if let Some(path) = &socket {
         if !start_object_store_relay(path, shutdown()) {
@@ -283,8 +305,12 @@ where
 
 /// The sync settings and the channel to the Computer Runtime from the process environment;
 /// `None` (logged) when the sync is off or misconfigured.
-fn sync_setup(tls: &MtlsConfig, transport: Transport) -> Option<(SyncSettings, Channel)> {
-    let settings = match SyncSettings::from_env(transport, |k| std::env::var(k).ok()) {
+fn sync_setup(
+    tls: &MtlsConfig,
+    transport: Transport,
+    disk: &DiskMode,
+) -> Option<(SyncSettings, Channel)> {
+    let settings = match SyncSettings::from_env_on(transport, disk, |k| std::env::var(k).ok()) {
         Ok(Some(settings)) => settings,
         Ok(None) => {
             match transport {
