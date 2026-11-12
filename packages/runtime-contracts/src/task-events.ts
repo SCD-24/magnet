@@ -191,6 +191,22 @@ export interface StepModelCallPayload {
    * agent turn or agent.reply was written. A retried step finds it and stays silent. Absent otherwise.
    */
   silent?: true;
+  /**
+   * Character counts of the parts of the attempt's first request (characters, not tokens);
+   * absent when the step did not measure it and on older events.
+   */
+  promptSize?: {
+    systemChars: number;
+    stableContextChars: number;
+    volatileContextChars: number;
+    /** Tool names, descriptions and input schemas as sent. */
+    toolChars: number;
+    /** Message text, tool inputs and tool results, without the task context; images not counted. */
+    historyChars: number;
+    toolCount: number;
+  };
+  /** True when the step ran out of tool rounds and ended with the wrap-up call; absent otherwise. */
+  endedAtToolCap?: true;
 }
 
 /** `via` of an agent.reply that the rooms tool's post action wrote. */

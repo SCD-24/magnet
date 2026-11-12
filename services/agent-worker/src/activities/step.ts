@@ -24,8 +24,6 @@ import {
   finish,
   loggedCall,
   modelTurn,
-  restore,
-  roundRecord,
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { priorResult, recordFailedUsage, startTaskAlive } from './step-events.js';
@@ -38,6 +36,7 @@ import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
 import { toolContext } from './step-context.js';
 import { toBlockInit, type BlockInit } from './block-init.js';
 import { wrapUpReply } from './step-wrapup.js';
+import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
 import { suspensionOf, type Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
@@ -46,8 +45,7 @@ import type { StepOutcome } from './usage.js';
 
 /** Max tokens per call; 0 asks the model gateway for the model's own output cap. */
 export const MAX_TOKENS = 0;
-/** Max tool-using model rounds per step; one extra wrap-up call may follow (see step-wrapup.ts). */
-export const MAX_TOOL_ROUNDS = 24;
+export { MAX_TOOL_ROUNDS } from './round-budget.js';
 /** Newest screenshots left attached when older ones are detached (in batches; see below). */
 export const KEEP_RECENT_SCREENSHOTS = 2;
 /** Screenshots that may arrive before older ones are detached together, keeping the prefix cached. */
@@ -126,6 +124,8 @@ export interface ActivityDeps {
   brainClient?: BrainClient;
   /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); absent = the default. */
   roomPostMaxPerTask?: number;
+  /** Tool rounds per step (AGENT_MAX_TOOL_ROUNDS); absent = MAX_TOOL_ROUNDS. */
+  maxToolRounds?: number;
   /** Clock (epoch ms) that times each model call for the call log; absent = Date.now. */
   now?: () => number;
 }
@@ -171,8 +171,7 @@ export function buildGenerateRequest(
   };
 }
 
-export type Loop =
-  ({ kind: 'final'; result: StepOutcome & { promptSize?: PromptSize } } & Provenance) | Suspended;
+export type Loop = ({ kind: 'final'; result: StepOutcome & Sized } & Provenance) | Suspended;
 
 async function startMessages(
   ctx: ToolContext,
@@ -262,7 +261,7 @@ async function startState(
 ): Promise<RoundState> {
   const messages = await startMessages(ctx, input, routines);
   const startExecuted = ctx.executed === true;
-  const saved = await restore(checkpoint, messages);
+  const saved = await restoreWithReminders(checkpoint, messages, toolRoundCap(deps));
   const total = fromStepUsage(input.resume?.usage);
   addStepUsage(total, saved?.usage);
   const progress =
@@ -303,8 +302,8 @@ async function loop(
   }
 }
 
-/** The prompt size of the step attempt's first model call; later calls leave it as it is. */
-type Sized = { promptSize?: PromptSize };
+/** The prompt size of the attempt's first model call (later calls leave it), and a cap-ended step. */
+type Sized = { promptSize?: PromptSize; endedAtToolCap?: true };
 
 /**
  * One budgeted gateway call: enforce the limits, call, settle the cost, fold it in (log: `round`).
@@ -357,7 +356,7 @@ async function rounds(
   const { messages, total } = state;
   const sized: Sized = {};
   const call = (s: RoundState, r: number) => budgetedCall(deps, input, s, r, sized, routines);
-  for (let round = state.firstRound; round < MAX_TOOL_ROUNDS; round++) {
+  for (let round = state.firstRound; round < toolRoundCap(deps); round++) {
     const turn = await modelTurn(state, round, () => call(state, round));
     if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text, sized);
     const before = messages.length;
@@ -365,12 +364,12 @@ async function rounds(
     Object.assign(ctx, await roundProvenance(messages, ctx, input));
     const waiting = await toolRound(ctx, messages, turn.blocks, turn.uses);
     if (waiting !== undefined) return suspendedLoop(waiting, total);
-    await checkpointRound(ctx, deps, state, roundRecord(round, messages.slice(before)));
+    await checkpointRound(ctx, deps, state, endRound(messages, before, round, toolRoundCap(deps)));
   }
   const text = await wrapUpReply(state, call, (e) =>
     deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed'),
   );
-  return finalLoop(ctx, state, input, text, sized);
+  return finalLoop(ctx, state, input, text, { ...sized, endedAtToolCap: true });
 }
 
 /**

@@ -85,6 +85,38 @@ describe('buildResponsesBody tool_result images', () => {
   });
 });
 
+describe('buildResponsesBody user block order', () => {
+  const text = (t: string) => ({ type: 'text' as const, text: t });
+  const result = (id: string) => ({
+    type: 'tool_result' as const,
+    tool_use_id: id,
+    content: `r${id}`,
+    is_error: false,
+  });
+  const input = (content: NeutralMessage['content']) =>
+    buildResponsesBody(req({ messages: [{ role: 'user', content }] })).input;
+  const userText = (t: string) => ({
+    type: 'message',
+    role: 'user',
+    content: [{ type: 'input_text', text: t }],
+  });
+  const output = (id: string) => ({ type: 'function_call_output', call_id: id, output: `r${id}` });
+
+  it('sends text that follows tool results after their outputs', () => {
+    expect(input([result('a'), result('b'), text('rounds '), text('left')])).toEqual([
+      output('a'),
+      output('b'),
+      userText('rounds left'),
+    ]);
+  });
+
+  it('keeps text only, results only, and text before results unchanged', () => {
+    expect(input([text('x'), text('y')])).toEqual([userText('xy')]);
+    expect(input([result('a'), result('b')])).toEqual([output('a'), output('b')]);
+    expect(input([text('x'), text('y'), result('a')])).toEqual([userText('xy'), output('a')]);
+  });
+});
+
 describe('chatgpt adapter', () => {
   it('posts a streamed stateless request with bearer and account headers', async () => {
     const { adapter, fetchMock } = setup(sse({ type: 'response.completed', response: {} }));

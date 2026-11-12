@@ -1,4 +1,4 @@
-import { INTERNAL_EVENT_TYPES } from '@magnet/runtime-contracts';
+import { INTERNAL_EVENT_TYPES, neutralisePlatformMark } from '@magnet/runtime-contracts';
 import { parseSchedule } from '@magnet/runtime-contracts/schedule';
 import { z } from 'zod';
 
@@ -199,9 +199,16 @@ export function isInternalEvent(event: {
   );
 }
 
-/** Escape markup characters in serialized JSON (still valid JSON). */
+/** JSON escape of `[`, which stands in for the platform marker's opening bracket. */
+const JSON_OPEN_BRACKET = '\\u005b';
+
+/**
+ * Escape markup characters in serialized JSON and neutralise the platform marker with a JSON
+ * escape (still valid JSON).
+ */
 function escapeMarkup(json: string): string {
-  return json.replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+  const escaped = json.replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+  return neutralisePlatformMark(escaped, JSON_OPEN_BRACKET);
 }
 
 /** Quote an attribute value after stripping quotes and angle brackets. */

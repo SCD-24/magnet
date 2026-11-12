@@ -456,6 +456,8 @@ services:
       # Shared-files bucket; platform-api, agent-worker, computer-runtime and minio-init read the
       # same SHARED_FILES_S3_BUCKET (Compose: from .env, default magnet-shared).
       SHARED_FILES_S3_BUCKET: magnet-shared
+      # Tool rounds per task step (4-100); reminders show as the limit nears, then a wrap-up answer.
+      AGENT_MAX_TOOL_ROUNDS: '40'
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-worker/db
@@ -495,6 +497,7 @@ services:
         SHARED_FILES_S3_ACCESS_KEY: magnet-agent-worker
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
+        AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-40}'
         # ExecuteComputerAction on computer-runtime over mTLS; tls-init issues the client cert
         # (SPIFFE id spiffe://magnet.local/agent-worker). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241

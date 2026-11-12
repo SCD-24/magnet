@@ -41,8 +41,11 @@ const INSERT_USER_TURN = `INSERT INTO history.interaction_turn
 const FIND_SILENT_CALL = `SELECT id FROM event_log.event
   WHERE task_id = $1 AND type = $2 AND payload->>'silent' = 'true' LIMIT 1`;
 
-/** A step's outcome with the prompt size of its attempt's first model call, when there was one. */
-type SizedOutcome = StepOutcome & { promptSize?: PromptSize };
+/**
+ * A step's outcome with the prompt size of its attempt's first model call, when there was one, and
+ * whether it ended at the tool-round cap (its reply came from the wrap-up call).
+ */
+type SizedOutcome = StepOutcome & { promptSize?: PromptSize; endedAtToolCap?: true };
 
 /** Ids of the rows one step attempt inserts. */
 export type Ids = { userTurnId: string; replyId: string; callId: string };
@@ -173,7 +176,8 @@ function callLogFields(result: Partial<CallLog>): Partial<StepModelCallPayload> 
 
 /**
  * The step.model_call payload summarising a step's (or one attempt's) model calls and their log,
- * with `promptSize` (characters per prompt part of the attempt's first call) when it was measured.
+ * with `promptSize` (characters per prompt part of the attempt's first call) when it was measured
+ * and `endedAtToolCap: true` when the step ran out of tool rounds.
  */
 function modelCallPayload(input: RunAgentStepInput, result: SizedOutcome & Partial<CallLog>) {
   const { taskId } = input;
@@ -195,6 +199,7 @@ function modelCallPayload(input: RunAgentStepInput, result: SizedOutcome & Parti
     ...callLogFields(result),
     ...optionalFields(result),
     ...(result.promptSize === undefined ? {} : { promptSize: { ...result.promptSize } }),
+    ...(result.endedAtToolCap === true ? { endedAtToolCap: true } : {}),
   };
 }
 

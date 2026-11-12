@@ -285,6 +285,7 @@ services:
       http: 4040
     healthPath: '/healthz'
     env:
+      AGENT_MAX_TOOL_ROUNDS: '40'
       COMPUTER_TLS_CA: ''
       COMPUTER_TLS_CERT: ''
       COMPUTER_TLS_KEY: ''

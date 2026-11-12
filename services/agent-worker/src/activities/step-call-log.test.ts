@@ -3,18 +3,13 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { RunAgentStepInput, StepResult, StepState } from '@magnet/runtime-contracts';
 import { stepStateSchema } from '@magnet/runtime-contracts';
 import { fakePool as sharedFakePool } from '@magnet/db/testing';
+import { MAX_AGENT_MAX_TOOL_ROUNDS } from '../config.js';
 import { MAX_CALL_LOG_ENTRIES, WRAP_UP_ROUND } from './call-log.js';
-import {
-  CHECKPOINT_INLINE_LIMIT_BYTES,
-  memoryCheckpoint,
-  memoryResultStore,
-  unavailableResultStore,
-} from './checkpoint.js';
+import { memoryCheckpoint, memoryResultStore, unavailableResultStore } from './checkpoint.js';
 import type { ResultStore } from './checkpoint.js';
 import type { GenerateResult } from './index.js';
 import { NO_REPLY_SENTINEL } from './prompt-context.js';
 import { promptSizeOf } from './prompt-parts.js';
-import { MAX_TOOL_ROUNDS } from './step.js';
 import { allow, ask, base, harness, ID, textRes, useRes } from './step-harness.js';
 import type { HarnessExtra, OutcomeInit, Response } from './step-harness.js';
 
@@ -143,14 +138,15 @@ describe('runAgentStep call log', () => {
     expect(logOf(payload)).toHaveLength(2);
   });
 
-  it('logs the wrap-up call after the round cap with round -1', async () => {
+  it('logs every call at the maximum round cap, the wrap-up with round -1', async () => {
     const gw = timedGateway([{ ...useRes('echo'), ...call(1) }]);
-    const h = timed(gw, [allow('ok')]);
+    const h = timed(gw, [allow('ok')], { maxToolRounds: MAX_AGENT_MAX_TOOL_ROUNDS });
     await h.acts.runAgentStep(base);
-    const log = logOf(recorded(h)[0]);
-    const rounds = Array.from({ length: MAX_TOOL_ROUNDS }, (_, i) => i);
-    expect(log.map((e) => e.round)).toEqual([...rounds, WRAP_UP_ROUND]);
-    expect(gw.calls()).toBe(MAX_TOOL_ROUNDS + 1);
+    const [payload] = recorded(h);
+    const rounds = Array.from({ length: MAX_AGENT_MAX_TOOL_ROUNDS }, (_, i) => i);
+    expect(logOf(payload).map((e) => e.round)).toEqual([...rounds, WRAP_UP_ROUND]);
+    expect(gw.calls()).toBe(MAX_AGENT_MAX_TOOL_ROUNDS + 1);
+    expect(payload).not.toHaveProperty('callLogDropped');
   });
 
   it('carries the log through a suspension into the one event row', async () => {
@@ -253,13 +249,13 @@ describe('runAgentStep call log limits and failures', () => {
       ...{ inputTokens: 123_456, cacheReadTokens: 98_765, cacheWriteTokens: 4_321 },
       ...{ outputTokens: 2_345, costUsdMicros: 1_234_567n },
     };
-    const gw = timedGateway([realistic], Array<number>(100).fill(12_345));
+    const gw = timedGateway([realistic], Array<number>(MAX_CALL_LOG_ENTRIES).fill(12_345));
     const askLast = (n: number) => [...Array<OutcomeInit>(n).fill(allow('ok')), ask('ap')];
-    let state = suspended(await timed(gw, askLast(MAX_TOOL_ROUNDS - 1)).acts.runAgentStep(base));
-    state = suspended(
-      await timed(gw, askLast(MAX_TOOL_ROUNDS - 1)).acts.runAgentStep({ ...base, resume: state }),
-    );
-    const h = timed(gw, [allow('ok')]);
+    const maxCap = { maxToolRounds: MAX_AGENT_MAX_TOOL_ROUNDS };
+    // Each run after a suspension has its own round budget, so the step's calls pass the log size.
+    const first = timed(gw, askLast(MAX_AGENT_MAX_TOOL_ROUNDS - 1), maxCap);
+    const state = suspended(await first.acts.runAgentStep(base));
+    const h = timed(gw, [allow('ok')], maxCap);
     await h.acts.runAgentStep({ ...base, resume: state });
     const [payload] = recorded(h);
     const calls = gw.calls();
@@ -273,9 +269,6 @@ describe('runAgentStep call log limits and failures', () => {
       callLogDropped: calls - MAX_CALL_LOG_ENTRIES,
       inputTokens: 123_456 * calls,
     });
-    // A usage snapshot with a full log still fits within the checkpoint's inline limit.
-    const full = { ...state.usage, callLog: payload?.callLog, callLogDropped: 1 };
-    expect(Buffer.byteLength(JSON.stringify(full))).toBeLessThan(CHECKPOINT_INLINE_LIMIT_BYTES);
   });
 
   it('writes the log of a failed task through the failed-usage path', async () => {

@@ -34,6 +34,32 @@ describe('runAgentStep wrap-up after the tool-round cap', () => {
     });
   });
 
+  it('asks for a handover: what was done, what was not and why, and the exact next step', () => {
+    expect(WRAP_UP_INSTRUCTION).toMatch(/^\[platform\] You have no tool calls left/);
+    expect(WRAP_UP_INSTRUCTION).toContain('(1) what you did and found');
+    expect(WRAP_UP_INSTRUCTION).toContain('(2) what you did not do and why');
+    expect(WRAP_UP_INSTRUCTION).toContain('(3) the exact next step');
+  });
+
+  it('flags the step.model_call of a step that ended at the cap, and only that one', async () => {
+    const capPayload = (h: ReturnType<typeof harness>) => {
+      const insert = h.queries.find((q) => q.params.includes('step.model_call'));
+      return JSON.parse(insert?.params[7] as string) as Record<string, unknown>;
+    };
+    const h = harness(
+      [useRes('echo'), useRes('echo'), useRes('echo'), useRes('echo'), textRes('x')],
+      [allow('ok')],
+      undefined,
+      { maxToolRounds: 4 },
+    );
+    await h.acts.runAgentStep(base);
+    expect(h.requests).toHaveLength(5);
+    expect(capPayload(h)).toMatchObject({ endedAtToolCap: true });
+    const done = harness([useRes('echo'), textRes('x')], [allow('ok')]);
+    await done.acts.runAgentStep(base);
+    expect(capPayload(done)).not.toHaveProperty('endedAtToolCap');
+  });
+
   it('falls back to the stock text when the wrap-up only asks for a tool', async () => {
     const h = capped(useRes('echo'));
     await h.acts.runAgentStep(base);

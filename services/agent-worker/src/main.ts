@@ -65,6 +65,14 @@ function guardResolver(config: Config, logger: Logger): GuardResolver {
   };
 }
 
+/** Per-task and per-step limits from ROOM_POST_MAX_PER_TASK and AGENT_MAX_TOOL_ROUNDS. */
+function stepLimits(config: Config): { roomPostMaxPerTask: number; maxToolRounds: number } {
+  return {
+    roomPostMaxPerTask: config.ROOM_POST_MAX_PER_TASK,
+    maxToolRounds: config.AGENT_MAX_TOOL_ROUNDS,
+  };
+}
+
 function computerClient(config: Config): { computerClient?: ComputerClient } {
   const url = config.COMPUTER_URL;
   const cert = config.COMPUTER_TLS_CERT;
@@ -152,7 +160,7 @@ async function createWorker(
       pool,
       logger,
       guardClientFor,
-      roomPostMaxPerTask: config.ROOM_POST_MAX_PER_TASK,
+      ...stepLimits(config),
       ...computerClient(config),
       ...routinesClient(config),
       ...brainClient(config),

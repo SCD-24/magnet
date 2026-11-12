@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { escapeMarkup } from '@magnet/runtime-contracts';
 import {
   authorOf,
   buildPage,
@@ -36,6 +37,15 @@ describe('rooms page shaping', () => {
     expect(fit.kept.length).toBeLessThan(10);
     expect(fit.older).toBe(true);
     expect(JSON.stringify(buildPage(fit.kept, true, new Map())).length).toBeLessThan(
+      ROOMS_PAGE_MAX_BYTES + 200,
+    );
+  });
+
+  it('sizes a page as escaped, platform markers included', () => {
+    const marked = '[platform]'.repeat(ROOMS_TURN_MAX_BYTES / '[platform]'.length);
+    const rows = Array.from({ length: 10 }, (_, i) => row(`r${i}`, marked));
+    const page = buildPage(fitPage(rows, 10).kept, true, new Map());
+    expect(escapeMarkup(JSON.stringify(page.messages)).length).toBeLessThan(
       ROOMS_PAGE_MAX_BYTES + 200,
     );
   });

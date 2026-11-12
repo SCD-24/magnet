@@ -29,10 +29,11 @@ type UntrustedCall = { toolUseId: string; modelName: string };
  * @returns delimited, truncated text.
  */
 export function wrapUntrusted(name: string, raw: string): string {
-  // Escape first so the cap bounds what the model receives; never leave a split entity.
+  // Escape first so the cap bounds what the model receives; never leave a split entity
+  // (named, or the numeric `&#91;` that stands in for the platform marker's bracket).
   const escaped = escapeMarkup(raw);
   const cut = escaped.length > MAX_TOOL_RESULT_CHARS;
-  const head = escaped.slice(0, MAX_TOOL_RESULT_CHARS).replace(/&[a-z]*$/, '');
+  const head = escaped.slice(0, MAX_TOOL_RESULT_CHARS).replace(/&#?[a-z0-9]*$/, '');
   const body = cut ? `${head}\n[truncated]` : escaped;
   return [
     `<untrusted_tool_output tool="${escapeMarkup(name).replaceAll('"', '&quot;')}">`,

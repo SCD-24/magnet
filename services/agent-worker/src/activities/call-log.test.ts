@@ -1,6 +1,6 @@
 import { stepStateSchema, stepUsageSchema, type StepCallLogEntry } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { CHECKPOINT_INLINE_LIMIT_BYTES } from './checkpoint.js';
+import { MAX_AGENT_MAX_TOOL_ROUNDS } from '../config.js';
 import {
   MAX_CALL_LOG_ENTRIES,
   appendCall,
@@ -14,6 +14,11 @@ import { addStepUsage, addUsage, emptyUsage, fromStepUsage, toStepUsage } from '
 
 const START_MS = 1_760_000_000_000;
 const STEP_MS = 2_000;
+/**
+ * Temporal's default warning threshold for one payload (512 KiB). A step's usage, call log
+ * included, travels in heartbeat details and in a suspended step's state, both Temporal payloads.
+ */
+const TEMPORAL_PAYLOAD_WARN_BYTES = 512 * 1024;
 
 function entry(round: number): StepCallLogEntry {
   return {
@@ -45,6 +50,12 @@ describe('call log', () => {
     expect(log.callLog[0]?.round).toBe(0);
     expect(log.callLog.at(-1)?.round).toBe(MAX_CALL_LOG_ENTRIES - 1);
     expect(log.callLogDropped).toBe(3);
+  });
+
+  it('keeps every call of a step at the maximum round cap plus its wrap-up', () => {
+    const log = logOf(MAX_AGENT_MAX_TOOL_ROUNDS + 1);
+    expect(log.callLog).toHaveLength(MAX_AGENT_MAX_TOOL_ROUNDS + 1);
+    expect(log.callLogDropped).toBe(0);
   });
 
   it('merges without duplicates and keeps the cap', () => {
@@ -125,7 +136,7 @@ describe('call log', () => {
     ).toBe(false);
   });
 
-  it('keeps a full log with typical totals under the checkpoint inline limit', () => {
+  it('keeps a full log with typical totals far under the Temporal payload limit', () => {
     const total = emptyUsage();
     for (let i = 0; i < MAX_CALL_LOG_ENTRIES + 5; i += 1) {
       addUsage(total, {
@@ -144,6 +155,6 @@ describe('call log', () => {
     const state = { messages: [], pending: [], usage: toStepUsage(total) };
     expect(stepStateSchema.safeParse(state).success).toBe(true);
     const bytes = Buffer.byteLength(JSON.stringify(state));
-    expect(bytes).toBeLessThan(CHECKPOINT_INLINE_LIMIT_BYTES);
+    expect(bytes).toBeLessThan(TEMPORAL_PAYLOAD_WARN_BYTES);
   });
 });

@@ -1,8 +1,12 @@
 import type { StepCallLogEntry, StepUsage } from '@magnet/runtime-contracts';
+import { MAX_AGENT_MAX_TOOL_ROUNDS } from '../config.js';
 import type { GenerateResult } from './step.js';
 
-/** Most per-call entries a step keeps; the first calls are kept and later ones are only counted. */
-export const MAX_CALL_LOG_ENTRIES = 48;
+/**
+ * Most per-call entries a step keeps; the first calls are kept and later ones are only counted.
+ * Room for every round at the highest AGENT_MAX_TOOL_ROUNDS plus the wrap-up call after it.
+ */
+export const MAX_CALL_LOG_ENTRIES = MAX_AGENT_MAX_TOOL_ROUNDS + 1;
 
 /** `round` of the wrap-up call, which has no round index. */
 export const WRAP_UP_ROUND = -1;

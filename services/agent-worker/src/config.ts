@@ -6,6 +6,13 @@ export const DEFAULT_PORT = 4040;
 /** Default of ROOM_POST_MAX_PER_TASK: room posts one task may make. */
 export const DEFAULT_ROOM_POST_MAX_PER_TASK = 3;
 
+/** Default of AGENT_MAX_TOOL_ROUNDS: tool-using model rounds per task step. */
+export const DEFAULT_AGENT_MAX_TOOL_ROUNDS = 40;
+/** Fewest tool rounds per step AGENT_MAX_TOOL_ROUNDS accepts. */
+export const MIN_AGENT_MAX_TOOL_ROUNDS = 4;
+/** Most tool rounds per step AGENT_MAX_TOOL_ROUNDS accepts; the call log is sized from it. */
+export const MAX_AGENT_MAX_TOOL_ROUNDS = 100;
+
 /** Environment keys for the Guard connection (URL plus mTLS material). */
 const GUARD_KEYS = [
   'GUARD_URL',
@@ -95,6 +102,13 @@ export const configSchema = z
       .int()
       .positive()
       .default(DEFAULT_ROOM_POST_MAX_PER_TASK),
+    /** Tool-using model rounds per task step before the wrap-up answer. */
+    AGENT_MAX_TOOL_ROUNDS: z.coerce
+      .number()
+      .int()
+      .min(MIN_AGENT_MAX_TOOL_ROUNDS)
+      .max(MAX_AGENT_MAX_TOOL_ROUNDS)
+      .default(DEFAULT_AGENT_MAX_TOOL_ROUNDS),
     SHARED_FILES_S3_ENDPOINT: z.string().min(1).optional(),
     SHARED_FILES_S3_ACCESS_KEY: z.string().min(1).optional(),
     SHARED_FILES_S3_SECRET_KEY: z.string().min(1).optional(),

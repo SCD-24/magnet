@@ -78,29 +78,46 @@ function toolResultItems(
   return out;
 }
 
+function textItems(role: 'user' | 'assistant', text: string): ResponsesItem[] {
+  if (text === '') return [];
+  return role === 'user'
+    ? [{ type: 'message', role, content: [{ type: 'input_text', text }] }]
+    : [{ type: 'message', role, content: [{ type: 'output_text', text }] }];
+}
+
+function nonTextItems(b: ParamBlock, supportsImages: boolean): ResponsesItem[] {
+  if (b.type === 'tool_use') {
+    const args = JSON.stringify(b.input);
+    return [{ type: 'function_call', call_id: b.id, name: b.name, arguments: args }];
+  }
+  return b.type === 'tool_result' ? toolResultItems(b, supportsImages) : [];
+}
+
+// User items keep block order (text after tool results stays after their outputs); each run of
+// adjacent text blocks becomes one message item.
+function userItems(blocks: ParamBlock[], supportsImages: boolean): ResponsesItem[] {
+  const out: ResponsesItem[] = [];
+  let run: ParamBlock[] = [];
+  for (const b of blocks) {
+    if (b.type === 'text') {
+      run.push(b);
+      continue;
+    }
+    out.push(...textItems('user', textOf(run)), ...nonTextItems(b, supportsImages));
+    run = [];
+  }
+  out.push(...textItems('user', textOf(run)));
+  return out;
+}
+
 function blockItems(
   role: 'user' | 'assistant',
   blocks: ParamBlock[],
   supportsImages: boolean,
 ): ResponsesItem[] {
-  const out: ResponsesItem[] = [];
-  const text = textOf(blocks);
-  if (text !== '') {
-    out.push(
-      role === 'user'
-        ? { type: 'message', role, content: [{ type: 'input_text', text }] }
-        : { type: 'message', role, content: [{ type: 'output_text', text }] },
-    );
-  }
-  for (const b of blocks) {
-    if (b.type === 'tool_use') {
-      const args = JSON.stringify(b.input);
-      out.push({ type: 'function_call', call_id: b.id, name: b.name, arguments: args });
-    } else if (b.type === 'tool_result') {
-      out.push(...toolResultItems(b, supportsImages));
-    }
-  }
-  return out;
+  if (role === 'user') return userItems(blocks, supportsImages);
+  const calls = blocks.flatMap((b) => nonTextItems(b, supportsImages));
+  return [...textItems(role, textOf(blocks)), ...calls];
 }
 
 /**

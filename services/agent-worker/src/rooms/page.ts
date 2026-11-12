@@ -3,6 +3,7 @@
  * caps are testable without a database.
  */
 import { ROOMS_READ_MAX_LIMIT } from '@magnet/api-contract';
+import { escapeMarkup } from '@magnet/runtime-contracts';
 
 /** Most bytes of the serialised messages one page holds; keeps the wrapped result under its cap. */
 export const ROOMS_PAGE_MAX_BYTES = 6000;
@@ -48,13 +49,9 @@ export interface RoomPage {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** Bytes of a JSON value after wrapUntrusted escapes `&`, `<` and `>`. */
+/** Bytes of a JSON value after wrapUntrusted escapes it (markup and the platform marker). */
 function wireBytes(value: unknown): number {
-  const escaped = JSON.stringify(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
-  return encoder.encode(escaped).length;
+  return encoder.encode(escapeMarkup(JSON.stringify(value))).length;
 }
 
 /**

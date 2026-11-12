@@ -8,6 +8,14 @@ describe('configSchema', () => {
     expect(cfg.TEMPORAL_NAMESPACE).toBe('default');
     expect(cfg.DATABASE_URL).toBeUndefined();
     expect(cfg.ROOM_POST_MAX_PER_TASK).toBe(3);
+    expect(cfg.AGENT_MAX_TOOL_ROUNDS).toBe(40);
+  });
+
+  it('reads AGENT_MAX_TOOL_ROUNDS within 4 to 100 and rejects anything else', () => {
+    const rounds = (v: string) => configSchema.safeParse({ AGENT_MAX_TOOL_ROUNDS: v });
+    expect(rounds('4').data?.AGENT_MAX_TOOL_ROUNDS).toBe(4);
+    expect(rounds('100').data?.AGENT_MAX_TOOL_ROUNDS).toBe(100);
+    for (const bad of ['3', '101', '12.5', 'many']) expect(rounds(bad).success).toBe(false);
   });
 
   it('reads ROOM_POST_MAX_PER_TASK and rejects a cap below one', () => {

@@ -2,6 +2,7 @@ import { CancelledFailure } from '@temporalio/activity';
 import type { ModelMessage } from '@magnet/runtime-contracts';
 import { WRAP_UP_ROUND } from './call-log.js';
 import { CUT_OFF_NOTICE } from './final-reply.js';
+import { PLATFORM_MARK } from './round-budget.js';
 import type { RoundState } from './step-checkpoint.js';
 import type { GenerateResult } from './step.js';
 
@@ -9,10 +10,11 @@ import type { GenerateResult } from './step.js';
 export const TOO_MANY_ROUNDS_TEXT =
   'I stopped after too many tool calls without reaching an answer.';
 
-/** Added to the last user message of the wrap-up call. */
+/** Added to the last user message of the wrap-up call: a handover the user or a follow-up can continue from. */
 export const WRAP_UP_INSTRUCTION =
-  'You have no tool calls left. Do not call any tools. Answer now with what you found, ' +
-  'and say plainly what you could not finish.';
+  `${PLATFORM_MARK} You have no tool calls left in this step. Do not call any tools. Answer now ` +
+  'with a handover in three parts: (1) what you did and found, (2) what you did not do and why, ' +
+  '(3) the exact next step, so the user or a follow-up message can continue from there.';
 
 /** The conversation with the wrap-up instruction merged into its last user message; the input is not mutated. */
 function withWrapUp(messages: ModelMessage[]): ModelMessage[] {
@@ -29,8 +31,9 @@ function replyText(reply: GenerateResult): string {
 }
 
 /**
- * The reply after the tool-round cap: one extra model call, still offered the tools, asked to
- * answer now. Only its text is used; a tool use in the reply is never run. A failed call never
+ * The reply after the tool-round cap: one extra model call, asked to answer now with a handover.
+ * It is still offered the tools: they are part of the cached prompt prefix, so dropping them would
+ * miss the cache for the whole step. Only its text is used; a tool use in the reply is never run. A failed call never
  * fails the step: the stock cap text is the reply. Temporal cancellation is rethrown.
  * @param state - the round state; its history is left unchanged.
  * @param call - the budgeted model call, run over the state it is given and logged under the round
