@@ -152,7 +152,11 @@ services:
   # `docker compose down`/`up` and restarts. entrypoint.sh auto-unseals it with the key vault-init
   # stored on the vault-init-data volume. Only `down -v` wipes the data.
   vault:
-    image: hashicorp/vault:1.18.3
+    image: hashicorp/vault:2.2.2
+    # Vault 2.x images run as the non-root `vault` user; the file-storage volume is root-owned
+    # (1.x ran as root), so run as root to read it. Hardening to the vault user + a volume chown
+    # is a separate follow-up.
+    user: '0:0'
     entrypoint: ['/bin/sh', '/vault/entrypoint.sh']
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
@@ -176,7 +180,8 @@ services:
   # and creates the VAULT_DEV_ROOT_TOKEN token. Safe on every `up`; services that use Vault wait
   # for it to complete (see compose.dependsOn in deploy/services.yaml).
   vault-init:
-    image: hashicorp/vault:1.18.3
+    image: hashicorp/vault:2.2.2
+    user: '0:0'  # as the vault service: 2.x runs non-root, but init writes to root-owned vault-init-data
     entrypoint: ['/bin/sh', '/vault/init.sh']
     environment:
       VAULT_ADDR: http://vault:8200
