@@ -31,8 +31,8 @@ describe.skipIf(databaseUrl === undefined)(
       fetch(`${h.base}${path}`, {
         method,
         headers: { authorization: `Bearer good-${user}` },
-        // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); lib.dom BodyInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and lib.dom BufferSource align.
-        ...(body === undefined ? {} : { body: body as BodyInit }),
+        // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); the body type of Node fetch RequestInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and that BufferSource align.
+        ...(body === undefined ? {} : { body: body as RequestInit['body'] }),
       });
 
     /** A socket authenticated as `user`, after its ready frame. */

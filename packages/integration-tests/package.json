@@ -9,8 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@connectrpc/connect": "^2.0.0",
-    "@connectrpc/connect-node": "^2.0.0",
+    "@connectrpc/connect": "^2.3.0",
+    "@connectrpc/connect-node": "^2.3.0",
     "@magnet/api-contract": "workspace:*",
     "@magnet/db": "workspace:*",
     "@magnet/guard-proto": "workspace:*",
@@ -22,12 +22,12 @@
     "@temporalio/workflow": "1.24.0",
     "pg": "^8.13.1",
     "ulid": "^3.0.2",
-    "ws": "^8.22.0",
+    "ws": "^8.23.0",
     "yaml": "^2.6.0"
   },
   "devDependencies": {
     "@types/pg": "^8.11.10",
-    "@types/ws": "^8.18.1",
+    "@types/ws": "^8.18.2",
     "vitest": "^4.1.12"
   }
 }

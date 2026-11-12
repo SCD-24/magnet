@@ -54,8 +54,8 @@ describe.skipIf(databaseUrl === undefined)('shared files API (requires DATABASE_
     fetch(`${h.base}${path}`, {
       method,
       headers: { authorization: 'Bearer good-a', ...init.headers },
-      // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); lib.dom BodyInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and lib.dom BufferSource align.
-      ...(init.body === undefined ? {} : { body: init.body as BodyInit }),
+      // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); the body type of Node fetch RequestInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and that BufferSource align.
+      ...(init.body === undefined ? {} : { body: init.body as RequestInit['body'] }),
     });
 
   const fileEvents = (): Promise<EventRow[]> =>

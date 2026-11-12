@@ -90,8 +90,8 @@ export const call = (
   fetch(`${x.base}${path}`, {
     method,
     headers: { authorization: `Bearer good-${as}`, ...init.headers },
-    // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); lib.dom BodyInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and lib.dom BufferSource align.
-    ...(init.body === undefined ? {} : { body: init.body as BodyInit }),
+    // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); the body type of Node fetch RequestInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and that BufferSource align.
+    ...(init.body === undefined ? {} : { body: init.body as RequestInit['body'] }),
   });
 /** PUT a file as user a. */
 export const put = (x: S3Harness, path: string, body: string | Buffer, headers = {}) =>

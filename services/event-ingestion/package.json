@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@connectrpc/connect": "^2.0.0",
+    "@connectrpc/connect": "^2.3.0",
     "@magnet/db": "workspace:^",
     "@magnet/guard-proto": "workspace:^",
     "@magnet/runtime-contracts": "workspace:^",

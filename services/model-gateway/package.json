@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.134.0",
-    "@connectrpc/connect": "^2.0.0",
+    "@connectrpc/connect": "^2.3.0",
     "@magnet/guard-proto": "workspace:^",
     "@magnet/runtime-contracts": "workspace:*",
     "@magnet/service-kit": "workspace:*",
