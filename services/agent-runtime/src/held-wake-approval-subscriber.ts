@@ -135,6 +135,7 @@ export function createHeldWakeApprovalSubscriber(deps: SubscriberDeps): Subscrib
   return createEventSubscriberFromNow(deps, {
     cursorName: HELD_WAKE_APPROVAL_CURSOR_NAME,
     selectSql: SELECT_EVENTS,
+    types: [EVENT_TYPES.approvalDecided, EVENT_TYPES.roomPauseResumed],
     handle: handleEvent,
     abandon: abandonEvent,
   });

@@ -52,3 +52,27 @@ export async function readCursor(pool: pg.Pool, name: string): Promise<string | 
 export async function saveCursor(pool: pg.Pool, name: string, lastEventId: string): Promise<void> {
   await pool.query(SAVE_CURSOR, [name, lastEventId]);
 }
+
+/** A cursor as one drain pass holds it: its name and the value it last read or saved. */
+export interface HeldCursor {
+  name: string;
+  saved: string | null;
+}
+
+/**
+ * Save a drain's cursor once per batch: at the batch's last handled event, and only when that
+ * is past the held value (a pass that only re-read the lookback window writes nothing).
+ * @param pool - database pool.
+ * @param cursor - the held cursor; `saved` is updated after a save.
+ * @param lastEventId - last handled event id of the batch, or undefined when none was handled.
+ */
+export async function advanceCursor(
+  pool: pg.Pool,
+  cursor: HeldCursor,
+  lastEventId: string | undefined,
+): Promise<void> {
+  if (lastEventId === undefined) return;
+  if (cursor.saved !== null && lastEventId <= cursor.saved) return;
+  await saveCursor(pool, cursor.name, lastEventId);
+  cursor.saved = lastEventId;
+}

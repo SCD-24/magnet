@@ -76,6 +76,7 @@ export function createAgentDeletedSubscriber(
   return createEventSubscriber(deps, {
     cursorName: AGENT_DELETED_CURSOR_NAME,
     selectSql: SELECT_DELETED,
+    types: [AGENT_DELETED_EVENT],
     handle: (routing, row) => handleAgentDeleted({ ...routing, spire: deps.spire }, row),
   });
 }

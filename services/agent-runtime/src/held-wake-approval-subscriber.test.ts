@@ -328,7 +328,7 @@ describe('approving a held room wake: Guard failures', () => {
     ]);
     expect([...r.tasks]).toEqual([`${REPLY}:${B}`]);
     expect(r.start).toHaveBeenCalledTimes(1);
-    expect(r.cursor).toEqual(['01ARZ3NDEKTSV4RRFFQ69G5FC0', C1]);
+    expect(r.cursor).toEqual([C1]);
   });
 
   it.each([
@@ -357,7 +357,7 @@ describe('approving a held room wake: Guard failures', () => {
       expect(f.notes[0]).not.toHaveProperty('messageId');
       expect(f.alerts.map((a) => a.event)).toEqual(['agent_wake.event_abandoned']);
       expect([...f.tasks]).toEqual([`${REPLY}:${B}`]);
-      expect(f.cursor).toEqual(['01ARZ3NDEKTSV4RRFFQ69G5FC0', C1]);
+      expect(f.cursor).toEqual([C1]);
     } finally {
       vi.clearAllTimers();
       vi.useRealTimers();

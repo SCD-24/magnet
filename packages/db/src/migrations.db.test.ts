@@ -189,7 +189,7 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
     });
   });
 
-  it('emits NOTIFY carrying only id and user_id', async () => {
+  it('emits NOTIFY carrying only id, user_id and type (0145)', async () => {
     const pool = new pg.Pool({ connectionString: dbUrl });
     await migrate(dbUrl);
     const listener = new pg.Client({ connectionString: dbUrl });
@@ -207,7 +207,7 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
       await withUserContext(pool, userId, (c) =>
         c.query(EVENT_SQL, [eventId, userId, 'notify.test', null]),
       );
-      expect(await got).toEqual({ id: eventId, user_id: userId });
+      expect(await got).toEqual({ id: eventId, user_id: userId, type: 'notify.test' });
     } finally {
       await listener.end();
       await pool.end();

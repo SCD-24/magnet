@@ -28,7 +28,7 @@ describe('room reply mentions: capped Guard retries', () => {
     expect(droppedReasons(r)).toEqual(['guard_unavailable']);
     expect(r.events[0]?.payload).toMatchObject({ recipientAgentId: A });
     expect(r.tasks.map((t) => t.agentId)).toEqual([B]);
-    expect(r.cursor).toEqual([REPLY, NEXT_REPLY]);
+    expect(r.cursor).toEqual([NEXT_REPLY]);
     expect(r.alerts.map((a) => a.event)).toEqual(['agent_wake.event_abandoned']);
     expect(r.alerts[0]?.fields).toMatchObject({
       ...{ eventId: REPLY, attempts: 3, code: 'Unavailable', userId: USER },

@@ -307,12 +307,13 @@ async function abandonAnswer(deps: RoutingDeps, row: EventRow, answer: Answer): 
 /** A return router over one event type, reading each event's answer with `answerOf`. */
 function returnSpec(
   cursorName: string,
-  selectSql: string,
+  query: { selectSql: string; type: string },
   answerOf: (row: EventRow) => Answer | undefined,
 ): EventSubscriberSpec {
   return {
     cursorName,
-    selectSql,
+    selectSql: query.selectSql,
+    types: [query.type],
     handle: async (deps, row) => {
       const answer = answerOf(row);
       if (answer !== undefined) await returnAnswer(deps, row, answer);
@@ -335,7 +336,11 @@ export function createAgentReplyReturnSubscriber(deps: SubscriberDeps): Subscrib
   // A brand-new cursor starts at "now": replies from before this router existed are not returned.
   return createEventSubscriberFromNow(
     deps,
-    returnSpec(AGENT_REPLY_RETURN_CURSOR_NAME, SELECT_REPLIES, replyAnswer),
+    returnSpec(
+      AGENT_REPLY_RETURN_CURSOR_NAME,
+      { selectSql: SELECT_REPLIES, type: EVENT_TYPES.agentReply },
+      replyAnswer,
+    ),
   );
 }
 
@@ -348,6 +353,10 @@ export function createAgentReplyReturnSubscriber(deps: SubscriberDeps): Subscrib
 export function createTaskFailedReturnSubscriber(deps: SubscriberDeps): Subscriber {
   return createEventSubscriberFromNow(
     deps,
-    returnSpec(TASK_FAILED_RETURN_CURSOR_NAME, SELECT_FAILURES, failedAnswer),
+    returnSpec(
+      TASK_FAILED_RETURN_CURSOR_NAME,
+      { selectSql: SELECT_FAILURES, type: EVENT_TYPES.taskFailed },
+      failedAnswer,
+    ),
   );
 }

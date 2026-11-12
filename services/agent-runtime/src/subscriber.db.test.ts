@@ -67,40 +67,49 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
     });
 
   it(
-    'routes once, and reprocessing is idempotent',
+    'routes once, skips its own replays, and a restarted subscriber reprocesses idempotently',
     async () => {
       const start = vi
         .fn()
         .mockResolvedValueOnce({})
         .mockRejectedValue(new WorkflowExecutionAlreadyStartedError('dup', 'wf', 'taskWorkflow'));
-      const sub = createSubscriber({
-        pool: scopePoolToTenant(runtime, userId),
-        listenClientFactory: () => Promise.reject(new Error('unused')),
-        // Only this tenant's agents exist: foreign events of a fresh cursor are skipped (#192).
-        agents: scopeAgentsToTenant(userId, {
-          getAgent: vi.fn().mockResolvedValue({ id: agentId }),
-          resolveHandle: vi.fn().mockResolvedValue({ id: agentId }),
-          getDefaultAgent: vi.fn().mockResolvedValue({ id: agentId }),
-        }),
-        temporal: { workflow: { start } },
-        logger: createLogger('test', 'silent'),
-        cursorName,
-      });
+      const newSubscriber = () =>
+        createSubscriber({
+          pool: scopePoolToTenant(runtime, userId),
+          listenClientFactory: () => Promise.reject(new Error('unused')),
+          // Only this tenant's agents exist: foreign events of a fresh cursor are skipped (#192).
+          agents: scopeAgentsToTenant(userId, {
+            getAgent: vi.fn().mockResolvedValue({ id: agentId }),
+            resolveHandle: vi.fn().mockResolvedValue({ id: agentId }),
+            getDefaultAgent: vi.fn().mockResolvedValue({ id: agentId }),
+          }),
+          temporal: { workflow: { start } },
+          logger: createLogger('test', 'silent'),
+          cursorName,
+        });
+      const sub = newSubscriber();
       await sub.drain();
       expect(await countTasks()).toBe(1);
       // The stored run is the user message's event id: event_log.event.id and runtime.task.run_id
       // are both public.ulid, so the insert would fail if an event id could not be a run id.
       expect(await runIdsOfTasks()).toEqual([eventId]);
       expect(await countCreated()).toBe(1);
+      // A fresh cursor also routes other tests' leftover events; count only this tenant's starts.
+      const ours = () =>
+        start.mock.calls.filter(
+          (call) => (call[1] as { args: [{ userId: string }] }).args[0].userId === userId,
+        );
+      // The same instance re-reads the event but already handled it: no workflow start.
       await resetCursor();
       await sub.drain();
+      expect(ours()).toHaveLength(1);
+      // A restart forgets what it handled: the event is handled again and stays idempotent, so
+      // a task inserted before an interrupted workflow start is healed.
+      await resetCursor();
+      await newSubscriber().drain();
       expect(await countTasks()).toBe(1);
       expect(await countCreated()).toBe(1);
-      // A fresh cursor also routes other tests' leftover events; count only this tenant's starts.
-      const ours = start.mock.calls.filter(
-        (call) => (call[1] as { args: [{ userId: string }] }).args[0].userId === userId,
-      );
-      expect(ours).toHaveLength(2);
+      expect(ours()).toHaveLength(2);
       const cursor = await runtime.query(
         'SELECT last_event_id FROM runtime.subscription_cursor WHERE name = $1',
         [cursorName],

@@ -363,6 +363,7 @@ export function createRoomReplySubscriber(deps: SubscriberDeps): Subscriber {
   return createEventSubscriberFromNow(deps, {
     cursorName: ROOM_REPLY_CURSOR_NAME,
     selectSql: SELECT_REPLIES,
+    types: [EVENT_TYPES.agentReply],
     handle: handleReply,
     abandon: abandonReply,
   });

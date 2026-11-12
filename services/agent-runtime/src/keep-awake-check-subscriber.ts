@@ -110,6 +110,7 @@ export function createKeepAwakeCheckSubscriber(deps: SubscriberDeps): Subscriber
   return createEventSubscriberFromNow(deps, {
     cursorName: KEEP_AWAKE_CHECK_CURSOR_NAME,
     selectSql: SELECT_CHECK_DUE,
+    types: [KEEP_AWAKE_CHECK_DUE_EVENT],
     handle: handleKeepAwakeCheck,
   });
 }

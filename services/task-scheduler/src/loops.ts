@@ -1,4 +1,5 @@
-import { lookbackFloor, readCursor, saveCursor } from '@magnet/db';
+import { advanceCursor, lookbackFloor, readCursor } from '@magnet/db';
+import type { HeldCursor } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
 import { fireTrigger } from './fire.js';
 import type { FireDeps, MatchedEvent, TriggerRow } from './fire.js';
@@ -89,26 +90,50 @@ async function handleEvent(
 }
 
 /**
+ * Handle a batch in order, then save the cursor once at the last handled row (advanceCursor);
+ * also when a fire throws, so the rows before it are not handled again.
+ * @param cursor - the held cursor of this drain.
+ * @returns the number of triggers fired.
+ */
+async function handleBatch(
+  deps: LoopDeps,
+  cache: Map<string, TriggerRow[]>,
+  rows: EventRow[],
+  cursor: HeldCursor,
+): Promise<number> {
+  let last: string | undefined;
+  let fired = 0;
+  try {
+    for (const row of rows) {
+      fired += await handleEvent(deps, cache, row);
+      last = row.id;
+    }
+  } finally {
+    await advanceCursor(deps.pool, cursor, last);
+  }
+  return fired;
+}
+
+/**
  * Drain new events after the cursor (with ULID lookback) and fire matching event triggers.
- * Internal events are skipped. The cursor only advances past handled events; a failing
- * fire throws so the event is retried next drain (firing is idempotent per matched event).
+ * Internal events are skipped. The cursor only advances past handled events and is saved once
+ * per batch; a failing fire throws so the event is retried next drain (firing is idempotent per
+ * matched event, so a crash mid-batch only re-handles that batch).
  * @param deps - fire dependencies and optional cursor name.
  * @returns the number of triggers fired.
  */
 export async function eventDrain(deps: LoopDeps): Promise<number> {
   const name = deps.cursorName ?? EVENT_CURSOR_NAME;
   const cache = new Map<string, TriggerRow[]>();
-  let after = lookbackFloor(await readCursor(deps.pool, name));
+  const cursor = { name, saved: await readCursor(deps.pool, name) };
+  let after = lookbackFloor(cursor.saved);
   let count = EVENT_BATCH_SIZE;
   let fired = 0;
   while (count === EVENT_BATCH_SIZE) {
     const batch = await deps.pool.query<EventRow>(SELECT_EVENTS, [after]);
     count = batch.rows.length;
-    for (const row of batch.rows) {
-      fired += await handleEvent(deps, cache, row);
-      await saveCursor(deps.pool, name, row.id);
-      after = row.id;
-    }
+    fired += await handleBatch(deps, cache, batch.rows, cursor);
+    after = batch.rows[count - 1]?.id ?? after;
   }
   return fired;
 }

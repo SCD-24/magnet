@@ -156,6 +156,7 @@ export function createAgentMessageSubscriber(deps: SubscriberDeps): Subscriber {
   return createEventSubscriber(deps, {
     cursorName: AGENT_MESSAGE_CURSOR_NAME,
     selectSql: SELECT_AGENT_MESSAGES,
+    types: [EVENT_TYPES.agentMessage],
     handle: handleAgentMessage,
   });
 }

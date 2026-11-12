@@ -274,7 +274,7 @@ describe('room reply mentions: tainted wake guard', () => {
     expect(r.events[0]?.payload).not.toHaveProperty('approvalId');
     expect(r.tasks.map((t) => t.agentId)).toEqual([B]);
     expect(r.start).toHaveBeenCalledTimes(1);
-    expect(r.cursor).toEqual([REPLY, NEXT_REPLY]);
+    expect(r.cursor).toEqual([NEXT_REPLY]);
   });
 
   it.each([

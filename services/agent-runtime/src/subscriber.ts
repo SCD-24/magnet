@@ -1,4 +1,5 @@
-import { CURSOR_LOOKBACK_MS, lookbackFloor, readCursor, saveCursor } from '@magnet/db';
+import { CURSOR_LOOKBACK_MS, advanceCursor, lookbackFloor, readCursor } from '@magnet/db';
+import type { HeldCursor } from '@magnet/db';
 import { messageReceivedSchema } from '@magnet/runtime-contracts';
 import type { AgentMessageLimits, MessageReceivedPayload } from '@magnet/runtime-contracts';
 import type { Logger } from '@magnet/service-kit';
@@ -14,8 +15,8 @@ import { forEachConcurrently } from './concurrently.js';
 import { createListener } from './listener.js';
 import type { ListenClient } from './listener.js';
 import { loadRoom, resolveRoomTargets } from './room-routing.js';
-import type { RoomTargets, RoomWakeContext } from './room-routing.js';
-import { createTask, orSkip } from './routing.js';
+import type { HandleLookup, RoomTargets, RoomWakeContext } from './room-routing.js';
+import { createTask, trackMisses } from './routing.js';
 import type { AgentsClient, EventRow, RoutingDeps, WorkflowStarter } from './routing.js';
 
 export type { ListenClient } from './listener.js';
@@ -60,8 +61,23 @@ export interface EventSubscriberSpec {
   cursorName: string;
   /** Query selecting up to BATCH_SIZE events after $1 (see selectEventsSql). */
   selectSql: string;
-  /** Handle one event; throws to retry the batch on the next drain. */
-  handle(deps: RoutingDeps, row: EventRow): Promise<void>;
+  /**
+   * Event types `selectSql` reads. A notification naming another type starts no drain; one
+   * naming no type, and every notification when this is unset, does.
+   */
+  types?: readonly string[];
+  /**
+   * Skip a re-read event (cursor lookback) that this subscriber instance already handled to
+   * completion: its handler resolved `true`, so no replay could do more for it. Kept in memory
+   * only, so a crash forgets it and the next process re-handles the window, healing an event
+   * left half done.
+   */
+  skipHandledReplays?: boolean;
+  /**
+   * Handle one event; throws to retry the batch on the next drain. Resolves `true` only when the
+   * event is complete (see skipHandledReplays); any other value, or none, leaves it to be re-handled.
+   */
+  handle(deps: RoutingDeps, row: EventRow): Promise<boolean | void>;
   /**
    * Wake subscribers only: give up on an event whose Guard call kept failing (see
    * {@link WakeRetryLimits}) by recording that its wake was dropped; the cursor then moves past
@@ -75,6 +91,16 @@ export interface EventSubscriberSpec {
 interface Attempts {
   count: number;
   firstAt: number;
+}
+
+/** One drainer's state, kept across drain passes. */
+interface DrainCtx {
+  deps: RoutingDeps;
+  name: string;
+  spec: EventSubscriberSpec;
+  tried: Map<string, Attempts>;
+  /** Ids handled by this instance (skipHandledReplays only), while the lookback can re-read them. */
+  handled: Set<string>;
 }
 
 /** Subscriber handle. */
@@ -102,19 +128,20 @@ export function selectEventsSql(type: string, trust: string): string {
  * @param userId - tenant id.
  * @param payload - parsed message.received payload.
  * @param room - the room the message was posted to; omitted for any other thread.
- * @returns distinct agent ids (unknown agents are skipped), and in a room the handles of the
- *   named members left unwoken (always empty outside a room).
+ * @returns distinct agent ids (unknown skipped), in a room also the named members left unwoken;
+ *   `missed` when a lookup answered NotFound or the room ignored a named non-member agent.
  */
 export async function resolveTargets(
   deps: RoutingDeps,
   userId: string,
   payload: MessageReceivedPayload,
   room?: RoomWakeContext,
-): Promise<RoomTargets> {
+): Promise<RoomTargets & { missed: boolean }> {
+  const { orSkip, missed } = trackMisses();
   if (room !== undefined) {
-    const lookup = (handle: string): Promise<string | undefined> =>
-      orSkip(deps.agents.resolveHandle({ userId, handle }));
-    return resolveRoomTargets(deps, userId, payload, room, lookup);
+    const lookup: HandleLookup = (handle) => orSkip(deps.agents.resolveHandle({ userId, handle }));
+    const { declined, ...found } = await resolveRoomTargets(deps, userId, payload, room, lookup);
+    return { ...found, missed: missed() || declined };
   }
   let ids: (string | undefined)[];
   if (payload.targetAgentId !== undefined) {
@@ -127,20 +154,27 @@ export async function resolveTargets(
     ids = [await orSkip(deps.agents.getDefaultAgent({ userId }))];
   }
   const targets = [...new Set(ids.filter((id): id is string => id !== undefined))];
-  return { targets, alsoNamed: [] };
+  return { targets, alsoNamed: [], missed: missed() };
 }
 
-const SELECT_MESSAGES = selectEventsSql('message.received', 'user');
+const MESSAGE_TYPE = 'message.received';
+const SELECT_MESSAGES = selectEventsSql(MESSAGE_TYPE, 'user');
 
-async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
+/**
+ * Route one message.received event to its target agents' tasks.
+ * @returns whether the event is complete: every addressed agent resolved and each task's workflow
+ *   start awaited. No target or a miss (resolveTargets) is not: the lookback re-handles it.
+ */
+async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<boolean> {
   const parsed = messageReceivedSchema.safeParse(row.payload);
   if (!parsed.success) {
     deps.logger.warn({ event: 'message.invalid', eventId: row.id }, 'skipping invalid event');
-    return;
+    // The payload never changes: no replay can route it.
+    return true;
   }
   const room = await loadRoom(deps, row.user_id, parsed.data.threadId);
   const ctx = room === undefined ? undefined : { room, eventId: row.id };
-  const { targets, alsoNamed } = await resolveTargets(deps, row.user_id, parsed.data, ctx);
+  const { targets, alsoNamed, missed } = await resolveTargets(deps, row.user_id, parsed.data, ctx);
   if (targets.length === 0) {
     deps.logger.warn({ event: 'message.no_target', eventId: row.id }, 'no target agent');
   }
@@ -150,6 +184,7 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<void> {
   await forEachConcurrently(targets, (agentId) =>
     createTask(deps, row, parsed.data, agentId, correlationId, alsoNamed),
   );
+  return targets.length > 0 && !missed;
 }
 
 /**
@@ -184,51 +219,71 @@ async function abandoned(
   return true;
 }
 
-/** Handle one event; a Guard failure that has used up its retries abandons it instead. */
-async function handleOrAbandon(
-  ctx: { deps: RoutingDeps; name: string; spec: EventSubscriberSpec; tried: Map<string, Attempts> },
-  row: EventRow,
-): Promise<void> {
+/**
+ * Handle one event; a Guard failure that has used up its retries abandons it instead.
+ * @returns true only when the handler reported the event complete; false when it did not, or
+ *   the event was abandoned.
+ */
+async function handleOrAbandon(ctx: DrainCtx, row: EventRow): Promise<boolean> {
   try {
-    await ctx.spec.handle(ctx.deps, row);
+    return (await ctx.spec.handle(ctx.deps, row)) === true;
   } catch (error) {
     if (!(await abandoned(ctx, row, error))) throw error;
+    return false;
   }
 }
 
-async function drainOnce(
-  deps: RoutingDeps,
-  name: string,
-  spec: EventSubscriberSpec,
-  tried: Map<string, Attempts>,
-): Promise<void> {
-  let after = lookbackFloor(await readCursor(deps.pool, name));
+/** Handle one event unless this instance already handled it to completion (skipHandledReplays). */
+async function handleRow(ctx: DrainCtx, row: EventRow): Promise<void> {
+  if (ctx.handled.has(row.id)) return;
+  const complete = await handleOrAbandon(ctx, row);
+  ctx.tried.delete(row.id);
+  if (complete && ctx.spec.skipHandledReplays === true) ctx.handled.add(row.id);
+}
+
+/**
+ * Handle a batch in order, then save the cursor once at the last handled row (advanceCursor);
+ * also when a row throws, so the rows before it are not handled again.
+ * @param cursor - the held cursor of this pass.
+ */
+async function handleBatch(ctx: DrainCtx, rows: EventRow[], cursor: HeldCursor): Promise<void> {
+  let last: string | undefined;
+  try {
+    for (const row of rows) {
+      await handleRow(ctx, row);
+      last = row.id;
+    }
+  } finally {
+    await advanceCursor(ctx.deps.pool, cursor, last);
+  }
+}
+
+/** Forget handled ids at or below the read floor: no later pass can read them again. */
+function forgetBelow(handled: Set<string>, floor: string | null): void {
+  if (floor === null) return;
+  for (const id of handled) if (id <= floor) handled.delete(id);
+}
+
+async function drainOnce(ctx: DrainCtx): Promise<void> {
+  const cursor = { name: ctx.name, saved: await readCursor(ctx.deps.pool, ctx.name) };
+  let after = lookbackFloor(cursor.saved);
+  forgetBelow(ctx.handled, after);
   let count = BATCH_SIZE;
   while (count === BATCH_SIZE) {
-    const batch = await deps.pool.query<EventRow>(spec.selectSql, [after]);
+    const batch = await ctx.deps.pool.query<EventRow>(ctx.spec.selectSql, [after]);
     count = batch.rows.length;
-    for (const row of batch.rows) {
-      await handleOrAbandon({ deps, name, spec, tried }, row);
-      tried.delete(row.id);
-      await saveCursor(deps.pool, name, row.id);
-      after = row.id;
-    }
+    await handleBatch(ctx, batch.rows, cursor);
+    after = batch.rows[count - 1]?.id ?? after;
   }
 }
 
 /** One drain pass: errors are logged and schedule a backoff retry; success resets it. */
-async function drainPass(
-  deps: RoutingDeps,
-  name: string,
-  spec: EventSubscriberSpec,
-  retry: ReturnType<typeof createBackoff>,
-  tried: Map<string, Attempts>,
-): Promise<void> {
+async function drainPass(ctx: DrainCtx, retry: ReturnType<typeof createBackoff>): Promise<void> {
   try {
-    await drainOnce(deps, name, spec, tried);
+    await drainOnce(ctx);
     retry.reset();
   } catch (error) {
-    deps.logger.error({ event: 'drain.failed', err: String(error) }, 'drain failed');
+    ctx.deps.logger.error({ event: 'drain.failed', err: String(error) }, 'drain failed');
     retry.schedule();
   }
 }
@@ -246,14 +301,14 @@ interface Drainer {
 function createDrainer(deps: RoutingDeps, name: string, spec: EventSubscriberSpec): Drainer {
   let current: Promise<void> | undefined;
   let pending = false;
-  const tried = new Map<string, Attempts>();
+  const ctx: DrainCtx = { deps, name, spec, tried: new Map(), handled: new Set() };
   const retry = createBackoff({ baseMs: RETRY_BASE_MS, maxMs: RETRY_MAX_MS }, () => {
     void drain();
   });
   const loop = async (): Promise<void> => {
     do {
       pending = false;
-      await drainPass(deps, name, spec, retry, tried);
+      await drainPass(ctx, retry);
     } while (pending);
   };
   const drain = (): Promise<void> => {
@@ -282,6 +337,7 @@ export function createEventSubscriber(deps: SubscriberDeps, spec: EventSubscribe
     factory: deps.listenClientFactory,
     onWake: drain,
     logger: deps.logger,
+    ...(spec.types === undefined ? {} : { types: spec.types }),
   });
   return {
     start: listener.start,
@@ -336,6 +392,8 @@ export function createSubscriber(deps: SubscriberDeps): Subscriber {
   return createEventSubscriber(deps, {
     cursorName: CURSOR_NAME,
     selectSql: SELECT_MESSAGES,
+    types: [MESSAGE_TYPE],
     handle: handleMessage,
+    skipHandledReplays: true,
   });
 }

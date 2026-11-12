@@ -263,6 +263,12 @@ export interface RoomTargets {
   alsoNamed: string[];
 }
 
+/** Room targets, and whether room rules declined a named real agent (room.mention_ignored). */
+export interface RoomResolution extends RoomTargets {
+  /** A named agent was not a member: a replay after it joins may still wake it. */
+  declined: boolean;
+}
+
 /**
  * Resolve which members of a room a message wakes.
  * @here wakes nobody and records nothing. @everyone / @all (users only) wakes every member, at most ROOM_EVERYONE_MAX_WAKES. Otherwise
@@ -278,7 +284,8 @@ export interface RoomTargets {
  * @param ctx - the room and the id of the message event.
  * @param lookup - handle to agent id resolution.
  * @returns the member agent ids to wake, and the handles of the named members left unwoken
- *   (empty unless more than one member was named and the message did not address everyone).
+ *   (empty unless more than one member was named and the message did not address everyone), and
+ *   `declined` when a mention of a real non-member agent was ignored.
  */
 export async function resolveRoomTargets(
   deps: RoutingDeps,
@@ -286,9 +293,9 @@ export async function resolveRoomTargets(
   payload: MessageReceivedPayload,
   ctx: RoomWakeContext,
   lookup: HandleLookup,
-): Promise<RoomTargets> {
+): Promise<RoomResolution> {
   const { room, eventId } = ctx;
-  const none: RoomTargets = { targets: [], alsoNamed: [] };
+  const none: RoomResolution = { targets: [], alsoNamed: [], declined: false };
   if (room.archived) return none;
   const { mentions, everyone, reservedOnly } = await mentionsOf(payload, lookup);
   if (reservedOnly) return none;
@@ -302,7 +309,8 @@ export async function resolveRoomTargets(
   const { woken, capped } = capWakes(ctx, candidates, limit);
   const noTarget = woken.length === 0 ? { roomId: room.id, eventId } : undefined;
   await recordRoomEvents(deps, userId, { ignored, capped, noTarget });
-  return { targets: woken, alsoNamed: deferredHandles(mentions, mentioned, everyone) };
+  const alsoNamed = deferredHandles(mentions, mentioned, everyone);
+  return { targets: woken, alsoNamed, declined: ignored.length > 0 };
 }
 
 const REPLY_MENTION_PATTERN = /(?<![\w@.])@([a-z0-9-]+)/gi;

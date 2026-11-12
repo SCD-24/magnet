@@ -38,7 +38,10 @@ carry `matchedEventId` so a replayed event is skipped once). Migration
   `CRON_TZ=<IANA zone> ` prefix, UTC by default.
 - **events** (`EVENT_POLL_MS`): reads `event_log.event` from the cursor
   `task-scheduler-events` and fires matching event triggers (type, optional source, `match`
-  keys strictly equal). Platform events and events from `task-scheduler` never fire triggers.
+  keys strictly equal). Each run re-reads from 10 s before the cursor and saves the cursor once per batch at
+  the last handled event (also when a later fire fails); a run that handled nothing past the
+  cursor writes nothing. Firing is idempotent per matched event, so a crash mid-batch only re-handles
+  that batch. The loop polls; it does not LISTEN. Platform events and events from `task-scheduler` never fire triggers.
   The event is passed to the task as untrusted data; an `untrusted`-trust event also taints the
   task (see above). The cursor read runs without a tenant context, where row-level security
   lets `scheduler_service` see only `trigger.fired` and event types that are not platform-internal

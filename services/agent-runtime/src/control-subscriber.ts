@@ -70,6 +70,7 @@ export function createControlSubscriber(deps: SubscriberDeps): Subscriber {
   return createEventSubscriber(deps, {
     cursorName: CONTROL_CURSOR_NAME,
     selectSql: SELECT_CONTROL_CHANGES,
+    types: [COMPUTER_CONTROL_CHANGED_EVENT],
     handle: handleControlChange,
   });
 }

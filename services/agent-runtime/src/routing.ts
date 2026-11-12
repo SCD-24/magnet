@@ -163,6 +163,26 @@ export async function orSkip(call: Promise<{ id: string }>): Promise<string | un
   }
 }
 
+/** An orSkip that remembers whether any of its lookups answered NotFound. */
+export interface MissTracker {
+  orSkip(call: Promise<{ id: string }>): Promise<string | undefined>;
+  /** Whether any lookup so far answered NotFound. */
+  missed(): boolean;
+}
+
+/** Create a {@link MissTracker}: one per routed event. */
+export function trackMisses(): MissTracker {
+  let missed = false;
+  return {
+    async orSkip(call) {
+      const id = await orSkip(call);
+      if (id === undefined) missed = true;
+      return id;
+    },
+    missed: () => missed,
+  };
+}
+
 /** Whether the seed's conversation is at its wake cap and this seed has no task yet. */
 async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
   const { wakeCap, correlationId, row, agentId } = seed;

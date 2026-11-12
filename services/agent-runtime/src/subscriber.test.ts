@@ -7,10 +7,13 @@ import {
 } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import { describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakePool } from '@magnet/db/testing';
 import { ATTACHMENT_ONLY_GOAL, ATTACHMENT_ONLY_USER_TEXT } from './attachment-chain.js';
 import type { ChannelTaskInput } from './delivery-types.js';
+import { SAFETY_WAKE_MS } from './listener.js';
+import type { ListenClient } from './listener.js';
 import { createSubscriber } from './subscriber.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -18,18 +21,50 @@ const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const TARGET = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const EVENT = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
+const LATER_EVENTS = ['01ARZ3NDEKTSV4RRFFQ69G5FB0', '01ARZ3NDEKTSV4RRFFQ69G5FB1'];
+const SAVE_CURSOR_SQL = 'INSERT INTO runtime.subscription_cursor';
 const logger = createLogger('test', 'silent');
+
+/** The room the message's thread is, read on every pass (mutable between passes). */
+interface FakeRoom {
+  lead: string | null;
+  archived: boolean;
+  members: string[];
+}
+
+/** Rows the room reads of loadRoom answer with; undefined for any other query. */
+function roomRows(text: string, room: FakeRoom | undefined): object[] | undefined {
+  if (room === undefined) return undefined;
+  if (text.includes('FROM runtime.room WHERE')) {
+    return [{ lead_agent_id: room.lead, archived_at: room.archived ? 'then' : null }];
+  }
+  if (text.includes('FROM runtime.room_member')) {
+    return room.members.map((agent_id) => ({ agent_id, wake: 'all' }));
+  }
+  return undefined;
+}
 
 function setup(
   payload: object,
   start = vi.fn().mockResolvedValue({}),
   archived: { agentId?: boolean; handles?: string[]; defaultAgent?: boolean } = {},
+  opts: { eventIds?: string[]; listen?: ListenClient; room?: FakeRoom } = {},
 ) {
-  const rows = [{ id: EVENT, user_id: USER, payload }];
+  const rows = (opts.eventIds ?? [EVENT]).map((id) => ({ id, user_id: USER, payload }));
+  let cursor: unknown;
+  let taskInserts = 0;
   const { pool, calls } = fakePool({
-    handler: (text) => {
+    handler: (text, params) => {
+      const room = roomRows(text, opts.room);
+      if (room !== undefined) return room;
       if (text.includes('FROM event_log.event')) return rows;
-      if (text.startsWith('INSERT INTO runtime.task')) return [{ id: TASK }];
+      // ON CONFLICT DO NOTHING: only the first insert of the (event, agent) task returns a row.
+      if (text.startsWith('INSERT INTO runtime.task'))
+        return taskInserts++ === 0 ? [{ id: TASK }] : [];
+      if (text.startsWith(SAVE_CURSOR_SQL)) cursor = params[1];
+      if (text.includes('FROM runtime.subscription_cursor') && cursor !== undefined) {
+        return [{ last_event_id: cursor }];
+      }
       return [];
     },
   });
@@ -50,7 +85,10 @@ function setup(
   };
   const sub = createSubscriber({
     pool,
-    listenClientFactory: () => Promise.reject(new Error('unused')),
+    listenClientFactory: () =>
+      opts.listen === undefined
+        ? Promise.reject(new Error('unused'))
+        : Promise.resolve(opts.listen),
     agents,
     temporal: { workflow: { start } },
     logger,
@@ -69,6 +107,9 @@ function setup(
       return calls.map((c) => c.sql);
     },
     taskInsert: () => calls.find((c) => c.sql.startsWith('INSERT INTO runtime.task')),
+    eventReads: (): number => calls.filter((c) => c.sql.includes('FROM event_log.event')).length,
+    cursorSaves: (): unknown[] =>
+      calls.filter((c) => c.sql.startsWith(SAVE_CURSOR_SQL)).map((c) => c.params?.[1]),
   };
 }
 
@@ -229,5 +270,131 @@ describe('subscriber routing', () => {
       await t.sub.drain();
       expect(startedInput(t)).not.toHaveProperty('attachments');
     });
+  });
+});
+
+/** A LISTEN connection that delivers notifications on demand. */
+function fakeListen(): ListenClient & { notify(payload: string): void } {
+  const emitter = new EventEmitter();
+  return {
+    query: () => Promise.resolve(undefined),
+    on: (event, listener) => emitter.on(event, listener),
+    end: () => Promise.resolve(),
+    notify: (payload) => emitter.emit('notification', { channel: 'event_log', payload }),
+  };
+}
+
+describe('subscriber wake-ups, replays and cursor', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('skips notifies of other types, drains on its own, untyped and unreadable ones and on the safety wake', async () => {
+    vi.useFakeTimers();
+    const listen = fakeListen();
+    const t = setup({ threadId: THREAD, text: 'hi' }, undefined, {}, { listen });
+    await t.sub.start();
+    const reads = (): number => t.eventReads();
+    const afterStart = reads();
+    expect(afterStart).toBe(1);
+    const notify = async (payload: string): Promise<void> => {
+      listen.notify(payload);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await notify(JSON.stringify({ id: EVENT, user_id: USER, type: 'agent.reply' }));
+    expect(reads()).toBe(afterStart);
+    await notify(JSON.stringify({ id: EVENT, user_id: USER, type: 'message.received' }));
+    expect(reads()).toBe(afterStart + 1);
+    await notify(JSON.stringify({ id: EVENT, user_id: USER }));
+    expect(reads()).toBe(afterStart + 2);
+    await notify('not json');
+    expect(reads()).toBe(afterStart + 3);
+    await vi.advanceTimersByTimeAsync(SAFETY_WAKE_MS);
+    expect(reads()).toBe(afterStart + 4);
+    await t.sub.stop();
+  });
+
+  it('costs no RPC and no workflow start for a replayed row it already handled', async () => {
+    const t = setup({ threadId: THREAD, text: 'hi' });
+    await t.sub.drain();
+    await t.sub.drain();
+    expect(t.eventReads()).toBe(2);
+    expect(t.agents.getDefaultAgent).toHaveBeenCalledTimes(1);
+    expect(t.start).toHaveBeenCalledTimes(1);
+    expect(t.taskGoals()).toHaveLength(1);
+  });
+
+  it('heals a task inserted before a failed workflow start on the next pass', async () => {
+    vi.useFakeTimers();
+    const start = vi.fn().mockRejectedValueOnce(new Error('crash')).mockResolvedValue({});
+    const t = setup({ threadId: THREAD, text: 'hi' }, start);
+    await t.sub.drain();
+    expect(t.cursorSaves()).toEqual([]);
+    await t.sub.drain();
+    expect(t.taskGoals()).toHaveLength(2);
+    expect(start).toHaveBeenCalledTimes(2);
+    const args = (call: unknown[] | undefined) => (call?.[1] as { workflowId: string }).workflowId;
+    expect(args(start.mock.calls[1])).toBe(workflowIdFor(TASK));
+    expect(t.cursorSaves()).toEqual([EVENT]);
+  });
+
+  it('saves the cursor once per batch at its last row, and not when nothing new was handled', async () => {
+    const eventIds = [EVENT, ...LATER_EVENTS];
+    const t = setup({ threadId: THREAD, text: 'hi' }, undefined, {}, { eventIds });
+    await t.sub.drain();
+    expect(t.cursorSaves()).toEqual([LATER_EVENTS[1]]);
+    await t.sub.drain();
+    expect(t.cursorSaves()).toEqual([LATER_EVENTS[1]]);
+  });
+
+  it('saves the cursor at the last row handled before a later row of the batch throws', async () => {
+    vi.useFakeTimers();
+    const start = vi
+      .fn()
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('transient'))
+      .mockResolvedValue({});
+    const eventIds = [EVENT, LATER_EVENTS[0] ?? ''];
+    const t = setup({ threadId: THREAD, text: 'hi' }, start, {}, { eventIds });
+    await t.sub.drain();
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(t.cursorSaves()).toEqual([EVENT]);
+  });
+});
+
+describe('subscriber replays of incomplete events', () => {
+  const owners = (start: ReturnType<typeof vi.fn>): string[] =>
+    start.mock.calls.map((c) => (c[1] as { args: [ChannelTaskInput] }).args[0].ownerAgentId);
+
+  // Each registry answer is NotFound on the first pass and resolves on the second.
+  it.each([
+    ['a NotFound @mention', { mentions: ['a', 'b'] }, { handles: ['b'] }, ['h-a'], 'h-b'],
+    ['no target (default agent NotFound)', {}, { defaultAgent: true }, [], 'default'],
+    ['a NotFound targetAgentId', { targetAgentId: TARGET }, { agentId: true }, [], 'byTarget'],
+  ])('re-handles %s on the next pass and wakes it', async (_, extra, archived, first, later) => {
+    const t = setup({ threadId: THREAD, text: 'hi', ...extra }, undefined, archived);
+    await t.sub.drain();
+    expect(owners(t.start)).toEqual(first);
+    Object.assign(archived, { handles: [], defaultAgent: false, agentId: false });
+    await t.sub.drain();
+    expect(owners(t.start)).toContain(later);
+  });
+
+  // In a room: a member @mention NotFound, then found; archived (wakes nobody), then not; x joins.
+  it.each([
+    ['a NotFound member @mention', ['b'], false, ['lead'], 'h-b'],
+    ['a message that woke nobody', [], true, [], 'lead'],
+    ['an ignored non-member @mention', ['x', 'b'], false, ['h-b'], 'h-x'],
+  ])('re-handles %s in a room on the next pass', async (_, mentions, wasArchived, first, later) => {
+    const room = { lead: 'lead', archived: wasArchived, members: ['lead', 'h-b'] };
+    const archived = { handles: mentions.includes('x') ? [] : ['b'] };
+    const t = setup({ threadId: THREAD, text: 'hi', mentions }, undefined, archived, { room });
+    await t.sub.drain();
+    expect(owners(t.start)).toEqual(first);
+    archived.handles = [];
+    room.archived = false;
+    room.members.push('h-x');
+    await t.sub.drain();
+    expect(owners(t.start)).toContain(later);
   });
 });
