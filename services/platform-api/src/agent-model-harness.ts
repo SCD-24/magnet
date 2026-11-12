@@ -6,32 +6,33 @@ import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { createRoutes } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
 /** Shared test kit for the agent model endpoint tests: stubs, request helpers, server hooks. */
 export const USER_A = ulid();
 export const AGENT = ulid();
-export const setAgentModel = vi.fn();
-export const getAgent = vi.fn();
+export const setAgentModel: Mock = vi.fn();
+export const getAgent: Mock = vi.fn();
 /** Mock AgentAdmin.updateAgentProfile, wired into the harness server. */
-export const updateAgentProfile = vi.fn();
+export const updateAgentProfile: Mock = vi.fn();
 /** Mock AgentAdmin.archiveAgent, wired into the harness server. */
-export const archiveAgent = vi.fn();
+export const archiveAgent: Mock = vi.fn();
 /** Mock AgentAdmin.unarchiveAgent, wired into the harness server. */
-export const unarchiveAgent = vi.fn();
+export const unarchiveAgent: Mock = vi.fn();
 const agentAdmin = {
   setAgentModel,
   updateAgentProfile,
   archiveAgent,
   unarchiveAgent,
 } as unknown as Client<typeof AgentAdmin>;
-export const listAgents = vi.fn();
+export const listAgents: Mock = vi.fn();
 const agents = { getAgent, listAgents } as unknown as Client<typeof Agents>;
 /** Mock ModelGateway.listModels, wired into the harness server. */
-export const listModels = vi.fn();
+export const listModels: Mock = vi.fn();
 /** Mock ModelGateway.resolveModel, wired into the harness server. */
-export const resolveModel = vi.fn();
+export const resolveModel: Mock = vi.fn();
 const models = { listModels, resolveModel } as unknown as Client<typeof ModelGateway>;
 export const good = { provider: 'anthropic', model: 'claude-x', expected_version: 2 };
 export const registryAgent = {

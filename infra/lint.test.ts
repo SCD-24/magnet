@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { LINT_STEPS, main, selectSteps } from '../scripts/lint.mjs';
 
 describe('lint step selection', () => {
@@ -37,6 +37,14 @@ describe('cross-service src import rule', () => {
     const [result] = await eslint.lintText(code, { filePath });
     return result.messages.map((m) => m.ruleId ?? '');
   }
+
+  /** Time allowed for the one-off ESLint warm-up. */
+  const WARMUP_TIMEOUT_MS = 30_000;
+  // ESLint's first lintText pays a cold start (config + plugin load) that can
+  // exceed vitest's 5s default under the parallel set-check harness; warm it once.
+  beforeAll(async () => {
+    await ruleIds('services/platform-api/src/warmup.ts', OWN);
+  }, WARMUP_TIMEOUT_MS);
 
   it('flags a shipped file importing another service src', async () => {
     expect(await ruleIds('services/platform-api/src/a.ts', CROSS)).toContain(RULE);

@@ -8,16 +8,17 @@ import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, expect, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { createRoutes } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
 export const USER = ulid();
 export const AGENT = ulid();
-export const createAgent = vi.fn();
-export const resolveHandle = vi.fn();
-export const getDefinition = vi.fn();
-export const getAgent = vi.fn();
-export const listModels = vi.fn();
+export const createAgent: Mock = vi.fn();
+export const resolveHandle: Mock = vi.fn();
+export const getDefinition: Mock = vi.fn();
+export const getAgent: Mock = vi.fn();
+export const listModels: Mock = vi.fn();
 export const admin = { createAgent, resolveHandle, getDefinition } as unknown as Client<
   typeof AgentAdmin
 >;

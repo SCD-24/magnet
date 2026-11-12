@@ -4,6 +4,7 @@ import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { fakePool as sharedFakePool } from '@magnet/db/testing';
 import { afterEach, beforeEach, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { createActivities } from './index.js';
 import { TASK_ALIVE_INTERVAL_MS } from './step-events.js';
 import type { ActivityDeps, GenerateRequest, GenerateResult } from './index.js';
@@ -187,7 +188,7 @@ export const liveness = {
     return h;
   },
   /** A harness whose `pg_notify` fails while turn inserts still answer a row, with its warn spy. */
-  notifyFailingStep() {
+  notifyFailingStep(): { h: ReturnType<typeof harness>; warn: Mock } {
     const warn = vi.fn();
     const pool = sharedFakePool({
       handler: (sql) => (sql.includes('pg_notify') ? new Error('notify down') : turnHandler(sql)),

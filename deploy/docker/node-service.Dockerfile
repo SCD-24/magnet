@@ -15,7 +15,7 @@ ARG NODE_WORKSPACE=node-workspace
 
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
-RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /app
 # Dependency layer: `pnpm fetch` needs only the lockfile, so the store is cached until it changes.
 # A plain layer (not a cache mount) so the store is exported with the layer cache.
@@ -35,7 +35,7 @@ ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH npm_config_store_dir=/pnpm/store
 WORKDIR /app
 ARG SERVICE
 RUN test -n "${SERVICE}" \
- && pnpm --filter "@magnet/${SERVICE}" deploy --prod /out \
+ && pnpm --filter "@magnet/${SERVICE}" deploy --legacy --prod /out \
  && rm -rf /out/dist \
  && cp -r "services/${SERVICE}/dist" /out/dist
 

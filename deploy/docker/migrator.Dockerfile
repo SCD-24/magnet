@@ -6,7 +6,7 @@ ARG NODE_IMAGE=node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f
 
 FROM ${NODE_IMAGE} AS deps
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
-RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/db/package.json packages/db/package.json
@@ -22,7 +22,7 @@ ENV NODE_ENV=production PNPM_HOME=/pnpm PATH=/pnpm:$PATH
 RUN apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client \
  && rm -rf /var/lib/apt/lists/* \
- && corepack enable && corepack prepare pnpm@9.15.0 --activate \
+ && corepack enable && corepack prepare pnpm@10.34.9 --activate \
  && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin migrator
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules

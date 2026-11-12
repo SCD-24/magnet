@@ -4,7 +4,7 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 
 ## Prerequisites
 
-- Node 22 and pnpm 9
+- Node 22 and pnpm 10
 - Rust stable
 - Docker (optional)
 

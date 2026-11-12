@@ -18,7 +18,7 @@ ARG GIT_SHA=unknown
 ARG BUILT_AT=
 ENV VITE_APP_VERSION=$GIT_SHA VITE_APP_BUILT_AT=$BUILT_AT
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
-RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /app
 # Dependency layer: `pnpm fetch` needs only the lockfile, so the store is cached until it changes.
 # A plain layer (not a cache mount) so the store is exported with the layer cache.

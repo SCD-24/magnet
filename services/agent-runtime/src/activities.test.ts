@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import type pg from 'pg';
 import { fakePool } from '@magnet/db/testing';
 import { createRuntimeActivities } from './activities.js';
@@ -185,7 +186,7 @@ describe('buildContext teammate roster', () => {
   const run = async (
     page: ReturnType<typeof row>[] | Error,
     self = 'coord',
-    logger?: { warn: ReturnType<typeof vi.fn> },
+    logger?: { warn: Mock },
   ) => {
     const { pool } = fakePool();
     const a = {

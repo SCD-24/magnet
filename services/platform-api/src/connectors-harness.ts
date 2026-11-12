@@ -6,6 +6,7 @@ import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, expect, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { createRoutes } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
@@ -59,7 +60,28 @@ function secretsPool(secrets: UserSecretRow[]): pg.Pool {
   } as unknown as pg.Pool;
 }
 
-const mocks = () => ({
+/** The mocked ToolAdmin and ConnectionCredentials methods. */
+type ConnectorMocks = Record<
+  | 'previewMcpServer'
+  | 'registerMcpServer'
+  | 'listMcpServers'
+  | 'createConnection'
+  | 'listConnections'
+  | 'setConnectionStatus'
+  | 'disconnectMcpServer'
+  | 'putApiKey'
+  | 'deleteCredential',
+  Mock
+>;
+/** The mocks plus the recorded secrets and log lines, a request helper and the key assertion. */
+type ConnectorsServer = ConnectorMocks & {
+  secrets: UserSecretRow[];
+  logLines: string[];
+  call: (method: string, path: string, body?: unknown, token?: string) => Promise<Response>;
+  expectNoKey: (text: string) => void;
+};
+
+const mocks = (): ConnectorMocks => ({
   ...{ previewMcpServer: vi.fn(), registerMcpServer: vi.fn(), listMcpServers: vi.fn() },
   ...{ createConnection: vi.fn(), listConnections: vi.fn(), setConnectionStatus: vi.fn() },
   ...{ disconnectMcpServer: vi.fn(), putApiKey: vi.fn(), deleteCredential: vi.fn() },
@@ -93,7 +115,7 @@ function resetMocks(m: ReturnType<typeof mocks>): void {
 }
 
 /** Registers the hooks that serve createRoutes with mocked registry and broker; call at top level. */
-export function useConnectorsServer() {
+export function useConnectorsServer(): ConnectorsServer {
   const m = mocks();
   const secrets: UserSecretRow[] = [];
   const logLines: string[] = [];

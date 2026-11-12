@@ -5,6 +5,7 @@ import { attachmentRefSchema } from '@magnet/runtime-contracts';
 import type { AttachmentRef } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { vi } from 'vitest';
+import type { Mock } from 'vitest';
 import type pg from 'pg';
 import type { GuardClient, MessageProposal } from './agent-message-guard.js';
 import type { ChannelTaskInput } from './delivery-types.js';
@@ -87,7 +88,15 @@ export interface RouteOpts {
   sourceAttachments?: AttachmentRef[];
 }
 
-export async function route(text: string, opts: RouteOpts = {}) {
+/** A routed reply's record: what it wrote, the workflow-start and handle mocks, inputs and alerts. */
+type Routed = Seen & {
+  start: Mock;
+  resolveHandle: Mock<(r: { handle: string }) => Promise<{ id: string }>>;
+  inputs: ChannelTaskInput[];
+  alerts: { event: string; fields: Record<string, unknown> }[];
+};
+
+export async function route(text: string, opts: RouteOpts = {}): Promise<Routed> {
   const seen: Seen = { tasks: [], events: [], seeded: 0, cursor: [] };
   const alerts: { event: string; fields: Record<string, unknown> }[] = [];
   const base = {
@@ -262,7 +271,7 @@ export function guardByDestination(plan: Record<string, (Outcome | Error)[]>) {
 }
 
 /** Route with fake timers, so the backoff retry a failed drain pass schedules never fires. */
-export async function routeWithRetryHeld(text: string, opts: RouteOpts) {
+export async function routeWithRetryHeld(text: string, opts: RouteOpts): Promise<Routed> {
   vi.useFakeTimers();
   try {
     return await route(text, opts);

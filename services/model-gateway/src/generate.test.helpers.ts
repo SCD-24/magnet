@@ -2,11 +2,12 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { MessageRole, TaskClass } from '@magnet/guard-proto';
 import type { GenerateRequest } from '@magnet/guard-proto';
 import { vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { REFRESH_SKEW_MS } from './call-provider.js';
 import { createGenerate } from './generate.js';
 import type { Provider } from './config.js';
 import type { GenerateDeps } from './deps.js';
-import type { ProviderReply, ProviderRequest } from './providers/types.js';
+import type { ProviderAdapter, ProviderReply, ProviderRequest } from './providers/types.js';
 import type { Credential, CredentialStore } from './vault.js';
 import { mergePart } from './vault-document.js';
 import type {
@@ -77,12 +78,19 @@ export type Stored = Credential | ConnectionDocument;
 /** The stored value read as a connection document, as the real store reads a lone credential. */
 export const toDoc = (v: Stored | undefined): ConnectionDocument | undefined =>
   v === undefined || 'authMode' in v ? v : mergePart(undefined, v);
+/** The in-memory credential store fake. */
+type FakeStore = {
+  getConnection: Mock<(u: string, p: string) => Promise<ConnectionDocument | undefined>>;
+  put: Mock<(u: string, p: string, c: Credential) => Promise<undefined>>;
+  delete: Mock;
+  invalidate: Mock;
+};
 /**
  * Build an in-memory credential store fake.
  * @param creds - credentials or documents keyed by `user/provider`.
  * @returns the fake store.
  */
-export function fakeStore(creds: Record<string, Stored>) {
+export function fakeStore(creds: Record<string, Stored>): FakeStore {
   const map = new Map<string, Stored>(Object.entries(creds));
   const store = {
     getConnection: vi.fn(async (u: string, p: string) => toDoc(map.get(`${u}/${p}`))),
@@ -92,6 +100,17 @@ export function fakeStore(creds: Record<string, Stored>) {
   };
   return store;
 }
+/** One provider adapter fake. */
+type FakeAdapter = { generate: Mock<ProviderAdapter['generate']>; verify: Mock };
+/** A Generate handler and the fakes it is wired to. */
+type Setup = {
+  handler: ReturnType<typeof createGenerate>;
+  adapters: Record<'anthropic' | 'openai' | 'openrouter' | 'chatgpt', FakeAdapter>;
+  store: FakeStore;
+  oauth: { start: Mock; complete: Mock; refresh: Mock<() => Promise<SubscriptionCredential>> };
+  sleep: Mock<() => Promise<undefined>>;
+  lines: string[];
+};
 /**
  * Build a Generate handler wired to fakes.
  * @param generate - the adapters' generate implementation.
@@ -102,15 +121,19 @@ export function fakeStore(creds: Record<string, Stored>) {
  * @returns the handler and its fakes.
  */
 export function setup(
-  generate: ReturnType<typeof vi.fn>,
+  generate: Mock<ProviderAdapter['generate']>,
   creds: Record<string, Stored> = allKeys(),
   catalog?: GenerateDeps['catalog'],
   realStore?: CredentialStore,
   subscriptionProviders: readonly Provider[] = ['anthropic'],
-) {
+): Setup {
   const lines: string[] = [];
   const log = (o: object, m: string): void => void lines.push(JSON.stringify({ o, m }));
-  const adapter = () => ({ generate: vi.fn(generate), verify: vi.fn() });
+  // vi.fn(mock) returns that same mock, so each adapter wraps `generate` in its own mock.
+  const adapter = () => ({
+    generate: vi.fn<ProviderAdapter['generate']>((auth, req) => generate(auth, req)),
+    verify: vi.fn(),
+  });
   const adapters = {
     anthropic: adapter(),
     openai: adapter(),

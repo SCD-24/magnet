@@ -5,6 +5,7 @@ import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { createRoutes } from './routes.js';
 import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
@@ -12,8 +13,8 @@ import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 export const USER = '01J00000000000000000000USR';
 /** A syntactically valid agent ULID (the contract fixtures' agent id). */
 export const AGENT = '01J0000000000000000000AGNT';
-export const getAgentNotificationPrefs = vi.fn();
-export const setAgentNotificationPrefs = vi.fn();
+export const getAgentNotificationPrefs: Mock = vi.fn();
+export const setAgentNotificationPrefs: Mock = vi.fn();
 const channels = {
   getAgentNotificationPrefs,
   setAgentNotificationPrefs,

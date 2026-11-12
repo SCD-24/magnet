@@ -17,10 +17,7 @@
     "@magnet/runtime-contracts": "workspace:*",
     "@magnet/service-kit": "workspace:*",
     "jose": "^6.2.12",
-    "nodemailer": "^6.9.16",
+    "nodemailer": "^10.1.4",
     "zod": "^3.24.1"
-  },
-  "devDependencies": {
-    "@types/nodemailer": "^6.4.17"
   }
 }

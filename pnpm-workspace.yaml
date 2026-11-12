@@ -3,3 +3,10 @@ packages:
   - apps/*
   - packages/*
   - infra
+
+# vitest 3's `optional-types.d.ts` imports `jsdom` types. A hoisted `@types/jsdom` (from web-app's
+# jest-environment-jsdom) would resolve there and pull `lib.dom` into every Node package that
+# typechecks a vitest file. Packages that declare `@types/jsdom` still get it linked directly.
+hoistPattern:
+  - '*'
+  - '!@types/jsdom'

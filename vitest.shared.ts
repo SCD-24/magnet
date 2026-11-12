@@ -54,19 +54,27 @@ const reportOptions = reportDir
 
 /** Worker cap per package: a count or a share of the cores, from TEST_MAX_WORKERS (default 25%). */
 const workerCap = process.env['TEST_MAX_WORKERS'] || '25%';
-/** A plain count below 1 would conflict with minWorkers, so it is raised to 1. */
+/** A plain count below 1 is not a valid worker cap, so it is raised to 1. */
 const maxWorkers = workerCap.endsWith('%')
   ? workerCap
   : Math.max(1, Math.floor(Number(workerCap)) || 1);
+
+/**
+ * Test options for a package whose test files must not overlap (they share one database or
+ * service). Vitest 4 applies VITEST_MAX_WORKERS after `fileParallelism: false` and lets it win,
+ * so it is removed here, while the config loads in the same process; maxWorkers then resolves to 1.
+ */
+export function serialFileOptions(): { fileParallelism: false } {
+  delete process.env['VITEST_MAX_WORKERS'];
+  return { fileParallelism: false };
+}
 
 /** Shared Vitest config for backend Node packages. */
 export default defineConfig({
   resolve: { conditions: ['development'] },
   test: {
     environment: 'node',
-    // minWorkers must not exceed maxWorkers, so it is pinned to 1.
     maxWorkers,
-    minWorkers: 1,
     ...suiteOptions,
     ...reportOptions,
     coverage: {
