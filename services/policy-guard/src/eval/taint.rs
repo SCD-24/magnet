@@ -4,8 +4,6 @@
 //! approval, or a skip-all counting the call approved, satisfies the ASK ([`super::switches`]).
 //! Taint itself stays on the action for provenance.
 
-use service_kit::host::normalize_host;
-
 use super::gate::DestinationFacts;
 use super::mcp::is_mcp_tool;
 use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
@@ -124,7 +122,7 @@ pub fn taint_lift_host(gate_mode: GateMode, ctx: &EvalCtx<'_>, d: &Decision) -> 
         && is_liftable_taint_ask(d)
         && !is_mcp_tool(ctx.tool_ref)
         && ctx.risk == RiskClass::WriteReversible;
-    ctx.host.filter(|_| liftable).map(normalize_host)
+    ctx.host.filter(|_| liftable).map(str::to_owned)
 }
 
 /// Lifts a reversible write's taint ASK to ALLOW when an allowlist entry or a live grant covers its
@@ -255,7 +253,7 @@ mod tests {
         Decision::ask(STAGE_TAINT, "tainted_input")
     }
 
-    const HOST: Option<&str> = Some("Api.Example.com.");
+    const HOST: Option<&str> = Some("api.example.com");
 
     #[test]
     fn enforce_lifts_a_reversible_write_to_an_approved_host() {

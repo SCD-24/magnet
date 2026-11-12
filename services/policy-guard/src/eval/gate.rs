@@ -5,8 +5,6 @@
 //! decided: an ask or block is tighter, a sandbox ALLOW has no host, and the user-rule ALLOW is the
 //! standing rule that counts as allowed. The facts are loaded by the caller, so this stays pure.
 
-use service_kit::host::normalize_host;
-
 use super::{Decision, EvalCtx, RiskClass, Stage};
 
 /// Stage name of the gate.
@@ -31,7 +29,7 @@ pub struct DestinationFacts {
 #[must_use]
 pub fn gated_host(ctx: &EvalCtx<'_>, stage: &Stage) -> Option<String> {
     let waiting = matches!(stage, Stage::NeedsJudge(_)) && !ctx.approved;
-    ctx.host.filter(|_| waiting).map(normalize_host)
+    ctx.host.filter(|_| waiting).map(str::to_owned)
 }
 
 /// Whether grants may satisfy the gate: a high-risk action needs its own approval with step-up
@@ -76,7 +74,7 @@ mod tests {
             agent_id: "A",
             tool_ref: "t@1:a",
             destination: "https://Api.Example.com./x",
-            host: Some("api.example.com."),
+            host: Some("api.example.com"),
             arguments: &NULL,
             taint: &[],
             justification: "",

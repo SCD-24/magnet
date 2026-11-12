@@ -21,6 +21,7 @@ use http::request::Parts;
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
+use service_kit::host::normalize_host;
 use tokio::net::TcpListener;
 
 use crate::addr::{
@@ -33,6 +34,8 @@ use crate::vm::VmConfig;
 use token_verify::keys::KeyState;
 
 mod caller;
+#[cfg(test)]
+mod host_match_tests;
 #[cfg(test)]
 mod vm_gate_tests;
 mod vm_intercept;
@@ -329,11 +332,12 @@ impl ProxyState {
         }
     }
 
-    /// Parses a comma-separated host list (exact, case-insensitive match).
+    /// Parses a comma-separated host list (exact match ignoring case and one
+    /// trailing dot).
     #[must_use]
     pub fn parse_allowlist(raw: &str) -> HashSet<String> {
         raw.split(',')
-            .map(|h| h.trim().to_ascii_lowercase())
+            .map(|h| normalize_host(h.trim()))
             .filter(|h| !h.is_empty())
             .collect()
     }
@@ -348,7 +352,7 @@ async fn tokenless(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pr
     let listed = parts
         .uri
         .host()
-        .is_some_and(|h| state.allowlist.contains(&h.to_ascii_lowercase()));
+        .is_some_and(|h| state.allowlist.contains(&normalize_host(h)));
     if read_only && listed {
         forward(&state.egress, parts, body, None, true, 0, None).await
     } else {
@@ -362,7 +366,7 @@ fn pin_mismatch(state: &ProxyState, handle: &str, host: &str) -> bool {
     state
         .cred_pins
         .get(handle)
-        .is_some_and(|pin| !pin.eq_ignore_ascii_case(host))
+        .is_some_and(|pin| normalize_host(pin) != normalize_host(host))
 }
 
 async fn resolve_cred(

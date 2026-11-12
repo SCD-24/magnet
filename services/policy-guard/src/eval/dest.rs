@@ -1,15 +1,18 @@
 //! Destination URL parsing.
 
 use exec_token::Destination;
+use service_kit::host::normalize_host;
 
 /// Default port for `https`.
 const HTTPS_PORT: u16 = 443;
 /// Default port for `http`.
 const HTTP_PORT: u16 = 80;
 
-/// Parses `scheme://host[:port][/path]` into a token destination for `method`.
+/// Parses `scheme://host[:port][/path]` into a token destination for `method`. The host is
+/// normalized once here (`normalize_host`), so every stage and the token see the same form.
 ///
-/// Returns `None` for anything that is not a plain http(s) URL without userinfo.
+/// Returns `None` for anything that is not a plain http(s) URL without userinfo, and for a host
+/// that still ends in a dot after normalization (an empty DNS label, e.g. `evil.com..`).
 #[must_use]
 pub fn parse_destination(url: &str, method: &str) -> Option<Destination> {
     let (scheme, rest) = url.split_once("://")?;
@@ -27,13 +30,14 @@ pub fn parse_destination(url: &str, method: &str) -> Option<Destination> {
         Some((h, p)) => (h, p.parse().ok()?),
         None => (authority, default_port),
     };
-    if host.is_empty() {
+    let host = normalize_host(host);
+    if host.is_empty() || host.ends_with('.') {
         return None;
     }
     let path = tail.split(['?', '#']).next().unwrap_or("");
     Some(Destination {
         scheme: scheme.to_string(),
-        host: host.to_ascii_lowercase(),
+        host,
         port,
         method: method.to_string(),
         path_prefix: if path.is_empty() { "/" } else { path }.to_string(),

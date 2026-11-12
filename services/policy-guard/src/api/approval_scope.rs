@@ -76,7 +76,7 @@ fn action_host(action: &Value) -> Option<String> {
             let (host, port) = split_key(key);
             Some(egress_key(&normalize_host(host), port))
         }
-        None => Some(normalize_host(&parse_destination(dest, "GET")?.host)),
+        None => Some(parse_destination(dest, "GET")?.host),
     }
 }
 

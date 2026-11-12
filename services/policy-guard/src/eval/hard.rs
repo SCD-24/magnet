@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use super::matcher::strip_root_dot;
 use super::{is_computer_tool, Decision, EvalCtx, GrantMode, Recipient, RiskClass, STAGE_HARD};
 
 /// Default JSON pointer of the spend amount in the arguments.
@@ -47,14 +48,12 @@ pub(crate) fn has_wildcard(allowed: &[String]) -> bool {
     allowed.iter().any(|d| d == WILDCARD)
 }
 
-/// `*` matches any host; callers must reject it for credentialed actions first.
+/// `*` matches any host; callers must reject it for credentialed actions first. A domain stored
+/// with a trailing dot matches as its dotless form, like the host.
 fn domain_ok(host: &str, allowed: &[String]) -> bool {
     allowed.iter().any(|d| {
-        d == WILDCARD
-            || host == d.as_str()
-            || host
-                .strip_suffix(d.as_str())
-                .is_some_and(|p| p.ends_with('.'))
+        let d = strip_root_dot(d);
+        d == WILDCARD || host == d || host.strip_suffix(d).is_some_and(|p| p.ends_with('.'))
     })
 }
 

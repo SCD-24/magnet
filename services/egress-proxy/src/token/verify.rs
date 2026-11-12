@@ -3,6 +3,7 @@
 use exec_token::{body_hash, Claims, Destination, KeySet};
 use http::{HeaderMap, Method, Uri};
 use serde::Serialize;
+use service_kit::host::normalize_host;
 
 use super::ReplayCache;
 
@@ -89,7 +90,7 @@ fn destination_matches(dst: &Destination, method: &Method, uri: &Uri) -> bool {
     scheme == dst.scheme
         && uri
             .host()
-            .is_some_and(|h| h.eq_ignore_ascii_case(&dst.host))
+            .is_some_and(|h| normalize_host(h) == normalize_host(&dst.host))
         && port == Some(dst.port)
         && method.as_str() == dst.method
         && !path_has_traversal(uri.path())

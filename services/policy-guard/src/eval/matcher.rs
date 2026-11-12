@@ -37,6 +37,17 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     p[pi..].iter().all(|c| *c == '*')
 }
 
+/// A stored host pattern or domain without its one trailing (root) dot, to compare with a host
+/// from `parse_destination`, which never has one. Case is left as stored, and a dot right after
+/// `*` stays, so `*.` never turns into the any-host wildcard.
+#[must_use]
+pub fn strip_root_dot(pattern: &str) -> &str {
+    match pattern.strip_suffix('.') {
+        Some(p) if !p.ends_with('*') => p,
+        _ => pattern,
+    }
+}
+
 fn arg_matches(cond: &Value, args: &Value) -> Option<bool> {
     let actual = args.pointer(cond.get("path")?.as_str()?);
     if let Some(expected) = cond.get("equals") {
@@ -55,7 +66,7 @@ pub fn conditions_match(conditions: &Value, target: &Target<'_>) -> Option<bool>
             "tool_ref" => glob_match(value.as_str()?, target.tool_ref),
             "destination_host" => target
                 .host
-                .is_some_and(|h| glob_match(value.as_str().unwrap_or_default(), h)),
+                .is_some_and(|h| glob_match(strip_root_dot(value.as_str().unwrap_or_default()), h)),
             "args" => {
                 let mut all = true;
                 for c in value.as_array()? {
