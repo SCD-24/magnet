@@ -52,6 +52,31 @@
   font-size: var(--font-size-label);
 }
 
+/* Zero basis: the lead line takes only the space the title leaves and never wraps the header. */
+.room-header-lead {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+  white-space: nowrap;
+}
+
+.room-header-lead-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+}
+
+.room-header-lead > .room-badge,
+.room-header-others {
+  flex: none;
+}
+
 .room-empty {
   margin: auto;
   padding: var(--space-5);

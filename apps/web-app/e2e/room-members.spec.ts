@@ -75,6 +75,21 @@ test('adds an agent, makes it lead and removes it', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Members, 2' })).toBeVisible();
 });
 
+test('the header names the lead of a multi-agent room and none in a one-agent room', async ({
+  page,
+}) => {
+  await openRoom(page, 'Launch plan');
+  const lead = page.locator('.room-header-lead');
+  await expect(lead.getByText('@triage-bot, lead')).toBeAttached();
+  await expect(lead.getByText('+1 agent', { exact: true })).toBeVisible();
+  await expect(lead.getByText('Lead', { exact: true })).toBeVisible();
+  const dialog = await openMembers(page);
+  await dialog.getByRole('button', { name: 'More for @second-bot' }).click();
+  await page.getByRole('menuitem', { name: 'Remove from room' }).click();
+  await expect(page.getByRole('button', { name: 'Members, 1' })).toBeVisible();
+  await expect(lead).toHaveCount(0);
+});
+
 test('the lead cannot be removed and a failed save offers Retry', async ({ page, request }) => {
   await openRoom(page, 'Launch plan');
   const dialog = await openMembers(page);

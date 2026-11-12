@@ -8,7 +8,7 @@ import type { StreamFactory } from '../stream';
 import { InlineError } from '../states/InlineError';
 import { Composer } from './Composer';
 import { agentPendings, showsWorking, workingAgentIds } from './chatState';
-import { RoomHeader } from './RoomHeader';
+import { RoomHeader, headerLead } from './RoomHeader';
 import { RoomMembersControl } from './RoomMembersControl';
 import { MembersSkeleton } from './RoomMembersTrigger';
 import { SecretRequests } from './SecretRequestCard';
@@ -161,7 +161,7 @@ function RoomComposer(props: ConversationProps & { chat: Chat }) {
 }
 
 function RoomConversation(props: ConversationProps) {
-  const { room, agents, mobile, drawer } = props;
+  const { room, agents, members, detail, mobile, drawer } = props;
   const { agent, api, stream, newId, stepUp, onUnauthorized } = props;
   const target = useMemo(() => ({ id: room.id }), [room.id]);
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, room: target });
@@ -171,6 +171,7 @@ function RoomConversation(props: ConversationProps) {
         room={room}
         onMenu={mobile ? drawer.show : undefined}
         menuOpen={drawer.open}
+        lead={headerLead(detail, members)}
         control={<MembersControl {...props} chat={chat} />}
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
