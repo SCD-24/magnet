@@ -12,7 +12,7 @@ const MIN_QUOTED_LENGTH = 2;
 /**
  * Keys that may be empty or absent in `.env`: documented as optional in `.env.example`
  * (POSTGRES_PORT, MAGNET_IMAGE_TAG, SLACK_*), treated as unset when empty by the model-gateway
- * config (MODEL_ALLOWLIST). MAGNET_TLS_DIR is
+ * config (MODEL_ALLOWLIST, CLAUDE_SUBSCRIPTION_AVAILABLE: empty is off). MAGNET_TLS_DIR is
  * only read by Compose `--profile apps`; dev:all uses infra/tls/dev-all. OIDC_DISCOVERY_URL and
  * OIDC_JWKS_URL are treated as unset when empty (host processes fetch discovery from OIDC_ISSUER
  * itself; compose falls back to its default JWKS URL).
@@ -35,6 +35,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'SLACK_SIGNING_SECRET',
   'SLACK_BOT_TOKEN',
   'MODEL_ALLOWLIST',
+  'CLAUDE_SUBSCRIPTION_AVAILABLE',
   'MAGNET_TLS_DIR',
   'OIDC_DISCOVERY_URL',
   'OIDC_JWKS_URL',

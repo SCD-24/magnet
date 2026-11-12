@@ -4,9 +4,16 @@ import type { GenerateRequest } from '@magnet/guard-proto';
 import { vi } from 'vitest';
 import { REFRESH_SKEW_MS } from './call-provider.js';
 import { createGenerate } from './generate.js';
+import type { Provider } from './config.js';
 import type { GenerateDeps } from './deps.js';
 import type { ProviderReply, ProviderRequest } from './providers/types.js';
 import type { Credential, CredentialStore } from './vault.js';
+import { mergePart } from './vault-document.js';
+import type {
+  ApiKeyCredential,
+  ConnectionDocument,
+  SubscriptionCredential,
+} from './vault-document.js';
 
 export const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 export const OTHER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
@@ -23,16 +30,14 @@ export const okReply: ProviderReply = {
 };
 
 /** An api-key credential fixture. */
-export const apiKey = (k = KEY): Credential => ({
+export const apiKey = (k = KEY): ApiKeyCredential => ({
   kind: 'api_key',
   apiKey: k,
   keyHint: '',
   connectedAt: 1,
 });
 /** A subscription credential fixture. */
-export const sub = (
-  over: Partial<Extract<Credential, { kind: 'subscription' }>> = {},
-): Credential => ({
+export const sub = (over: Partial<SubscriptionCredential> = {}): SubscriptionCredential => ({
   kind: 'subscription',
   accessToken: 'at-old',
   refreshToken: 'rt',
@@ -67,15 +72,20 @@ export function req(over: Partial<GenerateRequest> = {}): GenerateRequest {
     ...over,
   } as GenerateRequest;
 }
+/** A stored value: a lone credential (stored in its own mode) or a whole connection document. */
+export type Stored = Credential | ConnectionDocument;
+/** The stored value read as a connection document, as the real store reads a lone credential. */
+export const toDoc = (v: Stored | undefined): ConnectionDocument | undefined =>
+  v === undefined || 'authMode' in v ? v : mergePart(undefined, v);
 /**
  * Build an in-memory credential store fake.
- * @param creds - credentials keyed by `user/provider`.
+ * @param creds - credentials or documents keyed by `user/provider`.
  * @returns the fake store.
  */
-export function fakeStore(creds: Record<string, Credential>) {
-  const map = new Map(Object.entries(creds));
+export function fakeStore(creds: Record<string, Stored>) {
+  const map = new Map<string, Stored>(Object.entries(creds));
   const store = {
-    get: vi.fn(async (u: string, p: string) => map.get(`${u}/${p}`)),
+    getConnection: vi.fn(async (u: string, p: string) => toDoc(map.get(`${u}/${p}`))),
     put: vi.fn(async (u: string, p: string, c: Credential) => void map.set(`${u}/${p}`, c)),
     delete: vi.fn(),
     invalidate: vi.fn(),
@@ -88,13 +98,15 @@ export function fakeStore(creds: Record<string, Credential>) {
  * @param creds - stored credentials.
  * @param catalog - optional model catalogue.
  * @param realStore - a store to use instead of the fake (the returned `store` is still the fake).
+ * @param subscriptionProviders - providers whose subscription is available (default: anthropic).
  * @returns the handler and its fakes.
  */
 export function setup(
   generate: ReturnType<typeof vi.fn>,
-  creds = allKeys(),
+  creds: Record<string, Stored> = allKeys(),
   catalog?: GenerateDeps['catalog'],
   realStore?: CredentialStore,
+  subscriptionProviders: readonly Provider[] = ['anthropic'],
 ) {
   const lines: string[] = [];
   const log = (o: object, m: string): void => void lines.push(JSON.stringify({ o, m }));
@@ -116,7 +128,7 @@ export function setup(
     store: realStore ?? (store as unknown as CredentialStore),
     adapters,
     oauth,
-    subscriptionProviders: [],
+    subscriptionProviders,
     defaults: {
       frontier: [
         { provider: 'anthropic', model: 'big' },

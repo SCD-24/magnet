@@ -3,8 +3,12 @@ import { TaskClass } from '@magnet/guard-proto';
 import type { ListModelsRequest } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import type { GenerateDeps } from './deps.js';
+import { toDoc } from './generate.test.helpers.js';
+import type { Stored } from './generate.test.helpers.js';
 import { createListModels } from './list-models.js';
+import { createProviderCatalog } from './provider-catalog.js';
 import type { Credential } from './vault.js';
+import type { AuthMode } from './vault-document.js';
 
 const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const OTHER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
@@ -26,15 +30,17 @@ const all = (user = ID): Record<string, Credential> => ({
 });
 const reqOf = (userId = ID): ListModelsRequest => ({ userId }) as ListModelsRequest;
 
-function deps(creds: Record<string, Credential> = all(), over: Partial<GenerateDeps> = {}) {
+function deps(creds: Record<string, Stored> = all(), over: Partial<GenerateDeps> = {}) {
   const warn = vi.fn();
   const map = new Map(Object.entries(creds));
-  const store = { get: vi.fn(async (u: string, p: string) => map.get(`${u}/${p}`)) };
+  const store = {
+    getConnection: vi.fn(async (u: string, p: string) => toDoc(map.get(`${u}/${p}`))),
+  };
   const d = {
     store,
     adapters: {},
     oauth: {},
-    subscriptionProviders: [],
+    subscriptionProviders: ['anthropic'],
     defaults: {
       frontier: [{ provider: 'anthropic', model: 'big' }],
       cheap: [{ provider: 'openai', model: 'small' }],
@@ -103,7 +109,7 @@ describe('ListModels', () => {
     const handler = createListModels(d);
     expect(names(await handler(reqOf(OTHER)))).toEqual(['openrouter:meta/llama:free']);
     expect(names(await handler(reqOf(ID)))).toHaveLength(4);
-    expect(new Set(store.get.mock.calls.map((c) => c[0]))).toEqual(new Set([ID, OTHER]));
+    expect(new Set(store.getConnection.mock.calls.map((c) => c[0]))).toEqual(new Set([ID, OTHER]));
   });
 
   it('tags the first connected list entry as the class default', async () => {
@@ -232,7 +238,7 @@ describe('ListModels', () => {
     const { d, store } = deps();
     const err = await createListModels(d)(reqOf('')).catch((e: unknown) => e);
     expect((err as ConnectError).code).toBe(Code.InvalidArgument);
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -241,11 +247,59 @@ describe('ListModels', () => {
     ['timeout', new DOMException('timed out', 'TimeoutError')],
   ])('fails Unavailable without leaking details when Vault is %s', async (_name, cause) => {
     const { d, warn, store } = deps();
-    store.get.mockRejectedValue(cause);
+    store.getConnection.mockRejectedValue(cause);
     const err = await createListModels(d)(reqOf()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConnectError);
     expect((err as ConnectError).code).toBe(Code.Unavailable);
     expect((err as ConnectError).message).not.toContain(cause.message);
     expect(warn).toHaveBeenCalledWith({ provider: expect.any(String) }, expect.any(String));
+  });
+
+  describe('anthropic credential selection for the catalogue', () => {
+    const doc = (authMode: AuthMode, s = sub('active')): Record<string, Stored> => ({
+      [`${ID}/anthropic`]: { apiKey: key as never, subscription: s as never, authMode },
+    });
+    const keyHeaders = { 'x-api-key': 'k' };
+    const subHeaders = { Authorization: 'Bearer a', 'anthropic-beta': 'oauth-2025-04-20' };
+    const run = async (creds: Record<string, Stored>, subscriptionProviders: string[]) => {
+      const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+        Response.json({ data: [{ id: 'claude-x' }] }),
+      );
+      const catalog = createProviderCatalog({
+        fetch: fetch as unknown as typeof globalThis.fetch,
+        now: () => 1,
+        openrouterBaseUrl: 'https://or.test',
+        anthropicBaseUrl: 'https://ant.test',
+        logger: { warn: vi.fn() },
+      });
+      const { d } = deps(creds, { catalog, subscriptionProviders } as Partial<GenerateDeps>);
+      const res = await createListModels(d)(reqOf());
+      return { res, headers: fetch.mock.calls.map((c) => c[1].headers) };
+    };
+
+    it.each([
+      ['mode api_key: the key', doc('api_key'), ['anthropic'], keyHeaders],
+      ['mode subscription: bearer and beta', doc('subscription'), ['anthropic'], subHeaders],
+      [
+        'needs_reauth: the key',
+        doc('subscription', sub('needs_reauth')),
+        ['anthropic'],
+        keyHeaders,
+      ],
+      ['flag off: the key', doc('subscription'), [], keyHeaders],
+    ])('lists with %s', async (_n, creds, subs, headers) => {
+      const { res, headers: sent } = await run(creds, subs);
+      expect(sent).toEqual([expect.objectContaining(headers)]);
+      expect(names(res)).toContain('anthropic:claude-x');
+    });
+
+    it.each([
+      ['flag off, no key', []],
+      ['needs_reauth, no key', ['anthropic']],
+    ])('lists no anthropic model and fetches nothing: %s', async (n, subs) => {
+      const s = sub(n.startsWith('needs') ? 'needs_reauth' : 'active');
+      const { res, headers } = await run({ [`${ID}/anthropic`]: s }, subs);
+      expect([res.models, headers]).toEqual([[], []]);
+    });
   });
 });

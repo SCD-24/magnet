@@ -1,6 +1,10 @@
 import { CREDENTIAL_HANDLES, PROVIDERS } from './config.js';
 import { isUserId } from './deps.js';
 import type { CredentialHandle, Provider } from './config.js';
+import { casUpdate, putPart, withMode } from './vault-cas.js';
+import type { Call, DocumentChange } from './vault-cas.js';
+import { activeCredential, toDocument } from './vault-document.js';
+import type { AuthMode, ConnectionDocument } from './vault-document.js';
 import { createPresenceCache, isLive } from './vault-presence.js';
 import type { KvMeta } from './vault-presence.js';
 
@@ -83,7 +87,12 @@ export interface CredentialStore {
    * credential written out of band is never masked by a stale miss.
    */
   get(userId: string, provider: string, opts?: GetOptions): Promise<Credential | undefined>;
+  /** Read the whole stored connection (both parts and the mode); cached like `get`. */
+  getConnection(u: string, p: string, opts?: GetOptions): Promise<ConnectionDocument | undefined>;
+  /** Store `cred` as its kind's part; the other part and the mode are kept (re-read from Vault). */
   put(userId: string, provider: string, cred: Credential): Promise<void>;
+  /** Change only the mode; AuthModeUnavailableError when the document or that part is missing. */
+  setAuthMode(userId: string, provider: string, authMode: AuthMode): Promise<void>;
   delete(userId: string, provider: string): Promise<void>;
   /** Drop the cache entry so the next read refetches (call on provider 401). */
   invalidate(userId: string, provider: string): void;
@@ -139,8 +148,6 @@ async function isSecretNotFound(res: Response): Promise<boolean> {
 
 const isOk = (res: Response): boolean => res.status >= HTTP_OK_MIN && res.status <= HTTP_OK_MAX;
 
-type Call = (kind: string, path: string, method: string, body?: object) => Promise<Response>;
-
 function makeCall(opts: CredentialStoreOptions): Call {
   const doFetch = opts.fetch ?? fetch;
   const base = `${opts.addr.replace(/\/+$/, '')}/v1/${MOUNT}`;
@@ -176,37 +183,26 @@ async function removeSecret(call: Call, path: string): Promise<void> {
   throw new Error(`vault delete failed: HTTP ${res.status}`);
 }
 
-function toCredential(data: Record<string, unknown> | undefined): Credential | undefined {
-  if (data === undefined) return undefined;
-  if (data.kind === 'api_key' && typeof data.apiKey === 'string' && data.apiKey !== '') {
-    return data as unknown as Credential;
-  }
-  if (data.kind === 'subscription' && typeof data.accessToken === 'string') {
-    return data as unknown as Credential;
-  }
-  return undefined;
-}
-
 function toPending(data: Record<string, unknown> | undefined): PendingFlow | undefined {
   if (typeof data?.verifier !== 'string' || typeof data.state !== 'string') return undefined;
   if (typeof data.expiresAt !== 'number') return undefined;
   return { verifier: data.verifier, state: data.state, expiresAt: data.expiresAt };
 }
 
-/** A cached lookup: the credential, or `cred: undefined` for a cached "not connected". */
+/** A cached lookup: the document, or `cred: undefined` for a cached "not connected". */
 interface CacheEntry {
-  cred: Credential | undefined;
+  cred: ConnectionDocument | undefined;
 }
 
 interface Cache {
   read(key: string): CacheEntry | undefined;
-  write(key: string, cred: Credential | undefined): void;
+  write(key: string, cred: ConnectionDocument | undefined): void;
   drop(key: string): void;
 }
 
 /** Bounded TTL cache of credentials and misses; evicts the oldest entry beyond CACHE_MAX_ENTRIES. */
 function createCache(now: () => number): Cache {
-  const map = new Map<string, { cred: Credential | undefined; expires: number }>();
+  const map = new Map<string, { cred: ConnectionDocument | undefined; expires: number }>();
   return {
     read(key) {
       const hit = map.get(key);
@@ -230,7 +226,7 @@ const llmPath = (u: string, p: string): string => secretPath(u, checkIds(u, p), 
 const pendingPath = (u: string, p: string): string => secretPath(u, checkIds(u, p), 'llm-pending');
 
 type PendingApi = Pick<CredentialStore, 'getPending' | 'putPending' | 'deletePending'>;
-type CredApi = Pick<CredentialStore, 'get' | 'put' | 'delete' | 'invalidate'>;
+type CredApi = Omit<CredentialStore, keyof PendingApi | keyof HandleApi>;
 
 function pendingApi(call: Call): PendingApi {
   return {
@@ -254,7 +250,7 @@ function createGenerations(): { gen: () => number; bump: () => void } {
 
 type Generations = ReturnType<typeof createGenerations>;
 
-function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['get'] {
+function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['getConnection'] {
   return async (userId, provider, opts) => {
     const path = llmPath(userId, provider);
     const key = cacheKey(userId, provider);
@@ -266,29 +262,33 @@ function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['get
     }
     const before = gen();
     // readSecret throws on route-404s and Vault errors, so only genuine misses reach the cache.
-    const cred = toCredential(await readSecret(call, path));
+    const cred = toDocument(await readSecret(call, path));
     if (gen() === before) cache.write(key, cred);
     return cred;
   };
 }
 
-/** Run a Vault write, bumping the generation before and after. */
-async function mutate(bump: Generations['bump'], write: () => Promise<void>): Promise<void> {
+/** Run a Vault write, bumping the generation before and after; returns the write's result. */
+async function mutate<T>(bump: Generations['bump'], write: () => Promise<T>): Promise<T> {
   bump();
-  await write();
+  const out = await write();
   bump();
+  return out;
 }
 
 function credApi(call: Call, cache: Cache): CredApi {
   const gens = createGenerations();
   const bump = gens.bump;
+  const getConnection = cachedGet(call, cache, gens);
+  const update = async (u: string, p: string, change: DocumentChange): Promise<void> => {
+    const path = llmPath(u, p);
+    cache.write(cacheKey(u, p), await mutate(bump, () => casUpdate(call, path, change)));
+  };
   return {
-    get: cachedGet(call, cache, gens),
-    async put(userId, provider, cred) {
-      const key = cacheKey(userId, provider);
-      await mutate(bump, () => writeSecret(call, llmPath(userId, provider), cred));
-      cache.write(key, cred);
-    },
+    get: async (u, p, opts) => activeCredential(await getConnection(u, p, opts)),
+    getConnection,
+    put: (u, p, cred) => update(u, p, putPart(cred)),
+    setAuthMode: (u, p, authMode) => update(u, p, withMode(authMode)),
     async delete(userId, provider) {
       const key = cacheKey(userId, provider);
       await mutate(bump, () => removeSecret(call, llmPath(userId, provider)));

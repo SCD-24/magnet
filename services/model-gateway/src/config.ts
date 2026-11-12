@@ -128,6 +128,15 @@ const allowlist = z.preprocess(emptyAsUnset, z.string().default('')).transform(r
 
 const emptyDefault = z.preprocess(emptyAsUnset, z.string().default(''));
 
+/** Boolean env flag: `true`/`1` turn it on; unset, empty or anything else is off. */
+const boolFlag = z.preprocess(
+  emptyAsUnset,
+  z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
+);
+
 /** Environment schema for model-gateway. */
 export const configSchema = z
   .object({
@@ -138,6 +147,7 @@ export const configSchema = z
     GRPC_TLS_CA: optional,
     VAULT_ADDR: optional,
     VAULT_TOKEN: optional,
+    CLAUDE_SUBSCRIPTION_AVAILABLE: boolFlag,
     ANTHROPIC_OAUTH_CLIENT_ID: emptyDefault,
     ANTHROPIC_OAUTH_AUTHORIZE_URL: withDefault(DEFAULT_ANTHROPIC_OAUTH_AUTHORIZE_URL),
     ANTHROPIC_OAUTH_TOKEN_URL: withDefault(DEFAULT_ANTHROPIC_OAUTH_TOKEN_URL),

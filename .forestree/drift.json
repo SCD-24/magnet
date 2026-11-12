@@ -153,7 +153,8 @@
     "09b761ff",
     "0af69228",
     "da0fc8b4",
-    "73133d11"
+    "73133d11",
+    "49576484"
   ],
   "dismissals": [],
   "decisions": [
@@ -1804,6 +1805,17 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-08T10:48:08.939Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "49576484",
+      "title": "Platform API serves PUT /v1/model-providers/:provider/auth-mode, not in its declared endpoints",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-11T23:21:54.429Z",
         "verified": false
       }
     }
@@ -3551,6 +3563,22 @@
       "suggestion": {
         "action": "none",
         "args": {}
+      }
+    },
+    {
+      "id": "49576484",
+      "title": "Platform API serves PUT /v1/model-providers/:provider/auth-mode, not in its declared endpoints",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "PUT",
+          "path": "/v1/model-providers/:provider/auth-mode"
+        }
       }
     }
   ]

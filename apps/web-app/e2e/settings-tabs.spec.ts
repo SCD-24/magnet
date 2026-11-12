@@ -104,23 +104,61 @@ test('deep link to the theme row selects Appearance', async ({ page }) => {
   await expect(page.locator('#appearance-theme')).toBeVisible();
 });
 
-/** Serves the real listing but with Anthropic connected, so its Disconnect button shows. */
-async function connectAnthropic(page: Page): Promise<void> {
+/** One provider row as GET /v1/model-providers lists it. */
+interface ProviderRow {
+  provider: string;
+  connected: boolean;
+  authKind: string;
+  keyHint: string | null;
+  status: string;
+  connectedAt: string;
+  subscriptionAvailable: boolean;
+  hasApiKey: boolean;
+  hasSubscription: boolean;
+  authMode: 'api_key' | 'subscription' | null;
+}
+
+/** Anthropic connected with a key and no subscription. */
+const ANTHROPIC_KEY_ROW: ProviderRow = {
+  provider: 'anthropic',
+  connected: true,
+  authKind: 'api_key',
+  keyHint: 'k9x2',
+  status: 'active',
+  connectedAt: new Date(0).toISOString(),
+  subscriptionAvailable: false,
+  hasApiKey: true,
+  hasSubscription: false,
+  authMode: 'api_key',
+};
+
+/**
+ * Serves the real listing with Anthropic connected, so its Disconnect button shows. The Anthropic
+ * row is kept here: GET lists it, and PUT /v1/model-providers/anthropic/auth-mode updates it.
+ * @param page - the Playwright page.
+ * @param overrides - fields of the Anthropic row to change from a key-connected row.
+ * @returns the parsed auth-mode PUT bodies received, in order.
+ */
+async function connectAnthropic(
+  page: Page,
+  overrides: Partial<ProviderRow> = {},
+): Promise<unknown[]> {
+  let anthropic: ProviderRow = { ...ANTHROPIC_KEY_ROW, ...overrides };
+  const authModeBodies: unknown[] = [];
   await page.route('**/v1/model-providers', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
     const body = (await response.json()) as { providers: unknown[] };
-    const anthropic = {
-      provider: 'anthropic',
-      connected: true,
-      authKind: 'api_key',
-      keyHint: 'k9x2',
-      status: 'active',
-      connectedAt: new Date(0).toISOString(),
-      subscriptionAvailable: false,
-    };
     return route.fulfill({ response, json: { ...body, providers: [anthropic] } });
   });
+  await page.route('**/v1/model-providers/anthropic/auth-mode', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const sent = route.request().postDataJSON() as { authMode: ProviderRow['authMode'] };
+    authModeBodies.push(sent);
+    anthropic = { ...anthropic, authMode: sent.authMode };
+    return route.fulfill({ status: 200, json: anthropic });
+  });
+  return authModeBodies;
 }
 
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
@@ -142,3 +180,31 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     await expect(dialog).toHaveCount(0);
   });
 }
+
+test('no subscription UI for Anthropic when the subscription flag is off', async ({ page }) => {
+  await connectAnthropic(page);
+  const dialog = await openSettings(page);
+  await expect(
+    dialog.locator('.provider-anthropic').getByText('Connected', { exact: true }),
+  ).toBeVisible();
+  await expect(dialog.getByRole('switch', { name: 'Use my Claude subscription' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Use my Claude subscription' })).toHaveCount(0);
+  await expect(page.locator('#anthropic-auth-mode')).toHaveCount(0);
+});
+
+test('the subscription switch sends the auth mode when toggled from the keyboard', async ({
+  page,
+}) => {
+  const authModeBodies = await connectAnthropic(page, {
+    subscriptionAvailable: true,
+    hasSubscription: true,
+  });
+  const dialog = await openSettings(page);
+  const toggle = dialog.getByRole('switch', { name: 'Use my Claude subscription' });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toBeChecked();
+  expect(authModeBodies).toEqual([{ authMode: 'subscription' }]);
+});

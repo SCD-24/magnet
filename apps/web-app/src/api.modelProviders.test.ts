@@ -1,4 +1,6 @@
-import { createApi } from './api';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { ApiError, createApi, type ModelProviderStatus } from './api';
+import { readyFromRows, useModelProviders } from './settings/useModelProviders';
 
 const fetchMock = jest.fn();
 
@@ -71,5 +73,88 @@ describe('model providers api', () => {
     reply(status, { error });
     const failure = await api.putProviderApiKey('openai', 'k').catch((e: unknown) => e);
     expect(failure).toMatchObject({ status, code, reason: error });
+  });
+});
+
+const ROW: ModelProviderStatus = {
+  provider: 'anthropic',
+  connected: true,
+  authKind: 'api_key',
+  keyHint: 'k9x2',
+  status: 'active',
+  connectedAt: '1970-01-01T00:00:00.000Z',
+  hasApiKey: true,
+  hasSubscription: true,
+  authMode: 'api_key',
+  subscriptionAvailable: true,
+};
+
+describe('model provider auth mode api', () => {
+  it('puts the auth mode with the bearer token', async () => {
+    reply(200, { ...ROW, authMode: 'subscription' });
+    await api.setAuthMode('anthropic', 'subscription');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/model-providers/anthropic/auth-mode');
+    expect(init.method).toBe('PUT');
+    expect(init.headers.Authorization).toBe('Bearer tok');
+    expect(JSON.parse(init.body)).toEqual({ authMode: 'subscription' });
+  });
+});
+
+describe('useModelProviders setAuthMode', () => {
+  function mount(setAuthMode: jest.Mock, rows: ModelProviderStatus[][]) {
+    const list = jest.fn();
+    rows.forEach((providers) => list.mockResolvedValueOnce({ providers }));
+    const fake = { listModelProviders: list, setAuthMode };
+    const onChanged = jest.fn();
+    const onUnauthorized = jest.fn();
+    const hook = renderHook(() => useModelProviders(fake as never, onUnauthorized, onChanged));
+    return { hook, onChanged };
+  }
+
+  it('reloads the rows so the new mode shows', async () => {
+    const next = { ...ROW, authMode: 'subscription' as const };
+    const setAuthMode = jest.fn().mockResolvedValue(next);
+    const { hook } = mount(setAuthMode, [[ROW], [next]]);
+    await waitFor(() => expect(hook.result.current.rows).toEqual([ROW]));
+    let ok = false;
+    await act(async () => {
+      ok = await hook.result.current.setAuthMode('anthropic', 'subscription');
+    });
+    expect(ok).toBe(true);
+    expect(setAuthMode).toHaveBeenCalledWith('anthropic', 'subscription');
+    expect(hook.result.current.rows).toEqual([next]);
+  });
+
+  it('keeps the old mode and shows the error on a 409', async () => {
+    const setAuthMode = jest
+      .fn()
+      .mockRejectedValue(new ApiError(409, 'conflict', 'subscription_unavailable'));
+    const { hook, onChanged } = mount(setAuthMode, [[ROW]]);
+    await waitFor(() => expect(hook.result.current.rows).toEqual([ROW]));
+    let ok = true;
+    await act(async () => {
+      ok = await hook.result.current.setAuthMode('anthropic', 'subscription');
+    });
+    expect(ok).toBe(false);
+    expect(hook.result.current.rows).toEqual([ROW]);
+    expect(hook.result.current.errors.anthropic).toBe(
+      'Subscription sign-in is not available for this provider.',
+    );
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe('readyFromRows', () => {
+  it.each([
+    ['active status', { status: 'active' as const, hasApiKey: false }, true],
+    ['needs_reauth with a key', { status: 'needs_reauth' as const, hasApiKey: true }, true],
+    ['needs_reauth without a key', { status: 'needs_reauth' as const, hasApiKey: false }, false],
+  ])('%s', (_name, over, expected) => {
+    expect(readyFromRows([{ ...ROW, ...over }])).toBe(expected);
+  });
+
+  it('is undefined when the rows are unknown', () => {
+    expect(readyFromRows(null)).toBeUndefined();
   });
 });

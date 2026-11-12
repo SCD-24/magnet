@@ -440,6 +440,7 @@ services:
     env:
       ANTHROPIC_CACHE_TTL: '5m'
       ANTHROPIC_OAUTH_CLIENT_ID: ''
+      CLAUDE_SUBSCRIPTION_AVAILABLE: 'false'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'

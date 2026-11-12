@@ -20,7 +20,7 @@ import { createChatgptAdapter } from './providers/openai-chatgpt.js';
 import { createOpenAICompatAdapter } from './providers/openai-compat.js';
 import type { Flavour, OaiClient } from './providers/openai-compat.js';
 import type { ProviderAuth } from './providers/types.js';
-import { createSubscriptionOAuth } from './subscription-oauth.js';
+import { createSubscriptionOAuth, subscriptionProviderNames } from './subscription-oauth.js';
 import { createCredentialStore } from './vault.js';
 
 const SERVICE_NAME = 'model-gateway';
@@ -101,12 +101,9 @@ function catalogOf(config: Config, logger: Logger) {
   });
 }
 
-/** Providers whose subscription sign-in is configured (non-empty OAuth client id). */
+/** Providers whose subscription sign-in is available (client id set; anthropic also needs the flag). */
 function subscriptionProviders(config: Config): Provider[] {
-  const out: Provider[] = [];
-  if (config.ANTHROPIC_OAUTH_CLIENT_ID !== '') out.push('anthropic');
-  if (config.OPENAI_OAUTH_CLIENT_ID !== '') out.push('openai');
-  return out;
+  return subscriptionProviderNames(config);
 }
 
 /** Anthropic adapter: SDK retries off, the gateway owns the retry loop. */

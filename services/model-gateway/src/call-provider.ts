@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ModelRef } from './config.js';
+import { isSubscriptionAvailable, reauthMarker, selectCredential } from './connected.js';
 import { adapterFor } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { ProviderAuth, ProviderReply, ProviderRequest } from './providers/types.js';
@@ -66,20 +67,24 @@ function toAuth(cred: Credential): ProviderAuth {
   };
 }
 
-/** Load the user's credential, refreshing a subscription token that is (nearly) expired. */
+/**
+ * Load the credential the stored mode selects ({@link selectCredential}), refreshing a selected
+ * subscription token that is (nearly) expired. An unselected subscription is never refreshed.
+ */
 async function usableCredential(
   deps: GenerateDeps,
   userId: string,
   ref: ModelRef,
 ): Promise<Credential> {
-  const cred = await deps.store.get(userId, ref.provider);
+  const doc = await deps.store.getConnection(userId, ref.provider);
+  const available = isSubscriptionAvailable(ref.provider, deps.subscriptionProviders);
+  const cred = selectCredential(doc, available);
   if (cred === undefined) {
-    throw new ConnectError('provider_not_connected', Code.FailedPrecondition);
+    const reauth = reauthMarker(doc, available) !== undefined;
+    const reason = reauth ? 'provider_needs_reauth' : 'provider_not_connected';
+    throw new ConnectError(reason, Code.FailedPrecondition);
   }
   if (cred.kind === 'api_key') return cred;
-  if (cred.status === 'needs_reauth') {
-    throw new ConnectError('provider_needs_reauth', Code.FailedPrecondition);
-  }
   const now = (deps.now ?? Date.now)();
   if (cred.expiresAt - REFRESH_SKEW_MS > now) return cred;
   return deps.oauth.refresh(userId, ref.provider);

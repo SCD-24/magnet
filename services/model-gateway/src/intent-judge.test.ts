@@ -16,8 +16,9 @@ import {
   parseVerdict,
 } from './intent-judge.js';
 import type { ProviderReply, ProviderRequest } from './providers/types.js';
-import type { Credential } from './vault.js';
-import { ID, OTHER, allKeys, apiKey, fakeStore } from './generate.test.helpers.js';
+import type { AuthMode } from './vault-document.js';
+import { ID, KEY, OTHER, allKeys, apiKey, fakeStore, sub } from './generate.test.helpers.js';
+import type { Stored } from './generate.test.helpers.js';
 
 const reply = (text: string): ProviderReply => ({
   content: [{ type: 'text', text }],
@@ -45,7 +46,7 @@ function judgeReq(over: Partial<JudgeRequest> = {}): JudgeRequest {
 function setup(
   generate: (auth: unknown, req: ProviderRequest) => Promise<ProviderReply> = async () => allow,
   over: Partial<GenerateDeps> = {},
-  creds: Record<string, Credential> = allKeys(),
+  creds: Record<string, Stored> = allKeys(),
 ) {
   const lines: string[] = [];
   const log = (o: object, m: string): void => void lines.push(JSON.stringify({ o, m }));
@@ -202,7 +203,7 @@ describe('IntentJudge.Judge', () => {
   it('rejects a user_id that is not a ULID before touching Vault', async () => {
     const { handler, deps } = setup();
     expect(await codeOf(handler(judgeReq({ userId: 'nope' })))).toBe(Code.InvalidArgument);
-    expect((deps.store as unknown as ReturnType<typeof fakeStore>).get).not.toHaveBeenCalled();
+    expect(deps.store.getConnection).not.toHaveBeenCalled();
   });
 
   it('maps provider failures to Unavailable / ResourceExhausted', async () => {
@@ -342,7 +343,7 @@ describe('IntentJudge caller allowlist', () => {
   it('serves policy-guard and denies every other caller before any Vault access', async () => {
     const { deps } = setup();
     const { judge } = captureHandlers(deps);
-    const get = (deps.store as unknown as ReturnType<typeof fakeStore>).get;
+    const get = deps.store.getConnection;
     for (const peer of ['platform-api', 'agent-worker', 'agent-runtime', undefined]) {
       if (peer === undefined) {
         vi.stubEnv('NODE_ENV', 'production');
@@ -361,5 +362,39 @@ describe('IntentJudge caller allowlist', () => {
     const bad = judgeReq({ userId: 'nope' }) as never;
     expect(await codeOf(judge(bad, ctxFor('platform-api')))).toBe(Code.PermissionDenied);
     expect(await codeOf(judge(bad, ctxFor('policy-guard')))).toBe(Code.InvalidArgument);
+  });
+});
+
+describe('IntentJudge credential selection (anthropic)', () => {
+  const defaults = { frontier: [], cheap: [{ provider: 'anthropic', model: 'small' }] };
+  const over = (subscriptionProviders: string[]) =>
+    ({ subscriptionProviders, oauth: { refresh: vi.fn() }, defaults, now: () => 0 }) as never;
+  const only = (s: Stored): Record<string, Stored> => ({ [`${ID}/anthropic`]: s });
+  const doc = (authMode: AuthMode, s = sub({ expiresAt: 0 })) =>
+    only({ apiKey: apiKey(), subscription: s, authMode });
+  const key = { kind: 'api_key', apiKey: KEY };
+  const reauth = sub({ status: 'needs_reauth' });
+  const ok = expect.objectContaining({ verdict: JudgeVerdict.ALLOW });
+  it.each([
+    ['mode api_key', doc('api_key'), ['anthropic'], [key], ok],
+    ['mode subscription', doc('subscription', sub()), ['anthropic'], [{ kind: 'oauth' }], ok],
+    ['needs_reauth with a key', doc('subscription', reauth), ['anthropic'], [key], ok],
+    ['flag off with a key', doc('subscription'), [], [key], ok],
+    ['flag off, no key', only(sub({ expiresAt: 0 })), [], [], 'no_model_connected'],
+    ['needs_reauth, no key', only(reauth), ['anthropic'], [], 'no_model_connected'],
+  ])('%s: calls with the selected credential, never refreshing', async (_n, c, s, auths, out) => {
+    const { handler, adapters, deps } = setup(undefined, over(s), c);
+    const res = await handler(judgeReq()).catch((e: unknown) => ConnectError.from(e).rawMessage);
+    expect(res).toEqual(out);
+    expect(adapters.anthropic.generate.mock.calls.map((c) => c[0])).toMatchObject(auths);
+    expect(deps.oauth.refresh).not.toHaveBeenCalled();
+  });
+  it('a 401 on the key only invalidates the cache, never refreshing a stored subscription', async () => {
+    const unauthorized = Object.assign(new Error('x'), { status: 401 });
+    const generate = vi.fn().mockRejectedValueOnce(unauthorized).mockResolvedValue(allow);
+    const { handler, deps } = setup(generate, over(['anthropic']), doc('api_key', sub()));
+    await handler(judgeReq());
+    expect(deps.store.invalidate).toHaveBeenCalledWith(ID, 'anthropic');
+    expect(deps.oauth.refresh).not.toHaveBeenCalled();
   });
 });

@@ -116,7 +116,7 @@ export function createListModels(deps: GenerateDeps) {
     if (!isUserId(req.userId)) {
       throw new ConnectError('user_id must be a ULID', Code.InvalidArgument);
     }
-    const connected = await loadConnections(deps.store, deps.logger, req.userId);
+    const connected = await loadConnections(deps, req.userId);
     const base = candidateModels(deps).filter((r) => isUsable(connected, r.provider));
     const cat = await loadCatalogues(deps, connected);
     const info = new Map(cat.models.map((m) => [modelKey(m), m] as const));

@@ -21,6 +21,7 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     startProviderSubscription: jest.fn(),
     completeProviderSubscription: jest.fn(),
     disconnectProvider: jest.fn(),
+    setAuthMode: jest.fn(),
     previewChannelLink: jest.fn(),
     confirmChannelLink: jest.fn(),
     unlinkChannelIdentity: jest.fn(),

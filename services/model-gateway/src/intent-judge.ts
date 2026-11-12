@@ -152,7 +152,7 @@ export function createIntentJudge(deps: GenerateDeps) {
 }
 
 async function judge(deps: GenerateDeps, req: JudgeRequest): Promise<ParsedVerdict> {
-  const connected = await loadConnections(deps.store, deps.logger, req.userId);
+  const connected = await loadConnections(deps, req.userId);
   const candidates = classCandidates(TaskClass.TRIAGE, connected, deps.defaults);
   if (candidates.length === 0) {
     throw new ConnectError('no_model_connected', Code.FailedPrecondition);

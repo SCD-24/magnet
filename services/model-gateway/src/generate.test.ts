@@ -96,9 +96,10 @@ describe('Generate', () => {
 
   it('fails provider_needs_reauth when a default provider needs reauth', async () => {
     const creds = { [`${ID}/anthropic`]: sub({ status: 'needs_reauth' }) };
-    const { handler } = setup(vi.fn(), creds);
+    const { handler, oauth, adapters } = setup(vi.fn(), creds);
     const err = await errOf(handler(req()));
     expect([err.code, err.rawMessage]).toEqual([Code.FailedPrecondition, 'provider_needs_reauth']);
+    expect([oauth.refresh, adapters.anthropic.generate].map((f) => f.mock.calls)).toEqual([[], []]);
   });
 
   it('chooses the first connected entry of the class list', async () => {
@@ -213,7 +214,7 @@ describe('Generate', () => {
     const err = await errOf(handler(req({ userId: OTHER })));
     expect(err.rawMessage).toBe('provider_not_connected');
     expect(adapters.anthropic.generate).not.toHaveBeenCalled();
-    const users = store.get.mock.calls.map((c) => c[0]);
+    const users = store.getConnection.mock.calls.map((c) => c[0]);
     expect(new Set(users)).toEqual(new Set([OTHER]));
   });
 
@@ -221,10 +222,10 @@ describe('Generate', () => {
     const { handler, store } = setup(vi.fn(async () => okReply));
     await handler(req({ provider: 'openai', model: 'gpt-5' }));
     // The extra read is call-provider's cached re-read of the chosen credential.
-    expect(new Set(store.get.mock.calls.map((c) => c[1]))).toEqual(new Set(['openai']));
-    store.get.mockClear();
+    expect(new Set(store.getConnection.mock.calls.map((c) => c[1]))).toEqual(new Set(['openai']));
+    store.getConnection.mockClear();
     await handler(req());
-    expect(new Set(store.get.mock.calls.map((c) => c[1]))).toEqual(
+    expect(new Set(store.getConnection.mock.calls.map((c) => c[1]))).toEqual(
       new Set(['anthropic', 'openai', 'openrouter']),
     );
   });
@@ -233,19 +234,19 @@ describe('Generate', () => {
     const { handler, store } = setup(vi.fn());
     expect(await codeOf(handler(req({ provider: 'openai' })))).toBe(Code.InvalidArgument);
     expect(await codeOf(handler(req({ provider: 'acme', model: 'x' })))).toBe(Code.InvalidArgument);
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
   });
 
   it('Q4: rejects the all-zero system user_id before any Vault access', async () => {
     const { handler, store } = setup(vi.fn());
     expect(await codeOf(handler(req({ userId: '0'.repeat(26) })))).toBe(Code.InvalidArgument);
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
   });
 
   it('rejects a non-ULID user_id before any Vault access', async () => {
     const { handler, store } = setup(vi.fn());
     expect(await codeOf(handler(req({ userId: 'nope' })))).toBe(Code.InvalidArgument);
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
   });
 
   it('reports provider_needs_reauth for a pinned needs_reauth subscription', async () => {
@@ -327,7 +328,7 @@ describe('Generate', () => {
     await handler(req());
     expect(store.invalidate).toHaveBeenCalledTimes(1);
     expect(store.invalidate).toHaveBeenCalledWith(ID, 'anthropic');
-    const fetches = store.get.mock.calls.filter((c) => c[1] === 'anthropic');
+    const fetches = store.getConnection.mock.calls.filter((c) => c[1] === 'anthropic');
     expect(fetches).toHaveLength(3);
     expect(adapters.anthropic.generate).toHaveBeenCalledTimes(2);
     const again = setup(vi.fn().mockRejectedValue(httpErr(401)));

@@ -12,6 +12,8 @@ export const MODEL_GATEWAY_CALLERS = {
   judge: [spiffeId('policy-guard')],
   /** platform.v1.ProviderConnections.HasCredentials: agent-runtime only (presence of credential handles). */
   hasCredentials: [spiffeId('agent-runtime')],
+  /** platform.v1.ProviderConnections.SetAuthMode: platform-api only. */
+  setAuthMode: PLATFORM,
   /** platform.v1.UserSecrets.PutSecret and DeleteSecret: platform-api only. */
   userSecrets: PLATFORM,
 } as const satisfies Record<string, readonly string[]>;

@@ -8,6 +8,9 @@ const BLANK = {
   keyHint: null,
   status: null,
   connectedAt: null,
+  hasApiKey: false,
+  hasSubscription: false,
+  authMode: null,
   subscriptionAvailable: true,
 };
 

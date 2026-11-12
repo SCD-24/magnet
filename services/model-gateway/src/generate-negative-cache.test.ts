@@ -1,8 +1,21 @@
 import { Code } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConnections } from './connected.js';
-import { ID, KEY, apiKey, errOf, okReply, req, setup, sub } from './generate.test.helpers.js';
+import {
+  ID,
+  KEY,
+  NOW,
+  apiKey,
+  errOf,
+  httpErr,
+  okReply,
+  req,
+  setup,
+  sub,
+} from './generate.test.helpers.js';
+import type { Stored } from './generate.test.helpers.js';
 import { NEGATIVE_CACHE_TTL_MS, createCredentialStore } from './vault.js';
+import type { AuthMode } from './vault-document.js';
 
 type Mode = 'normal' | 'down' | 'route-404';
 
@@ -115,7 +128,9 @@ describe('Generate with a negative credential cache', () => {
 
 describe('loadConnections with a cached miss', () => {
   const load = (vault: ReturnType<typeof fakeVault>, allowCachedMiss: boolean) =>
-    loadConnections(vault.store, logger, ID, undefined, { allowCachedMiss });
+    loadConnections({ store: vault.store, logger, subscriptionProviders: [] }, ID, undefined, {
+      allowCachedMiss,
+    });
 
   it('serves a not-connected miss from cache only when the caller opts in, for NEGATIVE_CACHE_TTL_MS', async () => {
     const vault = fakeVault({ anthropic: apiKey() });
@@ -134,5 +149,61 @@ describe('loadConnections with a cached miss', () => {
     vault.setMode('down');
     expect((await load(vault, true)).has('anthropic')).toBe(true);
     await expect(load(vault, false)).rejects.toMatchObject({ code: Code.Unavailable });
+  });
+});
+
+describe('Generate credential selection (anthropic)', () => {
+  const doc = (authMode: AuthMode, s = sub()): Record<string, Stored> => ({
+    [`${ID}/anthropic`]: { apiKey: apiKey(), subscription: s, authMode },
+  });
+  const keyAuth = { kind: 'api_key', apiKey: KEY };
+  const subAuth = { kind: 'oauth', accessToken: 'at-old', accountId: 'acc' };
+  const pinned = req({ provider: 'anthropic', model: 'big' });
+  it.each([
+    ['mode api_key: the key', doc('api_key'), ['anthropic'], keyAuth],
+    ['mode subscription: the subscription', doc('subscription'), ['anthropic'], subAuth],
+    [
+      'needs_reauth: the key',
+      doc('subscription', sub({ status: 'needs_reauth' })),
+      ['anthropic'],
+      keyAuth,
+    ],
+    ['flag off: the key, unrefreshed', doc('subscription', sub({ expiresAt: NOW })), [], keyAuth],
+  ] as const)('uses %s', async (_n, creds, subs, auth) => {
+    const { handler, adapters, oauth } = setup(
+      vi.fn(async () => okReply),
+      creds,
+      undefined,
+      undefined,
+      subs,
+    );
+    await handler(pinned);
+    expect(adapters.anthropic.generate).toHaveBeenCalledWith(auth, expect.anything());
+    expect(oauth.refresh).not.toHaveBeenCalled();
+  });
+  it.each([
+    [
+      'flag off, no key',
+      { [`${ID}/anthropic`]: sub({ expiresAt: NOW }) },
+      [],
+      'provider_not_connected',
+    ],
+    [
+      'mode api_key, no key',
+      { [`${ID}/anthropic`]: { subscription: sub(), authMode: 'api_key' } },
+      ['anthropic'],
+      'provider_not_connected',
+    ],
+  ] as const)('fails (%s) with no refresh or provider call', async (_n, creds, subs, reason) => {
+    const { handler, adapters, oauth } = setup(vi.fn(), creds, undefined, undefined, subs);
+    for (const r of [req(), pinned]) expect((await errOf(handler(r))).rawMessage).toBe(reason);
+    expect([oauth.refresh, adapters.anthropic.generate].map((f) => f.mock.calls)).toEqual([[], []]);
+  });
+  it('a 401 on the key only invalidates the cache, never refreshing a stored subscription', async () => {
+    const generate = vi.fn().mockRejectedValueOnce(httpErr(401)).mockResolvedValue(okReply);
+    const { handler, store, oauth } = setup(generate, doc('api_key'));
+    await handler(pinned);
+    expect(store.invalidate).toHaveBeenCalledWith(ID, 'anthropic');
+    expect(oauth.refresh).not.toHaveBeenCalled();
   });
 });

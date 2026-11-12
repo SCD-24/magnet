@@ -9,6 +9,7 @@ import {
   type WebSearchConnection,
   type WebSearchStatus,
 } from '../api';
+import type { ModelProviderAuthMode } from '../modelProviderTypes';
 import { usePatchState } from './usePatchState';
 
 const UNREACHABLE = "Couldn't reach the model service. Try again.";
@@ -19,6 +20,7 @@ const UNREACHABLE = "Couldn't reach the model service. Try again.";
 type ReasonCode =
   | Exclude<WebSearchErrorCode, 'invalid_provider' | 'subscription_not_supported'>
   | 'invalid_code'
+  | 'precondition_failed'
   | 'link_expired'
   | 'subscription_unavailable';
 const REASON_TEXTS = {
@@ -26,6 +28,7 @@ const REASON_TEXTS = {
   invalid_body: 'That value was not accepted. Check it and try again.',
   invalid_code: 'That code was rejected. Check it and try again.',
   link_expired: 'This sign-in link expired. Start again.',
+  precondition_failed: 'That sign-in method is not stored for this provider. Connect it first.',
   subscription_unavailable: 'Subscription sign-in is not available for this provider.',
   unavailable: UNREACHABLE,
   bad_gateway: UNREACHABLE,
@@ -60,6 +63,8 @@ export interface ModelProviders {
   startSubscription: (provider: ModelProvider) => Promise<void>;
   completeSubscription: (provider: ModelProvider, code: string) => Promise<boolean>;
   disconnect: (provider: ModelProvider) => Promise<void>;
+  /** Picks the stored credential that serves the provider; true when the backend accepted it. */
+  setAuthMode: (provider: ModelProvider, authMode: ModelProviderAuthMode) => Promise<boolean>;
   /** Stores the web search key; true when it was saved. */
   saveWebSearchKey: (apiKey: string) => Promise<boolean>;
   /** Removes the web search key; true when it was removed. */
@@ -89,7 +94,7 @@ type Field = 'errors' | 'subErrors';
  * @returns readiness, or undefined when the rows are unknown.
  */
 export function readyFromRows(rows: ModelProviderStatus[] | null): boolean | undefined {
-  return rows?.some((row) => row.connected && row.status === 'active');
+  return rows?.some((row) => row.status === 'active' || row.hasApiKey);
 }
 
 function withError(state: State, field: Field, provider: ConnectionName, text: string) {
@@ -210,6 +215,10 @@ function keyActions(api: Api, run: Run, finish: Finish) {
     },
     disconnect: async (provider: ModelProvider) => {
       await finish(await run(provider, () => api.disconnectProvider(provider), 'Disconnected.'));
+    },
+    setAuthMode: async (provider: ModelProvider, authMode: ModelProviderAuthMode) => {
+      const call = () => api.setAuthMode(provider, authMode);
+      return finish(await run(provider, call, 'Sign-in method changed.'));
     },
   };
 }

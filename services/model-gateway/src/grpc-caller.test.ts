@@ -20,7 +20,7 @@ afterEach(async () => {
 
 function deps(over: Partial<GenerateDeps> = {}): GenerateDeps {
   return {
-    store: { get: vi.fn(async () => undefined) },
+    store: { getConnection: vi.fn(async () => undefined) },
     adapters: {},
     oauth: {},
     subscriptionProviders: [],
@@ -70,11 +70,13 @@ describe('ModelGateway over mTLS', () => {
   });
 
   it('applies the default per-RPC allowlist: a cert that is not agent-worker cannot Generate', async () => {
-    const get = vi.fn(async () => undefined);
-    const port = await serve(deps({ store: { get } as unknown as GenerateDeps['store'] }));
+    const getConnection = vi.fn(async () => undefined);
+    const port = await serve(
+      deps({ store: { getConnection } as unknown as GenerateDeps['store'] }),
+    );
     const denied = clientAs(port, 'allowed').generate(generateReq);
     await expect(denied).rejects.toMatchObject({ code: Code.PermissionDenied });
-    expect(get).not.toHaveBeenCalled();
+    expect(getConnection).not.toHaveBeenCalled();
   });
 
   it('refuses a plaintext client against the TLS server', async () => {

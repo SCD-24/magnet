@@ -27,7 +27,7 @@ import { handleAgentTemplates } from './agentTemplates.js';
 import { handleSkills } from './skills.js';
 import { handleSharedFiles } from './sharedFiles.js';
 import { agentOverview } from './usage.js';
-import { handleWebSearch } from './webSearch.js';
+import { handleAuthMode, handleWebSearch } from './webSearch.js';
 import {
   MESSAGE_EVENT_ID,
   getAgentThreads,
@@ -197,6 +197,7 @@ export const handleApi: Handler = (req, res, url) => {
     return true;
   }
   if (handleComputer(req, res, url) || handleWebSearch(req, res, url)) return true;
+  if (handleAuthMode(req, res, url)) return true;
   if (handleSecrets(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRooms(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname)) return true;

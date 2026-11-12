@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { ModelProvider, ModelProviderStatus } from '../api';
+import { AuthModeSwitch } from './AuthModeSwitch';
 import { ConfirmRemove } from './ConfirmRemove';
 import { useModelProviders, type ModelProviders } from './useModelProviders';
 import { WebSearchRow } from './WebSearchRow';
@@ -196,6 +197,16 @@ function Connected({ row, mp }: RowProps) {
   );
 }
 
+function OtherCredential({ row, mp }: RowProps) {
+  const label = COPY[row.provider].subscriptionButton;
+  if (!label || !row.subscriptionAvailable) return null;
+  if (row.hasApiKey && row.hasSubscription)
+    return <AuthModeSwitch row={row} mp={mp} label={label} />;
+  if (row.hasApiKey) return <Subscription row={row} mp={mp} />;
+  if (row.hasSubscription) return <KeyForm row={row} mp={mp} />;
+  return null;
+}
+
 function ProviderRow({ row, mp }: RowProps) {
   const { name } = COPY[row.provider];
   const error = mp.errors[row.provider];
@@ -203,7 +214,10 @@ function ProviderRow({ row, mp }: RowProps) {
     <li className={`provider-row key-controls provider-${row.provider}`}>
       <h4>{name}</h4>
       {row.connected ? (
-        <Connected row={row} mp={mp} />
+        <>
+          <Connected row={row} mp={mp} />
+          <OtherCredential row={row} mp={mp} />
+        </>
       ) : (
         <>
           <KeyForm row={row} mp={mp} />

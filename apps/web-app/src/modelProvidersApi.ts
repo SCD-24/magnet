@@ -2,6 +2,7 @@ import type { PutWebSearchApiKeyResponse } from '@magnet/api-contract';
 import { send, type ApiConfig } from './api';
 import type {
   ModelProvider,
+  ModelProviderAuthMode,
   ModelProvidersApi,
   ModelProvidersList,
   ModelProviderStatus,
@@ -36,6 +37,10 @@ export function modelProvidersApi(config: ApiConfig): ModelProvidersApi {
     completeProviderSubscription: (provider, code) => {
       const target = `${url(provider)}/subscription/complete`;
       return send<ModelProviderStatus>(config, target, { code });
+    },
+    setAuthMode: (provider, authMode) => {
+      const body = { authMode } satisfies { authMode: ModelProviderAuthMode };
+      return send<ModelProviderStatus>(config, `${url(provider)}/auth-mode`, body, 'PUT');
     },
     disconnectProvider: (provider) => send<void>(config, url(provider), undefined, 'DELETE'),
   };

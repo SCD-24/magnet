@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
-import { PENDING_TTL_MS, createSubscriptionOAuth } from './subscription-oauth.js';
+import {
+  PENDING_TTL_MS,
+  createSubscriptionOAuth,
+  subscriptionProviderNames,
+} from './subscription-oauth.js';
+import { activeCredential, mergePart } from './vault-document.js';
+import type { ConnectionDocument } from './vault-document.js';
 import type { Credential, CredentialStore, PendingFlow } from './vault.js';
 
 const UID = '01HZX3K8M2N4P5Q6R7S8T9V0WX';
@@ -14,14 +20,17 @@ const config = {
   OPENAI_OAUTH_AUTHORIZE_URL: 'https://auth.openai.com/oauth/authorize',
   OPENAI_OAUTH_TOKEN_URL: 'https://auth.openai.com/oauth/token',
   OPENAI_OAUTH_REDIRECT_URI: 'http://localhost:1455/auth/callback',
+  CLAUDE_SUBSCRIPTION_AVAILABLE: true,
 };
 
 function memoryStore() {
-  const creds = new Map<string, Credential>();
+  const creds = new Map<string, ConnectionDocument>();
   const pending = new Map<string, PendingFlow>();
   const store: CredentialStore = {
-    get: async (u, p) => creds.get(`${u}/${p}`),
-    put: async (u, p, c) => void creds.set(`${u}/${p}`, c),
+    get: async (u, p) => activeCredential(creds.get(`${u}/${p}`)),
+    getConnection: async (u, p) => creds.get(`${u}/${p}`),
+    put: async (u, p, c) => void creds.set(`${u}/${p}`, mergePart(creds.get(`${u}/${p}`), c)),
+    setAuthMode: async () => undefined,
     delete: async (u, p) => void creds.delete(`${u}/${p}`),
     invalidate: () => undefined,
     getPending: async (u, p) => pending.get(`${u}/${p}`),
@@ -48,6 +57,9 @@ function setup(tokenReply: () => Response = () => new Response('{}', { status: 4
   });
   return { oauth, mem, fetchMock, advance: (ms: number) => (t += ms) };
 }
+
+/** A stored document holding only `cred`. */
+const docOf = (cred: Credential): ConnectionDocument => mergePart(undefined, cred);
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status });
@@ -128,7 +140,7 @@ describe('complete', () => {
       code_verifier: flow?.verifier,
       client_id: 'a-client',
     });
-    expect(mem.creds.get(`${UID}/anthropic`)).toEqual(cred);
+    expect(mem.creds.get(`${UID}/anthropic`)?.subscription).toEqual(cred);
     expect(mem.pending.size).toBe(0);
   });
 
@@ -208,14 +220,14 @@ describe('refresh', () => {
     const { oauth, mem, fetchMock } = setup(() =>
       json({ access_token: 'new', refresh_token: 'rt1', expires_in: 3 }),
     );
-    mem.creds.set(`${UID}/anthropic`, sub);
+    mem.creds.set(`${UID}/anthropic`, docOf(sub));
     const [a, b] = await Promise.all([
       oauth.refresh(UID, 'anthropic'),
       oauth.refresh(UID, 'anthropic'),
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(a).toBe(b);
-    expect(mem.creds.get(`${UID}/anthropic`)).toMatchObject({
+    expect(mem.creds.get(`${UID}/anthropic`)?.subscription).toMatchObject({
       accessToken: 'new',
       refreshToken: 'rt1',
       label: 'me',
@@ -234,12 +246,12 @@ describe('refresh', () => {
     fetchMock.mockImplementation(async () => {
       throw new Error('network down');
     });
-    mem.creds.set(`${UID}/openai`, sub);
+    mem.creds.set(`${UID}/openai`, docOf(sub));
     expect(await code(oauth.refresh(UID, 'openai'))).toEqual({
       code: Code.Unavailable,
       msg: 'provider_refresh_unavailable',
     });
-    expect(mem.creds.get(`${UID}/openai`)).toBe(sub);
+    expect(mem.creds.get(`${UID}/openai`)?.subscription).toBe(sub);
   });
 
   it('does not resurrect a credential deleted during refresh', async () => {
@@ -248,7 +260,7 @@ describe('refresh', () => {
       mem.creds.delete(`${UID}/openai`);
       return json({ access_token: 'new', refresh_token: 'rt1', expires_in: 3 });
     });
-    mem.creds.set(`${UID}/openai`, sub);
+    mem.creds.set(`${UID}/openai`, docOf(sub));
     expect((await code(oauth.refresh(UID, 'openai'))).msg).toBe('provider_not_connected');
     expect(mem.creds.has(`${UID}/openai`)).toBe(false);
   });
@@ -257,31 +269,99 @@ describe('refresh', () => {
     const { oauth, mem, fetchMock } = setup();
     const replaced: Credential = { ...sub, accessToken: 'mine', refreshToken: 'rtX' };
     fetchMock.mockImplementation(async () => {
-      mem.creds.set(`${UID}/openai`, replaced);
+      mem.creds.set(`${UID}/openai`, docOf(replaced));
       return json({ access_token: 'new', refresh_token: 'rt1', expires_in: 3 });
     });
-    mem.creds.set(`${UID}/openai`, sub);
+    mem.creds.set(`${UID}/openai`, docOf(sub));
     expect(await oauth.refresh(UID, 'openai')).toBe(replaced);
-    expect(mem.creds.get(`${UID}/openai`)).toBe(replaced);
+    expect(mem.creds.get(`${UID}/openai`)?.subscription).toBe(replaced);
   });
 
   it.each([503, 429])('reports unavailable without needs_reauth on HTTP %i', async (status) => {
     const { oauth, mem } = setup(() => json({ error: 'x' }, status));
-    mem.creds.set(`${UID}/openai`, sub);
+    mem.creds.set(`${UID}/openai`, docOf(sub));
     expect(await code(oauth.refresh(UID, 'openai'))).toEqual({
       code: Code.Unavailable,
       msg: 'provider_refresh_unavailable',
     });
-    expect(mem.creds.get(`${UID}/openai`)).toBe(sub);
+    expect(mem.creds.get(`${UID}/openai`)?.subscription).toBe(sub);
+  });
+
+  it('rewrites only the subscription part, keeping the key and the mode', async () => {
+    const { oauth, mem } = setup(() => json({ access_token: 'new', expires_in: 3 }));
+    const key: Credential = { kind: 'api_key', apiKey: 'sk-x', keyHint: '…k-x', connectedAt: 4 };
+    mem.creds.set(`${UID}/anthropic`, mergePart(docOf(key), sub));
+    await oauth.refresh(UID, 'anthropic');
+    const stored = mem.creds.get(`${UID}/anthropic`);
+    expect(stored?.apiKey).toBe(key);
+    expect(stored?.authMode).toBe('api_key');
+    expect(stored?.subscription).toMatchObject({ accessToken: 'new', refreshToken: 'rt0' });
   });
 
   it('marks needs_reauth when the refresh fails', async () => {
     const { oauth, mem } = setup(() => json({ error: 'invalid_grant' }, 400));
-    mem.creds.set(`${UID}/openai`, sub);
+    mem.creds.set(`${UID}/openai`, docOf(sub));
     expect(await code(oauth.refresh(UID, 'openai'))).toEqual({
       code: Code.FailedPrecondition,
       msg: 'provider_needs_reauth',
     });
-    expect(mem.creds.get(`${UID}/openai`)).toMatchObject({ status: 'needs_reauth' });
+    expect(mem.creds.get(`${UID}/openai`)?.subscription).toMatchObject({ status: 'needs_reauth' });
+  });
+});
+
+describe('claude subscription flag', () => {
+  const unavailable = { code: Code.FailedPrecondition, msg: 'subscription_unavailable' };
+  const sub: Credential = {
+    kind: 'subscription',
+    accessToken: 'old',
+    refreshToken: 'rt0',
+    expiresAt: 1,
+    label: 'me',
+    connectedAt: 5,
+    status: 'active',
+  };
+  const gated = [
+    ['flag off, client id set', { CLAUDE_SUBSCRIPTION_AVAILABLE: false }],
+    ['flag on, client id empty', { ANTHROPIC_OAUTH_CLIENT_ID: '' }],
+  ] as const;
+
+  it.each(gated)('refuses anthropic start, complete and refresh: %s', async (_name, over) => {
+    const mem = memoryStore();
+    mem.creds.set(`${UID}/anthropic`, docOf(sub));
+    const fetchMock = vi.fn();
+    const oauth = createSubscriptionOAuth({
+      store: mem.store,
+      config: { ...config, ...over },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    expect(await code(oauth.start(UID, 'anthropic'))).toEqual(unavailable);
+    expect(await code(oauth.complete(UID, 'anthropic', 'c#s'))).toEqual(unavailable);
+    expect(await code(oauth.refresh(UID, 'anthropic'))).toEqual(unavailable);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mem.pending.size).toBe(0);
+    expect(mem.creds.get(`${UID}/anthropic`)?.subscription).toBe(sub);
+    expect(subscriptionProviderNames({ ...config, ...over })).toEqual(['openai']);
+  });
+
+  it('allows anthropic flows when the flag is on and the client id is set', async () => {
+    const { oauth, mem } = setup(() =>
+      json({ access_token: 'at', refresh_token: 'rt', expires_in: 1 }),
+    );
+    expect(subscriptionProviderNames(config)).toEqual(['anthropic', 'openai']);
+    await oauth.start(UID, 'anthropic');
+    const state = mem.pending.get(`${UID}/anthropic`)?.state;
+    await expect(oauth.complete(UID, 'anthropic', `c#${state}`)).resolves.toMatchObject({
+      accessToken: 'at',
+    });
+    await expect(oauth.refresh(UID, 'anthropic')).resolves.toMatchObject({ status: 'active' });
+  });
+
+  it('gates openai on its client id only', async () => {
+    const off = { ...config, CLAUDE_SUBSCRIPTION_AVAILABLE: false };
+    expect(subscriptionProviderNames(off)).toEqual(['openai']);
+    expect(subscriptionProviderNames({ ...off, OPENAI_OAUTH_CLIENT_ID: '' })).toEqual([]);
+    const mem = memoryStore();
+    const oauth = createSubscriptionOAuth({ store: mem.store, config: off });
+    await expect(oauth.start(UID, 'openai')).resolves.toContain('auth.openai.com');
   });
 });

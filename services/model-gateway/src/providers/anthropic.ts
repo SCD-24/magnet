@@ -87,8 +87,19 @@ function control(ttl: CacheTtl): CacheControl {
   return ttl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
 }
 
-function systemBlocks(req: ProviderRequest, ttl: CacheTtl): SystemBlock[] | undefined {
+/**
+ * First system block on subscription (oauth) requests; names the caller as Magnet.
+ * It carries no cache_control, so the cache breakpoint count is unchanged.
+ */
+export const MAGNET_IDENTITY_LINE = 'You are Magnet, an agent platform built on Claude.';
+
+function systemBlocks(
+  req: ProviderRequest,
+  ttl: CacheTtl,
+  authKind?: ProviderAuth['kind'],
+): SystemBlock[] | undefined {
   const out: SystemBlock[] = [];
+  if (authKind === 'oauth') out.push({ type: 'text', text: MAGNET_IDENTITY_LINE });
   if (req.system !== '') {
     out.push({ type: 'text', text: req.system, cache_control: control(ttl) });
   }
@@ -139,15 +150,20 @@ function withMessageCache(
  * Build Anthropic params with cache breakpoints (at most 3 used of the 4 allowed).
  * @param req - neutral request.
  * @param ttl - cache TTL.
+ * @param authKind - credential kind; 'oauth' prepends the uncached Magnet identity block.
  * @returns Messages API params.
  */
-export function buildAnthropicParams(req: ProviderRequest, ttl: CacheTtl): AnthropicParams {
+export function buildAnthropicParams(
+  req: ProviderRequest,
+  ttl: CacheTtl,
+  authKind?: ProviderAuth['kind'],
+): AnthropicParams {
   const params: AnthropicParams = {
     model: req.model,
     max_tokens: req.maxTokens,
     messages: withMessageCache(req.messages, ttl, req.supportsImages === true),
   };
-  const system = systemBlocks(req, ttl);
+  const system = systemBlocks(req, ttl, authKind);
   if (system !== undefined) params.system = system;
   const tools = toolsWithCache(req, ttl);
   if (tools !== undefined) params.tools = tools;
@@ -196,7 +212,7 @@ export function createAnthropicAdapter(opts: AnthropicOptions): ProviderAdapter 
   return {
     async generate(auth, req) {
       const client = opts.createClient(auth);
-      const stream = client.messages.stream(buildAnthropicParams(req, ttl));
+      const stream = client.messages.stream(buildAnthropicParams(req, ttl, auth.kind));
       const watch = watchIdle(stream, ['connect', 'streamEvent'], idle);
       try {
         return fromAnthropicReply(await stream.finalMessage());

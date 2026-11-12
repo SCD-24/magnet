@@ -2617,6 +2617,11 @@
                   "desc": "",
                   "method": "PUT",
                   "path": "/v1/computer/package-settings"
+                },
+                {
+                  "desc": "",
+                  "method": "PUT",
+                  "path": "/v1/model-providers/:provider/auth-mode"
                 }
               ]
             },

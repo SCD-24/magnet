@@ -1,4 +1,5 @@
 import type {
+  ModelProviderAuthMode as ContractAuthMode,
   PutWebSearchApiKeyResponse,
   WEB_SEARCH_CONNECTION,
   WebSearchListingField,
@@ -7,6 +8,9 @@ import type {
 
 /** Model vendor a user can connect. */
 export type ModelProvider = 'anthropic' | 'openai' | 'openrouter';
+
+/** Which stored credential serves a provider's calls. */
+export type ModelProviderAuthMode = ContractAuthMode;
 
 /** Connection name of the user's web search key; it takes an API key only. */
 export type WebSearchConnection = typeof WEB_SEARCH_CONNECTION;
@@ -19,6 +23,12 @@ export interface ModelProviderStatus {
   keyHint: string | null;
   status: 'active' | 'needs_reauth' | null;
   connectedAt: string | null;
+  /** An API key is stored for this provider. */
+  hasApiKey: boolean;
+  /** A subscription sign-in is stored for this provider. */
+  hasSubscription: boolean;
+  /** The credential in use; null when the provider has no connection. */
+  authMode: ModelProviderAuthMode | null;
   subscriptionAvailable: boolean;
 }
 
@@ -45,4 +55,9 @@ export interface ModelProvidersApi {
   startProviderSubscription(provider: ModelProvider): Promise<{ authorizeUrl: string }>;
   completeProviderSubscription(provider: ModelProvider, code: string): Promise<ModelProviderStatus>;
   disconnectProvider(provider: ModelProvider | WebSearchConnection): Promise<void>;
+  /** Picks which stored credential serves the provider; answers with its updated row. */
+  setAuthMode(
+    provider: ModelProvider,
+    authMode: ModelProviderAuthMode,
+  ): Promise<ModelProviderStatus>;
 }

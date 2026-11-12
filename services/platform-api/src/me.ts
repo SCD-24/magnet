@@ -19,7 +19,7 @@ export const ME_PROVIDERS_TIMEOUT_MS = 1500;
 const HTTP_OK = 200;
 
 /**
- * Whether any provider connection is active; null when unknown (never throws).
+ * Whether any provider has a usable credential (active, or a stored key the gateway falls back to); null when unknown (never throws).
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  */
@@ -37,7 +37,7 @@ async function providersReady(deps: MeDeps, userId: string): Promise<boolean | n
       ? null
       : r.connections.some(
           (x) =>
-            x.status === 'active' &&
+            (x.status === 'active' || x.hasApiKey) &&
             (MODEL_PROVIDER_NAMES as readonly string[]).includes(x.provider),
         );
   } catch {

@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createProviderConnections } from './connections.js';
 import type { GenerateDeps } from './deps.js';
 import type { Credential } from './vault.js';
+import { AuthModeUnavailableError } from './vault-cas.js';
+import type { AuthMode, ConnectionDocument } from './vault-document.js';
 
 const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const NOW = 1_700_000_000_000;
@@ -15,14 +17,38 @@ const ctxFor = (peer: string): HandlerContext =>
 const platform = ctxFor('platform-api');
 const httpErr = (status: number): Error => Object.assign(new Error('x'), { status });
 
-function setup(creds: Record<string, Credential> = {}) {
+const apiKeyCred: Credential = { kind: 'api_key', apiKey: KEY, keyHint: '1234', connectedAt: NOW };
+const subCred: Credential = {
+  kind: 'subscription',
+  accessToken: 'at-secret',
+  refreshToken: 'rt-secret',
+  expiresAt: 1,
+  label: 'me@example.com',
+  connectedAt: NOW,
+  status: 'active',
+};
+
+function setup(
+  creds: Record<string, Credential> = {},
+  docs: Record<string, ConnectionDocument> = {},
+  subscriptionProviders: string[] = ['anthropic'],
+) {
   const map = new Map(Object.entries(creds));
+  const docMap = new Map(Object.entries(docs));
   const store = {
     get: vi.fn(async (u: string, p: string) => map.get(`${u}/${p}`)),
     put: vi.fn(async (u: string, p: string, c: Credential) => void map.set(`${u}/${p}`, c)),
     delete: vi.fn(async () => undefined),
     invalidate: vi.fn(),
     getHandleInfo: vi.fn(async () => undefined),
+    getConnection: vi.fn(async (u: string, p: string) => docMap.get(`${u}/${p}`)),
+    setAuthMode: vi.fn(async (u: string, p: string, authMode: AuthMode) => {
+      const doc = docMap.get(`${u}/${p}`);
+      if (doc === undefined) throw new AuthModeUnavailableError('connection not found');
+      const part = authMode === 'api_key' ? doc.apiKey : doc.subscription;
+      if (part === undefined) throw new AuthModeUnavailableError('credential for mode not stored');
+      doc.authMode = authMode;
+    }),
   };
   const adapter = () => ({ generate: vi.fn(), verify: vi.fn(async () => undefined) });
   const adapters = {
@@ -50,7 +76,7 @@ function setup(creds: Record<string, Credential> = {}) {
     store,
     adapters,
     oauth,
-    subscriptionProviders: ['anthropic'],
+    subscriptionProviders,
     defaults: { frontier: [], cheap: [] },
     allowlist: new Set<string>(),
     sleep: vi.fn(),
@@ -58,7 +84,7 @@ function setup(creds: Record<string, Credential> = {}) {
     logger,
   } as unknown as GenerateDeps;
   const h = createProviderConnections(deps) as unknown as Loose;
-  return { h, store, adapters, oauth, logger };
+  return { h, store, adapters, oauth, logger, docMap };
 }
 
 interface Res {
@@ -72,7 +98,8 @@ type Loose = Record<
   | 'putApiKey'
   | 'startSubscriptionLink'
   | 'completeSubscriptionLink'
-  | 'deleteConnection',
+  | 'deleteConnection'
+  | 'setAuthMode',
   (req: object, ctx: HandlerContext) => Promise<Res>
 >;
 
@@ -90,10 +117,12 @@ describe('ProviderConnections', () => {
       h.startSubscriptionLink(r, ctx),
       h.completeSubscriptionLink(r, ctx),
       h.deleteConnection(r, ctx),
+      h.setAuthMode({ ...r, authMode: 'api_key' }, ctx),
     ];
     for (const c of calls) expect(await codeOf(Promise.resolve(c))).toBe(Code.PermissionDenied);
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
     expect(store.put).not.toHaveBeenCalled();
+    expect(store.setAuthMode).not.toHaveBeenCalled();
     expect(oauth.start).not.toHaveBeenCalled();
   });
 
@@ -103,14 +132,19 @@ describe('ProviderConnections', () => {
       h.listConnections({ userId: 'nope' }, platform),
       h.putApiKey({ userId: ID, provider: 'bogus', apiKey: KEY }, platform),
       h.deleteConnection({ userId: 'x', provider: 'openai' }, platform),
+      h.setAuthMode({ userId: 'x', provider: 'openai', authMode: 'api_key' }, platform),
+      h.setAuthMode({ userId: ID, provider: 'bogus', authMode: 'api_key' }, platform),
+      h.setAuthMode({ userId: ID, provider: 'openai', authMode: 'other' }, platform),
+      h.setAuthMode({ userId: ID, provider: 'openai', authMode: '' }, platform),
     ];
     for (const c of bad) expect(await codeOf(Promise.resolve(c))).toBe(Code.InvalidArgument);
   });
 
   it('lists non-secret connections and the configured subscription providers', async () => {
-    const { h } = setup({
-      [`${ID}/openai`]: { kind: 'api_key', apiKey: KEY, keyHint: '1234', connectedAt: NOW },
-    });
+    const { h } = setup(
+      { [`${ID}/openai`]: apiKeyCred },
+      { [`${ID}/openai`]: { apiKey: apiKeyCred as never, authMode: 'api_key' } },
+    );
     const res = await h.listConnections({ userId: ID }, platform);
     expect(res.connections).toEqual([
       {
@@ -119,6 +153,9 @@ describe('ProviderConnections', () => {
         keyHint: '1234',
         connectedAt: new Date(NOW).toISOString(),
         status: 'active',
+        hasApiKey: true,
+        hasSubscription: false,
+        authMode: 'api_key',
       },
     ]);
     expect(res.subscriptionProviders).toEqual(['anthropic']);
@@ -128,8 +165,8 @@ describe('ProviderConnections', () => {
   it('lets only the status listing accept a cached not-connected miss', async () => {
     const { h, store } = setup();
     await h.listConnections({ userId: ID }, platform);
-    expect(store.get).toHaveBeenCalledTimes(3);
-    for (const call of store.get.mock.calls) {
+    expect(store.getConnection).toHaveBeenCalledTimes(3);
+    for (const call of store.getConnection.mock.calls) {
       expect((call as unknown[])[2]).toEqual({ allowCachedMiss: true });
     }
   });
@@ -190,5 +227,120 @@ describe('ProviderConnections', () => {
     await h.deleteConnection({ userId: ID, provider: 'openai' }, platform);
     expect(store.delete).toHaveBeenCalledWith(ID, 'openai');
     expect(store.invalidate).toHaveBeenCalledWith(ID, 'openai');
+  });
+
+  it('lists has_api_key, has_subscription and auth_mode for key-only, subscription-only and both', async () => {
+    const key = apiKeyCred as never;
+    const sub = subCred as never;
+    const { h } = setup(
+      { [`${ID}/openai`]: apiKeyCred, [`${ID}/anthropic`]: subCred, [`${ID}/openrouter`]: subCred },
+      {
+        [`${ID}/openai`]: { apiKey: key, authMode: 'api_key' },
+        [`${ID}/anthropic`]: { subscription: sub, authMode: 'subscription' },
+        [`${ID}/openrouter`]: { apiKey: key, subscription: sub, authMode: 'subscription' },
+      },
+    );
+    const res = await h.listConnections({ userId: ID }, platform);
+    const rows = Object.fromEntries(
+      (res.connections as Record<string, unknown>[]).map((c) => [
+        c.provider,
+        [c.hasApiKey, c.hasSubscription, c.authMode],
+      ]),
+    );
+    expect(rows).toEqual({
+      openai: [true, false, 'api_key'],
+      anthropic: [false, true, 'subscription'],
+      openrouter: [true, true, 'subscription'],
+    });
+    expect(JSON.stringify(res)).not.toMatch(/secret|sk-test/);
+  });
+
+  describe('rows show the stored part for the mode, never the fallback credential', () => {
+    const key = apiKeyCred as never;
+    const reauth = { ...subCred, status: 'needs_reauth' } as never;
+    const rowsOf = async (docs: Record<string, ConnectionDocument>, flag: string[]) => {
+      const res = await setup({}, docs, flag).h.listConnections({ userId: ID }, platform);
+      return res.connections as Record<string, unknown>[];
+    };
+    const at = new Date(NOW).toISOString();
+    const keyRow = { authKind: 'api_key', keyHint: '1234', connectedAt: at, status: 'active' };
+
+    it('mode subscription with a needs_reauth subscription and a key: the subscription', async () => {
+      const doc = { apiKey: key, subscription: reauth, authMode: 'subscription' as const };
+      expect(await rowsOf({ [`${ID}/anthropic`]: doc }, ['anthropic'])).toEqual([
+        {
+          provider: 'anthropic',
+          authKind: 'subscription',
+          keyHint: 'me@example.com',
+          connectedAt: at,
+          status: 'needs_reauth',
+          hasApiKey: true,
+          hasSubscription: true,
+          authMode: 'subscription',
+        },
+      ]);
+    });
+
+    it('flag off: hides the anthropic subscription, showing the key or no row', async () => {
+      const sub = subCred as never;
+      const docs: Record<string, ConnectionDocument> = {
+        [`${ID}/anthropic`]: { apiKey: key, subscription: sub, authMode: 'subscription' },
+        [`${ID}/openai`]: { subscription: sub, authMode: 'subscription' },
+      };
+      const rows = await rowsOf(docs, []);
+      expect(rows.map((r) => [r.provider, r.authKind, r.hasSubscription])).toEqual([
+        ['anthropic', 'api_key', false],
+        ['openai', 'subscription', true],
+      ]);
+      expect(rows[0]).toEqual({
+        provider: 'anthropic',
+        ...keyRow,
+        hasApiKey: true,
+        hasSubscription: false,
+        authMode: 'api_key',
+      });
+      const subOnly = { subscription: sub, authMode: 'subscription' as const };
+      expect(await rowsOf({ [`${ID}/anthropic`]: subOnly }, [])).toEqual([]);
+    });
+  });
+
+  describe('SetAuthMode', () => {
+    const key = apiKeyCred as never;
+    const sub = subCred as never;
+    const both = { apiKey: key, subscription: sub, authMode: 'api_key' as const };
+
+    it('changes the mode when that credential is stored', async () => {
+      const { h, store, docMap } = setup({}, { [`${ID}/anthropic`]: { ...both } });
+      await h.setAuthMode(
+        { userId: ID, provider: 'anthropic', authMode: 'subscription' },
+        platform,
+      );
+      expect(store.setAuthMode).toHaveBeenCalledWith(ID, 'anthropic', 'subscription');
+      expect(docMap.get(`${ID}/anthropic`)?.authMode).toBe('subscription');
+    });
+
+    it('refuses a mode with no stored credential or no connection', async () => {
+      const { h } = setup({}, { [`${ID}/openai`]: { apiKey: key, authMode: 'api_key' } });
+      const noPart = h.setAuthMode(
+        { userId: ID, provider: 'openai', authMode: 'subscription' },
+        platform,
+      );
+      expect(await codeOf(Promise.resolve(noPart))).toBe(Code.FailedPrecondition);
+      const noDoc = h.setAuthMode(
+        { userId: ID, provider: 'openrouter', authMode: 'api_key' },
+        platform,
+      );
+      expect(await codeOf(Promise.resolve(noDoc))).toBe(Code.FailedPrecondition);
+    });
+
+    it('refuses anthropic subscription with the flag off, without writing', async () => {
+      const { h, store } = setup({}, { [`${ID}/anthropic`]: { ...both } }, []);
+      const p = h.setAuthMode(
+        { userId: ID, provider: 'anthropic', authMode: 'subscription' },
+        platform,
+      );
+      expect(await codeOf(Promise.resolve(p))).toBe(Code.FailedPrecondition);
+      expect(store.setAuthMode).not.toHaveBeenCalled();
+    });
   });
 });

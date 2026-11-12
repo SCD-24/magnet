@@ -3,6 +3,7 @@ import { ModelResolveStatus, ModelSource, TaskClass } from '@magnet/guard-proto'
 import type { ResolveModelRequest } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import type { GenerateDeps } from './deps.js';
+import { toDoc } from './generate.test.helpers.js';
 import { createResolveModel } from './resolve-model.js';
 import type { Credential } from './vault.js';
 
@@ -36,14 +37,16 @@ const reqOf = (over: Partial<ResolveModelRequest> = {}): ResolveModelRequest =>
 function setup(creds: Record<string, Credential> = all(), over: Partial<GenerateDeps> = {}) {
   const warn = vi.fn();
   const map = new Map(Object.entries(creds));
-  const store = { get: vi.fn(async (u: string, p: string) => map.get(`${u}/${p}`)) };
+  const store = {
+    getConnection: vi.fn(async (u: string, p: string) => toDoc(map.get(`${u}/${p}`))),
+  };
   const generate = vi.fn();
   const adapter = { generate, verify: vi.fn() };
   const deps = {
     store,
     adapters: { anthropic: adapter, openai: adapter, openrouter: adapter, chatgpt: adapter },
     oauth: {},
-    subscriptionProviders: [],
+    subscriptionProviders: ['anthropic'],
     defaults: {
       frontier: [
         { provider: 'anthropic', model: 'big' },
@@ -124,6 +127,18 @@ describe('ResolveModel', () => {
     expect(res.source).toBe(ModelSource.CLASS_DEFAULT);
   });
 
+  it('reports provider_not_connected for an anthropic subscription while the flag is off', async () => {
+    const { handler } = setup(
+      { [`${ID}/anthropic`]: sub('active') },
+      { subscriptionProviders: [] },
+    );
+    const pinned = await handler(reqOf({ provider: 'anthropic', model: 'big' }));
+    expect([pinned.status, (await handler(reqOf())).status]).toEqual([
+      ModelResolveStatus.PROVIDER_NOT_CONNECTED,
+      ModelResolveStatus.PROVIDER_NOT_CONNECTED,
+    ]);
+  });
+
   it('reports provider_not_connected for the class default when nothing is connected', async () => {
     const { handler } = setup({});
     expect((await handler(reqOf())).status).toBe(ModelResolveStatus.PROVIDER_NOT_CONNECTED);
@@ -181,7 +196,7 @@ describe('ResolveModel', () => {
     const { handler, store } = setup();
     const res = await handler(reqOf({ provider: 'acme', model: 'x' }));
     expect(res.status).toBe(ModelResolveStatus.MODEL_NOT_ALLOWED);
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
   });
 
   it('reads only the pinned provider for an override, all providers for a class default', async () => {
@@ -189,23 +204,23 @@ describe('ResolveModel', () => {
     expect((await handler(reqOf({ provider: 'openai', model: 'gpt-5' }))).status).toBe(
       ModelResolveStatus.OK,
     );
-    expect(store.get.mock.calls.map((c) => c[1])).toEqual(['openai']);
-    store.get.mockClear();
+    expect(store.getConnection.mock.calls.map((c) => c[1])).toEqual(['openai']);
+    store.getConnection.mockClear();
     await handler(reqOf());
-    expect(store.get).toHaveBeenCalledTimes(3);
+    expect(store.getConnection).toHaveBeenCalledTimes(3);
   });
 
   it('reports provider_not_connected for an override whose provider is not stored', async () => {
     const { handler, store } = setup({ [`${ID}/anthropic`]: key });
     const res = await handler(reqOf({ provider: 'openai', model: 'gpt-5' }));
     expect(res.status).toBe(ModelResolveStatus.PROVIDER_NOT_CONNECTED);
-    expect(store.get).toHaveBeenCalledTimes(1);
+    expect(store.getConnection).toHaveBeenCalledTimes(1);
   });
 
   it('only consults the requesting user’s credentials', async () => {
     const { handler, store } = setup({ [`${OTHER}/anthropic`]: key });
     expect((await handler(reqOf())).status).toBe(ModelResolveStatus.PROVIDER_NOT_CONNECTED);
-    expect(new Set(store.get.mock.calls.map((c) => c[0]))).toEqual(new Set([ID]));
+    expect(new Set(store.getConnection.mock.calls.map((c) => c[0]))).toEqual(new Set([ID]));
   });
 
   it.each([
@@ -220,7 +235,7 @@ describe('ResolveModel', () => {
 
   it('fails Unavailable without leaking details when Vault is down', async () => {
     const { handler, store, warn } = setup();
-    store.get.mockRejectedValue(new Error('vault read failed: HTTP 503'));
+    store.getConnection.mockRejectedValue(new Error('vault read failed: HTTP 503'));
     const err = await handler(reqOf()).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConnectError);
     expect((err as ConnectError).code).toBe(Code.Unavailable);

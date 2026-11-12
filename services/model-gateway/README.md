@@ -10,7 +10,7 @@ Credentials are per user. There are no operator LLM keys and **no operator fallb
 
 Vault KV v2 layout (provider is `anthropic`, `openai` or `openrouter`):
 
-- `secret/users/<uid>/llm/<provider>`: the user's connection (API key or subscription tokens).
+- `secret/users/<uid>/llm/<provider>`: one document per user and provider, holding an optional `apiKey` credential, an optional `subscription` credential and `authMode` (`api_key` or `subscription`). A record in the single-credential shape is also read: a key-only record reads as mode `api_key`, a subscription-only record as mode `subscription`. Saving the first credential sets the mode to its kind; saving the second kind keeps the mode. Writes use Vault KV v2 check-and-set with a bounded retry. DeleteConnection removes the whole document.
 - `secret/users/<uid>/llm-pending/<provider>`: a pending subscription OAuth link (between `StartSubscriptionLink` and `CompleteSubscriptionLink`).
 
 Users create connections through platform-api, which calls `ProviderConnections`. Nothing is seeded by hand.
@@ -32,7 +32,27 @@ This policy is operator-provisioned; it is not managed in `infra/tofu`.
 
 ### Subscription sign-in
 
-Signing in with a subscription (Claude Pro/Max, ChatGPT Plus/Pro) uses the vendors' own OAuth clients. This may breach the vendors' terms of service and may stop working without notice. It is enabled per provider only when the matching `*_OAUTH_CLIENT_ID` is set; an empty client id disables it (`subscription_unavailable`).
+Signing in with a subscription (Claude Pro/Max, ChatGPT Plus/Pro) uses the vendors' own OAuth clients. This may breach the vendors' terms of service and may stop working without notice.
+
+Availability per provider:
+
+- Claude subscription: only when `CLAUDE_SUBSCRIPTION_AVAILABLE` is `true` or `1` and `ANTHROPIC_OAUTH_CLIENT_ID` is set. The flag covers Anthropic only.
+- ChatGPT subscription: only when `OPENAI_OAUTH_CLIENT_ID` is set.
+
+When the flag is off (anthropic):
+
+- anthropic is not in `subscription_providers`.
+- StartSubscriptionLink, CompleteSubscriptionLink and refresh refuse with `subscription_unavailable`.
+- A stored Claude subscription is never used or refreshed for Generate, model listing or IntentJudge. The user's API key is used if one is stored; otherwise the provider reads as not connected.
+- Stored subscription data is not deleted.
+- ListConnections hides the Anthropic subscription part.
+
+Credential per call follows the user's `authMode`:
+
+- `api_key`: the API key.
+- `subscription`: the subscription when it is usable. It falls back to the API key when the subscription is missing, needs re-authentication or is not available for the deployment. With no key, a subscription that needs re-authentication and an available subscription, calls answer `provider_needs_reauth`.
+
+Requests authenticated with the subscription carry a fixed first system block, exactly `You are Magnet, an agent platform built on Claude.` API-key requests carry no such block.
 
 ## Providers and model selection
 
@@ -57,6 +77,7 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `GRPC_PORT` (4102): gRPC port.
 - `GRPC_TLS_CERT`, `GRPC_TLS_KEY`, `GRPC_TLS_CA`: mTLS material; all three or none (required in production).
 - `VAULT_ADDR`, `VAULT_TOKEN`: Vault access; the gRPC server is disabled if either is unset.
+- `CLAUDE_SUBSCRIPTION_AVAILABLE` (`false`): `true` or `1` turns on Claude subscription sign-in; any other value is off. See Subscription sign-in.
 - `ANTHROPIC_OAUTH_CLIENT_ID`, `OPENAI_OAUTH_CLIENT_ID` (empty): subscription OAuth client ids; empty disables subscription for that provider.
 - `ANTHROPIC_OAUTH_AUTHORIZE_URL` (`https://claude.ai/oauth/authorize`), `ANTHROPIC_OAUTH_TOKEN_URL` (`https://console.anthropic.com/v1/oauth/token`), `ANTHROPIC_OAUTH_REDIRECT_URI` (`https://console.anthropic.com/oauth/code/callback`).
 - `OPENAI_OAUTH_AUTHORIZE_URL` (`https://auth.openai.com/oauth/authorize`), `OPENAI_OAUTH_TOKEN_URL` (`https://auth.openai.com/oauth/token`), `OPENAI_OAUTH_REDIRECT_URI` (`http://localhost:1455/auth/callback`).
@@ -137,8 +158,9 @@ Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSE
 
 Callable by platform-api only (SPIFFE peer check); other peers are rejected.
 
-- `ListConnections`: the user's connections per provider (kind and status; never secrets).
+- `ListConnections`: the user's connections per provider, with `has_api_key`, `has_subscription` and `auth_mode` (never secrets).
 - `PutApiKey`: verifies the key with the provider, then stores it. A bad key → `InvalidArgument` `invalid_api_key`.
+- `SetAuthMode(user_id, provider, auth_mode)`: sets which stored credential the provider uses (`api_key` or `subscription`). `FailedPrecondition` when the credential for that mode is not stored, or for `anthropic` with `subscription` when the subscription is not available.
 - `StartSubscriptionLink`: begins OAuth (PKCE) for `anthropic` or `openai`, stores pending state under `llm-pending`, and returns the authorize URL.
 - `CompleteSubscriptionLink`: exchanges the returned code for tokens and stores the connection under `llm`.
 - `DeleteConnection`: removes the user's connection.
@@ -147,7 +169,7 @@ Callable by platform-api only (SPIFFE peer check); other peers are rejected.
 
 - `FailedPrecondition` `provider_not_connected`: the user has no usable connection for the provider.
 - `FailedPrecondition` `provider_needs_reauth`: the stored subscription can no longer be refreshed; the user must sign in again.
-- `FailedPrecondition` `subscription_unavailable`: subscription sign-in is disabled (no OAuth client id) or unsupported for the provider.
+- `FailedPrecondition` `subscription_unavailable`: subscription sign-in is disabled (no OAuth client id, or `CLAUDE_SUBSCRIPTION_AVAILABLE` off for anthropic) or unsupported for the provider.
 - `InvalidArgument`: bad `user_id` or request fields; `invalid_api_key` from `PutApiKey`.
 - `PermissionDenied` `model not allowed`: explicit model not allowlisted and not in the user's healthy catalogue.
 - `Unavailable` `model catalogue unavailable`: explicit model outside defaults and allowlist, and the provider catalogue could not be read.

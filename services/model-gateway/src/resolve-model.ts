@@ -66,7 +66,7 @@ export function createResolveModel(deps: GenerateDeps) {
     if (override && !(PROVIDERS as readonly string[]).includes(provider)) {
       return { provider, model, source, status: ModelResolveStatus.MODEL_NOT_ALLOWED };
     }
-    const connected = await loadConnections(deps.store, deps.logger, req.userId, providersFor(req));
+    const connected = await loadConnections(deps, req.userId, providersFor(req));
     return resolveOutcome(req, source, connected, deps);
   };
 }

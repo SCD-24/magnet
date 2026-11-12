@@ -11,6 +11,8 @@ export const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string }> 
 /** Stable row ids (section element ids) mapped to the tab that holds them. */
 export const SETTINGS_ROWS: Record<string, SettingsTabId> = {
   'model-providers': 'account',
+  'anthropic-auth-mode': 'account',
+  'openai-auth-mode': 'account',
   'web-search': 'account',
   'link-channel': 'account',
   'linked-channels': 'account',

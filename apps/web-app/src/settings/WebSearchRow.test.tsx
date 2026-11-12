@@ -8,6 +8,9 @@ const BLANK: Omit<ModelProviderStatus, 'provider'> = {
   keyHint: null,
   status: null,
   connectedAt: null,
+  hasApiKey: false,
+  hasSubscription: false,
+  authMode: null,
   subscriptionAvailable: false,
 };
 const PROVIDERS: ModelProviderStatus[] = [

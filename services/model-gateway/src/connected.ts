@@ -5,26 +5,85 @@ import { invalidArgument } from '@magnet/service-kit';
 import { PROVIDERS, modelKey } from './config.js';
 import type { ModelRef, Provider } from './config.js';
 import type { GenerateDeps } from './deps.js';
-import type { Credential, CredentialStore, GetOptions } from './vault.js';
+import type { Credential, GetOptions } from './vault.js';
+import type { ConnectionDocument, SubscriptionCredential } from './vault-document.js';
 
-/** A user's stored credentials by provider. */
+/**
+ * The credential each connected provider's calls use, by provider. The one exception is a
+ * needs_reauth subscription kept as an unusable marker (see {@link loadConnections}).
+ */
 export type Connected = Map<Provider, Credential>;
+/** A user's stored connection documents by provider. */
+export type Documents = Map<Provider, ConnectionDocument>;
 
 const failed = (msg: string): ConnectError => new ConnectError(msg, Code.FailedPrecondition);
 
+type StoreDeps = Pick<GenerateDeps, 'store' | 'logger'>;
+
 async function fetchOne(
-  store: CredentialStore,
-  logger: GenerateDeps['logger'],
+  deps: StoreDeps,
   userId: string,
   provider: Provider,
   opts: GetOptions,
-): Promise<Credential | undefined> {
+): Promise<ConnectionDocument | undefined> {
   try {
-    return await store.get(userId, provider, opts);
+    return await deps.store.getConnection(userId, provider, opts);
   } catch {
-    logger.warn({ provider }, 'vault unavailable');
+    deps.logger.warn({ provider }, 'vault unavailable');
     throw new ConnectError('vault unavailable', Code.Unavailable);
   }
+}
+
+/**
+ * Whether a stored subscription may be used for the provider: an Anthropic subscription only
+ * while the subscription flag is on (`subscriptionProviders` lists anthropic); others always.
+ * @param provider - the provider.
+ * @param subscriptionProviders - providers whose subscription sign-in is available.
+ * @returns true when the provider's subscription may be returned or refreshed.
+ */
+export function isSubscriptionAvailable(
+  provider: Provider,
+  subscriptionProviders: readonly Provider[],
+): boolean {
+  return provider !== 'anthropic' || subscriptionProviders.includes('anthropic');
+}
+
+/**
+ * The credential a call uses, following the stored mode:
+ * - mode api_key: the API key; with no key stored, none (it never switches to the subscription);
+ * - mode subscription: the subscription when it is active and available, else the API key, else
+ *   none.
+ * A needs_reauth subscription is never returned.
+ * @param doc - the stored connection document, if any.
+ * @param subscriptionAvailable - whether this provider's subscription may be used.
+ * @returns the credential to use, or undefined when none is usable.
+ */
+export function selectCredential(
+  doc: ConnectionDocument | undefined,
+  subscriptionAvailable: boolean,
+): Credential | undefined {
+  if (doc === undefined) return undefined;
+  if (doc.authMode === 'api_key') return doc.apiKey;
+  const sub = doc.subscription;
+  if (sub?.status === 'active' && subscriptionAvailable) return sub;
+  return doc.apiKey;
+}
+
+/**
+ * The needs_reauth subscription that makes an unusable connection answer provider_needs_reauth
+ * rather than provider_not_connected: mode subscription, no API key, subscription available.
+ * It is a marker only and must never be used as a credential.
+ * @param doc - the stored connection document, if any.
+ * @param subscriptionAvailable - whether this provider's subscription may be used.
+ * @returns the needs_reauth subscription, or undefined.
+ */
+export function reauthMarker(
+  doc: ConnectionDocument | undefined,
+  subscriptionAvailable: boolean,
+): SubscriptionCredential | undefined {
+  if (doc?.authMode !== 'subscription' || doc.apiKey !== undefined) return undefined;
+  if (!subscriptionAvailable || doc.subscription?.status !== 'needs_reauth') return undefined;
+  return doc.subscription;
 }
 
 /**
@@ -42,29 +101,54 @@ export function providersFor(req: { provider?: string; model?: string }): readon
 }
 
 /**
- * Load the credentials the user has stored for the given providers (default: every provider).
- * `userId` must already be validated as a ULID.
- * @param store - credential store.
- * @param logger - logger (provider names only).
+ * Load the connection documents the user has stored for the given providers (default: every
+ * provider). `userId` must already be validated as a ULID.
+ * @param deps - credential store and logger (provider names only).
  * @param userId - owner.
  * @param providers - providers to load; each costs one store read.
  * @param opts - `allowCachedMiss` accepts a briefly cached "not connected"; by default a miss is
  *   re-read so a Vault outage still fails closed. Only status listings should opt in.
+ * @returns the stored documents by provider.
+ * @throws ConnectError Unavailable when Vault fails.
+ */
+export async function loadDocuments(
+  deps: StoreDeps,
+  userId: string,
+  providers: readonly Provider[] = PROVIDERS,
+  opts: GetOptions = {},
+): Promise<Documents> {
+  const entries = await Promise.all(
+    providers.map(async (p) => [p, await fetchOne(deps, userId, p, opts)] as const),
+  );
+  const out: Documents = new Map();
+  for (const [p, doc] of entries) if (doc !== undefined) out.set(p, doc);
+  return out;
+}
+
+/**
+ * Load the credential each provider's calls use ({@link selectCredential}). A provider with no
+ * usable credential is left out, except that a needs_reauth subscription is kept as an unusable
+ * marker ({@link reauthMarker}) so the readiness checks answer provider_needs_reauth.
+ * @param deps - credential store, logger and the providers whose subscription is available.
+ * @param userId - owner (validated ULID).
+ * @param providers - providers to load; each costs one store read.
+ * @param opts - see {@link loadDocuments}.
  * @returns the credentials by provider.
  * @throws ConnectError Unavailable when Vault fails.
  */
 export async function loadConnections(
-  store: CredentialStore,
-  logger: GenerateDeps['logger'],
+  deps: StoreDeps & Pick<GenerateDeps, 'subscriptionProviders'>,
   userId: string,
   providers: readonly Provider[] = PROVIDERS,
   opts: GetOptions = {},
 ): Promise<Connected> {
-  const entries = await Promise.all(
-    providers.map(async (p) => [p, await fetchOne(store, logger, userId, p, opts)] as const),
-  );
+  const docs = await loadDocuments(deps, userId, providers, opts);
   const out: Connected = new Map();
-  for (const [p, cred] of entries) if (cred !== undefined) out.set(p, cred);
+  for (const [p, doc] of docs) {
+    const available = isSubscriptionAvailable(p, deps.subscriptionProviders);
+    const cred = selectCredential(doc, available) ?? reauthMarker(doc, available);
+    if (cred !== undefined) out.set(p, cred);
+  }
   return out;
 }
 

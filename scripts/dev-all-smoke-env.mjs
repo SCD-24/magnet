@@ -49,6 +49,7 @@ const FIXED_VALUES = Object.freeze({
   VAULT_ADDR: 'http://localhost:8200',
   MODEL_FRONTIER: 'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5',
   MODEL_CHEAP: 'anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5',
+  CLAUDE_SUBSCRIPTION_AVAILABLE: 'true',
   ANTHROPIC_OAUTH_CLIENT_ID: 'smoke-placeholder-anthropic',
   ANTHROPIC_OAUTH_AUTHORIZE_URL: `${PLACEHOLDER_HOST}/anthropic/authorize`,
   ANTHROPIC_OAUTH_TOKEN_URL: `${PLACEHOLDER_HOST}/anthropic/token`,

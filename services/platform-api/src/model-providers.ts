@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import {
+  PutModelProviderAuthMode,
   PutWebSearchApiKeyRequest,
   WEB_SEARCH_CONNECTION,
   WEB_SEARCH_DELETE_STATUS,
@@ -39,6 +40,9 @@ interface ConnectionLike {
   keyHint: string;
   connectedAt: string;
   status: string;
+  hasApiKey: boolean;
+  hasSubscription: boolean;
+  authMode: string;
 }
 
 const HTTP_OK = 200;
@@ -51,10 +55,11 @@ const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 8192;
 const MAX_SECRET_LEN = 4096;
 const NO_SUBSCRIPTION = 'openrouter';
+const AUTH_MODES: readonly string[] = ['api_key', 'subscription'];
 const CODE_SHAPE = /^[a-z][a-z_]{0,63}$/;
 const ROOT = /^\/v1\/model-providers$/;
 const ROUTE =
-  /^\/v1\/model-providers\/(?<name>[^/]+?)(?<action>\/api-key|\/subscription\/start|\/subscription\/complete)?$/;
+  /^\/v1\/model-providers\/(?<name>[^/]+?)(?<action>\/api-key|\/subscription\/start|\/subscription\/complete|\/auth-mode)?$/;
 
 export { WEB_SEARCH_CONNECTION };
 
@@ -66,6 +71,7 @@ const ACTIONS: Record<string, [string, Handler]> = {
   'PUT /api-key': ['PUT', putKey],
   'POST /subscription/start': ['POST', startLink],
   'POST /subscription/complete': ['POST', completeLink],
+  'PUT /auth-mode': ['PUT', putAuthMode],
 };
 
 /**
@@ -112,24 +118,44 @@ function toRow(
 ): Record<string, unknown> {
   const sub = subscriptionAvailable === undefined ? {} : { subscriptionAvailable };
   if (conn === undefined) {
-    const empty = { authKind: null, keyHint: null, status: null, connectedAt: null };
+    const empty = {
+      ...{ authKind: null, keyHint: null, status: null, connectedAt: null },
+      ...{ hasApiKey: false, hasSubscription: false, authMode: null },
+    };
     return { provider, connected: false, ...empty, ...sub };
   }
-  const { authKind, keyHint, status, connectedAt } = conn;
-  return { provider, connected: true, authKind, keyHint, status, connectedAt, ...sub };
+  const { authKind, keyHint, status, connectedAt, hasApiKey, hasSubscription } = conn;
+  const authMode = AUTH_MODES.includes(conn.authMode) ? conn.authMode : null;
+  const stored = { authKind, keyHint, status, connectedAt, hasApiKey, hasSubscription, authMode };
+  return { provider, connected: true, ...stored, ...sub };
 }
 
-/** Build the complete row (incl. subscriptionAvailable) for the ctx provider. */
+/**
+ * Build the complete row (incl. subscriptionAvailable) for the ctx provider. Model providers take
+ * the row from the fresh list (the write RPCs do not set hasApiKey/hasSubscription/authMode); the
+ * web-search credential handle keeps the written connection.
+ * @param ctx - request context.
+ * @param written - connection returned by the write RPC.
+ */
 async function fullRow(
   ctx: Ctx,
-  conn: ConnectionLike | undefined,
+  written: ConnectionLike | undefined,
 ): Promise<Record<string, unknown>> {
   const r = await ctx.client.listConnections({ userId: ctx.userId });
-  const available =
-    ctx.provider !== NO_SUBSCRIPTION &&
-    ctx.provider !== WEB_SEARCH_CONNECTION &&
-    r.subscriptionProviders.includes(ctx.provider);
-  return toRow(ctx.provider, conn, available);
+  const conn =
+    ctx.provider === WEB_SEARCH_CONNECTION
+      ? written
+      : r.connections.find((c) => c.provider === ctx.provider);
+  return toRow(ctx.provider, conn, subscriptionOffered(ctx.provider, r.subscriptionProviders));
+}
+
+/** Whether the gateway offers subscription sign-in for the provider (never openrouter/web-search). */
+function subscriptionOffered(provider: string, subscriptionProviders: string[]): boolean {
+  return (
+    provider !== NO_SUBSCRIPTION &&
+    provider !== WEB_SEARCH_CONNECTION &&
+    subscriptionProviders.includes(provider)
+  );
 }
 
 /**
@@ -153,7 +179,7 @@ async function list(ctx: Ctx): Promise<void> {
     toRow(
       p,
       r.connections.find((c) => c.provider === p),
-      p !== NO_SUBSCRIPTION && r.subscriptionProviders.includes(p),
+      subscriptionOffered(p, r.subscriptionProviders),
     ),
   );
   sendJson(ctx.res, HTTP_OK, { providers, webSearch: webSearchStatus(ctx, r.connections) });
@@ -187,6 +213,24 @@ async function completeLink(ctx: Ctx): Promise<void> {
   const { userId, provider } = ctx;
   const r = await ctx.client.completeSubscriptionLink({ userId, provider, code: parsed.data.code });
   sendJson(ctx.res, HTTP_OK, await fullRow(ctx, r.connection));
+}
+
+/** PUT /v1/model-providers/:provider/auth-mode: switch the caller's credential mode, return the row. */
+async function putAuthMode(ctx: Ctx): Promise<void> {
+  if (ctx.provider === WEB_SEARCH_CONNECTION) return bad(ctx.res, 'invalid_provider');
+  const raw = await readJsonOr413(ctx.req, ctx.res, MAX_BODY_BYTES);
+  if (raw === null) return;
+  const parsed = PutModelProviderAuthMode.safeParse(raw);
+  if (!parsed.success) return bad(ctx.res, 'invalid_body');
+  const { userId, provider } = ctx;
+  await ctx.client.setAuthMode({ userId, provider, authMode: parsed.data.authMode });
+  const r = await ctx.client.listConnections({ userId });
+  const conn = r.connections.find((c) => c.provider === provider);
+  sendJson(
+    ctx.res,
+    HTTP_OK,
+    toRow(provider, conn, subscriptionOffered(provider, r.subscriptionProviders)),
+  );
 }
 
 async function remove(ctx: Ctx): Promise<void> {

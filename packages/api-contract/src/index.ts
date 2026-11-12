@@ -29,6 +29,7 @@ export * from './agent-environment.js';
 export * from './computer.js';
 export * from './connectors.js';
 export * from './errors.js';
+export * from './model-providers.js';
 export * from './reserved-handles.js';
 export * from './rooms.js';
 export * from './routines.js';

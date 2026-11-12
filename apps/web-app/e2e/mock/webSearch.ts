@@ -13,6 +13,7 @@ const CONTROL = '/__mock/web-search';
 const PROVIDERS = '/v1/model-providers';
 const KEY_PATH = '/v1/model-providers/web-search/api-key';
 const CONNECTION_PATH = '/v1/model-providers/web-search';
+const AUTH_MODE_PATH = /^\/v1\/model-providers\/([^/]+)\/auth-mode$/;
 const TOOLS_PATH = /^\/v1\/agents\/([^/:]+)\/tools$/;
 const KEY_HINT_LENGTH = 4;
 const BAD_KEY = 'bad-key';
@@ -151,6 +152,40 @@ async function putKey(req: Parameters<Handler>[0], res: Parameters<Handler>[1]):
   };
   sendJson(res, STATUS_OK, row);
 }
+
+/** Echoes the requested mode as the provider's row. */
+async function putAuthMode(
+  req: Parameters<Handler>[0],
+  res: Parameters<Handler>[1],
+  provider: string,
+): Promise<void> {
+  const body = JSON.parse((await readBody(req)) || '{}') as { authMode?: string };
+  sendJson(res, STATUS_OK, {
+    provider,
+    connected: true,
+    authKind: body.authMode,
+    keyHint: null,
+    status: 'active',
+    connectedAt: new Date(0).toISOString(),
+    subscriptionAvailable: true,
+    hasApiKey: true,
+    hasSubscription: true,
+    authMode: body.authMode,
+  });
+}
+
+/**
+ * Serves PUT /v1/model-providers/:provider/auth-mode, the provider's mode switch.
+ * @param req - the request.
+ * @param res - the response.
+ * @param url - parsed request URL.
+ * @returns true when the route belongs to the auth mode.
+ */
+export const handleAuthMode: Handler = (req, res, url) => {
+  const match = req.method === 'PUT' ? AUTH_MODE_PATH.exec(url.pathname) : null;
+  if (match) void putAuthMode(req, res, decodeURIComponent(match[1] as string));
+  return Boolean(match);
+};
 
 /**
  * Serves the web search key routes: the model provider listing (with the `webSearch` state when

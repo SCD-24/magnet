@@ -1,11 +1,19 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
-import { classCandidates, loadConnections, providersFor, resolveCandidates } from './connected.js';
+import {
+  classCandidates,
+  isSubscriptionAvailable,
+  loadConnections,
+  providersFor,
+  resolveCandidates,
+  selectCredential,
+} from './connected.js';
 import { PROVIDERS } from './config.js';
 import type { Connected } from './connected.js';
 import type { GenerateDeps } from './deps.js';
 import { apiKey, sub } from './generate.test.helpers.js';
+import type { ConnectionDocument } from './vault-document.js';
 
 const defaults: GenerateDeps['defaults'] = {
   frontier: [
@@ -101,17 +109,108 @@ describe('providersFor', () => {
   });
 });
 
+describe('selectCredential', () => {
+  const key = apiKey();
+  const active = sub();
+  const reauth = sub({ status: 'needs_reauth' });
+  it.each<[string, ConnectionDocument | undefined, boolean, unknown]>([
+    ['nothing stored', undefined, true, undefined],
+    [
+      'mode api_key: the key',
+      { apiKey: key, subscription: active, authMode: 'api_key' },
+      true,
+      key,
+    ],
+    ['mode api_key, no key: none', { subscription: active, authMode: 'api_key' }, true, undefined],
+    [
+      'mode subscription: the subscription',
+      { apiKey: key, subscription: active, authMode: 'subscription' },
+      true,
+      active,
+    ],
+    ['subscription only', { subscription: active, authMode: 'subscription' }, true, active],
+    [
+      'needs_reauth: the key',
+      { apiKey: key, subscription: reauth, authMode: 'subscription' },
+      true,
+      key,
+    ],
+    [
+      'needs_reauth, no key: none',
+      { subscription: reauth, authMode: 'subscription' },
+      true,
+      undefined,
+    ],
+    [
+      'unavailable: the key',
+      { apiKey: key, subscription: active, authMode: 'subscription' },
+      false,
+      key,
+    ],
+    [
+      'unavailable, no key: none',
+      { subscription: active, authMode: 'subscription' },
+      false,
+      undefined,
+    ],
+    ['no subscription stored: the key', { apiKey: key, authMode: 'subscription' }, true, key],
+  ])('%s', (_n, doc, available, expected) => {
+    expect(selectCredential(doc, available)).toBe(expected);
+  });
+
+  it('never returns a needs_reauth subscription', () => {
+    for (const authMode of ['api_key', 'subscription'] as const) {
+      for (const available of [true, false]) {
+        const cred = selectCredential({ subscription: reauth, authMode }, available);
+        expect(cred).toBeUndefined();
+      }
+    }
+  });
+
+  it('gates only anthropic on the subscription flag', () => {
+    expect(isSubscriptionAvailable('anthropic', [])).toBe(false);
+    expect(isSubscriptionAvailable('anthropic', ['anthropic'])).toBe(true);
+    expect(isSubscriptionAvailable('openai', [])).toBe(true);
+  });
+});
+
 describe('loadConnections', () => {
-  const store = () => ({ get: vi.fn(async () => apiKey()) });
   const logger = { info: vi.fn(), warn: vi.fn() };
+  const deps = (doc: ConnectionDocument, subscriptionProviders: string[] = ['anthropic']) => ({
+    store: { getConnection: vi.fn(async () => doc) },
+    logger,
+    subscriptionProviders,
+  });
+  const keyDoc: ConnectionDocument = { apiKey: apiKey(), authMode: 'api_key' };
 
   it('reads each requested provider once, defaulting to all', async () => {
-    const s = store();
-    const one = await loadConnections(s as never, logger, 'u', ['anthropic']);
+    const d = deps(keyDoc);
+    const one = await loadConnections(d as never, 'u', ['anthropic']);
     expect([...one.keys()]).toEqual(['anthropic']);
-    expect(s.get).toHaveBeenCalledTimes(1);
-    s.get.mockClear();
-    await loadConnections(s as never, logger, 'u');
-    expect(s.get).toHaveBeenCalledTimes(PROVIDERS.length);
+    expect(d.store.getConnection).toHaveBeenCalledTimes(1);
+    d.store.getConnection.mockClear();
+    await loadConnections(d as never, 'u');
+    expect(d.store.getConnection).toHaveBeenCalledTimes(PROVIDERS.length);
+  });
+
+  it('keeps a needs_reauth subscription only as an unusable marker, and only when available', async () => {
+    const reauth = sub({ status: 'needs_reauth' });
+    const doc: ConnectionDocument = { subscription: reauth, authMode: 'subscription' };
+    const on = await loadConnections(deps(doc) as never, 'u', ['anthropic', 'openai']);
+    expect([on.get('anthropic'), on.get('openai')]).toEqual([reauth, reauth]);
+    const off = await loadConnections(deps(doc, []) as never, 'u', ['anthropic', 'openai']);
+    expect([off.has('anthropic'), off.get('openai')]).toEqual([false, reauth]);
+    const apiMode = await loadConnections(deps({ ...doc, authMode: 'api_key' }) as never, 'u');
+    expect(apiMode.size).toBe(0);
+  });
+
+  it('drops an unavailable anthropic subscription, keeping a stored key', async () => {
+    const doc: ConnectionDocument = {
+      apiKey: apiKey(),
+      subscription: sub(),
+      authMode: 'subscription',
+    };
+    const off = await loadConnections(deps(doc, []) as never, 'u', ['anthropic']);
+    expect(off.get('anthropic')).toEqual(apiKey());
   });
 });

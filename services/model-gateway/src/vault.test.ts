@@ -12,6 +12,17 @@ import type { Credential } from './vault.js';
 const SECRET = 'sk-ant-super-secret';
 const UID = '01HZX3K8M2N4P5Q6R7S8T9V0WX';
 const CRED: Credential = { kind: 'api_key', apiKey: SECRET, keyHint: '…cret', connectedAt: 1 };
+/** As toSubscription (subscription-oauth.ts) writes it. */
+const SUB: Credential = {
+  kind: 'subscription',
+  accessToken: 'at-secret',
+  refreshToken: 'rt-secret',
+  expiresAt: 9,
+  label: 'me@example.com',
+  connectedAt: 2,
+  status: 'active',
+};
+const NO_CONTENT = (): Response => new Response(null, { status: 204 });
 
 function reply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
@@ -27,6 +38,22 @@ function setup(body: unknown = { data: { data: CRED } }) {
     now: () => t,
   });
   return { store, fetchMock, advance: (ms: number) => (t += ms) };
+}
+
+/** A real store over an in-memory KV v2 holding one secret; `stored()` is its current data. */
+function memVault(initial?: unknown) {
+  let data = initial;
+  let version = initial === undefined ? 0 : 1;
+  const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') data = (JSON.parse(init.body as string) as { data: unknown }).data;
+    if (init.method === 'POST') version += 1;
+    if (init.method !== 'GET') return NO_CONTENT();
+    if (data === undefined) return reply({ errors: [] }, 404);
+    return reply({ data: { data, metadata: { version } } });
+  });
+  const f = fetchMock as unknown as typeof fetch;
+  const store = createCredentialStore({ addr: 'http://vault:8200', token: 'tok', fetch: f });
+  return { store, fetchMock, stored: () => data };
 }
 
 describe('credential store', () => {
@@ -52,14 +79,17 @@ describe('credential store', () => {
   });
 
   it('puts data wrapped for KV v2 and warms the cache', async () => {
-    const { store, fetchMock } = setup();
+    const { store, fetchMock } = memVault();
     await store.put(UID, 'openrouter', CRED);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
     expect(url).toBe(`http://vault:8200/v1/secret/data/users/${UID}/llm/openrouter`);
     expect(init.method).toBe('POST');
-    expect(JSON.parse(init.body as string)).toEqual({ data: CRED });
-    await store.get(UID, 'openrouter');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(init.body as string)).toEqual({
+      options: { cas: 0 },
+      data: { apiKey: CRED, authMode: 'api_key' },
+    });
+    expect(await store.get(UID, 'openrouter')).toEqual(CRED);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('deletes via KV v2 metadata and clears the cache', async () => {
@@ -150,17 +180,18 @@ describe('credential store', () => {
     await store.get(UID, 'openai', allow);
     await store.get(UID, 'openrouter', allow);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+    fetchMock.mockImplementationOnce(async () => reply({ errors: [] }, 404));
+    fetchMock.mockImplementationOnce(async () => NO_CONTENT());
     await store.put(UID, 'anthropic', CRED);
     expect(await store.get(UID, 'anthropic', allow)).toEqual(CRED);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    fetchMock.mockImplementationOnce(async () => NO_CONTENT());
     await store.delete(UID, 'openai');
-    fetchMock.mockImplementation(async () => reply({ errors: [] }, 404));
     expect(await store.get(UID, 'openai', allow)).toBeUndefined();
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
     store.invalidate(UID, 'openrouter');
     await store.get(UID, 'openrouter', allow);
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
   });
 
   it('does not let a miss read before put repopulate the cache over it', async () => {
@@ -168,12 +199,13 @@ describe('credential store', () => {
     let release: (r: Response) => void = () => undefined;
     fetchMock.mockImplementationOnce(() => new Promise<Response>((res) => (release = res)));
     const pending = store.get(UID, 'anthropic');
-    fetchMock.mockImplementationOnce(async () => new Response(null, { status: 204 }));
+    fetchMock.mockImplementationOnce(async () => reply({ errors: [] }, 404));
+    fetchMock.mockImplementationOnce(async () => NO_CONTENT());
     await store.put(UID, 'anthropic', CRED);
     release(reply({ errors: [] }, 404));
     expect(await pending).toBeUndefined();
     expect(await store.get(UID, 'anthropic')).toEqual(CRED);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('bounds cached misses and credentials together', async () => {
@@ -233,12 +265,13 @@ describe('credential store', () => {
   });
 
   it('bounds the cache by evicting the oldest entry', async () => {
-    const { store, fetchMock } = setup();
+    const { store, fetchMock } = setup({ data: { data: CRED, metadata: { version: 1 } } });
     for (let i = 0; i <= CACHE_MAX_ENTRIES; i++) {
       await store.put(`01HZX3K8M2N4P5Q6R7S8${String(i).padStart(6, '0')}`, 'openai', CRED);
     }
     await store.get('01HZX3K8M2N4P5Q6R7S8000000', 'openai');
-    expect(fetchMock).toHaveBeenCalledTimes(CACHE_MAX_ENTRIES + 2);
+    // Each put reads the stored document before writing it.
+    expect(fetchMock).toHaveBeenCalledTimes(2 * (CACHE_MAX_ENTRIES + 1) + 1);
   });
 
   it('does not cache a get that was in flight when delete happened', async () => {
@@ -283,5 +316,67 @@ describe('credential store', () => {
     logger.info({ ok: true }, 'got key');
     await store.get(UID, 'anthropic');
     expect(chunks.join('')).not.toContain(SECRET);
+  });
+});
+
+describe('connection document', () => {
+  const both = (authMode: string) => ({ apiKey: CRED, subscription: SUB, authMode });
+
+  it('reads an old single-credential api_key record as key only, api_key mode', async () => {
+    const { store } = memVault(CRED);
+    expect(await store.getConnection(UID, 'anthropic')).toEqual({
+      apiKey: CRED,
+      authMode: 'api_key',
+    });
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+  });
+
+  it('reads an old single-credential subscription record as subscription only', async () => {
+    const { store } = memVault(SUB);
+    expect(await store.getConnection(UID, 'openai')).toEqual({
+      subscription: SUB,
+      authMode: 'subscription',
+    });
+    expect(await store.get(UID, 'openai')).toEqual(SUB);
+  });
+
+  it('keeps the subscription and the mode when a key is saved after it', async () => {
+    const { store, stored } = memVault(SUB);
+    await store.put(UID, 'anthropic', CRED);
+    expect(stored()).toEqual(both('subscription'));
+    expect(await store.get(UID, 'anthropic')).toEqual(SUB);
+  });
+
+  it('keeps the key and the mode when a subscription is saved after it', async () => {
+    const { store, stored } = memVault(CRED);
+    await store.put(UID, 'anthropic', SUB);
+    expect(stored()).toEqual(both('api_key'));
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+  });
+
+  it('sets the mode from the first credential saved', async () => {
+    const { store, stored } = memVault();
+    await store.put(UID, 'openai', SUB);
+    expect(stored()).toEqual({ subscription: SUB, authMode: 'subscription' });
+  });
+
+  it('rewrites only the part of the same kind', async () => {
+    const { store, stored } = memVault(both('api_key'));
+    const next = { ...SUB, accessToken: 'at-2' };
+    await store.put(UID, 'anthropic', next);
+    expect(stored()).toEqual({ apiKey: CRED, subscription: next, authMode: 'api_key' });
+  });
+
+  it('get falls back to the other part when the mode part is missing', async () => {
+    const { store } = memVault({ subscription: SUB, authMode: 'api_key' });
+    expect(await store.get(UID, 'anthropic')).toEqual(SUB);
+  });
+
+  it('a write replaces the cached read', async () => {
+    const { store, fetchMock } = memVault(CRED);
+    expect(await store.get(UID, 'anthropic')).toEqual(CRED);
+    await store.put(UID, 'anthropic', SUB);
+    expect(await store.getConnection(UID, 'anthropic')).toEqual(both('api_key'));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

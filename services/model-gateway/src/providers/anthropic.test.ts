@@ -1,10 +1,13 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  MAGNET_IDENTITY_LINE,
   anthropicClientOptions,
   buildAnthropicParams,
   createAnthropicAdapter,
 } from './anthropic.js';
-import type { AnthropicParams, AnthropicReply } from './anthropic.js';
+import type { AnthropicClient, AnthropicParams, AnthropicReply } from './anthropic.js';
 import { StreamStalledError } from './stream-idle.js';
 import { IMAGE_OMITTED_TEXT, MAX_IMAGE_BASE64_CHARS } from './types.js';
 import type { ProviderAuth, ProviderRequest } from './types.js';
@@ -69,6 +72,74 @@ describe('buildAnthropicParams', () => {
     expect(blocks[0]).not.toHaveProperty('cache_control');
     expect(blocks[1]).toHaveProperty('cache_control');
     expect(JSON.stringify(p).split('cache_control').length - 1).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('Magnet identity block (oauth)', () => {
+  const oauth: ProviderAuth = { kind: 'oauth', accessToken: 't' };
+  const magnet = { type: 'text', text: 'You are Magnet, an agent platform built on Claude.' };
+  const breakpoints = (p: AnthropicParams) => JSON.stringify(p).split('cache_control').length - 1;
+
+  it('names the caller as Magnet in one exported constant', () => {
+    expect(MAGNET_IDENTITY_LINE).toBe(magnet.text);
+  });
+
+  it('prepends the uncached Magnet block before system and context', () => {
+    const p = buildAnthropicParams(req({ context: 'ctx' }), '5m', 'oauth');
+    expect(p.system).toEqual([
+      magnet,
+      { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: 'ctx' },
+    ]);
+  });
+
+  it('leaves api-key output identical to the default', () => {
+    const r = req({ context: 'ctx' });
+    expect(buildAnthropicParams(r, '5m', 'api_key')).toEqual(buildAnthropicParams(r, '5m'));
+    expect(JSON.stringify(buildAnthropicParams(r, '5m', 'api_key'))).not.toContain('Magnet');
+  });
+
+  it('uses the same number of cache breakpoints in both modes', () => {
+    const withTools = req({ context: 'ctx', tools: [tool, { ...tool, name: 'u' }] });
+    const noSystem = req({ system: '', tools: [tool, { ...tool, name: 'u' }] });
+    for (const r of [withTools, noSystem]) {
+      expect(breakpoints(buildAnthropicParams(r, '5m', 'oauth'))).toBe(
+        breakpoints(buildAnthropicParams(r, '5m')),
+      );
+    }
+  });
+
+  it('is the only system block when system and context are empty', () => {
+    const p = buildAnthropicParams(req({ system: '', context: '' }), '5m', 'oauth');
+    expect(p.system).toEqual([magnet]);
+    expect(p.tools?.[0]).toHaveProperty('cache_control');
+  });
+
+  it('is applied through the adapter for oauth only', async () => {
+    const stream = vi.fn<(p: AnthropicParams) => ReturnType<AnthropicClient['messages']['stream']>>(
+      () => ({
+        finalMessage: async () => ({ content: [], usage: { input_tokens: 1, output_tokens: 1 } }),
+        on: vi.fn(),
+        abort: vi.fn(),
+      }),
+    );
+    const a = createAnthropicAdapter({ createClient: () => ({ messages: { stream }, models }) });
+    await a.generate(oauth, req());
+    await a.generate(auth, req());
+    expect(stream.mock.calls[0]?.[0].system?.[0]).toEqual(magnet);
+    expect(stream.mock.calls[1]?.[0].system).toEqual([
+      { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
+    ]);
+  });
+
+  it('never identifies the request as the vendor CLI product', () => {
+    const banned = ['Claude', 'Code'].join(' ');
+    const root = join(import.meta.dirname, '..');
+    const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) =>
+      f.endsWith('.ts'),
+    );
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) expect(readFileSync(join(root, f), 'utf8')).not.toContain(banned);
   });
 });
 

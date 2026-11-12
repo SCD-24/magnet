@@ -58,6 +58,9 @@ const conn = {
   keyHint: 'abcd',
   connectedAt: '2025-01-01T00:00:00Z',
   status: 'active',
+  hasApiKey: true,
+  hasSubscription: false,
+  authMode: 'api_key',
 };
 const row = {
   provider: 'openai',
@@ -66,6 +69,9 @@ const row = {
   keyHint: 'abcd',
   status: 'active',
   connectedAt: '2025-01-01T00:00:00Z',
+  hasApiKey: true,
+  hasSubscription: false,
+  authMode: 'api_key',
 };
 
 const call = (method: string, path: string, body?: unknown, base = withClient) =>
@@ -94,7 +100,15 @@ describe('GET /v1/model-providers', () => {
     });
     const res = await call('GET', '');
     expect(res.status).toBe(200);
-    const empty = { authKind: null, keyHint: null, status: null, connectedAt: null };
+    const empty = {
+      authKind: null,
+      keyHint: null,
+      status: null,
+      connectedAt: null,
+      hasApiKey: false,
+      hasSubscription: false,
+      authMode: null,
+    };
     expect(await res.json()).toEqual({
       providers: [
         { provider: 'anthropic', connected: false, ...empty, subscriptionAvailable: true },
@@ -104,6 +118,39 @@ describe('GET /v1/model-providers', () => {
       webSearch: { available: false, connected: false, keyHint: null },
     });
     expect(rpc.listConnections).toHaveBeenLastCalledWith({ userId: 'user-a' });
+  });
+
+  it('reports subscriptionAvailable false for anthropic when the gateway omits it', async () => {
+    rpc.listConnections.mockResolvedValueOnce({ connections: [], subscriptionProviders: [] });
+    const json = (await (await call('GET', '')).json()) as {
+      providers: { provider: string; subscriptionAvailable: boolean }[];
+    };
+    expect(json.providers[0]).toMatchObject({
+      provider: 'anthropic',
+      subscriptionAvailable: false,
+    });
+  });
+
+  it('reports a needs_reauth subscription row that still has an api key', async () => {
+    const stale = {
+      ...conn,
+      provider: 'anthropic',
+      authKind: 'subscription',
+      status: 'needs_reauth',
+      hasSubscription: true,
+      authMode: 'subscription',
+    };
+    rpc.listConnections.mockResolvedValueOnce({
+      connections: [stale],
+      subscriptionProviders: ['anthropic'],
+    });
+    const json = (await (await call('GET', '')).json()) as { providers: unknown[] };
+    expect(json.providers[0]).toMatchObject({
+      status: 'needs_reauth',
+      hasApiKey: true,
+      hasSubscription: true,
+      authMode: 'subscription',
+    });
   });
 
   it('reports web search as available with the key hint only', async () => {

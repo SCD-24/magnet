@@ -7,7 +7,19 @@ function makeApi() {
   return {
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({
-      providers: [],
+      // Rows with both credentials mount the auth-mode switch rows the registry lists.
+      providers: ['anthropic', 'openai'].map((provider) => ({
+        provider,
+        connected: true,
+        authKind: 'api_key',
+        keyHint: null,
+        status: 'active',
+        connectedAt: null,
+        subscriptionAvailable: true,
+        hasApiKey: true,
+        hasSubscription: true,
+        authMode: 'api_key',
+      })),
       webSearch: { available: true, connected: false, keyHint: null },
     }),
   };

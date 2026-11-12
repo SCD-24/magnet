@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { GenerateDeps } from './deps.js';
 import { registerModelGateway } from './generate.js';
-import type { Credential } from './vault.js';
+import type { ApiKeyCredential } from './vault-document.js';
 
 const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -21,11 +21,18 @@ const ctxFor = (peer: string | undefined): HandlerContext =>
     ),
   }) as HandlerContext;
 
-const key: Credential = { kind: 'api_key', apiKey: 'sk-secret', keyHint: 'cret', connectedAt: 1 };
+const key: ApiKeyCredential = {
+  kind: 'api_key',
+  apiKey: 'sk-secret',
+  keyHint: 'cret',
+  connectedAt: 1,
+};
 
 function setup(over: Partial<GenerateDeps> = {}) {
   const store = {
-    get: vi.fn(async (_u: string, p: string) => (p === 'anthropic' ? key : undefined)),
+    getConnection: vi.fn(async (_u: string, p: string) =>
+      p === 'anthropic' ? { apiKey: key, authMode: 'api_key' } : undefined,
+    ),
   };
   const generate = vi.fn(async () => ({
     content: [{ type: 'text', text: 'hi' }],
@@ -111,7 +118,7 @@ describe('ModelGateway caller allowlist', () => {
     await codeOf(h.generate(genReq(), ctxFor('platform-api')));
     await codeOf(h.listModels(listReq, ctxFor('agent-worker')));
     await codeOf(h.resolveModel(resolveReq, ctxFor('agent-worker')));
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
   });
 
@@ -139,7 +146,7 @@ describe('ModelGateway caller allowlist', () => {
     expect(await codeOf(h.generate(genReq(), ctxFor(undefined)))).toBe(Code.PermissionDenied);
     expect(await codeOf(h.listModels(listReq, ctxFor(undefined)))).toBe(Code.PermissionDenied);
     expect(await codeOf(h.resolveModel(resolveReq, ctxFor(undefined)))).toBe(Code.PermissionDenied);
-    expect(store.get).not.toHaveBeenCalled();
+    expect(store.getConnection).not.toHaveBeenCalled();
   });
 
   it('deps.callers overrides the allowed callers per RPC', async () => {

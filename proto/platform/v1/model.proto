@@ -18,6 +18,9 @@ service ProviderConnections {
   // HasCredentials reports which of the given credential handles the user has stored.
   // Caller: agent-runtime only. Reads metadata only; returns no secret material.
   rpc HasCredentials(HasCredentialsRequest) returns (HasCredentialsResponse);
+  // SetAuthMode switches which stored credential a provider uses. FailedPrecondition when
+  // no credential for that mode is stored, or subscription is unavailable on this deployment.
+  rpc SetAuthMode(SetAuthModeRequest) returns (SetAuthModeResponse);
 }
 
 // UserSecrets stores a user's own host-pinned secrets in Vault for the egress proxy.
@@ -42,6 +45,12 @@ message ProviderConnection {
   string connected_at = 4;
   // 'active' | 'needs_reauth'.
   string status = 5;
+  // Whether an API key is stored for this provider.
+  bool has_api_key = 6;
+  // Whether a subscription credential is stored for this provider.
+  bool has_subscription = 7;
+  // The credential in use: 'api_key' | 'subscription'.
+  string auth_mode = 8;
 }
 
 message ListConnectionsRequest {
@@ -91,6 +100,15 @@ message DeleteConnectionRequest {
 }
 
 message DeleteConnectionResponse {}
+
+message SetAuthModeRequest {
+  string user_id = 1;
+  string provider = 2;
+  // 'api_key' | 'subscription'.
+  string auth_mode = 3;
+}
+
+message SetAuthModeResponse {}
 
 message HasCredentialsRequest {
   string user_id = 1;

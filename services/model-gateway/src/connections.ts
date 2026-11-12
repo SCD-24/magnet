@@ -2,18 +2,24 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext, ServiceImpl } from '@connectrpc/connect';
 import { ProviderConnections } from '@magnet/guard-proto';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
+import { z } from 'zod';
 import { MODEL_GATEWAY_CALLERS, PLATFORM } from './callers.js';
 import { CREDENTIAL_HANDLES, PROVIDERS, isCredentialHandle } from './config.js';
 import type { Provider } from './config.js';
-import { loadConnections } from './connected.js';
+import { isSubscriptionAvailable, loadDocuments } from './connected.js';
 import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { Credential } from './vault.js';
+import { AuthModeUnavailableError } from './vault-cas.js';
+import { activeCredential } from './vault-document.js';
+import type { ConnectionDocument } from './vault-document.js';
 
 const KEY_HINT_LENGTH = 4;
 const HTTP_CLIENT_ERROR_MIN = 400;
 const HTTP_RATE_LIMITED = 429;
 const HTTP_SERVER_ERROR_MIN = 500;
+
+const AuthModeSchema = z.enum(['api_key', 'subscription']);
 
 type Impl = ServiceImpl<typeof ProviderConnections>;
 
@@ -24,6 +30,9 @@ interface ConnectionOut {
   keyHint: string;
   connectedAt: string;
   status: string;
+  hasApiKey?: boolean;
+  hasSubscription?: boolean;
+  authMode?: string;
 }
 
 function checkUser(userId: string): void {
@@ -120,12 +129,19 @@ async function putApiKey(
   return { connection: toConnection(provider, cred) };
 }
 
-async function listConnections(deps: GenerateDeps, userId: string) {
-  // A status listing may show a miss up to NEGATIVE_CACHE_TTL_MS old; run steps never do.
-  const connected = await loadConnections(deps.store, deps.logger, userId, PROVIDERS, {
-    allowCachedMiss: true,
-  });
-  const connections: ConnectionOut[] = [...connected].map(([p, cred]) => toConnection(p, cred));
+/** Add the stored-credential flags and active mode to a row. */
+function withModes(row: ConnectionOut, doc: ConnectionDocument): ConnectionOut {
+  return {
+    ...row,
+    hasApiKey: doc.apiKey !== undefined,
+    hasSubscription: doc.subscription !== undefined,
+    authMode: doc.authMode,
+  };
+}
+
+/** Rows for the credential handles the user has stored; a failed lookup omits that row. */
+async function handleRows(deps: GenerateDeps, userId: string): Promise<ConnectionOut[]> {
+  const rows: ConnectionOut[] = [];
   for (const handle of CREDENTIAL_HANDLES) {
     let info: Awaited<ReturnType<typeof deps.store.getHandleInfo>>;
     try {
@@ -137,7 +153,7 @@ async function listConnections(deps: GenerateDeps, userId: string) {
       continue;
     }
     if (info === undefined) continue;
-    connections.push({
+    rows.push({
       provider: handle,
       authKind: 'api_key',
       keyHint: info.keyHint,
@@ -145,6 +161,44 @@ async function listConnections(deps: GenerateDeps, userId: string) {
       status: 'active',
     });
   }
+  return rows;
+}
+
+/**
+ * The stored document as the listing shows it. While a provider's subscription is unavailable
+ * (anthropic with the flag off) its subscription part is hidden: the key alone, in mode api_key,
+ * or nothing when no key is stored. Stored data is untouched.
+ * @param provider - the provider.
+ * @param doc - the stored document.
+ * @param subscriptionProviders - providers whose subscription is available.
+ * @returns the document to list, or undefined for no row.
+ */
+function listedDocument(
+  provider: Provider,
+  doc: ConnectionDocument,
+  subscriptionProviders: readonly Provider[],
+): ConnectionDocument | undefined {
+  if (doc.subscription === undefined) return doc;
+  if (isSubscriptionAvailable(provider, subscriptionProviders)) return doc;
+  return doc.apiKey === undefined ? undefined : { apiKey: doc.apiKey, authMode: 'api_key' };
+}
+
+/** A row per stored provider connection: the stored part for the mode, never a fallback. */
+async function providerRows(deps: GenerateDeps, userId: string): Promise<ConnectionOut[]> {
+  // A status listing may show a miss up to NEGATIVE_CACHE_TTL_MS old; run steps never do.
+  const docs = await loadDocuments(deps, userId, PROVIDERS, { allowCachedMiss: true });
+  const rows: ConnectionOut[] = [];
+  for (const [p, stored] of docs) {
+    const doc = listedDocument(p, stored, deps.subscriptionProviders);
+    const cred = activeCredential(doc);
+    if (doc !== undefined && cred !== undefined) rows.push(withModes(toConnection(p, cred), doc));
+  }
+  return rows;
+}
+
+async function listConnections(deps: GenerateDeps, userId: string) {
+  const connections = await providerRows(deps, userId);
+  connections.push(...(await handleRows(deps, userId)));
   return { connections, subscriptionProviders: [...deps.subscriptionProviders] };
 }
 
@@ -167,6 +221,34 @@ async function deleteConnection(deps: GenerateDeps, userId: string, provider: st
   await deps.store.delete(userId, provider);
   deps.store.invalidate(userId, provider);
   deps.logger.info({ userId, provider }, 'connection deleted');
+  return {};
+}
+
+/**
+ * Switch the credential a provider uses. Refuses a mode whose credential is not stored, and
+ * anthropic subscription while the subscription flag is off.
+ * @param deps - gateway dependencies.
+ * @param req - user id, provider and requested auth mode.
+ * @returns an empty response.
+ */
+async function setAuthMode(
+  deps: GenerateDeps,
+  req: { userId: string; provider: string; authMode: string },
+) {
+  const parsed = AuthModeSchema.safeParse(req.authMode);
+  if (!parsed.success) throw invalidArgument('auth_mode must be api_key or subscription');
+  const authMode = parsed.data;
+  const provider = checkProvider(req.provider);
+  const blocked = authMode === 'subscription' && provider === 'anthropic';
+  if (blocked && !deps.subscriptionProviders.includes(provider))
+    throw new ConnectError('subscription unavailable', Code.FailedPrecondition);
+  await deps.store.setAuthMode(req.userId, provider, authMode).catch((e: unknown) => {
+    if (e instanceof AuthModeUnavailableError)
+      throw new ConnectError(e.message, Code.FailedPrecondition);
+    throw e;
+  });
+  deps.store.invalidate(req.userId, provider);
+  deps.logger.info({ userId: req.userId, provider, authMode }, 'auth mode changed');
   return {};
 }
 
@@ -195,6 +277,7 @@ export function createProviderConnections(deps: GenerateDeps): Impl {
     })),
     completeSubscriptionLink: guarded('provider', (r) => completeLink(deps, r)),
     deleteConnection: guarded('connection', (r) => deleteConnection(deps, r.userId, r.provider)),
+    setAuthMode: guarded('provider', (r) => setAuthMode(deps, r)),
     hasCredentials: async (req, ctx) => {
       requireCaller(ctx, hasAllowed);
       checkUser(req.userId);

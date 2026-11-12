@@ -26,6 +26,7 @@ interface ProviderOAuth {
 
 /** The slice of gateway config used for subscription OAuth. */
 export interface OAuthConfig {
+  CLAUDE_SUBSCRIPTION_AVAILABLE: boolean;
   ANTHROPIC_OAUTH_CLIENT_ID: string;
   ANTHROPIC_OAUTH_AUTHORIZE_URL: string;
   ANTHROPIC_OAUTH_TOKEN_URL: string;
@@ -87,8 +88,25 @@ function providerConfig(cfg: OAuthConfig, provider: string): ProviderOAuth {
 
 function enabledConfig(cfg: OAuthConfig, provider: string): ProviderOAuth {
   const pc = providerConfig(cfg, provider);
-  if (pc.clientId === '') throw fail(Code.FailedPrecondition, 'subscription_unavailable');
+  const flagOff = provider === 'anthropic' && !cfg.CLAUDE_SUBSCRIPTION_AVAILABLE;
+  if (pc.clientId === '' || flagOff)
+    throw fail(Code.FailedPrecondition, 'subscription_unavailable');
   return pc;
+}
+
+/**
+ * Providers whose subscription sign-in is available: a non-empty OAuth client id, and for
+ * anthropic also `CLAUDE_SUBSCRIPTION_AVAILABLE`.
+ * @param cfg - the OAuth slice of gateway config.
+ * @returns the available provider names.
+ */
+export function subscriptionProviderNames(cfg: OAuthConfig): Array<'anthropic' | 'openai'> {
+  const out: Array<'anthropic' | 'openai'> = [];
+  if (cfg.CLAUDE_SUBSCRIPTION_AVAILABLE && cfg.ANTHROPIC_OAUTH_CLIENT_ID !== '') {
+    out.push('anthropic');
+  }
+  if (cfg.OPENAI_OAUTH_CLIENT_ID !== '') out.push('openai');
+  return out;
 }
 
 function authorizeUrl(pc: ProviderOAuth, provider: string, state: string, challenge: string) {
@@ -257,8 +275,13 @@ async function exchangeRefresh(
   }
 }
 
+/** The stored subscription part, whatever the connection's auth mode. */
+async function storedSubscription(ctx: Ctx, userId: string, provider: string) {
+  return (await ctx.store.getConnection(userId, provider))?.subscription;
+}
+
 /**
- * Re-read the stored credential bypassing the cache. Returns undefined when it is still the
+ * Re-read the stored subscription bypassing the cache. Returns undefined when it is still the
  * one this refresh used; otherwise the active replacement, or throws when none is usable.
  */
 async function supersededBy(
@@ -268,16 +291,16 @@ async function supersededBy(
   cur: Subscription,
 ): Promise<Credential | undefined> {
   ctx.store.invalidate(userId, provider);
-  const latest = await ctx.store.get(userId, provider);
-  if (latest?.kind === 'subscription' && latest.refreshToken === cur.refreshToken) return undefined;
-  if (latest?.kind === 'subscription' && latest.status === 'active') return latest;
+  const latest = await storedSubscription(ctx, userId, provider);
+  if (latest?.refreshToken === cur.refreshToken) return undefined;
+  if (latest?.status === 'active') return latest;
   throw fail(Code.FailedPrecondition, 'provider_not_connected');
 }
 
 async function refreshFlow(ctx: Ctx, userId: string, provider: string): Promise<Credential> {
   const pc = enabledConfig(ctx.config, provider);
-  const cur = await ctx.store.get(userId, provider);
-  if (cur?.kind !== 'subscription') throw fail(Code.FailedPrecondition, 'provider_needs_reauth');
+  const cur = await storedSubscription(ctx, userId, provider);
+  if (cur === undefined) throw fail(Code.FailedPrecondition, 'provider_needs_reauth');
   const tok = await exchangeRefresh(ctx, provider, pc, cur);
   const newer = await supersededBy(ctx, userId, provider, cur);
   if (newer !== undefined) return newer;
