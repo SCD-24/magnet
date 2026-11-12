@@ -1028,6 +1028,9 @@ services:
       # Shared-files bucket; platform-api, agent-worker, computer-runtime and minio-init read the
       # same SHARED_FILES_S3_BUCKET (Compose: from .env, default magnet-shared).
       SHARED_FILES_S3_BUCKET: magnet-shared
+      # off | enforce: keep VM sync writes out of other agents' folders. Set enforce only once
+      # every VM runs an image with the vm-daemon attribution fix.
+      SHARED_SYNC_WRITE_SCOPE: 'off'
     secretEnv:
       DATABASE_URL:
         path: magnet/computer-runtime/db
@@ -1067,6 +1070,7 @@ services:
         SHARED_FILES_S3_ACCESS_KEY: magnet-computer-runtime
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
+        SHARED_SYNC_WRITE_SCOPE: '${SHARED_SYNC_WRITE_SCOPE:-off}'
         # The vm-issuer intermediate CA tls-init issues (compose.secretFiles); ignored by the fake.
         VM_ISSUER_CA_CERT: /var/run/magnet/vm-issuer/vm-issuer.crt
         VM_ISSUER_CA_KEY: /var/run/magnet/vm-issuer/vm-issuer.key

@@ -46,11 +46,11 @@ impl Syncer {
             // Never synced, or recreated since: a write event covers it.
             return Ok(());
         }
-        let Some(agent) = self.attribute(uid) else {
-            tracing::warn!(path = rel, "no agent to attribute the delete to: not sent");
-            return Ok(());
-        };
         for (path, version) in targets {
+            let Some(agent) = self.attribute(uid, &path) else {
+                tracing::warn!(path, "no agent to attribute the delete to: not sent");
+                return Ok(());
+            };
             self.remove_one(&path, version, &agent).await?;
             // Saved per file, so a failure later in a directory keeps the deletes done so far.
             self.persist().await?;
@@ -90,13 +90,13 @@ impl Syncer {
             // Moved in from outside the synced tree (or never synced): it is new here.
             return self.upload(to, uid).await;
         }
-        let Some(agent) = self.attribute(uid) else {
-            tracing::warn!(path = from, "no agent to attribute the rename to: not sent");
-            return Ok(());
-        };
         let to = &self.normalize_on_disk(to)?;
         for (old, version) in targets {
             let new = format!("{to}{}", &old[from.len()..]);
+            let Some(agent) = self.attribute_move(uid, &old, &new) else {
+                tracing::warn!(path = from, "no agent to attribute the rename to: not sent");
+                return Ok(());
+            };
             self.rename_one(&old, &new, version, &agent, uid).await?;
             // Saved per file, so a failure later in a directory keeps the moves done so far.
             self.persist().await?;

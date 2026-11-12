@@ -4,6 +4,7 @@ use std::fmt;
 
 use tonic::Status;
 
+use crate::files::PATH_OUTSIDE;
 use crate::shared_path::PathError;
 use crate::store::StoreError;
 
@@ -14,6 +15,9 @@ pub enum SharedError {
     Invalid(&'static str),
     /// The caller is not an agent of a VM allowed to write the shared folder.
     Denied,
+    /// The path is outside the shared root and the caller's own folder (another agent's
+    /// folder, or `agents` itself).
+    OutsideAgentFolder,
     /// No file at the path.
     NotFound,
     /// The destination of a move exists.
@@ -37,6 +41,7 @@ impl SharedError {
         match self {
             Self::Invalid(c) => c,
             Self::Denied => "caller_not_allowed",
+            Self::OutsideAgentFolder => PATH_OUTSIDE,
             Self::NotFound => "not_found",
             Self::Exists => "already_exists",
             Self::VersionConflict => "version_conflict",
@@ -79,7 +84,9 @@ impl From<SharedError> for Status {
         let code = e.code();
         match e {
             SharedError::Invalid(_) => Status::invalid_argument(code),
-            SharedError::Denied => Status::permission_denied(code),
+            SharedError::Denied | SharedError::OutsideAgentFolder => {
+                Status::permission_denied(code)
+            }
             SharedError::NotFound => Status::not_found(code),
             SharedError::Exists => Status::already_exists(code),
             SharedError::VersionConflict => Status::aborted(code),

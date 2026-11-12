@@ -8,6 +8,8 @@ pub trait AgentResolver: Send + Sync {
     fn agent_for_uid(&self, uid: u32) -> Option<String>;
     /// Any agent hosted on this VM; used for pulls and for writes without an agent writer.
     fn any_agent(&self) -> Option<String>;
+    /// Whether the agent `agent_id` (ULID) has a user on this VM.
+    fn has_agent(&self, agent_id: &str) -> bool;
 }
 
 /// [`AgentResolver`] reading a `passwd` file: users `agent-<id>` with an agent uid.
@@ -55,6 +57,10 @@ impl AgentResolver for PasswdResolver {
 
     fn any_agent(&self) -> Option<String> {
         self.agents().into_iter().map(|(_, a)| a).next()
+    }
+
+    fn has_agent(&self, agent_id: &str) -> bool {
+        self.agents().iter().any(|(_, a)| a == agent_id)
     }
 }
 

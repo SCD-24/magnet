@@ -21,6 +21,9 @@ mod sandbox;
 mod secrets;
 #[cfg(test)]
 mod secrets_tests;
+mod shared_root;
+#[cfg(test)]
+mod shared_root_tests;
 mod skills;
 mod skills_propose;
 #[cfg(test)]

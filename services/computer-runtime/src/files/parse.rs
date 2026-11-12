@@ -3,12 +3,13 @@
 //! A path without a leading `/` is relative to the agent's folder `agents/<agent_id>/`. For
 //! `read`, `list`, `grep` and `glob` only, a single leading `/` makes the rest relative to the user's shared
 //! root instead (`/notes.txt` is the stored path `notes.txt`), with the same validation of the
-//! rest. `write` and `delete` accept it too; `edit` never does.
+//! rest. `write`, `edit` and `delete` accept it too.
 
 use serde_json::{Map, Value};
 
 use super::search::{DEFAULT_RESULTS, MAX_GLOB_RESULTS, MAX_GREP_RESULTS};
 use super::{PinnedRef, MAX_READ_CHARS, PATH_OUTSIDE, TOOL_PREFIX};
+use crate::shared::may_write;
 use crate::shared_path::{self, PathError};
 
 /// A parsed `files@1` call. Paths are still relative to the agent's folder.
@@ -301,22 +302,19 @@ pub(super) fn scope_read(agent_id: &str, path: &str) -> Result<(String, bool), &
     }
 }
 
-/// Like [`scope_read`] for writes and deletes: a leading `/` addresses the shared root. Through
+/// Like [`scope_read`] for writes, edits and deletes: a leading `/` addresses the shared root. Through
 /// the shared root the tool may reach top-level files and folders and the agent's own folder,
 /// but never another agent's folder, the `agents` name itself, or the reserved `uploads/`.
 pub(super) fn scope_write(agent_id: &str, path: &str) -> Result<(String, bool), &'static str> {
     let (full, shared) = scope_read(agent_id, path)?;
     if shared {
-        let own = folder_of(agent_id);
-        let in_agents = full == "agents" || full.starts_with("agents/");
         let in_uploads = full == "uploads" || full.starts_with(super::attachment::UPLOADS_PREFIX);
-        if in_uploads || (in_agents && !full.starts_with(&own)) || full == own.trim_end_matches('/')
-        {
+        if in_uploads || !may_write(agent_id, &full) {
             return Err(PATH_OUTSIDE);
         }
         // B9: the agent's own folder through the shared root is the relative path, with the
         // agent quota and no shared-files gate.
-        if full.starts_with(&own) {
+        if full.starts_with(&folder_of(agent_id)) {
             return Ok((full, false));
         }
     }

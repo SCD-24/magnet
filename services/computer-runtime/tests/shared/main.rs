@@ -16,7 +16,7 @@ use computer_runtime::clock::FakeClock;
 use computer_runtime::driver::FakeDriver;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::pg::PgStore;
-use computer_runtime::shared::{Caller, ObjectStore, SharedError, SharedFiles};
+use computer_runtime::shared::{Caller, ObjectStore, SharedError, SharedFiles, SyncWriteScope};
 use sqlx::postgres::{PgPool, PgPoolOptions};
 
 fn ulid() -> String {

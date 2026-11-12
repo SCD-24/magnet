@@ -164,9 +164,13 @@ const SHARED_ROOT_ARG = new Map([
   ['list', 'prefix'],
   ['grep', 'path'],
   ['glob', 'path'],
+  ['edit', 'path'],
 ]);
 
-/** True when a files@1 read, list, grep or glob names a path or prefix that starts with '/'. */
+/** The {error} codes of an edit whose body shows lines of the file, so they are content. */
+const EDIT_CONTENT_ERRORS = new Set(['edit_not_found', 'edit_ambiguous']);
+
+/** True when a files@1 read, list, grep, glob or edit names a path or prefix that starts with '/'. */
 function readsSharedRoot(tool: { toolRef: string; action: string }, input: unknown): boolean {
   const arg = SHARED_ROOT_ARG.get(tool.action);
   if (!isFilesTool(tool.toolRef) || arg === undefined) return false;
@@ -174,20 +178,18 @@ function readsSharedRoot(tool: { toolRef: string; action: string }, input: unkno
   return typeof value === 'string' && value.startsWith('/');
 }
 
-/** True when the runtime result is an {error} body, not file content. */
-function isErrorBody(bytes: Uint8Array): boolean {
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    return typeof parsed === 'object' && parsed !== null && 'error' in parsed;
-  } catch {
-    return false;
-  }
+/** True when the runtime result is an {error} body without file content. */
+function isErrorBody(action: string, bytes: Uint8Array): boolean {
+  const body = jsonObject(bytes);
+  if (body === undefined || !('error' in body)) return false;
+  return action !== 'edit' || !EDIT_CONTENT_ERRORS.has(String(body['error']));
 }
 
 /**
  * Taint a settled files@1 result that read the shared root. The shared root holds web text other
- * agents saved, so a successful read, list, grep or glob of a path or prefix starting with '/' carries the web
- * taint. An {error} body is not content. A computer result that reaches here has an empty content
+ * agents saved, so a successful read, list, grep, glob or edit of a path or prefix starting with '/' carries the web
+ * taint. An {error} body is not content, except an edit's `edit_not_found` and `edit_ambiguous`,
+ * which show lines of the file. A computer result that reaches here has an empty content
  * type: it comes from the VM all the same, so it carries the taint when the Guard's gate is in
  * enforce only.
  * Every other call keeps its result unchanged.
@@ -208,6 +210,6 @@ export async function taintFiles(
   if (fromVm && (await gate.gateEnforced())) {
     return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
   }
-  if (!readsSharedRoot(a.tool, a.call.input) || isErrorBody(bytes)) return settled;
+  if (!readsSharedRoot(a.tool, a.call.input) || isErrorBody(a.tool.action, bytes)) return settled;
   return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
 }

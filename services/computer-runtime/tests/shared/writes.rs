@@ -189,6 +189,46 @@ async fn only_agents_with_a_desktop_on_a_shared_vm_may_write() {
 }
 
 #[tokio::test]
+async fn enforce_refuses_sync_writes_to_another_agents_folder_and_off_keeps_them() {
+    let Some(e) = env().await else { return };
+    let c = caller(&e).await;
+    let enforce = service(&e, 1, 1_000).with_write_scope(SyncWriteScope::Enforce);
+    let own = format!("agents/{}/", c.agent_id);
+    for dir in ["", own.as_str()] {
+        let (a, b) = (format!("{dir}a"), format!("{dir}b"));
+        enforce.put(&c, &a, &sha(1), 1, "", None).await.unwrap();
+        enforce.commit(&c, &a, &sha(1), 1, "", None).await.unwrap();
+        enforce.rename(&c, &a, &b, None).await.unwrap();
+        enforce.delete(&c, &b, None).await.unwrap();
+    }
+    enforce
+        .commit(&c, "keep", &sha(1), 1, "", None)
+        .await
+        .unwrap();
+    let other = format!("agents/{}/a", ulid());
+    let refused = Err(SharedError::OutsideAgentFolder);
+    for bad in [other.as_str(), "agents"] {
+        let put = enforce.put(&c, bad, &sha(1), 1, "", None).await;
+        assert_eq!(put.map(drop), refused, "{bad}");
+        let commit = enforce.commit(&c, bad, &sha(1), 1, "", None).await;
+        assert_eq!(commit.map(drop), refused, "{bad}");
+        let to = enforce.rename(&c, "keep", bad, None).await;
+        assert_eq!(to.map(drop), refused, "{bad}");
+        let from = enforce.rename(&c, bad, "keep2", None).await;
+        assert_eq!(from.map(drop), refused, "{bad}");
+        assert_eq!(enforce.delete(&c, bad, None).await.map(drop), refused);
+    }
+
+    // Off (the default) still takes the other agent's folder.
+    let off = service(&e, 1, 1_000);
+    off.put(&c, &other, &sha(2), 1, "", None).await.unwrap();
+    off.commit(&c, &other, &sha(2), 1, "", None).await.unwrap();
+    off.rename(&c, &other, "moved", None).await.unwrap();
+    off.rename(&c, "moved", &other, None).await.unwrap();
+    off.delete(&c, &other, None).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_path_written_again_after_a_delete_or_move_never_reuses_a_version() {
     let Some(e) = env().await else { return };
     let c = caller(&e).await;

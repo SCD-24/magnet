@@ -197,16 +197,24 @@ async fn missing_oversized_and_binary_files_are_expected_failures() {
 }
 
 #[tokio::test]
-async fn an_edit_never_leaves_the_agent_folder() {
+async fn an_edit_never_reaches_another_agents_folder_or_uploads() {
     let e = env();
     e.objects.insert("k", b"secret", "text/plain");
-    e.files
-        .insert(USER, &format!("agents/{OTHER_AGENT}/secret.txt"), "k", 6);
-    e.files.insert(USER, "notes.txt", "k", 6);
+    let theirs = format!("agents/{OTHER_AGENT}/secret.txt");
+    let upload = format!("uploads/{USER}/01ARZ3NDEKTSV4RRFFQ69G5FB0-secret.txt");
+    for path in [theirs.as_str(), upload.as_str(), "agents"] {
+        e.files.insert(USER, path, "k", 6);
+    }
     let sibling = format!("../{OTHER_AGENT}/secret.txt");
+    let (root_theirs, root_upload) = (format!("/{theirs}"), format!("/{upload}"));
+    let climb = format!("/agents/{AGENT}/../{OTHER_AGENT}/secret.txt");
     for p in [
         sibling.as_str(),
-        "/notes.txt",
+        root_theirs.as_str(),
+        root_upload.as_str(),
+        climb.as_str(),
+        "/agents",
+        "/uploads",
         "%2e%2e/x",
         "a/../../b",
         "a\\b",
@@ -217,11 +225,91 @@ async fn an_edit_never_leaves_the_agent_folder() {
             "{p}"
         );
     }
-    let shared_path = format!("agents/{OTHER_AGENT}/secret.txt");
-    assert_eq!(
-        edit(&e, &shared_path, "secret", "x").await["error"],
-        "not_found"
-    );
+    assert_eq!(edit(&e, &theirs, "secret", "x").await["error"], "not_found");
     assert!(e.files.files_of(USER).iter().all(|f| f.version == 1));
     assert_eq!(e.objects.bytes("k").unwrap(), b"secret");
+}
+
+#[tokio::test]
+async fn a_shared_root_edit_is_recorded_like_a_shared_root_write() {
+    let e = env();
+    written(&e, "/notes.txt", "one two").await;
+    let got = edit(&e, "/notes.txt", "two", "2").await;
+    assert_eq!(got["path"], "/notes.txt", "{got}");
+    assert_eq!(got["version"], 2);
+    let event = e.files.events().last().unwrap().clone();
+    assert_eq!(event.event_type, EVENT_UPDATED);
+    assert_eq!(event.payload["path"], "notes.txt");
+    let file = e
+        .files
+        .files_of(USER)
+        .into_iter()
+        .find(|f| f.path == "notes.txt");
+    let bytes = e.objects.bytes(&file.unwrap().object_key).unwrap();
+    assert_eq!(bytes, b"one 2");
+    written(&e, "a.txt", "x").await;
+    let own = edit(&e, &format!("/agents/{AGENT}/a.txt"), "x", "y").await;
+    assert_eq!(
+        own["path"], "a.txt",
+        "the own folder through '/' is the relative path"
+    );
+    assert_eq!(stored(&e, "a.txt"), "y");
+}
+
+#[tokio::test]
+async fn a_shared_root_edit_follows_the_shared_files_gate() {
+    use crate::settings::{Change, SettingsStore};
+    let e = env();
+    written(&e, "/n.md", "x").await;
+    let isolated = Change {
+        isolated: true,
+        shared_enabled: false,
+        expected_version: 0,
+        ..Change::default()
+    };
+    e.settings.save(USER, AGENT, &isolated, T0).await.unwrap();
+    assert_eq!(edit(&e, "/n.md", "x", "y").await["error"], PATH_OUTSIDE);
+    assert!(e.files.files_of(USER).iter().all(|f| f.version == 1));
+}
+
+/// An environment whose agent may keep `agent_quota` bytes and whose user may keep `user_quota`.
+fn env_limited(agent_quota: i64, user_quota: i64) -> Env {
+    let mut e = env();
+    e.svc = FileActions::new(
+        e.actions.clone(),
+        e.files.clone(),
+        Some(e.objects.clone()),
+        e.control.clone(),
+        Arc::new(FakeClock::new(T0)),
+        e.settings.clone(),
+        FileLimits {
+            agent_quota,
+            user_quota,
+        },
+    );
+    e
+}
+
+#[tokio::test]
+async fn a_shared_root_edit_counts_against_the_user_quota() {
+    let e = env_limited(5, 1000);
+    e.files.insert(USER, "big.bin", "k", 980);
+    // Ten bytes in the root: over the agent quota, within the user quota.
+    assert_eq!(written(&e, "/a.txt", "0123456789").await["version"], 1);
+    let over = edit(&e, "/a.txt", "9", "9abcdefghijk").await;
+    assert_eq!(over["error"], "quota_exceeded", "{over}");
+    let fit = edit(&e, "/a.txt", "9", "9abcdefghi").await;
+    assert_eq!(fit["version"], 2, "{fit}");
+    assert_eq!(e.objects.len(), 1, "the refused edit leaves no object");
+}
+
+#[tokio::test]
+async fn an_own_folder_edit_keeps_the_agent_quota() {
+    let e = env_limited(5, 1000);
+    written(&e, "x.txt", "abcd").await;
+    assert_eq!(edit(&e, "x.txt", "d", "de").await["version"], 2);
+    let own = format!("/agents/{AGENT}/x.txt");
+    let over = edit(&e, &own, "e", "ef").await;
+    assert_eq!(over["error"], "quota_exceeded", "{over}");
+    assert_eq!(stored(&e, "x.txt"), "abcde");
 }

@@ -85,6 +85,25 @@ fn the_agent_folder_quota_defaults_to_100_mib_and_is_configurable() {
 }
 
 #[test]
+fn the_sync_write_scope_defaults_to_off_and_takes_off_or_enforce() {
+    let scope_of = |v: &str| {
+        parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("SHARED_SYNC_WRITE_SCOPE", v),
+        ])
+        .map(|c| c.shared_sync_write_scope)
+    };
+    let unset = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
+    assert_eq!(unset.shared_sync_write_scope, SyncWriteScope::Off);
+    assert_eq!(scope_of("").unwrap(), SyncWriteScope::Off);
+    assert_eq!(scope_of("off").unwrap(), SyncWriteScope::Off);
+    assert_eq!(scope_of("enforce").unwrap(), SyncWriteScope::Enforce);
+    for bad in ["on", "Enforce", "true"] {
+        assert_eq!(scope_of(bad).unwrap_err().0, "SHARED_SYNC_WRITE_SCOPE");
+    }
+}
+
+#[test]
 fn defaults_apply_when_optional_vars_are_unset() {
     let cfg = parse(&[("DATABASE_URL", "postgres://x")]).unwrap();
     assert_eq!(cfg.idle, IdleTimers::default());

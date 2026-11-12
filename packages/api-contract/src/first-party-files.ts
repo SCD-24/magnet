@@ -190,14 +190,15 @@ export const FILES_SCHEMA: Record<string, unknown> = {
     },
     edit: {
       description:
-        "Replace one exact string in a text file in the agent's own folder, without rewriting the file. Fails if old_string is missing or appears more than once. Paths starting with '/' are rejected.",
+        "Replace one exact string in a text file in the agent's own folder, or in the user's shared root when the path starts with '/', without rewriting the file. Fails if old_string is missing or appears more than once. Through '/', 'uploads/' and other agents' folders are refused.",
       destination: FILES_DESTINATION,
       input_schema: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
-            description: "Path relative to the agent's folder. Must not start with '/'.",
+            description:
+              "Path relative to the agent's folder, or starting with '/' for the user's shared root.",
           },
           old_string: {
             type: 'string',

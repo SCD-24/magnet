@@ -11,6 +11,8 @@
 //! - [`InotifySource`] (fallback when fanotify is refused): recursive inotify watches. inotify
 //!   reports no writer, so the event is attributed to the **owner of the file** (the agent that
 //!   created it); deletions have no owner left and are attributed to the daemon's default agent.
+//!   A root or non-agent owner, or a deletion, inside `agents/<id>/` is credited to agent `<id>`
+//!   instead when it has a user on this VM (see the syncer's attribution).
 //!
 //! Events caused by the daemon itself (its pid) are dropped by the fanotify source; the inotify
 //! source cannot tell, and relies on the syncer ignoring content it already knows.

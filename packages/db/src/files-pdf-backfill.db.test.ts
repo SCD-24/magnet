@@ -8,6 +8,7 @@ import { dbUrl } from './__fixtures__/db.js';
 
 const MIGRATION_FILE = '0092_files_pdf.sql';
 const SEARCH_MIGRATION_FILE = '0128_files_search_edit.sql';
+const SHARED_ROOT_MIGRATION_FILE = '0142_files_shared_root_text.sql';
 /** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const SYSTEM_USER = '00000000000000000000000000';
@@ -46,9 +47,9 @@ describe.skipIf(!dbUrl)('files pdf descriptions migration 0092 (integration)', (
     await reapplyMigrations();
   }
 
-  /** 0092 writes its own snapshot; 0128 then moves the row to the current contract. */
+  /** 0092 and 0128 write their own snapshots; 0142 then moves the row to the current contract. */
   async function reapplyMigrations(): Promise<void> {
-    for (const file of [MIGRATION_FILE, SEARCH_MIGRATION_FILE]) {
+    for (const file of [MIGRATION_FILE, SEARCH_MIGRATION_FILE, SHARED_ROOT_MIGRATION_FILE]) {
       await c.query(readFileSync(resolve(migrationsDir, file), 'utf8'));
     }
   }

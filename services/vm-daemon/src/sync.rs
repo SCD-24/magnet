@@ -3,7 +3,8 @@
 //! - **Watch**: an [`EventSource`] (fanotify, else inotify; see [`watch`]) reports closed
 //!   writes, renames and deletions inside `/shared`, each with the uid of the writer, which
 //!   [`PasswdResolver`] maps to the agent (`agent-<id>`) so the platform audits the right actor.
-//!   Events are debounced per path for 500 ms, and `.~*`, `*.swp` and `*.crdownload` names are
+//!   A change without an agent writer inside `agents/<id>/` is credited to agent `<id>` when it
+//!   has a user here, else to the default agent (see `attribution`). Events are debounced per path for 500 ms, and `.~*`, `*.swp` and `*.crdownload` names are
 //!   ignored until renamed to their final name (then only the final name is uploaded). A source
 //!   that may have missed events (queue overflow, a watch it could not add) asks for a rescan; one
 //!   that ends is reopened after 1 s, doubling up to 60 s, followed by a rescan.
@@ -57,6 +58,7 @@
 //! [`ObjectStore`], [`EventSource`], [`AgentResolver`]), so the logic runs in-process in tests.
 
 mod api;
+mod attribution;
 mod events;
 pub mod flush;
 mod local_only;
@@ -256,11 +258,6 @@ impl Syncer {
             .default_agent
             .clone()
             .or_else(|| self.agents.any_agent())
-    }
-
-    fn attribute(&self, uid: Option<u32>) -> Option<String> {
-        uid.and_then(|u| self.agents.agent_for_uid(u))
-            .or_else(|| self.default_agent())
     }
 
     /// Takes in a filesystem event seen at `now`; it is handled once its path is quiet.

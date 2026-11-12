@@ -648,6 +648,7 @@ services:
       COMPUTER_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       LOG_LEVEL: 'info'
       SHARED_FILES_S3_BUCKET: 'magnet-shared'
+      SHARED_SYNC_WRITE_SCOPE: 'off'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/computer-runtime/db'

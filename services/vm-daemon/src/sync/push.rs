@@ -141,7 +141,7 @@ impl Syncer {
         rel: &str,
         uid: Option<u32>,
     ) -> Result<bool, SyncError> {
-        let Some(agent) = self.attribute(uid) else {
+        let Some(agent) = self.attribute(uid, rel) else {
             tracing::warn!(
                 path = rel,
                 "no agent to attribute the write to: not uploaded"

@@ -3,7 +3,7 @@
 //! single leading `/`, relative to the user's whole shared root (other agents' folders included;
 //! results then show `/`-prefixed paths, but only while the agent's live computer settings give
 //! it shared files: an isolated agent with `shared_enabled` off gets `path_outside_agent_folder`);
-//! `write` and `delete` accept it too (same gate); `edit` never leaves the agent's folder. `view` reads a chat attachment by pinned
+//! `write`, `edit` and `delete` accept it too (same gate). `view` reads a chat attachment by pinned
 //! reference (see [`attachment`]); `read` and `list` never show the `uploads/` it lives in.
 //! The runtime re-checks the Policy Guard's
 //! decision exactly as for computer actions (same refusal reasons, claim and audit events, and

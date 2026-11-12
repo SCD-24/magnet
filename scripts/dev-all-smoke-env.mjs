@@ -40,6 +40,7 @@ const FIXED_VALUES = Object.freeze({
   // Host processes cannot run Firecracker (root, /dev/kvm): computer-runtime uses the fake.
   VM_DRIVER: 'fake',
   COMPUTER_VMS_AVAILABLE: 'false',
+  SHARED_SYNC_WRITE_SCOPE: 'off',
   OIDC_ISSUER: KEYCLOAK_ISSUER,
   OIDC_AUDIENCE: 'magnet-api',
   REGISTRY_URL: 'http://localhost:4101',

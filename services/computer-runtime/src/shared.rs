@@ -9,6 +9,7 @@
 mod error;
 mod model;
 mod objects;
+mod scope;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +24,7 @@ use crate::store::{shared_access, DesktopState, VmStore};
 pub use error::SharedError;
 pub use model::{check_version, Caller, Change, Cursor, NewFile, SharedFile, SharedStore};
 pub use objects::{ObjectStore, S3Objects};
+pub use scope::{may_write, SyncWriteScope};
 
 /// Content type when a write names none.
 pub const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";
@@ -69,6 +71,7 @@ pub struct SharedFiles {
     objects: Option<Arc<dyn ObjectStore>>,
     clock: Arc<dyn Clock>,
     quota: i64,
+    write_scope: SyncWriteScope,
 }
 
 fn content_type_of(raw: &str) -> Result<String, SharedError> {
@@ -104,7 +107,23 @@ impl SharedFiles {
             objects,
             clock,
             quota,
+            write_scope: SyncWriteScope::Off,
         }
+    }
+
+    /// Holds put, commit, move and delete to `scope` (default [`SyncWriteScope::Off`]).
+    #[must_use]
+    pub fn with_write_scope(mut self, scope: SyncWriteScope) -> Self {
+        self.write_scope = scope;
+        self
+    }
+
+    /// Refuses a write to the stored `path` that the write scope keeps from the caller.
+    fn check_scope(&self, c: &Caller, path: &str) -> Result<(), SharedError> {
+        if self.write_scope == SyncWriteScope::Enforce && !may_write(&c.agent_id, path) {
+            return Err(SharedError::OutsideAgentFolder);
+        }
+        Ok(())
     }
 
     fn objects(&self) -> Result<&Arc<dyn ObjectStore>, SharedError> {
@@ -160,6 +179,7 @@ impl SharedFiles {
         expected_version: Option<i32>,
     ) -> Result<Upload, SharedError> {
         let file = Self::validate_write(path, sha256, size_bytes, content_type)?;
+        self.check_scope(c, &file.path)?;
         let expected = expected_of(expected_version)?;
         self.authorize(c).await?;
         let objects = self.objects()?;
@@ -189,6 +209,7 @@ impl SharedFiles {
         expected_version: Option<i32>,
     ) -> Result<SharedFile, SharedError> {
         let file = Self::validate_write(path, sha256, size_bytes, content_type)?;
+        self.check_scope(c, &file.path)?;
         let expected = expected_of(expected_version)?;
         self.authorize(c).await?;
         let objects = self.objects()?;
@@ -213,6 +234,8 @@ impl SharedFiles {
         if from == to {
             return Err(SharedError::Invalid("same_path"));
         }
+        self.check_scope(c, &from)?;
+        self.check_scope(c, &to)?;
         let expected = expected_of(expected_version)?;
         self.authorize(c).await?;
         self.store.rename(c, &from, &to, expected).await
@@ -226,6 +249,7 @@ impl SharedFiles {
         expected_version: Option<i32>,
     ) -> Result<SharedFile, SharedError> {
         let path = shared_path::normalize(path)?;
+        self.check_scope(c, &path)?;
         let expected = expected_of(expected_version)?;
         self.authorize(c).await?;
         self.store.remove(c, &path, expected).await

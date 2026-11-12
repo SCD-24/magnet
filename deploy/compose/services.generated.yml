@@ -689,6 +689,7 @@ services:
       SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       SHARED_FILES_S3_SECRET_KEY: '${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}'
+      SHARED_SYNC_WRITE_SCOPE: '${SHARED_SYNC_WRITE_SCOPE:-off}'
       VM_DRIVER: '${VM_DRIVER:-firecracker}'
       VM_IMAGE_VERSION: '${VM_IMAGE_VERSION:-dev}'
       VM_ISSUER_CA_CERT: '/var/run/magnet/vm-issuer/vm-issuer.crt'

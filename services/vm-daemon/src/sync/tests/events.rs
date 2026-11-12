@@ -188,4 +188,13 @@ fn the_passwd_resolver_maps_agent_users_in_the_agent_uid_range() {
     assert_eq!(r.agent_for_uid(5), None);
     assert_eq!(r.agent_for_uid(20_003), None);
     assert_eq!(r.any_agent().as_deref(), Some(AGENT_A));
+    assert!(r.has_agent(AGENT_B));
+    assert!(
+        !r.has_agent("01ARZ3NDEKTSV4RRFFQ69G5FAC"),
+        "uid outside the agent range"
+    );
+    assert!(
+        !r.has_agent("01arz3ndektsv4rrffq69g5fab"),
+        "ids are upper case"
+    );
 }

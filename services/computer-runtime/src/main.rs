@@ -85,13 +85,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             user_quota: cfg.shared_quota_bytes,
         },
     ));
-    let shared = Arc::new(SharedFiles::new(
-        pg.clone(),
-        pg,
-        objects,
-        Arc::new(SystemClock),
-        cfg.shared_quota_bytes,
-    ));
+    let shared = Arc::new(
+        SharedFiles::new(
+            pg.clone(),
+            pg,
+            objects,
+            Arc::new(SystemClock),
+            cfg.shared_quota_bytes,
+        )
+        .with_write_scope(cfg.shared_sync_write_scope),
+    );
     let idle_loop = tokio::spawn(run_idle_loop(
         lifecycle.clone(),
         cfg.idle,

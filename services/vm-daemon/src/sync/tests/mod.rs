@@ -43,6 +43,10 @@ impl AgentResolver for Agents {
     fn any_agent(&self) -> Option<String> {
         self.any.clone()
     }
+
+    fn has_agent(&self, agent_id: &str) -> bool {
+        [AGENT_A, AGENT_B].contains(&agent_id)
+    }
 }
 
 struct Env {
@@ -132,6 +136,7 @@ fn moved(from: &str, to: &str) -> FsChange {
     }
 }
 
+mod attribution;
 mod conflict;
 mod events;
 mod fake;

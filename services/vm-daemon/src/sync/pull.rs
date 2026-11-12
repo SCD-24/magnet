@@ -225,7 +225,7 @@ impl Syncer {
         bytes: &[u8],
         owner: u32,
     ) -> Result<bool, SyncError> {
-        let Some(agent) = self.attribute(Some(owner)) else {
+        let Some(agent) = self.attribute(Some(owner), rel) else {
             let copy = conflict_name(rel, "local");
             let kept = self.write_local(&copy, bytes, Expect::Absent)? == Written::Done;
             if kept {

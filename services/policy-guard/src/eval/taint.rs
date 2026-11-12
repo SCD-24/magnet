@@ -7,6 +7,7 @@
 use super::gate::DestinationFacts;
 use super::mcp::is_mcp_tool;
 use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
+use super::shared_root::reads_shared_root;
 use super::{
     is_computer_tool, is_runtime_executed, is_worker_executed, Decision, EvalCtx, Outcome,
     RiskClass, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
@@ -20,10 +21,6 @@ pub const TAINT_LABEL_WEB: &str = "web";
 const WEB_FETCH_PREFIX: &str = "web_fetch@";
 const WEB_SEARCH_PREFIX: &str = "web_search@";
 const FILES_VIEW_TOOL_REF: &str = "files@1:view";
-const FILES_READ_TOOL_REF: &str = "files@1:read";
-const FILES_LIST_TOOL_REF: &str = "files@1:list";
-const FILES_GREP_TOOL_REF: &str = "files@1:grep";
-const FILES_GLOB_TOOL_REF: &str = "files@1:glob";
 
 /// Reason of a tainted hand-off allowed because the destination gate enforces.
 pub const REASON_HANDOFF_LIFTED: &str = "handoff_taint_lifted";
@@ -142,21 +139,6 @@ pub fn lift_approved_host(
     d
 }
 
-/// Whether a files read, grep or glob names a path starting with '/', or a list names a prefix
-/// starting with '/', the shared root other agents save web text to; a bare relative path is the
-/// agent's own folder and is not tainted.
-fn reads_shared_root(tool_ref: &str, arguments: &Value) -> bool {
-    let arg = match tool_ref {
-        FILES_READ_TOOL_REF | FILES_GREP_TOOL_REF | FILES_GLOB_TOOL_REF => "path",
-        FILES_LIST_TOOL_REF => "prefix",
-        _ => return false,
-    };
-    arguments
-        .get(arg)
-        .and_then(Value::as_str)
-        .is_some_and(|v| v.starts_with('/'))
-}
-
 /// Whether a successful result of this call carries outside content, as the agent worker taints it.
 fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) -> bool {
     if is_mcp_tool(tool_ref) {
@@ -179,7 +161,7 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
 
 /// The labels a call's result adds to its task's taint, which the Guard writes only once the gate
 /// enforces, except for an MCP tool of any risk class, written in every mode: `["web"]` for a web tool, a dispatched read connector, any computer action,
-/// `files@1:view`, `files@1:read`, `files@1:grep`, `files@1:glob` or `files@1:list` of a '/'-prefixed path or prefix, and
+/// `files@1:view`, `files@1:read`, `files@1:grep`, `files@1:glob`, `files@1:edit` or `files@1:list` of a '/'-prefixed path or prefix, and
 /// `rooms@1:read`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
 /// canonical arguments of the action.
 #[must_use]

@@ -1,4 +1,5 @@
-//! `edit`: replace one exact string in a text file of the agent's own folder.
+//! `edit`: replace one exact string in a text file, scoped like `write` (the agent's own folder,
+//! or the user's shared root through a leading `/`, never another agent's folder or `uploads/`).
 //!
 //! The file is read whole (at most [`MAX_WRITE_BYTES`]) and must hold `old_string` exactly
 //! once; the new content then goes through the same write as `write`, with the read version
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 use super::fail::{backend, Fail};
-use super::parse::{scope, Edit};
+use super::parse::{scope_write, Edit};
 use super::text::text_of;
 use super::{FileActions, MAX_WRITE_BYTES};
 use crate::shared::{Caller, ObjectStore, SharedError, SharedFile};
@@ -212,7 +213,8 @@ impl FileActions {
         caller: &Caller,
         edit: &Edit,
     ) -> Result<Value, Fail> {
-        let full = scope(&caller.agent_id, &edit.path)?;
+        let (full, shared) = scope_write(&caller.agent_id, &edit.path)?;
+        self.guard_root(caller, shared).await?;
         let (file, text) = self.editable(objects, caller, &full).await?;
         if edit.expected_version.is_some_and(|v| v != file.version) {
             return Err(SharedError::VersionConflict.into());
@@ -227,7 +229,7 @@ impl FileActions {
             .write(
                 objects,
                 caller,
-                (&full, false),
+                (&full, shared),
                 &new_text,
                 Some(file.version),
             )

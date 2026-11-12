@@ -308,6 +308,7 @@ describe('docker-compose.yml', () => {
       'COMPUTER_VM_CA_CERT',
       'LOG_LEVEL',
       'SHARED_FILES_S3_BUCKET',
+      'SHARED_SYNC_WRITE_SCOPE',
     ]);
   });
 

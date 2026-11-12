@@ -323,19 +323,28 @@ describe('files@1 grep, glob and edit', () => {
     expect(h.proposed[1]?.taint).toEqual(taint);
   });
 
-  it('passes an edit result through untainted, like a write', async () => {
-    const { client } = fake('edited');
+  const SHARED_EDIT = '{"path":"/page.txt","old_string":"x","new_string":"y"}';
+  const OWN_EDIT = '{"path":"notes/a.txt","old_string":"x","new_string":"y"}';
+  // Bodies as the runtime's edit answers them: the changed lines, or lines of the file around a miss.
+  const EDITED =
+    '{"path":"/page.txt","version":2,"size_bytes":9,"start_line":1,"end_line":1,"lines":["page line"]}';
+  const NOT_FOUND = '{"error":"edit_not_found","line":3,"message":"closest match:\\n3: page line"}';
+  const AMBIGUOUS = '{"error":"edit_ambiguous","count":2,"lines":[1,3],"message":"page line"}';
+  it.each([
+    ['a shared-root edit', ['web'], SHARED_EDIT, EDITED],
+    ['its edit_not_found', ['web'], SHARED_EDIT, NOT_FOUND],
+    ['its edit_ambiguous', ['web'], SHARED_EDIT, AMBIGUOUS],
+    ['another error of it', [], SHARED_EDIT, '{"error":"not_found"}'],
+    ['an own-folder edit', [], OWN_EDIT, EDITED],
+    ['an own-folder edit_not_found', [], OWN_EDIT, NOT_FOUND],
+  ])('%s leaves the next proposal taint %j', async (_name, taint, args, result) => {
+    const { client } = fake(result);
     const h = harness(
-      [
-        useWith('files_edit', '{"path":"notes/a.txt","old_string":"x","new_string":"y"}'),
-        useRes('files_write'),
-        textRes('done'),
-      ],
+      [useWith('files_edit', args), useRes('files_write'), textRes('done')],
       [decided('g'), decided('h')],
       client,
     );
     await h.acts.runAgentStep(sharedInput);
-    expect(toolResult(h).content).toContain('edited');
-    expect(h.proposed[1]?.taint).toEqual([]);
+    expect(h.proposed[1]?.taint).toEqual(taint);
   });
 });
