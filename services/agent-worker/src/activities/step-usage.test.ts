@@ -47,7 +47,9 @@ function suspended(res: StepResult): StepState {
 
 /** The step.model_call payload persisted by a harness run. */
 function modelCall(h: ReturnType<typeof harness>): Record<string, unknown> {
-  const ev = h.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
+  const ev = h.queries.find(
+    (q) => q.sql.includes('INSERT INTO event_log.event') && q.params[3] !== 'tool.started',
+  );
   return JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
 }
 

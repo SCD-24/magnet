@@ -306,3 +306,52 @@ export function getApprovals(agentId: string): unknown[] {
     },
   ];
 }
+
+/** One live event of a running task, as the stream delivers it. */
+export interface TaskStreamEvent {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+/**
+ * The live events of one tool call of a task: tool.started, then its tool.outcome under the same
+ * request id. Live only: thread history never serves them.
+ * @param taskId - the running task.
+ * @param n - index of the call, which makes the ids unique.
+ * @param status - the outcome status: 'ok', 'error', 'blocked', 'denied' or 'expired'.
+ * @returns the started and outcome events.
+ */
+export function toolCallEvents(taskId: string, n: number, status = 'ok'): TaskStreamEvent[] {
+  const requestId = fixtureId('toolreq', n);
+  const payload = { taskId, agentId: AGENT_A_ID, toolRef: 'shell@1:run', action: 'run', requestId };
+  return [
+    { id: fixtureId('toolstart', n), type: 'tool.started', payload },
+    { id: fixtureId('toolout', n), type: 'tool.outcome', payload: { ...payload, status } },
+  ];
+}
+
+/**
+ * Thread history of a turn still in flight: the user's message and its task.created, with no
+ * reply yet, so a reload shows the turn pending. Tool events are live only and never in history.
+ * @param threadId - the thread.
+ * @param taskId - the running task.
+ * @param text - the user's message.
+ * @returns the history items, oldest first.
+ */
+export function pendingTurnHistory(threadId: string, taskId: string, text: string): unknown[] {
+  return [
+    {
+      id: fixtureId('pendsent', 1),
+      type: 'message.received',
+      occurred_at: FIXED_TIME,
+      payload: { threadId, agentId: AGENT_A_ID, targetAgentId: AGENT_A_ID, text },
+    },
+    {
+      id: fixtureId('pendtask', 1),
+      type: 'task.created',
+      occurred_at: FIXED_TIME,
+      payload: { threadId, taskId, ownerAgentId: AGENT_A_ID },
+    },
+  ];
+}

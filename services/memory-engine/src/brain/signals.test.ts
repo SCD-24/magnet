@@ -79,16 +79,18 @@ function control(n: number, from: string, to: string, minutes: number): SignalRo
 }
 
 function action(n: number, taskId: string, shape: CallShape, ok: boolean, minutes: number): Action {
+  // The brain reads only ok, error and blocked rows; a denied or expired call never ran.
+  const status: Action['status'] = ok ? 'ok' : 'error';
   const payload = toolOutcomePayloadSchema.parse({
     ...{ taskId, agentId: AGENT, toolRef: shape.tool, action: 'run', requestId: ulidOf(9_000 + n) },
     ...{
       callShape: shape,
-      status: ok ? 'ok' : 'error',
+      status,
       errorClass: ok ? 'ok' : 'exit:1',
       taint: [],
     },
   });
-  return { ...payload, eventId: ulidOf(3_000 + n), occurredAt: at(minutes) };
+  return { ...payload, status, eventId: ulidOf(3_000 + n), occurredAt: at(minutes) };
 }
 
 const SHELL: CallShape = { tool: 'shell', program: 'ls', names: ['path'] };

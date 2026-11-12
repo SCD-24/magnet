@@ -13,6 +13,7 @@ import {
   type OutcomeKind,
 } from './failureCopy';
 import { formatHandle } from './handle';
+import { ToolProgressList } from './ToolProgressList';
 import { timeOf } from './turnTime';
 
 type ReplyAgent = Pick<Agent, 'id' | 'handle'>;
@@ -231,6 +232,7 @@ export function PendingRow(props: PendingRowProps) {
             {phase === 'still' && <StillWorking onCancel={onCancel} />}
           </>
         )}
+        <ToolProgressList tools={pending?.tools} />
       </div>
     </li>
   );

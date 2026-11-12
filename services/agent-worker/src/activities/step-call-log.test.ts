@@ -45,7 +45,7 @@ function timed(gw: Gateway, outcomes: (OutcomeInit | Error)[], extra: HarnessExt
 /** Every step.model_call payload a harness wrote, in order (failed usage at $5, a reply at $8). */
 function recorded(h: { queries: { sql: string; params: unknown[] }[] }) {
   return h.queries
-    .filter((q) => q.sql.includes('INSERT INTO event_log.event'))
+    .filter((q) => q.sql.includes('INSERT INTO event_log.event') && q.params[3] !== 'tool.started')
     .map((q) => {
       const at = q.params[3] === 'step.model_call' ? 4 : 7;
       return JSON.parse(q.params[at] as string) as Record<string, unknown>;

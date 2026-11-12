@@ -56,7 +56,11 @@ type H = ReturnType<typeof harness>;
 
 /** Payload of the agent.reply event the step inserted. */
 function reply(h: H): Record<string, unknown> {
-  const q = h.queries.find((x) => x.sql.includes('INSERT INTO event_log.event'));
+  const q = h.queries.find(
+    (x) =>
+      x.sql.includes('INSERT INTO event_log.event') &&
+      !['tool.started', 'tool.outcome'].includes(x.params[3] as string),
+  );
   return JSON.parse(q?.params[10] as string) as Record<string, unknown>;
 }
 /** The params of the history insert. */

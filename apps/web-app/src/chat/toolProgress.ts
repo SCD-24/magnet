@@ -1,0 +1,172 @@
+import type { ApiEvent } from '../api';
+import type { ChatState, ToolProgressItem, ToolState } from './chatTypes';
+import { touchTask } from './taskClocks';
+
+const TYPE_TOOL_STARTED = 'tool.started';
+const TYPE_TOOL_OUTCOME = 'tool.outcome';
+const TYPE_APPROVAL_REQUESTED = 'approval.requested';
+const TYPE_APPROVAL_DECIDED = 'approval.decided';
+
+type Payload = Record<string, unknown>;
+
+function str(payload: Payload, key: string): string {
+  const value = payload[key];
+  return typeof value === 'string' ? value : '';
+}
+
+/** Noun labels ('<label> — <state>') by tool name, then action ('' is the tool's fallback). */
+const LABELS: Record<string, Record<string, string>> = {
+  shell: { '': 'Command' },
+  computer: { screenshot: 'Screenshot', '': 'Computer action' },
+  files: { write: 'File edit', edit: 'File edit', create: 'File edit', '': 'File read' },
+  browser: { '': 'Web browsing' },
+  http: { '': 'Web page fetch' },
+};
+
+/** Line state by tool.outcome status; any other status (error, blocked, unknown) is failed. */
+const OUTCOME_STATES = new Map<string, ToolState>([
+  ['ok', 'done'],
+  ['denied', 'denied'],
+  ['expired', 'expired'],
+]);
+
+const LIVE_STATES = new Set<ToolState>(['running', 'waiting']);
+
+/**
+ * Human-readable noun label of a tool call, from its tool ref ('computer@1:click', 'http.get') and
+ * action. Unknown tools read '<name> tool'.
+ * @param toolRef - the tool ref of the call.
+ * @param action - the action of the call.
+ * @returns the label.
+ */
+export function toolLabel(toolRef: string, action: string): string {
+  const base = toolRef.split(/[@:]/)[0];
+  const known = LABELS[base] ?? LABELS[base.split('.')[0]];
+  if (known) return known[action] ?? known[''];
+  const name = base.replace(/^magnet\./, '').replace(/[._-]+/g, ' ');
+  return `${name} tool`;
+}
+
+function labelOf(payload: Payload): string {
+  return toolLabel(str(payload, 'toolRef'), str(payload, 'action'));
+}
+
+function findLine(state: ChatState, taskId: string, requestId: string) {
+  return state.toolProgress?.[taskId]?.find((tool) => tool.requestId === requestId);
+}
+
+/** Replaces the line of the item's request id, or appends it in start order. */
+function putLine(state: ChatState, taskId: string, item: ToolProgressItem): ChatState {
+  const tools = state.toolProgress?.[taskId] ?? [];
+  const known = tools.some((tool) => tool.requestId === item.requestId);
+  const next = known
+    ? tools.map((tool) => (tool.requestId === item.requestId ? item : tool))
+    : [...tools, item];
+  return { ...state, toolProgress: { ...state.toolProgress, [taskId]: next } };
+}
+
+/** A start adds a running line (waiting when its approval came first); a repeat start (retry, replay) leaves its line as it is. */
+function applyStarted(state: ChatState, taskId: string, payload: Payload): ChatState {
+  const requestId = str(payload, 'requestId');
+  if (!requestId || findLine(state, taskId, requestId)) return state;
+  const asked = state.toolApprovals?.[taskId]?.[requestId] === 'asked';
+  const lineState = asked ? 'waiting' : 'running';
+  return putLine(state, taskId, { requestId, label: labelOf(payload), state: lineState });
+}
+
+/** An outcome ends its line; one that overtook its start adds the line already ended. */
+function applyOutcome(state: ChatState, taskId: string, payload: Payload): ChatState {
+  const requestId = str(payload, 'requestId');
+  if (!requestId) return state;
+  const label = findLine(state, taskId, requestId)?.label ?? labelOf(payload);
+  const ended = OUTCOME_STATES.get(str(payload, 'status')) ?? 'failed';
+  return putLine(state, taskId, { requestId, label, state: ended });
+}
+
+/**
+ * A tool.started or tool.outcome event of a pending task of this thread. Events of other tasks
+ * change nothing.
+ * @param state - current state.
+ * @param event - the event.
+ */
+function applyToolEvent(state: ChatState, event: ApiEvent): ChatState {
+  const taskId = str(event.payload, 'taskId');
+  if (!state.pending.includes(taskId)) return state;
+  return event.type === TYPE_TOOL_STARTED
+    ? applyStarted(state, taskId, event.payload)
+    : applyOutcome(state, taskId, event.payload);
+}
+
+/** Tool events, merged into chatState's map of extra event handlers. */
+export const TOOL_EVENTS = new Map([
+  [TYPE_TOOL_STARTED, applyToolEvent],
+  [TYPE_TOOL_OUTCOME, applyToolEvent],
+]);
+
+function without<T>(map: Record<string, T>, key: string): Record<string, T> {
+  const rest = { ...map };
+  delete rest[key];
+  return rest;
+}
+
+/**
+ * Drops a finished task's tool lines (reply, failure, completion or cancel).
+ * @param state - current state.
+ * @param taskId - the task that ended.
+ * @returns the state fields to merge.
+ */
+export function toolsCleared(state: ChatState, taskId: string): Partial<ChatState> {
+  const fields: Partial<ChatState> = {};
+  if (state.toolProgress?.[taskId]) fields.toolProgress = without(state.toolProgress, taskId);
+  if (state.toolApprovals?.[taskId]) fields.toolApprovals = without(state.toolApprovals, taskId);
+  return fields;
+}
+
+/**
+ * The tool lines of the pending tasks, in task then start order, for the pending view.
+ * @param state - current state.
+ * @returns `{ tools }` when any tool started, else nothing.
+ */
+export function pendingTools(state: ChatState): { tools?: ToolProgressItem[] } {
+  const tools = state.pending.flatMap((id) => state.toolProgress?.[id] ?? []);
+  return tools.length > 0 ? { tools } : {};
+}
+
+function setLive(state: ChatState, taskId: string, requestId: string, next: ToolState): ChatState {
+  const line = findLine(state, taskId, requestId);
+  if (!line || !LIVE_STATES.has(line.state) || line.state === next) return state;
+  return putLine(state, taskId, { ...line, state: next });
+}
+
+function mark(state: ChatState, taskId: string, requestId: string, to: 'asked' | 'decided') {
+  const task = { ...state.toolApprovals?.[taskId], [requestId]: to };
+  return { ...state, toolApprovals: { ...state.toolApprovals, [taskId]: task } };
+}
+
+/** An ask waits its line, or is remembered for a start still to come; a decided one is final. */
+function applyApproval(state: ChatState, taskId: string, requestId: string, asked: boolean) {
+  if (state.toolApprovals?.[taskId]?.[requestId] === 'decided') return state;
+  if (!asked)
+    return setLive(mark(state, taskId, requestId, 'decided'), taskId, requestId, 'running');
+  if (!findLine(state, taskId, requestId)) return mark(state, taskId, requestId, 'asked');
+  return setLive(state, taskId, requestId, 'waiting');
+}
+
+/**
+ * An approval event of the stream: restarts its task's clock and, when it names the request id of
+ * a tool call (the Guard's approval.requested and approval.decided carry the tool call's
+ * request_id), shows that tool's line waiting for approval, or running again once approved. An
+ * ask that comes before the tool's start, or after its approval, is remembered or ignored
+ * accordingly. A denial or expiry is left to the call's tool.outcome; an ended line never changes.
+ * @param state - current state.
+ * @param event - the approval event.
+ * @returns the next state.
+ */
+export function onApproval(state: ChatState, event: ApiEvent): ChatState {
+  const touched = touchTask(state, event);
+  const requestId = str(event.payload, 'request_id');
+  const asked = event.type === TYPE_APPROVAL_REQUESTED;
+  const approved = event.type === TYPE_APPROVAL_DECIDED && event.payload['approved'] === true;
+  if (!requestId || !(asked || approved)) return touched;
+  return touched.pending.reduce((acc, id) => applyApproval(acc, id, requestId, asked), touched);
+}

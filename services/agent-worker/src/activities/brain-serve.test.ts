@@ -28,6 +28,10 @@ const use = {
   input: { b: 1, a: 2 },
 } as ToolUseBlock;
 const FAILED = 'computer_not_configured';
+/** ULID ids, so the tool.started and tool.outcome rows insert without a warn. */
+const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const USER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
+const AGENT = '01HZ3NDEKTSV4RRFFQ69G5FAZ0';
 
 type Answer = (req: AfterErrorRequest) => Promise<ReturnType<typeof reply>>;
 
@@ -54,7 +58,7 @@ function setup(outcome: MessageInitShape<typeof ActionOutcomeSchema>) {
   const guard = { proposeAction } as unknown as GuardClient;
   const warn = vi.fn();
   const ctx: ToolContext = {
-    ...{ taskId: 't1', userId: 'u1', agentId: 'a1', definitionVersion: 'v1', threadId: 'th1' },
+    ...{ taskId: TASK, userId: USER, agentId: AGENT, definitionVersion: 'v1', threadId: 'th1' },
     tools: [computerTool],
     guardFor: () => guard,
     newRequestId: () => 'req1',
@@ -79,7 +83,7 @@ describe('after-error lookup in runToolUses', () => {
     ctx.brainClient = brain.client;
     expect(await content(ctx)).toBe(`${FAILED}\n\nTip: configure it.`);
     const req = brain.requests[0];
-    expect(req).toMatchObject({ userId: 'u1', agentId: 'a1', taskId: 't1', askLifted: false });
+    expect(req).toMatchObject({ userId: USER, agentId: AGENT, taskId: TASK, askLifted: false });
     expect(req?.threadId).toBe('th1');
     expect(req).toMatchObject({ toolRef: 'computer@1:click', taskTaint: ['web'] });
     expect(req).toMatchObject({ errorClass: 'error:computer_not_configured' });
@@ -133,6 +137,7 @@ describe('after-error lookup in runToolUses', () => {
     ctx.brainClient = fakeBrain(() => Promise.reject(new Error('down'))).client;
     expect(await content(ctx)).toBe(FAILED);
     expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.anything(), 'brain.after_error_failed');
   });
 
   it('returns the result unchanged without a client', async () => {
@@ -189,7 +194,7 @@ describe('before-call interception in runToolUses', () => {
     ]);
     expect(proposeAction).not.toHaveBeenCalled();
     expect(ctx.taint).toEqual(['web']);
-    expect(brain.requests[0]).toMatchObject({ userId: 'u1', agentId: 'a1', taskId: 't1' });
+    expect(brain.requests[0]).toMatchObject({ userId: USER, agentId: AGENT, taskId: TASK });
     expect(brain.requests[0]).toMatchObject({ threadId: 'th1', toolRef: 'computer@1:click' });
     expect(ctx.servedIds).toEqual(['l1']);
     expect(await content(ctx)).toBe(FAILED);

@@ -35,6 +35,8 @@ interface Call {
   shape: CallShape;
   ok: boolean;
   at: number;
+  /** A call that never ran: its tool.outcome status, with a not_run errorClass. */
+  notRun?: 'error' | 'denied' | 'expired';
 }
 
 async function asWriter<T>(pool: pg.Pool, user: string, fn: (c: pg.PoolClient) => Promise<T>) {
@@ -58,8 +60,8 @@ async function seedCalls(pool: pg.Pool, user: string, agent: string, calls: read
           action: 'run',
           requestId: unique(),
         },
-        ...{ callShape: call.shape, status: call.ok ? 'ok' : 'error', taint: [] },
-        errorClass: call.ok ? 'ok' : 'exit:128',
+        ...{ callShape: call.shape, status: call.notRun ?? (call.ok ? 'ok' : 'error'), taint: [] },
+        errorClass: call.notRun ? `not_run:${call.notRun}` : call.ok ? 'ok' : 'exit:128',
       };
       const at = new Date(call.at);
       await c.query(EVENT_SQL, [ulid(call.at), agent, call.task, payload, at, user]);
@@ -82,7 +84,10 @@ function usual(task: string, runs: number, day: number): Call[] {
   return Array.from({ length: runs }, (_, i) => ({ task, shape: FAIL, ok: true, at: at(day, i) }));
 }
 
-/** Ten usual successes, two tasks that fail and recover by adding -c, one that fails for good. */
+/**
+ * Ten usual successes, two tasks that fail and recover by adding -c, one that fails for good, and
+ * calls that never ran, which the job must neither count nor learn from.
+ */
 function history(tasks: readonly string[]): Call[] {
   const [usual, first, second, third] = tasks as [string, string, string, string];
   const calls: Call[] = Array.from({ length: USUAL_RUNS }, (_, i) => ({
@@ -96,6 +101,13 @@ function history(tasks: readonly string[]): Call[] {
     calls.push({ task, shape: FIXED, ok: true, at: at(day, 1) });
   }
   calls.push({ task: third, shape: FAIL, ok: false, at: at(3, 0) });
+  for (const [hour, notRun] of [
+    [1, 'error'],
+    [2, 'denied'],
+    [3, 'expired'],
+  ] as const) {
+    calls.push({ task: third, shape: FAIL, ok: false, at: at(3, hour), notRun });
+  }
   return calls;
 }
 

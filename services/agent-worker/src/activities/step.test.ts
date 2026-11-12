@@ -210,7 +210,7 @@ describe('runAgentStep events', () => {
       [allow('ok')],
     );
     await h.acts.runAgentStep(base);
-    const ev = h.queries.find((q) => q.sql.includes('INSERT INTO event_log.event'));
+    const ev = [...h.queries].reverse().find((q) => q.sql.includes('INSERT INTO event_log.event'));
     const payload = JSON.parse(ev?.params[7] as string) as Record<string, unknown>;
     expect(payload).toMatchObject({ costUsdMicros: 1_500_000, pricingKnown: false });
   });

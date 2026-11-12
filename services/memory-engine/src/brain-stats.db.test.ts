@@ -101,12 +101,13 @@ describe.skipIf(databaseUrl === undefined)('BrainAdmin stats (requires DATABASE_
     task: string,
     agent = unique(),
     at = minutesAgo(HOUR_MS / MINUTE_MS),
+    ended: { status: string; errorClass: string } = { status: 'ok', errorClass: 'ok' },
   ) =>
     event(user, {
       ...{ type: 'tool.outcome', task, agent, at },
       payload: toolOutcomePayloadSchema.parse({
         ...{ taskId: task, agentId: agent, toolRef: 'shell', action: 'run', requestId: unique() },
-        ...{ callShape: SHAPE, status: 'ok', errorClass: 'ok', taint: [] },
+        ...{ callShape: SHAPE, ...ended, taint: [] },
       }),
     });
 
@@ -191,6 +192,15 @@ describe.skipIf(databaseUrl === undefined)('BrainAdmin stats (requires DATABASE_
     await serve(user, { task: unique(), lesson: await seedLesson(user, false) });
     const res = await h.stats({ userId: user }, platform);
     expect(res).toMatchObject({ failuresAvoided: 1n, timeSavedMs: 0n, lessonTasks: 1n });
+    expect(res.health).toBeUndefined();
+  });
+
+  it('leaves out of the health comparison a task whose only call never ran', async () => {
+    const user = newUser();
+    await serve(user, { task: unique(), lesson: await seedLesson(user, false) });
+    const denied = { status: 'denied', errorClass: 'not_run:approval_denied' };
+    await outcome(user, unique(), unique(), undefined, denied);
+    const res = await h.stats({ userId: user }, platform);
     expect(res.health).toBeUndefined();
   });
 });

@@ -151,6 +151,23 @@ export interface PendingView {
   phase: PendingPhase | 'waiting';
   /** Retries already made of the message this turn answers (for the 'Still failing' line). */
   retryCount: number;
+  /** Tools of the pending tasks, in start order; absent when none has started. */
+  tools?: ToolProgressItem[];
+}
+
+/**
+ * Where one tool call of a pending task stands: running (or waiting for the user's approval) until
+ * its tool.outcome makes it done, failed, denied or expired.
+ */
+export type ToolState = 'running' | 'waiting' | 'done' | 'failed' | 'denied' | 'expired';
+
+/** One live tool line under the pending reply (tool.started, then its tool.outcome). */
+export interface ToolProgressItem {
+  /** Guard request id the start and the outcome share. */
+  requestId: string;
+  /** Human-readable noun label, e.g. 'Command'. */
+  label: string;
+  state: ToolState;
 }
 
 /** A thumbs verdict on a finished task. */
@@ -321,6 +338,10 @@ export interface ChatState {
   taskActivity: Record<string, number>;
   /** Lessons and verdict of each task, by task id; they may arrive before the reply turn. */
   extras?: Record<string, TaskExtras>;
+  /** Live tool lines of each pending task, by task id; never persisted, dropped when it ends. */
+  toolProgress?: Record<string, ToolProgressItem[]>;
+  /** Approval marks of each pending task's request ids (asked before its start, or decided); dropped with the task's tool lines. */
+  toolApprovals?: Record<string, Record<string, 'asked' | 'decided'>>;
 }
 
 /** Actions accepted by chatReducer. */

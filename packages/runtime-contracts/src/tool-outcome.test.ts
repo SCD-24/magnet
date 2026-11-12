@@ -43,6 +43,12 @@ describe('tool outcome contracts', () => {
     expect(bad({ selfReported: false })).toBe(false);
     expect(bad({ durationMs: -1 })).toBe(false);
   });
+
+  it('accepts the denied and expired statuses of an approval that never ran', () => {
+    for (const status of ['denied', 'expired']) {
+      expect(toolOutcomePayloadSchema.safeParse({ ...payload, status }).success).toBe(true);
+    }
+  });
 });
 
 describe('callShapeOf', () => {

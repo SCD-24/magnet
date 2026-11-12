@@ -33,7 +33,7 @@ function setup(
 
 function recorded(h: ReturnType<typeof harness>): Record<string, unknown>[] {
   return h.queries
-    .filter((q) => q.sql.includes('INSERT INTO event_log.event'))
+    .filter((q) => q.sql.includes('INSERT INTO event_log.event') && q.params[3] !== 'tool.started')
     .flatMap((q) => {
       // A failed attempt inserts the payload at 4, the committed reply at 7.
       const at = q.params[3] === 'step.model_call' ? 4 : 7;

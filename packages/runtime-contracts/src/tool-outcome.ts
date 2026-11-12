@@ -3,6 +3,13 @@ import { ulid } from './ulid.js';
 
 const MAX_ERROR_CLASS_LENGTH = 64;
 
+/**
+ * errorClass prefix of a tool.outcome whose call never ran (the Guard was unreachable, an approval
+ * was denied or expired, the runtime refused it): such a row ends its tool.started and is not a
+ * tool failure to learn from.
+ */
+export const NOT_RUN_CLASS_PREFIX = 'not_run:';
+
 /** Zod schema of a tool call's shape: the tool and the sorted top-level input key names, never values. */
 export const callShapeSchema = z.object({
   tool: z.string().min(1),
@@ -39,7 +46,7 @@ export const toolOutcomePayloadSchema = z.object({
   requestId: ulid,
   decisionId: ulid.optional(),
   callShape: callShapeSchema,
-  status: z.enum(['ok', 'error', 'blocked']),
+  status: z.enum(['ok', 'error', 'blocked', 'denied', 'expired']),
   errorClass: z.string().min(1).max(MAX_ERROR_CLASS_LENGTH),
   taint: z.array(z.string()),
   durationMs: z.number().int().nonnegative().optional(),

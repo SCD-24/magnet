@@ -1,5 +1,11 @@
 import { withUserContext } from '@magnet/db';
-import { callShapeOf, EVENT_TYPES, toolOutcomePayloadSchema } from '@magnet/runtime-contracts';
+import {
+  callShapeOf,
+  EVENT_TYPES,
+  NOT_RUN_CLASS_PREFIX,
+  toolOutcomePayloadSchema,
+  toolStartedPayloadSchema,
+} from '@magnet/runtime-contracts';
 import type { AgentTool, ToolOutcomePayload } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
 import { EVENT_SOURCE, EVENT_TRUST } from './step-events.js';
@@ -72,17 +78,83 @@ export async function recordToolOutcome(
   durationMs: number,
   requestId: string,
 ): Promise<void> {
+  await appendToolEvent(ctx, tool.toolRef, EVENT_TYPES.toolOutcome, () =>
+    outcomePayload(ctx, tool, call, settled, durationMs, requestId),
+  );
+}
+
+/** How a call that never ran ended: its tool.outcome status and why it did not run. */
+export interface ToolEnding {
+  status: 'error' | 'denied' | 'expired';
+  /** Fixed reason word, recorded as errorClass `not_run:<reason>`; never a value. */
+  reason: string;
+}
+
+/**
+ * Append the terminal tool.outcome of a call that was started but never ran (the Guard was
+ * unreachable, the approval was denied or expired, the runtime refused it). Same payload shape as
+ * {@link recordToolOutcome}, without duration or size. Never throws: a failed insert is logged as
+ * tool_outcome.record_failed and dropped.
+ * @param ctx - step context; supplies the pool, scope, taint labels and logger.
+ * @param a - the call, its tool and the request id its tool.started carries.
+ * @param ending - the status and reason the call ended with.
+ */
+export async function recordToolEnded(
+  ctx: ToolContext,
+  a: { tool: Pick<AgentTool, 'toolRef' | 'action'>; call: Call; requestId: string },
+  ending: ToolEnding,
+): Promise<void> {
+  const { tool, call, requestId } = a;
+  await appendToolEvent(ctx, tool.toolRef, EVENT_TYPES.toolOutcome, () =>
+    toolOutcomePayloadSchema.parse({
+      ...{ taskId: ctx.taskId, agentId: ctx.agentId, toolRef: tool.toolRef, action: tool.action },
+      requestId,
+      callShape: callShapeOf(tool.toolRef, tool.action, call.input),
+      ...{ status: ending.status, errorClass: `${NOT_RUN_CLASS_PREFIX}${ending.reason}` },
+      ...{ taint: [...(ctx.taint ?? [])], selfReported: true },
+    }),
+  );
+}
+
+/** Append one tool event as the worker; a failed build or insert is logged and dropped. */
+async function appendToolEvent(
+  ctx: ToolContext,
+  toolRef: string,
+  type: string,
+  payload: () => object,
+): Promise<void> {
   const { taskId, agentId, userId } = ctx;
   try {
-    const payload = outcomePayload(ctx, tool, call, settled, durationMs, requestId);
-    const params = [ulid(), agentId, taskId, EVENT_TYPES.toolOutcome, JSON.stringify(payload)];
+    const params = [ulid(), agentId, taskId, type, JSON.stringify(payload())];
     await withUserContext(ctx.pool, userId, (c) =>
       c.query(INSERT_TOOL_OUTCOME, [...params, userId, EVENT_SOURCE, EVENT_TRUST]),
     );
   } catch (err) {
+    const failed = type === EVENT_TYPES.toolStarted ? 'tool_started' : 'tool_outcome';
     ctx.logger?.warn(
-      { taskId, agentId, toolRef: tool.toolRef, error: errorName(err) },
-      'tool_outcome.record_failed',
+      { taskId, agentId, toolRef, error: errorName(err) },
+      `${failed}.record_failed`,
     );
   }
+}
+
+/**
+ * Append one tool.started event for a call about to be proposed and run. Carries the request id
+ * its tool.outcome will carry, and no input values. Never throws: a failed insert is logged as
+ * tool_started.record_failed and dropped, so the call runs regardless.
+ * @param ctx - step context; supplies the pool, scope and logger.
+ * @param tool - the tool the model called.
+ * @param requestId - the Guard request id the call is proposed under.
+ */
+export async function recordToolStarted(
+  ctx: ToolContext,
+  tool: Pick<AgentTool, 'toolRef' | 'action'>,
+  requestId: string,
+): Promise<void> {
+  const { taskId, agentId } = ctx;
+  await appendToolEvent(ctx, tool.toolRef, EVENT_TYPES.toolStarted, () =>
+    toolStartedPayloadSchema.parse({
+      ...{ taskId, agentId, toolRef: tool.toolRef, action: tool.action, requestId },
+    }),
+  );
 }

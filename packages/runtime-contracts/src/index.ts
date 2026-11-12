@@ -24,6 +24,7 @@ export * from './step-state.js';
 export * from './task-events.js';
 export * from './task-feedback.js';
 export * from './tool-outcome.js';
+export * from './tool-started.js';
 export { SYSTEM_USER_ID, isUserUlid, userUlid } from './ulid.js';
 /** Temporal task queue served by agent-runtime (workflows + runtime activities). */
 export const AGENT_RUNTIME_QUEUE = 'agent-runtime';
@@ -51,6 +52,7 @@ export const EVENT_TYPES = {
   roomLeadChanged: 'room.lead_changed',
   agentWakeEventAbandoned: 'agent_wake.event_abandoned',
   toolOutcome: 'tool.outcome',
+  toolStarted: 'tool.started',
   taskFeedback: 'task.feedback',
   brainLessonServed: 'brain.lesson_served',
   accountApproved: 'account.approved',

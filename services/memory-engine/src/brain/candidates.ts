@@ -7,6 +7,13 @@ import { isSurprise } from './surprise.js';
 import { CHEAPER_MIN_RUNS, DEFAULT_THRESHOLDS } from './thresholds.js';
 import type { Thresholds } from './thresholds.js';
 
+/**
+ * errorClass prefix of a tool.outcome whose call never ran (Guard unreachable, approval denied or
+ * expired, runtime refusal); mirrors NOT_RUN_CLASS_PREFIX of the runtime-contracts payload. Such a
+ * row says nothing about how the tool behaves, so the brain neither learns from nor counts it.
+ */
+export const NOT_RUN_CLASS_PREFIX = 'not_run:';
+
 /** One tool.outcome event as the brain reads it: the outcome plus its ids, error class and taint. */
 export interface TaskOutcome extends OutcomeRecord {
   readonly eventId: string;

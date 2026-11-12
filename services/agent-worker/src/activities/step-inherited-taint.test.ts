@@ -39,7 +39,9 @@ function messages(res: StepResult) {
 
 /** Payload of the agent.reply event the step inserted. */
 function replyPayload(h: ReturnType<typeof harness>): Record<string, unknown> {
-  const q = h.queries.find((x) => x.sql.includes('INSERT INTO event_log.event'));
+  const q = h.queries.find(
+    (x) => x.sql.includes('INSERT INTO event_log.event') && x.params[3] !== 'tool.started',
+  );
   return JSON.parse(q?.params[10] as string) as Record<string, unknown>;
 }
 

@@ -12,7 +12,7 @@ import { ulid } from 'ulid';
 import { z } from 'zod';
 import { baseRates } from './base-rates.js';
 import type { BaseRate } from './base-rates.js';
-import { extractCandidates } from './candidates.js';
+import { extractCandidates, NOT_RUN_CLASS_PREFIX } from './candidates.js';
 import { connect } from './connections-run.js';
 import { correctBySignals, nullable, scoreServed, writeLesson } from './job-steps.js';
 import type { SignalSources, Stored, UserRun } from './job-steps.js';
@@ -162,7 +162,7 @@ async function loadJobState(c: pg.PoolClient) {
 
 function toOutcome(row: EventRow): ShadowOutcome | undefined {
   const parsed = payloadSchema.safeParse(row.payload);
-  if (!parsed.success) return undefined;
+  if (!parsed.success || parsed.data.errorClass.startsWith(NOT_RUN_CLASS_PREFIX)) return undefined;
   return { ...parsed.data, eventId: row.id, occurredAt: row.occurred_at };
 }
 

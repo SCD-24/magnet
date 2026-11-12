@@ -6,6 +6,7 @@
  */
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
+import { NOT_RUN_CLASS_PREFIX } from './brain/candidates.js';
 import type { CallShape } from './brain/keys.js';
 import { MAX_SIGNALS_PER_USER, readSignalRows } from './brain/signals-read.js';
 import { toSignal } from './brain/signals.js';
@@ -37,6 +38,7 @@ const LESSON_TASKS_SQL = `SELECT DISTINCT task_id FROM brain.served
   WHERE mode = 'on' AND NOT withheld`;
 const ACTIONS_SQL = `SELECT id, task_id, agent_id, occurred_at FROM event_log.event
   WHERE user_id = $1 AND type = 'tool.outcome' AND occurred_at > $2 AND occurred_at <= $3
+    AND NOT starts_with(coalesce(payload->>'errorClass', ''), $5)
   ORDER BY occurred_at DESC, id DESC LIMIT $4`;
 
 /** Signal kinds that make a task bad; a thumbs up clears it (as in signals.ts). */
@@ -80,7 +82,8 @@ function badTasks(signals: readonly Signal[]): Set<string> {
 async function readTaskHealth(c: pg.PoolClient, userId: string, now: Date): Promise<TaskHealth> {
   const from = new Date(now.getTime() - BASE_RATE_WINDOW_DAYS * MS_PER_DAY);
   const rows = await readSignalRows(c, { userId, now, nextId: () => '' }, null);
-  const found = await c.query<ActionRow>(ACTIONS_SQL, [userId, from, now, MAX_SIGNALS_PER_USER]);
+  const params = [userId, from, now, MAX_SIGNALS_PER_USER, NOT_RUN_CLASS_PREFIX];
+  const found = await c.query<ActionRow>(ACTIONS_SQL, params);
   const actions = found.rows.flatMap((r) =>
     r.task_id === null ? [] : [toAction({ ...r, task_id: r.task_id })],
   );

@@ -16,6 +16,8 @@ import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
 import { isWorkerExecutedTool, type RoomsScope } from './worker-tools.js';
 import { errorResult, recordedWorkerCall, settle, type Settled } from './worker-outcome.js';
+import { recordToolEnded, recordToolStarted } from './tool-outcome.js';
+import { endedResult, ENDINGS, settleDecided, type StartedCall } from './tool-ended.js';
 import { beforeCallResult, type BeforeCallScope } from '../brain/before-call.js';
 import type { BrainClient } from '../brain/client.js';
 import { withAfterError } from '../brain/lookup.js';
@@ -108,6 +110,7 @@ export { toModelBlocks, type ResponseBlock } from './model-blocks.js';
 /**
  * A connector ALLOW the Guard replayed ran in an earlier attempt, so the result is not here: the
  * model gets an error instead of an empty result. An absent `replayed` (older Guard) is false.
+ * That earlier dispatch appended the request's tool.outcome, so none is written here.
  */
 function connectorSettle({ call, requestId, out, resumed }: ComputerAllow): Settled {
   if (out.replayed === true) return { result: errorResult(call.toolUseId, ALREADY_EXECUTED_TEXT) };
@@ -153,11 +156,24 @@ function normalisedCall(tool: AgentTool, call: Call): Call {
   return isJsonObject(call.input) ? { ...call, input: normaliseInput(tool, call.input) } : call;
 }
 
+/**
+ * Append the call's tool.started (fail-soft) unless one was already written for this request id
+ * (a resumed approval), then propose it to the Guard.
+ */
+async function startAndPropose(ctx: ToolContext, a: StartedCall, alreadyStarted: boolean) {
+  const { call, tool, requestId } = a;
+  if (!alreadyStarted) await recordToolStarted(ctx, tool, requestId);
+  return withGuardOrUnavailable(ctx, (guard) =>
+    proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments),
+  );
+}
+
 async function propose(
   ctx: ToolContext,
   raw: Call,
   requestId: string,
   resumed: boolean,
+  alreadyStarted = false,
 ): Promise<Settled> {
   const tool = ctx.tools.find((t) => t.modelName === raw.modelName);
   if (tool === undefined) return { result: errorResult(raw.toolUseId, unknownToolText(raw)) };
@@ -168,17 +184,20 @@ async function propose(
   const ref = tool.toolRef;
   const refused = isRoutinesTool(ref) && unattendedRefusal(ctx.unattended === true, tool.action);
   if (refused) return { result: errorResult(call.toolUseId, refused) };
-  const out = await withGuardOrUnavailable(ctx, (guard) =>
-    proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments),
-  );
-  if (out === GUARD_UNAVAILABLE) {
-    return { result: errorResult(call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
-  }
-  // The connector rejected an ALLOWed call before acting: the model corrects it; nothing ran.
+  const a = { call, tool, requestId };
+  const out = await startAndPropose(ctx, a, alreadyStarted);
+  if (out === GUARD_UNAVAILABLE) return guardUnavailable(ctx, a);
+  // The connector rejected an ALLOWed call before acting: the model corrects it; nothing ran
+  // (the Guard appended its tool.outcome).
   if (out === undefined) return { result: errorResult(call.toolUseId, REJECTED_ARGUMENTS_TEXT) };
-  if (out.outcome !== Outcome.ALLOW) return settle(call, requestId, out, resumed);
+  if (out.outcome !== Outcome.ALLOW) return settleDecided(ctx, a, out, resumed);
   if (!isWorkerExecutedTool(ref)) ctx.executed = true;
   return settleAllowed(ctx, { call, requestId, out, resumed, tool, retried: false });
+}
+
+/** The Guard could not be reached: nothing ran, so the call's tool.outcome comes from here. */
+function guardUnavailable(ctx: ToolContext, a: StartedCall): Promise<Settled> {
+  return endedResult(ctx, a, ENDINGS.guardUnavailable, TOOL_UNAVAILABLE_TEXT);
 }
 
 /** Settle an ALLOW: from the Guard's result, or by executing it in the worker or the runtime. */
@@ -204,10 +223,8 @@ async function repropose(
   const out = await withGuardOrUnavailable(ctx, (guard) =>
     proposeToGuard(ctx, guard, a.call, a.tool, requestId),
   );
-  if (out === GUARD_UNAVAILABLE) {
-    return { result: errorResult(a.call.toolUseId, TOOL_UNAVAILABLE_TEXT) };
-  }
-  if (out.outcome !== Outcome.ALLOW) return settle(a.call, requestId, out, a.resumed);
+  if (out === GUARD_UNAVAILABLE) return guardUnavailable(ctx, { ...a, requestId });
+  if (out.outcome !== Outcome.ALLOW) return settleDecided(ctx, { ...a, requestId }, out, a.resumed);
   return executeComputer(ctx, { ...a, requestId, out, retried: true });
 }
 
@@ -235,7 +252,7 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
   if (ctx.computer === undefined) {
     // Nothing ran; the model learns the runtime is unavailable instead of the task failing.
     const text = files ? 'files_not_configured' : 'computer_not_configured';
-    return { result: errorResult(a.call.toolUseId, text) };
+    return endedResult(ctx, a, ENDINGS.notConfigured, text);
   }
   const client = ctx.computer;
   try {
@@ -267,11 +284,13 @@ async function executeFailed(
   if (isDecisionExpired(err) && !a.retried) return repropose(ctx, a);
   // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so wait
   // for the hand-back like a Guard BLOCK would (once; a repeat after the wait is an error).
+  // The wait ends with a fresh request id, so this one ends here.
   if (!files && isControlHeld(err) && !a.resumed) {
+    await recordToolEnded(ctx, a, ENDINGS.controlHeld);
     return { pending: { ...a.call, requestId: a.requestId, awaitControl: true }, approvalId: '' };
   }
   if (err instanceof ConnectError && REFUSAL_CODES.has(err.code)) {
-    return { result: errorResult(a.call.toolUseId, refusalText(err, files)) };
+    return endedResult(ctx, a, ENDINGS.refused, refusalText(err, files));
   }
   if (!files && isResultTooLarge(err)) {
     return { result: errorResult(a.call.toolUseId, RESULT_TOO_LARGE_TEXT) };
@@ -367,7 +386,8 @@ export async function resumePending(
     // A control wait ends with a fresh proposal: the earlier request id carries the BLOCK.
     const requestId =
       p.awaitControl === true ? requestIdFor(ctx, p, ordinal, 'control') : p.requestId;
-    const s = await propose(ctx, p, requestId, true);
+    // An approval resumes under the request id its tool.started already carries.
+    const s = await propose(ctx, p, requestId, true, p.awaitControl !== true);
     if ('result' in s) results.push(s.result);
   }
   return results;

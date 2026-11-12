@@ -24,6 +24,7 @@ import { LESSON_EVENTS, finish, replyTurn } from './lessonEvents';
 import { alive, forgetClock, openClock, setTaskPhase, taskStalled, touchTask } from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
+import { TOOL_EVENTS as TOOLS, pendingTools, toolsCleared, onApproval } from './toolProgress';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_TASK_CREATED = 'task.created';
@@ -34,7 +35,7 @@ const TYPE_AGENT_MESSAGE = 'agent_message';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
-const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS, ...ROOM_NOTE_EVENTS]);
+const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS, ...ROOM_NOTE_EVENTS, ...TOOLS]);
 
 export * from './chatTypes';
 export { agentPendings, type AgentPending } from './taskClocks';
@@ -122,7 +123,8 @@ function closeTask(
   const pending = state.pending.filter((id) => id !== taskId);
   const turns =
     known && failure !== null ? withTaskFailure(state, taskId, failure, meta) : state.turns;
-  return settle({ ...state, ...forgetClock(state, taskId), closed, pending, turns });
+  const base = { ...state, ...forgetClock(state, taskId), ...toolsCleared(state, taskId) };
+  return settle({ ...base, closed, pending, turns });
 }
 
 /** A task the server cancelled: it ends quietly with the same 'Stopped.' note. */
@@ -330,7 +332,7 @@ function applyOnce(state: ChatState, event: ThreadItem, threadId: string): ChatS
   if (isAgentMessageItem(event))
     return applyAgentMessage(touch(state, event, threadId), event, threadId);
   if (event.type === TYPE_AGENT_MESSAGE) return state;
-  if (event.type.startsWith('approval.')) return touchTask(touch(state, event, threadId), event);
+  if (event.type.startsWith('approval.')) return onApproval(touch(state, event, threadId), event);
   if (state.seen.includes(event.id)) return state;
   const touched = touchTask(touch(state, event, threadId), event);
   return applyEvent({ ...touched, seen: [...state.seen, event.id] }, event, threadId);
@@ -394,5 +396,5 @@ export function pendingView(state: ChatState, waiting: boolean): PendingView | u
   if (!state.working) return undefined;
   const userId = lastUserTurnId(state.turns);
   const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
-  return { phase: waiting ? 'waiting' : state.phase, retryCount };
+  return { phase: waiting ? 'waiting' : state.phase, retryCount, ...pendingTools(state) };
 }

@@ -1,14 +1,24 @@
-import { EVENT_TYPES, toolOutcomePayloadSchema } from '@magnet/runtime-contracts';
+import { create } from '@bufbuild/protobuf';
+import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
+import {
+  EVENT_TYPES,
+  toolOutcomePayloadSchema,
+  toolStartedPayloadSchema,
+} from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), insert: vi.fn(), list: vi.fn() }));
 vi.mock('@magnet/db', () => ({
+  insertSecretRequest: mocks.insert,
+  listUserSecrets: mocks.list,
   withUserContext: (_pool: unknown, _user: string, fn: (c: unknown) => Promise<unknown>) =>
     fn({ query: mocks.query }),
 }));
 
-import { recordToolOutcome } from './tool-outcome.js';
+import type { GuardClient } from '../guard/client.js';
+import { recordToolOutcome, recordToolStarted } from './tool-outcome.js';
+import { runToolUses } from './tools.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
 const ULID_A = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -80,5 +90,83 @@ describe('recordToolOutcome', () => {
     const [, params] = mocks.query.mock.calls[0] as [string, unknown[]];
     expect(params[4]).not.toContain('hunter2');
     expect(params[4]).not.toContain('secret-value');
+  });
+});
+
+/** Payloads of the event_log rows inserted so far, in insert order, with their type. */
+function insertedEvents(): { type: unknown; payload: Record<string, unknown> }[] {
+  return mocks.query.mock.calls
+    .filter(([sql]) => typeof sql === 'string' && sql.includes('event_log.event'))
+    .map(([, params]) => {
+      const p = params as unknown[];
+      return { type: p[3], payload: JSON.parse(p[4] as string) as Record<string, unknown> };
+    });
+}
+
+describe('recordToolStarted', () => {
+  it('inserts a tool.started row with the request id and no input values', async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+    await recordToolStarted(ctx, tool, GUARD_REQUEST_ID);
+    const [, params] = mocks.query.mock.calls[0] as [string, unknown[]];
+    expect(params[3]).toBe(EVENT_TYPES.toolStarted);
+    expect(params.slice(5)).toEqual([ULID_B, 'agent-worker', 'untrusted']);
+    const payload = JSON.parse(params[4] as string);
+    expect(toolStartedPayloadSchema.safeParse(payload).success).toBe(true);
+    expect(payload).toEqual({
+      ...{ taskId: ULID_B, agentId: ULID_A, toolRef: 'files@1', action: 'read' },
+      requestId: GUARD_REQUEST_ID,
+    });
+  });
+
+  it('swallows a pool failure and logs a warn', async () => {
+    mocks.query.mockRejectedValue(new Error('insert failed'));
+    await expect(recordToolStarted(ctx, tool, GUARD_REQUEST_ID)).resolves.toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'Error', toolRef: 'files@1' }),
+      'tool_started.record_failed',
+    );
+  });
+});
+
+describe('runToolUses tool.started', () => {
+  const secretsTool = {
+    ...{ modelName: 'secrets_request', toolRef: 'secrets@1:request', toolId: 'secrets' },
+    ...{ version: 1, action: 'request', description: 'asks', inputSchema: { type: 'object' } },
+    ...{ destination: 'internal:secrets', credentialHandle: '' },
+  };
+  const input = { name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' };
+
+  function stepCtx(outcome: Outcome, proposeAction = vi.fn()): ToolContext {
+    proposeAction.mockResolvedValue(create(ActionOutcomeSchema, { outcome, decisionId: 'd1' }));
+    return {
+      ...ctx,
+      ...{ definitionVersion: 'v1', tools: [secretsTool] },
+      guardFor: () => ({ proposeAction }) as unknown as GuardClient,
+      gateEnforced: () => Promise.resolve(false),
+    } as ToolContext;
+  }
+
+  it('writes tool.started before the tool runs and its tool.outcome, with the same requestId', async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+    mocks.list.mockResolvedValue([]);
+    mocks.insert.mockResolvedValue({ ...input, id: 'row-1', status: 'pending' });
+    const proposeAction = vi.fn();
+    const use = { type: 'tool_use', id: 'u1', name: 'secrets_request', input } as const;
+    await runToolUses(stepCtx(Outcome.ALLOW, proposeAction), [use]);
+    const events = insertedEvents();
+    expect(events.map((e) => e.type)).toEqual([EVENT_TYPES.toolStarted, EVENT_TYPES.toolOutcome]);
+    const [started, outcome] = events;
+    expect(started!.payload.requestId).toBe(outcome!.payload.requestId);
+    expect(started!.payload.requestId).toBe(proposeAction.mock.calls[0]![0].requestId);
+    expect(mocks.query.mock.invocationCallOrder[0]).toBeLessThan(
+      proposeAction.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('writes tool.started for a call the Guard blocks', async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+    const use = { type: 'tool_use', id: 'u1', name: 'secrets_request', input } as const;
+    await runToolUses(stepCtx(Outcome.BLOCK), [use]);
+    expect(insertedEvents().map((e) => e.type)).toEqual([EVENT_TYPES.toolStarted]);
   });
 });
