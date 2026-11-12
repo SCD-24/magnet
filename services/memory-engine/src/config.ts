@@ -6,8 +6,8 @@ export const DEFAULT_PORT = 4080;
 /** Default gRPC port for memory-engine. */
 export const DEFAULT_GRPC_PORT = 4103;
 
-/** Default pause between brain job runs: one hour. 0 disables the loop. */
-export const DEFAULT_BRAIN_JOB_INTERVAL_MS = 3_600_000;
+/** Default pause between brain job runs: 0, the loop is off unless set (as in deploy). */
+export const DEFAULT_BRAIN_JOB_INTERVAL_MS = 0;
 
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 

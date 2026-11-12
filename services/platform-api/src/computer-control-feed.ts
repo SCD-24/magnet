@@ -1,10 +1,11 @@
 import { withUserContext } from '@magnet/db';
+import { COMPUTER_CONTROL_CHANGED_EVENT } from '@magnet/runtime-contracts';
 import type { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { INPUT_CHANNEL } from './computer-view-store.js';
 
 /** Type of the event the Computer Runtime appends with every input-lock change. */
-export const CONTROL_CHANGED_EVENT = 'computer.control_changed';
+export const CONTROL_CHANGED_EVENT = COMPUTER_CONTROL_CHANGED_EVENT;
 
 /** Postgres NOTIFY channel of every appended event (the one `/v1/stream` listens on). */
 const EVENT_CHANNEL = 'event_log';

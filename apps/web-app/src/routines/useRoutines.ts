@@ -8,6 +8,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
+import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import { ApiError, isUnauthorized, type ApiEvent, type ThreadItem } from '../api';
 import type { RoutineJson, RoutineRunJson, RoutinesApi } from '../routinesApi';
 import type { StreamFactory } from '../stream';
@@ -146,11 +147,15 @@ function useLoad(ctx: Ctx, attempt: number, patch: (change: Partial<Meta>) => vo
 }
 
 /** Event types after which this agent's routine list (next fire times) has changed. */
-const RELOAD_EVENTS = new Set(['trigger.fired', 'routine.run.skipped', 'agent.reply']);
+const RELOAD_EVENTS = new Set<string>([
+  EVENT_TYPES.triggerFired,
+  EVENT_TYPES.routineRunSkipped,
+  EVENT_TYPES.agentReply,
+]);
 /** Event types that add a run to a routine's history. */
-const NEW_RUN_EVENTS = new Set(['trigger.fired', 'routine.run.skipped']);
+const NEW_RUN_EVENTS = new Set<string>([EVENT_TYPES.triggerFired, EVENT_TYPES.routineRunSkipped]);
 /** Event types that end a task, and so a run. */
-const TASK_END_EVENTS = new Set(['task.completed', 'task.failed']);
+const TASK_END_EVENTS = new Set<string>([EVENT_TYPES.taskCompleted, EVENT_TYPES.taskFailed]);
 
 interface Live {
   /** Task id -> routine id, from trigger.fired events and loaded runs. */
@@ -179,7 +184,7 @@ function onLiveEvent(item: ThreadItem, live: Live, agentId: string, act: LiveAct
   const mapped = taskId === undefined ? undefined : live.tasks.get(taskId);
   if (TASK_END_EVENTS.has(type) && mapped) act.bump(mapped);
   if (!mine || !RELOAD_EVENTS.has(type)) return;
-  if (type === 'trigger.fired' && routineId && taskId) live.tasks.set(taskId, routineId);
+  if (type === EVENT_TYPES.triggerFired && routineId && taskId) live.tasks.set(taskId, routineId);
   act.reload();
   if (NEW_RUN_EVENTS.has(type) && routineId) act.bump(routineId);
 }

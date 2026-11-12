@@ -69,7 +69,7 @@ An unknown name is `NotFound`. Lock and Unlock take the job's per-user advisory 
 
 ## Brain job
 
-An offline job in `src/brain/` (`job.ts`, `shadow.ts`, `loop.ts`) learns per-user lessons from recorded `tool.outcome` events (migration `0115_brain.sql`). The job learns lessons and records shadow replay; serving is done by `BrainLookup`. It is off in Compose and Helm (`BRAIN_JOB_INTERVAL_MS=0` in `deploy/services.yaml`); the code default is hourly. When `DATABASE_URL` is set it starts after the gRPC server, runs one `BRAIN_JOB_INTERVAL_MS` after start and then one interval after each run ends (runs never overlap), and stops first on shutdown.
+An offline job in `src/brain/` (`job.ts`, `shadow.ts`, `loop.ts`) learns per-user lessons from recorded `tool.outcome` events (migration `0115_brain.sql`). The job learns lessons and records shadow replay; serving is done by `BrainLookup`. It is off unless `BRAIN_JOB_INTERVAL_MS` is set above 0: the code default and `deploy/services.yaml` (Compose and Helm) are both 0. When `DATABASE_URL` is set it starts after the gRPC server, runs one `BRAIN_JOB_INTERVAL_MS` after start and then one interval after each run ends (runs never overlap), and stops first on shutdown.
 
 Each run enumerates users with any mode other than `off` (`brain.list_enabled_users`, as `brain_writer`). Each user then runs in one `withUserContext(user_id)` transaction, so RLS applies, under a per-user advisory lock:
 
@@ -91,4 +91,4 @@ A user that fails is logged (`brain.job.user_failed`) and rolled back, and the o
 | `DATABASE_URL`                                   | unset   | Postgres URL (dev login role `magnet_memory_engine`); gRPC is disabled when unset |
 | `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | unset   | mTLS; set all three or none                                                       |
 | `LOG_LEVEL`                                      | `info`  |                                                                                   |
-| `BRAIN_JOB_INTERVAL_MS`                          | 3600000 | Pause between brain job runs; `0` disables the loop                               |
+| `BRAIN_JOB_INTERVAL_MS`                          | 0       | Pause between brain job runs; `0` (the default) disables the loop                 |

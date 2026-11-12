@@ -35,6 +35,9 @@ const WAIT_TIMEOUT_MAX_S = 30;
 const WAIT_TIMEOUT_DEFAULT_S = 10;
 /** Longest `set_value` value, in bytes. */
 const SET_VALUE_MAX_BYTES = 4096;
+/** Seconds an `exec` or `exec_root` command may run (token-verify EXEC_TIMEOUT_MIN_S..MAX_S). */
+const EXEC_TIMEOUT_MIN_S = 1;
+const EXEC_TIMEOUT_MAX_S = 600;
 /** Name of a background program: lowercase, digits, `_` and `-`, 1 to 32 characters. */
 const PROGRAM_NAME_PATTERN = '^[a-z0-9][a-z0-9_-]{0,31}$';
 /** Characters a `start_program` command may have. */
@@ -94,7 +97,12 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
     ),
     exec: computerAction('Run a shell command in the VM and return its output.', {
       command: { type: 'string', description: 'The shell command to run.' },
-      timeout_s: { type: 'integer', description: 'Seconds to wait before the command is stopped.' },
+      timeout_s: {
+        type: 'integer',
+        minimum: EXEC_TIMEOUT_MIN_S,
+        maximum: EXEC_TIMEOUT_MAX_S,
+        description: 'Seconds to wait before the command is stopped.',
+      },
     }),
     exec_root: computerAction(
       "Run a shell command as root in your VM and return its output, for system changes such as dpkg -i or apt tools. Only available when the user has allowed root for you; every use needs the user's approval unless they skip approvals. Its network access is limited to apt mirrors, so download files with exec first.",
@@ -102,6 +110,8 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
         command: { type: 'string', description: 'The shell command to run as root.' },
         timeout_s: {
           type: 'integer',
+          minimum: EXEC_TIMEOUT_MIN_S,
+          maximum: EXEC_TIMEOUT_MAX_S,
           description: 'Seconds to wait before the command is stopped.',
         },
       },

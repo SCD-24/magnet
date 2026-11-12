@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { SkillProposalAccept, SkillProposalListStatus } from '@magnet/api-contract';
 import type { ReviewSummary, SkillProposal, SkillProposalList } from '@magnet/api-contract';
@@ -14,6 +13,7 @@ import {
   decideProposal,
   getProposal,
   listProposals,
+  skillBaseHash,
   userSkills,
   withUserContext,
 } from '@magnet/db';
@@ -96,9 +96,6 @@ export function isSkillProposalsRoute(method: string | undefined, path: string):
   }
   return (PROPOSAL_DECIDE_PATH.test(path) || SKILL_WIDEN_PATH.test(path)) && method === 'POST';
 }
-
-/** sha256 hex of a text, as runtime.skill_proposal stores a base hash. */
-const sha256Hex = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 function toWire(row: ProposalRow, skills: readonly Skill[], agentName?: string): SkillProposal {
   const now = skills.find((s) => s.key === row.key);
@@ -196,7 +193,7 @@ async function applyUpdate(
   body: SkillBody,
 ): Promise<void> {
   if (now === undefined) throw new AcceptRefused('skill_gone');
-  if (p.baseHash !== sha256Hex(now.instructions)) throw new AcceptRefused('base_changed');
+  if (p.baseHash !== skillBaseHash(now.instructions)) throw new AcceptRefused('base_changed');
   const def = builtinSkill(p.key);
   const saved =
     def === undefined

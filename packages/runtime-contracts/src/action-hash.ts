@@ -65,7 +65,7 @@ function serialize(value: unknown): string {
  * @throws TypeError for undefined, functions, symbols, bigint, non-finite numbers, lone
  * surrogates, sparse arrays and non-plain objects.
  */
-export function canonicalize(value: unknown): Uint8Array {
+export function canonicalize(value: unknown): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(serialize(value));
 }
 

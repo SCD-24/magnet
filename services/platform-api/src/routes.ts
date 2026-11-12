@@ -60,6 +60,7 @@ import { listThreadEvents } from './events.js';
 import { sendMe } from './me.js';
 import { MODELS_PATH, listModels } from './models.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
+import { parseLimit } from './paging.js';
 import { dispatchUserSettings, isFeatureRoute, isUserSettingsRoute } from './route-match.js';
 import { handleRoomPause, isRoomPauseRoute } from './room-pauses.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
@@ -119,21 +120,11 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
-/** Default page size for list endpoints. */
-export const DEFAULT_LIMIT = 50;
-/** Maximum page size for event lists. */
-export const MAX_LIMIT = 200;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const AGENTS_PATH = '/v1/agents';
 const AGENT_PATH = /^\/v1\/agents\/([^/]+)$/;
 const EVENTS_PATH = /^\/v1\/threads\/([^/]+)\/events$/;
 const BASE = 'http://localhost';
-
-function parseLimit(raw: string | null, max: number): number | undefined {
-  if (raw === null) return DEFAULT_LIMIT;
-  if (!/^\d+$/.test(raw) || Number(raw) < 1) return undefined;
-  return Math.min(Number(raw), max);
-}
 
 function badRequest(res: ServerResponse, error: string): void {
   sendError(res, HTTP_BAD_REQUEST, error, error.replace(/_/g, ' '));
@@ -146,7 +137,7 @@ async function threadEvents(
   q: URLSearchParams,
   res: ServerResponse,
 ): Promise<void> {
-  const limit = parseLimit(q.get('limit'), MAX_LIMIT);
+  const limit = parseLimit(q.get('limit'));
   const after = q.get('after');
   if (!ULID.test(threadId)) return badRequest(res, 'invalid_thread_id');
   if (after !== null && !ULID.test(after)) return badRequest(res, 'invalid_after');

@@ -66,6 +66,9 @@ importers:
       '@magnet/api-contract':
         specifier: workspace:^
         version: link:../../packages/api-contract
+      '@magnet/runtime-contracts':
+        specifier: workspace:^
+        version: link:../../packages/runtime-contracts
       '@novnc/novnc':
         specifier: ^1.7.0
         version: 1.7.0
@@ -154,6 +157,9 @@ importers:
 
   packages/api-contract:
     dependencies:
+      '@magnet/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       cron-parser:
         specifier: ^5.10.2
         version: 5.10.2

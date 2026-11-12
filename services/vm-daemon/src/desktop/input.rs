@@ -8,6 +8,7 @@ use super::programs::{self, StartProgram};
 use super::session::{DesktopManager, MAX_DISPLAY};
 use super::set_value::{self, SetValue};
 use super::wait::{self, WaitFor};
+use crate::displays::{UNIT_PREFIX, UNIT_SUFFIX, USER_PREFIX};
 use crate::error::DesktopError;
 use crate::host::Cmd;
 use crate::install;
@@ -70,19 +71,19 @@ pub(super) fn validate_agent(agent_id: &str) -> Result<String, DesktopError> {
 /// Linux user of an agent: `agent-<ulid>` is exactly 32 characters, the `useradd` limit.
 #[must_use]
 pub fn user_name(lower_id: &str) -> String {
-    format!("agent-{lower_id}")
+    format!("{USER_PREFIX}{lower_id}")
 }
 
 /// The agent id (uppercase ULID) behind a Linux user name made by [`user_name`]; `None` for any
 /// other user.
 #[must_use]
 pub fn agent_id_of_user(user: &str) -> Option<String> {
-    let id = user.strip_prefix("agent-")?.to_ascii_uppercase();
+    let id = user.strip_prefix(USER_PREFIX)?.to_ascii_uppercase();
     is_ulid(&id).then_some(id)
 }
 
 pub(super) fn service_name(lower_id: &str) -> String {
-    format!("magnet-desktop-{lower_id}.service")
+    format!("{UNIT_PREFIX}{lower_id}{UNIT_SUFFIX}")
 }
 
 // A dash in a slice name means nesting, so the slice avoids dashes in its leaf.

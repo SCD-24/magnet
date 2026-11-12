@@ -5,17 +5,16 @@
  */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
-import { withUserContext } from '@magnet/db';
 import { BrainAdmin, BrainMode, GroupKind } from '@magnet/guard-proto';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ADMIN_CALLERS } from './admin.js';
 import type { LessonFix, LessonKind } from './brain/candidates.js';
+import { checkId, inBrain } from './brain-lookup.js';
 import { readStats } from './brain-stats.js';
 import { lessonText } from './brain-text.js';
 import { thresholdHandlers } from './brain-thresholds-admin.js';
-import { ULID_PATTERN } from './context.js';
 
 /** Most characters of a user's lesson text. */
 export const MAX_USER_TEXT_CHARS = 1000;
@@ -119,10 +118,6 @@ type StartOverReq = UserReq & { confirmClearDeleted: boolean };
 
 const notFound = (): ConnectError => new ConnectError('not_found', Code.NotFound);
 
-function checkId(name: string, value: string): void {
-  if (!ULID_PATTERN.test(value)) throw invalidArgument(`${name} must be a ULID`);
-}
-
 function checkLesson(req: LessonReq): void {
   checkId('user_id', req.userId);
   checkId('lesson_id', req.lessonId);
@@ -149,14 +144,6 @@ function groupColumn(req: GroupReq): 'tool' | 'program' {
     throw invalidArgument(`name must be 1 to ${String(MAX_GROUP_NAME_CHARS)} characters`);
   }
   return column;
-}
-
-/** One transaction under the user's RLS context, as brain_writer (a fixed role name). */
-function inBrain<T>(pool: pg.Pool, userId: string, fn: (c: pg.PoolClient) => Promise<T>) {
-  return withUserContext(pool, userId, async (c) => {
-    await c.query('SET LOCAL ROLE brain_writer');
-    return fn(c);
-  });
 }
 
 function groupOf(r: LessonRow, by: GroupKind) {

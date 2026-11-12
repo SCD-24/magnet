@@ -1,8 +1,8 @@
+import { ROOM_MAX_AGENTS } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { CreateRoom, Room, RoomMember, UpdateRoom } from './index.js';
 
 const TITLE_MAX = 80;
-const MEMBERS_MAX = 8;
 const agents = (n: number): string[] => Array.from({ length: n }, (_, i) => `A${i + 1}`);
 const creates = (body: unknown): boolean => CreateRoom.safeParse(body).success;
 const updates = (body: unknown): boolean => UpdateRoom.safeParse(body).success;
@@ -49,7 +49,9 @@ describe('CreateRoom', () => {
       lead_agent_id: 'A1',
     });
     expect(parsed.wake).toBe('mention');
-    expect(creates({ title: 'x'.repeat(TITLE_MAX), agent_ids: agents(MEMBERS_MAX) })).toBe(true);
+    expect(creates({ title: 'x'.repeat(TITLE_MAX), agent_ids: agents(ROOM_MAX_AGENTS) })).toBe(
+      true,
+    );
   });
 
   it('rejects a bad title', () => {
@@ -57,9 +59,9 @@ describe('CreateRoom', () => {
     expect(creates({ title: 'x'.repeat(TITLE_MAX + 1), agent_ids: agents(1) })).toBe(false);
   });
 
-  it('rejects zero, more than 8 and duplicate members', () => {
+  it('rejects zero, more than ROOM_MAX_AGENTS and duplicate members', () => {
     expect(creates({ title: 't', agent_ids: [] })).toBe(false);
-    expect(creates({ title: 't', agent_ids: agents(MEMBERS_MAX + 1) })).toBe(false);
+    expect(creates({ title: 't', agent_ids: agents(ROOM_MAX_AGENTS + 1) })).toBe(false);
     expect(creates({ title: 't', agent_ids: ['A1', 'A1'] })).toBe(false);
   });
 

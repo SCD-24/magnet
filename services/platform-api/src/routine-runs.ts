@@ -1,3 +1,4 @@
+import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { decodeTime } from 'ulid';
 
@@ -45,18 +46,18 @@ export const RUNS_SQL = `SELECT key, task_id, status, started_at, finished_at, s
     created.payload->>'threadId' AS thread_id
   FROM runtime.task t
   LEFT JOIN LATERAL (SELECT e.occurred_at, e.payload FROM event_log.event e
-    WHERE e.user_id = t.user_id AND e.task_id = t.id AND e.type = 'task.created'
+    WHERE e.user_id = t.user_id AND e.task_id = t.id AND e.type = '${EVENT_TYPES.taskCreated}'
     ORDER BY e.id LIMIT 1) created ON true
   LEFT JOIN LATERAL (SELECT e.occurred_at FROM event_log.event e
     WHERE e.user_id = t.user_id AND e.task_id = t.id
-      AND e.type IN ('task.completed', 'task.failed')
+      AND e.type IN ('${EVENT_TYPES.taskCompleted}', '${EVENT_TYPES.taskFailed}')
     ORDER BY e.id DESC LIMIT 1) done ON true
   WHERE t.user_id = $1 AND t.routine_id = $2 AND ($3::text IS NULL OR t.id < $3)
   UNION ALL
   SELECT s.id, NULL::text, 'skipped', s.occurred_at, s.occurred_at, true,
     s.payload->>'reason', NULL::text
   FROM event_log.event s
-  WHERE s.user_id = $1 AND s.type = 'routine.run.skipped' AND s.payload->>'routineId' = $2
+  WHERE s.user_id = $1 AND s.type = '${EVENT_TYPES.routineRunSkipped}' AND s.payload->>'routineId' = $2
     AND ($3::text IS NULL OR s.id < $3)
 ) runs ORDER BY key DESC LIMIT $4`;
 

@@ -8,6 +8,7 @@ import {
   showSettingsLink,
 } from './settingsLink';
 import type { SettingsTarget } from './settingsLink';
+import { useMounted } from './useMounted';
 
 /**
  * Deep-link target of `/settings#<id>`, read once. The value kept across sign-in is dropped once
@@ -38,18 +39,6 @@ function useSettingsOpen(resume: StepUpState | undefined, ready: boolean) {
     setOpen(open);
   };
   return { settingsOpen, setSettingsOpen, target: link.target, setTarget: link.set };
-}
-
-/** A ref that is true while the component is mounted. */
-function useMounted() {
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  return mounted;
 }
 
 /**

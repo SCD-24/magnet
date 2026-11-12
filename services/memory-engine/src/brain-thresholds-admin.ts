@@ -6,25 +6,24 @@
  */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
-import { withUserContext } from '@magnet/db';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { ADMIN_CALLERS } from './admin.js';
+import { checkId, inBrain } from './brain-lookup.js';
 import { TUNABLE } from './brain/thresholds.js';
 import { isWholeNumber } from './brain/thresholds-load.js';
 import type { Tunable } from './brain/thresholds.js';
-import { ULID_PATTERN } from './context.js';
 
 /** Changes returned when the request names no limit. */
 export const DEFAULT_CHANGE_LIMIT = 50;
 /** Most changes one call returns. */
 export const MAX_CHANGE_LIMIT = 200;
 
-// inBrain and the job lock are copies of brain-admin.ts (JOB_LOCK_SQL :76, inBrain :156, the
-// `brain.job:<user>` key :309) and brain/job.ts:257: that file imports this one and is not ours
-// to change. A test holds the same key from a second connection, so drift fails it.
+// The job lock is a copy of brain-admin.ts (JOB_LOCK_SQL, the `brain.job:<user>` key) and
+// brain/job.ts:257: that file imports this one and is not ours to change. A test holds the same
+// key from a second connection, so drift fails it.
 const JOB_LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 const jobLockKey = (userId: string): string => `brain.job:${userId}`;
 
@@ -67,22 +66,10 @@ interface Deps {
   readonly logger: Logger;
 }
 
-function checkUser(userId: string): void {
-  if (!ULID_PATTERN.test(userId)) throw invalidArgument('user_id must be a ULID');
-}
-
 function tunableOf(name: string): Tunable {
   const tunable = TUNABLE.find((t) => t.name === name);
   if (tunable === undefined) throw new ConnectError('not_found', Code.NotFound);
   return tunable;
-}
-
-/** One transaction under the user's RLS context, as brain_writer (a fixed role name). */
-function inBrain<T>(pool: pg.Pool, userId: string, fn: (c: pg.PoolClient) => Promise<T>) {
-  return withUserContext(pool, userId, async (c) => {
-    await c.query('SET LOCAL ROLE brain_writer');
-    return fn(c);
-  });
 }
 
 function toThreshold(t: Tunable, row: ThresholdRow | undefined) {
@@ -99,7 +86,7 @@ function toThreshold(t: Tunable, row: ThresholdRow | undefined) {
 }
 
 async function listThresholds({ pool }: Deps, req: UserReq) {
-  checkUser(req.userId);
+  checkId('user_id', req.userId);
   const rows = await inBrain(
     pool,
     req.userId,
@@ -124,7 +111,7 @@ async function writeLocked(c: pg.PoolClient, req: LockReq, t: Tunable, locked: b
 
 /** Set `locked` on one threshold (at `value`, else its current value) under the job lock. */
 async function setLocked({ pool, logger }: Deps, req: LockReq, locked: boolean) {
-  checkUser(req.userId);
+  checkId('user_id', req.userId);
   const tunable = tunableOf(req.name);
   const { value } = req;
   if (
@@ -148,7 +135,7 @@ async function setLocked({ pool, logger }: Deps, req: LockReq, locked: boolean) 
 }
 
 async function listThresholdChanges({ pool }: Deps, req: ChangesReq) {
-  checkUser(req.userId);
+  checkId('user_id', req.userId);
   const limit = req.limit === 0 ? DEFAULT_CHANGE_LIMIT : Math.min(req.limit, MAX_CHANGE_LIMIT);
   const rows = await inBrain(
     pool,

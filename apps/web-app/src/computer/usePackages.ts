@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AnswerPackageOffer, ComputerPackages } from '@magnet/api-contract';
 import { ApiError, isUnauthorized } from '../api';
 import type { ComputerApi, SharedComputerApi } from '../computerApi';
+import { useMounted } from '../useMounted';
 
 /** How often the packages are read again while a reinstall is running. */
 export const INSTALL_POLL_MS = 5000;
@@ -68,18 +69,6 @@ function scoped(target: PackagesTarget): PackageCalls {
     forgetPackage: (name) => api.forgetPackage(agentId, name),
     setPackageSettings: (autoReinstall) => api.setPackageSettings(agentId, autoReinstall),
   };
-}
-
-/** A ref that is false once the component unmounted. */
-function useMounted() {
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  return mounted;
 }
 
 /** Reads the packages; drops results that arrive after unmount. */

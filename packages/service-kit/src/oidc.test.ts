@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { decodeJwt } from 'jose';
+import { SignJWT, decodeJwt, exportJWK, generateKeyPair } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthError, createBearerVerifier } from './oidc.js';
 import { listenEphemeral, testSigningKey } from './testing/index.js';
@@ -90,6 +90,50 @@ describe('createBearerVerifier', () => {
     expect(await reasonOf(v.verify(await sign({ iss: 'http://evil' })))).toBe('invalid');
     expect(await reasonOf(v.verify(undefined))).toBe('missing');
     expect(await reasonOf(v.verify('Bearer nope'))).toBe('malformed');
+  });
+
+  it('rejects a token without exp or with an empty sub, and accepts small clock skew', async () => {
+    const v = createBearerVerifier({ issuer, audience: AUD });
+    const { kid, privateKey } = await testSigningKey();
+    const noExp = await new SignJWT({ preferred_username: 'alice' })
+      .setProtectedHeader({ alg: 'RS256', kid })
+      .setIssuer(issuer)
+      .setAudience(AUD)
+      .setSubject('user-1')
+      .sign(privateKey);
+    expect(await reasonOf(v.verify(noExp))).toBe('invalid');
+    const emptySub = await (
+      await testSigningKey()
+    ).sign({}, { issuer, audience: AUD, subject: '' });
+    expect(await reasonOf(v.verify(emptySub))).toBe('invalid');
+    expect(await reasonOf(v.verify(await sign({ exp: '-2s' })))).toBe('ok');
+  });
+
+  it('rejects a token signed with an algorithm the Guard does not accept', async () => {
+    const { publicKey, privateKey } = await generateKeyPair('PS256');
+    // No `alg` on the key, so only the verifier's algorithm list can refuse the PS256 token.
+    const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'ps', use: 'sig' }] };
+    let url = '';
+    const server = createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      const doc = req.url?.endsWith('openid-configuration') ? { jwks_uri: `${url}/certs` } : jwks;
+      res.end(JSON.stringify(doc));
+    });
+    const listening = await listenEphemeral(server);
+    url = listening.url;
+    try {
+      const token = await new SignJWT({})
+        .setProtectedHeader({ alg: 'PS256', kid: 'ps' })
+        .setIssuer(url)
+        .setAudience(AUD)
+        .setSubject('user-1')
+        .setExpirationTime('5m')
+        .sign(privateKey);
+      const v = createBearerVerifier({ issuer: url, audience: AUD });
+      expect(await reasonOf(v.verify(token))).toBe('invalid');
+    } finally {
+      await listening.close();
+    }
   });
 
   it('carries the token exp on an expired AuthError', async () => {

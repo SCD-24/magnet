@@ -87,6 +87,7 @@ export {
   fileProposal,
   getProposal,
   listProposals,
+  skillBaseHash,
   type FileProposalArgs,
   type FileProposalResult,
   type ProposalDecision,

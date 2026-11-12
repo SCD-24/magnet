@@ -8,6 +8,7 @@ import type {
   GetAgentToolsResponse,
   PutAgentToolsResponse,
 } from '@magnet/api-contract';
+import { WRITE_RISKS } from '@magnet/api-contract/tool-catalog';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
@@ -42,12 +43,6 @@ const LINT_PASSED = 'passed';
 const TOOL_REVOKED = 'revoked';
 /** Tool kinds that cannot be granted to an agent yet. */
 const UNSUPPORTED_KINDS: ReadonlySet<string> = new Set(['code']);
-/** Risk classes of actions that change state; listed connections gate them on write. */
-const WRITE_RISKS: ReadonlySet<string> = new Set([
-  'write-reversible',
-  'write-irreversible',
-  'spend',
-]);
 
 /** The `tools` of a stored definition spec; entries that do not parse are dropped. */
 export const specTools = z.object({

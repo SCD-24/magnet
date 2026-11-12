@@ -5,6 +5,7 @@ import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { z } from 'zod';
+import { parseLimit } from './paging.js';
 import { initialLead, refuseLeadClear } from './room-lead.js';
 import type { RoomCaller } from './room-lead.js';
 import { ROOM_MEMBER_PATH, handleRoomMember, memberJson } from './room-members.js';
@@ -31,9 +32,6 @@ import type { Outcome } from './rooms-http.js';
 export const ROOMS_PATH = '/v1/rooms';
 /** Path of one room; capture 1 is the room id (GET, PATCH, DELETE). */
 export const ROOM_PATH = /^\/v1\/rooms\/([^/]+)$/;
-
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
 
 /** Dependencies of the room endpoints. */
 export interface RoomsDeps {
@@ -100,12 +98,6 @@ const roomJson = (row: RoomRow): Room => ({
   version: row.version,
   created_at: row.created_at.toISOString(),
 });
-
-function parseLimit(raw: string | null): number | undefined {
-  if (raw === null) return DEFAULT_LIMIT;
-  if (!/^\d+$/.test(raw) || Number(raw) < 1) return undefined;
-  return Math.min(Number(raw), MAX_LIMIT);
-}
 
 async function list(deps: RoomsDeps, userId: string, q: URLSearchParams): Promise<Outcome> {
   const token = q.get('pageToken') ?? '';

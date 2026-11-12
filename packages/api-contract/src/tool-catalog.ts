@@ -4,6 +4,12 @@ import type { FirstPartyToolId } from './first-party-tools.js';
 /** Risk classes of a first-party tool action, as the seeds declare them. */
 export const TOOL_RISKS = ['read', 'write-reversible', 'write-irreversible', 'spend'] as const;
 
+/**
+ * Risk classes of actions that change state: every risk class except `read`, so a class added to
+ * TOOL_RISKS counts as a write by default.
+ */
+export const WRITE_RISKS: ReadonlySet<string> = new Set(TOOL_RISKS.filter((r) => r !== 'read'));
+
 /** Risk class of one tool action. */
 export const ToolRisk = z.enum(TOOL_RISKS);
 /** Inferred type of {@link ToolRisk}. */

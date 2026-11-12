@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, isUnauthorized } from '../api';
 import type { ComputerViewState } from '@magnet/api-contract';
 import type { ComputerApi, SharedComputerApi } from '../computerApi';
+import { useMounted } from '../useMounted';
 
 const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
@@ -90,18 +91,6 @@ function attempt(
       if (isUnauthorized(error)) options.onUnauthorized?.();
       return messageFor(error);
     });
-}
-
-/** A ref that is false once the component unmounted. */
-function useMounted(): { current: boolean } {
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  return mounted;
 }
 
 /**

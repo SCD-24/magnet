@@ -1,9 +1,8 @@
+import { ROOM_MAX_AGENTS } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 
 /** Maximum room title length (mirrors runtime.room CHECK). */
 const ROOM_TITLE_MAX = 80;
-/** Maximum agent members per room (mirrors the runtime.room_member limit trigger). */
-const ROOM_MEMBERS_MAX = 8;
 
 const id = z.string().min(1);
 const title = z.string().min(1).max(ROOM_TITLE_MAX);
@@ -48,7 +47,8 @@ export type RoomMember = z.infer<typeof RoomMember>;
 export const CreateRoom = z
   .object({
     title,
-    agent_ids: z.array(id).min(1).max(ROOM_MEMBERS_MAX),
+    // Mirrors the runtime.room_member limit trigger.
+    agent_ids: z.array(id).min(1).max(ROOM_MAX_AGENTS),
     lead_agent_id: id.nullish(),
     wake: RoomWake.default('mention'),
   })

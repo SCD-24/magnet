@@ -1,4 +1,15 @@
 import type pg from 'pg';
+import { sha256Hex } from './s3-sign.js';
+
+/**
+ * The base hash of an update proposal: sha256 hex of the skill's instructions as UTF-8, as
+ * runtime.skill_proposal stores it. The agent worker files it and platform-api compares it on
+ * accept, so both must call this.
+ * @param instructions - the approved instructions the proposal is based on.
+ */
+export function skillBaseHash(instructions: string): string {
+  return sha256Hex(instructions);
+}
 
 /** Lifecycle of a proposal: the user decides a pending one. */
 export type ProposalStatus = 'pending' | 'accepted' | 'rejected';

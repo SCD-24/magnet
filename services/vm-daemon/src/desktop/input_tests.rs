@@ -5,7 +5,9 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::capture_tests::{mode_line, reply_mode};
-use super::input::{xdotool_args, InputOutput, CONTENT_TYPE_JSON};
+use super::input::{
+    agent_id_of_user, service_name, user_name, xdotool_args, InputOutput, CONTENT_TYPE_JSON,
+};
 use super::session::{DesktopConfig, DesktopRequest};
 use super::session_tests::{
     healthy_host, manager, req, running, strings, AGENT, OTHER, OTHER_UNIT, USER,
@@ -397,4 +399,12 @@ fn type_waits_five_milliseconds_between_characters() {
         args_of("type", &["hi"]),
         Ok(strings(&["type", "--delay", "5", "--", "hi"]))
     );
+}
+
+#[test]
+fn user_and_unit_names_keep_their_literal_form() {
+    let id = AGENT.to_ascii_lowercase();
+    assert_eq!(user_name(&id), format!("agent-{id}"));
+    assert_eq!(service_name(&id), format!("magnet-desktop-{id}.service"));
+    assert_eq!(agent_id_of_user(&user_name(&id)).as_deref(), Some(AGENT));
 }

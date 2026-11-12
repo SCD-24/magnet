@@ -52,6 +52,7 @@ module.exports = {
     '^@magnet/api-contract/tool-catalog$':
       '<rootDir>/../../packages/api-contract/src/tool-catalog.ts',
     '^@magnet/api-contract$': '<rootDir>/../../packages/api-contract/src/index.ts',
+    '^@magnet/runtime-contracts$': '<rootDir>/../../packages/runtime-contracts/src/index.ts',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
   // react-markdown and its unified/micromark/mdast/hast tree ship ESM only; compile them to CJS.

@@ -8,10 +8,12 @@ use crate::desktop::is_ulid;
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
 
+/// Name prefix of the agents' Linux users (`agent-<lowercase id>`).
+pub(crate) const USER_PREFIX: &str = "agent-";
 /// Name prefix of the agents' desktop units (`magnet-desktop-<lowercase id>.service`).
-const UNIT_PREFIX: &str = "magnet-desktop-";
+pub(crate) const UNIT_PREFIX: &str = "magnet-desktop-";
 /// Name suffix of the agents' desktop units.
-const UNIT_SUFFIX: &str = ".service";
+pub(crate) const UNIT_SUFFIX: &str = ".service";
 
 /// Displays of running desktops, by agent (lowercase id).
 #[derive(Debug, Default)]

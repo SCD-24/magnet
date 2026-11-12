@@ -4,9 +4,8 @@
  * here, always scoped to the calling agent and its user. A read returns the user's own
  * instruction, so it is not tainted; a filing only answers a fixed text.
  */
-import { createHash } from 'node:crypto';
 import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
-import { fileProposal, skillInstructions, withUserContext } from '@magnet/db';
+import { fileProposal, skillBaseHash, skillInstructions, withUserContext } from '@magnet/db';
 import type { ModelBlock } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { inputProblem } from '../activities/arguments.js';
@@ -87,11 +86,6 @@ interface ProposeInput {
   instructions: string;
 }
 
-/** sha256 hex of a text, as runtime.skill_proposal stores a base hash. */
-function sha256Hex(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
-}
-
 /** The tool error for a refusal of runtime.file_skill_proposal. */
 const REFUSAL_TEXT = {
   proposal_cap: PROPOSAL_CAP_TEXT,
@@ -109,7 +103,7 @@ function fileDraft(call: SkillsCall, taskId: string, draft: ProposeInput) {
     if (draft.kind === 'update') {
       const current = await skillInstructions(c, call.userId, call.agentId, draft.key);
       if (current === null) return { ok: false, text: NO_SKILL_TO_UPDATE_TEXT };
-      baseHash = sha256Hex(current);
+      baseHash = skillBaseHash(current);
     }
     const fromOutsideContent = (call.taint ?? []).length > 0;
     const res = await fileProposal(c, {

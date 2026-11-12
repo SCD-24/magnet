@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { COMPUTER_SIZE_REFUSALS, ComputerSettings } from '@magnet/api-contract';
 import { ApiError, isUnauthorized } from '../api';
 import type { ComputerApi } from '../computerApi';
+import { useMounted } from '../useMounted';
 import { sizeChanged, sizeInvalid, storedSize, type SizeDraft } from './sizeRange';
 
 const HTTP_CONFLICT = 409;
@@ -230,17 +231,6 @@ function conflictSettings(error: unknown): ComputerSettings | null {
 
 type Dispatch = (action: Action) => void;
 type Latest = { current: { options: ComputerSettingsOptions; state: State } };
-
-function useMounted() {
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  return mounted;
-}
 
 /** Reads the settings; a silent read keeps the form on screen and only reports a sign-out. */
 function useFetch(options: ComputerSettingsOptions, dispatch: Dispatch, latest: Latest) {

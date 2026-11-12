@@ -14,6 +14,7 @@ import {
   runIdsByTask,
   toAgentApproval,
 } from './approval-fields.js';
+import { parseLimit } from './paging.js';
 
 /** Dependencies of the approvals endpoints. */
 export interface ApprovalsDeps {
@@ -38,8 +39,6 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const MAX_BODY_BYTES = 4096;
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const STATUSES = new Set(['pending', 'approved', 'denied', 'expired', 'consumed']);
 const CONFLICTS = new Set([
@@ -130,12 +129,6 @@ export function toApproval(r: ApprovalRow): Record<string, unknown> {
       ? {}
       : { notConvertibleReason: r.not_convertible_reason }),
   };
-}
-
-function parseLimit(raw: string | null): number | undefined {
-  if (raw === null) return DEFAULT_LIMIT;
-  if (!/^\d+$/.test(raw) || Number(raw) < 1) return undefined;
-  return Math.min(Number(raw), MAX_LIMIT);
 }
 
 function bad(res: ServerResponse, code: string): void {

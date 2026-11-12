@@ -29,7 +29,7 @@ export interface VerifiedIdentity {
   emailVerified: boolean;
   name?: string;
   authTime?: number;
-  /** Token expiry as epoch seconds (`exp`); absent when the token carries none. */
+  /** Token expiry as epoch seconds (`exp`); the verifier requires it, so it is always set. */
   expiresAt?: number;
 }
 
@@ -50,6 +50,13 @@ export interface BearerVerifier {
 type Jwks = ReturnType<typeof createRemoteJWKSet>;
 const BEARER_PREFIX = /^Bearer\s+/i;
 const JWT_PARTS = 3;
+/**
+ * Signature algorithms accepted for user tokens, as the Guard's verifier accepts them
+ * (services/policy-guard/src/oidc.rs ACCEPTED_ALGS). Keycloak signs with RS256 by default.
+ */
+const ACCEPTED_ALGORITHMS = ['RS256', 'ES256'];
+/** Allowed clock skew when checking `exp`, seconds (the Guard's CLOCK_LEEWAY_SECS). */
+const CLOCK_TOLERANCE_SECONDS = 5;
 
 async function discover(issuer: string): Promise<Jwks> {
   try {
@@ -98,17 +105,21 @@ async function verifyToken(
   keys: Jwks,
   options: BearerVerifierOptions,
 ): Promise<VerifiedIdentity> {
+  let payload: JWTPayload;
   try {
-    const { payload } = await jwtVerify(token, keys, {
+    ({ payload } = await jwtVerify(token, keys, {
       issuer: options.issuer,
       audience: options.audience,
-      requiredClaims: ['sub'],
-    });
-    return toIdentity(payload);
+      algorithms: ACCEPTED_ALGORITHMS,
+      clockTolerance: CLOCK_TOLERANCE_SECONDS,
+      requiredClaims: ['sub', 'exp'],
+    }));
   } catch (err) {
     const exp = err instanceof errors.JWTExpired ? err.payload.exp : undefined;
     throw new AuthError(reasonFor(err), 'token rejected', exp);
   }
+  if (payload.sub === '') throw new AuthError('invalid', 'token rejected');
+  return toIdentity(payload);
 }
 
 /**

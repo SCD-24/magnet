@@ -13,19 +13,12 @@ use prost_types::Timestamp;
 use tonic::Status;
 
 use super::approval::authenticate;
+use super::check_egress::principal_status;
 use super::convert::{is_ulid, new_ulid};
 use super::record::TOKEN_ISSUER;
 use super::Deps;
-use crate::clients::ClientError;
 use crate::config::CONTROL_TOKEN_TTL_SECS;
 use crate::token::{self, unix_now};
-
-fn principal_status(e: &ClientError) -> Status {
-    match e {
-        e if e.is_unavailable() => Status::unavailable("dependency_unavailable"),
-        _ => Status::not_found("agent_not_found"),
-    }
-}
 
 /// Mints a control token for `req.agent_id` on behalf of the user behind `req.user_oidc_token`.
 pub async fn handle(
@@ -63,4 +56,22 @@ pub async fn handle(
             nanos: 0,
         }),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tonic::Code;
+
+    use super::principal_status;
+    use crate::clients::ClientError;
+
+    #[test]
+    fn registry_errors_map_to_the_shared_check_egress_statuses() {
+        let down = principal_status(&ClientError::Unavailable("x".into()));
+        assert_eq!(down.code(), Code::Unavailable);
+        assert_eq!(down.message(), "dependency_unavailable");
+        let gone = principal_status(&ClientError::NotFound);
+        assert_eq!(gone.code(), Code::NotFound);
+        assert_eq!(gone.message(), "agent_not_found");
+    }
 }

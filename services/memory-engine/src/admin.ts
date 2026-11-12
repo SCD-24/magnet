@@ -5,7 +5,7 @@ import { MemoryAdmin, MemoryRecordSchema } from '@magnet/guard-proto';
 import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid as newUlid } from 'ulid';
-import { ULID_PATTERN } from './context.js';
+import { checkId } from './brain-lookup.js';
 
 /** platform-api is the only caller of MemoryAdmin. */
 export const ADMIN_CALLERS = [spiffeId('platform-api')] as const;
@@ -46,10 +46,6 @@ interface Row {
 }
 
 const notFound = (): ConnectError => new ConnectError('not_found', Code.NotFound);
-
-function checkId(name: string, value: string): void {
-  if (!ULID_PATTERN.test(value)) throw invalidArgument(`${name} must be a ULID`);
-}
 
 function checkKind(kind: string): void {
   if (!(MEMORY_KINDS as readonly string[]).includes(kind)) {

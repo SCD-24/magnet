@@ -111,6 +111,16 @@ describe('seeded first-party tool input schemas', () => {
     expect(inputProblem(start, { ...base, desktop: 'yes' })).toBeDefined();
   });
 
+  it.each(['exec', 'exec_root'])(
+    'bounds computer.%s timeout_s to 1..600, as token-verify does',
+    (action) => {
+      const schema = schemaOf('computer', action);
+      const call = (timeout_s: number) => ({ command: 'ls', timeout_s });
+      for (const ok of [1, 600]) expect(inputProblem(schema, call(ok))).toBeUndefined();
+      for (const bad of [0, 601]) expect(inputProblem(schema, call(bad))).toBeDefined();
+    },
+  );
+
   it('declares start_program keep_awake_minutes as an optional integer', () => {
     const start = schemaOf('computer', 'start_program') as {
       properties: Record<string, { type?: string }>;
