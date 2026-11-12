@@ -99,6 +99,11 @@ export const configSchema = z
     SHARED_FILES_S3_ACCESS_KEY: z.string().min(1).optional(),
     SHARED_FILES_S3_SECRET_KEY: z.string().min(1).optional(),
     SHARED_FILES_S3_REGION: z.string().min(1).optional(),
+    /** Shared-files bucket, as platform-api and computer-runtime read it; empty = unset. */
+    SHARED_FILES_S3_BUCKET: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().min(1).optional(),
+    ),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV !== 'production') return;

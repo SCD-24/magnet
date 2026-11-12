@@ -1,4 +1,5 @@
 import {
+  checkPeerUrls,
   createLogger,
   loadConfig,
   runAsMain,
@@ -54,13 +55,25 @@ async function startInternal(
 }
 
 /**
+ * The service logger, after the gRPC peer URL settings pass `checkPeerUrls` (http:// warns, and
+ * is refused when NODE_ENV is production). INGESTION_URL is plain HTTP and is not checked.
+ * @param config - parsed service configuration.
+ * @throws Error naming an http:// setting when NODE_ENV is production.
+ */
+function checkedLogger(config: Config): ReturnType<typeof createLogger> {
+  const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
+  checkPeerUrls({ REGISTRY_URL: config.REGISTRY_URL, GUARD_URL: config.GUARD_URL }, logger);
+  return logger;
+}
+
+/**
  * Start channel-gateway: the public webhook server and, with GATEWAY_TLS_* set, the internal mTLS server.
  * @param config - parsed service configuration.
  * @param deps - adapters and handlers (defaults: none enabled).
  * @returns the running gateway handle.
  */
 export async function start(config: Config, deps: GatewayDeps = {}): Promise<Gateway> {
-  const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
+  const logger = checkedLogger(config);
   const tls = loadTls(config);
   const adapters = deps.adapters ?? buildAdapters(config, logger);
   const built = buildHandlers(config, createClients(config, tls), adapters, logger);

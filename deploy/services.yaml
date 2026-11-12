@@ -104,6 +104,9 @@ services:
       # SECRET_KEY or none (config.ts); unset => the routes answer 503. The keys come from Vault
       # (secretEnv). Override the endpoint per environment (Helm) with the real S3 URL.
       SHARED_FILES_S3_ENDPOINT: http://minio:9000
+      # Shared-files bucket; platform-api, agent-worker, computer-runtime and minio-init read the
+      # same SHARED_FILES_S3_BUCKET (Compose: from .env, default magnet-shared).
+      SHARED_FILES_S3_BUCKET: magnet-shared
       # Optional: comma-separated admin emails (case-insensitive). Empty => no admins.
       MAGNET_ADMIN_EMAILS: ''
     secretEnv:
@@ -168,6 +171,7 @@ services:
         # the magnet-shared bucket and the user with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_PLATFORM_API_PASSWORD:?set in .env}'
+        SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
         # Plaintext registry AgentAdmin/ChannelLinks fallback (REGISTRY_URL) needs the opt-in; remove
         # once platform-api uses REGISTRY_MTLS_URL (#422).
         MAGNET_INSECURE_DEV_AUTH: '1'
@@ -340,6 +344,14 @@ services:
       RUNTIME_TLS_CERT: ''
       RUNTIME_TLS_KEY: ''
       RUNTIME_TLS_CA: ''
+      # Channel notification delivery (optional; also needs the RUNTIME_TLS_* trio). The notify URL
+      # is channel-gateway's mTLS listener (its ports.internal). Only tasks started from a channel
+      # message deliver, and only channel-gateway (opt-in under Compose) starts those, so a stack
+      # without it never calls the URL. REGISTRY_MTLS_URL is plaintext here like REGISTRY_URL
+      # (Compose serves agent-registry plaintext); helmEnv sets https://.
+      CHANNEL_GATEWAY_NOTIFY_URL: https://channel-gateway:4021
+      REGISTRY_MTLS_URL: http://agent-registry:4101
+      WEB_APP_URL: http://localhost:5173
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-runtime/db
@@ -354,6 +366,7 @@ services:
       # Production-required (config.ts RUNTIME_KEYS), with the RUNTIME_TLS_* trio.
       TOOL_REGISTRY_URL: https://tool-mcp-registry:4111
       MODEL_GATEWAY_URL: https://model-gateway:4102
+      REGISTRY_MTLS_URL: https://agent-registry:4101
       RUNTIME_TLS_CERT: /var/run/magnet/tls/tls.crt
       RUNTIME_TLS_KEY: /var/run/magnet/tls/tls.key
       RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
@@ -437,6 +450,9 @@ services:
       # not checkpointed. Override the endpoint per environment (Helm) with the real S3 URL; the
       # keys come from Vault (secretEnv).
       SHARED_FILES_S3_ENDPOINT: http://minio:9000
+      # Shared-files bucket; platform-api, agent-worker, computer-runtime and minio-init read the
+      # same SHARED_FILES_S3_BUCKET (Compose: from .env, default magnet-shared).
+      SHARED_FILES_S3_BUCKET: magnet-shared
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-worker/db
@@ -475,6 +491,7 @@ services:
         # minio-init one-shot creates the user with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-agent-worker
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
+        SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
         # ExecuteComputerAction on computer-runtime over mTLS; tls-init issues the client cert
         # (SPIFFE id spiffe://magnet.local/agent-worker). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241
@@ -1008,6 +1025,9 @@ services:
       COMPUTER_TLS_BUNDLE: /var/run/magnet/tls/bundle.pem
       # Public cert only of the agent VM CA, staged on guest config drives; never the key.
       COMPUTER_VM_CA_CERT: /var/run/magnet/vm-ca/ca.crt
+      # Shared-files bucket; platform-api, agent-worker, computer-runtime and minio-init read the
+      # same SHARED_FILES_S3_BUCKET (Compose: from .env, default magnet-shared).
+      SHARED_FILES_S3_BUCKET: magnet-shared
     secretEnv:
       DATABASE_URL:
         path: magnet/computer-runtime/db
@@ -1046,6 +1066,7 @@ services:
         SHARED_FILES_S3_ENDPOINT: http://minio:9000
         SHARED_FILES_S3_ACCESS_KEY: magnet-computer-runtime
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}'
+        SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
         # The vm-issuer intermediate CA tls-init issues (compose.secretFiles); ignored by the fake.
         VM_ISSUER_CA_CERT: /var/run/magnet/vm-issuer/vm-issuer.crt
         VM_ISSUER_CA_KEY: /var/run/magnet/vm-issuer/vm-issuer.key

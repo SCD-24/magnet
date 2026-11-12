@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createPool } from '@magnet/db';
 import {
+  checkPeerUrls,
   createBearerVerifier,
   createLogger,
   insecureDevAuthEnabled,
@@ -210,6 +211,7 @@ function sharedFilesSettings(config: Config): SharedFilesSettings | undefined {
     accessKey,
     secretKey,
     region: config.SHARED_FILES_S3_REGION,
+    bucket: config.SHARED_FILES_S3_BUCKET,
     quotaBytes: config.SHARED_FILES_QUOTA_BYTES,
   };
 }
@@ -279,6 +281,29 @@ export function assertGuardWired(config: Config, logger: Logger): void {
 }
 
 /**
+ * Full-mode check of the gRPC peer URL settings: http:// warns, and is refused when NODE_ENV is
+ * production.
+ * @param config - parsed service configuration.
+ * @param logger - service logger.
+ * @throws Error naming an http:// setting when NODE_ENV is production.
+ */
+function checkGrpcPeers(config: Config, logger: Logger): void {
+  checkPeerUrls(
+    {
+      REGISTRY_URL: config.REGISTRY_URL,
+      REGISTRY_MTLS_URL: config.REGISTRY_MTLS_URL,
+      GUARD_URL: config.GUARD_URL,
+      MODEL_GATEWAY_URL: config.MODEL_GATEWAY_URL,
+      COMPUTER_URL: config.COMPUTER_URL,
+      MEMORY_ENGINE_URL: config.MEMORY_ENGINE_URL,
+      TOOL_REGISTRY_URL: config.TOOL_REGISTRY_URL,
+      OAUTH_BROKER_URL: config.OAUTH_BROKER_URL,
+    },
+    logger,
+  );
+}
+
+/**
  * Start platform-api. Without full configuration only /healthz is served.
  * @param config - parsed service configuration.
  * @returns the running HTTP server handle.
@@ -297,6 +322,7 @@ export function start(config: Config): Promise<HttpServer> {
     return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   }
   assertGuardWired(config, logger);
+  checkGrpcPeers(config, logger);
   const full = { db, issuer, audience, registry, origin, server: serverBuild(config) };
   return startFull(config, logger, { ...full, ...optionalDeps(config) });
 }

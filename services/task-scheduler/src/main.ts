@@ -1,6 +1,7 @@
 import { createPool } from '@magnet/db';
 import { AgentAdmin } from '@magnet/guard-proto';
 import {
+  checkPeerUrls,
   createGrpcClient,
   createLogger,
   loadConfig,
@@ -131,6 +132,7 @@ export async function start(config: Config): Promise<Running> {
     throw new Error('DATABASE_URL is required when NODE_ENV is production');
   }
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
+  if (isConfigured(config)) checkPeerUrls({ REGISTRY_URL: config.REGISTRY_URL }, logger);
   const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });
   if (!isConfigured(config)) {
     logger.warn('DATABASE_URL, REGISTRY_URL or TEMPORAL_ADDRESS not set; scheduling disabled');

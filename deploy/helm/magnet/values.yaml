@@ -150,6 +150,7 @@ services:
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
       REGISTRY_MTLS_URL: 'https://agent-registry:4101'
       REGISTRY_URL: 'https://agent-registry:4101'
+      SHARED_FILES_S3_BUCKET: 'magnet-shared'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       TOOL_REGISTRY_URL: ''
       WEB_ORIGIN: 'http://localhost:5173'
@@ -246,11 +247,13 @@ services:
       http: 4030
     healthPath: '/healthz'
     env:
+      CHANNEL_GATEWAY_NOTIFY_URL: 'https://channel-gateway:4021'
       COMPUTER_URL: ''
       GUARD_URL: ''
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'https://memory-engine:4103'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      REGISTRY_MTLS_URL: 'https://agent-registry:4101'
       REGISTRY_URL: 'https://agent-registry:4101'
       RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       RUNTIME_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -258,6 +261,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
+      WEB_APP_URL: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: 'brave'
     secretEnv:
       DATABASE_URL:
@@ -297,6 +301,7 @@ services:
       ROUTINES_API_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       ROUTINES_API_TLS_KEY: '/var/run/magnet/tls/tls.key'
       ROUTINES_API_URL: 'https://platform-api:4001'
+      SHARED_FILES_S3_BUCKET: 'magnet-shared'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
@@ -642,6 +647,7 @@ services:
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'
       COMPUTER_VM_CA_CERT: '/var/run/magnet/vm-ca/ca.crt'
       LOG_LEVEL: 'info'
+      SHARED_FILES_S3_BUCKET: 'magnet-shared'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/computer-runtime/db'

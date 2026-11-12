@@ -2,7 +2,7 @@ import { createPool } from '@magnet/db';
 import { ChannelLinks } from '@magnet/guard-proto';
 import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
-import { createGrpcClient } from '@magnet/service-kit';
+import { checkPeerUrls, createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
@@ -26,7 +26,7 @@ import {
 import { createControlSubscriber } from './control-subscriber.js';
 import { createHeldWakeApprovalSubscriber } from './held-wake-approval-subscriber.js';
 import { createKeepAwakeCheckSubscriber } from './keep-awake-check-subscriber.js';
-import { grpcClients, providerConnectionsClient, tlsMaterial } from './runtime-clients.js';
+import { grpcClients, peerTls, providerConnectionsClient, tlsMaterial } from './runtime-clients.js';
 import type { RuntimeConfig, RuntimeOverrides } from './runtime-clients.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
 import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
@@ -134,7 +134,10 @@ function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, lo
     webAppUrl: web,
     notify: createNotifyClient({ url, tls }),
     signalDigest: digestSignaler(temporal),
-    channelLinks: createGrpcClient(ChannelLinks, { baseUrl: registry, tls }),
+    channelLinks: createGrpcClient(ChannelLinks, {
+      baseUrl: registry,
+      ...peerTls(config, registry),
+    }),
   } satisfies DeliveryDeps;
 }
 
@@ -172,6 +175,30 @@ function runtimeActivities(
     ...(guard ? { guard } : {}),
     ...(clients.computer ? { computerRuntime: clients.computer } : {}),
   });
+}
+
+/**
+ * The runtime's gRPC clients, built after its gRPC peer URL settings pass `checkPeerUrls`
+ * (http:// warns, and is refused when NODE_ENV is production).
+ * @param config - runtime configuration.
+ * @param logger - service logger.
+ * @param overrides - test seam: clients to use instead of the configured ones.
+ */
+function checkedClients(config: RuntimeConfig, logger: Logger, overrides: RuntimeOverrides) {
+  checkPeerUrls(
+    {
+      REGISTRY_URL: config.REGISTRY_URL,
+      MEMORY_ENGINE_URL: config.MEMORY_ENGINE_URL,
+      TOOL_REGISTRY_URL: config.TOOL_REGISTRY_URL,
+      GUARD_URL: config.GUARD_URL,
+      MODEL_GATEWAY_URL: config.MODEL_GATEWAY_URL,
+      COMPUTER_URL: config.COMPUTER_URL,
+      REGISTRY_MTLS_URL: config.REGISTRY_MTLS_URL,
+      SPIRE_SERVER_ADDRESS: config.SPIRE_SERVER_ADDRESS,
+    },
+    logger,
+  );
+  return grpcClients(config, logger, overrides);
 }
 
 /** Watch agent-worker's queue for pollers (logs only). */
@@ -274,8 +301,8 @@ export async function startRuntime(
   logger: Logger,
   overrides: RuntimeOverrides = {},
 ): Promise<RuntimeHandle> {
+  const clients = checkedClients(config, logger, overrides);
   const pool = createPool(config.DATABASE_URL);
-  const clients = grpcClients(config, logger, overrides);
   const { clientConn, temporal } = await connectClient(config);
   const limits = agentMessageLimits(config);
   const parts = { config, clients, pool, logger, limits, temporal };

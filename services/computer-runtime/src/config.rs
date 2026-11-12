@@ -201,6 +201,7 @@ impl Config {
                 endpoint,
                 public_endpoint: get("SHARED_FILES_S3_PUBLIC_ENDPOINT").filter(|v| !v.is_empty()),
                 bucket: get("SHARED_FILES_S3_BUCKET")
+                    .filter(|v| !v.is_empty())
                     .unwrap_or_else(|| DEFAULT_SHARED_BUCKET.to_string()),
                 region: get("SHARED_FILES_S3_REGION")
                     .unwrap_or_else(|| DEFAULT_SHARED_REGION.to_string()),

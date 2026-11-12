@@ -15,6 +15,8 @@ export interface SharedFilesSettings {
   accessKey: string;
   secretKey: string;
   region?: string | undefined;
+  /** Bucket holding the shared folder bytes (default SHARED_BUCKET). */
+  bucket?: string | undefined;
   quotaBytes?: number | undefined;
   /** Object-store request timeout in ms (default 30 s). */
   requestTimeoutMs?: number | undefined;
@@ -38,7 +40,7 @@ export function buildSharedFilesService(
   const pool = createPool(url.toString());
   const store = createS3Store({
     endpoint: settings.endpoint,
-    bucket: SHARED_BUCKET,
+    bucket: settings.bucket ?? SHARED_BUCKET,
     accessKey: settings.accessKey,
     secretKey: settings.secretKey,
     region: settings.region,

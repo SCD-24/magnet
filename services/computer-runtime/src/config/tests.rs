@@ -44,6 +44,21 @@ fn shared_object_store_is_all_or_none() {
     assert_eq!(s3.region, DEFAULT_SHARED_REGION);
     assert_eq!(s3.public_endpoint, None);
     assert_eq!(cfg.shared_quota_bytes, 1000);
+    let bucket_of = |bucket: &str| {
+        parse(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),
+            ("SHARED_FILES_S3_ACCESS_KEY", "ak"),
+            ("SHARED_FILES_S3_SECRET_KEY", "sk"),
+            ("SHARED_FILES_S3_BUCKET", bucket),
+        ])
+        .unwrap()
+        .shared_s3
+        .unwrap()
+        .bucket
+    };
+    assert_eq!(bucket_of(""), DEFAULT_SHARED_BUCKET);
+    assert_eq!(bucket_of("team-files"), "team-files");
     let err = parse(&[
         ("DATABASE_URL", "postgres://x"),
         ("SHARED_FILES_S3_ENDPOINT", "http://minio:9000"),

@@ -3,6 +3,7 @@ import { SHARED_BUCKET, createPool, createS3Store } from '@magnet/db';
 import { ModelGateway } from '@magnet/guard-proto';
 import { AGENT_WORKER_QUEUE } from '@magnet/runtime-contracts';
 import {
+  checkPeerUrls,
   createGrpcClient,
   createLogger,
   loadConfig,
@@ -109,8 +110,9 @@ function routinesClient(config: Config): { routinesClient?: RoutinesClient } {
 export function resultStore(config: Config): { resultStore?: ResultStore } {
   const { SHARED_FILES_S3_ENDPOINT: endpoint, SHARED_FILES_S3_ACCESS_KEY: accessKey } = config;
   const { SHARED_FILES_S3_SECRET_KEY: secretKey, SHARED_FILES_S3_REGION: region } = config;
+  const bucket = config.SHARED_FILES_S3_BUCKET ?? SHARED_BUCKET;
   if (endpoint === undefined || accessKey === undefined || secretKey === undefined) return {};
-  const store = createS3Store({ endpoint, accessKey, secretKey, region, bucket: SHARED_BUCKET });
+  const store = createS3Store({ endpoint, accessKey, secretKey, region, bucket });
   return { resultStore: sharedFilesResultStore(store) };
 }
 
@@ -246,6 +248,7 @@ export async function start(
 ): Promise<HealthServer> {
   const missing = missingWorkerKeys(config);
   const reason = missing.length === 0 ? undefined : idleReason(missing);
+  if (missing.length === 0) checkGrpcPeers(config, logger);
   const health = await startHealthServer({
     service: SERVICE_NAME,
     port: config.PORT,
@@ -261,6 +264,25 @@ export async function start(
   }
   logGateModeUnread(logger, config.GUARD_URL !== undefined);
   return withWorker(health, config, config.DATABASE_URL, config.MODEL_GATEWAY_URL, onFatal);
+}
+
+/**
+ * Check the gRPC peer URL settings the worker dials: http:// warns, and is refused when NODE_ENV
+ * is production.
+ * @param config - parsed service configuration.
+ * @param logger - service logger.
+ * @throws Error naming an http:// setting when NODE_ENV is production.
+ */
+function checkGrpcPeers(config: Config, logger: Logger): void {
+  checkPeerUrls(
+    {
+      MODEL_GATEWAY_URL: config.MODEL_GATEWAY_URL,
+      GUARD_URL: config.GUARD_URL,
+      COMPUTER_URL: config.COMPUTER_URL,
+      MEMORY_ENGINE_URL: config.MEMORY_ENGINE_URL,
+    },
+    logger,
+  );
 }
 
 /** Start the Temporal worker behind a running health server; close stops both. */

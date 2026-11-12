@@ -306,6 +306,7 @@ describe('docker-compose.yml', () => {
       'COMPUTER_TLS_KEY',
       'COMPUTER_VM_CA_CERT',
       'LOG_LEVEL',
+      'SHARED_FILES_S3_BUCKET',
     ]);
   });
 
@@ -431,7 +432,17 @@ describe('docker-compose.yml', () => {
     const init = services['minio-init'] as
       (Service & { command?: string[]; entrypoint?: string[]; depends_on?: string[] }) | undefined;
     expect(init?.depends_on).toContain('minio');
-    expect(init?.command).toEqual(['magnet-shared']);
+    expect(init?.command).toEqual(['${SHARED_FILES_S3_BUCKET:-magnet-shared}']);
+    const environment = (init as { environment?: Record<string, string> } | undefined)?.environment;
+    expect(environment?.SHARED_FILES_S3_BUCKET).toBe('${SHARED_FILES_S3_BUCKET:-magnet-shared}');
+    const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
+      services: Record<string, { env: Record<string, string> }>;
+    };
+    for (const name of ['platform-api', 'agent-worker', 'computer-runtime']) {
+      const env = Object.fromEntries(envEntries(generated[name] as Service));
+      expect(env.SHARED_FILES_S3_BUCKET).toBe(environment?.SHARED_FILES_S3_BUCKET);
+      expect(helm.services[name]?.env.SHARED_FILES_S3_BUCKET).toBe('magnet-shared');
+    }
     expect(init?.build?.context).toBe('./infra/minio');
     const image = init?.image ?? '';
     expect(image.slice(image.lastIndexOf(':') + 1)).toBe(init?.build?.args?.MINIO_RELEASE);
@@ -482,6 +493,7 @@ describe('docker-compose.yml', () => {
     expect(worker).toContain('arn:aws:s3:::$SHARED_BUCKET/$CHECKPOINT_PREFIX/*');
     expect(worker).not.toContain('Deny');
     expect(worker.match(/"Resource"/g)).toHaveLength(2);
+    expect(script).toContain('SHARED_BUCKET="${SHARED_FILES_S3_BUCKET:-magnet-shared}"');
     expect(script).toContain('CHECKPOINT_PREFIX=step-checkpoints');
     expect(script).toContain('RUNTIME_PREFIX=shared');
   });

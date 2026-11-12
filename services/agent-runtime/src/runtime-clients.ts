@@ -52,8 +52,15 @@ export function tlsMaterial(config: Config) {
   };
 }
 
-/** mTLS material when the URL is https:// (plaintext for http://, as Compose uses); throws if the trio is unset. */
-function peerTls(config: Config, url: string): { tls: ReturnType<typeof tlsMaterial> } | object {
+/**
+ * mTLS material when the URL is https:// (plaintext for http://, as Compose uses); throws if the trio is unset.
+ * @param config - runtime configuration.
+ * @param url - the peer's base URL.
+ */
+export function peerTls(
+  config: Config,
+  url: string,
+): { tls: ReturnType<typeof tlsMaterial> } | object {
   return url.startsWith('https://') ? { tls: tlsMaterial(config) } : {};
 }
 

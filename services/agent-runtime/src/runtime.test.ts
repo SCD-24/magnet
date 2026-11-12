@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ChannelLinks } from '@magnet/guard-proto';
+import { createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createRuntimeActivities } from './activities.js';
 import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
 import { configSchema } from './config.js';
@@ -20,6 +25,10 @@ const fakes = vi.hoisted(() => {
   return { subscriber, spire, connection, worker, pool };
 });
 
+vi.mock('@magnet/service-kit', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@magnet/service-kit')>();
+  return { ...real, createGrpcClient: vi.fn(real.createGrpcClient) };
+});
 vi.mock('@magnet/db', () => ({ createPool: vi.fn(() => fakes.pool) }));
 vi.mock('@temporalio/client', () => ({
   Client: class {},
@@ -73,8 +82,50 @@ const config = configSchema.parse({
   SPIRE_SERVER_ADDRESS: 'http://spire-server:8081',
 }) as RuntimeConfig;
 
+const tlsDir = mkdtempSync(join(tmpdir(), 'runtime-delivery-'));
+const [cert, key, ca] = ['cert.pem', 'key.pem', 'ca.pem'].map((name) => {
+  const path = join(tlsDir, name);
+  writeFileSync(path, 'placeholder');
+  return path;
+});
+
 afterEach(() => {
   vi.clearAllMocks();
+});
+afterAll(() => {
+  rmSync(tlsDir, { recursive: true, force: true });
+});
+
+describe('startRuntime ChannelLinks transport', () => {
+  const deliveryConfig = (registryMtlsUrl: string) =>
+    configSchema.parse({
+      DATABASE_URL: 'postgres://db',
+      REGISTRY_URL: 'http://registry:4001',
+      MEMORY_ENGINE_URL: 'http://memory-engine:4002',
+      CHANNEL_GATEWAY_NOTIFY_URL: 'https://channel-gateway:4021',
+      REGISTRY_MTLS_URL: registryMtlsUrl,
+      WEB_APP_URL: 'http://localhost:5173',
+      RUNTIME_TLS_CERT: cert,
+      RUNTIME_TLS_KEY: key,
+      RUNTIME_TLS_CA: ca,
+    }) as RuntimeConfig;
+  const channelLinksOptions = () =>
+    vi.mocked(createGrpcClient).mock.calls.find(([service]) => service === ChannelLinks)?.[1];
+
+  it('starts plaintext for an http:// REGISTRY_MTLS_URL (Compose serves the registry plaintext)', async () => {
+    const runtime = await startRuntime(deliveryConfig('http://agent-registry:4101'), logger);
+
+    expect(channelLinksOptions()?.baseUrl).toBe('http://agent-registry:4101');
+    expect(channelLinksOptions()?.tls).toBeUndefined();
+    await runtime.close();
+  });
+
+  it('uses mTLS for an https:// REGISTRY_MTLS_URL', async () => {
+    const runtime = await startRuntime(deliveryConfig('https://agent-registry:4101'), logger);
+
+    expect(channelLinksOptions()?.tls).toMatchObject({ cert: expect.any(Buffer) });
+    await runtime.close();
+  });
 });
 
 describe('startRuntime SPIRE entries client', () => {

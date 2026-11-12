@@ -2,6 +2,7 @@
 # DEV-ONLY: idempotently create the given private buckets on the dev MinIO, then one MinIO user
 # and policy per service that reaches the shared-files bucket (so no service needs root).
 # Usage: bootstrap-buckets.sh <bucket>...   (the compose `minio-init` service passes magnet-shared)
+# The service policies name SHARED_FILES_S3_BUCKET (default magnet-shared), as the services do.
 # Needs MINIO_ROOT_USER, MINIO_ROOT_PASSWORD and one password per service user:
 # MINIO_PLATFORM_API_PASSWORD, MINIO_AGENT_WORKER_PASSWORD, MINIO_COMPUTER_RUNTIME_PASSWORD
 # (at least 8 characters each). MINIO_ENDPOINT defaults to http://minio:9000.
@@ -16,7 +17,7 @@ set -eu
 : "${MINIO_COMPUTER_RUNTIME_PASSWORD:?MINIO_COMPUTER_RUNTIME_PASSWORD is required}"
 endpoint="${MINIO_ENDPOINT:-http://minio:9000}"
 
-SHARED_BUCKET=magnet-shared
+SHARED_BUCKET="${SHARED_FILES_S3_BUCKET:-magnet-shared}"
 MIN_SECRET_LENGTH=8
 CHECKPOINT_PREFIX=step-checkpoints
 RUNTIME_PREFIX=shared

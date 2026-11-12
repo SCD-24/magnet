@@ -180,4 +180,12 @@ describe('configSchema', () => {
     const partial = configSchema.safeParse({ SHARED_FILES_S3_ENDPOINT: 'http://minio:9000' });
     expect(partial.success).toBe(false);
   });
+
+  it('reads SHARED_FILES_S3_BUCKET, treating empty as unset', () => {
+    const bucketOf = (env: Record<string, string>) =>
+      configSchema.parse(env).SHARED_FILES_S3_BUCKET;
+    expect(bucketOf({ SHARED_FILES_S3_BUCKET: 'team-files' })).toBe('team-files');
+    expect(bucketOf({ SHARED_FILES_S3_BUCKET: '' })).toBeUndefined();
+    expect(bucketOf({})).toBeUndefined();
+  });
 });

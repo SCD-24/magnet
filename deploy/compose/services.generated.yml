@@ -74,6 +74,7 @@ services:
       PORT: '4000'
       REGISTRY_URL: 'http://agent-registry:4101'
       SHARED_FILES_S3_ACCESS_KEY: 'magnet-platform-api'
+      SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       SHARED_FILES_S3_SECRET_KEY: '${MINIO_PLATFORM_API_PASSWORD:?set in .env}'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
@@ -206,6 +207,7 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
+      CHANNEL_GATEWAY_NOTIFY_URL: 'https://channel-gateway:4021'
       COMPUTER_URL: 'https://computer-runtime:4241'
       COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
       DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -214,6 +216,7 @@ services:
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
       PORT: '4030'
+      REGISTRY_MTLS_URL: 'http://agent-registry:4101'
       REGISTRY_URL: 'http://agent-registry:4101'
       RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       RUNTIME_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -222,6 +225,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_REGISTRY_URL: 'https://tool-mcp-registry:4111'
+      WEB_APP_URL: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
       - '4030:4030'
@@ -277,6 +281,7 @@ services:
       ROUTINES_API_TLS_KEY: '/var/run/magnet/tls/tls.key'
       ROUTINES_API_URL: 'https://platform-api:4001'
       SHARED_FILES_S3_ACCESS_KEY: 'magnet-agent-worker'
+      SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
       SPIRE_AGENT_ADMIN_SOCKET: '/run/spire/agent/admin/admin.sock'
@@ -667,6 +672,7 @@ services:
       LOG_LEVEL: 'info'
       PORT: '4240'
       SHARED_FILES_S3_ACCESS_KEY: 'magnet-computer-runtime'
+      SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       SHARED_FILES_S3_SECRET_KEY: '${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}'
       VM_DRIVER: '${VM_DRIVER:-firecracker}'

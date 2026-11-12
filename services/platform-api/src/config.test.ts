@@ -26,6 +26,14 @@ describe('shared files config', () => {
       1024,
     );
   });
+
+  it('reads SHARED_FILES_S3_BUCKET, treating empty as unset', () => {
+    const bucketOf = (env: Record<string, string>) =>
+      configSchema.parse(env).SHARED_FILES_S3_BUCKET;
+    expect(bucketOf({ ...s3, SHARED_FILES_S3_BUCKET: 'team-files' })).toBe('team-files');
+    expect(bucketOf({ ...s3, SHARED_FILES_S3_BUCKET: '' })).toBeUndefined();
+    expect(bucketOf(s3)).toBeUndefined();
+  });
 });
 
 describe('internal listener config', () => {

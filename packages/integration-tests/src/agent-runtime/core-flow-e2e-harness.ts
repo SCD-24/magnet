@@ -37,7 +37,8 @@ import type { Closer } from './core-flow-e2e-edge-harness.js';
 import type { GuardStub } from '../../../../services/agent-runtime/src/agent-message-e2e-harness.js';
 import { openStreamCapture } from './agent-message-e2e-platform-harness.js';
 import { preflightRuntime, preflightWorker } from './core-flow-e2e-preflight-harness.js';
-import { realStoreEnv, S3_KEYS } from './core-flow-e2e-store-harness.js';
+import { realStoreEnv } from './core-flow-e2e-store-harness.js';
+import { isWiredOut } from './core-flow-e2e-wiring.js';
 import { roomHarness } from './core-flow-e2e-rooms-harness.js';
 import type { RoomHarness } from './core-flow-e2e-rooms-harness.js';
 import type { StreamCapture } from './agent-message-e2e-platform-harness.js';
@@ -59,46 +60,12 @@ export type RealService = (typeof REAL_SERVICES)[number];
 /** Manifest file, relative to the repository root. */
 export const MANIFEST_PATH = 'deploy/services.yaml';
 
-/**
- * Manifest keys that point agent-runtime at a real policy-guard over mTLS (dev:all / Compose, #309).
- * The in-process core flow runs no policy-guard and no dev certificates, so the harness leaves
- * them out: the runtime starts with agent messaging disabled, exactly as without them.
- */
-export const GUARD_WIRING_KEYS: readonly string[] = [
-  'GUARD_URL',
-  'RUNTIME_TLS_CERT',
-  'RUNTIME_TLS_KEY',
-  'RUNTIME_TLS_CA',
-  // The tool catalogue (tool-mcp-registry over the same mTLS, #335) is not run in-process either:
-  // the runtime starts with the catalogue disabled, as without the key.
-  'TOOL_REGISTRY_URL',
-];
-
-/**
- * Manifest keys that point agent-runtime and agent-worker at computer-runtime over mTLS. The
- * in-process core flow runs no computer-runtime and no dev certificates, so the harness leaves
- * them out for both services: computer tools are not offered, exactly as without them.
- */
-export const COMPUTER_WIRING_KEYS: readonly string[] = [
-  'COMPUTER_URL',
-  'COMPUTER_TLS_CERT',
-  'COMPUTER_TLS_KEY',
-  'COMPUTER_TLS_CA',
-];
-
-/** agent-worker's platform-api routine-actions mTLS keys: no such listener in-process, left out. */
-export const ROUTINES_WIRING_KEYS: readonly string[] = COMPUTER_WIRING_KEYS.map((key) =>
-  key.replace('COMPUTER', 'ROUTINES_API'),
-);
-
-/** Whether the harness leaves `key` out of `service`'s env (it needs a service not run in-process). */
-export function isWiredOut(service: string, key: string): boolean {
-  return (
-    [...COMPUTER_WIRING_KEYS, ...S3_KEYS].includes(key) ||
-    (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key)) ||
-    (service === 'agent-worker' && ROUTINES_WIRING_KEYS.includes(key))
-  );
-}
+export {
+  COMPUTER_WIRING_KEYS,
+  GUARD_WIRING_KEYS,
+  isWiredOut,
+  ROUTINES_WIRING_KEYS,
+} from './core-flow-e2e-wiring.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const REQUIRED_VAR = /\$\{([A-Z0-9_]+):\?/g;

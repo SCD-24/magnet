@@ -52,6 +52,7 @@ const buildTimestamp = buildValue
  * (empty = unset): when set, OIDC discovery is fetched from it instead of OIDC_ISSUER, while
  * the token `iss` is still checked against OIDC_ISSUER. SHARED_FILES_S3_ENDPOINT / _ACCESS_KEY /
  * _SECRET_KEY (all or none; optional _REGION) point at the MinIO bucket behind the shared folder
+ * (SHARED_FILES_S3_BUCKET, default `magnet-shared`; empty = unset)
  * (unset → the /v1/shared-files routes answer 503); SHARED_FILES_QUOTA_BYTES caps a user's total
  * stored bytes (default 5 GiB, beyond it uploads answer 507). COMPUTER_URL (Computer Runtime gRPC;
  * must be https:// with GUARD_TLS_CERT/KEY/CA (mTLS); without mTLS - h2c for http://, server TLS
@@ -115,6 +116,9 @@ export const configSchema = z
     SHARED_FILES_S3_ACCESS_KEY: optionalString,
     SHARED_FILES_S3_SECRET_KEY: optionalString,
     SHARED_FILES_S3_REGION: optionalString,
+    // Same key as agent-worker and computer-runtime read; empty or unset means SHARED_BUCKET
+    // (applied by buildSharedFilesService).
+    SHARED_FILES_S3_BUCKET: optionalString,
     SHARED_FILES_QUOTA_BYTES: z.preprocess(
       (v) => (v === '' ? undefined : v),
       z.coerce.number().int().min(1).optional(),

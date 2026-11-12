@@ -4,6 +4,7 @@ import type { HttpServer, Logger } from '@magnet/service-kit';
 import { createPool } from '@magnet/db';
 import { UserDirectory } from '@magnet/guard-proto';
 import {
+  checkPeerUrls,
   createBearerVerifier,
   createGrpcClient,
   createLogger,
@@ -130,6 +131,7 @@ function runningOf(
 }
 
 async function startFull(config: FullConfig, logger: Logger): Promise<Running> {
+  checkPeerUrls({ REGISTRY_URL: config.REGISTRY_URL }, logger);
   const pool = createPool(config.DATABASE_URL);
   const handler = buildHandler(config, logger, pool);
   const http = await startHttpServer({
