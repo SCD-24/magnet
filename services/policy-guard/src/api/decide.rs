@@ -286,24 +286,28 @@ impl Call<'_> {
 
     async fn principal_and_grants(&self) -> Result<Vec<PbGrant>, Early> {
         let (user_id, agent_id) = (self.tp.user_id.clone(), self.req.agent_id.clone());
-        let principal = if let Some(p) = self.pre {
-            p.principal.clone()
-        } else {
-            let req = GetAgentPrincipalRequest {
-                user_id: user_id.clone(),
-                agent_id: agent_id.clone(),
-            };
-            self.d.principals.get_agent_principal(req).await
+        let lookup = GetAgentPrincipalRequest {
+            user_id: user_id.clone(),
+            agent_id: agent_id.clone(),
         };
+        let principal = async {
+            match self.pre {
+                Some(p) => p.principal.clone(),
+                None => self.d.principals.get_agent_principal(lookup).await,
+            }
+        };
+        let grants = async {
+            let Some(p) = self.pre else {
+                let req = ListGrantsRequest { user_id, agent_id };
+                return self.d.principals.list_grants(req).await.map(|r| r.grants);
+            };
+            p.grants.clone()
+        };
+        // Both read-only lookups run together; the principal's checks still come first.
+        let (principal, grants) = tokio::join!(principal, grants);
         if dep(principal, "principal_not_found")?.status != STATUS_ACTIVE {
             return Err(Early::Done(Decision::block("agent", "agent_not_active")));
         }
-        let grants = if let Some(p) = self.pre {
-            p.grants.clone()
-        } else {
-            let req = ListGrantsRequest { user_id, agent_id };
-            self.d.principals.list_grants(req).await.map(|r| r.grants)
-        };
         dep(grants, "grants_not_found")
     }
 
@@ -331,8 +335,10 @@ impl Call<'_> {
     }
 
     async fn facts(&self) -> Result<Facts, Early> {
-        let grants = self.principal_and_grants().await?;
-        let info = self.tool_info().await?;
+        // The three lookups are read-only and independent, so they run together; their results
+        // are checked in this order: principal, grants, then the tool's risk.
+        let (grants, info) = tokio::join!(self.principal_and_grants(), self.tool_info());
+        let (grants, info) = (grants?, info?);
         let risk = risk_of(info.risk_class())
             .ok_or_else(|| Early::Done(Decision::block(STAGE_DEPENDENCY, "risk_class_unknown")))?;
         let proposed = (
