@@ -41,10 +41,13 @@ RUN test -n "${SERVICE}" \
 
 FROM ${NODE_IMAGE}
 ARG GIT_SHA=unknown
+ARG BUILT_AT=
 ARG SERVICE
 LABEL org.opencontainers.image.source="https://github.com/SCD-24/magnet" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.title="magnet-${SERVICE}"
+ENV MAGNET_VERSION=$GIT_SHA
+ENV MAGNET_BUILT_AT=$BUILT_AT
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /out ./

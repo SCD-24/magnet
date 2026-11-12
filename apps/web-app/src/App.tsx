@@ -35,6 +35,7 @@ import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
 import { ThemeProvider } from './theme/ThemeProvider';
 import type { PreferencesApi } from './theme/preferencesApi';
 import { useSession, type Session, type SessionControl } from './useSession';
+import { VersionBanner } from './version/VersionBanner';
 
 /** Injected dependencies of the app. */
 export interface AppProps {
@@ -266,6 +267,7 @@ function Ready(props: BodyProps) {
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
       <SharedImageProvider value={sharedImages}>
         <GateProvider gate={props.api.gate}>
+          <VersionBanner />
           <div className="view" hidden={pageShown(props)}>
             <Chat {...props} />
           </div>

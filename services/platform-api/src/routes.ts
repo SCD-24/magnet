@@ -109,6 +109,8 @@ export interface RoutesDeps extends SecretsDeps {
   sharedFiles?: SharedFilesService | undefined;
   /** Deadline for the /v1/me ListConnections call; defaults to `ME_PROVIDERS_TIMEOUT_MS`. */
   providersTimeoutMs?: number | undefined;
+  /** Server build (MAGNET_VERSION / MAGNET_BUILT_AT); absent means /v1/me has no `server` field. */
+  server?: { version: string; builtAt?: string } | undefined;
   /** Receives warnings the routes cannot answer with. */
   logger?: Logger | undefined;
 }

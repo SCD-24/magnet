@@ -28,6 +28,7 @@ import './computer.css';
 import './chat/markdown.css';
 import './chat/attachments.css';
 import './gate.css';
+import './version/version.css';
 import { App } from './App';
 import {
   CALLBACK_PATH,
@@ -38,6 +39,7 @@ import {
 } from './auth';
 import { createApi } from './api';
 import { getEnv, type Env } from './env';
+import { setWebBuild } from './version/skewState';
 import { computerApi, sharedComputerApi } from './computerApi';
 import { sharedFilesApi } from './sharedFilesApi';
 import { agentTemplatesApi } from './agentsPage/agentTemplatesApi';
@@ -109,6 +111,7 @@ function services(env: Env, auth: RenewableAuth) {
 
 async function bootstrap(container: HTMLElement): Promise<void> {
   const env = getEnv();
+  setWebBuild({ version: env.appVersion, builtAt: env.appBuiltAt });
   const auth = createAuth({
     issuer: env.oidcIssuer,
     clientId: env.oidcClientId,

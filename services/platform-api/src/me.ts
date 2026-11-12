@@ -4,6 +4,7 @@ import type { ProviderConnections } from '@magnet/guard-proto';
 import type { ServerResponse } from 'node:http';
 import { ensureFirstAgent } from './agent-bootstrap.js';
 import type { BootstrapDeps } from './agent-bootstrap.js';
+import type { ServerBuild } from './config.js';
 import { MODEL_PROVIDER_NAMES } from './model-providers.js';
 
 /** Dependencies of GET /v1/me. */
@@ -12,6 +13,8 @@ export interface MeDeps extends BootstrapDeps {
   providerConnections?: Client<typeof ProviderConnections> | undefined;
   /** Deadline for the ListConnections call; defaults to {@link ME_PROVIDERS_TIMEOUT_MS}. */
   providersTimeoutMs?: number | undefined;
+  /** Server build; absent when MAGNET_VERSION has no value, the body then has no `server`. */
+  server?: ServerBuild | undefined;
 }
 
 /** Deadline for the ListConnections call behind GET /v1/me, in milliseconds. */
@@ -68,5 +71,6 @@ export async function sendMe(
     ...{ userId, username, defaultAgentId: dflt, modelProvidersReady },
     agentBootstrap: boot.status,
     isAdmin: c.isAdmin === true,
+    ...(deps.server ? { server: deps.server } : {}),
   });
 }

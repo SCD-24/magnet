@@ -64,4 +64,11 @@ describe('Appearance and About sections', () => {
     expect(container.querySelector('section#about-app')).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'About Magnet' })).toBeInTheDocument();
   });
+
+  it('shows the self-host update steps at a stable id', () => {
+    const { container } = render(<AboutSection />);
+    const steps = container.querySelector('section#about-update');
+    expect(steps).toHaveTextContent('docker compose up -d --build');
+    expect(steps).toHaveTextContent('Kubernetes');
+  });
 });

@@ -18,6 +18,7 @@ export const SETTINGS_ROWS: Record<string, SettingsTabId> = {
   'linked-channels': 'account',
   'appearance-theme': 'appearance',
   'about-app': 'about',
+  'about-update': 'about',
 };
 
 /** Path that carries a settings deep link. */

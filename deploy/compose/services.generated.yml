@@ -33,6 +33,8 @@ services:
       dockerfile: 'deploy/docker/node-service.Dockerfile'
       args:
         SERVICE: 'platform-api'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
+        BUILT_AT: '${MAGNET_BUILT_AT:-}'
     depends_on:
       agent-registry:
         condition: 'service_healthy'
@@ -696,6 +698,8 @@ services:
         VITE_PLATFORM_WS_URL: '${VITE_PLATFORM_WS_URL:-}'
         VITE_EVENT_INGESTION_URL: '${VITE_EVENT_INGESTION_URL:-}'
         VITE_TOOL_REQUEST_URL: '${VITE_TOOL_REQUEST_URL:-}'
+        GIT_SHA: '${MAGNET_GIT_SHA:-unknown}'
+        BUILT_AT: '${MAGNET_BUILT_AT:-}'
     environment:
       PORT: '5173'
     ports:

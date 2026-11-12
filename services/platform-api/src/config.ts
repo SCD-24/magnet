@@ -28,6 +28,17 @@ const optionalString = z.preprocess(
   z.string().min(1).optional(),
 );
 
+/** Build env value where unset, empty and the literal `unknown` all count as no value. */
+const buildValue = z.preprocess(
+  (v) => (v === '' || v === 'unknown' ? undefined : v),
+  z.string().min(1).optional(),
+);
+
+/** Build timestamp (ISO 8601 UTC); a value that does not parse as a date counts as no value. */
+const buildTimestamp = buildValue
+  .refine((v) => v === undefined || !Number.isNaN(Date.parse(v)))
+  .catch(undefined);
+
 /**
  * Environment schema for platform-api. DATABASE_URL (dev login role `magnet_platform_api`),
  * OIDC_ISSUER, OIDC_AUDIENCE, REGISTRY_URL and WEB_ORIGIN are optional in dev/test and
@@ -108,6 +119,9 @@ export const configSchema = z
       (v) => (v === '' ? undefined : v),
       z.coerce.number().int().min(1).optional(),
     ),
+    // Server build reported by GET /v1/me; without MAGNET_VERSION the `server` field is omitted.
+    MAGNET_VERSION: buildValue,
+    MAGNET_BUILT_AT: buildTimestamp,
   })
   .refine(
     (env) => {
@@ -134,6 +148,25 @@ export const configSchema = z
 
 /** Parsed platform-api configuration. */
 export type Config = z.output<typeof configSchema>;
+
+/** Server build reported by GET /v1/me. */
+export interface ServerBuild {
+  version: string;
+  /** Build time (ISO 8601 UTC); absent when MAGNET_BUILT_AT has no parseable value. */
+  builtAt?: string;
+}
+
+/**
+ * The server build from config, or undefined when MAGNET_VERSION has no value.
+ * @param config - parsed configuration.
+ */
+export function serverBuild(
+  config: Pick<Config, 'MAGNET_VERSION' | 'MAGNET_BUILT_AT'>,
+): ServerBuild | undefined {
+  const { MAGNET_VERSION: version, MAGNET_BUILT_AT: builtAt } = config;
+  if (version === undefined) return undefined;
+  return builtAt === undefined ? { version } : { version, builtAt };
+}
 
 /** Config keys that must be set in production. */
 export const REQUIRED_IN_PRODUCTION = [

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { ApiError, isUnauthorized, type Agent, type AgentBootstrapStatus, type Api } from './api';
 import type { AuthClient } from './auth';
+import { applyServerBuild, resetSkew } from './version/skewState';
 
 /** Lifecycle of the signed-in session. */
 export type Phase = 'loading' | 'signedOut' | 'ready' | 'error' | 'pending' | 'rejected';
@@ -82,6 +83,7 @@ function isArchived(agent: Agent): boolean {
  */
 export async function loadSession(api: Api): Promise<Session> {
   const me = await api.getMe();
+  applyServerBuild(me.server);
   const agents = await fetchAllAgents(api);
   const rank = (agent: Agent): number => Number(agent.id !== me.defaultAgentId);
   const sorted = agents.filter((a) => !isArchived(a)).sort((a, b) => rank(a) - rank(b));
@@ -114,6 +116,12 @@ function failed(error: unknown): Session {
   return { ...LOADING, phase: 'error', error: message };
 }
 
+/** Resets the version skew and returns the signed-out session: 'noSession' first, 'ended' after. */
+function signedOut(first: boolean): Session {
+  resetSkew();
+  return first ? NO_SESSION : SIGNED_OUT;
+}
+
 function watchAuth(
   auth: AuthClient,
   api: Api,
@@ -129,7 +137,7 @@ function watchAuth(
     const first = signed.current === null;
     if (signed.current === (token !== null)) return;
     signed.current = token !== null;
-    if (!signed.current) return setSession(first ? NO_SESSION : SIGNED_OUT);
+    if (!signed.current) return setSession(signedOut(first));
     setSession(LOADING);
     void loadSession(api).catch(failed).then(show);
   };
@@ -359,6 +367,7 @@ export function useSession(auth: AuthClient, api: Api): SessionControl {
   const signed = useRef<boolean | null>(null);
   const expire = useCallback(() => {
     signed.current = false;
+    resetSkew();
     setSession(SIGNED_OUT);
   }, []);
   const edits = useAgentEdits(setSession);

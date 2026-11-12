@@ -1,5 +1,6 @@
 import type { AgentMessageItem, AgentThreadList } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
+import { isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
 import type { PostMessageInput } from './messageInput';
 import { channelsApi } from './channelsApi';
 import { gateApi, type GateApi } from './gateApi';
@@ -81,6 +82,8 @@ export interface Me {
   agentBootstrap?: AgentBootstrapStatus;
   /** Whether the user may use the admin API; absent from older backends. */
   isAdmin?: boolean;
+  /** The server's build; absent when the server has no version. */
+  server?: { version: string; builtAt?: string };
 }
 
 /** Outcome of the first-agent bootstrap. */
@@ -376,5 +379,7 @@ const ERROR_TEXT: Record<ApiCode, string> = {
  * @returns text safe to show in the UI.
  */
 export function describeApiError(error: unknown): string {
+  const unsupported = error instanceof ApiError && isUnsupportedNow(error.status, error.body);
+  if (unsupported) return UNSUPPORTED_TEXT;
   return ERROR_TEXT[error instanceof ApiError ? error.code : 'unknown'];
 }

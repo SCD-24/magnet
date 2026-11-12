@@ -14,8 +14,13 @@ import { createAgentRoutinesHandler } from './agent-routines.js';
 import { buildClients } from './clients.js';
 import { COMPUTER_STREAM_PATH, createComputerStream } from './computer-stream.js';
 import type { ClientDeps } from './clients.js';
-import { DEFAULT_INTERNAL_PORT, REQUIRED_IN_PRODUCTION, configSchema } from './config.js';
-import type { Config } from './config.js';
+import {
+  DEFAULT_INTERNAL_PORT,
+  REQUIRED_IN_PRODUCTION,
+  configSchema,
+  serverBuild,
+} from './config.js';
+import type { Config, ServerBuild } from './config.js';
 import { createRoutes } from './routes.js';
 import { buildSharedFilesService } from './shared-files-service.js';
 import type { SharedFilesSettings } from './shared-files-service.js';
@@ -54,6 +59,7 @@ type FullDeps = ClientDeps & {
   computerTicketSecret?: string;
   computerVmsAvailable?: boolean;
   webSearchProvider?: string;
+  server?: ServerBuild | undefined;
 };
 type Logger = ReturnType<typeof createLogger>;
 
@@ -79,6 +85,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
     computerTicketSecret: deps.computerTicketSecret,
     computerVmsAvailable: deps.computerVmsAvailable,
     webSearchProvider: deps.webSearchProvider,
+    server: deps.server,
     logger,
     ...clients,
   });
@@ -290,7 +297,7 @@ export function start(config: Config): Promise<HttpServer> {
     return startHttpServer({ service: SERVICE_NAME, port: config.PORT, logger, handler });
   }
   assertGuardWired(config, logger);
-  const full = { db, issuer, audience, registry, origin };
+  const full = { db, issuer, audience, registry, origin, server: serverBuild(config) };
   return startFull(config, logger, { ...full, ...optionalDeps(config) });
 }
 

@@ -27,6 +27,7 @@ const MIN_QUOTED_LENGTH = 2;
  * OAUTH_CLIENT_SECRET_GITHUB are opt-in (empty disables GitHub sign-in in the oauth-broker).
  * EGRESS_VM_PRIVATE_HOST_ALLOWLIST, EGRESS_EXTRA_CA_CERTS_HOST_PATH and
  * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
+ * MAGNET_GIT_SHA and MAGNET_BUILT_AT are only baked into images (empty shows no version).
  */
 export const OPTIONAL_ENV_KEYS = Object.freeze([
   'POSTGRES_PORT',
@@ -37,6 +38,8 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'MODEL_ALLOWLIST',
   'CLAUDE_SUBSCRIPTION_AVAILABLE',
   'MAGNET_TLS_DIR',
+  'MAGNET_GIT_SHA',
+  'MAGNET_BUILT_AT',
   'OIDC_DISCOVERY_URL',
   'OIDC_JWKS_URL',
   'COMPUTER_URL',

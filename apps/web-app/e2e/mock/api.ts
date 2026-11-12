@@ -15,6 +15,7 @@ import { recordWrite } from './audit.js';
 import { handleCreateAgent } from './created.js';
 import { THREAD_EVENTS, consumeFault } from './faults.js';
 import { bootstrapOnMe, handleBootstrap } from './bootstrap.js';
+import { E2E_APP_BUILT_AT, E2E_APP_VERSION } from './build.js';
 import { getAgent, getAgents, getCatalog, handlePatchProfile, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
@@ -66,6 +67,7 @@ function me(): unknown {
     defaultAgentId: currentDefaultId() ?? null,
     modelProvidersReady: true,
     agentBootstrap,
+    server: { version: E2E_APP_VERSION, builtAt: E2E_APP_BUILT_AT },
   };
 }
 

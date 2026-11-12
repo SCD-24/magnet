@@ -329,11 +329,13 @@ describe('buildServiceList over the real manifest', () => {
 
   it('gives web-app exactly the non-empty VITE_* build args and no PORT', () => {
     const args = manifest.services.find((svc) => svc.name === 'web-app')?.build?.args ?? {};
-    const expected = Object.fromEntries(
-      Object.keys(args).map((key) => [key, `${key.toLowerCase()}-value`]),
-    );
+    const viteKeys = Object.keys(args).filter((key) => key.startsWith('VITE_'));
+    const expected = Object.fromEntries(viteKeys.map((key) => [key, `${key.toLowerCase()}-value`]));
     expect(Object.keys(expected).length).toBeGreaterThan(0);
-    expect(forService('web-app').env).toEqual(expected);
+    const env = forService('web-app').env;
+    expect(env).toEqual(expected);
+    // The version build args stay off the dev server: dev:all shows no version (#396).
+    for (const key of ['GIT_SHA', 'BUILT_AT']) expect(env).not.toHaveProperty(key);
     const web = manifest.services.filter((svc) => svc.name === 'web-app');
     const [only] = buildServiceList({ services: web }, {}, { composeDir });
     expect(only.env).toEqual({});

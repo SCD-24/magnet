@@ -15,6 +15,8 @@ const UNKNOWN_EXIT_CODE = -1;
 const UNIX_SOCKET_SCHEME = 'unix://';
 const SOCKET_BASENAME = /\.sock$/;
 const VOLUME_SPEC_SEPARATOR = ':';
+/** Build-arg prefix a static service's dev server receives as env. */
+const VITE_PREFIX = 'VITE_';
 /** Keys that only work alongside a dropped key (agent-worker rejects Guard keys without a SVID source). */
 const COUPLED_KEYS = { SPIRE_AGENT_ADMIN_SOCKET: ['GUARD_URL', 'GUARD_TLS_CA'] };
 
@@ -161,7 +163,8 @@ function composeOverrides(svc, dotenv, ctx) {
 }
 
 /**
- * Env for a static service: its build args (VITE_*), interpolated, empties dropped.
+ * Env for a static service: its VITE_* build args, interpolated, empties dropped. Other build
+ * args (GIT_SHA, BUILT_AT) are image-only, so the dev server shows no version.
  * @param {any} svc - manifest service.
  * @param {Record<string, string>} dotenv - parsed .env.
  * @returns {Record<string, string>} env.
@@ -169,6 +172,7 @@ function composeOverrides(svc, dotenv, ctx) {
 function staticEnv(svc, dotenv) {
   const env = {};
   for (const [key, raw] of Object.entries(svc.build?.args ?? {})) {
+    if (!key.startsWith(VITE_PREFIX)) continue;
     const value = interpolateFor(raw, dotenv, svc.name);
     if (value !== '') env[key] = value;
   }

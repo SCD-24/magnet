@@ -64,6 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       images: ${{ steps.list.outputs.images }}
+      built-at: ${{ steps.built-at.outputs.value }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -74,6 +75,11 @@ jobs:
       - name: List images
         id: list
         run: echo "images=$(node deploy/ci/list-images.mjs)" >>"$GITHUB_OUTPUT"
+
+      # Taken once per run so every image of one deploy carries the same build time.
+      - name: Build time
+        id: built-at
+        run: echo "value=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"
 
   build-images:
     name: Build ${{ matrix.name }}
@@ -111,6 +117,7 @@ jobs:
           build-args: |
             ${{ matrix.buildArgs }}
             GIT_SHA=${{ github.sha }}
+            BUILT_AT=${{ needs.matrix.outputs.built-at }}
           # Shared scopes (magnet-rust / magnet-node) are read-only here: parallel matrix runners would
           # race writing them; the Kind smoke on main keeps them warm.
           cache-from: |

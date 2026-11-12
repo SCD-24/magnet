@@ -1,4 +1,5 @@
 import { ApiError, createApi, describeApiError, isUnauthorized } from './api';
+import { resetSkewState, setSkew } from './version/skewState';
 
 const fetchMock = jest.fn();
 
@@ -165,6 +166,51 @@ describe('api', () => {
     const anon = createApi({ apiUrl: 'a', ingestionUrl: 'b', getToken: () => null });
     await expect(anon.getMe()).rejects.toMatchObject({ code: 'unauthorized' });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('while the server is the older side', () => {
+    const UNSUPPORTED = "Your server doesn't support this yet.";
+
+    afterEach(() => {
+      resetSkewState();
+    });
+
+    async function failWith(status: number, body: unknown): Promise<unknown> {
+      reply(status, body);
+      return api.postMessage({ threadId: 'T', text: 'x' }).catch((e: unknown) => e);
+    }
+
+    it.each([
+      [501, {}, 'unknown'],
+      [404, { code: 'not_found', message: 'not found' }, 'not_found'],
+      [404, { code: 'not_found' }, 'not_found'],
+    ])('describes %i %j as unsupported and keeps code %s', async (status, body, code) => {
+      setSkew('server_older');
+      const error = await failWith(status, body);
+      expect(error).toMatchObject({ status, code });
+      expect(describeApiError(error)).toBe(UNSUPPORTED);
+    });
+
+    it.each([
+      [404, { code: 'not_found', message: 'agent not found' }, 'That request no longer exists.'],
+      [404, { code: 'unknown_skill', message: 'm' }, 'That request no longer exists.'],
+      [404, { code: 'vm_not_found', message: 'm' }, 'That request no longer exists.'],
+      [500, {}, 'Could not send your message.'],
+    ])('describes %i %j as today', async (status, body, text) => {
+      setSkew('server_older');
+      const error = await failWith(status, body);
+      expect(describeApiError(error)).toBe(text);
+    });
+
+    it.each(['none', 'web_older'] as const)('changes nothing with skew %s', async (skew) => {
+      setSkew(skew);
+      const generic = await failWith(404, { code: 'not_found', message: 'not found' });
+      const notImplemented = await failWith(501, {});
+      expect(generic).toMatchObject({ status: 404, code: 'not_found' });
+      expect(notImplemented).toMatchObject({ status: 501, code: 'unknown' });
+      expect(describeApiError(generic)).toBe('That request no longer exists.');
+      expect(describeApiError(notImplemented)).toBe('Could not send your message.');
+    });
   });
 
   it('isUnauthorized is true only for an ApiError with code unauthorized', () => {

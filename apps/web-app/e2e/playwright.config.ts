@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { E2E_APP_BUILT_AT, E2E_APP_VERSION } from './mock/build';
 import { mockPort, mockUrl } from './mock/http';
 
 /** Both ports can be overridden (E2E_MOCK_PORT, E2E_WEB_PORT) when a stale server holds the defaults. */
@@ -109,6 +110,8 @@ export default defineConfig({
         VITE_PLATFORM_API_URL: MOCK_URL,
         VITE_PLATFORM_WS_URL: `ws://localhost:${MOCK_PORT}`,
         VITE_EVENT_INGESTION_URL: MOCK_URL,
+        VITE_APP_VERSION: E2E_APP_VERSION,
+        VITE_APP_BUILT_AT: E2E_APP_BUILT_AT,
         E2E_RFB_STUB: '1',
         // Concurrent shards must not share one Vite dependency cache.
         ...(process.env.E2E_VITE_CACHE_DIR
