@@ -81,6 +81,41 @@ describe('ensureAgentEntry', () => {
     await t.spire.ensureAgentEntry(AGENT);
     expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(2);
   });
+
+  /** A create call held open until `settle` is called. */
+  function heldCreate(t: ReturnType<typeof fakeClient>) {
+    const held: { settle: (failure?: Error) => void } = { settle: () => undefined };
+    t.client.batchCreateEntry.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          held.settle = (failure) =>
+            failure === undefined ? resolve({ results: [{ status: ok }] }) : reject(failure);
+        }),
+    );
+    return held;
+  }
+
+  it('shares one call between overlapping ensures of one agent, then calls again', async () => {
+    const t = fakeClient();
+    const held = heldCreate(t);
+    const both = Promise.all([t.spire.ensureAgentEntry(AGENT), t.spire.ensureAgentEntry(AGENT)]);
+    expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(1);
+    held.settle();
+    await both;
+    await t.spire.ensureAgentEntry(AGENT);
+    expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a shared call failure to both waiters, and the next ensure retries', async () => {
+    const t = fakeClient();
+    const held = heldCreate(t);
+    const first = expect(t.spire.ensureAgentEntry(AGENT)).rejects.toThrow('spire down');
+    const second = expect(t.spire.ensureAgentEntry(AGENT)).rejects.toThrow('spire down');
+    held.settle(new Error('spire down'));
+    await Promise.all([first, second]);
+    await t.spire.ensureAgentEntry(AGENT);
+    expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('removeAgentEntry', () => {

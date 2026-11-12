@@ -1,28 +1,19 @@
 import { withUserContext } from '@magnet/db';
-import type { AgentMessageLimits, AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
+import type { AgentMessageLimits, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { createSendAgentMessage } from './agent-message.js';
 import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
-import { contextFlags } from './context-flags.js';
-import { environmentFacts, hasSkillsTool } from './context-environment.js';
+import { buildContextActivity } from './build-context.js';
 import type { ComputerSettingsClient } from './context-environment.js';
-import { memberRooms } from './context-rooms.js';
 import { delegationActivities } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
-import { readRosterPage, rosterOf } from './context-roster.js';
-import { delegationTargets } from './room-delegation.js';
-import { roomView } from './room-context.js';
-import type { RosterRow } from './room-context.js';
-import { loadRoom } from './room-routing.js';
-import { compactTurn, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
 import type { TranscriptTurn } from './room-transcript.js';
 import type { SpireEntries } from './spire-entries.js';
 import type { WebSearchDeps } from './web-search-gate.js';
 import { threadTurnActivities } from './thread-turn.js';
 import type { ThreadTurnActivities } from './thread-turn.js';
-import { turnSetup } from './turn-setup.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
 export type { DescribedTool, ToolRef } from './tool-describe.js';
@@ -99,16 +90,6 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   computerRuntime?: ComputerSettingsClient;
 }
 
-/** The `model` field of the agent's pinned model; empty unless both provider and id are non-empty. */
-function pinnedModel(agent: { modelProvider?: string; modelId?: string }): {
-  model?: { provider: string; id: string };
-} {
-  const { modelProvider: provider, modelId: id } = agent;
-  return provider !== undefined && provider !== '' && id !== undefined && id !== ''
-    ? { model: { provider, id } }
-    : {};
-}
-
 /** Agent messaging is on only when both the Guard and the handle resolver are wired. */
 function messagingDeps(
   deps: RuntimeActivityDeps,
@@ -126,119 +107,36 @@ function messagingDeps(
 }
 
 /**
- * Recent turns and memory for a thread. A room is a thread: its woken tasks read the longer
- * transcript (see roomView for how its turns are marked).
+ * Ensure the agent's SPIRE entry; never throws or rejects. The call starts synchronously, and the
+ * failure handler covers a synchronous throw as well as a rejection or timeout, so any failure is
+ * logged once and can never become an unhandled rejection.
  */
-async function readThread(
-  deps: RuntimeActivityDeps,
-  req: { userId: string; agentId: string; threadId: string },
-) {
-  const room = await loadRoom(deps, req.userId, req.threadId);
-  const ctx = await deps.memory.buildContext({
-    ...req,
-    ...(room === undefined ? {} : { maxTurns: ROOM_TRANSCRIPT_TURNS }),
-  });
-  return { room, turns: ctx.turns.map(compactTurn), memoryItems: ctx.memoryItems };
-}
-
-/** The turns of the context: a room's attributed transcript and members, or the plain turns. */
-async function turnsView(
-  deps: RuntimeActivityDeps,
-  req: { userId: string; agentId: string; threadId: string },
-  thread: Awaited<ReturnType<typeof readThread>>,
-  ctx: { page: RosterRow[] | undefined; agent: { handle?: string } },
-) {
-  if (thread.room === undefined) return { turns: thread.turns };
-  return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
-}
-
-/** The agent at the definition version the task was pinned to; the active one when unpinned. */
-async function loadAgent(
-  deps: RuntimeActivityDeps,
-  ids: { userId: string; agentId: string },
-  taskId: string | undefined,
-) {
-  const sql = 'SELECT definition_version FROM runtime.task WHERE id = $1';
-  const pin = (c: pg.PoolClient) => c.query<{ definition_version: number | null }>(sql, [taskId]);
-  const found =
-    taskId === undefined ? undefined : await withUserContext(deps.pool, ids.userId, pin);
-  const definitionVersion = found?.rows[0]?.definition_version ?? undefined;
-  return deps.agents.getAgent({ ...ids, ...(definitionVersion ? { definitionVersion } : {}) });
-}
-
-/** The agent-derived fields of the buildContext result: instructions, offered tools, pinned model. */
-function agentFields(agent: Awaited<ReturnType<typeof loadAgent>>, tools: AgentTool[]) {
-  return {
-    ...{ instructions: agent.instructions, modelClass: agent.modelClass },
-    ...{ tools, definitionVersion: agent.definitionVersion ?? '' },
-    ...pinnedModel(agent),
-  };
-}
-
-/** The environment facts of a turn; `unattended` is set only for a task with no user present. */
-function turnEnvironment(
-  deps: RuntimeActivityDeps,
-  ids: { userId: string; agentId: string },
-  flags: ReturnType<typeof contextFlags>,
-  tools: AgentTool[],
-  unattended: boolean | undefined,
-) {
-  return environmentFacts(deps, {
-    ...ids,
-    computerGuidance: flags.computerGuidance === true,
-    skillsGranted: hasSkillsTool(tools),
-    ...(unattended === true ? { unattended } : {}),
-  });
-}
-
-/**
- * What a turn may offer: send_agent_message outside rooms, and the agents delegate_task may name
- * (none without the Guard).
- */
-async function turnGates(
-  deps: RuntimeActivityDeps,
-  messagingOn: boolean,
-  turn: Parameters<typeof delegationTargets>[1],
-) {
-  const solo = turn.room === undefined;
-  const delegateTo = messagingOn ? await delegationTargets(deps, turn) : [];
-  return { messaging: messagingOn && solo, solo, delegateTo };
-}
-
-/**
- * Rooms hand off by @mention: no send_agent_message tool and no teammate roster there; only the
- * room's lead is offered delegate_task, naming the other members.
- */
-function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
-  const messagingOn = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
-  return async ({ userId, agentId, threadId, taskId, unattended }) => {
-    const req = { userId, agentId, threadId };
-    const [thread, agent, page] = await Promise.all([
-      readThread(deps, req),
-      loadAgent(deps, { userId, agentId }, taskId),
-      readRosterPage(deps, userId),
-    ]);
-    const turn = { ...req, taskId, room: thread.room, canDelegateTo: agent.canDelegateTo };
-    const gates = await turnGates(deps, messagingOn, turn);
-    const { found, offer, flags } = await turnSetup(deps, req, agent, gates);
-    return {
-      context: {
-        memoryItems: thread.memoryItems,
-        ...(await turnsView(deps, req, thread, { page, agent })),
-        ...rosterOf(page, agentId, agent, thread.room === undefined),
-        ...flags,
-        ...(await memberRooms(deps, { userId, agentId }, found.tools, gates.solo)),
-        ...(await turnEnvironment(deps, { userId, agentId }, flags, found.tools, unattended)),
+async function ensureEntry(
+  spire: SpireEntries | undefined,
+  logger: CapLogger | undefined,
+  agentId: string,
+): Promise<void> {
+  if (spire === undefined) return;
+  try {
+    await spire.ensureAgentEntry(agentId);
+  } catch (err: unknown) {
+    logger?.warn(
+      {
+        event: 'spire.entry.register_failed',
+        agentId,
+        error: err instanceof Error ? err.message : String(err),
       },
-      ...agentFields(agent, offer.tools),
-    };
-  };
+      'agent SPIRE entry registration failed; continuing without it',
+    );
+  }
 }
 
 /**
- * First activity of a task run: the agent's SPIRE entry is ensured before the worker fetches its
- * SVID. A failed or timed-out registration is logged, not fatal: chat still works and the
- * worker's tools degrade to unavailable; the next task retries.
+ * First activity of a task run: the agent's SPIRE entry is ensured on every task, before the
+ * worker fetches its SVID. The ensure starts together with buildContext's first reads (none of
+ * them needs the entry) and is awaited before the context is returned. A failed or timed-out
+ * registration is logged, not fatal: chat still works and the worker's tools degrade to
+ * unavailable; the next task retries. When buildContext fails, its error is thrown at once.
  */
 function withAgentEntry(
   spire: SpireEntries | undefined,
@@ -246,19 +144,10 @@ function withAgentEntry(
   buildContext: RuntimeActivities['buildContext'],
 ): RuntimeActivities['buildContext'] {
   return async (req) => {
-    try {
-      await spire?.ensureAgentEntry(req.agentId);
-    } catch (err) {
-      logger?.warn(
-        {
-          event: 'spire.entry.register_failed',
-          agentId: req.agentId,
-          error: err instanceof Error ? err.message : String(err),
-        },
-        'agent SPIRE entry registration failed; continuing without it',
-      );
-    }
-    return buildContext(req);
+    const ensured = ensureEntry(spire, logger, req.agentId);
+    const result = await buildContext(req);
+    await ensured;
+    return result;
   };
 }
 
@@ -320,7 +209,11 @@ export function createRuntimeActivities(
         c.query('UPDATE runtime.task SET status = $1 WHERE id = $2', [status, taskId]),
       );
     },
-    buildContext: withAgentEntry(deps.spire, deps.logger, buildContextActivity(deps)),
+    buildContext: withAgentEntry(
+      deps.spire,
+      deps.logger,
+      buildContextActivity(deps, messaging !== undefined),
+    ),
     appendTaskEvent: appendTaskEventActivity(deps, deps.newId ?? ulid),
   };
 }

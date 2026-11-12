@@ -26,6 +26,26 @@ export interface ComputerSettingsClient {
   ): Promise<{ isolated: boolean; sharedEnabled: boolean; rootEnabled: boolean }>;
 }
 
+/**
+ * A computer-runtime client that reads each agent's settings once and hands every later caller
+ * the same answer or failure (the first caller's timeout applies). Build one per buildContext,
+ * so the root gate and the placement share one read; each caller still handles a failure its way.
+ * @param client - the computer-runtime client.
+ */
+export function sharedComputerSettings(client: ComputerSettingsClient): ComputerSettingsClient {
+  const reads = new Map<string, ReturnType<ComputerSettingsClient['getComputerSettings']>>();
+  return {
+    getComputerSettings(ids, options) {
+      const key = `${ids.userId}/${ids.agentId}`;
+      const found = reads.get(key);
+      if (found !== undefined) return found;
+      const read = client.getComputerSettings(ids, options);
+      reads.set(key, read);
+      return read;
+    },
+  };
+}
+
 /** What the environment facts are read from. */
 export interface EnvironmentDeps {
   pool: pg.Pool;

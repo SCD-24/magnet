@@ -113,9 +113,26 @@ async function deleteEntries(client: SpireEntryClient, agentId: string): Promise
 }
 
 /**
+ * One in-flight call per agent: a call made while another for the same agent is running shares
+ * its outcome (success or failure). Nothing is kept once the call settles, so the next call runs
+ * `op` again.
+ */
+function singleFlight(op: (agentId: string) => Promise<void>): (agentId: string) => Promise<void> {
+  const inFlight = new Map<string, Promise<void>>();
+  return (agentId) => {
+    const running = inFlight.get(agentId);
+    if (running !== undefined) return running;
+    const call = op(agentId).finally(() => inFlight.delete(agentId));
+    inFlight.set(agentId, call);
+    return call;
+  };
+}
+
+/**
  * SPIRE entry registration over an Entry API client.
  * @param deps - the Entry API client and the logger.
- * @returns ensure/remove operations; ensure calls the server every time, so an entry the server lost is recreated.
+ * @returns ensure/remove operations; ensure calls the server every time (overlapping ensures of
+ *   one agent share one call), so an entry the server lost is recreated.
  */
 export function createSpireEntries(deps: {
   client: SpireEntryClient;
@@ -123,10 +140,10 @@ export function createSpireEntries(deps: {
 }): SpireEntries {
   const { client, logger } = deps;
   return {
-    async ensureAgentEntry(agentId) {
+    ensureAgentEntry: singleFlight(async (agentId) => {
       await withTimeout('ensure entry', () => createEntry(client, agentId));
       logger.info({ event: 'spire.entry_ensured', agentId }, 'agent SPIRE entry registered');
-    },
+    }),
     async removeAgentEntry(agentId) {
       if (!(await withTimeout('remove entry', () => deleteEntries(client, agentId)))) return;
       logger.info({ event: 'spire.entry_removed', agentId }, 'agent SPIRE entry removed');

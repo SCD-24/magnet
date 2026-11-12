@@ -122,12 +122,15 @@ async function placeOf(
  * agent's canDelegateTo, except for a task delegated out of a room, which may not delegate.
  * @param deps - the pool.
  * @param turn - the user, agent, task, the room of the turn's thread and the agent's targets.
+ * @param place - the turn's place when the caller already read it (roomDelegationFacts of its
+ *   task); read here when unset.
  */
 export async function delegationTargets(
   deps: Pick<RoutingDeps, 'pool'>,
   turn: DelegatingTurn,
+  place: Promise<RoomDelegationFacts> | RoomDelegationFacts = placeOf(deps, turn),
 ): Promise<string[]> {
-  const { room, parentInRoom } = await placeOf(deps, turn);
+  const { room, parentInRoom } = await place;
   const { agentId } = turn;
   if (room !== undefined) {
     if (room.leadAgentId !== agentId) return [];
