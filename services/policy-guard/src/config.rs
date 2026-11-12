@@ -16,6 +16,8 @@ pub const AGENT_MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
 pub const DELEGATE_TOOL_REF: &str = "magnet.delegate";
 /// Deepest a delegated task may sit below the user's own task.
 pub const MAX_DELEGATION_DEPTH: i32 = 2;
+/// Deepest a delegation started in a room may go: the lead's delegate cannot delegate again.
+pub const MAX_ROOM_DELEGATION_DEPTH: i32 = 1;
 /// Tool ref of the approval raised for a host the egress proxy refused.
 pub const EGRESS_TOOL_REF: &str = "magnet.egress";
 /// Action kind of that approval.

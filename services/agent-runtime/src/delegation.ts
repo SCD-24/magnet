@@ -27,7 +27,16 @@ import type { Lineage, WriteArgs } from './agent-message-write.js';
 import { createDelegatedTask } from './agent-wake.js';
 import { noteGuardFailure } from './guard-error.js';
 import type { AlertRecorder } from './guard-error.js';
-import { loadRoom } from './room-routing.js';
+import {
+  ROOM_DELEGATE_NOT_LEAD,
+  ROOM_DELEGATE_NOT_MEMBER,
+  ROOM_DELEGATION_DEPTH_EXCEEDED,
+  delegatedFromRoomTooDeep,
+  isOtherMember,
+  roomDelegationFacts,
+} from './room-delegation.js';
+import type { RoomDelegationFacts } from './room-delegation.js';
+import type { RoomInfo } from './room-routing.js';
 import { activeVersionOf } from './routing.js';
 
 /** Registry surface of the delegation activities (owner-scoped). */
@@ -80,7 +89,6 @@ interface Written {
 }
 
 const PRIORITY = 'normal';
-const NOT_IN_ROOMS = 'delegate_task is not available in rooms';
 const NOT_STARTED = 'delegation could not be started';
 
 /** Rolls the delegation transaction back: the task holding its key is not this parent's child. */
@@ -126,12 +134,15 @@ async function loadParent(
   });
 }
 
-/** The delegate's id and the sender's handle, or why the target is refused. */
+/** A delegate cleared by the target checks, and the sender's handle. */
+type Target = { recipientId: string; senderHandle: string | undefined };
+
+/** The delegate's id and the sender's handle, or why the target is refused (1:1 rules). */
 async function checkTarget(
   deps: DelegationDeps,
   input: PrepareDelegationInput,
   call: DelegateToolInput,
-): Promise<{ recipientId: string; senderHandle: string | undefined } | PrepareDelegationResult> {
+): Promise<Target | PrepareDelegationResult> {
   const recipientId = await resolveRecipient(deps.agents, input.userId, call.recipient);
   if (recipientId === undefined) return rejected('unknown recipient agent');
   if (recipientId === input.senderAgentId) return rejected('cannot delegate a task to yourself');
@@ -142,13 +153,43 @@ async function checkTarget(
   return { recipientId, senderHandle: sender.handle };
 }
 
-/** Why the coordinator may not delegate (room, depth, hop, size); undefined when it may. */
-async function checkLimits(
+/**
+ * The room rules in place of the 1:1 ones: only the room's current lead delegates, and only to
+ * another current member; canDelegateTo does not apply.
+ */
+async function checkRoomTarget(
   deps: DelegationDeps,
   input: PrepareDelegationInput,
   call: DelegateToolInput,
+  room: RoomInfo,
+): Promise<Target | PrepareDelegationResult> {
+  if (room.leadAgentId !== input.senderAgentId) return rejected(ROOM_DELEGATE_NOT_LEAD);
+  const recipientId = await resolveRecipient(deps.agents, input.userId, call.recipient);
+  if (!isOtherMember(room, input.senderAgentId, recipientId)) {
+    return rejected(ROOM_DELEGATE_NOT_MEMBER);
+  }
+  const sender = await deps.agents.getAgent({ userId: input.userId, agentId: input.senderAgentId });
+  return { recipientId, senderHandle: sender.handle };
+}
+
+/** The target checks of the coordinator's place: a room's rules, else the 1:1 ones. */
+async function checkPlace(
+  deps: DelegationDeps,
+  input: PrepareDelegationInput,
+  call: DelegateToolInput,
+  facts: RoomDelegationFacts,
+): Promise<Target | PrepareDelegationResult> {
+  if (facts.room !== undefined) return checkRoomTarget(deps, input, call, facts.room);
+  if (delegatedFromRoomTooDeep(facts.parentInRoom)) return rejected(ROOM_DELEGATION_DEPTH_EXCEEDED);
+  return checkTarget(deps, input, call);
+}
+
+/** Why the coordinator may not delegate (depth, hop, size); undefined when it may. */
+function checkLimits(
+  deps: DelegationDeps,
+  call: DelegateToolInput,
   parent: Parent,
-): Promise<string | undefined> {
+): string | undefined {
   if (parent.depth + 1 > MAX_DELEGATION_DEPTH) {
     return `delegation depth limit of ${String(MAX_DELEGATION_DEPTH)} reached`;
   }
@@ -159,9 +200,7 @@ async function checkLimits(
   if (bytes > MAX_AGENT_MESSAGE_TEXT_BYTES) {
     return `task and acceptance criteria exceed ${String(MAX_AGENT_MESSAGE_TEXT_BYTES)} bytes`;
   }
-  const threadId = input.threadId ?? parent.threadId;
-  const room = threadId === undefined ? undefined : await loadRoom(deps, input.userId, threadId);
-  return room === undefined ? undefined : NOT_IN_ROOMS;
+  return undefined;
 }
 
 /** The non-ALLOW Guard outcomes as results; undefined on ALLOW. */
@@ -319,19 +358,22 @@ async function planOf(
   const call = parsed.data;
   const parent = await loadParent(deps.pool, input);
   if (parent === undefined) return rejected('unknown task');
-  const target = await checkTarget(deps, input, call);
+  const facts = await roomDelegationFacts(deps, input.userId, input.taskId);
+  const target = await checkPlace(deps, input, call, facts);
   if ('status' in target) return target;
-  const refused = await checkLimits(deps, input, call, parent);
+  const refused = checkLimits(deps, call, parent);
   if (refused !== undefined) return rejected(refused);
   return { input, call, parent, ...target };
 }
 
 /**
  * Build the prepareDelegation activity: validate the model input, refuse an unknown task or
- * recipient, a self-delegation, a recipient outside the sender's delegation targets, a room
- * task, and a delegation over the depth or hop limit; ask the Guard (DELEGATE, only hashes of
- * the text) under the call's stable request id, so a retry after an approval is answered from
- * it; then on ALLOW write the delegation row (kind 'delegation', a new child thread) and create
+ * recipient, a self-delegation, a recipient outside the sender's delegation targets, a task
+ * delegated out of a room, and a delegation over the depth or hop limit. In a room (the task's
+ * thread is a room) only the room's current lead may delegate, and only to another current
+ * member, whatever its delegation targets (the Guard's room rule, refused here first). Ask the
+ * Guard (DELEGATE, only hashes of the text) under the call's stable request id, so a retry after
+ * an approval is answered from it; then on ALLOW write the delegation row (kind 'delegation', a new child thread) and create
  * the child task. Retries with the same request id write nothing new and return the same
  * child task and workflow input. The child workflow is started by the coordinator workflow.
  * @param deps - pool, registry, Guard client and id generator.

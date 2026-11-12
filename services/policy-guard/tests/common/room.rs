@@ -110,6 +110,17 @@ impl Room {
     /// A task of `agent` in this room, in conversation chain `chain`: its `correlation_id` is
     /// the chain and its `task.created` event carries this room as `threadId`.
     pub async fn task(&self, agent: &str, chain: &str) -> Seed {
+        self.task_in(agent, Some(chain)).await
+    }
+
+    /// A task of `agent` in this room outside any chain, as agent-runtime's keep-awake check
+    /// creates it: no `correlation_id`, and a `task.created` event carrying this room as
+    /// `threadId`.
+    pub async fn unchained_task(&self, agent: &str) -> Seed {
+        self.task_in(agent, None).await
+    }
+
+    async fn task_in(&self, agent: &str, chain: Option<&str>) -> Seed {
         let seed = self.seed_for(agent, &new_id());
         let mut tx = seed.tx().await;
         sqlx::query(
@@ -144,6 +155,45 @@ impl Room {
         seed
     }
 
+    /// Makes `agent` (a member) the room's lead, as Platform API does on create or lead change.
+    pub async fn set_lead(&self, agent: &str) {
+        let mut tx = self.tx().await;
+        sqlx::query("UPDATE runtime.room SET lead_agent_id = $2::text WHERE id = $1::text")
+            .bind(&self.id)
+            .bind(agent)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Adds a new agent of the user to the room; returns its id.
+    pub async fn add_member(&mut self) -> String {
+        let agent = new_id();
+        let mut tx = self.tx().await;
+        sqlx::query(
+            "INSERT INTO registry.agent (id, owner_id, status) VALUES ($1::text, $2::text, 'active')",
+        )
+        .bind(&agent)
+        .bind(&self.user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO runtime.room_member (room_id, user_id, agent_id) \
+             VALUES ($1::text, $2::text, $3::text)",
+        )
+        .bind(&self.id)
+        .bind(&self.user)
+        .bind(&agent)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        self.agents.push(agent.clone());
+        agent
+    }
+
     /// Makes every room-chain scope of this user already expired.
     pub async fn expire_scopes(&self) {
         let seed = self.seed_for(&self.agents[0], &new_id());
@@ -172,6 +222,50 @@ impl Room {
         }
         seed.cleanup().await;
     }
+}
+
+/// A task of `agent` that `parent`'s task delegated, as agent-runtime creates it: linked to the
+/// parent, one delegation deeper, in the parent's chain (`chain`), and with a `task.created` event
+/// whose thread is the delegation message, not a room.
+pub async fn delegated_task(parent: &Seed, agent: &str, chain: Option<&str>, depth: i32) -> Seed {
+    let seed = Seed {
+        pool: parent.pool.clone(),
+        user: parent.user.clone(),
+        agent: agent.to_string(),
+        task: new_id(),
+    };
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, \
+         definition_version, correlation_id, parent_task_id) \
+         VALUES ($1::text, $2::text, $3::text, 'normal', $4, $5, $6::text, $7::text)",
+    )
+    .bind(&seed.task)
+    .bind(agent)
+    .bind(&seed.user)
+    .bind(depth)
+    .bind(DEF_VERSION)
+    .bind(chain)
+    .bind(&parent.task)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
+         user_id, source, trust) VALUES ($1::text, NULL, $2::text, 'task.created', \
+         jsonb_build_object('threadId', $3::text), now(), $4::text, $5, $6)",
+    )
+    .bind(new_id())
+    .bind(&seed.task)
+    .bind(new_id())
+    .bind(&seed.user)
+    .bind(EVENT_SOURCE)
+    .bind(EVENT_TRUST)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    seed
 }
 
 /// A tainted `MESSAGE` from `seed`'s agent to `recipient`.

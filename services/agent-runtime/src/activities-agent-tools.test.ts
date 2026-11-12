@@ -214,20 +214,89 @@ describe('buildContext delegate_task', () => {
     expect(out.context.delegation).toBeUndefined();
   });
 
-  it('does not offer it in a room', async () => {
-    const roomPool = fakePool({
-      handler: (text) => {
-        if (text.includes('FROM runtime.room WHERE')) {
-          return [{ lead_agent_id: AGENT, archived_at: null }];
-        }
-        if (text.includes('FROM runtime.room_member'))
-          return [{ agent_id: AGENT, wake: 'mention' }];
+  /** Rows of a room whose current lead is `lead`, with AGENT and the members 'a' and 'b'. */
+  const roomRowsLedBy = (text: string, lead: string) => {
+    if (text.includes('FROM runtime.room WHERE')) {
+      return [{ lead_agent_id: lead, archived_at: null }];
+    }
+    if (text.includes('FROM runtime.room_member')) {
+      return [AGENT, 'a', 'b'].map((agent_id) => ({ agent_id, wake: 'mention' }));
+    }
+    return [];
+  };
+  const roomPool = (lead: string) =>
+    fakePool({ handler: (text) => roomRowsLedBy(text, lead) }).pool;
+
+  it('offers the room lead the other members, whatever its delegation targets', async () => {
+    const out = await run(['z'], { guard, pool: roomPool(AGENT) });
+    expect(out.tools.map((t) => t.action)).toContain('delegate_task');
+    expect(out.tools.map((t) => t.action)).not.toContain('send_agent_message');
+    expect(out.context.delegation).toEqual({ handles: ['@a', '@b'] });
+  });
+
+  it.each([
+    ['to a member who is not the lead', { guard, pool: roomPool('a') }],
+    ['to the room lead without the Guard', { pool: roomPool(AGENT) }],
+  ])('does not offer it in a room %s', async (_why, extra) => {
+    const out = await run(['a'], extra);
+    expect(out.tools.map((t) => t.action)).not.toContain('delegate_task');
+    expect(out.context.delegation).toBeUndefined();
+  });
+
+  it('does not offer it to a task delegated from a room', async () => {
+    const PARENT = 'PARENT';
+    const fromRoom = fakePool({
+      handler: (text, params) => {
+        if (text.startsWith('SELECT parent_task_id')) return [{ parent: PARENT }];
+        if (text.includes("'task.created'") && params[0] === PARENT) return [{ room_id: 'R' }];
         return [];
       },
     }).pool;
-    const out = await run(['a'], { guard, pool: roomPool });
+    const acts = createRuntimeActivities({
+      pool: fromRoom,
+      memory,
+      agents: agentWith(['a']),
+      guard,
+    });
+    const out = await acts.buildContext({
+      userId: USER,
+      agentId: AGENT,
+      threadId: THREAD,
+      taskId: 'T',
+    });
     expect(out.tools.map((t) => t.action)).not.toContain('delegate_task');
     expect(out.context.delegation).toBeUndefined();
+  });
+
+  it('offers and accepts the same members for a room task without a chain', async () => {
+    // A keep-awake check task: its task.created thread is the room, its correlation_id is NULL.
+    const check = fakePool({
+      handler: (text) => {
+        if (text.includes("'task.created'")) {
+          return text.includes('correlation_id IS NOT NULL') ? [] : [{ room_id: THREAD }];
+        }
+        if (text.includes('t.delegation_depth')) {
+          return [{ hop: 0, correlation_id: null, delegation_depth: 0, thread_id: THREAD }];
+        }
+        return roomRowsLedBy(text, AGENT);
+      },
+    }).pool;
+    const agents = agentWith(['z']);
+    agents.resolveHandle.mockImplementation(({ handle }: { handle: string }) =>
+      Promise.resolve({ id: handle.replace(/^@/, '') }),
+    );
+    const acts = createRuntimeActivities({ pool: check, memory, agents, guard });
+    const ids = { userId: USER, taskId: 'T' };
+    const out = await acts.buildContext({ ...ids, agentId: AGENT, threadId: THREAD });
+    expect(out.context.delegation).toEqual({ handles: ['@a', '@b'] });
+    const res = await acts.prepareDelegation?.({
+      ...{ ...ids, senderAgentId: AGENT, definitionVersion: '1', requestId: 'R' },
+      ...{ threadId: THREAD, input: { recipient: '@z', task: 't' } },
+    });
+    expect(res).toEqual({
+      status: 'rejected',
+      error: expect.stringMatching(/^room_delegate_not_member:/),
+    });
   });
 
   it('registers both delegation activities, rejecting when unwired', async () => {

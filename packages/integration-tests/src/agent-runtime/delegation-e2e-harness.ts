@@ -32,7 +32,9 @@ import type {
 } from '../../../../services/agent-runtime/src/agent-message-e2e-harness.js';
 import { delegationActivities } from '../../../../services/agent-runtime/src/delegation-context.js';
 import type { ChannelTaskInput } from '../../../../services/agent-runtime/src/delivery-types.js';
+import { createRuntimeActivities } from '../../../../services/agent-runtime/src/activities.js';
 import type { WorkflowStarter } from '../../../../services/agent-runtime/src/routing.js';
+import { threadTurnActivities } from '../../../../services/agent-runtime/src/thread-turn.js';
 import type { AgentFixture, E2ePools } from './agent-message-e2e-db-harness.js';
 
 const WORKFLOWS_PATH = fileURLToPath(
@@ -40,6 +42,67 @@ const WORKFLOWS_PATH = fileURLToPath(
 );
 
 const EMPTY_STATE = { messages: [], pending: [] };
+
+/** The pools the delegation activities run on. */
+type DelegationPools = Pick<E2ePools, 'admin' | 'runtime'>;
+
+/** The agent that may delegate outside rooms, and the agents it may delegate to. */
+export interface Coordinator {
+  agent: AgentFixture;
+  canDelegateTo: AgentFixture[];
+}
+
+/** The registry view with the coordinator's `canDelegateTo` (the fixtures carry no definitions). */
+function coordinatorRegistry(pools: DelegationPools, coordinator: Coordinator) {
+  const registry = createRegistryAgents(pools.admin);
+  const getAgent = async (req: { userId: string; agentId: string }) => ({
+    ...(await registry.getAgent(req)),
+    ...(req.agentId === coordinator.agent.id
+      ? { canDelegateTo: coordinator.canDelegateTo.map((a) => a.id) }
+      : {}),
+  });
+  return { registry, getAgent };
+}
+
+/** The task whose turn {@link offeredTools} builds. */
+export interface TurnOf {
+  userId: string;
+  agentId: string;
+  threadId: string;
+  taskId: string;
+}
+
+/**
+ * The model names of the tools the real buildContext activity offers a task's turn (empty
+ * transcript and no catalog tools; messaging wired with the given Guard stub).
+ * @param pools - the suite's pools.
+ * @param guard - the Policy Guard stub.
+ * @param coordinator - the agent with delegation targets outside rooms.
+ * @param turn - the task.
+ */
+export async function offeredTools(
+  pools: DelegationPools,
+  guard: GuardStub,
+  coordinator: Coordinator,
+  turn: TurnOf,
+): Promise<string[]> {
+  const { registry, getAgent } = coordinatorRegistry(pools, coordinator);
+  const activities = createRuntimeActivities({
+    pool: pools.runtime,
+    memory: { buildContext: () => Promise.resolve({ turns: [], memoryItems: [] }) },
+    agents: {
+      getAgent: async (r) => ({
+        instructions: 'e2e',
+        modelClass: 'triage',
+        ...(await getAgent(r)),
+      }),
+      resolveHandle: (r) => registry.resolveHandle(r),
+    },
+    guard,
+  });
+  const out = await activities.buildContext(turn);
+  return out.tools.map((t) => t.modelName);
+}
 
 /** A delegate_task call the worker would hand to the workflow. */
 export function delegateCall(recipient: string, task: string): DelegateCall {
@@ -59,16 +122,38 @@ export const delegatesThenReplies =
       : reply(input);
 
 /**
- * Start Temporal with the real delegation activities (the Policy Guard is the given stub, the
- * coordinator's `canDelegateTo` is given since the registry fixtures carry no definitions).
+ * Step that replies with `text`, writing the agent.reply event as the worker's step does (the
+ * delegation result is read from it).
+ * @param admin - the admin pool.
+ * @param text - the reply text.
+ */
+export const answers =
+  (admin: pg.Pool, text: string): StepScript =>
+  async ({ taskId, userId, agentId, threadId }): Promise<StepResult> => {
+    const id = ulid();
+    const payload = JSON.stringify({ taskId, threadId, agentId, text });
+    await withUserContext(admin, userId, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, $2, $3, 'agent.reply', $4, now(), $5, 'agent-worker', 'untrusted')`,
+        [id, agentId, taskId, payload, userId],
+      ),
+    );
+    return { kind: 'replied', replyEventId: id };
+  };
+
+/**
+ * Start Temporal with the real delegation and thread-turn activities (the Policy Guard is the
+ * given stub, the coordinator's `canDelegateTo` is given since the registry fixtures carry no
+ * definitions).
  * @param pools - the suite's pools.
  * @param guard - the Policy Guard stub the prepareDelegation activity asks.
  * @param coordinator - the agent that may delegate, and the agents it may delegate to.
  */
 export async function startDelegationTemporal(
-  pools: E2ePools,
+  pools: DelegationPools,
   guard: GuardStub,
-  coordinator: { agent: AgentFixture; canDelegateTo: AgentFixture[] },
+  coordinator: Coordinator,
 ): Promise<E2eTemporal> {
   const testing = await import('@temporalio/testing');
   const workerMod = await import('@temporalio/worker');
@@ -78,19 +163,14 @@ export async function startDelegationTemporal(
     ...{ starts: [], rejectedStarts: [] },
   };
   let script: StepScript = repliesWith();
-  const registry = createRegistryAgents(pools.admin);
-  const getAgent = async (req: { userId: string; agentId: string }) => ({
-    ...(await registry.getAgent(req)),
-    ...(req.agentId === coordinator.agent.id
-      ? { canDelegateTo: coordinator.canDelegateTo.map((a) => a.id) }
-      : {}),
-  });
+  const { registry, getAgent } = coordinatorRegistry(pools, coordinator);
   const delegations = delegationActivities({
     getAgent,
     messaging: { pool: pools.runtime, guard, newId: monotonicFactory(), agents: registry },
   });
   const runtimeActs = {
     ...delegations,
+    ...threadTurnActivities({ pool: pools.runtime }),
     setTaskStatus: (i: { taskId: string; status: string }) => {
       record.statuses.push({ taskId: i.taskId, status: i.status });
       return Promise.resolve();
@@ -185,6 +265,7 @@ export interface ChildTaskRow {
   parent_task_id: string | null;
   delegation_depth: number;
   requested_by: string;
+  correlation_id: string | null;
 }
 
 /** The user's agent_message rows with their kind, oldest first. */
@@ -210,7 +291,7 @@ export async function childTasksOf(
 ): Promise<ChildTaskRow[]> {
   const res = await withUserContext(pool, userId, (c) =>
     c.query<ChildTaskRow>(
-      `SELECT id, owner_agent_id, parent_task_id, delegation_depth, requested_by
+      `SELECT id, owner_agent_id, parent_task_id, delegation_depth, requested_by, correlation_id
          FROM runtime.task WHERE user_id = $1 AND parent_task_id = $2 ORDER BY id`,
       [userId, parentTaskId],
     ),

@@ -17,6 +17,11 @@ export const DELEGATION_WAIT_MINUTES = 60;
 const MS_PER_MINUTE = 60_000;
 /** Max delegation depth: a task at this depth cannot delegate further. */
 export const MAX_DELEGATION_DEPTH = 2;
+/**
+ * Max room delegation depth: a room's lead may delegate to a member, and a task delegated out of
+ * a room cannot delegate again (the Guard's MAX_ROOM_DELEGATION_DEPTH).
+ */
+export const MAX_ROOM_DELEGATION_DEPTH = 1;
 
 /** Tunable caps on delegation. */
 export interface DelegationLimits {

@@ -187,10 +187,18 @@ impl Call<'_> {
         let sender = self.check_principal().await?;
         let recipient = self.recipient().await?;
         let rules = self.load_rules().await?;
+        let found = self
+            .d
+            .store
+            .room_delegation(&self.tp.user_id, &self.req.task_id);
+        let room = found.await.map_err(|e| Early::Fail(store_err(&e)))?;
+        let facts = room.facts();
         let switches = self.hand_off_switches(approved).await;
         let ctx = self.agent_ctx(DELEGATE_TOOL_REF, &rules, approved);
         let (targets, depth) = (&sender.can_delegate_to, self.tp.delegation_depth);
-        let evaluate = |c: &EvalCtx<'_>| eval::evaluate_delegate(c, &recipient, targets, depth);
+        let evaluate = |c: &EvalCtx<'_>| {
+            eval::room_delegate::evaluate_room_delegate(c, &recipient, targets, depth, &facts)
+        };
         Ok(self.agent_evaluated(lift_hand_off(&ctx, switches, evaluate)))
     }
 

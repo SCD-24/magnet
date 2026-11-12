@@ -5,6 +5,7 @@ import {
   DELEGATE_TOOL_NAME,
   DELEGATE_TOOL_REF,
   MAX_ACCEPTANCE_CRITERIA_LENGTH,
+  MAX_ROOM_DELEGATION_DEPTH,
   delegateToolInputSchema,
 } from './delegation.js';
 import { MAX_AGENT_MESSAGE_TEXT_BYTES } from './agent-message.js';
@@ -18,6 +19,10 @@ describe('delegation constants', () => {
     expect(DELEGATE_TOOL_REF).toBe('magnet.delegate');
     expect(DELEGATE_TOOL_NAME).toBe('delegate_task');
     expect(DEFAULT_DELEGATION_LIMITS).toEqual({ waitMs: 3_600_000, maxDepth: 2 });
+  });
+
+  it('lets room delegation go one step deep', () => {
+    expect(MAX_ROOM_DELEGATION_DEPTH).toBe(1);
   });
 });
 

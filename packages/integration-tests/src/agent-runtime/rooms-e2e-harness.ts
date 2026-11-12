@@ -28,6 +28,7 @@ import { createRegistryAgents } from '../../../../services/agent-runtime/src/age
 import { insertUser } from './agent-message-e2e-db-harness.js';
 import type { AgentFixture, UserFixture } from './agent-message-e2e-db-harness.js';
 import type { ChannelTaskInput } from '../../../../services/agent-runtime/src/delivery-types.js';
+import type { WorkflowStarter } from '../../../../services/agent-runtime/src/routing.js';
 import { createSubscriber } from '../../../../services/agent-runtime/src/subscriber.js';
 import type { Subscriber } from '../../../../services/agent-runtime/src/subscriber.js';
 import { scopePoolToTenants } from '../../../../services/agent-runtime/src/tenant-agents-harness.js';
@@ -92,8 +93,11 @@ export interface RoomsE2e {
   createRoom(opts: CreateRoomOptions): Promise<string>;
   /** Insert one more active agent (with a handle) owned by U. */
   newUAgent(): Promise<AgentFixture>;
-  /** A fresh scope: its own first-event tracking, recorded workflow starts and cursors. */
-  scope(): RoomScope;
+  /**
+   * A fresh scope: its own first-event tracking, recorded workflow starts and cursors. With
+   * `temporal`, each recorded start is also handed to it (a real workflow run).
+   */
+  scope(temporal?: WorkflowStarter): RoomScope;
   close(): Promise<void>;
 }
 
@@ -231,14 +235,15 @@ function makeScope(
   stack: Pick<RoomsE2e, 'pools' | 'fx'>,
   base: string,
   allCursors: string[],
+  temporal?: WorkflowStarter,
 ): RoomScope {
   const { pools, fx } = stack;
   const starts: ChannelTaskInput[] = [];
   const cursors: string[] = [];
   let first: string | undefined;
-  const start = (_name: string, options: { args: [ChannelTaskInput] }): Promise<unknown> => {
+  const start: WorkflowStarter['workflow']['start'] = (name, options) => {
     starts.push(options.args[0]);
-    return Promise.resolve({});
+    return temporal === undefined ? Promise.resolve({}) : temporal.workflow.start(name, options);
   };
   const seedCursor = async (name: string): Promise<void> => {
     if (first === undefined) throw new Error('post a message before creating a subscriber');
@@ -324,7 +329,7 @@ export async function startRoomsE2e(url: string): Promise<RoomsE2e> {
       return res.body.id;
     },
     newUAgent: () => insertExtraAgent(admin, fx),
-    scope: () => makeScope(stack, base, allCursors),
+    scope: (temporal) => makeScope(stack, base, allCursors, temporal),
     close: async () => {
       await server.close();
       await admin.query('DELETE FROM runtime.subscription_cursor WHERE name = ANY($1)', [

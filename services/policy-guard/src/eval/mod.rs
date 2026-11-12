@@ -10,6 +10,7 @@ mod hard;
 pub mod matcher;
 pub mod mcp;
 pub mod room_chain;
+pub mod room_delegate;
 mod rooms;
 #[cfg(test)]
 mod rooms_tests;

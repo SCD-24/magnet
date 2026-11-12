@@ -11,7 +11,7 @@ import { describeOrSkip } from './tool-describe.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
 /** The agent fields a turn's tools are read from. */
-type TurnAgent = { tools?: ToolRef[]; canDelegateTo?: string[] };
+type TurnAgent = { tools?: ToolRef[] };
 
 function toAgentTool(t: DescribedTool): AgentTool | undefined {
   try {
@@ -102,17 +102,18 @@ function turnFlags(
 }
 
 /**
- * The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms, and
- * `solo` (not a room) gates the rooms tool.
+ * The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms,
+ * `solo` (not a room) gates the rooms tool, and `delegateTo` lists the agents delegate_task may
+ * name (see delegationTargets).
  */
 export async function turnSetup(
   deps: RuntimeActivityDeps,
   req: { userId: string; agentId: string; threadId: string },
   agent: TurnAgent,
-  messaging: boolean,
-  solo: boolean,
+  gates: { messaging: boolean; solo: boolean; delegateTo: string[] },
 ) {
+  const { messaging, solo } = gates;
   const found = await contextTools(deps, req, offeredRefs(agent.tools ?? [], solo), messaging);
-  const offer = await delegationOffer(deps.agents, messaging, { userId: req.userId, agent, found });
+  const offer = await delegationOffer(deps.agents, gates.delegateTo, { userId: req.userId, found });
   return { found, offer, flags: turnFlags(deps, messaging, found, offer.handles) };
 }

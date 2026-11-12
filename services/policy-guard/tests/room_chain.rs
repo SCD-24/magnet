@@ -179,6 +179,7 @@ async fn tainted_delegation_in_the_chain_still_asks() {
     h.deps.principals = Arc::new(DelegatingPrincipals {
         targets: room.agents.clone(),
     });
+    room.set_lead(&room.agents[1]).await;
     let b = room.task(&room.agents[1], &chain).await;
     let clean = propose(&h, &b, delegation(&b, &room.agents[2], false)).await;
     assert_eq!(clean.outcome(), Outcome::Allow);
@@ -199,6 +200,7 @@ async fn enforce_passes_a_tainted_hand_off_in_a_room_with_no_card_or_scope() {
     h.deps.principals = Arc::new(DelegatingPrincipals {
         targets: room.agents.clone(),
     });
+    room.set_lead(&room.agents[0]).await;
     let a = room.task(&room.agents[0], &new_id()).await;
     for req in [
         tainted_message(&a, &room.agents[1]),

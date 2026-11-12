@@ -80,6 +80,17 @@ With `GATE_MODE=enforce` taint is not part of the judge's input and a tainted ag
 
 In enforce a tainted `write_reversible` action to a host with an allowlist entry or a live run grant is allowed with reason `taint_lifted_approved_host`, because the gate already decided that host. This loses a property: in enforce, content from a bad page can get something sent to an allowed site with no card. The taint ask stays for writes with no host (routine create and update, files delete, other `internal:*`), for `write_irreversible`, spend and every other risk class, and for a host that passes only by the override; a skip-all counts the call approved, which satisfies it. Hard rules, deny, always-ask and grant-level approve come first, and this lift never applies to them. Off and shadow never lift it.
 
+## Room delegation
+
+A `DELEGATE` from a room task follows the room rule. The Guard reads the facts itself: the task's room (the thread of its own `task.created` event), that room's current `lead_agent_id` and members, and whether the task's `parent_task_id` is a room task.
+
+- In a room only the current lead may delegate; anyone else is blocked with `room_delegate_not_lead`, as is every member of a room with no lead.
+- The lead may delegate to any other current member, without the target being in its `can_delegate_to`. A target that is not a current member, or is the lead itself, is blocked with `room_delegate_not_member`. Members added later count at once, and a lead change moves the right to the new lead.
+- Room delegation is one step deep (`MAX_ROOM_DELEGATION_DEPTH`): a task delegated out of a room may not delegate, and is blocked with `room_delegation_depth_exceeded`.
+- Every other stage runs as for any delegation: the message hard rules, `MAX_DELEGATION_DEPTH`, always-ask, user rules and mode, taint and the hand-off lift.
+- A delegation from a task that is neither a room task nor delegated from one is unchanged: the target must be in `can_delegate_to`.
+- A database error while reading these facts fails the proposal; it never counts as "not in a room".
+
 ## Destination cards from the Egress Proxy
 
 `RaiseEgressApproval` raises a card for a host the proxy refused, for the agent's most recent unfinished task that has a run.

@@ -12,6 +12,7 @@ import { memberRooms } from './context-rooms.js';
 import { delegationActivities } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
 import { readRosterPage, rosterOf } from './context-roster.js';
+import { delegationTargets } from './room-delegation.js';
 import { roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
@@ -190,7 +191,24 @@ function turnEnvironment(
   });
 }
 
-/** Rooms hand off by @mention: no send_agent_message tool and no teammate roster there. */
+/**
+ * What a turn may offer: send_agent_message outside rooms, and the agents delegate_task may name
+ * (none without the Guard).
+ */
+async function turnGates(
+  deps: RuntimeActivityDeps,
+  messagingOn: boolean,
+  turn: Parameters<typeof delegationTargets>[1],
+) {
+  const solo = turn.room === undefined;
+  const delegateTo = messagingOn ? await delegationTargets(deps, turn) : [];
+  return { messaging: messagingOn && solo, solo, delegateTo };
+}
+
+/**
+ * Rooms hand off by @mention: no send_agent_message tool and no teammate roster there; only the
+ * room's lead is offered delegate_task, naming the other members.
+ */
 function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['buildContext'] {
   const messagingOn = messagingDeps(deps, deps.newId ?? ulid) !== undefined;
   return async ({ userId, agentId, threadId, taskId, unattended }) => {
@@ -200,16 +218,16 @@ function buildContextActivity(deps: RuntimeActivityDeps): RuntimeActivities['bui
       loadAgent(deps, { userId, agentId }, taskId),
       readRosterPage(deps, userId),
     ]);
-    const solo = thread.room === undefined;
-    const messaging = messagingOn && solo;
-    const { found, offer, flags } = await turnSetup(deps, req, agent, messaging, solo);
+    const turn = { ...req, taskId, room: thread.room, canDelegateTo: agent.canDelegateTo };
+    const gates = await turnGates(deps, messagingOn, turn);
+    const { found, offer, flags } = await turnSetup(deps, req, agent, gates);
     return {
       context: {
         memoryItems: thread.memoryItems,
         ...(await turnsView(deps, req, thread, { page, agent })),
         ...rosterOf(page, agentId, agent, thread.room === undefined),
         ...flags,
-        ...(await memberRooms(deps, { userId, agentId }, found.tools, solo)),
+        ...(await memberRooms(deps, { userId, agentId }, found.tools, gates.solo)),
         ...(await turnEnvironment(deps, { userId, agentId }, flags, found.tools, unattended)),
       },
       ...agentFields(agent, offer.tools),

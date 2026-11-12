@@ -50,19 +50,18 @@ async function handleOfTarget(
 }
 
 /**
- * The delegate_task tool and the run-context delegation of a turn. Offered only when messaging
- * is on (Guard configured, not a room) and the agent has delegation targets that still resolve.
+ * The delegate_task tool and the run-context delegation of a turn. Offered only when the turn has
+ * delegation targets (see delegationTargets: none without the Guard) that still resolve.
  * @param sources - registry getAgent.
- * @param messaging - the turn offers send_agent_message (Guard configured, thread not a room).
- * @param turn - the user, the agent (its canDelegateTo) and the tools found so far.
+ * @param ids - the agent ids the turn may delegate to.
+ * @param turn - the user and the tools found so far.
  * @returns the tools with delegate_task appended when offered, and the delegation handles.
  */
 export async function delegationOffer(
   sources: Pick<DelegationSources, 'getAgent'>,
-  messaging: boolean,
-  turn: { userId: string; agent: { canDelegateTo?: string[] }; found: { tools: AgentTool[] } },
+  ids: string[],
+  turn: { userId: string; found: { tools: AgentTool[] } },
 ): Promise<{ tools: AgentTool[]; handles: string[] | undefined }> {
-  const ids = messaging ? (turn.agent.canDelegateTo ?? []) : [];
   const found = await Promise.all(
     ids.map((id) => handleOfTarget(sources.getAgent, turn.userId, id)),
   );

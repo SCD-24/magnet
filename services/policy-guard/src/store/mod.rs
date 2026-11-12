@@ -8,6 +8,7 @@ mod decisions;
 mod destinations;
 mod gate_switches;
 mod room_chain;
+mod room_delegation;
 mod rules;
 
 use sqlx::postgres::PgPoolOptions;
@@ -33,6 +34,7 @@ pub use gate_switches::{
     set_agent_override_in, set_agent_skip_all_in, set_skip_all_in, skip_all_in,
 };
 pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskRoomRow};
+pub use room_delegation::RoomDelegationRow;
 pub use rules::{insert_rule_from_approval, NewRule};
 
 /// An open transaction scoped to one user.
