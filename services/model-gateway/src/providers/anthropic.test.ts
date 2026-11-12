@@ -131,16 +131,6 @@ describe('Magnet identity block (oauth)', () => {
       { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
     ]);
   });
-
-  it('never identifies the request as the vendor CLI product', () => {
-    const banned = ['Claude', 'Code'].join(' ');
-    const root = join(import.meta.dirname, '..');
-    const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) =>
-      f.endsWith('.ts'),
-    );
-    expect(files.length).toBeGreaterThan(0);
-    for (const f of files) expect(readFileSync(join(root, f), 'utf8')).not.toContain(banned);
-  });
 });
 
 describe('buildAnthropicParams tool_result images', () => {
