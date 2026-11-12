@@ -100,11 +100,42 @@ services:
         condition: service_healthy
     restart: 'no'
 
-  temporal:
-    image: temporalio/auto-setup:1.25.2
+  # One-shot: creates the Temporal main and visibility schemas on a fresh database
+  # (infra/temporal/schema.sh); a no-op when they are already at the version this admin-tools
+  # release ships. An older schema is REFUSED (exit 1, so `temporal` does not start): Temporal must
+  # be stepped one server minor at a time. Once a database is at the previous minor, update it once
+  # with `docker compose run --rm -e TEMPORAL_SCHEMA_ALLOW_UPDATE=true temporal-schema` (the opt-in
+  # is deliberately not set here). A newer schema is refused too, and so is a database that has
+  # tables but no readable schema version (that refusal has no opt-in). Only a database with no
+  # tables at all (checked read-only by infra/temporal/empty-check.sql) is set up from scratch.
+  # Databases are pre-created by infra/postgres/init; the temporal role has no CREATEDB.
+  # `temporal` waits for it to complete.
+  temporal-schema:
+    image: temporalio/admin-tools:1.32.2
+    entrypoint: ['/bin/sh', '/temporal/schema.sh']
+    environment:
+      SQL_PLUGIN: postgres12
+      SQL_HOST: postgres
+      SQL_PORT: 5432
+      SQL_USER: temporal
+      SQL_PASSWORD: ${TEMPORAL_DB_PASSWORD:?set in .env}
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
+    volumes:
+      - ./infra/temporal/schema.sh:/temporal/schema.sh:ro
+      - ./infra/temporal/empty-check.sql:/temporal/empty-check.sql:ro
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-bootstrap:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  # Temporal server. The image renders its persistence config from these env vars; it does not
+  # touch the schema (temporal-schema) or create namespaces (temporal-init).
+  temporal:
+    image: temporalio/server:1.32.2
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
     environment:
       DB: postgres12
       DB_PORT: 5432
@@ -112,12 +143,38 @@ services:
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?set in .env}
       POSTGRES_SEEDS: postgres
       DBNAME: temporal
-      # Databases are pre-created by infra/postgres/init; the temporal role has no CREATEDB.
-      SKIP_DB_CREATE: 'true'
       VISIBILITY_DBNAME: temporal_visibility
+      DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/config/dynamicconfig/docker.yaml
+      # Fixed when the database was first created and can never change; pinned so it does not
+      # depend on the image default (4 in both auto-setup 1.25.2 and server 1.32.2).
+      NUM_HISTORY_SHARDS: 4
+    volumes:
+      - ./infra/temporal/dynamicconfig.yaml:/etc/temporal/config/dynamicconfig/docker.yaml:ro
     ports:
       - '7233:7233'
+    healthcheck:
+      # The frontend binds to the container IP (not localhost); nc is busybox's, the only probe in the image.
+      test: ['CMD-SHELL', 'nc -z "$$(hostname)" 7233']
+      interval: 5s
+      timeout: 5s
+      retries: 30
     restart: '${MAGNET_RESTART_POLICY:-no}'
+
+  # One-shot: creates the `default` namespace (24h retention) once the server reports SERVING
+  # (infra/temporal/init.sh). An existing namespace is left unchanged, so this is safe on every `up`.
+  temporal-init:
+    image: temporalio/admin-tools:1.32.2
+    entrypoint: ['/bin/sh', '/temporal/init.sh']
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      TEMPORAL_NAMESPACE_RETENTION: 24h
+    volumes:
+      - ./infra/temporal/init.sh:/temporal/init.sh:ro
+    depends_on:
+      temporal:
+        condition: service_healthy
+    restart: 'no'
 
   temporal-ui:
     image: temporalio/ui:2.31.2
@@ -181,7 +238,8 @@ services:
   # for it to complete (see compose.dependsOn in deploy/services.yaml).
   vault-init:
     image: hashicorp/vault:2.2.2
-    user: '0:0'  # as the vault service: 2.x runs non-root, but init writes to root-owned vault-init-data
+    # As the vault service: 2.x runs non-root, but init writes to root-owned vault-init-data.
+    user: '0:0'
     entrypoint: ['/bin/sh', '/vault/init.sh']
     environment:
       VAULT_ADDR: http://vault:8200

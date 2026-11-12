@@ -427,6 +427,8 @@ describe('docker-compose.yml', () => {
       'spire-socket-init': 'no',
       'spire-agent-preflight': 'no',
       'spire-bootstrap': 'no',
+      'temporal-schema': 'no',
+      'temporal-init': 'no',
     };
     // Long-running services that follow the variable with their own default.
     const ownDefault: Record<string, string> = {

@@ -1,0 +1,4 @@
+# Temporal dynamic config (mounted read-only into the `temporal` service).
+# The temporalio/server image's built-in config points at this path but ships no file, and the
+# server refuses to start without it. No overrides: every key keeps the server default.
+# Format: https://docs.temporal.io/references/dynamic-configuration
