@@ -224,6 +224,42 @@ describe('uploadSharedFile', () => {
   });
 });
 
+describe('moveSharedFile', () => {
+  const sent = (): [string, RequestInit] => fetchMock.mock.calls[0] as [string, RequestInit];
+
+  it('posts from, to and the expected version', async () => {
+    reply(200, fileRow('b/a.txt', 2));
+    await api.moveSharedFile('a.txt', 'b/a.txt', 1);
+    const [url, init] = sent();
+    expect(url).toBe('http://api/v1/shared-files:move');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
+    expect(JSON.parse(init.body as string)).toEqual({
+      from: 'a.txt',
+      to: 'b/a.txt',
+      expected_version: 1,
+    });
+  });
+
+  it('omits expected_version when not given and resolves the parsed row', async () => {
+    reply(200, fileRow('b/a.txt', 2));
+    await expect(api.moveSharedFile('a.txt', 'b/a.txt')).resolves.toMatchObject({
+      path: 'b/a.txt',
+      version: 2,
+    });
+    expect(JSON.parse(sent()[1].body as string)).toEqual({ from: 'a.txt', to: 'b/a.txt' });
+  });
+
+  it.each([
+    [412, 'version_mismatch'],
+    [409, 'exists'],
+    [400, 'invalid_path'],
+  ])('rejects a %i with reason %s', async (status, code) => {
+    reply(status, { code, message: 'x' });
+    await expect(api.moveSharedFile('a', 'b')).rejects.toMatchObject({ status, reason: code });
+  });
+});
+
 describe('downloadSharedFile and deleteSharedFile', () => {
   it('downloads the bytes with the last segment as the name', async () => {
     reply(200, null);

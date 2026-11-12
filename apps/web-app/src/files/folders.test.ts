@@ -1,5 +1,17 @@
 import type { SharedFile } from '@magnet/api-contract';
-import { breadcrumbs, formatSize, joinPath, listFolder } from './folders';
+import {
+  breadcrumbs,
+  filesUnder,
+  folderTree,
+  formatSize,
+  isProtectedRoot,
+  joinPath,
+  listFolder,
+  nearestFolder,
+  visibleCount,
+  wouldVanish,
+} from './folders';
+import { canCreateFolderIn, canMoveInto, validateFolderName } from './folderRules';
 
 const file = (path: string, updated_at = '2025-01-01T00:00:00.000Z'): SharedFile => ({
   path,
@@ -57,6 +69,108 @@ describe('listFolder', () => {
 
   it('does not treat a folder with a shared name prefix as the folder', () => {
     expect(listFolder([file('docs2/a.md')], 'docs')).toEqual([]);
+  });
+});
+
+describe('placeholders and counts', () => {
+  const kept = [file('docs/.keep'), file('docs/a.md'), file('empty/.keep'), file('.keep')];
+
+  it('hides .keep and does not count it', () => {
+    expect(listFolder(kept, 'docs').map((entry) => entry.path)).toEqual(['docs/a.md']);
+    expect(listFolder(kept, '').map((entry) => entry.path)).toEqual(['docs', 'empty']);
+    expect(listFolder(kept, '')[0]).toMatchObject({ count: 1 });
+  });
+
+  it('lists a folder holding only .keep with count 0', () => {
+    expect(listFolder(kept, '')[1]).toMatchObject({ path: 'empty', count: 0 });
+  });
+
+  it('visibleCount skips .keep, filesUnder keeps it', () => {
+    expect(visibleCount(kept, 'docs')).toBe(1);
+    expect(filesUnder(kept, 'docs')).toHaveLength(2);
+  });
+});
+
+describe('folder helpers', () => {
+  const files = [file('a/b/c.md'), file('a/d.md'), file('x/.keep')];
+
+  it('folderTree lists every ancestor with depth', () => {
+    expect(folderTree(files)).toEqual([
+      { path: 'a', name: 'a', depth: 0 },
+      { path: 'a/b', name: 'b', depth: 1 },
+      { path: 'x', name: 'x', depth: 0 },
+    ]);
+  });
+
+  it('wouldVanish is true only when every file goes', () => {
+    expect(wouldVanish(files, 'x', ['x/.keep'])).toBe(true);
+    expect(wouldVanish(files, 'a', ['a/d.md'])).toBe(false);
+    expect(wouldVanish(files, '', ['a/d.md'])).toBe(false);
+  });
+
+  it('nearestFolder walks up to an existing ancestor', () => {
+    expect(nearestFolder(files, 'a/b/gone')).toBe('a/b');
+    expect(nearestFolder(files, 'nope/deeper')).toBe('');
+    expect(nearestFolder(files, 'a')).toBe('a');
+  });
+
+  it('isProtectedRoot flags uploads and agents only', () => {
+    expect(isProtectedRoot('uploads')).toBe(true);
+    expect(isProtectedRoot('agents')).toBe(true);
+    expect(isProtectedRoot('docs')).toBe(false);
+    expect(isProtectedRoot('agents/x')).toBe(false);
+  });
+});
+
+describe('validateFolderName', () => {
+  const none = { names: [] };
+
+  it('accepts a fresh name', () => {
+    expect(validateFolderName('new', 'docs', none)).toBe('');
+  });
+
+  it('refuses an existing name, a case variant and a file name', () => {
+    const siblings = { names: ['docs', 'a.txt'] };
+    expect(validateFolderName('docs', '', siblings)).not.toBe('');
+    expect(validateFolderName('DOCS', '', siblings)).not.toBe('');
+    expect(validateFolderName('a.txt', '', siblings)).not.toBe('');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['slash', 'a/b'],
+    ['backslash', 'a\\b'],
+    ['dot', '.'],
+    ['dot dot', '..'],
+    ['control character', 'a\u0007b'],
+    ['long name', 'a'.repeat(256)],
+  ])('gives a reason for %s', (_label, name) => {
+    expect(validateFolderName(name, '', none)).not.toBe('');
+  });
+
+  it('gives a reason for a path over 1024 bytes', () => {
+    const parent = Array.from({ length: 5 }, () => 'p'.repeat(200)).join('/');
+    expect(validateFolderName('n'.repeat(100), parent, none)).not.toBe('');
+  });
+
+  it('gives a reason for more than 32 segments', () => {
+    const parent = Array.from({ length: 31 }, () => 's').join('/');
+    expect(validateFolderName('n', parent, none)).not.toBe('');
+    expect(validateFolderName('n', 's/s', none)).toBe('');
+  });
+});
+
+describe('canCreateFolderIn and canMoveInto', () => {
+  it.each([
+    ['', true],
+    ['docs', true],
+    ['uploads', false],
+    ['uploads/x', false],
+    ['agents', false],
+    ['agents/x', true],
+  ])('%s -> %s', (folder, allowed) => {
+    expect(canCreateFolderIn(folder)).toBe(allowed);
+    expect(canMoveInto(folder)).toBe(allowed);
   });
 });
 

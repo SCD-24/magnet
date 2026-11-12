@@ -26,7 +26,10 @@ function setup(initial: SharedFile[]) {
       blob: new Blob(['x']),
       name: path.split('/').pop() ?? path,
     })),
-    deleteSharedFile: jest.fn(),
+    deleteSharedFile: jest.fn(async () => undefined),
+    moveSharedFile: jest.fn(async (from: string, to: string) =>
+      file(to, { kind: 'user', id: 'u1' }),
+    ),
   } as unknown as jest.Mocked<SharedFilesApi>;
   let handlers: StreamHandlers | undefined;
   const stream = jest.fn((h: StreamHandlers) => {
@@ -83,7 +86,7 @@ describe('SharedFilesView', () => {
 
   it('navigates folders with a breadcrumb', async () => {
     setup([file('docs/a.md', ME), file('top.txt', ME)]);
-    fireEvent.click(await screen.findByRole('button', { name: /docs/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));
     expect(screen.getByText('a.md', { selector: '.files-file-name' })).toBeInTheDocument();
     expect(screen.queryByText('top.txt', { selector: '.files-file-name' })).not.toBeInTheDocument();
     const trail = screen.getByRole('navigation', { name: 'Folder path' });
@@ -103,14 +106,14 @@ describe('SharedFilesView', () => {
 
   it('downloads a file', async () => {
     const { api } = setup([file('docs/a.md', ME)]);
-    fireEvent.click(await screen.findByRole('button', { name: /docs/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));
     fireEvent.click(screen.getByRole('button', { name: /Download/ }));
     await waitFor(() => expect(api.downloadSharedFile).toHaveBeenCalledWith('docs/a.md'));
   });
 
   it('uploads picked files into the current folder and reloads', async () => {
     const { api } = setup([file('docs/a.md', ME)]);
-    fireEvent.click(await screen.findByRole('button', { name: /docs/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));
     const input = screen.getByTestId('files-input');
     fireEvent.change(input, { target: { files: [new File(['hi'], 'n.txt')] } });
     await waitFor(() =>
@@ -139,6 +142,102 @@ describe('SharedFilesView', () => {
         expect.objectContaining({ replaceVersion: 3 }),
       ),
     );
+  });
+
+  describe('managing files', () => {
+    const chooseFromMenu = (name: string, item: string): void => {
+      fireEvent.click(screen.getByRole('button', { name: `More actions for ${name}` }));
+      fireEvent.click(screen.getByRole('menuitem', { name: item }));
+    };
+
+    it('hides .keep markers and counts only real files', async () => {
+      setup([file('empty/.keep', ME), file('docs/.keep', ME), file('docs/a.md', ME)]);
+      const table = await screen.findByRole('table');
+      expect(
+        within(table).getAllByText(/^(0|1) files?$/, { selector: '.files-size' }),
+      ).toHaveLength(2);
+      expect(within(table).queryByText('.keep')).not.toBeInTheDocument();
+    });
+
+    it('creates a folder with a .keep marker and refuses an existing name', async () => {
+      const { api } = setup([file('docs/a.md', ME)]);
+      fireEvent.click(await screen.findByRole('button', { name: 'New folder' }));
+      const input = screen.getByLabelText('Folder name');
+      fireEvent.change(input, { target: { value: 'docs' } });
+      expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+      fireEvent.change(input, { target: { value: 'ideas' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+      await waitFor(() =>
+        expect(api.uploadSharedFile).toHaveBeenCalledWith('ideas/.keep', expect.any(Blob), {}),
+      );
+      await waitFor(() => expect(screen.queryByLabelText('Folder name')).not.toBeInTheDocument());
+    });
+
+    it('deletes a file at the listed version and says so', async () => {
+      const { api } = setup([file('a.txt', ME), file('b.txt', ME)]);
+      await screen.findByRole('table');
+      chooseFromMenu('a.txt', 'Delete');
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(api.deleteSharedFile).toHaveBeenCalledWith('a.txt', 3));
+      expect(await screen.findByText('a.txt deleted')).toBeInTheDocument();
+    });
+
+    it('shows a plain message when the delete finds a newer version', async () => {
+      const { api } = setup([file('a.txt', ME)]);
+      await screen.findByRole('table');
+      api.deleteSharedFile.mockRejectedValueOnce(new ApiError(412, 'unknown', 'version_mismatch'));
+      chooseFromMenu('a.txt', 'Delete');
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('This file changed');
+    });
+
+    it('deletes every file of a folder one by one', async () => {
+      const { api } = setup([file('docs/a.md', ME), file('docs/b.md', ME), file('top.txt', ME)]);
+      await screen.findByRole('table');
+      chooseFromMenu('docs', 'Delete');
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(api.deleteSharedFile).toHaveBeenCalledTimes(2));
+      expect(api.deleteSharedFile).toHaveBeenCalledWith('docs/a.md', 3);
+      expect(api.deleteSharedFile).toHaveBeenCalledWith('docs/b.md', 3);
+    });
+
+    it('moves a file to a chosen folder', async () => {
+      const { api } = setup([file('a.txt', ME), file('docs/b.md', ME)]);
+      await screen.findByRole('table');
+      chooseFromMenu('a.txt', 'Move');
+      expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
+      fireEvent.click(screen.getByRole('radio', { name: /^docs/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+      await waitFor(() =>
+        expect(api.moveSharedFile).toHaveBeenCalledWith('a.txt', 'docs/a.txt', 3),
+      );
+      expect(await screen.findByText('a.txt moved to docs')).toBeInTheDocument();
+    });
+
+    it('offers no Move on folders and no menu on the agents folder', async () => {
+      setup([file('agents/x.md', AGENT), file('docs/b.md', ME)]);
+      await screen.findByRole('table');
+      expect(screen.queryByRole('button', { name: 'More actions for agents' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for docs' }));
+      expect(screen.queryByRole('menuitem', { name: 'Move' })).not.toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+    });
+
+    it('closes the row menu with Escape and returns focus to its trigger', async () => {
+      setup([file('a.txt', ME)]);
+      await screen.findByRole('table');
+      const trigger = screen.getByRole('button', { name: 'More actions for a.txt' });
+      fireEvent.click(trigger);
+      fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Move' }), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
+
+    it('hides New folder inside uploads', async () => {
+      setup([file('uploads/t1/a.png', ME)]);
+      fireEvent.click(await screen.findByRole('button', { name: /^uploads/ }));
+      expect(screen.queryByRole('button', { name: 'New folder' })).not.toBeInTheDocument();
+    });
   });
 
   it('reloads on shared_file events only', async () => {

@@ -39,6 +39,29 @@ function newer(a: SharedFile, b: SharedFile): SharedFile {
   return Date.parse(b.updated_at) > Date.parse(a.updated_at) ? b : a;
 }
 
+/** Name of the placeholder file that keeps an otherwise empty folder alive. */
+export const KEEP_NAME = '.keep';
+
+function isKeep(path: string): boolean {
+  return path.slice(path.lastIndexOf('/') + 1) === KEEP_NAME;
+}
+
+function addToFolder(
+  folders: Map<string, FolderEntry>,
+  name: string,
+  path: string,
+  file: SharedFile,
+): void {
+  const known = folders.get(name);
+  folders.set(name, {
+    kind: 'folder',
+    name,
+    path,
+    count: (known?.count ?? 0) + (isKeep(file.path) ? 0 : 1),
+    latest: known ? newer(known.latest, file) : file,
+  });
+}
+
 /** Root folder holding the agents' own files; listed last and labelled apart from the user's. */
 export const AGENTS_FOLDER = 'agents';
 
@@ -61,18 +84,12 @@ export function listFolder(files: readonly SharedFile[], folder: string): Entry[
     const rest = file.path.slice(prefix.length);
     const slash = rest.indexOf('/');
     if (slash < 0) {
+      if (rest === KEEP_NAME) continue;
       direct.push({ kind: 'file', name: rest, path: file.path, file });
       continue;
     }
     const name = rest.slice(0, slash);
-    const known = folders.get(name);
-    folders.set(name, {
-      kind: 'folder',
-      name,
-      path: `${prefix}${name}`,
-      count: (known?.count ?? 0) + 1,
-      latest: known ? newer(known.latest, file) : file,
-    });
+    addToFolder(folders, name, `${prefix}${name}`, file);
   }
   return orderRows([...folders.values()], direct, folder === '');
 }
@@ -85,6 +102,68 @@ function orderRows(folders: FolderEntry[], direct: FileEntry[], atRoot: boolean)
   const own = sorted.filter((entry) => entry.path !== AGENTS_FOLDER);
   const agentFolders = sorted.filter((entry) => entry.path === AGENTS_FOLDER);
   return [...own, ...direct.sort(byName), ...agentFolders];
+}
+
+/** Every file below a folder, placeholders included. */
+export function filesUnder(files: readonly SharedFile[], folder: string): SharedFile[] {
+  return files.filter((file) => file.path.startsWith(`${folder}/`));
+}
+
+/** Number of files below a folder, not counting placeholders. */
+export function visibleCount(files: readonly SharedFile[], folder: string): number {
+  return filesUnder(files, folder).filter((file) => !isKeep(file.path)).length;
+}
+
+/** A folder in the Move dialog's list. */
+export interface FolderNode {
+  path: string;
+  name: string;
+  /** 0 for a top-level folder. */
+  depth: number;
+}
+
+/** Every folder implied by the paths, ancestors included, sorted by path. */
+export function folderTree(files: readonly SharedFile[]): FolderNode[] {
+  const paths = new Set<string>();
+  for (const file of files) {
+    const parts = file.path.split('/').slice(0, -1);
+    parts.forEach((_, i) => paths.add(parts.slice(0, i + 1).join('/')));
+  }
+  return [...paths]
+    .sort((a, b) => a.localeCompare(b))
+    .map((path) => {
+      const parts = path.split('/');
+      return { path, name: parts[parts.length - 1] ?? path, depth: parts.length - 1 };
+    });
+}
+
+/** True for the folders the app owns: uploads and agents. */
+export function isProtectedRoot(path: string): boolean {
+  return path === 'uploads' || path === AGENTS_FOLDER;
+}
+
+/** True when some file lies below the folder; the root always exists. */
+export function folderExists(files: readonly SharedFile[], path: string): boolean {
+  return path === '' || filesUnder(files, path).length > 0;
+}
+
+/** True when removing the paths leaves the folder with no files at all, placeholder included. */
+export function wouldVanish(
+  files: readonly SharedFile[],
+  folder: string,
+  removedPaths: readonly string[],
+): boolean {
+  if (folder === '') return false;
+  return filesUnder(files, folder).every((file) => removedPaths.includes(file.path));
+}
+
+/** The folder, or its closest ancestor that still exists; '' when none does. */
+export function nearestFolder(files: readonly SharedFile[], folder: string): string {
+  let current = folder;
+  while (current !== '' && !folderExists(files, current)) {
+    current = current.slice(0, Math.max(current.lastIndexOf('/'), 0));
+  }
+  return current;
 }
 
 /**

@@ -241,6 +241,110 @@
   .files-table .button {
     min-height: var(--control-height-touch);
   }
+
+  .files-menu {
+    max-width: calc(100vw - var(--space-7));
+  }
+
+  .files-menu-item {
+    min-height: var(--control-height-touch);
+  }
+}
+
+/* Row actions: Download beside the More actions menu. */
+.files-actions-box {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.files-menu-root {
+  position: relative;
+  display: inline-block;
+}
+
+.files-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: var(--z-drawer);
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  margin-top: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+  text-align: left;
+}
+
+.files-menu-item {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.files-menu-item:hover {
+  background: var(--color-surface-2);
+}
+
+.files-menu-item:focus-visible,
+.files-menu-root .button:focus-visible,
+.files-dest input:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+/* Move dialog: a scrolling list of folders indented by --dest-depth (set per row). */
+.files-dest-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.files-dest {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2)
+    calc(var(--space-2) + var(--dest-depth, 0) * var(--space-4));
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.files-dest-selected {
+  background: var(--color-accent-soft);
+  font-weight: var(--weight-medium);
+}
+
+.files-dest-note,
+.files-dest-preview {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.files-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.files-status {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
 }
 
 /* Rail item that opens the view; on the icon rail only the folder icon shows. */

@@ -50,6 +50,11 @@ export interface SharedFilesApi {
   downloadSharedFile(path: string): Promise<DownloadedFile>;
   /** Deletes `path`, optionally only at the given version. */
   deleteSharedFile(path: string, expectedVersion?: number): Promise<void>;
+  /**
+   * Moves `from` to `to`, optionally only if `from` is at `expectedVersion`. Rejects with 412
+   * `version_mismatch`, 409 `exists` or 400 `invalid_path`.
+   */
+  moveSharedFile(from: string, to: string, expectedVersion?: number): Promise<SharedFileRow>;
 }
 
 /**
@@ -188,6 +193,25 @@ async function download(config: ApiConfig, path: string): Promise<{ blob: Blob; 
   return { blob: await res.blob(), name: fileName(path) };
 }
 
+async function move(
+  config: ApiConfig,
+  from: string,
+  to: string,
+  expectedVersion?: number,
+): Promise<SharedFileRow> {
+  const body = JSON.stringify({
+    from,
+    to,
+    ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+  });
+  const res = await call(config, `${config.apiUrl}/v1/shared-files:move`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  });
+  return SharedFile.parse(await res.json());
+}
+
 /**
  * Creates the shared-files client. Every call sends the current bearer token.
  * @param config - base URLs and token getter.
@@ -209,5 +233,6 @@ export function sharedFilesApi(config: ApiConfig): SharedFilesApi {
       const url = sharedFileUrl(config.apiUrl, path);
       await call(config, url, { method: 'DELETE', headers: ifMatch(expectedVersion) });
     },
+    moveSharedFile: (from, to, expectedVersion) => move(config, from, to, expectedVersion),
   };
 }

@@ -124,6 +124,29 @@ test('updates live when a shared_file event arrives', async ({ page, request }) 
   await expect(page.getByRole('row', { name: /fresh\.txt/ })).toBeVisible();
 });
 
+test('creates a folder, moves a file into it and deletes it', async ({ page, request }) => {
+  const errors = collectPageErrors(page);
+  await seedFiles(request, [{ path: 'report.txt', actor: 'user' }]);
+  await openView(page);
+  await page.getByRole('button', { name: 'New folder' }).click();
+  await page.getByLabel('Folder name').fill('archive');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('button', { name: /^archive/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'More actions for report.txt' }).click();
+  await page.getByRole('menuitem', { name: 'Move' }).click();
+  await page.getByRole('radio', { name: /^archive/ }).check();
+  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  await expect(page.getByText('report.txt moved to archive')).toBeVisible();
+
+  await page.getByRole('button', { name: /^archive/ }).click();
+  await page.getByRole('button', { name: 'More actions for report.txt' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText('report.txt deleted')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('keeps name and agent visible on a narrow screen', async ({ page, request }) => {
   await seedFiles(request, [{ path: 'report.txt', actor: 'agent' }]);
   await openView(page);

@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FileDialogs } from './FileDialogs';
+import { canCreateFolderIn } from './folderRules';
+import { EMPTY_FOLDER } from './manageText';
+import { useFileActions } from './useFileActions';
 import type { Agent } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import type { StreamFactory } from '../stream';
@@ -10,7 +14,7 @@ import { UploadList } from './UploadList';
 import { useDownload } from './useDownload';
 import { useDropZone } from './useDropZone';
 import { useFolderFocus } from './useFolderFocus';
-import { useSharedFiles } from './useSharedFiles';
+import { useSharedFiles, type SharedFilesState } from './useSharedFiles';
 import { useUploads } from './useUploads';
 
 const EMPTY_TEXT = 'Files your agents share show up here';
@@ -25,11 +29,30 @@ export interface SharedFilesViewProps {
   onBack?: () => void;
 }
 
-function EmptyState({ onFiles }: { onFiles: (files: File[]) => void }) {
+/** The button that opens the New folder dialog. */
+function NewFolderButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="button" onClick={onClick}>
+      New folder
+    </button>
+  );
+}
+
+interface EmptyProps {
+  text: string;
+  onFiles: (files: File[]) => void;
+  /** Opens New folder; omitted where folders cannot be created. */
+  onNewFolder?: () => void;
+}
+
+function EmptyState({ text, onFiles, onNewFolder }: EmptyProps) {
   return (
     <div className="files-empty">
-      <p>{EMPTY_TEXT}</p>
-      <UploadButton primary onFiles={onFiles} />
+      <p>{text}</p>
+      <div className="files-empty-actions">
+        <UploadButton primary onFiles={onFiles} />
+        {onNewFolder && <NewFolderButton onClick={onNewFolder} />}
+      </div>
     </div>
   );
 }
@@ -69,6 +92,14 @@ function LoadError({ message, onRetry }: { message?: string; onRetry: () => void
   );
 }
 
+/** Row and folder actions plus the table ref they return focus to. */
+function useViewActions(state: SharedFilesState, folder: string, setFolder: (f: string) => void) {
+  const tableRef = useRef<HTMLTableElement>(null);
+  const { files, refresh } = state;
+  const actions = useFileActions({ files, refresh, folder, setFolder, tableRef });
+  return { actions, tableRef };
+}
+
 /** Everything the view shows: the list, uploads, the folder and downloads. */
 function useFilesModel(props: SharedFilesViewProps) {
   const { api, stream, onUnauthorized } = props;
@@ -76,6 +107,7 @@ function useFilesModel(props: SharedFilesViewProps) {
   const uploads = useUploads(api, state.refresh, onUnauthorized);
   const download = useDownload(api, onUnauthorized);
   const [folder, setFolder] = useState('');
+  const { actions, tableRef } = useViewActions(state, folder, setFolder);
   const entries = useMemo(() => listFolder(state.files, folder), [state.files, folder]);
   const versions = useMemo(
     () => new Map(state.files.map((file) => [file.path, file.version])),
@@ -86,13 +118,30 @@ function useFilesModel(props: SharedFilesViewProps) {
     download.clear();
     setFolder(path);
   };
-  return { state, uploads, download, folder, entries, versions, upload, open };
+  return { state, uploads, download, folder, entries, versions, upload, open, actions, tableRef };
 }
 
-/** The upload button beside the title; the empty state has its own. */
+/** The upload and New folder buttons beside the title; the empty state has its own. */
 function HeaderUpload({ model }: { model: ReturnType<typeof useFilesModel> }) {
   if (model.state.phase !== 'ready' || model.entries.length === 0) return null;
-  return <UploadButton primary={false} onFiles={model.upload} />;
+  return (
+    <>
+      <UploadButton primary={false} onFiles={model.upload} />
+      {canCreateFolderIn(model.folder) && <NewFolderButton onClick={model.actions.openNewFolder} />}
+    </>
+  );
+}
+
+/** The empty state: the root's own text, or the empty-folder line inside a folder. */
+function EmptyView({ model }: { model: ReturnType<typeof useFilesModel> }) {
+  const canCreate = canCreateFolderIn(model.folder);
+  return (
+    <EmptyState
+      text={model.folder === '' ? EMPTY_TEXT : EMPTY_FOLDER}
+      onFiles={model.upload}
+      onNewFolder={canCreate ? model.actions.openNewFolder : undefined}
+    />
+  );
 }
 
 interface ContentProps {
@@ -101,27 +150,62 @@ interface ContentProps {
   folderName: string;
 }
 
-/** What sits under the title: loading, error, empty state or the table, then the uploads. */
-function Content({ model, agents, folderName }: ContentProps) {
-  const { state, uploads, download, entries, versions, upload, open } = model;
-  const ready = state.phase === 'ready';
+/** Loading, load error and download error lines. */
+function Notices({ model }: { model: ReturnType<typeof useFilesModel> }) {
+  const { state, download } = model;
   return (
     <>
       {state.phase === 'loading' && <p role="status">Loading shared files…</p>}
       {state.phase === 'error' && <LoadError message={state.error} onRetry={state.retry} />}
       {download.error && <p role="alert">{download.error}</p>}
-      {ready && entries.length === 0 && <EmptyState onFiles={upload} />}
+    </>
+  );
+}
+
+/** What sits under the title: loading, error, empty state or the table, then the uploads. */
+function Content({ model, agents, folderName }: ContentProps) {
+  const { uploads, versions, entries } = model;
+  const ready = model.state.phase === 'ready';
+  return (
+    <>
+      <Notices model={model} />
+      {ready && entries.length === 0 && <EmptyView model={model} />}
       {ready && entries.length > 0 && (
         <FilesTable
           entries={entries}
           agents={agents}
           folderName={folderName}
-          onOpenFolder={open}
-          onDownload={download.start}
+          onOpenFolder={model.open}
+          onDownload={model.download.start}
+          onAction={model.actions.onAction}
+          tableRef={model.tableRef}
         />
       )}
+      <p role="status" className="files-status">
+        {model.actions.status}
+      </p>
       <UploadList uploads={uploads} versions={versions} />
     </>
+  );
+}
+
+/** The open file or folder dialog, wired to the view's model. */
+function ViewDialogs(p: {
+  model: ReturnType<typeof useFilesModel>;
+  api: SharedFilesApi;
+  onUnauthorized: () => void;
+}) {
+  const { model, api, onUnauthorized } = p;
+  return (
+    <FileDialogs
+      actions={model.actions}
+      api={api}
+      files={model.state.files}
+      folder={model.folder}
+      siblingNames={model.entries.map((entry) => entry.name)}
+      onUnauthorized={onUnauthorized}
+      refresh={model.state.refresh}
+    />
   );
 }
 
@@ -147,11 +231,8 @@ export function SharedFilesView(props: SharedFilesViewProps) {
         <HeaderUpload model={model} />
       </Header>
       <Breadcrumbs ref={current} crumbs={crumbs} onOpen={model.open} />
-      <Content
-        model={model}
-        agents={props.agents}
-        folderName={crumbs[crumbs.length - 1]?.name ?? ''}
-      />
+      <Content model={model} agents={props.agents} folderName={crumbs.at(-1)?.name ?? ''} />
+      <ViewDialogs model={model} api={props.api} onUnauthorized={props.onUnauthorized} />
       {drop.dragging && <p className="files-drop-hint">Drop files to upload</p>}
     </section>
   );

@@ -13,7 +13,9 @@ import { AGENT_A_ID, fixtureId } from './ids.js';
 
 const FILE_PATH = /^\/v1\/shared-files\/(.+)$/;
 const UPLOAD_PATH = '/v1/shared-files:upload';
+const MOVE_PATH = '/v1/shared-files:move';
 const STATUS_CREATED = 201;
+const STATUS_CONFLICT = 409;
 const STATUS_PRECONDITION_FAILED = 412;
 const VERSION_HEADER = /^"(\d+)"$/;
 
@@ -123,15 +125,61 @@ async function uploadAttachment(
   sendJson(res, STATUS_CREATED, row(path, stored));
 }
 
-function remove(res: ServerResponse, path: string): void {
-  const deleted = files.delete(path);
-  if (deleted) res.writeHead(STATUS_NO_CONTENT).end();
-  else sendJson(res, STATUS_NOT_FOUND, { code: 'not_found', message: 'not found' });
+function remove(req: IncomingMessage, res: ServerResponse, path: string): void {
+  const existing = files.get(path);
+  const match = VERSION_HEADER.exec(String(req.headers['if-match'] ?? ''));
+  if (!existing) {
+    sendJson(res, STATUS_NOT_FOUND, { code: 'not_found', message: 'not found' });
+  } else if (match && existing.version !== Number(match[1])) {
+    sendJson(res, STATUS_PRECONDITION_FAILED, { code: 'version_mismatch', message: 'changed' });
+  } else {
+    files.delete(path);
+    res.writeHead(STATUS_NO_CONTENT).end();
+  }
+}
+
+/** The refusal a move earns, or null when it can happen. */
+function moveProblem(
+  from: Stored | undefined,
+  to: string,
+  expected: number | undefined,
+): { status: number; code: string } | null {
+  if (to.startsWith('uploads/')) return { status: STATUS_BAD_REQUEST, code: 'invalid_path' };
+  if (!from) return { status: STATUS_NOT_FOUND, code: 'not_found' };
+  if (expected !== undefined && expected !== from.version) {
+    return { status: STATUS_PRECONDITION_FAILED, code: 'version_mismatch' };
+  }
+  if (files.has(to)) return { status: STATUS_CONFLICT, code: 'exists' };
+  return null;
+}
+
+async function move(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const body = JSON.parse((await readBody(req)) || '{}') as {
+    from: string;
+    to: string;
+    expected_version?: number;
+  };
+  const stored = files.get(body.from);
+  const problem = moveProblem(stored, body.to, body.expected_version);
+  if (problem || !stored) {
+    const { status, code } = problem ?? { status: STATUS_NOT_FOUND, code: 'not_found' };
+    sendJson(res, status, { code, message: code });
+    return;
+  }
+  const moved: Stored = {
+    ...stored,
+    version: stored.version + 1,
+    updatedAt: new Date().toISOString(),
+    actor: actorOf('user'),
+  };
+  files.delete(body.from);
+  files.set(body.to, moved);
+  sendJson(res, STATUS_OK, row(body.to, moved));
 }
 
 /**
  * Serves /v1/shared-files from memory: list, download, upload with If-None-Match / If-Match, chat
- * attachment upload and delete. Requests are already authenticated by the caller.
+ * attachment upload, delete (honours If-Match) and move. Requests are already authenticated by the caller.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -146,12 +194,16 @@ export const handleSharedFiles: Handler = (req, res, url) => {
     void uploadAttachment(req, res, url);
     return true;
   }
+  if (url.pathname === MOVE_PATH && req.method === 'POST') {
+    void move(req, res);
+    return true;
+  }
   const hit = FILE_PATH.exec(url.pathname);
   if (!hit) return false;
   const path = hit[1]?.split('/').map(decodeURIComponent).join('/') ?? '';
   if (req.method === 'GET') download(res, path);
   else if (req.method === 'PUT') void upload(req, res, path);
-  else if (req.method === 'DELETE') remove(res, path);
+  else if (req.method === 'DELETE') remove(req, res, path);
   else return false;
   return true;
 };

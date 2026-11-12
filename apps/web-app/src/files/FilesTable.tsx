@@ -1,9 +1,20 @@
+import type { Ref } from 'react';
 import type { SharedFile } from '@magnet/api-contract';
 import type { Agent } from '../api';
 import { AgentAvatar } from '../chat/AgentAvatar';
 import { formatHandle } from '../chat/handle';
 import { FileIcon, FolderIcon } from './icons';
-import { AGENTS_FOLDER, AGENTS_FOLDER_LABEL, formatSize, formatWhen, type Entry } from './folders';
+import type { RowAction } from './actions';
+import {
+  AGENTS_FOLDER,
+  AGENTS_FOLDER_LABEL,
+  formatSize,
+  formatWhen,
+  isProtectedRoot,
+  type Entry,
+  type FileEntry,
+} from './folders';
+import { RowMenu, type RowMenuItem } from './RowMenu';
 
 const UNKNOWN_AGENT = { id: 'unknown', handle: 'agent' };
 
@@ -26,6 +37,7 @@ interface RowProps {
   agents: readonly Agent[];
   onOpenFolder: (path: string) => void;
   onDownload: (path: string, name: string) => void;
+  onAction: (action: RowAction) => void;
 }
 
 function entryFile(entry: Entry): SharedFile {
@@ -59,8 +71,14 @@ function EntryName({ entry, onOpenFolder }: Pick<RowProps, 'entry' | 'onOpenFold
   );
 }
 
-function Actions({ entry, onDownload }: Pick<RowProps, 'entry' | 'onDownload'>) {
-  if (entry.kind !== 'file') return null;
+const FILE_ITEMS: RowMenuItem[] = [
+  { key: 'move-file', label: 'Move' },
+  { key: 'delete-file', label: 'Delete' },
+];
+const FOLDER_ITEMS: RowMenuItem[] = [{ key: 'delete-folder', label: 'Delete' }];
+
+function DownloadButton(p: { entry: FileEntry; onDownload: RowProps['onDownload'] }) {
+  const { entry, onDownload } = p;
   return (
     <button
       type="button"
@@ -72,7 +90,39 @@ function Actions({ entry, onDownload }: Pick<RowProps, 'entry' | 'onDownload'>) 
   );
 }
 
-function Row({ entry, agents, onOpenFolder, onDownload }: RowProps) {
+/** Download for files and the More actions menu; app-owned folders have no menu. */
+function Actions({ entry, onDownload, onAction }: Omit<RowProps, 'agents' | 'onOpenFolder'>) {
+  if (entry.kind === 'folder' && isProtectedRoot(entry.path)) return null;
+  const choose = (key: string): void =>
+    onAction(
+      entry.kind === 'file'
+        ? { type: key as 'move-file' | 'delete-file', entry }
+        : { type: 'delete-folder', entry },
+    );
+  return (
+    <>
+      {entry.kind === 'file' && <DownloadButton entry={entry} onDownload={onDownload} />}
+      <RowMenu
+        label={entry.name}
+        rowKey={entry.path}
+        items={entry.kind === 'file' ? FILE_ITEMS : FOLDER_ITEMS}
+        onChoose={choose}
+      />
+    </>
+  );
+}
+
+function ActionsCell(props: Omit<RowProps, 'agents' | 'onOpenFolder'>) {
+  return (
+    <td className="files-actions">
+      <div className="files-actions-box">
+        <Actions {...props} />
+      </div>
+    </td>
+  );
+}
+
+function Row({ entry, agents, onOpenFolder, onDownload, onAction }: RowProps) {
   const file = entryFile(entry);
   const when = formatWhen(file.updated_at);
   return (
@@ -90,9 +140,7 @@ function Row({ entry, agents, onOpenFolder, onDownload }: RowProps) {
       <td className="files-by">
         <ChangedBy file={file} agents={agents} />
       </td>
-      <td className="files-actions">
-        <Actions entry={entry} onDownload={onDownload} />
-      </td>
+      <ActionsCell entry={entry} onDownload={onDownload} onAction={onAction} />
     </tr>
   );
 }
@@ -127,6 +175,9 @@ export interface FilesTableProps {
   folderName: string;
   onOpenFolder: (path: string) => void;
   onDownload: (path: string, name: string) => void;
+  onAction: (action: RowAction) => void;
+  /** Focus fallback when the row that had focus is gone. */
+  tableRef?: Ref<HTMLTableElement>;
 }
 
 /**
@@ -135,9 +186,15 @@ export interface FilesTableProps {
  * @param props - rows, agents and callbacks.
  * @returns the table.
  */
-export function FilesTable({ entries, agents, folderName, ...handlers }: FilesTableProps) {
+export function FilesTable({
+  entries,
+  agents,
+  folderName,
+  tableRef,
+  ...handlers
+}: FilesTableProps) {
   return (
-    <table className="files-table">
+    <table className="files-table" ref={tableRef} tabIndex={-1}>
       <caption className="visually-hidden">Files in {folderName}</caption>
       <thead>
         <HeaderRow />
