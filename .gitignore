@@ -19,3 +19,8 @@ deploy/helm/magnet/charts/
 infra/tls/
 .agent-vm-image/
 .directory
+
+# Postgres 16 -> 18 upgrade artefacts (README); the dump holds password hashes.
+/*-pg16.sql
+/*-pg16-summary.txt
+/*-pg16-restore.log

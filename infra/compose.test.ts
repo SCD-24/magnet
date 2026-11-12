@@ -450,6 +450,24 @@ describe('docker-compose.yml', () => {
     }
   });
 
+  it('runs Postgres 18 on its own volume at the PG18 data layout', () => {
+    const image = services['postgres']?.image ?? '';
+    expect(image).toMatch(/^pgvector\/pgvector:[\w.-]+-pg18-[\w.-]+@sha256:[a-f0-9]{64}$/);
+    for (const name of ['db-bootstrap', 'computer-cold-tier-init']) {
+      expect(services[name]?.image, name).toBe(image);
+    }
+    // PGDATA is /var/lib/postgresql/18/docker; a mount at the old .../data path would not hold it.
+    expect(services['postgres']?.volumes).toContain('postgres18-data:/var/lib/postgresql');
+    const declared = Object.keys((parse(composeText) as { volumes: object }).volumes);
+    expect(declared).toContain('postgres18-data');
+    // The stack no longer uses the PG16 volume. Undeclared does not keep `down -v` from deleting it.
+    expect(declared).not.toContain('postgres-data');
+    // The first-time init server listens on the Unix socket only; a socket probe reads it as healthy.
+    expect(services['postgres']?.healthcheck?.test?.join(' ')).toMatch(
+      /pg_isready -h 127\.0\.0\.1 -p 5432 /,
+    );
+  });
+
   it('builds minio from source with the image tag matching MINIO_RELEASE', () => {
     const minio = services.minio;
     expect(minio?.build?.context).toBe('./infra/minio');
