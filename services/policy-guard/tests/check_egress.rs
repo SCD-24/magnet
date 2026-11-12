@@ -365,6 +365,45 @@ async fn bad_ids_and_a_registry_outage_are_refused() {
     assert_status(&err, Code::Unavailable, "dependency_unavailable");
 }
 
+#[tokio::test]
+async fn the_principal_error_wins_over_host_not_exact_when_both_fail() {
+    let h = Harness::new(lazy_store());
+    let (user, agent) = (new_id(), new_id());
+    h.principals.not_owned.lock().unwrap().insert(agent.clone());
+    for host in ["a\0.com", HOST] {
+        let err = check_egress(&h.deps, request(&user, &agent, host))
+            .await
+            .unwrap_err();
+        assert_status(&err, Code::NotFound, "agent_not_found");
+    }
+    *h.principals.outage.lock().unwrap() = true;
+    let err = check_egress(&h.deps, request(&user, &agent, "a\0.com"))
+        .await
+        .unwrap_err();
+    assert_status(&err, Code::Unavailable, "dependency_unavailable");
+    let healthy = new_id();
+    *h.principals.outage.lock().unwrap() = false;
+    let err = check_egress(&h.deps, request(&user, &healthy, "a\0.com"))
+        .await
+        .unwrap_err();
+    assert_status(&err, Code::InvalidArgument, "host_not_exact");
+}
+
+#[tokio::test]
+async fn a_foreign_agent_is_refused_even_for_a_host_that_is_not_exact() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let foreign = new_id();
+    f.h.principals
+        .not_owned
+        .lock()
+        .unwrap()
+        .insert(foreign.clone());
+    let err = f.answer(&foreign, "a b.com").await.unwrap_err();
+    assert_status(&err, Code::NotFound, "agent_not_found");
+}
+
 fn reason(raw: i32) -> EgressAllowReason {
     EgressAllowReason::try_from(raw).unwrap()
 }

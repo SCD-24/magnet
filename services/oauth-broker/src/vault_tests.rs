@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
@@ -367,6 +368,59 @@ async fn list_refresh_scopes_each_record_to_the_user_of_its_path() {
     );
     let (down, _) = fake_vault(StatusCode::INTERNAL_SERVER_ERROR).await;
     assert_eq!(down.list_refresh().await, Err(VaultError::Unavailable));
+}
+
+/// Users `u1` (`c1`, `c2`, `c3`; the read of `c2` fails), `u2` (list fails), `u3` (`c4`).
+fn partly_failing(path: &str) -> (StatusCode, String) {
+    let keys = |k: &str| (StatusCode::OK, format!(r#"{{"data":{{"keys":{k}}}}}"#));
+    let read = |user: &str, conn: &str| {
+        let body = format!(
+            r#"{{"data":{{"data":{{"listed_id":"{user}-{conn}","refresh_token":"{REFRESH}","expires_at":null}},"metadata":{{"version":1}}}}}}"#
+        );
+        (StatusCode::OK, body)
+    };
+    match path {
+        "/v1/secret/metadata/users/" => keys(r#"["u1/","u2/","u3/"]"#),
+        "/v1/secret/metadata/users/u1/oauth/" => keys(r#"["conn.c1","conn.c2","conn.c3"]"#),
+        "/v1/secret/metadata/users/u2/oauth/" => (StatusCode::INTERNAL_SERVER_ERROR, "boom".into()),
+        "/v1/secret/metadata/users/u3/oauth/" => keys(r#"["conn.c4"]"#),
+        "/v1/secret/data/users/u1/oauth/conn.c2" => {
+            (StatusCode::INTERNAL_SERVER_ERROR, "boom".into())
+        }
+        "/v1/secret/data/users/u1/oauth/conn.c1" => read("u1", "c1"),
+        "/v1/secret/data/users/u1/oauth/conn.c3" => read("u1", "c3"),
+        "/v1/secret/data/users/u3/oauth/conn.c4" => read("u3", "c4"),
+        _ => (StatusCode::NOT_FOUND, String::new()),
+    }
+}
+
+#[tokio::test]
+async fn list_refresh_skips_a_failing_user_or_record_and_keeps_the_rest_in_order() {
+    let (store, _) = fake_vault_answering(Arc::new(partly_failing)).await;
+    let listed = store.list_refresh().await.unwrap();
+    let ids: Vec<(&str, &str)> = listed
+        .iter()
+        .map(|s| (s.user_id.as_str(), s.connection_id.as_str()))
+        .collect();
+    assert_eq!(ids, [("u1", "c1"), ("u1", "c3"), ("u3", "c4")]);
+}
+
+#[tokio::test]
+async fn bounded_map_never_exceeds_the_limit_and_keeps_order() {
+    let (live, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let task = |n: usize| {
+        let (live, peak) = (live.clone(), peak.clone());
+        async move {
+            let now = live.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            live.fetch_sub(1, Ordering::SeqCst);
+            n * 2
+        }
+    };
+    let out = bounded_map(3, (0..12).collect(), task).await;
+    assert_eq!(out, (0..12).map(|n| n * 2).collect::<Vec<_>>());
+    assert_eq!(peak.load(Ordering::SeqCst), 3);
 }
 
 #[test]

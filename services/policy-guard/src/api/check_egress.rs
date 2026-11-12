@@ -75,9 +75,14 @@ pub(super) async fn checked_key(
         user_id: user_id.to_string(),
         agent_id: agent_id.to_string(),
     };
-    let found = d.principals.get_agent_principal(lookup).await;
+    // Both lookups are read-only and independent, so they run together; the principal's error is
+    // still applied first, so it wins over `host_not_exact`.
+    let (found, host) = tokio::join!(
+        d.principals.get_agent_principal(lookup),
+        exact_host(d, host)
+    );
     found.map_err(|e| principal_status(&e))?;
-    Ok(egress_key(&exact_host(d, host).await?, port))
+    Ok(egress_key(&host?, port))
 }
 
 /// Whether the user holds the agent's computer lock. Only enforce mode lets it allow, so other

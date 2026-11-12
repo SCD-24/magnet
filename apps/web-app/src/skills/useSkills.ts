@@ -93,8 +93,25 @@ async function hasSkillsTool(api: Pick<Api, 'getAgentTools'>, agentId: string): 
 }
 
 /**
- * Whether none of the agents has the Skills tool, read from each agent's tool list. False while
- * loading and when any list cannot be read, so the note only shows when it is known to be true.
+ * Whether no agent in `ids` has the Skills tool, reading one tool list at a time and stopping at
+ * the first agent that has it. A failed read rejects, as it did when all were read together.
+ */
+async function noAgentHasSkillsTool(
+  api: Pick<Api, 'getAgentTools'>,
+  ids: string[],
+  isLive: () => boolean,
+): Promise<boolean> {
+  for (const id of ids) {
+    if (!isLive()) return false;
+    if (await hasSkillsTool(api, id)) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether none of the agents has the Skills tool, read from each agent's tool list until one has
+ * it. False while loading and when any list cannot be read, so the note only shows when it is
+ * known to be true.
  * @param api - reads an agent's tools.
  * @param agents - the user's active agents.
  * @returns true when no agent has the Skills tool.
@@ -107,8 +124,8 @@ export function useNoSkillsTool(api: Pick<Api, 'getAgentTools'>, agents: Agent[]
   useEffect(() => {
     let live = true;
     const all = ids === '' ? [] : ids.split(' ');
-    Promise.all(all.map((id) => hasSkillsTool(reader.current, id))).then(
-      (has) => live && setNone(!has.includes(true)),
+    noAgentHasSkillsTool(reader.current, all, () => live).then(
+      (noTool) => live && setNone(noTool),
       () => live && setNone(false),
     );
     return () => {

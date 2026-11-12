@@ -44,6 +44,8 @@ const INSERT_SQL = `INSERT INTO runtime.user_secret
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLUMNS}`;
 const LIST_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 ORDER BY created_at, name`;
+const LIST_BY_STATUS_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
+  WHERE user_id = $1 AND status = $2 ORDER BY created_at, name`;
 const GET_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret WHERE user_id = $1 AND id = $2`;
 const MARK_SET_SQL = `UPDATE runtime.user_secret SET status = 'set', set_at = now(), updated_at = now()
   WHERE user_id = $1 AND id = $2 AND status = 'pending' RETURNING ${COLUMNS}`;
@@ -78,15 +80,18 @@ export async function insertSecretRequest(
 }
 
 /**
- * Every secret of a user, oldest first.
+ * Every secret of a user, oldest first; only those in `status` when it is given.
  * @param client - client scoped to the user.
  * @param userId - tenant id.
+ * @param status - keep only rows in this status; omitted, every row.
  */
 export async function listUserSecrets(
   client: pg.PoolClient | pg.Client,
   userId: string,
+  status?: SecretStatus,
 ): Promise<UserSecretRow[]> {
-  return (await client.query<UserSecretRow>(LIST_SQL, [userId])).rows;
+  if (status === undefined) return (await client.query<UserSecretRow>(LIST_SQL, [userId])).rows;
+  return (await client.query<UserSecretRow>(LIST_BY_STATUS_SQL, [userId, status])).rows;
 }
 
 /**

@@ -138,6 +138,26 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
     });
   });
 
+  it('lists only the rows of a status in SQL, oldest first', async () => {
+    await asRole('platform_api_secrets', A, async () => {
+      const first = await insertSecretRequest(c, { userId: A, ...REQUEST });
+      const set = await insertSecretRequest(c, {
+        userId: A,
+        ...REQUEST,
+        name: 'set',
+        host: 'b.io',
+      });
+      const last = await insertSecretRequest(c, { userId: A, ...REQUEST, name: 'z', host: 'c.io' });
+      const marked = await markSecretSet(c, A, set.id);
+      expect(await listUserSecrets(c, A, 'pending')).toEqual([first, last]);
+      expect(await listUserSecrets(c, A, 'set')).toEqual([marked]);
+      expect(await listUserSecrets(c, A, 'revoked')).toEqual([]);
+      expect(await listUserSecrets(c, A)).toHaveLength(3);
+      await asTenant(c, B);
+      expect(await listUserSecrets(c, B, 'pending')).toEqual([]);
+    });
+  });
+
   it('lets the platform role delete only revoked rows of its own tenant', async () => {
     await asRole('platform_api_secrets', A, async () => {
       const pending = await insertSecretRequest(c, { userId: A, ...REQUEST });

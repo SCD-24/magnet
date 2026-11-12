@@ -191,7 +191,7 @@ function listFilters(c: Ctx): [SecretStatus | undefined, string | undefined] | u
 async function listSecrets(c: Ctx): Promise<void> {
   const filters = listFilters(c);
   if (filters === undefined) return;
-  const rows = await inUser(c, (client) => listUserSecrets(client, c.userId));
+  const rows = await inUser(c, (client) => listUserSecrets(client, c.userId, filters[0]));
   sendJson(c.res, HTTP_OK, filterSecrets(rows, ...filters).map(toSummary));
 }
 

@@ -8,6 +8,12 @@ import type { McpIntrospector } from './mcp-introspector.js';
 /** Most servers one sweep refreshes; the rest are picked up by the next sweep. */
 export const REFRESH_BATCH_SIZE = 50;
 
+/** Longest one server's refresh may take before the sweep gives up on it and moves on. */
+export const REFRESH_TIMEOUT_MS = 60_000;
+
+/** Most servers one sweep refreshes at the same time. */
+export const REFRESH_CONCURRENCY = 4;
+
 /** A server whose last refresh is missing or older than the cutoff. */
 export interface DueServer {
   id: string;
@@ -18,6 +24,10 @@ export interface DueServer {
 export interface RefreshLoopDeps {
   /** Pause between sweeps in ms; 0 keeps the loop off. */
   intervalMs: number;
+  /** Per-server refresh timeout in ms; defaults to REFRESH_TIMEOUT_MS. */
+  refreshTimeoutMs?: number;
+  /** Servers refreshed at once; defaults to REFRESH_CONCURRENCY. */
+  concurrency?: number;
   listDue(dueBefore: Date, limit: number): Promise<DueServer[]>;
   refresh(userId: string, serverId: string): Promise<unknown>;
   /** Re-pin up to `limit` listed servers whose pinned revision is stale; absent = no listed connectors. */
@@ -55,19 +65,43 @@ export function refreshEdges(
   };
 }
 
+/**
+ * Reject after `ms` if `work` has not settled. The timer is always cleared; `work` keeps running
+ * (there is no abort signal) and its late outcome is swallowed so it cannot go unhandled.
+ */
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`mcp server refresh timed out after ${ms}ms`)), ms);
+  });
+  work.catch(() => undefined);
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function refreshOne(deps: RefreshLoopDeps, server: DueServer): Promise<void> {
   try {
-    await deps.refresh(server.owner_id, server.id);
+    const work = Promise.resolve().then(() => deps.refresh(server.owner_id, server.id));
+    await withTimeout(work, deps.refreshTimeoutMs ?? REFRESH_TIMEOUT_MS);
   } catch (err) {
     deps.logger.warn({ serverId: server.id, err }, 'mcp server refresh failed');
   }
+}
+
+/** Refresh `servers` with at most `deps.concurrency` in flight; `refreshOne` never rejects. */
+async function refreshAll(deps: RefreshLoopDeps, servers: readonly DueServer[]): Promise<void> {
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < servers.length) await refreshOne(deps, servers[next++] as DueServer);
+  };
+  const width = Math.max(1, Math.min(deps.concurrency ?? REFRESH_CONCURRENCY, servers.length));
+  await Promise.all(Array.from({ length: width }, worker));
 }
 
 async function refreshPass(deps: RefreshLoopDeps): Promise<void> {
   try {
     const dueBefore = new Date(Date.now() - deps.intervalMs);
     const servers = await deps.listDue(dueBefore, REFRESH_BATCH_SIZE);
-    for (const server of servers) await refreshOne(deps, server);
+    await refreshAll(deps, servers);
     deps.logger.info({ count: servers.length }, 'mcp refresh sweep done');
   } catch (err) {
     deps.logger.error({ err }, 'mcp refresh sweep failed');

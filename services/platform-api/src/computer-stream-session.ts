@@ -7,7 +7,7 @@ import type { createLogger } from '@magnet/service-kit';
 import { WebSocket } from 'ws';
 import type { RawData } from 'ws';
 import { checkOwnership, getDesktopStatus } from './computer.js';
-import type { TicketClaims } from './computer.js';
+import type { DesktopStatus, TicketClaims } from './computer.js';
 import { AsyncQueue } from './async-queue.js';
 import type { ControlFeed, ControlSignal } from './computer-control-feed.js';
 import type { LiveViewStore } from './computer-view-store.js';
@@ -44,6 +44,17 @@ function closeCodeOf(err: unknown): number {
   if (code === Code.NotFound) return ComputerStreamClose.agentGone;
   if (code === Code.FailedPrecondition) return ComputerStreamClose.vmSleeping;
   return ComputerStreamClose.upstreamFailed;
+}
+
+/** A desktop status read: the status, or what the read threw. */
+type StatusRead = { st: DesktopStatus } | { err: unknown };
+
+/** The close code for a failed status read: sleeping when the runtime has no such VM, else none. */
+function closeOnStatusError(err: unknown): number | undefined {
+  if (err instanceof ConnectError && err.code === Code.NotFound) {
+    return ComputerStreamClose.vmSleeping;
+  }
+  return undefined;
 }
 
 /** What a session needs from the hub. */
@@ -341,14 +352,29 @@ export class Session {
 
   /** A close code when the agent is gone or the VM no longer runs this desktop; refreshes the lock. */
   private async verdict(): Promise<number | undefined> {
-    const { u: userId, a: agentId, vm } = this.adm.claims;
-    if ((await checkOwnership(this.ctx.agents, userId, agentId)) === 'not_found') {
-      return ComputerStreamClose.agentGone;
-    }
+    const { u: userId, a: agentId } = this.adm.claims;
+    const seen = this.generation;
+    // Both reads run together, but the ownership verdict is applied first: a viewer who no longer
+    // owns the agent gets the same close as before, and nothing derived from the status read.
+    const [owned, status] = await Promise.all([
+      checkOwnership(this.ctx.agents, userId, agentId),
+      getDesktopStatus(this.ctx.computer, userId, agentId).then(
+        (st): StatusRead => ({ st }),
+        (err: unknown): StatusRead => ({ err }),
+      ),
+    ]);
+    if (owned === 'not_found') return ComputerStreamClose.agentGone;
+    return this.applyStatus(status, seen);
+  }
+
+  /** A close code for a status read of a desktop the viewer owns; otherwise refreshes the lock. */
+  private async applyStatus(read: StatusRead, seen: number): Promise<number | undefined> {
+    if ('err' in read) return closeOnStatusError(read.err);
     try {
-      const seen = this.generation;
-      const st = await getDesktopStatus(this.ctx.computer, userId, agentId);
-      if (st.vmId !== vm || st.state !== VmState.RUNNING) return ComputerStreamClose.vmSleeping;
+      const { st } = read;
+      if (st.vmId !== this.adm.claims.vm || st.state !== VmState.RUNNING) {
+        return ComputerStreamClose.vmSleeping;
+      }
       const holder = userHolds(st.lock) && (await this.readHolder(false));
       if (seen === this.generation) {
         this.lock = st.lock;
@@ -356,9 +382,7 @@ export class Session {
         this.syncGrant();
       }
     } catch (err) {
-      if (err instanceof ConnectError && err.code === Code.NotFound) {
-        return ComputerStreamClose.vmSleeping;
-      }
+      return closeOnStatusError(err);
     }
     return undefined;
   }

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { REFRESH_BATCH_SIZE, startRefreshLoop } from './mcp-refresh-loop.js';
+import {
+  REFRESH_BATCH_SIZE,
+  REFRESH_CONCURRENCY,
+  REFRESH_TIMEOUT_MS,
+  startRefreshLoop,
+} from './mcp-refresh-loop.js';
 import type { DueServer } from './mcp-refresh-loop.js';
 
 const INTERVAL_MS = 1000;
@@ -22,6 +27,73 @@ describe('startRefreshLoop', () => {
       ['user', 'a'],
       ['other', 'b'],
     ]);
+    await loop.close();
+  });
+
+  it('times out a hanging server and still refreshes the rest', async () => {
+    logger.warn.mockClear();
+    const refresh = vi.fn((_u: string, id: string) =>
+      id === 'a' ? new Promise<void>(() => undefined) : Promise.resolve(),
+    );
+    const listDue = vi.fn().mockResolvedValue([due('a'), due('b'), due('c')]);
+    const loop = startRefreshLoop({
+      intervalMs: INTERVAL_MS,
+      refreshTimeoutMs: 500,
+      concurrency: 1,
+      listDue,
+      refresh,
+      logger,
+    });
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refresh.mock.calls.map((c) => c[1])).toEqual(['a', 'b', 'c']);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn.mock.calls[0]?.[1]).toBe('mcp server refresh failed');
+    await loop.close();
+  });
+
+  it('does not leave a timer or unhandled rejection after a timeout', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const refresh = vi.fn(() => new Promise<void>((_, rej) => (fail = rej)));
+    const listDue = vi.fn().mockResolvedValue([due('a')]);
+    const loop = startRefreshLoop({
+      intervalMs: INTERVAL_MS,
+      refreshTimeoutMs: 500,
+      listDue,
+      refresh,
+      logger,
+    });
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS + 500);
+    fail(new Error('late'));
+    await vi.advanceTimersByTimeAsync(0);
+    await loop.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('uses the default timeout when none is injected', async () => {
+    const refresh = vi.fn(() => new Promise<void>(() => undefined));
+    const listDue = vi.fn().mockResolvedValue([due('a')]);
+    const loop = startRefreshLoop({ intervalMs: INTERVAL_MS, listDue, refresh, logger });
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS + REFRESH_TIMEOUT_MS);
+    expect(logger.warn).toHaveBeenCalled();
+    await loop.close();
+  });
+
+  it('never runs more refreshes at once than the concurrency bound', async () => {
+    let active = 0;
+    let peak = 0;
+    const refresh = vi.fn(async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise((r) => setTimeout(r, 10));
+      active--;
+    });
+    const servers = Array.from({ length: REFRESH_CONCURRENCY * 3 }, (_, i) => due(`s${i}`));
+    const listDue = vi.fn().mockResolvedValue(servers);
+    const loop = startRefreshLoop({ intervalMs: INTERVAL_MS, listDue, refresh, logger });
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS + 100);
+    expect(refresh).toHaveBeenCalledTimes(servers.length);
+    expect(peak).toBe(REFRESH_CONCURRENCY);
     await loop.close();
   });
 

@@ -248,10 +248,16 @@ async function complete(c: FlowCtx): Promise<void> {
  */
 async function ownedListedId(c: Ctx, id: string): Promise<string | undefined> {
   try {
-    const r = await c.tools.listConnections({ userId: c.userId });
-    const conn = r.connections.find((x) => x.id === id && x.status === 'active');
+    const [conns, srvs] = await Promise.allSettled([
+      c.tools.listConnections({ userId: c.userId }),
+      c.tools.listMcpServers({ userId: c.userId }),
+    ]);
+    // The lists are read together; failures keep the serial order (connections, 404, servers).
+    if (conns.status === 'rejected') throw conns.reason;
+    const conn = conns.value.connections.find((x) => x.id === id && x.status === 'active');
     if (conn === undefined) return refuse(c, HTTP_NOT_FOUND, 'not_found', 'not found');
-    const s = await c.tools.listMcpServers({ userId: c.userId });
+    if (srvs.status === 'rejected') throw srvs.reason;
+    const s = srvs.value;
     const bound = conn.mcpServerId === '' ? undefined : conn.mcpServerId;
     const listedId = s.servers.find((x) => x.id === bound)?.listedId ?? '';
     if (listedId !== '') return listedId;

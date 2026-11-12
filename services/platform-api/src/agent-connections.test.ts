@@ -168,6 +168,29 @@ describe('PUT /v1/agents/:id/connections/:connId', () => {
     expect((await put(CONN, { write: true, extra: 1 }))[0]).toBe(400);
   });
 
+  it('reads the connection and server lists together', async () => {
+    let serversAsked = (): void => undefined;
+    const asked = new Promise<void>((r) => (serversAsked = r));
+    listMcpServers.mockImplementationOnce(() => {
+      serversAsked();
+      return Promise.resolve({ servers });
+    });
+    // The connection list answers only once the server list was asked for: a serial read hangs.
+    listConnections.mockImplementationOnce(() => asked.then(() => ({ connections })));
+    expect((await put(CONN, {}))[0]).toBe(200);
+  });
+
+  it('answers the connection list failure when both lists fail, and 404 over a server failure', async () => {
+    listConnections.mockRejectedValueOnce(new ConnectError('down', Code.Unavailable));
+    listMcpServers.mockRejectedValueOnce(new ConnectError('bad', Code.InvalidArgument));
+    const [status, body] = await put(CONN, {});
+    expect([status, body.code]).toEqual([503, 'registry_unavailable']);
+    listMcpServers.mockRejectedValueOnce(new ConnectError('bad', Code.InvalidArgument));
+    expect((await put(ulid(), {}))[0]).toBe(404);
+    listMcpServers.mockRejectedValueOnce(new ConnectError('bad', Code.InvalidArgument));
+    expect((await put(CONN, {}))[0]).toBe(400);
+  });
+
   it('answers 409 when the definition changed under it', async () => {
     setAgentTools.mockRejectedValue(new ConnectError('stale', Code.Aborted));
     expect((await put(CONN, {}))[0]).toBe(409);

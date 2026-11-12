@@ -2,11 +2,15 @@
 //! and OAuth refresh records (`secret/data/users/<uid>/oauth/conn.<id>`).
 
 use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 pub use crate::token::Secret;
 
@@ -20,6 +24,8 @@ const OAUTH_DIR: &str = "oauth";
 const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
 /// Timeout for Vault requests.
 const VAULT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Most Vault requests in flight at once while listing refresh records.
+const LIST_CONCURRENCY: usize = 8;
 
 /// The record stored for one connection, in the shape the Egress Proxy reads. `value` is a secret.
 #[derive(Serialize, Clone, PartialEq, Eq)]
@@ -159,6 +165,7 @@ pub fn refresh_path(uid: &str, conn: &str) -> Option<String> {
 }
 
 /// Vault KV v2 backed store.
+#[derive(Clone)]
 pub struct VaultStore {
     client: reqwest::Client,
     addr: String,
@@ -303,22 +310,66 @@ impl VaultStore {
         }))
     }
 
-    /// The refresh records of user `uid`; keys that are not `conn.<safe id>` are skipped.
-    async fn user_refresh(&self, uid: &str) -> Result<Vec<StoredRefresh>, VaultError> {
-        let keys = self.list_keys(&format!("users/{uid}/{OAUTH_DIR}/")).await?;
+    /// The connection ids under `users/<uid>/oauth/`; keys that are not `conn.<safe id>` are
+    /// skipped. A failed list skips the user: it is logged with the user id and the error kind.
+    async fn user_conns(self, uid: String) -> Vec<(String, String)> {
+        let keys = match self.list_keys(&format!("users/{uid}/{OAUTH_DIR}/")).await {
+            Ok(keys) => keys,
+            Err(e) => {
+                tracing::warn!(user_id = %uid, error = ?e, "refresh listing of user failed");
+                return Vec::new();
+            }
+        };
         let conns = keys
             .iter()
             .filter_map(|k| k.strip_prefix(CONN_HANDLE_PREFIX));
-        let mut out = Vec::new();
-        for conn in conns.filter(|c| safe_id(c)) {
-            let Ok(stored) = self.read_refresh(uid, conn).await else {
-                tracing::warn!(user_id = %uid, connection_id = %conn, "refresh record unreadable");
-                continue;
-            };
-            out.extend(stored);
-        }
-        Ok(out)
+        let safe = conns.filter(|c| safe_id(c));
+        safe.map(|c| (uid.clone(), c.to_owned())).collect()
     }
+
+    /// The refresh record of `conn`; an unreadable one is skipped, logged with the ids and the
+    /// error kind.
+    async fn read_entry(self, uid: String, conn: String) -> Option<StoredRefresh> {
+        match self.read_refresh(&uid, &conn).await {
+            Ok(stored) => stored,
+            Err(e) => {
+                tracing::warn!(user_id = %uid, connection_id = %conn, error = ?e, "refresh record unreadable");
+                None
+            }
+        }
+    }
+}
+
+/// Runs `f` on every item with at most `limit` futures in flight; results keep the order of
+/// `items`. A task that panics yields no result.
+async fn bounded_map<I, T, F, Fut>(limit: usize, items: Vec<I>, f: F) -> Vec<T>
+where
+    F: Fn(I) -> Fut,
+    Fut: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    let permits = Arc::new(Semaphore::new(limit.max(1)));
+    let mut set = JoinSet::new();
+    for (i, item) in items.into_iter().enumerate() {
+        let Ok(permit) = permits.clone().acquire_owned().await else {
+            break;
+        };
+        let fut = f(item);
+        set.spawn(async move {
+            let _permit = permit;
+            (i, fut.await)
+        });
+    }
+    let mut done = Vec::new();
+    while let Some(joined) = set.join_next().await {
+        if let Ok(result) = joined {
+            done.push(result);
+        } else {
+            tracing::warn!("refresh listing task failed");
+        }
+    }
+    done.sort_by_key(|r| r.0);
+    done.into_iter().map(|r| r.1).collect()
 }
 
 #[tonic::async_trait]
@@ -358,16 +409,22 @@ impl RefreshStore for VaultStore {
         self.send(self.client.delete(url)).await
     }
 
-    /// Lists `users/`, then `users/<uid>/oauth/` of each user with a safe id.
+    /// Lists `users/`, then `users/<uid>/oauth/` of each user with a safe id, then reads each
+    /// record, [`LIST_CONCURRENCY`] requests at a time. Only a failed `users/` list is an error;
+    /// a user or record that fails is skipped. Records come in the order the listing named them.
     async fn list_refresh(&self) -> Result<Vec<StoredRefresh>, VaultError> {
         let users = self.list_keys("users/").await?;
-        let mut out = Vec::new();
-        for uid in users.iter().filter_map(|k| k.strip_suffix('/')) {
-            if safe_id(uid) {
-                out.extend(self.user_refresh(uid).await?);
-            }
-        }
-        Ok(out)
+        let uids: Vec<String> = users
+            .iter()
+            .filter_map(|k| k.strip_suffix('/'))
+            .filter(|uid| safe_id(uid))
+            .map(str::to_owned)
+            .collect();
+        let lists = bounded_map(LIST_CONCURRENCY, uids, |uid| self.clone().user_conns(uid)).await;
+        let entries: Vec<(String, String)> = lists.into_iter().flatten().collect();
+        let read = |(uid, conn)| self.clone().read_entry(uid, conn);
+        let records = bounded_map(LIST_CONCURRENCY, entries, read).await;
+        Ok(records.into_iter().flatten().collect())
     }
 
     /// Vault answers HTTP 400 when the `cas` version does not match; that is a conflict.

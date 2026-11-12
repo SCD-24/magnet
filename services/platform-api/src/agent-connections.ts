@@ -3,7 +3,13 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { AGENT_TOOLS_MAX_TOOLS, PutAgentConnectionRequest } from '@magnet/api-contract';
 import type { AgentToolGrant, PutAgentConnectionResponse } from '@magnet/api-contract';
-import type { AgentAdmin, Agents, ToolAdmin, ToolConnection } from '@magnet/guard-proto';
+import type {
+  AgentAdmin,
+  Agents,
+  McpServerSummary,
+  ToolAdmin,
+  ToolConnection,
+} from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
 import { specTools } from './agent-tools.js';
@@ -112,26 +118,43 @@ async function toGrant(c: Call, t: { toolId: string; version: number }) {
   return actions.length === 0 ? undefined : { tool_id: t.toolId, version: t.version, actions };
 }
 
+/** Every tool id of every bound connection to `conn`'s host, by connection id. */
+function toolIdsByHost(
+  conn: ToolConnection,
+  connections: ToolConnection[],
+  servers: McpServerSummary[],
+): Map<string, Set<string>> {
+  const toolIdsByConn = new Map<string, Set<string>>();
+  for (const x of connections.filter((y) => y.host === conn.host && y.mcpServerId !== '')) {
+    const tools = servers.find((s) => s.id === x.mcpServerId)?.tools ?? [];
+    toolIdsByConn.set(x.id, new Set(tools.map((t) => t.toolId)));
+  }
+  return toolIdsByConn;
+}
+
 /** The connection, the grants of its server and the tool ids of every same-host connection. */
 async function loadApp(c: Call): Promise<App | undefined> {
-  const { connections } = await c.tools.listConnections({ userId: c.userId });
+  const [conns, srvs] = await Promise.allSettled([
+    c.tools.listConnections({ userId: c.userId }),
+    c.tools.listMcpServers({ userId: c.userId }),
+  ]);
+  // The lists are read together; failures keep the serial order (connections, 404, servers).
+  if (conns.status === 'rejected') throw conns.reason;
+  const { connections } = conns.value;
   const conn = connections.find((x) => x.id === c.connId);
   if (conn === undefined) {
     notFound(c.res);
     return undefined;
   }
-  const { servers } = await c.tools.listMcpServers({ userId: c.userId });
+  if (srvs.status === 'rejected') throw srvs.reason;
+  const { servers } = srvs.value;
   const server = servers.find((s) => s.id === conn.mcpServerId);
   if (conn.mcpServerId === '' || server === undefined) {
     const message = 'the connection has no connected server';
     sendError(c.res, HTTP_UNPROCESSABLE, 'connection_unbound', message);
     return undefined;
   }
-  const toolIdsByConn = new Map<string, Set<string>>();
-  for (const x of connections.filter((y) => y.host === conn.host && y.mcpServerId !== '')) {
-    const tools = servers.find((s) => s.id === x.mcpServerId)?.tools ?? [];
-    toolIdsByConn.set(x.id, new Set(tools.map((t) => t.toolId)));
-  }
+  const toolIdsByConn = toolIdsByHost(conn, connections, servers);
   const grants = await Promise.all(server.tools.map((t) => toGrant(c, t)));
   return { conn, toolIdsByConn, grants: grants.filter((g) => g !== undefined) };
 }

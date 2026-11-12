@@ -42,6 +42,7 @@ interface State {
   streamError: ConnectError | undefined;
   statusError: ConnectError | undefined;
   agentError: ConnectError | undefined;
+  agentGate: Promise<void> | undefined;
   statusReqs: { userId: string; agentId: string }[];
 }
 
@@ -66,6 +67,7 @@ function reset(): void {
     streamError: undefined,
     statusError: undefined,
     agentError: undefined,
+    agentGate: undefined,
     statusReqs: [],
   };
 }
@@ -90,7 +92,8 @@ const computer = {
 } as unknown as Client<typeof Computer>;
 
 const agents = {
-  getAgent: () => {
+  getAgent: async () => {
+    await st.agentGate;
     if (st.agentError) return Promise.reject(st.agentError);
     return st.agentExists
       ? Promise.resolve({})
@@ -362,10 +365,16 @@ describe('computer stream relay', () => {
     await until(() => expect(store.sessions.size).toBe(0));
   });
 
-  it('closes when the agent is deleted', async () => {
+  it('closes when the agent is deleted, even when the status read fails in the same poll', async () => {
     const v = connect(ticket());
     await opened(v);
+    let release = (): void => undefined;
+    st.agentGate = new Promise((r) => (release = r));
     st.agentExists = false;
+    st.statusError = new ConnectError('down', Code.NotFound);
+    // The status read happens while the ownership read is held open; a serial poll never reaches it.
+    await nextPoll();
+    release();
     expect(await v.closed).toBe(ComputerStreamClose.agentGone);
   });
 

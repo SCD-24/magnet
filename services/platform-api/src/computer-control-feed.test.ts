@@ -7,8 +7,17 @@ import { CONTROL_CHANGED_EVENT, createPgControlFeed } from './computer-control-f
 import type { ControlSignal } from './computer-control-feed.js';
 import { INPUT_CHANNEL } from './computer-view-store.js';
 
-const fetchEvent = vi.hoisted(() => vi.fn());
-vi.mock('./events.js', () => ({ fetchEvent }));
+/** The rows the event read returns; each test sets them. */
+const readRow = vi.hoisted(() => vi.fn());
+const query = vi.hoisted(() =>
+  vi.fn(async (sql: string, params: unknown[]) => {
+    const row: unknown = await readRow(sql, params);
+    return { rows: row === undefined ? [] : [row] };
+  }),
+);
+vi.mock('@magnet/db', () => ({
+  withUserContext: (_pool: unknown, _user: string, fn: (c: unknown) => unknown) => fn({ query }),
+}));
 
 const USER = ulid();
 const OTHER_USER = ulid();
@@ -50,7 +59,8 @@ describe('control feed', () => {
   };
 
   beforeEach(() => {
-    fetchEvent.mockReset();
+    readRow.mockReset();
+    query.mockClear();
   });
 
   it('is absent without a database url or listener', () => {
@@ -74,7 +84,7 @@ describe('control feed', () => {
     feed.subscribe(USER, OTHER_AGENT, (s) => other.push(s));
     feed.subscribe(OTHER_USER, AGENT, (s) => stranger.push(s));
     await settle();
-    fetchEvent.mockResolvedValue({
+    readRow.mockResolvedValue({
       type: CONTROL_CHANGED_EVENT,
       payload: { agent_id: AGENT, to: 'agent' },
     });
@@ -89,12 +99,38 @@ describe('control feed', () => {
     const got: ControlSignal[] = [];
     feed.subscribe(USER, AGENT, (s) => got.push(s));
     await settle();
-    fetchEvent.mockResolvedValue({ type: 'agent.message', payload: {} });
+    readRow.mockResolvedValue({ type: 'agent.message', payload: {} });
     note('event_log', { id: ulid(), user_id: USER });
     note('event_log', { id: ulid(), user_id: OTHER_USER });
     await settle();
     expect(got).toEqual([]);
-    expect(fetchEvent).toHaveBeenCalledTimes(1);
+    expect(readRow).toHaveBeenCalledTimes(1);
+    await feed.close();
+  });
+
+  it('reads only the type, and the payload of a control change, without the message join', async () => {
+    const feed = open();
+    feed.subscribe(USER, AGENT, () => undefined);
+    await settle();
+    const id = ulid();
+    note('event_log', { id, user_id: USER });
+    await settle();
+    const [sql, params] = query.mock.calls[0] ?? [];
+    expect(params).toEqual([id, CONTROL_CHANGED_EVENT]);
+    expect(sql).not.toContain('agent_message');
+    expect(sql).toContain('CASE WHEN type = $2 THEN payload END');
+    await feed.close();
+  });
+
+  it('asks every stream of the user to re-check when the event is not visible', async () => {
+    const feed = open();
+    const got: ControlSignal[] = [];
+    feed.subscribe(USER, AGENT, (s) => got.push(s));
+    await settle();
+    readRow.mockResolvedValue(undefined);
+    note('event_log', { id: ulid(), user_id: USER });
+    await settle();
+    expect(got).toEqual([{}]);
     await feed.close();
   });
 
@@ -115,7 +151,7 @@ describe('control feed', () => {
     const got: ControlSignal[] = [];
     feed.subscribe(USER, AGENT, (s) => got.push(s));
     await settle();
-    fetchEvent.mockRejectedValue(new Error('db down'));
+    readRow.mockRejectedValue(new Error('db down'));
     note('event_log', { id: ulid(), user_id: USER });
     await settle();
     expect(got).toEqual([{}]);

@@ -1,6 +1,6 @@
+import { withUserContext } from '@magnet/db';
 import type { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
-import { fetchEvent } from './events.js';
 import { INPUT_CHANNEL } from './computer-view-store.js';
 
 /** Type of the event the Computer Runtime appends with every input-lock change. */
@@ -12,6 +12,12 @@ const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 30_000;
 const BACKOFF_FACTOR = 2;
 const noop = (): void => undefined;
+/**
+ * The type of one event, with its payload only for a control change. The NOTIFY carries only the
+ * id and user id (db/migrations/0013), so the type is read here, without the agent message join.
+ */
+const CONTROL_EVENT_SQL = `SELECT type, CASE WHEN type = $2 THEN payload END AS payload
+  FROM event_log.event WHERE id = $1`;
 
 /** What a subscriber is told: the lock the change reports, when the event said so. */
 export interface ControlSignal {
@@ -41,6 +47,12 @@ export interface PgControlFeedDeps {
 }
 
 type Handler = (s: ControlSignal) => void;
+
+/** One event as the feed reads it: the payload is null unless it is a control change. */
+interface EventTypeRow {
+  type: string;
+  payload: unknown;
+}
 
 function asRecord(v: unknown): Record<string, unknown> {
   return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
@@ -155,10 +167,10 @@ class PgControlFeed implements ControlFeed {
     const id = str(note['id']);
     if (id === undefined) return;
     try {
-      const event = await fetchEvent(this.deps.pool, userId, id);
+      const event = await this.readEvent(userId, id);
       if (event === undefined) return this.fire(userId, undefined, {});
       if (event.type !== CONTROL_CHANGED_EVENT) return;
-      const payload = asRecord('payload' in event ? event.payload : undefined);
+      const payload = asRecord(event.payload);
       this.fire(userId, str(payload['agent_id']), { to: str(payload['to']) });
     } catch (err) {
       this.deps.logger.warn(
@@ -167,6 +179,15 @@ class PgControlFeed implements ControlFeed {
       );
       this.fire(userId, undefined, {});
     }
+  }
+
+  /** The event's type (and a control change's payload) under the user's RLS; undefined if hidden. */
+  private async readEvent(userId: string, id: string): Promise<EventTypeRow | undefined> {
+    const params = [id, CONTROL_CHANGED_EVENT];
+    const res = await withUserContext(this.deps.pool, userId, (c) =>
+      c.query<EventTypeRow>(CONTROL_EVENT_SQL, params),
+    );
+    return res.rows[0];
   }
 
   async close(): Promise<void> {

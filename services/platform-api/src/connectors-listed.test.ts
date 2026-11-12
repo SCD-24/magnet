@@ -18,6 +18,8 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
+const HTTP_BAD_GATEWAY = 502;
+const HTTP_UNAVAILABLE = 503;
 const START = '/v1/connectors/listed/start';
 const COMPLETE = '/v1/connectors/listed/complete';
 const ENABLE_WRITE = '/v1/connectors/listed/enable-write';
@@ -270,6 +272,41 @@ describe('listed connector write sequence', () => {
     expect(ownRow(USER, started.connection_id)?.writeEnabled).toBe(true);
     expect(registry.connectListed).toHaveBeenCalledTimes(1);
     expectNoSecretsLogged();
+  });
+
+  it('reads the connection and server lists together', async () => {
+    const started = await startGithub();
+    await completeWith(stateOf(started.authorize_url));
+    let serversAsked = (): void => undefined;
+    const asked = new Promise<void>((r) => (serversAsked = r));
+    const listServers = registry.listMcpServers.getMockImplementation();
+    registry.listMcpServers.mockImplementationOnce((req: { userId: string }) => {
+      serversAsked();
+      return listServers?.(req);
+    });
+    const listConns = registry.listConnections.getMockImplementation();
+    // The connection list answers only once the server list was asked for: a serial read hangs.
+    registry.listConnections.mockImplementationOnce((req: { userId: string }) =>
+      asked.then(() => listConns?.(req)),
+    );
+    const res = await call('POST', ENABLE_WRITE, { connection_id: started.connection_id });
+    expect(res.status).toBe(HTTP_OK);
+  });
+
+  it('answers the connection list failure when both lists fail, and 404 over a server failure', async () => {
+    const started = await startGithub();
+    await completeWith(stateOf(started.authorize_url));
+    const enable = (id: string) => call('POST', ENABLE_WRITE, { connection_id: id });
+    const serversFail = () =>
+      registry.listMcpServers.mockRejectedValueOnce(new ConnectError('bad', Code.Internal));
+    registry.listConnections.mockRejectedValueOnce(new ConnectError('down', Code.Unavailable));
+    serversFail();
+    expect((await enable(started.connection_id)).status).toBe(HTTP_UNAVAILABLE);
+    serversFail();
+    expect((await enable(ulid())).status).toBe(HTTP_NOT_FOUND);
+    serversFail();
+    expect((await enable(started.connection_id)).status).toBe(HTTP_BAD_GATEWAY);
+    expect(broker.startAuthorization).toHaveBeenCalledTimes(1);
   });
 
   it("answers 404 to enable-write on another user's connection without calling the broker", async () => {
