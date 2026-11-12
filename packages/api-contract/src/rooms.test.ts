@@ -65,6 +65,7 @@ describe('CreateRoom', () => {
 
   it('rejects a lead who is not among the members', () => {
     expect(creates({ title: 't', agent_ids: agents(2), lead_agent_id: 'A9' })).toBe(false);
+    // Valid input: the server fills in the lead of a 2+ member room.
     expect(creates({ title: 't', agent_ids: agents(2), lead_agent_id: null })).toBe(true);
   });
 

@@ -6,8 +6,6 @@ import { formatHandle } from './handle';
 
 /** Message shown when the room is at its member cap. */
 export const MEMBER_LIMIT_NOTICE = 'Rooms hold up to 8 agents';
-/** Message shown when the lead would leave the room. */
-export const LEAD_CANNOT_LEAVE_NOTICE = 'Choose another lead first';
 /** Inline text under a row whose change could not be saved. */
 export const SAVE_FAILED_TEXT = "Couldn't save. Try again.";
 
@@ -34,7 +32,7 @@ export interface RoomMembership {
   saving: ReadonlySet<string>;
   /** Agents whose last change failed, with a retry. */
   failed: ReadonlyMap<string, () => void>;
-  /** List-level message (the cap, the lead rule); empty when none. */
+  /** List-level message (the cap); empty when none. */
   notice: string;
   /** Polite live-region text for the latest result. */
   announcement: string;
@@ -223,9 +221,6 @@ function failureOf(error: unknown, change: Change): Outcome {
   if (isStatus(error, STATUS_CONFLICT) && reason(error) === 'member_limit') {
     return { notice: MEMBER_LIMIT_NOTICE, refresh: true };
   }
-  if (isStatus(error, STATUS_CONFLICT) && reason(error) === 'lead_cannot_leave') {
-    return { notice: LEAD_CANNOT_LEAVE_NOTICE, refresh: true };
-  }
   if (isStatus(error, STATUS_NOT_FOUND)) return { drop: change.goneOn404, refresh: true };
   if (isStatus(error, STATUS_CONFLICT)) return { refresh: true, retry: true };
   return { retry: true };
@@ -268,7 +263,7 @@ function wakeChange(deps: MembershipDeps, agentId: string, wake: RoomWake): Chan
 }
 
 function removeChange(deps: MembershipDeps, agentId: string, done: string): Change | null {
-  const { api, detail } = deps;
+  const { api, detail, refresh } = deps;
   const index = detail.members.findIndex((m) => m.agent_id === agentId);
   const before = detail.members[index];
   if (!before) return null;
@@ -278,6 +273,8 @@ function removeChange(deps: MembershipDeps, agentId: string, done: string): Chan
     undo: insertMember(before, index),
     call: async () => {
       await api.removeRoomMember(detail.id, agentId);
+      // The Platform may have promoted a new lead and bumped the version: show the room it keeps.
+      refresh();
     },
     done,
     goneOn404: true,
@@ -285,7 +282,7 @@ function removeChange(deps: MembershipDeps, agentId: string, done: string): Chan
 }
 
 function addChange(deps: MembershipDeps, agentId: string, done: string): Change | null {
-  const { api, detail } = deps;
+  const { api, detail, refresh } = deps;
   if (memberOf(detail, agentId)) return null;
   const placeholder: RoomMember = {
     room_id: detail.id,
@@ -297,7 +294,12 @@ function addChange(deps: MembershipDeps, agentId: string, done: string): Change 
     key: agentId,
     apply: insertMember(placeholder, detail.members.length),
     undo: withoutMember(agentId),
-    call: async () => withMember(agentId, await api.putRoomMember(detail.id, agentId, 'mention')),
+    call: async () => {
+      const joined = await api.putRoomMember(detail.id, agentId, 'mention');
+      // The Platform may have filled the lead and bumped the version: show the room it keeps.
+      refresh();
+      return withMember(agentId, joined);
+    },
     done,
     goneOn404: false,
   };

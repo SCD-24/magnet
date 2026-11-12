@@ -15,7 +15,8 @@ export type RoomWake = z.infer<typeof RoomWake>;
 
 /**
  * A room as the Platform API returns it. A room IS a thread: `id` is the `thread_id` of its
- * messages. `lead_agent_id`, when set, is one of the room's members.
+ * messages. `lead_agent_id`, when set, is one of the room's members. A room with 2 or more
+ * members has a lead; only a 1-member room (or a room made before that rule) may have none.
  */
 export const Room = z.object({
   id,
@@ -40,7 +41,9 @@ export type RoomMember = z.infer<typeof RoomMember>;
 
 /**
  * Request body to create a room with its initial agent members (1..8, no duplicates). The
- * optional lead must be one of them. Strict.
+ * optional lead must be one of them. Without one, the server picks the lead of a 2+ member room:
+ * the caller's default agent when it is a member, else the first of `agent_ids`; a 1-member room
+ * gets no lead. Strict.
  */
 export const CreateRoom = z
   .object({
@@ -72,7 +75,7 @@ export type CreateRoom = z.infer<typeof CreateRoom>;
 /**
  * Request body to update a room: any subset of the editable fields, with at least one.
  * `archived` archives (true) or unarchives (false) the room; `lead_agent_id: null` clears the
- * lead. Strict.
+ * lead, which the server refuses (409 `lead_required`) for a room with 2 or more members. Strict.
  */
 export const UpdateRoom = z
   .object({

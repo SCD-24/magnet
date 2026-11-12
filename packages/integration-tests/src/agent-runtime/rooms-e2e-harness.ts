@@ -70,6 +70,11 @@ export interface CreateRoomOptions {
   lead?: AgentFixture;
   wake?: 'mention' | 'all';
   title?: string;
+  /**
+   * Leave the room without a lead, as rooms made before the lead rule were (a legacy fixture: the
+   * API gives a 2+ agent room a lead, so the lead is cleared directly in the database).
+   */
+  legacy?: boolean;
 }
 
 /** A started room stack. */
@@ -83,7 +88,7 @@ export interface RoomsE2e {
     path: string,
     body?: unknown,
   ): Promise<ApiResult<T>>;
-  /** Create a room through POST /v1/rooms as U. */
+  /** Create a room through POST /v1/rooms as U (`legacy`: then clear its lead). */
   createRoom(opts: CreateRoomOptions): Promise<string>;
   /** Insert one more active agent (with a handle) owned by U. */
   newUAgent(): Promise<AgentFixture>;
@@ -177,6 +182,13 @@ async function insertExtraAgent(admin: pg.Pool, fx: RoomFixtures): Promise<Agent
     );
   });
   return agent;
+}
+
+/** Clear a room's lead directly, building a legacy (pre lead rule) leadless room. */
+async function clearLead(admin: pg.Pool, userId: string, roomId: string): Promise<void> {
+  await withUserContext(admin, userId, (c) =>
+    c.query('UPDATE runtime.room SET lead_agent_id = NULL WHERE id = $1', [roomId]),
+  );
 }
 
 function dispatch(
@@ -308,6 +320,7 @@ export async function startRoomsE2e(url: string): Promise<RoomsE2e> {
         ...(opts.wake === undefined ? {} : { wake: opts.wake }),
       });
       if (res.status !== 201) throw new Error(`create room failed: ${JSON.stringify(res)}`);
+      if (opts.legacy === true) await clearLead(admin, fx.u.id, res.body.id);
       return res.body.id;
     },
     newUAgent: () => insertExtraAgent(admin, fx),

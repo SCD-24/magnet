@@ -97,10 +97,9 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
 
     const restored = await h.call('PATCH', `/v1/rooms/${room.id}`, 'a', {
       archived: false,
-      lead_agent_id: null,
       expected_version: 3,
     });
-    expect(await restored.json()).toMatchObject({ archived_at: null, lead_agent_id: null });
+    expect(await restored.json()).toMatchObject({ archived_at: null, lead_agent_id: h.agentA2 });
   });
 
   it('pages the list newest first with nextPageToken', async () => {
@@ -147,11 +146,7 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
     expect(got.members.map((m) => m.agent_id)).toEqual([h.agentA]);
   });
 
-  it('keeps the lead in the room and rejects a non-member lead', async () => {
-    const room = await create({ lead_agent_id: h.agentA });
-    const leave = await h.call('DELETE', `/v1/rooms/${room.id}/members/${h.agentA}`, 'a');
-    expect(leave.status).toBe(HTTP_CONFLICT);
-    expect(await codeOf(leave)).toBe('lead_cannot_leave');
+  it('rejects a non-member lead', async () => {
     const solo = await create({ agent_ids: [h.agentA] });
     const lead = await h.call('PATCH', `/v1/rooms/${solo.id}`, 'a', {
       lead_agent_id: h.agentA2,

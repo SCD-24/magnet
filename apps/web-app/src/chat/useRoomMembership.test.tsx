@@ -3,11 +3,7 @@ import type { Room, RoomMember } from '@magnet/api-contract';
 import { ApiError, type Agent, type Api } from '../api';
 import type { RoomDetail } from '../roomsApi';
 import { mentionHandles } from './RoomPane';
-import {
-  LEAD_CANNOT_LEAVE_NOTICE,
-  MEMBER_LIMIT_NOTICE,
-  useRoomMembership,
-} from './useRoomMembership';
+import { MEMBER_LIMIT_NOTICE, useRoomMembership } from './useRoomMembership';
 import { useRoomMembers } from './useRooms';
 
 const JOINED = '2026-03-01T09:00:00.000Z';
@@ -79,6 +75,7 @@ describe('useRoomMembership', () => {
     const view = await setup();
     let pending: Promise<string[]> = Promise.resolve([]);
     let release = (): void => undefined;
+    view.api.getRoom.mockResolvedValue({ ...ROOM, members: [...ROOM.members, member('c')] });
     view.api.putRoomMember.mockImplementationOnce(
       (_r: string, agentId: string) =>
         new Promise<RoomMember>((resolve) => {
@@ -100,8 +97,22 @@ describe('useRoomMembership', () => {
     expect(view.result.current.membership.announcement).toBe('@c-bot added');
   });
 
+  it('adds an agent and refetches the room so the lead the Platform chose shows', async () => {
+    const api = fakeApi();
+    const solo: RoomDetail = { ...ROOM, lead_agent_id: null, members: [member('a')] };
+    api.getRoom.mockResolvedValue(solo);
+    const view = await setup(api);
+    view.api.getRoom.mockResolvedValue({ ...ROOM, version: 4 });
+    await act(() => view.result.current.membership.add(['b']));
+    expect(view.api.getRoom).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(view.result.current.loaded.detail?.lead_agent_id).toBe('a'));
+    expect(view.result.current.loaded.detail?.version).toBe(4);
+    expect(ids(view)).toEqual(['a', 'b']);
+  });
+
   it('removes a member and updates the mention handles', async () => {
     const view = await setup();
+    view.api.getRoom.mockResolvedValue({ ...ROOM, members: [member('a')] });
     await act(() => view.result.current.membership.remove('b'));
     expect(view.api.removeRoomMember).toHaveBeenCalledWith('r1', 'b');
     expect(ids(view)).toEqual(['a']);
@@ -131,6 +142,7 @@ describe('useRoomMembership', () => {
   it('reverts a failed change and offers a retry that saves it', async () => {
     const view = await setup();
     view.api.removeRoomMember.mockRejectedValueOnce(new ApiError(503, 'unknown'));
+    view.api.getRoom.mockResolvedValue({ ...ROOM, members: [member('a')] });
     await act(() => view.result.current.membership.remove('b'));
     expect(ids(view)).toEqual(['a', 'b']);
     expect(view.result.current.membership.announcement).toBe("Couldn't save");
@@ -162,13 +174,15 @@ describe('useRoomMembership', () => {
     expect(view.result.current.membership.failed.size).toBe(0);
   });
 
-  it('shows the lead message on lead_cannot_leave and restores the row', async () => {
+  it('removes the lead and refetches the room so the promoted lead shows', async () => {
     const view = await setup();
-    view.api.removeRoomMember.mockRejectedValueOnce(conflict('lead_cannot_leave'));
+    view.api.getRoom.mockResolvedValue({ ...ROOM, lead_agent_id: 'b', members: [member('b')] });
     await act(() => view.result.current.membership.remove('a'));
-    expect(ids(view)).toEqual(['a', 'b']);
-    expect(view.result.current.membership.notice).toBe(LEAD_CANNOT_LEAVE_NOTICE);
+    expect(view.api.removeRoomMember).toHaveBeenCalledWith('r1', 'a');
     expect(view.api.getRoom).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(view.result.current.loaded.detail?.lead_agent_id).toBe('b'));
+    expect(ids(view)).toEqual(['b']);
+    expect(view.result.current.membership.notice).toBe('');
   });
 
   it('drops the row and refetches when the agent is gone (404)', async () => {

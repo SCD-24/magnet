@@ -27,6 +27,17 @@ export interface RoomNoTargetPayload {
   eventId: string;
 }
 
+/** Payload of room.lead_changed: a room's lead passed to another member when its lead left. */
+export interface RoomLeadChangedPayload {
+  roomId: string;
+  /** The new lead: the earliest-joined remaining member. */
+  leadAgentId: string | null;
+  /** The lead that left. */
+  previousLeadAgentId: string;
+  /** Why the lead left: removed from the room, or the agent was permanently deleted. */
+  reason: 'member_removed' | 'agent_deleted';
+}
+
 /** Payload of agent_wake.event_abandoned: an event a subscriber gave up waking an agent for (text-free). */
 export interface WakeAbandonedPayload {
   /** The wake subscriber that abandoned the event. */

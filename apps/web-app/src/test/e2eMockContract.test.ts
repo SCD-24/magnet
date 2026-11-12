@@ -10,7 +10,7 @@ import { AgentSkillList, SkillList } from '@magnet/api-contract/skills';
 import { z, type ZodType } from 'zod';
 // A relative path: the web app's jest and vite configs do not map this contract entry.
 import { SecretSummary } from '../../../../packages/api-contract/src/secrets';
-import { AGENT_A_ID, fixtureId } from '../../e2e/mock/ids.js';
+import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID, fixtureId } from '../../e2e/mock/ids.js';
 import { handleAgentTemplates, resetAgentTemplates } from '../../e2e/mock/agentTemplates.js';
 import { ORIGIN } from '../../e2e/mock/http.js';
 import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
@@ -41,6 +41,28 @@ function get(handle: Handle, path: string): { status: number; body: unknown } {
   return { status, body: JSON.parse(raw) };
 }
 
+/** Sends a JSON write to the rooms handler; resolves with the recorded status and body. */
+function write(method: string, path: string, body: unknown, defaultAgentId?: string) {
+  return new Promise<{ status: number; body: Record<string, unknown> }>((resolve) => {
+    let status = 0;
+    const res = {
+      writeHead: (code: number) => {
+        status = code;
+        return res;
+      },
+      end: (chunk?: string) => resolve({ status, body: JSON.parse(chunk ?? '{}') }),
+    };
+    const req = Object.assign([Buffer.from(JSON.stringify(body))], { method });
+    const url = new URL(`${ORIGIN}${path}`);
+    handleRooms(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+      url,
+      defaultAgentId,
+    );
+  });
+}
+
 function expectValid(handle: Handle, path: string, schema: ZodType): void {
   const { status, body } = get(handle, path);
   expect(status).toBe(200);
@@ -62,6 +84,55 @@ describe('e2e mock server matches the web app schemas', () => {
 
   it('GET /v1/rooms/:id matches RoomDetail', () => {
     expectValid(handleRooms, '/v1/rooms/e2e-room-launch', RoomDetail);
+  });
+
+  it('POST /v1/rooms leads a 2+ agent room with the default agent, else the first', async () => {
+    const both = { title: 'T', agent_ids: [AGENT_B_ID, AGENT_A_ID] };
+    const made = await write('POST', '/v1/rooms', both, AGENT_A_ID);
+    expect(made.status).toBe(201);
+    expect(RoomDetail.parse(made.body).lead_agent_id).toBe(AGENT_A_ID);
+    expect((await write('POST', '/v1/rooms', both, AGENT_C_ID)).body.lead_agent_id).toBe(
+      AGENT_B_ID,
+    );
+    const solo = { title: 'T', agent_ids: [AGENT_B_ID] };
+    expect((await write('POST', '/v1/rooms', solo, AGENT_B_ID)).body.lead_agent_id).toBeNull();
+  });
+
+  it('PATCH /v1/rooms/:id refuses clearing the lead of a 2+ agent room only', async () => {
+    const clear = { expected_version: 1, lead_agent_id: null };
+    const refused = await write('PATCH', '/v1/rooms/e2e-room-launch', clear);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'lead_required' } });
+    const retro = await write('PATCH', '/v1/rooms/e2e-room-retro', {
+      ...clear,
+      expected_version: 2,
+    });
+    expect(retro.status).toBe(200);
+    const renamed = await write('PATCH', '/v1/rooms/e2e-room-launch', {
+      expected_version: 1,
+      title: 'X',
+    });
+    expect(renamed.status).toBe(200);
+  });
+
+  it('PUT of a member fills the lead of a leadless room that reaches 2 agents', async () => {
+    const add = await write('PUT', `/v1/rooms/e2e-room-retro/members/${AGENT_B_ID}`, {
+      wake: 'mention',
+    });
+    expect(add.status).toBe(201);
+    const retro = RoomDetail.parse(get(handleRooms, '/v1/rooms/e2e-room-retro').body);
+    expect(retro).toMatchObject({ lead_agent_id: AGENT_A_ID, version: 3 });
+    const seeded = await write('POST', '/v1/__mock/rooms/leadless', {});
+    expect(seeded.body.lead_agent_id).toBeNull();
+    const path = `/v1/rooms/${String(seeded.body.id)}`;
+    await write('PUT', `${path}/members/${AGENT_A_ID}`, { wake: 'all' }, AGENT_B_ID);
+    expect(get(handleRooms, path).body).toMatchObject({ lead_agent_id: null, version: 1 });
+  });
+
+  it('PUT of a member makes the default agent the lead when it joins a leadless room', async () => {
+    const add = { wake: 'all' };
+    await write('PUT', `/v1/rooms/e2e-room-retro/members/${AGENT_C_ID}`, add, AGENT_C_ID);
+    const retro = get(handleRooms, '/v1/rooms/e2e-room-retro').body;
+    expect(retro).toMatchObject({ lead_agent_id: AGENT_C_ID });
   });
 
   it('GET /v1/agents/:id/routines matches RoutinesPage', () => {

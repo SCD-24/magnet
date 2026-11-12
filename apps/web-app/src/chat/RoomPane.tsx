@@ -18,7 +18,9 @@ import { ThreadSkeleton } from './ThreadSkeleton';
 import { historyProps } from './historyProps';
 import { useChat } from './useChat';
 import type { RailDrawer } from './useRailDrawer';
-import { useRoomMembership } from './useRoomMembership';
+import { PickLeadPrompt } from './PickLeadPrompt';
+import { needsLead } from './roomMembersModel';
+import { useRoomMembership, type RoomMembership } from './useRoomMembership';
 import { useRoomMembers } from './useRooms';
 
 /** Hint shown while a draft would wake nobody. */
@@ -115,12 +117,12 @@ export function mentionHandles(members: Agent[]): string[] {
   return handles.length >= MIN_FOR_EVERYONE ? [...handles, EVERYONE_HANDLE] : handles;
 }
 
-function MembersControl(props: ConversationProps & { chat: Chat }) {
-  const { room, agents, detail, loaded, chat, api, onUnauthorized, mobile } = props;
+/** The room's membership changes, shared by the Members control and the "Pick a lead" prompt. */
+function useMembership(props: ConversationProps): RoomMembership {
+  const { agents, detail, loaded, api, onUnauthorized, onRoomChange } = props;
   const handleOf = (id: string): string => agents.find((a) => a.id === id)?.handle ?? id;
-  const { onRoomChange } = props;
   const { setDetail, refresh } = loaded;
-  const membership = useRoomMembership({
+  return useRoomMembership({
     api,
     detail,
     setDetail,
@@ -129,6 +131,12 @@ function MembersControl(props: ConversationProps & { chat: Chat }) {
     onUnauthorized,
     handleOf,
   });
+}
+
+type WithMembership = ConversationProps & { chat: Chat; membership: RoomMembership };
+
+function MembersControl(props: WithMembership) {
+  const { room, agents, detail, chat, membership, mobile } = props;
   return (
     <RoomMembersControl
       {...{ room, detail, agents, membership, mobile }}
@@ -160,11 +168,17 @@ function RoomComposer(props: ConversationProps & { chat: Chat }) {
   );
 }
 
-function RoomConversation(props: ConversationProps) {
-  const { room, agents, members, detail, mobile, drawer } = props;
-  const { agent, api, stream, newId, stepUp, onUnauthorized } = props;
+/** The room's chat and its membership changes. */
+function useConversation(props: ConversationProps) {
+  const { room, agent, api, stream, newId, stepUp, onUnauthorized } = props;
   const target = useMemo(() => ({ id: room.id }), [room.id]);
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, room: target });
+  return { chat, membership: useMembership(props) };
+}
+
+function RoomConversation(props: ConversationProps) {
+  const { room, agents, members, detail, mobile, drawer, api, onUnauthorized } = props;
+  const { chat, membership } = useConversation(props);
   return (
     <div className="chat-main">
       <RoomHeader
@@ -172,11 +186,12 @@ function RoomConversation(props: ConversationProps) {
         onMenu={mobile ? drawer.show : undefined}
         menuOpen={drawer.open}
         lead={headerLead(detail, members)}
-        control={<MembersControl {...props} chat={chat} />}
+        control={<MembersControl {...props} chat={chat} membership={membership} />}
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
         <RoomThread room={room} agents={agents} api={api} chat={chat} />
         <SecretRequests {...{ api, agents, onUnauthorized }} state={chat.state} />
+        {needsLead(detail) && <PickLeadPrompt members={members} onPick={membership.setLead} />}
         <div className="status" aria-live="polite">
           {showsWorking(chat.state) && <p>Members are working…</p>}
         </div>

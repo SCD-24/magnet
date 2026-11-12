@@ -261,13 +261,18 @@ describe.skipIf(!hasDb)('DELETE /v1/agents/:id on a real registry (requires DATA
     it('deletes an archived agent with its routines and room links, then 404s', async () => {
       const agent = await create();
       const mate = await create();
-      const room = (await (
-        await call('POST', '/v1/rooms', 'a', {
-          title: 'Doomed',
-          agent_ids: [agent.id, mate.id],
-          lead_agent_id: agent.id,
-        })
-      ).json()) as { id: string };
+      const newRoom = async (title: string): Promise<string> =>
+        (
+          (await (
+            await call('POST', '/v1/rooms', 'a', {
+              title,
+              agent_ids: [agent.id, mate.id],
+              lead_agent_id: agent.id,
+            })
+          ).json()) as { id: string }
+        ).id;
+      const room = { id: await newRoom('Doomed') };
+      const other = await newRoom('Also led');
       await withUserContext(platformPool, USER_A, (c) =>
         c.query(
           `INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, prompt)
@@ -289,10 +294,21 @@ describe.skipIf(!hasDb)('DELETE /v1/agents/:id on a real registry (requires DATA
       ).toBe(0);
       const after = (await (await call('GET', `/v1/rooms/${room.id}`)).json()) as {
         lead_agent_id: string | null;
+        version: number;
         members: { agent_id: string }[];
       };
-      expect(after.lead_agent_id).toBeNull();
+      expect(after).toMatchObject({ lead_agent_id: mate.id, version: 2 });
       expect(after.members.map((m) => m.agent_id)).toEqual([mate.id]);
+      const events = await withUserContext(platformPool, USER_A, (c) =>
+        c.query<{ payload: { roomId: string } }>(
+          `SELECT payload FROM event_log.event
+           WHERE type = 'room.lead_changed' AND payload->>'previousLeadAgentId' = $1`,
+          [agent.id],
+        ),
+      );
+      const changes = events.rows.map((r) => r.payload);
+      expect(changes.map((p) => p.roomId).sort()).toEqual([room.id, other].sort());
+      expect(changes[0]).toMatchObject({ leadAgentId: mate.id, reason: 'agent_deleted' });
       expect((await purge(agent.id)).status).toBe(404);
     });
 

@@ -304,7 +304,7 @@ function dispatchFeature(
     return handleComputerSettings(deps, c.userId, path, req, res);
   }
   if (isComputerRoute(req.method, path)) return dispatchComputer(deps, c.userId, req, path, res);
-  if (isRoomRoute(req.method, path)) return handleRooms(deps, c.userId, req, path, q, res);
+  if (isRoomRoute(req.method, path)) return handleRooms(deps, c, req, path, q, res);
   if (isRoomPauseRoute(req.method, path)) return handleRoomPause(deps, c.userId, path, res);
   return dispatchAgentMemory(deps, c.userId, req, path, q, res);
 }

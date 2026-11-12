@@ -102,7 +102,7 @@ describe('deleteAgentPermanently', () => {
       'purgeAgent',
     ]);
     expect(t.sql.join('\n')).toMatch(/DELETE FROM scheduling\.routine/);
-    expect(t.sql.join('\n')).toMatch(/lead_agent_id = NULL/);
+    expect(t.sql.join('\n')).toMatch(/SET version = version \+ 1, lead_agent_id = \(/);
     expect(t.sql.join('\n')).toMatch(/DELETE FROM runtime\.room_member/);
     const arg = t.mocks.agentAdmin.purgeAgent.mock.calls[0] as unknown as [{ eventId: string }];
     expect(arg[0].eventId).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);

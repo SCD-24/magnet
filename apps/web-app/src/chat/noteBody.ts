@@ -12,8 +12,16 @@ import { formatHandle } from './handle';
 
 export const NO_TARGET_TEXT =
   'No one was woken. Name a member by handle, address @everyone, or set a lead.';
+export const NO_LEAD_TEXT = 'The room has no lead';
+
+/** The lead note: the promoted lead's handle, or that the room has none. */
+function leadNoteText(turn: Turn, agents: Agent[]): string {
+  if (!turn.leadAgentId) return NO_LEAD_TEXT;
+  return `${agentHandle(turn.leadAgentId, agents)} is now the lead`;
+}
 
 function roomNoteText(turn: Turn, agents: Agent[]): string {
+  if (turn.roomEvent === 'room.lead_changed') return leadNoteText(turn, agents);
   if (turn.roomEvent === 'room.mention_ignored') {
     return `${formatHandle(turn.handle ?? 'agent')} is not in this room, so it was not woken.`;
   }

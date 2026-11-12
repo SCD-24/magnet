@@ -11,6 +11,7 @@ import {
   readBody,
   sendJson,
 } from './http.js';
+import { clearsRequiredLead, earliestMember, fillLead, leadOf } from './roomLead.js';
 
 interface MockRoom {
   id: string;
@@ -56,6 +57,31 @@ const seedRooms = (): MockRoom[] => [
 
 let rooms = seedRooms();
 
+const LEADLESS_ID = 'e2e-room-leadless';
+const SEED_LEADLESS_PATH = '/v1/__mock/rooms/leadless';
+
+/** A room made before 2+ agent rooms needed a lead: two agents, no lead. */
+const leadlessRoom = (): MockRoom => ({
+  id: LEADLESS_ID,
+  title: 'Design review',
+  lead_agent_id: null,
+  archived_at: null,
+  version: 1,
+  created_at: CREATED_AT,
+  members: [member(LEADLESS_ID, AGENT_A_ID), member(LEADLESS_ID, AGENT_B_ID)],
+});
+
+/**
+ * Mock only: POST /v1/__mock/rooms/leadless adds the leadless room. It is opt-in so the rail and
+ * quick switcher of every other spec (and their visual baselines) keep the two seeded rooms.
+ */
+function seedLeadless(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+  if (req.method !== 'POST' || url.pathname !== SEED_LEADLESS_PATH) return false;
+  if (!rooms.some((room) => room.id === LEADLESS_ID)) rooms.push(leadlessRoom());
+  sendJson(res, STATUS_CREATED, leadlessRoom());
+  return true;
+}
+
 /** One event of a room thread's history, as GET /v1/threads/:id/events serves it. */
 interface RoomEvent {
   id: string;
@@ -74,14 +100,39 @@ export function resetRooms(): void {
 }
 
 /**
- * Removes a permanently deleted agent from every room's members; a room it led loses its lead.
+ * Removes a permanently deleted agent from every room's members; a room it led promotes its
+ * earliest-joined remaining member (see leaveRoom).
  * @param agentId - the deleted agent.
  */
 export function dropAgentFromRooms(agentId: string): void {
-  for (const room of rooms) {
-    room.members = room.members.filter((m) => m.agent_id !== agentId);
-    if (room.lead_agent_id === agentId) room.lead_agent_id = null;
-  }
+  for (const room of rooms) leaveRoom(room, agentId, 'agent_deleted');
+}
+
+/**
+ * Takes an agent out of a room like the Platform: when it led, the earliest-joined remaining
+ * member (by joined_at, then agent id) becomes the lead, or nobody; the version goes up and a
+ * room.lead_changed event joins the room thread's history unless no member remains.
+ */
+function leaveRoom(room: MockRoom, agentId: string, reason: string): void {
+  room.members = room.members.filter((m) => m.agent_id !== agentId);
+  if (room.lead_agent_id !== agentId) return;
+  const next = earliestMember(room.members);
+  room.lead_agent_id = next?.agent_id ?? null;
+  room.version += 1;
+  if (!next) return;
+  const payload = {
+    roomId: room.id,
+    leadAgentId: next.agent_id,
+    previousLeadAgentId: agentId,
+    reason,
+  };
+  const id = `e2e-lead-changed-${room.id}-${String(room.version)}`;
+  historyOf(room.id).push({
+    id,
+    type: 'room.lead_changed',
+    payload,
+    occurred_at: new Date().toISOString(),
+  });
 }
 
 function parse(raw: string): Record<string, unknown> {
@@ -101,12 +152,12 @@ const summary = (room: MockRoom): Omit<MockRoom, 'members'> => ({
   created_at: room.created_at,
 });
 
-function create(body: Record<string, unknown>): MockRoom | null {
+function create(body: Record<string, unknown>, defaultAgentId?: string): MockRoom | null {
   const agentIds = body.agent_ids;
   if (typeof body.title !== 'string' || !body.title) return null;
   if (!Array.isArray(agentIds) || agentIds.length === 0) return null;
   const id = `e2e-room-${String(rooms.length + 1)}`;
-  const lead = typeof body.lead_agent_id === 'string' ? body.lead_agent_id : null;
+  const lead = leadOf(body, agentIds as string[], defaultAgentId) ?? null;
   return {
     id,
     title: body.title,
@@ -129,16 +180,20 @@ function patch(room: MockRoom, body: Record<string, unknown>): boolean {
   return true;
 }
 
-async function handleWrite(req: IncomingMessage, res: ServerResponse, id?: string): Promise<void> {
+async function handleWrite(req: IncomingMessage, res: ServerResponse, id?: string, def?: string) {
   const body = parse(await readBody(req));
   if (!id) {
-    const made = create(body);
+    const made = create(body, def);
     if (!made) return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_request' });
     rooms.unshift(made);
     return sendJson(res, STATUS_CREATED, made);
   }
   const room = rooms.find((candidate) => candidate.id === id);
   if (!room) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  if (clearsRequiredLead(room, body)) {
+    const message = 'a room with 2 or more agents must have a lead';
+    return sendJson(res, STATUS_CONFLICT, { code: 'lead_required', message });
+  }
   if (!patch(room, body)) {
     return sendJson(res, STATUS_CONFLICT, { code: 'version_conflict', room: summary(room) });
   }
@@ -166,7 +221,14 @@ function handleDelete(res: ServerResponse, id: string): void {
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
-function putMember(res: ServerResponse, room: MockRoom, agentId: string, raw: string): void {
+interface MemberWrite {
+  room: MockRoom;
+  agentId: string;
+  raw: string;
+  defaultAgentId?: string;
+}
+
+function putMember(res: ServerResponse, { room, agentId, raw, defaultAgentId }: MemberWrite) {
   const wake = parse(raw).wake;
   if (wake !== 'mention' && wake !== 'all') {
     return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_request' });
@@ -181,6 +243,7 @@ function putMember(res: ServerResponse, room: MockRoom, agentId: string, raw: st
   if (room.members.length >= MAX_MEMBERS) return memberLimit(res);
   const added = { ...member(room.id, agentId), wake };
   room.members.push(added);
+  fillLead(room, defaultAgentId);
   sendJson(res, STATUS_CREATED, added);
 }
 
@@ -190,17 +253,20 @@ function memberLimit(res: ServerResponse): void {
 }
 
 function dropMember(res: ServerResponse, room: MockRoom, agentId: string): void {
-  if (room.lead_agent_id === agentId) {
-    return sendJson(res, STATUS_CONFLICT, { code: 'lead_cannot_leave' });
+  if (!room.members.some((m) => m.agent_id === agentId)) {
+    return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
   }
-  const index = room.members.findIndex((m) => m.agent_id === agentId);
-  if (index < 0) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
-  room.members.splice(index, 1);
+  leaveRoom(room, agentId, 'member_removed');
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
 /** PUT (add or change wake) and DELETE of /v1/rooms/:id/members/:agentId, with the real 409s. */
-async function handleMember(req: IncomingMessage, res: ServerResponse, ids: string[]) {
+async function handleMember(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ids: string[],
+  def?: string,
+) {
   const [roomId = '', agentId = ''] = ids;
   const raw = await readBody(req);
   const fault = consumeTarget('room-member');
@@ -208,7 +274,7 @@ async function handleMember(req: IncomingMessage, res: ServerResponse, ids: stri
   if (fault && 'status' in fault) return sendJson(res, fault.status, fault.body);
   const room = rooms.find((candidate) => candidate.id === roomId);
   if (!room) return sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
-  if (req.method === 'PUT') putMember(res, room, agentId, raw);
+  if (req.method === 'PUT') putMember(res, { room, agentId, raw, defaultAgentId: def });
   else dropMember(res, room, agentId);
 }
 
@@ -283,21 +349,31 @@ function handlePauses(req: IncomingMessage, res: ServerResponse, url: URL): bool
 /**
  * Serves the rooms routes: GET/POST /v1/rooms and GET/PATCH /v1/rooms/:id (the PATCH honours
  * `expected_version` and answers 409 `version_conflict` with the fresh room), and PUT/DELETE
- * /v1/rooms/:id/members/:agentId (409 `member_limit` at 8, 409 `lead_cannot_leave`; the
+ * /v1/rooms/:id/members/:agentId (409 `member_limit` at 8; removing the lead promotes, adding
+ * a member to a leadless room fills the lead as fillLead says; the
  * `room-member` fault makes them fail, or with mode 'conflict' answer one `member_limit`), and the
- * room pause routes (see handlePauses).
+ * room pause routes (see handlePauses), and the mock-only POST /v1/__mock/rooms/leadless (see
+ * seedLeadless). Like the Platform, a POST of 2+ agents without a lead is
+ * led by the default agent when it is one of them, else the first, and a PATCH clearing the lead of
+ * a 2+ agent room answers 409 `lead_required`.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
+ * @param defaultAgentId - the user's default agent, if any.
  * @returns true when the route belongs to rooms.
  */
-export function handleRooms(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
-  if (handlePauses(req, res, url)) return true;
+export function handleRooms(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  defaultAgentId?: string,
+): boolean {
+  if (handlePauses(req, res, url) || seedLeadless(req, res, url)) return true;
   const [, roomPart, agentPart] = MEMBER_PATH.exec(url.pathname) ?? [];
   const memberIds =
     roomPart && agentPart ? [roomPart, agentPart].map(decodeURIComponent) : undefined;
   if (memberIds && (req.method === 'PUT' || req.method === 'DELETE')) {
-    void handleMember(req, res, memberIds);
+    void handleMember(req, res, memberIds, defaultAgentId);
     return true;
   }
   const one = ROOM_PATH.exec(url.pathname);
@@ -306,7 +382,7 @@ export function handleRooms(req: IncomingMessage, res: ServerResponse, url: URL)
   if (req.method === 'GET') handleRead(res, url, id);
   else if (req.method === 'DELETE' && id) handleDelete(res, id);
   else if ((req.method === 'POST' && !id) || (req.method === 'PATCH' && id)) {
-    void handleWrite(req, res, id);
+    void handleWrite(req, res, id, defaultAgentId);
   } else sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
   return true;
 }

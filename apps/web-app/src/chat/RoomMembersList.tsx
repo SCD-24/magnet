@@ -152,11 +152,12 @@ function Rows({ views, membership, readOnly, onOpenAgent, focus, menu, setMenu }
   );
 }
 
-function RowMenu({ view, menu, membership, mobile, onClose }: RowMenuProps) {
+function RowMenu({ view, views, menu, membership, mobile, onClose }: RowMenuProps) {
   const id = view.agent.id;
   const menuEl = (
     <RoomMemberMenu
       view={view}
+      memberCount={views.length}
       x={menu.x}
       y={menu.y}
       onSetLead={(next) => void membership.setLead(next)}
@@ -170,11 +171,9 @@ function RowMenu({ view, menu, membership, mobile, onClose }: RowMenuProps) {
   return mobile ? <div className="room-menu-sheet">{menuEl}</div> : menuEl;
 }
 
-interface RowMenuProps {
+interface RowMenuProps extends RoomMembersListProps {
   view: MemberView;
   menu: MenuState;
-  membership: RoomMembership;
-  mobile: boolean;
   onClose: (reason: MenuCloseReason) => void;
 }
 
@@ -209,7 +208,7 @@ function useRowMenu(views: MemberView[], focus: RowFocus) {
  * @returns the list view of the members popover.
  */
 export function RoomMembersList(props: RoomMembersListProps) {
-  const { views, membership, readOnly, hasCandidates, onOpenAdd, onNewAgent, mobile } = props;
+  const { views, membership, readOnly, hasCandidates, onOpenAdd, onNewAgent } = props;
   const focus = useRowFocus(views);
   const addRef = useRef<HTMLButtonElement>(null);
   const { menu, setMenu, open, close } = useRowMenu(views, focus);
@@ -226,9 +225,7 @@ export function RoomMembersList(props: RoomMembersListProps) {
         {...{ readOnly, hasCandidates, addRef, onOpenAdd, onNewAgent }}
         atCap={views.length >= MAX_ROOM_MEMBERS}
       />
-      {open && menu && (
-        <RowMenu view={open} menu={menu} membership={membership} mobile={mobile} onClose={close} />
-      )}
+      {open && menu && <RowMenu {...props} view={open} menu={menu} onClose={close} />}
     </>
   );
 }

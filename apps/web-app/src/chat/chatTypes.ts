@@ -229,13 +229,15 @@ export interface Turn {
   /** Reason of a 'note' turn, as the agent.message.dropped event carries it. */
   reason?: string;
   /** Room 'note' turns: the event type, which selects the wording. */
-  roomEvent?: 'room.wake_capped' | 'room.mention_ignored' | 'room.no_target';
+  roomEvent?: 'room.wake_capped' | 'room.mention_ignored' | 'room.no_target' | 'room.lead_changed';
   /** room.wake_capped notes: members addressed but not woken; pause notes: agents held. */
   droppedAgentIds?: string[];
   /** room.wake_capped notes: how many members one message may wake; pause notes: the limit named. */
   limit?: number;
   /** room.mention_ignored notes: the mentioned handle that is not a member. */
   handle?: string;
+  /** room.lead_changed notes: the promoted lead, null when the room has none. */
+  leadAgentId?: string | null;
   /** hop_limit pause notes: true once the pause was resumed (Continue, or room.pause_resumed). */
   resumed?: boolean;
   /** Resumed pause notes: held agents that had left the room and were not woken. */

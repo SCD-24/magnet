@@ -44,11 +44,21 @@ export interface RoomsHarness {
   close(): Promise<void>;
 }
 
+/** Options of {@link startRoomsHarness}. */
+export interface RoomsHarnessOptions {
+  /** Make agentA2 user A's default agent (otherwise A's default names no agent). */
+  defaultIsAgentA2?: boolean;
+}
+
 /**
  * Start the rooms API over real Postgres.
  * @param databaseUrl - Postgres connection string; migrated before use.
+ * @param options - harness options.
  */
-export async function startRoomsHarness(databaseUrl: string): Promise<RoomsHarness> {
+export async function startRoomsHarness(
+  databaseUrl: string,
+  options: RoomsHarnessOptions = {},
+): Promise<RoomsHarness> {
   await migrate(databaseUrl);
   const userA = ulid();
   const userB = ulid();
@@ -65,7 +75,10 @@ export async function startRoomsHarness(databaseUrl: string): Promise<RoomsHarne
     logger: createLogger('test', 'silent'),
     handler: createRoutes({
       verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: userA, b: userB }, userA),
+      userDirectory: stubDirectory(
+        { a: userA, b: userB },
+        options.defaultIsAgentA2 === true ? pairA.recipientAgentId : userA,
+      ),
       agents: stubAgents(() => ({})),
       pool: api,
       webOrigin: 'https://app.example',

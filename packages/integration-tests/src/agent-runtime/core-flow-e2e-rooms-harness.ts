@@ -32,8 +32,16 @@ export interface RoomHarnessDeps {
 
 /** The room helpers of a running core flow. */
 export interface RoomHarness {
-  /** Create a room of `agentIds` through POST /v1/rooms as `user`; resolves to its id. */
-  createRoom(user: E2EUser, agentIds: string[], title?: string): Promise<string>;
+  /**
+   * Create a room of `agentIds` through POST /v1/rooms as `user`; resolves to its id. With
+   * `legacy`, the room's lead is then cleared, as rooms made before the lead rule were.
+   */
+  createRoom(
+    user: E2EUser,
+    agentIds: string[],
+    title?: string,
+    options?: { legacy?: boolean },
+  ): Promise<string>;
   /** The tasks of one conversation (correlation id = the user message's event id), oldest first. */
   tasksOf(user: E2EUser, correlationId: string): Promise<TaskRow[]>;
   /** The `agent.message.dropped` events recorded in a room, oldest first. */
@@ -46,7 +54,7 @@ export interface RoomHarness {
  */
 export function roomHarness(deps: RoomHarnessDeps): RoomHarness {
   return {
-    async createRoom(user, agentIds, title = 'core flow') {
+    async createRoom(user, agentIds, title = 'core flow', options = {}) {
       const res = await fetch(`${deps.baseUrl}/v1/rooms`, {
         method: 'POST',
         headers: { authorization: user.authorization, 'content-type': 'application/json' },
@@ -55,7 +63,13 @@ export function roomHarness(deps: RoomHarnessDeps): RoomHarness {
       if (res.status !== HTTP_CREATED) {
         throw new Error(`create room failed: ${String(res.status)} ${await res.text()}`);
       }
-      return ((await res.json()) as { id: string }).id;
+      const roomId = ((await res.json()) as { id: string }).id;
+      if (options.legacy === true) {
+        await deps.asRole('platform_api_rooms', user.userId, (c) =>
+          c.query('UPDATE runtime.room SET lead_agent_id = NULL WHERE id = $1', [roomId]),
+        );
+      }
+      return roomId;
     },
     tasksOf: (user, correlationId) =>
       deps.asRole('platform_api_reader', user.userId, async (c) => {

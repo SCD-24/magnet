@@ -1,4 +1,4 @@
-import type { ThreadItem } from '../api';
+import type { Agent, ThreadItem } from '../api';
 import { chatReducer, initialChatState } from './chatState';
 import type { Turn } from './chatTypes';
 import { NO_TARGET_TEXT, noteBody } from './noteBody';
@@ -36,6 +36,22 @@ describe('room notes', () => {
 
   it('never puts a literal @mention token in the no-target copy', () => {
     expect(NO_TARGET_TEXT).not.toContain('@mention');
+  });
+
+  it('notes the promoted lead of this room by handle', () => {
+    const payload = { roomId: ROOM, leadAgentId: 'A2', previousLeadAgentId: 'A1' };
+    const [turn] = apply({ id: 'E5', type: 'room.lead_changed', payload }).turns;
+    expect(turn).toMatchObject({ role: 'note', roomEvent: 'room.lead_changed', leadAgentId: 'A2' });
+    const agents = [{ id: 'A2', handle: 'qa-bot' } as Agent];
+    expect(noteBody(turn as Turn, agents)).toBe('@qa-bot is now the lead');
+  });
+
+  it('notes a room left without a lead, and ignores another room', () => {
+    const payload = { roomId: ROOM, leadAgentId: null, previousLeadAgentId: 'A1' };
+    const [turn] = apply({ id: 'E6', type: 'room.lead_changed', payload }).turns;
+    expect(noteBody(turn as Turn, [])).toBe('The room has no lead');
+    const other = { id: 'E7', type: 'room.lead_changed', payload: { ...payload, roomId: 'x' } };
+    expect(apply(other).turns).toEqual([]);
   });
 
   it('keeps the wake_capped fields', () => {

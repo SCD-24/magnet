@@ -4,6 +4,8 @@ import type { ChatState, Turn } from './chatTypes';
 export const TYPE_ROOM_WAKE_CAPPED = 'room.wake_capped';
 export const TYPE_ROOM_MENTION_IGNORED = 'room.mention_ignored';
 export const TYPE_ROOM_NO_TARGET = 'room.no_target';
+/** The room's lead left and another member was promoted (or none remained). */
+export const TYPE_ROOM_LEAD_CHANGED = 'room.lead_changed';
 const NOTE_PREFIX = 'dropped-note-';
 
 type NoteKind =
@@ -62,3 +64,33 @@ export function applyRoomNote(state: ChatState, event: ApiEvent, roomId: string)
   if (event.occurred_at) turn.at = event.occurred_at;
   return { ...state, turns: [...state.turns, turn] };
 }
+
+/**
+ * A note in a room that its lead changed: the payload's leadAgentId, or null when no member
+ * remained. The text is built from the agents at render time (see noteBody).
+ * @param state - current state.
+ * @param event - the room.lead_changed event.
+ * @param roomId - the room the conversation shows.
+ * @returns the next state.
+ */
+export function applyLeadChanged(state: ChatState, event: ApiEvent, roomId: string): ChatState {
+  const { payload } = event;
+  if (text(payload, 'roomId') !== roomId) return state;
+  const leadAgentId = text(payload, 'leadAgentId') || null;
+  const turn: Turn = {
+    id: `${NOTE_PREFIX}${event.id}`,
+    role: 'note',
+    text: leadAgentId ? 'The lead changed' : 'The room has no lead',
+    roomEvent: TYPE_ROOM_LEAD_CHANGED,
+    leadAgentId,
+  };
+  if (event.occurred_at) turn.at = event.occurred_at;
+  return { ...state, turns: [...state.turns, turn] };
+}
+
+type ApplyEvent = (state: ChatState, event: ApiEvent, threadId: string) => ChatState;
+
+/** The reducers of the room notes registered by event type (the room thread id is the room id). */
+export const ROOM_NOTE_EVENTS: ReadonlyMap<string, ApplyEvent> = new Map([
+  [TYPE_ROOM_LEAD_CHANGED, applyLeadChanged],
+]);

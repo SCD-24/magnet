@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { MOCK_URL } from './support/visual';
+import { ACCESS_TOKEN } from './mock/oidc';
 import { expectNoSeriousViolations, signInWithStream, type PushEvent } from './support/a11y';
 
 const LAUNCH_ID = 'e2e-room-launch';
@@ -90,16 +91,27 @@ test('the header names the lead of a multi-agent room and none in a one-agent ro
   await expect(lead).toHaveCount(0);
 });
 
-test('the lead cannot be removed and a failed save offers Retry', async ({ page, request }) => {
+test('removing the lead promotes the earliest-joined agent and notes it', async ({ page }) => {
   await openRoom(page, 'Launch plan');
   const dialog = await openMembers(page);
+  await dialog.getByRole('button', { name: '+ Add agents' }).click();
+  await dialog.getByRole('checkbox', { name: /@qa-bot/ }).check();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await dialog.getByRole('button', { name: 'More for @triage-bot' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Remove from room' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
-  await expect(page.getByText('Choose another lead first')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await page.getByRole('menuitem', { name: 'Remove from room' }).click();
+  await expect(dialog.getByRole('button', { name: /@second-bot.*Lead/ })).toBeVisible();
+  await expect(page.locator('.room-header-lead').getByText('@second-bot, lead')).toBeAttached();
+  await page.reload();
+  await page
+    .getByRole('list', { name: 'Rooms' })
+    .getByRole('button', { name: /Launch plan/ })
+    .click();
+  await expect(page.getByText('@second-bot is now the lead')).toBeVisible();
+});
+
+test('a failed save offers Retry', async ({ page, request }) => {
+  await openRoom(page, 'Launch plan');
+  const dialog = await openMembers(page);
   await fault(request, 'fail-once');
   await dialog.getByRole('button', { name: 'More for @second-bot' }).click();
   await page.getByRole('menuitem', { name: 'Wake on every message' }).click();
@@ -107,6 +119,55 @@ test('the lead cannot be removed and a failed save offers Retry', async ({ page,
   await dialog.getByRole('button', { name: 'Retry' }).click();
   await expect(dialog.getByText("Couldn't save. Try again.")).toHaveCount(0);
   await expect(dialog.getByText(/Every message/)).toHaveCount(0);
+});
+
+test('a 2+ agent room offers Make lead but never Clear lead', async ({ page }) => {
+  await openRoom(page, 'Launch plan');
+  const dialog = await openMembers(page);
+  await dialog.getByRole('button', { name: 'More for @triage-bot' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Wake on every message' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Clear lead' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'More for @second-bot' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Make lead' })).toBeVisible();
+});
+
+test('an old 2+ agent room without a lead asks for one until it is picked', async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ACCESS_TOKEN}` };
+  expect((await request.post(`${MOCK_URL}/v1/__mock/rooms/leadless`, { headers })).ok()).toBe(true);
+  await openRoom(page, 'Design review');
+  const prompt = page.getByRole('region', { name: 'Pick a lead' });
+  await expect(prompt).toBeVisible();
+  await expectNoSeriousViolations(page, '.chat');
+  await prompt.getByRole('button', { name: 'Make @second-bot lead' }).click();
+  await expect(prompt).toHaveCount(0);
+  const dialog = await openMembers(page);
+  await expect(dialog.getByRole('button', { name: /@second-bot.*Lead/ })).toBeVisible();
+});
+
+test('adding a second agent to a leadless room shows the lead the Platform chose', async ({
+  page,
+  request,
+}) => {
+  const headers = { Authorization: `Bearer ${ACCESS_TOKEN}` };
+  const data = { expected_version: 2, archived: false };
+  const reopened = await request.patch(`${MOCK_URL}/v1/rooms/e2e-room-retro`, { headers, data });
+  expect(reopened.ok()).toBe(true);
+  await openRoom(page, 'Old retro');
+  const dialog = await openMembers(page);
+  await dialog.getByRole('button', { name: '+ Add agents' }).click();
+  await dialog.getByRole('checkbox', { name: /@qa-bot/ }).check();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /@triage-bot.*Lead/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Pick a lead' })).toHaveCount(0);
+});
+
+test('a room with a lead shows no Pick a lead prompt', async ({ page }) => {
+  await openRoom(page, 'Launch plan');
+  await expect(page.getByRole('region', { name: 'Pick a lead' })).toHaveCount(0);
 });
 
 test('Escape closes the popover and returns focus to the trigger', async ({ page }) => {

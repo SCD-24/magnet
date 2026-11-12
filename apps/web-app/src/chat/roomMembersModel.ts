@@ -5,6 +5,8 @@ import type { RoomDetail } from '../roomsApi';
 
 /** The Platform's cap on agent members of one room (409 `member_limit` beyond it). */
 export const MAX_ROOM_MEMBERS = 8;
+/** A room with at least this many agent members must have a lead (409 `lead_required`). */
+export const LEAD_MIN_MEMBERS = 2;
 /** Id shared by the Members trigger and the popover it opens. */
 export const ROOM_MEMBERS_ID = 'room-members-popover';
 
@@ -60,6 +62,27 @@ export function memberViews(input: MemberViewInput): MemberView[] {
     });
   }
   return views;
+}
+
+/**
+ * The lead item of a member's row menu. The lead of a room with 2+ members cannot be cleared.
+ * @param view - the member row.
+ * @param memberCount - members in the room.
+ * @returns "Make lead", "Clear lead", or null when no lead item is offered.
+ */
+export function leadMenuLabel(view: MemberView, memberCount: number): string | null {
+  if (!view.lead) return 'Make lead';
+  return memberCount < LEAD_MIN_MEMBERS ? 'Clear lead' : null;
+}
+
+/**
+ * Whether an open room must be given a lead: it has 2+ members and none leads it.
+ * @param detail - the loaded room.
+ * @returns true when the "Pick a lead" prompt shows.
+ */
+export function needsLead(detail: RoomDetail): boolean {
+  const open = detail.archived_at === null;
+  return open && detail.lead_agent_id === null && detail.members.length >= LEAD_MIN_MEMBERS;
 }
 
 /**

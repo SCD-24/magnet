@@ -178,6 +178,9 @@ function handleRead(req: IncomingMessage, res: ServerResponse, url: URL): boolea
   return true;
 }
 
+/** The rooms routes, which lead a new 2+ agent room with the current default agent. */
+const handleRoomsOfMe: Handler = (req, res, url) => handleRooms(req, res, url, currentDefaultId());
+
 /**
  * Serves the platform API fixtures; every route requires the stub bearer token.
  * @param req - the request.
@@ -201,7 +204,7 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleComputer(req, res, url) || handleWebSearch(req, res, url)) return true;
   if (handleAuthMode(req, res, url)) return true;
   if (handleSecrets(req, res, url)) return true;
-  if (handleMessages(req, res, url.pathname) || handleRooms(req, res, url)) return true;
+  if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname)) return true;
   if (handleDefaultAgent(req, res, url.pathname)) return true;
   if (handleLifecycle(req, res, url, LIFECYCLE)) return true;

@@ -12,6 +12,8 @@ import { useRooms, type RoomList } from './useRooms';
 /** The slice of ChatViewProps the rooms controls use. */
 export interface RoomsProps {
   agents: Agent[];
+  /** The user's default agent: the create dialog's preselected lead. */
+  defaultAgentId?: string;
   api: Api;
   onUnauthorized: () => void;
 }
@@ -115,7 +117,7 @@ interface CreateSlotProps extends RoomsProps {
 
 /** The create-room dialog while open; a created room is listed and opened. */
 export function CreateRoomSlot(props: CreateSlotProps) {
-  const { control, creating, close, api, agents, onUnauthorized } = props;
+  const { control, creating, close, api, agents, defaultAgentId, onUnauthorized } = props;
   if (!creating) return null;
   const onCreated = (created: Room): void => {
     control.list.add(created);
@@ -126,6 +128,7 @@ export function CreateRoomSlot(props: CreateSlotProps) {
     <CreateRoomDialog
       api={api}
       agents={agents}
+      defaultAgentId={defaultAgentId}
       onUnauthorized={onUnauthorized}
       onClose={close}
       onCreated={onCreated}

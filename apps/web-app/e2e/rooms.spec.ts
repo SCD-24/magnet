@@ -285,7 +285,8 @@ test('creates a room from the dialog and opens it', async ({ page }) => {
   await dialog.getByLabel('Title').fill('Sprint sync');
   await dialog.getByRole('checkbox', { name: '@triage-bot' }).check();
   await dialog.getByRole('checkbox', { name: '@second-bot' }).check();
-  await dialog.getByLabel('Lead (optional)').selectOption({ label: '@second-bot' });
+  await expect(dialog.getByLabel('Lead', { exact: true })).toHaveValue(AGENT_A_ID);
+  await dialog.getByLabel('Lead', { exact: true }).selectOption({ label: '@second-bot' });
   await dialog.getByRole('button', { name: 'Create room' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Sprint sync' })).toBeVisible();

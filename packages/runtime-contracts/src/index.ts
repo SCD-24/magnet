@@ -48,6 +48,7 @@ export const EVENT_TYPES = {
   roomMentionIgnored: 'room.mention_ignored',
   roomNoTarget: 'room.no_target',
   roomPauseResumed: 'room.pause_resumed',
+  roomLeadChanged: 'room.lead_changed',
   agentWakeEventAbandoned: 'agent_wake.event_abandoned',
   toolOutcome: 'tool.outcome',
   taskFeedback: 'task.feedback',

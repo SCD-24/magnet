@@ -16,6 +16,7 @@ import {
   TYPE_ROOM_MENTION_IGNORED,
   TYPE_ROOM_NO_TARGET,
   TYPE_ROOM_WAKE_CAPPED,
+  ROOM_NOTE_EVENTS,
   applyRoomNote,
 } from './roomNotes';
 import { PAUSE_EVENTS } from './droppedNotes';
@@ -33,7 +34,7 @@ const TYPE_AGENT_MESSAGE = 'agent_message';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
-const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS]);
+const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS, ...ROOM_NOTE_EVENTS]);
 
 export * from './chatTypes';
 export { agentPendings, type AgentPending } from './taskClocks';

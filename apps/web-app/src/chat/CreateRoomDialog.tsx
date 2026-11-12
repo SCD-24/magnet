@@ -8,6 +8,8 @@ import { formatHandle } from './handle';
 /** Longest room title and largest member count the Platform accepts. */
 const TITLE_MAX = 80;
 const MEMBERS_MAX = 8;
+/** A room with at least this many agents must have a lead (the Platform enforces it too). */
+const LEAD_MIN_MEMBERS = 2;
 const ERROR_ID = 'create-room-error';
 const MEMBERS_HINT_ID = 'create-room-members-hint';
 
@@ -15,22 +17,39 @@ const MEMBERS_HINT_ID = 'create-room-members-hint';
 export interface CreateRoomDialogProps {
   api: Api;
   agents: Agent[];
+  /** The user's default agent: the preselected lead when it is a member. */
+  defaultAgentId?: string;
   onUnauthorized: () => void;
   onClose: () => void;
   /** Called with the new room once the Platform has created it. */
   onCreated: (room: Room) => void;
 }
 
-function useFields(agents: Agent[]) {
+/**
+ * The lead the dialog shows: with 2+ agents a member is required, so a chosen lead that is not
+ * selected falls back to the default agent when selected, else the first agent added.
+ * @param selected - the selected agent ids, in the order they were added.
+ * @param chosen - the lead the user picked, '' when none.
+ * @param defaultAgentId - the user's default agent, if any.
+ * @returns the lead id, '' for none (only with fewer than 2 agents).
+ */
+function effectiveLead(selected: string[], chosen: string, defaultAgentId?: string): string {
+  if (selected.length < LEAD_MIN_MEMBERS || selected.includes(chosen)) return chosen;
+  if (defaultAgentId && selected.includes(defaultAgentId)) return defaultAgentId;
+  return selected[0] ?? '';
+}
+
+function useFields(agents: Agent[], defaultAgentId?: string) {
   const [title, setTitle] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
-  const [lead, setLead] = useState('');
+  const [chosen, setLead] = useState('');
+  const lead = effectiveLead(selected, chosen, defaultAgentId);
   const members = agents.filter((agent) => selected.includes(agent.id));
   const valid = title.trim() !== '' && members.length >= 1 && members.length <= MEMBERS_MAX;
   const toggle = (id: string): void => {
     const next = selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id];
     setSelected(next);
-    if (lead === id && !next.includes(id)) setLead('');
+    if (chosen === id && !next.includes(id)) setLead('');
   };
   return { title, setTitle, selected, toggle, lead, setLead, members, valid };
 }
@@ -59,7 +78,7 @@ function useSubmit(props: CreateRoomDialogProps, fields: Fields) {
 }
 
 function useCreateRoom(props: CreateRoomDialogProps) {
-  const fields = useFields(props.agents);
+  const fields = useFields(props.agents, props.defaultAgentId);
   const { submit, ...rest } = useSubmit(props, fields);
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
@@ -119,17 +138,20 @@ function MembersField({ form, agents }: { form: Form; agents: Agent[] }) {
   );
 }
 
+/** The lead picker: required with 2+ agents (no 'No lead' then), optional with fewer. */
 function LeadField({ form }: { form: Form }) {
+  const required = form.members.length >= LEAD_MIN_MEMBERS;
   return (
     <div className="field">
-      <label htmlFor="create-room-lead">Lead (optional)</label>
+      <label htmlFor="create-room-lead">{required ? 'Lead' : 'Lead (optional)'}</label>
       <select
         id="create-room-lead"
         value={form.lead}
+        required={required}
         disabled={form.submitting || form.members.length === 0}
         onChange={(event) => form.setLead(event.target.value)}
       >
-        <option value="">No lead</option>
+        {!required && <option value="">No lead</option>}
         {form.members.map((agent) => (
           <option key={agent.id} value={agent.id}>
             {formatHandle(agent.handle)}
@@ -158,8 +180,9 @@ function Actions({ form, onClose }: { form: Form; onClose: () => void }) {
 }
 
 /**
- * Modal that creates a room from a title, 1 to 8 member agents and an optional lead (one of the
- * members). The lead picker offers only the chosen members.
+ * Modal that creates a room from a title, 1 to 8 member agents and a lead (one of the members),
+ * optional for 1 agent and required for 2+, where it starts on the default agent when selected,
+ * else the first agent added. The lead picker offers only the chosen members.
  * @param props - backend client, the agents to choose from and the close/created callbacks.
  * @returns the modal.
  */

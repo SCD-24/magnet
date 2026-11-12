@@ -5,6 +5,8 @@ import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { z } from 'zod';
+import { initialLead, refuseLeadClear } from './room-lead.js';
+import type { RoomCaller } from './room-lead.js';
 import { ROOM_MEMBER_PATH, handleRoomMember, memberJson } from './room-members.js';
 import type { MemberRow } from './room-members.js';
 import {
@@ -127,21 +129,22 @@ async function ownedCount(c: pg.PoolClient, userId: string, ids: string[]): Prom
   return r.rows[0]?.n ?? 0;
 }
 
-async function insertRoom(c: pg.PoolClient, userId: string, v: CreateRoom): Promise<Outcome> {
+async function insertRoom(c: pg.PoolClient, caller: RoomCaller, v: CreateRoom): Promise<Outcome> {
+  const { userId } = caller;
   if ((await ownedCount(c, userId, v.agent_ids)) !== v.agent_ids.length) return agentNotFound();
   const id = ulid();
-  const lead = v.lead_agent_id ?? null;
+  const lead = initialLead(v.agent_ids, v.lead_agent_id, caller.defaultAgentId);
   const room = await c.query<RoomRow>(INSERT_ROOM_SQL, [id, userId, v.title, lead]);
   const members = await c.query<MemberRow>(INSERT_MEMBERS_SQL, [id, userId, v.wake, v.agent_ids]);
   const body = { ...roomJson(room.rows[0] as RoomRow), members: members.rows.map(memberJson) };
   return { status: HTTP_CREATED, body };
 }
 
-async function create(deps: RoomsDeps, userId: string, req: IncomingMessage): Promise<Outcome> {
+async function create(deps: RoomsDeps, caller: RoomCaller, req: IncomingMessage): Promise<Outcome> {
   const parsed = CreateRoom.safeParse(await readBody(req));
   if (!parsed.success) return invalidBody(parsed.error);
   const value = parsed.data;
-  return withUserContext(deps.pool, userId, (c) => insertRoom(c, userId, value));
+  return withUserContext(deps.pool, caller.userId, (c) => insertRoom(c, caller, value));
 }
 
 async function getRoom(deps: RoomsDeps, userId: string, roomId: string): Promise<Outcome> {
@@ -187,6 +190,18 @@ async function checkLead(c: pg.PoolClient, userId: string, row: RoomRow, lead: s
   return null;
 }
 
+/** Check the lead a patch asks for: clearing needs a 1-agent room, a new lead must be a member. */
+async function validateLead(
+  c: pg.PoolClient,
+  userId: string,
+  row: RoomRow,
+  requested: string | null | undefined,
+): Promise<Outcome | null> {
+  if (requested === null) return refuseLeadClear(c, row.id);
+  if (requested === undefined || requested === row.lead_agent_id) return null;
+  return checkLead(c, userId, row, requested);
+}
+
 async function applyPatch(
   c: pg.PoolClient,
   userId: string,
@@ -199,10 +214,9 @@ async function applyPatch(
     const extra = { room: roomJson(row) };
     return fail(HTTP_CONFLICT, 'version_conflict', 'room was changed; reload it', extra);
   }
-  const lead = patch.lead_agent_id === undefined ? row.lead_agent_id : patch.lead_agent_id;
-  const bad =
-    lead === null || lead === row.lead_agent_id ? null : await checkLead(c, userId, row, lead);
+  const bad = await validateLead(c, userId, row, patch.lead_agent_id);
   if (bad !== null) return bad;
+  const lead = patch.lead_agent_id === undefined ? row.lead_agent_id : patch.lead_agent_id;
   const params = [row.id, patch.title ?? row.title, lead, nextArchivedAt(row, patch)];
   const saved = await c.query<RoomRow>(UPDATE_SQL, params);
   return { status: HTTP_OK, body: roomJson(saved.rows[0] as RoomRow) };
@@ -237,15 +251,16 @@ async function remove(deps: RoomsDeps, userId: string, roomId: string): Promise<
 
 function route(
   deps: RoomsDeps,
-  userId: string,
+  caller: RoomCaller,
   req: IncomingMessage,
   path: string,
   q: URLSearchParams,
 ): Promise<Outcome> {
+  const { userId } = caller;
   if (path === ROOMS_PATH)
-    return req.method === 'POST' ? create(deps, userId, req) : list(deps, userId, q);
+    return req.method === 'POST' ? create(deps, caller, req) : list(deps, userId, q);
   const roomId = ROOM_PATH.exec(path)?.[1];
-  if (roomId === undefined) return handleRoomMember(deps, userId, req, path);
+  if (roomId === undefined) return handleRoomMember(deps, caller, req, path);
   if (req.method === 'DELETE') return remove(deps, userId, roomId);
   return req.method === 'PATCH' ? update(deps, userId, roomId, req) : getRoom(deps, userId, roomId);
 }
@@ -256,7 +271,7 @@ function route(
  * /v1/rooms/:id/members/:agentId. Every query runs under the caller's tenant context, so
  * another user's room or agent is indistinguishable from a missing one (404).
  * @param deps - database pool.
- * @param userId - authenticated caller.
+ * @param caller - authenticated caller and its default agent (a 2+ agent room's default lead).
  * @param req - request.
  * @param path - request path.
  * @param q - query parameters.
@@ -264,11 +279,11 @@ function route(
  */
 export async function handleRooms(
   deps: RoomsDeps,
-  userId: string,
+  caller: RoomCaller,
   req: IncomingMessage,
   path: string,
   q: URLSearchParams,
   res: ServerResponse,
 ): Promise<void> {
-  send(res, await route(deps, userId, req, path, q));
+  send(res, await route(deps, caller, req, path, q));
 }

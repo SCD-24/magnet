@@ -9,6 +9,7 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import { failRegistry } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
+import { promoteLead, recordLeadChanges } from './room-lead.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
 const HTTP_NO_CONTENT = 204;
@@ -33,10 +34,9 @@ export interface AgentDeleteDeps extends AgentModelDeps {
   computer?: Pick<Client<typeof Computer>, 'deleteOwnComputer'> | undefined;
 }
 
-// A room whose lead is the agent loses its lead first (the room policy needs the lead to be a
-// member), then the agent leaves every room; its routines go with it.
-const CLEAR_LEAD_SQL = `UPDATE runtime.room SET lead_agent_id = NULL, version = version + 1
-  WHERE user_id = $1 AND lead_agent_id = $2`;
+// A room whose lead is the agent passes its lead to the earliest-joined other member first (the
+// room policy needs the lead to be a member), then the agent leaves every room; its routines go
+// with it.
 const REMOVE_MEMBERS_SQL = 'DELETE FROM runtime.room_member WHERE user_id = $1 AND agent_id = $2';
 const REMOVE_ROUTINES_SQL = 'DELETE FROM scheduling.routine WHERE user_id = $1 AND agent_id = $2';
 
@@ -84,12 +84,16 @@ async function deleteComputer(
   }
 }
 
-/** Drop the agent's routines and its room memberships/leads in one transaction. */
+/**
+ * Drop the agent's routines and its room memberships in one transaction, promoting a new lead in
+ * each room it led and recording one `room.lead_changed` per room that still has a member.
+ */
 function clearOwnedRows(pool: pg.Pool, userId: string, agentId: string): Promise<void> {
   return withUserContext(pool, userId, async (c) => {
     await c.query(REMOVE_ROUTINES_SQL, [userId, agentId]);
-    await c.query(CLEAR_LEAD_SQL, [userId, agentId]);
+    const changes = await promoteLead(c, userId, agentId, null);
     await c.query(REMOVE_MEMBERS_SQL, [userId, agentId]);
+    await recordLeadChanges(c, userId, agentId, changes, 'agent_deleted');
   });
 }
 
@@ -136,7 +140,7 @@ async function purge(
 
 /**
  * Handle `DELETE /v1/agents/:id/permanent`: permanently delete one of the caller's ARCHIVED
- * agents. Its own VM is deleted first, then its memories, routines and room memberships/leads are removed, then the registry
+ * agents. Its own VM is deleted first, then its memories, routines and room memberships are removed (a room it led gets a new lead), then the registry
  * deletes the agent (definitions, handle claim, deployments) and appends an `agent.deleted`
  * event, on which agent-runtime cancels the agent's running tasks. Messages and events it
  * authored stay, attributed to a deleted agent. Answers 204, 400 `invalid_id`, 404 `not_found`

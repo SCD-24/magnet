@@ -84,6 +84,31 @@
   text-align: center;
 }
 
+/* "Pick a lead": a 2+ agent room without a lead, above the composer. */
+.pick-lead {
+  margin: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.pick-lead-title {
+  margin: 0;
+  font-size: var(--font-size-label);
+}
+
+.pick-lead-text {
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--color-text-2);
+}
+
+.pick-lead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .mention-list {
   position: absolute;
   bottom: 100%;
@@ -419,13 +444,6 @@
   margin: var(--space-1) 0;
   border: 0;
   border-top: 1px solid var(--color-border-subtle);
-}
-
-.room-menu-reason {
-  margin: 0;
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-text-2);
-  font-size: var(--font-size-label);
 }
 
 .room-menu-sheet .rail-menu {

@@ -78,8 +78,8 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
     'wakes the lead when nobody is mentioned, and every member when there is no lead',
     async () => {
       const led = await e2e.createRoom({ agents: [a(), b(), c()], lead: b() });
-      const open = await e2e.createRoom({ agents: [a(), b(), c()], wake: 'all' });
-      const quiet = await e2e.createRoom({ agents: [a(), b()] });
+      const open = await e2e.createRoom({ agents: [a(), b(), c()], wake: 'all', legacy: true });
+      const quiet = await e2e.createRoom({ agents: [a(), b()], legacy: true });
       const scope = e2e.scope();
       await scope.post('u', led, 'hello team');
       await scope.post('u', open, 'hello everyone');
@@ -96,7 +96,10 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   it(
     'caps wakes per message, recording room.wake_capped and room.mention_ignored once',
     async () => {
-      const room = await e2e.createRoom({ agents: [a(), b(), c(), d(), e()], wake: 'all' });
+      const room = await e2e.createRoom({
+        ...{ agents: [a(), b(), c(), d(), e()], wake: 'all' },
+        legacy: true,
+      });
       const scope = e2e.scope();
       const stranger = u().agents.f;
       const text = `please look @${stranger.handle}`;
@@ -201,7 +204,10 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   it(
     'redelivery and parallel drains create no duplicate tasks, starts or room events',
     async () => {
-      const room = await e2e.createRoom({ agents: [a(), b(), c(), d(), e()], wake: 'all' });
+      const room = await e2e.createRoom({
+        ...{ agents: [a(), b(), c(), d(), e()], wake: 'all' },
+        legacy: true,
+      });
       const scope = e2e.scope();
       const stranger = u().agents.f;
       const text = `please look @${stranger.handle}`;
@@ -231,7 +237,7 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
   );
 
   it(
-    'enforces the member cap under parallel adds and refuses to remove the lead',
+    'enforces the member cap under parallel adds and promotes a member when the lead leaves',
     async () => {
       const room = await e2e.createRoom({ agents: [a()], lead: a() });
       const extra = await Promise.all(
@@ -246,11 +252,13 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
       expect(adds.filter((r) => r.status === HTTP_CONFLICT).every((r) => r.body['code'])).toBe(
         true,
       );
-      const got = await e2e.api<{ members: unknown[] }>('u', 'GET', `/v1/rooms/${room}`);
+      type Detail = { members: unknown[]; lead_agent_id: string | null };
+      const got = await e2e.api<Detail>('u', 'GET', `/v1/rooms/${room}`);
       expect(got.body.members).toHaveLength(MAX_MEMBERS);
       const lead = await e2e.api('u', 'DELETE', `/v1/rooms/${room}/members/${a().id}`);
-      expect(lead).toMatchObject({ status: HTTP_CONFLICT });
-      expect(JSON.stringify(lead.body)).toContain('lead_cannot_leave');
+      expect(lead.status).toBe(HTTP_NO_CONTENT);
+      const after = await e2e.api<Detail>('u', 'GET', `/v1/rooms/${room}`);
+      expect(extra.map((x) => x.id)).toContain(after.body.lead_agent_id);
     },
     TIMEOUT_MS,
   );
