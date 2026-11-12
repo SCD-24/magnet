@@ -1,6 +1,11 @@
 import type { AgentTool, AttachmentRef, RunContext } from '@magnet/runtime-contracts';
 import { attachmentsBlock } from './attachment-refs.js';
-import { environmentBlock, escapeField } from './environment-block.js';
+import {
+  environmentBlock,
+  escapeField,
+  routinesBlock,
+  unattendedBlock,
+} from './environment-block.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 
 /** A handle with exactly one leading @, whether or not the stored value already has one. */
@@ -183,44 +188,73 @@ export const WEB_SEARCH_UNAVAILABLE_NOTICE = [
   'Do not invent search results. You can still fetch a page from a link the user gives you.',
 ].join(' ');
 
-function webSearchBlock(context: RunContext): string {
-  if (context.webSearchNeedsKey === true) return WEB_SEARCH_NEEDS_KEY_NOTICE;
+/** The missing-key notice: per user, so it stays the same until the user adds a key. */
+function webSearchKeyBlock(context: RunContext): string {
+  return context.webSearchNeedsKey === true ? WEB_SEARCH_NEEDS_KEY_NOTICE : '';
+}
+
+/** The key-check-failed notice: that check ran for this task, so the notice is per task. */
+function webSearchUnavailableBlock(context: RunContext): string {
+  if (context.webSearchNeedsKey === true) return '';
   return context.webSearchUnavailable === true ? WEB_SEARCH_UNAVAILABLE_NOTICE : '';
 }
 
+/** What the prompt context is built from beside the run context. */
+export interface PromptEnv {
+  /** The tools offered this turn. */
+  tools: readonly AgentTool[];
+  /** This agent's routines read at step start; set only with a routines tool. */
+  routines?: RoutinesSnapshot | undefined;
+  /** The attachments of the waking message. */
+  attachments?: readonly AttachmentRef[] | undefined;
+  /** The members the waking message also named. */
+  alsoNamed?: readonly string[] | undefined;
+}
+
+function joinBlocks(blocks: string[]): string {
+  return blocks.filter((s) => s !== '').join('\n\n');
+}
+
 /**
- * The gateway `context` text: known facts, then the room members block (room turns only), then
- * the attachments block of the message being answered, then
- * the teammates block when the run context has an identity or roster, then the delegation
- * targets block when the agent can delegate, then the computer notice
- * when this deployment has no agent computers, then the <your_environment> block when the
- * offered tools are given, then the web search notice when the user has no key.
+ * The gateway `context` text: what stays the same for this agent from task to task unless its
+ * definition, grants or the deployment change. The computer notice when this deployment has no
+ * agent computers, then the <your_environment> block when the offered tools are given, then the
+ * web search notice when the user has no key. Nothing here depends on the task, thread, room,
+ * memory or time, so a provider can reuse it from cache across tasks.
  * @param context - the run context built by agent-runtime.
- * @param env - the tools offered this turn and, with a routines tool, the routines read at step
- *   start, the attachments of the waking message, and the members it also named; absent = no environment block.
+ * @param env - the tools offered this turn; absent = no environment block.
  * @returns the context string; empty when there is nothing to say.
  */
-export function promptContext(
-  context: RunContext,
-  env?: {
-    tools: readonly AgentTool[];
-    routines?: RoutinesSnapshot | undefined;
-    attachments?: readonly AttachmentRef[] | undefined;
-    alsoNamed?: readonly string[] | undefined;
-  },
-): string {
+export function stableContext(context: RunContext, env?: PromptEnv): string {
+  return joinBlocks([
+    computerBlock(context),
+    env === undefined ? '' : environmentBlock({ tools: env.tools, context }),
+    webSearchKeyBlock(context),
+  ]);
+}
+
+/**
+ * The task's own context, sent in the task's user message: known facts, then the room members
+ * block (room turns only), then the <your_rooms> block, then the attachments block of the message
+ * being answered, then the teammates block when the run context has an identity or roster, then
+ * the delegation targets block when the agent can delegate, then the routines block, the
+ * unattended notice and the web search key-check notice. Each block keeps its own data framing.
+ * @param context - the run context built by agent-runtime.
+ * @param env - the tools offered this turn and, with a routines tool, the routines read at step
+ *   start, the attachments of the waking message, and the members it also named.
+ * @returns the context string; empty when there is nothing to say.
+ */
+export function volatileContext(context: RunContext, env?: PromptEnv): string {
   const facts = context.memoryItems.map((m) => `- ${m.content}`).join('\n');
-  return [
+  return joinBlocks([
     facts === '' ? '' : `Known facts:\n${facts}`,
     roomMembersBlock(context, env?.alsoNamed),
     roomsBlock(context, env?.tools),
     attachmentsBlock(env?.attachments, env?.tools),
     teammatesBlock(context),
     delegationBlock(context),
-    computerBlock(context),
-    env === undefined ? '' : environmentBlock({ ...env, context }),
-    webSearchBlock(context),
-  ]
-    .filter((s) => s !== '')
-    .join('\n\n');
+    env === undefined ? '' : routinesBlock(env.tools, env.routines),
+    unattendedBlock(context),
+    webSearchUnavailableBlock(context),
+  ]);
 }

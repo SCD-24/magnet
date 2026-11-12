@@ -714,6 +714,8 @@ services:
       ANTHROPIC_OAUTH_CLIENT_ID: ''
       OPENAI_OAUTH_CLIENT_ID: ''
       ANTHROPIC_CACHE_TTL: 5m
+      # Long prompt-cache lifetime for the stable prefix and context (conversation stays on ANTHROPIC_CACHE_TTL).
+      ANTHROPIC_CACHE_TTL_STABLE: 1h
       # In-flight IntentJudge.Judge calls (policy-guard), a pool separate from Generate.
       INTENT_JUDGE_MAX_CONCURRENCY: '8'
     secretEnv:
@@ -733,6 +735,7 @@ services:
         CLAUDE_SUBSCRIPTION_AVAILABLE: '${CLAUDE_SUBSCRIPTION_AVAILABLE:-false}'
         ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
         OPENAI_OAUTH_CLIENT_ID: '${OPENAI_OAUTH_CLIENT_ID:-}'
+        ANTHROPIC_CACHE_TTL_STABLE: '${ANTHROPIC_CACHE_TTL_STABLE:-1h}'
         # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'
       dependsOn: [vault]

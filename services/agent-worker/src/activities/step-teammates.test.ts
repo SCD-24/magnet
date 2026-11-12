@@ -4,24 +4,22 @@ import { base, harness, textRes } from './step-harness.js';
 describe('runAgentStep teammates block', () => {
   const self = { handle: 'coord', title: 'Coordinator' };
   const mate = { handle: 'research', title: 'Researcher', description: 'Finds sources' };
+  /** The system prompt, the stable context, and the task's own context from its user message. */
   const run = async (context: object) => {
     const h = harness([textRes('ok')], []);
     await h.acts.runAgentStep({ ...base, context: { turns: [], memoryItems: [], ...context } });
-    return h.requests[0];
+    const req = h.requests[0];
+    const text = req?.messages.at(-1)?.text ?? '';
+    const task = /^<task_context>\n[^\n]*\n([^]*)\n<\/task_context>\n\n/.exec(text)?.[1] ?? '';
+    return req && { system: req.system, stable: req.context, context: task };
   };
-  /** The context without the <your_environment> block, which environment-block.test.ts owns. */
-  const withoutEnv = (context = '') =>
-    context
-      .split('\n\n')
-      .filter((p) => !p.startsWith('<your_environment>'))
-      .join('\n\n');
 
   it('renders the roster after the facts and puts identity first in system', async () => {
     const memoryItems = [{ kind: 'fact', content: 'likes tea', scope: 'user' }];
     const req = await run({ self, teammates: [mate], memoryItems, messaging: true });
     expect(req?.system).toBe(`You are @coord (Coordinator).\n\n${base.instructions}`);
     expect(req?.system.split('\n')[0]).toBe('You are @coord (Coordinator).');
-    expect(withoutEnv(req?.context)).toBe(
+    expect(req?.context).toBe(
       [
         'Known facts:\n- likes tea',
         [
@@ -33,6 +31,8 @@ describe('runAgentStep teammates block', () => {
         ].join('\n'),
       ].join('\n\n'),
     );
+    expect(req?.stable).not.toContain('likes tea');
+    expect(req?.stable).not.toContain('<teammates>');
   });
 
   it('mentions send_agent_message only when the run context says messaging is offered', async () => {
@@ -84,7 +84,7 @@ describe('runAgentStep teammates block', () => {
     const b = await run({ self: { handle: 'two', title: 'Helper <b>' } });
     expect(a?.system.split('\n')[0]).toBe('You are @one (Helper &lt;b&gt;).');
     expect(b?.system.split('\n')[0]).toBe('You are @two (Helper &lt;b&gt;).');
-    expect(withoutEnv(a?.context)).toBe('');
+    expect(a?.context).toBe('');
   });
 
   it('leaves system untouched without an identity', async () => {
@@ -92,6 +92,6 @@ describe('runAgentStep teammates block', () => {
   });
 
   it('adds no block when self and teammates are both unset', async () => {
-    expect(withoutEnv((await run({}))?.context)).toBe('');
+    expect((await run({}))?.context).toBe('');
   });
 });

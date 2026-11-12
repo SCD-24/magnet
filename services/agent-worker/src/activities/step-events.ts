@@ -10,6 +10,7 @@ import { ulid } from 'ulid';
 import { withAttachmentMarker } from './attachment-refs.js';
 import { callLogUsageFields, type CallLog } from './call-log.js';
 import { NO_REPLY_SENTINEL } from './prompt-context.js';
+import type { PromptSize } from './prompt-parts.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
 import type { Provenance } from './taint.js';
 import { hasUsage, modelUsageOf } from './usage.js';
@@ -39,6 +40,9 @@ const INSERT_USER_TURN = `INSERT INTO history.interaction_turn
 /** The silent step.model_call of a task ($1 task, $2 type); the worker may read these (0045). */
 const FIND_SILENT_CALL = `SELECT id FROM event_log.event
   WHERE task_id = $1 AND type = $2 AND payload->>'silent' = 'true' LIMIT 1`;
+
+/** A step's outcome with the prompt size of its attempt's first model call, when there was one. */
+type SizedOutcome = StepOutcome & { promptSize?: PromptSize };
 
 /** Ids of the rows one step attempt inserts. */
 export type Ids = { userTurnId: string; replyId: string; callId: string };
@@ -85,7 +89,7 @@ export async function priorResult(
 export async function persistSilent(
   client: pg.PoolClient,
   input: RunAgentStepInput,
-  result: StepOutcome,
+  result: SizedOutcome,
   ids: Ids,
 ): Promise<string | undefined> {
   const { userId, agentId, taskId, threadId } = input;
@@ -133,7 +137,7 @@ async function insertTurns(
 export async function persist(
   client: pg.PoolClient,
   input: RunAgentStepInput,
-  result: StepOutcome,
+  result: SizedOutcome,
   ids: Ids,
   provenance: Provenance = { taint: [], origin: [] },
 ): Promise<string> {
@@ -167,8 +171,11 @@ function callLogFields(result: Partial<CallLog>): Partial<StepModelCallPayload> 
   return callLogUsageFields({ callLog, callLogDropped });
 }
 
-/** The step.model_call payload summarising a step's (or one attempt's) model calls and their log. */
-function modelCallPayload(input: RunAgentStepInput, result: StepOutcome & Partial<CallLog>) {
+/**
+ * The step.model_call payload summarising a step's (or one attempt's) model calls and their log,
+ * with `promptSize` (characters per prompt part of the attempt's first call) when it was measured.
+ */
+function modelCallPayload(input: RunAgentStepInput, result: SizedOutcome & Partial<CallLog>) {
   const { taskId } = input;
   const { model, inputTokens, outputTokens, provider = '' } = result;
   const { cacheReadTokens = 0, cacheWriteTokens = 0 } = result;
@@ -187,13 +194,14 @@ function modelCallPayload(input: RunAgentStepInput, result: StepOutcome & Partia
     byModel,
     ...callLogFields(result),
     ...optionalFields(result),
+    ...(result.promptSize === undefined ? {} : { promptSize: { ...result.promptSize } }),
   };
 }
 
 async function appendEvents(
   client: pg.PoolClient,
   input: RunAgentStepInput,
-  result: StepOutcome,
+  result: SizedOutcome,
   ids: Ids,
   { taint, origin }: Provenance,
 ): Promise<void> {

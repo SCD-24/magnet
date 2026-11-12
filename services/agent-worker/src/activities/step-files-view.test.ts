@@ -252,8 +252,11 @@ describe('files@1 view of a chat attachment', () => {
     const { client } = fake(IMAGE);
     const h = harness([useWith('files__view', VIEW_ARGS), textRes('done')], [decided('g')], client);
     await h.acts.runAgentStep(viewInput);
-    expect(h.requests.map((r) => r.context.includes(REF.path))).toEqual([true, true]);
-    expect(h.requests[0]?.context).toContain('files__view');
+    const taskTurn = (i: number) => h.requests[i]?.messages[0]?.text ?? '';
+    expect([taskTurn(0), taskTurn(1)].map((t) => t.includes(REF.path))).toEqual([true, true]);
+    expect(taskTurn(0)).toContain('files__view');
+    expect(taskTurn(1)).toBe(taskTurn(0));
+    expect(h.requests[0]?.context).not.toContain('<attachments>');
   });
 
   it('stores an escaped marker on the user turn, and a second turn can view again', async () => {
@@ -278,7 +281,7 @@ describe('files@1 view of a chat attachment', () => {
     );
     await second.acts.runAgentStep({ ...later, context, taskId: OTHER_TASK });
     expect(second.requests[0]?.messages[0]?.text).toContain(REF.sha256);
-    expect(second.requests[0]?.context).not.toContain('<attachments>');
+    expect(JSON.stringify(second.requests[0]?.messages)).not.toContain('<attachments>');
     expect(JSON.stringify(partsOf(second))).toContain(PNG_BASE64);
     expect(storedUserTurn(second)).toBe('hi');
   });

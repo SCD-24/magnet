@@ -63,6 +63,7 @@ const FIXED_VALUES = Object.freeze({
   CHATGPT_BASE_URL: `${PLACEHOLDER_HOST}/chatgpt`,
   OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
   ANTHROPIC_CACHE_TTL: '5m',
+  ANTHROPIC_CACHE_TTL_STABLE: '1h',
   WEB_ORIGIN: 'http://localhost:5173',
   VITE_OIDC_ISSUER: KEYCLOAK_ISSUER,
   VITE_OIDC_CLIENT_ID: 'magnet-web',

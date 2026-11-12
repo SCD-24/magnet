@@ -445,6 +445,7 @@ services:
     healthPath: '/healthz'
     env:
       ANTHROPIC_CACHE_TTL: '5m'
+      ANTHROPIC_CACHE_TTL_STABLE: '1h'
       ANTHROPIC_OAUTH_CLIENT_ID: ''
       CLAUDE_SUBSCRIPTION_AVAILABLE: 'false'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'

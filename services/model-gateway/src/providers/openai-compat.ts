@@ -1,6 +1,8 @@
 import { withStreamStatus } from './stream-error.js';
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError, watchIdle } from './stream-idle.js';
 import type {
+  CacheTtl,
+  CacheTtls,
   NeutralMessage,
   ParamBlock,
   ProviderAdapter,
@@ -9,13 +11,16 @@ import type {
   ProviderRequest,
   ReplyBlock,
 } from './types.js';
-import { resultText, usableResultParts } from './types.js';
+import { cacheTiers, resultText, usableResultParts } from './types.js';
 
 /** Which OpenAI-compatible backend to talk to. */
 export type Flavour = 'openai' | 'openrouter';
 
-/** Model id prefixes for which OpenRouter honours explicit cache_control. */
+/** Model id prefixes for which OpenRouter honours explicit cache_control (see cachePlan). */
 const OPENROUTER_CACHE_PREFIXES = ['anthropic/', 'google/'];
+
+/** Cache lifetimes when none are configured. */
+const DEFAULT_TTLS: CacheTtls = { stable: '5m', conversation: '5m' };
 
 const STOP_REASONS: Record<string, string> = {
   stop: 'end_turn',
@@ -25,6 +30,7 @@ const STOP_REASONS: Record<string, string> = {
 
 interface CacheControl {
   type: 'ephemeral';
+  ttl?: '1h';
 }
 interface TextPart {
   type: 'text';
@@ -40,6 +46,7 @@ interface ToolCall {
 interface ImagePart {
   type: 'image_url';
   image_url: { url: string };
+  cache_control?: CacheControl;
 }
 
 /** Chat Completions message. */
@@ -86,6 +93,8 @@ export interface OpenAICompatOptions {
   createClient: (apiKey: string) => OaiClient;
   logger: { warn(obj: object, msg: string): void };
   idleTimeoutMs?: number;
+  /** Cache lifetimes for OpenRouter `anthropic/` models (default 5m for both tiers). */
+  cacheTtls?: CacheTtls;
 }
 
 function dataUrl(source: { media_type: string; data: string }): string {
@@ -160,22 +169,56 @@ export function toOaiMessages(messages: NeutralMessage[], supportsImages = false
   });
 }
 
-function markLast(messages: OaiMessage[]): void {
+/** Explicit cache breakpoints for one request; `context` is unset when context stays uncached. */
+interface CachePlan {
+  system: CacheControl;
+  context?: CacheControl;
+  last: CacheControl;
+}
+
+function control(ttl: CacheTtl): CacheControl {
+  return ttl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
+}
+
+/**
+ * OpenRouter `anthropic/` models take Anthropic's two-tier ttl (stable before conversation);
+ * `google/` models take plain breakpoints (Gemini ttl is fixed and only the last one is used).
+ */
+function cachePlan(flavour: Flavour, model: string, ttls: CacheTtls): CachePlan | undefined {
+  if (flavour !== 'openrouter') return undefined;
+  if (model.startsWith('anthropic/')) {
+    const t = cacheTiers(ttls);
+    return { system: control(t.stable), context: control(t.stable), last: control(t.conversation) };
+  }
+  if (!OPENROUTER_CACHE_PREFIXES.some((p) => model.startsWith(p))) return undefined;
+  return { system: control('5m'), last: control('5m') };
+}
+
+function markLast(messages: OaiMessage[], cache: CacheControl): void {
   const last = messages[messages.length - 1];
   if (last === undefined) return;
   if (typeof last.content === 'string' && last.content !== '') {
-    last.content = [{ type: 'text', text: last.content, cache_control: { type: 'ephemeral' } }];
+    last.content = [{ type: 'text', text: last.content, cache_control: cache }];
+  } else if (Array.isArray(last.content) && last.content.length > 0) {
+    const parts = last.content.map((p) => ({ ...p }));
+    const tail = parts[parts.length - 1];
+    if (tail !== undefined) tail.cache_control = cache;
+    last.content = parts;
   }
 }
 
-function systemMessages(req: ProviderRequest, cached: boolean): OaiMessage[] {
+function cachedText(text: string, cache: CacheControl | undefined): OaiMessage['content'] {
+  return cache === undefined ? text : [{ type: 'text', text, cache_control: cache }];
+}
+
+function systemMessages(req: ProviderRequest, plan: CachePlan | undefined): OaiMessage[] {
   const out: OaiMessage[] = [];
   if (req.system !== '') {
-    const part: TextPart = { type: 'text', text: req.system };
-    if (cached) part.cache_control = { type: 'ephemeral' };
-    out.push({ role: 'system', content: cached ? [part] : req.system });
+    out.push({ role: 'system', content: cachedText(req.system, plan?.system) });
   }
-  if (req.context !== '') out.push({ role: 'system', content: req.context });
+  if (req.context !== '') {
+    out.push({ role: 'system', content: cachedText(req.context, plan?.context) });
+  }
   return out;
 }
 
@@ -190,16 +233,20 @@ function toolDefs(req: ProviderRequest): unknown[] {
  * Build Chat Completions params for a flavour.
  * @param flavour - openai or openrouter.
  * @param req - neutral request.
+ * @param ttls - cache lifetimes for OpenRouter `anthropic/` models.
  * @returns SDK params.
  */
-export function buildOaiParams(flavour: Flavour, req: ProviderRequest): OaiParams {
-  const explicit =
-    flavour === 'openrouter' && OPENROUTER_CACHE_PREFIXES.some((p) => req.model.startsWith(p));
+export function buildOaiParams(
+  flavour: Flavour,
+  req: ProviderRequest,
+  ttls: CacheTtls = DEFAULT_TTLS,
+): OaiParams {
+  const plan = cachePlan(flavour, req.model, ttls);
   const conversation = toOaiMessages(req.messages, req.supportsImages === true);
-  if (explicit) markLast(conversation);
+  if (plan !== undefined) markLast(conversation, plan.last);
   const params: OaiParams = {
     model: req.model,
-    messages: [...systemMessages(req, explicit), ...conversation],
+    messages: [...systemMessages(req, plan), ...conversation],
     stream_options: { include_usage: true },
   };
   if (req.tools.length > 0) params.tools = toolDefs(req);
@@ -256,6 +303,20 @@ export function fromOaiReply(
   };
 }
 
+/**
+ * OpenRouter usage does not split cache writes by TTL, so when the request put a 1h breakpoint
+ * on the stable prefix every write is counted as 1h: an upper bound, never an under-count.
+ */
+function withWriteTier(
+  reply: ProviderReply,
+  opts: OpenAICompatOptions,
+  model: string,
+): ProviderReply {
+  const plan = cachePlan(opts.flavour, model, opts.cacheTtls ?? DEFAULT_TTLS);
+  if (plan?.system.ttl !== '1h') return reply;
+  return { ...reply, usage: { ...reply.usage, cacheWrite1hTokens: reply.usage.cacheWriteTokens } };
+}
+
 function apiKeyOf(auth: ProviderAuth): string {
   if (auth.kind !== 'api_key') throw new Error('oauth credentials are not supported here');
   return auth.apiKey;
@@ -270,11 +331,14 @@ export function createOpenAICompatAdapter(opts: OpenAICompatOptions): ProviderAd
   return {
     async generate(auth, req) {
       const client = opts.createClient(apiKeyOf(auth));
-      const stream = client.chat.completions.stream(buildOaiParams(opts.flavour, req));
+      const stream = client.chat.completions.stream(
+        buildOaiParams(opts.flavour, req, opts.cacheTtls),
+      );
       const idle = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
       const watch = watchIdle(stream, ['connect', 'chunk'], idle);
       try {
-        return fromOaiReply(await stream.finalChatCompletion(), opts.logger);
+        const reply = fromOaiReply(await stream.finalChatCompletion(), opts.logger);
+        return withWriteTier(reply, opts, req.model);
       } catch (err) {
         if (watch.stalled()) throw new StreamStalledError();
         throw withStreamStatus(err);

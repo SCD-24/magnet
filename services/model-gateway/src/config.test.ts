@@ -18,7 +18,11 @@ describe('parseModelRef', () => {
 
 describe('configSchema models', () => {
   it('applies defaults, treating empty strings as unset', () => {
-    const c = configSchema.parse({ MODEL_FRONTIER: '', MODEL_ALLOWLIST: '' });
+    const c = configSchema.parse({
+      MODEL_FRONTIER: '',
+      MODEL_ALLOWLIST: '',
+      ANTHROPIC_CACHE_TTL_STABLE: '',
+    });
     expect(c.MODEL_FRONTIER).toEqual([
       { provider: 'anthropic', model: 'claude-sonnet-4-5' },
       { provider: 'openai', model: 'gpt-5' },
@@ -31,6 +35,7 @@ describe('configSchema models', () => {
     expect(c.CHATGPT_BASE_URL).toBe('https://chatgpt.com/backend-api');
     expect(c.OPENROUTER_BASE_URL).toBe('https://openrouter.ai/api/v1');
     expect(c.ANTHROPIC_CACHE_TTL).toBe('5m');
+    expect(c.ANTHROPIC_CACHE_TTL_STABLE).toBe('1h');
   });
 
   it('parses comma lists and a single value', () => {
@@ -46,12 +51,14 @@ describe('configSchema models', () => {
     const c = configSchema.parse({
       MODEL_ALLOWLIST: 'openai:gpt-5, openrouter:a/b:free',
       ANTHROPIC_CACHE_TTL: '1h',
+      ANTHROPIC_CACHE_TTL_STABLE: '5m',
     });
     expect(c.MODEL_ALLOWLIST).toEqual([
       { provider: 'openai', model: 'gpt-5' },
       { provider: 'openrouter', model: 'a/b:free' },
     ]);
     expect(c.ANTHROPIC_CACHE_TTL).toBe('1h');
+    expect(c.ANTHROPIC_CACHE_TTL_STABLE).toBe('5m');
   });
 
   it('defaults the intent judge pool to 8 and rejects a pool below 1', () => {
@@ -77,5 +84,6 @@ describe('configSchema models', () => {
     expect(configSchema.safeParse({ MODEL_FRONTIER: 'openai:' }).success).toBe(false);
     expect(configSchema.safeParse({ MODEL_ALLOWLIST: 'openai:ok,nope' }).success).toBe(false);
     expect(configSchema.safeParse({ ANTHROPIC_CACHE_TTL: '2h' }).success).toBe(false);
+    expect(configSchema.safeParse({ ANTHROPIC_CACHE_TTL_STABLE: '2h' }).success).toBe(false);
   });
 });

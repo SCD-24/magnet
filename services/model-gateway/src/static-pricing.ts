@@ -18,6 +18,7 @@ export interface StaticPrice {
   outputPerMillion: number;
   cacheReadPerMillion?: number;
   cacheWritePerMillion?: number;
+  cacheWrite1hPerMillion?: number;
 }
 
 /** Anthropic prompt-cache write TTL. */
@@ -195,6 +196,7 @@ function toAnthropic(entry: AnthropicPrice, cacheTtl: StaticCacheTtl): StaticPri
     cacheReadPerMillion: entry.cacheReadPerMillion,
     cacheWritePerMillion:
       cacheTtl === '1h' ? entry.cacheWrite1hPerMillion : entry.cacheWrite5mPerMillion,
+    cacheWrite1hPerMillion: entry.cacheWrite1hPerMillion,
   };
 }
 
@@ -213,7 +215,8 @@ export function allStaticPrices(): StaticPrice[] {
  * Looks up a first-party price by exact model id, then by the id with one
  * dated suffix removed. Never prefix-matches; unknown ids and providers other
  * than `anthropic` and `openai` return undefined. For Anthropic,
- * `cacheWritePerMillion` follows `cacheTtl` (default `5m`).
+ * `cacheWritePerMillion` follows `cacheTtl` (default `5m`) and `cacheWrite1hPerMillion` is
+ * always the 1h write price.
  */
 export function staticPricing(
   provider: string,

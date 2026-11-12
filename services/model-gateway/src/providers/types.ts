@@ -54,6 +54,26 @@ export function resultText(parts: ToolResultPart[]): string {
   return parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
 }
 
+/** Prompt-cache lifetime of one breakpoint. */
+export type CacheTtl = '5m' | '1h';
+
+/** Cache lifetimes per tier: the stable prefix and the changing conversation. */
+export interface CacheTtls {
+  stable: CacheTtl;
+  conversation: CacheTtl;
+}
+
+/**
+ * Resolve cache tiers; a longer-lived breakpoint must come before a shorter one, so the stable
+ * tier is raised to 1h whenever the conversation tier is 1h.
+ * @param ttl - one lifetime for every breakpoint, or one per tier.
+ * @returns lifetimes per tier in a valid order.
+ */
+export function cacheTiers(ttl: CacheTtl | CacheTtls): CacheTtls {
+  const t = typeof ttl === 'string' ? { stable: ttl, conversation: ttl } : ttl;
+  return t.conversation === '1h' ? { stable: '1h', conversation: '1h' } : t;
+}
+
 /** Tool input schema: a JSON-schema object with type 'object'. */
 export type ToolSchema = { type: 'object'; [k: string]: unknown };
 
@@ -74,7 +94,7 @@ export interface NeutralMessage {
 export interface ProviderRequest {
   model: string;
   system: string;
-  /** Volatile context, rendered after the cache breakpoint. */
+  /** Stable per-agent context, rendered after system and cached on the stable tier. */
   context: string;
   messages: NeutralMessage[];
   tools: NeutralTool[];
@@ -96,6 +116,8 @@ export interface ProviderUsage {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** Part of cacheWriteTokens written with a 1h TTL; unset when the provider gives no split. */
+  cacheWrite1hTokens?: number;
 }
 
 /** Provider-neutral generation reply. */

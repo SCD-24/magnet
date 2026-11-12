@@ -13,6 +13,7 @@ import {
 import type { ResultStore } from './checkpoint.js';
 import type { GenerateResult } from './index.js';
 import { NO_REPLY_SENTINEL } from './prompt-context.js';
+import { promptSizeOf } from './prompt-parts.js';
 import { MAX_TOOL_ROUNDS } from './step.js';
 import { allow, ask, base, harness, ID, textRes, useRes } from './step-harness.js';
 import type { HarnessExtra, OutcomeInit, Response } from './step-harness.js';
@@ -124,6 +125,22 @@ describe('runAgentStep call log', () => {
       { ...usage([1, 2, 4]), model: 'm', pricingKnown: true },
       { ...usage([3]), model: 'm2', pricingKnown: false },
     ]);
+  });
+
+  it("records the size of each prompt part of the step's first call, additively", async () => {
+    const h = harness([useRes('echo'), textRes('done')], [allow('ok')]);
+    const facts = [{ kind: 'fact' as const, content: 'likes tea', scope: 'user' as const }];
+    await h.acts.runAgentStep({ ...base, context: { ...base.context, memoryItems: facts } });
+    const [payload] = recorded(h);
+    const first = h.requests[0];
+    if (first === undefined) throw new Error('expected a model call');
+    expect(payload?.promptSize).toEqual(promptSizeOf(first));
+    expect(payload?.promptSize).toMatchObject({ systemChars: 1, toolCount: 1 });
+    expect(payload?.promptSize).toMatchObject({ stableContextChars: first.context.length });
+    expect((payload?.promptSize as { volatileContextChars: number }).volatileContextChars).toBe(
+      (first.messages[0]?.text.length ?? 0) - 'hi'.length,
+    );
+    expect(logOf(payload)).toHaveLength(2);
   });
 
   it('logs the wrap-up call after the round cap with round -1', async () => {

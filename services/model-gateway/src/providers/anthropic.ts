@@ -1,6 +1,8 @@
 import { withStreamStatus } from './stream-error.js';
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError, watchIdle } from './stream-idle.js';
 import type {
+  CacheTtl,
+  CacheTtls,
   NeutralMessage,
   NeutralTool,
   ParamBlock,
@@ -10,10 +12,9 @@ import type {
   ProviderRequest,
   ReplyBlock,
 } from './types.js';
-import { usableResultParts } from './types.js';
+import { cacheTiers, usableResultParts } from './types.js';
 
-/** Anthropic cache TTL option. */
-export type CacheTtl = '5m' | '1h';
+export type { CacheTtl, CacheTtls } from './types.js';
 
 interface CacheControl {
   type: 'ephemeral';
@@ -42,6 +43,11 @@ export interface AnthropicReply {
     output_tokens: number;
     cache_creation_input_tokens?: number | null;
     cache_read_input_tokens?: number | null;
+    /** Cache writes per TTL; their sum is cache_creation_input_tokens. */
+    cache_creation?: {
+      ephemeral_5m_input_tokens?: number | null;
+      ephemeral_1h_input_tokens?: number | null;
+    } | null;
   };
 }
 
@@ -79,7 +85,10 @@ export function anthropicClientOptions(auth: ProviderAuth): Record<string, unkno
 /** Options for {@link createAnthropicAdapter}. */
 export interface AnthropicOptions {
   createClient: (auth: ProviderAuth) => AnthropicClient;
+  /** Lifetime of the last-message (conversation) breakpoint. */
   cacheTtl?: CacheTtl;
+  /** Lifetime of the stable-prefix and context breakpoints; defaults to `cacheTtl`. */
+  cacheTtlStable?: CacheTtl;
   idleTimeoutMs?: number;
 }
 
@@ -103,7 +112,9 @@ function systemBlocks(
   if (req.system !== '') {
     out.push({ type: 'text', text: req.system, cache_control: control(ttl) });
   }
-  if (req.context !== '') out.push({ type: 'text', text: req.context });
+  if (req.context !== '') {
+    out.push({ type: 'text', text: req.context, cache_control: control(ttl) });
+  }
   return out.length > 0 ? out : undefined;
 }
 
@@ -147,25 +158,28 @@ function withMessageCache(
 }
 
 /**
- * Build Anthropic params with cache breakpoints (at most 3 used of the 4 allowed).
+ * Build Anthropic params with cache breakpoints (at most 3 used of the 4 allowed): system (or the
+ * last tool when system is empty) and context on the stable tier, the last message on the
+ * conversation tier, so longer-lived breakpoints always come first.
  * @param req - neutral request.
- * @param ttl - cache TTL.
+ * @param ttl - one cache TTL for every breakpoint, or one per tier.
  * @param authKind - credential kind; 'oauth' prepends the uncached Magnet identity block.
  * @returns Messages API params.
  */
 export function buildAnthropicParams(
   req: ProviderRequest,
-  ttl: CacheTtl,
+  ttl: CacheTtl | CacheTtls,
   authKind?: ProviderAuth['kind'],
 ): AnthropicParams {
+  const tiers = cacheTiers(ttl);
   const params: AnthropicParams = {
     model: req.model,
     max_tokens: req.maxTokens,
-    messages: withMessageCache(req.messages, ttl, req.supportsImages === true),
+    messages: withMessageCache(req.messages, tiers.conversation, req.supportsImages === true),
   };
-  const system = systemBlocks(req, ttl, authKind);
+  const system = systemBlocks(req, tiers.stable, authKind);
   if (system !== undefined) params.system = system;
-  const tools = toolsWithCache(req, ttl);
+  const tools = toolsWithCache(req, tiers.stable);
   if (tools !== undefined) params.tools = tools;
   return params;
 }
@@ -189,25 +203,25 @@ function toReplyBlocks(content: AnthropicReply['content']): ReplyBlock[] {
 export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
   const write = reply.usage.cache_creation_input_tokens ?? 0;
   const read = reply.usage.cache_read_input_tokens ?? 0;
-  return {
-    content: toReplyBlocks(reply.content),
-    stopReason: reply.stop_reason ?? '',
-    usage: {
-      inputTokens: reply.usage.input_tokens + write + read,
-      outputTokens: reply.usage.output_tokens,
-      cacheReadTokens: read,
-      cacheWriteTokens: write,
-    },
+  const usage: ProviderReply['usage'] = {
+    inputTokens: reply.usage.input_tokens + write + read,
+    outputTokens: reply.usage.output_tokens,
+    cacheReadTokens: read,
+    cacheWriteTokens: write,
   };
+  const split = reply.usage.cache_creation;
+  if (split != null) usage.cacheWrite1hTokens = split.ephemeral_1h_input_tokens ?? 0;
+  return { content: toReplyBlocks(reply.content), stopReason: reply.stop_reason ?? '', usage };
 }
 
 /**
  * Create the Anthropic provider adapter.
- * @param opts - client factory and cache TTL (default 5m).
+ * @param opts - client factory and cache TTLs (conversation default 5m, stable default the same).
  * @returns the adapter.
  */
 export function createAnthropicAdapter(opts: AnthropicOptions): ProviderAdapter {
-  const ttl = opts.cacheTtl ?? '5m';
+  const conversation = opts.cacheTtl ?? '5m';
+  const ttl: CacheTtls = { stable: opts.cacheTtlStable ?? conversation, conversation };
   const idle = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
   return {
     async generate(auth, req) {

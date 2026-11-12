@@ -90,18 +90,20 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5`): ordered defaults for TRIAGE.
 - `MODEL_ALLOWLIST` (empty): comma-separated `provider:model` pairs allowed for explicit selection; class defaults are always allowed.
 - `INTENT_JUDGE_MAX_CONCURRENCY` (`8`): in-flight `IntentJudge.Judge` calls; a separate pool from `Generate`, and a full pool fails immediately with `ResourceExhausted`.
-- `ANTHROPIC_CACHE_TTL` (`5m`): `5m` or `1h` prompt-cache lifetime.
+- `ANTHROPIC_CACHE_TTL` (`5m`): `5m` or `1h` prompt-cache lifetime of the conversation (last-message) breakpoint.
+- `ANTHROPIC_CACHE_TTL_STABLE` (`1h`): `5m` or `1h` prompt-cache lifetime of the stable prefix and context breakpoints. When `ANTHROPIC_CACHE_TTL` is `1h`, the stable tier is `1h` too.
 - `LOG_LEVEL` (`info`): pino level.
 
 Empty values are treated as unset.
 
 ## Prompt caching
 
-The stable prefix is system instructions plus tools (tools are sorted by name and schema keys sorted, so ordering never breaks the cache). The volatile `context` field is rendered after the prefix and never cached.
+The stable prefix is tools plus system instructions (tools are sorted by name and schema keys sorted, so ordering never breaks the cache), followed by the `context` field, which holds the stable per-agent block. Requests use two cache lifetimes: the stable tier (`ANTHROPIC_CACHE_TTL_STABLE`, default 1h) keeps the prefix and context cached across tasks that are minutes apart; the conversation tier (`ANTHROPIC_CACHE_TTL`, default 5m) covers the changing conversation. Anthropic requires longer-lived breakpoints before shorter ones, so the stable tier is never shorter than the conversation tier.
 
-- Anthropic: explicit `cache_control` on the system block (with `ttl: 1h` when `ANTHROPIC_CACHE_TTL=1h`), on the last tool when system is empty, and on the last block of the last message. At most 3 breakpoints.
-- OpenAI: automatic prefix caching, steered by `prompt_cache_key` (a hash of provider, model, system and tools).
-- OpenRouter: `session_id` (task id, else the prefix hash) for sticky routing; for `anthropic/*` and `google/*` models, explicit `cache_control` on the instructions and the last message.
+- Anthropic: explicit `cache_control` on the system block (or the last tool when system is empty) and on the context block, both on the stable tier (`ttl: 1h` when it is `1h`), and on the last block of the last message on the conversation tier. At most 3 breakpoints of the 4 allowed.
+- OpenAI: automatic prefix caching, steered by `prompt_cache_key` (a hash of provider, model, system and tools). No retention field is sent: the account default applies (24h for organisations without Zero Data Retention on models that support it).
+- ChatGPT subscription: `instructions` hold system plus the context block; `prompt_cache_key` is the prefix hash; `store: false`.
+- OpenRouter: `session_id` (task id, else the prefix hash) for sticky routing. For `anthropic/*` models, explicit `cache_control` on the instructions and the context on the stable tier, and on the last part of the last message on the conversation tier (an image part too). For `google/*` models, plain `cache_control` (no ttl) on the instructions and the last part of the last message; the context is not marked.
 
 Caches break when the instructions, tool set or schemas, or model change, when the cache TTL lapses, or when content before the breakpoint changes.
 

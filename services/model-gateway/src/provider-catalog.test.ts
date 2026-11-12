@@ -61,11 +61,20 @@ describe('ProviderCatalog', () => {
       orModel('meta-llama/llama-3.1-70b-instruct'),
       orModel('img/only', { architecture: { output_modalities: ['image'] } }),
       orModel('no/tools', { supported_parameters: ['temperature'] }),
+      orModel('anthropic/claude-sonnet-4.6', {
+        pricing: {
+          prompt: '0.000003',
+          completion: '0.000015',
+          input_cache_read: '0.0000003',
+          input_cache_write: '0.00000375',
+          input_cache_write_1h: '0.000006',
+        },
+      }),
     );
     const { catalog, fetchFn } = setup(() => json({ data }));
     const res = await catalog.list('openrouter', key());
     expect(res.degraded).toBe(false);
-    expect(res.models).toHaveLength(121);
+    expect(res.models).toHaveLength(122);
     const llama = res.models.find((m) => m.model === 'meta-llama/llama-3.1-70b-instruct');
     expect(llama).toEqual({
       provider: 'openrouter',
@@ -73,6 +82,13 @@ describe('ProviderCatalog', () => {
       displayName: 'Name meta-llama/llama-3.1-70b-instruct',
       contextLength: 8192,
       pricing: { inputPerMillion: 3, outputPerMillion: 15 },
+    });
+    expect(res.models.find((m) => m.model === 'anthropic/claude-sonnet-4.6')?.pricing).toEqual({
+      inputPerMillion: 3,
+      outputPerMillion: 15,
+      cacheReadPerMillion: 0.3,
+      cacheWritePerMillion: 3.75,
+      cacheWrite1hPerMillion: 6,
     });
     expect(res.models.some((m) => m.model === 'img/only' || m.model === 'no/tools')).toBe(false);
     const [url, init] = fetchFn.mock.calls[0] as [string, RequestInit];
@@ -104,6 +120,7 @@ describe('ProviderCatalog', () => {
         outputPerMillion: 5,
         cacheReadPerMillion: 0.1,
         cacheWritePerMillion: 1.25,
+        cacheWrite1hPerMillion: 2,
       });
       expect(fetchFn).not.toHaveBeenCalled();
     });

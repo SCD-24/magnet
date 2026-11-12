@@ -9,6 +9,7 @@ describe('staticPricing', () => {
       outputPerMillion: 40,
       cacheReadPerMillion: 0.2,
       cacheWritePerMillion: 10,
+      cacheWrite1hPerMillion: 16,
     });
     expect(staticPricing('anthropic', 'claude-fable-5-2', '1h')?.cacheWritePerMillion).toBe(16);
   });
@@ -35,6 +36,7 @@ describe('staticPricing', () => {
       outputPerMillion: 15,
       cacheReadPerMillion: 0.3,
       cacheWritePerMillion: 3.75,
+      cacheWrite1hPerMillion: 6,
     });
   });
 

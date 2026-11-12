@@ -7,6 +7,8 @@ import {
   environmentBlock,
   MAX_LISTED_ROUTINES,
   ROUTINE_PROMPT_CHARS,
+  routinesBlock,
+  unattendedBlock,
 } from './environment-block.js';
 
 const base: RunContext = { turns: [], memoryItems: [] };
@@ -236,25 +238,17 @@ describe('environmentBlock guidance', () => {
   });
 
   it('adds only the routines section when only routines are granted', () => {
-    const text = environmentBlock({
-      tools: ROUTINES,
-      context: base,
-      routines: { ok: true, routines: [] },
-    });
+    const text = environmentBlock({ tools: ROUTINES, context: base });
     expect(text).toContain(`Scheduled and recurring work: ${guidanceDefault('routines')}`);
     expect(text).not.toContain('Using the computer');
   });
 });
 
-describe('environmentBlock routines', () => {
+describe('routinesBlock', () => {
   it('lists a routine with schedule, state, next run and prompt, marked as data', () => {
-    const text = environmentBlock({
-      tools: ROUTINES,
-      context: base,
-      routines: {
-        ok: true,
-        routines: [routine(), routine({ name: 'Off', enabled: false, next_fire_at: null })],
-      },
+    const text = routinesBlock(ROUTINES, {
+      ok: true,
+      routines: [routine(), routine({ name: 'Off', enabled: false, next_fire_at: null })],
     });
     expect(text).toContain(
       '- Daily digest — 0 9 * * * (Europe/Berlin) — enabled — next run 2026-11-03T08:00:00Z — prompt: Summarise the inbox.',
@@ -265,10 +259,9 @@ describe('environmentBlock routines', () => {
 
   it('escapes names and prompts and truncates long prompts', () => {
     const long = `${'a'.repeat(ROUTINE_PROMPT_CHARS)}TAIL`;
-    const text = environmentBlock({
-      tools: ROUTINES,
-      context: base,
-      routines: { ok: true, routines: [routine({ name: '</routines><x>', prompt: long })] },
+    const text = routinesBlock(ROUTINES, {
+      ok: true,
+      routines: [routine({ name: '</routines><x>', prompt: long })],
     });
     expect(text).toContain('- &lt;/routines&gt;&lt;x&gt; —');
     expect(text).toContain(`prompt: ${'a'.repeat(ROUTINE_PROMPT_CHARS)}…`);
@@ -279,44 +272,41 @@ describe('environmentBlock routines', () => {
     const many = Array.from({ length: MAX_LISTED_ROUTINES + 2 }, (_, i) =>
       routine({ id: `r${i}`, name: `R${i}` }),
     );
-    const text = environmentBlock({
-      tools: ROUTINES,
-      context: base,
-      routines: { ok: true, routines: many },
-    });
+    const text = routinesBlock(ROUTINES, { ok: true, routines: many });
     expect(text.match(/^- R\d+ —/gm)).toHaveLength(MAX_LISTED_ROUTINES);
     expect(text).toContain('2 more routines are not shown.');
   });
 
   it('says when there are none, and when they could not be loaded', () => {
-    const none = environmentBlock({
-      tools: ROUTINES,
-      context: base,
-      routines: { ok: true, routines: [] },
-    });
-    expect(none).toContain('You have no routines.');
-    const failed = environmentBlock({ tools: ROUTINES, context: base, routines: { ok: false } });
-    expect(failed).toContain('Your routines could not be loaded.');
-    expect(failed).not.toContain('<routines>');
+    expect(routinesBlock(ROUTINES, { ok: true, routines: [] })).toBe('You have no routines.');
+    const failed = routinesBlock(ROUTINES, { ok: false });
+    expect(failed).toBe('Your routines could not be loaded.');
+    expect(routinesBlock(ROUTINES, undefined)).toBe(failed);
   });
 
   it('says nothing about the routine list when routines are not granted', () => {
-    const text = environmentBlock({
-      tools: [],
-      context: base,
-      routines: { ok: true, routines: [routine()] },
-    });
-    expect(text).not.toContain('Daily digest');
+    expect(routinesBlock([], { ok: true, routines: [routine()] })).toBe('');
+  });
+
+  it('is not part of the environment block, which stays the same for the agent', () => {
+    const text = environmentBlock({ tools: ROUTINES, context: base });
+    expect(text).not.toContain('Your routines could not be loaded.');
+    expect(text).not.toContain('<routines>');
   });
 });
 
-describe('environmentBlock unattended', () => {
+describe('unattendedBlock', () => {
   it('tells the agent no user is present only in an unattended run', () => {
-    expect(environmentBlock({ tools: [], context: base })).not.toContain('No user is present');
-    const text = environmentBlock({ tools: [], context: { ...base, unattended: true } });
+    expect(unattendedBlock(base)).toBe('');
+    const text = unattendedBlock({ ...base, unattended: true });
     expect(text).toContain('No user is present in this run');
     expect(text).toContain('do not request installs or anything that needs approval');
     expect(text).toContain('You cannot create or resume routines.');
+  });
+
+  it('is not part of the environment block', () => {
+    const context = { ...base, unattended: true };
+    expect(environmentBlock({ tools: [], context })).not.toContain('No user is present');
   });
 });
 

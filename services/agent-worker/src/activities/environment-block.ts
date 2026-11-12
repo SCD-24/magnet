@@ -1,7 +1,8 @@
 /**
  * The `<your_environment>` block of the gateway context: what this agent can use this turn, where
- * its computer runs, its routines, whether a user is present, and the user's relevant guidance.
- * Pure: the caller reads routines once per step and passes them in.
+ * its computer runs, and the user's relevant guidance; the same for the agent from task to task.
+ * The per-task parts (its routines, whether a user is present) are separate blocks the caller puts
+ * in the task's own context. Pure: the caller reads routines once per step and passes them in.
  */
 import {
   FIRST_PARTY_TOOL_IDS,
@@ -26,8 +27,6 @@ export interface EnvironmentInput {
   /** The tools offered this turn, one per action. */
   tools: readonly AgentTool[];
   context: RunContext;
-  /** Set only when a routines tool is granted. */
-  routines?: RoutinesSnapshot | undefined;
 }
 
 const COMPUTER_TOOL = 'computer';
@@ -173,7 +172,7 @@ function routineLine(r: RoutineJson): string {
   ].join(' — ');
 }
 
-/** The delimited <routines> block, or why there is none; only when a routines tool is granted. */
+/** The routine lines, or why there are none; only when a routines tool is granted. */
 function routineLines(tools: readonly AgentTool[], snapshot?: RoutinesSnapshot): string[] {
   if (!granted(tools, ROUTINES_TOOL)) return [];
   if (snapshot === undefined || !snapshot.ok) return ['Your routines could not be loaded.'];
@@ -205,12 +204,26 @@ function skillLines(context: RunContext): string[] {
   ];
 }
 
-/** What an unattended run must not do. */
-function unattendedLines(context: RunContext): string[] {
-  if (context.unattended !== true) return [];
-  return [
-    'No user is present in this run: do not request installs or anything that needs approval. You cannot create or resume routines.',
-  ];
+/**
+ * The delimited <routines> block, or why there is none; empty when no routines tool is granted.
+ * Per task: next runs and the list change, so it is not part of the environment block.
+ * @param tools - the tools offered this turn.
+ * @param snapshot - the routines read at step start; absent = could not be loaded.
+ * @returns the block lines joined, or an empty string.
+ */
+export function routinesBlock(tools: readonly AgentTool[], snapshot?: RoutinesSnapshot): string {
+  return routineLines(tools, snapshot)
+    .filter((l) => l !== '')
+    .join('\n');
+}
+
+/**
+ * What an unattended run must not do; empty when a user is present. Per task, so it is not part
+ * of the environment block.
+ */
+export function unattendedBlock(context: RunContext): string {
+  if (context.unattended !== true) return '';
+  return 'No user is present in this run: do not request installs or anything that needs approval. You cannot create or resume routines.';
 }
 
 /**
@@ -232,8 +245,7 @@ function guidanceLines(tools: readonly AgentTool[], context: RunContext): string
 
 /**
  * Build the `<your_environment>` block.
- * @param input - the tools offered this turn, the run context and, with a routines tool, the
- *   routines read at step start.
+ * @param input - the tools offered this turn and the run context.
  * @returns the block; never empty.
  */
 export function environmentBlock(input: EnvironmentInput): string {
@@ -244,9 +256,7 @@ export function environmentBlock(input: EnvironmentInput): string {
     ...missingLines(tools),
     ...computerLines(tools, context),
     ...secretLines(tools),
-    ...routineLines(tools, input.routines),
     ...skillLines(context),
-    ...unattendedLines(context),
     ...guidanceLines(tools, context),
     '</your_environment>',
   ]

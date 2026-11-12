@@ -65,3 +65,28 @@ export function keepRecentImages(
   });
   return newestFirst.reverse();
 }
+
+/** How many images in the conversation are still attached. */
+function attachedCount(messages: readonly ModelMessage[]): number {
+  return messages.reduce((n, m) => n + m.blocks.filter((b) => detachBlock(b) !== b).length, 0);
+}
+
+/**
+ * The conversation with older images detached in batches, so the messages before the newest stay
+ * byte-identical from call to call and a provider's prompt cache keeps matching. Images stay
+ * attached until `keepLast + batch` are attached; then all but the newest `keepLast` are detached
+ * at once. Stateless: the count of attached images decides where the boundary is.
+ * @param messages - the conversation; not mutated.
+ * @param keepLast - how many of the newest images stay attached after a batch.
+ * @param batch - how many more images may arrive before the next batch is detached.
+ * @returns copies of the messages that lost an image; the others unchanged.
+ */
+export function keepRecentImagesInBatches(
+  messages: readonly ModelMessage[],
+  keepLast: number,
+  batch: number,
+): ModelMessage[] {
+  const count = attachedCount(messages);
+  const detach = batch * Math.floor(Math.max(0, count - keepLast) / batch);
+  return keepRecentImages(messages, count - detach);
+}

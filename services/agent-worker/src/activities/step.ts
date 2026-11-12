@@ -29,11 +29,12 @@ import {
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { priorResult, recordFailedUsage, startTaskAlive } from './step-events.js';
-import { promptContext, selfIdentityLine } from './prompt-context.js';
+import { selfIdentityLine } from './prompt-context.js';
+import { promptSizeOf, requestContext, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
-import { detachMessages, keepRecentImages } from './detach-images.js';
+import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
 import { toolContext } from './step-context.js';
 import { toBlockInit, type BlockInit } from './block-init.js';
 import { wrapUpReply } from './step-wrapup.js';
@@ -47,8 +48,10 @@ import type { StepOutcome } from './usage.js';
 export const MAX_TOKENS = 0;
 /** Max tool-using model rounds per step; one extra wrap-up call may follow (see step-wrapup.ts). */
 export const MAX_TOOL_ROUNDS = 24;
-/** Newest screenshots sent with each model call; older ones are sent as the detached marker. */
+/** Newest screenshots left attached when older ones are detached (in batches; see below). */
 export const KEEP_RECENT_SCREENSHOTS = 2;
+/** Screenshots that may arrive before older ones are detached together, keeping the prefix cached. */
+export const SCREENSHOT_DETACH_BATCH = 4;
 /** Temporal failure type when the user has no usable model provider. */
 export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNotConnected;
 /** Temporal failure type of any other model gateway error (Connect code name in details). */
@@ -134,27 +137,20 @@ function toChatMessage(m: ModelMessage): GenerateRequest['messages'][number] {
   return { role, text: '', blocks: m.blocks.map(toBlockInit) };
 }
 
-function initialMessages(input: RunAgentStepInput): ModelMessage[] {
-  const turns = input.context.turns.map((t) => ({
-    role: t.role === 'agent' ? ('assistant' as const) : ('user' as const),
-    blocks: [{ type: 'text' as const, text: t.text }],
-  }));
-  return [...turns, { role: 'user', blocks: [{ type: 'text', text: input.userText }] }];
-}
-
 /**
- * Build the model request for a step.
+ * Build the model request for a step. `context` holds only what stays the same for the agent
+ * across tasks; the task's own context is in its user message (see prompt-parts.ts).
  * @param input - the step input.
  * @param messages - conversation so far; defaults to the resume state or the fresh context.
- * @param routines - this agent's routines read at step start; set only with a routines tool.
+ * @param routines - this agent's routines read at step start; used only by a legacy resume.
  * @returns the gateway request.
  */
 export function buildGenerateRequest(
   input: RunAgentStepInput,
-  messages: ModelMessage[] = input.resume?.messages ?? initialMessages(input),
+  messages: ModelMessage[] = input.resume?.messages ?? taskMessages(input),
   routines?: RoutinesSnapshot,
 ): GenerateRequest {
-  const context = promptContext(input.context, { ...input, routines });
+  const context = requestContext(input, routines);
   const identity = selfIdentityLine(input.context);
   return {
     userId: input.userId,
@@ -175,10 +171,15 @@ export function buildGenerateRequest(
   };
 }
 
-export type Loop = ({ kind: 'final'; result: StepOutcome } & Provenance) | Suspended;
+export type Loop =
+  ({ kind: 'final'; result: StepOutcome & { promptSize?: PromptSize } } & Provenance) | Suspended;
 
-async function startMessages(ctx: ToolContext, input: RunAgentStepInput): Promise<ModelMessage[]> {
-  if (input.resume === undefined) return initialMessages(input);
+async function startMessages(
+  ctx: ToolContext,
+  input: RunAgentStepInput,
+  routines: RoutinesSnapshot | undefined,
+): Promise<ModelMessage[]> {
+  if (input.resume === undefined) return taskMessages(input, routines);
   const messages = [...input.resume.messages];
   ctx.round = messages.length;
   Object.assign(ctx, await roundProvenance(messages, ctx, input));
@@ -257,8 +258,9 @@ async function startState(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   checkpoint: StepProgress | undefined,
+  routines: RoutinesSnapshot | undefined,
 ): Promise<RoundState> {
-  const messages = await startMessages(ctx, input);
+  const messages = await startMessages(ctx, input, routines);
   const startExecuted = ctx.executed === true;
   const saved = await restore(checkpoint, messages);
   const total = fromStepUsage(input.resume?.usage);
@@ -283,7 +285,7 @@ async function loop(
   const { pool, logger } = deps;
   const { userId, agentId, tools } = input;
   const routines = await loadAgentRoutines({ pool, userId, agentId, tools, logger });
-  const state = await startState(ctx, deps, input, checkpoint);
+  const state = await startState(ctx, deps, input, checkpoint, routines);
   const stopKeepAlive = checkpoint?.keepAlive();
   const stopAlive = startTaskAlive(deps, input);
   try {
@@ -301,27 +303,42 @@ async function loop(
   }
 }
 
-/** One budgeted gateway call: enforce the limits, call, settle the cost, fold it in (log: `round`). */
+/** The prompt size of the step attempt's first model call; later calls leave it as it is. */
+type Sized = { promptSize?: PromptSize };
+
+/**
+ * One budgeted gateway call: enforce the limits, call, settle the cost, fold it in (log: `round`).
+ * The first call of the attempt records the size of each prompt part in `sized`.
+ */
 async function budgetedCall(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   state: RoundState,
-  routines: RoutinesSnapshot | undefined,
   round: number,
+  sized: Sized,
+  routines: RoutinesSnapshot | undefined,
 ): Promise<GenerateResult> {
   await state.budget.check(spentMicros(state.total));
-  const recent = keepRecentImages(state.messages, KEEP_RECENT_SCREENSHOTS);
-  const request = buildGenerateRequest(input, recent, routines);
+  const keep = [KEEP_RECENT_SCREENSHOTS, SCREENSHOT_DETACH_BATCH] as const;
+  const messages = keepRecentImagesInBatches(state.messages, ...keep);
+  const request = buildGenerateRequest(input, messages, routines);
+  sized.promptSize ??= promptSizeOf(request, input);
   const gateway = () => generateOrFail(deps, request);
   const { reply, failure } = await loggedCall(deps, state, round, gateway);
   if (failure !== undefined) throw failure;
   return reply;
 }
 
-/** The final loop result with the taint the replying round ran under. */
-async function finalLoop(ctx: ToolContext, s: RoundState, input: RunAgentStepInput, text: string) {
+/** The final loop result with the taint the replying round ran under and the prompt size. */
+async function finalLoop(
+  ctx: ToolContext,
+  s: RoundState,
+  input: RunAgentStepInput,
+  text: string,
+  sized: Sized,
+) {
   const provenance = await roundProvenance(s.messages, ctx, input);
-  return { kind: 'final' as const, result: { ...s.total, text }, ...provenance };
+  return { kind: 'final' as const, result: { ...s.total, text, ...sized }, ...provenance };
 }
 
 /** A suspension as returned to the workflow: with the usage so far and image bytes left in this run. */
@@ -338,10 +355,11 @@ async function rounds(
   routines: RoutinesSnapshot | undefined,
 ): Promise<Loop> {
   const { messages, total } = state;
-  const call = (s: RoundState, r: number) => budgetedCall(deps, input, s, routines, r);
+  const sized: Sized = {};
+  const call = (s: RoundState, r: number) => budgetedCall(deps, input, s, r, sized, routines);
   for (let round = state.firstRound; round < MAX_TOOL_ROUNDS; round++) {
     const turn = await modelTurn(state, round, () => call(state, round));
-    if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text);
+    if (turn.kind === 'final') return finalLoop(ctx, state, input, turn.text, sized);
     const before = messages.length;
     ctx.round = before;
     Object.assign(ctx, await roundProvenance(messages, ctx, input));
@@ -352,7 +370,7 @@ async function rounds(
   const text = await wrapUpReply(state, call, (e) =>
     deps.logger?.warn({ taskId: input.taskId, error: String(e) }, 'step.wrap_up_failed'),
   );
-  return finalLoop(ctx, state, input, text);
+  return finalLoop(ctx, state, input, text, sized);
 }
 
 /**

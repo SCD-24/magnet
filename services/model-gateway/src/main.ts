@@ -15,7 +15,7 @@ import { registerModelGateway } from './generate.js';
 import type { GenerateDeps } from './generate.js';
 import { createProviderCatalog } from './provider-catalog.js';
 import { anthropicClientOptions, createAnthropicAdapter } from './providers/anthropic.js';
-import type { AnthropicClient } from './providers/anthropic.js';
+import type { AnthropicClient, CacheTtls } from './providers/anthropic.js';
 import { createChatgptAdapter } from './providers/openai-chatgpt.js';
 import { createOpenAICompatAdapter } from './providers/openai-compat.js';
 import type { Flavour, OaiClient } from './providers/openai-compat.js';
@@ -35,14 +35,20 @@ type Logger = ReturnType<typeof createLogger>;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function compatAdapter(flavour: Flavour, logger: Logger, idleTimeoutMs: number, baseURL?: string) {
+function compatAdapter(
+  flavour: Flavour,
+  logger: Logger,
+  idleTimeoutMs: number,
+  baseURL?: string,
+  cacheTtls?: CacheTtls,
+) {
   const createClient = (apiKey: string): OaiClient =>
     new OpenAI({
       apiKey,
       maxRetries: 0,
       ...(baseURL === undefined ? {} : { baseURL }),
     }) as unknown as OaiClient;
-  return createOpenAICompatAdapter({ flavour, createClient, logger, idleTimeoutMs });
+  return createOpenAICompatAdapter({ flavour, createClient, logger, idleTimeoutMs, cacheTtls });
 }
 
 const trimSlash = (url: string): string => url.replace(/\/+$/, '');
@@ -55,14 +61,14 @@ const trimSlash = (url: string): string => url.replace(/\/+$/, '');
  */
 export function buildAdapters(config: Config, logger: Logger) {
   const idle = config.MODEL_STREAM_IDLE_TIMEOUT_MS;
+  const ttls: CacheTtls = {
+    stable: config.ANTHROPIC_CACHE_TTL_STABLE,
+    conversation: config.ANTHROPIC_CACHE_TTL,
+  };
   return {
-    anthropic: anthropicAdapter(
-      config.ANTHROPIC_CACHE_TTL,
-      trimSlash(config.ANTHROPIC_BASE_URL),
-      idle,
-    ),
+    anthropic: anthropicAdapter(ttls, trimSlash(config.ANTHROPIC_BASE_URL), idle),
     openai: compatAdapter('openai', logger, idle, `${trimSlash(config.OPENAI_BASE_URL)}/v1`),
-    openrouter: compatAdapter('openrouter', logger, idle, config.OPENROUTER_BASE_URL),
+    openrouter: compatAdapter('openrouter', logger, idle, config.OPENROUTER_BASE_URL, ttls),
     chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
 }
@@ -107,18 +113,19 @@ function subscriptionProviders(config: Config): Provider[] {
 }
 
 /** Anthropic adapter: SDK retries off, the gateway owns the retry loop. */
-function anthropicAdapter(
-  cacheTtl: Config['ANTHROPIC_CACHE_TTL'],
-  baseURL: string,
-  idleTimeoutMs: number,
-) {
+function anthropicAdapter(ttls: CacheTtls, baseURL: string, idleTimeoutMs: number) {
   const createClient = (auth: ProviderAuth): AnthropicClient =>
     new Anthropic({
       maxRetries: 0,
       baseURL,
       ...anthropicClientOptions(auth),
     }) as unknown as AnthropicClient;
-  return createAnthropicAdapter({ createClient, cacheTtl, idleTimeoutMs });
+  return createAnthropicAdapter({
+    createClient,
+    cacheTtl: ttls.conversation,
+    cacheTtlStable: ttls.stable,
+    idleTimeoutMs,
+  });
 }
 
 /** Explicitly allowlisted models plus the two task-class defaults, as provider:model keys. */

@@ -16,7 +16,7 @@ import { withoutDisabledWebSearch } from '../../../../services/agent-runtime/src
 import {
   WEB_SEARCH_NEEDS_KEY_NOTICE,
   WEB_SEARCH_NEEDS_KEY_REPLY,
-  promptContext,
+  stableContext,
 } from '../../../../services/agent-worker/src/activities/prompt-context.js';
 import { startE2E } from './model-e2e-harness.js';
 import type { E2E, E2EUser } from './model-e2e-harness.js';
@@ -153,7 +153,7 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
     expect(warnings[0]).toMatchObject({ event: 'web_search.disabled', reason: 'no_credential' });
     const flags = contextFlags(true, false, { needsKey: r.needsKey, unavailable: r.unavailable });
     expect(flags.webSearchNeedsKey).toBe(true);
-    const text = promptContext({ turns: [], memoryItems: [], ...flags });
+    const text = stableContext({ turns: [], memoryItems: [], ...flags });
     expect(text).toContain(WEB_SEARCH_NEEDS_KEY_NOTICE);
     expect(text).toContain(WEB_SEARCH_NEEDS_KEY_REPLY);
 
@@ -165,7 +165,7 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
       unavailable: after.unavailable,
     });
     expect(afterFlags.webSearchNeedsKey).toBeUndefined();
-    expect(promptContext({ turns: [], memoryItems: [], ...afterFlags })).not.toContain(
+    expect(stableContext({ turns: [], memoryItems: [], ...afterFlags })).not.toContain(
       WEB_SEARCH_NEEDS_KEY_REPLY,
     );
   });

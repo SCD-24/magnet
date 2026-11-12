@@ -3,7 +3,7 @@ import { buildOaiParams, createOpenAICompatAdapter, toOaiMessages } from './open
 import type { OaiParams, OaiReply } from './openai-compat.js';
 import { StreamStalledError } from './stream-idle.js';
 import { IMAGE_OMITTED_TEXT, MAX_IMAGE_BASE64_CHARS } from './types.js';
-import type { NeutralMessage, ProviderAuth, ProviderRequest } from './types.js';
+import type { CacheTtls, NeutralMessage, ProviderAuth, ProviderRequest } from './types.js';
 
 const auth: ProviderAuth = { kind: 'api_key', apiKey: 'k' };
 const models = { list: vi.fn(async () => ({})) };
@@ -24,7 +24,7 @@ function req(over: Partial<ProviderRequest> = {}): ProviderRequest {
   };
 }
 
-function run(reply: OaiReply, flavour: 'openai' | 'openrouter' = 'openai') {
+function run(reply: OaiReply, flavour: 'openai' | 'openrouter' = 'openai', cacheTtls?: CacheTtls) {
   const warn = vi.fn();
   const stream = vi.fn<
     (p: OaiParams) => {
@@ -37,6 +37,7 @@ function run(reply: OaiReply, flavour: 'openai' | 'openrouter' = 'openai') {
     flavour,
     createClient: () => ({ chat: { completions: { stream } }, models }),
     logger: { warn },
+    cacheTtls,
   });
   return { adapter, warn, stream };
 }
@@ -168,16 +169,62 @@ describe('buildOaiParams', () => {
     expect(p.messages[0]?.content).toBe('sys');
   });
 
-  it('openrouter anthropic/ and google/ get explicit cache_control, context excluded', () => {
+  const eph = { type: 'ephemeral' };
+  const hour = { type: 'ephemeral', ttl: '1h' };
+  const tiers = { stable: '1h', conversation: '5m' } as const;
+  const shot: NeutralMessage = {
+    role: 'user',
+    content: [
+      {
+        type: 'tool_result',
+        tool_use_id: 'x',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A' } },
+        ],
+        is_error: false,
+      },
+    ],
+  };
+  const lastPart = (p: OaiParams) => {
+    const content = p.messages[p.messages.length - 1]?.content;
+    return Array.isArray(content) ? content[content.length - 1] : content;
+  };
+
+  it('openrouter anthropic/: long ttl on system and context, short ttl on the last message', () => {
+    const p = buildOaiParams(
+      'openrouter',
+      req({ model: 'anthropic/claude', context: 'ctx' }),
+      tiers,
+    );
+    expect(p.messages[0]?.content).toEqual([{ type: 'text', text: 'sys', cache_control: hour }]);
+    expect(p.messages[1]?.content).toEqual([{ type: 'text', text: 'ctx', cache_control: hour }]);
+    expect(p.messages[2]?.content).toEqual([{ type: 'text', text: 'hi', cache_control: eph }]);
+  });
+
+  it('openrouter google/: plain cache_control on system and last message, context excluded', () => {
+    const p = buildOaiParams('openrouter', req({ model: 'google/gemini', context: 'ctx' }), tiers);
+    expect(p.messages[0]?.content).toEqual([{ type: 'text', text: 'sys', cache_control: eph }]);
+    expect(p.messages[1]?.content).toBe('ctx');
+    expect(p.messages[2]?.content).toEqual([{ type: 'text', text: 'hi', cache_control: eph }]);
+  });
+
+  it('openrouter anthropic/ and google/ mark the last part of an image last message', () => {
     for (const model of ['anthropic/claude', 'google/gemini']) {
-      const p = buildOaiParams('openrouter', req({ model, context: 'ctx' }));
-      expect(p.messages[0]?.content).toEqual([
-        { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
-      ]);
-      expect(p.messages[1]?.content).toBe('ctx');
-      expect(p.messages[2]?.content).toEqual([
-        { type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } },
-      ]);
+      const r = req({ model, messages: [shot], supportsImages: true });
+      expect(lastPart(buildOaiParams('openrouter', r))).toMatchObject({
+        type: 'image_url',
+        cache_control: eph,
+      });
+    }
+  });
+
+  it('adds no cache_control for openai or other openrouter models', () => {
+    for (const [flavour, model] of [
+      ['openai', 'gpt-5'],
+      ['openrouter', 'meta/llama'],
+    ] as const) {
+      const r = req({ model, context: 'ctx', messages: [shot], supportsImages: true });
+      expect(JSON.stringify(buildOaiParams(flavour, r, tiers))).not.toContain('cache_control');
     }
   });
 });
@@ -214,6 +261,18 @@ describe('adapter reply mapping', () => {
       cacheReadTokens: 64,
       cacheWriteTokens: 8,
     });
+  });
+
+  it('openrouter anthropic/ bills every cache write as 1h only when the stable tier is 1h', async () => {
+    const reply: OaiReply = {
+      choices: [{ message: { content: 'x' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 100, prompt_tokens_details: { cache_write_tokens: 8 } },
+    };
+    const r = req({ model: 'anthropic/claude' });
+    const long = run(reply, 'openrouter', { stable: '1h', conversation: '5m' });
+    expect((await long.adapter.generate(auth, r)).usage.cacheWrite1hTokens).toBe(8);
+    const short = (await run(reply, 'openrouter').adapter.generate(auth, r)).usage;
+    expect(short).not.toHaveProperty('cacheWrite1hTokens');
   });
 
   it('maps stop and length, defaults missing usage to 0', async () => {

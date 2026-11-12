@@ -114,7 +114,8 @@ describe('routines tool execution after the Guard decides', () => {
     });
     const h = harness([textRes('done')], [], undefined, { pool });
     expect((await h.acts.runAgentStep(input)).kind).toBe('replied');
-    expect(h.requests[0]?.context).toContain('Your routines could not be loaded.');
+    expect(h.requests[0]?.messages.at(-1)?.text).toContain('Your routines could not be loaded.');
+    expect(h.requests[0]?.context).not.toContain('Your routines could not be loaded.');
   });
 
   describe('whether the call counts as executed', () => {

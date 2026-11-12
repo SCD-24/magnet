@@ -462,6 +462,7 @@ services:
         condition: 'service_completed_successfully'
     environment:
       ANTHROPIC_CACHE_TTL: '5m'
+      ANTHROPIC_CACHE_TTL_STABLE: '${ANTHROPIC_CACHE_TTL_STABLE:-1h}'
       ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
       CLAUDE_SUBSCRIPTION_AVAILABLE: '${CLAUDE_SUBSCRIPTION_AVAILABLE:-false}'
       GRPC_PORT: '4102'

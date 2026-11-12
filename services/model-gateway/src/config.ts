@@ -172,6 +172,7 @@ export const configSchema = z
     MODEL_CHEAP: modelList(DEFAULT_MODEL_CHEAP),
     MODEL_ALLOWLIST: allowlist,
     ANTHROPIC_CACHE_TTL: z.preprocess(emptyAsUnset, z.enum(['5m', '1h']).default('5m')),
+    ANTHROPIC_CACHE_TTL_STABLE: z.preprocess(emptyAsUnset, z.enum(['5m', '1h']).default('1h')),
     INTENT_JUDGE_MAX_CONCURRENCY: z.preprocess(
       emptyAsUnset,
       z.coerce.number().int().min(1).default(DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY),

@@ -36,6 +36,15 @@ describe('costMicros', () => {
     expect(costMicros(usage(1_000_000, 0, 300_000, 200_000), p)).toBe(2_340_000);
   });
 
+  it('bills 1h cache writes at the 1h price and the rest at the write price', () => {
+    const p = { ...pricing, cacheWritePerMillion: 3.75, cacheWrite1hPerMillion: 6 };
+    // 100k @ 3 + 50k (5m) @ 3.75 + 20k (1h) @ 6 = 300,000 + 187,500 + 120,000
+    const split = { ...usage(170_000, 0, 0, 70_000), cacheWrite1hTokens: 20_000 };
+    expect(costMicros(split, p)).toBe(607_500);
+    // without the split every write is billed at the write price: 100k @ 3 + 70k @ 3.75
+    expect(costMicros(usage(170_000, 0, 0, 70_000), p)).toBe(562_500);
+  });
+
   it('bills cache-write tokens at the input rate when there is no write price', () => {
     expect(costMicros(usage(1_000_000, 0, 0, 200_000), pricing)).toBe(3_000_000);
   });

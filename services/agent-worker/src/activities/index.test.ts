@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { MessageRole, TaskClass } from '@magnet/guard-proto';
 import { buildGenerateRequest, createActivities, MAX_TOKENS } from './index.js';
+import { taskMessages } from './prompt-parts.js';
 import { input } from './step-input-fixture.js';
 
 describe('buildGenerateRequest', () => {
@@ -13,8 +14,9 @@ describe('buildGenerateRequest', () => {
       MessageRole.USER,
     ]);
     expect(req.system).toBe('be nice');
-    expect(req.context.split('\n\n')[0]).toBe('Known facts:\n- likes tea');
-    expect(req.context.split('\n\n')[1]).toMatch(/^<your_environment>\nYou have no tools\./);
+    expect(req.context).toMatch(/^<your_environment>\nYou have no tools\./);
+    expect(req.context).not.toContain('Known facts');
+    expect(req.messages[2]?.text).toMatch(/Known facts:\n- likes tea\n<\/task_context>\n\nhi$/);
     expect(req.provider).toBe('');
     expect(req.model).toBe('');
     expect(req.taskClass).toBe(TaskClass.COORDINATOR);
@@ -33,7 +35,25 @@ describe('buildGenerateRequest', () => {
     expect(req.taskClass).toBe(TaskClass.TRIAGE);
   });
 
-  it('lists the routines read at step start in the environment block', () => {
+  it('keeps the context the same for one agent across tasks with other facts, rooms and members', () => {
+    const other = {
+      ...input,
+      taskId: '01ARZ3NDEKTSV4RRFFQ69G5FB1',
+      context: {
+        ...input.context,
+        memoryItems: [{ kind: 'fact' as const, content: 'likes coffee', scope: 'user' as const }],
+        roomMembers: [{ handle: 'w', title: 'W', description: 'd', self: true }],
+        rooms: [{ id: 'R1', title: 'Launch' }],
+      },
+    };
+    const a = buildGenerateRequest(input);
+    const b = buildGenerateRequest(other);
+    expect(b.context).toBe(a.context);
+    expect(b.messages[2]?.text).toContain('likes coffee');
+    expect(b.messages[2]?.text).toContain('<room_members>');
+  });
+
+  it('lists the routines read at step start in the task context', () => {
     const routinesTool = {
       ...{ modelName: 'routines_list', toolRef: 'routines@1:list', toolId: 'routines' },
       ...{ version: 1, action: 'list', description: '', inputSchema: {}, destination: '' },
@@ -46,9 +66,12 @@ describe('buildGenerateRequest', () => {
       ...{ created_at: at, updated_at: at, next_fire_at: null },
     };
     const withTool = { ...input, tools: [routinesTool] };
-    const req = buildGenerateRequest(withTool, undefined, { ok: true, routines: [routine] });
-    expect(req.context).toContain('- Digest — 0 9 * * * (UTC) — enabled — next run none');
-    expect(buildGenerateRequest(withTool).context).toContain('Your routines could not be loaded.');
+    const messages = taskMessages(withTool, { ok: true, routines: [routine] });
+    const req = buildGenerateRequest(withTool, messages);
+    expect(req.messages[2]?.text).toContain('- Digest — 0 9 * * * (UTC) — enabled — next run none');
+    expect(req.context).not.toContain('Digest');
+    const failed = buildGenerateRequest(withTool).messages[2]?.text;
+    expect(failed).toContain('Your routines could not be loaded.');
   });
 
   it('passes the selected model through', () => {

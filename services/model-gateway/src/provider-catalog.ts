@@ -25,6 +25,8 @@ export interface CatalogPricing {
   cacheReadPerMillion?: number;
   /** USD per million cache-write input tokens, when known. */
   cacheWritePerMillion?: number;
+  /** USD per million cache-write input tokens with a 1h TTL, when known. */
+  cacheWrite1hPerMillion?: number;
 }
 
 /** One model offered by a provider to the user. */
@@ -140,6 +142,21 @@ function perMillion(raw: unknown): number | undefined {
   return Number((n * TOKENS_PER_MILLION).toPrecision(PRECISION));
 }
 
+/** OpenRouter per-token prices; cache prices are kept only when listed. */
+function openrouterPricing(price: Json): CatalogPricing | undefined {
+  const input = perMillion(price.prompt);
+  const output = perMillion(price.completion);
+  if (input === undefined || output === undefined) return undefined;
+  const out: CatalogPricing = { inputPerMillion: input, outputPerMillion: output };
+  const read = perMillion(price.input_cache_read);
+  const write = perMillion(price.input_cache_write);
+  const write1h = perMillion(price.input_cache_write_1h);
+  if (read !== undefined) out.cacheReadPerMillion = read;
+  if (write !== undefined) out.cacheWritePerMillion = write;
+  if (write1h !== undefined) out.cacheWrite1hPerMillion = write1h;
+  return out;
+}
+
 function openrouterModel(entry: unknown): CatalogModel | undefined {
   if (!isObj(entry)) return undefined;
   const id = str(entry.id);
@@ -154,12 +171,8 @@ function openrouterModel(entry: unknown): CatalogModel | undefined {
   };
   const ctx = entry.context_length;
   if (typeof ctx === 'number' && Number.isInteger(ctx) && ctx > 0) out.contextLength = ctx;
-  const price = isObj(entry.pricing) ? entry.pricing : {};
-  const input = perMillion(price.prompt);
-  const output = perMillion(price.completion);
-  if (input !== undefined && output !== undefined) {
-    out.pricing = { inputPerMillion: input, outputPerMillion: output };
-  }
+  const pricing = openrouterPricing(isObj(entry.pricing) ? entry.pricing : {});
+  if (pricing !== undefined) out.pricing = pricing;
   const top = isObj(entry.top_provider) ? entry.top_provider : {};
   const maxOut = tokenLimit(top.max_completion_tokens);
   if (maxOut !== undefined) out.maxOutputTokens = maxOut;

@@ -30,31 +30,50 @@ function req(over: Partial<ProviderRequest> = {}): ProviderRequest {
 }
 
 describe('buildAnthropicParams', () => {
-  it('puts cache_control on system and last message, none on context', () => {
-    const p = buildAnthropicParams(req({ context: 'ctx' }), '5m');
+  const hour = { type: 'ephemeral', ttl: '1h' };
+  const five = { type: 'ephemeral' };
+  const tiers = { stable: '1h', conversation: '5m' } as const;
+
+  it('puts the long ttl on system and context, the short one on the last message', () => {
+    const p = buildAnthropicParams(req({ context: 'ctx' }), tiers);
     expect(p.system).toEqual([
-      { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: 'ctx' },
+      { type: 'text', text: 'sys', cache_control: hour },
+      { type: 'text', text: 'ctx', cache_control: hour },
     ]);
-    expect(p.messages[0]?.content).toEqual([
-      { type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } },
-    ]);
+    expect(p.messages[0]?.content).toEqual([{ type: 'text', text: 'hi', cache_control: five }]);
     expect(p.tools?.[0]).not.toHaveProperty('cache_control');
   });
 
-  it('adds ttl 1h only when configured', () => {
-    const p = buildAnthropicParams(req(), '1h');
-    expect(p.system?.[0]?.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' });
+  it('puts the long ttl on system alone when there is no context block', () => {
+    const p = buildAnthropicParams(req(), tiers);
+    expect(p.system).toEqual([{ type: 'text', text: 'sys', cache_control: hour }]);
+    expect(p.messages[0]?.content).toEqual([{ type: 'text', text: 'hi', cache_control: five }]);
+  });
+
+  it('uses one ttl for every breakpoint when given a single ttl', () => {
+    const p = buildAnthropicParams(req({ context: 'ctx' }), '1h');
+    expect(p.system?.[0]?.cache_control).toEqual(hour);
+    expect(p.system?.[1]?.cache_control).toEqual(hour);
+    expect(JSON.stringify(p.messages)).toContain('"ttl":"1h"');
+  });
+
+  it('never puts a longer ttl after a shorter one', () => {
+    const p = buildAnthropicParams(req({ context: 'ctx' }), {
+      stable: '5m',
+      conversation: '1h',
+    });
+    expect(p.system?.[0]?.cache_control).toEqual(hour);
+    expect(p.system?.[1]?.cache_control).toEqual(hour);
   });
 
   it('moves the breakpoint to the last tool when system is empty', () => {
     const p = buildAnthropicParams(
       req({ system: '', tools: [tool, { ...tool, name: 'u' }] }),
-      '5m',
+      tiers,
     );
     expect(p.system).toBeUndefined();
     expect(p.tools?.[0]).not.toHaveProperty('cache_control');
-    expect(p.tools?.[1]).toHaveProperty('cache_control');
+    expect(p.tools?.[1]?.cache_control).toEqual(hour);
   });
 
   it('marks the last block of array content and never exceeds 4 breakpoints', () => {
@@ -64,11 +83,12 @@ describe('buildAnthropicParams', () => {
     ];
     const p = buildAnthropicParams(
       req({ messages: [{ role: 'user', content }], context: 'c' }),
-      '5m',
+      tiers,
+      'oauth',
     );
     const blocks = (p.messages[0]?.content ?? []) as { cache_control?: unknown }[];
     expect(blocks[0]).not.toHaveProperty('cache_control');
-    expect(blocks[1]).toHaveProperty('cache_control');
+    expect(blocks[1]).toHaveProperty('cache_control', five);
     expect(JSON.stringify(p).split('cache_control').length - 1).toBeLessThanOrEqual(4);
   });
 });
@@ -90,7 +110,7 @@ describe('Magnet identity block (oauth)', () => {
     expect(p.system).toEqual([
       magnet,
       { type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: 'ctx' },
+      { type: 'text', text: 'ctx', cache_control: { type: 'ephemeral' } },
     ]);
   });
 
@@ -212,6 +232,7 @@ describe('createAnthropicAdapter', () => {
         output_tokens: 4,
         cache_creation_input_tokens: 20,
         cache_read_input_tokens: 30,
+        cache_creation: { ephemeral_5m_input_tokens: 12, ephemeral_1h_input_tokens: 8 },
       },
     };
     const stream = vi.fn<
@@ -231,12 +252,32 @@ describe('createAnthropicAdapter', () => {
       outputTokens: 4,
       cacheReadTokens: 30,
       cacheWriteTokens: 20,
+      cacheWrite1hTokens: 8,
     });
     expect(out.stopReason).toBe('tool_use');
     expect(out.content).toEqual([
       { type: 'text', text: 'ok' },
       { type: 'tool_use', id: 'i', name: 'n', input: { a: 1 } },
     ]);
+  });
+
+  it('sends the stable ttl on system and the conversation ttl on the last message', async () => {
+    const stream = vi.fn<(p: AnthropicParams) => ReturnType<AnthropicClient['messages']['stream']>>(
+      () => ({
+        finalMessage: async () => ({ content: [], usage: { input_tokens: 1, output_tokens: 1 } }),
+        on: vi.fn(),
+        abort: vi.fn(),
+      }),
+    );
+    const a = createAnthropicAdapter({
+      createClient: () => ({ messages: { stream }, models }),
+      cacheTtl: '5m',
+      cacheTtlStable: '1h',
+    });
+    await a.generate(auth, req());
+    const sent = stream.mock.calls[0]?.[0];
+    expect(sent?.system?.[0]?.cache_control).toEqual({ type: 'ephemeral', ttl: '1h' });
+    expect(JSON.stringify(sent?.messages)).not.toContain('ttl');
   });
 
   it('defaults missing cache usage to 0 and keeps SDK error status', async () => {
@@ -248,7 +289,9 @@ describe('createAnthropicAdapter', () => {
     const a = createAnthropicAdapter({
       createClient: () => ({ messages: { stream: ok }, models }),
     });
-    expect((await a.generate(auth, req())).usage.cacheReadTokens).toBe(0);
+    const usage = (await a.generate(auth, req())).usage;
+    expect(usage.cacheReadTokens).toBe(0);
+    expect(usage).not.toHaveProperty('cacheWrite1hTokens');
     const err = Object.assign(new Error('x'), { status: 503 });
     const bad = createAnthropicAdapter({
       createClient: () => ({
