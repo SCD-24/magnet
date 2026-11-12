@@ -10,6 +10,7 @@ import type {
 } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE } from './config.js';
+import { stripQuotedText } from './room-routing-text.js';
 import type { RoutingDeps } from './routing.js';
 
 const EVENT_SOURCE = 'agent-runtime';
@@ -326,7 +327,8 @@ export interface RoomReply {
  * Resolve which members an agent's reply in a room hands the conversation to: the members it
  * @mentions, other than itself. @here, @everyone and @all are for users and are ignored here, as are
  * mentions of real non-member agents (recorded as room.mention_ignored). At most
- * ROOM_MAX_WAKES_PER_MESSAGE wake; the rest are recorded as one room.wake_capped.
+ * ROOM_MAX_WAKES_PER_MESSAGE wake; the rest are recorded as one room.wake_capped. A mention inside a
+ * code fence, an inline code span or a block quote is not a mention.
  * @param deps - routing dependencies.
  * @param userId - tenant id.
  * @param reply - the sender and the reply text.
@@ -341,9 +343,8 @@ export async function resolveReplyTargets(
   ctx: RoomWakeContext,
   lookup: HandleLookup,
 ): Promise<string[]> {
-  const found = [...normalizeMentionHyphens(reply.text).matchAll(REPLY_MENTION_PATTERN)].map((m) =>
-    (m[1] ?? '').toLowerCase(),
-  );
+  const plain = normalizeMentionHyphens(stripQuotedText(reply.text));
+  const found = [...plain.matchAll(REPLY_MENTION_PATTERN)].map((m) => (m[1] ?? '').toLowerCase());
   const handles = [...new Set(found)].slice(0, MAX_REPLY_MENTIONS);
   const named = handles.filter((h) => !ROOM_RESERVED_HANDLES.has(h));
   if (ctx.room.archived || named.length === 0) return [];

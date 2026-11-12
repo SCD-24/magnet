@@ -374,6 +374,10 @@ describe('resolveReplyTargets', () => {
     ];
     expect(await reply('@a-2—thanks', roster, 'A1')).toEqual(['A2']);
   });
+  it('wakes nobody for a fenced, inline-code or quoted mention; a plain one still wakes', async () => {
+    const texts = ['```\n@a\n```', 'run `@a` now', '> @a asked', '> @a asked\n@a done'];
+    expect(await Promise.all(texts.map((t) => reply(t)))).toEqual([[], [], [], ['A']]);
+  });
 });
 
 describe('resolveTargets outside rooms', () => {

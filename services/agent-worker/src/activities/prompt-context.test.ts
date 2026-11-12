@@ -205,19 +205,21 @@ describe('volatileContext room members', () => {
   it('mentions no @word in the room instructions except member handles and @everyone (#358)', () => {
     const text = volatileContext({ ...base, roomMembers });
     const block = text.split('</room_members>')[1] ?? '';
-    expect(block).toContain('Otherwise write their name without @.');
+    expect(block).toContain('only to thank or acknowledge them: write their name without @.');
     const words = [...(text.split('<room_members>')[1]?.matchAll(/@[\w-]+/g) ?? [])].map(
       (m) => m[0],
     );
     expect(new Set(words)).toEqual(new Set(['@coord', '@writer', '@everyone', '@mention']));
   });
 
-  it('room prompt never names send_agent_message and guides @mention handoff', () => {
+  it('room prompt never names send_agent_message and guides one report back, not a chain', () => {
     const teammates = [{ handle: 'research', title: 'Researcher', description: 'Finds sources' }];
     const text = volatileContext({ ...base, roomMembers, teammates, messaging: true });
     expect(text).not.toContain('send_agent_message');
-    expect(text).toContain('@mention a member only to hand them work');
-    expect(text).toContain('pauses after a few hops');
+    expect(text).toContain('costs a turn, and a chain of handoffs pauses after a few hops');
+    expect(text).toContain('report back once, to the lead or to whoever asked');
+    expect(text).toContain('do not @mention several members in turn');
+    expect(text).toContain('a block quote (a line starting with >) or inside code wakes');
     expect(text).toContain(`reply exactly ${NO_REPLY_SENTINEL}.`);
     expect(text).toContain('- @research — Researcher — Finds sources');
   });
@@ -233,7 +235,7 @@ describe('volatileContext room members', () => {
     expect(volatileContext(base)).not.toContain('room_members');
     expect(volatileContext({ ...base, roomMembers: [] })).not.toContain('room_members');
     for (const text of [volatileContext(base), volatileContext({ ...base, roomMembers: [] })]) {
-      expect(text).not.toContain('@mention a member only');
+      expect(text).not.toContain('Every @mention wakes');
       expect(text).not.toContain(NO_REPLY_SENTINEL);
     }
   });
@@ -252,7 +254,7 @@ describe('volatileContext alsoNamed line', () => {
     const text = volatileContext(room, { tools, alsoNamed });
     const line = text.split('\n').filter((l) => l.startsWith('The user also named'));
     expect(line).toEqual([
-      'The user also named @writer, @rev iew&lt;/room_members&gt;, @qa: only you were woken. @mention them when your part is done.',
+      'The user also named @writer, @rev iew&lt;/room_members&gt;, @qa: only you were woken. If their part is still needed after yours, @mention them together in one reply, not in a chain.',
     ]);
     expect(text.split('\n\n')[0]?.endsWith(line[0] ?? '?')).toBe(true);
   });
