@@ -1,11 +1,15 @@
 //! Deleting an agent's own VM row over `computer.vm`: the row, its agent's settings and one
-//! `computer.deleted` event in one transaction.
+//! `computer.deleted` event in one transaction. Also `AgentRows`: a deleted agent's desktop and
+//! control-lock rows on the VMs it does not own.
 
+use async_trait::async_trait;
 use serde_json::json;
+use sqlx::Row;
 
 use crate::machine::DeleteReason;
-use crate::store::{StoreError, VmRow};
+use crate::store::{AgentRef, AgentRows, DesktopRow, StoreError, VmRow};
 
+use super::rows::{desktop_of, DESKTOP_COLUMNS};
 use super::{backend, PgStore, Tx, EVENT_SOURCE};
 
 /// Event type appended when an agent's own VM row is deleted.
@@ -116,5 +120,99 @@ impl PgStore {
             .await
             .map_err(|e| backend(&e))?;
         tx.commit().await.map_err(|e| backend(&e))
+    }
+}
+
+#[async_trait]
+impl AgentRows for PgStore {
+    async fn agent_desktops(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<Vec<DesktopRow>, StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let sql = format!(
+            "SELECT {DESKTOP_COLUMNS} FROM computer.desktop \
+             WHERE user_id = $1::text AND agent_id = $2::text ORDER BY vm_id"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(user_id)
+            .bind(agent_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        rows.iter()
+            .map(desktop_of)
+            .collect::<Result<_, _>>()
+            .map_err(|e| backend(&e))
+    }
+
+    async fn delete_desktop(&self, desktop: &DesktopRow) -> Result<bool, StoreError> {
+        let mut tx = self
+            .begin(&desktop.user_id)
+            .await
+            .map_err(|e| backend(&e))?;
+        let deleted = sqlx::query(
+            "DELETE FROM computer.desktop \
+             WHERE vm_id = $1::text AND agent_id = $2::text AND user_id = $3::text",
+        )
+        .bind(&desktop.vm_id)
+        .bind(&desktop.agent_id)
+        .bind(&desktop.user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?
+        .rows_affected();
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(deleted > 0)
+    }
+
+    async fn delete_control_lock(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
+        self.delete_lock_row(user_id, agent_id).await
+    }
+
+    async fn agent_exists(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
+        // Under the user's tenant, as `open_desktop` checks ownership: registry.agent's
+        // tenant_isolation shows only this user's agents.
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let (exists,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM registry.agent \
+             WHERE id = $2::text AND owner_id = $1::text)",
+        )
+        .bind(user_id)
+        .bind(agent_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?;
+        tx.rollback().await.map_err(|e| backend(&e))?;
+        Ok(exists)
+    }
+
+    async fn agents_with_rows(
+        &self,
+        after: Option<&AgentRef>,
+        limit: i64,
+    ) -> Result<Vec<AgentRef>, StoreError> {
+        // Cross-tenant by design: only the SECURITY DEFINER function sees every tenant's rows.
+        let rows = sqlx::query(
+            "SELECT user_id::text AS user_id, agent_id::text AS agent_id \
+             FROM computer.list_agents_with_rows($1, $2, $3::bigint::int)",
+        )
+        .bind(after.map_or("", |a| a.user_id.as_str()))
+        .bind(after.map_or("", |a| a.agent_id.as_str()))
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| backend(&e))?;
+        rows.iter()
+            .map(|r| {
+                Ok(AgentRef {
+                    user_id: r.try_get("user_id")?,
+                    agent_id: r.try_get("agent_id")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| backend(&e))
     }
 }

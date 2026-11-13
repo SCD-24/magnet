@@ -17,6 +17,7 @@ pub mod packages;
 pub mod pg;
 pub mod presign;
 pub mod programs;
+pub mod release;
 pub mod settings;
 pub mod shared;
 pub mod shared_path;

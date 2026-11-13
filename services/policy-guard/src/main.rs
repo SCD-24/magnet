@@ -12,6 +12,7 @@ use policy_guard::config::{
 };
 use policy_guard::oidc::{JwksVerifier, OidcConfig, StepUp};
 use policy_guard::store::Store;
+use policy_guard::sweep::run_sweep_loop;
 use policy_guard::token::{load_root_key, run_push_loop, Keyring, SharedKeyring};
 use service_kit::mtls::MtlsConfig;
 
@@ -94,6 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?),
     });
     tokio::spawn(run_resignal_loop(deps.clone()));
+    tokio::spawn(run_sweep_loop(deps.store.clone()));
     let keys_client = Arc::new(GrpcClients::connect(&cfg.egress_keys_url, &tls)?);
     tokio::spawn(run_push_loop(
         "egress-proxy",

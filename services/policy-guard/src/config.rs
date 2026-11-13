@@ -85,6 +85,14 @@ pub const RESIGNAL_TIMEOUT: Duration = Duration::from_secs(60);
 pub const RESIGNAL_BACKOFF_MIN: Duration = Duration::from_secs(5);
 /// Largest retry delay after failed sweeps.
 pub const RESIGNAL_BACKOFF_MAX: Duration = Duration::from_secs(120);
+/// Interval between retention sweeps (the first runs at startup).
+pub const SWEEP_INTERVAL: Duration = Duration::from_hours(1);
+/// How long an expired execution token or room-chain scope is kept before the sweep deletes it.
+pub const TOKEN_RETENTION: Duration = Duration::from_hours(24);
+/// Most rows of each kind one retention sweep deletes or expires.
+pub const SWEEP_BATCH: u64 = 1_000;
+/// Most users one retention sweep visits.
+pub const SWEEP_USER_BATCH: i32 = 500;
 
 /// Environment variable selecting the destination gate mode.
 const GATE_MODE_VAR: &str = "GATE_MODE";

@@ -7,10 +7,12 @@ use crate::driver::VmSpec;
 use crate::machine::{DeleteReason, VmKind, VmState};
 use crate::size::VmSize;
 
+mod agent_rows;
 mod deleted;
 mod error;
 mod fresh_root;
 
+pub use agent_rows::{AgentRef, AgentRows};
 pub use deleted::VmDeleted;
 pub use error::StoreError;
 pub(crate) use fresh_root::fresh_root_after;
@@ -267,7 +269,7 @@ pub struct StateChange {
 /// VM persistence. Every state change also appends one `computer.state_changed` event in the
 /// same transaction.
 #[async_trait]
-pub trait VmStore: Send + Sync {
+pub trait VmStore: AgentRows + Send + Sync {
     /// The VM for `key`, if any.
     async fn get(&self, key: &VmKey) -> Result<Option<VmRow>, StoreError>;
 

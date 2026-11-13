@@ -11,6 +11,7 @@ mod room_chain;
 mod room_delegation;
 mod rules;
 mod sub_agent;
+mod sweep;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -38,6 +39,7 @@ pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskR
 pub use room_delegation::RoomDelegationRow;
 pub use rules::{insert_rule_from_approval, NewRule};
 pub use sub_agent::SubAgentRow;
+pub use sweep::SweepCounts;
 
 /// An open transaction scoped to one user.
 pub type Tx = sqlx::Transaction<'static, sqlx::Postgres>;

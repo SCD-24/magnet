@@ -1,4 +1,5 @@
-//! Computer Runtime binary: health endpoint, the mTLS `Computer` gRPC server and the idle loop.
+//! Computer Runtime binary: health endpoint, the mTLS `Computer` gRPC server, the idle loop and
+//! the orphan reconcile of deleted agents' rows.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use computer_runtime::files::{FileActions, FileLimits};
 use computer_runtime::idle::run_idle_loop;
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::pg::PgStore;
+use computer_runtime::release::{run_orphan_loop, ORPHAN_SCAN_INTERVAL};
 use computer_runtime::shared::{ObjectStore, S3Objects, SharedFiles};
 use computer_runtime::shutdown::{shutdown_on, stop_servers, termination_signal};
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
@@ -95,19 +97,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .with_write_scope(cfg.shared_sync_write_scope),
     );
-    let idle_loop = tokio::spawn(run_idle_loop(
-        lifecycle.clone(),
-        cfg.idle,
-        cfg.idle_scan_interval,
-    ));
-    let control_loop = tokio::spawn(run_control_loop(
-        lifecycle.control.clone(),
-        CONTROL_SCAN_INTERVAL,
-    ));
     let (release, stop) = stop_servers();
     tokio::spawn(shutdown_on(
         termination_signal()?,
-        vec![idle_loop, control_loop],
+        spawn_loops(&lifecycle, &cfg),
         lifecycle.clone(),
         cfg.shutdown_hibernate_deadline,
         release,
@@ -136,6 +129,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     grpc.await?;
     health.await??;
     Ok(())
+}
+
+/// Starts the background loops: the idle loop, the control lock scan and the orphan reconcile.
+fn spawn_loops(lifecycle: &Arc<Lifecycle>, cfg: &Config) -> Vec<tokio::task::JoinHandle<()>> {
+    let idle_loop = tokio::spawn(run_idle_loop(
+        lifecycle.clone(),
+        cfg.idle,
+        cfg.idle_scan_interval,
+    ));
+    let control_loop = tokio::spawn(run_control_loop(
+        lifecycle.control.clone(),
+        CONTROL_SCAN_INTERVAL,
+    ));
+    let orphan_loop = tokio::spawn(run_orphan_loop(lifecycle.clone(), ORPHAN_SCAN_INTERVAL));
+    vec![idle_loop, control_loop, orphan_loop]
 }
 
 /// The driver configuration as the binary runs it: with Firecracker, the guests' sync relay

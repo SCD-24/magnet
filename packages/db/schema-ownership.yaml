@@ -75,12 +75,12 @@ schemas:
     owner: computer_owner
     writers:
       computer_service:
-        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake and VM-side shared-file rows (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137)."
+        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake and VM-side shared-file rows, and deletes a deleted agent's lock (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137, 0150)."
         tables:
           action_execution: [INSERT, UPDATE]
           agent_settings: [INSERT, UPDATE, DELETE]
           approved_package: [INSERT, UPDATE, DELETE]
-          control_lock: [INSERT, UPDATE]
+          control_lock: [INSERT, UPDATE, DELETE]
           desktop: [INSERT, UPDATE, DELETE]
           package_offer: [INSERT, UPDATE, DELETE]
           program_keep_awake: [INSERT, UPDATE, DELETE]
@@ -109,6 +109,10 @@ schemas:
         owner: computer_owner
         execute: [computer_owner, computer_service]
         reason: "Whether an agent's programs should stop; computer_service gets this one answer and no read of the status (0102)."
+      'computer.list_agents_with_rows(text,text,integer)':
+        owner: computer_owner
+        execute: [computer_owner, computer_service]
+        reason: "The reconcile must find deleted agents' desktop and lock rows across tenants before any app.user_id is known (0150)."
       'computer.list_due_locks(timestamp with time zone,integer,integer)':
         owner: computer_owner
         execute: [computer_owner, computer_service]
@@ -256,6 +260,10 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: "The guard must know whether a task's goal is trusted; EXECUTE only for policy_owner (0044, 0071, 0094, 0105)."
+      'policy.sweep_users(double precision,integer)':
+        owner: policy_owner
+        execute: [policy_owner]
+        reason: 'The retention sweep must find users with expired tokens, room-chain scopes or stale pending approvals across tenants; returns user ids only (0151).'
       'policy.unsignalled_approvals(integer)':
         owner: policy_owner
         execute: [policy_owner]

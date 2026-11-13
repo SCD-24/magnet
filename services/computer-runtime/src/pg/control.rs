@@ -61,6 +61,29 @@ async fn insert_control_event(
     Ok(())
 }
 
+impl PgStore {
+    /// Deletes the control lock row of `agent_id`, without an event: the agent is gone.
+    /// `false` when there was none.
+    pub(super) async fn delete_lock_row(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<bool, StoreError> {
+        let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
+        let deleted = sqlx::query(
+            "DELETE FROM computer.control_lock WHERE user_id = $1::text AND agent_id = $2::text",
+        )
+        .bind(user_id)
+        .bind(agent_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| backend(&e))?
+        .rows_affected();
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(deleted > 0)
+    }
+}
+
 #[async_trait]
 impl LockStore for PgStore {
     async fn get(&self, user_id: &str, agent_id: &str) -> Result<LockRow, StoreError> {

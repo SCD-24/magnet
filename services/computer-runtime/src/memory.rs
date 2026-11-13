@@ -18,6 +18,7 @@ use crate::store::{
     VmDeleted, VmKey, VmOp, VmRow, VmStore,
 };
 
+mod agent_rows;
 mod settings;
 
 #[derive(Default)]
@@ -30,6 +31,8 @@ struct Inner {
     agents: HashSet<(String, String)>,
     settings: HashMap<(String, String), Settings>,
     settings_events: Vec<SettingsChange>,
+    /// `(user_id, agent_id)` pairs with a `computer.control_lock` row ([`MemStore::add_control_lock`]).
+    control_locks: HashSet<(String, String)>,
     /// Injected failures of the next `claim`, `transition` and `touch` calls (see
     /// [`MemStore::fail_writes`]).
     claim_faults: Option<(WriteFault, usize)>,

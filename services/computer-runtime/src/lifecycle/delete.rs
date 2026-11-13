@@ -38,7 +38,25 @@ impl Lifecycle {
     /// (`delete`), destroyed under the lease, and its row deleted with one `computer.deleted`
     /// event. A destroy that fails leaves the row with its claim released, so a retry may
     /// delete it: `UNAVAILABLE` (`cold_tier_unavailable`) when the cold tier is down.
+    /// Once the own VM is gone (or there was none), `AgentDeleted` also releases the agent's
+    /// desktop on the shared VM and its control lock ([`Self::release_agent`]). That release is
+    /// best effort and never fails the call: what it leaves, the orphan reconcile releases once
+    /// the agent is purged.
     pub async fn delete_own_computer(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        reason: DeleteReason,
+    ) -> Result<Option<String>, Status> {
+        let deleted = self.remove_own_vm(user_id, agent_id, reason).await?;
+        if reason == DeleteReason::AgentDeleted {
+            self.release_agent(user_id, agent_id).await;
+        }
+        Ok(deleted)
+    }
+
+    /// [`Self::delete_own_computer`] without the release of the agent's shared-VM rows.
+    async fn remove_own_vm(
         &self,
         user_id: &str,
         agent_id: &str,
