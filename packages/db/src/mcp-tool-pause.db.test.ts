@@ -34,13 +34,17 @@ describe.skipIf(!dbUrl)('mcp tool pause and refresh sweep (0120, integration)', 
   it('accepts paused on tool_version.status and still rejects unknown values', async () => {
     await inTx(async (c) => {
       const tool = `pause_tool_${A}`;
-      await c.query(`INSERT INTO tools.tool (id, owner_id, kind) VALUES ($1, NULL, 'mcp')`, [tool]);
+      await asTenant(c, A);
+      await c.query(`INSERT INTO tools.tool (id, owner_id, kind) VALUES ($1, $2, 'mcp')`, [
+        tool,
+        A,
+      ]);
       const insert = (version: number, status: string): Promise<unknown> =>
         c.query(
           `INSERT INTO tools.tool_version
              (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status)
-           VALUES ($1, $2, NULL, '{}', '[]', 'passed', 'passed', $3)`,
-          [tool, version, status],
+           VALUES ($1, $2, $4, '{}', '[]', 'passed', 'passed', $3)`,
+          [tool, version, status, A],
         );
       for (const [version, status] of [
         [1, 'approved'],
@@ -54,8 +58,8 @@ describe.skipIf(!dbUrl)('mcp tool pause and refresh sweep (0120, integration)', 
         c,
         `INSERT INTO tools.tool_version
          (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status)
-         VALUES ($1, 5, NULL, '{}', '[]', 'passed', 'passed', 'bogus')`,
-        [tool],
+         VALUES ($1, 5, $2, '{}', '[]', 'passed', 'passed', 'bogus')`,
+        [tool, A],
         CHECK_VIOLATION,
       );
     });

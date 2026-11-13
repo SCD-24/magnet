@@ -2,7 +2,6 @@
 //! Trust is checked with a real TLS client that pins only the given root.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use rcgen::{BasicConstraints, CertificateParams, CustomExtension, IsCa, KeyPair};
@@ -211,25 +210,18 @@ fn leaf_cache_is_bounded() {
     assert_eq!(ca.cached_leaves(), MAX_LEAVES);
 }
 
-/// Writes `content` to a uniquely named file removed when the guard drops.
-struct TempPem(PathBuf);
+/// Writes `content` to a fresh temporary file removed when the guard drops.
+struct TempPem(tempfile::NamedTempFile);
 
 impl TempPem {
-    fn new(label: &str, content: &str) -> Self {
-        let name = format!("egress-ca-test-{}-{label}.pem", std::process::id());
-        let path = std::env::temp_dir().join(name);
-        std::fs::write(&path, content).unwrap();
-        Self(path)
+    fn new(content: &str) -> Self {
+        let file = tempfile::Builder::new().suffix(".pem").tempfile().unwrap();
+        std::fs::write(file.path(), content).unwrap();
+        Self(file)
     }
 
     fn path(&self) -> String {
-        self.0.display().to_string()
-    }
-}
-
-impl Drop for TempPem {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        self.0.path().display().to_string()
     }
 }
 
@@ -247,7 +239,7 @@ fn ca_config_off_when_unset_or_blank_and_on_with_a_valid_pair() {
     let blank = Some(String::new());
     assert!(config_with(blank.clone(), blank).unwrap().ca.is_none());
     let (cert, key) = test_ca();
-    let (c, k) = (TempPem::new("ok-c", &cert), TempPem::new("ok-k", &key));
+    let (c, k) = (TempPem::new(&cert), TempPem::new(&key));
     let on = config_with(Some(c.path()), Some(k.path())).unwrap();
     assert!(on.ca.is_some());
     let openssl = VmCa::from_pem(OPENSSL_VM_CA_CERT_PEM, OPENSSL_VM_CA_KEY_PEM).unwrap();
@@ -269,7 +261,7 @@ fn ca_with_registered_id_san() -> (String, String) {
 #[test]
 fn ca_config_half_set_is_an_error() {
     let (cert, _) = test_ca();
-    let c = TempPem::new("half", &cert);
+    let c = TempPem::new(&cert);
     assert!(config_with(Some(c.path()), None).is_err());
     assert!(config_with(None, Some(c.path())).is_err());
     assert!(config_with(Some(c.path()), Some(String::new())).is_err());
@@ -294,8 +286,8 @@ fn ca_config_bad_material_is_an_error() {
         ("unconvertible-san", unconvertible, unconvertible_key),
     ];
     for (label, cert_pem, key_pem) in cases {
-        let c = TempPem::new(&format!("{label}-c"), &cert_pem);
-        let k = TempPem::new(&format!("{label}-k"), &key_pem);
+        let c = TempPem::new(&cert_pem);
+        let k = TempPem::new(&key_pem);
         let got = config_with(Some(c.path()), Some(k.path()));
         assert!(got.is_err(), "{label}");
     }

@@ -623,6 +623,7 @@ dependencies = [
  "serde",
  "serde_json",
  "service-kit",
+ "tempfile",
  "token-verify",
  "tokio",
  "tokio-rustls",

@@ -412,23 +412,21 @@ const VM_V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
 const FAKE_BEARER: &str = "Bearer fake-secret-value";
 
 /// Runs `from_vars` with `EGRESS_EXTRA_CA_CERTS` set to a file holding
-/// `contents` (`None`: a path with no file); the file is gone before returning.
-fn config_with_extra_ca(tag: &str, contents: Option<&str>) -> Result<ProxyConfig, String> {
-    let path = std::env::temp_dir().join(format!("egress-proxy-{}-{tag}.pem", std::process::id()));
+/// `contents` (`None`: a path with no file); the file lives in a private
+/// temporary directory that is gone before returning.
+fn config_with_extra_ca(contents: Option<&str>) -> Result<ProxyConfig, String> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("extra-ca.pem");
     if let Some(contents) = contents {
         std::fs::write(&path, contents).unwrap();
     }
     let value = path.to_str().unwrap().to_owned();
-    let result = ProxyConfig::from_vars(&|k| (k == EXTRA_CA_ENV).then(|| value.clone()));
-    let _ = std::fs::remove_file(&path);
-    result
+    ProxyConfig::from_vars(&|k| (k == EXTRA_CA_ENV).then(|| value.clone()))
 }
 
 /// Tweak making every upstream client trust `root_pem` through the real setting.
-fn trusting(root_pem: &str, tag: &str) -> impl FnOnce(&mut ProxyConfig) {
-    let roots = config_with_extra_ca(tag, Some(root_pem))
-        .unwrap()
-        .extra_ca_roots;
+fn trusting(root_pem: &str) -> impl FnOnce(&mut ProxyConfig) {
+    let roots = config_with_extra_ca(Some(root_pem)).unwrap().extra_ca_roots;
     move |c| c.extra_ca_roots = roots
 }
 
@@ -439,7 +437,7 @@ async fn tls_harness(upstream: SocketAddr, log: Log, root: Option<&str>) -> Harn
         c.lookup = MapLookup::of(&[(TLS_HOST, "93.184.216.34"), (PRIVATE_TLS_HOST, "127.0.0.1")]);
         c.vm_test_route = Some((TLS_HOST.into(), upstream));
         if let Some(root) = root {
-            trusting(root, "harness")(c);
+            trusting(root)(c);
         }
     })
     .await
@@ -473,7 +471,7 @@ async fn intercept_status(extra_ca: bool) -> String {
     config.vm_test_route = Some((TLS_HOST.into(), upstream));
     config.vm.ca = Some(Arc::new(ca));
     if extra_ca {
-        trusting(&root, "intercept")(&mut config);
+        trusting(&root)(&mut config);
     }
     let store = FakeStore::new(TLS_HOST, "user.gh", FAKE_BEARER, Some(TLS_HOST));
     let state = ProxyState::with_config(
@@ -533,7 +531,7 @@ fn extra_ca_setting_is_off_by_default_and_blank_is_off() {
 fn extra_ca_accepts_a_bundle_of_certificates() {
     let (_, a) = test_vm_ca();
     let (_, b) = test_vm_ca();
-    let roots = config_with_extra_ca("bundle", Some(&format!("{a}\n{b}"))).unwrap();
+    let roots = config_with_extra_ca(Some(&format!("{a}\n{b}"))).unwrap();
     assert_eq!(roots.extra_ca_roots.len(), 2);
 }
 
@@ -544,7 +542,7 @@ fn extra_ca_roots_are_trusted_on_top_of_the_bundled_web_roots() {
     assert_eq!(plain.upstream_roots(false).unwrap().len(), web);
     let (_, root) = test_vm_ca();
     let mut config = ProxyConfig::default();
-    trusting(&root, "web")(&mut config);
+    trusting(&root)(&mut config);
     assert_eq!(config.upstream_roots(false).unwrap().len(), web + 1);
 }
 
@@ -563,7 +561,7 @@ fn extra_ca_refuses_a_key_block_a_certless_file_and_a_missing_file() {
         ("missing", None, "cannot read"),
     ];
     for (tag, contents, expect) in cases {
-        let err = config_with_extra_ca(tag, contents).err().expect(tag);
+        let err = config_with_extra_ca(contents).err().expect(tag);
         assert!(
             err.starts_with(EXTRA_CA_ENV) && err.contains(expect),
             "{err}"
