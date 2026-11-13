@@ -17,7 +17,8 @@ import { RowMenu, type RowMenuItem } from './RowMenu';
 
 const UNKNOWN_AGENT = { id: 'unknown', handle: 'agent' };
 
-function ChangedBy({ file, agents }: { file: SharedFile; agents: readonly Agent[] }) {
+/** Who last changed a file: You, or the agent's avatar and handle. */
+export function ChangedBy({ file, agents }: { file: SharedFile; agents: readonly Agent[] }) {
   const actor = file.last_actor;
   if (actor.kind === 'user') return <span className="files-user">You</span>;
   const agent = agents.find((candidate) => candidate.id === actor.id);
@@ -35,6 +36,7 @@ interface RowProps {
   entry: Entry;
   agents: readonly Agent[];
   onOpenFolder: (path: string) => void;
+  onOpenFile: (path: string) => void;
   onDownload: (path: string, name: string) => void;
   onAction: (action: RowAction) => void;
 }
@@ -48,13 +50,17 @@ function sizeText(entry: Entry): string {
   return entry.count === 1 ? '1 file' : `${String(entry.count)} files`;
 }
 
-function EntryName({ entry, onOpenFolder }: Pick<RowProps, 'entry' | 'onOpenFolder'>) {
+function EntryName({
+  entry,
+  onOpenFolder,
+  onOpenFile,
+}: Pick<RowProps, 'entry' | 'onOpenFolder' | 'onOpenFile'>) {
   if (entry.kind === 'file') {
     return (
-      <span className="files-file">
+      <button type="button" className="files-file" onClick={() => onOpenFile(entry.path)}>
         <FileIcon />
         <span className="files-file-name">{entry.name}</span>
-      </span>
+      </button>
     );
   }
   return (
@@ -71,6 +77,7 @@ function EntryName({ entry, onOpenFolder }: Pick<RowProps, 'entry' | 'onOpenFold
 }
 
 const FILE_ITEMS: RowMenuItem[] = [
+  { key: 'open', label: 'Open' },
   { key: 'download', label: 'Download' },
   { key: 'move-file', label: 'Move' },
   { key: 'delete-file', label: 'Delete' },
@@ -80,8 +87,10 @@ const FOLDER_ITEMS: RowMenuItem[] = [{ key: 'delete-folder', label: 'Delete' }];
 type ActionProps = Omit<RowProps, 'agents' | 'onOpenFolder'>;
 
 /** Runs the menu item `key` chosen on the row of `entry`. */
-function runAction(key: string, { entry, onDownload, onAction }: ActionProps): void {
+function runAction(key: string, props: ActionProps): void {
+  const { entry, onDownload, onAction } = props;
   if (entry.kind === 'folder') onAction({ type: 'delete-folder', entry });
+  else if (key === 'open') props.onOpenFile(entry.path);
   else if (key === 'download') onDownload(entry.path, entry.name);
   else onAction({ type: key as 'move-file' | 'delete-file', entry });
 }
@@ -108,13 +117,13 @@ function ActionsCell(props: ActionProps) {
   );
 }
 
-function Row({ entry, agents, onOpenFolder, onDownload, onAction }: RowProps) {
+function Row({ entry, agents, onOpenFolder, ...handlers }: RowProps) {
   const file = entryFile(entry);
   const when = formatWhen(file.updated_at);
   return (
     <tr>
       <th scope="row" className="files-name">
-        <EntryName entry={entry} onOpenFolder={onOpenFolder} />
+        <EntryName entry={entry} onOpenFolder={onOpenFolder} onOpenFile={handlers.onOpenFile} />
         <span className="files-meta">
           {sizeText(entry)} · {when}
         </span>
@@ -126,7 +135,7 @@ function Row({ entry, agents, onOpenFolder, onDownload, onAction }: RowProps) {
       <td className="files-by">
         <ChangedBy file={file} agents={agents} />
       </td>
-      <ActionsCell entry={entry} onDownload={onDownload} onAction={onAction} />
+      <ActionsCell entry={entry} {...handlers} />
     </tr>
   );
 }
@@ -160,6 +169,8 @@ export interface FilesTableProps {
   /** Name of the folder shown, for the table's accessible name. */
   folderName: string;
   onOpenFolder: (path: string) => void;
+  /** Opens a file in the viewer. */
+  onOpenFile: (path: string) => void;
   onDownload: (path: string, name: string) => void;
   onAction: (action: RowAction) => void;
   /** Focus fallback when the row that had focus is gone. */

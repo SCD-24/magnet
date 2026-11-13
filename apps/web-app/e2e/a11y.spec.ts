@@ -224,3 +224,31 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`axe: shared file viewer (${scheme})`, () => {
+    test.beforeEach(async ({ page, request }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await request.post(`${MOCK_URL}/__mock/reset`);
+      await request.post(`${MOCK_URL}/__mock/shared-files`, {
+        data: { files: [{ path: 'plan.md', content: '# Plan\n\n- [x] step one' }] },
+      });
+    });
+    test.afterEach(async ({ request }) => {
+      await request.post(`${MOCK_URL}/__mock/reset`);
+    });
+
+    test('markdown file, then edit mode', async ({ page }) => {
+      const errors = collectPageErrors(page);
+      await signIn(page);
+      await page.getByRole('button', { name: 'Shared files' }).first().click();
+      await page.getByRole('button', { name: 'plan.md', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Plan' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'section.file-view');
+      await page.getByRole('button', { name: 'Edit' }).click();
+      await expect(page.getByRole('textbox', { name: 'Contents of plan.md' })).toBeFocused();
+      await expectNoSeriousViolations(page, 'section.file-view');
+      expect(errors).toEqual([]);
+    });
+  });
+}

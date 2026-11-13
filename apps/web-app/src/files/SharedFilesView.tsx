@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { SharedFile } from '@magnet/api-contract';
 import { FileDialogs } from './FileDialogs';
 import { canCreateFolderIn } from './folderRules';
 import { EMPTY_FOLDER } from './manageText';
@@ -8,6 +9,7 @@ import type { SharedFilesApi } from '../sharedFilesApi';
 import type { StreamFactory } from '../stream';
 import { Breadcrumbs } from './Breadcrumbs';
 import { FilesTable } from './FilesTable';
+import { FileViewer } from './FileViewer';
 import { breadcrumbs, listFolder } from './folders';
 import { UploadButton } from './UploadButton';
 import { UploadList } from './UploadList';
@@ -15,6 +17,7 @@ import { useDownload } from './useDownload';
 import { useDropZone } from './useDropZone';
 import { useFolderFocus } from './useFolderFocus';
 import { useSharedFiles, type SharedFilesState } from './useSharedFiles';
+import { useSharedFileRoute } from './useSharedRoute';
 import { useUploads } from './useUploads';
 
 const EMPTY_TEXT = 'Files your agents share show up here';
@@ -118,7 +121,24 @@ function useFilesModel(props: SharedFilesViewProps) {
     download.clear();
     setFolder(path);
   };
-  return { state, uploads, download, folder, entries, versions, upload, open, actions, tableRef };
+  const route = useFileFolder(state.files, setFolder);
+  return {
+    ...{ state, uploads, download, folder, entries, versions, upload, open, actions, tableRef },
+    route,
+  };
+}
+
+/**
+ * The open file; the list behind it shows the file's folder, so Back lands there. Set again when
+ * the list loads, since an unknown folder falls back to the root.
+ */
+function useFileFolder(files: readonly SharedFile[], setFolder: (folder: string) => void) {
+  const route = useSharedFileRoute();
+  const { file } = route;
+  useEffect(() => {
+    if (file !== undefined) setFolder(file.slice(0, Math.max(file.lastIndexOf('/'), 0)));
+  }, [file, files, setFolder]);
+  return route;
 }
 
 /** The upload and New folder buttons beside the title; the empty state has its own. */
@@ -162,6 +182,22 @@ function Notices({ model }: { model: ReturnType<typeof useFilesModel> }) {
   );
 }
 
+/** The table of the folder's rows. */
+function Table({ model, agents, folderName }: ContentProps) {
+  return (
+    <FilesTable
+      entries={model.entries}
+      agents={agents}
+      folderName={folderName}
+      onOpenFolder={model.open}
+      onOpenFile={model.route.openFile}
+      onDownload={model.download.start}
+      onAction={model.actions.onAction}
+      tableRef={model.tableRef}
+    />
+  );
+}
+
 /** What sits under the title: loading, error, empty state or the table, then the uploads. */
 function Content({ model, agents, folderName }: ContentProps) {
   const { uploads, versions, entries } = model;
@@ -171,15 +207,7 @@ function Content({ model, agents, folderName }: ContentProps) {
       <Notices model={model} />
       {ready && entries.length === 0 && <EmptyView model={model} />}
       {ready && entries.length > 0 && (
-        <FilesTable
-          entries={entries}
-          agents={agents}
-          folderName={folderName}
-          onOpenFolder={model.open}
-          onDownload={model.download.start}
-          onAction={model.actions.onAction}
-          tableRef={model.tableRef}
-        />
+        <Table model={model} agents={agents} folderName={folderName} />
       )}
       <p role="status" className="files-status">
         {model.actions.status}
@@ -209,6 +237,25 @@ function ViewDialogs(p: {
   );
 }
 
+/** The open file's page, in place of the list. */
+function OpenFile(p: {
+  file: string;
+  view: SharedFilesViewProps;
+  model: ReturnType<typeof useFilesModel>;
+}) {
+  const { file, view, model } = p;
+  return (
+    <FileViewer
+      api={view.api}
+      path={file}
+      agents={view.agents}
+      onBack={model.route.closeFile}
+      onUnauthorized={view.onUnauthorized}
+      onSaved={model.state.refresh}
+    />
+  );
+}
+
 /**
  * The Shared files view: every file the user and their agents share, browsed folder by folder.
  * Reloads when a `shared_file.*` event arrives; files are uploaded by button or drag and drop.
@@ -220,6 +267,8 @@ export function SharedFilesView(props: SharedFilesViewProps) {
   const crumbs = useMemo(() => breadcrumbs(model.folder), [model.folder]);
   const current = useFolderFocus(model.folder);
   const drop = useDropZone(model.upload);
+  const { file } = model.route;
+  if (file !== undefined) return <OpenFile key={file} file={file} view={props} model={model} />;
   return (
     <section
       className={drop.dragging ? 'files-view files-dragging' : 'files-view'}

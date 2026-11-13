@@ -43,6 +43,7 @@ function cors(req: IncomingMessage, res: ServerResponse): void {
   const origin = req.headers.origin;
   if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Expose-Headers', 'ETag, Content-Disposition');
   res.setHeader(
     'Access-Control-Allow-Headers',
     'Authorization, Content-Type, If-Match, If-None-Match',

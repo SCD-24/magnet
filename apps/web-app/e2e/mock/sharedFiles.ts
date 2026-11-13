@@ -60,10 +60,16 @@ function row(path: string, stored: Stored): unknown {
   };
 }
 
+/** Like the server, `prefix` is a folder (trailing slashes ignored): 'a/b' lists only paths under 'a/b/'. */
+function inFolder(path: string, prefix: string): boolean {
+  const folder = prefix.replace(/\/+$/, '');
+  return folder === '' || path.startsWith(`${folder}/`);
+}
+
 function list(res: ServerResponse, url: URL): void {
   const prefix = url.searchParams.get('prefix') ?? '';
   const rows = [...files.entries()]
-    .filter(([path]) => path.startsWith(prefix))
+    .filter(([path]) => inFolder(path, prefix))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([path, stored]) => row(path, stored));
   sendJson(res, STATUS_OK, { files: rows, nextPageToken: null });
@@ -75,7 +81,10 @@ function download(res: ServerResponse, path: string): void {
     sendJson(res, STATUS_NOT_FOUND, { code: 'not_found', message: 'not found' });
     return;
   }
-  res.writeHead(STATUS_OK, { 'Content-Type': 'application/octet-stream' });
+  res.writeHead(STATUS_OK, {
+    'Content-Type': 'application/octet-stream',
+    ETag: `"${String(stored.version)}"`,
+  });
   res.end(stored.content);
 }
 
@@ -208,10 +217,11 @@ export const handleSharedFiles: Handler = (req, res, url) => {
   return true;
 };
 
+/** Seeding an existing path replaces it as a new version, like a change by someone else. */
 function seedOne(entry: SeedFile): void {
   files.set(entry.path, {
     content: Buffer.from(entry.content ?? entry.path, 'utf8'),
-    version: 1,
+    version: (files.get(entry.path)?.version ?? 0) + 1,
     updatedAt: entry.updatedAt ?? new Date().toISOString(),
     actor: actorOf(entry.actor),
   });
@@ -230,7 +240,8 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
 /**
  * Test-only route: POST /__mock/shared-files with { files: [{ path, content?, actor?, updatedAt? }] }
- * adds files (actor 'agent' = the fixture agent, the default, or 'user').
+ * adds files (actor 'agent' = the fixture agent, the default, or 'user'); an existing path gets a new
+ * version.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.

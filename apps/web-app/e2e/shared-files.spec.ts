@@ -92,8 +92,8 @@ test('drives the row menu by keyboard', async ({ page, request }) => {
   await trigger.focus();
   await page.keyboard.press('Enter');
   const menu = page.getByRole('menu', { name: 'Actions for report.txt' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Download', 'Move', 'Delete']);
-  await expect(menu.getByRole('menuitem', { name: 'Download' })).toBeFocused();
+  await expect(menu.getByRole('menuitem')).toHaveText(['Open', 'Download', 'Move', 'Delete']);
+  await expect(menu.getByRole('menuitem', { name: 'Open' })).toBeFocused();
   await page.keyboard.press('ArrowUp');
   await expect(menu.getByRole('menuitem', { name: 'Delete' })).toBeFocused();
   await expectNoSeriousViolations(page, '[data-testid="shared-files"]');
@@ -181,4 +181,108 @@ test('keeps name and agent visible on a narrow screen', async ({ page, request }
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(overflow).toBe(false);
+});
+
+test.describe('file viewer', () => {
+  const VIEWER = 'section.file-view';
+
+  test('opens a text file from the list, edits, saves and keeps it after a reload', async ({
+    page,
+    request,
+  }) => {
+    const errors = collectPageErrors(page);
+    await seedFiles(request, [{ path: 'notes/todo.txt', content: 'buy milk', actor: 'user' }]);
+    await openView(page);
+    await openFolderByKeyboard(page);
+    await page.getByRole('button', { name: 'todo.txt', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'todo.txt', level: 1 })).toBeVisible();
+    await expect(page).toHaveURL(/\/shared\?file=notes%2Ftodo\.txt$/);
+    await expect(page.getByRole('region', { name: 'Contents of todo.txt' })).toHaveText('buy milk');
+    await expectNoSeriousViolations(page, VIEWER);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const box = page.getByRole('textbox', { name: 'Contents of todo.txt' });
+    await box.fill('buy milk\nand bread');
+    await expectNoSeriousViolations(page, VIEWER);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+    const contents = page.getByRole('region', { name: 'Contents of todo.txt' });
+    await expect(contents).toHaveText('buy milk\nand bread');
+    await page.reload();
+    await expect(contents).toHaveText('buy milk\nand bread');
+    await page.getByRole('button', { name: 'Back to files' }).click();
+    await expect(page.getByRole('row', { name: /todo\.txt/ })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Folder path' })).toContainText('notes');
+    expect(errors).toEqual([]);
+  });
+
+  test('opens a markdown file from the row menu and toggles its source', async ({
+    page,
+    request,
+  }) => {
+    await seedFiles(request, [{ path: 'README.md', content: '# Plan\n\n- step one' }]);
+    await openView(page);
+    await page.getByRole('button', { name: 'More actions for README.md' }).click();
+    await page.getByRole('menuitem', { name: 'Open' }).click();
+    const viewer = page.locator(VIEWER);
+    await expect(viewer.getByRole('heading', { name: 'Plan' })).toBeVisible();
+    await expect(viewer.getByRole('listitem')).toHaveText('step one');
+    await expectNoSeriousViolations(page, VIEWER);
+    await page.getByRole('button', { name: 'Source' }).click();
+    await expect(page.getByRole('region', { name: 'Contents of README.md' })).toContainText(
+      '# Plan',
+    );
+    await expect(viewer.getByRole('heading', { name: 'Plan' })).toHaveCount(0);
+    await page.goBack();
+    await expect(page.getByRole('row', { name: /README\.md/ })).toBeVisible();
+  });
+
+  test('asks before browser back drops unsaved edits', async ({ page, request }) => {
+    await seedFiles(request, [{ path: 'notes/todo.txt', content: 'buy milk' }]);
+    await openView(page);
+    await openFolderByKeyboard(page);
+    await page.getByRole('button', { name: 'todo.txt', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('textbox', { name: 'Contents of todo.txt' }).fill('draft');
+    await page.goBack();
+    const dialog = page.getByRole('dialog', { name: 'Discard your changes?' });
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(/\/shared\?file=notes%2Ftodo\.txt$/);
+    await dialog.getByRole('button', { name: 'Discard' }).click();
+    await expect(page.getByRole('row', { name: /todo\.txt/ })).toBeVisible();
+    await expect(page).toHaveURL(/\/shared$/);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/file=/);
+  });
+
+  test('shows the conflict notice when the file changed after it was opened', async ({
+    page,
+    request,
+  }) => {
+    await seedFiles(request, [{ path: 'plan.txt', content: 'first' }]);
+    await openView(page);
+    await page.getByRole('button', { name: 'plan.txt', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('textbox', { name: 'Contents of plan.txt' }).fill('mine');
+    await seedFiles(request, [{ path: 'plan.txt', content: 'theirs' }]);
+    await page.keyboard.press('Control+s');
+    const notice = page.getByRole('alert').filter({ hasText: 'This file changed since you' });
+    await expect(notice).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Copy my text' })).toBeVisible();
+    await expectNoSeriousViolations(page, VIEWER);
+    await notice.getByRole('button', { name: 'Reload latest' }).click();
+    await expect(page.getByRole('region', { name: 'Contents of plan.txt' })).toHaveText('theirs');
+  });
+
+  test('fits a narrow screen', async ({ page, request }) => {
+    await seedFiles(request, [{ path: 'README.md', content: '# Plan\n\nSome words.' }]);
+    await openView(page);
+    await page.setViewportSize(NARROW);
+    await page.getByRole('button', { name: 'README.md', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await expect(page.getByRole('textbox', { name: 'Contents of README.md' })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(false);
+  });
 });

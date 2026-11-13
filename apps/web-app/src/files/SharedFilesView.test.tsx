@@ -1,3 +1,4 @@
+import { TextDecoder as NodeTextDecoder } from 'util';
 import type { SharedFile } from '@magnet/api-contract';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type Agent } from '../api';
@@ -229,7 +230,7 @@ describe('SharedFilesView', () => {
         fireEvent.click(trigger);
         return items;
       };
-      expect(itemNames('a.txt')).toEqual(['Download', 'Move', 'Delete']);
+      expect(itemNames('a.txt')).toEqual(['Open', 'Download', 'Move', 'Delete']);
       expect(itemNames('docs')).toEqual(['Delete']);
     });
 
@@ -247,6 +248,96 @@ describe('SharedFilesView', () => {
       setup([file('uploads/t1/a.png', ME)]);
       fireEvent.click(await screen.findByRole('button', { name: /^uploads/ }));
       expect(screen.queryByRole('button', { name: 'New folder' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('opening a file', () => {
+    beforeAll(() => {
+      globalThis.TextDecoder = NodeTextDecoder as unknown as typeof TextDecoder;
+      Blob.prototype.arrayBuffer ??= function read(this: Blob) {
+        return new Promise<ArrayBuffer>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.readAsArrayBuffer(this);
+        });
+      };
+    });
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    const viewerTitle = (name: string) => screen.findByRole('heading', { name, level: 1 });
+
+    it('opens a file from its name and goes back to its folder', async () => {
+      window.history.replaceState(null, '', '/shared');
+      setup([file('docs/a.md', ME), file('top.txt', ME)]);
+      fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'a.md' }));
+      expect(await viewerTitle('a.md')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/shared');
+      expect(window.location.search).toBe('?file=docs%2Fa.md');
+      fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
+      expect(await screen.findByText('a.md', { selector: '.files-file-name' })).toBeInTheDocument();
+      expect(screen.queryByText('top.txt', { selector: '.files-file-name' })).toBeNull();
+      expect(window.location.search).toBe('');
+    });
+
+    it('opens a file from the row menu', async () => {
+      setup([file('a.txt', ME)]);
+      await screen.findByRole('table');
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for a.txt' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Open' }));
+      expect(await viewerTitle('a.txt')).toBeInTheDocument();
+    });
+
+    it('reopens the file named in ?file= on load, with the list at its folder behind it', async () => {
+      window.history.replaceState(null, '', '/shared?file=docs%2Fa.md');
+      setup([file('docs/a.md', ME), file('top.txt', ME)]);
+      expect(await viewerTitle('a.md')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
+      expect(await screen.findByText('a.md', { selector: '.files-file-name' })).toBeInTheDocument();
+      expect(window.location.search).toBe('');
+    });
+
+    it('follows browser back from the file to the list', async () => {
+      setup([file('a.txt', ME)]);
+      fireEvent.click(await screen.findByRole('button', { name: 'a.txt' }));
+      await viewerTitle('a.txt');
+      act(() => {
+        window.history.replaceState(null, '', '/shared');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      expect(await screen.findByRole('table')).toBeInTheDocument();
+    });
+
+    /** Browser back, settled once jsdom has fired its popstate. */
+    const goBack = () =>
+      act(
+        () =>
+          new Promise<void>((resolve) => {
+            window.addEventListener('popstate', () => resolve(), { once: true });
+            window.history.back();
+          }),
+      );
+
+    it('asks before browser back drops unsaved edits, and leaves no stray file entry', async () => {
+      window.history.pushState(null, '', '/before');
+      window.history.pushState(null, '', '/shared');
+      setup([file('docs/a.txt', ME), file('top.txt', ME)]);
+      fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'a.txt' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'draft' } });
+      await goBack();
+      expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeInTheDocument();
+      expect(window.location.search).toBe('?file=docs%2Fa.txt');
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByRole('textbox')).toHaveValue('draft');
+      await goBack();
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(await screen.findByRole('table')).toBeInTheDocument();
+      expect(screen.queryByText('top.txt', { selector: '.files-file-name' })).toBeNull();
+      expect(window.location.search).toBe('');
+      await goBack();
+      expect(window.location.pathname).toBe('/before');
     });
   });
 

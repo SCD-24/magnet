@@ -11,6 +11,8 @@ const HTTP_OK_MIN = 200;
 const HTTP_OK_MAX = 299;
 /** Most files one list page returns; the client pages through the rest. */
 const PAGE_SIZE = 500;
+/** A strong ETag carrying a file version, e.g. `"7"`. */
+const VERSION_ETAG = /^"(\d+)"$/;
 
 /** Options of an upload. */
 export interface UploadOptions {
@@ -30,6 +32,8 @@ export interface DownloadedFile {
   blob: Blob;
   /** Last path segment, for the save dialog. */
   name: string;
+  /** Version of these bytes, from the response's `ETag`; absent when the server sent none. */
+  version?: number;
 }
 
 /** Calls of the shared-files API (`/v1/shared-files`). Failures reject with an ApiError. */
@@ -46,7 +50,7 @@ export interface SharedFilesApi {
     file: File,
     options?: Pick<UploadOptions, 'onProgress' | 'signal'>,
   ): Promise<SharedFileRow>;
-  /** Fetches the bytes of `path`. */
+  /** Fetches the bytes of `path` and, when the server names it, their version. */
   downloadSharedFile(path: string): Promise<DownloadedFile>;
   /** Deletes `path`, optionally only at the given version. */
   deleteSharedFile(path: string, expectedVersion?: number): Promise<void>;
@@ -188,9 +192,17 @@ async function uploadAttachment(
   );
 }
 
-async function download(config: ApiConfig, path: string): Promise<{ blob: Blob; name: string }> {
+/** The version a download's `ETag` names, or undefined when it names none. */
+function versionOf(etag: string | null): number | undefined {
+  const match = VERSION_ETAG.exec(etag ?? '');
+  return match ? Number(match[1]) : undefined;
+}
+
+async function download(config: ApiConfig, path: string): Promise<DownloadedFile> {
   const res = await call(config, sharedFileUrl(config.apiUrl, path));
-  return { blob: await res.blob(), name: fileName(path) };
+  const version = versionOf(res.headers.get('etag'));
+  const file = { blob: await res.blob(), name: fileName(path) };
+  return version === undefined ? file : { ...file, version };
 }
 
 async function move(

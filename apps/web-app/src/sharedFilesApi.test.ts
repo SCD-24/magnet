@@ -18,10 +18,11 @@ const api = sharedFilesApi({
   getToken: () => 'tok',
 });
 
-function reply(status: number, body: unknown): void {
+function reply(status: number, body: unknown, headers: Record<string, string> = {}): void {
   fetchMock.mockResolvedValueOnce({
     ok: status >= 200 && status < 300,
     status,
+    headers: { get: (name: string) => headers[name.toLowerCase()] ?? null },
     json: async () => body,
     blob: async () => new Blob(['hello']),
   });
@@ -266,7 +267,13 @@ describe('downloadSharedFile and deleteSharedFile', () => {
     const file = await api.downloadSharedFile('docs/a.txt');
     expect(file.name).toBe('a.txt');
     expect(file.blob.size).toBe(5);
+    expect(file.version).toBeUndefined();
     expect((fetchMock.mock.calls[0] as [string])[0]).toBe('http://api/v1/shared-files/docs/a.txt');
+  });
+
+  it('reads the version of the bytes from the ETag', async () => {
+    reply(200, null, { etag: '"7"' });
+    expect((await api.downloadSharedFile('docs/a.txt')).version).toBe(7);
   });
 
   it('deletes, sending If-Match only when a version is given', async () => {

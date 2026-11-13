@@ -1,0 +1,151 @@
+/* Shared files viewer (FileViewer.tsx): the file page, its previews and the text editor. */
+
+.files-file {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.files-file:hover .files-file-name {
+  color: var(--color-accent-strong);
+  text-decoration: underline;
+}
+
+.file-view-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.file-view-readonly {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
+.file-view-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
+.file-view-facts dd {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+}
+
+.file-view-text,
+.file-view-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height);
+  tab-size: 4;
+}
+
+.file-view-text {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  white-space: pre;
+}
+
+.file-view-markdown {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.file-view-toggle {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.file-view-toggle .button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.file-view-image {
+  max-width: 100%;
+  height: auto;
+  align-self: flex-start;
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+
+.file-view-pdf {
+  flex: 1;
+  width: 100%;
+  min-height: 70vh;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.file-view-none {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.file-view-none p {
+  margin: 0;
+}
+
+.file-view-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.file-view-textarea {
+  flex: 1;
+  min-height: 50vh;
+  resize: vertical;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow: auto;
+}
+
+.file-view-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-approval-border);
+  border-radius: var(--radius-control);
+  background: var(--color-approval-bg);
+  color: var(--color-text);
+}
+
+.file-view-conflict p {
+  margin: 0;
+  font-weight: var(--weight-medium);
+}
