@@ -2,6 +2,9 @@
 
 use std::collections::HashMap;
 
+use rcgen::{CertificateParams, CustomExtension, IsCa};
+use service_kit::test_certs::OPENSSL_VM_CA_CERT_PEM;
+
 use super::*;
 use crate::config::{Config, DriverConfig};
 
@@ -358,9 +361,12 @@ fn the_vm_ca_is_optional_and_only_a_single_pem_certificate_is_accepted() {
 
     let dir = tempfile::tempdir().unwrap();
     let (cert, key) = ca_and_key();
+    let (unconvertible, _) = ca_with_registered_id_san();
     let cases = [
         (cert.clone(), true),
         (format!("junk\n{cert}"), true),
+        (OPENSSL_VM_CA_CERT_PEM.to_string(), true),
+        (unconvertible.clone(), false),
         (key.clone(), false),
         (format!("{cert}{key}"), false),
         (format!("{key}{cert}"), false),
@@ -382,6 +388,18 @@ fn the_vm_ca_is_optional_and_only_a_single_pem_certificate_is_accepted() {
     assert_eq!(parse(&env).unwrap_err().0, "COMPUTER_VM_CA_CERT");
 }
 
+/// A CA whose subject alternative name is a registeredID, a form rcgen 0.13 could not convert.
+pub(crate) fn ca_with_registered_id_san() -> (String, rcgen::KeyPair) {
+    const OID_SUBJECT_ALT_NAME: &[u64] = &[2, 5, 29, 17];
+    // GeneralNames { registeredID 1.2.3.4 }
+    let san = vec![0x30, 0x05, 0x88, 0x03, 0x2a, 0x03, 0x04];
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut params = CertificateParams::new(vec![]).unwrap();
+    params.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    params.custom_extensions = vec![CustomExtension::from_oid_content(OID_SUBJECT_ALT_NAME, san)];
+    (params.self_signed(&key).unwrap().pem(), key)
+}
+
 /// A self-signed PEM certificate named `cn`, a CA or a leaf, with the key that signed it.
 fn pem_cert(cn: &str, is_ca: IsCa) -> (String, rcgen::KeyPair) {
     let key = rcgen::KeyPair::generate().unwrap();
@@ -400,9 +418,13 @@ fn the_extra_cas_are_optional_and_only_pem_ca_certificates_are_accepted() {
     let ca = || IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
     let ((first, key), (second, _)) = (pem_cert("first ca", ca()), pem_cert("second ca", ca()));
     let (leaf, _) = pem_cert("leaf", IsCa::NoCa);
+    let (unconvertible, _) = ca_with_registered_id_san();
     let key = key.serialize_pem();
     let cases = [
         (first.clone(), true),
+        (OPENSSL_VM_CA_CERT_PEM.to_string(), true),
+        (unconvertible.clone(), false),
+        (format!("{first}{unconvertible}"), false),
         (format!("{first}{second}"), true),
         (format!("junk\n{first}\nmore junk\n{second}"), true),
         (first.repeat(MAX_EXTRA_CA_CERTS), true),

@@ -8,7 +8,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use jsonwebtoken::jwk::JwkSet;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use jsonwebtoken::jwk::{AlgorithmParameters, Jwk, JwkSet};
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -22,6 +24,12 @@ const ACCEPTED_ALGS: [Algorithm; 2] = [Algorithm::RS256, Algorithm::ES256];
 const CLOCK_LEEWAY_SECS: u64 = 5;
 /// Timeout of one JWKS fetch.
 const JWKS_TIMEOUT: Duration = Duration::from_secs(5);
+/// The RSA key bounds ring enforced for RS256 (`RSA_PKCS1_2048_8192_SHA256`): the modulus length
+/// in bits (rounded up to whole bytes) and the range of the public exponent.
+const RSA_MIN_MODULUS_BITS: usize = 2048;
+const RSA_MIN_EXPONENT: u64 = 3;
+const RSA_MAX_EXPONENT: u64 = (1 << 33) - 1;
+const BITS_PER_BYTE: usize = 8;
 
 /// A validated user identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,11 +149,7 @@ impl JwksVerifier {
     async fn refresh(&self) -> Result<(), OidcError> {
         let uri = self.jwks_uri().await?;
         let set: JwkSet = self.get_json(&uri).await?;
-        let map = set
-            .keys
-            .iter()
-            .filter_map(|j| Some((j.common.key_id.clone()?, DecodingKey::from_jwk(j).ok()?)))
-            .collect();
+        let map = set.keys.iter().filter_map(decoding_key).collect();
         *self.keys.lock().map_err(|_| OidcError::Unavailable)? = map;
         Ok(())
     }
@@ -166,6 +170,53 @@ impl JwksVerifier {
         v.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         v
     }
+}
+
+/// The `kid` and decoding key of `jwk`, or `None` for a key without a `kid`, one that does not
+/// decode, or an RSA key ring would have refused.
+fn decoding_key(jwk: &Jwk) -> Option<(String, DecodingKey)> {
+    let kid = jwk.common.key_id.clone()?;
+    if !ring_would_accept(jwk) {
+        tracing::warn!(kid = %kid, "JWKS RSA key outside ring's RS256 bounds; dropped");
+        return None;
+    }
+    Some((kid, DecodingKey::from_jwk(jwk).ok()?))
+}
+
+/// jsonwebtoken 11 verifies RSA with the `rsa` crate instead of ring, which accepts keys ring
+/// refused; this keeps ring's refusals: a modulus with a leading zero byte, an even one or one
+/// under [`RSA_MIN_MODULUS_BITS`], and an exponent with a leading zero byte, an even one or one
+/// outside [`RSA_MIN_EXPONENT`]..=[`RSA_MAX_EXPONENT`]. The one accepted difference: keys of
+/// 4097-8192 bits, which ring took, are now refused (the `rsa` crate caps at 4096 bits). That
+/// fails closed, and Keycloak issues 2048-bit keys.
+fn ring_would_accept(jwk: &Jwk) -> bool {
+    let AlgorithmParameters::RSA(rsa) = &jwk.algorithm else {
+        return true;
+    };
+    match (
+        URL_SAFE_NO_PAD.decode(&rsa.n),
+        URL_SAFE_NO_PAD.decode(&rsa.e),
+    ) {
+        (Ok(n), Ok(e)) => rsa_modulus_ok(&n) && rsa_exponent_ok(&e),
+        _ => false,
+    }
+}
+
+fn rsa_modulus_ok(n: &[u8]) -> bool {
+    let minimal = n.first().is_some_and(|&b| b != 0);
+    let odd = n.last().is_some_and(|&b| b & 1 == 1);
+    minimal && odd && n.len() * BITS_PER_BYTE >= RSA_MIN_MODULUS_BITS
+}
+
+fn rsa_exponent_ok(e: &[u8]) -> bool {
+    let minimal = e.first().is_some_and(|&b| b != 0);
+    if !minimal || e.len() > size_of::<u64>() {
+        return false;
+    }
+    let value = e
+        .iter()
+        .fold(0u64, |acc, &b| (acc << u8::BITS) | u64::from(b));
+    value & 1 == 1 && (RSA_MIN_EXPONENT..=RSA_MAX_EXPONENT).contains(&value)
 }
 
 #[async_trait]

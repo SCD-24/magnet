@@ -1,5 +1,8 @@
 //! Shared helpers for Rust services: tracing, health endpoint, serving.
 
+pub mod ca_cert;
+#[cfg(test)]
+mod ca_cert_tests;
 pub mod host;
 pub mod http_client;
 pub mod mtls;

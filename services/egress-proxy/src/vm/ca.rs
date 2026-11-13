@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rcgen::{
-    Certificate, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
-    KeyPair, KeyUsagePurpose,
+    CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+    KeyUsagePurpose,
 };
 use rustls::crypto::{ring, CryptoProvider};
 use rustls::pki_types::pem::PemObject;
@@ -46,8 +46,7 @@ pub(super) struct Minted {
 
 /// The loaded CA and its bounded leaf cache.
 pub struct VmCa {
-    cert: Certificate,
-    key: KeyPair,
+    issuer: Issuer<'static, KeyPair>,
     leaves: Mutex<HashMap<String, CachedLeaf>>,
 }
 
@@ -65,6 +64,13 @@ fn provider() -> CryptoProvider {
 
 fn read_pem(env: &str, path: &str) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{env}: cannot read {path}: {e}"))
+}
+
+/// Whether the certificate is a CA by its basicConstraints; one rcgen 0.13 could not convert
+/// (a `pathLenConstraint` above 255, a subject alternative name it had no type for, ...) is an
+/// error.
+fn is_ca(cert: &CertificateDer<'_>) -> Result<bool, String> {
+    service_kit::ca_cert::is_ca(cert).map_err(|e| format!("{VM_CA_CERT_ENV}: {e}"))
 }
 
 /// Refuses a key that is not the certificate's: leaves signed with it would
@@ -106,17 +112,15 @@ impl VmCa {
     pub fn from_pem(cert_pem: &str, key_pem: &str) -> Result<Self, String> {
         check_pair(cert_pem, key_pem)?;
         let key = KeyPair::from_pem(key_pem).map_err(|e| format!("{VM_CA_KEY_ENV}: {e}"))?;
-        let params = CertificateParams::from_ca_cert_pem(cert_pem)
-            .map_err(|e| format!("{VM_CA_CERT_ENV}: {e}"))?;
-        if !matches!(params.is_ca, IsCa::Ca(_)) {
+        let der = CertificateDer::from_pem_slice(cert_pem.as_bytes())
+            .map_err(|_| format!("{VM_CA_CERT_ENV}: invalid certificate PEM"))?;
+        if !is_ca(&der)? {
             return Err(format!("{VM_CA_CERT_ENV}: not a CA certificate"));
         }
-        let cert = params
-            .self_signed(&key)
-            .map_err(|e| format!("{VM_CA_CERT_ENV}: {e}"))?;
+        let issuer =
+            Issuer::from_ca_cert_der(&der, key).map_err(|e| format!("{VM_CA_CERT_ENV}: {e}"))?;
         Ok(Self {
-            cert,
-            key,
+            issuer,
             leaves: Mutex::default(),
         })
     }
@@ -150,7 +154,7 @@ impl VmCa {
     pub(super) fn mint(&self, host: &str) -> Result<Minted, String> {
         let key = KeyPair::generate().map_err(|e| format!("leaf key: {e}"))?;
         let cert = leaf_params(host, SystemTime::now())?
-            .signed_by(&key, &self.cert, &self.key)
+            .signed_by(&key, &self.issuer)
             .map_err(|e| format!("leaf certificate: {e}"))?;
         let pkcs8 = PrivatePkcs8KeyDer::from(key.serialize_der());
         let config = tls_config(cert.der().clone(), pkcs8.into())?;

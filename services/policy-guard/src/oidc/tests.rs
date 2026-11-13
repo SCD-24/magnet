@@ -183,6 +183,73 @@ async fn unreachable_jwks_is_unavailable() {
     assert_eq!(v.verify(&token).await, Err(OidcError::Unavailable));
 }
 
+/// Fixed RSA keys made with `openssl genpkey -algorithm RSA`: each its PKCS#8 PEM and its
+/// base64url modulus.
+const RSA_KEYS: &str = include_str!("rsa_keys.json");
+/// The base64url encodings of e = 65537, 2, 65536, 2^33 + 1 and 65537 with a leading zero byte.
+const E_65537: &str = "AQAB";
+const E_TWO: &str = "Ag";
+const E_EVEN: &str = "AQAA";
+const E_ABOVE_MAX: &str = "AgAAAAE";
+const E_LEADING_ZERO: &str = "AAEAAQ";
+
+fn rsa_key(name: &str, field: &str) -> String {
+    let keys: Value = serde_json::from_str(RSA_KEYS).unwrap();
+    keys[name][field].as_str().unwrap().to_string()
+}
+
+fn rsa_jwk(kid: &str, n: &str, e: &str) -> Value {
+    json!({"kty": "RSA", "alg": "RS256", "use": "sig", "kid": kid, "n": n, "e": e})
+}
+
+fn rsa_sign(name: &str, kid: &str, claims: &Value) -> String {
+    let mut h = Header::new(Algorithm::RS256);
+    h.kid = Some(kid.to_string());
+    let key = EncodingKey::from_rsa_pem(rsa_key(name, "pem").as_bytes()).unwrap();
+    encode(&h, claims, &key).unwrap()
+}
+
+#[tokio::test]
+async fn a_2048_bit_rsa_key_verifies_a_token() {
+    let (stub, url) = serve(&[]).await;
+    *stub.body.lock().unwrap() =
+        json!({"keys": [rsa_jwk("r1", &rsa_key("rsa2048", "n"), E_65537)]});
+    let token = rsa_sign("rsa2048", "r1", &claims(ISS, AUD, now() + 600));
+    assert_eq!(
+        verifier(url).verify(&token).await.unwrap().subject,
+        "user-1"
+    );
+}
+
+#[tokio::test]
+async fn rsa_keys_ring_refused_are_dropped() {
+    let n2048 = rsa_key("rsa2048", "n");
+    let mut leading_zero = vec![0];
+    leading_zero.extend(URL_SAFE_NO_PAD.decode(&n2048).unwrap());
+    let leading_zero = URL_SAFE_NO_PAD.encode(leading_zero);
+    let dropped = [
+        rsa_jwk("1024-bit", &rsa_key("rsa1024", "n"), E_65537),
+        rsa_jwk("n-leading-zero", &leading_zero, E_65537),
+        rsa_jwk("e-two", &n2048, E_TWO),
+        rsa_jwk("e-even", &n2048, E_EVEN),
+        rsa_jwk("e-above-max", &n2048, E_ABOVE_MAX),
+        rsa_jwk("e-leading-zero", &n2048, E_LEADING_ZERO),
+    ];
+    let (stub, url) = serve(&[]).await;
+    let mut keys = dropped.to_vec();
+    keys.push(rsa_jwk("kept", &n2048, E_65537));
+    *stub.body.lock().unwrap() = json!({ "keys": keys });
+    let v = verifier(url);
+    v.refresh().await.unwrap();
+    assert!(v.cached("kept").is_some());
+    for jwk in &dropped {
+        let kid = jwk["kid"].as_str().unwrap();
+        assert!(v.cached(kid).is_none(), "{kid}");
+    }
+    let small = rsa_sign("rsa1024", "1024-bit", &claims(ISS, AUD, now() + 600));
+    assert_eq!(v.verify(&small).await, Err(OidcError::Invalid));
+}
+
 #[test]
 fn step_up_requires_acr_and_fresh_auth_time() {
     let policy = StepUp {

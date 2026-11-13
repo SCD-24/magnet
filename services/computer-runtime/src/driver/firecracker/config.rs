@@ -3,8 +3,6 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Component, PathBuf};
 
-use rcgen::{CertificateParams, IsCa};
-
 use super::relay_tls::EgressTarget;
 use super::size::{self, SizeCaps};
 use super::vsock;
@@ -313,8 +311,8 @@ pub fn ca_certificates_pem(pem: &str) -> Option<String> {
         let end = tail.find(CERT_END)? + CERT_END.len();
         let block = &tail[..end];
         let body = block.strip_prefix(CERT_BEGIN)?;
-        let params = CertificateParams::from_ca_cert_pem(block).ok()?;
-        if body.contains(BEGIN) || !matches!(params.is_ca, IsCa::Ca(_)) {
+        let is_ca = certificate_is_ca(block)?;
+        if body.contains(BEGIN) || !is_ca {
             return None;
         }
         out.push_str(block);
@@ -341,8 +339,15 @@ pub fn ca_certificate_pem(pem: &str) -> Option<String> {
     if !single || !block.starts_with(CERT_BEGIN) {
         return None;
     }
-    CertificateParams::from_ca_cert_pem(block).ok()?;
+    certificate_is_ca(block)?;
     Some(format!("{block}\n"))
+}
+
+/// Whether the one PEM certificate `block` is a CA by its basicConstraints, or `None` when it
+/// does not parse or holds a field rcgen 0.13 could not convert (see [`service_kit::ca_cert`]).
+fn certificate_is_ca(block: &str) -> Option<bool> {
+    let (_, pem) = x509_parser::pem::parse_x509_pem(block.as_bytes()).ok()?;
+    service_kit::ca_cert::is_ca(&pem.contents).ok()
 }
 
 /// The object-store target, the first one set of: `FIRECRACKER_OBJECT_STORE_ADDR`, the host

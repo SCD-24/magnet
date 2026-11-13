@@ -1,12 +1,20 @@
 //! Throwaway CA and SPIFFE SVID generation for tests (feature `test-certs`).
 
+use rcgen::string::Ia5String;
 use rcgen::{
-    BasicConstraints, Certificate, CertificateParams, ExtendedKeyUsagePurpose, Ia5String, IsCa,
-    KeyPair, SanType,
+    BasicConstraints, CertificateParams, CertifiedIssuer, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+    SanType,
 };
 
 /// DNS name placed on every generated SVID so TLS hostname checks pass locally.
 pub const TEST_DNS_NAME: &str = "localhost";
+
+/// A VM CA certificate made as `scripts/dev-all-tls-vm-ca.mjs` and `deploy/ci/seed-vault.sh`
+/// make it (`openssl req -x509`, ECDSA P-256, critical `CA:TRUE`, critical
+/// `keyCertSign,cRLSign`), fixed so tests see exactly what openssl emits.
+pub const OPENSSL_VM_CA_CERT_PEM: &str = include_str!("fixtures/openssl-vm-ca.crt");
+/// The PKCS#8 key of [`OPENSSL_VM_CA_CERT_PEM`]; a test fixture, trusted nowhere.
+pub const OPENSSL_VM_CA_KEY_PEM: &str = include_str!("fixtures/openssl-vm-ca.key");
 
 /// A PEM-encoded certificate and its private key.
 pub struct TestSvid {
@@ -18,8 +26,7 @@ pub struct TestSvid {
 
 /// A self-signed certificate authority able to issue SVIDs.
 pub struct TestCa {
-    cert: Certificate,
-    key: KeyPair,
+    issuer: CertifiedIssuer<'static, KeyPair>,
 }
 
 impl TestCa {
@@ -32,20 +39,20 @@ impl TestCa {
         let mut params = CertificateParams::new(vec![]).expect("ca params");
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let key = KeyPair::generate().expect("ca key");
-        let cert = params.self_signed(&key).expect("ca cert");
-        Self { cert, key }
+        let issuer = CertifiedIssuer::self_signed(params, key).expect("ca cert");
+        Self { issuer }
     }
 
     /// The CA certificate in PEM (the trust bundle).
     #[must_use]
     pub fn ca_pem(&self) -> String {
-        self.cert.pem()
+        self.issuer.pem()
     }
 
     /// The CA private key in PEM.
     #[must_use]
     pub fn key_pem(&self) -> String {
-        self.key.serialize_pem()
+        self.issuer.key().serialize_pem()
     }
 
     /// Issues a client+server SVID carrying `spiffe_uri` as its URI SAN.
@@ -75,9 +82,7 @@ impl TestCa {
             ExtendedKeyUsagePurpose::ClientAuth,
         ];
         let key = KeyPair::generate().expect("svid key");
-        let cert = params
-            .signed_by(&key, &self.cert, &self.key)
-            .expect("svid cert");
+        let cert = params.signed_by(&key, &self.issuer).expect("svid cert");
         TestSvid {
             cert_pem: cert.pem(),
             key_pem: key.serialize_pem(),

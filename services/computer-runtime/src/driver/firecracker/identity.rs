@@ -18,8 +18,9 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rcgen::string::Ia5String;
 use rcgen::{
-    CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, Ia5String, KeyPair,
+    CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, Issuer, KeyPair,
     KeyUsagePurpose, SanType,
 };
 
@@ -85,17 +86,25 @@ pub fn mint(
     now: SystemTime,
 ) -> Result<Identity, DriverError> {
     let ca_key = KeyPair::from_pem(ca_key_pem).map_err(|e| failed("issuer CA key", &e))?;
-    let ca = CertificateParams::from_ca_cert_pem(ca_cert_pem)
-        .and_then(|params| params.self_signed(&ca_key))
+    check_issuer(ca_cert_pem).map_err(|e| failed("issuer CA certificate", &e))?;
+    let ca = Issuer::from_ca_cert_pem(ca_cert_pem, ca_key)
         .map_err(|e| failed("issuer CA certificate", &e))?;
     let key = KeyPair::generate().map_err(|e| failed("leaf key", &e))?;
     let cert = leaf_params(vm_id, now)?
-        .signed_by(&key, &ca, &ca_key)
+        .signed_by(&key, &ca)
         .map_err(|e| failed("leaf certificate", &e))?;
     Ok(Identity {
         cert_pem: cert.pem(),
         key_pem: key.serialize_pem(),
     })
+}
+
+/// Refuses an issuer certificate rcgen 0.13 could not convert ([`service_kit::ca_cert::is_ca`]);
+/// whether it is a CA is left to the issuer, as before.
+fn check_issuer(ca_cert_pem: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let (_, pem) = x509_parser::pem::parse_x509_pem(ca_cert_pem.as_bytes())?;
+    service_kit::ca_cert::is_ca(&pem.contents)?;
+    Ok(())
 }
 
 fn leaf_params(vm_id: &str, now: SystemTime) -> Result<CertificateParams, DriverError> {

@@ -37,6 +37,19 @@ fn setup() -> (SigningKey, KeySet) {
     (sk, ks)
 }
 
+/// Body hashes are compared across services (and the TypeScript side): lowercase hex SHA-256.
+#[test]
+fn body_hash_is_lowercase_hex_sha256() {
+    assert_eq!(
+        body_hash(b""),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        body_hash(b"action"),
+        "bd938c688f49b77c7fc537c6b9222e2c97ebddd63076b87f2feaec66fb9c05d0"
+    );
+}
+
 #[test]
 fn roundtrip() {
     let (sk, ks) = setup();

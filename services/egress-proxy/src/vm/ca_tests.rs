@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rcgen::{CertificateParams, IsCa, KeyPair, SanType};
+use rcgen::{BasicConstraints, CertificateParams, CustomExtension, IsCa, KeyPair};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
@@ -13,6 +13,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::{TlsAcceptor, TlsConnector};
+
+use service_kit::test_certs::{OPENSSL_VM_CA_CERT_PEM, OPENSSL_VM_CA_KEY_PEM};
 
 use super::ca::{VmCa, LEAF_RENEW_AFTER, MAX_LEAVES};
 use super::{VmConfig, VM_CA_CERT_ENV, VM_CA_KEY_ENV};
@@ -160,15 +162,24 @@ async fn leaf_is_trusted_only_for_its_host_and_its_ca() {
 #[test]
 fn leaf_names_exactly_the_host_and_lasts_at_most_a_day() {
     let (ca, _) = test_vm_ca();
-    let params = CertificateParams::from_ca_cert_der(&ca.mint(HOST).unwrap().der).unwrap();
-    let [SanType::DnsName(name)] = params.subject_alt_names.as_slice() else {
-        panic!("SANs: {:?}", params.subject_alt_names);
+    let der = ca.mint(HOST).unwrap().der;
+    let (_, cert) = x509_parser::parse_x509_certificate(&der).unwrap();
+    let sans = &cert
+        .subject_alternative_name()
+        .unwrap()
+        .unwrap()
+        .value
+        .general_names;
+    let [x509_parser::extensions::GeneralName::DNSName(name)] = sans.as_slice() else {
+        panic!("SANs: {sans:?}");
     };
-    assert_eq!(name.as_str(), HOST);
-    assert_eq!(params.is_ca, IsCa::ExplicitNoCa);
-    let lifetime = params.not_after - params.not_before;
-    assert!(lifetime.whole_seconds() <= MAX_VALIDITY_SECS, "{lifetime}");
-    assert!(lifetime.whole_seconds() > 0);
+    assert_eq!(*name, HOST);
+    let constraints = cert.basic_constraints().unwrap().unwrap().value;
+    assert!(!constraints.ca, "explicitly not a CA");
+    let validity = cert.validity();
+    let lifetime = validity.not_after.timestamp() - validity.not_before.timestamp();
+    assert!(lifetime <= MAX_VALIDITY_SECS, "{lifetime}");
+    assert!(lifetime > 0);
 }
 
 #[test]
@@ -239,6 +250,20 @@ fn ca_config_off_when_unset_or_blank_and_on_with_a_valid_pair() {
     let (c, k) = (TempPem::new("ok-c", &cert), TempPem::new("ok-k", &key));
     let on = config_with(Some(c.path()), Some(k.path())).unwrap();
     assert!(on.ca.is_some());
+    let openssl = VmCa::from_pem(OPENSSL_VM_CA_CERT_PEM, OPENSSL_VM_CA_KEY_PEM).unwrap();
+    openssl.mint(HOST).unwrap();
+}
+
+/// A CA whose subject alternative name is a registeredID, a form rcgen 0.13 could not convert.
+fn ca_with_registered_id_san() -> (String, String) {
+    const OID_SUBJECT_ALT_NAME: &[u64] = &[2, 5, 29, 17];
+    // GeneralNames { registeredID 1.2.3.4 }
+    let san = vec![0x30, 0x05, 0x88, 0x03, 0x2a, 0x03, 0x04];
+    let mut params = CertificateParams::new(vec![]).unwrap();
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    params.custom_extensions = vec![CustomExtension::from_oid_content(OID_SUBJECT_ALT_NAME, san)];
+    let key = KeyPair::generate().unwrap();
+    (params.self_signed(&key).unwrap().pem(), key.serialize_pem())
 }
 
 #[test]
@@ -260,11 +285,13 @@ fn ca_config_bad_material_is_an_error() {
         .self_signed(&leaf_key)
         .unwrap()
         .pem();
+    let (unconvertible, unconvertible_key) = ca_with_registered_id_san();
     let cases = [
         ("cert-garbage", "not a pem".to_owned(), key.clone()),
         ("key-garbage", cert.clone(), "not a pem".to_owned()),
         ("key-mismatch", cert, other_key),
         ("not-a-ca", leaf, leaf_key.serialize_pem()),
+        ("unconvertible-san", unconvertible, unconvertible_key),
     ];
     for (label, cert_pem, key_pem) in cases {
         let c = TempPem::new(&format!("{label}-c"), &cert_pem);

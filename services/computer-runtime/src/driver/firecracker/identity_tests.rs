@@ -5,12 +5,13 @@ use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use rcgen::{BasicConstraints, IsCa};
+use rcgen::{BasicConstraints, CertifiedIssuer, IsCa, PublicKeyData};
 use vm_daemon::transport::{SyncSettings, Transport};
 use x509_parser::extensions::GeneralName;
 use x509_parser::pem::{parse_x509_pem, Pem};
 
 use super::super::archive::{self, tests::env, tests::hibernated};
+use super::super::config::tests::ca_with_registered_id_san;
 use super::super::ops::tests::{image, stand_in_cfg};
 use super::super::tests::{layout, running, serve_seen, spec, Seen, ID};
 use super::super::FirecrackerDriver;
@@ -81,7 +82,7 @@ fn a_minted_leaf_is_the_vm_for_thirty_days_with_a_new_key_each_time() {
     leaf.verify_signature(Some(ca.public_key())).unwrap();
     assert_eq!(leaf.issuer(), ca.subject());
     let key = KeyPair::from_pem(&id.key_pem).unwrap();
-    assert_eq!(leaf.public_key().raw, key.public_key_der());
+    assert_eq!(leaf.public_key().raw, key.subject_public_key_info());
 
     let san = leaf.subject_alternative_name().unwrap().unwrap().value;
     let mut names: Vec<String> = san
@@ -108,6 +109,15 @@ fn a_minted_leaf_is_the_vm_for_thirty_days_with_a_new_key_each_time() {
         i64::try_from(expiry).unwrap(),
         validity.not_after.timestamp()
     );
+}
+
+#[test]
+fn mint_refuses_an_issuer_ca_rcgen_0_13_could_not_convert() {
+    let (ca_pem, ca_key) = ca_with_registered_id_san();
+    let err = mint(&ca_pem, &ca_key.serialize_pem(), ID, SystemTime::now())
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("issuer CA certificate: "), "{err}");
 }
 
 #[tokio::test]
@@ -146,7 +156,7 @@ async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
     let (_, cert) = parse_x509_pem(cert.as_bytes()).unwrap();
     let cert = cert.parse_x509().unwrap();
     let key = KeyPair::from_pem(&keys[1]).unwrap();
-    assert_eq!(cert.public_key().raw, key.public_key_der());
+    assert_eq!(cert.public_key().raw, key.subject_public_key_info());
     assert_ne!(keys[0], keys[1], "each build mints a new key");
     let recorded = std::fs::read_to_string(l.identity_expiry()).unwrap();
     let not_after = cert.validity().not_after.timestamp();
@@ -209,10 +219,10 @@ async fn the_drive_certificate_chains_to_the_bundle_root() {
     let mut env = env();
     let dir = tempfile::tempdir().unwrap();
     let root_key = KeyPair::generate().unwrap();
-    let root = ca_params("test root").self_signed(&root_key).unwrap();
+    let root = CertifiedIssuer::self_signed(ca_params("test root"), root_key).unwrap();
     let issuer_key = KeyPair::generate().unwrap();
     let issuer = ca_params("vm-issuer")
-        .signed_by(&issuer_key, &root, &root_key)
+        .signed_by(&issuer_key, &root)
         .unwrap();
     let write = |name: &str, pem: String| {
         let path = dir.path().join(name);
