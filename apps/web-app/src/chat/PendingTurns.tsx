@@ -13,6 +13,7 @@ import {
   type OutcomeKind,
 } from './failureCopy';
 import { formatHandle } from './handle';
+import { STILL_STOPPING_TEXT, STOPPING_TEXT, type StopPhase } from './stopState';
 import { TaskSubAgents } from './TaskSubAgents';
 import { ToolProgressList } from './ToolProgressList';
 import { timeOf } from './turnTime';
@@ -213,29 +214,43 @@ function StillWorking({ onCancel }: { onCancel?: () => void }) {
   );
 }
 
+/** The stop the user asked for, waiting for the server: 'Stopping…', then 'Still stopping…'. */
+function Stopping({ stop }: { stop: StopPhase }) {
+  return (
+    <p className="pending-text pending-stopping" role="status">
+      {stop === 'still' ? STILL_STOPPING_TEXT : STOPPING_TEXT}
+    </p>
+  );
+}
+
+function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
+  const phase = pending?.phase ?? 'thinking';
+  if (phase === 'waiting' && !pending?.stop) return <p className="pending-text">{WAITING_TEXT}</p>;
+  return (
+    <>
+      <div className="turn-bubble">
+        <TypingDots label={thinkingLabel(formatHandle(agent.handle))} />
+      </div>
+      {pending?.stop && <Stopping stop={pending.stop} />}
+      {!pending?.stop && phase === 'still' && <StillWorking onCancel={onCancel} />}
+    </>
+  );
+}
+
 /**
  * The row shown while a turn is pending: typing indicator, plus 'Still working…' with Cancel under it after 15s, or
- * 'Waiting for your approval.'. The stalled phase is a FailureCard instead.
+ * 'Waiting for your approval.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
+ * until the server cancels the task. The stalled phase is a FailureCard instead.
  * @param props - agent, phase and Cancel handler.
  * @returns the row.
  */
 export function PendingRow(props: PendingRowProps) {
-  const { agent, pending, onCancel } = props;
-  const phase = pending?.phase ?? 'thinking';
+  const { agent, pending } = props;
   return (
     <li className="turn turn-agent turn-streaming">
       <AgentAvatar agent={agent} />
       <div className="turn-main">
-        {phase === 'waiting' ? (
-          <p className="pending-text">{WAITING_TEXT}</p>
-        ) : (
-          <>
-            <div className="turn-bubble">
-              <TypingDots label={thinkingLabel(formatHandle(agent.handle))} />
-            </div>
-            {phase === 'still' && <StillWorking onCancel={onCancel} />}
-          </>
-        )}
+        <PendingStatus {...props} />
         <ToolProgressList tools={pending?.tools} />
         <TaskSubAgents taskId={props.taskId} pending />
       </div>

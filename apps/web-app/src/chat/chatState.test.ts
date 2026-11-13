@@ -159,7 +159,8 @@ describe('chatReducer', () => {
       expect(stalled.working).toBe(true);
       expect(showsWorking(stalled)).toBe(false);
       expect(showsWorking(apply(failed('provider'), stalled))).toBe(false);
-      expect(showsWorking(chatReducer(stalled, { type: 'cancel' }))).toBe(false);
+      const cancelled = { id: 'K1', type: 'task.cancelled', payload: { taskId: 'T1' } };
+      expect(showsWorking(apply(cancelled, stalled))).toBe(false);
       const progress = { id: 'P1', type: 'task.progress', payload: { taskId: 'T1' } };
       expect(showsWorking(apply(progress, stalled))).toBe(true);
     });
@@ -194,32 +195,19 @@ describe('chatReducer', () => {
       expect(done.phase).toBe('thinking');
     });
 
-    it('cancel stops the pending turn, adds Stopped. and ignores its late events', () => {
-      const stopped = chatReducer(running(), { type: 'cancel' });
-      expect(stopped.working).toBe(false);
-      expect(stopped.turns.at(-1)).toMatchObject({
-        role: 'note',
-        text: 'Stopped.',
-        reason: 'cancelled',
-      });
-      const late = apply(failed('provider'), stopped);
-      expect(late.turns).toHaveLength(stopped.turns.length);
-      expect(chatReducer(stopped, { type: 'cancel' })).toBe(stopped);
-    });
-
-    it('cancel before task.created ignores that task when it arrives', () => {
-      const stopped = chatReducer(sentState(), { type: 'cancel' });
-      expect(stopped.working).toBe(false);
-      expect(apply(created, stopped).working).toBe(false);
-    });
-
-    it('shows Stopped. for a task.cancelled event of a pending task', () => {
+    it('shows Stopped. for a task.cancelled event of a pending task, and ignores its late events', () => {
       const next = apply(
         { id: 'K1', type: 'task.cancelled', payload: { taskId: 'T1' } },
         running(),
       );
       expect(next.working).toBe(false);
-      expect(next.turns.at(-1)).toMatchObject({ role: 'note', text: 'Stopped.' });
+      expect(next.turns.at(-1)).toMatchObject({
+        role: 'note',
+        text: 'Stopped.',
+        reason: 'cancelled',
+      });
+      const late = apply(failed('provider'), next);
+      expect(late.turns).toHaveLength(next.turns.length);
     });
 
     it('retry removes the card, keeps the user bubble and counts the attempt', () => {

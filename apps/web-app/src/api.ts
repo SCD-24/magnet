@@ -1,4 +1,9 @@
-import type { AgentMessageItem, AgentThreadList, SubAgentsResponse } from '@magnet/api-contract';
+import type {
+  AgentMessageItem,
+  AgentThreadList,
+  CancelTasksResponse,
+  SubAgentsResponse,
+} from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import { isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
 import type { PostMessageInput } from './messageInput';
@@ -15,6 +20,7 @@ import { subAgentsApi } from './subAgentsApi';
 import { secretsApi, type SecretsApi } from './secretsApi';
 import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
 import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
+import { cancelTasks } from './taskCancelApi';
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
@@ -209,6 +215,8 @@ export interface Api
   decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
   /** Casts a thumbs verdict on a finished task; resolves the stored one. Optional for partial fakes. */
   taskFeedback?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
+  /** Asks to stop the caller's tasks; each ends with task.cancelled. Optional for partial fakes. */
+  cancelTasks?: (taskIds: string[]) => Promise<CancelTasksResponse>;
   /** The sub-agents of a task, running or ended. Optional for partial fakes. */
   listSubAgents?: (taskId: string) => Promise<SubAgentsResponse>;
   /** Always set by createApi; optional so partial Api fakes need no secrets client. */
@@ -360,6 +368,7 @@ export function createApi(config: ApiConfig): Api {
     ...roomsApi(config),
     ...routinesApi(config),
     ...subAgentsApi(config),
+    cancelTasks: (taskIds) => cancelTasks(config, taskIds),
     secrets: secretsApi(config),
     gate: gateApi(config),
   };

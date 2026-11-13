@@ -1,0 +1,144 @@
+import {
+  CancellationScope,
+  defineSignal,
+  isCancellation,
+  patched,
+  proxyActivities,
+  setHandler,
+} from '@temporalio/workflow';
+import { AGENT_RUNTIME_QUEUE, TASK_CANCEL_REASONS } from '@magnet/runtime-contracts';
+import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
+import {
+  CANCEL_RECORD_INITIAL_INTERVAL,
+  CANCEL_RECORD_MAXIMUM_INTERVAL,
+} from './task-cancel-retry.js';
+import type {
+  TaskCancelledPayload,
+  TaskCancelReason,
+  TaskWorkflowInput,
+} from '@magnet/runtime-contracts';
+
+/**
+ * Signal a canceller sends just before it cancels a task workflow, naming why. Only a workflow
+ * that got it records the task as cancelled; a cancel without it (a deleted agent, a parent that
+ * closed) ends the workflow as before and leaves the status to whoever cancelled it.
+ */
+export const TASK_CANCEL_SIGNAL = 'taskCancelReason';
+
+/** Gate: workflows that ran before cancel recording existed replay without it. */
+export const TASK_USER_CANCEL_PATCH = 'task-user-cancel-v1';
+
+/**
+ * Gate: a user cancel that loses the race to the step's committed reply is a no-op (the task
+ * finishes normally). Workflows from before it replay with the cancel always winning.
+ */
+export const TASK_USER_CANCEL_V2_PATCH = 'task-user-cancel-v2';
+
+/** Argument of TASK_CANCEL_SIGNAL. */
+export interface TaskCancelSignal {
+  reason: TaskCancelReason;
+}
+
+/** Temporal's "no maximum": a cancel record is retried until it lands. */
+const UNLIMITED_ATTEMPTS = 0;
+const cancelReason = defineSignal<[TaskCancelSignal]>(TASK_CANCEL_SIGNAL);
+const KNOWN_REASONS: ReadonlySet<string> = new Set(TASK_CANCEL_REASONS);
+
+/** The reason a task workflow was told it is being cancelled, if it was told. */
+export interface CancelReasonHolder {
+  reason(): TaskCancelReason | undefined;
+}
+
+/**
+ * Install the TASK_CANCEL_SIGNAL handler. Call at workflow start; the first known reason wins.
+ * @returns a holder of the received reason.
+ */
+export function installCancelReasonHandler(): CancelReasonHolder {
+  let received: TaskCancelReason | undefined;
+  setHandler(cancelReason, ({ reason }) => {
+    if (received === undefined && KNOWN_REASONS.has(reason)) received = reason;
+  });
+  return { reason: () => received };
+}
+
+/**
+ * Write status 'cancelled' and task.cancelled, only while the task is unfinished and its step has
+ * not committed its end: a task that already finished, or whose reply won the race, is left as it
+ * is. Survives the cancellation. Retried with backoff and no attempt limit, so a record that keeps
+ * failing never leaves the task 'running' behind an ended workflow.
+ * @returns what the cancel did to the task.
+ */
+function recordCancelled(
+  input: TaskWorkflowInput,
+  reason: TaskCancelReason,
+): Promise<TaskCancelOutcome> {
+  const { taskId, userId, threadId, ownerAgentId } = input;
+  const runtime = proxyActivities<TaskCancelActivities>({
+    taskQueue: AGENT_RUNTIME_QUEUE,
+    startToCloseTimeout: '30s',
+    retry: {
+      maximumAttempts: UNLIMITED_ATTEMPTS,
+      initialInterval: CANCEL_RECORD_INITIAL_INTERVAL,
+      maximumInterval: CANCEL_RECORD_MAXIMUM_INTERVAL,
+    },
+  });
+  const payload: TaskCancelledPayload = { taskId, agentId: ownerAgentId, threadId, reason };
+  return CancellationScope.nonCancellable(() =>
+    runtime.recordTaskCancelled({ userId, taskId, payload }),
+  );
+}
+
+/**
+ * How a task whose run threw ends: `failure` (not a user cancel: the failure path), `cancelled`
+ * (the cancel stands: no task.failed, no blocker), or `finish` (the step committed its end before
+ * the cancel, which is a no-op: complete the task normally with that end).
+ */
+export type CancelEnd =
+  { kind: 'failure' } | { kind: 'cancelled' } | { kind: 'finish'; replyEventId?: string };
+
+/**
+ * When `error` is the cancellation of a task told why it is cancelled, record the task as
+ * cancelled unless it already finished or its step's reply committed first, and say how it ends.
+ * @param input - task input.
+ * @param holder - the received cancel reason.
+ * @param error - what ended the task's run.
+ * @returns how the task ends.
+ */
+export async function cancelEnd(
+  input: TaskWorkflowInput,
+  holder: CancelReasonHolder,
+  error: unknown,
+): Promise<CancelEnd> {
+  const reason = holder.reason();
+  if (reason === undefined || !isCancellation(error)) return { kind: 'failure' };
+  if (!patched(TASK_USER_CANCEL_PATCH)) return { kind: 'failure' };
+  const replyWins = patched(TASK_USER_CANCEL_V2_PATCH);
+  const outcome = await recordCancelled(input, reason);
+  if (!replyWins) return { kind: 'cancelled' };
+  if (outcome.kind === 'replied') return { kind: 'finish', replyEventId: outcome.replyEventId };
+  return outcome.kind === 'silent' ? { kind: 'finish' } : { kind: 'cancelled' };
+}
+
+/**
+ * Complete a task whose step committed its end. A user cancel landing now is a no-op (the reply
+ * won), so `fn` is shielded from it; any other cancel (a deleted agent) still stops it as before.
+ * Workflows from before TASK_USER_CANCEL_V2_PATCH run it unshielded.
+ * @param holder - the received cancel reason.
+ * @param fn - the completion.
+ * @returns what `fn` returned.
+ */
+export function shieldFromUserCancel<T>(
+  holder: CancelReasonHolder,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const outer = CancellationScope.current();
+  if (outer.consideredCancelled && holder.reason() === undefined) return fn();
+  if (!patched(TASK_USER_CANCEL_V2_PATCH)) return fn();
+  return CancellationScope.nonCancellable(() => {
+    const inner = new CancellationScope();
+    void outer.cancelRequested.catch(() => {
+      if (holder.reason() === undefined) inner.cancel();
+    });
+    return inner.run(fn);
+  });
+}

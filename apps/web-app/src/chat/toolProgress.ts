@@ -28,6 +28,7 @@ const OUTCOME_STATES = new Map<string, ToolState>([
   ['ok', 'done'],
   ['denied', 'denied'],
   ['expired', 'expired'],
+  ['cancelled', 'stopped'],
 ]);
 
 const LIVE_STATES = new Set<ToolState>(['running', 'waiting']);

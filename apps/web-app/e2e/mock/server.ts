@@ -1,12 +1,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { CancelTasksRequest } from '@magnet/api-contract';
 import { handleApi } from './api.js';
 import { handleAudit } from './audit.js';
 import {
   ORIGIN,
   PORT,
+  STATUS_ACCEPTED,
+  STATUS_BAD_REQUEST,
   STATUS_NOT_FOUND,
   STATUS_NO_CONTENT,
   STATUS_OK,
+  readBody,
   sendJson,
   type Handler,
 } from './http.js';
@@ -25,6 +29,29 @@ const health: Handler = (req, res, url) => {
   return true;
 };
 
+function answerCancel(res: ServerResponse, raw: string): void {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = undefined;
+  }
+  const parsed = CancelTasksRequest.safeParse(body);
+  if (!parsed.success) return sendJson(res, STATUS_BAD_REQUEST, { code: 'validation' });
+  sendJson(res, STATUS_ACCEPTED, { task_ids: parsed.data.task_ids });
+}
+
+/**
+ * POST /v1/tasks:cancel: validates the body like platform-api and answers 202 with the ids. The
+ * mock has no stream, so a spec pushes each task's task.cancelled (taskCancelledEvent in
+ * thread.ts) on the page's stubbed stream once it has seen the request.
+ */
+const handleTaskCancel: Handler = (req: IncomingMessage, res, url) => {
+  if (req.method !== 'POST' || url.pathname !== '/v1/tasks:cancel') return false;
+  void readBody(req).then((raw) => answerCancel(res, raw));
+  return true;
+};
+
 const handlers: Handler[] = [
   health,
   handleOidc,
@@ -36,6 +63,7 @@ const handlers: Handler[] = [
   handleComputerControl,
   handleOverviewControl,
   handleWebSearchControl,
+  handleTaskCancel,
   handleApi,
 ];
 

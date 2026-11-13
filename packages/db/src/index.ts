@@ -123,3 +123,4 @@ export {
   type SkillVersion,
   type SkillVersionOrigin,
 } from './skill-versions.js';
+export { lockTaskEnd } from './task-end-lock.js';

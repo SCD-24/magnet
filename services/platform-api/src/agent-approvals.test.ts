@@ -156,6 +156,30 @@ describe('GET /v1/agents/:id/approvals', () => {
     expect(query).toHaveBeenCalledWith("SELECT set_config('app.user_id', $1, true)", [USER_A]);
   });
 
+  it('drops pending approvals of cancelled tasks, keeping decided ones as history', async () => {
+    query.mockImplementation((sql: string) =>
+      Promise.resolve({
+        rows: sql.includes('runtime.task')
+          ? [
+              { id: 't1', run_id: null, status: 'cancelled' },
+              { id: 't2', run_id: null, status: 'running' },
+            ]
+          : [],
+      }),
+    );
+    listAgentApprovals.mockResolvedValue({
+      approvals: [
+        { ...row, id: 'gone', status: 'pending' },
+        { ...row, id: 'kept', status: 'pending', taskId: 't2' },
+        { ...row, id: 'history', status: 'approved' },
+      ],
+      nextPageToken: '',
+    });
+    const body = (await (await get(path())).json()) as { approvals: Record<string, unknown>[] };
+    expect(body.approvals.map((a) => a.id)).toEqual(['kept', 'history']);
+    expect(taskRunQueries()).toHaveLength(1);
+  });
+
   it('reports a database failure after the guard answered as 500 internal, not guard_unavailable', async () => {
     query.mockRejectedValue(new Error('pool down'));
     listAgentApprovals.mockResolvedValue({ approvals: [row], nextPageToken: '' });

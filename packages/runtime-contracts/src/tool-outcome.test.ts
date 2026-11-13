@@ -44,8 +44,8 @@ describe('tool outcome contracts', () => {
     expect(bad({ durationMs: -1 })).toBe(false);
   });
 
-  it('accepts the denied and expired statuses of an approval that never ran', () => {
-    for (const status of ['denied', 'expired']) {
+  it('accepts the denied, expired and cancelled statuses of a call that never ran', () => {
+    for (const status of ['denied', 'expired', 'cancelled']) {
       expect(toolOutcomePayloadSchema.safeParse({ ...payload, status }).success).toBe(true);
     }
   });

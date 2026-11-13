@@ -4,6 +4,7 @@ import type { EventRow, RoutingDeps } from './routing.js';
 import type { SpireEntries } from './spire-entries.js';
 import { createEventSubscriber, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
+import { cancelWorkflow } from './workflow-cancel.js';
 
 /** Default cursor name of the agent-deleted router. */
 export const AGENT_DELETED_CURSOR_NAME = 'agent-deleted-router';
@@ -21,23 +22,6 @@ const SELECT_OPEN_WORKFLOWS = `SELECT id, workflow_id FROM runtime.task
 const MARK_CANCELLED = "UPDATE runtime.task SET status = 'cancelled' WHERE id = $1";
 
 const payloadSchema = z.object({ agent_id: z.string().min(1) });
-
-async function cancelOne(deps: RoutingDeps, workflowId: string): Promise<void> {
-  const handle = deps.temporal.workflow.getHandle?.(workflowId);
-  if (handle?.cancel === undefined) {
-    deps.logger.warn({ event: 'agent_deleted.no_canceller', workflowId }, 'cannot cancel');
-    return;
-  }
-  try {
-    await handle.cancel();
-  } catch (error) {
-    // A workflow that already ended has nothing to cancel; anything else is logged, not retried.
-    deps.logger.warn(
-      { event: 'agent_deleted.cancel_failed', workflowId, err: String(error) },
-      'cancel',
-    );
-  }
-}
 
 /**
  * Cancel the Temporal workflows of a permanently deleted agent's open tasks and mark the tasks
@@ -58,7 +42,7 @@ export async function handleAgentDeleted(
     c.query<{ id: string; workflow_id: string }>(SELECT_OPEN_WORKFLOWS, [parsed.data.agent_id]),
   );
   for (const { id, workflow_id: workflowId } of open.rows) {
-    await cancelOne(deps, workflowId);
+    await cancelWorkflow(deps, workflowId, 'agent_deleted');
     await withUserContext(deps.pool, row.user_id, (c) => c.query(MARK_CANCELLED, [id]));
   }
   await deps.spire?.removeAgentEntry(parsed.data.agent_id);

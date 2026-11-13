@@ -2627,6 +2627,11 @@
                   "desc": "List sub-agents for a task (client: apps/web-app/src/subAgentsApi.ts; response: packages/api-contract/src/sub-agents.ts)",
                   "method": "GET",
                   "path": "/v1/tasks/:id/sub-agents"
+                },
+                {
+                  "desc": "",
+                  "method": "POST",
+                  "path": "/v1/tasks:cancel"
                 }
               ]
             },
@@ -2949,13 +2954,13 @@
       "to": "operational-store"
     },
     {
-      "from": "agent-worker",
-      "protocol": "SQL (checkpoints; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome, tool.started and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written)",
+      "from": "agent-orchestrator",
+      "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; RLS-restricted)",
       "to": "operational-store"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; RLS-restricted)",
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints; read runtime.task id/status under a per-task end lock before the final write; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome, tool.started and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written)",
       "to": "operational-store"
     }
   ],

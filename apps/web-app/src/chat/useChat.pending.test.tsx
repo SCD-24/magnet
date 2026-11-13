@@ -107,20 +107,6 @@ describe('useChat pending turn', () => {
     });
   });
 
-  it('cancel stops locally, shows Stopped. and keeps the clock off', async () => {
-    const { view, emit } = setup();
-    await sendAndSettle(view);
-    emit(created);
-    act(() => view.result.current.cancel());
-    expect(view.result.current.pending).toBeUndefined();
-    expect(view.result.current.state.turns.at(-1)).toMatchObject({
-      role: 'note',
-      text: 'Stopped.',
-    });
-    advance(STALLED_AFTER_MS * 2);
-    expect(view.result.current.state.working).toBe(false);
-  });
-
   it('retry resends the same text once, even when clicked twice', async () => {
     const post = jest.fn().mockResolvedValue(undefined);
     const { view, emit } = setup(post);

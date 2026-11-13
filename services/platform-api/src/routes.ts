@@ -67,6 +67,7 @@ import { handleRoomPause, isRoomPauseRoute } from './room-pauses.js';
 import { handleRooms, isRoomRoute } from './rooms.js';
 import { handleRoutines, isRoutineRoute } from './routines.js';
 import { handleSharedFiles, isSharedFilesRoute, rawPath } from './shared-files.js';
+import { dispatchTaskCancel, isTaskCancelRoute } from './task-cancel.js';
 import type { SecretsDeps } from './secrets.js';
 import type { SharedFilesService } from './shared-files.js';
 import { AGENT_THREADS_PATH, listAgentThreads, parseThreadsLimit } from './threads.js';
@@ -171,7 +172,7 @@ function isAgentCreatePath(path: string): boolean {
 }
 
 function isRoute(req: IncomingMessage, path: string): boolean {
-  if (isAdminRoute(req.method, path)) return true;
+  if (isAdminRoute(req.method, path) || isTaskCancelRoute(req.method, path)) return true;
   if (isFeatureRoute(req.method, path) || isUserSettingsRoute(req.method, path)) return true;
   if (AGENT_NOTIFICATIONS_PATH.test(path)) return req.method === 'GET' || req.method === 'PUT';
   if (req.method === 'PUT') return AGENT_MODEL_PATH.test(path) || path === DEFAULT_AGENT_PATH;
@@ -314,6 +315,7 @@ function dispatchRouted(
 ): Promise<void> | null {
   return (
     dispatchUserSettings(deps, c.userId, req, path, res) ??
+    dispatchTaskCancel(deps, c.userId, req, path, res) ??
     dispatchAgentToolPermissions(deps, c.userId, req, path, res) ??
     dispatchAgentTools(deps, c.userId, req, path, res) ??
     dispatchAgentDelegates(deps, c.userId, req, path, res) ??

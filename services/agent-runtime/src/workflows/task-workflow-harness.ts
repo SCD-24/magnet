@@ -9,6 +9,7 @@ import type {
   SendAgentMessageInput,
 } from '@magnet/runtime-contracts';
 import type { DeliveryActivities } from '../delivery-types.js';
+import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 
@@ -31,7 +32,7 @@ const input = {
   userText: 'hello',
 };
 
-/** An origin channel: a task run with it delivers its reply, which shows as loadReplyText. */
+/** An origin channel: a task run with it delivers its reply (loadReplyText, then deliverNotify). */
 export const CHANNEL = { kind: 'slack', conversationRef: 'C1', externalUserId: 'X1' };
 
 interface StepControl {
@@ -59,6 +60,7 @@ interface TurnControl {
 
 interface Handle {
   signal(name: string, arg: unknown): Promise<void>;
+  query(name: string): Promise<unknown>;
   result(): Promise<unknown>;
   cancel(): Promise<void>;
   describe(): Promise<{ status: { name: string } }>;
@@ -71,7 +73,17 @@ export interface Harness {
   roster: Pick<RunContext, 'self' | 'teammates'>;
   send: SendControl;
   turn: TurnControl;
-  start(unattended?: boolean): Promise<Handle>;
+  /** Resolves once setTaskStatus records `status` (from now on). */
+  statusSeen(status: string): Promise<void>;
+  /** Hold setTaskStatus(`status`) after it records, until the returned release is called. */
+  holdStatus(status: string): () => void;
+  /** setTaskStatus(status) records, then rejects with the mapped error; none by default. */
+  failStatus: Map<string, Error>;
+  /** The end the step committed, as recordTaskCancelled finds it under the lock; none by default. */
+  committed: { end?: TaskCancelOutcome };
+  /** recordTaskCancelled rejects (retryably) while `remaining` > 0, counting down; 0 by default. */
+  cancelFailures: { remaining: number };
+  start(unattended?: boolean, extra?: object): Promise<Handle>;
   calls: string[];
   events: { type: string; payload: unknown }[];
   run(failStep: boolean, unattended?: boolean, extra?: object): Promise<unknown>;
@@ -80,13 +92,25 @@ export interface Harness {
   close(): Promise<void>;
 }
 
+const FINAL_STATUS_CALLS: ReadonlySet<string> = new Set([
+  'status:done',
+  'status:failed',
+  'status:cancelled',
+]);
+
 function recordingActivities(
   calls: string[],
   events: { type: string; payload: unknown }[],
   send: SendControl,
   roster: Harness['roster'],
   turn: TurnControl,
-): RuntimeActivities & Pick<DeliveryActivities, 'loadReplyText'> & ThreadTurnActivities {
+  onStatus: (status: string) => Promise<void> = () => Promise.resolve(),
+  committed: Harness['committed'] = {},
+  cancelFailures: Harness['cancelFailures'] = { remaining: 0 },
+): RuntimeActivities &
+  Pick<DeliveryActivities, 'loadReplyText' | 'deliverNotify'> &
+  ThreadTurnActivities &
+  TaskCancelActivities {
   return {
     // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
     mustWaitForTurn: (i) => {
@@ -98,6 +122,11 @@ function recordingActivities(
       calls.push('loadReplyText');
       return Promise.resolve('reply');
     },
+    // Sends to the origin channel; served so a delivery is not retried against a missing activity.
+    deliverNotify: () => {
+      calls.push('deliverNotify');
+      return Promise.resolve({ delivered: true });
+    },
     sendAgentMessage: (i) => {
       calls.push('sendAgentMessage');
       send.inputs.push(i);
@@ -105,7 +134,21 @@ function recordingActivities(
     },
     setTaskStatus: (i) => {
       calls.push(`status:${i.status}`);
-      return Promise.resolve();
+      return onStatus(i.status);
+    },
+    // Mirrors the database guard: a task whose step committed its end, or that already reached a
+    // final status, is left as it is.
+    recordTaskCancelled: (i) => {
+      if (cancelFailures.remaining > 0) {
+        cancelFailures.remaining -= 1;
+        return Promise.reject(new Error('cancel_record_down'));
+      }
+      if (committed.end !== undefined) return Promise.resolve(committed.end);
+      if (calls.some((c) => FINAL_STATUS_CALLS.has(c)))
+        return Promise.resolve({ kind: 'finished' });
+      calls.push('status:cancelled');
+      events.push({ type: 'task.cancelled', payload: i.payload });
+      return Promise.resolve({ kind: 'cancelled' });
     },
     buildContext: () => {
       calls.push('buildContext');
@@ -137,19 +180,27 @@ export interface HarnessOptions {
 const TURN_WAIT_REQUEST = './turn-wait.js';
 /** Stand-in for turn-wait.ts in a pre-turn-wait bundle: no patch marker, no activity. */
 const NO_TURN_WAIT = 'var ({ waitForTurn: function () { return Promise.resolve(); } })';
+const CANCEL_RETRY_REQUEST = './task-cancel-retry.js';
+/** Stand-in for task-cancel-retry.ts: the same unbounded retry, with millisecond backoff. */
+const FAST_CANCEL_RETRY =
+  "var ({ CANCEL_RECORD_INITIAL_INTERVAL: '10ms', CANCEL_RECORD_MAXIMUM_INTERVAL: '10ms' })";
 
 type ExternalCallback = (err?: Error, result?: string) => void;
 
-/** Bundler options that replace the turn wait with a no-op module. */
-function withoutTurnWait(): object {
-  const noTurnWait = ({ request }: { request?: string }, callback: ExternalCallback): void => {
-    if (request === TURN_WAIT_REQUEST) callback(undefined, NO_TURN_WAIT);
+/**
+ * Bundler options that swap in fast cancel-record retries and, when `turnWait` is false, replace
+ * the turn wait with a no-op module.
+ */
+function bundlerOptionsFor(turnWait: boolean): object {
+  const stand = ({ request }: { request?: string }, callback: ExternalCallback): void => {
+    if (request === CANCEL_RETRY_REQUEST) callback(undefined, FAST_CANCEL_RETRY);
+    else if (!turnWait && request === TURN_WAIT_REQUEST) callback(undefined, NO_TURN_WAIT);
     else callback();
   };
   return {
     webpackConfigHook: (config: { externals?: unknown }) => ({
       ...config,
-      externals: [config.externals ?? [], noTurnWait].flat(),
+      externals: [config.externals ?? [], stand].flat(),
     }),
   };
 }
@@ -172,6 +223,17 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   };
   const roster: Harness['roster'] = {};
   const turn: TurnControl = { impl: () => Promise.resolve(false), inputs: [] };
+  const committed: Harness['committed'] = {};
+  const cancelFailures: Harness['cancelFailures'] = { remaining: 0 };
+  const statusWaits: { status: string; resolve: () => void }[] = [];
+  const holds = new Map<string, Promise<void>>();
+  const failStatus = new Map<string, Error>();
+  const onStatus = (status: string): Promise<void> => {
+    for (const w of statusWaits.filter((x) => x.status === status)) w.resolve();
+    const failure = failStatus.get(status);
+    if (failure !== undefined) return Promise.reject(failure);
+    return holds.get(status) ?? Promise.resolve();
+  };
   const workerActs = {
     runAgentStep: (i: {
       resume?: unknown;
@@ -187,17 +249,20 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     },
   };
   const workflowsPath = fileURLToPath(new URL('./task-workflow.ts', import.meta.url));
-  const bundlerOptions = options.turnWait === false ? withoutTurnWait() : undefined;
+  const bundlerOptions = bundlerOptionsFor(options.turnWait !== false);
   const mk = (taskQueue: string, activities: object): unknown =>
     workerMod.Worker.create({
       connection: env.nativeConnection,
       taskQueue,
       workflowsPath,
       activities,
-      ...(bundlerOptions === undefined ? {} : { bundlerOptions }),
+      bundlerOptions,
     });
   const [w1, w2] = (await Promise.all([
-    mk('agent-runtime', recordingActivities(calls, events, send, roster, turn)),
+    mk(
+      'agent-runtime',
+      recordingActivities(calls, events, send, roster, turn, onStatus, committed, cancelFailures),
+    ),
     ...(options.withWorker === false ? [] : [mk('agent-worker', workerActs)]),
   ])) as { run(): Promise<void>; shutdown(): void }[];
   const running = Promise.all([w1?.run(), w2?.run()]);
@@ -206,13 +271,33 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     roster,
     send,
     turn,
-    start: async (unattended = false) => {
+    statusSeen: (status) =>
+      new Promise<void>((resolve) => {
+        statusWaits.push({ status, resolve });
+      }),
+    holdStatus: (status) => {
+      let release = (): void => undefined;
+      holds.set(
+        status,
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      return () => {
+        holds.delete(status);
+        release();
+      };
+    },
+    failStatus,
+    committed,
+    cancelFailures,
+    start: async (unattended = false, extra = {}) => {
       failStep = false;
       runs += 1;
       return env.workflowClient.start('taskWorkflow', {
         taskQueue: 'agent-runtime',
         workflowId: `wf-${String(runs)}`,
-        args: [unattended ? { ...input, unattended: true } : input],
+        args: [{ ...(unattended ? { ...input, unattended: true } : input), ...extra }],
       });
     },
     calls,

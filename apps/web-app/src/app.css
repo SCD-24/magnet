@@ -804,7 +804,8 @@ img.agent-avatar {
   opacity: 1;
 }
 
-.composer-send {
+.composer-send,
+.composer-send-now {
   flex: none;
 }
 

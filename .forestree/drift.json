@@ -155,6 +155,8 @@
     "da0fc8b4",
     "73133d11",
     "49576484",
+    "e795e654",
+    "eccdf052:9edf4e14",
     "0a15baea"
   ],
   "dismissals": [],
@@ -1817,6 +1819,28 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-11T23:21:54.429Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "e795e654",
+      "title": "POST /v1/tasks:cancel not in Platform API endpoints",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-13T13:59:31.736Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "eccdf052:9edf4e14",
+      "title": "Agent worker now reads runtime.task status",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-13T13:59:32.931Z",
         "verified": false
       }
     },
@@ -3590,6 +3614,39 @@
           "componentId": "platform-api",
           "method": "PUT",
           "path": "/v1/model-providers/:provider/auth-mode"
+        }
+      }
+    },
+    {
+      "id": "e795e654",
+      "title": "POST /v1/tasks:cancel not in Platform API endpoints",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/tasks:cancel"
+        }
+      }
+    },
+    {
+      "id": "eccdf052:9edf4e14",
+      "title": "Agent worker now reads runtime.task status",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-worker",
+          "to": "operational-store",
+          "protocol": "SQL (checkpoints; read runtime.task id/status under a per-task end lock before the final write; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome, tool.started and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written)"
         }
       }
     },

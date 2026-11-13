@@ -7,6 +7,7 @@ const STATE_TEXT: Record<ToolState, string> = {
   failed: 'failed',
   denied: 'denied',
   expired: 'expired',
+  stopped: 'stopped',
 };
 
 /**

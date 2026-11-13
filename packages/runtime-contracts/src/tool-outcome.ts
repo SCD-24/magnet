@@ -46,7 +46,7 @@ export const toolOutcomePayloadSchema = z.object({
   requestId: ulid,
   decisionId: ulid.optional(),
   callShape: callShapeSchema,
-  status: z.enum(['ok', 'error', 'blocked', 'denied', 'expired']),
+  status: z.enum(['ok', 'error', 'blocked', 'denied', 'expired', 'cancelled']),
   errorClass: z.string().min(1).max(MAX_ERROR_CLASS_LENGTH),
   taint: z.array(z.string()),
   durationMs: z.number().int().nonnegative().optional(),

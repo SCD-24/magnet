@@ -52,6 +52,7 @@ describe('tool progress', () => {
     ['surprise', 'failed'],
     ['denied', 'denied'],
     ['expired', 'expired'],
+    ['cancelled', 'stopped'],
   ])('maps outcome status %s to %s', (status, state) => {
     expect(tools(apply(working, started('R1'), outcome('R1', status)))).toEqual([['R1', state]]);
   });

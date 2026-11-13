@@ -1,8 +1,9 @@
+import { CancelledFailure } from '@temporalio/activity';
 import { describe, expect, it } from 'vitest';
 import { MAX_TOOL_ROUNDS } from './index.js';
 import { CUT_OFF_NOTICE } from './final-reply.js';
 import type { Response } from './step-harness.js';
-import { allow, base, harness, textRes, useRes } from './step-harness.js';
+import { allow, base, cancelSwitch, harness, textRes, useRes } from './step-harness.js';
 import { TOO_MANY_ROUNDS_TEXT, WRAP_UP_INSTRUCTION } from './step-wrapup.js';
 
 const capped = (wrapUp: Response) =>
@@ -73,6 +74,21 @@ describe('runAgentStep wrap-up after the tool-round cap', () => {
     const res = await h.acts.runAgentStep(base);
     expect(res.kind).toBe('replied');
     expect(replyOf(h)).toContain(TOO_MANY_ROUNDS_TEXT);
+  });
+
+  it('ends as the cancellation, with no stock reply, when the step is cancelled during the wrap-up', async () => {
+    const c = cancelSwitch();
+    const answers = [useRes('echo')];
+    const generate = () => {
+      const next = answers.shift();
+      if (next !== undefined) return Promise.resolve(next);
+      c.cancel();
+      return Promise.reject(new Error('aborted'));
+    };
+    const extra = { ...c.deps, maxToolRounds: 1, model: { generate } };
+    const h = harness([], [allow('ok')], undefined, extra);
+    await expect(h.acts.runAgentStep(base)).rejects.toBeInstanceOf(CancelledFailure);
+    expect(replyOf(h)).toBeUndefined();
   });
 
   it('adds the cut-off notice when the wrap-up reply hit the output limit', async () => {

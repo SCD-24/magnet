@@ -24,6 +24,11 @@ export interface ComposerProps {
   busy: boolean;
   /** `attachments` is set only when the message carries files; `text` may then be empty. */
   onSend: (text: string, attachments?: AttachmentRef[]) => void;
+  /**
+   * Stops what the agent is doing, then sends; resolves false when nothing was sent (the draft
+   * stays). With it the composer offers Send now (Ctrl/Cmd+Enter) beside Send.
+   */
+  onSendNow?: (text: string, attachments?: AttachmentRef[]) => Promise<boolean>;
   /** Turns on attaching files (attach, drop, paste) when the shared-files client is there. */
   attachments?: AttachmentTarget;
   /** Fills the textarea and focuses it when its nonce changes; never sends. */
@@ -60,41 +65,70 @@ function useDraft(
   }, [nonce]);
 }
 
-function enterSends(mentions: MentionControl, submit: () => void) {
+/** Tooltip and accessible description of Send now. */
+export const SEND_NOW_HELP = 'Stops what the agent is doing and sends this now';
+
+/** Enter sends (queues); with Send now offered, Ctrl/Cmd+Enter sends now. */
+function enterSends(mentions: MentionControl, submit: () => void, submitNow?: () => void) {
   return (event: KeyboardEvent): void => {
     if (mentions.onKeyDown(event)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    submit();
+    const now = submitNow && (event.ctrlKey || event.metaKey);
+    if (now) submitNow();
+    else submit();
   };
 }
 
-function useSend(
-  value: string,
-  busy: boolean,
-  onSend: ComposerProps['onSend'],
-  clear: () => void,
-  mentions: MentionControl,
-  tray: Tray,
+interface SendArgs {
+  value: string;
+  busy: boolean;
+  props: Pick<ComposerProps, 'onSend' | 'onSendNow'>;
+  clear: () => void;
+  mentions: MentionControl;
+  tray: Tray;
+}
+
+/** Send now of this draft: clears it only once something was sent (a failed stop keeps it). */
+function sendNowOf(
+  onSendNow: ComposerProps['onSendNow'],
+  text: string | null,
+  refs: AttachmentRef[],
+  done: () => void,
 ) {
+  if (!onSendNow) return undefined;
+  return (): void => {
+    if (text === null) return;
+    void onSendNow(text, refs.length > 0 ? refs : undefined).then((sent) => {
+      if (sent) done();
+    });
+  };
+}
+
+function useSend({ value, busy, props, clear, mentions, tray }: SendArgs) {
   const { refs } = tray;
+  const { onSend, onSendNow } = props;
   const canSend = (value.trim().length > 0 || refs.length > 0) && !busy && !tray.uploading;
+  const done = (): void => {
+    clear();
+    tray.clear();
+  };
   const submit = (): void => {
     if (!canSend) return;
     if (refs.length > 0) onSend(value.trim(), refs);
     else onSend(value.trim());
-    clear();
-    tray.clear();
+    done();
   };
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
     submit();
   };
-  return { canSend, onSubmit, onKeyDown: enterSends(mentions, submit) };
+  const now = sendNowOf(onSendNow, canSend ? value.trim() : null, refs, done);
+  return { canSend, onSubmit, submitNow: now, onKeyDown: enterSends(mentions, submit, now) };
 }
 
 function useComposer(props: ComposerProps) {
-  const { busy, onSend, draft, focusOnMount, mentionHandles, attachments, disabled } = props;
+  const { busy, draft, focusOnMount, mentionHandles, attachments, disabled } = props;
   const [value, setValue] = useState('');
   const files = useComposerTray(attachments, disabled === true);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -106,7 +140,8 @@ function useComposer(props: ComposerProps) {
   useEffect(() => {
     if (focusOnMount) input.current?.focus();
   }, [focusOnMount]);
-  const send = useSend(value, busy, onSend, () => setValue(''), mentions, files.tray);
+  const clear = (): void => setValue('');
+  const send = useSend({ value, busy, props, clear, mentions, tray: files.tray });
   return { value, setValue, input, mentions, files, ...send };
 }
 
@@ -153,9 +188,25 @@ function SendButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-function Hint({ warning }: { warning?: string }) {
+function SendNowButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="button composer-send-now"
+      disabled={disabled}
+      onClick={onClick}
+      title={SEND_NOW_HELP}
+      aria-keyshortcuts="Control+Enter Meta+Enter"
+    >
+      Send now
+    </button>
+  );
+}
+
+function Hint({ warning, sendNow }: { warning?: string; sendNow: boolean }) {
   if (warning === undefined) {
-    return <p className="composer-hint">Enter to send, Shift+Enter for newline</p>;
+    const now = sendNow ? ', Ctrl+Enter to send now' : '';
+    return <p className="composer-hint">{`Enter to send, Shift+Enter for newline${now}`}</p>;
   }
   return (
     <p id="composer-no-mention" className="composer-hint composer-hint-warn" role="status">
@@ -180,6 +231,9 @@ function ComposerBox({ composer, placeholder, disabled, describedBy }: BoxProps)
       <MessageInput {...{ composer, placeholder, disabled, describedBy }} />
       <MentionList control={composer.mentions} />
       {files.enabled && <AttachButton onFiles={files.tray.add} disabled={!files.tray.ready} />}
+      {composer.submitNow && (
+        <SendNowButton disabled={!composer.canSend || disabled} onClick={composer.submitNow} />
+      )}
       <SendButton disabled={!composer.canSend || disabled} />
       {files.enabled && (
         <p id={LIMITS_ID} className="composer-limits">
@@ -213,7 +267,7 @@ export function Composer(props: ComposerProps) {
         disabled={disabled}
         describedBy={warn ? 'composer-no-mention' : undefined}
       />
-      <Hint warning={warn ? noMentionHint : undefined} />
+      <Hint warning={warn ? noMentionHint : undefined} sendNow={composer.submitNow !== undefined} />
     </form>
   );
 }

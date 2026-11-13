@@ -11,7 +11,7 @@ import {
   SCOPES,
   guardScope,
   normalizeOrigin,
-  runIdsByTask,
+  pageTasks,
   toAgentApproval,
 } from './approval-fields.js';
 import { parseLimit } from './paging.js';
@@ -87,7 +87,8 @@ interface ApprovalRow {
 /**
  * An approval's thread is the one its task was created in. A sub-agent's task (at any depth) runs
  * on a private thread nobody opens, so its approval is listed in the thread of its root task, the
- * chat the user is in. runtime.sub_agent is read under the caller's row-level security.
+ * chat the user is in. runtime.sub_agent is read under the caller's row-level security. A pending
+ * approval of a cancelled task is left out: nothing will ever act on it.
  */
 const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS thread_id, a.action,
     a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at,
@@ -107,6 +108,7 @@ const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS 
     ORDER BY ev.id LIMIT 1
   ) e ON true
   WHERE a.status = $1 AND ($2::text IS NULL OR e.payload->>'threadId' = $2)
+    AND (a.status <> 'pending' OR t.status IS DISTINCT FROM 'cancelled')
     AND ($3::text IS NULL OR a.id > $3)
   ORDER BY a.id LIMIT $4`;
 
@@ -247,15 +249,21 @@ function parseAgentQuery(
 
 type GuardPage = Awaited<ReturnType<Client<typeof PolicyGuard>['listAgentApprovals']>>;
 
-/** Shape a guard page, adding run ids from one task lookup for the whole page. */
+/**
+ * Shape a guard page, adding run ids from one task lookup for the whole page. A pending approval
+ * of a cancelled task is dropped: nothing will ever act on it.
+ */
 async function agentPage(pool: pg.Pool, userId: string, page: GuardPage): Promise<object> {
-  const runs = await runIdsByTask(
+  const tasks = await pageTasks(
     pool,
     userId,
     page.approvals.map((a) => a.taskId),
   );
+  const live = page.approvals.filter(
+    (a) => a.status !== 'pending' || !tasks.cancelled.has(a.taskId),
+  );
   return {
-    approvals: page.approvals.map((a) => toAgentApproval(a, runs.get(a.taskId))),
+    approvals: live.map((a) => toAgentApproval(a, tasks.runs.get(a.taskId))),
     nextPageToken: page.nextPageToken === '' ? null : page.nextPageToken,
   };
 }

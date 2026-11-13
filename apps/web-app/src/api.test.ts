@@ -59,6 +59,16 @@ describe('api', () => {
     expect(JSON.parse(init.body)).toEqual({ threadId: 'T', text: 'hi', targetAgentId: 'A' });
   });
 
+  it('asks platform-api to cancel tasks', async () => {
+    const taskIds = ['01JAAAAAAAAAAAAAAAAAAAAAAA'];
+    reply(202, { task_ids: taskIds });
+    await expect(api.cancelTasks?.(taskIds)).resolves.toEqual({ task_ids: taskIds });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://api/v1/tasks:cancel');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ task_ids: taskIds });
+  });
+
   it('posts attachment references with empty text', async () => {
     reply(202, { eventId: 'E' });
     const attachments = [

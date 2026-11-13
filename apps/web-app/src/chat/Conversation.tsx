@@ -7,6 +7,7 @@ import type { StreamFactory } from '../stream';
 import type { AgentChatLink } from './AgentMessageCard';
 import { Composer, type ComposerDraft, type ComposerProps } from './Composer';
 import { showsWorking } from './chatState';
+import { stoppable } from './stopState';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PackageOfferCard } from './PackageOfferCard';
@@ -80,7 +81,7 @@ function ConversationThread(props: ConversationThreadProps) {
       pending={chat.pending}
       replyAgent={agent}
       onRetryTurn={chat.retry}
-      onCancel={chat.cancel}
+      onCancel={stoppable(state) ? chat.cancel : undefined}
       onVote={props.onVote}
       {...sendProps(chat)}
       preflight={<PreflightCards state={state} />}
@@ -132,6 +133,7 @@ function composerProps(props: ConversationProps, chat: Chat, draft: ComposerDraf
   return {
     busy: chat.posting,
     onSend: chat.send,
+    onSendNow: chat.state.pending.length > 0 ? chat.sendNow : undefined,
     attachments: { threadId: chat.threadId, onUnauthorized: props.onUnauthorized },
     draft,
     handle,

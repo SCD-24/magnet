@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { OriginEntry } from './provenance.js';
+import { ulid } from './ulid.js';
 
 /** Payload of task.created. */
 export interface TaskCreatedPayload {
@@ -89,6 +90,40 @@ export const taskFailedPayloadSchema = z.object({
 
 /** A parsed task.failed payload (code may be absent on older events). */
 export type ParsedTaskFailedPayload = z.infer<typeof taskFailedPayloadSchema>;
+
+/**
+ * Why a task was cancelled:
+ * - `user`: the user stopped it (POST /v1/tasks:cancel).
+ * - `superseded`: newer work replaced it.
+ * - `agent_deleted`: its agent was permanently deleted.
+ */
+export const TASK_CANCEL_REASONS = ['user', 'superseded', 'agent_deleted'] as const;
+
+/** Reason a task was cancelled. */
+export type TaskCancelReason = (typeof TASK_CANCEL_REASONS)[number];
+
+/** Zod schema of a task.cancelled payload: the workflow ended the unfinished task without a reply. */
+export const taskCancelledPayloadSchema = z.object({
+  taskId: ulid,
+  agentId: ulid,
+  threadId: z.string().optional(),
+  reason: z.enum(TASK_CANCEL_REASONS),
+});
+
+/** Payload of task.cancelled. */
+export type TaskCancelledPayload = z.infer<typeof taskCancelledPayloadSchema>;
+
+/** Most tasks one cancel request (POST /v1/tasks:cancel, task.cancel_requested) may name. */
+export const TASK_CANCEL_MAX_TASKS = 50;
+
+/** Zod schema of a task.cancel_requested payload: the user asked to stop these tasks. */
+export const taskCancelRequestedPayloadSchema = z.object({
+  taskIds: z.array(ulid).min(1).max(TASK_CANCEL_MAX_TASKS),
+  reason: z.literal('user'),
+});
+
+/** Payload of task.cancel_requested. */
+export type TaskCancelRequestedPayload = z.infer<typeof taskCancelRequestedPayloadSchema>;
 
 /** Usage of one (provider, model) pair within a step's model calls (JSON-safe: plain numbers). */
 export interface StepModelUsage {

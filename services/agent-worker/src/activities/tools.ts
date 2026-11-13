@@ -17,7 +17,7 @@ import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
 import { isWorkerExecutedTool, type WorkerScope } from './worker-tools.js';
 import { errorResult, recordedWorkerCall, settle, type Settled } from './worker-outcome.js';
-import { recordToolEnded, recordToolStarted } from './tool-outcome.js';
+import { recordToolEnded, resumeAtSafePoint, startOrStop } from './tool-outcome.js';
 import { endedResult, ENDINGS, settleDecided, type StartedCall } from './tool-ended.js';
 import { beforeCallResult, type BeforeCallScope } from '../brain/before-call.js';
 import type { BrainClient } from '../brain/client.js';
@@ -42,6 +42,7 @@ import { computerResult, taintFiles, viewResult } from './untrusted-output.js';
 import { executeInput, VIEW_ACTION, VIEW_REPLAYED_TEXT } from './computer-allow.js';
 import { pdfToolResult } from './pdf-text.js';
 import type { ComputerAllow } from './computer-allow.js';
+import type { CancelSource } from './cancellation.js';
 
 export {
   MAX_COMPUTER_TEXT_CHARS,
@@ -93,6 +94,8 @@ export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, Befo
   servedIds?: string[];
   /** Receives `guard.unavailable` warnings; absent = silent. */
   logger?: { warn(obj: object, msg: string): void };
+  /** Tells whether the workflow cancelled the step; absent = never cancelled. */
+  cancel?: CancelSource;
 }
 
 /** Outcome of running a batch of tool uses. */
@@ -161,15 +164,11 @@ function normalisedCall(tool: AgentTool, call: Call): Call {
   return isJsonObject(call.input) ? { ...call, input: normaliseInput(tool, call.input) } : call;
 }
 
-/**
- * Append the call's tool.started (fail-soft) unless one was already written for this request id
- * (a resumed approval), then propose it to the Guard.
- */
+/** Start the call at a safe point (see {@link startOrStop}), then propose it to the Guard. */
 async function startAndPropose(ctx: ToolContext, a: StartedCall, alreadyStarted: boolean) {
-  const { call, tool, requestId } = a;
-  if (!alreadyStarted) await recordToolStarted(ctx, tool, requestId);
+  await startOrStop(ctx, a, alreadyStarted);
   return withGuardOrUnavailable(ctx, (guard) =>
-    proposeToGuard(ctx, guard, call, tool, requestId).catch(rejectedArguments),
+    proposeToGuard(ctx, guard, a.call, a.tool, a.requestId).catch(rejectedArguments),
   );
 }
 
@@ -392,7 +391,8 @@ export async function resumePending(
     const requestId =
       p.awaitControl === true ? requestIdFor(ctx, p, ordinal, 'control') : p.requestId;
     // An approval resumes under the request id its tool.started already carries.
-    const s = await propose(ctx, p, requestId, true, p.awaitControl !== true);
+    const run = () => propose(ctx, p, requestId, true, p.awaitControl !== true);
+    const s = await resumeAtSafePoint(ctx, pending.slice(ordinal), run);
     if ('result' in s) results.push(s.result);
   }
   return results;

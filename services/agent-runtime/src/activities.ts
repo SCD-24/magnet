@@ -16,6 +16,8 @@ import { threadTurnActivities } from './thread-turn.js';
 import type { ThreadTurnActivities } from './thread-turn.js';
 import { subAgentActivities } from './sub-agent-activities.js';
 import type { SubAgentLimits } from './sub-agent.js';
+import { taskCancelActivities } from './task-cancel-record.js';
+import type { TaskCancelActivities } from './task-cancel-record.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
@@ -220,12 +222,13 @@ function setTaskStatusActivity(deps: RuntimeActivityDeps): RuntimeActivities['se
  */
 export function createRuntimeActivities(
   deps: RuntimeActivityDeps,
-): RuntimeActivities & ThreadTurnActivities {
+): RuntimeActivities & ThreadTurnActivities & TaskCancelActivities {
   const messaging = messagingDeps(deps, deps.newId ?? ulid);
   warnDisabledTools(deps);
   return {
     ...delegationActivities({ messaging, getAgent: (r) => deps.agents.getAgent(r) }),
     ...threadTurnActivities(deps),
+    ...taskCancelActivities(deps),
     ...subAgentActivities(deps, messaging),
     sendAgentMessage:
       messaging === undefined

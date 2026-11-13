@@ -1,14 +1,13 @@
 import { MessageRole, TaskClass } from '@magnet/guard-proto';
 import { withUserContext } from '@magnet/db';
-import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
+import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import type {
   ModelBlock,
   ModelMessage,
   RunAgentStepInput,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
-import { Code, ConnectError } from '@connectrpc/connect';
-import { ApplicationFailure } from '@temporalio/activity';
+import { ApplicationFailure, CancelledFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import type { ComputerClient } from '../computer/client.js';
 import { loadStrongKeys } from '../brain/before-call.js';
@@ -23,6 +22,7 @@ import {
   checkpointFor,
   checkpointRound,
   finish,
+  generateOrFail,
   loggedCall,
   modelTurn,
 } from './step-checkpoint.js';
@@ -34,6 +34,7 @@ import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
+import { cancelSourceOf, type CancelSource } from './cancellation.js';
 import { toolContext } from './step-context.js';
 import { toBlockInit, type BlockInit } from './block-init.js';
 import { wrapUpReply } from './step-wrapup.js';
@@ -96,7 +97,8 @@ export interface GenerateResult {
 /** Dependencies of the worker activities. */
 export interface ActivityDeps {
   model: {
-    generate(req: GenerateRequest): Promise<GenerateResult>;
+    /** Generate a reply; `signal` aborts the (streaming) call when the step is cancelled. */
+    generate(req: GenerateRequest, options?: { signal?: AbortSignal }): Promise<GenerateResult>;
     /** The user's model catalogue with prices; used to estimate calls the gateway could not price. */
     listModels?(req: { userId: string }): Promise<{ models: CatalogueModel[] }>;
   };
@@ -129,6 +131,11 @@ export interface ActivityDeps {
   maxToolRounds?: number;
   /** Clock (epoch ms) that times each model call for the call log; absent = Date.now. */
   now?: () => number;
+  /**
+   * Tells the running step that its workflow cancelled it, checked at safe points (before each
+   * model call and each tool call). Absent = the running Temporal activity's (none outside one).
+   */
+  cancelSource?: () => CancelSource | undefined;
 }
 
 function toChatMessage(m: ModelMessage): GenerateRequest['messages'][number] {
@@ -217,7 +224,7 @@ async function guarded<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> 
   try {
     return await work();
   } catch (err) {
-    if (ctx.executed !== true) throw err;
+    if (ctx.executed !== true || err instanceof CancelledFailure) throw err;
     if (err instanceof ApplicationFailure && err.nonRetryable) throw err;
     // An action already ran; a retry would re-propose it under a new request id. Keep the
     // details so the workflow can still tell a model gateway failure apart.
@@ -227,30 +234,6 @@ async function guarded<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> 
       type: 'ToolStepFailedAfterExecution',
       nonRetryable: true,
       ...(err instanceof ApplicationFailure && err.details ? { details: [...err.details] } : {}),
-    });
-  }
-}
-
-/**
- * Call the gateway. A FailedPrecondition (no usable provider) is non-retryable; any other
- * gateway error carries its Connect code name in the failure details, since Temporal would
- * otherwise keep only the message of a plain ConnectError. It stays retryable except
- * Unauthenticated (the provider rejected the credential), which a retry cannot fix.
- */
-async function generateOrFail(deps: ActivityDeps, req: GenerateRequest): Promise<GenerateResult> {
-  try {
-    return await deps.model.generate(req);
-  } catch (err) {
-    if (!(err instanceof ConnectError)) throw err;
-    if (err.code === Code.FailedPrecondition) {
-      throw ApplicationFailure.nonRetryable(err.rawMessage, MODEL_PROVIDER_NOT_CONNECTED);
-    }
-    throw ApplicationFailure.create({
-      message: err.message,
-      type: MODEL_GATEWAY_ERROR,
-      nonRetryable: err.code === Code.Unauthenticated,
-      details: [{ [MODEL_GATEWAY_CODE_DETAIL]: Code[err.code] }],
-      cause: err,
     });
   }
 }
@@ -278,6 +261,12 @@ async function startState(
   };
 }
 
+/** Whether a failed attempt ends the step: an action ran, it is not retryable, or it was cancelled. */
+function endsStep(ctx: ToolContext, err: unknown): boolean {
+  if (ctx.executed === true || err instanceof CancelledFailure) return true;
+  return err instanceof ApplicationFailure && err.nonRetryable === true;
+}
+
 async function loop(
   ctx: ToolContext,
   deps: ActivityDeps,
@@ -293,8 +282,7 @@ async function loop(
   try {
     return await rounds(ctx, deps, input, state, routines);
   } catch (err) {
-    const terminal =
-      ctx.executed === true || (err instanceof ApplicationFailure && err.nonRetryable);
+    const terminal = endsStep(ctx, err);
     // A retry carries the checkpointed usage on; only the calls it does not cover are recorded.
     await recordFailedUsage(deps, input, terminal ? state.total : state.unsaved);
     if (terminal) await checkpoint?.discard();
@@ -325,7 +313,7 @@ async function budgetedCall(
   const messages = keepRecentImagesInBatches(state.messages, ...keep);
   const request = buildGenerateRequest(input, messages, routines);
   sized.promptSize ??= promptSizeOf(request, input);
-  const gateway = () => generateOrFail(deps, request);
+  const gateway = (signal?: AbortSignal) => generateOrFail(deps, request, signal);
   const { reply, failure } = await loggedCall(deps, state, round, gateway);
   if (failure !== undefined) throw failure;
   return reply;
@@ -389,7 +377,7 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
     async runAgentStep(input) {
       const prior = await withUserContext(deps.pool, input.userId, (c) => priorResult(c, input));
       if (prior !== undefined) return prior;
-      const ctx = toolContext(deps, input, gate);
+      const ctx = { ...toolContext(deps, input, gate), cancel: cancelSourceOf(deps) };
       const checkpoint = checkpointFor(deps, input);
       return guarded(ctx, async () =>
         finish(deps, input, await loop(ctx, deps, input, checkpoint), checkpoint),

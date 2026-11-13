@@ -17,6 +17,7 @@ import {
   type Turn,
 } from './chatState';
 import { isContinuablePause } from './droppedNotes';
+import { STOP_ERROR_REASON } from './stopState';
 import { FailureCard, PendingRow } from './PendingTurns';
 import {
   PauseContinue,
@@ -269,7 +270,7 @@ function PendingEntry(props: ThreadProps) {
     return <>{rows}</>;
   }
   if (!streaming) return null;
-  if (pending?.phase === 'stalled') return <StalledCard {...props} />;
+  if (pending?.phase === 'stalled' && !pending.stop) return <StalledCard {...props} />;
   return <PendingRow agent={streaming} pending={pending} onCancel={onCancel} />;
 }
 
@@ -296,7 +297,8 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadView) {
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} pause={props.pause} />;
   if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;
   const previous = previousUser(turns, index);
-  const resend = onResend && previous ? () => onResend(...resendArgs(previous)) : undefined;
+  const resendable = onResend && previous && turn.reason !== STOP_ERROR_REASON;
+  const resend = resendable ? () => onResend(...resendArgs(previous)) : undefined;
   return <ErrorTurn turn={turn} resend={resend} disabled={resendDisabled} />;
 }
 

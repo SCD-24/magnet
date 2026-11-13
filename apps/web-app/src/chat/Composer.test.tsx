@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { Composer } from './Composer';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Composer, SEND_NOW_HELP } from './Composer';
 
 function area(): HTMLTextAreaElement {
   return screen.getByRole('textbox') as HTMLTextAreaElement;
@@ -31,6 +31,46 @@ describe('Composer', () => {
     render(<Composer busy onSend={jest.fn()} />);
     type('hello');
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+});
+
+describe('Composer Send now', () => {
+  const sendNow = () => screen.queryByRole('button', { name: 'Send now' });
+
+  it('is offered only with onSendNow, with its help text', () => {
+    const view = render(<Composer busy={false} onSend={jest.fn()} />);
+    expect(sendNow()).toBeNull();
+    view.rerender(<Composer busy={false} onSend={jest.fn()} onSendNow={jest.fn()} />);
+    expect(sendNow()).toHaveAttribute('title', SEND_NOW_HELP);
+    expect(sendNow()).toBeDisabled();
+    type('hi');
+    expect(sendNow()).toBeEnabled();
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }])(
+    'sends now on %o+Enter and clears once sent; plain Enter still queues',
+    async (modifier) => {
+      const onSend = jest.fn();
+      const onSendNow = jest.fn().mockResolvedValue(true);
+      render(<Composer busy={false} onSend={onSend} onSendNow={onSendNow} />);
+      type(' now ');
+      await act(async () => fireEvent.keyDown(area(), { key: 'Enter', ...modifier }));
+      expect(onSendNow).toHaveBeenCalledWith('now', undefined);
+      expect(onSend).not.toHaveBeenCalled();
+      expect(area().value).toBe('');
+      type('later');
+      fireEvent.keyDown(area(), { key: 'Enter' });
+      expect(onSend).toHaveBeenCalledWith('later');
+    },
+  );
+
+  it('keeps the draft when Send now sent nothing', async () => {
+    const onSendNow = jest.fn().mockResolvedValue(false);
+    render(<Composer busy={false} onSend={jest.fn()} onSendNow={onSendNow} />);
+    type('keep me');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send now' })));
+    expect(onSendNow).toHaveBeenCalledWith('keep me', undefined);
+    expect(area().value).toBe('keep me');
   });
 });
 

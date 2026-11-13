@@ -120,8 +120,10 @@ describe('per-agent phase', () => {
     expect(state.taskPhase).toEqual({ T2: 'thinking' });
   });
 
-  it('cancels one task with a Stopped note and leaves the other pending', () => {
-    const state = chatReducer(twoAgents(), { type: 'cancelTask', taskId: 'T1' });
+  it('stops one task with a Stopped note once cancelled and leaves the other pending', () => {
+    const stopping = chatReducer(twoAgents(), { type: 'stopping', taskIds: ['T1'] });
+    const cancelled = { id: 'X-T1', type: 'task.cancelled', payload: { taskId: 'T1' } };
+    const state = apply(cancelled, stopping);
     expect(agentPendings(state).map((item) => item.agentId)).toEqual(['B']);
     expect(state.turns.filter((turn) => turn.role === 'note')).toHaveLength(1);
     expect(state.working).toBe(true);

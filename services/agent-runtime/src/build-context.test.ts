@@ -33,15 +33,15 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
  * `peak` is the most clients checked out at once, `sql` every statement in issue order.
  */
 function countingPool(
-  rowsFor: (sql: string) => unknown[] | Error = () => [],
+  rowsFor: (sql: string, params?: unknown[]) => unknown[] | Error = () => [],
   onQuery: (sql: string) => void = () => undefined,
 ) {
   const state = { open: 0, peak: 0, sql: [] as string[] };
-  const query = async (sql: string) => {
+  const query = async (sql: string, params?: unknown[]) => {
     state.sql.push(sql);
     onQuery(sql);
     await nextTurn();
-    const rows = rowsFor(sql);
+    const rows = rowsFor(sql, params);
     if (rows instanceof Error) throw rows;
     return { rows, rowCount: rows.length };
   };
@@ -302,5 +302,62 @@ describe('buildContext computer settings', () => {
     expect(events).toEqual(
       expect.arrayContaining(['computer.root_disabled', 'computer.settings_unreadable']),
     );
+  });
+});
+
+describe('buildContext cancelled tasks', () => {
+  const EARLIER_SQL = 'AS by_user';
+  const TOOLS_SQL = "type = 'tool.outcome'";
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
+  const turn = (role: string, text: string, minute: number) => ({
+    role,
+    text,
+    createdAt: at(minute).toISOString(),
+  });
+  const task = (id: string, status: string, text: string, minute: number, byUser = false) => ({
+    ...{ id, status, text, occurred_at: at(minute), by_user: byUser },
+  });
+
+  const run = async (earlier: unknown[]) => {
+    const toolParams: unknown[] = [];
+    const { pool } = countingPool((sql, params) => {
+      if (sql.includes(EARLIER_SQL)) return earlier;
+      if (!sql.includes(TOOLS_SQL)) return [];
+      toolParams.push(params);
+      return [{ tool_ref: 'files@1:write' }, { tool_ref: 'files@1:write' }, { tool_ref: 'x@1:y' }];
+    });
+    const deps = baseDeps(pool);
+    const history = [turn('user', 'first', 1), turn('agent', 'reply', 2)];
+    deps.memory.buildContext = vi.fn().mockResolvedValue({ turns: history, memoryItems: [] });
+    const req = { userId: USER, agentId: AGENT, threadId: THREAD, taskId: TASK };
+    const out = await createRuntimeActivities(deps).buildContext(req);
+    return { turns: out.context.turns, toolParams };
+  };
+
+  it('keeps the messages of cancelled tasks and notes that the user stopped the work', async () => {
+    const out = await run([
+      task('C3', 'cancelled', 'queued two', 5),
+      task('C2', 'cancelled', 'running one', 4, true),
+      task('D1', 'done', 'first', 1),
+      task('C0', 'cancelled', 'too old', 0),
+    ]);
+    expect(out.turns).toEqual([
+      turn('user', 'first', 1),
+      turn('agent', 'reply', 2),
+      turn('user', 'running one', 4),
+      turn('user', 'queued two', 5),
+      turn(
+        'system',
+        'The user stopped your previous work here; 3 actions had completed: files@1:write, x@1:y.',
+        5,
+      ),
+    ]);
+    expect(out.toolParams).toEqual([[['C3', 'C2']]]);
+  });
+
+  it('adds no note when the task before this one was not stopped by the user', async () => {
+    const out = await run([task('D3', 'done', 'later', 6), task('C2', 'cancelled', 'gone', 4)]);
+    expect(out.turns.map((t) => t.text)).toEqual(['first', 'reply', 'gone']);
+    expect(out.toolParams).toEqual([]);
   });
 });

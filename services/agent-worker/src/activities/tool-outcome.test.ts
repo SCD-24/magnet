@@ -5,6 +5,7 @@ import {
   toolOutcomePayloadSchema,
   toolStartedPayloadSchema,
 } from '@magnet/runtime-contracts';
+import { CancelledFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,7 +19,7 @@ vi.mock('@magnet/db', () => ({
 
 import type { GuardClient } from '../guard/client.js';
 import { recordToolOutcome, recordToolStarted } from './tool-outcome.js';
-import { runToolUses } from './tools.js';
+import { resumePending, runToolUses } from './tools.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
 const ULID_A = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -34,6 +35,15 @@ const settled: ToolResultBlock = {
   content: 'action not permitted (DENY): policy',
   isError: true,
 };
+
+/** A cancel source the test trips by hand. */
+function cancelSwitch() {
+  const abort = new AbortController();
+  return {
+    source: { signal: abort.signal, requested: () => abort.signal.aborted },
+    cancel: () => abort.abort(),
+  };
+}
 
 let logger: { warn: ReturnType<typeof vi.fn> };
 let ctx: ToolContext;
@@ -168,5 +178,78 @@ describe('runToolUses tool.started', () => {
     const use = { type: 'tool_use', id: 'u1', name: 'secrets_request', input } as const;
     await runToolUses(stepCtx(Outcome.BLOCK), [use]);
     expect(insertedEvents().map((e) => e.type)).toEqual([EVENT_TYPES.toolStarted]);
+  });
+
+  it('cancelled mid-round: the running call keeps its real outcome, the next is cancelled', async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+    mocks.list.mockResolvedValue([]);
+    mocks.insert.mockResolvedValue({ ...input, id: 'row-1', status: 'pending' });
+    const c = cancelSwitch();
+    const ctx = { ...stepCtx(Outcome.ALLOW), cancel: c.source };
+    const proposeAction = vi.fn(() => {
+      c.cancel();
+      return Promise.resolve(create(ActionOutcomeSchema, { outcome: Outcome.ALLOW }));
+    });
+    ctx.guardFor = () => ({ proposeAction }) as unknown as GuardClient;
+    const use = (id: string) => ({ type: 'tool_use', id, name: 'secrets_request', input }) as const;
+    const run = runToolUses(ctx, [use('u1'), use('u2'), use('u3')]);
+    await expect(run).rejects.toBeInstanceOf(CancelledFailure);
+    expect(proposeAction).toHaveBeenCalledTimes(1);
+    const events = insertedEvents().map((e) => [e.type, e.payload.status]);
+    expect(events).toEqual([
+      [EVENT_TYPES.toolStarted, undefined],
+      [EVENT_TYPES.toolOutcome, 'ok'],
+      [EVENT_TYPES.toolStarted, undefined],
+      [EVENT_TYPES.toolOutcome, 'cancelled'],
+    ]);
+  });
+
+  it('cancelled before a resume: every approved call left is cancelled, none proposed', async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+    const c = cancelSwitch();
+    c.cancel();
+    const proposeAction = vi.fn();
+    const ctx = { ...stepCtx(Outcome.ALLOW, proposeAction), cancel: c.source };
+    const approved = (requestId: string) => ({
+      ...{ toolUseId: requestId, modelName: 'secrets_request', input, requestId },
+    });
+    const run = resumePending(ctx, [approved(ULID_A), approved(ULID_B)]);
+    await expect(run).rejects.toBeInstanceOf(CancelledFailure);
+    expect(proposeAction).not.toHaveBeenCalled();
+    const events = insertedEvents();
+    expect(events.map((e) => [e.type, e.payload.status, e.payload.requestId])).toEqual([
+      [EVENT_TYPES.toolOutcome, 'cancelled', ULID_A],
+      [EVENT_TYPES.toolOutcome, 'cancelled', ULID_B],
+    ]);
+    for (const e of events)
+      expect(toolOutcomePayloadSchema.safeParse(e.payload).success).toBe(true);
+  });
+  it('cancelled while a resumed control wait starts: it and every approval after it are cancelled', async () => {
+    const c = cancelSwitch();
+    // The cancel lands during the control wait's own tool.started insert.
+    mocks.query.mockImplementation((_sql: string, params: unknown[] = []) => {
+      if (params[3] === EVENT_TYPES.toolStarted) c.cancel();
+      return Promise.resolve({ rows: [] });
+    });
+    const proposeAction = vi.fn();
+    const ctx = { ...stepCtx(Outcome.ALLOW, proposeAction), cancel: c.source };
+    const pending = (requestId: string, awaitControl?: true) => ({
+      ...{ toolUseId: requestId, modelName: 'secrets_request', input, requestId, awaitControl },
+    });
+    const run = resumePending(ctx, [
+      pending(ULID_B, true),
+      pending(ULID_A),
+      pending(GUARD_REQUEST_ID),
+    ]);
+    await expect(run).rejects.toBeInstanceOf(CancelledFailure);
+    expect(proposeAction).not.toHaveBeenCalled();
+    const events = insertedEvents().map((e) => [e.type, e.payload.status, e.payload.requestId]);
+    const control = events[0]?.[2];
+    expect(events).toEqual([
+      [EVENT_TYPES.toolStarted, undefined, control],
+      [EVENT_TYPES.toolOutcome, 'cancelled', control],
+      [EVENT_TYPES.toolOutcome, 'cancelled', ULID_A],
+      [EVENT_TYPES.toolOutcome, 'cancelled', GUARD_REQUEST_ID],
+    ]);
   });
 });

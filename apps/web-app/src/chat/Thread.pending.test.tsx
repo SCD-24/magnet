@@ -57,6 +57,28 @@ describe('Thread pending states', () => {
     expect(screen.getByRole('img', { name: '@atlas is thinking…' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['stopping', 'still', 'Stopping…'],
+    ['still', 'stalled', 'Still stopping…'],
+  ] as const)('shows %s in place of Cancel or the stalled card', (stop, phase, text) => {
+    renderThread({ streaming: AGENT, pending: { phase, retryCount: 0, stop } });
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop waiting' })).not.toBeInTheDocument();
+  });
+
+  it('offers no Cancel while the running task is not known', () => {
+    renderThread({ ...pending('still'), onCancel: undefined });
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('shows a failed stop as an error without Retry', () => {
+    const error = { id: 'e1', role: 'error', text: 'Error: Nope.', reason: 'stop' } as Turn;
+    renderThread({ turns: [USER, error], onResend: jest.fn() });
+    expect(screen.getByRole('alert')).toHaveTextContent('Error: Nope.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('shows the approval wait without Cancel or dots', () => {
     renderThread(pending('waiting'));
     expect(screen.getAllByText('Waiting for your approval.').length).toBeGreaterThan(0);

@@ -158,6 +158,24 @@ describe.skipIf(!hasDb)('GET /v1/approvals (requires DATABASE_URL)', () => {
     expect([by.get(c)?.origin, by.get(c)?.runId]).toEqual([null, null]);
   });
 
+  it('hides pending approvals of a cancelled task but keeps them in decided history', async () => {
+    const thread = ulid();
+    const kept = await seed(USER_A, thread, 'pending', { runId: ulid() });
+    const gone = await seed(USER_A, thread, 'pending', { runId: ulid() });
+    const history = await seed(USER_A, thread, 'approved', { runId: ulid() });
+    await withUserContext(pool, USER_A, (c) =>
+      c.query(
+        `UPDATE runtime.task SET status = 'cancelled'
+         WHERE id IN (SELECT task_id FROM policy.approval WHERE id = ANY($1))`,
+        [[gone, history]],
+      ),
+    );
+    const pending = (await (await get(`/v1/approvals?threadId=${thread}`)).json()) as Page;
+    expect(pending.approvals.map((a) => a.id)).toEqual([kept]);
+    const approved = await get(`/v1/approvals?threadId=${thread}&status=approved`);
+    expect(((await approved.json()) as Page).approvals.map((a) => a.id)).toEqual([history]);
+  });
+
   it('returns destinationGate true for a marked row and false for an unmarked one', async () => {
     const thread = ulid();
     const marked = await seed(USER_A, thread, 'pending', { destinationGate: true });

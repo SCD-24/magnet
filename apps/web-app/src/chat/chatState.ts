@@ -25,6 +25,7 @@ import { alive, forgetClock, openClock, setTaskPhase, taskStalled, touchTask } f
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 import { TOOL_EVENTS as TOOLS, pendingTools, toolsCleared, onApproval } from './toolProgress';
+import { applyStop, pendingStop, stopCleared } from './stopState';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_TASK_CREATED = 'task.created';
@@ -123,7 +124,8 @@ function closeTask(
   const pending = state.pending.filter((id) => id !== taskId);
   const turns =
     known && failure !== null ? withTaskFailure(state, taskId, failure, meta) : state.turns;
-  const base = { ...state, ...forgetClock(state, taskId), ...toolsCleared(state, taskId) };
+  const ended = { ...toolsCleared(state, taskId), ...stopCleared(state, taskId) };
+  const base = { ...state, ...forgetClock(state, taskId), ...ended };
   return settle({ ...base, closed, pending, turns });
 }
 
@@ -168,12 +170,6 @@ function abandon(state: ChatState): ChatState {
     closed,
     activity: state.activity + 1,
   });
-}
-
-function cancelTurn(state: ChatState): ChatState {
-  if (!state.working) return state;
-  const next = abandon(state);
-  return { ...next, turns: [...next.turns, stoppedNote(next.turns)] };
 }
 
 /**
@@ -370,13 +366,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return setPhase(state, action.phase);
     case 'taskPhase':
       return setTaskPhase(state, action.taskId, action.phase);
-    case 'cancelTask':
-      return closeCancelled(state, action.taskId);
+    case 'stopping':
+    case 'stillStopping':
+    case 'stopFailed':
+      return applyStop(state, action);
     case 'touch':
     case 'alive':
       return alive(state, action.type === 'alive' ? action.taskId : undefined);
-    case 'cancel':
-      return cancelTurn(state);
     case 'retried':
       return retry(state, action.id, action.quiet === true);
     case 'retryFailed':
@@ -396,5 +392,6 @@ export function pendingView(state: ChatState, waiting: boolean): PendingView | u
   if (!state.working) return undefined;
   const userId = lastUserTurnId(state.turns);
   const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
-  return { phase: waiting ? 'waiting' : state.phase, retryCount, ...pendingTools(state) };
+  const extra = { ...pendingTools(state), ...pendingStop(state) };
+  return { phase: waiting ? 'waiting' : state.phase, retryCount, ...extra };
 }

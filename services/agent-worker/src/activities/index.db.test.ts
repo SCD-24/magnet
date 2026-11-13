@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { withUserContext } from '@magnet/db';
+import { CancelledFailure } from '@temporalio/activity';
 import type { GuardClient } from '../guard/client.js';
 import { createActivities } from './index.js';
 import { fake } from './step-computer-harness.js';
@@ -75,6 +76,36 @@ describe.skipIf(!process.env['DATABASE_URL'])('runAgentStep (integration)', () =
     expect(second).toEqual(first);
     expect(generate).toHaveBeenCalledTimes(1);
     expect(await count(userId, eventsSql, taskId)).toBe(2);
+  });
+
+  it('saves no reply for a task the user cancel already recorded as cancelled', async () => {
+    const [userId, agentId, threadId, taskId] = [ulid(), ulid(), ulid(), ulid()] as const;
+    await withUserContext(admin, userId, async (c) => {
+      await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        userId,
+        `cancel-${userId}`,
+      ]);
+      await c.query(`INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`, [
+        agentId,
+        userId,
+      ]);
+      await c.query(
+        `INSERT INTO runtime.task (id, owner_agent_id, goal, status, workflow_id, user_id, mode,
+           delegation_depth, source_event_id, requested_by, hop, correlation_id)
+         VALUES ($1, $2, 'g', 'cancelled', $3, $4, 'normal', 0, $5, 'user', 0, NULL)`,
+        [taskId, agentId, `task-${taskId}`, userId, ulid()],
+      );
+    });
+    const generate = vi.fn(() =>
+      Promise.resolve({ text: 'too late', model: 'm', inputTokens: 1, outputTokens: 2 }),
+    );
+    const acts = createActivities({ model: { generate }, pool: worker });
+    const step = { ...input, userId, agentId, threadId, taskId };
+    await expect(acts.runAgentStep(step)).rejects.toBeInstanceOf(CancelledFailure);
+    const turnsSql = 'SELECT 1 FROM history.interaction_turn WHERE task_id = $1';
+    expect(await count(userId, turnsSql, taskId)).toBe(0);
+    const replySql = "SELECT 1 FROM event_log.event WHERE task_id = $1 AND type = 'agent.reply'";
+    expect(await count(userId, replySql, taskId)).toBe(0);
   });
 
   it('stores the turn taint and origin as the worker role, for a later reader', async () => {

@@ -13,6 +13,7 @@ function setup() {
     getThreadEvents: jest.fn().mockResolvedValue({ events: [], nextAfter: null }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),
+    cancelTasks: jest.fn().mockResolvedValue({ task_ids: ['T1'] }),
   } as unknown as Api;
   const deps = {
     agent: LEAD,
@@ -29,7 +30,7 @@ function setup() {
   const view = renderHook(() => useChat(deps));
   const emit = (event: { id: string; type: string; payload: Record<string, unknown> }): void =>
     act(() => handlers.current?.onEvent(event));
-  return { view, emit };
+  return { view, emit, api };
 }
 
 const created = (taskId: string, ownerAgentId: string) => ({
@@ -93,9 +94,12 @@ describe('useChat room: one clock per woken agent', () => {
     expect(view.result.current.state.phase).toBe('thinking');
   });
 
-  it('cancels one agent’s wait only', async () => {
-    const { view } = await twoWoken();
-    act(() => view.result.current.cancelTask('T1'));
+  it('stops one agent’s task only, once the server cancelled it', async () => {
+    const { view, emit, api } = await twoWoken();
+    await act(async () => view.result.current.cancelTask('T1'));
+    expect(api.cancelTasks).toHaveBeenCalledWith(['T1']);
+    expect(view.result.current.state.stopping).toEqual({ T1: 'stopping' });
+    emit({ id: 'X-T1', type: 'task.cancelled', payload: { taskId: 'T1', threadId: ROOM } });
     expect(phases(view)).toEqual(['B:thinking']);
   });
 });

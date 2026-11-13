@@ -2,12 +2,15 @@ import { useState } from 'react';
 import type { Agent } from '../api';
 import type { PendingView } from './chatState';
 import { FailureCard, PendingRow } from './PendingTurns';
+import type { StopPhase } from './stopState';
 
 /** One woken agent's placeholder in a room: its own task and its own clock. */
 export interface AgentPlaceholder {
   taskId: string;
   agent: Pick<Agent, 'id' | 'handle'>;
   phase: PendingView['phase'];
+  /** Set while this agent's Stop waits for the server to cancel its task. */
+  stop?: StopPhase;
 }
 
 /** Props of AgentPlaceholderRow. */
@@ -19,14 +22,15 @@ interface PlaceholderRowProps {
 
 /**
  * One woken agent's row while its task is pending: its own typing indicator, 'Still working…',
- * approval wait or (stalled) failure card. Only the Stop of its own task is offered.
+ * approval wait or (stalled) failure card. Only the Stop of its own task is offered; once asked
+ * for, the row says 'Stopping…' until the server cancels that task.
  * @param props - the agent's placeholder and the cancel handler.
  * @returns the row.
  */
 export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps) {
   const [at] = useState(() => new Date().toISOString());
   const stop = onCancelTask ? () => onCancelTask(item.taskId) : undefined;
-  if (item.phase === 'stalled') {
+  if (item.phase === 'stalled' && !item.stop) {
     return (
       <FailureCard
         kind="stalled"
@@ -40,7 +44,7 @@ export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps)
   return (
     <PendingRow
       agent={item.agent}
-      pending={{ phase: item.phase, retryCount: 0 }}
+      pending={{ phase: item.phase, retryCount: 0, stop: item.stop }}
       onCancel={stop}
       taskId={item.taskId}
     />

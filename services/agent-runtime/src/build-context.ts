@@ -2,6 +2,7 @@ import { withUserContext } from '@magnet/db';
 import type { AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import type { RuntimeActivityDeps } from './activities.js';
+import { readCancelledContext, withCancelled } from './cancelled-context.js';
 import { contextFlags } from './context-flags.js';
 import { environmentFacts, hasSkillsTool, sharedComputerSettings } from './context-environment.js';
 import { memberRooms } from './context-rooms.js';
@@ -59,15 +60,23 @@ async function readThread(deps: RuntimeActivityDeps, req: ThreadReq) {
   return { room, turns: ctx.turns.map(compactTurn), memoryItems: ctx.memoryItems };
 }
 
-/** The turns of the context: a room's attributed transcript and members, or the plain turns. */
+/**
+ * The turns of the context: a room's attributed transcript and members, or the plain turns. A
+ * task's plain turns also carry the user messages of the thread's cancelled tasks and, when the
+ * user stopped the work just before it, a one-line note (see cancelled-context.ts).
+ */
 async function turnsView(
   deps: RuntimeActivityDeps,
-  req: ThreadReq,
+  req: ThreadReq & { taskId: string | undefined },
   thread: Awaited<ReturnType<typeof readThread>>,
   ctx: { page: RosterRow[] | undefined; agent: { handle?: string } },
 ) {
-  if (thread.room === undefined) return { turns: thread.turns };
-  return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
+  if (thread.room !== undefined) {
+    return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
+  }
+  if (req.taskId === undefined) return { turns: thread.turns };
+  const extra = await readCancelledContext(deps.pool, { ...req, taskId: req.taskId });
+  return { turns: withCancelled(thread.turns, extra) };
 }
 
 /** The task's pinned definition version and its sub-agent row, read on one pool client. */

@@ -17,6 +17,7 @@ import type {
   RunAgentStepInput,
   RuntimeActivities,
 } from '@magnet/runtime-contracts';
+import type { TaskCancelActivities } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 
@@ -117,7 +118,7 @@ function activityStubs(): ActivityStubs {
 function runtimeActivities(
   h: ActivityStubs,
   record: (key: string) => void,
-): Required<RuntimeActivities> & ThreadTurnActivities {
+): Required<RuntimeActivities> & ThreadTurnActivities & TaskCancelActivities {
   return {
     sendAgentMessage: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
     prepareDelegation: recorded(h.prepare),
@@ -138,6 +139,10 @@ function runtimeActivities(
         definitionVersion: '7',
       }),
     appendTaskEvent: () => Promise.resolve({ eventId: 'EV' }),
+    recordTaskCancelled: (i) => {
+      record(`${i.taskId}:status:cancelled`);
+      return Promise.resolve({ kind: 'cancelled' as const });
+    },
     mustWaitForTurn: () => Promise.resolve(false),
   };
 }

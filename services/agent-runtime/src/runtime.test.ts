@@ -62,6 +62,9 @@ vi.mock('./room-reply-subscriber.js', () => ({
   createRoomReplySubscriber: vi.fn(() => fakes.subscriber),
 }));
 vi.mock('./subscriber.js', () => ({ createSubscriber: vi.fn(() => fakes.subscriber) }));
+vi.mock('./task-cancel-subscriber.js', () => ({
+  createTaskCancelSubscriber: vi.fn(() => fakes.subscriber),
+}));
 vi.mock('./poller-monitor.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./poller-monitor.js')>()),
   createPollerMonitor: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),

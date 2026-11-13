@@ -39,6 +39,8 @@ export const EVENT_TYPES = {
   taskCreated: 'task.created',
   taskCompleted: 'task.completed',
   taskFailed: 'task.failed',
+  taskCancelled: 'task.cancelled',
+  taskCancelRequested: 'task.cancel_requested',
   stepModelCall: 'step.model_call',
   agentReply: 'agent.reply',
   approvalRequested: 'approval.requested',

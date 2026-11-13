@@ -28,6 +28,8 @@ import type { DelegationActivities, DelegationDeps } from './delegation-wait.js'
 import type { ChannelTaskInput } from '../delivery-types.js';
 import { failureReason, WORKER_SCHEDULE_TO_START_SECONDS } from './failure-reason.js';
 import type { TaskFailure } from './failure-reason.js';
+import { cancelEnd, installCancelReasonHandler, shieldFromUserCancel } from './task-cancel.js';
+import type { CancelReasonHolder } from './task-cancel.js';
 import { deliverApprovals, deliverBlocker, deliverReply } from './task-delivery.js';
 import { waitForTurn } from './turn-wait.js';
 
@@ -294,12 +296,13 @@ async function complete(input: ChannelTaskInput, replyEventId?: string): Promise
   return reply;
 }
 
+/** Run the task's step until it ends; returns its reply event id (undefined: it ended silently). */
 async function runStep(
   input: ChannelTaskInput,
   approvals: ApprovalWaiter,
   control: ControlWaiter,
   onSpawn: () => void,
-): Promise<TaskResult> {
+): Promise<string | undefined> {
   const { taskId, userId, ownerAgentId, threadId } = input;
   await waitForTurn({ userId, taskId });
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
@@ -308,7 +311,7 @@ async function runStep(
     ...(input.unattended === true ? { unattended: true } : {}),
   });
   const step = toStepInput(input, built);
-  return complete(input, await stepUntilReply(input, step, approvals, control, onSpawn));
+  return stepUntilReply(input, step, approvals, control, onSpawn);
 }
 
 async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Promise<void> {
@@ -339,6 +342,38 @@ async function endSpawned(input: TaskWorkflowInput): Promise<void> {
   }
 }
 
+/** Record `error` as the task's failure and tell the origin channel; throws `error` on. */
+async function failTask(input: ChannelTaskInput, error: unknown): Promise<never> {
+  const failure = failureReason(error);
+  await recordFailure(input, failure);
+  await deliverBlocker(input, error instanceof Error ? failure.message : undefined);
+  throw error;
+}
+
+/** Complete a task whose reply beat a user cancel (uncancellable); a failure fails the task. */
+function finishCancelled(input: ChannelTaskInput, replyEventId?: string): Promise<TaskResult> {
+  return CancellationScope.nonCancellable(() =>
+    complete(input, replyEventId).catch((error: unknown) => failTask(input, error)),
+  );
+}
+
+/**
+ * End a task whose run threw. A cancel that came with its reason ends as cancelled: no task.failed
+ * and no blocker. One whose step committed its reply first is a no-op: the task completes as if
+ * never cancelled. Anything else is recorded as the task's failure.
+ * @returns the completed task's result; otherwise throws `error` on.
+ */
+async function endThrown(
+  input: ChannelTaskInput,
+  cancel: CancelReasonHolder,
+  error: unknown,
+): Promise<TaskResult> {
+  const end = await cancelEnd(input, cancel, error);
+  if (end.kind === 'finish') return finishCancelled(input, end.replyEventId);
+  if (end.kind === 'cancelled') throw error;
+  return failTask(input, error);
+}
+
 /**
  * Durable per-task workflow. Must remain deterministic: no node imports.
  * @param input - task workflow input.
@@ -347,16 +382,16 @@ async function endSpawned(input: TaskWorkflowInput): Promise<void> {
 export async function taskWorkflow(input: ChannelTaskInput): Promise<TaskResult> {
   const approvals = installApprovalHandler();
   const control = installControlHandler();
+  const cancel = installCancelReasonHandler();
   let spawned = false;
   try {
-    return await runStep(input, approvals, control, () => {
+    const replyEventId = await runStep(input, approvals, control, () => {
       spawned = true;
     });
+    // The step committed its end: a user cancel landing from here on is a no-op.
+    return await shieldFromUserCancel(cancel, () => complete(input, replyEventId));
   } catch (error) {
-    const failure = failureReason(error);
-    await recordFailure(input, failure);
-    await deliverBlocker(input, error instanceof Error ? failure.message : undefined);
-    throw error;
+    return await endThrown(input, cancel, error);
   } finally {
     // Whatever ended the task, no sub-agent may stay running; cleanup survives cancellation.
     if (spawned) await endSpawned(input);

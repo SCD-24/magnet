@@ -11,6 +11,7 @@ import type {
 } from '@magnet/runtime-contracts';
 import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js';
 import { SUB_AGENT_COLLECT_FAILED_TEXT } from './delegation-wait.js';
+import { TASK_CANCEL_SIGNAL } from './task-cancel.js';
 import {
   type DelegationHarness,
   startDelegationHarness,
@@ -225,6 +226,24 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
       expect((await childHandle.describe()).status.name).toBe('CANCELLED');
       expect(h.collectSub.inputs).toEqual([]);
       expect(h.endSub.inputs).toEqual([PARENT]);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'records a parent the user stopped while it awaits delegations as cancelled, then ends its sub-agents',
+    async () => {
+      h.step.impl = parent(spawns(RQ1), { [RQ1]: hangs });
+      const handle = await h.start();
+      await h.statusReached(child(RQ1), 'awaiting_approval');
+      await handle.signal(TASK_CANCEL_SIGNAL, { reason: 'user' });
+      await handle.cancel();
+      await expect(handle.result()).rejects.toThrow();
+      expect((await handle.describe()).status.name).toBe('CANCELLED');
+      expect(h.statuses).toContain('T:status:cancelled');
+      expect(h.statuses).not.toContain('T:status:failed');
+      expect(h.endSub.inputs).toEqual([PARENT]);
+      expect(statusesAtEnd).toContain('T:status:cancelled');
     },
     SERVER_TIMEOUT_MS,
   );

@@ -75,7 +75,7 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
     const agent = agents.find((candidate) => candidate.id === item.agentId);
     if (!agent) return [];
     const phase = waiting.has(item.taskId) ? 'waiting' : item.phase;
-    return [{ taskId: item.taskId, agent, phase }];
+    return [{ taskId: item.taskId, agent, phase, stop: chat.state.stopping?.[item.taskId] }];
   });
 }
 

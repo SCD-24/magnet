@@ -8,6 +8,7 @@ import type { Mock } from 'vitest';
 import { createActivities } from './index.js';
 import { TASK_ALIVE_INTERVAL_MS } from './step-events.js';
 import type { ActivityDeps, GenerateRequest, GenerateResult } from './index.js';
+import type { CancelSource } from './cancellation.js';
 import type { ComputerClient } from '../computer/client.js';
 import type { ProposeInput } from '../guard/client.js';
 
@@ -120,6 +121,13 @@ export const decided = (text: string): OutcomeInit => ({
   executionToken: 'tok1',
 });
 export const ask = (approvalId: string): OutcomeInit => ({ outcome: Outcome.ASK, approvalId });
+
+/** A cancel source the test trips by hand, as a workflow cancel reaching the activity would. */
+export function cancelSwitch() {
+  const abort = new AbortController();
+  const source: CancelSource = { signal: abort.signal, requested: () => abort.signal.aborted };
+  return { source, deps: { cancelSource: () => source }, cancel: () => abort.abort() };
+}
 
 const SECOND_MS = 1000;
 const WINDOW_MS = 60 * SECOND_MS;

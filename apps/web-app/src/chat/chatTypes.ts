@@ -1,6 +1,7 @@
 import type { AttachmentRef, ThreadItem } from '../api';
 import type { MessageKind } from './actionVerb';
 import type { FailureCode } from './failureCopy';
+import type { StopAction, StopPhase } from './stopState';
 
 /** Why the loop guard refused or dropped an agent message (mirrors AGENT_MESSAGE_DROP_REASONS). */
 export type DropReason =
@@ -153,13 +154,16 @@ export interface PendingView {
   retryCount: number;
   /** Tools of the pending tasks, in start order; absent when none has started. */
   tools?: ToolProgressItem[];
+  /** Set while the user's Stop waits for the server to cancel a pending task. */
+  stop?: StopPhase;
 }
 
 /**
  * Where one tool call of a pending task stands: running (or waiting for the user's approval) until
- * its tool.outcome makes it done, failed, denied or expired.
+ * its tool.outcome makes it done, failed, denied, expired or stopped (cancelled before it ran).
  */
-export type ToolState = 'running' | 'waiting' | 'done' | 'failed' | 'denied' | 'expired';
+export type ToolState =
+  'running' | 'waiting' | 'done' | 'failed' | 'denied' | 'expired' | 'stopped';
 
 /** One live tool line under the pending reply (tool.started, then its tool.outcome). */
 export interface ToolProgressItem {
@@ -344,6 +348,8 @@ export interface ChatState {
   toolApprovals?: Record<string, Record<string, 'asked' | 'decided'>>;
   /** By task id: present once the task has sub-agents, changed when their list may have changed. */
   subAgents?: Record<string, number>;
+  /** Pending tasks the user asked to stop, by task id, until their task.cancelled (or end). */
+  stopping?: Record<string, StopPhase>;
 }
 
 /** Actions accepted by chatReducer. */
@@ -358,19 +364,16 @@ export type ChatAction =
   | { type: 'phase'; phase: Exclude<PendingPhase, 'thinking'> }
   /** Restart the pending clock (the send returned, or the approval wait ended). */
   | { type: 'touch' }
-  /** The user stopped waiting; the client forgets the pending tasks. */
-  | { type: 'cancel' }
   /** One pending task's timer fired: it moved on to this phase. */
   | { type: 'taskPhase'; taskId: string; phase: Exclude<PendingPhase, 'thinking'> }
-  /** The user stopped waiting for one task (a room's agent); the others keep going. */
-  | { type: 'cancelTask'; taskId: string }
   /** Retry of a failed (or stalled) turn: same user message, new attempt. */
   | { type: 'retried'; id: string; quiet?: boolean }
   /** The retry could not be sent: put the failure card back. */
   | { type: 'retryFailed'; turn?: Turn; quiet?: boolean; message: string }
   | { type: 'event'; event: ThreadItem; threadId: string }
   /** The server says this task is still running: restarts its clock, adds nothing else. */
-  | { type: 'alive'; taskId: string };
+  | { type: 'alive'; taskId: string }
+  | StopAction;
 
 /** Empty conversation. */
 export const initialChatState: ChatState = {

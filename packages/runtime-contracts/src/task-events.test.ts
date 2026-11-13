@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { TASK_FAILURE_CODES, taskFailedPayloadSchema } from './index.js';
+import {
+  EVENT_TYPES,
+  INTERNAL_EVENT_TYPES,
+  TASK_CANCEL_MAX_TASKS,
+  TASK_CANCEL_REASONS,
+  TASK_FAILURE_CODES,
+  taskCancelRequestedPayloadSchema,
+  taskCancelledPayloadSchema,
+  taskFailedPayloadSchema,
+} from './index.js';
+
+const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
 describe('taskFailedPayloadSchema', () => {
   const base = { taskId: 't', threadId: 'th', agentId: 'a', error: 'boom' };
@@ -32,5 +43,61 @@ describe('taskFailedPayloadSchema', () => {
   it('rejects an unlisted code and a missing error', () => {
     expect(taskFailedPayloadSchema.safeParse({ ...base, code: 'nope' }).success).toBe(false);
     expect(taskFailedPayloadSchema.safeParse({ taskId: 't', threadId: 'th' }).success).toBe(false);
+  });
+});
+
+describe('task cancellation event types', () => {
+  it('registers task.cancelled and task.cancel_requested as platform event types', () => {
+    expect(EVENT_TYPES.taskCancelled).toBe('task.cancelled');
+    expect(EVENT_TYPES.taskCancelRequested).toBe('task.cancel_requested');
+    expect(INTERNAL_EVENT_TYPES.has('task.cancelled')).toBe(true);
+    expect(INTERNAL_EVENT_TYPES.has('task.cancel_requested')).toBe(true);
+  });
+});
+
+describe('taskCancelledPayloadSchema', () => {
+  const base = { taskId: ULID, agentId: ULID, threadId: 'th', reason: 'user' };
+  const ok = (over: Record<string, unknown>): boolean =>
+    taskCancelledPayloadSchema.safeParse({ ...base, ...over }).success;
+
+  it('lists the reasons a task is cancelled', () => {
+    expect(TASK_CANCEL_REASONS).toEqual(['user', 'superseded', 'agent_deleted']);
+  });
+
+  it.each(TASK_CANCEL_REASONS)('parses reason %s', (reason) => {
+    expect(taskCancelledPayloadSchema.parse({ ...base, reason })).toEqual({ ...base, reason });
+  });
+
+  it('parses a payload without threadId', () => {
+    const { threadId, ...noThread } = base;
+    expect(threadId).toBe('th');
+    expect(taskCancelledPayloadSchema.parse(noThread)).toEqual(noThread);
+  });
+
+  it('rejects an unlisted reason, a missing reason and non-ULID ids', () => {
+    expect(ok({ reason: 'timeout' })).toBe(false);
+    expect(ok({ reason: undefined })).toBe(false);
+    expect(ok({ taskId: 'nope' })).toBe(false);
+    expect(ok({ agentId: 'nope' })).toBe(false);
+  });
+});
+
+describe('taskCancelRequestedPayloadSchema', () => {
+  const ids = (n: number): string[] => Array.from({ length: n }, () => ULID);
+  const ok = (over: Record<string, unknown>): boolean =>
+    taskCancelRequestedPayloadSchema.safeParse({ taskIds: [ULID], reason: 'user', ...over })
+      .success;
+
+  it('parses one to TASK_CANCEL_MAX_TASKS task ids', () => {
+    expect(TASK_CANCEL_MAX_TASKS).toBe(50);
+    expect(ok({ taskIds: ids(1) })).toBe(true);
+    expect(ok({ taskIds: ids(TASK_CANCEL_MAX_TASKS) })).toBe(true);
+  });
+
+  it('rejects no ids, too many ids, a non-ULID id and a reason other than user', () => {
+    expect(ok({ taskIds: [] })).toBe(false);
+    expect(ok({ taskIds: ids(TASK_CANCEL_MAX_TASKS + 1) })).toBe(false);
+    expect(ok({ taskIds: ['nope'] })).toBe(false);
+    expect(ok({ reason: 'superseded' })).toBe(false);
   });
 });

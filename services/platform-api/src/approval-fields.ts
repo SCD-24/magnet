@@ -28,26 +28,40 @@ export function parseOriginJson(json: string | undefined): unknown[] | null {
   }
 }
 
-const RUN_IDS_SQL = 'SELECT id, run_id FROM runtime.task WHERE id = ANY($1)';
+const TASKS_SQL = 'SELECT id, run_id, status FROM runtime.task WHERE id = ANY($1)';
+
+/** What one page of approvals needs from its tasks. */
+export interface PageTasks {
+  /** Run id by task id; a task with no run, or none found, is absent. */
+  runs: Map<string, string>;
+  /** Ids of the tasks whose status is cancelled. */
+  cancelled: Set<string>;
+}
 
 /**
- * Look up the run id of each task in one query, scoped to the caller by row-level security.
+ * Look up the run id and status of each task in one query, scoped to the caller by row-level
+ * security.
  * @param pool - connection pool.
  * @param userId - tenant ULID.
  * @param taskIds - task ids of one page.
- * @returns run id by task id; a task with no run, or none found, is absent.
+ * @returns run ids and cancelled task ids.
  */
-export async function runIdsByTask(
+export async function pageTasks(
   pool: pg.Pool,
   userId: string,
   taskIds: string[],
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+): Promise<PageTasks> {
+  const out: PageTasks = { runs: new Map(), cancelled: new Set() };
   if (taskIds.length === 0) return out;
   const res = await withUserContext(pool, userId, (c) =>
-    c.query<{ id: string; run_id: string | null }>(RUN_IDS_SQL, [[...new Set(taskIds)]]),
+    c.query<{ id: string; run_id: string | null; status: string }>(TASKS_SQL, [
+      [...new Set(taskIds)],
+    ]),
   );
-  for (const r of res.rows) if (r.run_id !== null) out.set(r.id, r.run_id);
+  for (const r of res.rows) {
+    if (r.run_id !== null) out.runs.set(r.id, r.run_id);
+    if (r.status === 'cancelled') out.cancelled.add(r.id);
+  }
   return out;
 }
 

@@ -14,6 +14,7 @@ function setup() {
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),
+    cancelTasks: jest.fn().mockResolvedValue({ task_ids: ['T1'] }),
   } as unknown as Api;
   render(
     <Conversation
@@ -65,22 +66,43 @@ describe('Conversation working status', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('clears after Cancel', async () => {
-    setup();
+  const created = { id: 'C1', type: 'task.created', payload: { taskId: 'T1', threadId: 'NEW' } };
+  const cancelled = {
+    id: 'X1',
+    type: 'task.cancelled',
+    payload: { taskId: 'T1', threadId: 'NEW' },
+  };
+
+  it('says Stopping… after Cancel and clears once the server cancelled the task', async () => {
+    const { emit } = setup();
     await send();
+    emit(created);
     advance(STILL_WORKING_AFTER_MS);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+    expect(screen.getByRole('status')).toHaveTextContent('Stopping…');
     expect(screen.getByText(WORKING)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    emit(cancelled);
+    expect(screen.queryByText(WORKING)).not.toBeInTheDocument();
+    expect(screen.getAllByText('Stopped.').length).toBeGreaterThan(0);
+  });
+
+  it('clears after Stop waiting on a stalled turn once the server cancelled it', async () => {
+    const { emit } = setup();
+    await send();
+    emit(created);
+    advance(STILL_WORKING_AFTER_MS);
+    advance(STALLED_AFTER_MS - STILL_WORKING_AFTER_MS);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' })));
+    emit(cancelled);
     expect(screen.queryByText(WORKING)).not.toBeInTheDocument();
   });
 
-  it('clears after Stop waiting on a stalled turn', async () => {
-    setup();
+  it('offers Send now while a task is pending', async () => {
+    const { emit } = setup();
     await send();
-    advance(STILL_WORKING_AFTER_MS);
-    advance(STALLED_AFTER_MS - STILL_WORKING_AFTER_MS);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop waiting' }));
-    expect(screen.queryByText(WORKING)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send now' })).not.toBeInTheDocument();
+    emit(created);
+    expect(screen.getByRole('button', { name: 'Send now' })).toBeInTheDocument();
   });
 
   it('clears after task.failed', async () => {

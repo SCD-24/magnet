@@ -6,8 +6,9 @@ import {
   toolOutcomePayloadSchema,
   toolStartedPayloadSchema,
 } from '@magnet/runtime-contracts';
-import type { AgentTool, ToolOutcomePayload } from '@magnet/runtime-contracts';
+import type { AgentTool, PendingToolUse, ToolOutcomePayload } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
+import { onCancelled, stopIfCancelled } from './cancellation.js';
 import { EVENT_SOURCE, EVENT_TRUST } from './step-events.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
@@ -85,7 +86,7 @@ export async function recordToolOutcome(
 
 /** How a call that never ran ended: its tool.outcome status and why it did not run. */
 export interface ToolEnding {
-  status: 'error' | 'denied' | 'expired';
+  status: 'error' | 'denied' | 'expired' | 'cancelled';
   /** Fixed reason word, recorded as errorClass `not_run:<reason>`; never a value. */
   reason: string;
 }
@@ -114,6 +115,69 @@ export async function recordToolEnded(
       ...{ taint: [...(ctx.taint ?? [])], selfReported: true },
     }),
   );
+}
+
+/** Ending of a started call the step stops before it runs, because the workflow cancelled it. */
+const CANCELLED: ToolEnding = { status: 'cancelled', reason: 'cancelled' };
+
+/** A call as {@link recordToolEnded} records it. */
+type EndedCall = Parameters<typeof recordToolEnded>[1];
+
+/**
+ * Safe point before a call runs: append its tool.started (fail-soft) unless one was already
+ * written for this request id (a resumed approval); then, when the workflow cancelled the step,
+ * end the call as cancelled and throw the cancellation. Nothing of the call has run yet.
+ * @param ctx - step context; supplies the cancel source.
+ * @param a - the call, its tool and the request id it is proposed under.
+ * @param alreadyStarted - whether its tool.started was written by an earlier attempt.
+ */
+export async function startOrStop(
+  ctx: ToolContext,
+  a: EndedCall,
+  alreadyStarted: boolean,
+): Promise<void> {
+  if (!alreadyStarted) await recordToolStarted(ctx, a.tool, a.requestId);
+  if (ctx.cancel?.requested() !== true) return;
+  await recordToolEnded(ctx, a, CANCELLED);
+  stopIfCancelled(ctx.cancel);
+}
+
+/**
+ * Safe point before a pending call is resumed: when the workflow cancelled the step, end every
+ * approval left (its tool.started was written when first proposed) as cancelled, then throw the
+ * cancellation. A control wait left has no open tool.started: its earlier request id has ended.
+ * @param ctx - step context; supplies the cancel source and the tools.
+ * @param left - the pending calls not resumed yet, in order.
+ */
+export async function stopPendingIfCancelled(
+  ctx: ToolContext,
+  left: PendingToolUse[],
+): Promise<void> {
+  if (ctx.cancel?.requested() !== true) return;
+  for (const p of left) {
+    const tool = ctx.tools.find((t) => t.modelName === p.modelName);
+    if (p.awaitControl === true || tool === undefined) continue;
+    await recordToolEnded(ctx, { tool, call: p, requestId: p.requestId }, CANCELLED);
+  }
+  stopIfCancelled(ctx.cancel);
+}
+
+/**
+ * Resume the first of `left` between safe points: when the workflow cancelled the step, end every
+ * approval left as cancelled first; when the resumed call stops at its own safe point (a control
+ * wait cancelled while it starts), end every approval after it as cancelled too.
+ * @param ctx - step context; supplies the cancel source and the tools.
+ * @param left - the pending calls not resumed yet, in order; the first is the one resumed.
+ * @param resume - proposes the first call.
+ * @returns what `resume` returned.
+ */
+export async function resumeAtSafePoint<T>(
+  ctx: ToolContext,
+  left: PendingToolUse[],
+  resume: () => Promise<T>,
+): Promise<T> {
+  await stopPendingIfCancelled(ctx, left);
+  return onCancelled(resume, () => stopPendingIfCancelled(ctx, left.slice(1)));
 }
 
 /** Append one tool event as the worker; a failed build or insert is logged and dropped. */

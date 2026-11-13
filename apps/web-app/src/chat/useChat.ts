@@ -22,6 +22,7 @@ import {
 import { postBody, sentTurn } from './messageBody';
 import { singleFlight } from './singleFlight';
 import { chatWithSubAgents, type ChatSignalAction } from './subAgentSignals';
+import { useStop, type StopActions } from './useStop';
 
 /** Dependencies of a conversation. */
 export interface ChatDeps {
@@ -67,10 +68,12 @@ export interface Chat {
   pending?: PendingView;
   /** Retries the message of a failure card (or the stalled row) as a new attempt, once. */
   retry: (turnId: string) => void;
-  /** Stops waiting for the pending turn (client side only). */
-  cancel: () => void;
-  /** Stops waiting for one task of a room (one woken agent); the others keep going. */
-  cancelTask: (taskId: string) => void;
+  /** Asks the server to stop the running task; the row says 'Stopping…' until it is cancelled. */
+  cancel: StopActions['cancel'];
+  /** Asks the server to stop one task of a room (one woken agent); the others keep going. */
+  cancelTask: StopActions['cancelTask'];
+  /** Stops every pending task of the thread, then sends; resolves false when nothing was sent. */
+  sendNow: StopActions['sendNow'];
   approvals: Approvals;
   /** Status of loading a reopened thread's history ('idle' for a fresh thread). */
   history: HistoryStatus;
@@ -242,24 +245,6 @@ function useSend({ deps, threadId, dispatch, setPosting }: SendArgs): Chat['send
   );
 }
 
-/**
- * Stops waiting for the pending turn: the client forgets its tasks, shows 'Stopped.' and clears
- * the working state.
- * TODO: the Platform has no cancel API yet. Once it does, call it here so the task really stops;
- * until then a cancelled task may still finish and its reply will still be shown.
- */
-function cancelTurn(dispatch: Dispatch<ChatAction>): void {
-  dispatch({ type: 'cancel' });
-}
-
-function useCancel(dispatch: Dispatch<ChatAction>): Chat['cancel'] {
-  return useCallback(() => cancelTurn(dispatch), [dispatch]);
-}
-
-function useCancelTask(dispatch: Dispatch<ChatAction>): Chat['cancelTask'] {
-  return useCallback((taskId: string) => dispatch({ type: 'cancelTask', taskId }), [dispatch]);
-}
-
 /** Posts the message again; a failed post brings the failure card back. */
 function resend(a: SendArgs, id: string, user: Turn, card: Turn | undefined): Promise<void> {
   const { deps, threadId, dispatch } = a;
@@ -342,12 +327,14 @@ function useActions({ deps, threadId, state, approvals, dispatch }: ActionsArgs)
   const perAgent = deps.room !== undefined;
   usePendingTimers(state, perAgent || posting || waiting, dispatch);
   useTaskTimers(state, waitingTaskIds(approvals), perAgent, dispatch);
+  const send = useSend(args);
+  const { api, onUnauthorized } = deps;
+  const stops = useStop({ api, dispatch, onUnauthorized, state, send, setPosting });
   return {
     posting,
-    send: useSend(args),
+    send,
     retry: useRetry(args, state),
-    cancel: useCancel(dispatch),
-    cancelTask: useCancelTask(dispatch),
+    ...stops,
     pending: pendingView(state, waiting),
   };
 }

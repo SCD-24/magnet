@@ -1,9 +1,15 @@
-import { withUserContext } from '@magnet/db';
 import type { ModelMessage, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { monotonicFactory, ulid } from 'ulid';
 import type { ModelBlock, StepCallLogEntry, StepUsage } from '@magnet/runtime-contracts';
-import { stepUsageSchema } from '@magnet/runtime-contracts';
+import {
+  MODEL_GATEWAY_CODE_DETAIL,
+  stepUsageSchema,
+  WORKER_FAILURE_TYPES,
+} from '@magnet/runtime-contracts';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { ApplicationFailure } from '@temporalio/activity';
 import { z } from 'zod';
+import { cancellableCall, cancelSourceOf, finalWriter, stopIfCancelled } from './cancellation.js';
 import { appendCall, callEntryOf } from './call-log.js';
 import { heartbeatCheckpoint, inActivity, unavailableResultStore } from './checkpoint.js';
 import type {
@@ -13,8 +19,8 @@ import type {
   StepCheckpoint,
 } from './checkpoint.js';
 import type { CostedReply, StepBudget } from './budget.js';
-import { isSilentReply, persist, persistSilent } from './step-events.js';
-import type { ActivityDeps, GenerateResult, Loop } from './step.js';
+import { isSilentReply, persist, persistSilent, recordFailedUsage } from './step-events.js';
+import type { ActivityDeps, GenerateRequest, GenerateResult, Loop } from './step.js';
 import { finalText } from './final-reply.js';
 import { toModelBlocks } from './tools.js';
 import type { ToolContext, ToolResultBlock, ToolUseBlock } from './tools.js';
@@ -81,20 +87,58 @@ export interface RoundState {
 }
 
 /**
+ * Call the gateway. A FailedPrecondition (no usable provider) is non-retryable; any other
+ * gateway error carries its Connect code name in the failure details, since Temporal would
+ * otherwise keep only the message of a plain ConnectError. It stays retryable except
+ * Unauthenticated (the provider rejected the credential), which a retry cannot fix.
+ * @param deps - holds the model gateway client.
+ * @param req - the gateway request.
+ * @param signal - aborts the call when the step is cancelled.
+ * @returns the gateway reply.
+ */
+export async function generateOrFail(
+  deps: ActivityDeps,
+  req: GenerateRequest,
+  signal?: AbortSignal,
+): Promise<GenerateResult> {
+  try {
+    return await deps.model.generate(req, signal === undefined ? undefined : { signal });
+  } catch (err) {
+    if (!(err instanceof ConnectError)) throw err;
+    if (err.code === Code.FailedPrecondition) {
+      throw ApplicationFailure.nonRetryable(
+        err.rawMessage,
+        WORKER_FAILURE_TYPES.modelProviderNotConnected,
+      );
+    }
+    throw ApplicationFailure.create({
+      message: err.message,
+      type: WORKER_FAILURE_TYPES.modelGateway,
+      nonRetryable: err.code === Code.Unauthenticated,
+      details: [{ [MODEL_GATEWAY_CODE_DETAIL]: Code[err.code] }],
+      cause: err,
+    });
+  }
+}
+
+/**
  * Make one gateway call timed by the step's clock (`deps.now`, else Date.now), settle its cost and
  * fold it into `total`, `own` and `unsaved`, with one call-log entry under `round`. The clock is
  * read just around `gateway`, so the entry's `at` and `durationMs` cover the model call only. A
- * settle failure is returned with the reply, after the call is folded in.
+ * settle failure is returned with the reply, after the call is folded in. The call sits between
+ * two cancellation safe points: a cancelled step makes no call, a call aborted by the cancel ends
+ * as the cancellation, and a reply that arrives after the cancel is counted, then discarded.
  */
 export async function loggedCall(
   deps: ActivityDeps,
   state: RoundState,
   round: number,
-  gateway: () => Promise<GenerateResult>,
+  gateway: (signal?: AbortSignal) => Promise<GenerateResult>,
 ): Promise<CostedReply> {
+  const cancel = cancelSourceOf(deps);
   const clock = deps.now ?? Date.now;
   const at = clock();
-  const raw = await gateway();
+  const raw = await cancellableCall(cancel, gateway);
   // A wall clock can step back; a negative duration would not pass the log's schema.
   const durationMs = Math.max(0, clock() - at);
   const settled = await state.budget.settle(raw);
@@ -104,6 +148,7 @@ export async function loggedCall(
     appendCall(usage, entry);
   }
   state.lastCall = entry;
+  stopIfCancelled(cancel);
   return settled;
 }
 
@@ -305,27 +350,31 @@ const newTurnId = monotonicFactory();
 
 /**
  * Persist a step's final reply. A room turn's no-reply sentinel posts nothing: only the user turn
- * and the step's spend are written, and the step ends silent.
+ * and the step's spend are written, and the step ends silent. A step cancelled before the write
+ * drops its reply, records its spend, drops the checkpoint and ends as the cancellation.
  */
 async function persistFinal(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   out: Extract<Loop, { kind: 'final' }>,
+  checkpoint: StepCheckpoint | undefined,
 ): Promise<StepResult> {
   const ids = {
     userTurnId: (deps.newId ?? newTurnId)(),
     replyId: (deps.newId ?? newTurnId)(),
     callId: ulid(),
   };
+  const dropped = async () => {
+    // The result spreads the step's total; its type leaves the call-log fields out.
+    await recordFailedUsage(deps, input, { ...emptyUsage(), ...out.result });
+    await checkpoint?.discard();
+  };
+  const write = finalWriter(deps, input, dropped);
   if (isSilentReply(input, out.result.text)) {
-    const replied = await withUserContext(deps.pool, input.userId, (c) =>
-      persistSilent(c, input, out.result, ids),
-    );
+    const replied = await write((c) => persistSilent(c, input, out.result, ids));
     return replied === undefined ? { kind: 'silent' } : { kind: 'replied', replyEventId: replied };
   }
-  const replyEventId = await withUserContext(deps.pool, input.userId, (c) =>
-    persist(c, input, out.result, ids, out),
-  );
+  const replyEventId = await write((c) => persist(c, input, out.result, ids, out));
   return { kind: 'replied', replyEventId };
 }
 
@@ -336,7 +385,8 @@ export async function finish(
   out: Loop,
   checkpoint: StepCheckpoint | undefined,
 ): Promise<StepResult> {
-  const result = out.kind === 'final' ? await persistFinal(deps, input, out) : (out as StepResult);
+  const result =
+    out.kind === 'final' ? await persistFinal(deps, input, out, checkpoint) : (out as StepResult);
   await checkpoint?.discard();
   return result;
 }

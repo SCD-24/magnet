@@ -1,6 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { collectPageErrors, expectNoSeriousViolations } from './support/a11y';
-import { expectComposerEnabled, failEvent, live, open, start } from './support/pending';
+import { fixtureId } from './mock/ids';
+import { taskCancelledEvent } from './mock/thread';
+import {
+  expectComposerEnabled,
+  failEvent,
+  live,
+  open,
+  start,
+  type Harness,
+} from './support/pending';
 
 const THREAD_ROOT = '.thread';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
@@ -18,6 +27,20 @@ const UNKNOWN = /Something went wrong and @\S+ stopped\./;
 const NO_RESPONSE = /No response from @\S+\./;
 const STILL_FAILING = 'Still failing. Try again later or check service status.';
 const WORKING_STATUS = '.conversation .status';
+const TASK_ID = fixtureId('task', 1);
+
+/**
+ * The running task's task.created (Stop is offered only once its id is known); waits until the
+ * page applied it, which shows Send now, so a clock run after it starts from the event.
+ */
+async function created(page: Page, app: Harness): Promise<void> {
+  app.push({
+    id: 'created-stop',
+    type: 'task.created',
+    payload: { threadId: app.threadId(), taskId: TASK_ID },
+  });
+  await expect(page.getByRole('button', { name: 'Send now' })).toBeVisible();
+}
 
 test.describe('thinking and still working', () => {
   test('typing indicator is labelled, then stays with Still working and Cancel after 15s', async ({
@@ -26,6 +49,7 @@ test.describe('thinking and still working', () => {
     const errors = collectPageErrors(page);
     const app = await open(page);
     await start(page, app);
+    await created(page, app);
     await expect(page.locator('.turn-streaming [role="img"]')).toHaveAttribute(
       'aria-label',
       /^@.+ is thinking…$/,
@@ -47,11 +71,18 @@ test.describe('thinking and still working', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Cancel stops the turn locally and shows Stopped.', async ({ page }) => {
+  test('Cancel asks the server to stop the task: Stopping…, then Stopped.', async ({ page }) => {
     const app = await open(page);
     await start(page, app);
+    await created(page, app);
     await page.clock.runFor(STILL_WORKING_MS + 500);
+    const cancel = page.waitForRequest('**/v1/tasks:cancel');
     await page.getByRole('button', { name: 'Cancel' }).click();
+    expect((await cancel).postDataJSON()).toEqual({ task_ids: [TASK_ID] });
+    await expect(page.locator('.turn-streaming')).toContainText('Stopping…');
+    await expect(page.locator('.turn-note', { hasText: 'Stopped.' })).toHaveCount(0);
+    await expectNoSeriousViolations(page, THREAD_ROOT);
+    app.push(taskCancelledEvent(app.threadId(), TASK_ID));
     await expect(page.locator('.turn-streaming')).toHaveCount(0);
     await expect(page.locator(WORKING_STATUS)).not.toContainText('is working');
     await expect(page.locator('.turn-note', { hasText: 'Stopped.' })).toBeVisible();
@@ -95,6 +126,7 @@ test.describe('stalled', () => {
     const errors = collectPageErrors(page);
     const app = await open(page);
     await start(page, app);
+    await created(page, app);
     await page.clock.runFor(STALLED_MS + 500);
     const card = page.locator('.turn-failure .failure-card');
     await expect(card).toContainText(NO_RESPONSE);
@@ -135,12 +167,19 @@ test.describe('stalled', () => {
     await expect(page.locator('.turn-streaming')).toBeVisible();
   });
 
-  test('Stop waiting shows Stopped.', async ({ page }) => {
+  test('Stop waiting shows Stopping…, then Stopped. once the server cancelled the task', async ({
+    page,
+  }) => {
     const app = await open(page);
     await start(page, app);
+    await created(page, app);
     await page.clock.runFor(STALLED_MS + 500);
+    const cancel = page.waitForRequest('**/v1/tasks:cancel');
     await page.getByRole('button', { name: 'Stop waiting' }).click();
+    await cancel;
     await expect(page.locator('.turn-failure')).toHaveCount(0);
+    await expect(page.locator('.turn-streaming')).toContainText('Stopping…');
+    app.push(taskCancelledEvent(app.threadId(), TASK_ID));
     await expect(page.locator('.turn-note', { hasText: 'Stopped.' })).toBeVisible();
   });
 });
@@ -329,6 +368,7 @@ test.describe('mobile', () => {
   test('Cancel has a 44px hit area', async ({ page }) => {
     const app = await open(page);
     await start(page, app);
+    await created(page, app);
     await page.clock.runFor(STILL_WORKING_MS + 500);
     const box = await page.getByRole('button', { name: 'Cancel' }).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(MIN_TARGET);

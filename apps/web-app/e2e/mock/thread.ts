@@ -355,3 +355,22 @@ export function pendingTurnHistory(threadId: string, taskId: string, text: strin
     },
   ];
 }
+
+/**
+ * The task.cancelled event the server emits once a cancel request stopped a task.
+ * @param threadId - the task's thread (a room's id for a room task).
+ * @param taskId - the cancelled task.
+ * @param agentId - the task's owner.
+ * @returns the stream event.
+ */
+export function taskCancelledEvent(
+  threadId: string,
+  taskId: string,
+  agentId: string = AGENT_A_ID,
+): TaskStreamEvent {
+  return {
+    id: `cancelled-${taskId}`,
+    type: 'task.cancelled',
+    payload: { taskId, agentId, threadId, reason: 'user' },
+  };
+}

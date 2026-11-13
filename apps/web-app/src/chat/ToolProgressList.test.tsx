@@ -12,6 +12,7 @@ describe('ToolProgressList', () => {
           { requestId: 'R4', label: 'File edit', state: 'waiting' },
           { requestId: 'R5', label: 'Command', state: 'denied' },
           { requestId: 'R6', label: 'Web page fetch', state: 'expired' },
+          { requestId: 'R7', label: 'Command', state: 'stopped' },
         ]}
       />,
     );
@@ -23,6 +24,7 @@ describe('ToolProgressList', () => {
       'File edit — waiting for approval',
       'Command — denied',
       'Web page fetch — expired',
+      'Command — stopped',
     ]);
     expect(container.firstElementChild).toHaveAttribute('aria-live', 'polite');
   });
