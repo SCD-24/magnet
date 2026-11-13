@@ -80,6 +80,7 @@ use std::time::{Duration, SystemTime};
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, MissedTickBehavior};
 
+use crate::clock::{wake_handle, WakeHandle};
 use crate::shared::SHARED_PATH;
 
 pub use api::{endpoint, GrpcShared, SharedApi, SyncError};
@@ -203,6 +204,8 @@ pub struct Syncer {
     in_flight: Option<String>,
     /// Flush requests, answered by the run loop.
     flushes: flush::FlushInbox,
+    /// Wake pulls asked for from outside (a clock step); see [`WakeHandle`].
+    wakes: WakeHandle,
 }
 
 impl Syncer {
@@ -228,7 +231,16 @@ impl Syncer {
             kept_local: BTreeMap::new(),
             in_flight: None,
             flushes: flush::FlushInbox::default(),
+            wakes: wake_handle(),
         }
+    }
+
+    /// This syncer pulling whenever `wakes` is woken, instead of on the process-wide
+    /// [`wake_handle`].
+    #[must_use]
+    pub fn with_wakes(mut self, wakes: WakeHandle) -> Self {
+        self.wakes = wakes;
+        self
     }
 
     /// The pull cursor.
@@ -327,7 +339,8 @@ impl Syncer {
     }
 
     /// Runs until `shutdown` resolves or the source closes: rescans then pulls on start, pulls on
-    /// wake and every pull interval, and uploads debounced local changes in between.
+    /// wake (a wall-clock jump or a [`WakeHandle::wake`]) and every pull interval, and uploads
+    /// debounced local changes in between.
     pub async fn run(mut self, mut source: impl EventSource, shutdown: impl Future<Output = ()>) {
         tokio::pin!(shutdown);
         self.load().await;
@@ -341,6 +354,7 @@ impl Syncer {
         let mut clock = tokio::time::interval(Duration::from_secs(1));
         clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last_wall = SystemTime::now();
+        let wakes = self.wakes.clone();
         loop {
             let due = self.next_due();
             tokio::select! {
@@ -354,6 +368,11 @@ impl Syncer {
                     self.flush_due(Instant::now()).await;
                 }
                 _ = pulls.tick() => self.pull_logged("interval").await,
+                // The clock was just set: pull now, and do not count the step as a second wake.
+                () = wakes.woken() => {
+                    self.pull_logged("wake").await;
+                    last_wall = SystemTime::now();
+                }
                 _ = clock.tick() => {
                     let now = SystemTime::now();
                     if woke_up(last_wall, now, WAKE_GAP) {

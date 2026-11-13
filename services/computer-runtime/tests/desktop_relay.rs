@@ -28,9 +28,9 @@ use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
     EnsureDesktopRequest, EnsureDesktopResponse, FlushSharedRequest, FlushSharedResponse,
     ListAgentProgramsRequest, ListAgentProgramsResponse, ReinstallLocalDebsRequest,
-    ReinstallPackagesRequest, ReinstallPackagesResponse, SetControlRequest, SetControlResponse,
-    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
-    StreamDesktopRequest, StreamDesktopResponse,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
+    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
+    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -215,6 +215,13 @@ impl Desktop for StubDaemon {
         &self,
         _: Request<FlushSharedRequest>,
     ) -> Result<Response<FlushSharedResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
+    async fn set_clock(
+        &self,
+        _: Request<SetClockRequest>,
+    ) -> Result<Response<SetClockResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
 }

@@ -63,6 +63,12 @@ service Desktop {
   // ListAgentPrograms takes no Guard token. A VM with sync off answers sync_enabled=false and zero
   // counts.
   rpc FlushShared(FlushSharedRequest) returns (FlushSharedResponse);
+  // Sets the guest's CLOCK_REALTIME to the host's, which the Computer Runtime sends on every wake:
+  // a guest restored from a snapshot resumes at the snapshot's time. The host is authoritative, so
+  // the clock may step back. A difference of at most 1 s leaves the clock alone (applied=false).
+  // INVALID_ARGUMENT for unix_nanos 0 or before the daemon's sanity floor. Like FlushShared
+  // takes no Guard token. Idempotent.
+  rpc SetClock(SetClockRequest) returns (SetClockResponse);
 }
 
 message StopAgentProgramsRequest {
@@ -241,4 +247,16 @@ message InstalledDeb {
   string version = 2;
   string path = 3;
   string sha256 = 4;
+}
+
+message SetClockRequest {
+  // The host's CLOCK_REALTIME when the request was sent, in nanoseconds since the Unix epoch.
+  int64 unix_nanos = 1;
+}
+
+message SetClockResponse {
+  // The guest's CLOCK_REALTIME before the call, in nanoseconds since the Unix epoch.
+  int64 previous_unix_nanos = 1;
+  // Whether the clock was set; false when it was already within 1 s of unix_nanos.
+  bool applied = 2;
 }

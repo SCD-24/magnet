@@ -18,10 +18,35 @@ use tonic::Status;
 /// which covers waking the VM before the input is sent.
 pub const DAEMON_EXPIRY_GRACE_SECS: u64 = 420;
 
+/// What [`Ledger::mark_once`] found for a decision.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// Not used before: now marked used.
+    Fresh,
+    /// Already used.
+    Used,
+    /// Its `until` is before the highest time the ledger has seen: refused without a lookup.
+    Expired,
+}
+
 /// Decisions already executed, each kept until its token can no longer be accepted.
+///
+/// The guest clock can step back (`SetClock`), so pruning on the current time alone would forget
+/// a decision whose token verifies again after the step. The ledger therefore keeps `high`, the
+/// highest time it has seen, prunes only entries whose `until` is below `high`, and refuses any
+/// decision whose `until` is below `high`. Correct because `high` never decreases: an entry that
+/// is gone was pruned with `until < high`, so a later request for it is refused by the same test;
+/// an entry with `until >= high` was never pruned, so the lookup finds it. A step back thus never
+/// reopens a used token, and a step forward still expires one.
 #[derive(Default)]
 pub struct Ledger {
-    used: Mutex<HashMap<String, u64>>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    used: HashMap<String, u64>,
+    high: u64,
 }
 
 impl Ledger {
@@ -31,19 +56,24 @@ impl Ledger {
         Self::default()
     }
 
-    /// Marks decision `did` used until `until`; false when it already was. Drops entries past
-    /// their `until`.
+    /// Marks decision `did` used until `until` at `now`, unless it already was or `until` is
+    /// before the highest time seen. Drops entries whose `until` is before that time.
     ///
     /// # Panics
     /// Panics if the lock is poisoned.
-    pub fn mark_once(&self, did: &str, until: u64, now: u64) -> bool {
-        let mut used = self.used.lock().expect("ledger lock");
-        used.retain(|_, kept| *kept >= now);
-        if used.contains_key(did) {
-            return false;
+    pub fn mark_once(&self, did: &str, until: u64, now: u64) -> Mark {
+        let mut state = self.state.lock().expect("ledger lock");
+        let high = state.high.max(now);
+        state.high = high;
+        state.used.retain(|_, kept| *kept >= high);
+        if until < high {
+            return Mark::Expired;
         }
-        used.insert(did.to_string(), until);
-        true
+        if state.used.contains_key(did) {
+            return Mark::Used;
+        }
+        state.used.insert(did.to_string(), until);
+        Mark::Fresh
     }
 }
 
@@ -98,10 +128,11 @@ pub fn authorize(
         return Err(refuse("token_mismatch", Some(&claims.jti)));
     }
     let until = claims.exp.saturating_add(DAEMON_EXPIRY_GRACE_SECS);
-    if !ledger.mark_once(&claims.did, until, now) {
-        return Err(refuse("token_replayed", Some(&claims.jti)));
+    match ledger.mark_once(&claims.did, until, now) {
+        Mark::Fresh => Ok(()),
+        Mark::Used => Err(refuse("token_replayed", Some(&claims.jti))),
+        Mark::Expired => Err(refuse("token_expired", Some(&claims.jti))),
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -274,11 +305,46 @@ mod tests {
         assert_eq!(reason(&keys, &r, last + 1), "token_expired");
     }
 
+    /// A guest restored from a snapshot runs behind until the runtime sets its clock: a token still
+    /// fresh on the stale clock is expired once the clock steps forward, also when its decision was
+    /// used before the step.
+    #[test]
+    fn a_forward_clock_step_expires_a_token() {
+        let (key, keys) = guard();
+        let r = request(mint_action(&key, &claims()).unwrap());
+        let forward = NOW + 120 + DAEMON_EXPIRY_GRACE_SECS + 60;
+        assert_eq!(reason(&keys, &r, forward), "token_expired");
+        let ledger = Ledger::new();
+        assert!(authorize(&keys, &ledger, &r, NOW).is_ok());
+        let stepped = authorize(&keys, &ledger, &r, forward).unwrap_err();
+        assert_eq!(stepped.message(), "token_expired");
+    }
+
+    /// A guest running ahead of the host uses a token, prunes its decision from the ledger later,
+    /// and then has its clock stepped back to where the token verifies again: the token stays
+    /// refused, both before and after the prune.
+    #[test]
+    fn a_backward_clock_step_never_reopens_a_used_token() {
+        let (key, keys) = guard();
+        let ledger = Ledger::new();
+        let r = request(mint_action(&key, &claims()).unwrap());
+        let until = NOW + 120 + DAEMON_EXPIRY_GRACE_SECS;
+        assert!(authorize(&keys, &ledger, &r, NOW).is_ok());
+        let back = authorize(&keys, &ledger, &r, NOW - 1).unwrap_err();
+        assert_eq!(back.message(), "token_replayed");
+        assert_eq!(
+            ledger.mark_once("other", until + 60, until + 1),
+            Mark::Fresh
+        );
+        let pruned = authorize(&keys, &ledger, &r, until - 9).unwrap_err();
+        assert_eq!(pruned.message(), "token_expired");
+    }
+
     #[test]
     fn the_ledger_forgets_a_decision_only_after_its_until() {
         let ledger = Ledger::new();
-        assert!(ledger.mark_once("d", NOW + 10, NOW));
-        assert!(!ledger.mark_once("d", NOW + 10, NOW + 10));
-        assert!(ledger.mark_once("d", NOW + 20, NOW + 11));
+        assert_eq!(ledger.mark_once("d", NOW + 10, NOW), Mark::Fresh);
+        assert_eq!(ledger.mark_once("d", NOW + 10, NOW + 10), Mark::Used);
+        assert_eq!(ledger.mark_once("d", NOW + 20, NOW + 11), Mark::Fresh);
     }
 }

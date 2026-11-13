@@ -13,14 +13,15 @@ mod programs;
 #[cfg(test)]
 mod answered_tests;
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::{
-    AgentInputRequest, EnsureDesktopRequest, InstalledDeb, SetControlRequest, StopDesktopRequest,
-    StreamDesktopRequest,
+    AgentInputRequest, EnsureDesktopRequest, InstalledDeb, SetClockRequest, SetControlRequest,
+    StopDesktopRequest, StreamDesktopRequest,
 };
 use service_kit::mtls::MtlsConfig;
 use token_verify::keys::KeyState;
@@ -55,6 +56,8 @@ pub use programs::{ProgramDriver, LIST_PROGRAMS_DEADLINE_S, STOP_PROGRAMS_DEADLI
 pub const STREAM_BUFFER: usize = 32;
 /// What the fake desktop sends first: an RFB protocol version banner.
 pub const FAKE_RFB_BANNER: &[u8] = b"RFB 003.008\n";
+/// How long setting a guest's clock may take, retry included; the bring-up goes on without it.
+pub const SET_CLOCK_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Bytes a daemon response may hold beyond [`MAX_RESULT_BYTES`] of output: its other fields and
 /// the protobuf framing. Without it an output at the cap would fail to decode after it ran.
@@ -187,6 +190,18 @@ impl std::fmt::Debug for AgentInput {
     }
 }
 
+/// What a `set_clock` found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockOutcome {
+    /// The daemon took the time; `applied` is false when its clock was already close enough.
+    Answered {
+        /// Whether the daemon stepped its clock.
+        applied: bool,
+    },
+    /// The daemon predates `SetClock` (an older guest image): its clock is left as it is.
+    Unsupported,
+}
+
 /// What the daemon must bring up for one agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopSpec {
@@ -238,6 +253,9 @@ pub trait DesktopDriver: PackageDriver + ProgramDriver + FlushDriver + Send + Sy
     /// Waits until the VM's daemon completes an mTLS call, so a VM is RUNNING only once its
     /// desktops can be reached. An error when it does not within the driver's cap.
     async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError>;
+    /// Sets the guest's clock to `now`, the host's clock when the call is made, within
+    /// [`SET_CLOCK_DEADLINE`]. The lifecycle calls it once the daemon is ready on every bring-up.
+    async fn set_clock(&self, vm: &VmSpec, now: SystemTime) -> Result<ClockOutcome, DriverError>;
     /// Drops what the driver keeps open to VM `vm_id`'s daemon. The lifecycle calls it whenever
     /// that guest is replaced or stops running, so no call reaches a new guest on an old channel.
     fn forget(&self, vm_id: &str);
@@ -250,6 +268,9 @@ pub struct GrpcDesktopDriver {
     keys: Arc<KeyState>,
     ready_wait: dial::ReadyWait,
     channels: ChannelCache,
+    /// VMs whose daemon answered `SetClock` with UNIMPLEMENTED, so that is logged once per VM
+    /// until `forget` drops it (the lifecycle forgets a VM on every bring-up).
+    clock_unsupported: Mutex<HashSet<String>>,
 }
 
 impl GrpcDesktopDriver {
@@ -277,6 +298,7 @@ impl GrpcDesktopDriver {
             keys,
             ready_wait: dial::ReadyWait::default(),
             channels: ChannelCache::default(),
+            clock_unsupported: Mutex::default(),
         }
     }
 
@@ -290,6 +312,29 @@ impl GrpcDesktopDriver {
     async fn client(&self, vm: &VmSpec) -> Result<DesktopClient<Channel>, DriverError> {
         Ok(desktop_client(self.dialer.connect(vm).await?))
     }
+
+    /// Notes that the daemon of `vm_id` has no `SetClock`; logged the first time per VM only.
+    fn clock_unsupported(&self, vm_id: &str) -> ClockOutcome {
+        let mut seen = self
+            .clock_unsupported
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if seen.insert(vm_id.to_string()) {
+            tracing::debug!(
+                vm_id,
+                "vm-daemon has no SetClock: guest clock left as it is"
+            );
+        }
+        ClockOutcome::Unsupported
+    }
+}
+
+/// `now` in nanoseconds since the Unix epoch, as `SetClock` takes it.
+fn unix_nanos(now: SystemTime) -> Result<i64, DriverError> {
+    let since = now
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| DriverError::new("host clock before the Unix epoch"))?;
+    i64::try_from(since.as_nanos()).map_err(|_| DriverError::new("host clock past the year 2262"))
 }
 
 /// Whether `s` is the daemon's own failure answer. The code alone cannot tell: tonic's client makes
@@ -368,6 +413,31 @@ impl DesktopDriver for GrpcDesktopDriver {
 
     fn forget(&self, vm_id: &str) {
         self.channels.forget(vm_id);
+        self.clock_unsupported
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(vm_id);
+    }
+
+    async fn set_clock(&self, vm: &VmSpec, now: SystemTime) -> Result<ClockOutcome, DriverError> {
+        let request = SetClockRequest {
+            unix_nanos: unix_nanos(now)?,
+        };
+        let call = self
+            .channels
+            .idempotent(self.dialer.as_ref(), vm, |channel| async move {
+                desktop_client(channel).set_clock(request).await
+            });
+        let answer = tokio::time::timeout(SET_CLOCK_DEADLINE, call)
+            .await
+            .map_err(|_| DriverError::new("vm-daemon: set_clock deadline exceeded"))??;
+        match answer {
+            Ok(r) => Ok(ClockOutcome::Answered {
+                applied: r.into_inner().applied,
+            }),
+            Err(s) if s.code() == tonic::Code::Unimplemented => Ok(self.clock_unsupported(&vm.id)),
+            Err(s) => Err(daemon_error(&s)),
+        }
     }
 
     async fn agent_input(

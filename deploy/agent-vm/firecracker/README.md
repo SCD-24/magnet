@@ -68,6 +68,9 @@ Each overlay file replaces its counterpart in the exported filesystem.
 second drive; it holds the agents' home directories and survives reset, hibernate and archive. No
 serial getty is enabled; the kernel console is `ttyS0` (see `boot_args`).
 
+The guest clock is set by computer-runtime on every wake (start, reset, resume, restore), through the
+VM daemon's `SetClock`: a guest restored from a snapshot resumes at the snapshot's time otherwise.
+
 `/dev/vda` is the writable system disk, a copy of the image rootfs. A cold boot keeps it or replaces
 it as `services/computer-runtime/README.md` (Per-VM layout, System disk) describes. Changes made to
 it persist until the image changes or a reset replaces it. `/shared` and its sync state are not on it.

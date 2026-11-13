@@ -154,7 +154,8 @@
     "0af69228",
     "da0fc8b4",
     "73133d11",
-    "49576484"
+    "49576484",
+    "0a15baea"
   ],
   "dismissals": [],
   "decisions": [
@@ -1816,6 +1817,17 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-11T23:21:54.429Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "0a15baea",
+      "title": "New tokenless vm-daemon RPC SetClock not in the declared isolation boundary",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-13T14:10:35.328Z",
         "verified": false
       }
     }
@@ -3579,6 +3591,18 @@
           "method": "PUT",
           "path": "/v1/model-providers/:provider/auth-mode"
         }
+      }
+    },
+    {
+      "id": "0a15baea",
+      "title": "New tokenless vm-daemon RPC SetClock not in the declared isolation boundary",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
       }
     }
   ]

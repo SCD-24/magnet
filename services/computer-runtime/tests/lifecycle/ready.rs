@@ -8,6 +8,7 @@ use crate::common::{shared, TimedFixture, AGENT, USER};
 use crate::{row_of, SHORT_LEASE};
 use computer_runtime::clock::Clock;
 use computer_runtime::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS as LEASE;
+use computer_runtime::desktop::SET_CLOCK_DEADLINE;
 use computer_runtime::machine::{Transition, VmState};
 use computer_runtime::programs::{ProgramStore, PROGRAM_START_TRACK_S};
 use tonic::Code;
@@ -157,4 +158,80 @@ async fn waiting_for_running_answers_vm_not_ready_while_the_daemon_is_pending() 
         (Code::Unavailable, "vm_not_ready")
     );
     assert_ne!(row_of(&e.f.store).state, VmState::Running);
+}
+
+/// Every guest clock set so far, as (VM id, how many times that VM's daemon had answered).
+fn clock_sets<F>(e: &Env<F>) -> Vec<(String, usize)> {
+    let calls = e.desktops.clock_calls().into_iter();
+    calls.map(|c| (c.vm_id, c.readies)).collect()
+}
+
+/// The clock sets after the first `before` of them.
+fn sets_since<F>(e: &Env<F>, before: usize) -> Vec<(String, usize)> {
+    clock_sets(e).split_off(before)
+}
+
+/// A guest restored from a snapshot resumes at the snapshot's time: every bring-up sets its clock
+/// from the host's once the daemon answers, and none is set while the daemon does not.
+#[tokio::test(start_paused = true)]
+async fn every_bring_up_sets_the_guest_clock_once_the_daemon_answers() {
+    let e = timed_env(LEASE);
+    e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    let vm = row_of(&e.f.store).id;
+    assert_eq!(clock_sets(&e), [(vm.clone(), 1)], "start");
+    e.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert_eq!(e.f.driver.count("reset"), 1);
+    assert_eq!(sets_since(&e, 1), [(vm, 2)], "reset");
+    for (sleeps, driver_op) in [(1, "resume"), (2, "restore"), (3, "restore_archived")] {
+        let e = asleep(sleeps).await;
+        let before = clock_sets(&e);
+        let (vm, readies) = before.last().cloned().unwrap();
+        e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+        assert_eq!(e.f.driver.count(driver_op), 1, "{driver_op}");
+        let after_its_ready = [(vm, readies + 1)];
+        assert_eq!(sets_since(&e, before.len()), after_its_ready, "{driver_op}");
+
+        let e = asleep(sleeps).await;
+        let before = clock_sets(&e).len();
+        e.desktops.fail_on("ready");
+        e.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+        assert_eq!(
+            sets_since(&e, before),
+            [],
+            "{driver_op}: no set before the daemon answers"
+        );
+    }
+}
+
+/// Setting the clock is best effort: a daemon that fails it, or an older one without `SetClock`,
+/// still lets the VM settle RUNNING.
+#[tokio::test(start_paused = true)]
+async fn a_clock_that_cannot_be_set_does_not_fail_the_bring_up() {
+    for failing in ["set_clock", "set_clock_unsupported"] {
+        let e = asleep(2).await;
+        e.desktops.fail_on(failing);
+        let row = e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+        assert_eq!(row.state, VmState::Running, "{failing}");
+        assert_eq!(e.f.driver.count("restore"), 1, "{failing}");
+    }
+}
+
+/// How many leases a bring-up may run before it is abandoned (`lease::DEADLINE_LEASES`).
+const DEADLINE_LEASES: u32 = 3;
+
+/// Setting the clock never pushes a wake past its lease: a wake whose daemon answers just before
+/// the bring-up's deadline still settles RUNNING when the clock set then takes its whole deadline.
+#[tokio::test(start_paused = true)]
+async fn a_slow_clock_set_does_not_push_a_wake_past_its_deadline() {
+    let deadline = Duration::from_secs(LEASE.unsigned_abs()) * DEADLINE_LEASES;
+    for (sleeps, driver_op) in [(1, "resume"), (2, "restore"), (3, "restore_archived")] {
+        let e = asleep(sleeps).await;
+        e.desktops
+            .set_ready_delay(deadline.saturating_sub(Duration::from_secs(1)));
+        e.desktops.set_clock_delay(SET_CLOCK_DEADLINE);
+        let before = clock_sets(&e).len();
+        let row = e.lifecycle.ensure_running(&shared(USER)).await;
+        assert_eq!(row.unwrap().state, VmState::Running, "{driver_op}");
+        assert_eq!(sets_since(&e, before).len(), 1, "{driver_op}");
+    }
 }

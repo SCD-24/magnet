@@ -2,7 +2,7 @@
 //! bringing a claimed VM up, which ends only once its daemon answers.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::time::{sleep_until, timeout_at, Instant};
 use tonic::{Code, Status};
@@ -99,9 +99,13 @@ impl Lifecycle {
                 BringUp::RestoreArchived => restored = self.driver.restore_archived(&spec).await?,
             }
             driven = true;
-            self.desktops.ready(&spec).await
+            self.desktops.ready(&spec).await?;
+            Ok(())
         };
         let mut leased = self.leased(claimed, up).await;
+        if leased.done.is_ok() {
+            self.set_guest_clock(&spec, &leased.row).await;
+        }
         if restored == Restored::ColdBoot {
             self.forget_programs(&leased.row).await;
         }
@@ -111,6 +115,27 @@ impl Lifecycle {
             self.offer_packages(&leased.row);
         }
         (leased, driven)
+    }
+
+    /// Sets the guest clock of `spec`, just brought up under the claim `held` holds, from the
+    /// host's: a guest restored from a snapshot resumes at the snapshot's time. Runs after the
+    /// leased call, so it can never push that call past its deadline, and stops where the holder
+    /// would stop ([`Self::stop_at`]), so the settle that follows still has the lease margin.
+    /// Best effort: a failure or a set cut short is logged and the bring-up goes on (a daemon
+    /// without `SetClock` is logged by the driver).
+    async fn set_guest_clock(&self, spec: &VmSpec, held: &VmRow) {
+        let held_until = held.pending.map_or(i64::MAX, |p| p.until);
+        let set = self.desktops.set_clock(spec, SystemTime::now());
+        match timeout_at(self.stop_at(held_until), set).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                let kind = e.kind();
+                tracing::warn!(vm_id = %spec.id, error_kind = ?kind, error = %e, "guest clock not set");
+            }
+            Err(_) => {
+                tracing::warn!(vm_id = %spec.id, held_until, error_kind = "lease_stop", "guest clock not set before the lease stop");
+            }
+        }
     }
 
     /// Records how a bring-up went for the size it asked for: what a `cold` boot booted at, or why

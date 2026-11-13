@@ -582,7 +582,7 @@
           },
           {
             "data": {
-              "text": "Each VM runs on an isolated network: its own network namespace with no interface, and vsock ports as the only path in or out. It never holds credentials or reaches the control plane or databases directly. Only computer-runtime calls the Rust in-VM daemon, over mTLS on vsock, and only for agent actions Policy Guard allowed (planned: each carrying a signed Execution Token that both computer-runtime and the daemon verify), plus the runtime's own StopAgentPrograms and ListAgentPrograms, which need no token and are peer-checked as computer-runtime only. Its only route out is the Egress Proxy. Treat all output from it as untrusted."
+              "text": "Each VM runs on an isolated network: its own network namespace with no interface, and vsock ports as the only path in or out. It never holds credentials or reaches the control plane or databases directly. Only computer-runtime calls the Rust in-VM daemon, over mTLS on vsock, and only for agent actions Policy Guard allowed (planned: each carrying a signed Execution Token that both computer-runtime and the daemon verify), plus the runtime's own StopAgentPrograms, ListAgentPrograms and SetClock (the host's time, sent after every bring-up so a VM restored from a snapshot runs on real time), which need no token and are peer-checked as computer-runtime only. Its only route out is the Egress Proxy. Treat all output from it as untrusted."
             },
             "h": 200,
             "id": "widget-1791970781872-2",

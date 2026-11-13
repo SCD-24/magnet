@@ -22,7 +22,7 @@ use tonic::transport::Server;
 use tonic::{Code, Request, Response, Status, Streaming};
 
 use super::*;
-use crate::desktop::{AgentInput, DesktopDriver, GrpcDesktopDriver};
+use crate::desktop::{AgentInput, ClockOutcome, DesktopDriver, GrpcDesktopDriver};
 use crate::driver::firecracker::config::tests::{base_env, parse};
 use crate::driver::firecracker::config::FirecrackerConfig;
 use crate::driver::firecracker::layout::VmLayout;
@@ -155,6 +155,12 @@ impl Desktop for StubDesktop {
         &self,
         _: Request<pb::FlushSharedRequest>,
     ) -> Result<Response<pb::FlushSharedResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn set_clock(
+        &self,
+        _: Request<pb::SetClockRequest>,
+    ) -> Result<Response<pb::SetClockResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
 }
@@ -409,6 +415,33 @@ async fn new_input_kinds_reach_the_daemon_unchanged_and_its_observation_comes_ba
         let got = rig.desktop.inputs.lock().unwrap().pop().unwrap();
         assert_eq!((got.kind, got.args), (sent.kind, sent.args), "{kind}");
     }
+    rig.stop().await;
+}
+
+/// Whether `driver` has noted that VM `vm_id`'s daemon has no `SetClock`.
+fn noted_unsupported(driver: &GrpcDesktopDriver, vm_id: &str) -> bool {
+    driver.clock_unsupported.lock().unwrap().contains(vm_id)
+}
+
+/// A daemon that predates `SetClock` answers UNIMPLEMENTED: the driver reports it as
+/// unsupported rather than as an error, noted once per VM until the VM is forgotten.
+#[tokio::test]
+async fn set_clock_against_a_daemon_without_it_is_unsupported() {
+    let rig = Rig::start().await;
+    let driver = ready_driver(&rig, mtls(&rig.ca, RUNTIME_URI), LONG_READY_CAP);
+
+    let outcome = driver
+        .set_clock(&vm(), std::time::SystemTime::now())
+        .await
+        .unwrap();
+
+    assert_eq!(outcome, ClockOutcome::Unsupported);
+    assert!(noted_unsupported(&driver, VM_ID));
+    driver.forget(VM_ID);
+    assert!(
+        !noted_unsupported(&driver, VM_ID),
+        "a new guest is noted afresh"
+    );
     rig.stop().await;
 }
 

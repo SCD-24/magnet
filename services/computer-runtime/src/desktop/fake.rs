@@ -4,14 +4,14 @@
 #![allow(clippy::missing_panics_doc)]
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use super::{
-    AgentInput, AgentOutput, DesktopDriver, DesktopHandle, DesktopSpec, DesktopStream, InputError,
-    Reinstall, ToDesktop, FAKE_RFB_BANNER, STREAM_BUFFER,
+    AgentInput, AgentOutput, ClockOutcome, DesktopDriver, DesktopHandle, DesktopSpec,
+    DesktopStream, InputError, Reinstall, ToDesktop, FAKE_RFB_BANNER, STREAM_BUFFER,
 };
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::FailedPackage;
@@ -44,6 +44,22 @@ pub struct DesktopCall {
     pub held_by_user: bool,
 }
 
+/// One recorded `set_clock` call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockCall {
+    /// The VM whose clock was set.
+    pub vm_id: String,
+    /// How many times that VM's daemon had answered `ready` when its clock was set.
+    pub readies: usize,
+}
+
+/// The fake daemon's clock: how often each VM answered `ready`, and every `set_clock`.
+#[derive(Debug, Default)]
+struct FakeClock {
+    readies: HashMap<String, usize>,
+    calls: Vec<ClockCall>,
+}
+
 /// A desktop driver that records calls and can be told to fail.
 #[derive(Debug, Default)]
 pub struct FakeDesktopDriver {
@@ -56,11 +72,13 @@ pub struct FakeDesktopDriver {
     stop_programs_delay: Mutex<Duration>,
     output_override: Mutex<Option<AgentOutput>>,
     ready_delay: Mutex<Duration>,
+    set_clock_delay: Mutex<Duration>,
     packages: Mutex<FakePackages>,
     debs: Mutex<seams::debs::FakeDebs>,
     programs: Mutex<super::fake_programs::RunningPrograms>,
     flush: Mutex<flush::FakeFlush>,
     forgotten: Mutex<Vec<String>>,
+    clock: Mutex<FakeClock>,
 }
 
 /// The fake daemon's packages: what dpkg lists, how reinstalls answer, and what was asked.
@@ -143,6 +161,12 @@ impl FakeDesktopDriver {
         self.calls.lock().unwrap().clone()
     }
 
+    /// Every `set_clock` call so far, in order; these are not in [`FakeDesktopDriver::calls`].
+    #[must_use]
+    pub fn clock_calls(&self) -> Vec<ClockCall> {
+        self.clock.lock().unwrap().calls.clone()
+    }
+
     /// Every input the fake desktop carried out, in order.
     #[must_use]
     pub fn inputs(&self) -> Vec<FakeInput> {
@@ -172,6 +196,11 @@ impl FakeDesktopDriver {
     /// Makes every later `ready` take `delay` before it answers.
     pub fn set_ready_delay(&self, delay: Duration) {
         *self.ready_delay.lock().unwrap() = delay;
+    }
+
+    /// Makes every later `set_clock` take `delay` before it answers (after it is recorded).
+    pub fn set_clock_delay(&self, delay: Duration) {
+        *self.set_clock_delay.lock().unwrap() = delay;
     }
 
     /// Makes `name` a running program of `agent_id` on `vm_id`, as a start the runtime never heard
@@ -221,14 +250,39 @@ pub fn fake_user(agent_id: &str) -> String {
 
 #[async_trait]
 impl DesktopDriver for FakeDesktopDriver {
-    /// Not recorded in [`FakeDesktopDriver::calls`]; fails while `fail_on("ready")` holds.
-    async fn ready(&self, _vm: &VmSpec) -> Result<(), DriverError> {
+    /// Not recorded in [`FakeDesktopDriver::calls`]; fails while `fail_on("ready")` holds. An
+    /// answer counts toward [`ClockCall::readies`].
+    async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let delay = *self.ready_delay.lock().unwrap();
         tokio::time::sleep(delay).await;
         if self.failing.lock().unwrap().contains("ready") {
             return Err(DriverError::new("ready failed"));
         }
+        let mut clock = self.clock.lock().unwrap();
+        *clock.readies.entry(vm.id.clone()).or_default() += 1;
         Ok(())
+    }
+
+    /// Recorded in [`FakeDesktopDriver::clock_calls`], not in [`FakeDesktopDriver::calls`];
+    /// fails while `fail_on("set_clock")` holds, and answers as a daemon without `SetClock`
+    /// while `fail_on("set_clock_unsupported")` holds.
+    async fn set_clock(&self, vm: &VmSpec, _now: SystemTime) -> Result<ClockOutcome, DriverError> {
+        {
+            let mut clock = self.clock.lock().unwrap();
+            let readies = clock.readies.get(&vm.id).copied().unwrap_or_default();
+            let vm_id = vm.id.clone();
+            clock.calls.push(ClockCall { vm_id, readies });
+        }
+        let delay = *self.set_clock_delay.lock().unwrap();
+        tokio::time::sleep(delay).await;
+        let failing = self.failing.lock().unwrap();
+        if failing.contains("set_clock") {
+            return Err(DriverError::new("set_clock failed"));
+        }
+        if failing.contains("set_clock_unsupported") {
+            return Ok(ClockOutcome::Unsupported);
+        }
+        Ok(ClockOutcome::Answered { applied: true })
     }
 
     /// Recorded in [`FakeDesktopDriver::forgotten`], not in [`FakeDesktopDriver::calls`].

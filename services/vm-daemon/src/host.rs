@@ -124,6 +124,14 @@ pub trait Host: Send + Sync {
     async fn run_limited(&self, cmd: &Cmd, limits: &Limits) -> Result<Limited, HostError>;
     /// Whether `path` exists (symlinks are not followed).
     fn exists(&self, path: &str) -> bool;
+    /// The VM's `CLOCK_REALTIME`, in nanoseconds since the Unix epoch.
+    fn realtime_nanos(&self) -> i64 {
+        crate::clock::system_realtime_nanos()
+    }
+    /// Sets the VM's `CLOCK_REALTIME` to `nanos` since the Unix epoch. Only [`SystemHost`] can.
+    fn set_realtime_nanos(&self, _nanos: i64) -> Result<(), HostError> {
+        Err(HostError("this host cannot set the clock".into()))
+    }
 }
 
 /// The real host: spawns processes. The daemon must run as root for this to be useful.
@@ -207,6 +215,10 @@ impl Host for SystemHost {
     fn exists(&self, path: &str) -> bool {
         std::fs::symlink_metadata(path).is_ok()
     }
+
+    fn set_realtime_nanos(&self, nanos: i64) -> Result<(), HostError> {
+        crate::clock::set_system_realtime(nanos)
+    }
 }
 
 /// Reads `stream` to its end, keeping the first `max` bytes; returns them and whether more came.
@@ -251,6 +263,10 @@ pub struct FakeHost {
     /// The limits of every bounded command run so far.
     limits: Mutex<Vec<Limits>>,
     paths: Mutex<Vec<String>>,
+    /// The fake `CLOCK_REALTIME`; `None` reads the real one.
+    clock: Mutex<Option<i64>>,
+    /// Every clock set so far, in nanoseconds since the Unix epoch.
+    clock_sets: Mutex<Vec<i64>>,
 }
 
 impl FakeHost {
@@ -297,6 +313,17 @@ impl FakeHost {
     #[must_use]
     pub fn calls(&self) -> Vec<Cmd> {
         self.calls.lock().unwrap().clone()
+    }
+
+    /// Makes the fake clock read `nanos` since the Unix epoch.
+    pub fn set_clock(&self, nanos: i64) {
+        *self.clock.lock().unwrap() = Some(nanos);
+    }
+
+    /// Every [`Host::set_realtime_nanos`] so far, in order.
+    #[must_use]
+    pub fn clock_sets(&self) -> Vec<i64> {
+        self.clock_sets.lock().unwrap().clone()
     }
 }
 
@@ -346,6 +373,20 @@ impl Host for FakeHost {
 
     fn exists(&self, path: &str) -> bool {
         self.paths.lock().unwrap().iter().any(|p| p == path)
+    }
+
+    fn realtime_nanos(&self) -> i64 {
+        self.clock
+            .lock()
+            .unwrap()
+            .unwrap_or_else(crate::clock::system_realtime_nanos)
+    }
+
+    /// Records the set and makes the fake clock read `nanos`.
+    fn set_realtime_nanos(&self, nanos: i64) -> Result<(), HostError> {
+        self.clock_sets.lock().unwrap().push(nanos);
+        self.set_clock(nanos);
+        Ok(())
     }
 }
 

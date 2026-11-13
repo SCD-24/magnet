@@ -122,6 +122,12 @@ impl Desktop for Stub {
     ) -> Result<Response<pb::ListAgentProgramsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+    async fn set_clock(
+        &self,
+        _: Request<pb::SetClockRequest>,
+    ) -> Result<Response<pb::SetClockResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 /// Dials the stub daemon over an in-memory pipe, or fails as an unreachable daemon does.

@@ -7,6 +7,7 @@
 pub mod api;
 mod api_flush;
 pub mod browser_trust;
+pub mod clock;
 pub mod control;
 pub mod desktop;
 pub mod desktop_ready;
@@ -39,6 +40,8 @@ pub mod vsock;
 mod api_flush_tests;
 #[cfg(test)]
 mod api_stream_tests;
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod fakedns_tests;
 #[cfg(test)]

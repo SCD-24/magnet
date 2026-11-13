@@ -147,7 +147,7 @@ impl Lifecycle {
     /// reads can only shorten the time left, never lengthen it. The whole-second reading is at
     /// most a second behind the real wall time at the instant, so the stop lands at least
     /// `margin - 1 s` (`SKEW_BUDGET` or more) before `held_until` on the holder's clock.
-    fn stop_at(&self, held_until: i64) -> Instant {
+    pub(super) fn stop_at(&self, held_until: i64) -> Instant {
         let at = Instant::now();
         let left = held_until.saturating_sub(self.clock.now_secs());
         let left = Duration::from_secs(u64::try_from(left).unwrap_or(0))

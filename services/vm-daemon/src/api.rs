@@ -11,18 +11,20 @@ use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
     EnsureDesktopRequest, EnsureDesktopResponse, FlushSharedRequest, FlushSharedResponse,
     ListAgentProgramsRequest, ListAgentProgramsResponse, ReinstallLocalDebsRequest,
-    ReinstallPackagesRequest, ReinstallPackagesResponse, SetControlRequest, SetControlResponse,
-    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
-    StreamDesktopRequest,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
+    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
+    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::api_flush;
+use crate::clock::{self, WakeHandle};
 use crate::control::{self, StreamGrant};
 use crate::desktop::{DesktopManager, DesktopRequest};
 use crate::error::DesktopError;
+use crate::host::{Host, SystemHost};
 use crate::keys::{unix_now, TrustedKeys};
 use crate::local_deb;
 use crate::reinstall;
@@ -43,6 +45,8 @@ pub struct DesktopService {
     ledger: Arc<Ledger>,
     /// The `/shared` sync `FlushShared` flushes; `None` while the sync is off.
     sync: Option<FlushHandle>,
+    /// The host whose clock `SetClock` sets, and the sync wake it sends after a forward step.
+    clock: (Arc<dyn Host>, WakeHandle),
 }
 
 impl DesktopService {
@@ -55,7 +59,16 @@ impl DesktopService {
             keys,
             ledger,
             sync: None,
+            clock: (Arc::new(SystemHost), clock::wake_handle()),
         }
+    }
+
+    /// The service setting `host`'s clock on `SetClock` and waking `wakes` after a forward step,
+    /// instead of the system clock and the process-wide sync wake.
+    #[must_use]
+    pub fn with_clock(mut self, host: Arc<dyn Host>, wakes: WakeHandle) -> Self {
+        self.clock = (host, wakes);
+        self
     }
 
     /// The service flushing `sync` on `FlushShared`; `None` answers that the sync is off.
@@ -247,6 +260,14 @@ impl Desktop for DesktopService {
         request: Request<FlushSharedRequest>,
     ) -> Result<Response<FlushSharedResponse>, Status> {
         api_flush::flush_shared(&request, self.sync.as_ref()).await
+    }
+
+    // Takes no Guard token, like FlushShared: the runtime sets the clock on every wake.
+    async fn set_clock(
+        &self,
+        request: Request<SetClockRequest>,
+    ) -> Result<Response<SetClockResponse>, Status> {
+        clock::set_clock_rpc(&request, self.clock.0.as_ref(), &self.clock.1)
     }
 
     type StreamDesktopStream = stream::Outbound;
