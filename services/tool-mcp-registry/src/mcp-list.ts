@@ -21,7 +21,7 @@ const CALL_ACTION = 'call';
 
 /** Class of the 'call' action, else of the first action; '' when there is none. */
 function riskClassOf(raw: unknown): string {
-  const classes = z.record(z.string()).safeParse(raw);
+  const classes = z.record(z.string(), z.string()).safeParse(raw);
   if (!classes.success) return '';
   return classes.data[CALL_ACTION] ?? Object.values(classes.data)[0] ?? '';
 }

@@ -5,6 +5,7 @@ import type { ChannelLinks } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
+import { safeParseZod3Refined } from './validation.js';
 
 /** ACR value that proves a recent step-up (WebAuthn) authentication. */
 export const STEP_UP_ACR = 'stepup';
@@ -69,15 +70,17 @@ function validZone(tz: string): boolean {
 }
 
 const minute = z.number().int().min(0).max(MAX_MINUTE).nullable().optional();
-const prefsBody = z
-  .object({
-    quietStartMin: minute,
-    quietEndMin: minute,
-    timezone: z.string().min(1).max(MAX_TZ_LEN).refine(validZone, 'invalid_timezone'),
-    batchWindowSecs: z.number().int().min(MIN_BATCH_SECS).max(MAX_BATCH_SECS),
-  })
+const prefsBody = z.object({
+  quietStartMin: minute,
+  quietEndMin: minute,
+  timezone: z.string().min(1).max(MAX_TZ_LEN).refine(validZone, 'invalid_timezone'),
+  batchWindowSecs: z.number().int().min(MIN_BATCH_SECS).max(MAX_BATCH_SECS),
+});
+/** Quiet bounds are both set or both unset; run with zod 3's refinement rule. */
+const quietTogether = z
+  .object({ quietStartMin: z.unknown().optional(), quietEndMin: z.unknown().optional() })
   .refine((p) => (p.quietStartMin == null) === (p.quietEndMin == null), {
-    message: 'quietStartMin and quietEndMin must be set together',
+    error: 'quietStartMin and quietEndMin must be set together',
     path: ['quietStartMin'],
   });
 
@@ -239,9 +242,9 @@ async function putPrefs(ctx: Ctx, agentId: string): Promise<void> {
   if (!ULID.test(agentId)) return bad(ctx.res, 'invalid_id');
   const raw = await body(ctx);
   if (raw === null) return;
-  const parsed = prefsBody.safeParse(raw);
+  const parsed = safeParseZod3Refined(prefsBody, quietTogether, raw);
   if (!parsed.success) {
-    return bad(ctx.res, 'invalid_prefs', parsed.error.flatten().fieldErrors);
+    return bad(ctx.res, 'invalid_prefs', z.flattenError(parsed.error).fieldErrors);
   }
   const { quietStartMin, quietEndMin, timezone, batchWindowSecs } = parsed.data;
   const prefs = {

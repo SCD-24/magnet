@@ -75,10 +75,7 @@ export function failRegistry(res: ServerResponse, err: unknown): void {
 }
 
 /** The validated body, or undefined after answering 400 (naming the bad fields) / 413. */
-export async function parseBody<T>(
-  c: Ctx,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
-): Promise<T | undefined> {
+export async function parseBody<T>(c: Ctx, schema: z.ZodType<T, unknown>): Promise<T | undefined> {
   let raw: unknown;
   try {
     raw = await readJsonBody(c.req, MAX_BODY_BYTES);

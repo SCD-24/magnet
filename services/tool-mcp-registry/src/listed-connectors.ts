@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Zod3Url } from '@magnet/api-contract';
 import { z } from 'zod';
 import { lintDescription } from './lint.js';
 
@@ -21,8 +22,8 @@ const pinnedToolSchema = z.object({
 
 const authSchema = z.object({
   type: z.literal('oauth2'),
-  authorizationUrl: z.string().url(),
-  tokenUrl: z.string().url(),
+  authorizationUrl: Zod3Url,
+  tokenUrl: Zod3Url,
   refresh: z.boolean(),
   readScopes: z.array(z.string().min(1)).min(1),
   writeScopes: z.array(z.string().min(1)),
@@ -34,20 +35,20 @@ export const listedConnectorSchema = z
     id: z.string().regex(/^[a-z][a-z0-9-]*$/),
     name: z.string().min(1),
     toolPrefix: z.string().regex(/^[a-z][a-z0-9-]*$/),
-    endpoint: z.string().url(),
+    endpoint: Zod3Url,
     auth: authSchema,
     tools: z.array(pinnedToolSchema).min(1),
   })
   .superRefine((c, ctx) => {
     const names = c.tools.map((t) => t.name);
     if (new Set(names).size !== names.length) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'duplicate tool names' });
+      ctx.addIssue({ code: 'custom', message: 'duplicate tool names' });
     }
     c.tools.forEach((t, i) => {
       const found = lintDescription(t.description);
       if (found.length > 0) {
         const message = found.map((f) => f.type).join(', ');
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['tools', i, 'description'], message });
+        ctx.addIssue({ code: 'custom', path: ['tools', i, 'description'], message });
       }
     });
   });

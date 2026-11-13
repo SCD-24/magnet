@@ -20,7 +20,7 @@ export const UpdateAgentProfileFields = z.object({
 /** Request body of PATCH /v1/agents/{id}: strict, with at least one field besides `expected_version`. */
 export const UpdateAgentProfile = UpdateAgentProfileFields.strict().refine(
   (v) => v.title !== undefined || v.description !== undefined || v.instructions !== undefined,
-  { message: 'at least one of title, description, instructions is required' },
+  { error: 'at least one of title, description, instructions is required' },
 );
 /** Inferred type of {@link UpdateAgentProfile}. */
 export type UpdateAgentProfile = z.infer<typeof UpdateAgentProfile>;

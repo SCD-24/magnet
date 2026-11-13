@@ -50,6 +50,12 @@ describe('AgentMessageItem', () => {
     expect(AgentMessageItem.safeParse({ ...valid, created_at: 'yesterday' }).success).toBe(false);
   });
 
+  it('accepts the timestamps zod 3 datetime({ offset: true }) did', () => {
+    for (const created_at of ['2020-01-01T00:00+02:00', '2020-01-01T00:00:00+0200']) {
+      expect(AgentMessageItem.parse({ ...valid, created_at }).created_at).toBe(created_at);
+    }
+  });
+
   it('rejects a missing field', () => {
     const rest: Partial<AgentMessageItem> = { ...valid };
     delete rest.text;

@@ -71,7 +71,7 @@ export const agentMessageSchema = z.object({
     .string()
     .min(1)
     .refine((t) => new TextEncoder().encode(t).length <= MAX_AGENT_MESSAGE_TEXT_BYTES, {
-      message: `text exceeds ${MAX_AGENT_MESSAGE_TEXT_BYTES} bytes`,
+      error: `text exceeds ${MAX_AGENT_MESSAGE_TEXT_BYTES} bytes`,
     }),
   priority: agentPrioritySchema.default('normal'),
   /** Set for a room message: the room id, equal to threadId. Absent for a direct message. */

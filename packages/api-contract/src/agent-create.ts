@@ -20,8 +20,8 @@ const TITLE_MAX = 80;
  */
 export const HandleInput = z
   .string()
-  .refine((value) => HANDLE_PATTERN.test(value.toLowerCase()), { message: 'invalid handle' })
-  .refine((value) => !isReservedHandle(value), { message: 'reserved handle' })
+  .refine((value) => HANDLE_PATTERN.test(value.toLowerCase()), { error: 'invalid handle' })
+  .refine((value) => !isReservedHandle(value), { error: 'reserved handle' })
   .transform((value) => {
     const lower = value.toLowerCase();
     return lower.startsWith('@') ? lower : `@${lower}`;
@@ -47,7 +47,7 @@ export const CreateAgentRequest = z
   })
   .strict()
   .refine((body) => (body.role === undefined) !== (body.template === undefined), {
-    message: 'give exactly one of role and template',
+    error: 'give exactly one of role and template',
     path: ['role'],
   });
 /** Parsed type of {@link CreateAgentRequest} (handle already normalized). */

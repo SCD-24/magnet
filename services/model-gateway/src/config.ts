@@ -103,8 +103,8 @@ const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 const emptyAsUnset = (v: unknown): unknown => (v === '' ? undefined : v);
 
 const optional = z.preprocess(emptyAsUnset, z.string().min(1).optional());
-const withDefault = (d: string): z.ZodEffects<z.ZodDefault<z.ZodString>> =>
-  z.preprocess(emptyAsUnset, z.string().min(1).default(d)) as never;
+const withDefault = (d: string): z.ZodType<string, unknown> =>
+  z.preprocess(emptyAsUnset, z.string().min(1).default(d));
 
 const refList = (s: string, ctx: z.RefinementCtx): ModelRef[] => {
   const refs: ModelRef[] = [];
@@ -115,14 +115,14 @@ const refList = (s: string, ctx: z.RefinementCtx): ModelRef[] => {
     try {
       refs.push(parseModelRef(part));
     } catch (e) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: (e as Error).message });
+      ctx.addIssue({ code: 'custom', message: (e as Error).message });
     }
   }
   return refs;
 };
 
-const modelList = (d: string): z.ZodType<ModelRef[], z.ZodTypeDef, unknown> =>
-  z.preprocess(emptyAsUnset, z.string().default(d)).transform(refList) as never;
+const modelList = (d: string): z.ZodType<ModelRef[], unknown> =>
+  z.preprocess(emptyAsUnset, z.string().default(d)).transform(refList);
 
 const allowlist = z.preprocess(emptyAsUnset, z.string().default('')).transform(refList);
 
@@ -184,7 +184,7 @@ export const configSchema = z
       const set = TLS_KEYS.filter((k) => c[k] !== undefined).length;
       return set === 0 || set === TLS_KEYS.length;
     },
-    { message: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
+    { error: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
   );
 
 /** Parsed model-gateway configuration. */

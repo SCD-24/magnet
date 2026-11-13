@@ -60,11 +60,7 @@ const setPrefsS = agentS.extend({
   expectedVersion: z.number().int().min(0).max(MAX_INT32).optional(),
 });
 
-function guard<R, T>(
-  allowed: readonly string[],
-  schema: z.ZodTypeAny,
-  run: (req: R) => Promise<T>,
-) {
+function guard<R, T>(allowed: readonly string[], schema: z.ZodType, run: (req: R) => Promise<T>) {
   return (req: R, ctx: HandlerContext): Promise<T> => {
     requireCaller(ctx, allowed);
     parseInput(schema, req);

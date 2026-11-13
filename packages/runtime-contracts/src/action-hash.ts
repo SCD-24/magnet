@@ -159,7 +159,8 @@ export type RoutineActionRequest = z.infer<typeof routineActionRequestSchema>;
 
 /** Zod schema of the listener's answer: the JSON result, or a `<code>: <message>` tool error. */
 export const routineActionResponseSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), result: z.unknown() }).strict(),
+  // .optional(): zod 3 let a z.unknown() key be absent; zod 4 requires it unless optional.
+  z.object({ ok: z.literal(true), result: z.unknown().optional() }).strict(),
   z.object({ ok: z.literal(false), text: z.string() }).strict(),
 ]);
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { Zod3DatetimeOffset } from './errors.js';
 
-const timestamp = z.string().datetime({ offset: true });
+const timestamp = Zod3DatetimeOffset;
 
 const finite = z.number().finite();
 

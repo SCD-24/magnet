@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Datetime, Zod3Url } from './errors.js';
 import { ToolRisk } from './tool-catalog.js';
 
 /** A custom connector prefix: a lowercase letter, then up to 23 lowercase letters, digits or `_`. */
@@ -21,10 +22,9 @@ const API_KEY_PATTERN = /^[\x21-\x7e]{1,4096}$/;
 /** A connection id (ULID). */
 const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-const url = z
-  .string()
-  .url()
-  .refine((value) => value.startsWith('https://'), { message: 'url must be https' });
+const url = Zod3Url.refine((value) => value.startsWith('https://'), {
+  error: 'url must be https',
+});
 const prefix = z.string().regex(PREFIX_PATTERN, 'prefix must match ^[a-z][a-z0-9_]{0,23}$');
 const credentialHandle = z
   .string()
@@ -63,7 +63,7 @@ const KEY_ONLY_FIELDS = ['name', 'header', 'scheme'] as const;
 /** A preview's key fields need `api_key`, which in turn excludes a non-empty credential handle. */
 function checkPreviewKey(v: z.infer<typeof previewFields>, ctx: z.RefinementCtx): void {
   const issue = (field: string, message: string) =>
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message });
+    ctx.addIssue({ code: 'custom', path: [field], message });
   if (v.api_key === undefined) {
     for (const k of KEY_ONLY_FIELDS) if (v[k] !== undefined) issue(k, `${k} needs api_key`);
   } else if ((v.credential_handle ?? '') !== '') {
@@ -94,9 +94,9 @@ export type PreviewConnectorRequest = z.infer<typeof PreviewConnectorRequest>;
 export const ConnectorPreviewTool = z.object({
   name: z.string().min(1),
   description: z.string(),
-  input_schema: z.record(z.unknown()),
+  input_schema: z.record(z.string(), z.unknown()),
   lint_findings: z.array(z.string()),
-  annotations: z.record(z.unknown()),
+  annotations: z.record(z.string(), z.unknown()),
   proposed_class: ToolRisk,
 });
 /** Inferred type of {@link ConnectorPreviewTool}. */
@@ -211,7 +211,7 @@ export const ConnectionItem = z
     pending_changes: z.number().int().nonnegative(),
     /** Of those, tools currently paused; paused tools outside a pending change are not counted. */
     paused_tools: z.number().int().nonnegative(),
-    created_at: z.string().datetime(),
+    created_at: Zod3Datetime,
   })
   .strict();
 /** Inferred type of {@link ConnectionItem}. */

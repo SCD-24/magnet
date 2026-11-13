@@ -39,13 +39,13 @@ const cron = z
   .string()
   .min(1)
   .max(ROUTINE_CRON_MAX)
-  .refine(isValidCron, { message: 'invalid cron expression' });
+  .refine(isValidCron, { error: 'invalid cron expression' });
 const timezone = z
   .string()
   .min(1)
   .max(ROUTINE_TIMEZONE_MAX)
-  .refine(isValidTimezone, { message: 'invalid timezone' });
-const eventFilter = z.record(z.unknown());
+  .refine(isValidTimezone, { error: 'invalid timezone' });
+const eventFilter = z.record(z.string(), z.unknown());
 
 /** How a routine starts: on a cron `schedule`, or when a matching `event` arrives. */
 export const RoutineKind = z.enum(['schedule', 'event']);
@@ -88,14 +88,14 @@ export const CreateRoutine = z
   .superRefine((value, ctx) => {
     if (value.kind === 'schedule' && value.cron == null) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['cron'],
         message: 'cron is required for a schedule routine',
       });
     }
     if (value.kind === 'event' && value.event_filter == null) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['event_filter'],
         message: 'event_filter is required for an event routine',
       });

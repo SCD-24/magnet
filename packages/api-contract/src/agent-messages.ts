@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3DatetimeOffset } from './errors.js';
 
 /** Discriminator of an agent-to-agent message item in thread history and on the stream. */
 const AGENT_MESSAGE_ITEM_TYPE = 'agent_message';
@@ -29,7 +30,7 @@ export const AgentMessageItem = z.object({
   /** Id of the message this one answers (a delegation result names its delegation); null/absent if none. */
   in_reply_to: z.string().min(1).nullish(),
   text: z.string(),
-  created_at: z.string().datetime({ offset: true }),
+  created_at: Zod3DatetimeOffset,
 });
 /** Inferred type of {@link AgentMessageItem}. */
 export type AgentMessageItem = z.infer<typeof AgentMessageItem>;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3DatetimeOffset } from './errors.js';
 
 /** Largest count or version a brain response may carry; the proto fields are int32. */
 const MAX_INT32 = 2_147_483_647;
@@ -14,7 +15,7 @@ const int32 = z.number().int().min(0).max(MAX_INT32);
 /** A uint64 counter the server sends as a JSON number; it stays within the safe-integer range. */
 const counter = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
-const timestamp = z.string().datetime({ offset: true });
+const timestamp = Zod3DatetimeOffset;
 
 const id = z.string().min(1);
 
@@ -185,7 +186,7 @@ export const BrainEditLessonRequest = z
       .string()
       .min(1)
       .max(MAX_USER_TEXT_CHARS)
-      .refine((text) => text.trim() !== '', { message: 'user_text must not be blank' }),
+      .refine((text) => text.trim() !== '', { error: 'user_text must not be blank' }),
     expected_version: int32,
   })
   .strict();

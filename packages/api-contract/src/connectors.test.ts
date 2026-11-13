@@ -271,6 +271,13 @@ describe('CreateConnectionRequest', () => {
       expect(CreateConnectionRequest.safeParse({ ...connect, ...bad }).success).toBe(false);
     }
   });
+
+  it('checks the url untrimmed and keeps it as sent, as zod 3 url() did', () => {
+    const padded = { ...connect, url: ` ${register.url}` };
+    expect(CreateConnectionRequest.safeParse(padded).success).toBe(false);
+    const tabbed = { ...connect, url: `${register.url}\t` };
+    expect(CreateConnectionRequest.parse(tabbed).url).toBe(`${register.url}\t`);
+  });
 });
 
 describe('connection responses never carry the key', () => {

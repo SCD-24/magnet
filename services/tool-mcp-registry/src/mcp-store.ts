@@ -10,7 +10,7 @@ import type { McpToolInfo } from './mcp-introspector.js';
 const toolSchema = z.object({
   name: z.string(),
   description: z.string(),
-  inputSchema: z.unknown(),
+  inputSchema: z.unknown().optional(),
 });
 
 const pinnedSchema = z.object({

@@ -1,5 +1,6 @@
 import { SetAgentNotificationsRequest } from '@magnet/api-contract';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { z } from 'zod';
 import { STATUS_BAD_REQUEST, STATUS_CONFLICT, STATUS_OK, readBody, sendJson } from './http.js';
 import { sendAfterDelay } from './audit.js';
 import { AGENT_B_ID } from './ids.js';
@@ -107,7 +108,7 @@ function parseJson(raw: string): unknown {
 async function putVersioned(req: IncomingMessage, res: ServerResponse, agentId: string) {
   const parsed = SetAgentNotificationsRequest.safeParse(parseJson(await readBody(req)));
   if (!parsed.success) {
-    const fields = parsed.error.flatten().fieldErrors;
+    const fields = z.flattenError(parsed.error).fieldErrors;
     sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_argument', message: 'invalid', fields });
     return;
   }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Datetime } from './errors.js';
 
 /** Most files one list page returns (matches the database layer's cap). */
 const LIST_LIMIT_MAX = 500;
@@ -22,7 +23,7 @@ export const SharedFile = z.object({
   size: z.number().int().min(0),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   version: z.number().int().min(1),
-  updated_at: z.string().datetime(),
+  updated_at: Zod3Datetime,
   last_actor: SharedFileActor,
 });
 /** Inferred type of {@link SharedFile}. */

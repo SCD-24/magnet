@@ -1,5 +1,5 @@
 import { Routine } from '@magnet/api-contract';
-import type { ZodTypeAny } from 'zod';
+import type { ZodType } from 'zod';
 import { scheduleError, type Schedule } from './schedulePresets';
 
 /** Most bytes the API accepts in a prompt. */
@@ -29,7 +29,7 @@ const PROMPT_REQUIRED = 'Describe what the agent should do.';
 const PROMPT_TOO_LONG = 'Prompt is too long. Shorten it and try again.';
 const TIMEZONE_INVALID = 'Choose a valid timezone.';
 
-function valid(schema: ZodTypeAny, value: string): boolean {
+function valid(schema: ZodType, value: string): boolean {
   return schema.safeParse(value).success;
 }
 

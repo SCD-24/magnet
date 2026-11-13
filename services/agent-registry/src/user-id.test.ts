@@ -123,6 +123,17 @@ describe('userIdSchema', () => {
   });
 });
 
+describe('parseInput error text', () => {
+  it('joins each issue as path plus custom message, object refinements last', async () => {
+    const query = vi.fn();
+    const req = { ...payload('bad'), agentId: 'x', provider: 'anthropic' };
+    const err = await failure(() => setAgentModelTx({ query } as unknown as pg.PoolClient, req));
+    expect(err instanceof ConnectError && err.rawMessage).toBe(
+      'userId must be a ULID; agentId must be a ULID; model_incomplete',
+    );
+  });
+});
+
 describe.each(TX)('%s', (_name, tx) => {
   it('rejects the system user id as InvalidArgument without touching the client', async () => {
     const query = vi.fn();

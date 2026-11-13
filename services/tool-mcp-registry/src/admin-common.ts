@@ -70,7 +70,7 @@ export function requireUserId(id: string): string {
 
 /** Convert a joined row to a ToolVersion message init. */
 export function toToolVersion(row: ToolVersionRow): MessageInitShape<typeof ToolVersionSchema> {
-  const classes = z.record(z.string()).safeParse(row.risk_classes);
+  const classes = z.record(z.string(), z.string()).safeParse(row.risk_classes);
   return {
     toolId: row.tool_id,
     version: row.version,

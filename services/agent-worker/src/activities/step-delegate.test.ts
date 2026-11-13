@@ -86,7 +86,9 @@ describe('runAgentStep spawn_subagent', () => {
     const res = await h.acts.runAgentStep(withTools);
     expect(res.kind).toBe('replied');
     const v = h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as { content: string };
-    expect(v.content).toBe('invalid tool input: brief: Required');
+    expect(v.content).toBe(
+      'invalid tool input: brief: Invalid input: expected string, received undefined',
+    );
   });
 
   it('tells the model the name rule on a refused name, without repeating the name', async () => {

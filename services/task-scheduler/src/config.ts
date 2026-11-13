@@ -19,7 +19,7 @@ export const DEFAULT_USER_ROUTINE_MAX_RUNS_PER_DAY = 200;
 const SCHEDULER_KEYS = ['DATABASE_URL', 'REGISTRY_URL', 'TEMPORAL_ADDRESS'] as const;
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
-const intervalMs = (fallback: number): z.ZodDefault<z.ZodNumber> =>
+const intervalMs = (fallback: number): z.ZodDefault<z.ZodCoercedNumber> =>
   z.coerce.number().int().min(1).default(fallback);
 
 /** Environment schema for task-scheduler. */

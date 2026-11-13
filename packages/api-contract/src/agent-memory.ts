@@ -31,8 +31,8 @@ export type AgentMemoryKind = z.infer<typeof AgentMemoryKind>;
 const content = z
   .string()
   .max(AGENT_MEMORY_MAX_CONTENT_CHARS)
-  .refine((v) => v.trim() !== '', { message: 'content must not be blank' })
-  .refine((v) => !v.includes('\u0000'), { message: 'content must not contain NUL' });
+  .refine((v) => v.trim() !== '', { error: 'content must not be blank' })
+  .refine((v) => !v.includes('\u0000'), { error: 'content must not contain NUL' });
 
 /**
  * One private memory of an agent as the memory endpoints return it. `trust` is `untrusted` for
@@ -80,7 +80,7 @@ export const PatchAgentMemory = z
   })
   .strict()
   .refine((v) => v.kind !== undefined || v.content !== undefined, {
-    message: 'nothing to update',
+    error: 'nothing to update',
   });
 /** Inferred type of {@link PatchAgentMemory}. */
 export type PatchAgentMemory = z.infer<typeof PatchAgentMemory>;

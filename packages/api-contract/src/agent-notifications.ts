@@ -49,7 +49,7 @@ export const SetAgentNotificationsFields = z.object({
     .string()
     .min(1)
     .max(TIMEZONE_MAX)
-    .refine(isValidTimezone, { message: 'invalid timezone' }),
+    .refine(isValidTimezone, { error: 'invalid timezone' }),
   batch_window_secs: batchWindow,
   expected_version: z.number().int().min(0),
 });
@@ -62,7 +62,7 @@ export const SetAgentNotificationsRequest = SetAgentNotificationsFields.strict()
   (value, ctx) => {
     if ((value.quiet_start_min === null) !== (value.quiet_end_min === null)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['quiet_start_min'],
         message: 'quiet_start_min and quiet_end_min must be set together',
       });
@@ -75,7 +75,7 @@ export type SetAgentNotificationsRequest = z.infer<typeof SetAgentNotificationsR
 /** 400 body: validation failed; `fields` maps a request field to its error messages. Strict. */
 export const InvalidNotificationsBody = ErrorBody.extend({
   code: z.literal('invalid_argument'),
-  fields: z.record(z.array(z.string())),
+  fields: z.record(z.string(), z.array(z.string())),
 }).strict();
 /** Inferred type of {@link InvalidNotificationsBody}. */
 export type InvalidNotificationsBody = z.infer<typeof InvalidNotificationsBody>;

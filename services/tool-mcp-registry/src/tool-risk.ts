@@ -121,7 +121,7 @@ function allowedDomains(schema: unknown): string[] {
 }
 
 function riskOf(row: VersionRow, action: string): RiskClass {
-  const classes = z.record(z.string()).safeParse(row.risk_classes);
+  const classes = z.record(z.string(), z.string()).safeParse(row.risk_classes);
   const own = classes.success && Object.hasOwn(classes.data, action);
   const name = own ? classes.data[action] : undefined;
   if (name === undefined) throw new ConnectError('unknown action', Code.NotFound);
@@ -193,7 +193,7 @@ function destinationOf(
   schema: unknown,
   action: string,
 ): { destinationArg: string; maxRedirects: number } {
-  const parsed = z.object({ actions: z.record(z.unknown()) }).safeParse(schema);
+  const parsed = z.object({ actions: z.record(z.string(), z.unknown()) }).safeParse(schema);
   const def =
     parsed.success && Object.hasOwn(parsed.data.actions, action)
       ? parsed.data.actions[action]

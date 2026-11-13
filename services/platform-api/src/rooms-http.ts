@@ -65,7 +65,7 @@ export function invalidBody(error: z.ZodError): Outcome {
  * @param message - what is wrong with it.
  */
 export function invalidField(field: string, message: string): Outcome {
-  return invalidBody(new z.ZodError([{ code: z.ZodIssueCode.custom, path: [field], message }]));
+  return invalidBody(new z.ZodError([{ code: 'custom', path: [field], message }]));
 }
 
 /**

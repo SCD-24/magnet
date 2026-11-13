@@ -102,7 +102,7 @@ export function diffTools(
 }
 
 function pinnedInputSchema(schema: unknown): unknown {
-  const parsed = z.object({ input_schema: z.unknown() }).safeParse(schema);
+  const parsed = z.object({ input_schema: z.unknown().optional() }).safeParse(schema);
   return parsed.success ? parsed.data.input_schema : undefined;
 }
 
@@ -222,7 +222,7 @@ export function createRefresh(pool: pg.Pool, introspect: McpIntrospector, logger
 }
 
 function stringRecord(value: unknown): Classes | undefined {
-  const parsed = z.record(z.string()).safeParse(value);
+  const parsed = z.record(z.string(), z.string()).safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 

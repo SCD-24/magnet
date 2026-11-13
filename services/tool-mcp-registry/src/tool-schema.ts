@@ -13,7 +13,7 @@ const ACTION_RE = /^[^\s:@]+$/;
 
 /** `actions` is either a list of names or a map name -> {description, input_schema, ...}. */
 const schemaObject = z
-  .object({ actions: z.union([z.array(z.string()), z.record(z.unknown())]).optional() })
+  .object({ actions: z.union([z.array(z.string()), z.record(z.string(), z.unknown())]).optional() })
   .passthrough();
 
 function isObj(v: unknown): v is Record<string, unknown> {

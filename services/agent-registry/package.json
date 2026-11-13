@@ -23,7 +23,7 @@
     "cron-parser": "^5.10.5",
     "pg": "^8.13.1",
     "ulid": "^3.0.2",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@connectrpc/connect-node": "^2.3.0",

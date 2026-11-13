@@ -44,13 +44,20 @@ const TOOL_REVOKED = 'revoked';
 /** Tool kinds that cannot be granted to an agent yet. */
 const UNSUPPORTED_KINDS: ReadonlySet<string> = new Set(['code']);
 
+/**
+ * Integer check that, like zod 3's .int(), accepts integers above Number.MAX_SAFE_INTEGER
+ * (zod 4's .int() rejects them); stored specs may hold such versions.
+ */
+const anyInteger = (n: number): boolean => Number.isInteger(n);
+const INTEGER_MESSAGE = 'Expected integer, received float';
+
 /** The `tools` of a stored definition spec; entries that do not parse are dropped. */
 export const specTools = z.object({
   tools: z
     .array(
       z.object({
         tool_id: z.string(),
-        version: z.number().int(),
+        version: z.number().refine(anyInteger, INTEGER_MESSAGE),
         actions: z.array(z.string()).default([]),
       }),
     )

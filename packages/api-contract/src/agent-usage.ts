@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { Zod3DatetimeOffset } from './errors.js';
 
 /** Default usage window when `from` is omitted, in days before `to`. */
 export const AGENT_USAGE_DEFAULT_DAYS = 30;
 /** Widest usage window GET /v1/agents/{id}/usage accepts, in days. */
 export const AGENT_USAGE_MAX_DAYS = 93;
 
-const timestamp = z.string().datetime({ offset: true });
+const timestamp = Zod3DatetimeOffset;
 
 /**
  * Query of GET /v1/agents/{id}/usage. The window is half-open, `[from, to)`. `to` defaults to now

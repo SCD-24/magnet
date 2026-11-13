@@ -33,7 +33,7 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 /** The `collaboration.can_delegate_to` of a stored definition spec. */
 const specDelegates = z.object({
-  collaboration: z.object({ can_delegate_to: z.array(z.string()).default([]) }).default({}),
+  collaboration: z.object({ can_delegate_to: z.array(z.string()).default([]) }).prefault({}),
 });
 
 /**

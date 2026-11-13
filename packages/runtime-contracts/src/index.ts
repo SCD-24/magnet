@@ -122,7 +122,7 @@ export const attachmentRefSchema = z.object({
         p.startsWith(ATTACHMENT_PATH_PREFIX) &&
         p.length > ATTACHMENT_PATH_PREFIX.length &&
         !p.split('/').some((seg) => seg === '..' || seg === '.'),
-      { message: `path must be a file under ${ATTACHMENT_PATH_PREFIX}` },
+      { error: `path must be a file under ${ATTACHMENT_PATH_PREFIX}` },
     ),
   version: z.number().int().positive(),
   sha256: z.string().regex(SHA256_HEX),
@@ -159,7 +159,7 @@ export function hasTextOrAttachments(m: { text: string; attachments?: unknown[] 
 
 /** Zod schema of the message.received payload. */
 export const messageReceivedSchema = messageReceivedBaseSchema.refine(hasTextOrAttachments, {
-  message: 'message needs text or an attachment',
+  error: 'message needs text or an attachment',
   path: ['text'],
 });
 

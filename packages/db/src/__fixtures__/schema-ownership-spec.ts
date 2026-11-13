@@ -18,20 +18,20 @@ const privilege = z.enum(['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']);
 const privilegeList = z
   .array(privilege)
   .min(1)
-  .refine((list) => new Set(list).size === list.length, { message: 'duplicate privilege' });
+  .refine((list) => new Set(list).size === list.length, { error: 'duplicate privilege' });
 
 const writerSchema = z
   .object({
     reason,
-    tables: z.record(privilegeList),
-    columns: z.record(z.record(privilegeList)).optional(),
+    tables: z.record(z.string(), privilegeList),
+    columns: z.record(z.string(), z.record(z.string(), privilegeList)).optional(),
   })
   .strict()
   .superRefine((writer, ctx) => {
     const names = Object.keys(writer.tables);
     if (names.includes(ALL_TABLES) && names.length > 1) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['tables'],
         message: `'${ALL_TABLES}' must be the only key in tables`,
       });
@@ -45,17 +45,17 @@ const securityDefinerSchema = z
 const schemaSchema = z
   .object({
     owner: z.string(),
-    writers: z.record(writerSchema),
-    securityDefiner: z.record(securityDefinerSchema).optional(),
-    rlsExempt: z.record(reason).optional(),
+    writers: z.record(z.string(), writerSchema),
+    securityDefiner: z.record(z.string(), securityDefinerSchema).optional(),
+    rlsExempt: z.record(z.string(), reason).optional(),
   })
   .strict();
 
 const specSchema = z
   .object({
     migrator: z.literal(MIGRATOR_PLACEHOLDER),
-    logins: z.record(loginSchema),
-    schemas: z.record(schemaSchema),
+    logins: z.record(z.string(), loginSchema),
+    schemas: z.record(z.string(), schemaSchema),
   })
   .strict();
 

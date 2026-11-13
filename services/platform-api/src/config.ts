@@ -133,7 +133,7 @@ export const configSchema = z
       return set === 0 || set === S3_KEYS.length;
     },
     {
-      message:
+      error:
         'SHARED_FILES_S3_ENDPOINT, SHARED_FILES_S3_ACCESS_KEY and SHARED_FILES_S3_SECRET_KEY must be set together',
     },
   )
@@ -145,7 +145,7 @@ export const configSchema = z
       return set === TLS_KEYS.length || env.GUARD_URL === undefined;
     },
     {
-      message:
+      error:
         'GUARD_TLS_CERT, GUARD_TLS_KEY and GUARD_TLS_CA must be set together, and are required when GUARD_URL is set',
     },
   );

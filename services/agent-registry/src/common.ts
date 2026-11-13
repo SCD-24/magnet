@@ -19,7 +19,7 @@ export const ulidSchema = z.string().regex(ULID_PATTERN, 'must be a ULID');
 export const userIdSchema = z.string().superRefine((id, ctx) => {
   if (isUserUlid(id)) return;
   ctx.addIssue({
-    code: z.ZodIssueCode.custom,
+    code: 'custom',
     message: id === SYSTEM_USER_ID ? 'must be a user ULID' : 'must be a ULID',
   });
 });
@@ -33,7 +33,7 @@ export const newId = monotonicFactory();
  * @param input - raw request fields.
  * @returns the parsed value.
  */
-export function parseInput<T extends z.ZodTypeAny>(schema: T, input: unknown): z.infer<T> {
+export function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     throw new ConnectError(

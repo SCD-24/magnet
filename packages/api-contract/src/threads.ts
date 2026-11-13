@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3DatetimeOffset } from './errors.js';
 
 /** Default page size of GET /v1/agents/{id}/threads. */
 export const AGENT_THREADS_DEFAULT_LIMIT = 20;
@@ -13,7 +14,7 @@ export const AGENT_THREADS_MAX_LIMIT = 100;
 export const AgentThread = z.object({
   thread_id: z.string().min(1),
   last_event_id: z.string().min(1),
-  last_activity_at: z.string().datetime({ offset: true }),
+  last_activity_at: Zod3DatetimeOffset,
 });
 /** Inferred type of {@link AgentThread}. */
 export type AgentThread = z.infer<typeof AgentThread>;

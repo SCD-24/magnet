@@ -65,7 +65,15 @@ interface UserSummary {
   served: number;
 }
 
-const payloadSchema = z.object({
+/**
+ * Integer check that, like zod 3's .int(), accepts integers above Number.MAX_SAFE_INTEGER
+ * (zod 4's .int() rejects them).
+ */
+const anyInteger = (n: number): boolean => Number.isInteger(n);
+const INTEGER_MESSAGE = 'Expected integer, received float';
+
+/** Schema of a persisted tool.outcome payload; a row that fails it is skipped by toOutcome. */
+export const payloadSchema = z.object({
   taskId: z.string().min(1),
   agentId: z.string().min(1),
   callShape: z.object({
@@ -77,8 +85,8 @@ const payloadSchema = z.object({
   status: z.enum(['ok', 'error', 'blocked']),
   errorClass: z.string().min(1),
   taint: z.array(z.string()),
-  durationMs: z.number().int().nonnegative().optional(),
-  resultBytes: z.number().int().nonnegative().optional(),
+  durationMs: z.number().refine(anyInteger, INTEGER_MESSAGE).nonnegative().optional(),
+  resultBytes: z.number().refine(anyInteger, INTEGER_MESSAGE).nonnegative().optional(),
 });
 
 interface EventRow {

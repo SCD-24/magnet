@@ -55,7 +55,7 @@ export const PutAgentToolsRequest = z
     value.tools.forEach((t, i) => {
       if (seen.has(t.tool_id)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: ['tools', i, 'tool_id'],
           message: 'duplicate tool_id',
         });

@@ -30,7 +30,7 @@ const timezone = z
   .string()
   .min(1)
   .max(AGENT_BUDGET_MAX_TIMEZONE_LENGTH)
-  .refine(isIanaTimeZone, { message: 'not an IANA timezone' });
+  .refine(isIanaTimeZone, { error: 'not an IANA timezone' });
 
 /** A limit in micro-dollars (USD x 1e6): a positive safe integer, or null for no limit. */
 const limit = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable();

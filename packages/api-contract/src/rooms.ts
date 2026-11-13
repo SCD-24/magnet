@@ -56,14 +56,14 @@ export const CreateRoom = z
   .superRefine((value, ctx) => {
     if (new Set(value.agent_ids).size !== value.agent_ids.length) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['agent_ids'],
         message: 'agent_ids must not contain duplicates',
       });
     }
     if (value.lead_agent_id != null && !value.agent_ids.includes(value.lead_agent_id)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['lead_agent_id'],
         message: 'lead_agent_id must be one of agent_ids',
       });
@@ -85,7 +85,7 @@ export const UpdateRoom = z
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {
-    message: 'at least one field is required',
+    error: 'at least one field is required',
   });
 /** Inferred type of {@link UpdateRoom}. */
 export type UpdateRoom = z.infer<typeof UpdateRoom>;

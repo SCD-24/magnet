@@ -61,13 +61,13 @@ function checkHeaderField(req: SchemeFields, ctx: z.RefinementCtx): void {
   const header = req.header ?? '';
   if (req.scheme === 'header' && !isSecretHeader(header)) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['header'],
       message: 'header is required for scheme header and must not be Host, Cookie or Proxy-*',
     });
   } else if (req.scheme !== 'header' && header !== '') {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['header'],
       message: 'header is only valid for scheme header',
     });
@@ -79,13 +79,13 @@ function checkUsernameField(req: SchemeFields, ctx: z.RefinementCtx): void {
   const username = req.username ?? '';
   if (req.scheme === 'basic' && (username === '' || username.includes(':'))) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['username'],
       message: 'username is required for scheme basic and must not contain a colon',
     });
   } else if (req.scheme !== 'basic' && username !== '') {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['username'],
       message: 'username is only valid for scheme basic',
     });
@@ -120,7 +120,8 @@ export type SetSecretValueRequest = z.infer<typeof SetSecretValueRequest>;
 
 /** A secret as the API lists it. The value is never part of it. */
 export const SecretSummary = z.object({
-  id: z.string().uuid(),
+  // z.guid: zod 3's uuid() accepted any 8-4-4-4-12 hex; zod 4's uuid() checks RFC bits.
+  id: z.guid({ error: 'Invalid uuid' }),
   name: z.string(),
   host: z.string(),
   scheme: SecretScheme,

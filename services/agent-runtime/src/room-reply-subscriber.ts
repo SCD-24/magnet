@@ -44,7 +44,7 @@ export const replySchema = z.object({
   // The replying round's taint labels; absent on events from before the field existed.
   taint: z.array(z.string()).optional(),
   // Where that round read its content; display only, so a malformed value reads as absent.
-  origin: originFieldSchema,
+  origin: originFieldSchema.optional(),
   // Set on a room post, which is routed like a reply but is never its task's answer.
   via: z.literal(AGENT_REPLY_VIA_ROOM_POST).optional(),
 });

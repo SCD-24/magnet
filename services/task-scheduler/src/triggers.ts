@@ -50,7 +50,7 @@ const cronObject = z.object({ schedule: z.string(), goal: z.string().optional() 
 const eventFilter = z.object({
   type: z.string().min(1),
   source: z.string().optional(),
-  match: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
+  match: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   goal: z.string().optional(),
 });
 

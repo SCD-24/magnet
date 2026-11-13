@@ -37,7 +37,7 @@ export const configSchema = z
       const set = TLS_KEYS.filter((k) => c[k] !== undefined).length;
       return set === 0 || set === TLS_KEYS.length;
     },
-    { message: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
+    { error: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
   );
 
 /** Parsed tool-mcp-registry configuration. */

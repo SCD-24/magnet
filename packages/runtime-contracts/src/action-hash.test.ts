@@ -193,4 +193,10 @@ describe('routineActionResponseSchema', () => {
   it('rejects an error without text', () => {
     expect(routineActionResponseSchema.safeParse({ ok: false, result: 1 }).success).toBe(false);
   });
+
+  it('accepts a success without result, as zod 3 did, keeping the key absent', () => {
+    const parsed = routineActionResponseSchema.parse({ ok: true });
+    expect(parsed).toEqual({ ok: true });
+    expect(Object.keys(parsed)).toEqual(['ok']);
+  });
 });

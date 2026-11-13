@@ -17,7 +17,7 @@ const ulid = z.string().regex(ULID_PATTERN, 'must be a ULID');
 const userIdSchema = z.string().superRefine((id, ctx) => {
   if (isUserUlid(id)) return;
   ctx.addIssue({
-    code: z.ZodIssueCode.custom,
+    code: 'custom',
     message: id === SYSTEM_USER_ID ? 'must be a user ULID' : 'must be a ULID',
   });
 });

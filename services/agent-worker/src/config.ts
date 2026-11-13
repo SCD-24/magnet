@@ -124,7 +124,7 @@ export const configSchema = z
     for (const key of ['DATABASE_URL', 'MODEL_GATEWAY_URL'] as const) {
       if (cfg[key] === undefined) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: [key],
           message: 'required in production',
         });

@@ -54,7 +54,7 @@ export const SetAgentModelFields = z.object({
 export const SetAgentModelRequest = SetAgentModelFields.superRefine((value, ctx) => {
   if ((value.provider === '') !== (value.model === '')) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       message: 'provider and model must both be set or both be empty',
     });
   }

@@ -68,7 +68,10 @@ export function loadModelSelectionFixture<K extends ModelSelectionFixtureName>(
     throw new Error(`unknown model-selection fixture: ${String(name)}`);
   }
   const raw: unknown = JSON.parse(readFileSync(new URL(name, FIXTURE_DIR), 'utf8'));
-  return MODEL_SELECTION_FIXTURES[name].schema.parse(raw);
+  // zod 4 widens parse() of a generic-indexed schema to the union of every fixture's output.
+  return MODEL_SELECTION_FIXTURES[name].schema.parse(raw) as z.infer<
+    (typeof MODEL_SELECTION_FIXTURES)[K]['schema']
+  >;
 }
 
 /** Every agent-message fixture file and its schema (history items and the stream frame). */
@@ -98,7 +101,10 @@ export function loadAgentMessagesFixture<K extends AgentMessagesFixtureName>(
     throw new Error(`unknown agent-messages fixture: ${String(name)}`);
   }
   const raw: unknown = JSON.parse(readFileSync(new URL(name, AGENT_MESSAGES_FIXTURE_DIR), 'utf8'));
-  return AGENT_MESSAGES_FIXTURES[name].schema.parse(raw);
+  // zod 4 widens parse() of a generic-indexed schema to the union of every fixture's output.
+  return AGENT_MESSAGES_FIXTURES[name].schema.parse(raw) as z.infer<
+    (typeof AGENT_MESSAGES_FIXTURES)[K]['schema']
+  >;
 }
 
 /** Every agent-notifications fixture file, its schema, and the HTTP status (null for request bodies). */
@@ -139,5 +145,8 @@ export function loadAgentNotificationsFixture<K extends AgentNotificationsFixtur
   const raw: unknown = JSON.parse(
     readFileSync(new URL(name, AGENT_NOTIFICATIONS_FIXTURE_DIR), 'utf8'),
   );
-  return AGENT_NOTIFICATIONS_FIXTURES[name].schema.parse(raw);
+  // zod 4 widens parse() of a generic-indexed schema to the union of every fixture's output.
+  return AGENT_NOTIFICATIONS_FIXTURES[name].schema.parse(raw) as z.infer<
+    (typeof AGENT_NOTIFICATIONS_FIXTURES)[K]['schema']
+  >;
 }

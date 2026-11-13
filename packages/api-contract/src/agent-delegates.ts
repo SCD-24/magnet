@@ -38,7 +38,7 @@ export const PutAgentDelegatesRequest = z
     can_delegate_to: z
       .array(z.string().regex(ULID))
       .max(AGENT_DELEGATES_MAX_TARGETS)
-      .refine((ids) => new Set(ids).size === ids.length, { message: 'duplicate agent id' }),
+      .refine((ids) => new Set(ids).size === ids.length, { error: 'duplicate agent id' }),
   })
   .strict();
 /** Inferred type of {@link PutAgentDelegatesRequest}. */

@@ -1,4 +1,4 @@
-import type { ZodTypeAny, z } from 'zod';
+import type { z } from 'zod';
 
 /**
  * Parse environment variables with a zod schema.
@@ -7,7 +7,7 @@ import type { ZodTypeAny, z } from 'zod';
  * @returns the parsed schema output.
  * @throws Error naming every invalid key.
  */
-export function loadConfig<S extends ZodTypeAny>(
+export function loadConfig<S extends z.ZodType>(
   schema: S,
   env: Record<string, string | undefined> = process.env,
 ): z.output<S> {

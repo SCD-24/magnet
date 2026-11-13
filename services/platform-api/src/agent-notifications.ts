@@ -7,6 +7,7 @@ import type { ChannelLinks } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
+import { safeParseZod3Refined } from './validation.js';
 
 /** Path of the agent notifications endpoint; capture 1 is the agent id. */
 export const AGENT_NOTIFICATIONS_PATH = /^\/v1\/agents\/([^/]+)\/notifications$/;
@@ -41,11 +42,14 @@ const HALF_QUIET = 'quiet_start_min and quiet_end_min must be set together';
 /** Contract request fields plus this service's int32 cap on the expected version. */
 const notificationsBody = SetAgentNotificationsFields.extend({
   expected_version: SetAgentNotificationsFields.shape.expected_version.max(MAX_INT32),
-})
-  .strict()
+}).strict();
+
+/** Quiet bounds are both set or both null; run with zod 3's refinement rule. */
+const halfQuiet = z
+  .object({ quiet_start_min: z.unknown().optional(), quiet_end_min: z.unknown().optional() })
   .superRefine((v, ctx) => {
     if ((v.quiet_start_min === null) !== (v.quiet_end_min === null)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['quiet_start_min'], message: HALF_QUIET });
+      ctx.addIssue({ code: 'custom', path: ['quiet_start_min'], message: HALF_QUIET });
     }
   });
 
@@ -125,7 +129,7 @@ async function getNotifications(c: Ctx): Promise<void> {
 async function putNotifications(c: Ctx, req: IncomingMessage): Promise<void> {
   const raw = await readJsonOr413(req, c.res, MAX_BODY_BYTES);
   if (raw === null) return;
-  const parsed = notificationsBody.safeParse(raw);
+  const parsed = safeParseZod3Refined(notificationsBody, halfQuiet, raw);
   if (!parsed.success) return invalidBody(c.res, parsed.error);
   const v = parsed.data;
   const prefs = {

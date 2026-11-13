@@ -24,7 +24,7 @@ export const configSchema = z
       .string()
       .url()
       .refine((u) => new URL(u).protocol === 'http:', {
-        message: 'EGRESS_PROXY_URL must use http: (https proxies are unsupported)',
+        error: 'EGRESS_PROXY_URL must use http: (https proxies are unsupported)',
       })
       .default(DEFAULT_EGRESS_PROXY_URL),
     HTTP_TOOL_IDS: z
@@ -55,7 +55,7 @@ export const configSchema = z
       const set = TLS_KEYS.filter((k) => c[k] !== undefined).length;
       return set === 0 || set === TLS_KEYS.length;
     },
-    { message: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
+    { error: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
   );
 
 /** Parsed connector-runner configuration. */

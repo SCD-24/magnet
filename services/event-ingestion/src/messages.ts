@@ -18,6 +18,7 @@ import {
 } from '@magnet/service-kit';
 import type { BearerVerifier, Logger } from '@magnet/service-kit';
 import type pg from 'pg';
+import { z } from 'zod';
 import type { ZodType } from 'zod';
 import { ulid } from 'ulid';
 
@@ -41,7 +42,7 @@ const MENTION_PATTERN = /@([a-z0-9-]+)/g;
 // channel is set only by the mTLS channel route, never by a web caller.
 const bodySchema = messageReceivedBaseSchema
   .omit({ mentions: true, channel: true })
-  .refine(hasTextOrAttachments, { message: 'message needs text or an attachment', path: ['text'] });
+  .refine(hasTextOrAttachments, { error: 'message needs text or an attachment', path: ['text'] });
 
 const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -132,7 +133,7 @@ export async function parseBody<T>(
   if (raw === undefined) return undefined;
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
-    const fields = parsed.error.flatten().fieldErrors;
+    const fields = z.flattenError(parsed.error).fieldErrors;
     sendError(res, HTTP_BAD_REQUEST, 'invalid_body', 'invalid request body', { fields });
     return undefined;
   }
