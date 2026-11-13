@@ -9,10 +9,10 @@ import type { CeilingTool } from './sub-agent.js';
 import type { ToolRef } from './tool-describe.js';
 
 const TOOL_DESCRIPTION =
-  'Create a sub-agent for part of the current task and wait for its answer: the tool result is ' +
-  'its final answer. Grant it only the tools and skills it needs, chosen from your own. To work ' +
-  'in parallel call spawn_subagent once per sub-agent in the same turn; all results arrive ' +
-  'before the next turn.';
+  'Create a sub-agent for one independent part of the current task and wait for its answer: the ' +
+  'tool result is its final answer. Use several calls in the same turn for parts that can run ' +
+  'side by side; all results arrive before your next turn. Grant only the tools and skills that ' +
+  'part needs, chosen from your own.';
 
 /** What a sub-agent turn is bounded by. */
 export interface SubAgentTurn {

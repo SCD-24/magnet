@@ -1,3 +1,4 @@
+import { DELEGATION_WAIT_MINUTES } from '@magnet/runtime-contracts';
 import type { RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { volatileContext } from './prompt-context.js';
@@ -17,7 +18,10 @@ describe('volatileContext delegation in a room', () => {
       '<delegation_targets>\nAs the room lead you can hand tasks to these members with delegate_task:\n- @researcher\n- @writer\n</delegation_targets>',
     );
     expect(text).toContain('Each result comes back to you, not to the room');
-    expect(text).toContain('call delegate_task once per member in the same turn');
+    expect(text).toContain('call delegate_task once per teammate in the same turn');
+    expect(text).toContain(
+      `has not finished within ${DELEGATION_WAIT_MINUTES} minutes is cancelled`,
+    );
   });
 
   it('says nothing about delegate_task to a member who is not offered it', () => {

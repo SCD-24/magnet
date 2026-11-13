@@ -19,9 +19,12 @@ const MAX_ORIGIN_HOST_CHARS = 253;
 const BARE_HOST = /^[a-z0-9.-]+$/i;
 
 /**
- * Taint labels for a round: ["web"] once an earlier tool_result answers a web_fetch/web_search
- * tool_use, plus the labels a successful tool_result carries itself (fresh VM output), else []. An isError result (a Guard BLOCK, an approval timeout) carries fixed text
- * and no fetched content, so it does not count; a successful result with an {error} body does.
+ * Taint labels for a round: ["web"] once an earlier successful tool_result answers a
+ * web_fetch/web_search tool_use, plus the labels any tool_result carries itself (fresh VM output),
+ * else []. An isError result answering a web tool (a Guard BLOCK, an approval timeout) carries fixed
+ * text and no fetched content, so the web tool alone does not taint it; a successful result with an
+ * {error} body does. An isError result's own labels count all the same: a timed-out exec carries VM
+ * output.
  * Derived from the conversation alone, so retries and approval resumes keep it.
  * @param messages - the conversation so far.
  * @param tools - tools offered to the step (maps model names to tool ids).
@@ -42,8 +45,8 @@ export function taintOf(
   const labels = new Set<string>();
   for (const m of messages) {
     for (const b of m.blocks) {
-      if (b.type !== 'tool_result' || b.isError === true) continue;
-      if (web.has(b.toolUseId)) labels.add('web');
+      if (b.type !== 'tool_result') continue;
+      if (b.isError !== true && web.has(b.toolUseId)) labels.add('web');
       for (const t of b.taint ?? []) labels.add(t);
     }
   }
@@ -178,17 +181,18 @@ function originOf(tool: AgentTool, input: unknown): OriginEntry[] {
 /**
  * Mark the settled result of a connector call. A web tool, a read or an MCP tool gets its origin in
  * every mode; a read also gets the `web` taint, when the Guard's gate is in enforce only, and an MCP
- * tool gets it in every mode, whatever its risk class. Everything else is returned as is.
+ * tool gets it in every mode, whatever its risk class. An error result is marked the same way: its
+ * text can come from the remote party. Everything else is returned as is.
  * @param gate - the gate mode.
  * @param tool - the tool that ran.
  * @param input - the tool_use input (supplied by the model through the worker: display only).
  * @param settled - the settled outcome of the call.
- * @returns the settled outcome, marked when it is a successful read or MCP result.
+ * @returns the settled outcome, marked when it is a read, web or MCP result.
  */
 export async function markConnectorResult<
   S extends { result: ToolResultModelBlock } | { pending: unknown },
 >(gate: GateScope, tool: AgentTool, input: unknown, settled: S): Promise<S> {
-  if (!('result' in settled) || settled.result.isError) return settled;
+  if (!('result' in settled)) return settled;
   const read = tool.risk === READ_RISK;
   const mcp = tool.toolId.startsWith(MCP_TOOL_PREFIX);
   if (!read && !mcp && !WEB_TOOL_IDS.has(tool.toolId)) return settled;

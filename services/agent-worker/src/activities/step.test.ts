@@ -129,7 +129,7 @@ describe('runAgentStep tool loop', () => {
     const h2 = harness([textRes('ok')], [ask('ap1')]);
     await h2.acts.runAgentStep({ ...base, resume: state });
     const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as { content: string };
-    expect(v.content).toBe('approval not granted in time');
+    expect(v.content).toMatch(/^approval not granted in time; nothing ran\. Do not repeat/);
   });
 
   it('suspends awaiting control when the user holds the lock, then re-proposes after the wait', async () => {

@@ -109,7 +109,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       expect(await h.run(false)).toEqual({ replyEventId: 'R' });
       expect(h.send.inputs).toHaveLength(2);
       expect(h.step.inputs[1]?.resume).toMatchObject({
-        completed: [{ toolUseId: 'TU', content: 'approval not granted in time', isError: true }],
+        completed: [{ toolUseId: 'TU', isError: true }],
       });
     },
     SERVER_TIMEOUT_MS,

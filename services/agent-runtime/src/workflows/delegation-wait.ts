@@ -29,7 +29,8 @@ import type {
 } from '@magnet/runtime-contracts';
 
 /** Tool result text of a call whose approval was not granted before the wait ran out. */
-export const APPROVAL_NOT_GRANTED_TEXT = 'approval not granted in time';
+export const APPROVAL_NOT_GRANTED_TEXT =
+  'approval not granted in time; nothing ran. Do not repeat the call: tell the user what is waiting and continue with what you can do.';
 /** Tool result text of a sub-agent whose result could not be collected. */
 export const SUB_AGENT_COLLECT_FAILED_TEXT = 'the sub-agent result could not be collected';
 

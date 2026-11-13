@@ -11,7 +11,20 @@ import { recordToolOutcome } from './tool-outcome.js';
 import { wrapUntrusted } from './untrusted-output.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
-const TIMEOUT_TEXT = 'approval not granted in time';
+const TIMEOUT_TEXT =
+  'approval not granted in time; nothing ran. Do not repeat the call: tell the user what is waiting and continue with what you can do.';
+
+/** What the model is told for each reason the Guard refuses an action (nothing ran). */
+const GUARD_REFUSAL_HINTS: Record<string, string> = {
+  unattended_high_risk:
+    'no user is present, so this action cannot run in this task; do not retry, report it instead',
+  unattended_destination_not_allowed:
+    'no user is present and this host was never allowed; do not retry, report the host',
+  skill_proposal_needs_attended_task:
+    'skills can only be proposed in a task the user gave you directly; continue without it',
+  desktop_held_by_other_sub_agent:
+    'another sub-agent is using the mouse and keyboard; wait for it or use exec',
+};
 
 /** A settled tool use: its result, or the pending approval it waits on. */
 export type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
@@ -44,7 +57,9 @@ export function settle(
     return { pending: { ...call, requestId, awaitControl: true }, approvalId: '' };
   }
   const name = Outcome[out.outcome] ?? 'UNKNOWN';
-  return { result: errorResult(id, `action not permitted (${name}): ${out.reason}`) };
+  const hint = GUARD_REFUSAL_HINTS[out.reason];
+  const text = `action not permitted (${name}): ${out.reason}${hint === undefined ? '' : ` (${hint})`}`;
+  return { result: errorResult(id, text) };
 }
 
 /** Run an ALLOWed worker-executed tool, then append its tool.outcome; the result is unchanged. */

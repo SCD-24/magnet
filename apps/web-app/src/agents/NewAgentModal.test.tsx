@@ -298,7 +298,7 @@ describe('NewAgentModal', () => {
     expect(screen.queryByRole('group', { name: 'Can delegate to' })).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: /Coordinator/ }));
     expect(screen.getByRole('group', { name: 'Can delegate to' })).toBeVisible();
-    fireEvent.click(screen.getByRole('checkbox', { name: '@worker-b' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '@worker-a' }));
     await act(async () => fireEvent.click(create()));
     expect(putAgentDelegates).toHaveBeenCalledWith('N2', [WORKER_B], 1);
     expect(createAgent.mock.invocationCallOrder[0]).toBeLessThan(
@@ -312,6 +312,8 @@ describe('NewAgentModal', () => {
     const { onCreated } = setup({ putAgentDelegates }, WORKERS);
     await ready();
     fireEvent.click(screen.getByRole('radio', { name: /Coordinator/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '@worker-a' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '@worker-b' }));
     await act(async () => fireEvent.click(create()));
     expect(putAgentDelegates).not.toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledWith(CREATED);

@@ -40,6 +40,8 @@ interface FormState {
   model: string | null;
   /** Agents picked as delegation targets; used only for a coordinator. */
   delegates: string[];
+  /** True once the user ticked or unticked a target, so the coordinator preselection stops applying. */
+  delegatesEdited: boolean;
   /** The agent that was created while saving its delegation targets failed. */
   createdAgent: Agent | null;
   /** Handle the server reported as taken. */
@@ -56,6 +58,7 @@ const INITIAL: FormState = {
   titleEdited: false,
   model: null,
   delegates: [],
+  delegatesEdited: false,
   createdAgent: null,
   serverTaken: null,
   submitting: false,
@@ -216,14 +219,35 @@ function usePreselect(deps: NewAgentFormDeps, pick: (key: string) => void): void
   pick(initialChoice);
 }
 
+/**
+ * Delegation targets a coordinator starts with: every active agent the picker offers.
+ * @param choice - key of the picked card.
+ * @param own - the caller's own agents.
+ * @returns the active agents' ids for a coordinator, else none.
+ */
+function preselectedDelegates(choice: string | null, own: readonly OwnAgent[]): string[] {
+  if (choice !== COORDINATOR) return [];
+  return own
+    .filter((entry) => entry.state !== 'archived' && entry.agent.status === 'active')
+    .map((entry) => entry.agent.id);
+}
+
 function setters(patch: Patch) {
   return {
     setHandle: (handle: string) => patch({ handle, handleEdited: true, error: '' }),
     setTitle: (title: string) => patch({ title, titleEdited: true }),
     setModel: (model: string) => patch({ model }),
-    setDelegates: (delegates: string[]) => patch({ delegates }),
+    setDelegates: (delegates: string[]) => patch({ delegates, delegatesEdited: true }),
     clearTaken: () => patch({ serverTaken: null }),
   };
+}
+
+/** Form state whose delegates follow the coordinator preselection until the user edits them. */
+function useFormState(own: readonly OwnAgent[]): [FormState, Patch] {
+  const [picked, patch] = usePatchState<FormState>(INITIAL);
+  const { choice, delegatesEdited } = picked;
+  const delegates = delegatesEdited ? picked.delegates : preselectedDelegates(choice, own);
+  return [{ ...picked, delegates }, patch];
 }
 
 /**
@@ -233,7 +257,7 @@ function setters(patch: Patch) {
  */
 export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
   const { api, ownAgents, onUnauthorized, onCreated } = deps;
-  const [state, patch] = usePatchState<FormState>(INITIAL);
+  const [state, patch] = useFormState(ownAgents);
   const catalog = useModels(api, onUnauthorized);
   const model = state.model ?? defaultModelValue(catalog);
   const { handleError, ownMatch, ok } = handleStatus(state, ownAgents);

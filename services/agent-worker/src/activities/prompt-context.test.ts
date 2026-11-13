@@ -1,4 +1,4 @@
-import { attachmentRefSchema } from '@magnet/runtime-contracts';
+import { DELEGATION_WAIT_MINUTES, attachmentRefSchema } from '@magnet/runtime-contracts';
 import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import {
@@ -122,8 +122,8 @@ describe('volatileContext delegation block', () => {
     expect(text).toContain('<delegation_targets>');
     expect(text).toContain('- @researcher\n- @writer\n</delegation_targets>');
     expect(text).toContain('call delegate_task once per teammate in the same turn');
-    expect(text).toContain('all results arrive before your next turn');
-    expect(text).toContain("teammate's final answer");
+    expect(text).toContain('in task and acceptance_criteria');
+    expect(text).toContain(`within ${DELEGATION_WAIT_MINUTES} minutes is cancelled`);
   });
 
   it('sits after the teammates block', () => {

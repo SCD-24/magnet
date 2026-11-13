@@ -13,6 +13,8 @@ export const MAX_SCREENSHOT_BASE64_CHARS = 5_242_880;
 const COMPUTER_TRUNCATED_MARK = '\n[computer output truncated]';
 const SCREENSHOT_TOO_LARGE_TEXT = '[screenshot omitted: image too large]';
 const SCREENSHOT_TEXT = 'Screenshot of the desktop attached.';
+/** Media type of a JSON computer result; matches the one client.ts formats. */
+const JSON_CONTENT_TYPE = 'application/json';
 /**
  * Taint label of fresh VM output. The Policy Guard asks for any non-read action under any
  * non-empty taint and defines no other kinds, so this reuses the label web content carries.
@@ -61,16 +63,31 @@ function imageContent(
 }
 
 /**
+ * True when a computer result is an exec or exec_root that ran past its timeout: the daemon's exec
+ * JSON (it has `exit_code` and `timed_out`) with `timed_out` true. A non-zero exit is not a timeout.
+ * @param contentType - media type the runtime reported.
+ * @param bytes - result bytes; untrusted, they come from inside the VM.
+ * @returns whether the exec timed out.
+ */
+function isTimedOutExec(contentType: string, bytes: Uint8Array): boolean {
+  if (contentType !== JSON_CONTENT_TYPE) return false;
+  const o = jsonObject(bytes);
+  return o !== undefined && 'exit_code' in o && o['timed_out'] === true;
+}
+
+/**
  * Map a fresh computer result to a tool result. Everything from the VM is untrusted: images are
  * accompanied by an untrusted-wrapped text part, text is capped then wrapped like connector output.
  * The result carries the `web` taint: exec, ui_tree and screenshots can bring attacker text in.
+ * A timed-out exec is an error result; it keeps the taint, since its output tails came from the VM.
  */
 export function computerResult(
   call: UntrustedCall,
   bytes: Uint8Array,
   contentType: string,
 ): ToolResultBlock {
-  const fields = { type: 'tool_result' as const, toolUseId: call.toolUseId, isError: false };
+  const isError = isTimedOutExec(contentType, bytes);
+  const fields = { type: 'tool_result' as const, toolUseId: call.toolUseId, isError };
   const taint = [VM_OUTPUT_TAINT];
   if (contentType.startsWith('image/')) {
     const image = { mediaType: contentType, dataBase64: Buffer.from(bytes).toString('base64') };

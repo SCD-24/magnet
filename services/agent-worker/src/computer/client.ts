@@ -177,22 +177,69 @@ function setValueText(o: Json): string {
 }
 
 /**
- * Render a JSON computer result as one short line for the model: `found=... waited_ms=...` for a
- * `wait_for`, else `changed=... focused=...` (plus the `set_value` outcome and any observation
- * error). Returns undefined for anything else so the caller keeps the raw bytes.
- * @param contentType - media type the runtime reported.
- * @param result - result bytes; untrusted, they come from inside the VM.
- * @returns the line, or undefined when the result is not a recognised JSON object.
+ * Characters of an exec's stdout kept, from the end. With {@link EXEC_STDERR_TAIL_CHARS} and the
+ * headings it stays within the 6,000-character cap on computer text (MAX_COMPUTER_TEXT_CHARS).
  */
-export function formatComputerResult(contentType: string, result: Uint8Array): string | undefined {
+export const EXEC_STDOUT_TAIL_CHARS = 4000;
+/** Characters of an exec's stderr kept, from the end. */
+export const EXEC_STDERR_TAIL_CHARS = 1500;
+/** Put before an exec stream whose start was cut, here or by the daemon's own cap. */
+const EARLIER_OUTPUT_CUT = '[earlier output cut]';
+const EXEC_TIMED_OUT_TEXT =
+  'TIMED OUT: the command was stopped at its timeout_s and everything it started was killed. It did not finish. Do not run it again unchanged.';
+
+/**
+ * The last `max` characters of one exec stream, behind the cut marker when anything was dropped.
+ * @param text - the stream as the daemon returned it.
+ * @param max - characters to keep.
+ * @param daemonCut - the daemon's `*_truncated` flag.
+ * @returns the tail.
+ */
+function streamTail(text: unknown, max: number, daemonCut: unknown): string {
+  const s = typeof text === 'string' ? text : '';
+  const cut = daemonCut === true || s.length > max;
+  const tail = s.length > max ? s.slice(-max) : s;
+  return cut ? `${EARLIER_OUTPUT_CUT}\n${tail}` : tail;
+}
+
+/**
+ * Render an exec result: TIMED OUT first when it timed out, else its exit code, then the tails of
+ * stdout and stderr, in that order.
+ * @param o - the daemon's exec JSON.
+ * @returns the text for the model.
+ */
+function execText(o: Json): string {
+  const out = streamTail(o['stdout'], EXEC_STDOUT_TAIL_CHARS, o['stdout_truncated']);
+  const err = streamTail(o['stderr'], EXEC_STDERR_TAIL_CHARS, o['stderr_truncated']);
+  if (o['timed_out'] === true) {
+    return `${EXEC_TIMED_OUT_TEXT}\nstdout (last part):\n${out}\nstderr (last part):\n${err}`;
+  }
+  return `exit_code=${String(o['exit_code'])}\nstdout:\n${out}\nstderr:\n${err}`;
+}
+
+/** The JSON object of a JSON computer result, or undefined for anything else. */
+function resultObject(contentType: string, result: Uint8Array): Json | undefined {
   if (contentType !== JSON_CONTENT_TYPE) return undefined;
-  let o: Json | undefined;
   try {
-    o = asObject(JSON.parse(new TextDecoder().decode(result)));
+    return asObject(JSON.parse(new TextDecoder().decode(result)));
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Render a JSON computer result for the model: an exec as its exit code (or TIMED OUT) and output
+ * tails, a `wait_for` as `found=... waited_ms=...`, else `changed=... focused=...` (plus the
+ * `set_value` outcome and any observation error). Returns undefined for anything else so the
+ * caller keeps the raw bytes.
+ * @param contentType - media type the runtime reported.
+ * @param result - result bytes; untrusted, they come from inside the VM.
+ * @returns the text, or undefined when the result is not a recognised JSON object.
+ */
+export function formatComputerResult(contentType: string, result: Uint8Array): string | undefined {
+  const o = resultObject(contentType, result);
   if (o === undefined) return undefined;
+  if ('exit_code' in o && 'timed_out' in o) return execText(o);
   if ('found' in o) return waitText(o);
   if (!('changed' in o) && !('focused' in o)) return undefined;
   const set = 'value_after' in o ? setValueText(o) : '';

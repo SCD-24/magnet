@@ -118,7 +118,7 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
     brief: {
       type: 'string',
       description:
-        'Complete instructions for the sub-agent. It starts with no other context than this and its skills.',
+        'Complete instructions: the goal, the exact paths or URLs, what to return and in what form, and what not to change. The sub-agent starts with nothing but this and its skills.',
     },
     tools: {
       type: 'array',

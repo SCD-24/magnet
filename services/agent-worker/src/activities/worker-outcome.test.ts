@@ -1,0 +1,49 @@
+import { create } from '@bufbuild/protobuf';
+import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
+import { describe, expect, it } from 'vitest';
+import { settle } from './worker-outcome.js';
+
+const CALL = { toolUseId: 'tu_1', modelName: 'computer__exec', input: {} };
+
+/** The tool result text `settle` gives the model for an outcome. */
+function settled(outcome: Outcome, reason: string, resumed = false): string | undefined {
+  const s = settle(CALL, 'req', create(ActionOutcomeSchema, { outcome, reason }), resumed);
+  if (!('result' in s)) throw new Error('expected a result');
+  expect(s.result.isError).toBe(true);
+  return s.result.content;
+}
+
+describe('settle', () => {
+  it.each([
+    [
+      'unattended_high_risk',
+      'no user is present, so this action cannot run in this task; do not retry, report it instead',
+    ],
+    [
+      'unattended_destination_not_allowed',
+      'no user is present and this host was never allowed; do not retry, report the host',
+    ],
+    [
+      'skill_proposal_needs_attended_task',
+      'skills can only be proposed in a task the user gave you directly; continue without it',
+    ],
+    [
+      'desktop_held_by_other_sub_agent',
+      'another sub-agent is using the mouse and keyboard; wait for it or use exec',
+    ],
+  ])('appends the hint for the Guard refusal %s', (reason, hint) => {
+    expect(settled(Outcome.BLOCK, reason)).toBe(
+      `action not permitted (BLOCK): ${reason} (${hint})`,
+    );
+  });
+
+  it('adds no hint to a reason without one', () => {
+    expect(settled(Outcome.DENY, 'policy')).toBe('action not permitted (DENY): policy');
+  });
+
+  it('tells the model nothing ran and not to repeat a call whose approval timed out', () => {
+    expect(settled(Outcome.ASK, '', true)).toBe(
+      'approval not granted in time; nothing ran. Do not repeat the call: tell the user what is waiting and continue with what you can do.',
+    );
+  });
+});

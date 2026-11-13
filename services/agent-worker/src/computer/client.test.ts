@@ -184,6 +184,52 @@ describe('formatComputerResult', () => {
     );
   });
 
+  const exec = (over: Record<string, unknown>) =>
+    json({
+      exit_code: 0,
+      stderr: '',
+      stderr_truncated: false,
+      stdout: '',
+      stdout_truncated: false,
+      timed_out: false,
+      ...over,
+    });
+
+  it('renders a timed-out exec with TIMED OUT first, then both tails', () => {
+    const body = exec({ exit_code: null, stdout: 'partial', stderr: 'warn', timed_out: true });
+    expect(formatComputerResult('application/json', body)).toBe(
+      'TIMED OUT: the command was stopped at its timeout_s and everything it started was killed. ' +
+        'It did not finish. Do not run it again unchanged.\n' +
+        'stdout (last part):\npartial\nstderr (last part):\nwarn',
+    );
+  });
+
+  it('renders a finished exec with its exit code, stdout before stderr', () => {
+    const body = exec({ exit_code: 2, stdout: 'out', stderr: 'err' });
+    expect(formatComputerResult('application/json', body)).toBe(
+      'exit_code=2\nstdout:\nout\nstderr:\nerr',
+    );
+  });
+
+  it('keeps the tail of long exec output behind the cut marker, and shows the daemon cut', () => {
+    const stdout = 'a'.repeat(5000) + 'END';
+    const stderr = 'b'.repeat(2000) + 'LAST';
+    const text = formatComputerResult(
+      'application/json',
+      exec({ stdout, stderr, stdout_truncated: true }),
+    );
+    expect(text).toBe(
+      'exit_code=0\nstdout:\n[earlier output cut]\n' +
+        stdout.slice(-4000) +
+        '\nstderr:\n[earlier output cut]\n' +
+        stderr.slice(-1500),
+    );
+    const daemonCut = exec({ stdout: 'tail', stdout_truncated: true });
+    expect(formatComputerResult('application/json', daemonCut)).toBe(
+      'exit_code=0\nstdout:\n[earlier output cut]\ntail\nstderr:\n',
+    );
+  });
+
   it('leaves images, malformed JSON and unrecognised objects alone', () => {
     expect(formatComputerResult('image/png', json({ changed: true }))).toBeUndefined();
     expect(formatComputerResult('application/json', new TextEncoder().encode('{'))).toBeUndefined();
