@@ -13,6 +13,7 @@ import { roomView } from './room-context.js';
 import type { RosterRow } from './room-context.js';
 import { loadRoom } from './room-routing.js';
 import { compactTurn, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
+import { loadRoutineAgent, needsRoutinePin } from './routine-pin.js';
 import { subAgentTurnOf } from './sub-agent-context.js';
 import type { SubAgentTurn } from './sub-agent-context.js';
 import { turnSetup } from './turn-setup.js';
@@ -79,24 +80,30 @@ async function turnsView(
   return { turns: withCancelled(thread.turns, extra) };
 }
 
-/** The task's pinned definition version and its sub-agent row, read on one pool client. */
+/** The task's pinned definition version, its routine and its sub-agent row, read on one pool client. */
 async function taskFacts(c: pg.PoolClient, taskId: string) {
-  const sql = 'SELECT definition_version FROM runtime.task WHERE id = $1';
-  const pin = await c.query<{ definition_version: number | null }>(sql, [taskId]);
+  const sql = 'SELECT definition_version, routine_id FROM runtime.task WHERE id = $1';
+  type Row = { definition_version: number | null; routine_id: string | null };
+  const pin = await c.query<Row>(sql, [taskId]);
   return {
     pin: pin.rows[0]?.definition_version ?? undefined,
+    routineId: pin.rows[0]?.routine_id ?? undefined,
     sub: await subAgentTurnOf(c, taskId),
   };
 }
 
 /**
  * The agent at the definition version the task was pinned to (the active one when unpinned), and
- * the task's sub-agent row when it is a sub-agent's.
+ * the task's sub-agent row when it is a sub-agent's. A routine task stamped 0 is pinned to the
+ * active version here, at its first turn (see routine-pin.ts).
  */
 async function loadAgent(deps: RuntimeActivityDeps, ids: Ids, taskId: string | undefined) {
   const read = (c: pg.PoolClient) => taskFacts(c, taskId ?? '');
   const facts =
     taskId === undefined ? undefined : await withUserContext(deps.pool, ids.userId, read);
+  if (taskId !== undefined && needsRoutinePin(facts)) {
+    return { agent: await loadRoutineAgent(deps, ids, taskId), sub: facts?.sub };
+  }
   const definitionVersion = facts?.pin;
   const agent = await deps.agents.getAgent({
     ...ids,

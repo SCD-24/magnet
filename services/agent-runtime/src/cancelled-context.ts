@@ -11,6 +11,9 @@ export const STOP_NOTE_MAX_LABELS = 10;
 /** Role of the stop note turn; the worker shows any non-agent turn as a user-side message. */
 export const STOP_NOTE_ROLE = 'system';
 
+/** Tells the agent the stopped work is over, so it does not run it again on the next message. */
+const DO_NOT_RESUME = 'Do not continue or redo the stopped work unless the user asks for it again.';
+
 const CANCELLED = 'cancelled';
 const USER_REASON = 'user';
 const OK_STATUS = 'ok';
@@ -57,11 +60,11 @@ export interface CancelledContext {
 /** The note telling the agent the user stopped its previous work, with what had completed. */
 export function stopNote(toolRefs: readonly string[]): string {
   if (toolRefs.length === 0) {
-    return 'The user stopped your previous work here; no actions had completed.';
+    return `The user stopped your previous work here; no actions had completed. ${DO_NOT_RESUME}`;
   }
   const labels = [...new Set(toolRefs)].slice(0, STOP_NOTE_MAX_LABELS).join(', ');
   const count = toolRefs.length === 1 ? '1 action' : `${String(toolRefs.length)} actions`;
-  return `The user stopped your previous work here; ${count} had completed: ${labels}.`;
+  return `The user stopped your previous work here; ${count} had completed: ${labels}. ${DO_NOT_RESUME}`;
 }
 
 /** The cancelled tasks just before this one (stopped by the user or not), newest first. */

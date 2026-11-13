@@ -27,6 +27,8 @@ definition reconcile. A fired routine's `runtime.task.routine_id` and `trigger.f
 (`{routineId, reason: 'overlap'}`, trust `system`, source `task-scheduler`; event routines also
 carry `matchedEventId` so a replayed event is skipped once). Migration
 `0031_routine_scheduler.sql` allows that event type for `scheduler_service`.
+Routine tasks are stamped `definition_version` 0; agent-runtime pins each to the agent's active
+definition version at task start (`services/agent-runtime/src/routine-pin.ts`).
 
 ## Loops
 

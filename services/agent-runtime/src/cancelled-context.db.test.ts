@@ -65,7 +65,8 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
         ['user', 'queued two'],
       ]);
       expect(out.note?.text).toBe(
-        'The user stopped your previous work here; 1 action had completed: files@1:write.',
+        'The user stopped your previous work here; 1 action had completed: files@1:write.' +
+          ' Do not continue or redo the stopped work unless the user asks for it again.',
       );
     },
     TIMEOUT_MS,

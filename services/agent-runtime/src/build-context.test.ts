@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
 import type { DescribedTool, RuntimeActivityDeps, ToolRef } from './activities.js';
 import { allInOrder } from './build-context.js';
+import { stopNote } from './cancelled-context.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -334,6 +335,13 @@ describe('buildContext cancelled tasks', () => {
     return { turns: out.context.turns, toolParams };
   };
 
+  it('tells the agent not to redo the stopped work when no action had completed', () => {
+    expect(stopNote([])).toBe(
+      'The user stopped your previous work here; no actions had completed.' +
+        ' Do not continue or redo the stopped work unless the user asks for it again.',
+    );
+  });
+
   it('keeps the messages of cancelled tasks and notes that the user stopped the work', async () => {
     const out = await run([
       task('C3', 'cancelled', 'queued two', 5),
@@ -348,7 +356,8 @@ describe('buildContext cancelled tasks', () => {
       turn('user', 'queued two', 5),
       turn(
         'system',
-        'The user stopped your previous work here; 3 actions had completed: files@1:write, x@1:y.',
+        'The user stopped your previous work here; 3 actions had completed: files@1:write, x@1:y.' +
+          ' Do not continue or redo the stopped work unless the user asks for it again.',
         5,
       ),
     ]);
