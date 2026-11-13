@@ -273,7 +273,7 @@ impl Lifecycle {
     }
 
     /// `FAILED_PRECONDITION` when a cold boot of `vm` would hurt the work of one of `agents`.
-    async fn check_restart(
+    pub(super) async fn check_restart(
         &self,
         vm: &VmRow,
         agents: &BTreeSet<String>,

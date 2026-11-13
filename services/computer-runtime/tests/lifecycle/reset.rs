@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use crate::common::{shared, Fixture, TimedFixture, USER};
 use computer_runtime::clock::Clock;
+use computer_runtime::config::IdleTimers;
 use computer_runtime::driver::Observe;
-use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::lifecycle::{Lifecycle, IMAGE_MOVE_QUIET_SECS};
 use computer_runtime::machine::{Transition, VmState};
 use computer_runtime::memory::{Write, WriteFault};
 use computer_runtime::store::{Pending, VmOp, VmRow, VmStore};
@@ -46,19 +47,21 @@ async fn reset_archive_and_retire_forget_the_guest() {
     assert_ne!(archived.id, failed.id);
 }
 
-/// The digest of a RUNNING VM's image is read again at most every [`DIGEST_REFRESH_SECS`]: a
-/// rebuild is not noticed by every ensure, but by the first one that long after the last read,
-/// and the reset that follows forgets the guest.
+/// The digest of a RUNNING VM's target image is read again at most every
+/// [`DIGEST_REFRESH_SECS`]: a rebuild is not noticed by every idle scan, but by the first one
+/// that long after the last read, and the move that follows forgets the guest.
 #[tokio::test]
 async fn a_rebuilt_image_under_a_running_vm_is_noticed_within_the_refresh() {
     let (f, desktops) = recording_forgets(Fixture::strict());
+    let timers = IdleTimers::default();
     f.driver.set_image_digest(Some("digest-a"));
     f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
-    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.clock.advance(IMAGE_MOVE_QUIET_SECS);
+    assert_eq!(f.lifecycle.idle_tick(&timers).await, 0, "on its image");
 
     f.driver.set_image_digest(Some("digest-b"));
     f.clock.advance(DIGEST_REFRESH_SECS - 1);
-    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(f.lifecycle.idle_tick(&timers).await, 0);
     assert_eq!(
         f.driver.count("reset"),
         0,
@@ -66,9 +69,9 @@ async fn a_rebuilt_image_under_a_running_vm_is_noticed_within_the_refresh() {
     );
 
     f.clock.advance(1);
-    let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    assert_eq!(f.lifecycle.idle_tick(&timers).await, 1);
     assert_eq!(f.driver.count("reset"), 1);
-    assert_eq!(row.image_digest.as_deref(), Some("digest-b"));
+    assert_eq!(row_of(&f.store).image_digest.as_deref(), Some("digest-b"));
     assert_eq!(desktops.forgotten().len(), 2, "start, reset");
 }
 

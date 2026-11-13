@@ -129,7 +129,8 @@ pub struct Config {
     pub idle: IdleTimers,
     /// Interval between idle scans.
     pub idle_scan_interval: Duration,
-    /// Image VMs boot from.
+    /// Target image (`VM_IMAGE_VERSION`): every cold boot uses it, and VMs on another image move
+    /// onto it at safe points.
     pub image_version: String,
     /// Hypervisor driver (`VM_DRIVER`, default `fake`).
     pub vm_driver: DriverConfig,

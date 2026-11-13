@@ -19,9 +19,9 @@ impl Lifecycle {
     /// the driver holds a local snapshot (a reset deletes it): a FAILED VM then answers
     /// `FAILED_PRECONDITION` and a RUNNING one is kept as is. A
     /// RUNNING or PAUSED VM whose guest identity is due for renewal is reset first
-    /// ([`Self::renew_if_due`]), and a RUNNING, PAUSED, HIBERNATED or ARCHIVED VM whose image was
-    /// rebuilt since it cold-booted is reset instead of used, resumed or restored
-    /// ([`Self::reset_if_stale`]). A STARTING VM whose claim expired is re-driven here; a live wake or start claim
+    /// ([`Self::renew_if_due`]), and a PAUSED, HIBERNATED or ARCHIVED VM off the target image is
+    /// reset onto it instead of resumed or restored ([`Self::reset_if_stale`]); a RUNNING one is
+    /// used as it is (the idle loop moves it once quiet). A STARTING VM whose claim expired is re-driven here; a live wake or start claim
     /// returns the row as is (never RUNNING: the row keeps its settled state until the call
     /// settles), any other live claim answers `UNAVAILABLE` (`vm_busy`), and any other expired
     /// claim fails the VM (`timeout`; an ARCHIVED VM, which cannot fail, has it released and
@@ -139,64 +139,10 @@ impl Lifecycle {
         Err(conflict())
     }
 
-    /// Resets the VM for `key` when `row` is RUNNING, PAUSED, HIBERNATED or ARCHIVED with no claim
-    /// and the digest it cold-booted from is not the digest of its image now on disk: its
-    /// rootfs (and daemon) would otherwise outlive every rebuild of the image. A VM with no
-    /// recorded digest (booted before digests were recorded, or from an image without one)
-    /// counts as stale once its image has a digest; an image without a digest never makes a VM
-    /// stale. The digest on disk is read at most once a minute per guest ([`Self::cached_digest`]).
-    /// Returns the reset row, or `None` when the VM is on its current image.
-    async fn reset_if_stale(&self, key: &VmKey, row: &VmRow) -> Result<Option<VmRow>, Status> {
-        let settled = matches!(
-            row.state,
-            VmState::Running | VmState::Paused | VmState::Hibernated | VmState::Archived
-        );
-        if !settled || row.pending.is_some() {
-            return Ok(None);
-        }
-        let Some(current) = self.cached_digest(row).await else {
-            return Ok(None);
-        };
-        if row.image_digest.as_deref() == Some(current.as_str()) {
-            return Ok(None);
-        }
-        tracing::info!(
-            vm_id = %row.id,
-            state = row.state.as_str(),
-            image_version = %row.image_version,
-            recorded = row.image_digest.as_deref().unwrap_or("none"),
-            current = %current,
-            "resetting the vm: its image was rebuilt since it booted"
-        );
-        self.reset_unless_moved(key, Some(row.version))
-            .await
-            .map(Some)
-    }
-
-    /// Cold-boots the start- or reset-claimed `claimed` ([`Self::bring_up`]), first recording on
-    /// its row the digest of the image it boots from. A digest that cannot be recorded is
-    /// logged and the boot goes ahead: the next ensure then finds the VM stale and resets it.
+    /// Cold-boots the start- or reset-claimed `claimed` ([`Self::bring_up`]) on the target image,
+    /// first recording on its row that image's version and digest ([`Self::retarget`]).
     pub(super) async fn cold_boot(&self, claimed: VmRow, how: BringUp) -> Leased {
-        let digest = self.current_digest(&claimed).await;
-        let claimed = if claimed.image_digest == digest {
-            claimed
-        } else {
-            match self
-                .store
-                .set_image_digest(&claimed, digest.as_deref())
-                .await
-            {
-                Ok(Some(recorded)) => recorded,
-                Ok(None) => {
-                    tracing::warn!(vm_id = %claimed.id, "image digest not recorded: row moved on");
-                    claimed
-                }
-                Err(e) => {
-                    tracing::error!(vm_id = %claimed.id, error = %e, "image digest not recorded");
-                    claimed
-                }
-            }
-        };
+        let claimed = self.retarget(claimed).await;
         self.bring_up(claimed, how).await
     }
 

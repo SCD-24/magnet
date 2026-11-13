@@ -13,12 +13,15 @@ use async_trait::async_trait;
 use computer_runtime::config::IdleTimers;
 use computer_runtime::driver::{DriverError, FakeDriver, Restored, VmDriver, VmSpec};
 use computer_runtime::machine::VmState;
+use computer_runtime::store::VmStore;
 use sqlx::postgres::PgPool;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tonic::Code;
 
-use crate::common::pg::{env, env_with, read_events, seed, sweeping_all_vms, vms_undisturbed};
+use crate::common::pg::{
+    env, env_with, read_events, seed, sweeping_all_vms, ulid, vms_undisturbed,
+};
 use crate::common::{isolated, scoped, shared};
 
 /// `(from, to, reason)` of every `computer.state_changed` event of `vm_id`, sorted (event ids
@@ -171,7 +174,7 @@ async fn idle_steps_each_append_one_event_and_wake_resumes() {
 }
 
 #[tokio::test]
-async fn the_image_digest_is_stored_at_cold_boot_and_a_rebuilt_image_resets_the_vm() {
+async fn the_image_digest_is_stored_at_cold_boot_and_a_rebuilt_image_resets_the_vm_on_wake() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, _) = seed(&e.admin).await;
@@ -181,6 +184,7 @@ async fn the_image_digest_is_stored_at_cold_boot_and_a_rebuilt_image_resets_the_
     assert_eq!(stored.image_digest.as_deref(), Some("digest-a"));
 
     e.driver.set_image_digest(Some("digest-b"));
+    e.lifecycle.sleep(&shared(&user)).await.unwrap();
     let reset = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     assert_eq!(
         (reset.id.as_str(), reset.state),
@@ -189,6 +193,30 @@ async fn the_image_digest_is_stored_at_cold_boot_and_a_rebuilt_image_resets_the_
     assert_eq!(e.driver.count("reset"), 1);
     let stored = e.lifecycle.status(&shared(&user)).await.unwrap();
     assert_eq!(stored.image_digest.as_deref(), Some("digest-b"));
+}
+
+#[tokio::test]
+async fn computer_service_counts_vms_per_image_version_across_users() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let version = format!("img-{}", ulid());
+    for _ in 0..2 {
+        let (user, _) = seed(&e.admin).await;
+        let row = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+        e.store
+            .set_image(&row, &version, None)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    let counts = e.store.image_version_counts().await.unwrap();
+    let ours: Vec<_> = counts
+        .iter()
+        .filter(|c| c.image_version == version)
+        .collect();
+    assert_eq!(ours.len(), 1, "{counts:?}");
+    assert_eq!(ours[0].count, 2);
 }
 
 /// Sets a VM's state and claim directly, as another runtime instance mid-call would have.

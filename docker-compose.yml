@@ -16,7 +16,7 @@
 # model-gateway, memory-engine, tool-mcp-registry, agent-runtime, policy-guard, agent-worker,
 # task-scheduler, web-app, connector-runner, egress-proxy for web search, and computer-runtime).
 # computer-runtime runs the real Firecracker driver: it needs /dev/kvm and the VM image from
-# `pnpm vm:image` (run once). On a host without KVM set VM_DRIVER=fake in .env.
+# `pnpm vm:image:dev` (run once). On a host without KVM set VM_DRIVER=fake in .env.
 # Application services are generated from deploy/services.yaml into
 # deploy/compose/services.generated.yml. The opt-in service (channel-gateway)
 # needs the `apps` profile:

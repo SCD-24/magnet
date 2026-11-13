@@ -86,6 +86,7 @@ mod reconcile;
 mod renew;
 mod reset;
 mod restart;
+mod rollout;
 mod shared_computer;
 mod shutdown;
 mod size;
@@ -96,6 +97,10 @@ use desktop::DaemonGate;
 pub(crate) use lease::DEADLINE_LEASES;
 
 pub use restart::SettingsView;
+pub use rollout::{
+    classify_image_versions, log_image_versions, ImageMove, ImageVersionReport,
+    IMAGE_MOVES_PER_TICK, IMAGE_MOVE_QUIET_SECS,
+};
 pub use shared_computer::SharedComputer;
 pub use shutdown::{ShutdownReport, SHUTDOWN_HIBERNATE_CONCURRENCY};
 
@@ -135,7 +140,7 @@ pub struct Lifecycle {
     /// Seconds of inactivity after which the idle loop pauses a RUNNING VM; an automatic
     /// package reinstall paces its activity to it.
     pub(crate) pause_after: i64,
-    /// The image digests read for `reset_if_stale`, per VM ([`guest_cache`]).
+    /// The target image digests read for `off_target`, per VM ([`guest_cache`]).
     digests: guest_cache::Digests,
 }
 
@@ -157,7 +162,10 @@ fn vm_not_ready() -> Status {
 }
 
 impl Lifecycle {
-    /// Creates the orchestrator; new and reset VMs boot from `image_version`.
+    /// Creates the orchestrator; `image_version` is the target image. Every cold boot (a new VM,
+    /// a reset, a restart) boots it, and VMs on another image move onto it only at a safe point
+    /// (see the `rollout` module): a sleeping VM at its next wake, a RUNNING one once quiet with
+    /// no work on it that a restart would hurt.
     #[must_use]
     pub fn new(
         store: Arc<dyn VmStore>,

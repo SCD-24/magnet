@@ -192,9 +192,9 @@ impl Computer for ComputerService {
         let place = self.lifecycle.place(&user_id, &agent_id).await?;
         let stream = self.lifecycle.open_stream(&place.key, &agent_id).await?;
         let control = self.lifecycle.control.clone();
-        control.viewer_opened(&user_id, &agent_id).await;
+        let viewer = control.open_viewer(&user_id, &agent_id).await;
         Ok(Response::new(relay(
-            stream, inbound, control, user_id, agent_id,
+            stream, inbound, control, user_id, agent_id, viewer,
         )))
     }
 

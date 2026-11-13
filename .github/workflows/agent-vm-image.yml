@@ -1,0 +1,144 @@
+name: Agent VM image
+
+# Builds the Firecracker agent VM image (scripts/agent-vm-image.sh) once per environment and pushes
+# rootfs.ext4 (zstd), vmlinux and manifest.json as one OCI artifact to
+# ghcr.io/<owner>/magnet-agent-vm-image:<short sha>-<environment>. The image bakes in the Policy
+# Guard key-set root PUBLIC key, so each environment gets its own image. The key comes from the
+# repository variable KEYSET_ROOT_PUBKEY_STAGING or KEYSET_ROOT_PUBKEY_PROD (64 hex characters; a
+# public key, so a variable, never a secret); the job fails when it is missing. Hosts install an
+# artifact with scripts/agent-vm-image-pull.sh (deploy/agent-vm/firecracker/README.md).
+# Runs on manual dispatch for one environment, and on main for both when the image inputs change.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose key-set root public key is baked into the image
+        type: choice
+        options:
+          - staging
+          - prod
+        required: true
+  push:
+    branches:
+      - main
+    # The image's inputs: the Dockerfile and its ignore file, the guest overlay and assets, vm-daemon
+    # and the workspace crates it builds from (guard-proto compiles protos from all of proto/).
+    paths:
+      - 'deploy/docker/agent-vm.Dockerfile'
+      - 'deploy/docker/agent-vm.Dockerfile.dockerignore'
+      - 'deploy/agent-vm/**'
+      - 'agent-vm/**'
+      - 'services/vm-daemon/**'
+      - 'crates/guard-proto/**'
+      - 'crates/service-kit/**'
+      - 'crates/exec-token/**'
+      - 'crates/action-hash/**'
+      - 'crates/token-verify/**'
+      - 'proto/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'scripts/agent-vm-image.sh'
+      - '.github/workflows/agent-vm-image.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  environments:
+    name: Environments
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - name: List environments
+        id: list
+        env:
+          REQUESTED: ${{ inputs.environment }}
+        run: |
+          if [ -n "$REQUESTED" ]; then
+            echo "list=[\"$REQUESTED\"]" >>"$GITHUB_OUTPUT"
+          else
+            echo 'list=["staging","prod"]' >>"$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build and push (${{ matrix.environment }})
+    needs: environments
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # One build per commit and environment at a time: the tag is write-once, so a second run queues
+    # behind the first and then finds the tag taken.
+    concurrency:
+      group: agent-vm-image-${{ github.sha }}-${{ matrix.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.environments.outputs.list) }}
+    env:
+      ENVIRONMENT: ${{ matrix.environment }}
+      KEYSET_ROOT_PUBKEY: ${{ vars[format('KEYSET_ROOT_PUBKEY_{0}', matrix.environment == 'prod' && 'PROD' || 'STAGING')] }}
+    steps:
+      - name: Check the key-set root public key
+        run: |
+          if [ -z "$KEYSET_ROOT_PUBKEY" ]; then
+            name="KEYSET_ROOT_PUBKEY_$(echo "$ENVIRONMENT" | tr '[:lower:]' '[:upper:]')"
+            echo "::error title=Missing variable::Set the repository variable $name (64 hex characters, the Policy Guard key-set root public key for $ENVIRONMENT)."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fakeroot e2fsprogs zstd
+
+      - name: Setup oras
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Log in to ghcr
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the image
+        timeout-minutes: 50
+        run: |
+          version=$(git rev-parse --short HEAD)
+          echo "VM_IMAGE_VERSION=$version" >>"$GITHUB_ENV"
+          OUT="$RUNNER_TEMP/vm-image" VM_IMAGE_VERSION="$version" scripts/agent-vm-image.sh
+
+      - name: Refuse an existing tag
+        run: |
+          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/magnet-agent-vm-image:$VM_IMAGE_VERSION-$ENVIRONMENT"
+          if out=$(oras manifest fetch --descriptor "$ref" 2>&1); then
+            echo "::error title=Tag exists::$ref already exists. Image tags are write-once and are never overwritten."
+            exit 1
+          fi
+          if ! printf '%s' "$out" | grep -qiE 'not found|manifest unknown|name unknown'; then
+            echo "::error title=Tag check failed::Could not tell whether $ref exists: $out"
+            exit 1
+          fi
+
+      - name: Push the OCI artifact
+        working-directory: ${{ runner.temp }}/vm-image/${{ env.VM_IMAGE_VERSION }}
+        run: |
+          zstd -q -T0 --rm rootfs.ext4 -o rootfs.ext4.zst
+          ref="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/magnet-agent-vm-image:$VM_IMAGE_VERSION-$ENVIRONMENT"
+          oras push "$ref" \
+            --artifact-type application/vnd.magnet.agent-vm-image.v1 \
+            --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+            rootfs.ext4.zst:application/zstd \
+            vmlinux:application/octet-stream \
+            manifest.json:application/json
+          digest=$(sed -n 's/.*"digest": "\(sha256:[0-9a-f]*\)".*/\1/p' manifest.json)
+          echo "::notice title=Agent VM image::$ref (image digest $digest)"

@@ -1056,8 +1056,9 @@ services:
     optionalCaFile: { env: COMPUTER_VM_EXTRA_CA_CERTS, mountPath: /var/run/magnet/extra-ca/ca.pem }
     # Compose runs the real Firecracker driver by default (VM_DRIVER=fake in .env on hosts without
     # /dev/kvm). Privileged for /dev/kvm, the jailer (chroot, mknod, setuid) and `ip netns`. The
-    # image dir is `pnpm vm:image`'s output: <dir>/<VM_IMAGE_VERSION>/{rootfs.ext4,vmlinux} and
-    # <dir>/bin/{firecracker,jailer}.
+    # image dir is `pnpm vm:image`'s output (or scripts/agent-vm-image-pull.sh installs):
+    # <dir>/<VM_IMAGE_VERSION>/{rootfs.ext4,vmlinux,manifest.json} and <dir>/bin/{firecracker,jailer}.
+    # VM_IMAGE_VERSION defaults to `dev` (`pnpm vm:image:dev`); a rollout sets it to the short sha.
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_computer_runtime:${COMPUTER_RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'

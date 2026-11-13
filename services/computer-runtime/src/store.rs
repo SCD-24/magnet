@@ -112,7 +112,8 @@ pub struct VmRow {
     pub state: VmState,
     /// Whether the user opted agents into the shared VM.
     pub shared_enabled: bool,
-    /// Image the VM boots from.
+    /// Image version the VM last cold-booted from (the target image, `VM_IMAGE_VERSION`, at
+    /// that boot); set at creation and at every cold boot.
     pub image_version: String,
     /// Digest of the image the VM last cold-booted from ([`crate::driver::VmDriver::image_digest`]);
     /// `None` when that image had none, or the VM has not cold-booted since digests were recorded.
@@ -247,6 +248,15 @@ pub struct IdleVm {
     pub user_id: String,
 }
 
+/// How many VMs record one image version ([`VmStore::image_version_counts`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageVersionCount {
+    /// The image version the VMs last cold-booted from.
+    pub image_version: String,
+    /// VMs on that version.
+    pub count: i64,
+}
+
 /// One `computer.state_changed` event, as appended with every state change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateChange {
@@ -333,12 +343,14 @@ pub trait VmStore: AgentRows + Send + Sync {
         now: i64,
     ) -> Result<Option<VmRow>, StoreError>;
 
-    /// Records on the VM row the digest of the image it is about to cold-boot from, if its stored
-    /// `version` still equals `row.version`, bumping the version. Written under the caller's own
-    /// start or reset claim. `Ok(None)` when another writer got there first. Appends no event.
-    async fn set_image_digest(
+    /// Records on the VM row the image version and digest it is about to cold-boot from, if its
+    /// stored `version` still equals `row.version`, bumping the version. Written under the
+    /// caller's own start or reset claim. `Ok(None)` when another writer got there first. Appends
+    /// no event.
+    async fn set_image(
         &self,
         row: &VmRow,
+        image_version: &str,
         digest: Option<&str>,
     ) -> Result<Option<VmRow>, StoreError>;
 
@@ -403,6 +415,10 @@ pub trait VmStore: AgentRows + Send + Sync {
         start_before: i64,
         limit: i64,
     ) -> Result<Vec<IdleVm>, StoreError>;
+
+    /// The number of VMs per image version across users, by version. Only versions and counts
+    /// are read: no user ids or other row data.
+    async fn image_version_counts(&self) -> Result<Vec<ImageVersionCount>, StoreError>;
 }
 
 #[cfg(test)]

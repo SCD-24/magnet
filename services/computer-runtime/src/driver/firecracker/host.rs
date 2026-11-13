@@ -4,8 +4,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::archive;
+use super::bringup;
 use super::config::FirecrackerConfig;
 use super::files;
+use super::layout;
 use crate::driver::DriverError;
 
 /// The KVM device Firecracker opens.
@@ -36,6 +38,26 @@ pub fn check(cfg: &FirecrackerConfig, kvm: &Path) -> Result<(), DriverError> {
     }
     archive::cold_tier(cfg)?;
     files::mkdir(&cfg.state_dir)
+}
+
+/// The digest of the target image `version` (`VM_IMAGE_VERSION`), which every cold boot uses:
+/// an error unless `<image_dir>/<version>/manifest.json` exists, parses, and records a digest,
+/// so the runtime refuses to start without it.
+pub fn target_image(cfg: &FirecrackerConfig, version: &str) -> Result<String, DriverError> {
+    let manifest = layout::image_manifest(cfg, version)?;
+    bringup::image_digest(cfg, version)?.ok_or_else(|| {
+        DriverError::new(format!(
+            "target image {version} (VM_IMAGE_VERSION) is not installed: {} is missing or records no digest",
+            manifest.display()
+        ))
+    })
+}
+
+/// Whether image `version` is installed: `<image_dir>/<version>/manifest.json` is a file. A
+/// version that is not a valid directory name is not installed.
+#[must_use]
+pub fn image_installed(cfg: &FirecrackerConfig, version: &str) -> bool {
+    layout::image_manifest(cfg, version).is_ok_and(|m| m.is_file())
 }
 
 fn executable(bin: &Path) -> Result<(), DriverError> {
@@ -95,6 +117,37 @@ mod tests {
         let h = host();
         check(&h.cfg, &h.kvm).unwrap();
         assert!(h.cfg.state_dir.is_dir());
+    }
+
+    #[test]
+    fn the_target_image_must_have_a_manifest_with_a_digest() {
+        let h = host();
+        let err = target_image(&h.cfg, "dev").unwrap_err();
+        assert!(err.message().contains("is not installed"), "{err}");
+
+        let dir = h.cfg.image_dir.join("dev");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("manifest.json"), r#"{"version":"dev"}"#).unwrap();
+        let err = target_image(&h.cfg, "dev").unwrap_err();
+        assert!(err.message().contains("records no digest"), "{err}");
+
+        std::fs::write(dir.join("manifest.json"), "{").unwrap();
+        assert!(target_image(&h.cfg, "dev").is_err());
+
+        std::fs::write(dir.join("manifest.json"), r#"{"digest":"abc"}"#).unwrap();
+        assert_eq!(target_image(&h.cfg, "dev").unwrap(), "abc");
+    }
+
+    #[test]
+    fn an_image_is_installed_once_its_manifest_exists() {
+        let h = host();
+        assert!(!image_installed(&h.cfg, "old"));
+        assert!(!image_installed(&h.cfg, "../old"));
+        let dir = h.cfg.image_dir.join("old");
+        std::fs::create_dir(&dir).unwrap();
+        assert!(!image_installed(&h.cfg, "old"));
+        std::fs::write(dir.join("manifest.json"), "{}").unwrap();
+        assert!(image_installed(&h.cfg, "old"));
     }
 
     #[test]

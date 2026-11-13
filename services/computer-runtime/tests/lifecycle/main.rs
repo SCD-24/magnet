@@ -6,6 +6,8 @@ mod delete;
 mod fresh_root;
 mod identity;
 mod image;
+mod image_quiet;
+mod image_running;
 mod inflight;
 mod keep_awake_actions;
 mod keep_awake_hold;

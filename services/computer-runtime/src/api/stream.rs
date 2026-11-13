@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Status, Streaming};
 
-use crate::control::Control;
+use crate::control::{Control, ViewerGuard};
 use crate::desktop::{DesktopStream, ToDesktop, STREAM_BUFFER};
 
 /// Pumps bytes between the gRPC streams and the desktop until either side ends. A message's
@@ -18,13 +18,14 @@ pub(super) fn relay(
     control: Arc<Control>,
     user_id: String,
     agent_id: String,
+    viewer: ViewerGuard,
 ) -> ReceiverStream<Result<OpenStreamResponse, Status>> {
     let DesktopStream {
         to_desktop,
         mut from_desktop,
     } = stream;
     let (out_tx, out_rx) = mpsc::channel(STREAM_BUFFER);
-    let (c, u, a) = (control.clone(), user_id.clone(), agent_id.clone());
+    let (c, u, a) = (control, user_id, agent_id);
     tokio::spawn(async move {
         while let Ok(Some(m)) = inbound.message().await {
             if !m.control_token.is_empty()
@@ -51,7 +52,7 @@ pub(super) fn relay(
                 break;
             }
         }
-        control.viewer_closed(&user_id, &agent_id).await;
+        viewer.close().await;
     });
     ReceiverStream::new(out_rx)
 }

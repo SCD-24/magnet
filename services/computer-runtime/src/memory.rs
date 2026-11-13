@@ -14,8 +14,8 @@ use crate::machine::{DeleteReason, VmKind, VmState};
 use crate::settings::{Settings, SettingsChange, SettingsStore};
 use crate::size::VmSize;
 use crate::store::{
-    fresh_root_after, DesktopRow, DesktopState, IdleVm, NewVm, Pending, StateChange, StoreError,
-    VmDeleted, VmKey, VmOp, VmRow, VmStore,
+    fresh_root_after, DesktopRow, DesktopState, IdleVm, ImageVersionCount, NewVm, Pending,
+    StateChange, StoreError, VmDeleted, VmKey, VmOp, VmRow, VmStore,
 };
 
 mod agent_rows;
@@ -371,9 +371,10 @@ impl VmStore for MemStore {
         Ok(Some(stored.clone()))
     }
 
-    async fn set_image_digest(
+    async fn set_image(
         &self,
         row: &VmRow,
+        image_version: &str,
         digest: Option<&str>,
     ) -> Result<Option<VmRow>, StoreError> {
         let mut g = self.0.lock().unwrap();
@@ -384,6 +385,7 @@ impl VmStore for MemStore {
         else {
             return Ok(None);
         };
+        image_version.clone_into(&mut stored.image_version);
         stored.image_digest = digest.map(str::to_string);
         stored.version += 1;
         Ok(Some(stored.clone()))
@@ -570,6 +572,21 @@ impl VmStore for MemStore {
             .map(|r| IdleVm {
                 id: r.id.clone(),
                 user_id: r.user_id.clone(),
+            })
+            .collect())
+    }
+
+    async fn image_version_counts(&self) -> Result<Vec<ImageVersionCount>, StoreError> {
+        let g = self.0.lock().unwrap();
+        let mut counts = std::collections::BTreeMap::<&str, i64>::new();
+        for r in &g.rows {
+            *counts.entry(r.image_version.as_str()).or_default() += 1;
+        }
+        Ok(counts
+            .into_iter()
+            .map(|(v, count)| ImageVersionCount {
+                image_version: v.to_string(),
+                count,
             })
             .collect())
     }

@@ -9,10 +9,11 @@ use computer_runtime::clock::SystemClock;
 use computer_runtime::config::{Config, DriverConfig, TLS_ENV_PREFIX};
 use computer_runtime::control::run_control_loop;
 use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDriver, VsockDialer};
+use computer_runtime::driver::firecracker::host;
 use computer_runtime::driver::{build, DriverError, VmDriver};
 use computer_runtime::files::{FileActions, FileLimits};
 use computer_runtime::idle::run_idle_loop;
-use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::lifecycle::{log_image_versions, Lifecycle};
 use computer_runtime::pg::PgStore;
 use computer_runtime::release::{run_orphan_loop, ORPHAN_SCAN_INTERVAL};
 use computer_runtime::shared::{ObjectStore, S3Objects, SharedFiles};
@@ -43,10 +44,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
 
     let driver_cfg = driver_config(&cfg.vm_driver, grpc_port);
+    check_target_image(&driver_cfg, &cfg.image_version)?;
     let driver = start_driver(&driver_cfg).await?;
     let keys = Arc::new(KeyState::new());
     let desktops = desktops_for(&cfg, &driver_cfg, &tls, keys.clone());
     let pg = Arc::new(PgStore::connect(&cfg.database_url).await?);
+    log_image_versions(pg.as_ref(), &cfg.image_version, &|v| {
+        image_installed(&driver_cfg, v)
+    })
+    .await;
     let objects: Option<Arc<dyn ObjectStore>> = if let Some(s3) = &cfg.shared_s3 {
         Some(Arc::new(
             S3Objects::new(s3).ok_or("invalid SHARED_FILES_S3_* endpoint")?,
@@ -190,6 +196,32 @@ fn desktops_for(
             tracing::warn!("VM_DAEMON_URL_TEMPLATE not set: using the in-memory fake desktops");
             Arc::new(FakeDesktopDriver::new())
         }
+    }
+}
+
+/// Refuses to start unless the target image `version` is installed with a digest
+/// ([`host::target_image`]); the fake driver has no images.
+fn check_target_image(cfg: &DriverConfig, version: &str) -> Result<(), DriverError> {
+    let DriverConfig::Firecracker(fc) = cfg else {
+        return Ok(());
+    };
+    match host::target_image(fc, version) {
+        Ok(digest) => {
+            tracing::info!(image_version = version, digest, "target image");
+            Ok(())
+        }
+        Err(e) => {
+            tracing::error!(error = %e, "cannot start without the target image");
+            Err(e)
+        }
+    }
+}
+
+/// Whether image `version` is on disk; the fake driver has no images, so it never warns.
+fn image_installed(cfg: &DriverConfig, version: &str) -> bool {
+    match cfg {
+        DriverConfig::Firecracker(fc) => host::image_installed(fc, version),
+        DriverConfig::Fake => true,
     }
 }
 

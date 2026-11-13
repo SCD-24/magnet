@@ -1,10 +1,12 @@
 /* eslint-disable max-lines -- the image-build tests and the desktop-start harness live together */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -573,5 +575,305 @@ describe('agent-vm-image workflow job (#191)', () => {
     expect(script).not.toMatch(/\brm -f -t\b/);
     expect(script).toContain('stop -t 1 "$c"');
     expect(script).toContain('rm -f "$c"');
+  });
+});
+
+describe('agent-vm-image.sh versioning', () => {
+  let dir = '';
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('refuses to write into an existing version dir unless ALLOW_OVERWRITE=1', () => {
+    dir = mkdtempSync(join(tmpdir(), 'vm-image-out-'));
+    mkdirSync(join(dir, 'v1'));
+    writeFileSync(join(dir, 'v1', 'manifest.json'), 'kept');
+    const result = spawnSync('bash', ['scripts/agent-vm-image.sh'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        OUT: dir,
+        VM_IMAGE_VERSION: 'v1',
+        KEYSET_ROOT_PUBKEY: 'ab'.repeat(32),
+        CONTAINER_ENGINE: 'false',
+        ALLOW_OVERWRITE: '',
+      },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ALLOW_OVERWRITE=1');
+    expect(readFileSync(join(dir, 'v1', 'manifest.json'), 'utf8')).toBe('kept');
+    expect(readdirSync(dir)).toEqual(['v1']);
+  });
+
+  it('stamps a filesystem UUID, hash seed and time derived from the commit', () => {
+    const script = read('scripts/agent-vm-image.sh');
+    expect(script).toMatch(/-U "\$fs_uuid"/);
+    expect(script).toContain('hash_seed=$fs_uuid');
+    expect(script).toMatch(/SOURCE_DATE_EPOCH=.*git log -1 --format=%ct/);
+  });
+
+  it('versions pnpm vm:image by git sha and keeps an in-place dev build', () => {
+    const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> })
+      .scripts;
+    expect(scripts['vm:image']).not.toContain('VM_IMAGE_VERSION=');
+    expect(scripts['vm:image:dev']).toContain('VM_IMAGE_VERSION=dev');
+    expect(scripts['vm:image:dev']).toContain('ALLOW_OVERWRITE=1');
+  });
+});
+
+describe('agent-vm-image publish workflow', () => {
+  interface Step {
+    name?: string;
+    run?: string;
+    uses?: string;
+    with?: Record<string, string>;
+  }
+  const workflow = parse(read('.github/workflows/agent-vm-image.yml')) as {
+    on: {
+      push: { branches: string[]; paths: string[] };
+      workflow_dispatch: { inputs: { environment: { options: string[]; required: boolean } } };
+    };
+    jobs: Record<
+      string,
+      {
+        permissions?: Record<string, string>;
+        env?: Record<string, string>;
+        concurrency?: { group: string; 'cancel-in-progress': boolean };
+        strategy?: { matrix: Record<string, string> };
+        steps: Step[];
+      }
+    >;
+  };
+  const steps = Object.values(workflow.jobs).flatMap((job) => job.steps);
+  const build = Object.values(workflow.jobs).find((job) =>
+    job.steps.some((s) => s.run?.includes('scripts/agent-vm-image.sh')),
+  );
+
+  it('runs on manual dispatch per environment and on main when the image inputs change', () => {
+    expect(workflow.on.workflow_dispatch.inputs.environment.options).toEqual(['staging', 'prod']);
+    expect(workflow.on.workflow_dispatch.inputs.environment.required).toBe(true);
+    expect(workflow.on.push.branches).toEqual(['main']);
+    for (const glob of [
+      'deploy/docker/agent-vm.Dockerfile',
+      'deploy/docker/agent-vm.Dockerfile.dockerignore',
+      'deploy/agent-vm/**',
+      'agent-vm/**',
+      'services/vm-daemon/**',
+      'crates/guard-proto/**',
+      'crates/service-kit/**',
+      'crates/exec-token/**',
+      'crates/action-hash/**',
+      'crates/token-verify/**',
+      'proto/**',
+      'Cargo.lock',
+      'scripts/agent-vm-image.sh',
+      '.github/workflows/agent-vm-image.yml',
+    ]) {
+      expect(workflow.on.push.paths, glob).toContain(glob);
+    }
+  });
+
+  it('pins every action by full commit sha', () => {
+    for (const step of steps) {
+      if (step.uses === undefined || step.uses.startsWith('./')) continue;
+      expect(step.uses, step.name).toMatch(/@[0-9a-f]{40}$/);
+    }
+  });
+
+  it('builds with the per-environment key variable and fails when it is missing', () => {
+    expect(build).toBeDefined();
+    expect(build?.env?.KEYSET_ROOT_PUBKEY).toContain("vars[format('KEYSET_ROOT_PUBKEY_{0}'");
+    const check = build?.steps.find((s) => s.run?.includes('KEYSET_ROOT_PUBKEY'));
+    expect(check?.run).toMatch(/-z "\$KEYSET_ROOT_PUBKEY"[\s\S]*exit 1/);
+    expect(JSON.stringify(build)).not.toContain('secrets.KEYSET');
+  });
+
+  it('pushes rootfs (zstd), kernel and manifest as one OCI artifact to ghcr', () => {
+    expect(build?.permissions?.packages).toBe('write');
+    expect(steps.some((s) => s.uses?.startsWith('docker/login-action@'))).toBe(true);
+    const push = steps.find((s) => s.run?.includes('oras push'))?.run ?? '';
+    expect(push).toContain('ghcr.io/');
+    expect(push).toContain('magnet-agent-vm-image:');
+    for (const file of ['rootfs.ext4.zst', 'vmlinux', 'manifest.json'])
+      expect(push).toContain(file);
+  });
+
+  it('serialises builds per commit and environment without cancelling one in progress', () => {
+    expect(build?.concurrency?.group).toContain('github.sha');
+    expect(build?.concurrency?.group).toContain('matrix.environment');
+    expect(build?.concurrency?.['cancel-in-progress']).toBe(false);
+  });
+
+  it('fails the job before the push when the tag exists or its existence cannot be checked', () => {
+    const all = build?.steps ?? [];
+    const pushAt = all.findIndex((s) => s.run?.includes('oras push'));
+    const checkAt = all.findIndex((s) => s.run?.includes('oras manifest fetch'));
+    expect(checkAt).toBeGreaterThanOrEqual(0);
+    expect(checkAt).toBeLessThan(pushAt);
+    const check = all[checkAt]?.run ?? '';
+    expect(check).toContain('::error title=Tag exists::');
+    expect(check).toContain('never overwritten');
+    expect(check).toMatch(/not found\|manifest unknown/);
+    expect(check.match(/exit 1/g)?.length).toBe(2);
+    expect(check).not.toContain('${{');
+  });
+});
+
+/**
+ * A build dir in the shape scripts/agent-vm-image.sh writes: rootfs.ext4, vmlinux and a
+ * manifest.json with the same fields, per-file sha256 and digest formula.
+ */
+function fakeBuild(dir: string, version: string, rootfs: string): string {
+  const out = join(dir, 'build', version);
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'rootfs.ext4'), rootfs);
+  writeFileSync(join(out, 'vmlinux'), 'kernel');
+  const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
+  const rootfsSha = sha(rootfs);
+  const kernelSha = sha('kernel');
+  const digest = `sha256:${sha(`rootfs.ext4 ${rootfsSha}\nvmlinux ${kernelSha}\n`)}`;
+  writeFileSync(
+    join(out, 'manifest.json'),
+    `{
+  "version": "${version}",
+  "git_sha": "${'0'.repeat(40)}",
+  "keyset_root_pubkey": "${'ab'.repeat(32)}",
+  "firecracker": "v1.17.0",
+  "files": {
+    "rootfs.ext4": { "sha256": "${rootfsSha}" },
+    "vmlinux": { "sha256": "${kernelSha}" }
+  },
+  "boot_args": "console=ttyS0",
+  "digest": "${digest}"
+}
+`,
+  );
+  return out;
+}
+
+describe('agent-vm-image-pull.sh', () => {
+  let dir = '';
+  let images = '';
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const pull = (source: string, path = process.env.PATH ?? '') =>
+    spawnSync('bash', ['scripts/agent-vm-image-pull.sh', source, images], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: path },
+    });
+  const setup = (): void => {
+    dir = mkdtempSync(join(tmpdir(), 'vm-image-pull-'));
+    images = join(dir, 'images');
+    mkdirSync(join(images, 'bin'), { recursive: true });
+    writeFileSync(join(images, 'bin', 'firecracker'), 'fc');
+    mkdirSync(join(images, 'old'));
+    writeFileSync(join(images, 'old', 'rootfs.ext4'), 'old');
+  };
+  const untouched = (): void => {
+    expect(readFileSync(join(images, 'bin', 'firecracker'), 'utf8')).toBe('fc');
+    expect(readFileSync(join(images, 'old', 'rootfs.ext4'), 'utf8')).toBe('old');
+  };
+
+  it('verifies a local build and installs it under its version, printing version and digest', () => {
+    setup();
+    const src = fakeBuild(dir, 'abc1234', 'rootfs');
+    const result = pull(src);
+    expect(result.stderr).not.toContain('error');
+    expect(result.status).toBe(0);
+    for (const file of ['rootfs.ext4', 'vmlinux', 'manifest.json']) {
+      expect(readFileSync(join(images, 'abc1234', file))).toEqual(readFileSync(join(src, file)));
+    }
+    const digest = /"digest": "(sha256:[0-9a-f]{64})"/.exec(
+      readFileSync(join(src, 'manifest.json'), 'utf8'),
+    )?.[1];
+    expect(result.stdout).toContain(`abc1234 ${digest}`);
+    expect(readdirSync(images).sort()).toEqual(['abc1234', 'bin', 'old']);
+    untouched();
+
+    const again = pull(src);
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain('already installed');
+  });
+
+  it('refuses to replace an installed version with a different digest', () => {
+    setup();
+    expect(pull(fakeBuild(dir, 'abc1234', 'rootfs')).status).toBe(0);
+    rmSync(join(dir, 'build'), { recursive: true });
+    const result = pull(fakeBuild(dir, 'abc1234', 'other rootfs'));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('already installed with digest');
+    expect(readFileSync(join(images, 'abc1234', 'rootfs.ext4'), 'utf8')).toBe('rootfs');
+    untouched();
+  });
+
+  it('rejects a tampered file and leaves no version or staging dir behind', () => {
+    setup();
+    const src = fakeBuild(dir, 'abc1234', 'rootfs');
+    writeFileSync(join(src, 'vmlinux'), 'tampered');
+    const result = pull(src);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('vmlinux: sha256 mismatch');
+    expect(readdirSync(images).sort()).toEqual(['bin', 'old']);
+    untouched();
+  });
+
+  it('installs one complete version when two runs of it start together, leaving no stage dir', async () => {
+    setup();
+    const src = fakeBuild(dir, 'abc1234', 'rootfs');
+    const run = () =>
+      new Promise<number | null>((resolve) => {
+        const child = spawn('bash', ['scripts/agent-vm-image-pull.sh', src, images], {
+          cwd: root,
+          stdio: 'ignore',
+        });
+        child.on('close', resolve);
+      });
+    const codes = await Promise.all([run(), run()]);
+    expect(codes.filter((code) => code !== 0).length).toBeLessThanOrEqual(1);
+    expect(codes).toContain(0);
+    for (const file of ['rootfs.ext4', 'vmlinux', 'manifest.json']) {
+      expect(readFileSync(join(images, 'abc1234', file))).toEqual(readFileSync(join(src, file)));
+    }
+    expect(readdirSync(images).sort()).toEqual(['abc1234', 'bin', 'old']);
+    untouched();
+  });
+
+  it('is not affected by stale stage dirs from a killed run', () => {
+    setup();
+    const src = fakeBuild(dir, 'abc1234', 'rootfs');
+    mkdirSync(join(images, '.abc1234.stale1'));
+    writeFileSync(join(images, '.abc1234.stale1', 'rootfs.ext4'), 'partial');
+    mkdirSync(join(images, 'abc1234.tmp'));
+    writeFileSync(join(images, 'abc1234.tmp', 'rootfs.ext4'), 'partial');
+    const result = pull(src);
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain('already installed');
+    for (const file of ['rootfs.ext4', 'vmlinux', 'manifest.json']) {
+      expect(readFileSync(join(images, 'abc1234', file))).toEqual(readFileSync(join(src, file)));
+    }
+    expect(readFileSync(join(images, '.abc1234.stale1', 'rootfs.ext4'), 'utf8')).toBe('partial');
+    expect(readFileSync(join(images, 'abc1234.tmp', 'rootfs.ext4'), 'utf8')).toBe('partial');
+  });
+
+  it('pulls an OCI artifact with oras and decompresses the zstd rootfs', () => {
+    setup();
+    const src = fakeBuild(dir, 'abc1234', 'rootfs');
+    const zst = spawnSync('zstd', ['-q', '--rm', join(src, 'rootfs.ext4')]);
+    expect(zst.status).toBe(0);
+    const stub = join(dir, 'stub');
+    mkdirSync(stub);
+    // Stand-in oras: records its arguments and copies the artifact files into the -o dir.
+    writeFileSync(
+      join(stub, 'oras'),
+      `#!/usr/bin/env bash\necho "$@" >"${dir}/oras.args"\n[ "$1" = pull ] && [ "$3" = -o ] && cp "${src}"/* "$4"/\n`,
+    );
+    chmodSync(join(stub, 'oras'), 0o755);
+    const ref = 'ghcr.io/example/magnet-agent-vm-image:abc1234-staging';
+    const result = pull(ref, `${stub}:${process.env.PATH ?? ''}`);
+    expect(result.status).toBe(0);
+    expect(readFileSync(join(dir, 'oras.args'), 'utf8')).toContain(`pull ${ref} -o `);
+    expect(readFileSync(join(images, 'abc1234', 'rootfs.ext4'), 'utf8')).toBe('rootfs');
+    expect(existsSync(join(images, 'abc1234', 'rootfs.ext4.zst'))).toBe(false);
+    untouched();
   });
 });

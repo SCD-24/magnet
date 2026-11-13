@@ -30,7 +30,7 @@ Output:
 ```
 $OUT/<VM_IMAGE_VERSION>/rootfs.ext4     root filesystem, /dev/vda
 $OUT/<VM_IMAGE_VERSION>/vmlinux         Firecracker CI kernel 6.1.155 (md5 verified)
-$OUT/<VM_IMAGE_VERSION>/manifest.json   version, git sha, keyset root public key, sha256 per file, boot_args
+$OUT/<VM_IMAGE_VERSION>/manifest.json   version, git sha, keyset root public key, sha256 per file, boot_args, digest
 $OUT/bin/{firecracker,jailer}           Firecracker v1.17.0 (sha256 verified)
 ```
 
@@ -40,6 +40,52 @@ Point the runtime at it with `FIRECRACKER_IMAGE_DIR=$OUT` and the image version
 Build host needs: a container engine (docker or podman), `fakeroot` unless run as root, `mkfs.ext4`
 (e2fsprogs), `curl`, `tar`, `sha256sum`, `md5sum`, network access, and about 4 GiB of temp space.
 The rootfs is packed with `mkfs.ext4 -d`, so no loop mount or root is needed.
+
+A version is written once. The build stops (exit 1, before any download) when
+`$OUT/<VM_IMAGE_VERSION>` exists; `ALLOW_OVERWRITE=1` replaces it, for local dev builds only. A
+failed build leaves no version directory behind. `pnpm vm:image` builds the short git sha into
+`./.agent-vm-image` with the dev guard key; `pnpm vm:image:dev` rebuilds version `dev` in place,
+which is the version the Compose stack boots when `VM_IMAGE_VERSION` is unset.
+
+In a git checkout the build is deterministic as far as `mkfs.ext4` goes: the filesystem UUID and
+directory hash seed derive from the commit sha and every timestamp is `SOURCE_DATE_EPOCH` (default:
+the commit time; needs e2fsprogs 1.47.1 or later). Two builds of one commit with one key and the
+same container image (a cached rebuild) give the same `digest`. A fresh container build is not
+bit-for-bit reproducible, so two CI builds of one commit can give different digests.
+
+## Build, publish, install, roll out
+
+The image bakes in the key-set root public key, so each environment has its own image.
+
+1. Build. The `Agent VM image` workflow (`.github/workflows/agent-vm-image.yml`) builds on every
+   push to `main` that changes the image's inputs, for `staging` and `prod`, and on manual dispatch
+   for one environment. It reads the key from the repository variable `KEYSET_ROOT_PUBKEY_STAGING`
+   or `KEYSET_ROOT_PUBKEY_PROD` (64 hex characters; a public key, so a variable, not a secret) and
+   fails when it is missing. It pushes `rootfs.ext4` (zstd), `vmlinux` and `manifest.json` as one
+   OCI artifact to `ghcr.io/<owner>/magnet-agent-vm-image:<short sha>-<env>`; the version inside is
+   the short sha. A local build (`scripts/agent-vm-image.sh`, above) works the same way.
+2. Install on the host, into the image dir the runtime mounts (`AGENT_VM_IMAGE_DIR` under Compose):
+
+   ```sh
+   oras login ghcr.io   # a token that can read the package
+   scripts/agent-vm-image-pull.sh ghcr.io/<owner>/magnet-agent-vm-image:<sha>-<env> /srv/magnet/agent-vm-image
+   # or a local build:
+   scripts/agent-vm-image-pull.sh "$OUT/<sha>" /srv/magnet/agent-vm-image
+   ```
+
+   The script checks each file's sha256 and the digest against `manifest.json`, unpacks into
+   a private `<image_dir>/.<version>.XXXXXX` dir (sparse) and renames it to `<image_dir>/<version>`. It never replaces
+   an installed version: the same digest is a no-op, a different digest an error. It does not touch
+   other versions or `bin/`. It prints `<version> <digest>`. `bin/{firecracker,jailer}` are not in
+   the artifact: copy `$OUT/bin` from any build (Firecracker v1.17.0) once per host.
+
+3. Roll out: set `VM_IMAGE_VERSION=<sha>` in the stack's environment (`.env` under Compose; on a
+   Komodo-managed host, the stack's environment in Komodo) and redeploy computer-runtime. Host and
+   Komodo configuration live outside this repository; nothing here scripts them.
+4. Existing VMs move to the new version at safe points: on wake, or while idle once the restart
+   checks pass. New VMs boot it at once.
+5. Clean up: an old version directory can be deleted once no VM row references it. List the
+   versions still in use with `SELECT DISTINCT image_version FROM computer.vm;`.
 
 ## Guest layout
 

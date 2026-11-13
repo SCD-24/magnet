@@ -47,7 +47,7 @@ archive directory missing, cold-tier marker missing) stops the service.
 Under Docker Compose the real driver is the dev default (`VM_DRIVER=${VM_DRIVER:-firecracker}`): the
 container is privileged (it needs `/dev/kvm`), built from the `computer-runtime-firecracker` image
 target, and mounts the VM image read-only at `/opt/agent-vm` from `AGENT_VM_IMAGE_DIR` (default
-`.agent-vm-image/`). Build that image once with `pnpm vm:image` (version `dev`, matching the
+`.agent-vm-image/`). Build that image once with `pnpm vm:image:dev` (version `dev`, matching the
 default `VM_IMAGE_VERSION`). The state and archive directories are separate named volumes; the
 one-shot `computer-cold-tier-init` creates the cold-tier marker before the runtime starts, and
 `tls-init` issues the `vm-issuer` intermediate CA (`VM_ISSUER_CA_*`). On a host without KVM set
@@ -134,17 +134,45 @@ The Firecracker driver (`driver/firecracker/`):
   `snapshot.consumed/` before the call returns (if that fails, the new VMM is killed), and deletes
   it once the VM runs; a consumed snapshot is never restored, reported or archived again. Reset kills the VMM, drops the snapshot and the rootfs copy, and boots from
   the image again, keeping the workspace volume.
-- **Image digest.** `scripts/agent-vm-image.sh` writes a `digest` into each image's
+- **Image digest and target image.** `scripts/agent-vm-image.sh` writes a `digest` into each image's
   `manifest.json`: a sha256 over the hashes of `rootfs.ext4` and `vmlinux`, new on every build even
-  when the version directory (`dev`) is reused. Every cold boot (start, reset) records the digest of
-  the image it boots from on the VM row (`computer.vm.image_digest`). When a RUNNING, PAUSED,
-  HIBERNATED or ARCHIVED VM is ensured (`EnsureRunning`, an action, or opening a stream) and its
-  recorded digest is not the digest of `<FIRECRACKER_IMAGE_DIR>/<image_version>/manifest.json` now,
-  it is reset instead of used, resumed or restored: a cold boot from the rebuilt image that keeps
-  the workspace volume and drops any snapshot, logged with the recorded and current digests. A VM
-  with no recorded digest (booted before digests were recorded, or from an image without one) is
-  reset once its image has a digest. An image with no manifest or no `digest` never makes a VM
-  stale; nor does a manifest that cannot be parsed, which is logged as a warning.
+  when the version directory (`dev`) is reused. `VM_IMAGE_VERSION` names the target image. Every
+  cold boot (start, reset, restart, a wake that resets) boots the target and records its version
+  and digest on the VM row (`computer.vm.image_version`, `computer.vm.image_digest`). A VM is off
+  target when its recorded version is not `VM_IMAGE_VERSION`, or its recorded digest is not the
+  digest of `<FIRECRACKER_IMAGE_DIR>/<VM_IMAGE_VERSION>/manifest.json` now (the version was
+  rebuilt in place). A VM off target moves onto the target only at a safe point, logged with its
+  recorded version and digest and the target:
+  - A PAUSED, HIBERNATED or ARCHIVED VM is reset at its next wake (`EnsureRunning`, an action, or
+    opening a stream) instead of resumed or restored: a cold boot from the target that keeps the
+    workspace volume and drops any snapshot.
+  - A RUNNING VM is never reset because it is used. The idle loop moves it once it has been
+    inactive for 60 s and a restart would hurt no work on it: no agent on it has its input held or
+    an unfinished task, and no programs run on it (the checks of `RestartToApply`). A VM with a
+    live view (`OpenStream`) open on any of its desktops is not moved until the view closes. Until
+    then it keeps running on its image.
+  - `RestartToApply`, `RestartSharedComputer` and `Reset` move it at once (they cold-boot).
+
+  A VM on the target version with no recorded digest (booted before digests were recorded, or
+  from an image without one) is off target once the target has a digest. A target with no
+  `digest`, or a manifest that cannot be parsed (logged as a warning), never makes a VM on the
+  target version off target. With the Firecracker driver, the runtime refuses to start unless the
+  target's `manifest.json` exists and records a digest. A cold boot of the target replaces the
+  system disk whenever its digest differs from the disk's marker (see `rootfs.image` above);
+  `/home` and the shared disk are kept, and approved packages are reinstalled.
+
+- **Rolling out a new image.** Install the new version directory under `FIRECRACKER_IMAGE_DIR`,
+  set `VM_IMAGE_VERSION` to it, and deploy. Idle and sleeping VMs move on their own, as above.
+  One idle scan cold-boots at most 5 running VMs onto the target (failed boots count; VMs skipped
+  by their checks do not), so pauses, hibernations, archives and the program sweep keep running
+  during a rollout; the rest move on later scans. At
+  startup the runtime logs one line, `vms per image version`, with the VM count of each version
+  and how many VMs are on the target version and on other versions. With the Firecracker driver it
+  also warns, naming the version and its VM count, for each other version whose
+  `<FIRECRACKER_IMAGE_DIR>/<version>/manifest.json` is missing; a failed count is logged and does
+  not stop startup. An old version directory can be deleted once
+  `SELECT DISTINCT image_version FROM computer.vm` no longer lists it (the startup line no longer
+  names it).
 - **Archive directory.** `FIRECRACKER_ARCHIVE_DIR` is a directory on a cold-tier volume, outside
   `FIRECRACKER_STATE_DIR`. Archive requires that no VMM runs. It copies the workspace volume, the
   volume id, the shared disk whenever it exists (with or without a snapshot) and any snapshot (with
@@ -217,10 +245,10 @@ The Firecracker driver (`driver/firecracker/`):
     from cold storage, at every pause, hibernate, archive and retire, at every delete, and when it
     fails the VM `vmm_lost`. A call that fails in transport drops the connection; `EnsureDesktop`,
     `SetControl` and the key push are then repeated once on a fresh dial when the failed connection
-    was a kept one. `AgentInput` is never repeated: it may have landed, and its failure is the answer. Each
-    ensure of a VM compares its recorded image digest with the image's digest on disk read at
-    most once a minute per VM, and again after the VM's guest was replaced or stopped, so an image
-    rebuilt under a running VM is noticed within a minute.
+    was a kept one. `AgentInput` is never repeated: it may have landed, and its failure is the answer. Whether a
+    VM is off target compares its recorded image digest with the target image's digest on disk
+    read at most once a minute per VM, and again after the VM's guest was replaced or stopped, so
+    an image rebuilt under a running VM is noticed within a minute.
   - _Guest to host._ A guest connection to host port `P` makes Firecracker connect to
     `run/vsock.sock_P`, where a relay (`driver/firecracker/relay.rs`) copies it to that port's one
     fixed `host:port`. The relays are bound before the VMM starts and released with the VM's other
@@ -443,7 +471,7 @@ A VM not hibernated within the deadline stays as it was. Its VMM ends with the p
 | `COMPUTER_TLS_KEY`                 | required      | PEM file: private key                                                                                                                                                                                                                                                                                                                                                   |
 | `COMPUTER_TLS_BUNDLE`              | required      | PEM file: trust bundle for peers (also used toward the VM daemon)                                                                                                                                                                                                                                                                                                       |
 | `VM_DRIVER`                        | fake          | VM driver: `fake` or `firecracker`; empty is `fake`, anything else is refused                                                                                                                                                                                                                                                                                           |
-| `VM_IMAGE_VERSION`                 | base-1        | Image new and reset VMs boot from                                                                                                                                                                                                                                                                                                                                       |
+| `VM_IMAGE_VERSION`                 | base-1        | Target image: every cold boot uses it, and VMs on another image move onto it at safe points (see Image digest and target image)                                                                                                                                                                                                                                         |
 | `VM_DAEMON_URL_TEMPLATE`           | unset         | VM daemon gRPC URL with `{vm_id}` (driver `fake`); unset uses in-memory fake desktops. Ignored (warned) with `VM_DRIVER=firecracker`: the runtime dials through the VM's vsock device                                                                                                                                                                                   |
 | `VM_DAEMON_TLS_DOMAIN`             | vm-daemon     | Server name the VM daemon's certificate must carry                                                                                                                                                                                                                                                                                                                      |
 | `VM_READY_TIMEOUT_SECS`            | see note      | Seconds a start or wake waits for the VM daemon to answer over mTLS before the VM is FAILED; default 90, or `VM_CLAIM_TIMEOUT_SECS` - 1 if smaller; must be >= 1 and < that                                                                                                                                                                                             |

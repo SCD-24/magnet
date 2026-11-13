@@ -41,16 +41,6 @@ async fn a_hold_with_renewal_due_leaves_the_vm_and_its_programs_untouched() {
     assert_runs_and_disturbs_nothing(&e).await;
 }
 
-#[tokio::test]
-async fn a_hold_with_an_image_rebuild_due_leaves_the_vm_and_its_programs_untouched() {
-    let e = env();
-    e.f.driver.set_image_digest(Some("digest-a"));
-    start_web(&e).await;
-    take_over(&e).await;
-    e.f.driver.set_image_digest(Some("digest-b"));
-    assert_runs_and_disturbs_nothing(&e).await;
-}
-
 /// The renewal stays for after the hold: the same input outside a hold renews as it always did.
 #[tokio::test]
 async fn outside_a_hold_the_same_input_still_renews() {

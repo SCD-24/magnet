@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::IdleTimers;
-use crate::lifecycle::{Lifecycle, REASON_TIMEOUT};
+use crate::lifecycle::{
+    ImageMove, Lifecycle, IMAGE_MOVES_PER_TICK, IMAGE_MOVE_QUIET_SECS, REASON_TIMEOUT,
+};
 use crate::machine::{next, Transition, VmState};
 use crate::store::{IdleVm, VmRow};
 
@@ -23,7 +25,11 @@ impl Lifecycle {
     /// programs has a keep-awake check time that is not yet due, or is due and either not yet
     /// asked or asked less than the grace time ago. The program sweep asks a due check once, with
     /// a `computer.keep_awake_check_due` event, when its owner has no unfinished task; a check
-    /// with no answer inside the grace time holds no more. Returns the steps taken.
+    /// with no answer inside the grace time holds no more. Last, a RUNNING VM off the target image
+    /// and inactive for [`IMAGE_MOVE_QUIET_SECS`] is moved onto it when a restart would hurt no
+    /// work on it and no live view is open on it ([`Lifecycle::move_onto_target`]), at most
+    /// [`IMAGE_MOVES_PER_TICK`] per scan; a move is one step but appends two events (`reset`,
+    /// `started`). Returns the steps taken.
     pub async fn idle_tick(&self, timers: &IdleTimers) -> usize {
         let failed = self.fail_stale_claims().await;
         self.sweep_programs().await;
@@ -61,7 +67,38 @@ impl Lifecycle {
                 steps += usize::from(self.step_row(&row, state, t).await);
             }
         }
-        steps
+        steps + self.move_quiet_onto_target().await
+    }
+
+    /// Moves RUNNING VMs inactive for [`IMAGE_MOVE_QUIET_SECS`] onto the target image when they
+    /// are off it and no work on them would be hurt, oldest first. Stops after
+    /// [`IMAGE_MOVES_PER_TICK`] attempted cold boots; VMs skipped by their checks do not count.
+    /// Returns how many moved.
+    async fn move_quiet_onto_target(&self) -> usize {
+        let cutoff = self.clock.now_secs() - IMAGE_MOVE_QUIET_SECS;
+        let quiet = match self.store.list_idle(VmState::Running, cutoff, BATCH).await {
+            Ok(quiet) => quiet,
+            Err(e) => {
+                tracing::error!(error = %e, "quiet vm scan failed");
+                return 0;
+            }
+        };
+        let (mut moved, mut attempted) = (0, 0);
+        for vm in quiet {
+            if attempted == IMAGE_MOVES_PER_TICK {
+                break;
+            }
+            let Some(row) = self.reread_idle(&vm, VmState::Running, cutoff).await else {
+                continue;
+            };
+            match self.move_onto_target(&row).await {
+                Ok(ImageMove::Skipped) => {}
+                Ok(ImageMove::Moved) => (moved, attempted) = (moved + 1, attempted + 1),
+                Ok(ImageMove::Failed) => attempted += 1,
+                Err(e) => tracing::warn!(error = %e, vm_id = %row.id, "image move skipped"),
+            }
+        }
+        moved
     }
 
     /// Re-reads `vm` under its tenant: it may have been woken or claimed since the scan.

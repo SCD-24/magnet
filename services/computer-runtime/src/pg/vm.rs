@@ -4,8 +4,8 @@ use crate::machine::{DeleteReason, VmState};
 use crate::settings::SettingsStore;
 use crate::size::VmSize;
 use crate::store::{
-    fresh_root_after, DesktopRow, DesktopState, IdleVm, NewVm, Pending, StoreError, VmKey, VmRow,
-    VmStore,
+    fresh_root_after, DesktopRow, DesktopState, IdleVm, ImageVersionCount, NewVm, Pending,
+    StoreError, VmKey, VmRow, VmStore,
 };
 use async_trait::async_trait;
 
@@ -211,14 +211,15 @@ impl VmStore for PgStore {
             .map_err(|e| backend(&e))
     }
 
-    async fn set_image_digest(
+    async fn set_image(
         &self,
         row: &VmRow,
+        image_version: &str,
         digest: Option<&str>,
     ) -> Result<Option<VmRow>, StoreError> {
         let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
         let sql = format!(
-            "UPDATE computer.vm SET image_digest = $3, version = version + 1 \
+            "UPDATE computer.vm SET image_version = $5, image_digest = $3, version = version + 1 \
              WHERE id = $1::text AND user_id = $2::text AND version = $4 \
              RETURNING {COLUMNS}"
         );
@@ -227,6 +228,7 @@ impl VmStore for PgStore {
             .bind(&row.user_id)
             .bind(digest)
             .bind(row.version)
+            .bind(image_version)
             .fetch_optional(&mut *tx)
             .await
             .map_err(|e| backend(&e))?;
@@ -421,5 +423,23 @@ impl VmStore for PgStore {
         .await
         .map_err(|e| backend(&e))?;
         idle_vms(&rows)
+    }
+
+    async fn image_version_counts(&self) -> Result<Vec<ImageVersionCount>, StoreError> {
+        // Cross-tenant like `list_idle`: only the SECURITY DEFINER function sees every tenant.
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT image_version, count FROM computer.image_version_counts() \
+             ORDER BY image_version",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| backend(&e))?;
+        Ok(rows
+            .into_iter()
+            .map(|(image_version, count)| ImageVersionCount {
+                image_version,
+                count,
+            })
+            .collect())
     }
 }

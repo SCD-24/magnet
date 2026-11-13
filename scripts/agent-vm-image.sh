@@ -9,6 +9,9 @@
 #   CONTAINER_ENGINE   engine command, e.g. docker or "podman" [docker]; podman builds use --network=host.
 #   OUT                output root [./.agent-vm-image]
 #   VM_IMAGE_VERSION   output subdirectory, the FirecrackerDriver image_version [git short sha, else dev]
+#   ALLOW_OVERWRITE=1  replace an existing $OUT/$VM_IMAGE_VERSION (local dev only); without it the
+#                      build refuses to start when that directory exists.
+#   SOURCE_DATE_EPOCH  timestamp for every inode and the superblock [commit time of HEAD]
 #   IMAGE_SIZE         sparse rootfs size, passed to truncate -s [4G]
 #   AGENT_VM_IMAGE     tag for the intermediate container image [magnet/agent-vm:firecracker]
 #   AGENT_VM_SKIP_BUILD=1  reuse an image already loaded under AGENT_VM_IMAGE.
@@ -26,8 +29,13 @@
 #   $OUT/$VM_IMAGE_VERSION/rootfs.ext4     root filesystem (/dev/vda); /dev/vdb is mounted at /home (nofail)
 #   $OUT/$VM_IMAGE_VERSION/vmlinux         Firecracker CI kernel 6.1.155 (md5 verified)
 #   $OUT/$VM_IMAGE_VERSION/manifest.json   version, git sha, keyset root public key, sha256 of each file, boot_args,
-#                                          and digest: sha256 over the file hashes, new on every build
+#                                          and digest: sha256 over the file hashes
 #                                          (computer-runtime cold-boots a VM whose recorded digest differs)
+#
+# Determinism: in a git checkout the ext4 UUID and directory hash seed derive from the commit sha and
+# every timestamp is SOURCE_DATE_EPOCH (honoured by e2fsprogs >= 1.47.1). Two builds of one commit
+# with one key then give one digest as long as the container image is the same (a cached rebuild);
+# a fresh docker build is not bit-for-bit reproducible, so CI builds of one commit can differ.
 #   $OUT/bin/firecracker, $OUT/bin/jailer  Firecracker v1.17.0 (sha256 verified)
 set -euo pipefail
 
@@ -40,6 +48,7 @@ KERNEL_MD5=44d1aea84475e5bed0dd4f27ddfca550
 
 read -r -a engine <<<"${CONTAINER_ENGINE:-docker}"
 git_sha=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
 version=${VM_IMAGE_VERSION:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}
 out=${OUT:-$root/.agent-vm-image}
 size=${IMAGE_SIZE:-4G}
@@ -62,7 +71,12 @@ printf '%s' "$KEYSET_ROOT_PUBKEY" | grep -Eqx '[0-9a-fA-F]{64}' \
   || { echo "KEYSET_ROOT_PUBKEY must be exactly 64 hex characters" >&2; exit 2; }
 keyset_root_pubkey=$KEYSET_ROOT_PUBKEY
 
-case "$version" in */* | "" | . | ..) echo "invalid VM_IMAGE_VERSION: $version" >&2; exit 2 ;; esac
+case "$version" in */* | "" | . | .. | .*) echo "invalid VM_IMAGE_VERSION: $version" >&2; exit 2 ;; esac
+# Versions are immutable once written: a host may already run VMs on them.
+if [ -e "$out/$version" ] && [ "${ALLOW_OVERWRITE:-}" != 1 ]; then
+  echo "$out/$version already exists; pick a new VM_IMAGE_VERSION, or set ALLOW_OVERWRITE=1 for a local dev rebuild" >&2
+  exit 1
+fi
 for tool in curl tar sha256sum md5sum truncate "${engine[0]}"; do
   command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
 done
@@ -76,10 +90,12 @@ fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/agent-vm-image.XXXXXX")
 container=""
+# The version is written here and renamed into place once complete, so a failed build leaves nothing.
+stage=$out/.$version.partial
 cleanup() {
   status=$?
   if [ -n "$container" ]; then "${engine[@]}" rm -f "$container" >/dev/null 2>&1 || true; fi
-  rm -rf "$work"
+  rm -rf "$work" "$stage"
   exit "$status"
 }
 trap cleanup EXIT
@@ -92,7 +108,8 @@ if [ -d "$out" ] && [ ! -w "$out" ]; then
   echo "$out is not writable (root-owned? compose created it before the first vm:image). Run: sudo chown -R \"\$(id -u):\$(id -g)\" $out" >&2
   exit 1
 fi
-mkdir -p "$out/bin" "$out/$version" "$dl"
+rm -rf "$stage"
+mkdir -p "$out/bin" "$stage" "$dl"
 
 log "downloading firecracker $FC_VER"
 fc_url=https://github.com/firecracker-microvm/firecracker/releases/download/$FC_VER
@@ -109,7 +126,7 @@ log "downloading kernel"
 fetch "$KERNEL_URL" "$dl/vmlinux"
 [ "$(md5sum "$dl/vmlinux" | awk '{print $1}')" = "$KERNEL_MD5" ] \
   || { echo "kernel checksum mismatch" >&2; exit 1; }
-install -m 0644 "$dl/vmlinux" "$out/$version/vmlinux"
+install -m 0644 "$dl/vmlinux" "$stage/vmlinux"
 
 if [ "${AGENT_VM_SKIP_BUILD:-}" != 1 ]; then
   build=("${engine[@]}" build -f deploy/docker/agent-vm.Dockerfile --build-arg "GIT_SHA=$git_sha"
@@ -124,11 +141,19 @@ container=$("${engine[@]}" create "$tag")
 "${engine[@]}" export "$container" -o "$work/rootfs.tar"
 
 log "packing rootfs.ext4 ($size)"
+mkfs_opts=(-E root_owner=0:0)
+if [ "$git_sha" != unknown ]; then
+  # A UUID derived from the commit replaces the random one mkfs.ext4 stamps on every run.
+  seed=$(printf '%s' "$git_sha" | sha256sum | cut -c1-32)
+  fs_uuid=${seed:0:8}-${seed:8:4}-${seed:12:4}-${seed:16:4}-${seed:20:12}
+  mkfs_opts=(-U "$fs_uuid" -E "root_owner=0:0,hash_seed=$fs_uuid")
+fi
 staging=$work/staging
 mkdir -p "$staging"
 rootfs=$work/rootfs.ext4
 truncate -s "$size" "$rootfs"
 # One fakeroot session keeps the tar's uid/gid through to mkfs.ext4 -d.
+# shellcheck disable=SC2016 # the body expands its own positional parameters
 "${wrap[@]}" bash -euo pipefail -c '
   tar -xpf "$1" -C "$2" --numeric-owner --exclude=./.dockerenv
   # Not -a: that would stamp the builder uid and the checkout modes onto / and /etc. New
@@ -136,18 +161,19 @@ truncate -s "$size" "$rootfs"
   umask 022
   # Each overlay file replaces its counterpart. Nothing lands under /etc/magnet: the provisioner owns it.
   cp -R deploy/agent-vm/firecracker/rootfs/. "$2"/
-  "$3" -q -F -E root_owner=0:0 -d "$2" "$4"
-' _ "$work/rootfs.tar" "$staging" "$mkfs" "$rootfs"
-cp --sparse=always "$rootfs" "$out/$version/rootfs.ext4"
+  # $5 is SOURCE_DATE_EPOCH, the time of every inode and of the superblock; the rest are mkfs options.
+  SOURCE_DATE_EPOCH=$5 E2FSPROGS_FAKE_TIME=$5 "$3" -q -F "${@:6}" -d "$2" "$4"
+' _ "$work/rootfs.tar" "$staging" "$mkfs" "$rootfs" "$SOURCE_DATE_EPOCH" "${mkfs_opts[@]}"
+cp --sparse=always "$rootfs" "$stage/rootfs.ext4"
 
 log "writing manifest.json"
-rootfs_sha=$(sha256sum "$out/$version/rootfs.ext4" | awk '{print $1}')
-kernel_sha=$(sha256sum "$out/$version/vmlinux" | awk '{print $1}')
-# The image's identity: mkfs.ext4 stamps a fresh UUID and timestamps, so every build differs even
-# when VM_IMAGE_VERSION (the directory name) stays the same.
+rootfs_sha=$(sha256sum "$stage/rootfs.ext4" | awk '{print $1}')
+kernel_sha=$(sha256sum "$stage/vmlinux" | awk '{print $1}')
+# The image's identity. Outside a git checkout mkfs.ext4 stamps a fresh UUID, so every such build
+# differs even when VM_IMAGE_VERSION (the directory name) stays the same.
 digest=sha256:$(printf 'rootfs.ext4 %s\nvmlinux %s\n' "$rootfs_sha" "$kernel_sha" | sha256sum | awk '{print $1}')
 esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
-cat >"$out/$version/manifest.json" <<JSON
+cat >"$stage/manifest.json" <<JSON
 {
   "version": "$(esc "$version")",
   "git_sha": "$(esc "$git_sha")",
@@ -161,4 +187,6 @@ cat >"$out/$version/manifest.json" <<JSON
   "digest": "$digest"
 }
 JSON
-log "done: $out/$version"
+if [ -e "$out/$version" ]; then rm -rf "${out:?}/$version"; fi # only reached with ALLOW_OVERWRITE=1
+mv -T "$stage" "$out/$version"
+log "done: $out/$version ($digest)"

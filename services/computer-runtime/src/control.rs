@@ -494,6 +494,45 @@ pub trait ControlSink: Send + Sync {
     async fn changed(&self, user_id: &str, agent_id: &str, state: ControlState);
 }
 
+/// One counted viewer of a desktop. Dropping it lowers the count exactly once, on every exit
+/// path: a cancelled call, an early error, or the end of the relay it moves into.
+pub struct ViewerGuard {
+    control: Arc<Control>,
+    key: Key,
+    closed: bool,
+}
+
+impl ViewerGuard {
+    /// Lowers the count and waits for the lock change the last viewer leaving causes.
+    pub async fn close(mut self) {
+        self.closed = true;
+        let (user_id, agent_id) = &self.key;
+        self.control.viewer_closed(user_id, agent_id).await;
+    }
+}
+
+impl Drop for ViewerGuard {
+    /// The count drops at once; the lock change follows on a task, as a drop cannot await.
+    fn drop(&mut self) {
+        if self.closed {
+            return;
+        }
+        let (user_id, agent_id) = &self.key;
+        if !self.control.lower(user_id, agent_id) {
+            return;
+        }
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let (control, user_id, agent_id) =
+                (self.control.clone(), user_id.clone(), agent_id.clone());
+            rt.spawn(async move {
+                control
+                    .best_effort(&user_id, &agent_id, Action::ViewerGone)
+                    .await;
+            });
+        }
+    }
+}
+
 /// The control-lock service: applies [`Action`]s, tracks viewers and activity, and expires locks.
 pub struct Control {
     locks: Arc<dyn LockStore>,
@@ -577,33 +616,63 @@ impl Control {
     /// A viewer opened a stream on the desktop: a lock in its viewer-gone grace is the user's
     /// again.
     pub async fn viewer_opened(&self, user_id: &str, agent_id: &str) {
+        self.raise(user_id, agent_id);
+        self.best_effort(user_id, agent_id, Action::ViewerBack)
+            .await;
+    }
+
+    /// [`Self::viewer_opened`], returning the [`ViewerGuard`] that lowers the count again. The
+    /// count is raised before the first await, so the guard covers a cancellation anywhere after.
+    pub async fn open_viewer(self: &Arc<Self>, user_id: &str, agent_id: &str) -> ViewerGuard {
+        self.raise(user_id, agent_id);
+        let guard = ViewerGuard {
+            control: self.clone(),
+            key: key(user_id, agent_id),
+            closed: false,
+        };
+        self.best_effort(user_id, agent_id, Action::ViewerBack)
+            .await;
+        guard
+    }
+
+    /// A viewer's stream ended: when it was the last, a user hold enters its grace period.
+    pub async fn viewer_closed(&self, user_id: &str, agent_id: &str) {
+        if self.lower(user_id, agent_id) {
+            self.best_effort(user_id, agent_id, Action::ViewerGone)
+                .await;
+        }
+    }
+
+    fn raise(&self, user_id: &str, agent_id: &str) {
         *self
             .viewers
             .lock()
             .unwrap()
             .entry(key(user_id, agent_id))
             .or_default() += 1;
-        self.best_effort(user_id, agent_id, Action::ViewerBack)
-            .await;
     }
 
-    /// A viewer's stream ended: when it was the last, a user hold enters its grace period.
-    pub async fn viewer_closed(&self, user_id: &str, agent_id: &str) {
-        let last = {
-            let mut v = self.viewers.lock().unwrap();
-            let k = key(user_id, agent_id);
-            let n = v.get(&k).copied().unwrap_or(0).saturating_sub(1);
-            if n == 0 {
-                v.remove(&k);
-            } else {
-                v.insert(k, n);
-            }
-            n == 0
-        };
-        if last {
-            self.best_effort(user_id, agent_id, Action::ViewerGone)
-                .await;
+    /// Lowers the viewer count; whether that was the last viewer.
+    fn lower(&self, user_id: &str, agent_id: &str) -> bool {
+        let mut v = self.viewers.lock().unwrap();
+        let k = key(user_id, agent_id);
+        let n = v.get(&k).copied().unwrap_or(0).saturating_sub(1);
+        if n == 0 {
+            v.remove(&k);
+        } else {
+            v.insert(k, n);
         }
+        n == 0
+    }
+
+    /// Whether a viewer has a stream open on `agent_id`'s desktop: one opened
+    /// ([`Self::viewer_opened`]) and not yet closed ([`Self::viewer_closed`]).
+    #[must_use]
+    pub fn viewing(&self, user_id: &str, agent_id: &str) -> bool {
+        self.viewers
+            .lock()
+            .unwrap()
+            .contains_key(&key(user_id, agent_id))
     }
 
     /// The user acted on the desktop: pushes the idle timeout out (persisted at most every few
@@ -886,6 +955,61 @@ mod tests {
             f.store.events().last().unwrap().reason,
             "viewer_gone_timeout"
         );
+    }
+
+    #[tokio::test]
+    async fn a_dropped_viewer_guard_lowers_the_count() {
+        let f = fx();
+        let control = Arc::new(f.control);
+        let guard = control.open_viewer(USER, AGENT).await;
+        assert!(control.viewing(USER, AGENT));
+        drop(guard);
+        assert!(!control.viewing(USER, AGENT));
+    }
+
+    #[tokio::test]
+    async fn a_closed_viewer_guard_lowers_the_count_once() {
+        let f = fx();
+        let control = Arc::new(f.control);
+        let first = control.open_viewer(USER, AGENT).await;
+        let _second = control.open_viewer(USER, AGENT).await;
+        first.close().await;
+        assert!(control.viewing(USER, AGENT), "the other viewer remains");
+    }
+
+    /// A sink that never answers once its flag is set.
+    struct Stalled(std::sync::atomic::AtomicBool);
+
+    #[async_trait]
+    impl ControlSink for Stalled {
+        async fn changed(&self, _: &str, _: &str, _: ControlState) {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_open_leaves_no_viewer_counted() {
+        let store = Arc::new(MemLockStore::new());
+        store.add_agent(USER, AGENT);
+        let clock = Arc::new(FakeClock::new(T0));
+        let sink = Arc::new(Stalled(std::sync::atomic::AtomicBool::new(false)));
+        let control = Arc::new(Control::new(store, clock).with_sink(sink.clone()));
+        control.viewer_opened(USER, AGENT).await;
+        control
+            .apply(USER, AGENT, Action::TakeOver, None)
+            .await
+            .unwrap();
+        control.viewer_closed(USER, AGENT).await;
+        sink.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        // The lock is in its grace, so reopening changes it and reaches the stalled sink.
+        tokio::select! {
+            biased;
+            _ = control.open_viewer(USER, AGENT) => panic!("the sink never answers"),
+            () = std::future::ready(()) => {}
+        }
+        assert!(!control.viewing(USER, AGENT));
     }
 
     #[tokio::test]
