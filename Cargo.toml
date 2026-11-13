@@ -21,7 +21,7 @@ publish = false
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
-axum = "0.7"
+axum = "0.8"
 tonic = { version = "0.14", features = ["tls-ring"] }
 tonic-prost = "0.14"
 x509-parser = "0.16"
