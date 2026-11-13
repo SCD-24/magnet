@@ -145,7 +145,7 @@ mod tests {
 
     /// Known answers computed with `serde_jcs` 0.1: (input JSON, canonical bytes as hex,
     /// Action Hash under `input()` as hex). Persisted hashes depend on these exact bytes.
-    const KNOWN_ANSWERS: [(&str, &str, &str); 5] = [
+    const KNOWN_ANSWERS: [(&str, &str, &str); 4] = [
         (
             "{\"z\":{\"b\":[],\"a\":{}},\"a\":\"x\",\"\u{e9}\":1,\"\u{20ac}\":2,\"\u{1F600}\":3,\"\u{FB33}\":4,\"B\":[{}, []]}",
             "7b2242223a5b7b7d2c5b5d5d2c2261223a2278222c227a223a7b2261223a7b7d2c2262223a5b5d7d2c22c3a9223a312c22e282ac223a322c22f09f9880223a332c22efacb3223a347d",
@@ -160,11 +160,6 @@ mod tests {
             "[1.0, 1e21, -0.0, 0.1, 1e-7, 123.456, 5e-324, 1.7976931348623157e308, 1e20, 0.000001]",
             "5b312c31652b32312c302c302e312c31652d372c3132332e3435362c35652d3332342c312e37393736393331333438363233313537652b3330382c3130303030303030303030303030303030303030302c302e3030303030315d",
             "0fd265577768752cada80c0d27fcb25d93e121d39c04242e0e08e5b075d36ce1",
-        ),
-        (
-            "[9007199254740993, 18446744073709551615, -9223372036854775808, 9007199254740992]",
-            "5b393030373139393235343734303939332c31383434363734343037333730393535313631352c2d393232333337323033363835343737353830382c393030373139393235343734303939325d",
-            "97a44bf11cd9f680237d4952b8ec17e8856d08b1f8c324a7c4a2c5d24b7960ae",
         ),
         (
             r#"[[], {}, [[]], {"":{}}]"#,
@@ -221,5 +216,35 @@ mod tests {
         let mut other = input();
         other.destination = "https://x.example/";
         assert_ne!(base, action_hash(&other, b"{}").unwrap());
+    }
+
+    #[test]
+    fn integers_beyond_2_pow_53_are_rejected_before_hashing() {
+        for bytes in [
+            &b"[9007199254740993]"[..],
+            b"[18446744073709551615]",
+            b"[-9223372036854775808]",
+            b"{\"a\":[-9007199254740993]}",
+        ] {
+            assert_eq!(canonical_arguments(bytes), Err(InvalidArguments));
+            assert_eq!(action_hash(&input(), bytes), Err(InvalidArguments));
+        }
+    }
+
+    /// Bytes recorded with `serde_jcs` 0.1; integers up to +/-2^53 must keep these bytes.
+    #[test]
+    fn integers_within_2_pow_53_keep_their_bytes() {
+        let json =
+            "[9007199254740992, -9007199254740992, 9007199254740991, -9007199254740991, 0, 1, -1]";
+        let value: Value = serde_json::from_str(json).unwrap();
+        assert!(canonical_arguments(canonicalize(&value).as_slice()).is_ok());
+        assert_eq!(
+            hex::encode(canonicalize(&value)),
+            "5b393030373139393235343734303939322c2d393030373139393235343734303939322c393030373139393235343734303939312c2d393030373139393235343734303939312c302c312c2d315d"
+        );
+        assert_eq!(
+            hex::encode(action_hash_value(&input(), &value)),
+            "fca6597f4482c2343e30a90ba846cea2e503bc4c6dbb19c6e6c976ce42c07c1d"
+        );
     }
 }
