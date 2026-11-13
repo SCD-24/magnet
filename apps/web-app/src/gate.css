@@ -91,6 +91,8 @@
 }
 
 .gate-banner p {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
 }
 
@@ -101,6 +103,7 @@
 .gate-banner-dismiss {
   display: inline-flex;
   flex: none;
+  margin-left: auto;
   align-items: center;
   justify-content: center;
   min-width: 24px;
