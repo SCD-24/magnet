@@ -8,11 +8,11 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio_stream::wrappers::TcpListenerStream;
-use tonic::codec::ProstCodec;
 use tonic::codegen::{http, Body, BoxFuture, StdError};
 use tonic::server::{Grpc, NamedService, UnaryService};
 use tonic::transport::{Server, ServerTlsConfig};
 use tonic::Status;
+use tonic_prost::ProstCodec;
 
 /// Answers one request message.
 pub type Handler<Req, Resp> = Arc<dyn Fn(Req) -> Result<Resp, Status> + Send + Sync>;
@@ -86,7 +86,7 @@ where
     Req: prost::Message + Default + Send + 'static,
     Resp: prost::Message + Default + Send + 'static,
 {
-    type Response = http::Response<tonic::body::BoxBody>;
+    type Response = http::Response<tonic::body::Body>;
     type Error = Infallible;
     type Future = BoxFuture<Self::Response, Self::Error>;
 

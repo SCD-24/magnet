@@ -6,11 +6,12 @@ publish.workspace = true
 
 [dependencies]
 tonic.workspace = true
+tonic-prost.workspace = true
 prost.workspace = true
 prost-types.workspace = true
 
 [build-dependencies]
-tonic-build.workspace = true
+tonic-prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [lints]

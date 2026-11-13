@@ -12,9 +12,9 @@ use hyper_util::rt::TokioIo;
 use service_kit::mtls::MtlsConfig;
 use tokio::net::{TcpStream, UnixStream};
 use tokio::time::Instant;
-use tonic::codec::ProstCodec;
 use tonic::codegen::http::uri::PathAndQuery;
 use tonic::transport::{Channel, Endpoint, Uri};
+use tonic_prost::ProstCodec;
 use tower::Service;
 
 use crate::config::DEFAULT_VM_READY_TIMEOUT_SECS;

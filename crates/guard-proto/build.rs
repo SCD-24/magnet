@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/vmdaemon/v1/desktop.proto",
         "../../proto/oauth/v1/broker.proto",
     ];
-    tonic_build::configure().compile_protos(&proto_files, &["../../proto"])?;
+    tonic_prost_build::configure().compile_protos(&proto_files, &["../../proto"])?;
     // Client-only: the guard calls UserDirectory.ResolveUser and Temporal SignalWorkflowExecution.
     // Client-only: platform-api and oauth-broker call ToolAdmin (registry.v1).
     let client_files = [
@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/vendor/temporal/api/common/v1/message.proto",
         "../../proto/vendor/temporal/api/workflowservice/v1/signal.proto",
     ];
-    tonic_build::configure()
+    tonic_prost_build::configure()
         .build_server(false)
         .compile_protos(&client_files, &["../../proto/vendor", "../../proto"])?;
     println!("cargo:rerun-if-changed=../../proto");

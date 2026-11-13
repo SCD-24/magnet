@@ -143,9 +143,9 @@ mod tests {
     use axum::http::Request;
     use guard_proto::registry::v1::ToolConnection;
     use tokio::net::TcpListener;
-    use tonic::codec::ProstCodec;
     use tonic::server::{Grpc, UnaryService};
     use tonic::Code;
+    use tonic_prost::ProstCodec;
 
     use super::*;
     use crate::refresh::{
