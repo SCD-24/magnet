@@ -156,7 +156,7 @@ resource "random_id" "snapshot" {
 resource "aws_db_instance" "pg" {
   identifier             = "${var.name}-pg"
   engine                 = "postgres"
-  engine_version         = "16"
+  engine_version         = "18"
   instance_class         = var.db_instance_class
   allocated_storage      = 20
   storage_encrypted      = true
@@ -165,6 +165,8 @@ resource "aws_db_instance" "pg" {
   db_subnet_group_name   = aws_db_subnet_group.db.name
   vpc_security_group_ids = [aws_security_group.db.id]
   skip_final_snapshot    = var.skip_final_snapshot
+
+  allow_major_version_upgrade = true
 
   final_snapshot_identifier = var.skip_final_snapshot ? null : "${var.name}-final-${random_id.snapshot.hex}"
 }

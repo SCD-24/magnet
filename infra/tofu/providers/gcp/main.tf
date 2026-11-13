@@ -121,11 +121,13 @@ resource "google_service_networking_connection" "private_services" {
 resource "google_sql_database_instance" "pg" {
   name                = "${var.name}-pg"
   region              = var.region
-  database_version    = "POSTGRES_16"
+  database_version    = "POSTGRES_18"
   deletion_protection = true
 
   settings {
-    tier = var.db_tier
+    # Cloud SQL defaults PostgreSQL 16+ instances to Enterprise Plus, which does not offer custom tiers such as the default db_tier db-custom-2-7680.
+    edition = "ENTERPRISE"
+    tier    = var.db_tier
 
     ip_configuration {
       ipv4_enabled    = false

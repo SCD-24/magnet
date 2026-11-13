@@ -295,7 +295,7 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
-          version: v3.22.1
+          version: v4.3.2
 
       # Pinned release; the archive is verified against the checksums published with that release.
       - name: Install kubeconform
@@ -370,7 +370,7 @@ jobs:
       - name: Setup Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
-          version: v3.22.1
+          version: v4.3.2
 
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1
@@ -446,8 +446,9 @@ jobs:
         run: |
           kubectl create namespace magnet
           deploy/ci/helm-deps.sh
+          # Helm 4 defaults to server-side apply and watcher-based wait; these flags keep Helm 3's client-side apply and legacy polling wait.
           if ! helm install magnet deploy/helm/magnet -n magnet \
-            -f deploy/helm/magnet/ci/kind-values.yaml --wait --timeout 15m; then
+            -f deploy/helm/magnet/ci/kind-values.yaml --server-side=false --wait=legacy --timeout 15m; then
             echo "::group::pods, jobs, externalsecrets"
             kubectl get pods,jobs,externalsecrets -n magnet -o wide || true
             echo "::endgroup::"
@@ -503,13 +504,13 @@ jobs:
       - name: Health checks
         run: deploy/ci/check-health.sh
 
-      # Pods and Owner Secrets are garbage-collected asynchronously after `helm uninstall --wait`.
+      # Pods and Owner Secrets are garbage-collected asynchronously after `helm uninstall --wait=legacy`.
       # The post-delete hook (magnet-uninstall-cleanup) deletes the release's ExternalSecrets and
       # Secrets; we wait for pods to terminate, assert the hook ran, poll for leftovers (deleting
       # and warning if any remain), then require the full namespaced-kinds query to be empty.
       - name: Uninstall leaves nothing behind
         run: |
-          helm uninstall magnet -n magnet --wait
+          helm uninstall magnet -n magnet --wait=legacy
           selector=app.kubernetes.io/instance=magnet
           kubectl wait --for=delete pods -l "$selector" -n magnet --timeout=120s || true
           pods=$(kubectl get pods -n magnet -l "$selector" -o name)

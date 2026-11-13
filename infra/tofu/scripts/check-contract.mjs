@@ -19,6 +19,26 @@ const CLOUD_MODULE_SOURCE =
   /^\s*source\s*=\s*"[^"]*(?:terraform-aws-modules|terraform-google-modules)\//m;
 const SECRET_BACKEND_KEY = /^\s*(?:access_key|secret_key|token)\s*=/m;
 const KMS_ENVS = ['staging', 'prod'];
+/** PostgreSQL major version every backend pins. */
+const PG_MAJOR = '18';
+/** Where each Postgres backend pins its major version; checked when the file's directory exists. */
+const PG_PINS = [
+  {
+    file: 'providers/aws/main.tf',
+    what: 'RDS engine_version',
+    re: /^\s*engine_version\s*=\s*"(\d+)/gm,
+  },
+  {
+    file: 'providers/gcp/main.tf',
+    what: 'Cloud SQL database_version',
+    re: /^\s*database_version\s*=\s*"POSTGRES_(\d+)"/gm,
+  },
+  {
+    file: 'modules/postgres/variables.tf',
+    what: 'CNPG pg_image',
+    re: /"ghcr\.io\/cloudnative-pg\/postgresql:(\d+)\./gm,
+  },
+];
 
 function subdirs(dir) {
   if (!existsSync(dir)) return [];
@@ -127,6 +147,20 @@ function checkEncryption(name, text, errors) {
   }
 }
 
+/** (d) every Postgres backend pins major version PG_MAJOR. */
+function checkPostgresMajor(root, errors) {
+  for (const { file, what, re } of PG_PINS) {
+    const path = join(root, file);
+    if (!existsSync(dirname(path))) continue;
+    const found = existsSync(path)
+      ? [...readFileSync(path, 'utf8').matchAll(re)].map((m) => m[1])
+      : [];
+    if (!found.length || found.some((v) => v !== PG_MAJOR)) {
+      errors.push(`${file}: ${what} must pin PostgreSQL ${PG_MAJOR} (found [${found}])`);
+    }
+  }
+}
+
 /**
  * Check the tofu tree rooted at `root`.
  * @param {string} root
@@ -142,6 +176,7 @@ export function checkContract(root) {
     checkBackend(name, text, errors);
     checkEncryption(name, text, errors);
   }
+  checkPostgresMajor(root, errors);
   return errors;
 }
 

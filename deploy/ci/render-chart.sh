@@ -298,6 +298,7 @@ echo "::group::render web-origin-overrides"
   --set ingress.enabled=true --set-string "ingress.host=${override_host}" \
   --set-string "services.oauth-broker.env.OAUTH_REDIRECT_URI=${operator_redirect}" \
   --set-string "services.channel-gateway.env.WEB_APP_URL=${other_port_url}" \
+  --set-string "services.agent-runtime.env.WEB_APP_URL=${other_port_url}" \
   >"$out/web-origin-overrides.yaml"
 check_env "$out/web-origin-overrides.yaml" '' "WEB_ORIGIN=http://${override_host}" \
   "OAUTH_REDIRECT_URI=${operator_redirect}" "WEB_APP_URL=${other_port_url}"

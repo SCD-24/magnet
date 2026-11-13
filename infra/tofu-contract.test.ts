@@ -135,6 +135,26 @@ describe('tofu contract check', () => {
     expect(errorsFor({ 'envs/dev/backend.tf': backend })).toBe('');
   });
 
+  it('requires PostgreSQL 18 on every postgres backend', () => {
+    const pins = (major: string) => ({
+      'providers/aws/outputs.tf': OUTPUTS,
+      'providers/gcp/outputs.tf': OUTPUTS,
+      'providers/aws/main.tf': `resource "x" "pg" {\n  engine_version = "${major}"\n}\n`,
+      'providers/gcp/main.tf': `resource "x" "pg" {\n  database_version = "POSTGRES_${major}"\n}\n`,
+      'modules/postgres/variables.tf': `variable "pg_image" {\n  default = "ghcr.io/cloudnative-pg/postgresql:${major}.1-1-standard-bookworm@sha256:x"\n}\n`,
+    });
+    expect(errorsFor(pins('18'))).toBe('');
+    const errors = errorsFor(pins('16'));
+    expect(errors).toContain('providers/aws/main.tf: RDS engine_version must pin PostgreSQL 18');
+    expect(errors).toContain(
+      'providers/gcp/main.tf: Cloud SQL database_version must pin PostgreSQL 18',
+    );
+    expect(errors).toContain('modules/postgres/variables.tf: CNPG pg_image must pin PostgreSQL 18');
+    expect(errorsFor({ 'providers/aws/main.tf': 'resource "x" "pg" {\n}\n' })).toContain(
+      'RDS engine_version must pin PostgreSQL 18 (found [])',
+    );
+  });
+
   it('fails when only state encryption is enforced', () => {
     const enc =
       'terraform {\n  encryption {\n    key_provider "pbkdf2" "main" {\n    }\n    state {\n      enforced = true\n    }\n  }\n}\n';

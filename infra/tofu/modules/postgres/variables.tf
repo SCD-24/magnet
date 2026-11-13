@@ -24,13 +24,13 @@ variable "namespace" {
 variable "cnpg_chart_version" {
   description = "Pinned CloudNativePG helm chart version."
   type        = string
-  default     = "0.23.0"
+  default     = "0.29.1"
 }
 
 variable "pg_image" {
-  description = "Pinned pgvector-capable PostgreSQL 16 image."
+  description = "Pinned pgvector-capable PostgreSQL 18 image."
   type        = string
-  default     = "ghcr.io/cloudnative-pg/postgresql:16.15-202611090810-standard-bookworm@sha256:4f151a9907fd7e8e487e4dc28c53e84b3bced2bd77a1590c0daaf237bd9bc4d9"
+  default     = "ghcr.io/cloudnative-pg/postgresql:18.7-202611122305-standard-bookworm@sha256:2643d7a683334dea20ba3171634f303eaf023605e709aa0f60ccc6aebf9fda18"
 }
 
 variable "cluster_name" {
