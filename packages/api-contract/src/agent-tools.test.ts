@@ -8,9 +8,12 @@ import {
   GetAgentToolsResponse,
   PutAgentToolsRequest,
   PutAgentToolsResponse,
+  PutToolPermissionsRequest,
 } from './index.js';
 
 const grant = (tool_id: string, actions = ['a']): object => ({ tool_id, version: 1, actions });
+const issuesOf = (r: { error?: { issues: { path: PropertyKey[]; code: string }[] } }) =>
+  r.error?.issues.map((i) => [i.path.join('.'), i.code]);
 
 describe('agent tools contract', () => {
   it('accepts the fixtures', () => {
@@ -56,6 +59,41 @@ describe('agent tools contract', () => {
       { expected_version: 1 },
     ];
     for (const b of bad) expect(PutAgentToolsRequest.safeParse(b).success).toBe(false);
+  });
+
+  it('reports every issue after a bad int or an oversized list, as zod 3 did', () => {
+    const dup = [{ tool_id: 't', version: 1.5, actions: ['a'] }, grant('t')];
+    expect(issuesOf(PutAgentToolsRequest.safeParse({ tools: dup, expected_version: 2.5 }))).toEqual(
+      [
+        ['tools.0.version', 'invalid_type'],
+        ['expected_version', 'invalid_type'],
+        ['tools.1.tool_id', 'custom'],
+      ],
+    );
+    const many = Array.from({ length: AGENT_TOOLS_MAX_TOOLS + 1 }, () => grant('t'));
+    const manyIssues = issuesOf(
+      PutAgentToolsRequest.safeParse({ tools: many, expected_version: 1 }),
+    );
+    expect(manyIssues?.slice(0, 2)).toEqual([
+      ['tools', 'too_big'],
+      ['tools.1.tool_id', 'custom'],
+    ]);
+    const acts = Array.from({ length: AGENT_TOOLS_MAX_ACTIONS + 1 }, () => '');
+    expect(
+      issuesOf(
+        PutAgentToolsRequest.safeParse({ tools: [grant('t', acts)], expected_version: 1 }),
+      )?.at(-1),
+    ).toEqual(['tools.0.actions', 'too_big']);
+  });
+
+  it('reports oversized permission changes alongside bad entries', () => {
+    const actions = Array.from({ length: AGENT_TOOLS_MAX_ACTIONS + 1 }, () => ({
+      action: 'a',
+      level: 'x',
+    }));
+    const issues = issuesOf(PutToolPermissionsRequest.safeParse({ actions }));
+    expect(issues).toContainEqual(['actions', 'too_big']);
+    expect(issues).toContainEqual(['actions.0.level', 'invalid_value']);
   });
 
   it('keeps every default tool within the grant limits', () => {

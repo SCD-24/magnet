@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Int, zod3MaxItems } from './errors.js';
 
 /** Most agents one agent can be allowed to delegate to. */
 export const AGENT_DELEGATES_MAX_TARGETS = 8;
@@ -34,10 +35,10 @@ export type AgentDelegatesResponse = z.infer<typeof AgentDelegatesResponse>;
  */
 export const PutAgentDelegatesRequest = z
   .object({
-    expected_version: z.number().int().min(1).max(AGENT_DELEGATES_MAX_VERSION),
+    expected_version: Zod3Int.min(1).max(AGENT_DELEGATES_MAX_VERSION),
     can_delegate_to: z
       .array(z.string().regex(ULID))
-      .max(AGENT_DELEGATES_MAX_TARGETS)
+      .check(zod3MaxItems(AGENT_DELEGATES_MAX_TARGETS))
       .refine((ids) => new Set(ids).size === ids.length, { error: 'duplicate agent id' }),
   })
   .strict();

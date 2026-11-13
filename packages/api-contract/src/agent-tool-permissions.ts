@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AGENT_TOOLS_MAX_ACTIONS } from './agent-tools.js';
+import { zod3MaxItems } from './errors.js';
 
 /** Most actions one permission change can list; matches the registry cap. */
 const MAX_ACTIONS = AGENT_TOOLS_MAX_ACTIONS;
@@ -37,7 +38,7 @@ export type ToolActionPermissionChange = z.infer<typeof ToolActionPermissionChan
 /** Request body of `PUT /v1/agents/{id}/tools/{toolId}/permissions`; unlisted actions are unchanged. */
 export const PutToolPermissionsRequest = z
   .object({
-    actions: z.array(ToolActionPermissionChange).min(1).max(MAX_ACTIONS),
+    actions: z.array(ToolActionPermissionChange).min(1).check(zod3MaxItems(MAX_ACTIONS)),
   })
   .strict();
 /** Inferred type of {@link PutToolPermissionsRequest}. */

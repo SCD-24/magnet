@@ -27,8 +27,19 @@ export class AuthModeUnavailableError extends Error {
   }
 }
 
-/** Turns the freshly read document into the one to write; re-run on every attempt. */
-export type DocumentChange = (doc: ConnectionDocument | undefined) => ConnectionDocument;
+/**
+ * Turns the freshly read document into the one to write, or undefined to leave it as read
+ * (nothing is written); re-run on every attempt.
+ */
+export type DocumentChange = (
+  doc: ConnectionDocument | undefined,
+) => ConnectionDocument | undefined;
+
+/** The conditional needs_reauth write of the credential store. */
+export interface ReauthMarker {
+  /** Mark the subscription needs_reauth in one check-and-set update while it holds `accessToken`. */
+  markNeedsReauth(userId: string, provider: string, accessToken: string): Promise<void>;
+}
 
 type KvBody =
   | {
@@ -86,16 +97,18 @@ async function casWrite(call: Call, path: string, data: object, cas: number): Pr
  * @param call - the Vault request function.
  * @param path - the connection document path.
  * @param change - the change to apply to the freshly read document.
- * @returns the written document.
+ * @returns the written document, or the read one when `change` left it alone.
  */
 export async function casUpdate(
   call: Call,
   path: string,
   change: DocumentChange,
-): Promise<ConnectionDocument> {
+): Promise<ConnectionDocument | undefined> {
   for (let attempt = 0; attempt < CAS_MAX_ATTEMPTS; attempt += 1) {
     const { data, version } = await readVersioned(call, path);
-    const doc = change(toDocument(data));
+    const read = toDocument(data);
+    const doc = change(read);
+    if (doc === undefined) return read;
     if (await casWrite(call, path, doc, version)) return doc;
   }
   throw new ConnectionWriteConflictError();
@@ -121,5 +134,19 @@ export function withMode(authMode: AuthMode): DocumentChange {
     const part = authMode === 'api_key' ? doc.apiKey : doc.subscription;
     if (part === undefined) throw new AuthModeUnavailableError('credential for mode not stored');
     return { ...doc, authMode };
+  };
+}
+
+/**
+ * A change that marks the subscription needs_reauth only while it still holds `accessToken`;
+ * a newer sign-in, a missing subscription or a missing document is left as read.
+ * @param accessToken - the access token the provider rejected.
+ * @returns the document change.
+ */
+export function markReauth(accessToken: string): DocumentChange {
+  return (doc) => {
+    const sub = doc?.subscription;
+    if (doc === undefined || sub?.accessToken !== accessToken) return undefined;
+    return { ...doc, subscription: { ...sub, status: 'needs_reauth' } };
   };
 }

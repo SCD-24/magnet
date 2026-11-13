@@ -77,6 +77,7 @@ export function RowMenu({ label, rowKey, items, onChoose }: RowMenuProps) {
         type="button"
         className="button button-icon files-menu-trigger"
         aria-label={`More actions for ${label}`}
+        title="More actions"
         aria-haspopup="menu"
         aria-expanded={m.open}
         data-row-key={rowKey}

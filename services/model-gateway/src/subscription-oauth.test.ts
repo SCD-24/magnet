@@ -6,6 +6,7 @@ import {
   createSubscriptionOAuth,
   subscriptionProviderNames,
 } from './subscription-oauth.js';
+import { markReauth } from './vault-cas.js';
 import { activeCredential, mergePart } from './vault-document.js';
 import type { ConnectionDocument } from './vault-document.js';
 import type { Credential, CredentialStore, PendingFlow } from './vault.js';
@@ -31,6 +32,10 @@ function memoryStore() {
     getConnection: async (u, p) => creds.get(`${u}/${p}`),
     put: async (u, p, c) => void creds.set(`${u}/${p}`, mergePart(creds.get(`${u}/${p}`), c)),
     setAuthMode: async () => undefined,
+    markNeedsReauth: async (u, p, t) => {
+      const doc = markReauth(t)(creds.get(`${u}/${p}`));
+      if (doc !== undefined) creds.set(`${u}/${p}`, doc);
+    },
     delete: async (u, p) => void creds.delete(`${u}/${p}`),
     invalidate: () => undefined,
     getPending: async (u, p) => pending.get(`${u}/${p}`),
@@ -306,6 +311,22 @@ describe('refresh', () => {
       msg: 'provider_needs_reauth',
     });
     expect(mem.creds.get(`${UID}/openai`)?.subscription).toMatchObject({ status: 'needs_reauth' });
+  });
+
+  it('keeps a sign-in that lands after the rejected refresh re-read the store', async () => {
+    const { oauth, mem } = setup(() => json({ error: 'invalid_grant' }, 400));
+    mem.creds.set(`${UID}/openai`, docOf(sub));
+    const fresh: Credential = { ...sub, accessToken: 'fresh', refreshToken: 'rt-fresh' };
+    const read = mem.store.getConnection;
+    let reads = 0;
+    mem.store.getConnection = async (u, p) => {
+      const doc = await read(u, p);
+      reads += 1;
+      if (reads === 2) mem.creds.set(`${UID}/openai`, docOf(fresh));
+      return doc;
+    };
+    expect((await code(oauth.refresh(UID, 'openai'))).msg).toBe('provider_needs_reauth');
+    expect(mem.creds.get(`${UID}/openai`)?.subscription).toBe(fresh);
   });
 });
 

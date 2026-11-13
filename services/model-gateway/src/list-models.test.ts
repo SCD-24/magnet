@@ -14,11 +14,14 @@ const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const OTHER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
 
 const key: Credential = { kind: 'api_key', apiKey: 'k', keyHint: 'k', connectedAt: 1 };
-const sub = (status: 'active' | 'needs_reauth'): Credential => ({
+const sub = (
+  status: 'active' | 'needs_reauth',
+  expiresAt = Number.MAX_SAFE_INTEGER,
+): Credential => ({
   kind: 'subscription',
   accessToken: 'a',
   refreshToken: 'r',
-  expiresAt: 1,
+  expiresAt,
   label: 'l',
   connectedAt: 1,
   status,
@@ -203,6 +206,71 @@ describe('ListModels', () => {
         'openrouter:meta/llama:free',
         'openrouter:a/b',
       ]);
+    });
+
+    describe('subscription token freshness', () => {
+      const fresh = { ...sub('active'), accessToken: 'fresh' } as Credential;
+      const listed = { models: [cm('anthropic', 'claude-x')], degraded: false };
+      const run = (
+        cred: Credential,
+        list: ReturnType<typeof vi.fn>,
+        refresh: ReturnType<typeof vi.fn>,
+      ) => {
+        const catalog = {
+          list,
+          has: vi.fn(),
+          priceOf: vi.fn(),
+        } as unknown as GenerateDeps['catalog'];
+        const over = {
+          catalog,
+          oauth: { refresh },
+          now: () => 1_000,
+        } as unknown as Partial<GenerateDeps>;
+        return createListModels(deps({ [`${ID}/anthropic`]: cred }, over).d)(reqOf());
+      };
+
+      it('refreshes an expired subscription token before the catalogue fetch', async () => {
+        const list = vi.fn(async () => listed);
+        const refresh = vi.fn(async () => fresh);
+        const res = await run(sub('active', 1), list, refresh);
+        expect(refresh).toHaveBeenCalledWith(ID, 'anthropic');
+        expect(list.mock.calls).toEqual([['anthropic', fresh]]);
+        expect(names(res)).toContain('anthropic:claude-x');
+      });
+
+      it('refreshes once and retries once when the catalogue answers 401', async () => {
+        const unauthorized = { models: [], degraded: true, unauthorized: true };
+        const list = vi.fn().mockResolvedValueOnce(unauthorized).mockResolvedValue(listed);
+        const refresh = vi.fn(async () => fresh);
+        const res = await run(sub('active'), list, refresh);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(list.mock.calls).toEqual([
+          ['anthropic', sub('active')],
+          ['anthropic', fresh],
+        ]);
+        expect([names(res).includes('anthropic:claude-x'), res.degraded]).toEqual([true, false]);
+      });
+
+      it('degrades without throwing when the refresh is rejected', async () => {
+        const unauthorized = { models: [], degraded: true, unauthorized: true };
+        const list = vi.fn(async () => unauthorized);
+        const refresh = vi.fn(async () => {
+          throw new ConnectError('provider_needs_reauth', Code.FailedPrecondition);
+        });
+        const res = await run(sub('active'), list, refresh);
+        expect([list.mock.calls.length, res.degraded]).toEqual([1, true]);
+      });
+
+      it('never refreshes for an api key, even on 401', async () => {
+        const list = vi.fn(async () => ({ models: [], degraded: true, unauthorized: true }));
+        const refresh = vi.fn();
+        const res = await run(key, list, refresh);
+        expect([refresh.mock.calls.length, list.mock.calls.length, res.degraded]).toEqual([
+          0,
+          1,
+          true,
+        ]);
+      });
     });
 
     it('only queries providers the user can use', async () => {

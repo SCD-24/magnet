@@ -6,6 +6,25 @@ import type { z } from 'zod';
 const HTTP_BAD_REQUEST = 400;
 const ROOT_FIELD = 'body';
 
+const isArraySize = (i: z.core.$ZodIssue): boolean => i.code === 'too_big' && i.origin === 'array';
+const isUnder = (path: PropertyKey[], prefix: PropertyKey[]): boolean =>
+  prefix.every((segment, k) => path[k] === segment);
+
+/**
+ * `issues` in zod 3's order: zod 3 reported an array's size before its items' issues, while
+ * `zod3MaxItems` reports it after them. Keeps error messages and field order as under zod 3.
+ * @param issues - the failed parse's issues.
+ * @returns the same issues, each array size issue moved ahead of its items' issues.
+ */
+export function inZod3Order(issues: readonly z.core.$ZodIssue[]): z.core.$ZodIssue[] {
+  const ordered: z.core.$ZodIssue[] = [];
+  for (const issue of issues) {
+    const at = isArraySize(issue) ? ordered.findIndex((o) => isUnder(o.path, issue.path)) : -1;
+    ordered.splice(at === -1 ? ordered.length : at, 0, issue);
+  }
+  return ordered;
+}
+
 /**
  * Answer 400 `invalid_body` naming the offending fields: unknown keys for
  * `unrecognized_keys` issues, otherwise each path segment; deduplicated, and
@@ -14,7 +33,7 @@ const ROOT_FIELD = 'body';
  * @param error - the failed zod parse.
  */
 export function sendInvalidFields(res: ServerResponse, error: z.ZodError): void {
-  const fields = error.issues.flatMap((i) =>
+  const fields = inZod3Order(error.issues).flatMap((i) =>
     i.code === 'unrecognized_keys' ? i.keys : i.path.map(String),
   );
   const detail = fields.length > 0 ? [...new Set(fields)].join(', ') : ROOT_FIELD;

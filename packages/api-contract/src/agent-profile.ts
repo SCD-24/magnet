@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Int } from './errors.js';
 
 /** Longest agent title (the definition's `name`), in characters. */
 export const AGENT_TITLE_MAX = 80;
@@ -11,7 +12,7 @@ export const AGENT_INSTRUCTIONS_MAX = 32768;
  * Not strict on its own so callers can `extend` it; {@link UpdateAgentProfile} is the request.
  */
 export const UpdateAgentProfileFields = z.object({
-  expected_version: z.number().int().min(1),
+  expected_version: Zod3Int.min(1),
   title: z.string().min(1).max(AGENT_TITLE_MAX).optional(),
   description: z.string().optional(),
   instructions: z.string().min(1).max(AGENT_INSTRUCTIONS_MAX).optional(),

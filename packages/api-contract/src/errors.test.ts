@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ApiErrorBody, Zod3Datetime, Zod3DatetimeOffset, Zod3Url } from './errors.js';
+import { z } from 'zod';
+import {
+  ApiErrorBody,
+  Zod3Datetime,
+  Zod3DatetimeOffset,
+  Zod3Int,
+  Zod3Url,
+  zod3MaxItems,
+} from './errors.js';
 
 describe('ApiErrorBody', () => {
   it('accepts code and message', () => {
@@ -54,5 +62,44 @@ describe('zod 3 string formats', () => {
     for (const bad of ['example.com', '', 'https://', '\u00a0https://x.com']) {
       expect(messageOf(Zod3Url.safeParse(bad)), bad).toBe('Invalid url');
     }
+  });
+});
+
+const MAX_ITEMS = 2;
+/** Each issue of a failed parse as [path, code, message]. */
+const issuesOf = (schema: z.ZodType, value: unknown) =>
+  schema.safeParse(value).error?.issues.map((i) => [i.path.join('.'), i.code, i.message]);
+
+describe('zod 3 non-aborting checks', () => {
+  it('zod3MaxItems reports what .max() does, then still checks the items and refinements', () => {
+    const native = issuesOf(z.array(z.string()).max(MAX_ITEMS), ['a', 'b', 'c']);
+    const items = z.array(z.string().min(1)).check(zod3MaxItems(MAX_ITEMS));
+    expect(issuesOf(items, ['a', 'b', 'c'])).toEqual(native);
+    expect(
+      issuesOf(
+        items.refine(() => false, { error: 'R' }),
+        ['', 'b', 'c'],
+      ),
+    ).toEqual([
+      ['0', 'too_small', 'Too small: expected string to have >=1 characters'],
+      ...(native ?? []),
+      ['', 'custom', 'R'],
+    ]);
+  });
+
+  it('Zod3Int reports what .int() does, then still runs bounds and refinements', () => {
+    const native = issuesOf(z.number().int(), 1.5);
+    expect(issuesOf(Zod3Int, 1.5)).toEqual(native);
+    expect(Zod3Int.parse(2)).toBe(2);
+    expect(
+      issuesOf(
+        Zod3Int.max(1).refine(() => false, { error: 'R' }),
+        1.5,
+      ),
+    ).toEqual([
+      ...(native ?? []),
+      ['', 'too_big', 'Too big: expected number to be <=1'],
+      ['', 'custom', 'R'],
+    ]);
   });
 });

@@ -1,17 +1,22 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ModelRef } from './config.js';
-import { isSubscriptionAvailable, reauthMarker, selectCredential } from './connected.js';
+import {
+  freshCredential,
+  isSubscriptionAvailable,
+  reauthMarker,
+  selectCredential,
+} from './connected.js';
 import { adapterFor } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 import type { ProviderAuth, ProviderReply, ProviderRequest } from './providers/types.js';
+import { markNeedsReauth } from './subscription-oauth.js';
 import type { Credential } from './vault.js';
 
 /** Retries after the first attempt on 429/5xx. */
 export const MAX_RETRIES = 2;
 /** First backoff delay; doubles per retry. */
 export const BACKOFF_BASE_MS = 500;
-/** Refresh a subscription token this long before its expiry. */
-export const REFRESH_SKEW_MS = 60_000;
+export { REFRESH_SKEW_MS } from './connected.js';
 
 const BACKOFF_FACTOR = 2;
 const HTTP_UNAUTHORIZED = 401;
@@ -84,10 +89,7 @@ async function usableCredential(
     const reason = reauth ? 'provider_needs_reauth' : 'provider_not_connected';
     throw new ConnectError(reason, Code.FailedPrecondition);
   }
-  if (cred.kind === 'api_key') return cred;
-  const now = (deps.now ?? Date.now)();
-  if (cred.expiresAt - REFRESH_SKEW_MS > now) return cred;
-  return deps.oauth.refresh(userId, ref.provider);
+  return freshCredential(deps, userId, ref.provider, cred);
 }
 
 /** After a provider 401: drop the cached api key, or refresh the subscription token. */
@@ -99,6 +101,22 @@ async function recoverUnauthorized(
 ): Promise<void> {
   if (cred.kind === 'api_key') deps.store.invalidate(userId, ref.provider);
   else await deps.oauth.refresh(userId, ref.provider);
+}
+
+/** Mark a revoked subscription needs_reauth; a store failure is logged, never surfaced. */
+async function markRevoked(
+  deps: GenerateDeps,
+  userId: string,
+  ref: ModelRef,
+  cred: Credential,
+): Promise<void> {
+  if (cred.kind !== 'subscription') return;
+  try {
+    await markNeedsReauth(deps.store, userId, ref.provider, cred);
+  } catch (err) {
+    const error = err instanceof Error ? err.name : 'unknown';
+    deps.logger.warn({ ...ref, error }, 'marking needs_reauth failed');
+  }
 }
 
 interface AttemptState {
@@ -126,6 +144,10 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
     await deps.sleep(BACKOFF_BASE_MS * BACKOFF_FACTOR ** state.retries);
     state.retries += 1;
   } else {
+    // A 401 here follows a successful refresh: the token was revoked, so ask for a new sign-in.
+    if (status === HTTP_UNAUTHORIZED && cred !== undefined) {
+      await markRevoked(deps, userId, ref, cred);
+    }
     throw failProvider(deps, ref, status);
   }
 }

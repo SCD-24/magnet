@@ -11,8 +11,9 @@ import {
 } from './connected.js';
 import { PROVIDERS } from './config.js';
 import type { Connected } from './connected.js';
+import type { Credential } from './vault.js';
 import type { GenerateDeps } from './deps.js';
-import { apiKey, sub } from './generate.test.helpers.js';
+import { NOW, apiKey, sub } from './generate.test.helpers.js';
 import type { ConnectionDocument } from './vault-document.js';
 
 const defaults: GenerateDeps['defaults'] = {
@@ -64,31 +65,85 @@ describe('classCandidates', () => {
 });
 
 describe('resolveCandidates with an explicit pair outside defaults and allowlist', () => {
-  const connected: Connected = new Map([['openai', apiKey()]]);
-  const req = { provider: 'openai', model: 'o3', taskClass: TaskClass.COORDINATOR };
-  const run = (presence: 'yes' | 'no' | 'unknown') => {
-    const has = vi.fn(async () => presence);
+  const logger = { info: vi.fn(), warn: vi.fn() };
+  type Presence = 'yes' | 'no' | 'unknown' | 'unauthorized';
+  const req = { userId: 'u', provider: 'openai', model: 'o3', taskClass: TaskClass.COORDINATOR };
+  const fresh = sub({ accessToken: 'at-fresh' });
+  const run = (presence: Presence | Presence[], cred: Credential = apiKey(), refresh = vi.fn()) => {
+    const answers = Array.isArray(presence) ? presence : [presence];
+    const has = vi.fn<(p: string, c: Credential, m: string) => Promise<Presence>>(
+      async () => answers.shift() ?? 'no',
+    );
     const catalog = { list: vi.fn(), priceOf: vi.fn(), has };
-    const deps = { defaults, allowlist: new Set<string>(), catalog } as unknown as Pick<
-      GenerateDeps,
-      'defaults' | 'allowlist' | 'catalog'
-    >;
-    return resolveCandidates(req as never, connected, deps);
+    const deps = {
+      defaults,
+      allowlist: new Set<string>(),
+      catalog,
+      oauth: { refresh },
+      now: () => NOW,
+      logger,
+    } as unknown as Parameters<typeof resolveCandidates>[2];
+    const result = resolveCandidates(req as never, new Map([['openai', cred]]), deps);
+    return { result, has, refresh };
   };
+  const errOf = async (p: Promise<unknown>) => ConnectError.from(await p.catch((e: unknown) => e));
 
   it('accepts a listed model', async () => {
-    expect(await run('yes')).toEqual([{ provider: 'openai', model: 'o3' }]);
+    expect(await run('yes').result).toEqual([{ provider: 'openai', model: 'o3' }]);
   });
 
   it('keeps PermissionDenied for a model a healthy catalogue lacks', async () => {
-    const err = await run('no').catch((e: unknown) => e);
-    expect(ConnectError.from(err).code).toBe(Code.PermissionDenied);
+    expect((await errOf(run('no').result)).code).toBe(Code.PermissionDenied);
   });
 
   it('throws Unavailable when the catalogue is unknown', async () => {
-    const err = await run('unknown').catch((e: unknown) => e);
-    expect(ConnectError.from(err).code).toBe(Code.Unavailable);
-    expect(ConnectError.from(err).rawMessage).toBe('model catalogue unavailable');
+    const err = await errOf(run('unknown').result);
+    expect([err.code, err.rawMessage]).toEqual([Code.Unavailable, 'model catalogue unavailable']);
+  });
+
+  it('never refreshes for an api key, even on 401', async () => {
+    const { result, refresh, has } = run('unauthorized');
+    const err = await errOf(result);
+    expect([err.code, err.rawMessage]).toEqual([Code.Unavailable, 'model catalogue unavailable']);
+    expect([refresh.mock.calls.length, has.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it('refreshes an expired subscription token before the catalogue lookup', async () => {
+    const refresh = vi.fn(async () => fresh);
+    const { result, has } = run('yes', sub({ expiresAt: NOW }), refresh);
+    expect(await result).toEqual([{ provider: 'openai', model: 'o3' }]);
+    expect(refresh).toHaveBeenCalledWith('u', 'openai');
+    expect(has.mock.calls).toEqual([['openai', fresh, 'o3']]);
+  });
+
+  it('refreshes once and retries once when the catalogue answers 401', async () => {
+    const refresh = vi.fn(async () => fresh);
+    const { result, has } = run(['unauthorized', 'yes'], sub(), refresh);
+    expect(await result).toEqual([{ provider: 'openai', model: 'o3' }]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(has.mock.calls.map((c) => c[1])).toEqual([sub(), fresh]);
+  });
+
+  it('logs the provider and status, without marking, when the retry is still 401', async () => {
+    const refresh = vi.fn(async () => fresh);
+    const err = await errOf(run(['unauthorized', 'unauthorized'], sub(), refresh).result);
+    expect(err.code).toBe(Code.Unavailable);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      { provider: 'openai', status: 401 },
+      'model catalogue still rejected the credential after refresh',
+    );
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(
+      /at-fresh|at-old|accessToken|refreshToken/,
+    );
+  });
+
+  it('answers provider_needs_reauth when the refresh after a 401 is rejected', async () => {
+    const refresh = vi.fn(async () => {
+      throw new ConnectError('provider_needs_reauth', Code.FailedPrecondition);
+    });
+    const err = await errOf(run('unauthorized', sub(), refresh).result);
+    expect([err.code, err.rawMessage]).toEqual([Code.FailedPrecondition, 'provider_needs_reauth']);
   });
 });
 

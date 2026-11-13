@@ -15,9 +15,17 @@
   text-decoration: underline;
 }
 
-.file-view-title {
+.file-view-header .file-view-title {
+  /* Sized to its text so the focus ring hugs the name; the margin keeps the actions at the end. */
+  flex: 0 1 auto;
+  margin-inline-end: auto;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.file-view-header .file-view-title:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
 }
 
 .file-view-actions {

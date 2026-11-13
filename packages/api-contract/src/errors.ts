@@ -55,3 +55,40 @@ export const Zod3DatetimeOffset = z
  * `url()` it neither trims the value nor strips tabs and newlines from it.
  */
 export const Zod3Url = z.string().refine(parsesAsUrl, { error: INVALID_URL });
+
+/*
+ * zod 3 kept checking after a failed array `.max()` or number `.int()`. zod 4 aborts there: it
+ * skips the items of an oversized array and any refinement of the enclosing object, so an error
+ * body would name fewer fields. These report the same issue as zod 4's own check but continue.
+ */
+
+/** zod 3 ran an array's size check even when an item was invalid. */
+const whenArray = (payload: z.core.ParsePayload): boolean => Array.isArray(payload.value);
+
+/**
+ * A non-aborting `.max(maximum)` for an array: use as `z.array(x).check(zod3MaxItems(n))`. It
+ * runs even after an invalid item, as zod 3 did; its issue comes after the items' issues, where
+ * zod 3 put it before them.
+ * @param maximum - most items allowed.
+ */
+export const zod3MaxItems = (maximum: number): z.core.$ZodCheck<unknown[]> =>
+  z.superRefine<unknown[]>(
+    (value, ctx) => {
+      if (value.length <= maximum) return;
+      ctx.addIssue({ code: 'too_big', origin: 'array', maximum, inclusive: true, input: value });
+    },
+    { when: whenArray },
+  );
+
+/** A number zod 3's `z.number().int()` accepted; a non-integer does not stop later checks. */
+export const Zod3Int = z.number().check((ctx) => {
+  if (Number.isInteger(ctx.value)) return;
+  const input = ctx.value;
+  ctx.issues.push({
+    code: 'invalid_type',
+    expected: 'int',
+    format: 'safeint',
+    input,
+    continue: true,
+  });
+});

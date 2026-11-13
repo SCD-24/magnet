@@ -137,3 +137,35 @@ describe('setAuthMode', () => {
     expect(vault.cas()).toEqual([]);
   });
 });
+
+describe('markNeedsReauth', () => {
+  it('marks the subscription that still holds the rejected token', async () => {
+    const vault = casVault(both('subscription'));
+    await vault.replica().markNeedsReauth(UID, 'anthropic', 'at-secret');
+    expect(vault.stored()).toEqual({
+      ...both('subscription'),
+      subscription: { ...SUB, status: 'needs_reauth' },
+    });
+  });
+
+  it('keeps a sign-in that lands between the read and the write', async () => {
+    const vault = casVault(both('subscription'));
+    const [a, b] = [vault.replica(), vault.replica()];
+    const fresh = { ...SUB, accessToken: 'at-fresh' };
+    vault.beforeNextWrite(() => b.put(UID, 'anthropic', fresh));
+    await a.markNeedsReauth(UID, 'anthropic', 'at-secret');
+    expect(vault.stored()).toEqual({ apiKey: CRED, subscription: fresh, authMode: 'subscription' });
+    expect(vault.cas()).toEqual([1, 1]);
+  });
+
+  it.each([
+    ['a newer sign-in is stored', both('subscription'), 'at-old'],
+    ['only an api key is stored', { apiKey: CRED, authMode: 'api_key' }, 'at-secret'],
+    ['no connection is stored', undefined, 'at-secret'],
+  ])('writes nothing when %s', async (_name, initial, token) => {
+    const vault = casVault(initial);
+    await vault.replica().markNeedsReauth(UID, 'anthropic', token);
+    expect(vault.stored()).toEqual(initial);
+    expect(vault.cas()).toEqual([]);
+  });
+});

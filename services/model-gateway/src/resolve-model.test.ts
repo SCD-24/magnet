@@ -163,6 +163,22 @@ describe('ResolveModel', () => {
     });
   });
 
+  it('refreshes an expired subscription token before the catalogue lookup', async () => {
+    const expired = { ...sub('active'), expiresAt: 1 };
+    const fresh = { ...sub('active'), accessToken: 'fresh', expiresAt: 10 ** 13 };
+    const refresh = vi.fn(async () => fresh);
+    const catalog = { list: vi.fn(), has: vi.fn(async () => 'yes') };
+    const { handler } = setup({ ...all(), [`${ID}/openai`]: expired }, {
+      catalog,
+      oauth: { refresh },
+      now: () => 1_000,
+    } as unknown as Partial<GenerateDeps>);
+    const res = await handler(reqOf({ provider: 'openai', model: 'o3' }));
+    expect(res.status).toBe(ModelResolveStatus.OK);
+    expect(refresh).toHaveBeenCalledWith(ID, 'openai');
+    expect(catalog.has).toHaveBeenCalledWith('openai', fresh, 'o3');
+  });
+
   it('reports model_not_allowed when a healthy catalogue lacks the model', async () => {
     const catalog = { list: vi.fn(), has: vi.fn(async () => 'no') };
     const { handler } = setup(all(), { catalog } as unknown as Partial<GenerateDeps>);

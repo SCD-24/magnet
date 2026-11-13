@@ -15,6 +15,7 @@ const ANTHROPIC_PAGE_LIMIT = 1000;
 const ANTHROPIC_MAX_PAGES = 20;
 const TOKENS_PER_MILLION = 1_000_000;
 const PRECISION = 12;
+const HTTP_UNAUTHORIZED = 401;
 const NON_CHAT = /embedding|tts|whisper|dall-e|moderation|image|audio|realtime|transcribe/i;
 
 /** USD per one million tokens. */
@@ -44,6 +45,8 @@ export interface CatalogModel {
 export interface CatalogResult {
   models: CatalogModel[];
   degraded: boolean;
+  /** Set on a degraded result whose fetch the provider rejected with 401. */
+  unauthorized?: true;
 }
 
 /** Options for {@link createProviderCatalog}. */
@@ -64,12 +67,14 @@ export interface ProviderCatalog {
   list(provider: Provider, credential: Credential): Promise<CatalogResult>;
   /**
    * Whether the user's catalogue lists the model: 'yes', 'no' (a healthy catalogue without it),
-   * or 'unknown' (the lookup was degraded and nothing could vouch for the model).
+   * 'unauthorized' (the lookup was degraded by a 401) or 'unknown' (the lookup was otherwise
+   * degraded and nothing could vouch for the model).
    */
   has(provider: Provider, credential: Credential, model: string): Promise<ModelPresence>;
   /**
    * Pricing of a model: the already-cached live catalogue price (stale entries included), else
-   * the static first-party price for an api_key Anthropic/OpenAI credential. Never calls the
+   * the static first-party price for an Anthropic/OpenAI credential (api key or subscription,
+   * priced at the API price). Never calls the
    * provider; undefined when neither knows the model.
    */
   priceOf(provider: Provider, credential: Credential, model: string): CatalogPricing | undefined;
@@ -80,8 +85,11 @@ export interface ProviderCatalog {
   maxOutputOf(provider: Provider, credential: Credential, model: string): number | undefined;
 }
 
-/** Whether a model is in the user's catalogue; 'unknown' when the catalogue could not be read. */
-export type ModelPresence = 'yes' | 'no' | 'unknown';
+/**
+ * Whether a model is in the user's catalogue; 'unauthorized' when the read was rejected with a
+ * 401, 'unknown' when the catalogue could not be read otherwise.
+ */
+export type ModelPresence = 'yes' | 'no' | 'unknown' | 'unauthorized';
 
 /** A non-2xx or malformed provider reply; carries only the HTTP status. */
 class CatalogFetchError extends Error {
@@ -270,9 +278,10 @@ async function hasModel(
   cred: Credential,
   model: string,
 ): Promise<ModelPresence> {
-  const { models, degraded } = await list(provider, cred);
+  const { models, degraded, unauthorized } = await list(provider, cred);
   if (models.some((m) => m.model === model)) return 'yes';
-  return degraded ? 'unknown' : 'no';
+  if (!degraded) return 'no';
+  return unauthorized === true ? 'unauthorized' : 'unknown';
 }
 
 /** Price from the cache only (stale entries included); the subscription path is never cached. */
@@ -287,8 +296,8 @@ function cachedPrice(
 }
 
 /**
- * Live cached price, else the static table for a direct api_key credential (subscription
- * credentials stay unpriced). No fetch, so it works on a cold cache.
+ * Live cached price, else the static table, for api_key and subscription credentials alike
+ * (subscription turns are priced at the API price). No fetch, so it works on a cold cache.
  */
 function priceFor(
   cache: Map<string, Entry>,
@@ -298,7 +307,7 @@ function priceFor(
   model: string,
 ): CatalogPricing | undefined {
   const live = cachedPrice(cache, provider, cred, model);
-  if (live !== undefined || cred.kind !== 'api_key') return live;
+  if (live !== undefined) return live;
   return staticPricing(provider, model, ttl);
 }
 
@@ -330,6 +339,7 @@ function makeLoader(o: ProviderCatalogOptions, cache: Map<string, Entry>) {
       o.logger.warn({ provider, status }, 'model catalogue fetch failed');
       const stale = cache.get(key);
       if (stale !== undefined) return { models: stale.models, degraded: false };
+      if (status === HTTP_UNAUTHORIZED) return { models: [], degraded: true, unauthorized: true };
       return { models: [], degraded: true };
     }
   };

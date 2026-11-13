@@ -2,12 +2,13 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ListModelsRequest } from '@magnet/guard-proto';
 import { PROVIDERS, modelKey, parseModelRef } from './config.js';
-import type { ModelRef } from './config.js';
-import { firstConnected, isUsable, loadConnections } from './connected.js';
+import type { ModelRef, Provider } from './config.js';
+import { firstConnected, isUsable, loadConnections, readWithFreshCredential } from './connected.js';
 import type { Connected } from './connected.js';
 import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
-import type { CatalogModel, CatalogPricing } from './provider-catalog.js';
+import type { CatalogModel, CatalogPricing, CatalogResult } from './provider-catalog.js';
+import type { Credential } from './vault.js';
 
 /** One selectable model, shaped like platform.v1.ModelOption. */
 export interface ModelOptionOut {
@@ -90,15 +91,33 @@ function describeModel(
   return out;
 }
 
+/**
+ * One provider's catalogue read with a fresh credential, refreshed and retried once on a 401
+ * (never throws: a failed refresh, which marks a rejected subscription needs_reauth, degrades it).
+ */
+async function catalogueOf(
+  deps: GenerateDeps,
+  userId: string,
+  provider: Provider,
+  cred: Credential | undefined,
+): Promise<CatalogResult> {
+  const catalog = deps.catalog;
+  if (catalog === undefined || cred === undefined) return { models: [], degraded: false };
+  const read = (c: Credential) => catalog.list(provider, c);
+  const rejected = (r: CatalogResult) => r.unauthorized === true;
+  try {
+    return await readWithFreshCredential(deps, userId, provider, cred, read, rejected);
+  } catch {
+    deps.logger.warn({ provider }, 'model catalogue credential refresh failed');
+    return { models: [], degraded: true };
+  }
+}
+
 /** Fetch each usable provider's catalogue with the user's credential (never throws). */
-async function loadCatalogues(deps: GenerateDeps, connected: Connected) {
+async function loadCatalogues(deps: GenerateDeps, userId: string, connected: Connected) {
   const providers = PROVIDERS.filter((p) => isUsable(connected, p));
   const results = await Promise.all(
-    providers.map(async (p) => {
-      const cred = connected.get(p);
-      if (deps.catalog === undefined || cred === undefined) return { models: [], degraded: false };
-      return deps.catalog.list(p, cred);
-    }),
+    providers.map((p) => catalogueOf(deps, userId, p, connected.get(p))),
   );
   return {
     models: results.flatMap((r) => r.models),
@@ -118,7 +137,7 @@ export function createListModels(deps: GenerateDeps) {
     }
     const connected = await loadConnections(deps, req.userId);
     const base = candidateModels(deps).filter((r) => isUsable(connected, r.provider));
-    const cat = await loadCatalogues(deps, connected);
+    const cat = await loadCatalogues(deps, req.userId, connected);
     const info = new Map(cat.models.map((m) => [modelKey(m), m] as const));
     const refs = new Map(base.map((r) => [modelKey(r), r] as const));
     for (const m of cat.models) {

@@ -133,9 +133,16 @@ describe('ProviderCatalog', () => {
       expect(catalog.priceOf('anthropic', key(), 'claude-unlisted-9')).toBeUndefined();
     });
 
-    it('leaves subscription credentials unpriced', () => {
-      const { catalog } = setup(() => json({}));
-      expect(catalog.priceOf('anthropic', sub(), 'claude-haiku-4-5')).toBeUndefined();
+    it('prices subscription credentials from the static table, like an api key', () => {
+      const { catalog, fetchFn } = setup(() => json({}));
+      expect(catalog.priceOf('anthropic', sub(), 'claude-haiku-4-5')).toEqual(
+        catalog.priceOf('anthropic', key(), 'claude-haiku-4-5'),
+      );
+      expect(catalog.priceOf('anthropic', sub(), 'claude-haiku-5-5')).toMatchObject({
+        inputPerMillion: expect.any(Number),
+        outputPerMillion: expect.any(Number),
+      });
+      expect(fetchFn).not.toHaveBeenCalled();
     });
 
     it('keeps a live cached price and never statically prices openrouter', async () => {
@@ -297,6 +304,16 @@ describe('ProviderCatalog', () => {
     const { catalog } = setup(responder);
     expect(await catalog.list('openrouter', key())).toEqual({ models: [], degraded: true });
     expect(await catalog.has('openrouter', key(), 'x')).toBe('unknown');
+  });
+
+  it('flags a 401 with no prior list as unauthorized, other failures stay unknown', async () => {
+    const { catalog } = setup(() => json({}, 401));
+    expect(await catalog.list('anthropic', sub())).toEqual({
+      models: [],
+      degraded: true,
+      unauthorized: true,
+    });
+    expect(await catalog.has('anthropic', sub(), 'x')).toBe('unauthorized');
   });
 
   it('has: no for a healthy catalogue without the model, yes when listed', async () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Int } from './errors.js';
 import { ErrorBody } from './model-selection.js';
 
 /** Highest minute-of-day (23:59). */
@@ -10,8 +11,8 @@ const BATCH_WINDOW_MAX = 86400;
 /** Maximum IANA timezone name length. */
 const TIMEZONE_MAX = 64;
 
-const quietMinute = z.number().int().min(0).max(MINUTE_MAX).nullable();
-const batchWindow = z.number().int().min(BATCH_WINDOW_MIN).max(BATCH_WINDOW_MAX);
+const quietMinute = Zod3Int.min(0).max(MINUTE_MAX).nullable();
+const batchWindow = Zod3Int.min(BATCH_WINDOW_MIN).max(BATCH_WINDOW_MAX);
 
 /** True when `tz` is an IANA timezone name the runtime recognises. */
 function isValidTimezone(tz: string): boolean {
@@ -51,7 +52,7 @@ export const SetAgentNotificationsFields = z.object({
     .max(TIMEZONE_MAX)
     .refine(isValidTimezone, { error: 'invalid timezone' }),
   batch_window_secs: batchWindow,
-  expected_version: z.number().int().min(0),
+  expected_version: Zod3Int.min(0),
 });
 
 /**

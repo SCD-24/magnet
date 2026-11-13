@@ -345,6 +345,32 @@ describe('Generate', () => {
     expect(lines.join('')).not.toMatch(/sk-ant|sk-openai/);
   });
 
+  it('marks the subscription needs_reauth when a 401 follows a successful refresh', async () => {
+    const creds = { [`${ID}/anthropic`]: sub() };
+    const { handler, store, oauth } = setup(vi.fn().mockRejectedValue(httpErr(401)), creds);
+    expect(await codeOf(handler(req()))).toBe(Code.Unauthenticated);
+    expect(oauth.refresh).toHaveBeenCalledTimes(1);
+    expect(store.markNeedsReauth).toHaveBeenCalledWith(ID, 'anthropic', 'at-old');
+  });
+
+  it('still fails Unauthenticated and logs when marking needs_reauth fails', async () => {
+    const creds = { [`${ID}/anthropic`]: sub() };
+    const { handler, store, lines } = setup(vi.fn().mockRejectedValue(httpErr(401)), creds);
+    store.markNeedsReauth.mockRejectedValue(new Error('vault write failed: HTTP 503'));
+    expect(await codeOf(handler(req()))).toBe(Code.Unauthenticated);
+    const logged = lines.join('');
+    expect(logged).toContain('marking needs_reauth failed');
+    expect(logged).toContain('model provider call failed');
+    expect(logged).not.toMatch(/at-old|rt"/);
+  });
+
+  it('never marks an api key credential needs_reauth on a repeated 401', async () => {
+    const { handler, store } = setup(vi.fn().mockRejectedValue(httpErr(401)));
+    expect(await codeOf(handler(req()))).toBe(Code.Unauthenticated);
+    expect(store.put).not.toHaveBeenCalled();
+    expect(store.markNeedsReauth).not.toHaveBeenCalled();
+  });
+
   it('maps a repeated provider 401 to Unauthenticated with a fixed message', async () => {
     const { handler } = setup(vi.fn().mockRejectedValue(httpErr(401)));
     const err = await errOf(handler(req()));

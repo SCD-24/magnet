@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
+import { inZod3Order } from './validation.js';
 
 /** Result of a room handler: a status and, except for 204, a JSON body. */
 export interface Outcome {
@@ -51,7 +52,7 @@ export const invalidId = (what: string): Outcome =>
  */
 export function invalidBody(error: z.ZodError): Outcome {
   const fields: Record<string, string[]> = {};
-  for (const issue of error.issues) {
+  for (const issue of inZod3Order(error.issues)) {
     const key = issue.path.length > 0 ? issue.path.map(String).join('.') : 'body';
     (fields[key] ??= []).push(issue.message);
   }

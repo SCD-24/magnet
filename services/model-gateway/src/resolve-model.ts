@@ -77,10 +77,10 @@ async function resolveOutcome(
   connected: Connected,
   deps: GenerateDeps,
 ): Promise<ResolveModelOut> {
-  const { provider, model, taskClass } = req;
+  const { userId, provider, model, taskClass } = req;
   try {
     const ref = await resolveModel(
-      { provider, model, taskClass } as GenerateRequest,
+      { userId, provider, model, taskClass } as GenerateRequest,
       connected,
       deps,
     );

@@ -65,6 +65,16 @@ describe('CreateRoom', () => {
     expect(creates({ title: 't', agent_ids: ['A1', 'A1'] })).toBe(false);
   });
 
+  it('reports the size, duplicate and lead issues together, as zod 3 did', () => {
+    const ids = [...agents(ROOM_MAX_AGENTS), 'A1'];
+    const parsed = CreateRoom.safeParse({ title: 't', agent_ids: ids, lead_agent_id: 'A99' });
+    expect(parsed.error?.issues.map((i) => [i.path.join('.'), i.code])).toEqual([
+      ['agent_ids', 'too_big'],
+      ['agent_ids', 'custom'],
+      ['lead_agent_id', 'custom'],
+    ]);
+  });
+
   it('rejects a lead who is not among the members', () => {
     expect(creates({ title: 't', agent_ids: agents(2), lead_agent_id: 'A9' })).toBe(false);
     // Valid input: the server fills in the lead of a 2+ member room.

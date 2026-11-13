@@ -305,12 +305,30 @@ async function refreshFlow(ctx: Ctx, userId: string, provider: string): Promise<
   const newer = await supersededBy(ctx, userId, provider, cur);
   if (newer !== undefined) return newer;
   if (tok === undefined) {
-    await ctx.store.put(userId, provider, { ...cur, status: 'needs_reauth' });
+    await ctx.store.markNeedsReauth(userId, provider, cur.accessToken);
     throw fail(Code.FailedPrecondition, 'provider_needs_reauth');
   }
   const next = toSubscription(provider, tok, ctx.now(), cur);
   await ctx.store.put(userId, provider, next);
   return next;
+}
+
+/**
+ * Mark the stored subscription needs_reauth after the provider rejected its token right after a
+ * successful refresh (a revoked token). The store checks the token inside its atomic update and
+ * leaves a subscription alone that no longer holds the rejected token (a newer sign-in).
+ * @param store - the credential store.
+ * @param userId - owner (validated ULID).
+ * @param provider - the provider.
+ * @param rejected - the subscription whose token the provider rejected.
+ */
+export async function markNeedsReauth(
+  store: CredentialStore,
+  userId: string,
+  provider: string,
+  rejected: Subscription,
+): Promise<void> {
+  await store.markNeedsReauth(userId, provider, rejected.accessToken);
 }
 
 /**

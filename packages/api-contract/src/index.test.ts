@@ -365,7 +365,7 @@ describe('main entry is browser-safe', () => {
       'RESERVED_HANDLES',
     ]);
     // Pure, browser-safe helpers; every other function export stays forbidden.
-    const pureFunctions = new Set(['isReservedHandle']);
+    const pureFunctions = new Set(['isReservedHandle', 'zod3MaxItems']);
     for (const [name, value] of Object.entries(main)) {
       if (pureFunctions.has(name)) {
         expect(typeof value, `${name} is not a function`).toBe('function');

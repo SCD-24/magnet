@@ -5,6 +5,7 @@ import { invalidArgument } from '@magnet/service-kit';
 import { PROVIDERS, modelKey } from './config.js';
 import type { ModelRef, Provider } from './config.js';
 import type { GenerateDeps } from './deps.js';
+import type { ModelPresence, ProviderCatalog } from './provider-catalog.js';
 import type { Credential, GetOptions } from './vault.js';
 import type { ConnectionDocument, SubscriptionCredential } from './vault-document.js';
 
@@ -23,6 +24,11 @@ export type Documents = Map<Provider, ConnectionDocument>;
  * so a connect is seen by the next call; this relies on model-gateway running one replica.
  */
 export const CACHED_MISS: Readonly<GetOptions> = Object.freeze({ allowCachedMiss: true });
+
+/** Refresh a subscription token this long before its expiry. */
+export const REFRESH_SKEW_MS = 60_000;
+
+const HTTP_UNAUTHORIZED = 401;
 
 const failed = (msg: string): ConnectError => new ConnectError(msg, Code.FailedPrecondition);
 
@@ -178,15 +184,87 @@ function requireUsable(ref: ModelRef, connected: Connected): void {
   if (!isUsable(connected, ref.provider)) throw failed('provider_needs_reauth');
 }
 
+type RefreshDeps = Pick<GenerateDeps, 'oauth' | 'now' | 'logger'>;
+
+/**
+ * The credential with a subscription token refreshed first when it is (nearly) expired; an API
+ * key is returned as is.
+ * @param deps - oauth service and clock.
+ * @param userId - owner (validated ULID).
+ * @param provider - the credential's provider.
+ * @param cred - the selected credential.
+ * @returns the credential to use now.
+ * @throws ConnectError from the refresh (a rejected refresh marks needs_reauth).
+ */
+export async function freshCredential(
+  deps: RefreshDeps,
+  userId: string,
+  provider: Provider,
+  cred: Credential,
+): Promise<Credential> {
+  if (cred.kind === 'api_key') return cred;
+  const now = (deps.now ?? Date.now)();
+  if (cred.expiresAt - REFRESH_SKEW_MS > now) return cred;
+  return deps.oauth.refresh(userId, provider);
+}
+
+/**
+ * Run a catalogue read with a fresh credential ({@link freshCredential}). When a subscription
+ * read is rejected (401), refresh the token once and read once more; API keys are read once.
+ * A 401 that persists after the refresh is logged (provider and status only), not marked.
+ * @param deps - oauth service, clock and logger.
+ * @param userId - owner (validated ULID).
+ * @param provider - the credential's provider.
+ * @param cred - the selected credential.
+ * @param read - the catalogue read.
+ * @param rejected - whether a read result is a 401.
+ * @returns the last read's result.
+ * @throws ConnectError from a refresh (a rejected refresh marks needs_reauth).
+ */
+export async function readWithFreshCredential<T>(
+  deps: RefreshDeps,
+  userId: string,
+  provider: Provider,
+  cred: Credential,
+  read: (c: Credential) => Promise<T>,
+  rejected: (result: T) => boolean,
+): Promise<T> {
+  const first = await read(await freshCredential(deps, userId, provider, cred));
+  if (cred.kind === 'api_key' || !rejected(first)) return first;
+  const second = await read(await deps.oauth.refresh(userId, provider));
+  if (rejected(second)) {
+    deps.logger.warn(
+      { provider, status: HTTP_UNAUTHORIZED },
+      'model catalogue still rejected the credential after refresh',
+    );
+  }
+  return second;
+}
+
+type ResolveDeps = Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'> & RefreshDeps;
+
+/** The model's presence in the user's catalogue; without a user id the credential is used as is. */
+function catalogPresence(
+  catalog: ProviderCatalog,
+  deps: RefreshDeps,
+  userId: string,
+  ref: ModelRef,
+  cred: Credential,
+): Promise<ModelPresence> {
+  const read = (c: Credential) => catalog.has(ref.provider, c, ref.model);
+  if (userId === '') return read(cred);
+  const rejected = (p: ModelPresence) => p === 'unauthorized';
+  return readWithFreshCredential(deps, userId, ref.provider, cred, read, rejected);
+}
+
 async function explicitModel(
-  provider: string,
-  model: string,
+  req: { userId?: string; provider: string; model: string },
   connected: Connected,
-  deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
+  deps: ResolveDeps,
 ): Promise<ModelRef> {
-  if (!(PROVIDERS as readonly string[]).includes(provider))
+  if (!(PROVIDERS as readonly string[]).includes(req.provider))
     throw invalidArgument('unknown provider');
-  const ref: ModelRef = { provider: provider as Provider, model };
+  const ref: ModelRef = { provider: req.provider as Provider, model: req.model };
   const key = modelKey(ref);
   const isDefault = [...deps.defaults.frontier, ...deps.defaults.cheap].some(
     (d) => modelKey(d) === key,
@@ -194,12 +272,10 @@ async function explicitModel(
   if (isDefault || deps.allowlist.has(key)) return ref;
   const cred = connected.get(ref.provider);
   if (cred !== undefined && isUsable(connected, ref.provider) && deps.catalog !== undefined) {
-    const presence = await deps.catalog.has(ref.provider, cred, model);
+    const presence = await catalogPresence(deps.catalog, deps, req.userId ?? '', ref, cred);
     if (presence === 'yes') return ref;
     // The catalogue could not be read: say so rather than call the model disallowed.
-    if (presence === 'unknown') {
-      throw new ConnectError('model catalogue unavailable', Code.Unavailable);
-    }
+    if (presence !== 'no') throw new ConnectError('model catalogue unavailable', Code.Unavailable);
   }
   throw new ConnectError('model not allowed', Code.PermissionDenied);
 }
@@ -256,13 +332,13 @@ function isExplicit(req: GenerateRequest): boolean {
  * else the first connected entry of the task-class list.
  * @param req - the request.
  * @param connected - the requesting user's credentials.
- * @param deps - defaults and allowlist.
+ * @param deps - defaults, allowlist, catalogue, oauth and clock.
  * @returns the resolved model reference.
  */
 export async function resolveModel(
   req: GenerateRequest,
   connected: Connected,
-  deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
+  deps: ResolveDeps,
 ): Promise<ModelRef> {
   return (await resolveCandidates(req, connected, deps))[0];
 }
@@ -272,16 +348,17 @@ export async function resolveModel(
  * explicit pair (no failover), else every usable entry of the task-class list.
  * @param req - the request.
  * @param connected - the requesting user's credentials.
- * @param deps - defaults and allowlist.
+ * @param deps - defaults, allowlist, catalogue, oauth and clock.
  * @returns the non-empty candidate list; the first entry is what resolveModel returns.
  */
 export async function resolveCandidates(
   req: GenerateRequest,
   connected: Connected,
-  deps: Pick<GenerateDeps, 'defaults' | 'allowlist' | 'catalog'>,
+  deps: ResolveDeps,
 ): Promise<[ModelRef, ...ModelRef[]]> {
   if (isExplicit(req)) {
-    const ref = await explicitModel(req.provider ?? '', req.model ?? '', connected, deps);
+    const { userId, provider = '', model = '' } = req;
+    const ref = await explicitModel({ userId, provider, model }, connected, deps);
     requireUsable(ref, connected);
     return [ref];
   }

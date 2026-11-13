@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Int, zod3MaxItems } from './errors.js';
 
 /** Most tools one agent can be granted. */
 export const AGENT_TOOLS_MAX_TOOLS = 20;
@@ -12,8 +13,8 @@ export const AGENT_TOOLS_MAX_VERSION = 2_147_483_647;
 /** One granted tool version and the actions of it the agent may call. */
 export const AgentToolGrant = z.object({
   tool_id: z.string().min(1),
-  version: z.number().int().min(1).max(AGENT_TOOLS_MAX_VERSION),
-  actions: z.array(z.string().min(1)).min(1).max(AGENT_TOOLS_MAX_ACTIONS),
+  version: Zod3Int.min(1).max(AGENT_TOOLS_MAX_VERSION),
+  actions: z.array(z.string().min(1)).min(1).check(zod3MaxItems(AGENT_TOOLS_MAX_ACTIONS)),
 });
 /** Inferred type of {@link AgentToolGrant}. */
 export type AgentToolGrant = z.infer<typeof AgentToolGrant>;
@@ -45,8 +46,8 @@ export type GetAgentToolsResponse = z.infer<typeof GetAgentToolsResponse>;
  */
 export const PutAgentToolsRequest = z
   .object({
-    tools: z.array(AgentToolGrant).max(AGENT_TOOLS_MAX_TOOLS),
-    expected_version: z.number().int().min(1).max(AGENT_TOOLS_MAX_VERSION),
+    tools: z.array(AgentToolGrant).check(zod3MaxItems(AGENT_TOOLS_MAX_TOOLS)),
+    expected_version: Zod3Int.min(1).max(AGENT_TOOLS_MAX_VERSION),
     acknowledge: z.boolean().optional(),
   })
   .strict()

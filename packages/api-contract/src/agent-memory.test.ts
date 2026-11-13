@@ -10,6 +10,9 @@ import {
   PatchAgentMemory,
 } from './agent-memory.js';
 
+const issuesOf = (r: { error?: { issues: { path: PropertyKey[]; code: string }[] } }) =>
+  r.error?.issues.map((i) => [i.path.join('.'), i.code]);
+
 const item = {
   id: '01HZX0000000000000000000AA',
   kind: 'fact',
@@ -81,6 +84,13 @@ describe('PatchAgentMemory', () => {
     expect(PatchAgentMemory.safeParse({ expected_version: 1, content: 'y', id: 'z' }).success).toBe(
       false,
     );
+  });
+
+  it('reports a bad version alongside an empty change, as zod 3 did', () => {
+    expect(issuesOf(PatchAgentMemory.safeParse({ expected_version: 1.5 }))).toEqual([
+      ['expected_version', 'invalid_type'],
+      ['', 'custom'],
+    ]);
   });
 });
 

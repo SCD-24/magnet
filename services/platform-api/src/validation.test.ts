@@ -1,4 +1,6 @@
 import type { ServerResponse } from 'node:http';
+import { CreateRoom, zod3MaxItems } from '@magnet/api-contract';
+import { ROOM_MAX_AGENTS } from '@magnet/runtime-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { invalidBody, invalidField } from './rooms-http.js';
@@ -98,6 +100,13 @@ describe('parseBody names the same fields as under zod 3', () => {
     parseBody(strict, { a: 'no', z: 1 }, res);
     expect(body(res)).toEqual({ code: 'invalid_body', message: 'invalid fields: z, a' });
   });
+
+  it('names an oversized list before its items', () => {
+    const list = z.object({ l: z.array(z.object({}).strict()).check(zod3MaxItems(1)) });
+    const res = fakeRes();
+    parseBody(list, { l: [{ x: 1 }, {}] }, res);
+    expect(body(res)).toEqual({ code: 'invalid_body', message: 'invalid fields: l, x' });
+  });
 });
 
 const QUIET = 'quiet bounds go together';
@@ -169,6 +178,27 @@ describe('safeParseZod3Refined skips the refinement after bad values, as zod 3 d
   it('runs the refinement when the base passes', () => {
     expect(pathsOf(z.object({ e: z.enum(['a']), s: z.number() }), { e: 'a', s: 1 })).toEqual([
       ['s'],
+    ]);
+  });
+});
+
+describe('rooms invalidBody', () => {
+  it('names agent_ids and lead_agent_id for too many members and an outside lead', () => {
+    const agent_ids = Array.from({ length: ROOM_MAX_AGENTS + 1 }, (_, i) => `A${i}`);
+    const parsed = CreateRoom.safeParse({ title: 't', agent_ids, lead_agent_id: 'X' });
+    expect(parsed.success).toBe(false);
+    const { fields } = invalidBody(parsed.error as z.ZodError).body as { fields: object };
+    expect(Object.keys(fields)).toEqual(['agent_ids', 'lead_agent_id']);
+  });
+
+  it('names an oversized list before its bad items, as zod 3 did', () => {
+    const agent_ids = Array.from({ length: ROOM_MAX_AGENTS + 1 }, () => '');
+    const parsed = CreateRoom.safeParse({ title: 't', agent_ids });
+    expect(parsed.success).toBe(false);
+    const { fields } = invalidBody(parsed.error as z.ZodError).body as { fields: object };
+    expect(Object.keys(fields)).toEqual([
+      'agent_ids',
+      ...agent_ids.map((_, i) => `agent_ids.${i}`),
     ]);
   });
 });

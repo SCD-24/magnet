@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Int } from './errors.js';
 
 /** Kinds a memory can have; mirrors the CHECK constraint on `memory.memory_item.kind`. */
 export const AGENT_MEMORY_KINDS = [
@@ -70,11 +71,7 @@ export type CreateAgentMemory = z.infer<typeof CreateAgentMemory>;
 export const PatchAgentMemory = z
   .object({
     /** The `version` the client saw; a stale one is refused with 409. */
-    expected_version: z
-      .number()
-      .int()
-      .min(1)
-      .max(AGENT_MEMORY_MAX_VERSION - 1),
+    expected_version: Zod3Int.min(1).max(AGENT_MEMORY_MAX_VERSION - 1),
     kind: AgentMemoryKind.optional(),
     content: content.optional(),
   })

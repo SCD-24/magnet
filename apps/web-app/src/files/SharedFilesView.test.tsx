@@ -105,6 +105,13 @@ describe('SharedFilesView', () => {
     expect(rows[2]).toHaveTextContent('Agent folders');
   });
 
+  it('gives the row menu trigger a hover tooltip', async () => {
+    setup([file('docs/a.md', ME)]);
+    fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));
+    const trigger = screen.getByRole('button', { name: 'More actions for a.md' });
+    expect(trigger).toHaveAttribute('title', 'More actions');
+  });
+
   it('downloads a file from its row menu', async () => {
     const { api } = setup([file('docs/a.md', ME)]);
     fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));

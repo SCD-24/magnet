@@ -82,6 +82,7 @@ export const toDoc = (v: Stored | undefined): ConnectionDocument | undefined =>
 type FakeStore = {
   getConnection: Mock<(u: string, p: string) => Promise<ConnectionDocument | undefined>>;
   put: Mock<(u: string, p: string, c: Credential) => Promise<undefined>>;
+  markNeedsReauth: Mock<(u: string, p: string, accessToken: string) => Promise<undefined>>;
   delete: Mock;
   invalidate: Mock;
 };
@@ -95,6 +96,7 @@ export function fakeStore(creds: Record<string, Stored>): FakeStore {
   const store = {
     getConnection: vi.fn(async (u: string, p: string) => toDoc(map.get(`${u}/${p}`))),
     put: vi.fn(async (u: string, p: string, c: Credential) => void map.set(`${u}/${p}`, c)),
+    markNeedsReauth: vi.fn(async () => undefined),
     delete: vi.fn(),
     invalidate: vi.fn(),
   };

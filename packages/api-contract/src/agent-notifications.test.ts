@@ -23,6 +23,8 @@ const TZ_MAX = 64;
 
 const valid = loadAgentNotificationsFixture('put.request.json');
 const parses = (body: unknown): boolean => SetAgentNotificationsRequest.safeParse(body).success;
+const issuesOf = (r: { error?: { issues: { path: PropertyKey[]; code: string }[] } }) =>
+  r.error?.issues.map((i) => [i.path.join('.'), i.code]);
 
 describe('fixture inventory', () => {
   it('maps every fixture on disk', () => {
@@ -131,6 +133,22 @@ describe('SetAgentNotificationsRequest', () => {
     expect(parses({ ...valid, batch_window_secs: 90.5 })).toBe(false);
     expect(parses({ ...valid, quiet_start_min: 1.5 })).toBe(false);
     expect(parses({ ...valid, expected_version: 1.5 })).toBe(false);
+  });
+
+  it('reports bad integers alongside half-set quiet hours, as zod 3 did', () => {
+    const body = {
+      ...valid,
+      quiet_start_min: 1.5,
+      quiet_end_min: null,
+      batch_window_secs: 90.5,
+      expected_version: 1.5,
+    };
+    expect(issuesOf(SetAgentNotificationsRequest.safeParse(body))).toEqual([
+      ['quiet_start_min', 'invalid_type'],
+      ['batch_window_secs', 'invalid_type'],
+      ['expected_version', 'invalid_type'],
+      ['quiet_start_min', 'custom'],
+    ]);
   });
 
   it('fields stay an extendable ZodObject', () => {

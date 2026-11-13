@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Zod3Int } from './errors.js';
 
 /** Task classes a model can be the default for. */
 export const TaskClass = z.enum(['COORDINATOR', 'TRIAGE']);
@@ -46,7 +47,7 @@ const MODEL_NAME_MAX = 256;
 export const SetAgentModelFields = z.object({
   provider: z.string(),
   model: z.string().max(MODEL_NAME_MAX),
-  expected_version: z.number().int().min(1),
+  expected_version: Zod3Int.min(1),
   acknowledge: z.boolean().optional(),
 });
 

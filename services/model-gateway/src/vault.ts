@@ -1,8 +1,8 @@
 import { CREDENTIAL_HANDLES, PROVIDERS } from './config.js';
 import { isUserId } from './deps.js';
 import type { CredentialHandle, Provider } from './config.js';
-import { casUpdate, putPart, withMode } from './vault-cas.js';
-import type { Call, DocumentChange } from './vault-cas.js';
+import { casUpdate, markReauth, putPart, withMode } from './vault-cas.js';
+import type { Call, DocumentChange, ReauthMarker } from './vault-cas.js';
 import { activeCredential, toDocument } from './vault-document.js';
 import type { AuthMode, ConnectionDocument } from './vault-document.js';
 import { createPresenceCache, isLive } from './vault-presence.js';
@@ -80,7 +80,7 @@ export interface HandleInfo {
 }
 
 /** Per-user credential store backed by Vault KV v2. */
-export interface CredentialStore {
+export interface CredentialStore extends ReauthMarker {
   /**
    * Read a credential. A cached credential is always served; a cached "not connected" miss is
    * served only when `allowCachedMiss` is set, otherwise the lookup reads Vault so an outage or a
@@ -293,6 +293,7 @@ function credApi(call: Call, cache: Cache): CredApi {
     getConnection,
     put: (u, p, cred) => update(u, p, putPart(cred)),
     setAuthMode: (u, p, authMode) => update(u, p, withMode(authMode)),
+    markNeedsReauth: (u, p, accessToken) => update(u, p, markReauth(accessToken)),
     delete: (u, p) => mutate(bump, () => removeSecret(call, llmPath(u, p)), drop(u, p)),
     invalidate(userId, provider) {
       checkIds(userId, provider);

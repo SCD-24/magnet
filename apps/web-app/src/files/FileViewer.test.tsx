@@ -93,6 +93,11 @@ beforeEach(() => {
 });
 
 describe('FileViewer: viewing', () => {
+  it('moves focus to the file name heading on open', () => {
+    setup('notes/todo.txt');
+    expect(screen.getByRole('heading', { level: 1, name: 'todo.txt' })).toHaveFocus();
+  });
+
   it('shows the header facts and text in a scrollable monospace block', async () => {
     setup('notes/a.txt');
     expect(await screen.findByRole('heading', { name: 'a.txt', level: 1 })).toBeInTheDocument();

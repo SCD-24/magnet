@@ -22,6 +22,8 @@ const README = readFileSync(
 );
 const EXPECTED_COUNT = 16;
 const MODEL_MAX = 256;
+const issuesOf = (r: { error?: { issues: { path: PropertyKey[]; code: string }[] } }) =>
+  r.error?.issues.map((i) => [i.path.join('.'), i.code]);
 
 describe('fixture inventory', () => {
   it('maps every fixture on disk', () => {
@@ -159,6 +161,14 @@ describe('negatives', () => {
     const req = (model: string) => ({ provider: 'anthropic', model, expected_version: 1 });
     expect(SetAgentModelRequest.safeParse(req('m'.repeat(MODEL_MAX))).success).toBe(true);
     expect(SetAgentModelRequest.safeParse(req('m'.repeat(MODEL_MAX + 1))).success).toBe(false);
+  });
+
+  it('reports a bad version alongside a half-set request, as zod 3 did', () => {
+    const req = { provider: 'anthropic', model: '', expected_version: 1.5 };
+    expect(issuesOf(SetAgentModelRequest.safeParse(req))).toEqual([
+      ['expected_version', 'invalid_type'],
+      ['', 'custom'],
+    ]);
   });
 
   it('still accepts unpin at version 1', () => {

@@ -5,6 +5,9 @@ import {
   PutAgentDelegatesRequest,
 } from './index.js';
 
+const issuesOf = (r: { error?: { issues: { path: PropertyKey[]; code: string }[] } }) =>
+  r.error?.issues.map((i) => [i.path.join('.'), i.code]);
+
 const ID = '01HZX0000000000000000AGT01';
 const ids = (n: number): string[] =>
   Array.from({ length: n }, (_, i) => `01HZX000000000000000000A${String(i).padStart(2, '0')}`);
@@ -34,5 +37,21 @@ describe('agent delegates contract', () => {
     expect(PutAgentDelegatesRequest.safeParse({ ...base, can_delegate_to: ids(8) }).success).toBe(
       true,
     );
+  });
+
+  it('reports an oversized list alongside bad and duplicate ids, as zod 3 did', () => {
+    const can_delegate_to = [...ids(AGENT_DELEGATES_MAX_TARGETS), ID, 'nope', ID];
+    const issues = issuesOf(
+      PutAgentDelegatesRequest.safeParse({ expected_version: 1.5, can_delegate_to }),
+    );
+    expect(issues).toEqual(
+      expect.arrayContaining([
+        ['expected_version', 'invalid_type'],
+        [`can_delegate_to.${AGENT_DELEGATES_MAX_TARGETS + 1}`, 'invalid_format'],
+        ['can_delegate_to', 'too_big'],
+        ['can_delegate_to', 'custom'],
+      ]),
+    );
+    expect(issues).toHaveLength(4);
   });
 });
