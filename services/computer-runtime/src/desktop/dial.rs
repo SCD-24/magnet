@@ -124,7 +124,7 @@ pub(super) async fn wait_ready(
         tracing::info!(vm_id = %vm.id, elapsed_ms, "vm-daemon ready");
         return Ok(());
     }
-    let error = last.map(|e| e.to_string()).unwrap_or_default();
+    let error = last.map_or_default(|e| e.to_string());
     tracing::warn!(vm_id = %vm.id, elapsed_ms, error, "vm-daemon not ready by the cap");
     Err(not_ready(vm, cap))
 }

@@ -136,7 +136,7 @@ fn read_owner(layout: &VmLayout) -> Result<String, String> {
 
 /// `MAGNET-VM <version> <vm_id>[ <owner>]\r\n`.
 fn preamble(version: u32, vm_id: &str, owner: Option<&str>) -> String {
-    let owner = owner.map(|o| format!(" {o}")).unwrap_or_default();
+    let owner = owner.map_or_default(|o| format!(" {o}"));
     format!("{PREAMBLE_TAG} {version} {vm_id}{owner}{PREAMBLE_END}")
 }
 

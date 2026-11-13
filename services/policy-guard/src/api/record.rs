@@ -439,7 +439,7 @@ impl Call<'_> {
             credential_handle: self.req.credential_handle.clone(),
             execution_token: minted.token.clone(),
             method: method.to_string(),
-            request_body: body.map(<[u8]>::to_vec).unwrap_or_default(),
+            request_body: body.map_or_default(<[u8]>::to_vec),
         };
         let started = Instant::now();
         let executed = self.d.executor.execute(exec).await;

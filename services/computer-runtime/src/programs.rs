@@ -165,8 +165,7 @@ impl MemPrograms {
     pub fn rows(&self) -> Vec<ProgramOwner> {
         self.state
             .lock()
-            .map(|s| s.owners.values().cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.owners.values().cloned().collect())
     }
 }
 

@@ -168,7 +168,7 @@ impl ApiClient {
 }
 
 fn encode(method: &str, path: &str, body: Option<&Value>) -> Vec<u8> {
-    let body = body.map(Value::to_string).unwrap_or_default();
+    let body = body.map_or_default(Value::to_string);
     let content_type = if body.is_empty() {
         ""
     } else {

@@ -36,7 +36,7 @@
 # An empty arg builds an image without the file: it accepts no key set and so refuses every
 # AgentInput (fail closed). Rotating the root needs a rebuild. The private key never enters the
 # image, and nothing here is written under /etc/magnet (the provisioner owns that directory).
-ARG RUST_IMAGE=rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
+ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
 ARG VM_BASE_IMAGE=debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
 
 FROM ${RUST_IMAGE} AS build

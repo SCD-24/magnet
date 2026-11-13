@@ -384,7 +384,7 @@ impl VmDriver for FakeDriver {
 impl Observe for FakeDriver {
     async fn observe(&self, vm: &VmSpec) -> Result<Observed, DriverError> {
         let vms = self.vms.lock().unwrap();
-        Ok(vms.get(&vm.id).map(FakeVm::observed).unwrap_or_default())
+        Ok(vms.get(&vm.id).map_or_default(FakeVm::observed))
     }
 }
 

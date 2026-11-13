@@ -280,8 +280,7 @@ pub fn shape_of_command(cmd: &str) -> CallShape {
 pub fn shape_of_arguments(tool_ref: &str, args: &serde_json::Value) -> CallShape {
     let mut names: Vec<String> = args
         .as_object()
-        .map(|m| m.keys().cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|m| m.keys().cloned().collect());
     names.sort();
     CallShape {
         program: tool_ref.to_string(),

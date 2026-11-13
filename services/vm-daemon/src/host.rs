@@ -331,8 +331,7 @@ impl Host for FakeHost {
             .iter()
             .filter(|(prefix, _)| line.starts_with(prefix.as_str()))
             .max_by_key(|(prefix, _)| prefix.len())
-            .map(|(_, r)| r.clone())
-            .unwrap_or_default();
+            .map_or_default(|(_, r)| r.clone());
         let (stdout, stdout_truncated) = keep(&reply.stdout, limits.max_stdout);
         let (stderr, stderr_truncated) = keep(&reply.stderr, limits.max_stderr);
         Ok(Limited {

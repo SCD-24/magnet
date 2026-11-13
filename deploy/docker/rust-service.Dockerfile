@@ -17,14 +17,14 @@
 # hands it to every Rust image as the named context `rust-bins-ext` by setting RUST_BINS=rust-bins-ext.
 # A named context cannot override a stage of the same name, hence the RUST_BINS indirection: by
 # default it names the local `rust-bins` stage, so a standalone build compiles in-place.
-ARG RUST_IMAGE=rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
+ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
 ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 ARG RUST_BINS=rust-bins
 ARG DEBIAN_IMAGE=debian:12-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
 
 FROM ${RUST_IMAGE} AS chef
 ENV CARGO_INCREMENTAL=0
-RUN cargo install --locked --version 0.1.71 cargo-chef
+RUN cargo install --locked --version 0.1.78 cargo-chef
 WORKDIR /src
 
 FROM chef AS planner

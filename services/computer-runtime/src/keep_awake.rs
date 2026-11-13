@@ -132,17 +132,13 @@ impl MemKeepAwake {
     pub fn rows(&self) -> Vec<KeepAwakeRow> {
         self.state
             .lock()
-            .map(|s| s.rows.values().cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|s| s.rows.values().cloned().collect())
     }
 
     /// The rows a check-due event was appended for, as they were asked, in order.
     #[must_use]
     pub fn events(&self) -> Vec<KeepAwakeRow> {
-        self.state
-            .lock()
-            .map(|s| s.events.clone())
-            .unwrap_or_default()
+        self.state.lock().map_or_default(|s| s.events.clone())
     }
 
     /// Runs `change` on the rows unless writes fail.

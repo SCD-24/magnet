@@ -284,7 +284,7 @@ impl VaultStore {
     async fn list_keys(&self, path: &str) -> Result<Vec<String>, VaultError> {
         let url = format!("{}/v1/secret/metadata/{path}?list=true", self.addr);
         let body = self.fetch::<ListBody>(url).await?;
-        Ok(body.map(|b| b.data.keys).unwrap_or_default())
+        Ok(body.map_or_default(|b| b.data.keys))
     }
 
     /// The data URL of the refresh record of `conn`.

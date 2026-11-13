@@ -38,7 +38,7 @@ async fn as_service(pool: &PgPool, user: &str, sql: &str, binds: &[&str]) -> Res
         let code = e
             .as_database_error()
             .and_then(sqlx::error::DatabaseError::code);
-        code.map(|c| c.to_string()).unwrap_or_default()
+        code.map_or_default(|c| c.to_string())
     })
 }
 
