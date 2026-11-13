@@ -232,7 +232,7 @@ mod tests {
     }
 
     fn id() -> String {
-        ulid::Ulid::new().to_string()
+        ulid::Ulid::generate().to_string()
     }
 
     fn grant(user: &str, agent: &str, run: &str, host: Option<&str>, ttl: i64) -> NewRunGrant {

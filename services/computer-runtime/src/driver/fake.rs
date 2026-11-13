@@ -99,7 +99,7 @@ impl FakeVm {
         self.archived = false;
         self.archived_snapshot = false;
         if self.volume_id.is_none() {
-            self.volume_id = Some(ulid::Ulid::new().to_string());
+            self.volume_id = Some(ulid::Ulid::generate().to_string());
         }
     }
 

@@ -27,7 +27,7 @@ pub fn is_user_id(s: &str) -> bool {
 
 /// A fresh ULID string.
 pub fn new_ulid() -> String {
-    ulid::Ulid::new().to_string()
+    ulid::Ulid::generate().to_string()
 }
 
 /// Status for a database failure (details are logged, never returned).
@@ -134,6 +134,20 @@ mod tests {
         assert!(!is_user_id("not-a-ulid"));
         // The shared ULID check (agent ids) is unchanged.
         assert!(is_ulid(SYSTEM_USER_ID));
+    }
+
+    #[test]
+    fn ulid_text_form_round_trips_and_new_ulids_are_canonical() {
+        let fixed = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let parsed = ulid::Ulid::from_string(fixed).unwrap();
+        assert_eq!(parsed.to_string(), fixed);
+        assert_eq!(parsed.0, 0x0156_3e3a_b5d3_d676_4c61_efb9_9302_bd5b);
+        assert_eq!(parsed.timestamp_ms(), 1_469_922_850_259);
+        let lower = ulid::Ulid::from_string(&fixed.to_ascii_lowercase()).unwrap();
+        assert_eq!(lower.to_string(), fixed);
+        let later = ulid::Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FAW").unwrap();
+        assert!(parsed < later && fixed < "01ARZ3NDEKTSV4RRFFQ69G5FAW");
+        assert!(is_ulid(&new_ulid()));
     }
 
     #[test]

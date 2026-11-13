@@ -30,7 +30,7 @@ pub async fn sweeping_all_vms() -> RwLockWriteGuard<'static, ()> {
 
 /// A fresh ULID string, for ids of seeded users, agents and VMs.
 pub fn ulid() -> String {
-    ulid::Ulid::new().to_string()
+    ulid::Ulid::generate().to_string()
 }
 
 /// A connected test environment: `admin` for seeding and inspection, `lifecycle` over a

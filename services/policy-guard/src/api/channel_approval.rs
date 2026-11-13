@@ -5,8 +5,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use guard_proto::guard::v1::{DecideApprovalResponse, DecideChannelApprovalRequest};
-use rand::rngs::OsRng;
-use rand::RngCore;
+use rand::rand_core::UnwrapErr;
+use rand::rngs::SysRng;
+use rand::Rng;
 use tonic::Status;
 
 use super::approval::{record_strict, signal, sweep, Actor};
@@ -27,7 +28,7 @@ const ATTEMPT_WINDOW: Duration = Duration::from_secs(600);
 /// A fresh random approval code.
 pub(super) fn new_channel_code() -> String {
     let mut bytes = [0u8; CODE_LEN];
-    OsRng.fill_bytes(&mut bytes);
+    UnwrapErr(SysRng).fill_bytes(&mut bytes);
     bytes
         .iter()
         .map(|b| char::from(CODE_ALPHABET[usize::from(b & 31)]))

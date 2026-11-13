@@ -33,7 +33,7 @@ async fn vm_by_id(store: &PgStore, user: &str, id: &str) -> Option<VmRow> {
 }
 
 fn ulid() -> String {
-    ulid::Ulid::new().to_string()
+    ulid::Ulid::generate().to_string()
 }
 
 struct Env {

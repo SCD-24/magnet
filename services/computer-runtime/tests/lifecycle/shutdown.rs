@@ -107,7 +107,7 @@ async fn running(vms: usize) -> Probed {
             .with_settings(store.clone()),
     );
     for _ in 0..vms {
-        let agent = ulid::Ulid::new().to_string();
+        let agent = ulid::Ulid::generate().to_string();
         store.add_agent(USER, &agent);
         lifecycle
             .ensure_running(&isolated(USER, &agent))

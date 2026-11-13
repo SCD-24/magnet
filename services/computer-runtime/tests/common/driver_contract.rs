@@ -34,7 +34,7 @@ pub trait Rig {
 /// A fresh VM on `rig`'s image.
 pub fn spec<R: Rig>(rig: &R) -> VmSpec {
     VmSpec {
-        id: ulid::Ulid::new().to_string(),
+        id: ulid::Ulid::generate().to_string(),
         user_id: super::USER.into(),
         kind: VmKind::Shared,
         agent_id: None,

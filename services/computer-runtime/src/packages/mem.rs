@@ -181,7 +181,7 @@ impl PackageStore for PackagesMem {
             return Ok(None);
         }
         let offer = Offer {
-            id: ulid::Ulid::new().to_string(),
+            id: ulid::Ulid::generate().to_string(),
             user_id: user_id.to_owned(),
             vm_id: vm_id.to_owned(),
             packages: packages.to_vec(),

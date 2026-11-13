@@ -35,7 +35,7 @@ impl Lifecycle {
             let Some(row) = self.store.get(key).await? else {
                 next(None, Transition::Create)?;
                 let new = NewVm {
-                    id: ulid::Ulid::new().to_string(),
+                    id: ulid::Ulid::generate().to_string(),
                     key: key.clone(),
                     image_version: self.image_version.clone(),
                     shared_enabled: wants_shared,

@@ -200,7 +200,7 @@ pub async fn archive(
     let local = local_files(layout)?;
     let tmp = cfg
         .archive_dir
-        .join(format!("{vm_id}.tmp-{}", ulid::Ulid::new()));
+        .join(format!("{vm_id}.tmp-{}", ulid::Ulid::generate()));
     guard.track_temp(tmp.clone());
     files::mkdir(&tmp.join("snapshot"))?;
     for rel in &local {

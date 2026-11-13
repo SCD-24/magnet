@@ -321,7 +321,7 @@ async fn the_sweep_reaches_every_vm_past_one_page() {
     const VMS: usize = 101;
     let e = env();
     for _ in 0..VMS {
-        let user = ulid::Ulid::new().to_string();
+        let user = ulid::Ulid::generate().to_string();
         let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
         e.programs.record_owner(&vm, AGENT, 0, 0).await.unwrap();
     }

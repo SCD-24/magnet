@@ -106,7 +106,7 @@ impl FirecrackerDriver {
             files::remove(&layout.volume_id()).await?;
         }
         if !layout.volume_id().exists() {
-            let id = ulid::Ulid::new().to_string();
+            let id = ulid::Ulid::generate().to_string();
             files::write_synced(&layout.volume_id(), id.as_bytes()).await?;
         }
         files::sync(vec![layout.root().to_path_buf()]).await

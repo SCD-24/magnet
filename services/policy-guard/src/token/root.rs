@@ -67,7 +67,7 @@ mod tests {
 
     fn root_dir(mode: u32, seed: u8) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("guard-root-key-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("guard-root-key-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut der = PKCS8_ED25519_PREFIX.to_vec();
         der.extend_from_slice(&[seed; 32]);
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn missing_root_key_refused() {
-        let dir = std::env::temp_dir().join(format!("guard-root-key-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("guard-root-key-{}", ulid::Ulid::generate()));
         let err = load_root_key(&dir).err().unwrap();
         assert!(err.0.contains(ROOT_KEY_FILE), "{}", err.0);
     }

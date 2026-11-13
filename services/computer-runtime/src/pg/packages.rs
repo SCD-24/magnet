@@ -203,7 +203,7 @@ impl PackageStore for PgStore {
              RETURNING {OFFER_COLUMNS}"
         );
         let row = sqlx::query(&sql)
-            .bind(ulid::Ulid::new().to_string())
+            .bind(ulid::Ulid::generate().to_string())
             .bind(user_id)
             .bind(vm_id)
             .bind(packages)
@@ -316,7 +316,7 @@ impl PackageStore for PgStore {
              user_id, source, trust) VALUES ($1::text, NULL, NULL, $2, $3, now(), $4::text, $5, \
              'system')",
         )
-        .bind(ulid::Ulid::new().to_string())
+        .bind(ulid::Ulid::generate().to_string())
         .bind(event_type)
         .bind(body)
         .bind(user_id)

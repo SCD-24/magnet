@@ -114,7 +114,7 @@ async fn a_start_the_daemon_answered_with_an_error_records_no_check_time() {
 
 /// Each refusal uses a decision of its own and must leave it unused, unaudited and unsent.
 async fn assert_refused(e: &Env<Fixture>, tool: &str, args: Value) {
-    let decision_id = ulid::Ulid::new().to_string();
+    let decision_id = ulid::Ulid::generate().to_string();
     e.actions.add_decision(USER, &decision_id, decision());
     let input = input_of(tool, &args).unwrap();
     let call = Call {

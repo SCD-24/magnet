@@ -224,7 +224,7 @@ pub async fn run_tool<F>(
     tool_ref: &str,
     arguments: Value,
 ) -> Result<Outcome, tonic::Status> {
-    let decision_id = ulid::Ulid::new().to_string();
+    let decision_id = ulid::Ulid::generate().to_string();
     e.actions.add_decision(USER, &decision_id, decision());
     let input = input_of(tool_ref, &arguments).unwrap();
     let call = Call {

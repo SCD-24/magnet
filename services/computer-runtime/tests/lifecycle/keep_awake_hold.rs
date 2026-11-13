@@ -230,7 +230,7 @@ async fn another_agents_or_tenants_row_holds_nothing() {
         ..web_row(&e, far, 0)
     };
     let other_tenant = KeepAwakeRow {
-        user_id: ulid::Ulid::new().to_string(),
+        user_id: ulid::Ulid::generate().to_string(),
         ..web_row(&e, far, 0)
     };
     rows.put_keep_awake(&theirs).await.unwrap();

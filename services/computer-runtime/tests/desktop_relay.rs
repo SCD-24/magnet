@@ -472,7 +472,7 @@ async fn only_the_daemons_own_answer_counts_as_a_failed_input() {
     let daemon = StubDaemon::default();
     let r = relay(&daemon).await;
     let vm = VmSpec {
-        id: ulid::Ulid::new().to_string(),
+        id: ulid::Ulid::generate().to_string(),
         user_id: USER.into(),
         kind: VmKind::Shared,
         agent_id: None,

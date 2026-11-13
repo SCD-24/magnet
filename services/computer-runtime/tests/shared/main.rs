@@ -20,7 +20,7 @@ use computer_runtime::shared::{Caller, ObjectStore, SharedError, SharedFiles, Sy
 use sqlx::postgres::{PgPool, PgPoolOptions};
 
 fn ulid() -> String {
-    ulid::Ulid::new().to_string()
+    ulid::Ulid::generate().to_string()
 }
 
 fn sha(n: u8) -> String {

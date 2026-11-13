@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use rand::rngs::OsRng;
-use rand::RngCore;
+use rand::rand_core::UnwrapErr;
+use rand::rngs::SysRng;
+use rand::Rng;
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
@@ -31,7 +32,7 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 /// Base64url (no padding) of `RANDOM_BYTES` from the OS CSPRNG.
 pub fn random_token() -> String {
     let mut bytes = [0u8; RANDOM_BYTES];
-    OsRng.fill_bytes(&mut bytes);
+    UnwrapErr(SysRng).fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
 

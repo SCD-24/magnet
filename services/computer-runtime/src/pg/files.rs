@@ -132,7 +132,7 @@ impl FileStore for PgStore {
                  clock_timestamp(), clock_timestamp()) RETURNING {FILE_COLUMNS}"
             );
             sqlx::query(&sql)
-                .bind(ulid::Ulid::new().to_string())
+                .bind(ulid::Ulid::generate().to_string())
                 .bind(user)
                 .bind(&w.path)
                 .bind(&w.object_key)

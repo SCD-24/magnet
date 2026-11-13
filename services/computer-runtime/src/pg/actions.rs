@@ -36,7 +36,7 @@ async fn insert_action_event(
          user_id, source, trust) VALUES ($1::text, $2::text, NULL, $3, $4, to_timestamp($5::bigint), \
          $6::text, $7, 'system')",
     )
-    .bind(ulid::Ulid::new().to_string())
+    .bind(ulid::Ulid::generate().to_string())
     .bind(&req.agent_id)
     .bind(event_type)
     .bind(with_output(event_payload(req, reason), output))
@@ -62,7 +62,7 @@ async fn insert_tool_outcome(
          user_id, source, trust) VALUES ($1::text, $2::text, $3::text, $4, $5, \
          to_timestamp($6::bigint), $7::text, $8, 'system')",
     )
-    .bind(ulid::Ulid::new().to_string())
+    .bind(ulid::Ulid::generate().to_string())
     .bind(&req.agent_id)
     .bind(&req.task_id)
     .bind(EVENT_TOOL_OUTCOME)
@@ -160,7 +160,7 @@ impl ActionStore for PgStore {
         if verdict.is_ok() && held_by_user {
             verdict = Err(Reason::ControlHeldByUser);
         }
-        let claim_id = ulid::Ulid::new().to_string();
+        let claim_id = ulid::Ulid::generate().to_string();
         if verdict.is_ok() {
             // The primary key arbitrates concurrent claims: the loser waits for the winner's
             // commit and then inserts nothing. A released row is taken over the same way: the

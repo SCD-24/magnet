@@ -98,7 +98,7 @@ pub(super) async fn insert_shared_event(
          user_id, source, trust) VALUES ($1::text, $2::text, NULL, $3, $4, clock_timestamp(), \
          $5::text, $6, 'untrusted')",
     )
-    .bind(ulid::Ulid::new().to_string())
+    .bind(ulid::Ulid::generate().to_string())
     .bind(&caller.agent_id)
     .bind(event_type)
     .bind(payload)
@@ -198,7 +198,7 @@ impl SharedStore for PgStore {
                  clock_timestamp(), clock_timestamp()) RETURNING {FILE_COLUMNS}"
             );
             sqlx::query(&sql)
-                .bind(ulid::Ulid::new().to_string())
+                .bind(ulid::Ulid::generate().to_string())
                 .bind(user)
                 .bind(&file.path)
                 .bind(&key)

@@ -405,7 +405,7 @@ impl FileActions {
         }
         let size_bytes = i64::try_from(content.len()).unwrap_or(i64::MAX);
         let content_type = content_type_for(full);
-        let object_key = format!("shared/{}/{}", caller.user_id, ulid::Ulid::new());
+        let object_key = format!("shared/{}/{}", caller.user_id, ulid::Ulid::generate());
         objects
             .put_object(
                 &object_key,

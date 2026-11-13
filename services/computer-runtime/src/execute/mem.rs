@@ -171,7 +171,7 @@ impl ActionStore for MemActions {
             check(found.as_ref(), req).and(if held_by_user {
                 Err(Reason::ControlHeldByUser)
             } else {
-                Ok(Claim::Run(ulid::Ulid::new().to_string()))
+                Ok(Claim::Run(ulid::Ulid::generate().to_string()))
             })
         };
         match &verdict {

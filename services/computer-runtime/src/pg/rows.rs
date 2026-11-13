@@ -103,7 +103,7 @@ pub(super) async fn insert_event(
          user_id, source, trust) VALUES ($1::text, $2::text, NULL, $3, $4, to_timestamp($5::bigint), \
          $6::text, $7, 'system')",
     )
-    .bind(ulid::Ulid::new().to_string())
+    .bind(ulid::Ulid::generate().to_string())
     .bind(&row.agent_id)
     .bind(EVENT_TYPE)
     .bind(payload)

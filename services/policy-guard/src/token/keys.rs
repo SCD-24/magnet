@@ -276,7 +276,7 @@ mod tests {
 
     fn key_dir(mode: u32) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("guard-keys-{}", ulid::Ulid::new()));
+        let dir = std::env::temp_dir().join(format!("guard-keys-{}", ulid::Ulid::generate()));
         std::fs::create_dir_all(&dir).unwrap();
         let pem = dir.join("k1.pem");
         std::fs::write(&pem, pem_text(7)).unwrap();

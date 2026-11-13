@@ -143,6 +143,49 @@ mod tests {
         }
     }
 
+    /// Known answers computed with `serde_jcs` 0.1: (input JSON, canonical bytes as hex,
+    /// Action Hash under `input()` as hex). Persisted hashes depend on these exact bytes.
+    const KNOWN_ANSWERS: [(&str, &str, &str); 5] = [
+        (
+            "{\"z\":{\"b\":[],\"a\":{}},\"a\":\"x\",\"\u{e9}\":1,\"\u{20ac}\":2,\"\u{1F600}\":3,\"\u{FB33}\":4,\"B\":[{}, []]}",
+            "7b2242223a5b7b7d2c5b5d5d2c2261223a2278222c227a223a7b2261223a7b7d2c2262223a5b5d7d2c22c3a9223a312c22e282ac223a322c22f09f9880223a332c22efacb3223a347d",
+            "fea6d1af34d6aa4244ae9e450ffc92ba1060baf84d1bc890d1faaf134b6ef172",
+        ),
+        (
+            "\"h\u{e9}llo \u{2028} \u{1F600} \\u0007 \\u001f \\\"q\\\" \\\\ / \u{7f}\"",
+            "2268c3a96c6c6f20e280a820f09f9880205c7530303037205c7530303166205c22715c22205c5c202f207f22",
+            "9f9f5d44bbbd0bc4acbb5010ea8560115147bc10cb90a46a6e9a81088820ff74",
+        ),
+        (
+            "[1.0, 1e21, -0.0, 0.1, 1e-7, 123.456, 5e-324, 1.7976931348623157e308, 1e20, 0.000001]",
+            "5b312c31652b32312c302c302e312c31652d372c3132332e3435362c35652d3332342c312e37393736393331333438363233313537652b3330382c3130303030303030303030303030303030303030302c302e3030303030315d",
+            "0fd265577768752cada80c0d27fcb25d93e121d39c04242e0e08e5b075d36ce1",
+        ),
+        (
+            "[9007199254740993, 18446744073709551615, -9223372036854775808, 9007199254740992]",
+            "5b393030373139393235343734303939332c31383434363734343037333730393535313631352c2d393232333337323033363835343737353830382c393030373139393235343734303939325d",
+            "97a44bf11cd9f680237d4952b8ec17e8856d08b1f8c324a7c4a2c5d24b7960ae",
+        ),
+        (
+            r#"[[], {}, [[]], {"":{}}]"#,
+            "5b5b5d2c7b7d2c5b5b5d5d2c7b22223a7b7d7d5d",
+            "039c269ef2c9b084c6d25deb46ea61b7df83e093dfcfa5cdb3e133ccf82dd827",
+        ),
+    ];
+
+    #[test]
+    fn canonical_bytes_and_hashes_match_known_answers() {
+        for (json, canonical, hash) in KNOWN_ANSWERS {
+            let value: Value = serde_json::from_str(json).unwrap();
+            assert_eq!(hex::encode(canonicalize(&value)), canonical, "{json}");
+            assert_eq!(
+                hex::encode(action_hash_value(&input(), &value)),
+                hash,
+                "{json}"
+            );
+        }
+    }
+
     #[test]
     fn hash_is_key_order_independent_and_arg_sensitive() {
         let a: Value = serde_json::from_str(r#"{"a":1,"b":{"c":2,"d":3}}"#).unwrap();

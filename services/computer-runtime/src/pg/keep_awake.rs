@@ -79,7 +79,7 @@ impl PgStore {
              user_id, source, trust) VALUES ($1::text, NULL, NULL, $2, $3, now(), $4::text, $5, \
              'system')",
         )
-        .bind(ulid::Ulid::new().to_string())
+        .bind(ulid::Ulid::generate().to_string())
         .bind(CHECK_DUE_EVENT)
         .bind(payload)
         .bind(&row.user_id)

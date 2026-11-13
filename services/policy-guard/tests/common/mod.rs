@@ -507,7 +507,7 @@ pub struct Seed {
 }
 
 fn ulid() -> String {
-    ulid::Ulid::new().to_string()
+    ulid::Ulid::generate().to_string()
 }
 
 /// Login the Guard runs as in production; the pool `connect` returns logs in as it.
