@@ -71,8 +71,8 @@ function ReadMode({ editor, archived }: { editor: ProfileEditor; archived: boole
 /** Moves focus into the title when editing starts and back to Edit profile when it ends. */
 function useEditFocus(
   editing: boolean,
-  titleInput: RefObject<HTMLInputElement>,
-  editButton: RefObject<HTMLButtonElement>,
+  titleInput: RefObject<HTMLInputElement | null>,
+  editButton: RefObject<HTMLButtonElement | null>,
 ): void {
   const was = useRef(editing);
   useEffect(() => {
@@ -82,7 +82,10 @@ function useEditFocus(
   }, [editing, titleInput, editButton]);
 }
 
-function EditButton(props: { editor: ProfileEditor; editButton: RefObject<HTMLButtonElement> }) {
+function EditButton(props: {
+  editor: ProfileEditor;
+  editButton: RefObject<HTMLButtonElement | null>;
+}) {
   const { editor, editButton } = props;
   return (
     <button ref={editButton} type="button" className="button button-sm" onClick={editor.start}>

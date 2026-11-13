@@ -34,7 +34,7 @@ export interface ThreadScrollInput {
 
 /** What the thread renders from the hook. */
 export interface ThreadScroll {
-  ref: RefObject<HTMLDivElement>;
+  ref: RefObject<HTMLDivElement | null>;
   onScroll: () => void;
   /** New entries that arrived while scrolled up. */
   unread: number;

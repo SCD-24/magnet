@@ -27,7 +27,13 @@ export interface BrainPageProps {
   onBack?: () => void;
 }
 
-function Header({ onBack, title }: { onBack?: () => void; title: RefObject<HTMLHeadingElement> }) {
+function Header({
+  onBack,
+  title,
+}: {
+  onBack?: () => void;
+  title: RefObject<HTMLHeadingElement | null>;
+}) {
   useEffect(() => title.current?.focus(), [title]);
   return (
     <header className="files-header">

@@ -151,7 +151,13 @@ function Dialogs(props: DialogsProps) {
 }
 
 /** Title row; the title takes focus when the page opens. */
-function Header({ onBack, title }: { onBack?: () => void; title: RefObject<HTMLHeadingElement> }) {
+function Header({
+  onBack,
+  title,
+}: {
+  onBack?: () => void;
+  title: RefObject<HTMLHeadingElement | null>;
+}) {
   useEffect(() => title.current?.focus(), [title]);
   return (
     <header className="files-header">

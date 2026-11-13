@@ -92,7 +92,7 @@ interface ConfirmProps {
 }
 
 function DeleteConfirm({ name, busy, onConfirm, onCancel }: ConfirmProps) {
-  const cancelRef: RefObject<HTMLButtonElement> = useRef(null);
+  const cancelRef: RefObject<HTMLButtonElement | null> = useRef(null);
   useEffect(() => cancelRef.current?.focus(), []);
   return (
     <div role="group" aria-label={`Delete ${name}?`} className="routine-confirm">
@@ -111,7 +111,7 @@ interface ActionsProps {
   state: RowState;
   patch: Patch;
   panelId: string;
-  deleteRef: RefObject<HTMLButtonElement>;
+  deleteRef: RefObject<HTMLButtonElement | null>;
   onEdit: () => void;
 }
 

@@ -90,7 +90,7 @@ function useLoader({ taskId, load, memo }: UseSubAgentsArgs) {
  */
 function useReloadOnSignal(signal: number | undefined, reload: () => void): void {
   const seen = useRef(signal);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const run = useRef(reload);
   useEffect(() => {
     run.current = reload;

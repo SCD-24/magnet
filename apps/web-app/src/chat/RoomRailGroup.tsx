@@ -23,7 +23,7 @@ export interface RoomRailGroupProps {
 }
 
 /** Closes the menu; after Escape the row it came from gets focus back. */
-function closeMenu(close: () => void, group: RefObject<HTMLDivElement>, roomId: string) {
+function closeMenu(close: () => void, group: RefObject<HTMLDivElement | null>, roomId: string) {
   return (reason: MenuCloseReason): void => {
     close();
     if (reason !== 'escape') return;

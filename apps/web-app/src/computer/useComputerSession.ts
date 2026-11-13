@@ -158,8 +158,8 @@ export interface ComputerSession {
   takeOver: () => void;
   controlHere: () => void;
   handBack: () => void;
-  statusRef: RefObject<HTMLParagraphElement>;
-  takeOverRef: RefObject<HTMLButtonElement>;
+  statusRef: RefObject<HTMLParagraphElement | null>;
+  takeOverRef: RefObject<HTMLButtonElement | null>;
   /** Shows a state at once (waking after an accepted restart) and polls on from it. */
   assume: (state: ComputerViewState) => void;
   /** Reads the status now and restarts the poll timer. */

@@ -54,7 +54,7 @@ interface HiddenListProps extends HiddenGroupProps {
   id: string;
   open: boolean;
   agents: Agent[];
-  root: RefObject<HTMLDivElement>;
+  root: RefObject<HTMLDivElement | null>;
 }
 
 function HiddenList({ id, open, agents, root, ...props }: HiddenListProps) {

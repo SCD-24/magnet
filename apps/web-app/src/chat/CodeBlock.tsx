@@ -18,7 +18,7 @@ function buttonText(state: CopyState): string {
 interface CodeCopyProps {
   code: string;
   language?: string;
-  target: RefObject<HTMLElement>;
+  target: RefObject<HTMLElement | null>;
 }
 
 function CodeCopyButton({ code, language, target }: CodeCopyProps) {

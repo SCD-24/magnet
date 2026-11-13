@@ -16,8 +16,8 @@ export interface ComputerViewerProps {
 }
 
 interface Keys {
-  dialog: RefObject<HTMLElement>;
-  close: RefObject<HTMLElement>;
+  dialog: RefObject<HTMLElement | null>;
+  close: RefObject<HTMLElement | null>;
   onClose: () => void;
   driving: boolean;
   keepsEscape: () => boolean;
@@ -78,7 +78,7 @@ export function computerCaption(driving: boolean, handle: string | undefined): s
 
 interface HeadProps {
   title: string;
-  close: RefObject<HTMLButtonElement>;
+  close: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }
 

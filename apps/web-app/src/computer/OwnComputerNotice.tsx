@@ -64,7 +64,7 @@ export interface OwnDeleteControl {
   /** Forgets the message, e.g. when the user starts a placement edit or save. */
   clearMessage: () => void;
   /** Receives focus once a successful delete has removed the notice. */
-  statusRef: RefObject<HTMLParagraphElement>;
+  statusRef: RefObject<HTMLParagraphElement | null>;
   remove: () => Promise<void>;
 }
 
@@ -173,7 +173,7 @@ function ConfirmOwnDelete(props: DialogProps) {
 }
 
 /** Returns focus to the button when the dialog closes. */
-function useReturnFocus(open: boolean): RefObject<HTMLButtonElement> {
+function useReturnFocus(open: boolean): RefObject<HTMLButtonElement | null> {
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   useEffect(() => {

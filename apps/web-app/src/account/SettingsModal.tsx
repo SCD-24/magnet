@@ -20,8 +20,8 @@ export interface SettingsModalProps {
 
 function useModalEvents(
   onClose: () => void,
-  scrim: RefObject<HTMLDivElement>,
-  panel: RefObject<HTMLDivElement>,
+  scrim: RefObject<HTMLDivElement | null>,
+  panel: RefObject<HTMLDivElement | null>,
 ) {
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent): void => {
@@ -41,8 +41,8 @@ function useModalEvents(
 }
 
 function useFocusRestore(
-  target: RefObject<HTMLElement>,
-  panel: RefObject<HTMLElement>,
+  target: RefObject<HTMLElement | null>,
+  panel: RefObject<HTMLElement | null>,
   initialFocus?: string,
 ) {
   useEffect(() => {
@@ -71,7 +71,7 @@ function CloseButton({
   onClose,
   label,
 }: {
-  buttonRef: RefObject<HTMLButtonElement>;
+  buttonRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   label: string;
 }) {

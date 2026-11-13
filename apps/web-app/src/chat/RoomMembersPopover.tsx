@@ -54,7 +54,7 @@ function SheetHeader({ onClose }: { onClose: () => void }) {
 }
 
 /** Keeps Tab inside the panel while it is a modal sheet. */
-function useSheetTrap(panel: RefObject<HTMLDivElement>, mobile: boolean): void {
+function useSheetTrap(panel: RefObject<HTMLDivElement | null>, mobile: boolean): void {
   useEffect(() => {
     const el = panel.current;
     if (!mobile || !el) return;

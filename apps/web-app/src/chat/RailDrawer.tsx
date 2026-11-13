@@ -15,7 +15,7 @@ const SELECTED_ROW = '[data-agent-id][aria-current="true"]';
 const OTHER_MODAL = `[aria-modal='true']:not(#${RAIL_DRAWER_ID})`;
 const OPEN_MENU = "[role='menu']";
 
-function useDrawerKeys(drawer: RefObject<HTMLElement>, onClose: () => void): void {
+function useDrawerKeys(drawer: RefObject<HTMLElement | null>, onClose: () => void): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Tab') {
@@ -33,7 +33,7 @@ function useDrawerKeys(drawer: RefObject<HTMLElement>, onClose: () => void): voi
 }
 
 /** Moves focus to the selected agent on mount, else the first control. */
-function useInitialFocus(drawer: RefObject<HTMLElement>): void {
+function useInitialFocus(drawer: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const target =
       drawer.current?.querySelector<HTMLElement>(SELECTED_ROW) ??

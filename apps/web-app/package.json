@@ -20,8 +20,8 @@
     "@magnet/runtime-contracts": "workspace:^",
     "@novnc/novnc": "^1.7.0",
     "oidc-client-ts": "^3.5.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "ulid": "^3.0.2",
@@ -32,11 +32,11 @@
     "@playwright/test": "^1.65.0",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^7.0.1",
-    "@testing-library/react": "^16.1.0",
+    "@testing-library/react": "^16.3.3",
     "@types/jest": "^30.0.0",
-    "@types/react": "^18.3.18",
-    "@types/react-dom": "^18.3.5",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react": "^7.37.3",
     "eslint-plugin-react-hooks": "^7.1.1",
@@ -44,7 +44,7 @@
     "jest-environment-jsdom": "^30.5.2",
     "ts-jest": "^29.4.15",
     "tsx": "^4.19.2",
-    "vite": "^6.0.7",
-    "vite-plugin-pwa": "^0.21.1"
+    "vite": "^8.3.8",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }

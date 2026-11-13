@@ -22,7 +22,7 @@ export interface RailMenuHandlers {
 
 const ROW_SELECTOR = '[data-agent-id]';
 
-function rowsOf(nav: RefObject<HTMLElement>): HTMLElement[] {
+function rowsOf(nav: RefObject<HTMLElement | null>): HTMLElement[] {
   return Array.from(nav.current?.querySelectorAll<HTMLElement>(ROW_SELECTOR) ?? []);
 }
 
@@ -34,7 +34,7 @@ function selectedRow(rows: HTMLElement[]): HTMLElement | undefined {
 }
 
 function rowOf(
-  nav: RefObject<HTMLElement>,
+  nav: RefObject<HTMLElement | null>,
   id: string | null,
   mainOnly = false,
 ): HTMLElement | undefined {
@@ -53,7 +53,7 @@ export type RestoreFocus = (id: string | null, main?: boolean) => void;
  * @param nav - the rail's nav element.
  * @returns the request function.
  */
-export function useRailFocus(nav: RefObject<HTMLElement>): RestoreFocus {
+export function useRailFocus(nav: RefObject<HTMLElement | null>): RestoreFocus {
   const { pending, request, clear } = usePendingFocus();
   useEffect(() => {
     const want = pending.current;
@@ -108,7 +108,7 @@ export interface RailMenuHostProps {
   hidden?: boolean;
   /** Whether the row's agent is the user's first agent. */
   isDefault?: boolean;
-  nav: RefObject<HTMLElement>;
+  nav: RefObject<HTMLElement | null>;
   close: () => void;
   restoreFocus: RestoreFocus;
 }

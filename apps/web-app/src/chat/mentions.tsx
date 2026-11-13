@@ -60,7 +60,7 @@ const KEY_ACTIONS: Readonly<Record<string, KeyAction>> = {
 };
 
 /** Restores the caret after the controlled textarea re-renders with an inserted mention. */
-function useCaret(value: string, input: RefObject<HTMLTextAreaElement>) {
+function useCaret(value: string, input: RefObject<HTMLTextAreaElement | null>) {
   const caret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (caret.current === null) return;
@@ -126,7 +126,7 @@ export function useMentions(
   handles: readonly string[] | undefined,
   value: string,
   setValue: (text: string) => void,
-  input: RefObject<HTMLTextAreaElement>,
+  input: RefObject<HTMLTextAreaElement | null>,
 ): MentionControl {
   const caret = useCaret(value, input);
   const state = useMentionOptions(handles);

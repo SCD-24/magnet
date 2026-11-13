@@ -25,7 +25,7 @@ export interface RoutinesSectionProps {
 }
 
 interface BodyProps extends RoutinesSectionProps {
-  headingRef: RefObject<HTMLHeadingElement>;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   onEdit: (routine: RoutineJson) => void;
   /** Whether the agent has the routines tool; undefined until known. */
   toolOn?: boolean;
@@ -119,7 +119,7 @@ function DialogHost({ dialog, model, onClose, ...rest }: DialogHostProps) {
   );
 }
 
-function Head(props: { headingRef: RefObject<HTMLHeadingElement>; onNew: () => void }) {
+function Head(props: { headingRef: RefObject<HTMLHeadingElement | null>; onNew: () => void }) {
   return (
     <div className="routines-head">
       <h3 id="routines-heading" ref={props.headingRef} tabIndex={-1}>

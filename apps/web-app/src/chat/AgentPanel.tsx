@@ -26,7 +26,7 @@ export interface AgentPanelProps {
   computer?: ReactNode;
 }
 
-function useTabTrap(ref: RefObject<HTMLElement>, active: boolean): void {
+function useTabTrap(ref: RefObject<HTMLElement | null>, active: boolean): void {
   useEffect(() => {
     if (!active) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -38,7 +38,10 @@ function useTabTrap(ref: RefObject<HTMLElement>, active: boolean): void {
 }
 
 /** Focuses the requested section inside the panel on mount, else the close button. */
-function useInitialFocus(closeButton: RefObject<HTMLElement>, section?: AgentPanelSection): void {
+function useInitialFocus(
+  closeButton: RefObject<HTMLElement | null>,
+  section?: AgentPanelSection,
+): void {
   useEffect(() => {
     const target = section
       ? document.querySelector<HTMLElement>(`#${AGENT_PANEL_ID} [data-panel-section='${section}']`)
@@ -81,7 +84,9 @@ function CloseButton({
   narrow,
   onClose,
   buttonRef,
-}: Pick<AgentPanelProps, 'narrow' | 'onClose'> & { buttonRef: RefObject<HTMLButtonElement> }) {
+}: Pick<AgentPanelProps, 'narrow' | 'onClose'> & {
+  buttonRef: RefObject<HTMLButtonElement | null>;
+}) {
   return (
     <button
       ref={buttonRef}

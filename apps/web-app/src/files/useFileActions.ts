@@ -22,7 +22,7 @@ export interface FileActionsDeps {
   refresh: () => void;
   folder: string;
   setFolder: (folder: string) => void;
-  tableRef: RefObject<HTMLTableElement>;
+  tableRef: RefObject<HTMLTableElement | null>;
 }
 
 /** Display name of a destination folder path; '' is the root. */
@@ -46,7 +46,7 @@ function neighbourKeys(path: string): string[] {
 function useReturnFocus(
   dialog: Dialog,
   pending: MutableRefObject<string[] | null>,
-  tableRef: RefObject<HTMLTableElement>,
+  tableRef: RefObject<HTMLTableElement | null>,
 ): void {
   useEffect(() => {
     const keys = pending.current;

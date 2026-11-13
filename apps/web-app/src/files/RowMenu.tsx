@@ -20,7 +20,11 @@ export interface RowMenuProps {
 const STEPS: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
 
 /** Closes the menu on a click outside it and its trigger. */
-function useOutsideClose(open: boolean, root: RefObject<HTMLElement>, close: () => void): void {
+function useOutsideClose(
+  open: boolean,
+  root: RefObject<HTMLElement | null>,
+  close: () => void,
+): void {
   useEffect(() => {
     if (!open) return undefined;
     const onClick = (event: MouseEvent): void => {

@@ -47,7 +47,7 @@ export function usePeopleLists(api: AdminApi, fail: Fail) {
 }
 
 /** Moves focus to the row now at the decided index, else the list heading. */
-export function useFocusAfter(root: RefObject<HTMLElement>, focus: Focus | null) {
+export function useFocusAfter(root: RefObject<HTMLElement | null>, focus: Focus | null) {
   useEffect(() => {
     if (!focus) return;
     const list = root.current?.querySelector(`[data-list="${focus.list}"]`);

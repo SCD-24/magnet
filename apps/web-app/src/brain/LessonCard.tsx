@@ -70,12 +70,12 @@ function useAction(setView: (view: View) => void) {
 }
 
 /** Moves focus to `ref` once, when its element appears. */
-function useFocusOnMount(ref: RefObject<HTMLElement>): void {
+function useFocusOnMount(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => ref.current?.focus(), [ref]);
 }
 
 /** Scrolls the card's heading into view and focuses it when the page asks for this lesson. */
-function useFocusWhenAsked(lessonId: string, heading: RefObject<HTMLElement>): void {
+function useFocusWhenAsked(lessonId: string, heading: RefObject<HTMLElement | null>): void {
   const asked = useContext(FocusLessonContext) === lessonId;
   useEffect(() => {
     if (!asked || !heading.current) return;
@@ -236,7 +236,7 @@ function Actions({ lesson, busy, onPin, onEdit, onDelete }: ActionsProps) {
 }
 
 /** Returns focus to the card's first button when a pin or edit view closes. */
-function useRefocusOnClose(view: View, root: RefObject<HTMLElement>): void {
+function useRefocusOnClose(view: View, root: RefObject<HTMLElement | null>): void {
   const before = useRef(view);
   useEffect(() => {
     if (before.current !== 'idle' && view === 'idle')

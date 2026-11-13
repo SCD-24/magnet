@@ -3,7 +3,7 @@ import { trapTab } from '../a11y/focusTrap';
 
 /** Inputs of {@link useQuickSwitcherKeys}. */
 export interface QuickSwitcherKeysInput {
-  panelRef: RefObject<HTMLElement>;
+  panelRef: RefObject<HTMLElement | null>;
   /** Number of options, including the New agent row. */
   count: number;
   active: number;

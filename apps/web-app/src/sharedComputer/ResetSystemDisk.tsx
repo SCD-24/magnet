@@ -117,7 +117,7 @@ function ResetButton({
   disabled,
   onOpen,
 }: {
-  button: RefObject<HTMLButtonElement>;
+  button: RefObject<HTMLButtonElement | null>;
   disabled: boolean;
   onOpen: () => void;
 }) {

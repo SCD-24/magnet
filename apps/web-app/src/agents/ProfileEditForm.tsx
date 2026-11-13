@@ -145,7 +145,7 @@ function instructionsControl(props: ControlProps) {
   return <AutoTextarea {...INSTRUCTIONS_LINES} {...textareaProps(props)} />;
 }
 
-function titleControl(titleInput: RefObject<HTMLInputElement>) {
+function titleControl(titleInput: RefObject<HTMLInputElement | null>) {
   return function Control({ value, disabled, invalid, describedBy, onChange }: ControlProps) {
     return (
       <input
@@ -202,7 +202,7 @@ function Footer({ editor }: { editor: ProfileEditor }) {
 
 interface EditProps {
   editor: ProfileEditor;
-  titleInput: RefObject<HTMLInputElement>;
+  titleInput: RefObject<HTMLInputElement | null>;
 }
 
 function InstructionsField({ editor }: { editor: ProfileEditor }) {

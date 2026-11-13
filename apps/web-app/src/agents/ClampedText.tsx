@@ -30,7 +30,7 @@ function useRemeasure(body: { current: HTMLElement | null }, measure: () => void
 }
 
 interface Clamp {
-  body: RefObject<HTMLDivElement>;
+  body: RefObject<HTMLDivElement | null>;
   overflows: boolean;
   full: number;
 }

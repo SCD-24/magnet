@@ -28,7 +28,7 @@ export interface AccountMenuProps {
   onSignOut: () => void;
 }
 
-function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLDivElement>) {
+function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (event: PointerEvent): void => {
@@ -39,7 +39,7 @@ function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLDivEle
   }, [open, close, root]);
 }
 
-function useMenuKeyboard(root: RefObject<HTMLDivElement>, close: () => void) {
+function useMenuKeyboard(root: RefObject<HTMLDivElement | null>, close: () => void) {
   return (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
       // Marks the key as handled so an enclosing drawer stays open.
@@ -58,7 +58,7 @@ function useMenuKeyboard(root: RefObject<HTMLDivElement>, close: () => void) {
 }
 
 interface PopoverProps extends AccountMenuProps {
-  root: RefObject<HTMLDivElement>;
+  root: RefObject<HTMLDivElement | null>;
   close: () => void;
 }
 

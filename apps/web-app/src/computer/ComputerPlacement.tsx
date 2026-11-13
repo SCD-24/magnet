@@ -195,7 +195,7 @@ function statusText(
 function StatusLine(props: {
   text: string;
   warning: boolean;
-  statusRef: RefObject<HTMLParagraphElement>;
+  statusRef: RefObject<HTMLParagraphElement | null>;
 }) {
   const { text, warning, statusRef } = props;
   return (
@@ -219,7 +219,11 @@ function StatusLine(props: {
  * Keeps the keyboard in the save area: when a save settles or Cancel hides the buttons and focus
  * fell to the page, it goes to Save if still shown, else to the chosen radio.
  */
-function useKeepFocus(formRef: RefObject<HTMLFormElement>, dirty: boolean, saving: boolean): void {
+function useKeepFocus(
+  formRef: RefObject<HTMLFormElement | null>,
+  dirty: boolean,
+  saving: boolean,
+): void {
   const before = useRef({ dirty, saving });
   useEffect(() => {
     const prev = before.current;

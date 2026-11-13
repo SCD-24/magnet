@@ -108,7 +108,7 @@ function useGate(subject: RestartSubject | null, restart: RestartControl) {
 interface ButtonProps {
   subject: RestartSubject;
   gate: { blocked: boolean; go: () => void };
-  button: RefObject<HTMLButtonElement>;
+  button: RefObject<HTMLButtonElement | null>;
   restarting: boolean;
 }
 

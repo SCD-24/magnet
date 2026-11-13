@@ -78,7 +78,7 @@ interface FooterProps {
   readOnly: boolean;
   atCap: boolean;
   hasCandidates: boolean;
-  addRef: React.RefObject<HTMLButtonElement>;
+  addRef: React.RefObject<HTMLButtonElement | null>;
   onOpenAdd: () => void;
   onNewAgent?: () => void;
 }
@@ -139,8 +139,8 @@ function Rows({ views, membership, readOnly, onOpenAgent, focus, menu, setMenu }
           readOnly={readOnly}
           saving={membership.saving.has(view.agent.id)}
           retry={membership.failed.get(view.agent.id)}
-          rowRef={(el) => focus.rows.current.set(view.agent.id, el)}
-          moreRef={(el) => focus.mores.current.set(view.agent.id, el)}
+          rowRef={(el) => void focus.rows.current.set(view.agent.id, el)}
+          moreRef={(el) => void focus.mores.current.set(view.agent.id, el)}
           menuOpen={menu?.agentId === view.agent.id}
           onOpen={() => onOpenAgent(view.agent.id)}
           onMore={(opener) => setMenu({ agentId: view.agent.id, ...menuPosition(opener) })}
@@ -189,7 +189,7 @@ function useInitialFocus(props: RoomMembersListProps, focus: RowFocus, add: Rows
   }, []);
 }
 
-type RowsAddRef = React.RefObject<HTMLButtonElement>;
+type RowsAddRef = React.RefObject<HTMLButtonElement | null>;
 
 /** Row menu state and its close handler, which puts focus back. */
 function useRowMenu(views: MemberView[], focus: RowFocus) {

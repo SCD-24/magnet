@@ -122,7 +122,7 @@ interface QuestionProps {
 }
 
 function QuestionButtons(
-  props: QuestionProps & { acked: boolean; cancel: RefObject<HTMLButtonElement> },
+  props: QuestionProps & { acked: boolean; cancel: RefObject<HTMLButtonElement | null> },
 ) {
   const { outbound, needsStepUp, onTurnOn, onVerify, onCancel, cancel, acked } = props;
   const ready = acked && outbound.agents !== null && !outbound.failed;

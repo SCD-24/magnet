@@ -68,7 +68,9 @@ interface QuestionProps {
   onCancel: () => void;
 }
 
-function Buttons(props: QuestionProps & { acked: boolean; cancel: RefObject<HTMLButtonElement> }) {
+function Buttons(
+  props: QuestionProps & { acked: boolean; cancel: RefObject<HTMLButtonElement | null> },
+) {
   const { outbound, needsStepUp, acked, cancel } = props;
   const ready = acked && outbound.tools !== null && !outbound.failed;
   return (

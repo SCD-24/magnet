@@ -44,11 +44,11 @@ type CloseMenu = (reason: MenuCloseReason) => void;
 
 const ITEM_SELECTOR = '[role="menuitem"]';
 
-function itemsOf(root: RefObject<HTMLDivElement>): HTMLElement[] {
+function itemsOf(root: RefObject<HTMLDivElement | null>): HTMLElement[] {
   return Array.from(root.current?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? []);
 }
 
-function useMenuLifecycle(root: RefObject<HTMLDivElement>, close: CloseMenu) {
+function useMenuLifecycle(root: RefObject<HTMLDivElement | null>, close: CloseMenu) {
   useEffect(() => {
     itemsOf(root)[0]?.focus();
   }, [root]);
@@ -76,7 +76,7 @@ function targetIndex(key: string, index: number, count: number): number | null {
   }
 }
 
-function menuKeyHandler(root: RefObject<HTMLDivElement>, close: CloseMenu) {
+function menuKeyHandler(root: RefObject<HTMLDivElement | null>, close: CloseMenu) {
   return (event: KeyboardEvent): void => {
     if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault();
@@ -150,7 +150,7 @@ interface MenuShellProps {
 }
 
 /** Shifts the menu back inside the viewport when its position would push it off an edge. */
-function useKeepInViewport(root: RefObject<HTMLDivElement>, x: number, y: number): void {
+function useKeepInViewport(root: RefObject<HTMLDivElement | null>, x: number, y: number): void {
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;

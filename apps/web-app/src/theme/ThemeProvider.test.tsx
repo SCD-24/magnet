@@ -4,7 +4,7 @@ import type { PreferencesApi } from './preferencesApi';
 import { ThemeProvider, useTheme } from './ThemeProvider';
 import { THEME_HINT_KEY } from './themeHint';
 
-function Probe(): JSX.Element {
+function Probe(): React.JSX.Element {
   const { theme, setTheme, saving, error } = useTheme();
   return (
     <div>

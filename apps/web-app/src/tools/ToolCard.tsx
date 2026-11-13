@@ -45,7 +45,7 @@ function useRunner() {
 }
 
 /** The card's switch button, if rendered. */
-function switchOf(root: RefObject<HTMLElement>): HTMLElement | null | undefined {
+function switchOf(root: RefObject<HTMLElement | null>): HTMLElement | null | undefined {
   return root.current?.querySelector<HTMLElement>('[role="switch"]');
 }
 

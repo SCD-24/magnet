@@ -48,8 +48,8 @@ export default defineConfig({
   ...(CACHE_DIR ? { cacheDir: CACHE_DIR } : {}),
   server: { port: DEV_PORT },
   build: { target: BUILD_TARGETS },
-  // Dev pre-bundling uses esbuild's default target, which rejects noVNC's top-level await.
-  optimizeDeps: { esbuildOptions: { target: BUILD_TARGETS } },
+  // Dev pre-bundling uses Rolldown's default target, which may reject noVNC's top-level await.
+  optimizeDeps: { rolldownOptions: { transform: { target: BUILD_TARGETS } } },
   resolve: { alias: aliases },
   plugins: [
     react(),

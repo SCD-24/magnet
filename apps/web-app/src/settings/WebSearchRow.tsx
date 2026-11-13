@@ -12,7 +12,7 @@ interface KeyFieldProps {
   value: string;
   label: string;
   error: string | undefined;
-  inputRef: RefObject<HTMLInputElement>;
+  inputRef: RefObject<HTMLInputElement | null>;
   onChange: (value: string) => void;
 }
 

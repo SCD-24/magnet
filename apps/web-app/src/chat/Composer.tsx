@@ -44,7 +44,7 @@ export interface ComposerProps {
 function useDraft(
   draft: ComposerDraft | undefined,
   setValue: (text: string) => void,
-  ref: React.RefObject<HTMLTextAreaElement>,
+  ref: React.RefObject<HTMLTextAreaElement | null>,
 ) {
   const text = draft?.text;
   const nonce = draft?.nonce;
