@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # Migrator / db-bootstrap image: runs db/migrations and the idempotent role/db
 # bootstrap script. Base image is digest-pinned; refresh the digest via
-# `docker buildx imagetools inspect node:22-bookworm-slim`.
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+# `docker buildx imagetools inspect node:24-bookworm-slim`.
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
 
 FROM ${NODE_IMAGE} AS deps
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH

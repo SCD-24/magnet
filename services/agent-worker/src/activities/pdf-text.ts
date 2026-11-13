@@ -78,7 +78,7 @@ export const DEFAULT_PDF_LIMITS: PdfLimits = {
  * Body of the extraction worker (a CommonJS script run with `eval`, so the same code loads under
  * vitest's TypeScript sources and in the built service). It answers one message and never throws.
  */
-const WORKER_SOURCE = `
+export const PDF_WORKER_SOURCE = `
 const { parentPort, workerData: w } = require('node:worker_threads');
 async function pageText(pdf, n) {
   const content = await (await pdf.getPage(n)).getTextContent();
@@ -142,7 +142,7 @@ function runWorker(source: string, data: Uint8Array, limits: PdfLimits): Promise
 export async function extractPdfText(
   bytes: Uint8Array,
   limits: PdfLimits = DEFAULT_PDF_LIMITS,
-  source: string = WORKER_SOURCE,
+  source: string = PDF_WORKER_SOURCE,
 ): Promise<PdfOutcome> {
   try {
     return await runWorker(source, new Uint8Array(bytes), limits);

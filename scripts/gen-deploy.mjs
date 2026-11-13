@@ -49,7 +49,7 @@ const MINIO_INIT = 'minio-init';
 // TLS_DIR when missing. Services mounting that material wait for it.
 const TLS_INIT = 'tls-init';
 // Tag of the locally built tls-init image (infra/tls-init/Dockerfile); bump together with it.
-const TLS_INIT_IMAGE = 'magnet/tls-init-dev:node22';
+const TLS_INIT_IMAGE = 'magnet/tls-init-dev:node24';
 // Where tls-init finds the repo scripts and manifest (its node_modules holds `yaml`).
 const TLS_INIT_HOME = '/opt/tls-init';
 // One-shot in docker-compose.yml that re-applies the superuser role/database bootstrap on every

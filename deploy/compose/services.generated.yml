@@ -17,7 +17,7 @@ services:
       DATABASE_URL: 'postgres://magnet:${MAGNET_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
     restart: 'no'
   tls-init:
-    image: 'magnet/tls-init-dev:node22'
+    image: 'magnet/tls-init-dev:node24'
     build:
       context: '../../infra/tls-init'
       dockerfile: 'Dockerfile'
