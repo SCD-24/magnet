@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { DotsIcon } from './icons';
 
 /** One entry of the menu. */
 export interface RowMenuItem {
@@ -63,7 +64,7 @@ function useRowMenu(count: number, onChoose: (key: string) => void) {
 }
 
 /**
- * Row actions menu: a trigger button that opens a list of menu items.
+ * Row actions menu: an icon-only three-dots trigger that opens a list of menu items.
  * @param props - entry name, row key, the items and the choose callback.
  * @returns the trigger and, when open, the menu.
  */
@@ -74,13 +75,14 @@ export function RowMenu({ label, rowKey, items, onChoose }: RowMenuProps) {
       <button
         ref={m.trigger}
         type="button"
-        className="button button-sm"
+        className="button button-icon files-menu-trigger"
+        aria-label={`More actions for ${label}`}
         aria-haspopup="menu"
         aria-expanded={m.open}
         data-row-key={rowKey}
         onClick={() => m.setOpen(!m.open)}
       >
-        {`More actions for ${label}`}
+        <DotsIcon />
       </button>
       {m.open && <MenuList label={label} items={items} m={m} />}
     </span>

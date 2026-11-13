@@ -104,10 +104,12 @@ describe('SharedFilesView', () => {
     expect(rows[2]).toHaveTextContent('Agent folders');
   });
 
-  it('downloads a file', async () => {
+  it('downloads a file from its row menu', async () => {
     const { api } = setup([file('docs/a.md', ME)]);
     fireEvent.click(await screen.findByRole('button', { name: /^docs/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Download/ }));
+    expect(screen.queryByRole('button', { name: /Download/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for a.md' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download' }));
     await waitFor(() => expect(api.downloadSharedFile).toHaveBeenCalledWith('docs/a.md'));
   });
 
@@ -214,13 +216,21 @@ describe('SharedFilesView', () => {
       expect(await screen.findByText('a.txt moved to docs')).toBeInTheDocument();
     });
 
-    it('offers no Move on folders and no menu on the agents folder', async () => {
-      setup([file('agents/x.md', AGENT), file('docs/b.md', ME)]);
+    it('puts every row action behind one icon-only trigger, none on the agents folder', async () => {
+      setup([file('agents/x.md', AGENT), file('docs/b.md', ME), file('a.txt', ME)]);
       await screen.findByRole('table');
       expect(screen.queryByRole('button', { name: 'More actions for agents' })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'More actions for docs' }));
-      expect(screen.queryByRole('menuitem', { name: 'Move' })).not.toBeInTheDocument();
-      expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+      const itemNames = (name: string): string[] => {
+        const trigger = screen.getByRole('button', { name: `More actions for ${name}` });
+        expect(trigger).toHaveTextContent(/^$/);
+        expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+        fireEvent.click(trigger);
+        const items = screen.getAllByRole('menuitem').map((item) => item.textContent ?? '');
+        fireEvent.click(trigger);
+        return items;
+      };
+      expect(itemNames('a.txt')).toEqual(['Download', 'Move', 'Delete']);
+      expect(itemNames('docs')).toEqual(['Delete']);
     });
 
     it('closes the row menu with Escape and returns focus to its trigger', async () => {

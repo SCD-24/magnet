@@ -12,7 +12,6 @@ import {
   formatWhen,
   isProtectedRoot,
   type Entry,
-  type FileEntry,
 } from './folders';
 import { RowMenu, type RowMenuItem } from './RowMenu';
 
@@ -72,52 +71,39 @@ function EntryName({ entry, onOpenFolder }: Pick<RowProps, 'entry' | 'onOpenFold
 }
 
 const FILE_ITEMS: RowMenuItem[] = [
+  { key: 'download', label: 'Download' },
   { key: 'move-file', label: 'Move' },
   { key: 'delete-file', label: 'Delete' },
 ];
 const FOLDER_ITEMS: RowMenuItem[] = [{ key: 'delete-folder', label: 'Delete' }];
 
-function DownloadButton(p: { entry: FileEntry; onDownload: RowProps['onDownload'] }) {
-  const { entry, onDownload } = p;
-  return (
-    <button
-      type="button"
-      className="button button-sm"
-      onClick={() => onDownload(entry.path, entry.name)}
-    >
-      Download<span className="visually-hidden"> {entry.name}</span>
-    </button>
-  );
+type ActionProps = Omit<RowProps, 'agents' | 'onOpenFolder'>;
+
+/** Runs the menu item `key` chosen on the row of `entry`. */
+function runAction(key: string, { entry, onDownload, onAction }: ActionProps): void {
+  if (entry.kind === 'folder') onAction({ type: 'delete-folder', entry });
+  else if (key === 'download') onDownload(entry.path, entry.name);
+  else onAction({ type: key as 'move-file' | 'delete-file', entry });
 }
 
-/** Download for files and the More actions menu; app-owned folders have no menu. */
-function Actions({ entry, onDownload, onAction }: Omit<RowProps, 'agents' | 'onOpenFolder'>) {
+/** Every row action in one More actions menu; app-owned folders have no menu. */
+function Actions(props: ActionProps) {
+  const { entry } = props;
   if (entry.kind === 'folder' && isProtectedRoot(entry.path)) return null;
-  const choose = (key: string): void =>
-    onAction(
-      entry.kind === 'file'
-        ? { type: key as 'move-file' | 'delete-file', entry }
-        : { type: 'delete-folder', entry },
-    );
   return (
-    <>
-      {entry.kind === 'file' && <DownloadButton entry={entry} onDownload={onDownload} />}
-      <RowMenu
-        label={entry.name}
-        rowKey={entry.path}
-        items={entry.kind === 'file' ? FILE_ITEMS : FOLDER_ITEMS}
-        onChoose={choose}
-      />
-    </>
+    <RowMenu
+      label={entry.name}
+      rowKey={entry.path}
+      items={entry.kind === 'file' ? FILE_ITEMS : FOLDER_ITEMS}
+      onChoose={(key) => runAction(key, props)}
+    />
   );
 }
 
-function ActionsCell(props: Omit<RowProps, 'agents' | 'onOpenFolder'>) {
+function ActionsCell(props: ActionProps) {
   return (
     <td className="files-actions">
-      <div className="files-actions-box">
-        <Actions {...props} />
-      </div>
+      <Actions {...props} />
     </td>
   );
 }

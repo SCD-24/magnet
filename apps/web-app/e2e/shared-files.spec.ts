@@ -29,7 +29,7 @@ async function openView(page: Page): Promise<PushEvent> {
 }
 
 async function openFolderByKeyboard(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'notes' }).focus();
+  await page.getByRole('button', { name: /^notes/ }).focus();
   await page.keyboard.press('Enter');
 }
 
@@ -75,12 +75,34 @@ test('lists files in an accessible table and browses folders by keyboard', async
   await expectNoSeriousViolations(page, '[data-testid="shared-files"]');
 });
 
-test('downloads a file', async ({ page, request }) => {
+test('downloads a file from the row menu', async ({ page, request }) => {
   await seedFiles(request, [{ path: 'report.txt', content: 'hello' }]);
   await openView(page);
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download report.txt' }).click();
+  await page.getByRole('button', { name: 'More actions for report.txt' }).click();
+  await page.getByRole('menuitem', { name: 'Download' }).click();
   expect((await download).suggestedFilename()).toBe('report.txt');
+});
+
+test('drives the row menu by keyboard', async ({ page, request }) => {
+  await seedFiles(request, [{ path: 'report.txt' }]);
+  await openView(page);
+  const trigger = page.getByRole('button', { name: 'More actions for report.txt' });
+  await expect(page.getByRole('button', { name: /^Download/ })).toHaveCount(0);
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Actions for report.txt' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Download', 'Move', 'Delete']);
+  await expect(menu.getByRole('menuitem', { name: 'Download' })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(menu.getByRole('menuitem', { name: 'Delete' })).toBeFocused();
+  await expectNoSeriousViolations(page, '[data-testid="shared-files"]');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Space');
+  await expect(menu).toBeVisible();
 });
 
 test('uploads through the button with progress and refreshes the list', async ({ page }) => {
