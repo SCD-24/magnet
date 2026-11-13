@@ -105,7 +105,9 @@ pub struct JwksVerifier {
 impl JwksVerifier {
     /// Creates a verifier; no network access happens until the first token.
     pub fn new(cfg: OidcConfig) -> Result<Self, reqwest::Error> {
-        let http = reqwest::Client::builder().timeout(JWKS_TIMEOUT).build()?;
+        let http = service_kit::http_client::builder()
+            .timeout(JWKS_TIMEOUT)
+            .build()?;
         Ok(Self {
             cfg,
             http,

@@ -77,7 +77,7 @@ impl S3Objects {
             Some(p) => make(p)?,
             None => internal.clone(),
         };
-        let client = reqwest::Client::builder()
+        let client = service_kit::http_client::builder()
             .timeout(PROBE_TIMEOUT)
             .build()
             .ok()?;

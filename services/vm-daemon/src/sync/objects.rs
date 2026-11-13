@@ -50,7 +50,7 @@ impl HttpObjectStore {
     /// When the TLS backend cannot initialise, as `reqwest::Client::new` does.
     #[must_use]
     pub fn with_timeouts(connect: Duration, read: Duration, total: Duration) -> Self {
-        Self::build(reqwest::Client::builder(), connect, read, total)
+        Self::build(service_kit::http_client::builder(), connect, read, total)
     }
 
     /// A store that carries every request over the unix socket at `path` (in a Firecracker VM,
@@ -62,7 +62,7 @@ impl HttpObjectStore {
     /// When the TLS backend cannot initialise, as `reqwest::Client::new` does.
     #[must_use]
     pub fn over_unix_socket(path: &Path) -> Self {
-        let builder = reqwest::Client::builder().unix_socket(path.to_path_buf());
+        let builder = service_kit::http_client::builder().unix_socket(path.to_path_buf());
         Self::build(builder, CONNECT_TIMEOUT, READ_TIMEOUT, TOTAL_TIMEOUT)
     }
 

@@ -229,7 +229,7 @@ impl VaultStore {
     /// # Errors
     /// Fails if the HTTP client cannot be built.
     pub fn new(addr: &str, token: String) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder()
+        let client = service_kit::http_client::builder()
             .timeout(VAULT_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()?;

@@ -86,7 +86,7 @@ pub struct HttpTokenExchange {
 impl HttpTokenExchange {
     /// Builds the HTTP client.
     pub fn new() -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder()
+        let client = service_kit::http_client::builder()
             .timeout(TOKEN_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .build()?;

@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rustls::pki_types::CertificateDer;
 use token_verify::keys::KeyState;
 use tokio::net::TcpListener;
 
@@ -519,15 +520,13 @@ async fn extra_ca_makes_the_vm_intercept_path_trust_a_private_ca_upstream() {
 
 #[test]
 fn extra_ca_setting_is_off_by_default_and_blank_is_off() {
-    assert!(ProxyConfig::from_vars(&|_| None)
-        .unwrap()
-        .extra_ca_roots
-        .is_empty());
+    let none: Vec<CertificateDer<'static>> = Vec::new();
+    assert_eq!(
+        ProxyConfig::from_vars(&|_| None).unwrap().extra_ca_roots,
+        none
+    );
     let blank = |k: &str| (k == EXTRA_CA_ENV).then(|| "  ".to_owned());
-    assert!(ProxyConfig::from_vars(&blank)
-        .unwrap()
-        .extra_ca_roots
-        .is_empty());
+    assert_eq!(ProxyConfig::from_vars(&blank).unwrap().extra_ca_roots, none);
 }
 
 #[test]
@@ -536,6 +535,17 @@ fn extra_ca_accepts_a_bundle_of_certificates() {
     let (_, b) = test_vm_ca();
     let roots = config_with_extra_ca("bundle", Some(&format!("{a}\n{b}"))).unwrap();
     assert_eq!(roots.extra_ca_roots.len(), 2);
+}
+
+#[test]
+fn extra_ca_roots_are_trusted_on_top_of_the_bundled_web_roots() {
+    let web = service_kit::http_client::web_roots().len();
+    let plain = ProxyConfig::default();
+    assert_eq!(plain.upstream_roots(false).unwrap().len(), web);
+    let (_, root) = test_vm_ca();
+    let mut config = ProxyConfig::default();
+    trusting(&root, "web")(&mut config);
+    assert_eq!(config.upstream_roots(false).unwrap().len(), web + 1);
 }
 
 #[test]

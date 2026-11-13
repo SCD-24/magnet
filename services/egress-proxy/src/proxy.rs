@@ -21,7 +21,11 @@ use http::request::Parts;
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::CertificateDer;
+use rustls::RootCertStore;
 use service_kit::host::normalize_host;
+use service_kit::http_client;
 use tokio::net::TcpListener;
 
 use crate::addr::{
@@ -127,7 +131,7 @@ pub struct ProxyConfig {
     pub vm_private_allowlist: HashSet<String>,
     /// Roots trusted by every upstream client in addition to the built-in web
     /// roots, read from `EGRESS_EXTRA_CA_CERTS`; empty unless set.
-    pub extra_ca_roots: Vec<reqwest::Certificate>,
+    pub extra_ca_roots: Vec<CertificateDer<'static>>,
     /// Test only: VM traffic to this name is dialed at this address once
     /// every policy check passed (loopback test upstreams sit on random ports).
     #[cfg(test)]
@@ -175,7 +179,7 @@ fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Re
 /// Fails if the file cannot be read, holds a PEM block that is not a
 /// certificate (a private key above all), or holds no certificate. Messages
 /// never include file contents.
-fn load_extra_roots(path: &str) -> Result<Vec<reqwest::Certificate>, String> {
+fn load_extra_roots(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
     let pem = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     let foreign = pem
         .lines()
@@ -187,7 +191,8 @@ fn load_extra_roots(path: &str) -> Result<Vec<reqwest::Certificate>, String> {
             "{path} holds a non-certificate PEM block ({label})"
         ));
     }
-    let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes())
+    let certs = CertificateDer::pem_slice_iter(pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("{path} is not valid PEM certificates: {e}"))?;
     if certs.is_empty() {
         return Err(format!("{path} holds no certificate"));
@@ -238,24 +243,37 @@ impl ProxyConfig {
         })
     }
 
-    fn client(&self, public: bool, vm: bool) -> Result<reqwest::Client, reqwest::Error> {
-        let mut builder = reqwest::Client::builder()
+    /// Roots an upstream client trusts: the bundled web roots, `extra_ca_roots`
+    /// and, on the VM path in tests, the local upstream's root.
+    ///
+    /// # Errors
+    /// Fails if rustls refuses one of the added roots.
+    pub(crate) fn upstream_roots(&self, vm: bool) -> Result<RootCertStore, rustls::Error> {
+        let mut roots = http_client::web_roots();
+        let test_root = if vm { vm_serve::test_root(self) } else { None };
+        for der in self.extra_ca_roots.iter().cloned().chain(test_root) {
+            roots.add(der)?;
+        }
+        Ok(roots)
+    }
+
+    fn client(&self, public: bool, vm: bool) -> Result<reqwest::Client, String> {
+        let roots = self.upstream_roots(vm).map_err(|e| e.to_string())?;
+        let mut builder = http_client::builder_with_roots(roots)
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .connect_timeout(self.connect_timeout);
         if vm {
             builder = vm_serve::test_route(self, builder);
         }
-        for root in &self.extra_ca_roots {
-            builder = builder.add_root_certificate(root.clone());
-        }
-        if public {
+        let built = if public {
             let resolver = PublicResolver::new(self.lookup.clone());
             builder.dns_resolver(Arc::new(resolver)).build()
         } else {
             let resolver = OpenResolver::new(self.lookup.clone());
             builder.dns_resolver(Arc::new(resolver)).build()
-        }
+        };
+        built.map_err(|e| e.to_string())
     }
 }
 

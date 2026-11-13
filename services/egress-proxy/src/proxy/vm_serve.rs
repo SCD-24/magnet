@@ -14,6 +14,9 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
+#[cfg(test)]
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::CertificateDer;
 use service_kit::host::normalize_host;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
@@ -89,16 +92,26 @@ impl VmState {
     }
 }
 
+/// Test seam: the extra root (PEM) the VM egress clients trust for the local
+/// TLS upstream. Compiled out of production builds.
+#[cfg(test)]
+pub(super) fn test_root(config: &ProxyConfig) -> Option<CertificateDer<'static>> {
+    let pem = config.vm_test_upstream_root.as_deref()?;
+    Some(CertificateDer::from_pem_slice(pem).unwrap())
+}
+
+#[cfg(not(test))]
+pub(super) fn test_root(_config: &ProxyConfig) -> Option<CertificateDer<'static>> {
+    None
+}
+
 /// Test seam: points the VM egress client's lookup of the test name at the
 /// loopback upstream. Compiled out of production builds.
 #[cfg(test)]
 pub(super) fn test_route(
     config: &ProxyConfig,
-    mut builder: reqwest::ClientBuilder,
+    builder: reqwest::ClientBuilder,
 ) -> reqwest::ClientBuilder {
-    if let Some(pem) = &config.vm_test_upstream_root {
-        builder = builder.add_root_certificate(reqwest::Certificate::from_pem(pem).unwrap());
-    }
     match &config.vm_test_route {
         Some((name, addr)) => builder.resolve(name, *addr),
         None => builder,

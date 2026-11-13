@@ -44,7 +44,10 @@ libc = "0.2"
 tempfile = "3"
 base64 = "0.22"
 jsonwebtoken = "9"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+# TLS comes from service_kit::http_client (ring, bundled webpki roots), never reqwest's own
+# rustls setup: `rustls-no-provider` keeps aws-lc-rs out, and a client built without it panics.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form"] }
+webpki-roots = "1"
 tower = { version = "0.5", features = ["util"] }
 tokio-stream = { version = "0.1", features = ["net"] }
 tokio-vsock = { version = "0.7", features = ["tonic014"] }
