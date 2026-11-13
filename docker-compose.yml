@@ -186,7 +186,7 @@ services:
     restart: 'no'
 
   temporal-ui:
-    image: temporalio/ui:2.31.2
+    image: temporalio/ui:v2.38.3
     depends_on:
       - temporal
     environment:
