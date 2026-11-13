@@ -62,6 +62,20 @@ async function closeOrphan(
     deps.logger.info({ event: 'task_cancel.orphan_closed', taskId: task.id }, 'closed');
 }
 
+/** Signal each task's workflow the reason, then cancel it; a workflow that is gone closes its task. */
+async function cancelAll(
+  deps: RoutingDeps,
+  userId: string,
+  tasks: OpenTask[],
+  reason: TaskCancelReason,
+): Promise<void> {
+  const signal = { name: TASK_CANCEL_SIGNAL, arg: { reason } satisfies TaskCancelSignal };
+  for (const task of tasks) {
+    const outcome = await cancelWorkflow(deps, task.workflow_id, LOG_PREFIX, signal);
+    if (outcome === 'gone') await closeOrphan(deps, userId, task, reason);
+  }
+}
+
 /**
  * Stop the unfinished tasks a user asked to cancel: signal each workflow the reason, then cancel
  * it; the workflow records status 'cancelled' and task.cancelled. A workflow that is gone gets its
@@ -69,12 +83,16 @@ async function closeOrphan(
  * agent. Tasks are read under the event's user, so another user's task ids match nothing.
  * @param deps - routing dependencies.
  * @param row - the task.cancel_requested event.
+ * @returns true: the event is complete, so a replay of it is skipped (skipHandledReplays).
  */
-export async function handleTaskCancelRequested(deps: RoutingDeps, row: EventRow): Promise<void> {
+export async function handleTaskCancelRequested(
+  deps: RoutingDeps,
+  row: EventRow,
+): Promise<boolean> {
   const parsed = taskCancelRequestedPayloadSchema.safeParse(row.payload);
   if (!parsed.success) {
     deps.logger.warn({ event: 'task_cancel.invalid', eventId: row.id }, 'skipping invalid event');
-    return;
+    return true;
   }
   const { taskIds, reason } = parsed.data;
   const open = await withUserContext(deps.pool, row.user_id, (c) =>
@@ -89,11 +107,8 @@ export async function handleTaskCancelRequested(deps: RoutingDeps, row: EventRow
     },
     'cancelling tasks',
   );
-  const signal = { name: TASK_CANCEL_SIGNAL, arg: { reason } satisfies TaskCancelSignal };
-  for (const task of open.rows) {
-    const outcome = await cancelWorkflow(deps, task.workflow_id, LOG_PREFIX, signal);
-    if (outcome === 'gone') await closeOrphan(deps, row.user_id, task, reason);
-  }
+  await cancelAll(deps, row.user_id, open.rows, reason);
+  return true;
 }
 
 /**
@@ -107,5 +122,6 @@ export function createTaskCancelSubscriber(deps: SubscriberDeps): Subscriber {
     selectSql: SELECT_REQUESTS,
     types: [EVENT_TYPES.taskCancelRequested],
     handle: (routing, row) => handleTaskCancelRequested(routing, row),
+    skipHandledReplays: true,
   });
 }

@@ -2,8 +2,9 @@ import { createLogger } from '@magnet/service-kit';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
-import { handleTaskCancelRequested } from './task-cancel-subscriber.js';
+import { createTaskCancelSubscriber, handleTaskCancelRequested } from './task-cancel-subscriber.js';
 import type { RoutingDeps } from './routing.js';
+import type { SubscriberDeps } from './subscriber.js';
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -125,5 +126,24 @@ describe('task.cancel_requested subscriber', () => {
     await handleTaskCancelRequested(t.deps, request([T1, T2]));
     expect(t.cancel).toHaveBeenCalledTimes(2);
     expect(t.queries.some((q) => q.sql.includes('UPDATE'))).toBe(false);
+  });
+
+  it('reports a handled and an invalid event as complete, so a replay can be skipped', async () => {
+    const t = setup([open(T1)]);
+    expect(await handleTaskCancelRequested(t.deps, request([T1]))).toBe(true);
+    expect(await handleTaskCancelRequested(t.deps, row({}))).toBe(true);
+  });
+
+  it('does not handle the same event again when a drain re-reads it', async () => {
+    const t = setup([open(T1)]);
+    const events = [{ ...request([T1]), id: EVENT_ID }];
+    const query = (sql: string) =>
+      Promise.resolve({ rows: sql.includes('task.cancel_requested') ? events : [] });
+    const pool = { query, connect: t.deps.pool.connect.bind(t.deps.pool) } as unknown as pg.Pool;
+    const deps = { ...t.deps, pool } as unknown as SubscriberDeps;
+    const sub = createTaskCancelSubscriber(deps);
+    await sub.drain();
+    await sub.drain();
+    expect(t.cancel).toHaveBeenCalledTimes(1);
   });
 });

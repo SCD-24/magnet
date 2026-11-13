@@ -45,11 +45,35 @@ describe('Thread pending states', () => {
     expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('@atlas is thinking…');
   });
 
-  it('shows Still working with a Cancel button that stops the turn', () => {
+  it('shows Still working with a Stop button that stops the turn', () => {
     const { onCancel } = renderThread(pending('still'));
     expect(screen.getAllByText('Still working…').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop @atlas' }));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['thinking', 'still'] as const)('offers Stop right away in the %s phase', (phase) => {
+    renderThread(pending(phase));
+    expect(screen.getByRole('button', { name: 'Stop @atlas' })).toHaveTextContent('Stop');
+  });
+
+  it('shows Still working text only in the still phase', () => {
+    renderThread(pending('thinking'));
+    expect(screen.queryByText('Still working…')).not.toBeInTheDocument();
+  });
+
+  it('keeps Stop through updates that restart the silence clock', () => {
+    const view = renderThread(pending('still'));
+    view.rerender(
+      <Thread
+        turns={[USER]}
+        agents={[]}
+        replyAgent={AGENT}
+        onCancel={view.onCancel}
+        {...pending('thinking')}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Stop @atlas' })).toBeInTheDocument();
   });
 
   it('keeps the typing indicator above Still working', () => {
@@ -60,16 +84,16 @@ describe('Thread pending states', () => {
   it.each([
     ['stopping', 'still', 'Stopping…'],
     ['still', 'stalled', 'Still stopping…'],
-  ] as const)('shows %s in place of Cancel or the stalled card', (stop, phase, text) => {
+  ] as const)('shows %s in place of Stop or the stalled card', (stop, phase, text) => {
     renderThread({ streaming: AGENT, pending: { phase, retryCount: 0, stop } });
     expect(screen.getByRole('status')).toHaveTextContent(text);
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop @atlas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Stop waiting' })).not.toBeInTheDocument();
   });
 
-  it('offers no Cancel while the running task is not known', () => {
+  it('offers no Stop while the running task is not known', () => {
     renderThread({ ...pending('still'), onCancel: undefined });
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop @atlas' })).not.toBeInTheDocument();
   });
 
   it('shows a failed stop as an error without Retry', () => {
@@ -79,10 +103,10 @@ describe('Thread pending states', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
-  it('shows the approval wait without Cancel or dots', () => {
+  it('shows the approval wait without Stop or dots', () => {
     renderThread(pending('waiting'));
     expect(screen.getAllByText('Waiting for your approval.').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop @atlas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
 

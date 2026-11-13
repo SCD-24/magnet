@@ -22,11 +22,11 @@ async function startPending(page: Page, { push }: Ctx): Promise<string> {
   return threadId;
 }
 
-/** A pending turn after 15s: the typing indicator stays with 'Still working…' and Cancel under it. */
+/** A pending turn after 15s: the typing indicator stays with 'Still working…'; the Stop button shows from the start. */
 export async function showStillWorking(page: Page, ctx: Ctx): Promise<void> {
   await startPending(page, ctx);
   await page.clock.runFor(STILL_WORKING_MS);
-  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop @triage-bot' })).toBeVisible();
 }
 
 /** A pending turn after 60s without events: the stalled card. */
@@ -39,7 +39,7 @@ export async function showStalled(page: Page, ctx: Ctx): Promise<void> {
 /** A cancelled turn: the 'Stopped.' note. */
 export async function showCancelled(page: Page, ctx: Ctx): Promise<void> {
   await showStillWorking(page, ctx);
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Stop @triage-bot' }).click();
   await expect(page.locator('.turn-note', { hasText: 'Stopped.' })).toBeVisible();
 }
 

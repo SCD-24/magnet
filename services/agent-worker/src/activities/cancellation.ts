@@ -6,6 +6,9 @@ import { inActivity } from './checkpoint.js';
 /** Reason of the cancellation thrown when no activity cancellation error is at hand. */
 const CANCELLED_REASON = 'CANCELLED';
 
+/** Message of a cancelled step; the activity's own cancel reason is named after it. */
+const cancelledMessage = (reason: string) => `step cancelled (reason: ${reason})`;
+
 /** The task's status ($1: task id), read under the task's end lock. */
 const TASK_STATUS = 'SELECT status FROM runtime.task WHERE id = $1';
 
@@ -46,13 +49,15 @@ export function cancelSourceOf(deps: {
 
 /**
  * A safe point: throw the cancellation when the workflow asked the step to stop, so Temporal
- * records the activity as cancelled. The activity's own cancellation error is rethrown when known.
+ * records the activity as cancelled. The activity's own cancellation error is rethrown when known,
+ * with a message that says the step was cancelled and keeps its reason (e.g. NOT_FOUND) as detail.
  * @param source - the step's cancel source; undefined never cancels.
  */
 export function stopIfCancelled(source: CancelSource | undefined): void {
   if (source?.requested() !== true) return;
   const reason: unknown = source.signal.reason;
-  throw reason instanceof CancelledFailure ? reason : new CancelledFailure(CANCELLED_REASON);
+  if (!(reason instanceof CancelledFailure)) throw new CancelledFailure(CANCELLED_REASON);
+  throw new CancelledFailure(cancelledMessage(reason.message), [reason.message], reason);
 }
 
 /**

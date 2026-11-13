@@ -38,12 +38,19 @@ describe('Thread room placeholders', () => {
     );
   });
 
+  it('gives each working agent its own Stop button', () => {
+    renderRoom({ agentPending: [placeholder('T1', ATLAS), placeholder('T2', BEA, 'still')] });
+    expect(screen.getByRole('button', { name: 'Stop @atlas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop @bea' })).toBeInTheDocument();
+  });
+
   it('shows Still working for one agent only, and cancels just that task', () => {
     const { onCancelTask } = renderRoom({
       agentPending: [placeholder('T1', ATLAS, 'still'), placeholder('T2', BEA)],
     });
     expect(screen.getAllByText('Still working…')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop @atlas' }));
+    expect(onCancelTask).toHaveBeenCalledTimes(1);
     expect(onCancelTask).toHaveBeenCalledWith('T1');
     expect(screen.getByRole('img', { name: '@bea is thinking…' })).toBeInTheDocument();
   });

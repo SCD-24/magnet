@@ -7,10 +7,28 @@ import { STALLED_AFTER_MS, STILL_WORKING_AFTER_MS } from './useChat';
 const AGENT: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 const WORKING = '@atlas is working…';
 
-function setup() {
+const RELOADED_THREAD = 'RELOADED';
+
+/** A thread reloaded from history: its running task was created before the page opened. */
+const RELOADED_HISTORY = [
+  {
+    id: 'H0',
+    type: 'message.received',
+    payload: { threadId: RELOADED_THREAD, text: 'hello', targetAgentId: AGENT.id },
+  },
+  {
+    id: 'H1',
+    type: 'task.created',
+    task_id: 'T1',
+    payload: { taskId: 'T1', threadId: RELOADED_THREAD, ownerAgentId: AGENT.id },
+    occurred_at: '2030-01-01T00:00:00.000Z',
+  },
+];
+
+function setup(history?: unknown[]) {
   const handlers: { current?: StreamHandlers } = {};
   const api = {
-    getThreadEvents: jest.fn(),
+    getThreadEvents: jest.fn().mockResolvedValue({ events: history ?? [], nextAfter: null }),
     listAgentThreads: jest.fn().mockResolvedValue({ threads: [] }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     postMessage: jest.fn().mockResolvedValue(undefined),
@@ -29,11 +47,13 @@ function setup() {
       stepUp={jest.fn()}
       onUnauthorized={jest.fn()}
       onOpenAgentChat={jest.fn()}
+      reopen={history ? { threadId: RELOADED_THREAD, messageId: 'none' } : undefined}
     />,
   );
+  const alive = (taskId: string): void => act(() => handlers.current?.onAlive?.(taskId));
   const emit = (event: { id: string; type: string; payload: Record<string, unknown> }): void =>
     act(() => handlers.current?.onEvent(event));
-  return { emit };
+  return { emit, alive };
 }
 
 async function send(text = 'hello') {
@@ -73,12 +93,31 @@ describe('Conversation working status', () => {
     payload: { taskId: 'T1', threadId: 'NEW' },
   };
 
-  it('says Stopping… after Cancel and clears once the server cancelled the task', async () => {
+  it('offers Stop at once and keeps it through events and alive frames', async () => {
+    const { emit, alive } = setup();
+    await send();
+    emit(created);
+    expect(screen.getByRole('button', { name: 'Stop @atlas' })).toBeInTheDocument();
+    expect(screen.queryByText('Still working…')).not.toBeInTheDocument();
+    advance(STILL_WORKING_AFTER_MS - 1);
+    emit({ id: 'P1', type: 'tool.progress', payload: { taskId: 'T1', threadId: 'NEW' } });
+    advance(STILL_WORKING_AFTER_MS - 1);
+    alive('T1');
+    advance(STILL_WORKING_AFTER_MS - 1);
+    expect(screen.getByRole('button', { name: 'Stop @atlas' })).toBeInTheDocument();
+    expect(screen.queryByText('Still working…')).not.toBeInTheDocument();
+  });
+
+  it('offers Stop for a running task restored after a reload', async () => {
+    setup(RELOADED_HISTORY);
+    expect(await screen.findByRole('button', { name: 'Stop @atlas' })).toBeInTheDocument();
+  });
+
+  it('says Stopping… after Stop and clears once the server cancelled the task', async () => {
     const { emit } = setup();
     await send();
     emit(created);
-    advance(STILL_WORKING_AFTER_MS);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop @atlas' })));
     expect(screen.getByRole('status')).toHaveTextContent('Stopping…');
     expect(screen.getByText(WORKING)).toBeInTheDocument();
     emit(cancelled);

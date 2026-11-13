@@ -201,15 +201,27 @@ export interface PendingRowProps {
   taskId?: string;
 }
 
-function StillWorking({ onCancel }: { onCancel?: () => void }) {
+function StopControl({ handle, onCancel }: { handle: string; onCancel: () => void }) {
+  return (
+    <button
+      type="button"
+      className="pending-link pending-cancel"
+      aria-label={`Stop ${handle}`}
+      onClick={onCancel}
+    >
+      Stop
+    </button>
+  );
+}
+
+/** The working status line: 'Still working…' after 15s of silence, and Stop whenever the task is known. */
+function WorkingStatus(props: { still: boolean; handle: string; onCancel?: () => void }) {
+  const { still, handle, onCancel } = props;
+  if (!still && !onCancel) return null;
   return (
     <p className="pending-text">
-      <span>{STILL_WORKING_TEXT}</span>
-      {onCancel && (
-        <button type="button" className="pending-link pending-cancel" onClick={onCancel}>
-          Cancel
-        </button>
-      )}
+      {still && <span>{STILL_WORKING_TEXT}</span>}
+      {onCancel && <StopControl handle={handle} onCancel={onCancel} />}
     </p>
   );
 }
@@ -232,16 +244,22 @@ function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
         <TypingDots label={thinkingLabel(formatHandle(agent.handle))} />
       </div>
       {pending?.stop && <Stopping stop={pending.stop} />}
-      {!pending?.stop && phase === 'still' && <StillWorking onCancel={onCancel} />}
+      {!pending?.stop && (
+        <WorkingStatus
+          still={phase === 'still'}
+          handle={formatHandle(agent.handle)}
+          onCancel={onCancel}
+        />
+      )}
     </>
   );
 }
 
 /**
- * The row shown while a turn is pending: typing indicator, plus 'Still working…' with Cancel under it after 15s, or
- * 'Waiting for your approval.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
+ * The row shown while a turn is pending: typing indicator with Stop under it whenever the running task is known,
+ * plus 'Still working…' after 15s without events or alive frames, or 'Waiting for your approval.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
  * until the server cancels the task. The stalled phase is a FailureCard instead.
- * @param props - agent, phase and Cancel handler.
+ * @param props - agent, phase and Stop handler.
  * @returns the row.
  */
 export function PendingRow(props: PendingRowProps) {

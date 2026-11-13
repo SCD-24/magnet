@@ -7,7 +7,6 @@ import { open, send, start, type Harness } from './support/pending';
 import { MOCK_URL } from './support/visual';
 
 const THREAD_ROOT = '.thread';
-const STILL_WORKING_MS = 15_000;
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 };
 const LAUNCH_ID = 'e2e-room-launch';
@@ -57,9 +56,8 @@ test.describe('1:1 Stop', () => {
     const app = await open(page);
     await start(page, app);
     await running(page, app);
-    await page.clock.runFor(STILL_WORKING_MS + 500);
     const cancel = page.waitForRequest('**/v1/tasks:cancel');
-    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Stop @triage-bot' }).click();
     expect((await cancel).postDataJSON()).toEqual({ task_ids: [RUNNING] });
     await expect(page.locator('.turn-streaming').getByRole('status')).toHaveText('Stopping…');
     await expectNoSeriousViolations(page, THREAD_ROOT);
@@ -137,9 +135,8 @@ test.describe('room Stop', () => {
       has: page.getByRole('img', { name: '@triage-bot is thinking…' }),
     });
     await expect(page.getByRole('img', { name: '@second-bot is thinking…' })).toBeVisible();
-    await page.clock.runFor(STILL_WORKING_MS + 500);
     const cancel = page.waitForRequest('**/v1/tasks:cancel');
-    await triage.getByRole('button', { name: 'Cancel' }).click();
+    await triage.getByRole('button', { name: 'Stop @triage-bot' }).click();
     expect((await cancel).postDataJSON()).toEqual({ task_ids: [RUNNING] });
     await expect(triage.getByRole('status')).toHaveText('Stopping…');
     await expect(page.getByRole('button', { name: 'Send now' })).toHaveCount(0);

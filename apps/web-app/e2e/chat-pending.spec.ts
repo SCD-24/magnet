@@ -26,6 +26,7 @@ const AUTH = "Magnet couldn't reach the model. Check the API key in Settings.";
 const UNKNOWN = /Something went wrong and @\S+ stopped\./;
 const NO_RESPONSE = /No response from @\S+\./;
 const STILL_FAILING = 'Still failing. Try again later or check service status.';
+const STOP = /^Stop @\S+$/;
 const WORKING_STATUS = '.conversation .status';
 const TASK_ID = fixtureId('task', 1);
 
@@ -43,7 +44,7 @@ async function created(page: Page, app: Harness): Promise<void> {
 }
 
 test.describe('thinking and still working', () => {
-  test('typing indicator is labelled, then stays with Still working and Cancel after 15s', async ({
+  test('typing indicator is labelled, has Stop at once, then adds Still working after 15s', async ({
     page,
   }) => {
     const errors = collectPageErrors(page);
@@ -54,7 +55,8 @@ test.describe('thinking and still working', () => {
       'aria-label',
       /^@.+ is thinking…$/,
     );
-    await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: STOP })).toBeVisible();
+    await expect(page.locator('.turn-streaming')).not.toContainText('Still working…');
     await expectNoSeriousViolations(page, THREAD_ROOT);
     await page.clock.runFor(STILL_WORKING_MS + 500);
     await expect(page.locator('.turn-streaming')).toContainText('Still working…');
@@ -63,7 +65,7 @@ test.describe('thinking and still working', () => {
       'aria-label',
       /^@.+ is thinking…$/,
     );
-    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await expect(page.getByRole('button', { name: STOP })).toBeVisible();
     await expect(page.locator(WORKING_STATUS)).toContainText('is working');
     await expect(live(page)).toHaveText('Still working…');
     await expectComposerEnabled(page);
@@ -71,13 +73,13 @@ test.describe('thinking and still working', () => {
     expect(errors).toEqual([]);
   });
 
-  test('Cancel asks the server to stop the task: Stopping…, then Stopped.', async ({ page }) => {
+  test('Stop asks the server to stop the task: Stopping…, then Stopped.', async ({ page }) => {
     const app = await open(page);
     await start(page, app);
     await created(page, app);
     await page.clock.runFor(STILL_WORKING_MS + 500);
     const cancel = page.waitForRequest('**/v1/tasks:cancel');
-    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: STOP }).click();
     expect((await cancel).postDataJSON()).toEqual({ task_ids: [TASK_ID] });
     await expect(page.locator('.turn-streaming')).toContainText('Stopping…');
     await expect(page.locator('.turn-note', { hasText: 'Stopped.' })).toHaveCount(0);
@@ -365,12 +367,12 @@ test.describe('mobile', () => {
     await expectNoSeriousViolations(page, THREAD_ROOT);
   });
 
-  test('Cancel has a 44px hit area', async ({ page }) => {
+  test('Stop has a 44px hit area', async ({ page }) => {
     const app = await open(page);
     await start(page, app);
     await created(page, app);
     await page.clock.runFor(STILL_WORKING_MS + 500);
-    const box = await page.getByRole('button', { name: 'Cancel' }).boundingBox();
+    const box = await page.getByRole('button', { name: STOP }).boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(MIN_TARGET);
   });
 });
