@@ -12,12 +12,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.134.0",
+    "@anthropic-ai/sdk": "^1.8.0",
     "@connectrpc/connect": "^2.3.0",
     "@magnet/guard-proto": "workspace:^",
     "@magnet/runtime-contracts": "workspace:*",
     "@magnet/service-kit": "workspace:*",
-    "openai": "^5.0.0",
+    "openai": "^7.56.0",
     "zod": "^3.24.1"
   }
 }

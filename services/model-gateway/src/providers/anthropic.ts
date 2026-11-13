@@ -67,7 +67,14 @@ export interface AnthropicClient {
 export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
 
 /**
+ * Messages API version sent on every request. Pinned because SDK 1.x defaults to a newer version
+ * (and sends api keys as bearer tokens); the request and reply shapes here are for this one.
+ */
+export const ANTHROPIC_API_VERSION = '2023-06-01';
+
+/**
  * SDK constructor options for a credential (no retries; the gateway owns retry policy).
+ * An api key goes in `X-Api-Key` only: the SDK's own `Authorization: Bearer` header is removed.
  * @param auth - api key or oauth token.
  * @returns options for `new Anthropic(...)`.
  */
@@ -75,11 +82,21 @@ export function anthropicClientOptions(auth: ProviderAuth): Record<string, unkno
   if (auth.kind === 'oauth') {
     return {
       authToken: auth.accessToken,
-      defaultHeaders: { 'anthropic-beta': ANTHROPIC_OAUTH_BETA },
+      defaultHeaders: {
+        'anthropic-beta': ANTHROPIC_OAUTH_BETA,
+        'anthropic-version': ANTHROPIC_API_VERSION,
+      },
       maxRetries: 0,
     };
   }
-  return { apiKey: auth.apiKey };
+  return {
+    apiKey: auth.apiKey,
+    defaultHeaders: {
+      'X-Api-Key': auth.apiKey,
+      Authorization: null,
+      'anthropic-version': ANTHROPIC_API_VERSION,
+    },
+  };
 }
 
 /** Options for {@link createAnthropicAdapter}. */

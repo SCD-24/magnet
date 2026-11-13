@@ -346,9 +346,15 @@ describe('anthropicClientOptions', () => {
   it('uses authToken and the oauth beta header for oauth', () => {
     expect(anthropicClientOptions({ kind: 'oauth', accessToken: 't' })).toEqual({
       authToken: 't',
-      defaultHeaders: { 'anthropic-beta': 'oauth-2025-04-20' },
+      defaultHeaders: { 'anthropic-beta': 'oauth-2025-04-20', 'anthropic-version': '2023-06-01' },
       maxRetries: 0,
     });
-    expect(anthropicClientOptions(auth)).toEqual({ apiKey: 'k' });
+  });
+
+  it('sends the api key as X-Api-Key, never as a bearer token', () => {
+    expect(anthropicClientOptions(auth)).toEqual({
+      apiKey: 'k',
+      defaultHeaders: { 'X-Api-Key': 'k', Authorization: null, 'anthropic-version': '2023-06-01' },
+    });
   });
 });

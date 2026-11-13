@@ -134,6 +134,26 @@ describe('buildAdapters base URLs', () => {
       'GET /v1/models',
     ]);
     expect(seen.every((s) => s.headers['x-api-key'] === 'sk-ant-test')).toBe(true);
+    expect(seen.every((s) => s.headers.authorization === undefined)).toBe(true);
+    expect(seen.every((s) => s.headers['anthropic-version'] === '2023-06-01')).toBe(true);
+  });
+
+  it('sends Anthropic oauth as a bearer token with the oauth beta and pinned version', async () => {
+    const { base, seen } = await stub({ data: [], has_more: false }, anthropicStream);
+    const config = configSchema.parse({ LOG_LEVEL: 'silent', ANTHROPIC_BASE_URL: base });
+    const { anthropic } = buildAdapters(config, silent);
+    const auth = { kind: 'oauth', accessToken: 'oat-test' } as const;
+    await anthropic.generate(auth, request);
+    await anthropic.verify(auth);
+    expect(seen.map((s) => s.headers)).toEqual([
+      expect.objectContaining({
+        authorization: 'Bearer oat-test',
+        'anthropic-beta': 'oauth-2025-04-20',
+        'anthropic-version': '2023-06-01',
+      }),
+      expect.objectContaining({ authorization: 'Bearer oat-test' }),
+    ]);
+    expect(seen.every((s) => s.headers['x-api-key'] === undefined)).toBe(true);
   });
 
   it('sends OpenAI generate and verify to OPENAI_BASE_URL', async () => {
