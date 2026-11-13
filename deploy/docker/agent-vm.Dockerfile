@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Agent VM image: a systemd-based Debian with the vm-daemon, Xvfb, x11vnc and Chromium, xauth
+# Agent VM image: a systemd-based Debian 13 (trixie) with the vm-daemon, Xvfb, x11vnc and Chromium, xauth
 # (each desktop's per-agent X cookie, see agent-vm/desktop-session.sh), an XFCE desktop for a person
 # who takes over (xfwm4, xfce4-panel, xfdesktop4, thunar, xfce4-terminal and xfconf, their settings
 # daemon; librsvg2-common renders the SVG icons; started part by part, without xfce4-session),
@@ -13,6 +13,14 @@
 # zip, unzip and nano. Dev tooling is never baked in; it is installed only on approved request via
 # the computer@1:install_packages action. sudo, git, gcc, g++, clang, make, cmake, nodejs, npm,
 # docker, podman, playwright and selenium stay absent from the image.
+#
+# Node: apt offers current Node through NodeSource's repository (deb.nodesource.com), never
+# Debian's older nodejs. The image ships NodeSource's signing key (fingerprint checked against
+# NODESOURCE_KEY_FPR, the key at https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key) in
+# /etc/apt/keyrings, a deb822 source for the NODE_MAJOR line and an apt pin preferring that origin
+# for nodejs, but not Node itself: install_packages nodejs installs it after the usual approval.
+# NODE_MAJOR is the current Node LTS line (26 "Lithium", LTS since 2026-10-28, see
+# https://nodejs.org/en/about/previous-releases); a new major goes LTS each October, so bump it then.
 #
 # Transparent egress (Firecracker only): iptables and iproute2 are installed with the legacy
 # backend selected, because the guest kernel has no nf_tables.
@@ -36,8 +44,9 @@
 # An empty arg builds an image without the file: it accepts no key set and so refuses every
 # AgentInput (fail closed). Rotating the root needs a rebuild. The private key never enters the
 # image, and nothing here is written under /etc/magnet (the provisioner owns that directory).
-ARG RUST_IMAGE=rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
-ARG VM_BASE_IMAGE=debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+# rust:1.100.0-trixie and debian:trixie-slim (Debian 13.7), multi-arch index digests.
+ARG RUST_IMAGE=rust:1.100.0-trixie@sha256:e19840879045c951c905d0eaa9887f3439c62000e429963371b376bac8d38c31
+ARG VM_BASE_IMAGE=debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
 
 FROM ${RUST_IMAGE} AS build
 ENV CARGO_INCREMENTAL=0
@@ -48,6 +57,8 @@ RUN cargo build --release --locked -p vm-daemon
 FROM ${VM_BASE_IMAGE}
 ARG GIT_SHA=unknown
 ARG KEYSET_ROOT_PUBKEY=
+ARG NODE_MAJOR=26
+ARG NODESOURCE_KEY_FPR=6F71F525282841EEDAF851B42F59B5F99B1BE0B4
 LABEL org.opencontainers.image.source="https://github.com/SCD-24/magnet" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.title="magnet-agent-vm"
@@ -58,9 +69,21 @@ RUN apt-get update \
       xvfb xauth x11vnc xdotool chromium openbox xterm \
       xfwm4 xfce4-panel xfdesktop4 thunar xfce4-terminal xfconf librsvg2-common \
       at-spi2-core python3-pyatspi python3-xlib imagemagick xfonts-base \
-      curl wget zip unzip nano iptables iproute2 libnss3-tools \
+      curl wget zip unzip nano iptables iproute2 libnss3-tools gpg \
  && update-alternatives --set iptables /usr/sbin/iptables-legacy \
  && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy \
+ && export GNUPGHOME="$(mktemp -d)" \
+ && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /tmp/nodesource.asc \
+ && fpr="$(gpg --show-keys --with-colons /tmp/nodesource.asc | awk -F: '/^pub/ { p = 1; next } p && /^fpr/ { print $10; p = 0 }')" \
+ && { [ "$fpr" = "$NODESOURCE_KEY_FPR" ] || { echo "NodeSource key fingerprint is '$fpr'" >&2; exit 1; }; } \
+ && install -d -m 0755 /etc/apt/keyrings \
+ && gpg --dearmor < /tmp/nodesource.asc > /etc/apt/keyrings/nodesource.gpg \
+ && chmod 0644 /etc/apt/keyrings/nodesource.gpg \
+ && rm -rf "$GNUPGHOME" /tmp/nodesource.asc \
+ && printf "Types: deb\nURIs: https://deb.nodesource.com/node_${NODE_MAJOR}.x\nSuites: nodistro\nComponents: main\nSigned-By: /etc/apt/keyrings/nodesource.gpg\n" \
+      > /etc/apt/sources.list.d/nodesource.sources \
+ && printf 'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n' > /etc/apt/preferences.d/nodejs \
+ && apt-mark auto gpg \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system shared \

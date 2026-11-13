@@ -273,6 +273,25 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     });
   });
 
+  it('builds on Debian 13 (trixie) base images pinned by digest', () => {
+    expect(text).toMatch(/^ARG RUST_IMAGE=rust:[\d.]+-trixie@sha256:[0-9a-f]{64}$/m);
+    expect(text).toMatch(/^ARG VM_BASE_IMAGE=debian:trixie-slim@sha256:[0-9a-f]{64}$/m);
+  });
+
+  it('adds the NodeSource apt source with a fingerprint-checked key and a pin, but no Node', () => {
+    expect(text).toMatch(/^ARG NODESOURCE_KEY_FPR=[0-9A-F]{40}$/m);
+    expect(text).toMatch(/^ARG NODE_MAJOR=\d+$/m);
+    expect(text).toContain('= "$NODESOURCE_KEY_FPR"');
+    expect(text).toContain('/etc/apt/keyrings/nodesource.gpg');
+    expect(text).toContain('/etc/apt/sources.list.d/nodesource.sources');
+    expect(text).toContain('URIs: https://deb.nodesource.com/node_${NODE_MAJOR}.x');
+    expect(text).toContain('Signed-By: /etc/apt/keyrings/nodesource.gpg');
+    expect(text).toContain('Pin: origin deb.nodesource.com');
+    const installs = [...text.matchAll(/apt-get install ([^&\n]*)/g)].map((m) => m[1] ?? '');
+    expect(installs.length).toBeGreaterThan(0);
+    for (const list of installs) expect(list.split(/\s+/)).not.toContain('nodejs');
+  });
+
   it('ships the X core fonts that xterm loads by default', () => {
     const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
     expect(packages).toContain('xfonts-base');

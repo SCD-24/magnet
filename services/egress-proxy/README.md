@@ -91,7 +91,7 @@ Known limits:
 - Proxy-raised cards do not reach Slack or other channels; they appear in the web list. This fails closed: the connection stays refused until someone decides in the web list.
 - The gated host is the CONNECT authority. An allowed site can still receive a bad upload. This is accepted.
 - A plain GET/HEAD is gated once when it starts; its response body is not rechecked. System traffic is not rechecked.
-- apt follows redirects, and each hop is a new request. If `deb.debian.org` redirects to a host not in `EGRESS_VM_SYSTEM_ALLOWLIST`, the hop is refused with `destination_not_allowed` and apt fails in `enforce`. The apt sources behind this note were read from `debian:bookworm-slim`, not from a built agent image, so confirm them on a built image before enforcing.
+- apt follows redirects, and each hop is a new request. If `deb.debian.org` or `deb.nodesource.com` redirects to a host not in `EGRESS_VM_SYSTEM_ALLOWLIST`, the hop is refused with `destination_not_allowed` and apt fails in `enforce`. The apt sources behind this note were read from `debian:trixie-slim` (Debian mirror and security, both `deb.debian.org`) and NodeSource's `deb.nodesource.com` (Release, Packages and `.deb` all answered 200 with no redirect), not from a built agent image, so confirm them on a built image before enforcing.
 
 ## TLS interception
 

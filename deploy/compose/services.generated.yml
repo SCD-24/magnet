@@ -602,7 +602,7 @@ services:
       EGRESS_VM_MAX_CONNS_PER_VM: '64'
       EGRESS_VM_PRIVATE_HOST_ALLOWLIST: '${EGRESS_VM_PRIVATE_HOST_ALLOWLIST:-}'
       EGRESS_VM_PROXY_PORT: '4213'
-      EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org'
+      EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org,deb.nodesource.com'
       GRPC_PORT: '4211'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'

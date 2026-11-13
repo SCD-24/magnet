@@ -84,7 +84,7 @@ What changes on upgrade from a cluster that left the gate off:
 - A connector, HTTP tool or other call to a host that is not on the user's allow list, and not
   covered by a live run grant, asks. The card is the Guard's; nothing is sent until it is approved.
 - VM connects to a new public host ask the same way (`approval_required`) instead of connecting.
-- Package installs from the guest still use `EGRESS_VM_SYSTEM_ALLOWLIST` (default `deb.debian.org`).
+- Package installs from the guest still use `EGRESS_VM_SYSTEM_ALLOWLIST` (default `deb.debian.org,deb.nodesource.com`).
   Other hosts the agents already use need allow-list rows before unattended or routine runs, or
   those runs are refused with no card.
 

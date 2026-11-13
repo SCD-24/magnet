@@ -915,9 +915,10 @@ services:
       # spiffe://magnet.local/egress-proxy, the only workload the Guard accepts). Read when
       # EGRESS_VM_GATE_MODE is shadow or enforce. That mode comes from vmGateMode.
       GUARD_URL: https://policy-guard:4201
-      # Package mirror the agent VM's apt sources name (debian:bookworm-slim); the only hosts system
-      # traffic reaches when the gate enforces. Does nothing while the gate is off.
-      EGRESS_VM_SYSTEM_ALLOWLIST: deb.debian.org
+      # Package mirrors the agent VM's apt sources name (Debian trixie deb.debian.org, NodeSource
+      # deb.nodesource.com); the only hosts system traffic reaches when the gate enforces. Does nothing
+      # while the gate is off.
+      EGRESS_VM_SYSTEM_ALLOWLIST: deb.debian.org,deb.nodesource.com
       # Private hosts the agent VM listener may reach (exact lowercase host:port, comma-separated,
       # e.g. magnet.home.arpa:443). Empty means none. Set via .env (Compose) or values (Helm).
       EGRESS_VM_PRIVATE_HOST_ALLOWLIST: ''
