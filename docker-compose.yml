@@ -369,14 +369,14 @@ services:
   spire-server:
     build:
       dockerfile_inline: |
-        FROM ghcr.io/spiffe/spire-server:1.11.0 AS spire
+        FROM ghcr.io/spiffe/spire-server:1.16.0 AS spire
         FROM alpine:3.24
         RUN apk add --no-cache sqlite && mkdir -p /var/lib/spire/server /tmp/spire-server/private /run/spire/server/private /etc/spire/server && chown -R 1000:1000 /var/lib/spire /tmp/spire-server /run/spire /etc/spire
         COPY --from=spire --chown=1000:1000 /opt/spire /opt/spire
         USER 1000:1000
         WORKDIR /opt/spire
         ENTRYPOINT ["/opt/spire/bin/spire-server", "run"]
-    image: magnet/spire-server-dev:1.11.0
+    image: magnet/spire-server-dev:1.16.0
     entrypoint:
       - /bin/sh
       - -c
@@ -414,10 +414,10 @@ services:
   spire-bootstrap:
     build:
       dockerfile_inline: |
-        FROM ghcr.io/spiffe/spire-server:1.11.0 AS spire
+        FROM ghcr.io/spiffe/spire-server:1.16.0 AS spire
         FROM alpine:3.24
         COPY --from=spire /opt/spire/bin/spire-server /usr/local/bin/spire-server
-    image: magnet/spire-bootstrap-dev:1.11.0
+    image: magnet/spire-bootstrap-dev:1.16.0
     entrypoint: ['/bin/sh', '/bootstrap.sh']
     volumes:
       - ./infra/spire/bootstrap.sh:/bootstrap.sh:ro,z
@@ -431,7 +431,7 @@ services:
   # attestor can map a caller's PID to its container labels. label=disable lets it use the
   # Docker socket under SELinux (relabelling the host socket with :z would break Docker).
   spire-agent:
-    image: ghcr.io/spiffe/spire-agent:1.11.0
+    image: ghcr.io/spiffe/spire-agent:1.16.0
     command: ['-config', '/opt/spire/conf/agent/agent.conf']
     # Bounded: a persistent failure (e.g. untrusted CA) stops after 5 retries instead of looping.
     # The 5-try limit applies only while MAGNET_RESTART_POLICY is unset.
