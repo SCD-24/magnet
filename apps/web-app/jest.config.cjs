@@ -67,7 +67,9 @@ module.exports = {
           allowJs: true,
           jsx: 'react-jsx',
           module: 'commonjs',
-          moduleResolution: 'node10',
+          moduleResolution: 'bundler',
+          // TS 6 requires an explicit rootDir; the repo root covers the packages/*/src moduleNameMapper targets.
+          rootDir: require('path').resolve(__dirname, '../..'),
           esModuleInterop: true,
           resolveJsonModule: true,
           skipLibCheck: true,

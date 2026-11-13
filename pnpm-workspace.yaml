@@ -10,3 +10,24 @@ packages:
 hoistPattern:
   - '*'
   - '!@types/jsdom'
+
+overrides:
+  'glob@>=9 <14.0.2': ^14.0.2
+  'minimatch@>=7 <11.0.1': ^11.0.1
+
+# pnpm 11+ fails an install on unreviewed dependency build scripts. None of these ran under pnpm 10
+# (it ignored them with a warning); keep it that way explicitly.
+allowBuilds:
+  '@bufbuild/buf': false
+  '@parcel/watcher': false
+  '@swc/core': false
+  esbuild: false
+  # pnpm 12's npm package swaps in its native binary from a script; its placeholder bin still runs.
+  pnpm: false
+  protobufjs: false
+
+# pnpm 11 changed these defaults; pin the pnpm 10 behavior.
+optimisticRepeatInstall: false
+verifyDepsBeforeRun: false
+# 0 = pnpm 10 behavior; the 1-day default also fails frozen installs right after dependency updates.
+minimumReleaseAge: 0

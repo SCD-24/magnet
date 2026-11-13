@@ -15,11 +15,11 @@ ARG NODE_WORKSPACE=node-workspace
 
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
-RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
+RUN corepack enable && corepack prepare pnpm@12.18.0 --activate
 WORKDIR /app
 # Dependency layer: `pnpm fetch` needs only the lockfile, so the store is cached until it changes.
 # A plain layer (not a cache mount) so the store is exported with the layer cache.
-ENV npm_config_store_dir=/pnpm/store
+ENV pnpm_config_store_dir=/pnpm/store
 COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch
 
@@ -31,7 +31,7 @@ RUN pnpm install --offline --frozen-lockfile \
 FROM ${NODE_WORKSPACE} AS workspace-in
 
 FROM workspace-in AS build
-ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH npm_config_store_dir=/pnpm/store
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH pnpm_config_store_dir=/pnpm/store
 WORKDIR /app
 ARG SERVICE
 RUN test -n "${SERVICE}" \
