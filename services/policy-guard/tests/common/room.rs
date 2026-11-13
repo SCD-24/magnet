@@ -214,7 +214,7 @@ impl Room {
             "registry.\"user\"",
         ] {
             let mut tx = seed.tx().await;
-            sqlx::query(&format!("DELETE FROM {table}"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
                 .execute(&mut *tx)
                 .await
                 .unwrap();

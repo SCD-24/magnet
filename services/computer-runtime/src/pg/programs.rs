@@ -29,7 +29,7 @@ impl PgStore {
     async fn program_write(
         &self,
         user_id: &str,
-        sql: &str,
+        sql: &'static str,
         binds: &[&str],
     ) -> Result<(), StoreError> {
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
@@ -45,12 +45,12 @@ impl PgStore {
     async fn program_owners(
         &self,
         user_id: &str,
-        filter: &str,
+        filter: &'static str,
         bind: &str,
     ) -> Result<Vec<ProgramOwner>, StoreError> {
         let sql = format!("SELECT {OWNER_COLUMNS} FROM computer.vm_program_owner WHERE {filter}");
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(bind)
             .fetch_all(&mut *tx)
             .await
@@ -65,13 +65,13 @@ impl PgStore {
     /// The boolean `function` answers for `agent_id` under `user_id`.
     async fn owner_fact(
         &self,
-        function: &str,
+        function: &'static str,
         user_id: &str,
         agent_id: &str,
     ) -> Result<bool, StoreError> {
         let sql = format!("SELECT computer.{function}($1::text)");
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
-        let answer: bool = sqlx::query_scalar(&sql)
+        let answer: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(agent_id)
             .fetch_one(&mut *tx)
             .await

@@ -45,7 +45,7 @@ async fn channel_decide(f: &Fixture, id: &str, approve: bool) -> Result<(), toni
 
 async fn set_card(f: &Fixture, id: &str, set: &str) {
     let sql = format!("UPDATE policy.approval SET {set} WHERE id = $1::text");
-    f.seed.exec(&sql, id).await;
+    f.seed.exec(sqlx::AssertSqlSafe(sql), id).await;
 }
 
 /// The retry the proxy makes after an approval: the check passes and no new card appears.
@@ -284,7 +284,7 @@ async fn on_a_routine(f: &Fixture) {
         "UPDATE runtime.task SET routine_id = '{}' WHERE id = $1::text",
         new_id()
     );
-    f.seed.exec(&sql, &f.seed.task).await;
+    f.seed.exec(sqlx::AssertSqlSafe(sql), &f.seed.task).await;
 }
 
 #[tokio::test]

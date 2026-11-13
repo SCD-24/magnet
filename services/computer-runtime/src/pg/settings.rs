@@ -88,7 +88,7 @@ impl SettingsStore for PgStore {
             "SELECT {SETTINGS_COLUMNS} FROM computer.agent_settings \
              WHERE user_id = $1::text AND agent_id = $2::text"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)
             .bind(agent_id)
             .fetch_optional(&mut *tx)
@@ -118,7 +118,7 @@ impl SettingsStore for PgStore {
                  VALUES ($1::text, $2::text, $3, $4, to_timestamp($5::bigint), $6, $7, $8, $9) \
                  ON CONFLICT (user_id, agent_id) DO NOTHING RETURNING {SETTINGS_COLUMNS}"
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(user_id)
                 .bind(agent_id)
                 .bind(change.isolated)
@@ -140,7 +140,7 @@ impl SettingsStore for PgStore {
                  WHERE user_id = $1::text AND agent_id = $2::text AND version = $6 \
                  RETURNING {SETTINGS_COLUMNS}"
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(user_id)
                 .bind(agent_id)
                 .bind(change.isolated)

@@ -22,7 +22,7 @@ impl PgStore {
              WHERE id = $1::text AND user_id = $2::text AND version = $6 \
              RETURNING {COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.id)
             .bind(&row.user_id)
             .bind(column(size.vcpus))
@@ -51,7 +51,7 @@ impl PgStore {
              WHERE id = $1::text AND user_id = $2::text AND version = $4 \
              RETURNING {COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.id)
             .bind(&row.user_id)
             .bind(fresh)

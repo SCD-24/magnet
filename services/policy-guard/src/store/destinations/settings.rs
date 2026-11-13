@@ -118,7 +118,9 @@ impl Store {
     ) -> Result<Vec<BundleDetail>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
         let sql = format!("{BUNDLE_COLUMNS} ORDER BY b.name");
-        let rows: Vec<BundleTuple> = sqlx::query_as(&sql).fetch_all(&mut *tx).await?;
+        let rows: Vec<BundleTuple> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&mut *tx)
+            .await?;
         tx.rollback().await?;
         Ok(rows.into_iter().map(bundle_row).collect())
     }
@@ -194,7 +196,7 @@ pub async fn delete_source_other_hosts_in(
 /// Inside `tx`: bundle `id`; `None` when the user has none.
 pub async fn bundle_in(tx: &mut Tx, id: &str) -> Result<Option<BundleDetail>, sqlx::Error> {
     let sql = format!("{BUNDLE_COLUMNS} WHERE b.id::text = $1");
-    let row: Option<BundleTuple> = sqlx::query_as(&sql)
+    let row: Option<BundleTuple> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_optional(&mut **tx)
         .await?;

@@ -52,7 +52,7 @@ async fn may_execute(pool: &PgPool, role: &str, function: &str) -> bool {
 }
 
 /// The boolean `sql` answers for `agent` as `computer_service` under `user`.
-async fn ask(pool: &PgPool, sql: &str, user: &str, agent: &str) -> bool {
+async fn ask(pool: &PgPool, sql: &'static str, user: &str, agent: &str) -> bool {
     let mut tx = scoped(pool, SERVICE, user).await;
     sqlx::query_scalar(sql)
         .bind(agent)

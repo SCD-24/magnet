@@ -184,7 +184,7 @@ impl Chain {
 /// A transaction as `role` with `app.user_id` set to `user`, so grants and row-level security
 /// apply as for the service that owns `role`. It runs on a migrator connection from
 /// `DATABASE_URL`: the Guard login of `Seed.pool` is not a member of the service roles.
-pub async fn scoped(role: &str, user: &str) -> sqlx::Transaction<'static, sqlx::Postgres> {
+pub async fn scoped(role: &'static str, user: &str) -> sqlx::Transaction<'static, sqlx::Postgres> {
     let url = service_kit::test_db::database_url();
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -192,7 +192,7 @@ pub async fn scoped(role: &str, user: &str) -> sqlx::Transaction<'static, sqlx::
         .await
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query(&format!("SET LOCAL ROLE {role}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE {role}")))
         .execute(&mut *tx)
         .await
         .unwrap();

@@ -46,7 +46,7 @@ async fn settle_latest(
          FROM computer.package_offer WHERE user_id = $1::text AND vm_id = $2::text \
          ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE"
     );
-    let row = sqlx::query(&sql)
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
         .bind(vm_id)
         .fetch_optional(&mut **tx)
@@ -70,7 +70,7 @@ async fn finish_abandoned(
         "UPDATE computer.package_offer SET status = 'done', result = $2 \
          WHERE id = $1::text RETURNING {OFFER_COLUMNS}"
     );
-    let done = sqlx::query(&sql)
+    let done = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(&offer.id)
         .bind(result.to_json())
         .fetch_one(&mut **tx)
@@ -202,7 +202,7 @@ impl PackageStore for PgStore {
              ON CONFLICT (vm_id) WHERE status IN ('pending', 'installing') DO NOTHING \
              RETURNING {OFFER_COLUMNS}"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(ulid::Ulid::generate().to_string())
             .bind(user_id)
             .bind(vm_id)
@@ -237,7 +237,7 @@ impl PackageStore for PgStore {
              WHERE user_id = $1::text AND id = $2::text AND status = 'pending' \
              RETURNING {OFFER_COLUMNS}"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)
             .bind(offer_id)
             .fetch_optional(&mut *tx)

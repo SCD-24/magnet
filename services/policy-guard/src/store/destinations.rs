@@ -219,7 +219,7 @@ mod tests {
             .after_connect(move |conn, _meta| {
                 let role = role.clone();
                 Box::pin(async move {
-                    sqlx::query(&format!("SET ROLE \"{role}\""))
+                    sqlx::query(sqlx::AssertSqlSafe(format!("SET ROLE \"{role}\"")))
                         .execute(&mut *conn)
                         .await?;
                     Ok(())

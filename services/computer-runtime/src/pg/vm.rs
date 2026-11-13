@@ -23,7 +23,7 @@ impl VmStore for PgStore {
             "SELECT {COLUMNS} FROM computer.vm WHERE user_id = $1::text AND kind = $2 \
              AND agent_id IS NOT DISTINCT FROM $3::text"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&key.user_id)
             .bind(key.kind.as_str())
             .bind(&key.agent_id)
@@ -38,7 +38,7 @@ impl VmStore for PgStore {
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
         let sql =
             format!("SELECT {COLUMNS} FROM computer.vm WHERE user_id = $1::text AND id = $2::text");
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -60,7 +60,7 @@ impl VmStore for PgStore {
              to_timestamp($6::bigint), to_timestamp($6::bigint), 'start', \
              to_timestamp($8::bigint)) ON CONFLICT DO NOTHING RETURNING {COLUMNS}"
         );
-        let inserted = sqlx::query(&sql)
+        let inserted = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&new.id)
             .bind(&new.key.user_id)
             .bind(new.key.kind.as_str())
@@ -109,7 +109,7 @@ impl VmStore for PgStore {
              fresh_root_next = COALESCE($9, fresh_root_next) \
              WHERE id = $1::text AND user_id = $2::text AND version = $6 RETURNING {COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.id)
             .bind(&row.user_id)
             .bind(to.as_str())
@@ -145,7 +145,7 @@ impl VmStore for PgStore {
              pending_until = to_timestamp($4::bigint) \
              WHERE id = $1::text AND user_id = $2::text AND version = $5 RETURNING {COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.id)
             .bind(&row.user_id)
             .bind(pending.map(|p| p.op.as_str()))
@@ -195,7 +195,7 @@ impl VmStore for PgStore {
              AND (pending_op IS NULL OR pending_until <= to_timestamp($5::bigint)) \
              RETURNING {COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.id)
             .bind(&row.user_id)
             .bind(enabled)
@@ -222,7 +222,7 @@ impl VmStore for PgStore {
              WHERE id = $1::text AND user_id = $2::text AND version = $4 \
              RETURNING {COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.id)
             .bind(&row.user_id)
             .bind(digest)
@@ -290,7 +290,7 @@ impl VmStore for PgStore {
              WHERE id = $1::text AND user_id = $2::text AND version = $4 \
              AND pending_op IS NULL RETURNING {COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.id)
             .bind(&row.user_id)
             .bind(now)
@@ -323,7 +323,7 @@ impl VmStore for PgStore {
         let mut last = StoreError::Backend("display allocation kept colliding".into());
         for _ in 0..DISPLAY_ATTEMPTS {
             let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
-            let res = sqlx::query(&sql)
+            let res = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
                 .bind(&vm.id)
                 .bind(agent_id)
                 .bind(&vm.user_id)
@@ -349,7 +349,7 @@ impl VmStore for PgStore {
             "SELECT {DESKTOP_COLUMNS} FROM computer.desktop \
              WHERE vm_id = $1::text AND agent_id = $2::text"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&vm.id)
             .bind(agent_id)
             .fetch_optional(&mut *tx)

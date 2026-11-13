@@ -42,7 +42,12 @@ async fn upload(e: &Env, user: &str, key: &str) {
 }
 
 /// Appends an event as `role`, the way that role's service does; returns its id.
-async fn event(e: &Env, user: &str, how: (&str, &str, &str, &str), payload: &Value) -> String {
+async fn event(
+    e: &Env,
+    user: &str,
+    how: (&'static str, &str, &str, &str),
+    payload: &Value,
+) -> String {
     let (role, kind, source, trust) = how;
     let id = ulid();
     let mut tx = scoped(&e.admin, role, user).await;

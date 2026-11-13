@@ -69,7 +69,7 @@ impl FileStore for PgStore {
              AND ($3::text IS NULL OR path COLLATE \"C\" > $3::text COLLATE \"C\") \
              ORDER BY path COLLATE \"C\" LIMIT $4"
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)
             .bind(prefix)
             .bind(after)
@@ -114,7 +114,7 @@ impl FileStore for PgStore {
                  updated_at = clock_timestamp() \
                  WHERE user_id = $1::text AND path = $2 RETURNING {FILE_COLUMNS}"
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(user)
                 .bind(&w.path)
                 .bind(&w.object_key)
@@ -131,7 +131,7 @@ impl FileStore for PgStore {
                  VALUES ($1::text, $2::text, $3, $4, $5::bigint::int, $6, $7, $8, \
                  clock_timestamp(), clock_timestamp()) RETURNING {FILE_COLUMNS}"
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(ulid::Ulid::generate().to_string())
                 .bind(user)
                 .bind(&w.path)

@@ -197,7 +197,7 @@ pub async fn seed(pool: &PgPool) -> (String, String) {
 /// Rows of `sql` (one bind, `arg`) read as `platform_api_reader` scoped to `user`, so row-level
 /// security applies as for the product's own readers (the plain login sees no event rows under
 /// CI's non-superuser `DATABASE_URL`).
-pub async fn read_events<T>(pool: &PgPool, user: &str, sql: &str, arg: &str) -> Vec<T>
+pub async fn read_events<T>(pool: &PgPool, user: &str, sql: &'static str, arg: &str) -> Vec<T>
 where
     T: for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> + Send + Unpin,
 {

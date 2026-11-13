@@ -151,11 +151,11 @@ impl TimedFixture {
 /// fixtures and assertions go through the role that reads or writes the table in production.
 pub async fn scoped(
     pool: &sqlx::PgPool,
-    role: &str,
+    role: &'static str,
     user: &str,
 ) -> sqlx::Transaction<'static, sqlx::Postgres> {
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query(&format!("SET LOCAL ROLE {role}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE {role}")))
         .execute(&mut *tx)
         .await
         .unwrap();

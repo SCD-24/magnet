@@ -67,7 +67,7 @@ pub(super) async fn file_at(
     let sql = format!(
         "SELECT {FILE_COLUMNS} FROM computer.shared_file WHERE user_id = $1::text AND path = $2"
     );
-    sqlx::query(&sql)
+    sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(user_id)
         .bind(path)
         .fetch_optional(&mut **tx)
@@ -180,7 +180,7 @@ impl SharedStore for PgStore {
                  updated_at = clock_timestamp() \
                  WHERE user_id = $1::text AND path = $2 RETURNING {FILE_COLUMNS}"
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(user)
                 .bind(&file.path)
                 .bind(&key)
@@ -197,7 +197,7 @@ impl SharedStore for PgStore {
                  VALUES ($1::text, $2::text, $3, $4, $5::bigint::int, $6, $7, $8, \
                  clock_timestamp(), clock_timestamp()) RETURNING {FILE_COLUMNS}"
             );
-            sqlx::query(&sql)
+            sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(ulid::Ulid::generate().to_string())
                 .bind(user)
                 .bind(&file.path)
@@ -257,7 +257,7 @@ impl SharedStore for PgStore {
              updated_at = clock_timestamp() WHERE user_id = $1::text AND path = $2 \
              RETURNING {FILE_COLUMNS}"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user)
             .bind(from)
             .bind(to)
@@ -334,7 +334,7 @@ impl SharedStore for PgStore {
              AND NOT starts_with(path COLLATE \"C\", $5::text COLLATE \"C\") \
              ORDER BY change_seq LIMIT $3"
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)
             .bind(after.seq)
             .bind(limit)

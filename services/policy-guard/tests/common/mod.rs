@@ -560,7 +560,7 @@ fn pinned_pool(max: u32, role: String) -> PgPoolOptions {
             Box::pin(async move {
                 // Row-level security is bypassed by superusers and BYPASSRLS roles, so
                 // pin every connection to the unprivileged application role.
-                sqlx::query(&format!("SET ROLE \"{role}\""))
+                sqlx::query(sqlx::AssertSqlSafe(format!("SET ROLE \"{role}\"")))
                     .execute(&mut *conn)
                     .await?;
                 let (superuser, bypassrls): (bool, bool) = sqlx::query_as(
@@ -667,7 +667,7 @@ impl Seed {
     }
 
     /// Runs one tenant-scoped statement.
-    pub async fn exec(&self, sql: &str, bind: &str) {
+    pub async fn exec(&self, sql: impl sqlx::SqlSafeStr, bind: &str) {
         let mut tx = self.tx().await;
         sqlx::query(sql).bind(bind).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
@@ -721,12 +721,13 @@ impl Seed {
     }
 
     /// Rows of `table` visible to this user (tenant-scoped).
-    pub async fn count_rows(&self, table: &str) -> i64 {
+    pub async fn count_rows(&self, table: &'static str) -> i64 {
         let mut tx = self.tx().await;
-        let (n,): (i64,) = sqlx::query_as(&format!("SELECT count(*) FROM {table}"))
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
+        let (n,): (i64,) =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
         tx.rollback().await.unwrap();
         n
     }
@@ -774,7 +775,7 @@ impl Seed {
             "runtime.task",
         ] {
             let mut tx = self.tx().await;
-            sqlx::query(&format!("DELETE FROM {table}"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
                 .execute(&mut *tx)
                 .await
                 .unwrap();

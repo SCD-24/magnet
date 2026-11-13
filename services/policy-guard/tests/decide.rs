@@ -88,7 +88,7 @@ impl Ctx {
         .await
     }
 
-    async fn scalar(&self, sql: &str, bind: &str) -> String {
+    async fn scalar(&self, sql: &'static str, bind: &str) -> String {
         let mut tx = self.seed.tx().await;
         let (v,): (String,) = sqlx::query_as(sql)
             .bind(bind)

@@ -139,7 +139,7 @@ async fn approved_retry_after_new_deny_rule_blocks() {
     seed.cleanup().await;
 }
 
-async fn count(seed: &Seed, sql: &str, bind: &str) -> i64 {
+async fn count(seed: &Seed, sql: &'static str, bind: &str) -> i64 {
     let mut tx = seed.tx().await;
     let (n,): (i64,) = sqlx::query_as(sql)
         .bind(bind)

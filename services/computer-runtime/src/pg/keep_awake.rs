@@ -30,7 +30,7 @@ impl PgStore {
     async fn keep_awake_write(
         &self,
         user_id: &str,
-        sql: &str,
+        sql: &'static str,
         binds: &[&str],
     ) -> Result<u64, StoreError> {
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
@@ -160,7 +160,7 @@ impl KeepAwakeStore for PgStore {
              ORDER BY agent_id, name"
         );
         let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&vm.id)
             .fetch_all(&mut *tx)
             .await

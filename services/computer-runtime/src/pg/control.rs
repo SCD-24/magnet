@@ -69,7 +69,7 @@ impl LockStore for PgStore {
             "SELECT {CONTROL_COLUMNS} FROM computer.control_lock \
              WHERE user_id = $1::text AND agent_id = $2::text"
         );
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(user_id)
             .bind(agent_id)
             .fetch_optional(&mut *tx)
@@ -112,7 +112,7 @@ impl LockStore for PgStore {
                  RETURNING {CONTROL_COLUMNS}"
             )
         };
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.user_id)
             .bind(&row.agent_id)
             .bind(next.state.as_str())
@@ -166,7 +166,7 @@ impl LockStore for PgStore {
              WHERE user_id = $1::text AND agent_id = $2::text AND version = $3 \
              AND state = 'user' AND NOT warned RETURNING {CONTROL_COLUMNS}"
         );
-        let updated = sqlx::query(&sql)
+        let updated = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(&row.user_id)
             .bind(&row.agent_id)
             .bind(row.version)

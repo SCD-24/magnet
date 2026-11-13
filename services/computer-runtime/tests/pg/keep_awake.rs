@@ -26,7 +26,12 @@ async fn running(e: &Env) -> (String, String, VmRow) {
 
 /// Runs `sql` with binds `binds` as `computer_service` under `user`; the rows it touched, or the
 /// SQLSTATE it failed with.
-async fn as_service(pool: &PgPool, user: &str, sql: &str, binds: &[&str]) -> Result<u64, String> {
+async fn as_service(
+    pool: &PgPool,
+    user: &str,
+    sql: &'static str,
+    binds: &[&str],
+) -> Result<u64, String> {
     let mut tx = scoped(pool, SERVICE, user).await;
     let mut query = sqlx::query(sql);
     for bind in binds {

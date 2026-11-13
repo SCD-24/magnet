@@ -85,7 +85,11 @@ impl Store {
 }
 
 /// Inside `tx`: the agent ids `sql` lists for `user_id`.
-async fn agent_ids_in(tx: &mut Tx, sql: &str, user_id: &str) -> Result<Vec<String>, sqlx::Error> {
+async fn agent_ids_in(
+    tx: &mut Tx,
+    sql: &'static str,
+    user_id: &str,
+) -> Result<Vec<String>, sqlx::Error> {
     let rows: Vec<(String,)> = sqlx::query_as(sql)
         .bind(user_id)
         .fetch_all(&mut **tx)

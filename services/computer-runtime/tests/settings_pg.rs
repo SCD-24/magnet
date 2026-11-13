@@ -323,18 +323,18 @@ async fn a_failing_event_insert_rolls_the_settings_row_back() {
 
     // A trigger that only fires for this test's two agents, so parallel tests are unaffected.
     let name = format!("inject_{}", create_agent.to_lowercase());
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql AS \
          $$ BEGIN RAISE EXCEPTION 'injected event failure'; END $$"
-    ))
+    )))
     .execute(&e.admin)
     .await
     .unwrap();
-    let created = sqlx::query(&format!(
+    let created = sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE TRIGGER {name} BEFORE INSERT ON event_log.event FOR EACH ROW \
          WHEN (NEW.agent_id::text IN ('{create_agent}', '{update_agent}')) \
          EXECUTE FUNCTION public.{name}()"
-    ))
+    )))
     .execute(&e.admin)
     .await;
 
@@ -350,14 +350,18 @@ async fn a_failing_event_insert_rolls_the_settings_row_back() {
     let update_after = e.store.get(&user, &update_agent).await;
 
     // Remove the injection before asserting, so a failure cannot leave it behind.
-    sqlx::query(&format!("DROP TRIGGER IF EXISTS {name} ON event_log.event"))
-        .execute(&e.admin)
-        .await
-        .unwrap();
-    sqlx::query(&format!("DROP FUNCTION IF EXISTS public.{name}()"))
-        .execute(&e.admin)
-        .await
-        .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP TRIGGER IF EXISTS {name} ON event_log.event"
+    )))
+    .execute(&e.admin)
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP FUNCTION IF EXISTS public.{name}()"
+    )))
+    .execute(&e.admin)
+    .await
+    .unwrap();
     created.unwrap();
 
     assert!(matches!(create, Err(StoreError::Backend(_))), "{create:?}");
@@ -561,7 +565,7 @@ async fn settings_rows_are_invisible_across_tenants_to_every_reading_role() {
 
         // Without any tenant GUC nothing is visible.
         let mut tx = e.admin.begin().await.unwrap();
-        sqlx::query(&format!("SET LOCAL ROLE {role}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE {role}")))
             .execute(&mut *tx)
             .await
             .unwrap();
