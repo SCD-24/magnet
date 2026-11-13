@@ -64,7 +64,7 @@ interface ConversationProps extends RoomPaneProps {
 
 /**
  * One placeholder per woken agent, created together and kept in task order; each agent's phase
- * is its own, and an open approval of its task makes it wait on the user instead.
+ * and tool lines are its own, and an open approval of its task makes it wait on the user instead.
  */
 function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
   const { approvals: list, ui } = chat.approvals.state;
@@ -75,7 +75,9 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
     const agent = agents.find((candidate) => candidate.id === item.agentId);
     if (!agent) return [];
     const phase = waiting.has(item.taskId) ? 'waiting' : item.phase;
-    return [{ taskId: item.taskId, agent, phase, stop: chat.state.stopping?.[item.taskId] }];
+    const stop = chat.state.stopping?.[item.taskId];
+    const tools = chat.state.toolProgress?.[item.taskId];
+    return [{ taskId: item.taskId, agent, phase, stop, ...(tools?.length ? { tools } : {}) }];
   });
 }
 

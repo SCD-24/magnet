@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Agent } from '../api';
 import type { PendingView } from './chatState';
+import type { ToolProgressItem } from './chatTypes';
 import { FailureCard, PendingRow } from './PendingTurns';
 import type { StopPhase } from './stopState';
 
@@ -11,6 +12,8 @@ export interface AgentPlaceholder {
   phase: PendingView['phase'];
   /** Set while this agent's Stop waits for the server to cancel its task. */
   stop?: StopPhase;
+  /** This agent's own tool lines, in start order; absent until a tool starts. */
+  tools?: ToolProgressItem[];
 }
 
 /** Props of AgentPlaceholderRow. */
@@ -44,7 +47,7 @@ export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps)
   return (
     <PendingRow
       agent={item.agent}
-      pending={{ phase: item.phase, retryCount: 0, stop: item.stop }}
+      pending={{ phase: item.phase, retryCount: 0, stop: item.stop, tools: item.tools }}
       onCancel={stop}
       taskId={item.taskId}
     />

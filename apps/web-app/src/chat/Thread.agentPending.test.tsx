@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import type { Turn } from './chatState';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ThreadItem } from '../api';
+import { chatReducer, initialChatState, type Turn } from './chatState';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 import { Thread, type ThreadProps } from './Thread';
 
@@ -83,5 +84,68 @@ describe('Thread room placeholders', () => {
   it('renders no placeholder once nobody is pending', () => {
     renderRoom({ agentPending: [] });
     expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('lists each agent own tool lines under its own row only', () => {
+    const shell = { requestId: 'r1', label: 'Command', state: 'running' } as const;
+    const files = { requestId: 'r2', label: 'File read', state: 'running' } as const;
+    renderRoom({
+      agentPending: [
+        { ...placeholder('T1', ATLAS), tools: [shell] },
+        { ...placeholder('T2', BEA), tools: [files] },
+      ],
+    });
+    const [atlas, bea] = screen
+      .getAllByRole('listitem')
+      .filter((el) => el.className.includes('turn-streaming'));
+    expect(within(atlas).getByText(/Command/)).toHaveTextContent('Command — running');
+    expect(within(atlas).queryByText(/File read/)).toBeNull();
+    expect(within(bea).getByText(/File read/)).toHaveTextContent('File read — running');
+    expect(within(bea).queryByText(/Command/)).toBeNull();
+  });
+
+  it('shows an ended tool line as failed in its agent row', () => {
+    const failed = { requestId: 'r1', label: 'Command', state: 'failed' } as const;
+    renderRoom({ agentPending: [{ ...placeholder('T1', ATLAS), tools: [failed] }] });
+    expect(screen.getByText(/Command/)).toHaveTextContent('Command — failed');
+  });
+});
+
+describe('room agent tool events', () => {
+  const THREAD = 'room-th';
+  const item = (type: string, payload: Record<string, unknown>): ThreadItem => ({
+    id: `${type}-${JSON.stringify(payload)}`,
+    type,
+    payload: { threadId: THREAD, ...payload },
+  });
+
+  it('records each woken agent tool lines under its own task, and flips them on outcome', () => {
+    const events = [
+      item('task.created', { taskId: 'T1', ownerAgentId: 'a1' }),
+      item('task.created', { taskId: 'T2', ownerAgentId: 'a2' }),
+      item('tool.started', {
+        taskId: 'T1',
+        toolRef: 'shell@1:run',
+        action: 'run',
+        requestId: 'r1',
+      }),
+      item('tool.started', { taskId: 'T2', toolRef: 'http.get', action: 'get', requestId: 'r2' }),
+      item('tool.outcome', {
+        taskId: 'T1',
+        toolRef: 'shell@1:run',
+        requestId: 'r1',
+        status: 'error',
+      }),
+    ];
+    const state = events.reduce(
+      (next, event) => chatReducer(next, { type: 'event', event, threadId: THREAD }),
+      initialChatState,
+    );
+    expect(state.toolProgress?.['T1']).toEqual([
+      { requestId: 'r1', label: 'Command', state: 'failed' },
+    ]);
+    expect(state.toolProgress?.['T2']).toEqual([
+      { requestId: 'r2', label: 'Web page fetch', state: 'running' },
+    ]);
   });
 });
