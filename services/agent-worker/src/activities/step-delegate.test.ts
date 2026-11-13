@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentTool, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
+import type {
+  AgentTool,
+  RunAgentStepInput,
+  RunContext,
+  StepResult,
+} from '@magnet/runtime-contracts';
 import type { GenerateResult } from './index.js';
 import { fakePool as sharedFakePool } from '@magnet/db/testing';
 import { allow, base, harness, textRes, tool } from './step-harness.js';
-import { SPAWN_GUIDANCE } from './environment-block.js';
+import {
+  CHOICE_DELEGATE,
+  CHOICE_MESSAGE,
+  CHOICE_SUBAGENT,
+  environmentBlock,
+  SKILL_PROPOSE_GUIDANCE,
+  SPAWN_GUIDANCE,
+} from './environment-block.js';
 import { SUB_AGENT_NAME_RULE } from '@magnet/runtime-contracts';
 
 const delegateTool: AgentTool = {
@@ -144,6 +156,15 @@ describe('runAgentStep spawn_subagent', () => {
     expect(SPAWN_GUIDANCE).toContain('give writers disjoint files.');
   });
 
+  it('guidance names the good cases and keeps a single quick step for the agent itself', () => {
+    expect(SPAWN_GUIDANCE).toContain('long research');
+    expect(SPAWN_GUIDANCE).toContain('parallel checks');
+    expect(SPAWN_GUIDANCE).toContain('bulky output out of your own context');
+    expect(SPAWN_GUIDANCE).toContain('a single quick step: do it yourself');
+    expect(SPAWN_GUIDANCE).not.toContain('do small things yourself');
+    expect(SPAWN_GUIDANCE).toContain('Each sub-agent spends its own tokens.');
+  });
+
   it('refuses every spawn when the parent budget is exhausted, handing nothing over', async () => {
     const { pool, calls } = budgetPool((n) => (n === 1 ? [EXHAUSTED] : []));
     let clock = 0;
@@ -245,5 +266,45 @@ describe('runAgentStep delegate_task', () => {
     expect(ids).toEqual(['d1', 'd2']);
     if (res.kind !== 'agent_messages') throw new Error('expected agent_messages');
     expect(res.calls.map((c) => c.taint)).toEqual([['web']]);
+  });
+});
+
+describe('environmentBlock agent-tool guidance', () => {
+  const ctx: RunContext = { turns: [], memoryItems: [] };
+  const CHOICES = [CHOICE_SUBAGENT, CHOICE_DELEGATE, CHOICE_MESSAGE];
+  const shown = (tools: AgentTool[]) => {
+    const text = environmentBlock({ tools, context: ctx });
+    return CHOICES.filter((c) => text.includes(c));
+  };
+
+  it.each([[[]], [[spawnTool]], [[delegateTool]], [[msgTool]]])('no choosing line: %#', (tools) => {
+    expect(shown(tools)).toEqual([]);
+  });
+
+  it('choosing line names only the offered tools when two or three are offered', () => {
+    expect(shown([spawnTool, msgTool])).toEqual([CHOICE_SUBAGENT, CHOICE_MESSAGE]);
+    expect(shown([delegateTool, msgTool])).toEqual([CHOICE_DELEGATE, CHOICE_MESSAGE]);
+    expect(shown([spawnTool, delegateTool, msgTool])).toEqual(CHOICES);
+  });
+
+  const propose: AgentTool = { ...tool, toolId: 'skills', action: 'propose' };
+  const skills = [{ key: 'web-research', name: 'Web research', description: 'Find facts.' }];
+
+  it('says when to propose a skill with propose granted skills or not', () => {
+    for (const context of [ctx, { ...ctx, skills }]) {
+      const text = environmentBlock({ tools: [propose], context });
+      expect(text).toContain(SKILL_PROPOSE_GUIDANCE);
+    }
+  });
+
+  it('says nothing about proposing without propose', () => {
+    const read = { ...propose, action: 'read' };
+    const noGrant = environmentBlock({ tools: [read], context: ctx });
+    expect(noGrant).not.toContain(SKILL_PROPOSE_GUIDANCE);
+  });
+
+  it('keeps the propose line in an unattended run, so the block is the same across tasks', () => {
+    const context = { ...ctx, unattended: true };
+    expect(environmentBlock({ tools: [propose], context })).toContain(SKILL_PROPOSE_GUIDANCE);
   });
 });

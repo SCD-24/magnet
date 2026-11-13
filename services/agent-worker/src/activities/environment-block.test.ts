@@ -328,6 +328,7 @@ describe('unattendedBlock', () => {
     expect(text).toContain('No user is present in this run');
     expect(text).toContain('do not request installs or anything that needs approval');
     expect(text).toContain('You cannot create or resume routines.');
+    expect(text).toContain('You cannot propose skills.');
   });
 
   it('is not part of the environment block', () => {

@@ -12,7 +12,12 @@ import {
 } from '@magnet/api-contract';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import type { RoutineJson } from '@magnet/db';
-import { neverGrantableToSubAgents, SPAWN_SUBAGENT_TOOL_REF } from '@magnet/runtime-contracts';
+import {
+  AGENT_MESSAGE_TOOL_REF,
+  DELEGATE_TOOL_REF,
+  neverGrantableToSubAgents,
+  SPAWN_SUBAGENT_TOOL_REF,
+} from '@magnet/runtime-contracts';
 import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 
 /** Most routines listed; the rest are counted. */
@@ -33,6 +38,8 @@ export interface EnvironmentInput {
 const COMPUTER_TOOL = 'computer';
 const ROUTINES_TOOL = 'routines';
 const SECRETS_TOOL = 'secrets';
+const SKILLS_TOOL = 'skills';
+const PROPOSE_ACTION = 'propose';
 const INSTALL_ACTION = 'install_packages';
 /** Tool id of the built-in agent tools (send_agent_message, delegate_task), named by model name. */
 const BUILTIN_TOOL = 'magnet';
@@ -62,7 +69,31 @@ const SECRET_RULES =
 
 /** Qualitative guidance for spawn_subagent; carries no numbers by design. */
 export const SPAWN_GUIDANCE =
-  'Use sub-agents when the work splits into independent pieces, or to keep bulky output out of your own context; do small things yourself. Each sub-agent spends its own tokens. Several spawn_subagent calls in one round run in parallel: parallelise read-heavy work, and give writers disjoint files. At most one running sub-agent can use the mouse and keyboard at a time.';
+  'Sub-agents suit long research, multi-step jobs whose parts can be done separately, parallel checks, and keeping bulky output out of your own context. For a single quick step: do it yourself. Each sub-agent spends its own tokens. Several spawn_subagent calls in one round run in parallel: parallelise read-heavy work, and give writers disjoint files. At most one running sub-agent can use the mouse and keyboard at a time.';
+
+/**
+ * When to propose a skill; said to any agent granted skills propose. The Guard refuses proposals
+ * outside attended tasks and the unattended block says so. Independent of whether the agent has skills.
+ */
+export const SKILL_PROPOSE_GUIDANCE =
+  'When you finish work that followed a repeatable procedure, or the user corrected how you do something, propose a skill with the skills tool (propose) so you do it right next time. Keep it short and specific. The user reviews it; do not wait for the answer.';
+
+/** Choosing clause for spawn_subagent; said only in the choosing line. */
+export const CHOICE_SUBAGENT = 'a sub-agent for a piece of this task, using your own tools';
+/** Choosing clause for delegate_task; said only in the choosing line. */
+export const CHOICE_DELEGATE =
+  'delegate_task to hand a task to a teammate that is better suited, and wait for its answer';
+/** Choosing clause for send_agent_message; said only in the choosing line. */
+export const CHOICE_MESSAGE =
+  'send_agent_message to tell or ask a teammate something without waiting';
+/** Fewest offered agent tools (sub-agent, delegate, message) before the choosing line is said. */
+export const MIN_TOOLS_TO_CHOOSE = 2;
+/** Each agent tool's ref with its choosing clause, in the order the clauses are said. */
+const CHOICES: readonly (readonly [string, string])[] = [
+  [SPAWN_SUBAGENT_TOOL_REF, CHOICE_SUBAGENT],
+  [DELEGATE_TOOL_REF, CHOICE_DELEGATE],
+  [AGENT_MESSAGE_TOOL_REF, CHOICE_MESSAGE],
+];
 
 /** Escape markup and flatten line breaks so stored text cannot close a block or fake lines. */
 export function escapeField(value: string): string {
@@ -210,6 +241,16 @@ function skillLines(context: RunContext): string[] {
 }
 
 /**
+ * When to propose a skill; only with skills propose granted. Sub-agents never hold it, and the
+ * Guard refuses proposals outside attended tasks (the unattended block says so), so no per-task
+ * fact is read here.
+ */
+function proposeLines(tools: readonly AgentTool[]): string[] {
+  const canPropose = tools.some((t) => t.toolId === SKILLS_TOOL && t.action === PROPOSE_ACTION);
+  return canPropose ? [SKILL_PROPOSE_GUIDANCE] : [];
+}
+
+/**
  * Tools and skills a sub-agent may be granted: what the parent itself has, minus built-ins and
  * what the Guard never lets a sub-agent hold (a spawn naming one of those is always blocked).
  */
@@ -232,6 +273,13 @@ function grantableLines(tools: readonly AgentTool[], context: RunContext): strin
 function spawnLines(tools: readonly AgentTool[], context: RunContext): string[] {
   if (!tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF)) return [];
   return [SPAWN_GUIDANCE, ...grantableLines(tools, context)];
+}
+
+/** How to choose between the offered agent tools; only when at least two of them are offered. */
+function choosingLines(tools: readonly AgentTool[]): string[] {
+  const clauses = CHOICES.filter(([ref]) => tools.some((t) => t.toolRef === ref)).map(([, c]) => c);
+  if (clauses.length < MIN_TOOLS_TO_CHOOSE) return [];
+  return [`To choose: use ${clauses.join('; ')}.`];
 }
 
 /** A sub-agent's ceiling (the tools it was granted) and that it has no memory. */
@@ -267,7 +315,7 @@ export function routinesBlock(tools: readonly AgentTool[], snapshot?: RoutinesSn
  */
 export function unattendedBlock(context: RunContext): string {
   if (context.unattended !== true) return '';
-  return 'No user is present in this run: do not request installs or anything that needs approval. You cannot create or resume routines.';
+  return 'No user is present in this run: do not request installs or anything that needs approval. You cannot create or resume routines. You cannot propose skills.';
 }
 
 /**
@@ -301,7 +349,9 @@ export function environmentBlock(input: EnvironmentInput): string {
     ...computerLines(tools, context),
     ...secretLines(tools),
     ...skillLines(context),
+    ...proposeLines(tools),
     ...spawnLines(tools, context),
+    ...choosingLines(tools),
     ...subAgentLines(context),
     ...guidanceLines(tools, context),
     '</your_environment>',
