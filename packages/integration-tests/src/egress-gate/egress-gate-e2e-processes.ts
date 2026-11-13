@@ -102,7 +102,9 @@ export async function buildBinaries(): Promise<Binaries> {
   } catch (error) {
     const reason =
       error instanceof Error ? error.message.slice(0, BUILD_ERROR_CHARS) : String(error);
-    throw new Error(`the egress gate e2e test needs cargo to build its binaries: ${reason}`);
+    throw new Error(`the egress gate e2e test needs cargo to build its binaries: ${reason}`, {
+      cause: error,
+    });
   }
 }
 

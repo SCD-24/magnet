@@ -77,7 +77,7 @@ export function parseSchemaOwnership(text: string): SchemaOwnershipSpec {
   try {
     raw = parse(text);
   } catch (err) {
-    throw new Error(`schema-ownership: invalid YAML: ${(err as Error).message}`);
+    throw new Error(`schema-ownership: invalid YAML: ${(err as Error).message}`, { cause: err });
   }
   const result = specSchema.safeParse(raw);
   if (!result.success) {

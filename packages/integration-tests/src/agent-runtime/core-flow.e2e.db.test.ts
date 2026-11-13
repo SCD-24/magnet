@@ -82,6 +82,7 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('core chat turn on the real s
       const logs = flow.services.runtime.logs.lines().map((line) => JSON.stringify(line));
       throw new Error(
         `no task.created for ${threadId}: ${String(error)}\nagent-runtime logs:\n${logs.slice(-15).join('\n')}`,
+        { cause: error },
       );
     }
   };

@@ -35,7 +35,9 @@ async function docker(args: string[]): Promise<void> {
     await run('docker', args, { timeout: DOCKER_MS });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`the egress gate e2e test needs docker (docker ${args[0]}): ${detail}`);
+    throw new Error(`the egress gate e2e test needs docker (docker ${args[0]}): ${detail}`, {
+      cause: error,
+    });
   }
 }
 

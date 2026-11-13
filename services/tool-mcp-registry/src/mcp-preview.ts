@@ -32,7 +32,7 @@ export { invalidArgument as invalid } from '@magnet/service-kit';
 
 /** @throws ConnectError InvalidArgument when url is not an http(s) URL. */
 export function assertUrl(url: string): void {
-  let protocol = '';
+  let protocol: string;
   try {
     protocol = new URL(url).protocol;
   } catch {
