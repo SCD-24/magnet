@@ -4,7 +4,7 @@ import { WebSocket } from 'ws';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AuthError } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fetchEvent, listEventsAfter } from './events.js';
 import { CLOSE_SLOW_CONSUMER, STREAM_MAX_BUFFERED_BYTES } from './stream.js';
 import { closeInfo, closeCode, fakeListener, useStreamServer } from './stream-harness.js';
@@ -24,6 +24,14 @@ const listeners: ReturnType<typeof fakeListener>[] = [];
 const { url, override, login } = useStreamServer({ a: USER_A, b: USER_B }, () => {
   listeners.push(fakeListener());
   return listeners[listeners.length - 1] as unknown as pg.Client;
+});
+
+const queries = (l: (typeof listeners)[number] | undefined) =>
+  l?.query.mock.calls.map((c) => (c as unknown[])[0]);
+/** The first listener's startup statements, read before clearMocks empties call history per test. */
+let startupQueries: unknown[] | undefined;
+beforeAll(() => {
+  startupQueries = queries(listeners[0]);
 });
 
 function fakeLogger(): Logger {
@@ -269,9 +277,7 @@ describe('stream alive forwarding', () => {
   });
 
   it('listens on task_alive before event_log so the last statement still signals readiness', async () => {
-    const queries = (l: (typeof listeners)[number] | undefined) =>
-      l?.query.mock.calls.map((c) => (c as unknown[])[0]);
-    expect(queries(listeners[0])).toEqual(['LISTEN task_alive', 'LISTEN event_log']);
+    expect(startupQueries).toEqual(['LISTEN task_alive', 'LISTEN event_log']);
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     listeners[0]?.emit('end');
     vi.advanceTimersByTime(RECONNECT_BASE_MS);

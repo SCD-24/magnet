@@ -28,7 +28,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.10.2",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^5.1.0",
     "ajv": "^8.17.1",
     "eslint": "^10.14.0",
     "eslint-plugin-jsdoc": "^65.4.5",
@@ -37,7 +37,7 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.72.2",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.0",
     "yaml": "^2.6.0"
   },
   "pnpm": {
