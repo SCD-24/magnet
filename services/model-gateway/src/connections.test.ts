@@ -32,6 +32,7 @@ function setup(
   creds: Record<string, Credential> = {},
   docs: Record<string, ConnectionDocument> = {},
   subscriptionProviders: string[] = ['anthropic'],
+  typesafeFetch?: typeof fetch,
 ) {
   const map = new Map(Object.entries(creds));
   const docMap = new Map(Object.entries(docs));
@@ -83,7 +84,7 @@ function setup(
     now: () => NOW,
     logger,
   } as unknown as GenerateDeps;
-  const h = createProviderConnections(deps) as unknown as Loose;
+  const h = createProviderConnections(deps, { fetch: typesafeFetch }) as unknown as Loose;
   return { h, store, adapters, oauth, logger, docMap };
 }
 
@@ -165,7 +166,7 @@ describe('ProviderConnections', () => {
   it('lets only the status listing accept a cached not-connected miss', async () => {
     const { h, store } = setup();
     await h.listConnections({ userId: ID }, platform);
-    expect(store.getConnection).toHaveBeenCalledTimes(3);
+    expect(store.getConnection).toHaveBeenCalledTimes(4);
     for (const call of store.getConnection.mock.calls) {
       expect((call as unknown[])[2]).toEqual({ allowCachedMiss: true });
     }
@@ -187,6 +188,50 @@ describe('ProviderConnections', () => {
     expect(store.invalidate).toHaveBeenCalledWith(ID, 'openai');
     expect(res.connection?.keyHint).toBe('1234');
     expect(JSON.stringify(res)).not.toContain(KEY);
+  });
+
+  it('typesafe: put verifies with GET /v1/models, stores the key; delete and list accept it', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    const { h, store } = setup({}, {}, ['anthropic'], fetchMock as unknown as typeof fetch);
+    const res = await h.putApiKey(
+      { userId: ID, provider: 'typesafe', apiKey: ` ${KEY} ` },
+      platform,
+    );
+    expect(fetchMock).toHaveBeenCalledWith('https://api.typesafe.ai/v1/models', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${KEY}` },
+      signal: expect.any(AbortSignal),
+    });
+    expect(store.put).toHaveBeenCalledWith(ID, 'typesafe', apiKeyCred);
+    expect(res.connection).toMatchObject({ provider: 'typesafe', keyHint: '1234' });
+    await h.deleteConnection({ userId: ID, provider: 'typesafe' }, platform);
+    expect(store.delete).toHaveBeenCalledWith(ID, 'typesafe');
+    const doc: ConnectionDocument = { apiKey: apiKeyCred as never, authMode: 'api_key' };
+    store.getConnection.mockImplementation(async (_u: string, p: string) =>
+      p === 'typesafe' ? doc : undefined,
+    );
+    const list = await h.listConnections({ userId: ID }, platform);
+    expect(list.connections).toMatchObject([{ provider: 'typesafe', keyHint: '1234' }]);
+    expect(JSON.stringify(list)).not.toContain(KEY);
+  });
+
+  it('typesafe: a rejected key is invalid_api_key and an outage is unavailable; nothing stored', async () => {
+    const rejected = vi.fn(async () => new Response('{}', { status: 401 }));
+    const a = setup({}, {}, ['anthropic'], rejected as unknown as typeof fetch);
+    const req = { userId: ID, provider: 'typesafe', apiKey: KEY };
+    expect(await codeOf(a.h.putApiKey(req, platform))).toBe(Code.InvalidArgument);
+    const down = vi.fn(async () => Promise.reject(new Error('econnrefused')));
+    const b = setup({}, {}, ['anthropic'], down as unknown as typeof fetch);
+    expect(await codeOf(b.h.putApiKey(req, platform))).toBe(Code.Unavailable);
+    expect(a.store.put).not.toHaveBeenCalled();
+    expect(b.store.put).not.toHaveBeenCalled();
+  });
+
+  it('typesafe is not a provider for subscription links or auth mode', async () => {
+    const { h } = setup();
+    const r = { userId: ID, provider: 'typesafe', authMode: 'api_key', code: 'c' };
+    expect(await codeOf(h.startSubscriptionLink(r, platform))).toBe(Code.InvalidArgument);
+    expect(await codeOf(h.setAuthMode(r, platform))).toBe(Code.InvalidArgument);
   });
 
   it('PutApiKey rejects an empty key and a key the provider rejects', async () => {

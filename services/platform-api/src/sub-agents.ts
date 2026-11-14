@@ -27,7 +27,8 @@ export const SUB_AGENTS_LIST_MAX = 200;
 
 const TASK_SQL = 'SELECT 1 FROM runtime.task WHERE id = $1';
 const LIST_SQL = `SELECT id, name, status, depth, parent_sub_agent_id, tools_ceiling, skills,
-    isolation, workspace_path, workspace_changed, created_at, ended_at
+    isolation, workspace_path, workspace_changed, model_provider, model_id, model_tier,
+    model_source, created_at, ended_at
   FROM runtime.sub_agent
   WHERE parent_task_id = $1 OR root_task_id = $1
   ORDER BY created_at, id LIMIT $2`;
@@ -67,6 +68,10 @@ interface SubAgentRow {
   isolation: SubAgentView['isolation'];
   workspace_path: string | null;
   workspace_changed: boolean | null;
+  model_provider: string | null;
+  model_id: string | null;
+  model_tier: SubAgentView['model_tier'];
+  model_source: SubAgentView['model_source'];
   created_at: Date;
   ended_at: Date | null;
 }
@@ -111,6 +116,10 @@ export function toSubAgent(r: SubAgentRow): SubAgentView {
     isolation: r.isolation,
     workspace_path: r.workspace_path,
     workspace_changed: r.workspace_changed,
+    model_provider: r.model_provider ?? null,
+    model_id: r.model_id ?? null,
+    model_tier: r.model_tier ?? null,
+    model_source: r.model_source ?? null,
     created_at: iso(r.created_at),
     ended_at: r.ended_at === null ? null : iso(r.ended_at),
   };

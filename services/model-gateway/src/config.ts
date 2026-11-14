@@ -52,8 +52,34 @@ export const DEFAULT_CHATGPT_BASE_URL = 'https://chatgpt.com/backend-api';
 /** Default concurrent IntentJudge calls (a pool separate from Generate). */
 export const DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY = 8;
 
+/** Default TypeSafe API base URL (decision provider). */
+export const DEFAULT_TYPESAFE_BASE_URL = 'https://api.typesafe.ai';
+
+/** Default per-decision timeout in ms for a routing decision call. */
+export const DEFAULT_ROUTE_DECISION_TIMEOUT_MS = 3000;
+
+/** Default concurrent routing decisions. */
+export const DEFAULT_ROUTE_MAX_CONCURRENCY = 8;
+
 /** Supported model providers. */
 export const PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
+
+/**
+ * Decision providers: connections stored like a provider key (`users/<uid>/llm/<name>`) that
+ * decide routing. They are not chat providers and are deliberately absent from PROVIDERS.
+ */
+export const DECISION_PROVIDERS = ['typesafe'] as const;
+
+/** A supported decision provider. */
+export type DecisionProvider = (typeof DECISION_PROVIDERS)[number];
+
+/** True when the name is a decision provider. */
+export const isDecisionProvider = (name: string): name is DecisionProvider =>
+  (DECISION_PROVIDERS as readonly string[]).includes(name);
+
+/** True when the name has a document under `users/<uid>/llm/`: a model or decision provider. */
+export const isStoredProvider = (name: string): boolean =>
+  (PROVIDERS as readonly string[]).includes(name) || isDecisionProvider(name);
 
 /**
  * Credential handles: API-key-only connections that are never model providers. Each is stored
@@ -176,6 +202,15 @@ export const configSchema = z
     INTENT_JUDGE_MAX_CONCURRENCY: z.preprocess(
       emptyAsUnset,
       z.coerce.number().int().min(1).default(DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY),
+    ),
+    TYPESAFE_BASE_URL: withDefault(DEFAULT_TYPESAFE_BASE_URL),
+    ROUTE_DECISION_TIMEOUT_MS: z.preprocess(
+      emptyAsUnset,
+      z.coerce.number().int().min(1).default(DEFAULT_ROUTE_DECISION_TIMEOUT_MS),
+    ),
+    ROUTE_MAX_CONCURRENCY: z.preprocess(
+      emptyAsUnset,
+      z.coerce.number().int().min(1).default(DEFAULT_ROUTE_MAX_CONCURRENCY),
     ),
     LOG_LEVEL: z.string().default('info'),
   })

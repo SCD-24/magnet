@@ -60,6 +60,7 @@ import { handleComputerSettings, isComputerSettingsRoute } from './computer-sett
 import { listThreadEvents } from './events.js';
 import { sendMe } from './me.js';
 import { MODELS_PATH, listModels } from './models.js';
+import { handleDecisionProviders, isDecisionProvidersRoute } from './decision-providers.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
 import { parseLimit } from './paging.js';
 import { dispatchUserSettings, isFeatureRoute, isUserSettingsRoute } from './route-match.js';
@@ -291,6 +292,8 @@ function dispatchFeature(
   if (isModelProviderRoute(req.method, path)) {
     return handleModelProviders(deps, c.userId, req, path, res);
   }
+  const decide = isDecisionProvidersRoute(req.method, path) ? handleDecisionProviders : null;
+  if (decide !== null) return decide(deps, c.userId, req, path, res);
   if (isRoutineRoute(req.method, path)) return handleRoutines(deps, c.userId, req, path, q, res);
   if (isComputerControlRoute(req.method, path)) {
     return handleComputerControl(withLiveView(deps), c.userId, req, path, res);

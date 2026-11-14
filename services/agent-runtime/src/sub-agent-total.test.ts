@@ -93,6 +93,10 @@ const ctxOf = (requestId: string, taskId = ROOT, sub?: ParentSubAgent): InsertCt
     sub,
   },
   version: 3,
+  model: {
+    ...{ tier: null, provider: null, model: null, source: 'parent', complexityHint: null },
+    ...{ decisionMs: null, confidence: null },
+  },
 });
 
 const inserts = (queries: [string, unknown[]][]): number =>

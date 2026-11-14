@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/model.proto.
  */
 export const file_platform_v1_model: GenFile = /*@__PURE__*/
-  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEiswEKElByb3ZpZGVyQ29ubmVjdGlvbhIQCghwcm92aWRlchgBIAEoCRIRCglhdXRoX2tpbmQYAiABKAkSEAoIa2V5X2hpbnQYAyABKAkSFAoMY29ubmVjdGVkX2F0GAQgASgJEg4KBnN0YXR1cxgFIAEoCRITCgtoYXNfYXBpX2tleRgGIAEoCBIYChBoYXNfc3Vic2NyaXB0aW9uGAcgASgIEhEKCWF1dGhfbW9kZRgIIAEoCSIpChZMaXN0Q29ubmVjdGlvbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkibwoXTGlzdENvbm5lY3Rpb25zUmVzcG9uc2USNAoLY29ubmVjdGlvbnMYASADKAsyHy5wbGF0Zm9ybS52MS5Qcm92aWRlckNvbm5lY3Rpb24SHgoWc3Vic2NyaXB0aW9uX3Byb3ZpZGVycxgCIAMoCSJGChBQdXRBcGlLZXlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcHJvdmlkZXIYAiABKAkSDwoHYXBpX2tleRgDIAEoCSJIChFQdXRBcGlLZXlSZXNwb25zZRIzCgpjb25uZWN0aW9uGAEgASgLMh8ucGxhdGZvcm0udjEuUHJvdmlkZXJDb25uZWN0aW9uIkEKHFN0YXJ0U3Vic2NyaXB0aW9uTGlua1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCSI2Ch1TdGFydFN1YnNjcmlwdGlvbkxpbmtSZXNwb25zZRIVCg1hdXRob3JpemVfdXJsGAEgASgJIlIKH0NvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIMCgRjb2RlGAMgASgJIlcKIENvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5wbGF0Zm9ybS52MS5Qcm92aWRlckNvbm5lY3Rpb24iPAoXRGVsZXRlQ29ubmVjdGlvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCSIaChhEZWxldGVDb25uZWN0aW9uUmVzcG9uc2UiSgoSU2V0QXV0aE1vZGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcHJvdmlkZXIYAiABKAkSEQoJYXV0aF9tb2RlGAMgASgJIhUKE1NldEF1dGhNb2RlUmVzcG9uc2UiOQoVSGFzQ3JlZGVudGlhbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDwoHaGFuZGxlcxgCIAMoCSIpChZIYXNDcmVkZW50aWFsc1Jlc3BvbnNlEg8KB3ByZXNlbnQYASADKAkicwoTUmVzb2x2ZU1vZGVsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEioKCnRhc2tfY2xhc3MYAiABKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSEAoIcHJvdmlkZXIYAyABKAkSDQoFbW9kZWwYBCABKAkikgEKFFJlc29sdmVNb2RlbFJlc3BvbnNlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEigKBnNvdXJjZRgDIAEoDjIYLnBsYXRmb3JtLnYxLk1vZGVsU291cmNlEi8KBnN0YXR1cxgEIAEoDjIfLnBsYXRmb3JtLnYxLk1vZGVsUmVzb2x2ZVN0YXR1cyJICghUb29sU3BlYxIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhkKEWlucHV0X3NjaGVtYV9qc29uGAMgASgJIjcKB1Rvb2xVc2USCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRISCgppbnB1dF9qc29uGAMgASgJInAKClRvb2xSZXN1bHQSEwoLdG9vbF91c2VfaWQYASABKAkSDwoHY29udGVudBgCIAEoCRIQCghpc19lcnJvchgDIAEoCBIqCgVwYXJ0cxgEIAMoCzIbLnBsYXRmb3JtLnYxLlRvb2xSZXN1bHRQYXJ0IlIKDlRvb2xSZXN1bHRQYXJ0Eg4KBHRleHQYASABKAlIABIoCgVpbWFnZRgCIAEoCzIXLnBsYXRmb3JtLnYxLkltYWdlQmxvY2tIAEIGCgRwYXJ0IjUKCkltYWdlQmxvY2sSEgoKbWVkaWFfdHlwZRgBIAEoCRITCgtkYXRhX2Jhc2U2NBgCIAEoCSKBAQoMQ29udGVudEJsb2NrEg4KBHRleHQYASABKAlIABIoCgh0b29sX3VzZRgCIAEoCzIULnBsYXRmb3JtLnYxLlRvb2xVc2VIABIuCgt0b29sX3Jlc3VsdBgDIAEoCzIXLnBsYXRmb3JtLnYxLlRvb2xSZXN1bHRIAEIHCgVibG9jayJuCgtDaGF0TWVzc2FnZRImCgRyb2xlGAEgASgOMhgucGxhdGZvcm0udjEuTWVzc2FnZVJvbGUSDAoEdGV4dBgCIAEoCRIpCgZibG9ja3MYAyADKAsyGS5wbGF0Zm9ybS52MS5Db250ZW50QmxvY2simQIKD0dlbmVyYXRlUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB3Rhc2tfaWQYAyABKAkSKgoKdGFza19jbGFzcxgEIAEoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcxIOCgZzeXN0ZW0YBSABKAkSKgoIbWVzc2FnZXMYBiADKAsyGC5wbGF0Zm9ybS52MS5DaGF0TWVzc2FnZRISCgptYXhfdG9rZW5zGAcgASgFEiQKBXRvb2xzGAggAygLMhUucGxhdGZvcm0udjEuVG9vbFNwZWMSEAoIcHJvdmlkZXIYCSABKAkSDQoFbW9kZWwYCiABKAkSDwoHY29udGV4dBgLIAEoCSIkChFMaXN0TW9kZWxzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIrUBCgtNb2RlbE9wdGlvbhIQCghwcm92aWRlchgBIAEoCRINCgVtb2RlbBgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAkSKwoLZGVmYXVsdF9mb3IYBCADKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSFgoOY29udGV4dF9sZW5ndGgYBSABKAUSKgoHcHJpY2luZxgGIAEoCzIZLnBsYXRmb3JtLnYxLk1vZGVsUHJpY2luZyJQChJMaXN0TW9kZWxzUmVzcG9uc2USKAoGbW9kZWxzGAEgAygLMhgucGxhdGZvcm0udjEuTW9kZWxPcHRpb24SEAoIZGVncmFkZWQYAiABKAgirAIKEEdlbmVyYXRlUmVzcG9uc2USDAoEdGV4dBgBIAEoCRINCgVtb2RlbBgCIAEoCRIUCgxpbnB1dF90b2tlbnMYAyABKAUSFQoNb3V0cHV0X3Rva2VucxgEIAEoBRIpCgZibG9ja3MYBSADKAsyGS5wbGF0Zm9ybS52MS5Db250ZW50QmxvY2sSEwoLc3RvcF9yZWFzb24YBiABKAkSGQoRY2FjaGVfcmVhZF90b2tlbnMYByABKAUSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAggASgFEhAKCHByb3ZpZGVyGAkgASgJEhcKD2Nvc3RfdXNkX21pY3JvcxgKIAEoAxIVCg1wcmljaW5nX2tub3duGAsgASgIEhUKDWZhbGxiYWNrX2Zyb20YDCABKAkiRQoMTW9kZWxQcmljaW5nEhkKEWlucHV0X3Blcl9taWxsaW9uGAEgASgBEhoKEm91dHB1dF9wZXJfbWlsbGlvbhgCIAEoASKAAQoQUHV0U2VjcmV0UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSDAoEaG9zdBgDIAEoCRIOCgZzY2hlbWUYBCABKAkSDgoGaGVhZGVyGAUgASgJEhAKCHVzZXJuYW1lGAYgASgJEg0KBXZhbHVlGAcgASgJIhMKEVB1dFNlY3JldFJlc3BvbnNlIjQKE0RlbGV0ZVNlY3JldFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJIhYKFERlbGV0ZVNlY3JldFJlc3BvbnNlKmwKC01vZGVsU291cmNlEhwKGE1PREVMX1NPVVJDRV9VTlNQRUNJRklFRBAAEh8KG01PREVMX1NPVVJDRV9BR0VOVF9PVkVSUklERRABEh4KGk1PREVMX1NPVVJDRV9DTEFTU19ERUZBVUxUEAIq5AEKEk1vZGVsUmVzb2x2ZVN0YXR1cxIkCiBNT0RFTF9SRVNPTFZFX1NUQVRVU19VTlNQRUNJRklFRBAAEhsKF01PREVMX1JFU09MVkVfU1RBVFVTX09LEAESLworTU9ERUxfUkVTT0xWRV9TVEFUVVNfUFJPVklERVJfTk9UX0NPTk5FQ1RFRBACEi4KKk1PREVMX1JFU09MVkVfU1RBVFVTX1BST1ZJREVSX05FRURTX1JFQVVUSBADEioKJk1PREVMX1JFU09MVkVfU1RBVFVTX01PREVMX05PVF9BTExPV0VEEAQqWgoJVGFza0NsYXNzEhoKFlRBU0tfQ0xBU1NfVU5TUEVDSUZJRUQQABIaChZUQVNLX0NMQVNTX0NPT1JESU5BVE9SEAESFQoRVEFTS19DTEFTU19UUklBR0UQAipeCgtNZXNzYWdlUm9sZRIcChhNRVNTQUdFX1JPTEVfVU5TUEVDSUZJRUQQABIVChFNRVNTQUdFX1JPTEVfVVNFUhABEhoKFk1FU1NBR0VfUk9MRV9BU1NJU1RBTlQQAjK2BQoTUHJvdmlkZXJDb25uZWN0aW9ucxJcCg9MaXN0Q29ubmVjdGlvbnMSIy5wbGF0Zm9ybS52MS5MaXN0Q29ubmVjdGlvbnNSZXF1ZXN0GiQucGxhdGZvcm0udjEuTGlzdENvbm5lY3Rpb25zUmVzcG9uc2USSgoJUHV0QXBpS2V5Eh0ucGxhdGZvcm0udjEuUHV0QXBpS2V5UmVxdWVzdBoeLnBsYXRmb3JtLnYxLlB1dEFwaUtleVJlc3BvbnNlEm4KFVN0YXJ0U3Vic2NyaXB0aW9uTGluaxIpLnBsYXRmb3JtLnYxLlN0YXJ0U3Vic2NyaXB0aW9uTGlua1JlcXVlc3QaKi5wbGF0Zm9ybS52MS5TdGFydFN1YnNjcmlwdGlvbkxpbmtSZXNwb25zZRJ3ChhDb21wbGV0ZVN1YnNjcmlwdGlvbkxpbmsSLC5wbGF0Zm9ybS52MS5Db21wbGV0ZVN1YnNjcmlwdGlvbkxpbmtSZXF1ZXN0Gi0ucGxhdGZvcm0udjEuQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USXwoQRGVsZXRlQ29ubmVjdGlvbhIkLnBsYXRmb3JtLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXF1ZXN0GiUucGxhdGZvcm0udjEuRGVsZXRlQ29ubmVjdGlvblJlc3BvbnNlElkKDkhhc0NyZWRlbnRpYWxzEiIucGxhdGZvcm0udjEuSGFzQ3JlZGVudGlhbHNSZXF1ZXN0GiMucGxhdGZvcm0udjEuSGFzQ3JlZGVudGlhbHNSZXNwb25zZRJQCgtTZXRBdXRoTW9kZRIfLnBsYXRmb3JtLnYxLlNldEF1dGhNb2RlUmVxdWVzdBogLnBsYXRmb3JtLnYxLlNldEF1dGhNb2RlUmVzcG9uc2UyrgEKC1VzZXJTZWNyZXRzEkoKCVB1dFNlY3JldBIdLnBsYXRmb3JtLnYxLlB1dFNlY3JldFJlcXVlc3QaHi5wbGF0Zm9ybS52MS5QdXRTZWNyZXRSZXNwb25zZRJTCgxEZWxldGVTZWNyZXQSIC5wbGF0Zm9ybS52MS5EZWxldGVTZWNyZXRSZXF1ZXN0GiEucGxhdGZvcm0udjEuRGVsZXRlU2VjcmV0UmVzcG9uc2Uy+wEKDE1vZGVsR2F0ZXdheRJHCghHZW5lcmF0ZRIcLnBsYXRmb3JtLnYxLkdlbmVyYXRlUmVxdWVzdBodLnBsYXRmb3JtLnYxLkdlbmVyYXRlUmVzcG9uc2USTQoKTGlzdE1vZGVscxIeLnBsYXRmb3JtLnYxLkxpc3RNb2RlbHNSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuTGlzdE1vZGVsc1Jlc3BvbnNlElMKDFJlc29sdmVNb2RlbBIgLnBsYXRmb3JtLnYxLlJlc29sdmVNb2RlbFJlcXVlc3QaIS5wbGF0Zm9ybS52MS5SZXNvbHZlTW9kZWxSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChdwbGF0Zm9ybS92MS9tb2RlbC5wcm90bxILcGxhdGZvcm0udjEiswEKElByb3ZpZGVyQ29ubmVjdGlvbhIQCghwcm92aWRlchgBIAEoCRIRCglhdXRoX2tpbmQYAiABKAkSEAoIa2V5X2hpbnQYAyABKAkSFAoMY29ubmVjdGVkX2F0GAQgASgJEg4KBnN0YXR1cxgFIAEoCRITCgtoYXNfYXBpX2tleRgGIAEoCBIYChBoYXNfc3Vic2NyaXB0aW9uGAcgASgIEhEKCWF1dGhfbW9kZRgIIAEoCSIpChZMaXN0Q29ubmVjdGlvbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkibwoXTGlzdENvbm5lY3Rpb25zUmVzcG9uc2USNAoLY29ubmVjdGlvbnMYASADKAsyHy5wbGF0Zm9ybS52MS5Qcm92aWRlckNvbm5lY3Rpb24SHgoWc3Vic2NyaXB0aW9uX3Byb3ZpZGVycxgCIAMoCSJGChBQdXRBcGlLZXlSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcHJvdmlkZXIYAiABKAkSDwoHYXBpX2tleRgDIAEoCSJIChFQdXRBcGlLZXlSZXNwb25zZRIzCgpjb25uZWN0aW9uGAEgASgLMh8ucGxhdGZvcm0udjEuUHJvdmlkZXJDb25uZWN0aW9uIkEKHFN0YXJ0U3Vic2NyaXB0aW9uTGlua1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCSI2Ch1TdGFydFN1YnNjcmlwdGlvbkxpbmtSZXNwb25zZRIVCg1hdXRob3JpemVfdXJsGAEgASgJIlIKH0NvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCRIMCgRjb2RlGAMgASgJIlcKIENvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEjMKCmNvbm5lY3Rpb24YASABKAsyHy5wbGF0Zm9ybS52MS5Qcm92aWRlckNvbm5lY3Rpb24iPAoXRGVsZXRlQ29ubmVjdGlvblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghwcm92aWRlchgCIAEoCSIaChhEZWxldGVDb25uZWN0aW9uUmVzcG9uc2UiSgoSU2V0QXV0aE1vZGVSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIcHJvdmlkZXIYAiABKAkSEQoJYXV0aF9tb2RlGAMgASgJIhUKE1NldEF1dGhNb2RlUmVzcG9uc2UiOQoVSGFzQ3JlZGVudGlhbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDwoHaGFuZGxlcxgCIAMoCSIpChZIYXNDcmVkZW50aWFsc1Jlc3BvbnNlEg8KB3ByZXNlbnQYASADKAkicwoTUmVzb2x2ZU1vZGVsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEioKCnRhc2tfY2xhc3MYAiABKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSEAoIcHJvdmlkZXIYAyABKAkSDQoFbW9kZWwYBCABKAkikgEKFFJlc29sdmVNb2RlbFJlc3BvbnNlEhAKCHByb3ZpZGVyGAEgASgJEg0KBW1vZGVsGAIgASgJEigKBnNvdXJjZRgDIAEoDjIYLnBsYXRmb3JtLnYxLk1vZGVsU291cmNlEi8KBnN0YXR1cxgEIAEoDjIfLnBsYXRmb3JtLnYxLk1vZGVsUmVzb2x2ZVN0YXR1cyI6CglSb3V0ZVRpZXISDAoEbmFtZRgBIAEoCRIQCghwcm92aWRlchgCIAEoCRINCgVtb2RlbBgDIAEoCSKTAgoRUm91dGVNb2RlbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIlCgV0aWVycxgCIAMoCzIWLnBsYXRmb3JtLnYxLlJvdXRlVGllchIPCgdkZWNpZGVyGAMgASgJEhcKD3BhcmVudF9wcm92aWRlchgEIAEoCRIUCgxwYXJlbnRfbW9kZWwYBSABKAkSKgoKdGFza19jbGFzcxgGIAEoDjIWLnBsYXRmb3JtLnYxLlRhc2tDbGFzcxIXCg9jb21wbGV4aXR5X2hpbnQYByABKAkSDQoFYnJpZWYYCCABKAkSGgoSZ3JhbnRlZF90b29sX25hbWVzGAkgAygJEhYKDmFsbG93X3N0cm9uZ2VyGAogASgIIv0BChJSb3V0ZU1vZGVsUmVzcG9uc2USEAoIcHJvdmlkZXIYASABKAkSDQoFbW9kZWwYAiABKAkSDAoEdGllchgDIAEoCRIOCgZzb3VyY2UYBCABKAkSEgoKY29uZmlkZW5jZRgFIAEoARITCgtkZWNpc2lvbl9tcxgGIAEoBRIdChVkZWNpc2lvbl9pbnB1dF90b2tlbnMYByABKAUSHgoWZGVjaXNpb25fb3V0cHV0X3Rva2VucxgIIAEoBRIgChhkZWNpc2lvbl9jb3N0X3VzZF9taWNyb3MYCSABKAMSHgoWZGVjaXNpb25fcHJpY2luZ19rbm93bhgKIAEoCCIsChlMaXN0RGVjaXNpb25Nb2RlbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiggEKDURlY2lzaW9uTW9kZWwSDgoGc291cmNlGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEg0KBW1vZGVsGAMgASgJEhQKDGRpc3BsYXlfbmFtZRgEIAEoCRIqCgdwcmljaW5nGAUgASgLMhkucGxhdGZvcm0udjEuTW9kZWxQcmljaW5nIkgKGkxpc3REZWNpc2lvbk1vZGVsc1Jlc3BvbnNlEioKBm1vZGVscxgBIAMoCzIaLnBsYXRmb3JtLnYxLkRlY2lzaW9uTW9kZWwiSAoIVG9vbFNwZWMSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIZChFpbnB1dF9zY2hlbWFfanNvbhgDIAEoCSI3CgdUb29sVXNlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKaW5wdXRfanNvbhgDIAEoCSJwCgpUb29sUmVzdWx0EhMKC3Rvb2xfdXNlX2lkGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSEAoIaXNfZXJyb3IYAyABKAgSKgoFcGFydHMYBCADKAsyGy5wbGF0Zm9ybS52MS5Ub29sUmVzdWx0UGFydCJSCg5Ub29sUmVzdWx0UGFydBIOCgR0ZXh0GAEgASgJSAASKAoFaW1hZ2UYAiABKAsyFy5wbGF0Zm9ybS52MS5JbWFnZUJsb2NrSABCBgoEcGFydCI1CgpJbWFnZUJsb2NrEhIKCm1lZGlhX3R5cGUYASABKAkSEwoLZGF0YV9iYXNlNjQYAiABKAkigQEKDENvbnRlbnRCbG9jaxIOCgR0ZXh0GAEgASgJSAASKAoIdG9vbF91c2UYAiABKAsyFC5wbGF0Zm9ybS52MS5Ub29sVXNlSAASLgoLdG9vbF9yZXN1bHQYAyABKAsyFy5wbGF0Zm9ybS52MS5Ub29sUmVzdWx0SABCBwoFYmxvY2sibgoLQ2hhdE1lc3NhZ2USJgoEcm9sZRgBIAEoDjIYLnBsYXRmb3JtLnYxLk1lc3NhZ2VSb2xlEgwKBHRleHQYAiABKAkSKQoGYmxvY2tzGAMgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrIpkCCg9HZW5lcmF0ZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgd0YXNrX2lkGAMgASgJEioKCnRhc2tfY2xhc3MYBCABKA4yFi5wbGF0Zm9ybS52MS5UYXNrQ2xhc3MSDgoGc3lzdGVtGAUgASgJEioKCG1lc3NhZ2VzGAYgAygLMhgucGxhdGZvcm0udjEuQ2hhdE1lc3NhZ2USEgoKbWF4X3Rva2VucxgHIAEoBRIkCgV0b29scxgIIAMoCzIVLnBsYXRmb3JtLnYxLlRvb2xTcGVjEhAKCHByb3ZpZGVyGAkgASgJEg0KBW1vZGVsGAogASgJEg8KB2NvbnRleHQYCyABKAkiJAoRTGlzdE1vZGVsc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSK1AQoLTW9kZWxPcHRpb24SEAoIcHJvdmlkZXIYASABKAkSDQoFbW9kZWwYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJEisKC2RlZmF1bHRfZm9yGAQgAygOMhYucGxhdGZvcm0udjEuVGFza0NsYXNzEhYKDmNvbnRleHRfbGVuZ3RoGAUgASgFEioKB3ByaWNpbmcYBiABKAsyGS5wbGF0Zm9ybS52MS5Nb2RlbFByaWNpbmciUAoSTGlzdE1vZGVsc1Jlc3BvbnNlEigKBm1vZGVscxgBIAMoCzIYLnBsYXRmb3JtLnYxLk1vZGVsT3B0aW9uEhAKCGRlZ3JhZGVkGAIgASgIIqwCChBHZW5lcmF0ZVJlc3BvbnNlEgwKBHRleHQYASABKAkSDQoFbW9kZWwYAiABKAkSFAoMaW5wdXRfdG9rZW5zGAMgASgFEhUKDW91dHB1dF90b2tlbnMYBCABKAUSKQoGYmxvY2tzGAUgAygLMhkucGxhdGZvcm0udjEuQ29udGVudEJsb2NrEhMKC3N0b3BfcmVhc29uGAYgASgJEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAcgASgFEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgIIAEoBRIQCghwcm92aWRlchgJIAEoCRIXCg9jb3N0X3VzZF9taWNyb3MYCiABKAMSFQoNcHJpY2luZ19rbm93bhgLIAEoCBIVCg1mYWxsYmFja19mcm9tGAwgASgJIkUKDE1vZGVsUHJpY2luZxIZChFpbnB1dF9wZXJfbWlsbGlvbhgBIAEoARIaChJvdXRwdXRfcGVyX21pbGxpb24YAiABKAEigAEKEFB1dFNlY3JldFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDgoGc2NoZW1lGAQgASgJEg4KBmhlYWRlchgFIAEoCRIQCgh1c2VybmFtZRgGIAEoCRINCgV2YWx1ZRgHIAEoCSITChFQdXRTZWNyZXRSZXNwb25zZSI0ChNEZWxldGVTZWNyZXRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCSIWChREZWxldGVTZWNyZXRSZXNwb25zZSpsCgtNb2RlbFNvdXJjZRIcChhNT0RFTF9TT1VSQ0VfVU5TUEVDSUZJRUQQABIfChtNT0RFTF9TT1VSQ0VfQUdFTlRfT1ZFUlJJREUQARIeChpNT0RFTF9TT1VSQ0VfQ0xBU1NfREVGQVVMVBACKuQBChJNb2RlbFJlc29sdmVTdGF0dXMSJAogTU9ERUxfUkVTT0xWRV9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdNT0RFTF9SRVNPTFZFX1NUQVRVU19PSxABEi8KK01PREVMX1JFU09MVkVfU1RBVFVTX1BST1ZJREVSX05PVF9DT05ORUNURUQQAhIuCipNT0RFTF9SRVNPTFZFX1NUQVRVU19QUk9WSURFUl9ORUVEU19SRUFVVEgQAxIqCiZNT0RFTF9SRVNPTFZFX1NUQVRVU19NT0RFTF9OT1RfQUxMT1dFRBAEKloKCVRhc2tDbGFzcxIaChZUQVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASGgoWVEFTS19DTEFTU19DT09SRElOQVRPUhABEhUKEVRBU0tfQ0xBU1NfVFJJQUdFEAIqXgoLTWVzc2FnZVJvbGUSHAoYTUVTU0FHRV9ST0xFX1VOU1BFQ0lGSUVEEAASFQoRTUVTU0FHRV9ST0xFX1VTRVIQARIaChZNRVNTQUdFX1JPTEVfQVNTSVNUQU5UEAIytgUKE1Byb3ZpZGVyQ29ubmVjdGlvbnMSXAoPTGlzdENvbm5lY3Rpb25zEiMucGxhdGZvcm0udjEuTGlzdENvbm5lY3Rpb25zUmVxdWVzdBokLnBsYXRmb3JtLnYxLkxpc3RDb25uZWN0aW9uc1Jlc3BvbnNlEkoKCVB1dEFwaUtleRIdLnBsYXRmb3JtLnYxLlB1dEFwaUtleVJlcXVlc3QaHi5wbGF0Zm9ybS52MS5QdXRBcGlLZXlSZXNwb25zZRJuChVTdGFydFN1YnNjcmlwdGlvbkxpbmsSKS5wbGF0Zm9ybS52MS5TdGFydFN1YnNjcmlwdGlvbkxpbmtSZXF1ZXN0GioucGxhdGZvcm0udjEuU3RhcnRTdWJzY3JpcHRpb25MaW5rUmVzcG9uc2USdwoYQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rEiwucGxhdGZvcm0udjEuQ29tcGxldGVTdWJzY3JpcHRpb25MaW5rUmVxdWVzdBotLnBsYXRmb3JtLnYxLkNvbXBsZXRlU3Vic2NyaXB0aW9uTGlua1Jlc3BvbnNlEl8KEERlbGV0ZUNvbm5lY3Rpb24SJC5wbGF0Zm9ybS52MS5EZWxldGVDb25uZWN0aW9uUmVxdWVzdBolLnBsYXRmb3JtLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXNwb25zZRJZCg5IYXNDcmVkZW50aWFscxIiLnBsYXRmb3JtLnYxLkhhc0NyZWRlbnRpYWxzUmVxdWVzdBojLnBsYXRmb3JtLnYxLkhhc0NyZWRlbnRpYWxzUmVzcG9uc2USUAoLU2V0QXV0aE1vZGUSHy5wbGF0Zm9ybS52MS5TZXRBdXRoTW9kZVJlcXVlc3QaIC5wbGF0Zm9ybS52MS5TZXRBdXRoTW9kZVJlc3BvbnNlMq4BCgtVc2VyU2VjcmV0cxJKCglQdXRTZWNyZXQSHS5wbGF0Zm9ybS52MS5QdXRTZWNyZXRSZXF1ZXN0Gh4ucGxhdGZvcm0udjEuUHV0U2VjcmV0UmVzcG9uc2USUwoMRGVsZXRlU2VjcmV0EiAucGxhdGZvcm0udjEuRGVsZXRlU2VjcmV0UmVxdWVzdBohLnBsYXRmb3JtLnYxLkRlbGV0ZVNlY3JldFJlc3BvbnNlMrEDCgxNb2RlbEdhdGV3YXkSRwoIR2VuZXJhdGUSHC5wbGF0Zm9ybS52MS5HZW5lcmF0ZVJlcXVlc3QaHS5wbGF0Zm9ybS52MS5HZW5lcmF0ZVJlc3BvbnNlEk0KCkxpc3RNb2RlbHMSHi5wbGF0Zm9ybS52MS5MaXN0TW9kZWxzUmVxdWVzdBofLnBsYXRmb3JtLnYxLkxpc3RNb2RlbHNSZXNwb25zZRJTCgxSZXNvbHZlTW9kZWwSIC5wbGF0Zm9ybS52MS5SZXNvbHZlTW9kZWxSZXF1ZXN0GiEucGxhdGZvcm0udjEuUmVzb2x2ZU1vZGVsUmVzcG9uc2USTQoKUm91dGVNb2RlbBIeLnBsYXRmb3JtLnYxLlJvdXRlTW9kZWxSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuUm91dGVNb2RlbFJlc3BvbnNlEmUKEkxpc3REZWNpc2lvbk1vZGVscxImLnBsYXRmb3JtLnYxLkxpc3REZWNpc2lvbk1vZGVsc1JlcXVlc3QaJy5wbGF0Zm9ybS52MS5MaXN0RGVjaXNpb25Nb2RlbHNSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * ProviderConnection is the non-secret state of one connected provider.
@@ -453,6 +453,292 @@ export const ResolveModelResponseSchema: GenMessage<ResolveModelResponse> = /*@_
   messageDesc(file_platform_v1_model, 16);
 
 /**
+ * RouteTier is one candidate tier: a name and the provider/model it runs on.
+ *
+ * @generated from message platform.v1.RouteTier
+ */
+export type RouteTier = Message<"platform.v1.RouteTier"> & {
+  /**
+   * Tier name, e.g. 'fast', 'balanced' or 'deep'.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * Provider model id.
+   *
+   * @generated from field: string model = 3;
+   */
+  model: string;
+};
+
+/**
+ * Describes the message platform.v1.RouteTier.
+ * Use `create(RouteTierSchema)` to create a new message.
+ */
+export const RouteTierSchema: GenMessage<RouteTier> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 17);
+
+/**
+ * RouteModelRequest asks which model a spawned agent should run on.
+ *
+ * @generated from message platform.v1.RouteModelRequest
+ */
+export type RouteModelRequest = Message<"platform.v1.RouteModelRequest"> & {
+  /**
+   * Owner whose connections are consulted (ULID).
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * Candidate tiers the router may choose among, in configured order.
+   *
+   * @generated from field: repeated platform.v1.RouteTier tiers = 2;
+   */
+  tiers: RouteTier[];
+
+  /**
+   * Decider selection: '<source>:<model>' where source is 'typesafe', 'openrouter',
+   * or a chat 'provider:model' (optionally prefixed 'chat:'); empty means no decider
+   * and the complexity hint rule applies.
+   *
+   * @generated from field: string decider = 3;
+   */
+  decider: string;
+
+  /**
+   * The parent agent's model: an explicit provider/model pair, or a task class
+   * when no pair is known. Set provider and model together, or neither.
+   *
+   * @generated from field: string parent_provider = 4;
+   */
+  parentProvider: string;
+
+  /**
+   * @generated from field: string parent_model = 5;
+   */
+  parentModel: string;
+
+  /**
+   * @generated from field: platform.v1.TaskClass task_class = 6;
+   */
+  taskClass: TaskClass;
+
+  /**
+   * Caller's estimate of the brief's complexity; empty when none.
+   *
+   * @generated from field: string complexity_hint = 7;
+   */
+  complexityHint: string;
+
+  /**
+   * The spawned agent's brief, shown to the decider.
+   *
+   * @generated from field: string brief = 8;
+   */
+  brief: string;
+
+  /**
+   * Names of the tools the spawned agent is granted.
+   *
+   * @generated from field: repeated string granted_tool_names = 9;
+   */
+  grantedToolNames: string[];
+
+  /**
+   * When false the result is never stronger than the parent's model.
+   *
+   * @generated from field: bool allow_stronger = 10;
+   */
+  allowStronger: boolean;
+};
+
+/**
+ * Describes the message platform.v1.RouteModelRequest.
+ * Use `create(RouteModelRequestSchema)` to create a new message.
+ */
+export const RouteModelRequestSchema: GenMessage<RouteModelRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 18);
+
+/**
+ * RouteModelResponse is the routed model and how it was chosen.
+ *
+ * @generated from message platform.v1.RouteModelResponse
+ */
+export type RouteModelResponse = Message<"platform.v1.RouteModelResponse"> & {
+  /**
+   * @generated from field: string provider = 1;
+   */
+  provider: string;
+
+  /**
+   * Provider model id.
+   *
+   * @generated from field: string model = 2;
+   */
+  model: string;
+
+  /**
+   * The tier the model belongs to.
+   *
+   * @generated from field: string tier = 3;
+   */
+  tier: string;
+
+  /**
+   * How the choice was made: 'decision' (the decider chose), 'rule' (complexity hint
+   * rule) or 'parent' (the parent's model).
+   *
+   * @generated from field: string source = 4;
+   */
+  source: string;
+
+  /**
+   * Decider confidence in [0, 1]; 0 when no decider ran.
+   *
+   * @generated from field: double confidence = 5;
+   */
+  confidence: number;
+
+  /**
+   * Wall-clock time of the decision in milliseconds.
+   *
+   * @generated from field: int32 decision_ms = 6;
+   */
+  decisionMs: number;
+
+  /**
+   * Decider prompt tokens (0 when no decider ran).
+   *
+   * @generated from field: int32 decision_input_tokens = 7;
+   */
+  decisionInputTokens: number;
+
+  /**
+   * Decider completion tokens (0 when no decider ran).
+   *
+   * @generated from field: int32 decision_output_tokens = 8;
+   */
+  decisionOutputTokens: number;
+
+  /**
+   * Cost of the decision in millionths of a US dollar (0 when pricing_known is false).
+   *
+   * @generated from field: int64 decision_cost_usd_micros = 9;
+   */
+  decisionCostUsdMicros: bigint;
+
+  /**
+   * True when catalogue pricing for the decider was available to compute the cost.
+   *
+   * @generated from field: bool decision_pricing_known = 10;
+   */
+  decisionPricingKnown: boolean;
+};
+
+/**
+ * Describes the message platform.v1.RouteModelResponse.
+ * Use `create(RouteModelResponseSchema)` to create a new message.
+ */
+export const RouteModelResponseSchema: GenMessage<RouteModelResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 19);
+
+/**
+ * ListDecisionModelsRequest scopes the listing to one user's connected providers.
+ *
+ * @generated from message platform.v1.ListDecisionModelsRequest
+ */
+export type ListDecisionModelsRequest = Message<"platform.v1.ListDecisionModelsRequest"> & {
+  /**
+   * Owner whose connected providers filter the result (ULID).
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message platform.v1.ListDecisionModelsRequest.
+ * Use `create(ListDecisionModelsRequestSchema)` to create a new message.
+ */
+export const ListDecisionModelsRequestSchema: GenMessage<ListDecisionModelsRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 20);
+
+/**
+ * DecisionModel is one model usable as a RouteModelRequest decider.
+ *
+ * @generated from message platform.v1.DecisionModel
+ */
+export type DecisionModel = Message<"platform.v1.DecisionModel"> & {
+  /**
+   * Decision adapter that serves the model: 'typesafe', 'openrouter' or 'chat'.
+   *
+   * @generated from field: string source = 1;
+   */
+  source: string;
+
+  /**
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * Provider model id, as accepted in RouteModelRequest.decider.
+   *
+   * @generated from field: string model = 3;
+   */
+  model: string;
+
+  /**
+   * Human-readable name; falls back to model.
+   *
+   * @generated from field: string display_name = 4;
+   */
+  displayName: string;
+
+  /**
+   * List pricing for the model; unset when unknown.
+   *
+   * @generated from field: platform.v1.ModelPricing pricing = 5;
+   */
+  pricing?: ModelPricing | undefined;
+};
+
+/**
+ * Describes the message platform.v1.DecisionModel.
+ * Use `create(DecisionModelSchema)` to create a new message.
+ */
+export const DecisionModelSchema: GenMessage<DecisionModel> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 21);
+
+/**
+ * ListDecisionModelsResponse lists the usable decider models.
+ *
+ * @generated from message platform.v1.ListDecisionModelsResponse
+ */
+export type ListDecisionModelsResponse = Message<"platform.v1.ListDecisionModelsResponse"> & {
+  /**
+   * @generated from field: repeated platform.v1.DecisionModel models = 1;
+   */
+  models: DecisionModel[];
+};
+
+/**
+ * Describes the message platform.v1.ListDecisionModelsResponse.
+ * Use `create(ListDecisionModelsResponseSchema)` to create a new message.
+ */
+export const ListDecisionModelsResponseSchema: GenMessage<ListDecisionModelsResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_model, 22);
+
+/**
  * ToolSpec advertises one callable tool to the model.
  *
  * @generated from message platform.v1.ToolSpec
@@ -485,7 +771,7 @@ export type ToolSpec = Message<"platform.v1.ToolSpec"> & {
  * Use `create(ToolSpecSchema)` to create a new message.
  */
 export const ToolSpecSchema: GenMessage<ToolSpec> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 17);
+  messageDesc(file_platform_v1_model, 23);
 
 /**
  * ToolUse is a model request to call a tool.
@@ -520,7 +806,7 @@ export type ToolUse = Message<"platform.v1.ToolUse"> & {
  * Use `create(ToolUseSchema)` to create a new message.
  */
 export const ToolUseSchema: GenMessage<ToolUse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 18);
+  messageDesc(file_platform_v1_model, 24);
 
 /**
  * ToolResult is the outcome of a ToolUse, sent back to the model.
@@ -563,7 +849,7 @@ export type ToolResult = Message<"platform.v1.ToolResult"> & {
  * Use `create(ToolResultSchema)` to create a new message.
  */
 export const ToolResultSchema: GenMessage<ToolResult> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 19);
+  messageDesc(file_platform_v1_model, 25);
 
 /**
  * ToolResultPart is one piece of structured tool-result content.
@@ -594,7 +880,7 @@ export type ToolResultPart = Message<"platform.v1.ToolResultPart"> & {
  * Use `create(ToolResultPartSchema)` to create a new message.
  */
 export const ToolResultPartSchema: GenMessage<ToolResultPart> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 20);
+  messageDesc(file_platform_v1_model, 26);
 
 /**
  * ImageBlock is a base64 image, e.g. a PNG screenshot. Images over the
@@ -624,7 +910,7 @@ export type ImageBlock = Message<"platform.v1.ImageBlock"> & {
  * Use `create(ImageBlockSchema)` to create a new message.
  */
 export const ImageBlockSchema: GenMessage<ImageBlock> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 21);
+  messageDesc(file_platform_v1_model, 27);
 
 /**
  * ContentBlock is one piece of message content.
@@ -661,7 +947,7 @@ export type ContentBlock = Message<"platform.v1.ContentBlock"> & {
  * Use `create(ContentBlockSchema)` to create a new message.
  */
 export const ContentBlockSchema: GenMessage<ContentBlock> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 22);
+  messageDesc(file_platform_v1_model, 28);
 
 /**
  * ChatMessage is one conversation turn.
@@ -694,7 +980,7 @@ export type ChatMessage = Message<"platform.v1.ChatMessage"> & {
  * Use `create(ChatMessageSchema)` to create a new message.
  */
 export const ChatMessageSchema: GenMessage<ChatMessage> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 23);
+  messageDesc(file_platform_v1_model, 29);
 
 /**
  * GenerateRequest is a completion request.
@@ -773,7 +1059,7 @@ export type GenerateRequest = Message<"platform.v1.GenerateRequest"> & {
  * Use `create(GenerateRequestSchema)` to create a new message.
  */
 export const GenerateRequestSchema: GenMessage<GenerateRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 24);
+  messageDesc(file_platform_v1_model, 30);
 
 /**
  * ListModelsRequest scopes the listing to one user's connected providers.
@@ -794,7 +1080,7 @@ export type ListModelsRequest = Message<"platform.v1.ListModelsRequest"> & {
  * Use `create(ListModelsRequestSchema)` to create a new message.
  */
 export const ListModelsRequestSchema: GenMessage<ListModelsRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 25);
+  messageDesc(file_platform_v1_model, 31);
 
 /**
  * ModelOption is one selectable provider/model pair.
@@ -850,7 +1136,7 @@ export type ModelOption = Message<"platform.v1.ModelOption"> & {
  * Use `create(ModelOptionSchema)` to create a new message.
  */
 export const ModelOptionSchema: GenMessage<ModelOption> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 26);
+  messageDesc(file_platform_v1_model, 32);
 
 /**
  * ListModelsResponse lists the selectable models.
@@ -876,7 +1162,7 @@ export type ListModelsResponse = Message<"platform.v1.ListModelsResponse"> & {
  * Use `create(ListModelsResponseSchema)` to create a new message.
  */
 export const ListModelsResponseSchema: GenMessage<ListModelsResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 27);
+  messageDesc(file_platform_v1_model, 33);
 
 /**
  * GenerateResponse is the completion and its usage.
@@ -970,7 +1256,7 @@ export type GenerateResponse = Message<"platform.v1.GenerateResponse"> & {
  * Use `create(GenerateResponseSchema)` to create a new message.
  */
 export const GenerateResponseSchema: GenMessage<GenerateResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 28);
+  messageDesc(file_platform_v1_model, 34);
 
 /**
  * ModelPricing is a model's list price in USD per 1M tokens.
@@ -998,7 +1284,7 @@ export type ModelPricing = Message<"platform.v1.ModelPricing"> & {
  * Use `create(ModelPricingSchema)` to create a new message.
  */
 export const ModelPricingSchema: GenMessage<ModelPricing> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 29);
+  messageDesc(file_platform_v1_model, 35);
 
 /**
  * @generated from message platform.v1.PutSecretRequest
@@ -1057,7 +1343,7 @@ export type PutSecretRequest = Message<"platform.v1.PutSecretRequest"> & {
  * Use `create(PutSecretRequestSchema)` to create a new message.
  */
 export const PutSecretRequestSchema: GenMessage<PutSecretRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 30);
+  messageDesc(file_platform_v1_model, 36);
 
 /**
  * @generated from message platform.v1.PutSecretResponse
@@ -1070,7 +1356,7 @@ export type PutSecretResponse = Message<"platform.v1.PutSecretResponse"> & {
  * Use `create(PutSecretResponseSchema)` to create a new message.
  */
 export const PutSecretResponseSchema: GenMessage<PutSecretResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 31);
+  messageDesc(file_platform_v1_model, 37);
 
 /**
  * @generated from message platform.v1.DeleteSecretRequest
@@ -1092,7 +1378,7 @@ export type DeleteSecretRequest = Message<"platform.v1.DeleteSecretRequest"> & {
  * Use `create(DeleteSecretRequestSchema)` to create a new message.
  */
 export const DeleteSecretRequestSchema: GenMessage<DeleteSecretRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 32);
+  messageDesc(file_platform_v1_model, 38);
 
 /**
  * @generated from message platform.v1.DeleteSecretResponse
@@ -1105,7 +1391,7 @@ export type DeleteSecretResponse = Message<"platform.v1.DeleteSecretResponse"> &
  * Use `create(DeleteSecretResponseSchema)` to create a new message.
  */
 export const DeleteSecretResponseSchema: GenMessage<DeleteSecretResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_model, 33);
+  messageDesc(file_platform_v1_model, 39);
 
 /**
  * ModelSource says where a resolved model came from.
@@ -1395,6 +1681,28 @@ export const ModelGateway: GenService<{
     methodKind: "unary";
     input: typeof ResolveModelRequestSchema;
     output: typeof ResolveModelResponseSchema;
+  },
+  /**
+   * RouteModel picks the provider/model for a spawned agent's brief: a decider model
+   * chooses among the given tiers, bounded by the parent's model unless allow_stronger.
+   *
+   * @generated from rpc platform.v1.ModelGateway.RouteModel
+   */
+  routeModel: {
+    methodKind: "unary";
+    input: typeof RouteModelRequestSchema;
+    output: typeof RouteModelResponseSchema;
+  },
+  /**
+   * ListDecisionModels returns the models usable as RouteModelRequest.decider for the
+   * user, in a stable order. Models the user has not connected are omitted.
+   *
+   * @generated from rpc platform.v1.ModelGateway.ListDecisionModels
+   */
+  listDecisionModels: {
+    methodKind: "unary";
+    input: typeof ListDecisionModelsRequestSchema;
+    output: typeof ListDecisionModelsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_model, 2);

@@ -28,6 +28,10 @@ const row = {
   isolation: 'none',
   workspace_path: null,
   workspace_changed: null,
+  model_provider: 'anthropic',
+  model_id: 'haiku',
+  model_tier: 'fast',
+  model_source: 'decision',
   created_at: new Date('2026-01-01T00:00:00Z'),
   ended_at: new Date('2026-01-01T00:01:00Z'),
 };
@@ -54,6 +58,34 @@ describe('sub-agents route', () => {
     const body = JSON.parse(String(res.end.mock.calls[0]?.[0]));
     expect(SubAgentsResponse.parse(body).sub_agents).toHaveLength(2);
     expect(body.sub_agents[0].skills).toEqual([{ key: 'pdf', name: 'pdf' }]);
+    expect(body.sub_agents[0]).toMatchObject({
+      model_provider: 'anthropic',
+      model_id: 'haiku',
+      model_tier: 'fast',
+      model_source: 'decision',
+    });
+  });
+
+  it('reports null model fields for a row written before model choice', async () => {
+    const legacy = {
+      ...row,
+      model_provider: null,
+      model_id: null,
+      model_tier: null,
+      model_source: null,
+    };
+    const { pool, res, query } = setup([{ '?column?': 1 }], [legacy]);
+    await dispatchSubAgents(
+      { pool: pool as never },
+      '01HZZZZZZZZZZZZZZZZZZZZZZT',
+      { method: 'GET' } as IncomingMessage,
+      `/v1/tasks/${TASK}/sub-agents`,
+      res as unknown as ServerResponse,
+    );
+    const body = SubAgentsResponse.parse(JSON.parse(String(res.end.mock.calls[0]?.[0])));
+    expect(body.sub_agents[0]).toMatchObject({ model_provider: null, model_tier: null });
+    const list = (query.mock.calls as unknown as [string][]).find(([q]) => q.includes('sub_agent'));
+    expect(list?.[0]).toContain('model_tier');
   });
 
   it('lists at most the maximum, oldest first, and says when it left some out', async () => {

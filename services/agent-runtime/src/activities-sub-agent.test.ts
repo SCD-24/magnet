@@ -14,16 +14,18 @@ const memory = {
   }),
 };
 
-async function build(sub: boolean) {
+async function build(sub: boolean, model: object = {}, pin: object = {}) {
   const query = vi.fn((sql: string) => {
     const rows =
-      sub && sql.includes('runtime.sub_agent') ? [{ depth: 1, tools_ceiling: [], skills: [] }] : [];
+      sub && sql.includes('runtime.sub_agent')
+        ? [{ depth: 1, tools_ceiling: [], skills: [], ...model }]
+        : [];
     return Promise.resolve({ rows, rowCount: rows.length });
   });
   const client = { query, release: vi.fn() };
   const pool = { connect: () => Promise.resolve(client) } as unknown as pg.Pool;
   const agents = {
-    getAgent: vi.fn().mockResolvedValue({ instructions: 'i', modelClass: 'triage' }),
+    getAgent: vi.fn().mockResolvedValue({ instructions: 'i', modelClass: 'triage', ...pin }),
   };
   const acts = createRuntimeActivities({ pool, memory, agents });
   return acts.buildContext({ userId: USER, agentId: AGENT, threadId: TASK, taskId: TASK });
@@ -42,6 +44,27 @@ describe('buildContext for sub-agent tasks', () => {
     expect(out.context.turns).toHaveLength(1);
     expect(out.context.memoryItems).toHaveLength(1);
     expect(out.context.subAgent).toBeUndefined();
+  });
+});
+
+describe('buildContext model for sub-agent tasks', () => {
+  const PIN = { modelProvider: 'anthropic', modelId: 'pinned' };
+  const STORED = { model_provider: 'openai', model_id: 'routed' };
+
+  it('runs a sub-agent on its stored model, over the agent pin', async () => {
+    expect((await build(true, STORED, PIN)).model).toEqual({ provider: 'openai', id: 'routed' });
+  });
+
+  it('falls back to the agent pin when a column is null', async () => {
+    const half = { model_provider: 'openai', model_id: null };
+    expect((await build(true, half, PIN)).model).toEqual({ provider: 'anthropic', id: 'pinned' });
+  });
+
+  it('leaves an ordinary task on the agent pin', async () => {
+    expect((await build(false, STORED, PIN)).model).toEqual({
+      provider: 'anthropic',
+      id: 'pinned',
+    });
   });
 });
 

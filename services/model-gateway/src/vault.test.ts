@@ -80,27 +80,27 @@ describe('credential store', () => {
 
   it('puts data wrapped for KV v2 and warms the cache', async () => {
     const { store, fetchMock } = memVault();
-    await store.put(UID, 'openrouter', CRED);
+    await store.put(UID, 'typesafe', CRED);
     const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
-    expect(url).toBe(`http://vault:8200/v1/secret/data/users/${UID}/llm/openrouter`);
+    expect(url).toBe(`http://vault:8200/v1/secret/data/users/${UID}/llm/typesafe`);
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({
       options: { cas: 0 },
       data: { apiKey: CRED, authMode: 'api_key' },
     });
-    expect(await store.get(UID, 'openrouter')).toEqual(CRED);
+    expect(await store.get(UID, 'typesafe')).toEqual(CRED);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('deletes via KV v2 metadata and clears the cache', async () => {
     const { store, fetchMock } = setup();
-    await store.get(UID, 'anthropic');
+    await store.get(UID, 'typesafe');
     fetchMock.mockImplementationOnce(async () => new Response(null, { status: 204 }));
-    await store.delete(UID, 'anthropic');
+    await store.delete(UID, 'typesafe');
     const [url, init] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
-    expect(url).toBe(`http://vault:8200/v1/secret/metadata/users/${UID}/llm/anthropic`);
+    expect(url).toBe(`http://vault:8200/v1/secret/metadata/users/${UID}/llm/typesafe`);
     expect(init.method).toBe('DELETE');
-    await store.get(UID, 'anthropic');
+    await store.get(UID, 'typesafe');
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 

@@ -1,4 +1,4 @@
-import type { SubAgentView, SubAgentsResponse } from '@magnet/api-contract';
+import type { SubAgentModelSource, SubAgentView, SubAgentsResponse } from '@magnet/api-contract';
 import { createContext, useContext, useId, useRef, useState } from 'react';
 import { InlineError } from '../states/InlineError';
 import { subAgentSummary, subAgentTree, type SubAgentNode } from './subAgentTree';
@@ -17,6 +17,11 @@ const STATUS_LABELS: Record<SubAgentView['status'], string> = {
   failed: 'Failed',
   timed_out: 'Timed out',
   cancelled: 'Cancelled',
+};
+const MODEL_SOURCE_WORDS: Record<SubAgentModelSource, string> = {
+  decision: 'picked by the decider',
+  rule: 'picked by the complexity rule',
+  parent: 'same as the parent',
 };
 const LOAD_ERROR = 'Could not load sub-agents.';
 
@@ -63,6 +68,31 @@ function Skills({ subAgent }: { subAgent: SubAgentView }) {
   );
 }
 
+/** The model, tier and source in plain words, joined by middle dots; null when none is known. */
+function modelLine(subAgent: SubAgentView): string | null {
+  const {
+    model_provider: provider,
+    model_id: id,
+    model_tier: tier,
+    model_source: source,
+  } = subAgent;
+  const name = provider && id ? `${provider}/${id}` : (id ?? provider);
+  const parts = [name, tier && `${tier} tier`, source && MODEL_SOURCE_WORDS[source]];
+  const shown = parts.filter((part): part is string => Boolean(part));
+  return shown.length > 0 ? shown.join(' · ') : null;
+}
+
+function Model({ subAgent }: { subAgent: SubAgentView }) {
+  const line = modelLine(subAgent);
+  if (line === null) return null;
+  return (
+    <>
+      <dt>Model</dt>
+      <dd>{line}</dd>
+    </>
+  );
+}
+
 function Row({ node }: { node: SubAgentNode }) {
   const { subAgent, children } = node;
   return (
@@ -77,6 +107,7 @@ function Row({ node }: { node: SubAgentNode }) {
           <Tools subAgent={subAgent} />
           <dt>Skills</dt>
           <Skills subAgent={subAgent} />
+          <Model subAgent={subAgent} />
         </dl>
       </details>
       {children.length > 0 && <List nodes={children} nested />}

@@ -86,6 +86,7 @@ export const spawnToolInputSchema = z
     tools: z.array(spawnToolGrantSchema).max(MAX_SUB_AGENT_LIST_ITEMS),
     skills: z.array(keySchema).max(MAX_SUB_AGENT_LIST_ITEMS),
     isolation: z.literal('workspace').optional(),
+    complexity: z.enum(['low', 'medium', 'high']).optional(),
   })
   .superRefine((v, ctx) => {
     const seen = new Set<string>();
@@ -138,6 +139,11 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
       description:
         'Keys of your enabled skills to give the sub-agent. It can read every skill you give it; you do not need to grant it the skills tool for that.',
       items: { type: 'string' },
+    },
+    complexity: {
+      type: 'string',
+      enum: ['low', 'medium', 'high'],
+      description: 'Optional hint of how hard the sub-agent task is: low, medium or high.',
     },
   },
   required: ['name', 'brief', 'tools', 'skills'],

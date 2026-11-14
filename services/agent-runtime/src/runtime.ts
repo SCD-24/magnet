@@ -180,6 +180,7 @@ function runtimeActivities(
       ? {}
       : { webSearchProvider: config.WEB_SEARCH_PROVIDER }),
     ...(providerConnections ? { providerConnections } : {}),
+    ...(clients.modelGateway ? { modelGateway: clients.modelGateway } : {}),
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
     ...(clients.computer ? { computerRuntime: clients.computer } : {}),

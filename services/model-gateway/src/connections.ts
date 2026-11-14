@@ -4,7 +4,15 @@ import { ProviderConnections } from '@magnet/guard-proto';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { z } from 'zod';
 import { MODEL_GATEWAY_CALLERS, PLATFORM } from './callers.js';
-import { CREDENTIAL_HANDLES, PROVIDERS, isCredentialHandle } from './config.js';
+import {
+  CREDENTIAL_HANDLES,
+  DECISION_PROVIDERS,
+  DEFAULT_ROUTE_DECISION_TIMEOUT_MS,
+  DEFAULT_TYPESAFE_BASE_URL,
+  PROVIDERS,
+  isCredentialHandle,
+  isDecisionProvider,
+} from './config.js';
 import type { Provider } from './config.js';
 import { CACHED_MISS, isSubscriptionAvailable, loadDocuments } from './connected.js';
 import { isUserId } from './deps.js';
@@ -49,7 +57,7 @@ function checkProvider(provider: string): Provider {
 type Names = 'none' | 'provider' | 'connection';
 
 function checkName(name: string, names: Names): void {
-  if (names === 'connection' && isCredentialHandle(name)) return;
+  if (names === 'connection' && (isCredentialHandle(name) || isDecisionProvider(name))) return;
   checkProvider(name);
 }
 
@@ -105,15 +113,39 @@ async function putHandleKey(
   return { connection };
 }
 
+/** Where and how a TypeSafe key is verified; defaults to the production URL and global fetch. */
+export interface TypesafeOptions {
+  baseUrl?: string;
+  fetch?: typeof fetch;
+}
+
+/** Verify a TypeSafe key with GET /v1/models; a non-2xx reply throws `{status}` for verifyFailure. */
+async function verifyTypesafe(opts: TypesafeOptions, apiKey: string): Promise<void> {
+  const base = (opts.baseUrl ?? DEFAULT_TYPESAFE_BASE_URL).replace(/\/+$/, '');
+  const res = await (opts.fetch ?? fetch)(`${base}/v1/models`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(DEFAULT_ROUTE_DECISION_TIMEOUT_MS),
+  });
+  if (!res.ok) throw Object.assign(new Error('typesafe verify failed'), { status: res.status });
+}
+
+/** Verify a key with the provider's adapter, or with TypeSafe for a decision provider. */
+function verifyKey(deps: GenerateDeps, typesafe: TypesafeOptions, name: string, apiKey: string) {
+  if (isDecisionProvider(name)) return verifyTypesafe(typesafe, apiKey);
+  return deps.adapters[checkProvider(name)].verify({ kind: 'api_key', apiKey });
+}
+
 async function putApiKey(
   deps: GenerateDeps,
   req: { userId: string; provider: string; apiKey: string },
+  typesafe: TypesafeOptions,
 ) {
   if (isCredentialHandle(req.provider)) return putHandleKey(deps, req);
-  const provider = checkProvider(req.provider);
+  const provider = req.provider;
   const apiKey = req.apiKey.trim();
   if (apiKey === '') throw invalidArgument('invalid_api_key');
-  await deps.adapters[provider].verify({ kind: 'api_key', apiKey }).catch((e: unknown) => {
+  await verifyKey(deps, typesafe, provider, apiKey).catch((e: unknown) => {
     throw verifyFailure(e);
   });
   const now = (deps.now ?? Date.now)();
@@ -195,8 +227,19 @@ async function providerRows(deps: GenerateDeps, userId: string): Promise<Connect
   return rows;
 }
 
+/** A row per stored decision-provider key (api_key only). */
+async function decisionRows(deps: GenerateDeps, userId: string): Promise<ConnectionOut[]> {
+  const rows: ConnectionOut[] = [];
+  for (const name of DECISION_PROVIDERS) {
+    const doc = await deps.store.getConnection(userId, name, CACHED_MISS);
+    if (doc?.apiKey !== undefined) rows.push(withModes(toConnection(name, doc.apiKey), doc));
+  }
+  return rows;
+}
+
 async function listConnections(deps: GenerateDeps, userId: string) {
   const connections = await providerRows(deps, userId);
+  connections.push(...(await decisionRows(deps, userId)));
   connections.push(...(await handleRows(deps, userId)));
   return { connections, subscriptionProviders: [...deps.subscriptionProviders] };
 }
@@ -264,13 +307,17 @@ async function hasCredentials(deps: GenerateDeps, req: { userId: string; handles
  * platform-api caller; HasCredentials is limited to agent-runtime. No response ever carries
  * secret material.
  * @param deps - gateway dependencies.
+ * @param typesafe - TypeSafe key verification target (defaults to production).
  * @returns the service implementation.
  */
-export function createProviderConnections(deps: GenerateDeps): Impl {
+export function createProviderConnections(
+  deps: GenerateDeps,
+  typesafe: TypesafeOptions = {},
+): Impl {
   const hasAllowed = { ...MODEL_GATEWAY_CALLERS, ...deps.callers }.hasCredentials;
   return {
     listConnections: guarded('none', (r) => listConnections(deps, r.userId)),
-    putApiKey: guarded('connection', (r) => putApiKey(deps, r)),
+    putApiKey: guarded('connection', (r) => putApiKey(deps, r, typesafe)),
     startSubscriptionLink: guarded('provider', async (r) => ({
       authorizeUrl: await deps.oauth.start(r.userId, r.provider),
     })),

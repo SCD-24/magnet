@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ModelTier } from './model-routing.js';
 
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
@@ -15,6 +16,11 @@ export const SubAgentSkill = z.object({ key: z.string(), name: z.string() });
 /** Inferred type of {@link SubAgentSkill}. */
 export type SubAgentSkill = z.infer<typeof SubAgentSkill>;
 
+/** Who picked the model a sub-agent ran on: a decision, a rule, or its parent. */
+export const SubAgentModelSource = z.enum(['decision', 'rule', 'parent']);
+/** Inferred type of {@link SubAgentModelSource}. */
+export type SubAgentModelSource = z.infer<typeof SubAgentModelSource>;
+
 /** One sub-agent of a task, running or ended. */
 export const SubAgentView = z.object({
   id: z.string().regex(ULID),
@@ -27,6 +33,11 @@ export const SubAgentView = z.object({
   isolation: z.enum(['none', 'workspace']),
   workspace_path: z.string().nullable(),
   workspace_changed: z.boolean().nullable(),
+  /** Model the sub-agent ran on; all four are null for rows written before model choice. */
+  model_provider: z.string().min(1).nullable(),
+  model_id: z.string().min(1).nullable(),
+  model_tier: ModelTier.nullable(),
+  model_source: SubAgentModelSource.nullable(),
   created_at: z.string(),
   ended_at: z.string().nullable(),
 });

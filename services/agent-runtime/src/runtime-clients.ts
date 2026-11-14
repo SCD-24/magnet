@@ -4,6 +4,7 @@ import {
   Agents,
   Computer,
   MemoryContext,
+  ModelGateway,
   PolicyGuard,
   ProviderConnections,
   ToolCatalog,
@@ -118,6 +119,24 @@ export function providerConnectionsClient(config: RuntimeConfig) {
 }
 
 /**
+ * Model gateway ModelGateway client (RouteModel for a spawned sub-agent's model); mTLS when the
+ * URL is https:// and the RUNTIME_TLS_* trio is set. Absent when MODEL_GATEWAY_URL is unset
+ * (every sub-agent then runs on its parent's model). Exported for tests.
+ * @param config - runtime configuration.
+ */
+export function modelGatewayClient(config: RuntimeConfig) {
+  if (config.MODEL_GATEWAY_URL === undefined) return undefined;
+  const tls =
+    config.MODEL_GATEWAY_URL.startsWith('https://') && tlsFiles(config) !== undefined
+      ? tlsMaterial(config)
+      : undefined;
+  return createGrpcClient(ModelGateway, {
+    baseUrl: config.MODEL_GATEWAY_URL,
+    ...(tls === undefined ? {} : { tls }),
+  });
+}
+
+/**
  * computer-runtime client (GetComputerSettings for the agent's placement); mTLS when the URL is
  * https:// and the RUNTIME_TLS_* trio is set. Absent when COMPUTER_URL is unset or the trio is
  * missing for an https URL (the placement is then reported as unknown).
@@ -154,6 +173,7 @@ export interface GrpcClients {
   memory: ReturnType<typeof createGrpcClient<typeof MemoryContext>>;
   tools: ReturnType<typeof toolCatalogClient>;
   providerConnections: ReturnType<typeof providerConnectionsClient>;
+  modelGateway: ReturnType<typeof modelGatewayClient>;
   computer: ReturnType<typeof computerClient>;
   guard: GuardClient | ReturnType<typeof guardClient>;
   spire: SpireEntries;
@@ -179,6 +199,7 @@ export function grpcClients(
     }),
     tools: toolCatalogClient(config, logger),
     providerConnections: providerConnectionsClient(config),
+    modelGateway: modelGatewayClient(config),
     computer: computerClient(config),
     guard,
     spire: spireEntriesFromConfig(config, logger),

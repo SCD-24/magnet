@@ -14,7 +14,13 @@ import {
   canonicalTools,
   rejected,
 } from './sub-agent-types.js';
-import type { Parent, ParentTask, SubAgentDeps, SubAgentLimits } from './sub-agent-types.js';
+import type {
+  Parent,
+  ParentTask,
+  SubAgentDeps,
+  SubAgentLimits,
+  SubAgentModel,
+} from './sub-agent-types.js';
 
 const LIMIT_REACHED =
   'the limit of running sub-agents is reached; wait for running sub-agents to finish instead of retrying';
@@ -35,15 +41,20 @@ const COUNT_RUNNING =
 const COUNT_TOTAL = 'SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root_task_id = $1';
 
 const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
-  (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, depth, name, brief, tools_ceiling, skills, isolation, workspace_path, status)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'running')`;
+  (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, depth, name, brief, tools_ceiling, skills, isolation, workspace_path,
+   model_tier, model_provider, model_id, model_source, complexity_hint, decision_ms, decision_confidence, status)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 'running')`;
 
-/** What the insert needs: the prepare input, the parsed call, the parent and the pinned version. */
+/**
+ * What the insert needs: the prepare input, the parsed call, the parent, the pinned version and
+ * the model the sub-agent runs on.
+ */
 export interface InsertCtx {
   input: PrepareSubAgentInput;
   call: SpawnToolInput;
   parent: Parent;
   version: number | null;
+  model: SubAgentModel;
 }
 
 /**
@@ -114,6 +125,20 @@ function briefWith(brief: string, workspacePath: string | undefined): string {
   return `${brief}\n\nYour own working folder is ${workspacePath}. Do your file work inside it.`;
 }
 
+/**
+ * True when a sub-agent was already created for this request, so a retry makes no new model
+ * decision (insertSubAgent then returns that sub-agent).
+ * @param c - a client in the user's context.
+ * @param input - the prepare input (request id and parent agent).
+ */
+export async function subAgentExists(
+  c: pg.PoolClient,
+  input: PrepareSubAgentInput,
+): Promise<boolean> {
+  const res = await c.query(SELECT_EXISTING, [input.requestId, input.parentAgentId]);
+  return res.rows.length > 0;
+}
+
 /** A sub-agent already created for this request, so a retry returns the same one. */
 async function existingResult(
   c: pg.PoolClient,
@@ -163,7 +188,7 @@ function insertRow(
   ids: { subAgentId: string; rootTaskId: string; childTaskId: string },
   workspacePath: string | undefined,
 ): Promise<unknown> {
-  const { input, call, parent } = ctx;
+  const { input, call, parent, model: m } = ctx;
   const depth = (parent.sub?.depth ?? 0) + 1;
   return c.query(INSERT_SUB_AGENT, [
     ...[ids.subAgentId, input.userId, input.parentAgentId, input.taskId],
@@ -171,6 +196,7 @@ function insertRow(
     ...[parent.sub?.id ?? null, depth, call.name, call.brief],
     ...[JSON.stringify(canonicalTools(call.tools)), JSON.stringify([...call.skills].sort())],
     ...[call.isolation ?? 'none', workspacePath ?? null],
+    ...[m.tier, m.provider, m.model, m.source, m.complexityHint, m.decisionMs, m.confidence],
   ]);
 }
 

@@ -178,7 +178,13 @@ export function firstConnected(list: ModelRef[], connected: Connected): ModelRef
   return list.find((r) => isUsable(connected, r.provider));
 }
 
-function requireUsable(ref: ModelRef, connected: Connected): void {
+/**
+ * Throw unless the ref's provider is connected and usable.
+ * @param ref - the model reference.
+ * @param connected - the requesting user's credentials.
+ * @throws ConnectError FailedPrecondition provider_not_connected or provider_needs_reauth.
+ */
+export function requireUsable(ref: ModelRef, connected: Connected): void {
   const cred = connected.get(ref.provider);
   if (cred === undefined) throw failed('provider_not_connected');
   if (!isUsable(connected, ref.provider)) throw failed('provider_needs_reauth');
@@ -257,7 +263,16 @@ function catalogPresence(
   return readWithFreshCredential(deps, userId, ref.provider, cred, read, rejected);
 }
 
-async function explicitModel(
+/**
+ * Accept an explicit pair: a class default, allowlisted, or listed in the user's catalogue.
+ * @param req - owner and the provider/model pair.
+ * @param connected - the requesting user's credentials.
+ * @param deps - defaults, allowlist, catalogue, oauth and clock.
+ * @returns the model reference.
+ * @throws ConnectError InvalidArgument (unknown provider), PermissionDenied (not allowed) or
+ *   Unavailable (catalogue unreadable).
+ */
+export async function explicitModel(
   req: { userId?: string; provider: string; model: string },
   connected: Connected,
   deps: ResolveDeps,

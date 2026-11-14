@@ -28,6 +28,7 @@ logins:
       - platform_api_computer
       - platform_api_files
       - platform_api_guidance
+      - platform_api_model_routing
       - platform_api_preferences
       - platform_api_reader
       - platform_api_room_events
@@ -370,6 +371,10 @@ schemas:
         reason: 'Platform API reads and writes the per-user preferences row (theme); rows are never deleted (0130).'
         tables:
           user_preferences: [INSERT, UPDATE]
+      platform_api_model_routing:
+        reason: 'Platform API reads and writes the per-user model routing row (tiers and decider); rows are never deleted (0165).'
+        tables:
+          user_model_routing: [INSERT, UPDATE]
       platform_api_rooms:
         reason: 'Platform API manages rooms; members are immutable apart from wake (0030).'
         tables:

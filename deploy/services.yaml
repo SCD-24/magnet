@@ -721,6 +721,12 @@ services:
       ANTHROPIC_CACHE_TTL_STABLE: 1h
       # In-flight IntentJudge.Judge calls (policy-guard), a pool separate from Generate.
       INTENT_JUDGE_MAX_CONCURRENCY: '8'
+      # TypeSafe decision provider: key verification (GET /v1/models) base URL.
+      TYPESAFE_BASE_URL: https://api.typesafe.ai
+      # Per-call timeout (ms) for a routing decision.
+      ROUTE_DECISION_TIMEOUT_MS: '3000'
+      # In-flight routing decisions, a pool separate from Generate.
+      ROUTE_MAX_CONCURRENCY: '8'
     secretEnv:
       VAULT_TOKEN:
         path: magnet/model-gateway/vault

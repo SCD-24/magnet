@@ -18,6 +18,10 @@ function sub(id: string, name: string, over: Partial<SubAgentView> = {}): SubAge
     isolation: 'none',
     workspace_path: null,
     workspace_changed: null,
+    model_provider: null,
+    model_id: null,
+    model_tier: null,
+    model_source: null,
     created_at: '2030-01-01T00:00:00Z',
     ended_at: null,
     ...over,
@@ -65,6 +69,34 @@ describe('SubAgentsSection', () => {
     expect(within(rows[0]).getAllByText(/mail/)[0]).toHaveTextContent('send, read');
     expect(within(rows[0]).getAllByText('Summarise').length).toBeGreaterThan(0);
     expect(within(rows[2]).getAllByText('None')).toHaveLength(2);
+  });
+
+  it.each([
+    ['decision', 'picked by the decider'],
+    ['rule', 'picked by the complexity rule'],
+    ['parent', 'same as the parent'],
+  ] as const)('shows the model, tier and a %s source in plain words', async (source, words) => {
+    const model = {
+      model_provider: 'anthropic',
+      model_id: 'claude-x',
+      model_tier: 'fast' as const,
+    };
+    const load = jest
+      .fn()
+      .mockResolvedValue({ sub_agents: [sub('V', 'alpha', { ...model, model_source: source })] });
+    render(<SubAgentsSection taskId={TASK} load={load} />);
+    fireEvent.click(await screen.findByRole('button', { name: /sub-agent/ }));
+    const details = document.querySelector('dl.sub-agent-details');
+    expect(within(details as HTMLElement).getByText('Model')).toBeInTheDocument();
+    expect(screen.getByText(`anthropic/claude-x · fast tier · ${words}`)).toBeInTheDocument();
+  });
+
+  it('adds no model label to a row whose model fields are all null', async () => {
+    const load = jest.fn().mockResolvedValue({ sub_agents: [sub('V', 'alpha')] });
+    render(<SubAgentsSection taskId={TASK} load={load} />);
+    fireEvent.click(await screen.findByRole('button', { name: /sub-agent/ }));
+    expect(screen.queryByText('Model')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('dl.sub-agent-details dt')).toHaveLength(2);
   });
 
   it('nests a sub-agent under the sub-agent that created it', async () => {

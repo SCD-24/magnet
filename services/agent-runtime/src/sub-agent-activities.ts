@@ -18,7 +18,7 @@ export function subAgentActivities(
   deps: RuntimeActivityDeps,
   messaging: AgentMessageDeps | undefined,
 ): Activities {
-  const { pool, subAgentLimits: limits, guard, alerts, workspaces } = deps;
+  const { pool, subAgentLimits: limits, guard, alerts, workspaces, modelGateway, logger } = deps;
   const lifecycle = { pool, ...(workspaces === undefined ? {} : { workspaces }) };
   const common = {
     collectSubAgentResult: collectSubAgentResult(lifecycle),
@@ -33,6 +33,8 @@ export function subAgentActivities(
       ...{ pool, guard, limits, newId: messaging.newId, agents: deps.agents },
       ...(alerts === undefined ? {} : { alerts }),
       ...(workspaces === undefined ? {} : { workspaces }),
+      ...(modelGateway === undefined ? {} : { modelGateway }),
+      ...(logger === undefined ? {} : { logger }),
     }),
   };
 }

@@ -11,7 +11,10 @@ import type { ApiKeyCredential } from './vault-document.js';
 const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
 type Handler = (req: object, ctx: HandlerContext) => Promise<unknown>;
-type Impl = Record<'generate' | 'listModels' | 'resolveModel', Handler>;
+type Impl = Record<
+  'generate' | 'listModels' | 'resolveModel' | 'routeModel' | 'listDecisionModels',
+  Handler
+>;
 
 const ctxFor = (peer: string | undefined): HandlerContext =>
   ({
@@ -74,6 +77,18 @@ const genReq = (over: object = {}) => ({
 });
 const listReq = { userId: ID };
 const resolveReq = { userId: ID, taskClass: TaskClass.COORDINATOR, provider: '', model: '' };
+const routeReq = {
+  userId: ID,
+  tiers: [],
+  decider: '',
+  parentProvider: 'anthropic',
+  parentModel: 'big',
+  taskClass: TaskClass.UNSPECIFIED,
+  complexityHint: '',
+  brief: '',
+  grantedToolNames: [],
+  allowStronger: false,
+};
 
 const codeOf = async (p: Promise<unknown>): Promise<Code> =>
   ConnectError.from(await p.catch((e: unknown) => e)).code;
@@ -88,6 +103,8 @@ describe('MODEL_GATEWAY_CALLERS', () => {
     expect(MODEL_GATEWAY_CALLERS.listModels).toEqual([spiffeId('platform-api')]);
     expect(MODEL_GATEWAY_CALLERS.resolveModel).toEqual([spiffeId('platform-api')]);
     expect(MODEL_GATEWAY_CALLERS.userSecrets).toEqual([spiffeId('platform-api')]);
+    expect(MODEL_GATEWAY_CALLERS.routeModel).toEqual([spiffeId('agent-runtime')]);
+    expect(MODEL_GATEWAY_CALLERS.listDecisionModels).toEqual([spiffeId('platform-api')]);
   });
 });
 
@@ -110,6 +127,25 @@ describe('ModelGateway caller allowlist', () => {
     for (const peer of ['agent-worker', 'agent-runtime']) {
       expect(await codeOf(h.listModels(listReq, ctxFor(peer)))).toBe(Code.PermissionDenied);
       expect(await codeOf(h.resolveModel(resolveReq, ctxFor(peer)))).toBe(Code.PermissionDenied);
+    }
+  });
+
+  it('RouteModel is allowed for agent-runtime only', async () => {
+    const { h, store } = setup();
+    await expect(h.routeModel(routeReq, ctxFor('agent-runtime'))).resolves.toBeDefined();
+    store.getConnection.mockClear();
+    for (const peer of ['platform-api', 'agent-worker']) {
+      expect(await codeOf(h.routeModel(routeReq, ctxFor(peer)))).toBe(Code.PermissionDenied);
+    }
+    expect(store.getConnection).not.toHaveBeenCalled();
+  });
+
+  it('ListDecisionModels is allowed for platform-api only', async () => {
+    const { h } = setup();
+    await expect(h.listDecisionModels(listReq, ctxFor('platform-api'))).resolves.toBeDefined();
+    for (const peer of ['agent-runtime', 'agent-worker']) {
+      const res = h.listDecisionModels(listReq, ctxFor(peer));
+      expect(await codeOf(res)).toBe(Code.PermissionDenied);
     }
   });
 

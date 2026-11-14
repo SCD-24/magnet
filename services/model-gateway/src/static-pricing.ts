@@ -35,6 +35,13 @@ interface AnthropicPrice {
 /** ISO date the price tables were fetched from the official pages. */
 export const PRICES_AS_OF = '2026-11-11';
 
+/** ISO date the TypeSafe jev price was taken. */
+export const TYPESAFE_PRICES_AS_OF = '2026-11-14';
+
+/** TypeSafe jev model ids: `jev` or `jev-<suffix>`. */
+const TYPESAFE_JEV_ID = /^jev(-|$)/;
+const TYPESAFE_JEV_PRICE: StaticPrice = { inputPerMillion: 0.042, outputPerMillion: 0 };
+
 const DEFAULT_CACHE_TTL: StaticCacheTtl = '5m';
 const ANTHROPIC_DATED_SUFFIX = /-\d{8}$/;
 const OPENAI_DATED_SUFFIX = /-\d{4}-\d{2}-\d{2}$/;
@@ -214,7 +221,7 @@ export function allStaticPrices(): StaticPrice[] {
 /**
  * Looks up a first-party price by exact model id, then by the id with one
  * dated suffix removed. Never prefix-matches; unknown ids and providers other
- * than `anthropic` and `openai` return undefined. For Anthropic,
+ * than `anthropic`, `openai` and `typesafe` (jev ids only) return undefined. For Anthropic,
  * `cacheWritePerMillion` follows `cacheTtl` (default `5m`) and `cacheWrite1hPerMillion` is
  * always the 1h write price.
  */
@@ -231,5 +238,6 @@ export function staticPricing(
     const entry = lookup(OPENAI_PRICES, model, OPENAI_DATED_SUFFIX);
     return entry && { ...entry };
   }
+  if (provider === 'typesafe' && TYPESAFE_JEV_ID.test(model)) return { ...TYPESAFE_JEV_PRICE };
   return undefined;
 }

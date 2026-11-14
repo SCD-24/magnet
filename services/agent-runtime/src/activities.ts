@@ -15,7 +15,7 @@ import type { WebSearchDeps } from './web-search-gate.js';
 import { threadTurnActivities } from './thread-turn.js';
 import type { ThreadTurnActivities } from './thread-turn.js';
 import { subAgentActivities } from './sub-agent-activities.js';
-import type { SubAgentLimits } from './sub-agent.js';
+import type { ModelRouter, SubAgentLimits } from './sub-agent.js';
 import { taskCancelActivities } from './task-cancel-record.js';
 import type { TaskCancelActivities } from './task-cancel-record.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
@@ -97,6 +97,8 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   subAgentLimits?: SubAgentLimits;
   /** The VM's workspace operations for isolated sub-agents; absent when the computer lacks them. */
   workspaces?: WorkspaceClient;
+  /** Model gateway RouteModel for sub-agent models; unset runs sub-agents on the parent model. */
+  modelGateway?: ModelRouter;
 }
 
 /** Agent messaging is on only when both the Guard and the handle resolver are wired. */

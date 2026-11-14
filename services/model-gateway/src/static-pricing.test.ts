@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MODEL_CHEAP, DEFAULT_MODEL_FRONTIER, parseModelRef } from './config.js';
-import { PRICES_AS_OF, allStaticPrices, staticPricing } from './static-pricing.js';
+import {
+  PRICES_AS_OF,
+  TYPESAFE_PRICES_AS_OF,
+  allStaticPrices,
+  staticPricing,
+} from './static-pricing.js';
 
 describe('staticPricing', () => {
   it('prices claude-fable-5-2 from the official page for both cache lifetimes', () => {
@@ -72,6 +77,15 @@ describe('staticPricing', () => {
     expect(staticPricing('openai', 'gpt-5-nano-extra')).toBeUndefined();
     expect(staticPricing('openai', 'gpt-5.9')).toBeUndefined();
     expect(staticPricing('anthropic', 'claude-unknown-9')).toBeUndefined();
+  });
+
+  it('prices jev ids at 0.042 input and 0 output under typesafe', () => {
+    expect(staticPricing('typesafe', 'jev-1')).toEqual({
+      inputPerMillion: 0.042,
+      outputPerMillion: 0,
+    });
+    expect(staticPricing('typesafe', 'other-1')).toBeUndefined();
+    expect(TYPESAFE_PRICES_AS_OF).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('returns undefined for providers without a static table', () => {

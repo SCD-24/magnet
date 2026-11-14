@@ -120,6 +120,15 @@ describe('GET /v1/model-providers', () => {
     expect(rpc.listConnections).toHaveBeenLastCalledWith({ userId: 'user-a' });
   });
 
+  it('never lists typesafe even when the gateway returns a typesafe connection', async () => {
+    rpc.listConnections.mockResolvedValueOnce({
+      connections: [{ ...conn, provider: 'typesafe' }, conn],
+      subscriptionProviders: [],
+    });
+    const body = (await (await call('GET', '')).json()) as { providers: { provider: string }[] };
+    expect(body.providers.map((p) => p.provider)).toEqual(['anthropic', 'openai', 'openrouter']);
+  });
+
   it('reports subscriptionAvailable false for anthropic when the gateway omits it', async () => {
     rpc.listConnections.mockResolvedValueOnce({ connections: [], subscriptionProviders: [] });
     const json = (await (await call('GET', '')).json()) as {

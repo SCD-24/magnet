@@ -104,6 +104,8 @@ export interface ProviderRequest {
   taskId: string;
   /** True only when the model accepts image input; unset means text-only (images become a placeholder). */
   supportsImages?: boolean;
+  /** Aborts the call: callProvider makes no further attempt once it has fired. */
+  signal?: AbortSignal;
 }
 
 /** Output content block. */

@@ -5,6 +5,7 @@ import type { SettingsTabId, SettingsTarget } from '../settingsLink';
 import { GateSettings } from '../gate/GateSettings';
 import { AboutSection } from './AboutSection';
 import { AppearanceSection } from './AppearanceSection';
+import { DecisionsSection } from './DecisionsSection';
 import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
 import { ModelProvidersSection } from './ModelProvidersSection';
@@ -30,14 +31,20 @@ export interface ChannelsSettingsProps {
   target?: SettingsTarget;
 }
 
-function accountPanel(props: ChannelsSettingsProps, identities: ReturnType<typeof useIdentities>) {
+/** Each provider connect or disconnect bumps the revision, which remounts (reloads) Decisions. */
+interface Panel {
+  identities: ReturnType<typeof useIdentities>;
+  providersRev: number;
+  onProvidersChanged: (ready?: boolean) => void;
+}
+
+function accountPanel(props: ChannelsSettingsProps, panel: Panel) {
   const { api, stepUp, onUnauthorized, linkCode } = props;
+  const { identities } = panel;
   return (
     <>
-      <ModelProvidersSection
-        {...{ api, onUnauthorized }}
-        onChanged={props.onProvidersChanged ?? noop}
-      />
+      <ModelProvidersSection {...{ api, onUnauthorized }} onChanged={panel.onProvidersChanged} />
+      <DecisionsSection key={panel.providersRev} {...{ api, onUnauthorized }} />
       <SecretsSection {...{ api, onUnauthorized }} />
       <LinkSection
         {...{ api, stepUp, onUnauthorized }}
@@ -50,12 +57,9 @@ function accountPanel(props: ChannelsSettingsProps, identities: ReturnType<typeo
   );
 }
 
-function buildPanels(
-  props: ChannelsSettingsProps,
-  identities: ReturnType<typeof useIdentities>,
-): Record<SettingsTabId, ReactNode> {
+function buildPanels(props: ChannelsSettingsProps, panel: Panel): Record<SettingsTabId, ReactNode> {
   return {
-    account: accountPanel(props, identities),
+    account: accountPanel(props, panel),
     appearance: <AppearanceSection />,
     about: <AboutSection />,
   };
@@ -69,11 +73,17 @@ function buildPanels(
 export function ChannelsSettings(props: ChannelsSettingsProps) {
   const identities = useIdentities(props.api, props.onUnauthorized);
   const [tab, setTab] = useState<SettingsTabId>(props.target?.tab ?? 'account');
+  const [providersRev, setProvidersRev] = useState(0);
+  const onProvidersChanged = (ready?: boolean): void => {
+    setProvidersRev((n) => n + 1);
+    (props.onProvidersChanged ?? noop)(ready);
+  };
+  const panels = buildPanels(props, { identities, providersRev, onProvidersChanged });
   useRowHighlight(props.target?.row);
   return (
     <div className="settings">
       <div className="settings-page">
-        <SettingsTabs active={tab} onSelect={setTab} panels={buildPanels(props, identities)} />
+        <SettingsTabs active={tab} onSelect={setTab} panels={panels} />
       </div>
     </div>
   );

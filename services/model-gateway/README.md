@@ -1,6 +1,6 @@
 # model-gateway
 
-`@magnet/model-gateway` is the single internal gateway in front of all model providers (see the Model Gateway section of `docs/architecture/overview.md`). It serves `GET /healthz` (port 4090) and gRPC on port 4102: `platform.v1.ModelGateway` (Generate, ListModels, ResolveModel) and `platform.v1.ProviderConnections`, backed by Anthropic, OpenAI and OpenRouter. Budgets and metering are not implemented yet.
+`@magnet/model-gateway` is the single internal gateway in front of all model providers (see the Model Gateway section of `docs/architecture/overview.md`). It serves `GET /healthz` (port 4090) and gRPC on port 4102: `platform.v1.ModelGateway` (Generate, ListModels, ResolveModel, RouteModel, ListDecisionModels) and `platform.v1.ProviderConnections`, backed by Anthropic, OpenAI and OpenRouter. Budgets and metering are not implemented yet.
 
 Commands: `pnpm --filter @magnet/model-gateway dev | test | lint | typecheck | build | start`.
 
@@ -89,6 +89,9 @@ Results are cached per provider and a SHA-256 fingerprint of the credential (nev
 - `MODEL_FRONTIER` (`anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5`): ordered defaults for COORDINATOR.
 - `MODEL_CHEAP` (`anthropic:claude-haiku-4-5,openai:gpt-5-mini,openrouter:anthropic/claude-haiku-4.5`): ordered defaults for TRIAGE.
 - `MODEL_ALLOWLIST` (empty): comma-separated `provider:model` pairs allowed for explicit selection; class defaults are always allowed.
+- `TYPESAFE_BASE_URL` (`https://api.typesafe.ai`): TypeSafe API base for the `typesafe` decider.
+- `ROUTE_MAX_CONCURRENCY` (`8`): in-flight `RouteModel` decisions; a separate pool, and a full pool uses the complexity-hint rule instead of the decider.
+- `ROUTE_DECISION_TIMEOUT_MS` (`3000`): a decision that takes longer is aborted and the complexity-hint rule applies.
 - `INTENT_JUDGE_MAX_CONCURRENCY` (`8`): in-flight `IntentJudge.Judge` calls; a separate pool from `Generate`, and a full pool fails immediately with `ResourceExhausted`.
 - `ANTHROPIC_CACHE_TTL` (`5m`): `5m` or `1h` prompt-cache lifetime of the conversation (last-message) breakpoint.
 - `ANTHROPIC_CACHE_TTL_STABLE` (`1h`): `5m` or `1h` prompt-cache lifetime of the stable prefix and context breakpoints. When `ANTHROPIC_CACHE_TTL` is `1h`, the stable tier is `1h` too.
@@ -113,11 +116,13 @@ Caches break when the instructions, tool set or schemas, or model change, when t
 
 Callers are authorized by the mTLS peer SPIFFE ID (`MODEL_GATEWAY_CALLERS` in `src/callers.ts`), checked before request validation or any Vault access; any other peer gets `PermissionDenied` `caller_not_allowed`:
 
-| RPC            | Allowed caller (`spiffe://magnet.local/...`) |
-| -------------- | -------------------------------------------- |
-| `Generate`     | `agent-worker`                               |
-| `ListModels`   | `platform-api`                               |
-| `ResolveModel` | `platform-api`                               |
+| RPC                  | Allowed caller (`spiffe://magnet.local/...`) |
+| -------------------- | -------------------------------------------- |
+| `Generate`           | `agent-worker`                               |
+| `ListModels`         | `platform-api`                               |
+| `ResolveModel`       | `platform-api`                               |
+| `RouteModel`         | `agent-runtime`                              |
+| `ListDecisionModels` | `platform-api`                               |
 
 Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSECURE_DEV_AUTH=1` is set (dev Compose and tests only); otherwise the server requires mTLS. agent-worker presents its client certificate via `MODEL_GATEWAY_TLS_CERT`/`KEY`/`CA`.
 
@@ -155,6 +160,23 @@ Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSE
 - `source` is `MODEL_SOURCE_AGENT_OVERRIDE` for an explicit pair, `MODEL_SOURCE_CLASS_DEFAULT` otherwise (first connected `MODEL_FRONTIER` entry, `MODEL_CHEAP` for `TRIAGE`).
 - `status` is `OK`, `PROVIDER_NOT_CONNECTED`, `PROVIDER_NEEDS_REAUTH` or `MODEL_NOT_ALLOWED`. Resolution failures are statuses, not errors, and an override is never swapped for a default: the requested `provider`/`model` are echoed back (empty for a class default that could not resolve).
 - Bad `user_id`, unspecified `task_class` or a half-set pair → `InvalidArgument`; Vault errors fail the call with `Unavailable` (fail closed, like `Generate`); so does an override outside the defaults and allowlist whose provider catalogue could not be read (`model catalogue unavailable`), never reported as `MODEL_NOT_ALLOWED`.
+
+`RouteModel(RouteModelRequest) -> RouteModelResponse`
+
+- Picks the model a spawned agent runs on, from `tiers` (each a `name`, `provider` and `model`). Never calls a provider generate endpoint except through the chat decider.
+- Parent pair: `parent_provider`/`parent_model` (set together), else the first connected entry of `task_class`'s default list.
+- A tier is dropped when its provider is not connected and usable, or its model is not a class default, allowlisted or in the user's catalogue (the same check as an explicit `Generate` pair). Unless `allow_stronger`, a tier is also dropped when its input or output price per million tokens is above the parent's, or when its price or the parent's price is unknown.
+- `decider` is `<source>:<model>`: `typesafe:<model>` (TypeSafe System One), `openrouter:<model>` (OpenRouter System One), or `chat:<provider>:<model>` / `<provider>:<model>` (a connected chat model). Each runs on the user's own credential. The decider sees the brief, the granted tool names and the hint as delimited untrusted data, and may only answer one of the surviving tier names.
+- The decision runs in its own pool (`ROUTE_MAX_CONCURRENCY`) with a timeout (`ROUTE_DECISION_TIMEOUT_MS`). With no decider, a decider error, a timeout, a full pool or confidence under 0.5, the complexity-hint rule applies: `low` → tier `fast`, `medium` → `balanced`, `high` → `deep`. A decider that reports no confidence is accepted.
+- The parent's pair is returned when no tier survives, or the rule's tier is absent or the hint is empty or unknown.
+- `source` is `decision`, `rule` or `parent`; `tier` is the chosen tier's name (for `parent`, the name of a tier with the parent's pair, else empty). `confidence`, `decision_ms`, decision tokens, `decision_cost_usd_micros` and `decision_pricing_known` come from the decider whenever one answered, also when its answer was not used; otherwise they are 0/false (`decision_ms` is set whenever a decision ran).
+- Bad `user_id`, a half-set parent pair, an unknown parent provider, a tier without name/provider/model, duplicate tier names, more than 255 tiers, a hint over 32 characters, a brief over 100000 characters or a malformed `decider` → `InvalidArgument`. Vault errors → `Unavailable`. No parent pair and no connected class default → `FailedPrecondition`.
+- Logs carry ids, the chosen provider/model/tier, source, decider source, decision time and error kind only, never the brief or tool names.
+
+`ListDecisionModels(ListDecisionModelsRequest) -> ListDecisionModelsResponse`
+
+- Requires `user_id` (`InvalidArgument` if bad). Lists the models usable as `RouteModel.decider`, from sources the user has connected only, in the order `typesafe` (its `/v1/models`), `openrouter` (`~typesafe/jev-latest`), `chat` (connected class defaults and allowlist). `source` is the adapter name; `pricing` is unset.
+- A source whose listing fails is left out and logged (source and error kind only).
 
 ### platform.v1.ProviderConnections
 

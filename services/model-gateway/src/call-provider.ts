@@ -154,7 +154,8 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
 
 /**
  * Call the provider with the requesting user's own credential: refresh expired subscription
- * tokens first, recover once from a 401, then retry 429/5xx with exponential backoff.
+ * tokens first, recover once from a 401, then retry 429/5xx with exponential backoff. Once
+ * `request.signal` has fired no further attempt starts and its abort reason is thrown.
  * @param deps - gateway dependencies.
  * @param userId - owner of the credential (validated ULID).
  * @param ref - resolved model.
@@ -169,6 +170,7 @@ export async function callProvider(
 ): Promise<ProviderReply> {
   const state: AttemptState = { retries: 0, reauthed: false };
   for (;;) {
+    request.signal?.throwIfAborted();
     let cred: Credential | undefined;
     try {
       cred = await usableCredential(deps, userId, ref);

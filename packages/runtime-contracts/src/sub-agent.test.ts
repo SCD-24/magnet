@@ -71,7 +71,8 @@ describe('spawnToolInputSchema', () => {
   );
   it('tells the model the allowed name form and offers no isolation option', () => {
     const { properties } = SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA;
-    expect(Object.keys(properties)).toEqual(['name', 'brief', 'tools', 'skills']);
+    expect(Object.keys(properties)).toEqual(['name', 'brief', 'tools', 'skills', 'complexity']);
+    expect(properties.complexity.enum).toEqual(['low', 'medium', 'high']);
     expect(properties.name.description).toContain('one line of letters, digits, spaces');
     expect(properties.name.description).toContain(String(MAX_SUB_AGENT_NAME_LENGTH));
   });
@@ -79,6 +80,15 @@ describe('spawnToolInputSchema', () => {
     const { description } = SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA.properties.skills;
     expect(description).toContain('It can read every skill you give it');
     expect(description).toContain('you do not need to grant it the skills tool');
+  });
+  it('accepts an optional complexity hint of low, medium or high', () => {
+    expect(spawnToolInputSchema.parse({ ...ok, complexity: 'low' })).toEqual({
+      ...ok,
+      complexity: 'low',
+    });
+    expect(spawnToolInputSchema.safeParse({ ...ok, complexity: 'medium' }).success).toBe(true);
+    expect(spawnToolInputSchema.safeParse({ ...ok, complexity: 'high' }).success).toBe(true);
+    expect(spawnToolInputSchema.safeParse({ ...ok, complexity: 'extreme' }).success).toBe(false);
   });
   it('accepts isolation only as workspace', () => {
     expect(spawnToolInputSchema.safeParse({ ...ok, isolation: 'workspace' }).success).toBe(true);

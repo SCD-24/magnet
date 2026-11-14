@@ -5,6 +5,7 @@ import type {
   WebSearchListingField,
   WebSearchStatus as ContractWebSearchStatus,
 } from '@magnet/api-contract';
+import type { DecisionsApi } from './decisionsApi';
 
 /** Model vendor a user can connect. */
 export type ModelProvider = 'anthropic' | 'openai' | 'openrouter';
@@ -44,8 +45,8 @@ export interface ModelProvidersList extends WebSearchListingField {
   providers: ModelProviderStatus[];
 }
 
-/** Model provider connection calls. */
-export interface ModelProvidersApi {
+/** Model provider connection calls, with the decision routing calls they feed. */
+export interface ModelProvidersApi extends DecisionsApi {
   listModelProviders(): Promise<ModelProvidersList>;
   /** Stores the key; the web search connection answers with its own row shape. */
   putProviderApiKey(

@@ -30,6 +30,7 @@ export * from './computer.js';
 export * from './connectors.js';
 export * from './errors.js';
 export * from './model-providers.js';
+export * from './model-routing.js';
 export * from './reserved-handles.js';
 export * from './rooms.js';
 export * from './routines.js';

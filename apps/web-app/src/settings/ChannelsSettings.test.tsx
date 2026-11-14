@@ -22,6 +22,12 @@ function makeApi(items: ChannelIdentity[] = []) {
   return {
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: items, nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
+    getModelRouting: jest
+      .fn()
+      .mockResolvedValue({ tiers: {}, decider: null, allow_stronger: false, version: 0 }),
+    listDecisionProviders: jest.fn().mockResolvedValue({ providers: [] }),
+    listDecisionModels: jest.fn().mockResolvedValue({ models: [] }),
+    listModels: jest.fn().mockResolvedValue({ models: [] }),
     previewChannelLink: jest
       .fn()
       .mockResolvedValue({ kind: 'slack', display: 'Acme', address: 'U999' }),

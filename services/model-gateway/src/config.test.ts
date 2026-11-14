@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configSchema, parseModelRef } from './config.js';
+import { DECISION_PROVIDERS, configSchema, parseModelRef } from './config.js';
 
 describe('parseModelRef', () => {
   it('splits on the first colon and keeps the full model id', () => {
@@ -13,6 +13,35 @@ describe('parseModelRef', () => {
     expect(() => parseModelRef('foo:bar')).toThrow(/unknown provider/);
     expect(() => parseModelRef('openai:')).toThrow(/non-empty/);
     expect(() => parseModelRef('openai')).toThrow(/non-empty/);
+  });
+});
+
+describe('configSchema decision routing', () => {
+  it('lists typesafe as the only decision provider, outside the chat providers', () => {
+    expect(DECISION_PROVIDERS).toEqual(['typesafe']);
+    expect(() => parseModelRef('typesafe:jev-1')).toThrow(/unknown provider/);
+  });
+
+  it('defaults the typesafe base url, decision timeout and route concurrency', () => {
+    const c = configSchema.parse({ TYPESAFE_BASE_URL: '', ROUTE_DECISION_TIMEOUT_MS: '' });
+    expect(c.TYPESAFE_BASE_URL).toBe('https://api.typesafe.ai');
+    expect(c.ROUTE_DECISION_TIMEOUT_MS).toBe(3000);
+    expect(c.ROUTE_MAX_CONCURRENCY).toBe(8);
+  });
+
+  it('parses overrides and rejects a timeout or pool below 1', () => {
+    const c = configSchema.parse({
+      TYPESAFE_BASE_URL: 'http://ts:1',
+      ROUTE_DECISION_TIMEOUT_MS: '500',
+      ROUTE_MAX_CONCURRENCY: '2',
+    });
+    expect([c.TYPESAFE_BASE_URL, c.ROUTE_DECISION_TIMEOUT_MS, c.ROUTE_MAX_CONCURRENCY]).toEqual([
+      'http://ts:1',
+      500,
+      2,
+    ]);
+    expect(configSchema.safeParse({ ROUTE_DECISION_TIMEOUT_MS: '0' }).success).toBe(false);
+    expect(configSchema.safeParse({ ROUTE_MAX_CONCURRENCY: '0' }).success).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { CREDENTIAL_HANDLES, PROVIDERS } from './config.js';
+import { CREDENTIAL_HANDLES, isStoredProvider } from './config.js';
 import { isUserId } from './deps.js';
 import type { CredentialHandle, Provider } from './config.js';
 import { casUpdate, markReauth, putPart, withMode } from './vault-cas.js';
@@ -120,7 +120,7 @@ export type GatewayStore = CredentialStore & UserSecretStore;
 /** Validate ids before any path is built. */
 function checkIds(userId: string, provider: string): Provider {
   if (!isUserId(userId)) throw new Error('invalid user id');
-  if (!(PROVIDERS as readonly string[]).includes(provider)) throw new Error('invalid provider');
+  if (!isStoredProvider(provider)) throw new Error('invalid provider');
   return provider as Provider;
 }
 

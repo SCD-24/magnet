@@ -14,11 +14,17 @@ const TOOL_DESCRIPTION =
   'side by side; all results arrive before your next turn. Grant only the tools and skills that ' +
   'part needs, chosen from your own.';
 
+const SUB_AGENT_SQL =
+  'SELECT depth, tools_ceiling, skills, model_provider, model_id FROM runtime.sub_agent ' +
+  'WHERE child_task_id = $1';
+
 /** What a sub-agent turn is bounded by. */
 export interface SubAgentTurn {
   depth: number;
   ceiling: CeilingTool[];
   skills: string[];
+  /** The model routed for this sub-agent at spawn; absent when none was stored. */
+  model?: { provider: string; id: string };
 }
 
 /** The built-in spawn_subagent tool. */
@@ -46,13 +52,20 @@ export async function subAgentTurnOf(
   c: pg.PoolClient,
   taskId: string,
 ): Promise<SubAgentTurn | undefined> {
-  const res = await c.query<{ depth: number; tools_ceiling: CeilingTool[]; skills: string[] }>(
-    'SELECT depth, tools_ceiling, skills FROM runtime.sub_agent WHERE child_task_id = $1',
-    [taskId],
-  );
+  type Row = { depth: number; tools_ceiling: CeilingTool[]; skills: string[] } & {
+    model_provider: string | null;
+    model_id: string | null;
+  };
+  const res = await c.query<Row>(SUB_AGENT_SQL, [taskId]);
   const row = res.rows[0];
   if (row === undefined) return undefined;
-  return { depth: row.depth, ceiling: row.tools_ceiling, skills: row.skills };
+  const { model_provider: provider, model_id: id } = row;
+  const model =
+    provider !== null && provider !== '' && id !== null && id !== '' ? { provider, id } : undefined;
+  return {
+    ...{ depth: row.depth, ceiling: row.tools_ceiling, skills: row.skills },
+    ...(model === undefined ? {} : { model }),
+  };
 }
 
 /** The refs bounded by the ceiling: only ceiling tools the owner currently has, only shared actions. */

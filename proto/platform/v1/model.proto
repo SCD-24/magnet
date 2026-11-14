@@ -134,6 +134,12 @@ service ModelGateway {
   // ResolveModelResponse.status, not as RPC errors; only a vault outage fails the RPC
   // (Unavailable), and a malformed user_id is InvalidArgument.
   rpc ResolveModel(ResolveModelRequest) returns (ResolveModelResponse);
+  // RouteModel picks the provider/model for a spawned agent's brief: a decider model
+  // chooses among the given tiers, bounded by the parent's model unless allow_stronger.
+  rpc RouteModel(RouteModelRequest) returns (RouteModelResponse);
+  // ListDecisionModels returns the models usable as RouteModelRequest.decider for the
+  // user, in a stable order. Models the user has not connected are omitted.
+  rpc ListDecisionModels(ListDecisionModelsRequest) returns (ListDecisionModelsResponse);
 }
 
 // ModelSource says where a resolved model came from.
@@ -178,6 +184,88 @@ message ResolveModelResponse {
   string model = 2;
   ModelSource source = 3;
   ModelResolveStatus status = 4;
+}
+
+// RouteTier is one candidate tier: a name and the provider/model it runs on.
+message RouteTier {
+  // Tier name, e.g. 'fast', 'balanced' or 'deep'.
+  string name = 1;
+  string provider = 2;
+  // Provider model id.
+  string model = 3;
+}
+
+// RouteModelRequest asks which model a spawned agent should run on.
+message RouteModelRequest {
+  // Owner whose connections are consulted (ULID).
+  string user_id = 1;
+  // Candidate tiers the router may choose among, in configured order.
+  repeated RouteTier tiers = 2;
+  // Decider selection: '<source>:<model>' where source is 'typesafe', 'openrouter',
+  // or a chat 'provider:model' (optionally prefixed 'chat:'); empty means no decider
+  // and the complexity hint rule applies.
+  string decider = 3;
+  // The parent agent's model: an explicit provider/model pair, or a task class
+  // when no pair is known. Set provider and model together, or neither.
+  string parent_provider = 4;
+  string parent_model = 5;
+  TaskClass task_class = 6;
+  // Caller's estimate of the brief's complexity; empty when none.
+  string complexity_hint = 7;
+  // The spawned agent's brief, shown to the decider.
+  string brief = 8;
+  // Names of the tools the spawned agent is granted.
+  repeated string granted_tool_names = 9;
+  // When false the result is never stronger than the parent's model.
+  bool allow_stronger = 10;
+}
+
+// RouteModelResponse is the routed model and how it was chosen.
+message RouteModelResponse {
+  string provider = 1;
+  // Provider model id.
+  string model = 2;
+  // The tier the model belongs to.
+  string tier = 3;
+  // How the choice was made: 'decision' (the decider chose), 'rule' (complexity hint
+  // rule) or 'parent' (the parent's model).
+  string source = 4;
+  // Decider confidence in [0, 1]; 0 when no decider ran.
+  double confidence = 5;
+  // Wall-clock time of the decision in milliseconds.
+  int32 decision_ms = 6;
+  // Decider prompt tokens (0 when no decider ran).
+  int32 decision_input_tokens = 7;
+  // Decider completion tokens (0 when no decider ran).
+  int32 decision_output_tokens = 8;
+  // Cost of the decision in millionths of a US dollar (0 when pricing_known is false).
+  int64 decision_cost_usd_micros = 9;
+  // True when catalogue pricing for the decider was available to compute the cost.
+  bool decision_pricing_known = 10;
+}
+
+// ListDecisionModelsRequest scopes the listing to one user's connected providers.
+message ListDecisionModelsRequest {
+  // Owner whose connected providers filter the result (ULID).
+  string user_id = 1;
+}
+
+// DecisionModel is one model usable as a RouteModelRequest decider.
+message DecisionModel {
+  // Decision adapter that serves the model: 'typesafe', 'openrouter' or 'chat'.
+  string source = 1;
+  string provider = 2;
+  // Provider model id, as accepted in RouteModelRequest.decider.
+  string model = 3;
+  // Human-readable name; falls back to model.
+  string display_name = 4;
+  // List pricing for the model; unset when unknown.
+  ModelPricing pricing = 5;
+}
+
+// ListDecisionModelsResponse lists the usable decider models.
+message ListDecisionModelsResponse {
+  repeated DecisionModel models = 1;
 }
 
 // TaskClass selects the model tier.

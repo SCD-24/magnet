@@ -36,6 +36,10 @@ export const SECRET_RULES =
 export const SPAWN_GUIDANCE =
   "Spawn sub-agents when the task splits into parts that do not need each other's results: several sources or sites to research, several files or folders to analyse, several independent checks, or one part whose bulky output (logs, long pages) you only need summarised. Spawn them all in one round: they run in parallel and every answer arrives before your next round, so several parts take about as long as one. Do it yourself when it is one quick step or when each step depends on the last. A sub-agent knows nothing of this conversation: its brief must give the goal, the exact paths or URLs, what to return and in what form, and what not to touch. Give writers disjoint files. Only one running sub-agent can use the mouse and keyboard at a time. A sub-agent that runs too long is cancelled, so keep each part bounded.";
 
+/** How to set spawn_subagent's complexity hint; said only with SPAWN_GUIDANCE, so only when the tool is offered. */
+export const COMPLEXITY_GUIDANCE =
+  'Set complexity on each spawn_subagent call: low for lookups, summaries and simple edits; medium for ordinary work; high for hard reasoning, design or debugging. Leave it out when unsure.';
+
 /**
  * When to propose a skill; said to any agent granted skills propose, whether or not it has skills.
  * The Guard refuses a proposal unless the user typed the task (no routine, agent message or

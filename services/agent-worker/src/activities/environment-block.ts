@@ -23,6 +23,7 @@ import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 import {
   APPROVAL_LINE,
   BROWSER_RULES,
+  COMPLEXITY_GUIDANCE,
   EXEC_RULES,
   EXEC_WAIT_RULE,
   INSTALL_ONLY_FACT_START,
@@ -298,7 +299,7 @@ function grantableLines(tools: readonly AgentTool[], context: RunContext): strin
 /** The spawn_subagent guidance and grant lists; only when the spawn tool is offered. */
 function spawnLines(tools: readonly AgentTool[], context: RunContext): string[] {
   if (!tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF)) return [];
-  return [SPAWN_GUIDANCE, ...grantableLines(tools, context)];
+  return [SPAWN_GUIDANCE, COMPLEXITY_GUIDANCE, ...grantableLines(tools, context)];
 }
 
 /** How to choose between the offered agent tools; only when at least two of them are offered. */

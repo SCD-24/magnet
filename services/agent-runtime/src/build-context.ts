@@ -116,12 +116,12 @@ async function loadAgent(deps: RuntimeActivityDeps, ids: Ids, taskId: string | u
 
 type LoadedAgent = Awaited<ReturnType<typeof loadAgent>>['agent'];
 
-/** The agent-derived fields of the buildContext result: instructions, offered tools, pinned model. */
-function agentFields(agent: LoadedAgent, tools: AgentTool[]) {
+/** The agent-derived fields of the buildContext result: instructions, offered tools, model (a sub-agent's stored one, else the pin). */
+function agentFields(agent: LoadedAgent, tools: AgentTool[], sub: SubAgentTurn | undefined) {
   return {
     ...{ instructions: agent.instructions, modelClass: agent.modelClass },
     ...{ tools, definitionVersion: agent.definitionVersion ?? '' },
-    ...pinnedModel(agent),
+    ...(sub?.model === undefined ? pinnedModel(agent) : { model: sub.model }),
   };
 }
 
@@ -269,7 +269,7 @@ export function buildContextActivity(
         ...{ memoryItems: own ? thread.memoryItems : [], ...view, ...roster },
         ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub), ...delivery },
       },
-      ...agentFields(agent, offer.tools),
+      ...agentFields(agent, offer.tools, sub),
     };
   };
 }

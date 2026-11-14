@@ -10,6 +10,9 @@ import {
 } from '@magnet/service-kit';
 import type { HealthServer } from '@magnet/service-kit';
 import { configSchema, modelKey } from './config.js';
+import { createChatDecisionAdapter } from './decision/chat.js';
+import { createOpenrouterDecisionAdapter } from './decision/openrouter.js';
+import { createTypesafeDecisionAdapter } from './decision/typesafe.js';
 import type { Config, Provider } from './config.js';
 import { registerModelGateway } from './generate.js';
 import type { GenerateDeps } from './generate.js';
@@ -20,6 +23,7 @@ import { createChatgptAdapter } from './providers/openai-chatgpt.js';
 import { createOpenAICompatAdapter } from './providers/openai-compat.js';
 import type { Flavour, OaiClient } from './providers/openai-compat.js';
 import type { ProviderAuth } from './providers/types.js';
+import type { DecisionAdapters } from './route-decision.js';
 import { createSubscriptionOAuth, subscriptionProviderNames } from './subscription-oauth.js';
 import { createCredentialStore } from './vault.js';
 
@@ -80,7 +84,7 @@ function buildDeps(
   vaultToken: string,
 ): GenerateDeps {
   const store = createCredentialStore({ addr: vaultAddr, token: vaultToken });
-  return {
+  const deps: GenerateDeps = {
     store,
     adapters: buildAdapters(config, logger),
     oauth: createSubscriptionOAuth({ store, config }),
@@ -89,8 +93,32 @@ function buildDeps(
     allowlist: buildAllowlist(config),
     catalog: catalogOf(config, logger),
     intentJudgeMaxConcurrency: config.INTENT_JUDGE_MAX_CONCURRENCY,
+    routeMaxConcurrency: config.ROUTE_MAX_CONCURRENCY,
+    routeDecisionTimeoutMs: config.ROUTE_DECISION_TIMEOUT_MS,
     sleep,
     logger,
+  };
+  deps.decision = buildDecisionAdapters(config, deps);
+  return deps;
+}
+
+/**
+ * Build the RouteModel decision adapters; each runs on the requesting user's own credential.
+ * @param config - parsed service configuration.
+ * @param deps - gateway dependencies (the chat adapter calls providers through them).
+ * @returns the adapters by decision source.
+ */
+export function buildDecisionAdapters(config: Config, deps: GenerateDeps): DecisionAdapters {
+  return {
+    typesafe: createTypesafeDecisionAdapter({
+      store: deps.store,
+      baseUrl: config.TYPESAFE_BASE_URL,
+    }),
+    openrouter: createOpenrouterDecisionAdapter({
+      store: deps.store,
+      baseUrl: config.OPENROUTER_BASE_URL,
+    }),
+    chat: createChatDecisionAdapter(deps),
   };
 }
 

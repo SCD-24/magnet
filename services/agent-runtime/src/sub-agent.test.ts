@@ -249,7 +249,7 @@ describe('prepareSubAgent', () => {
       subAgentId: 'sub-1',
     });
     const insert = s.queries.find((q) => q[0].includes('INSERT INTO runtime.sub_agent'));
-    expect(insert?.[1].slice(12)).toEqual(['workspace', '/r/.git/.sub-agent-workspaces/sub-1']);
+    expect(insert?.[1].slice(12, 14)).toEqual(['workspace', '/r/.git/.sub-agent-workspaces/sub-1']);
   });
 
   it('refuses isolation cleanly when the VM cannot make the workspace', async () => {

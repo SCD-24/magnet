@@ -14,6 +14,7 @@ export const SETTINGS_ROWS: Record<string, SettingsTabId> = {
   'anthropic-auth-mode': 'account',
   'openai-auth-mode': 'account',
   'web-search': 'account',
+  decisions: 'account',
   'link-channel': 'account',
   'linked-channels': 'account',
   'appearance-theme': 'appearance',

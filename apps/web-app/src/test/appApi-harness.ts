@@ -22,6 +22,14 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     startProviderSubscription: jest.fn(),
     completeProviderSubscription: jest.fn(),
     disconnectProvider: jest.fn(),
+    getModelRouting: jest
+      .fn()
+      .mockResolvedValue({ tiers: {}, decider: null, allow_stronger: false, version: 0 }),
+    putModelRouting: jest.fn(),
+    listDecisionProviders: jest.fn().mockResolvedValue({ providers: [] }),
+    listDecisionModels: jest.fn().mockResolvedValue({ models: [] }),
+    putTypeSafeKey: jest.fn(),
+    deleteTypeSafeKey: jest.fn(),
     setAuthMode: jest.fn(),
     previewChannelLink: jest.fn(),
     confirmChannelLink: jest.fn(),

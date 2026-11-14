@@ -3,6 +3,7 @@ import type { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { ModelRef, Provider } from './config.js';
 import type { ProviderCatalog } from './provider-catalog.js';
 import type { ProviderAdapter } from './providers/types.js';
+import type { DecisionAdapters } from './route-decision.js';
 import type { SubscriptionOAuth } from './subscription-oauth.js';
 import type { Credential, CredentialStore, UserSecretStore } from './vault.js';
 
@@ -41,6 +42,12 @@ export interface GenerateDeps {
   callers?: Partial<Record<keyof typeof MODEL_GATEWAY_CALLERS, readonly string[]>>;
   /** Concurrent IntentJudge calls allowed (own pool, default 8); a full pool is ResourceExhausted. */
   intentJudgeMaxConcurrency?: number;
+  /** Decision adapters for RouteModel / ListDecisionModels; when absent no decider runs. */
+  decision?: DecisionAdapters;
+  /** Concurrent RouteModel decisions (own pool, default 8); a full pool uses the hint rule. */
+  routeMaxConcurrency?: number;
+  /** Per-decision timeout in ms (default 3000); a timeout uses the hint rule. */
+  routeDecisionTimeoutMs?: number;
   /** Clock in epoch ms (default Date.now). */
   now?: () => number;
   logger: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void };

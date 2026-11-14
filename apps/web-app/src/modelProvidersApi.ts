@@ -1,5 +1,6 @@
 import type { PutWebSearchApiKeyResponse } from '@magnet/api-contract';
 import { send, type ApiConfig } from './api';
+import { decisionsApi, type DecisionsApi } from './decisionsApi';
 import type {
   ModelProvider,
   ModelProviderAuthMode,
@@ -15,12 +16,7 @@ function providerUrl(base: string, provider: ModelProvider | WebSearchConnection
   return `${base}/model-providers/${encodeURIComponent(provider)}`;
 }
 
-/**
- * Model provider connection calls against platform-api.
- * @param config - base URLs and token getter.
- * @returns the model provider client.
- */
-export function modelProvidersApi(config: ApiConfig): ModelProvidersApi {
+function connectionCalls(config: ApiConfig): Omit<ModelProvidersApi, keyof DecisionsApi> {
   const base = `${config.apiUrl}/v1`;
   const url = (provider: ModelProvider | WebSearchConnection): string =>
     providerUrl(base, provider);
@@ -44,4 +40,13 @@ export function modelProvidersApi(config: ApiConfig): ModelProvidersApi {
     },
     disconnectProvider: (provider) => send<void>(config, url(provider), undefined, 'DELETE'),
   };
+}
+
+/**
+ * Model provider connection calls against platform-api, with the decision routing calls.
+ * @param config - base URLs and token getter.
+ * @returns the model provider client.
+ */
+export function modelProvidersApi(config: ApiConfig): ModelProvidersApi {
+  return { ...connectionCalls(config), ...decisionsApi(config) };
 }

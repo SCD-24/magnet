@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { TaskClass } from '@magnet/guard-proto';
 import type { PrepareSubAgentResult, SpawnToolInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import type { GuardClient } from './agent-message-guard.js';
@@ -22,14 +23,71 @@ export interface SubAgentLimits {
   maxTotal: number;
 }
 
+/** One candidate tier of a RouteModel request. */
+export interface RouteTierInput {
+  name: string;
+  provider: string;
+  model: string;
+}
+
+/** The RouteModel request fields the runtime sets (platform.v1.RouteModelRequest). */
+export interface RouteModelInput {
+  userId: string;
+  tiers: RouteTierInput[];
+  decider: string;
+  parentProvider: string;
+  parentModel: string;
+  taskClass: TaskClass;
+  complexityHint: string;
+  brief: string;
+  grantedToolNames: string[];
+  allowStronger: boolean;
+}
+
+/** The RouteModel response fields the runtime reads (platform.v1.RouteModelResponse). */
+export interface RouteModelAnswer {
+  provider: string;
+  model: string;
+  tier: string;
+  source: string;
+  confidence: number;
+  decisionMs: number;
+  decisionInputTokens: number;
+  decisionOutputTokens: number;
+  decisionCostUsdMicros: bigint;
+  decisionPricingKnown: boolean;
+}
+
+/** The model gateway's RouteModel RPC, as the Connect client exposes it. */
+export interface ModelRouter {
+  routeModel(req: RouteModelInput, options?: { timeoutMs?: number }): Promise<RouteModelAnswer>;
+}
+
+/** Where a sub-agent's model came from (runtime.sub_agent.model_source). */
+export type ModelSourceName = 'decision' | 'rule' | 'parent';
+
+/** The model choice stored on a new runtime.sub_agent row; null columns are unknown. */
+export interface SubAgentModel {
+  tier: string | null;
+  provider: string | null;
+  model: string | null;
+  source: ModelSourceName;
+  complexityHint: string | null;
+  decisionMs: number | null;
+  confidence: number | null;
+}
+
 /** Dependencies of the prepareSubAgent activity. */
 export interface SubAgentDeps {
   pool: pg.Pool;
   agents: {
-    getAgent(req: {
-      userId: string;
-      agentId: string;
-    }): Promise<{ tools?: ToolRef[]; definitionVersion?: string }>;
+    getAgent(req: { userId: string; agentId: string }): Promise<{
+      tools?: ToolRef[];
+      definitionVersion?: string;
+      modelClass?: string;
+      modelProvider?: string;
+      modelId?: string;
+    }>;
   };
   guard: GuardClient;
   newId: () => string;
@@ -37,6 +95,10 @@ export interface SubAgentDeps {
   alerts?: AlertRecorder;
   /** The VM's workspace operations; without them isolation is refused. */
   workspaces?: WorkspaceClient;
+  /** Model gateway RouteModel; without it every sub-agent runs on its parent's model. */
+  modelGateway?: ModelRouter;
+  /** Receives `sub_agent.route_failed` warnings (never the brief). */
+  logger?: { warn(obj: object, msg: string): void };
 }
 
 /** One granted tool of a ceiling, as stored in runtime.sub_agent.tools_ceiling. */

@@ -21,6 +21,7 @@ import type { ConnectorsDeps } from './connectors.js';
 import { dispatchConnectorsListed, isConnectorsListedRoute } from './connectors-listed.js';
 import type { ConnectorsListedDeps } from './connectors-listed.js';
 import { dispatchGate, isGateRoute, type GateSettingsDeps } from './gate-settings.js';
+import { isDecisionProvidersRoute } from './decision-providers.js';
 import { isModelProviderRoute } from './model-providers.js';
 import { isRoomPauseRoute } from './room-pauses.js';
 import { isRoomRoute } from './rooms.js';
@@ -39,6 +40,8 @@ import { isSubAgentsRoute } from './sub-agents.js';
 import { isSystemGuidanceRoute } from './system-guidance.js';
 import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
 import type { TaskFeedbackDeps } from './task-feedback.js';
+import { dispatchModelRouting, isModelRoutingRoute } from './model-routing.js';
+import type { ModelRoutingDeps } from './model-routing.js';
 import { dispatchUserPreferences, isUserPreferencesRoute } from './user-preferences.js';
 import type { UserPreferencesDeps } from './user-preferences.js';
 
@@ -60,6 +63,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isGateRoute(method, path) ||
     isChannelRoute(method, path) ||
     isModelProviderRoute(method, path) ||
+    isDecisionProvidersRoute(method, path) ||
     isRoutineRoute(method, path) ||
     isComputerRoute(method, path) ||
     isComputerSettingsRoute(method, path) ||
@@ -92,6 +96,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isBrainRoute(method, path) ||
     isTaskFeedbackRoute(method, path) ||
     isUserPreferencesRoute(method, path) ||
+    isModelRoutingRoute(method, path) ||
     isSharedComputerRoute(method, path) ||
     isComputerWakesRoute(method, path)
   );
@@ -107,6 +112,7 @@ type UserSettingsDeps = SkillsDeps &
   BrainDeps &
   TaskFeedbackDeps &
   UserPreferencesDeps &
+  ModelRoutingDeps &
   SharedComputerDeps;
 
 /**
@@ -137,6 +143,7 @@ export function dispatchUserSettings(
     dispatchBrain(deps, userId, req, path, res) ??
     dispatchTaskFeedback(deps, userId, req, path, res) ??
     dispatchUserPreferences(deps, userId, req, path, res) ??
+    dispatchModelRouting(deps, userId, req, path, res) ??
     dispatchSharedComputer(deps, userId, req, path, res) ??
     dispatchComputerWakes(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)

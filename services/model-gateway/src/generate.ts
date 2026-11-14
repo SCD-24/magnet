@@ -26,8 +26,10 @@ import { callWithFailover } from './failover.js';
 import type { Attempt } from './failover.js';
 import { createIntentJudge } from './intent-judge.js';
 import { supportsImageInput } from './image-support.js';
+import { createListDecisionModels } from './list-decision-models.js';
 import { createListModels } from './list-models.js';
 import { createResolveModel } from './resolve-model.js';
+import { createRouteModel } from './route-model.js';
 import { canonicalTools, prefixHash } from './providers/cache.js';
 import type {
   NeutralMessage,
@@ -249,6 +251,8 @@ export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps):
     generate: callerGuarded(allowed.generate, createGenerate(deps)),
     listModels: callerGuarded(allowed.listModels, createListModels(deps)),
     resolveModel: callerGuarded(allowed.resolveModel, createResolveModel(deps)),
+    routeModel: callerGuarded(allowed.routeModel, createRouteModel(deps)),
+    listDecisionModels: callerGuarded(allowed.listDecisionModels, createListDecisionModels(deps)),
   });
   router.service(IntentJudge, { judge: callerGuarded(allowed.judge, createIntentJudge(deps)) });
   router.service(ProviderConnections, createProviderConnections(deps));

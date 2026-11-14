@@ -16,4 +16,8 @@ export const MODEL_GATEWAY_CALLERS = {
   setAuthMode: PLATFORM,
   /** platform.v1.UserSecrets.PutSecret and DeleteSecret: platform-api only. */
   userSecrets: PLATFORM,
+  /** RouteModel: agent-runtime only (routes a spawned agent's model). */
+  routeModel: [spiffeId('agent-runtime')],
+  /** ListDecisionModels: platform-api only. */
+  listDecisionModels: PLATFORM,
 } as const satisfies Record<string, readonly string[]>;
