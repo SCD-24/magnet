@@ -1,7 +1,15 @@
+use super::safety::{setgid_refused, skip, SETGID_WHY};
 use super::*;
 
 #[tokio::test]
 async fn a_pulled_change_is_group_writable_and_is_not_uploaded_back() {
+    if setgid_refused() {
+        skip(
+            "a_pulled_change_is_group_writable_and_is_not_uploaded_back",
+            SETGID_WHY,
+        );
+        return;
+    }
     let mut env = env();
     env.fake
         .server_write("docs/a/report.md", "from the user", AGENT_B);
@@ -300,6 +308,13 @@ async fn a_huge_local_file_is_not_read_and_the_remote_version_is_kept_as_diverge
 
 #[tokio::test]
 async fn a_server_delete_removes_the_unchanged_local_file() {
+    if setgid_refused() {
+        skip(
+            "a_server_delete_removes_the_unchanged_local_file",
+            SETGID_WHY,
+        );
+        return;
+    }
     let mut env = env();
     env.fake.server_write("docs/a.txt", "x", AGENT_B);
     env.syncer.pull().await.unwrap();

@@ -1,3 +1,4 @@
+use super::safety::{setgid_refused, skip, SETGID_WHY};
 use super::*;
 
 /// Syncs `rel` as `content`, then deletes it here: the delete reaches the server.
@@ -83,6 +84,13 @@ async fn a_file_moved_over_a_synced_name_survives_a_tombstone_pulled_while_the_m
 
 #[tokio::test]
 async fn a_failed_unlink_keeps_the_synced_version_for_the_retry() {
+    if setgid_refused() {
+        skip(
+            "a_failed_unlink_keeps_the_synced_version_for_the_retry",
+            SETGID_WHY,
+        );
+        return;
+    }
     let mut env = env();
     env.fake.server_write("d/a.txt", "x", AGENT_B);
     env.syncer.pull().await.unwrap();

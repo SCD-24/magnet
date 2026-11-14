@@ -1,3 +1,4 @@
+use super::safety::{setgid_refused, skip, SETGID_WHY};
 use super::*;
 
 #[tokio::test(start_paused = true)]
@@ -197,6 +198,13 @@ async fn a_file_that_fails_does_not_stop_the_rescan() {
 
 #[tokio::test]
 async fn a_fresh_disk_gets_the_server_files_back_and_deletes_nothing_on_the_server() {
+    if setgid_refused() {
+        skip(
+            "a_fresh_disk_gets_the_server_files_back_and_deletes_nothing_on_the_server",
+            SETGID_WHY,
+        );
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("shared")).unwrap();
     let fake = Arc::new(Fake::default());

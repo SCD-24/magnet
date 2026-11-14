@@ -4,6 +4,31 @@ use std::os::unix::fs::symlink;
 use super::*;
 use crate::sync::sha_hex;
 
+/// Why the agent-uid test skips in the VM.
+const AGENT_UID_WHY: &str = "test user has an agent uid (agent VM)";
+
+/// True when the test process runs as an agent uid.
+fn runs_as_agent_uid() -> bool {
+    in_agent_range(geteuid())
+}
+
+fn in_agent_range(uid: u32) -> bool {
+    (MIN_AGENT_UID..=MAX_AGENT_UID).contains(&uid)
+}
+
+/// Reports a test skipped in this environment; the caller returns right after.
+fn skip(test: &str, why: &str) {
+    eprintln!("skipped: {test}: {why}; runs on CI");
+}
+
+#[test]
+fn agent_range_is_inclusive_at_both_ends() {
+    assert!(!in_agent_range(MIN_AGENT_UID - 1));
+    assert!(in_agent_range(MIN_AGENT_UID));
+    assert!(in_agent_range(MAX_AGENT_UID));
+    assert!(!in_agent_range(MAX_AGENT_UID + 1));
+}
+
 fn stat(mode: u32, uid: u32) -> libc::stat {
     // SAFETY: an all-zero stat is a valid value of the plain C struct.
     let mut st: libc::stat = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -85,6 +110,13 @@ fn a_file_with_several_links_no_agent_owns_counts_as_shared() {
 
 #[test]
 fn a_hardlink_no_agent_owns_is_refused_like_a_symlink() {
+    if runs_as_agent_uid() {
+        skip(
+            "a_hardlink_no_agent_owns_is_refused_like_a_symlink",
+            AGENT_UID_WHY,
+        );
+        return;
+    }
     assert!(
         !(MIN_AGENT_UID..=MAX_AGENT_UID).contains(&geteuid()),
         "the test user must not have an agent uid"

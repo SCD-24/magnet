@@ -1,4 +1,48 @@
+use std::fs::Permissions;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+
 use super::*;
+
+/// Mode of a synced directory: the setgid bit is what the VM's `RestrictSUIDSGID` refuses.
+const SETGID_MODE: u32 = 0o2770;
+/// Why the setgid tests skip in the VM.
+pub(super) const SETGID_WHY: &str = "setgid chmod refused (RestrictSUIDSGID sandbox)";
+
+/// True when a setgid chmod in a temp dir is refused with EPERM, as under `RestrictSUIDSGID`.
+pub(super) fn setgid_refused() -> bool {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let chmod = std::fs::set_permissions(dir.path(), Permissions::from_mode(SETGID_MODE));
+    setgid_refusal(chmod)
+}
+
+/// Reports a test skipped in this environment; the caller returns right after.
+pub(super) fn skip(test: &str, why: &str) {
+    eprintln!("skipped: {test}: {why}; runs on CI");
+}
+
+/// Reads a setgid chmod result: EPERM is the sandbox, success is not, anything else panics.
+fn setgid_refusal(chmod: io::Result<()>) -> bool {
+    match chmod {
+        Ok(()) => false,
+        Err(e) if e.raw_os_error() == Some(libc::EPERM) => true,
+        Err(e) => panic!("setgid chmod failed for a reason other than EPERM: {e}"),
+    }
+}
+
+#[test]
+fn only_an_eperm_setgid_chmod_counts_as_the_sandbox() {
+    assert!(setgid_refusal(Err(io::Error::from_raw_os_error(
+        libc::EPERM
+    ))));
+    assert!(!setgid_refusal(Ok(())));
+}
+
+#[test]
+#[should_panic(expected = "other than EPERM")]
+fn any_other_setgid_chmod_error_is_not_swallowed() {
+    setgid_refusal(Err(io::Error::from_raw_os_error(libc::ENOENT)));
+}
 
 #[tokio::test]
 async fn a_planted_temp_name_symlink_is_never_written_through() {
@@ -49,6 +93,10 @@ async fn a_symlinked_file_is_not_read_into_a_conflict_copy() {
 
 #[tokio::test]
 async fn a_symlinked_directory_does_not_redirect_writes() {
+    if setgid_refused() {
+        skip("a_symlinked_directory_does_not_redirect_writes", SETGID_WHY);
+        return;
+    }
     let mut env = env();
     env.fake.server_write("docs/x", "v1", AGENT_B);
     env.syncer.pull().await.unwrap();
