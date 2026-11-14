@@ -85,15 +85,9 @@ fn sort_names(packages: &[String]) -> Result<Named, DesktopError> {
     Ok(Named { valid, invalid })
 }
 
-/// Splits `valid` into the names `listing` (`name=version` lines) holds and the others.
-fn split(valid: Vec<String>, listing: &HashSet<String>) -> (Vec<String>, Vec<String>) {
-    let installed: HashSet<&str> = listing
-        .iter()
-        .filter_map(|line| line.split_once('=').map(|(name, _)| name))
-        .collect();
-    valid
-        .into_iter()
-        .partition(|name| installed.contains(name.as_str()))
+/// Splits `valid` into the names `installed` (installed and provided names) holds and the others.
+fn split(valid: Vec<String>, installed: &HashSet<String>) -> (Vec<String>, Vec<String>) {
+    valid.into_iter().partition(|name| installed.contains(name))
 }
 
 /// A run that only lists packages or hardens; it starts no unit, so it has no unit name.
@@ -116,7 +110,8 @@ fn failure_reason(out: &Limited) -> Option<String> {
     }
 }
 
-/// Which of `packages` dpkg lists as installed. Never runs apt and takes no install guard.
+/// Which of `packages` dpkg lists as installed or provided by an installed package. Never runs
+/// apt and takes no install guard.
 ///
 /// # Errors
 /// [`DesktopError::InvalidArgument`] for more than [`PACKAGES_MAX`] names; a failed listing.
@@ -125,7 +120,7 @@ pub async fn check(
     packages: &[String],
 ) -> Result<CheckPackagesResponse, DesktopError> {
     let named = sort_names(packages)?;
-    let listing = lister(&installer.host).package_versions().await?;
+    let listing = lister(&installer.host).installed_names().await?;
     let (present, missing) = split(named.valid, &listing);
     Ok(CheckPackagesResponse {
         present,
@@ -173,7 +168,7 @@ impl Job {
 
     /// Lists the packages, installs the missing ones and hardens when apt ran.
     async fn reinstall(&mut self, named: Named) -> Result<ReinstallPackagesResponse, DesktopError> {
-        let listing = lister(&self.host).package_versions().await?;
+        let listing = lister(&self.host).installed_names().await?;
         let (present, missing) = split(named.valid, &listing);
         let mut out = ReinstallPackagesResponse {
             installed: Vec::new(),
@@ -190,7 +185,8 @@ impl Job {
         Ok(out)
     }
 
-    /// Installs `missing` in batches; a failed batch is retried one package at a time.
+    /// Installs `missing` in batches; a failed batch is retried one package at a time, skipping
+    /// a name that an installed package provides by then.
     async fn install_all(
         &mut self,
         missing: &[String],
@@ -212,12 +208,21 @@ impl Job {
         Ok(())
     }
 
-    /// Installs `package` alone and records how that went.
+    /// Installs `package` alone and records how that went. A `package` that dpkg lists by now,
+    /// for example provided by a package of an earlier retry, counts as installed without apt.
     async fn install_one(
         &mut self,
         package: &String,
         out: &mut ReinstallPackagesResponse,
     ) -> Result<(), DesktopError> {
+        if lister(&self.host)
+            .installed_names()
+            .await?
+            .contains(package)
+        {
+            out.installed.push(package.clone());
+            return Ok(());
+        }
         match self.apt(std::slice::from_ref(package)).await? {
             None => out.installed.push(package.clone()),
             Some(reason) => out.failed.push(failure(package, reason)),

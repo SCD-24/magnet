@@ -50,6 +50,11 @@ const INSTALL_STDERR_MAX_BYTES: usize = 4_096;
 const INSTALL_UNIT_GRACE_S: u64 = 5;
 /// `dpkg-query` format of one installed package: `name=version`.
 const DPKG_FORMAT: &str = "--showformat=${Package}=${Version}\\n";
+/// `dpkg-query` format of one package, its status and the names it provides:
+/// `status\tname\tprovides`.
+const DPKG_PROVIDES_FORMAT: &str = "--showformat=${db:Status-Status}\\t${Package}\\t${Provides}\\n";
+/// The `${db:Status-Status}` of an installed package (held ones included).
+const STATUS_INSTALLED: &str = "installed";
 /// Strips every setuid/setgid bit on the root filesystem; the image build runs the same `find`.
 const STRIP_SUID_ARGS: &[&str] = &[
     "/", "-xdev", "-type", "f", "(", "-perm", "-4000", "-o", "-perm", "-2000", ")", "-exec",
@@ -81,6 +86,21 @@ pub(crate) fn is_package_name(name: &str) -> bool {
     (NAME_MIN_LEN..=NAME_MAX_LEN).contains(&name.len())
         && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
         && name.chars().all(tail_ok)
+}
+
+/// The package named by one `status\tname\tprovides` line of [`DPKG_PROVIDES_FORMAT`] and the
+/// names it provides, or nothing when the package is not installed (removed but not purged,
+/// unpacked, half-installed). A provided name drops its version (`npm (= 10.9.2)`) and arch
+/// qualifier (`foo:any`).
+fn line_names(line: &str) -> impl Iterator<Item = &str> {
+    let (status, rest) = line.split_once('\t').unwrap_or((line, ""));
+    let rest = if status == STATUS_INSTALLED { rest } else { "" };
+    let (name, field) = rest.split_once('\t').unwrap_or((rest, ""));
+    let provided = field.split(',').filter_map(|entry| {
+        let entry = entry.split(['(', ' ']).find(|w| !w.is_empty())?;
+        entry.split(':').next()
+    });
+    std::iter::once(name).chain(provided)
 }
 
 /// Validates the arguments of an `install`: 1 to [`INSTALL_MAX_PACKAGES`] unique package names,
@@ -345,7 +365,23 @@ impl Run {
 
     /// Every installed package as `name=version`.
     pub(crate) async fn package_versions(&self) -> Result<HashSet<String>, DesktopError> {
-        let cmd = Cmd::new("dpkg-query", ["-W", DPKG_FORMAT]);
+        let listing = self.dpkg_query(DPKG_FORMAT).await?;
+        Ok(listing.lines().map(str::to_string).collect())
+    }
+
+    /// Every installed package name and every name an installed package provides.
+    pub(crate) async fn installed_names(&self) -> Result<HashSet<String>, DesktopError> {
+        let listing = self.dpkg_query(DPKG_PROVIDES_FORMAT).await?;
+        let names = listing.lines().flat_map(line_names);
+        Ok(names
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// The output of `dpkg-query -W` listing every package with `format`.
+    async fn dpkg_query(&self, format: &str) -> Result<String, DesktopError> {
+        let cmd = Cmd::new("dpkg-query", ["-W", format]);
         let out = self.host.run(&cmd).await?;
         if !out.ok() {
             return Err(DesktopError::CommandFailed {
@@ -353,6 +389,6 @@ impl Run {
                 status: out.status,
             });
         }
-        Ok(out.stdout.lines().map(str::to_string).collect())
+        Ok(out.stdout)
     }
 }

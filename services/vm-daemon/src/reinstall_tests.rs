@@ -1,6 +1,6 @@
 //! Unit tests of `CheckPackages` and `ReinstallPackages`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
@@ -16,35 +16,53 @@ use crate::desktop::{DesktopConfig, DesktopManager};
 use crate::error::DesktopError;
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, Limits, Output};
 use crate::install::Installer;
-use crate::install_tests::{names, AptHost, CLEAR_LISTS, DPKG, STRIP};
+use crate::install_tests::{names, AptHost, CLEAR_LISTS, STRIP};
 use crate::keys::TrustedKeys;
 use crate::keys_tests::cfg;
 use crate::reinstall::{check, reinstall, PACKAGES_MAX};
 use crate::token::Ledger;
 
-/// What dpkg lists as installed on every test host.
-const LISTING: &str = "bash=5.2-1\njq=1.6-2\n";
+/// What dpkg lists on every test host before apt runs: `status\tname\tprovides` lines. `oldpkg`
+/// was removed but not purged, and is the only package providing `virt`.
+const LISTING: &str = "installed\tbash\t\ninstalled\tjq\t\n\
+    installed\tnodejs\tnodejs-dev, npm (= 10.9.2), nodejs-legacy:any\n\
+    config-files\toldpkg\tvirt\n";
+/// The listing of every package's status, name and what it provides.
+const DPKG_NAMES: &str =
+    "dpkg-query -W --showformat=${db:Status-Status}\\t${Package}\\t${Provides}\\n";
 /// apt's exit status for a package it cannot install.
 const APT_FAILED: i32 = 100;
 
 /// A [`FakeHost`] listing [`LISTING`] whose apt unit exits [`APT_FAILED`] when it names a
-/// package in `failing`, and runs into its timeout when it names one in `hanging`.
+/// package in `failing`, and runs into its timeout when it names one in `hanging`. A package a
+/// successful apt unit names is listed from then on, providing what `provides` says.
 #[derive(Default)]
 struct PkgHost {
     inner: FakeHost,
     failing: Vec<&'static str>,
     hanging: Vec<&'static str>,
+    provides: Vec<(&'static str, &'static str)>,
+    listed: Mutex<String>,
 }
 
 impl PkgHost {
     fn new(failing: &[&'static str], hanging: &[&'static str]) -> Arc<Self> {
-        let host = Self {
+        Self::providing(failing, hanging, &[])
+    }
+
+    /// A host whose apt installs each `(package, provides)` of `provides` with that field.
+    fn providing(
+        failing: &[&'static str],
+        hanging: &[&'static str],
+        provides: &[(&'static str, &'static str)],
+    ) -> Arc<Self> {
+        Arc::new(Self {
             failing: failing.to_vec(),
             hanging: hanging.to_vec(),
+            provides: provides.to_vec(),
+            listed: Mutex::new(LISTING.into()),
             ..Self::default()
-        };
-        host.inner.reply("dpkg-query", 0, LISTING);
-        Arc::new(host)
+        })
     }
 
     /// The package lists of the apt units run so far, in order.
@@ -54,6 +72,16 @@ impl PkgHost {
             .filter(|c| c.program == "systemd-run")
             .map(|c| packages_of(&c))
             .collect()
+    }
+
+    /// Lists `packages` as installed, with what they provide.
+    fn install(&self, packages: &[String]) {
+        let mut listed = self.listed.lock().unwrap();
+        for name in packages {
+            let found = self.provides.iter().find(|(p, _)| p == name);
+            let provided = found.map_or("", |(_, field)| field);
+            listed.extend(["installed\t", name.as_str(), "\t", provided, "\n"]);
+        }
     }
 }
 
@@ -66,7 +94,12 @@ fn packages_of(cmd: &Cmd) -> Vec<String> {
 #[async_trait]
 impl Host for PkgHost {
     async fn run(&self, cmd: &Cmd) -> Result<Output, HostError> {
-        self.inner.run(cmd).await
+        let out = self.inner.run(cmd).await?;
+        if cmd.program != "dpkg-query" {
+            return Ok(out);
+        }
+        let stdout = self.listed.lock().unwrap().clone();
+        Ok(Output { status: 0, stdout })
     }
 
     async fn run_limited(&self, cmd: &Cmd, limits: &Limits) -> Result<Limited, HostError> {
@@ -83,6 +116,7 @@ impl Host for PkgHost {
         let status = if mentions(&self.failing) {
             APT_FAILED
         } else {
+            self.install(&listed);
             0
         };
         Ok(Limited {
@@ -120,7 +154,33 @@ async fn check_sorts_names_into_present_missing_and_invalid_without_apt() {
         invalid: vec![failure("sudo", "denied"), failure("Bad", "invalid_name")],
     };
     assert_eq!(out, expected);
-    assert_eq!(host.inner.lines(), [DPKG]);
+    assert_eq!(host.inner.lines(), [DPKG_NAMES]);
+}
+
+#[tokio::test]
+async fn a_name_an_installed_package_provides_is_present() {
+    let host = PkgHost::new(&[], &[]);
+    let installer = Installer::new(host.clone());
+    let asked = names(&["npm", "nodejs-legacy", "nodejs-dev", "corepack"]);
+    let out = check(&installer, &asked).await.unwrap();
+    assert_eq!(out.present, names(&["npm", "nodejs-legacy", "nodejs-dev"]));
+    assert_eq!(out.missing, names(&["corepack"]));
+    let out = reinstall(&installer, &names(&["npm"])).await.unwrap();
+    assert_eq!(out.present, names(&["npm"]));
+    assert_eq!(host.apt_runs(), Vec::<Vec<String>>::new());
+}
+
+#[tokio::test]
+async fn a_package_or_provider_not_installed_is_missing_and_reinstalled() {
+    let host = PkgHost::new(&[], &[]);
+    let installer = Installer::new(host.clone());
+    let asked = names(&["oldpkg", "virt"]);
+    let out = check(&installer, &asked).await.unwrap();
+    assert_eq!(out.present, Vec::<String>::new());
+    assert_eq!(out.missing, asked);
+    let out = reinstall(&installer, &asked).await.unwrap();
+    assert_eq!(out.installed, asked);
+    assert_eq!(host.apt_runs(), [asked]);
 }
 
 #[tokio::test]
@@ -146,7 +206,7 @@ async fn nothing_missing_runs_no_apt_and_reports_invalid_names() {
     assert_eq!(out.present, names(&["bash", "jq"]));
     let refused = vec![failure("polkitd", "denied"), failure("j", "invalid_name")];
     assert_eq!(out.failed, refused);
-    assert_eq!(host.inner.lines(), [DPKG]);
+    assert_eq!(host.inner.lines(), [DPKG_NAMES]);
 }
 
 #[tokio::test]
@@ -184,6 +244,22 @@ async fn a_failed_batch_is_retried_one_package_at_a_time() {
     assert_eq!(host.apt_runs(), runs);
     let lines = host.inner.lines();
     assert_eq!(lines[lines.len() - 2..], [STRIP, CLEAR_LISTS]);
+}
+
+#[tokio::test]
+async fn a_retry_skips_a_name_a_package_installed_before_it_provides() {
+    let host = PkgHost::providing(&["pkg5"], &[], &[("pkg0", "pkg1 (= 2.0)")]);
+    let installer = Installer::new(host.clone());
+    let wanted = missing(10);
+    let out = reinstall(&installer, &wanted).await.unwrap();
+    let mut expected = wanted.clone();
+    expected.remove(5);
+    assert_eq!(out.installed, expected);
+    assert_eq!(out.failed, vec![failure("pkg5", "exit 100")]);
+    let mut runs = vec![wanted.clone()];
+    let retried = wanted.iter().filter(|p| p.as_str() != "pkg1");
+    runs.extend(retried.map(|p| vec![p.clone()]));
+    assert_eq!(host.apt_runs(), runs);
 }
 
 #[tokio::test]
