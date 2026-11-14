@@ -69,6 +69,42 @@ service Desktop {
   // INVALID_ARGUMENT for unix_nanos 0 or before the daemon's sanity floor. Like FlushShared
   // takes no Guard token. Idempotent.
   rpc SetClock(SetClockRequest) returns (SetClockResponse);
+  // Flushes every guest filesystem to its disk (`sync`), which the Computer Runtime asks before it
+  // pauses or resets the VM: a guest frozen or killed with dirty pages leaves files (git objects)
+  // empty on disk. Bounded at 10 s; DEADLINE_EXCEEDED "sync_timed_out" past that, INTERNAL
+  // "sync_failed" when sync fails. Like SetClock takes no Guard token. Idempotent.
+  rpc SyncFilesystems(SyncFilesystemsRequest) returns (SyncFilesystemsResponse);
+  // Starts again the programs an agent had running before its VM cold-booted, which the Computer
+  // Runtime replays from its record: no Guard token can be minted for a start no agent asked for
+  // now. Each program goes through the same checks and start as an AgentInput start_program, and
+  // a desktop program needs the agent's desktop up first. One program failing never stops the
+  // others: each gets its own result. INVALID_ARGUMENT for a malformed agent_id.
+  rpc StartAgentPrograms(StartAgentProgramsRequest) returns (StartAgentProgramsResponse);
+}
+
+message StartAgentProgramsRequest {
+  string agent_id = 1;
+  repeated ProgramStart programs = 2;
+}
+
+// One program to start: the start_program input arguments exactly as AgentInput takes them
+// (name command [display]).
+message ProgramStart {
+  repeated string args = 1;
+}
+
+message StartAgentProgramsResponse {
+  // One result per requested program, in request order.
+  repeated ProgramStartResult results = 1;
+}
+
+message ProgramStartResult {
+  // The program's name (the first argument; empty when there was none).
+  string name = 1;
+  // Whether the program was started.
+  bool ok = 2;
+  // Why it was not started; empty when ok.
+  string error = 3;
 }
 
 message StopAgentProgramsRequest {
@@ -86,6 +122,18 @@ message ListAgentProgramsResponse {
   bool running = 1;
   // The names of the agent's programs in state running; empty exactly when `running` is false.
   repeated string running_names = 2;
+  // The agent's programs that are no longer running and how their main process ended, as systemd
+  // records it. A unit cleared to make room for a start is gone from this list.
+  repeated ExitedProgram exited = 3;
+}
+
+// An agent's program that ended.
+message ExitedProgram {
+  string name = 1;
+  // systemd's ExecMainStatus: the exit status, or the signal number when it was killed.
+  int32 exit_status = 2;
+  // systemd's Result: "success", or why the unit failed ("exit-code", "signal", "timeout", ...).
+  string result = 3;
 }
 
 message FlushSharedRequest {
@@ -260,3 +308,7 @@ message SetClockResponse {
   // Whether the clock was set; false when it was already within 1 s of unix_nanos.
   bool applied = 2;
 }
+
+message SyncFilesystemsRequest {}
+
+message SyncFilesystemsResponse {}

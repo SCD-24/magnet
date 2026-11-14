@@ -47,6 +47,7 @@ fn msg_ctx<'a>(
         approved,
         control_held_by_user: false,
         unattended,
+        restart: None,
     }
 }
 

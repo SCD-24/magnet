@@ -163,6 +163,18 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::SetClockResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+    async fn start_agent_programs(
+        &self,
+        _: Request<pb::StartAgentProgramsRequest>,
+    ) -> Result<Response<pb::StartAgentProgramsResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn sync_filesystems(
+        &self,
+        _: Request<pb::SyncFilesystemsRequest>,
+    ) -> Result<Response<pb::SyncFilesystemsResponse>, Status> {
+        Ok(Response::new(pb::SyncFilesystemsResponse {}))
+    }
 }
 
 /// The stub daemon: `KeyDistribution` over mTLS, answering the runtime `PERMISSION_DENIED`
@@ -442,6 +454,14 @@ async fn set_clock_against_a_daemon_without_it_is_unsupported() {
         !noted_unsupported(&driver, VM_ID),
         "a new guest is noted afresh"
     );
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn sync_filesystems_is_answered_by_the_daemon() {
+    let rig = Rig::start().await;
+    let driver = ready_driver(&rig, mtls(&rig.ca, RUNTIME_URI), LONG_READY_CAP);
+    driver.sync_filesystems(&vm()).await.unwrap();
     rig.stop().await;
 }
 

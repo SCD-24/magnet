@@ -43,7 +43,7 @@ fn fault_names_size(fault: &Fault) -> bool {
 /// system disk when the row says its next cold boot must; a resume or restore never asks for one.
 fn boot_spec(row: &VmRow, how: BringUp) -> VmSpec {
     let mut spec = row.spec();
-    spec.fresh_root = row.fresh_root_next && matches!(how, BringUp::Start | BringUp::Reset);
+    spec.fresh_root = row.fresh_root_next && matches!(how, BringUp::Start | BringUp::Reset { .. });
     spec
 }
 
@@ -52,14 +52,23 @@ fn boot_spec(row: &VmRow, how: BringUp) -> VmSpec {
 pub(super) enum BringUp {
     /// Boot from the image.
     Start,
-    /// Rebuild from the image.
-    Reset,
+    /// Rebuild from the image; with `sync_first` (the guest was RUNNING before the reset was
+    /// claimed) its filesystems are synced first ([`Lifecycle::sync_guest`]).
+    Reset {
+        /// Whether the guest was RUNNING, so it has filesystems worth syncing.
+        sync_first: bool,
+    },
     /// Resume from PAUSED.
     Resume,
     /// Restore the HIBERNATED snapshot.
     Restore,
     /// Restore from cold storage (ARCHIVED).
     RestoreArchived,
+}
+
+impl BringUp {
+    /// A reset of a guest that was not RUNNING, so it has no filesystems to sync first.
+    pub(super) const UNSYNCED_RESET: Self = Self::Reset { sync_first: false };
 }
 
 impl Lifecycle {
@@ -93,7 +102,12 @@ impl Lifecycle {
             }
             match how {
                 BringUp::Start => self.driver.start(&spec).await?,
-                BringUp::Reset => self.driver.reset(&spec).await?,
+                BringUp::Reset { sync_first } => {
+                    if sync_first {
+                        self.before_running_reset(&row, &spec).await;
+                    }
+                    self.driver.reset(&spec).await?;
+                }
                 BringUp::Resume => self.driver.resume(&spec).await?,
                 BringUp::Restore => restored = self.driver.restore(&spec).await?,
                 BringUp::RestoreArchived => restored = self.driver.restore_archived(&spec).await?,
@@ -109,12 +123,31 @@ impl Lifecycle {
         if restored == Restored::ColdBoot {
             self.forget_programs(&leased.row).await;
         }
-        let cold = matches!(how, BringUp::Start | BringUp::Reset) || restored == Restored::ColdBoot;
+        let cold =
+            matches!(how, BringUp::Start | BringUp::Reset { .. }) || restored == Restored::ColdBoot;
         leased = self.note_cold_boot(leased, cold, sized, &spec).await;
         if leased.done.is_ok() && !matches!(how, BringUp::Resume) {
             self.offer_packages(&leased.row);
         }
         (leased, driven)
+    }
+
+    /// What the running guest of `row` (`spec`) gets before a reset stops it: the records of its
+    /// programs that exited cleanly are forgotten ([`Self::forget_exited_programs`]), so the reset
+    /// does not start a finished one-shot again, then its filesystems are synced. Both best effort.
+    async fn before_running_reset(&self, row: &VmRow, spec: &VmSpec) {
+        self.forget_exited_programs(row).await;
+        self.sync_guest(spec).await;
+    }
+
+    /// Flushes the filesystems of the running guest of `spec` before a pause or reset stops it.
+    /// Best effort: a failure is logged and the caller goes on, as a guest that cannot sync must
+    /// still be paused or reset.
+    pub(super) async fn sync_guest(&self, spec: &VmSpec) {
+        if let Err(e) = self.desktops.sync_filesystems(spec).await {
+            let kind = e.kind();
+            tracing::warn!(vm_id = %spec.id, error_kind = ?kind, error = %e, "guest filesystems not synced");
+        }
     }
 
     /// Sets the guest clock of `spec`, just brought up under the claim `held` holds, from the

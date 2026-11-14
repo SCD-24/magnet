@@ -145,7 +145,9 @@ async fn a_sleeping_or_missing_vm_cannot_be_streamed() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::FailedPrecondition);
-    assert_eq!(env.desktops.calls().len(), 0);
+    // Only the sleep's filesystem sync reached the daemon.
+    let ops: Vec<_> = env.desktops.calls().iter().map(|c| c.op).collect();
+    assert_eq!(ops, ["sync_filesystems"]);
 }
 
 #[tokio::test]

@@ -46,6 +46,10 @@ use builtin::mode_check;
 pub use delegate::evaluate_delegate;
 pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
+pub use hard::{
+    program_call, RestartFacts, REASON_RESTART_CONTINUATION, RESTART_REQUESTER,
+    START_PROGRAM_TOOL_REF,
+};
 pub use rooms::{is_rooms_action, is_rooms_tool, INTERNAL_ROOMS_DESTINATION};
 pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOOL_PREFIX};
 use sandbox::is_internal_runtime;
@@ -297,6 +301,9 @@ pub struct EvalCtx<'a> {
     pub control_held_by_user: bool,
     /// No human is attending the task (a routine run): high-risk actions are denied.
     pub unattended: bool,
+    /// Facts of a possible restart continuation (`None` when not loaded): consulted only to lift
+    /// the unattended block and the built-in desktop ask for a program the runtime recorded.
+    pub restart: Option<RestartFacts<'a>>,
 }
 
 /// Result of the stages before the judge.
@@ -312,7 +319,8 @@ pub enum Stage {
 #[must_use]
 pub fn run_stages(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {
     let early = hard::unattended(ctx).or_else(|| builtin::desktop_always_ask(ctx));
-    early.map_or_else(|| after_desktop(gate_mode, vm_gate, ctx), Stage::Done)
+    let stage = early.map_or_else(|| after_desktop(gate_mode, vm_gate, ctx), Stage::Done);
+    hard::mark_restart(ctx, stage)
 }
 
 fn after_desktop(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {

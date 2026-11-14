@@ -12,6 +12,7 @@ use crate::desktop::{AgentInput, AgentOutput, InputError};
 use crate::execute::{ActionRequest, Input};
 use crate::keep_awake::KeepAwakeRow;
 use crate::store::VmRow;
+use crate::vm_programs::VmProgram;
 
 use super::programs::{START_PROGRAM_KIND, STOP_PROGRAM_KIND};
 use super::Lifecycle;
@@ -147,16 +148,8 @@ impl Lifecycle {
         name: &str,
         minutes: i64,
     ) -> Option<i64> {
-        let check_at = self.clock.now_secs() + minutes * SECS_PER_MINUTE;
-        let row = KeepAwakeRow {
-            vm_id: vm.id.clone(),
-            agent_id: req.agent_id.clone(),
-            user_id: vm.user_id.clone(),
-            name: name.to_owned(),
-            task_id: req.task_id.clone(),
-            check_at,
-            notified_at: 0,
-        };
+        let row = self.check_time(vm, &req.agent_id, &req.task_id, name, minutes);
+        let check_at = row.check_at;
         let put = self.keep_awake.put_keep_awake(&row).await;
         put.inspect_err(|e| {
             tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %req.agent_id,
@@ -164,6 +157,41 @@ impl Lifecycle {
         })
         .ok()
         .map(|()| check_at)
+    }
+
+    /// Gives `program`, started again after a cold boot, the check time its `keep_awake_minutes`
+    /// set when it was first started, for the task that started it; nothing without minutes.
+    pub(super) async fn restore_keep_awake(&self, vm: &VmRow, program: &VmProgram) {
+        let Some(minutes) = program.keep_awake_minutes else {
+            return;
+        };
+        let (agent_id, task_id) = (&program.agent_id, &program.started_by_task_id);
+        let row = self.check_time(vm, agent_id, task_id, &program.name, i64::from(minutes));
+        if let Err(e) = self.keep_awake.put_keep_awake(&row).await {
+            tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %agent_id,
+                "keep-awake time not restored");
+        }
+    }
+
+    /// The not yet asked check time of `name` of `agent_id` and `task_id` on `vm`, `minutes`
+    /// from now.
+    fn check_time(
+        &self,
+        vm: &VmRow,
+        agent_id: &str,
+        task_id: &str,
+        name: &str,
+        minutes: i64,
+    ) -> KeepAwakeRow {
+        KeepAwakeRow {
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_owned(),
+            user_id: vm.user_id.clone(),
+            name: name.to_owned(),
+            task_id: task_id.to_owned(),
+            check_at: self.clock.now_secs() + minutes * SECS_PER_MINUTE,
+            notified_at: 0,
+        }
     }
 
     /// Drops `name`'s check time of `req`'s agent on `vm`.

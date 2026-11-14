@@ -30,7 +30,7 @@ pub const FAKE_SCREENSHOT_RESULT: &[u8] = b"\x89PNG\r\n\x1a\nfake";
 /// One recorded desktop driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopCall {
-    /// `ensure` or `stop`.
+    /// `ensure`, `stop`, `set_control`, `agent_input`, `open_stream` or `sync_filesystems`.
     pub op: &'static str,
     /// The VM the call was for.
     pub vm_id: String,
@@ -73,9 +73,11 @@ pub struct FakeDesktopDriver {
     output_override: Mutex<Option<AgentOutput>>,
     ready_delay: Mutex<Duration>,
     set_clock_delay: Mutex<Duration>,
+    sync_delay: Mutex<Duration>,
     packages: Mutex<FakePackages>,
     debs: Mutex<seams::debs::FakeDebs>,
     programs: Mutex<super::fake_programs::RunningPrograms>,
+    replayed: Mutex<super::fake_programs::ReplayedPrograms>,
     flush: Mutex<flush::FakeFlush>,
     forgotten: Mutex<Vec<String>>,
     clock: Mutex<FakeClock>,
@@ -203,6 +205,11 @@ impl FakeDesktopDriver {
         *self.set_clock_delay.lock().unwrap() = delay;
     }
 
+    /// Makes every later `sync_filesystems` take `delay` before it answers (after it is recorded).
+    pub fn set_sync_delay(&self, delay: Duration) {
+        *self.sync_delay.lock().unwrap() = delay;
+    }
+
     /// Makes `name` a running program of `agent_id` on `vm_id`, as a start the runtime never heard
     /// the end of would.
     pub fn run_program(&self, vm_id: &str, agent_id: &str, name: &str) {
@@ -283,6 +290,22 @@ impl DesktopDriver for FakeDesktopDriver {
             return Ok(ClockOutcome::Unsupported);
         }
         Ok(ClockOutcome::Answered { applied: true })
+    }
+
+    /// Recorded in [`FakeDesktopDriver::calls`] (no agent), then answers after the
+    /// [`FakeDesktopDriver::set_sync_delay`]; fails while `fail_on("sync_filesystems")` holds.
+    async fn sync_filesystems(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        let recorded = self.record(DesktopCall {
+            op: "sync_filesystems",
+            vm_id: vm.id.clone(),
+            agent_id: String::new(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user: false,
+        });
+        let delay = *self.sync_delay.lock().unwrap();
+        tokio::time::sleep(delay).await;
+        recorded
     }
 
     /// Recorded in [`FakeDesktopDriver::forgotten`], not in [`FakeDesktopDriver::calls`].

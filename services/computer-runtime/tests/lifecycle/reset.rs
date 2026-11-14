@@ -12,7 +12,7 @@ use computer_runtime::memory::{Write, WriteFault};
 use computer_runtime::store::{Pending, VmOp, VmRow, VmStore};
 use tonic::Code;
 
-use crate::wake_sleep::recording_forgets;
+use crate::wake_sleep::{recording_forgets, syncs, SYNC_DELAY};
 use crate::{reasons_of, row_of, states, SHORT_LEASE};
 
 /// How long the lifecycle uses an image digest it read before reading it again (seconds).
@@ -45,6 +45,63 @@ async fn reset_archive_and_retire_forget_the_guest() {
         "start, retire"
     );
     assert_ne!(archived.id, failed.id);
+}
+
+/// A reset of a RUNNING VM flushes the guest's filesystems before the driver rebuilds it, as
+/// the rebuild deletes its snapshot.
+#[tokio::test(start_paused = true)]
+async fn a_reset_of_a_running_vm_syncs_its_filesystems_first() {
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    desktops.set_sync_delay(SYNC_DELAY);
+    let lifecycle = f.lifecycle.clone();
+    let resetting = tokio::spawn(async move { lifecycle.reset(&shared(USER)).await });
+
+    tokio::time::sleep(SYNC_DELAY / 2).await;
+    assert_eq!(syncs(&desktops), 1);
+    assert_eq!(f.driver.count("reset"), 0, "reset while the sync ran");
+
+    let row = resetting.await.unwrap().unwrap();
+    assert_eq!(row.state, VmState::Running);
+    assert_eq!(f.driver.count("reset"), 1);
+}
+
+/// A guest that is not running has nothing to flush: the reset of a PAUSED VM, and of a FAILED
+/// one (by the user or by `ensure_running`), syncs nothing.
+#[tokio::test]
+async fn a_reset_of_a_vm_that_is_not_running_does_not_sync() {
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.sleep(&shared(USER)).await.unwrap();
+    assert_eq!(syncs(&desktops), 1, "the pause");
+    f.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert_eq!(syncs(&desktops), 1, "reset of a paused VM");
+
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.driver.fail_on("start");
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+    f.driver.succeed_on("start");
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.driver.fail_on("reset");
+    f.lifecycle.reset(&shared(USER)).await.unwrap_err();
+    f.driver.succeed_on("reset");
+    f.lifecycle.reset(&shared(USER)).await.unwrap();
+    assert_eq!(f.driver.count("reset"), 3);
+    assert_eq!(syncs(&desktops), 1, "only the reset of the running VM");
+}
+
+/// A sync that fails is only logged: the reset goes on.
+#[tokio::test]
+async fn a_reset_goes_on_when_the_sync_fails() {
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    desktops.fail_on("sync_filesystems");
+
+    let row = f.lifecycle.reset(&shared(USER)).await.unwrap();
+
+    assert_eq!(row.state, VmState::Running);
+    assert_eq!(syncs(&desktops), 1);
+    assert_eq!(f.driver.count("reset"), 1);
 }
 
 /// The digest of a RUNNING VM's target image is read again at most every

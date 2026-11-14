@@ -35,7 +35,11 @@ const SELECT_THREAD = `SELECT payload->>'threadId' AS thread_id FROM event_log.e
 function whatHappened(wake: WakeFired): string {
   if (wake.reason === 'timeout') return 'the wait timed out before the program exited';
   if (wake.reason === 'vm_restarted') {
-    return 'the computer restarted, so the program is no longer running';
+    return (
+      'the computer restarted; the platform restarts programs you had running and wakes you ' +
+      'in a separate task that lists which came back. Check with list_programs before acting, ' +
+      'and do not start the program again from this task'
+    );
   }
   return wake.kind === 'program' ? 'the program exited' : 'the time you set is up';
 }

@@ -24,7 +24,7 @@ export const BROWSER_RULES =
  * start_program is write-irreversible, which the Guard refuses in an unattended run.
  */
 export const PROGRAM_RULES =
-  'Anything started from exec stops when that command ends. Use start_program for anything that must outlive one exec: a server, a daemon or a long job; it does not have to listen on a port. In an unattended task it is refused. Modes: none (default, no display); display:true (a hidden display of its own); desktop:true (your real desktop, windows stay visible; always needs approval; not with display:true). A program that listens must use loopback TCP ports 41000-48999 (lower ports fail, also from exec; no unix domain sockets); other agents on a shared VM can reach them. Programs freeze with the VM when your task ends unless you set keep_awake_minutes: use it only for work that must outlive the task, and call stop_program as soon as the work is done.';
+  'Anything started from exec stops when that command ends. Use start_program for anything that must outlive one exec: a server, a daemon or a long job; it does not have to listen on a port. In an unattended task it is refused, except that in the task the platform wakes you with after a computer restart, you may start again a program you had running before the restart, unchanged (same name, command, desktop and keep-awake). Modes: none (default, no display); display:true (a hidden display of its own); desktop:true (your real desktop, windows stay visible; always needs approval, except in that restart task; not with display:true). A program that listens must use loopback TCP ports 41000-48999 (lower ports fail, also from exec; no unix domain sockets); other agents on a shared VM can reach them. Programs freeze with the VM when your task ends unless you set keep_awake_minutes: use it only for work that must outlive the task, and call stop_program as soon as the work is done.';
 /** How to behave around approval cards; said when the computer is granted. */
 export const APPROVAL_LINE =
   'Some actions pause until the user approves them on a card. Say in one sentence what you are about to do and why, make the call once, and never repeat or rephrase a call the user denied.';
@@ -52,7 +52,7 @@ export const UNATTENDED_OPENING =
 export const UNATTENDED_HOSTS = 'requests to hosts the user has not allowed before';
 /** Closing of the unattended block: what to do about a refusal. */
 export const UNATTENDED_CLOSING =
-  'Do not retry a refused action or look for a way around it. Do the part you can, then report what you did, what was refused, and what the user should do or allow.';
+  'Do not retry a refused action or look for a way around it. Do the part you can, then report what you did, what was refused, and what the user should do or allow. If work the user asked for is stalled and you cannot fix it in this run, post in the room (or in chat with the user): name the user, say what is blocked and what to allow. Repeat this on every later run while it stays stalled; quiet hours do not override it.';
 
 /** Start of the VM fact that says there is no root; replaced by ROOT_FACTS with exec_root. */
 export const NO_ROOT_FACT_START = 'You have no root';
@@ -66,7 +66,11 @@ export const INSTALL_ONLY_FACT_START = 'System packages can only be installed';
  */
 export const UNATTENDED_REFUSALS: readonly (readonly [string, string, string])[] = [
   ['computer', 'install_packages', 'install_packages'],
-  ['computer', 'start_program', 'start_program (so no browser or desktop apps)'],
+  [
+    'computer',
+    'start_program',
+    'start_program (so no browser or desktop apps; the one exception: in the task the platform wakes you with after a computer restart, you may start again a program you had running before the restart, unchanged (same name, command, desktop and keep-awake))',
+  ],
   ['computer', 'exec_root', 'exec_root'],
   ['files', 'delete', 'deleting files'],
   ['routines', 'create', 'creating, resuming or deleting routines'],

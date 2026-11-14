@@ -279,3 +279,14 @@ async fn a_zero_deadline_does_nothing() {
     assert_eq!(row(&f.store, &up.id), up);
     assert_eq!(f.driver.count("pause"), 0);
 }
+
+/// The shutdown hibernate snapshots memory, so a pause on its way loses nothing unsynced: it
+/// skips the sync an idle pause does, which would only slow the shutdown.
+#[tokio::test]
+async fn the_shutdown_pause_does_not_sync_the_guest() {
+    let (f, desktops) = crate::wake_sleep::recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+
+    assert_eq!(f.lifecycle.hibernate_held(AMPLE).await, report(1, 0, 0, 0));
+    assert_eq!(crate::wake_sleep::syncs(&desktops), 0);
+}

@@ -25,8 +25,25 @@ fn unit(sub: &str) -> String {
 }
 
 fn named_unit(name: &str, sub: &str) -> String {
+    unit_in(name, "active", sub)
+}
+
+fn unit_in(name: &str, active: &str, sub: &str) -> String {
+    format!(
+        "{}.service loaded {active} {sub} program {name}\n",
+        unit_of(name)
+    )
+}
+
+fn unit_of(name: &str) -> String {
     let id = AGENT.to_ascii_lowercase();
-    format!("magnet-prog-{id}-0123456789abcdef-{name}.service loaded active {sub} program {name}\n")
+    format!("magnet-prog-{id}-0123456789abcdef-{name}")
+}
+
+/// The `systemctl show` line that reads how the program `name` ended.
+fn show(name: &str) -> String {
+    let unit = unit_of(name);
+    format!("systemctl show --property=Result --property=ExecMainStatus {unit}.service")
 }
 
 async fn serve(ca: &TestCa, host: &Arc<FakeHost>) -> u16 {
@@ -73,7 +90,8 @@ async fn the_runtime_learns_whether_a_program_runs_and_nothing_is_stopped() {
     let bad = runtime.list_agent_programs(ask("bad")).await.unwrap_err();
     assert_eq!(bad.code(), tonic::Code::InvalidArgument);
     let lines = host.lines();
-    assert!(lines.iter().all(|l| l.starts_with(LIST)), "{lines:?}");
+    let read_only = |l: &String| l.starts_with(LIST) || l.starts_with("systemctl show ");
+    assert!(lines.iter().all(read_only), "{lines:?}");
 }
 
 #[tokio::test]
@@ -104,6 +122,52 @@ async fn running_names_lists_exactly_the_running_programs() {
         .into_inner();
     assert!(!answer.running);
     assert_eq!(answer.running_names, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn ended_programs_are_listed_with_how_systemd_says_they_ended() {
+    let (ca, host) = (TestCa::new(), Arc::new(FakeHost::new()));
+    let port = serve(&ca, &host).await;
+    let mut runtime = client(port, cfg(&ca, RUNTIME).client_tls(TEST_DNS_NAME));
+    let units = [
+        named_unit("web", "running"),
+        named_unit("done", "exited"),
+        unit_in("crash", "failed", "failed"),
+    ]
+    .concat();
+    host.reply(LIST, 0, &units);
+    host.reply(&show("done"), 0, "Result=success\nExecMainStatus=0\n");
+    host.reply(&show("crash"), 0, "ExecMainStatus=3\nResult=exit-code\n");
+    let answer = runtime
+        .list_agent_programs(ask(AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    let mut exited: Vec<(String, i32, String)> = answer
+        .exited
+        .into_iter()
+        .map(|p| (p.name, p.exit_status, p.result))
+        .collect();
+    exited.sort();
+    let crash = ("crash".to_string(), 3, "exit-code".to_string());
+    let done = ("done".to_string(), 0, "success".to_string());
+    assert_eq!(exited, [crash, done]);
+    assert_eq!(answer.running_names, ["web"]);
+}
+
+#[tokio::test]
+async fn an_ended_program_whose_status_cannot_be_read_is_not_reported_clean() {
+    let (ca, host) = (TestCa::new(), Arc::new(FakeHost::new()));
+    let port = serve(&ca, &host).await;
+    let mut runtime = client(port, cfg(&ca, RUNTIME).client_tls(TEST_DNS_NAME));
+    host.reply(LIST, 0, &unit_in("done", "inactive", "dead"));
+    host.reply(&show("done"), 1, "");
+    let answer = runtime
+        .list_agent_programs(ask(AGENT))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(answer.exited.is_empty(), "{:?}", answer.exited);
 }
 
 #[tokio::test]

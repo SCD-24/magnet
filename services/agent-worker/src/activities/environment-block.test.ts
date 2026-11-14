@@ -146,9 +146,12 @@ describe('environmentBlock computer', () => {
   });
 
   it('says programs are refused unattended and how ports, modes and keep-awake work', () => {
-    expect(PROGRAM_RULES).toContain('In an unattended task it is refused.');
+    expect(PROGRAM_RULES).toContain(
+      'In an unattended task it is refused, except that in the task the platform wakes you with after a computer restart, you may start again a program you had running before the restart, unchanged (same name, command, desktop and keep-awake).',
+    );
     expect(PROGRAM_RULES).toContain('loopback TCP ports 41000-48999');
     expect(PROGRAM_RULES).toContain('desktop:true (your real desktop');
+    expect(PROGRAM_RULES).toContain('always needs approval, except in that restart task');
     expect(PROGRAM_RULES).toContain('call stop_program as soon as the work is done');
   });
 
@@ -316,7 +319,7 @@ describe('unattendedBlock', () => {
 
   it('names every granted action that is refused, routines once, then unknown hosts', () => {
     expect(unattendedBlock(unattended, ALL)).toBe(
-      'No user is present in this run and nobody will answer an approval. Refused outright here: install_packages, start_program (so no browser or desktop apps), exec_root, deleting files, creating, resuming or deleting routines, proposing skills, and requests to hosts the user has not allowed before. Do not retry a refused action or look for a way around it. Do the part you can, then report what you did, what was refused, and what the user should do or allow.',
+      'No user is present in this run and nobody will answer an approval. Refused outright here: install_packages, start_program (so no browser or desktop apps; the one exception: in the task the platform wakes you with after a computer restart, you may start again a program you had running before the restart, unchanged (same name, command, desktop and keep-awake)), exec_root, deleting files, creating, resuming or deleting routines, proposing skills, and requests to hosts the user has not allowed before. Do not retry a refused action or look for a way around it. Do the part you can, then report what you did, what was refused, and what the user should do or allow. If work the user asked for is stalled and you cannot fix it in this run, post in the room (or in chat with the user): name the user, say what is blocked and what to allow. Repeat this on every later run while it stays stalled; quiet hours do not override it.',
     );
   });
 

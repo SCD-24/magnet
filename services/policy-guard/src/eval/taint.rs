@@ -228,6 +228,7 @@ mod tests {
             approved: false,
             control_held_by_user: false,
             unattended: false,
+            restart: None,
         }
     }
 
@@ -323,6 +324,7 @@ mod tests {
             approved: false,
             control_held_by_user: false,
             unattended: false,
+            restart: None,
         }
     }
 

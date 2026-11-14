@@ -17,6 +17,12 @@ impl Lifecycle {
     /// Rows holding a claim are left to their holder. Errors are logged and the row skipped.
     /// Returns the number of VMs failed.
     pub async fn reconcile_vmms(&self) -> usize {
+        self.reconcile_lost_vmms().await.len()
+    }
+
+    /// [`Self::reconcile_vmms`], returning the rows it failed, for
+    /// [`Self::recover_lost_programs`].
+    pub async fn reconcile_lost_vmms(&self) -> Vec<VmRow> {
         let now = self.clock.now_secs();
         let rows = match self
             .store
@@ -26,31 +32,32 @@ impl Lifecycle {
             Ok(rows) => rows,
             Err(e) => {
                 tracing::error!(error = %e, "vmm reconcile scan failed");
-                return 0;
+                return Vec::new();
             }
         };
-        let mut failed = 0;
+        let mut failed = Vec::new();
         for vm in rows {
-            failed += usize::from(self.fail_if_vmm_lost(&vm.user_id, &vm.id).await);
+            failed.extend(self.fail_if_vmm_lost(&vm.user_id, &vm.id).await);
         }
         failed
     }
 
-    /// Fails VM `id` of `user_id` when it is still RUNNING, unclaimed and without a VMM.
-    async fn fail_if_vmm_lost(&self, user_id: &str, id: &str) -> bool {
+    /// Fails VM `id` of `user_id` when it is still RUNNING, unclaimed and without a VMM; the
+    /// failed row, if so.
+    async fn fail_if_vmm_lost(&self, user_id: &str, id: &str) -> Option<VmRow> {
         let row = match self.store.get_by_id(user_id, id).await {
             Ok(Some(row)) if row.state == VmState::Running && row.pending.is_none() => row,
-            Ok(_) => return false,
+            Ok(_) => return None,
             Err(e) => {
                 tracing::error!(error = %e, vm_id = %id, "vmm reconcile re-read failed");
-                return false;
+                return None;
             }
         };
         match self.fail_vmm_lost(&row, self.clock.now_secs()).await {
-            Ok(moved) => moved.is_some(),
+            Ok(moved) => moved,
             Err(e) => {
                 tracing::warn!(error = %e, vm_id = %id, "vmm reconcile fail skipped");
-                false
+                None
             }
         }
     }

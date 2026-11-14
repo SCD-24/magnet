@@ -5,8 +5,9 @@
 //! programs (an exit, a crash, an agent's own stop); the daemon is asked before such a row can keep
 //! a VM awake, and the row goes when no program runs.
 
-use crate::desktop::{AgentOutput, InputError, ProgramDriver};
+use crate::desktop::{AgentInput, AgentOutput, InputError, ProgramDriver};
 use crate::driver::DriverError;
+use crate::execute::ActionRequest;
 use crate::machine::VmState;
 use crate::programs::{ProgramOwner, PROGRAM_START_TRACK_S};
 use crate::settings::Placement;
@@ -56,12 +57,13 @@ impl Lifecycle {
     }
 
     /// Re-reads the listed `vm` under its tenant and sweeps it when it is RUNNING and unclaimed:
-    /// its due stops, then its keep-awake checks.
+    /// its due stops, its keep-awake checks, then the records of programs that exited cleanly.
     async fn sweep_listed(&self, vm: &IdleVm) {
         match self.store.get_by_id(&vm.user_id, &vm.id).await {
             Ok(Some(row)) if row.state == VmState::Running && row.pending.is_none() => {
                 self.stop_due_programs(&row).await;
                 self.sweep_keep_awake(&row).await;
+                self.forget_exited_programs(&row).await;
             }
             Ok(_) => {}
             Err(e) => tracing::warn!(error = %e, vm_id = %vm.id, "program sweep re-read failed"),
@@ -121,7 +123,8 @@ impl Lifecycle {
         self.programs.should_stop(&vm.user_id, agent_id).await
     }
 
-    /// Has the daemon stop `owner`'s programs on `vm`, then forgets `owner`. `owner` was read with
+    /// Has the daemon stop `owner`'s programs on `vm`, then forgets `owner` and the record of its
+    /// programs there, so no cold boot starts them again. `owner` was read with
     /// no start in flight, so this stop began after every recorded start ended; a start recorded
     /// since has another epoch, even on a row inserted after this one went, and its row stays.
     async fn stop_owner(&self, vm: &VmRow, owner: &ProgramOwner) -> Result<(), DriverError> {
@@ -129,6 +132,7 @@ impl Lifecycle {
         tracing::info!(vm_id = %vm.id, agent_id = %owner.agent_id, "programs stopped");
         self.forget_agent_keep_awake(vm, &owner.agent_id).await;
         self.cancel_agent_wakes(vm, &owner.agent_id).await;
+        self.forget_agent_programs(vm, &owner.agent_id).await;
         if let Err(e) = self.programs.forget_owner(owner).await {
             // The row stays; the next stop of it is a no-op on the daemon.
             tracing::warn!(error = %e, vm_id = %vm.id, "stopped program owner not forgotten");
@@ -211,14 +215,17 @@ impl Lifecycle {
     /// dropped connection, a deadline: [`InputError::Driver`]) may have run, so it stays in flight
     /// until its mark expires. A start the daemon refused or failed, or a stop it carried out, may
     /// have ended the agent's last program, but the row is per agent and others may run, so it goes
-    /// only when the daemon lists none; if it cannot tell, the idle scan decides later.
+    /// only when the daemon lists none; if it cannot tell, the idle scan decides later. The
+    /// program's durable record follows the same answer ([`Self::settle_vm_program`]).
     pub(super) async fn settle_program_input(
         &self,
         vm: &VmRow,
-        agent_id: &str,
-        kind: &str,
+        req: &ActionRequest,
+        input: &AgentInput,
         sent: &Result<AgentOutput, InputError>,
     ) {
+        self.settle_vm_program(vm, req, input, sent).await;
+        let (agent_id, kind) = (req.agent_id.as_str(), input.kind.as_str());
         if kind == START_PROGRAM_KIND && !matches!(sent, Err(InputError::Driver(_))) {
             if let Err(e) = self.programs.end_start(vm, agent_id).await {
                 tracing::warn!(error = %e, vm_id = %vm.id, "program start not ended; it expires");
@@ -231,7 +238,8 @@ impl Lifecycle {
         }
     }
 
-    async fn drop_owner_without_programs(&self, vm: &VmRow, agent_id: &str) {
+    /// Forgets the owner row of `agent_id` on `vm` when the daemon lists no program of it.
+    pub(super) async fn drop_owner_without_programs(&self, vm: &VmRow, agent_id: &str) {
         match self.programs.owners(vm).await {
             Ok(owners) => {
                 if let Some(owner) = owners.iter().find(|o| o.agent_id == agent_id) {
@@ -321,8 +329,9 @@ impl Lifecycle {
         Ok(())
     }
 
-    /// Forgets the owners of `vm`, which just cold-booted: its programs are gone and nothing
-    /// restarts them, so a pending stop has nothing left to do. `vm` is the row this caller last
+    /// Forgets the owners of `vm`, which just cold-booted: its programs are gone, so a pending stop
+    /// has nothing left to do, and marks its recorded programs due to start again once it is
+    /// RUNNING ([`Self::replay_programs`]), which tracks them anew. `vm` is the row this caller last
     /// held: when the row has moved on nothing is forgotten, as the owners may be of another
     /// holder's guest. Failing to, or leaving the owners for that reason, costs a no-op stop at
     /// worst. Its pending program wakes are marked restarted, for the sweep to fire
@@ -334,5 +343,6 @@ impl Lifecycle {
         }
         self.clear_keep_awake(vm).await;
         self.mark_restarted_wakes(vm).await;
+        self.mark_replay_due(vm);
     }
 }

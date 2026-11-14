@@ -66,6 +66,7 @@ impl Case {
             approved: false,
             control_held_by_user: false,
             unattended: false,
+            restart: None,
         };
         let room = DelegationRoom {
             lead: self.lead,

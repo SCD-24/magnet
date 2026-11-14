@@ -20,8 +20,10 @@ use crate::eval::spawn::{self, Ceiling, Limits, SpawnFacts};
 use crate::eval::switches::{lift_hand_off, GateSwitches};
 use crate::eval::{
     self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
-    GrantMode, JudgeResult, Recipient, RiskClass,
+    GrantMode, JudgeResult, Recipient, RestartFacts, RiskClass,
 };
+use crate::store::RecordedProgram;
+use crate::token::unix_now;
 
 /// Stage name for failures of a dependency lookup.
 const STAGE_DEPENDENCY: &str = "dependency";
@@ -354,6 +356,7 @@ impl Call<'_> {
             approved,
             control_held_by_user: false,
             unattended: self.req.unattended,
+            restart: None,
         }
     }
 
@@ -471,6 +474,7 @@ impl Call<'_> {
         } else {
             false
         };
+        let recorded = self.recorded_program().await;
         let ctx = EvalCtx {
             agent_id: &self.req.agent_id,
             tool_ref: &self.req.tool_ref,
@@ -489,6 +493,11 @@ impl Call<'_> {
             approved,
             control_held_by_user,
             unattended: self.req.unattended,
+            restart: Some(RestartFacts {
+                principal: self.tp,
+                recorded: recorded.as_ref(),
+                now: i64::try_from(unix_now()).unwrap_or(i64::MAX),
+            }),
         };
         let decision = self.staged_decision(&ctx).await?;
         let decision = eval::lift_room_post(self.d.gate_mode, &ctx, decision);
@@ -500,6 +509,25 @@ impl Call<'_> {
             risk: Some(facts.risk),
             redirects,
             mcp_tool: facts.mcp_tool,
+        })
+    }
+
+    /// The program the runtime recorded under this unattended `start_program`'s name and command,
+    /// read only for a restart continuation's task. A store error is logged and finds none, so the
+    /// unattended block stands.
+    async fn recorded_program(&self) -> Option<RecordedProgram> {
+        let candidate = self.req.unattended
+            && self.req.tool_ref == eval::START_PROGRAM_TOOL_REF
+            && self.tp.requested_by.as_deref() == Some(eval::RESTART_REQUESTER);
+        let (name, command, _) = eval::program_call(&self.args).filter(|_| candidate)?;
+        let (user_id, agent_id) = (&self.tp.user_id, &self.req.agent_id);
+        let found = self
+            .d
+            .store
+            .recorded_program(user_id, agent_id, name, command);
+        found.await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, agent_id, "recorded program unreadable");
+            None
         })
     }
 

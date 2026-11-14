@@ -38,3 +38,34 @@ export const wakeFiredSchema = z.object({
 
 /** Payload of computer.wake_fired. */
 export type WakeFired = z.infer<typeof wakeFiredSchema>;
+
+/** Type of the event computer-runtime appends per agent when a cold boot replays its programs. */
+export const PROGRAMS_RESTORED_EVENT = 'computer.programs_restored';
+
+/**
+ * Failure reason computer-runtime gives a program it did not start again because it was already
+ * restarted the maximum number of times in the window. Mirrors CAP_REACHED in its replay.rs.
+ */
+export const PROGRAM_RESTART_CAP_REACHED = 'restart_cap_reached';
+
+/** Zod schema of one program a cold boot could not start again. */
+export const programRestoreFailureSchema = z.object({
+  /** Program name, as the agent gave it: untrusted text. */
+  name: z.string(),
+  /** Why it was not started again. */
+  reason: z.string(),
+});
+
+/** Zod schema of the computer.programs_restored payload (snake_case, as computer-runtime writes it). */
+export const programsRestoredSchema = z.object({
+  vm_id: ulid,
+  agent_id: ulid,
+  /** Names of the programs started again: untrusted text. */
+  restored: z.array(z.string()),
+  failed: z.array(programRestoreFailureSchema),
+  /** The latest task that started one of the programs. */
+  previous_task_id: ulid,
+});
+
+/** Payload of computer.programs_restored. */
+export type ProgramsRestored = z.infer<typeof programsRestoredSchema>;

@@ -15,6 +15,7 @@ use computer_runtime::execute::{
 use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::memory::MemStore;
 use computer_runtime::programs::MemPrograms;
+use computer_runtime::vm_programs::MemVmPrograms;
 use exec_token::{mint_action, ActionClaims, KeySet, SigningKey, AUDIENCE_AGENT_COMPUTER};
 use guard_proto::guard::v1::KeySet as ProtoKeySet;
 use serde_json::{json, Value};
@@ -39,6 +40,7 @@ pub struct Env<F> {
     pub actions: Arc<MemActions>,
     pub locks: Arc<MemLockStore>,
     pub programs: Arc<MemPrograms>,
+    pub vm_programs: Arc<MemVmPrograms>,
     pub lifecycle: Arc<Lifecycle>,
 }
 
@@ -187,6 +189,7 @@ fn build<F>(
     locks.add_agent(USER, AGENT);
     actions.add_decision(USER, DECISION, decision());
     let programs = Arc::new(MemPrograms::new(store.clone()));
+    let vm_programs = Arc::new(MemVmPrograms::new());
     let lifecycle = Arc::new(
         Lifecycle::new(store.clone(), driver.clone(), clock, IMAGE.into())
             .with_settings(store.clone())
@@ -194,6 +197,7 @@ fn build<F>(
             .with_locks(locks.clone() as Arc<dyn LockStore>)
             .with_actions(actions.clone() as Arc<dyn ActionStore>)
             .with_programs(programs.clone())
+            .with_vm_programs(vm_programs.clone())
             .with_claim_timeout(claim_timeout),
     );
     Env {
@@ -202,6 +206,7 @@ fn build<F>(
         actions,
         locks,
         programs,
+        vm_programs,
         lifecycle,
     }
 }

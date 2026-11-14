@@ -128,6 +128,18 @@ impl Desktop for Stub {
     ) -> Result<Response<pb::SetClockResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+    async fn start_agent_programs(
+        &self,
+        _: Request<pb::StartAgentProgramsRequest>,
+    ) -> Result<Response<pb::StartAgentProgramsResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn sync_filesystems(
+        &self,
+        _: Request<pb::SyncFilesystemsRequest>,
+    ) -> Result<Response<pb::SyncFilesystemsResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 /// Dials the stub daemon over an in-memory pipe, or fails as an unreachable daemon does.

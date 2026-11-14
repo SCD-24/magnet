@@ -41,6 +41,8 @@ mod programs_awake_tests;
 #[cfg(test)]
 mod programs_lifecycle_tests;
 #[cfg(test)]
+mod programs_names_tests;
+#[cfg(test)]
 mod programs_tests;
 #[cfg(test)]
 mod session_tests;
@@ -62,6 +64,7 @@ pub use programs::{
     raise_port_floor, EPHEMERAL_RANGE_SYSCTL, MAX_PROGRAMS_PER_AGENT, PORT_FLOOR_SYSCTL,
     PROGRAM_PORT_MAX, PROGRAM_PORT_MIN,
 };
+pub use programs_names::ProgramExit;
 pub use programs_unit::{program_unit_name, Screen};
 pub use session::{
     DesktopConfig, DesktopInfo, DesktopManager, DesktopRequest, MAX_AGENT_UID, MIN_AGENT_UID,

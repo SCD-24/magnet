@@ -174,7 +174,7 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
       },
     ),
     start_program: computerAction(
-      'Start a command that keeps running after this call returns: a server, a daemon or a long job (a build, a large download). The platform may ask the user to approve it. It runs until it exits, you call stop_program, or the VM sleeps when your task ends; set keep_awake_minutes only if it must outlive the task (you then get a check-in task and answer with keep_program_awake or stop_program). If it listens, use a loopback TCP port in 41000-48999; unix domain sockets do not work. It does not restart after a VM reset.',
+      'Start a command that keeps running after this call returns: a server, a daemon or a long job (a build, a large download). The platform may ask the user to approve it. It runs until it exits, you call stop_program, or the VM sleeps when your task ends; set keep_awake_minutes only if it must outlive the task (you then get a check-in task and answer with keep_program_awake or stop_program). If it listens, use a loopback TCP port in 41000-48999; unix domain sockets do not work. It comes back after a restart of the computer; if it did not, start the same program again in the task the platform wakes you with.',
       {
         name: {
           ...PROGRAM_NAME_PROPERTY,
@@ -194,7 +194,7 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
         desktop: {
           type: 'boolean',
           description:
-            'Set true to run the program on your real desktop so its windows stay visible after this call ends. Needs the user approval; cannot be combined with display. Omit for none.',
+            'Set true to run the program on your real desktop so its windows stay visible after this call ends. Needs the user approval, except when you start again, unchanged, a program you had running before a computer restart in the task the platform wakes you with; cannot be combined with display. Omit for none.',
         },
         keep_awake_minutes: {
           type: 'integer',

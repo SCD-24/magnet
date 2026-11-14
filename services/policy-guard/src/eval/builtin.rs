@@ -2,6 +2,7 @@
 //! user's rules, scope, grant, judge or sandbox exemptions say. A skip-all counts the call
 //! approved, which satisfies them ([`super::switches`]); a proactive task is blocked, never asked.
 
+use super::hard;
 use super::mcp::is_mcp_tool;
 use super::{
     AgentMode, Decision, EvalCtx, RiskClass, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_MODE,
@@ -60,9 +61,10 @@ pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
     ask_unless_approved(ctx, builtin_reason(ctx)?)
 }
 
-/// Stage 1 for a desktop program start, run before the other always-asks.
+/// Stage 1 for a desktop program start, run before the other always-asks. A restart continuation
+/// of the recorded desktop program skips it ([`super::hard::restart_desktop_lifted`]).
 pub(super) fn desktop_always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
-    if !is_desktop_start_program(ctx.tool_ref, ctx.arguments) {
+    if !is_desktop_start_program(ctx.tool_ref, ctx.arguments) || hard::restart_desktop_lifted(ctx) {
         return None;
     }
     ask_unless_approved(ctx, REASON_ALWAYS_ASK_BUILTIN)

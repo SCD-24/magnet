@@ -162,14 +162,14 @@ impl Lifecycle {
             kind: row.kind,
             agent_id: row.agent_id.clone(),
         };
-        let ResetClaim::Claimed(starting) = self
-            .claim_reset_unless_moved(&key, Some(row.version))
+        let (ResetClaim::Claimed(starting), was_running) = self
+            .claim_reset_noting_running(&key, Some(row.version))
             .await?
         else {
             return Ok(ImageMove::Skipped);
         };
         self.log_move(row, "moving the quiet vm onto the target image");
-        match self.boot_reset(starting).await {
+        match self.boot_reset_syncing(starting, was_running).await {
             Ok(_) => Ok(ImageMove::Moved),
             Err(e) => {
                 tracing::warn!(error = %e, vm_id = %row.id, "image move failed");

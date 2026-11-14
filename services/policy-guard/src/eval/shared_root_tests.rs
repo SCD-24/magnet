@@ -64,6 +64,7 @@ fn decide(gate: GateMode, tool_ref: &str, path: &str, taint: &[String]) -> Decis
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     match run_stages(gate, gate, &ctx) {
         Stage::Done(d) => d,

@@ -14,6 +14,7 @@ use computer_runtime::store::VmRow;
 use crate::common::actions::{env, Env};
 use crate::common::{isolated, Fixture, AGENT, USER};
 use crate::image::TARGET;
+use crate::wake_sleep::syncs;
 
 /// A lifecycle over `e`'s stores, driver and clock whose target image is [`TARGET`].
 fn retargeted(e: &Env<Fixture>) -> Lifecycle {
@@ -148,5 +149,20 @@ async fn an_input_hold_stops_the_quiet_move_until_it_is_released() {
         .unwrap();
     assert_eq!(e.lifecycle.idle_tick(&timers).await, 1);
     assert_eq!(row(&e).image_digest.as_deref(), Some("digest-b"));
+    assert_eq!(e.f.driver.count("reset"), 1);
+}
+
+/// The quiet move of a RUNNING VM onto the target image flushes its guest's filesystems before
+/// the reset deletes its snapshot.
+#[tokio::test]
+async fn the_quiet_move_of_a_running_vm_syncs_its_filesystems_first() {
+    let e = env();
+    running_vm(&e).await;
+    e.f.driver.set_image_digest(Some("digest-b"));
+
+    e.f.clock.advance(IMAGE_MOVE_QUIET_SECS);
+    assert_eq!(e.lifecycle.idle_tick(&IdleTimers::default()).await, 1);
+
+    assert_eq!(syncs(&e.desktops), 1);
     assert_eq!(e.f.driver.count("reset"), 1);
 }

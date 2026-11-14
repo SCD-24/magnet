@@ -4,16 +4,19 @@
 #![allow(clippy::result_large_err)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, FlushSharedRequest, FlushSharedResponse,
-    ListAgentProgramsRequest, ListAgentProgramsResponse, ReinstallLocalDebsRequest,
-    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
-    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
-    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
+    EnsureDesktopRequest, EnsureDesktopResponse, ExitedProgram, FlushSharedRequest,
+    FlushSharedResponse, ListAgentProgramsRequest, ListAgentProgramsResponse, ProgramStartResult,
+    ReinstallLocalDebsRequest, ReinstallPackagesRequest, ReinstallPackagesResponse,
+    SetClockRequest, SetClockResponse, SetControlRequest, SetControlResponse,
+    StartAgentProgramsRequest, StartAgentProgramsResponse, StopAgentProgramsRequest,
+    StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
+    SyncFilesystemsRequest, SyncFilesystemsResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio_stream::StreamExt;
@@ -22,9 +25,9 @@ use tonic::{Request, Response, Status, Streaming};
 use crate::api_flush;
 use crate::clock::{self, WakeHandle};
 use crate::control::{self, StreamGrant};
-use crate::desktop::{DesktopManager, DesktopRequest};
+use crate::desktop::{DesktopManager, DesktopRequest, ProgramExit};
 use crate::error::DesktopError;
-use crate::host::{Host, SystemHost};
+use crate::host::{Cmd, Host, SystemHost};
 use crate::keys::{unix_now, TrustedKeys};
 use crate::local_deb;
 use crate::reinstall;
@@ -37,6 +40,8 @@ use crate::token::{self, Ledger};
 pub const COMPUTER_RUNTIME_WORKLOAD: &str = "/computer-runtime";
 /// Env prefix for `VM_DAEMON_TLS_*` mTLS material.
 pub const TLS_ENV_PREFIX: &str = "VM_DAEMON";
+/// How long `SyncFilesystems` lets `sync` run before it answers `sync_timed_out`.
+pub const SYNC_FILESYSTEMS_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The `Desktop` service.
 pub struct DesktopService {
@@ -45,7 +50,8 @@ pub struct DesktopService {
     ledger: Arc<Ledger>,
     /// The `/shared` sync `FlushShared` flushes; `None` while the sync is off.
     sync: Option<FlushHandle>,
-    /// The host whose clock `SetClock` sets, and the sync wake it sends after a forward step.
+    /// The host whose clock `SetClock` sets and whose filesystems `SyncFilesystems` syncs, and the
+    /// sync wake `SetClock` sends after a forward step.
     clock: (Arc<dyn Host>, WakeHandle),
 }
 
@@ -110,6 +116,32 @@ fn status_of(e: &DesktopError) -> Status {
     } else {
         tracing::error!(error = %e, "desktop provisioning failed");
         Status::internal("desktop_failed")
+    }
+}
+
+/// Runs `sync` on `host` within [`SYNC_FILESYSTEMS_TIMEOUT`]: `sync_timed_out` past it,
+/// `sync_failed` when it cannot run or exits non-zero.
+async fn sync_all(host: &dyn Host) -> Result<(), Status> {
+    let cmd = Cmd::new("sync", std::iter::empty::<&str>());
+    let failed = match tokio::time::timeout(SYNC_FILESYSTEMS_TIMEOUT, host.run(&cmd)).await {
+        Ok(Ok(out)) if out.ok() => return Ok(()),
+        Ok(Ok(out)) => format!("exit status {}", out.status),
+        Ok(Err(e)) => e.to_string(),
+        Err(_) => {
+            let timeout_s = SYNC_FILESYSTEMS_TIMEOUT.as_secs();
+            tracing::warn!(timeout_s, "guest filesystem sync timed out");
+            return Err(Status::deadline_exceeded("sync_timed_out"));
+        }
+    };
+    tracing::warn!(error = %failed, "guest filesystem sync failed");
+    Err(Status::internal("sync_failed"))
+}
+
+fn exited_of(exit: ProgramExit) -> ExitedProgram {
+    ExitedProgram {
+        name: exit.name,
+        exit_status: exit.exit_status,
+        result: exit.result,
     }
 }
 
@@ -243,14 +275,18 @@ impl Desktop for DesktopService {
         request: Request<ListAgentProgramsRequest>,
     ) -> Result<Response<ListAgentProgramsResponse>, Status> {
         authorize(&request)?;
+        let agent_id = request.into_inner().agent_id;
         let running_names = self
             .manager
-            .running_program_names(&request.into_inner().agent_id)
+            .running_program_names(&agent_id)
             .await
             .map_err(|e| status_of(&e))?;
+        let exited = self.manager.exited_programs(&agent_id).await;
+        let exited = exited.map_err(|e| status_of(&e))?.into_iter();
         Ok(Response::new(ListAgentProgramsResponse {
             running: !running_names.is_empty(),
             running_names,
+            exited: exited.map(exited_of).collect(),
         }))
     }
 
@@ -268,6 +304,39 @@ impl Desktop for DesktopService {
         request: Request<SetClockRequest>,
     ) -> Result<Response<SetClockResponse>, Status> {
         clock::set_clock_rpc(&request, self.clock.0.as_ref(), &self.clock.1)
+    }
+
+    // Takes no Guard token, like SetClock: the runtime asks before every pause and reset.
+    async fn sync_filesystems(
+        &self,
+        request: Request<SyncFilesystemsRequest>,
+    ) -> Result<Response<SyncFilesystemsResponse>, Status> {
+        authorize(&request)?;
+        sync_all(self.clock.0.as_ref()).await?;
+        Ok(Response::new(SyncFilesystemsResponse {}))
+    }
+
+    // Takes no Guard token, like StopAgentPrograms: the runtime starts again, after a cold boot,
+    // programs an agent started before it, and no agent asks now. Only the Computer Runtime may.
+    async fn start_agent_programs(
+        &self,
+        request: Request<StartAgentProgramsRequest>,
+    ) -> Result<Response<StartAgentProgramsResponse>, Status> {
+        authorize(&request)?;
+        let r = request.into_inner();
+        let programs: Vec<Vec<String>> = r.programs.into_iter().map(|p| p.args).collect();
+        let started = self.manager.start_agent_programs(&r.agent_id, &programs);
+        let results = started.await.map_err(|e| status_of(&e))?;
+        let results = results
+            .into_iter()
+            .map(|(name, started)| ProgramStartResult {
+                name,
+                ok: started.is_ok(),
+                error: started.err().unwrap_or_default(),
+            });
+        Ok(Response::new(StartAgentProgramsResponse {
+            results: results.collect(),
+        }))
     }
 
     type StreamDesktopStream = stream::Outbound;
@@ -302,6 +371,10 @@ impl Desktop for DesktopService {
 #[cfg(test)]
 #[path = "api_list_programs_tests.rs"]
 mod list_programs_tests;
+
+#[cfg(test)]
+#[path = "api_start_programs_tests.rs"]
+mod start_programs_tests;
 
 #[cfg(test)]
 mod tests {
@@ -561,6 +634,74 @@ mod tests {
             let r = request(token(&guard, unix_now()));
             assert_eq!(refusal(&mut c, r).await, "token_invalid");
             assert_eq!(host.lines(), Vec::<String>::new());
+        }
+    }
+
+    mod sync_filesystems {
+        use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
+        use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+        use tokio_stream::wrappers::TcpListenerStream;
+        use tonic::transport::{Channel, Endpoint, Server};
+
+        use super::*;
+        use crate::desktop::DesktopConfig;
+        use crate::host::FakeHost;
+        use crate::keys_tests::cfg;
+
+        /// Serves a `Desktop` service running its commands on `host`; returns a client of `uri`.
+        async fn client(host: &Arc<FakeHost>, uri: &str) -> DesktopClient<Channel> {
+            let ca = TestCa::new();
+            let manager = Arc::new(DesktopManager::new(host.clone(), DesktopConfig::default()));
+            let keys = Arc::new(TrustedKeys::new(None));
+            let service = DesktopService::new(manager, keys, Arc::new(Ledger::new()))
+                .with_clock(host.clone(), clock::wake_handle());
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = Server::builder()
+                .tls_config(cfg(&ca, "spiffe://magnet.local/vm-daemon").server_tls())
+                .unwrap()
+                .add_service(service.into_server())
+                .serve_with_incoming(TcpListenerStream::new(listener));
+            tokio::spawn(server);
+            let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
+                .unwrap()
+                .tls_config(cfg(&ca, uri).client_tls(TEST_DNS_NAME))
+                .unwrap()
+                .connect_lazy();
+            DesktopClient::new(channel)
+        }
+
+        #[tokio::test]
+        async fn a_caller_other_than_the_runtime_is_refused_and_nothing_is_synced() {
+            let host = Arc::new(FakeHost::new());
+            let mut c = client(&host, "spiffe://magnet.local/platform-api").await;
+            let status = c
+                .sync_filesystems(SyncFilesystemsRequest {})
+                .await
+                .unwrap_err();
+            assert_eq!(status.code(), tonic::Code::PermissionDenied);
+            assert_eq!(host.lines(), Vec::<String>::new());
+        }
+
+        #[tokio::test]
+        async fn the_runtime_gets_every_filesystem_synced() {
+            let host = Arc::new(FakeHost::new());
+            let mut c = client(&host, "spiffe://magnet.local/computer-runtime").await;
+            c.sync_filesystems(SyncFilesystemsRequest {}).await.unwrap();
+            assert_eq!(host.lines(), vec!["sync".to_string()]);
+        }
+
+        #[tokio::test]
+        async fn a_failing_sync_answers_sync_failed() {
+            let host = Arc::new(FakeHost::new());
+            host.reply("sync", 1, "");
+            let mut c = client(&host, "spiffe://magnet.local/computer-runtime").await;
+            let status = c
+                .sync_filesystems(SyncFilesystemsRequest {})
+                .await
+                .unwrap_err();
+            assert_eq!(status.code(), tonic::Code::Internal);
+            assert_eq!(status.message(), "sync_failed");
         }
     }
 }

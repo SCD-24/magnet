@@ -4,7 +4,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 
-use super::super::{PackageCheck, PackageDriver, ProgramDriver, Reinstall, ReinstallError};
+use super::super::{
+    PackageCheck, PackageDriver, ProgramDriver, ProgramExit, ProgramStarted, Reinstall,
+    ReinstallError,
+};
 use super::{DesktopCall, FakeDesktopDriver};
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::DebEntry;
@@ -58,6 +61,80 @@ impl ProgramDriver for FakeDesktopDriver {
             held_by_user: false,
         })?;
         Ok(self.programs.lock().unwrap().names_on(&vm.id, agent_id))
+    }
+
+    /// Not recorded in [`FakeDesktopDriver::calls`]; fails while `fail_on("exited_programs")`
+    /// holds. Answers the exits [`FakeDesktopDriver::end_program`] made.
+    async fn exited_programs(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+    ) -> Result<Vec<ProgramExit>, DriverError> {
+        if self.failing.lock().unwrap().contains("exited_programs") {
+            return Err(DriverError::new("exited_programs failed"));
+        }
+        Ok(self.replayed.lock().unwrap().exits(&vm.id, agent_id))
+    }
+
+    /// Fails while `fail_on("start_programs")` holds; starts every program not made to fail
+    /// ([`FakeDesktopDriver::fail_program_start`]).
+    async fn start_programs(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        programs: &[Vec<String>],
+    ) -> Result<Vec<ProgramStarted>, DriverError> {
+        self.record(DesktopCall {
+            op: "start_programs",
+            vm_id: vm.id.clone(),
+            agent_id: agent_id.to_string(),
+            shared_enabled: false,
+            display: 0,
+            held_by_user: false,
+        })?;
+        let mut replayed = self.replayed.lock().unwrap();
+        let mut running = self.programs.lock().unwrap();
+        let answers = programs.iter().map(|args| {
+            let answer = replayed.start(&vm.id, agent_id, args);
+            if answer.error.is_none() {
+                running.start(&vm.id, agent_id, &answer.name);
+            }
+            answer
+        });
+        Ok(answers.collect())
+    }
+}
+
+impl FakeDesktopDriver {
+    /// Ends program `name` of `agent_id` on `vm_id` with `exit_status` and systemd's `result`, as
+    /// its own exit, a failure or a kill would.
+    pub fn end_program(
+        &self,
+        vm_id: &str,
+        agent_id: &str,
+        name: &str,
+        exit_status: i32,
+        result: &str,
+    ) {
+        self.programs.lock().unwrap().stop(vm_id, agent_id, name);
+        let exit = ProgramExit {
+            name: name.to_owned(),
+            exit_status,
+            result: result.to_owned(),
+        };
+        self.replayed.lock().unwrap().end(vm_id, agent_id, exit);
+    }
+
+    /// Makes every later start of a recorded program `name` fail with `reason`.
+    pub fn fail_program_start(&self, name: &str, reason: &str) {
+        let mut replayed = self.replayed.lock().unwrap();
+        replayed.failing.insert(name.to_owned(), reason.to_owned());
+    }
+
+    /// The arguments of every recorded program asked to start so far, in order.
+    #[must_use]
+    pub fn replayed_programs(&self) -> Vec<Vec<String>> {
+        self.replayed.lock().unwrap().started.clone()
     }
 }
 

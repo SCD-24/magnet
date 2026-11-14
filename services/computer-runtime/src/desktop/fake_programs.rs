@@ -1,7 +1,9 @@
 //! What the fake desktop answers to the background-program inputs, in the VM daemon's formats
 //! (`services/vm-daemon/src/desktop/programs.rs`), and which of its programs run.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use super::{ProgramExit, ProgramStarted};
 
 /// What the fake desktop answers to a `start_program` input.
 pub const FAKE_PROGRAM_RESULT: &[u8] =
@@ -49,6 +51,12 @@ impl RunningPrograms {
             .contains(&(vm_id.to_string(), agent_id.to_string(), name.clone()))
     }
 
+    /// Ends program `name` of `agent_id` on `vm_id`.
+    pub(super) fn stop(&mut self, vm_id: &str, agent_id: &str, name: &str) {
+        self.0
+            .remove(&(vm_id.to_string(), agent_id.to_string(), name.to_string()));
+    }
+
     pub(super) fn start(&mut self, vm_id: &str, agent_id: &str, name: &str) {
         self.0
             .insert((vm_id.to_string(), agent_id.to_string(), name.to_string()));
@@ -77,6 +85,44 @@ impl RunningPrograms {
             .iter()
             .filter(|(vm, agent, _)| vm == vm_id && agent == agent_id);
         mine.map(|(_, _, name)| name.clone()).collect()
+    }
+}
+
+/// The fake daemon's side of `StartAgentPrograms` and of the exits `ListAgentPrograms` reports.
+#[derive(Debug, Default)]
+pub(super) struct ReplayedPrograms {
+    /// The arguments of every program asked to start, in order.
+    pub(super) started: Vec<Vec<String>>,
+    /// Names whose start fails, with the reason.
+    pub(super) failing: HashMap<String, String>,
+    /// How ended programs ended, by (VM, agent, name).
+    exits: BTreeMap<(String, String, String), ProgramExit>,
+}
+
+impl ReplayedPrograms {
+    /// Records that `name` of `agent_id` on `vm_id` ended with `exit_status` and `result`.
+    pub(super) fn end(&mut self, vm_id: &str, agent_id: &str, exit: ProgramExit) {
+        let key = (vm_id.to_string(), agent_id.to_string(), exit.name.clone());
+        self.exits.insert(key, exit);
+    }
+
+    /// The exits of `agent_id`'s programs on `vm_id`, in name order.
+    pub(super) fn exits(&self, vm_id: &str, agent_id: &str) -> Vec<ProgramExit> {
+        let mine = self.exits.iter();
+        let mine = mine.filter(|((vm, agent, _), _)| vm == vm_id && agent == agent_id);
+        mine.map(|(_, exit)| exit.clone()).collect()
+    }
+
+    /// Answers the start of `args`, recording it; a started program has no exit any more.
+    pub(super) fn start(&mut self, vm_id: &str, agent_id: &str, args: &[String]) -> ProgramStarted {
+        self.started.push(args.to_vec());
+        let name = args.first().cloned().unwrap_or_default();
+        let key = (vm_id.to_string(), agent_id.to_string(), name.clone());
+        let error = self.failing.get(&name).cloned();
+        if error.is_none() {
+            self.exits.remove(&key);
+        }
+        ProgramStarted { name, error }
     }
 }
 

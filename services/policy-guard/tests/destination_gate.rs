@@ -43,6 +43,7 @@ fn ctx(args: &serde_json::Value) -> EvalCtx<'_> {
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     }
 }
 

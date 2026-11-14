@@ -2836,11 +2836,6 @@
       "to": "operational-store"
     },
     {
-      "from": "policy-engine",
-      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)",
-      "to": "operational-store"
-    },
-    {
       "from": "computer-runtime",
       "protocol": "HTTP(S) S3 presigned /shared URLs via vsock 4243 host relay (daemon -> object store; FIRECRACKER_OBJECT_STORE_ADDR, else SHARED_FILES_S3_ENDPOINT host:port; neither = no relay; TLS end to end for https URLs; bypasses Egress Proxy)",
       "to": "artifact-store"
@@ -2961,18 +2956,23 @@
       "to": "operational-store"
     },
     {
-      "from": "agent-orchestrator",
-      "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; RLS-restricted)",
-      "to": "operational-store"
-    },
-    {
       "from": "platform-api",
       "protocol": "gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay; ListWakes, CancelWake for the user's pending wake_when wakes)",
       "to": "computer-runtime"
     },
     {
+      "from": "policy-engine",
+      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry; reads computer.vm_program, SELECT only and RLS-restricted, for the restart_continuation exception) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)",
+      "to": "operational-store"
+    },
+    {
       "from": "computer-runtime",
-      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, user_package_settings, vm_program_owner, program_keep_awake, agent_wake); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task, computer.agent_programs_should_stop and computer.task_is_cancelled only; cross-tenant pending-wake sweep via SECURITY DEFINER computer.list_pending_wakes · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, computer.keep_awake_check_due, computer.wake_fired, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
+      "protocol": "SQL (computer schema: vm, desktop, approved_package, package_offer, user_package_settings, vm_program_owner, vm_program, program_keep_awake, agent_wake); read of runtime.task and registry.agent status via SECURITY DEFINER computer.task_source_attachments, computer.agent_has_unfinished_task, computer.agent_programs_should_stop and computer.task_is_cancelled only; cross-tenant pending-wake sweep via SECURITY DEFINER computer.list_pending_wakes · event_log: SQL append (computer.state_changed, computer.deleted, computer.package_offer_opened, computer.packages_reinstalled, computer.packages_reinstall_failed, computer.keep_awake_check_due, computer.wake_fired, computer.programs_restored, tool.outcome; shared_file.* audit events with source agent:*; role-restricted, RLS-restricted); SQL read of message.received attachments via SECURITY DEFINER computer.task_source_attachments only",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-orchestrator",
+      "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; subscribe computer.programs_restored, which starts the agent's unattended restart-continuation task (requested_by computer-runtime:restart); RLS-restricted)",
       "to": "operational-store"
     }
   ],

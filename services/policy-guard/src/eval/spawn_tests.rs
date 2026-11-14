@@ -91,6 +91,7 @@ fn eval(hard: Option<Decision>, rules: &[Rule], taint: &[String]) -> Decision {
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     evaluate_spawn(&ctx, hard)
 }

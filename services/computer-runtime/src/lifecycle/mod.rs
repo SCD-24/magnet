@@ -74,6 +74,7 @@ use crate::packages::PackageStore;
 use crate::programs::{MemPrograms, ProgramStore};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
+use crate::vm_programs::{MemVmPrograms, VmProgramStore};
 use crate::wake::WakeStore;
 
 mod action;
@@ -84,10 +85,14 @@ mod guest_cache;
 mod keep_awake;
 mod keep_awake_hold;
 mod lease;
+mod program_record;
 mod programs;
 mod ready;
 mod reconcile;
+mod recover_lost;
 mod renew;
+mod replay;
+mod replay_gate;
 mod reset;
 mod restart;
 mod rollout;
@@ -102,6 +107,7 @@ use desktop::DaemonGate;
 
 pub(crate) use lease::DEADLINE_LEASES;
 
+pub use recover_lost::LOST_VM_RECOVERY_CONCURRENCY;
 pub use restart::SettingsView;
 pub use rollout::{
     classify_image_versions, log_image_versions, ImageMove, ImageVersionReport,
@@ -117,7 +123,9 @@ pub(crate) const REASON_TIMEOUT: &str = "timeout";
 /// Event reason of a RUNNING or PAUSED VM failed because the driver holds no VMM for it.
 pub(crate) const REASON_VMM_LOST: &str = "vmm_lost";
 
-/// Drives VM lifecycle transitions.
+/// Drives VM lifecycle transitions. A clone is another handle on the same stores, drivers and
+/// in-process state, for work that runs on its own task.
+#[derive(Clone)]
 pub struct Lifecycle {
     pub(crate) store: Arc<dyn VmStore>,
     pub(crate) driver: Arc<dyn VmDriver>,
@@ -139,6 +147,9 @@ pub struct Lifecycle {
     /// Keep-awake check times of background programs; in memory until
     /// [`Lifecycle::with_keep_awake`].
     pub(crate) keep_awake: Arc<dyn KeepAwakeStore>,
+    /// The programs agents started, kept across a cold boot; in memory until
+    /// [`Lifecycle::with_vm_programs`].
+    vm_programs: Arc<dyn VmProgramStore>,
     /// Bounds of a keep-awake time and the grace of an unanswered check.
     pub(crate) keep_awake_limits: KeepAwakeLimits,
     /// `wake_when` wakes; in memory until [`Lifecycle::with_wakes`].
@@ -151,7 +162,9 @@ pub struct Lifecycle {
     /// package reinstall paces its activity to it.
     pub(crate) pause_after: i64,
     /// The target image digests read for `off_target`, per VM ([`guest_cache`]).
-    digests: guest_cache::Digests,
+    digests: Arc<guest_cache::Digests>,
+    /// The VMs whose programs are due to start again after a cold boot ([`replay`]).
+    replays: replay_gate::ReplayGate,
 }
 
 fn driver_status(e: &DriverError) -> Status {
@@ -203,12 +216,14 @@ impl Lifecycle {
             offering: crate::packages::OfferGate::default(),
             programs,
             keep_awake,
+            vm_programs: Arc::new(MemVmPrograms::new()),
             keep_awake_limits: KeepAwakeLimits::default(),
             wakes,
             wake_limits: WakeLimits::default(),
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
             pause_after: DEFAULT_PAUSE_AFTER_SECS,
-            digests: guest_cache::Digests::default(),
+            digests: Arc::default(),
+            replays: replay_gate::ReplayGate::default(),
         }
     }
 
@@ -244,6 +259,13 @@ impl Lifecycle {
     #[must_use]
     pub fn with_programs(mut self, programs: Arc<dyn ProgramStore>) -> Self {
         self.programs = programs;
+        self
+    }
+
+    /// Records the programs agents started in `vm_programs`, so they outlive a cold boot.
+    #[must_use]
+    pub fn with_vm_programs(mut self, vm_programs: Arc<dyn VmProgramStore>) -> Self {
+        self.vm_programs = vm_programs;
         self
     }
 

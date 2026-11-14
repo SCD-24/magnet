@@ -230,8 +230,7 @@ impl Lifecycle {
             credential_handle: req.credential_handle.clone(),
         };
         let sent = self.desktops.agent_input(&vm.spec(), &input).await;
-        self.settle_program_input(vm, &req.agent_id, &input.kind, &sent)
-            .await;
+        self.settle_program_input(vm, req, &input, &sent).await;
         let sent = self.settle_keep_awake(vm, req, &input, sent).await;
         sent.map_err(|e| match e {
             InputError::HeldByUser => Status::failed_precondition("control_held_by_user"),

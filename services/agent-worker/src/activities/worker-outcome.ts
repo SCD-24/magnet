@@ -17,9 +17,9 @@ const TIMEOUT_TEXT =
 /** What the model is told for each reason the Guard refuses an action (nothing ran). */
 const GUARD_REFUSAL_HINTS: Record<string, string> = {
   unattended_high_risk:
-    'no user is present, so this action cannot run in this task; do not retry, report it instead',
+    'no user is present, so this action cannot run in this task; do not retry, report it instead; if work the user asked for is stalled and you cannot fix it now, tell the user in the room, naming them, what is blocked and what to allow',
   unattended_destination_not_allowed:
-    'no user is present and this host was never allowed; do not retry, report the host',
+    'no user is present and this host was never allowed; do not retry, report the host; if work the user asked for is stalled and you cannot fix it now, tell the user in the room, naming them, what is blocked and what to allow',
   skill_proposal_needs_attended_task:
     'skills can only be proposed in a task the user gave you directly; continue without it',
   desktop_held_by_other_sub_agent:

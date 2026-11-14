@@ -10,6 +10,7 @@ use computer_runtime::execute::Outcome;
 use computer_runtime::machine::{DeleteReason, VmState};
 use computer_runtime::programs::ProgramStore;
 use computer_runtime::settings::Change;
+use computer_runtime::vm_programs::VmProgramStore;
 use serde_json::json;
 use tonic::Code;
 
@@ -29,6 +30,13 @@ fn stops(e: &Env<Fixture>) -> Vec<String> {
     let calls = e.desktops.calls().into_iter();
     let stops = calls.filter(|c| c.op == "stop_programs");
     stops.map(|c| c.agent_id).collect()
+}
+
+/// The names of the recorded programs (`computer.vm_program`) of the first VM.
+async fn recorded(e: &Env<Fixture>) -> Vec<String> {
+    let vm = e.f.store.rows().remove(0);
+    let rows = e.vm_programs.list_programs(&vm).await.unwrap();
+    rows.into_iter().map(|r| r.name).collect()
 }
 
 async fn tick(e: &Env<Fixture>) {
@@ -68,6 +76,11 @@ async fn assert_stops_when_running(reason: fn(&Env<Fixture>) -> Stop<'_>) {
     tick(&e).await;
     assert_eq!(stops(&e), [AGENT]);
     assert_eq!(e.programs.rows(), vec![]);
+    assert_eq!(
+        recorded(&e).await,
+        Vec::<String>::new(),
+        "no cold boot starts it again"
+    );
     tick(&e).await;
     assert_eq!(stops(&e), [AGENT], "a confirmed stop is not repeated");
 }
@@ -88,6 +101,11 @@ async fn assert_stops_at_next_wake(reason: fn(&Env<Fixture>) -> Stop<'_>) {
     e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     assert_eq!(stops(&e), [AGENT]);
     assert_eq!(e.programs.rows(), vec![]);
+    assert_eq!(
+        recorded(&e).await,
+        Vec::<String>::new(),
+        "no cold boot starts it again"
+    );
 }
 
 fn by_delete(e: &Env<Fixture>) -> Stop<'_> {
@@ -290,8 +308,12 @@ async fn a_cold_boot_forgets_the_programs_and_lists_none_without_an_error() {
     let e = env();
     start_web(&e).await;
     delete_agent(&e).await;
+    // As `agent_programs_should_stop` answers for a deleted agent: its recorded program is not
+    // started again after the cold boot.
+    archive(&e);
     e.programs.set_unfinished(AGENT, true);
-    e.lifecycle.reset(&shared(USER)).await.unwrap();
+    let vm = e.lifecycle.reset(&shared(USER)).await.unwrap();
+    e.lifecycle.programs_replayed(&vm.id).await;
     assert_eq!(e.programs.rows(), vec![]);
     assert_eq!(
         stops(&e),

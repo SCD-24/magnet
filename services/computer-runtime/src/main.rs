@@ -76,12 +76,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_locks(pg.clone())
         .with_packages(pg.clone())
         .with_programs(pg.clone())
+        .with_vm_programs(pg.clone())
         .with_keep_awake(pg.clone())
         .with_wakes(pg.clone())
         .with_keep_awake_limits(cfg.keep_awake),
     );
-    let lost = lifecycle.reconcile_vmms().await;
-    tracing::info!(failed = lost, "reconciled vms against the driver");
+    let lost = lifecycle.reconcile_lost_vmms().await;
+    tracing::info!(failed = lost.len(), "reconciled vms against the driver");
+    let recovering = lifecycle.clone();
+    tokio::spawn(async move { recovering.recover_lost_programs(lost).await });
     let files = Arc::new(FileActions::new(
         pg.clone(),
         pg.clone(),

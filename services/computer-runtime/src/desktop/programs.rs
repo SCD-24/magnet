@@ -1,14 +1,16 @@
 //! The seam for what the Computer Runtime does to an agent's programs with no action token: its
-//! own stops, and asking whether any still runs.
+//! own stops, asking whether any still runs or how the ended ones ended, and starting again the
+//! programs it recorded before a cold boot.
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::{
-    ListAgentProgramsRequest, ListAgentProgramsResponse, StopAgentProgramsRequest,
+    ListAgentProgramsRequest, ListAgentProgramsResponse, ProgramStart, ProgramStartResult,
+    StartAgentProgramsRequest, StopAgentProgramsRequest,
 };
 
-use super::{deadline, GrpcDesktopDriver};
+use super::{deadline, GrpcDesktopDriver, START_PROGRAM_DEADLINE_S};
 use crate::driver::{DriverError, VmSpec};
 
 /// How long one stop of an agent's programs may take. The idle scan waits for it, so a hung daemon
@@ -18,6 +20,45 @@ pub const STOP_PROGRAMS_DEADLINE_S: u64 = 60;
 /// scan waits for it once per idle VM, so it stays far below [`STOP_PROGRAMS_DEADLINE_S`]: the
 /// daemon only lists units, and an answer that does not come costs nothing but a later scan.
 pub const LIST_PROGRAMS_DEADLINE_S: u64 = 5;
+
+/// systemd's `Result` of a unit whose main process ended as it should.
+const RESULT_SUCCESS: &str = "success";
+
+/// The daemon's answer to the start of one recorded program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramStarted {
+    /// The program's name.
+    pub name: String,
+    /// Why it did not start; `None` when it did.
+    pub error: Option<String>,
+}
+
+/// How one of an agent's programs ended, as the daemon's systemd records it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramExit {
+    /// The program's name.
+    pub name: String,
+    /// The exit status, or the signal number when it was killed.
+    pub exit_status: i32,
+    /// systemd's `Result`: `success`, or why the unit failed.
+    pub result: String,
+}
+
+impl ProgramExit {
+    /// Whether the program exited with status 0 and systemd counts that a success; a kill, a
+    /// non-zero status or a failed unit is not clean.
+    #[must_use]
+    pub fn clean(&self) -> bool {
+        self.exit_status == 0 && self.result == RESULT_SUCCESS
+    }
+}
+
+fn started_of(r: ProgramStartResult) -> ProgramStarted {
+    ProgramStarted {
+        name: r.name,
+        error: (!r.ok).then_some(r.error),
+    }
+}
 
 /// Reaches an agent's programs without an action token.
 #[async_trait]
@@ -32,6 +73,20 @@ pub trait ProgramDriver: Send + Sync {
         vm: &VmSpec,
         agent_id: &str,
     ) -> Result<Vec<String>, DriverError>;
+    /// How each of `agent_id`'s programs on `vm` that no longer runs ended.
+    async fn exited_programs(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+    ) -> Result<Vec<ProgramExit>, DriverError>;
+    /// Starts each of `programs` (the `start_program` input arguments of one program each) for
+    /// `agent_id` on `vm`, through the daemon's own start; one answer per program, in order.
+    async fn start_programs(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        programs: &[Vec<String>],
+    ) -> Result<Vec<ProgramStarted>, DriverError>;
 }
 
 impl GrpcDesktopDriver {
@@ -83,5 +138,45 @@ impl ProgramDriver for GrpcDesktopDriver {
         agent_id: &str,
     ) -> Result<Vec<String>, DriverError> {
         Ok(self.list_programs(vm, agent_id).await?.running_names)
+    }
+
+    async fn exited_programs(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+    ) -> Result<Vec<ProgramExit>, DriverError> {
+        let exited = self.list_programs(vm, agent_id).await?.exited.into_iter();
+        Ok(exited
+            .map(|p| ProgramExit {
+                name: p.name,
+                exit_status: p.exit_status,
+                result: p.result,
+            })
+            .collect())
+    }
+
+    /// Bounded like one `start_program` ([`START_PROGRAM_DEADLINE_S`]): the daemon's work is
+    /// short, but it queues behind a stop of the agent's programs.
+    async fn start_programs(
+        &self,
+        vm: &VmSpec,
+        agent_id: &str,
+        programs: &[Vec<String>],
+    ) -> Result<Vec<ProgramStarted>, DriverError> {
+        let mut client = self.client(vm).await?;
+        let programs = programs
+            .iter()
+            .map(|args| ProgramStart { args: args.clone() });
+        let call = client.start_agent_programs(StartAgentProgramsRequest {
+            agent_id: agent_id.to_string(),
+            programs: programs.collect(),
+        });
+        let deadline = Some(Duration::from_secs(START_PROGRAM_DEADLINE_S));
+        let answer = deadline::within(deadline, call)
+            .await
+            .ok_or_else(|| DriverError::new("vm-daemon: start programs deadline exceeded"))?
+            .map_err(|s| DriverError::new(format!("vm-daemon: {}", s.code())))?;
+        let results = answer.into_inner().results.into_iter();
+        Ok(results.map(started_of).collect())
     }
 }

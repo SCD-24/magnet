@@ -86,6 +86,7 @@ impl FilesCase {
             approved: self.approved,
             control_held_by_user: false,
             unattended: self.unattended,
+            restart: None,
         };
         evaluate(&ctx, judge)
     }
@@ -224,6 +225,7 @@ fn taint_applies_to_any_internal_destination() {
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     let d = apply_taint(&ctx, Decision::allow(STAGE_GRANT, "grant_allow"));
     assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
@@ -319,6 +321,7 @@ fn tainted_write_to_other_internal_destination_asks() {
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     let d = apply_taint(&ctx, Decision::allow(STAGE_GRANT, "grant_allow"));
     assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));

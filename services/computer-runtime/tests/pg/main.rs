@@ -17,4 +17,5 @@ mod program_epoch;
 mod programs;
 mod settings;
 mod vm;
+mod vm_program;
 mod wake;

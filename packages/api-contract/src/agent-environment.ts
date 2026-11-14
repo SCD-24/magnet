@@ -77,7 +77,8 @@ export const VM_NOT_INSTALLED: readonly string[] = [
 /** Short statements about the VM that agents have got wrong without them. */
 export const VM_FACTS: readonly string[] = [
   'Your desktop (Xvfb) is already running and DISPLAY is set for every exec command; start_program programs have no display unless you set display:true or desktop:true. Never install or start Xvfb.',
-  'Your home folder (~) survives computer resets; everything outside it is restored from the image, and programs do not restart.',
+  'Your home folder (~) survives computer resets; everything outside it is restored from the image.',
+  'Programs you started come back after a restart of the computer. If one did not, start the same program again in the task the platform wakes you with.',
   'Packages the user approved through install_packages are put back after a reset (at once, or when the user confirms), so check with dpkg -s before you ask for one again.',
   'You have no root and no sudo.',
   "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",

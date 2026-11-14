@@ -52,6 +52,7 @@ impl SkillsCase {
             approved: false,
             control_held_by_user: false,
             unattended: false,
+            restart: None,
         };
         evaluate(&ctx, judge)
     }

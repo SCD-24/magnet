@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import * as contracts from './index.js';
-import { WAKE_FIRED_EVENT, WAKE_NOTE_MAX_LENGTH, wakeFiredSchema } from './wake-when.js';
+import {
+  PROGRAMS_RESTORED_EVENT,
+  WAKE_FIRED_EVENT,
+  WAKE_NOTE_MAX_LENGTH,
+  programsRestoredSchema,
+  wakeFiredSchema,
+} from './wake-when.js';
 
 const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const MAX_NOTE_LENGTH = 500;
@@ -43,5 +49,36 @@ describe('wake_when fired contracts', () => {
     expect(parses({ firedAt: 1.5 })).toBe(false);
     expect(parses({ firedAt: '1800000000' })).toBe(false);
     expect(parses({ note: 'n'.repeat(MAX_NOTE_LENGTH + 1) })).toBe(false);
+  });
+});
+
+describe('programs restored contracts', () => {
+  const payload = {
+    vm_id: ULID,
+    agent_id: ULID,
+    restored: ['server'],
+    failed: [{ name: 'watcher', reason: 'restart cap reached' }],
+    previous_task_id: ULID,
+  };
+  const parses = (over: Record<string, unknown>) =>
+    programsRestoredSchema.safeParse({ ...payload, ...over }).success;
+
+  it('names the event type and exports it and the schema from the package index', () => {
+    expect(PROGRAMS_RESTORED_EVENT).toBe('computer.programs_restored');
+    expect(contracts.PROGRAMS_RESTORED_EVENT).toBe(PROGRAMS_RESTORED_EVENT);
+    expect(contracts.programsRestoredSchema).toBe(programsRestoredSchema);
+  });
+
+  it('accepts the computer-runtime payload, also with nothing restored or failed', () => {
+    expect(programsRestoredSchema.parse(JSON.parse(JSON.stringify(payload)))).toEqual(payload);
+    expect(parses({ restored: [], failed: [] })).toBe(true);
+  });
+
+  it('rejects a missing field, a bad id, a null previous task and a failure without a reason', () => {
+    for (const key of Object.keys(payload)) expect(parses({ [key]: undefined })).toBe(false);
+    expect(parses({ agent_id: 'nope' })).toBe(false);
+    expect(parses({ previous_task_id: null })).toBe(false);
+    expect(parses({ failed: [{ name: 'watcher' }] })).toBe(false);
+    expect(parses({ restored: [1] })).toBe(false);
   });
 });

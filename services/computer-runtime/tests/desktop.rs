@@ -277,7 +277,9 @@ async fn desktops_need_a_running_vm_and_the_right_agent() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::FailedPrecondition);
-    assert_eq!(desktops.calls().len(), 0);
+    // Only the pause's filesystem sync reached the daemon.
+    let ops: Vec<_> = desktops.calls().iter().map(|c| c.op).collect();
+    assert_eq!(ops, ["sync_filesystems"]);
 }
 
 #[tokio::test]

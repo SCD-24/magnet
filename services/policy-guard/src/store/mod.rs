@@ -7,6 +7,7 @@ mod control;
 mod decisions;
 mod destinations;
 mod gate_switches;
+mod programs;
 mod room_chain;
 mod room_delegation;
 mod rules;
@@ -35,6 +36,7 @@ pub use gate_switches::{
     agent_override_in, agent_skip_all_in, clear_agent_run_grants, clear_user_run_grants,
     set_agent_override_in, set_agent_skip_all_in, set_skip_all_in, skip_all_in,
 };
+pub use programs::RecordedProgram;
 pub use room_chain::{record_room_chain_scope, ChainScopeRow, RoomChainRow, TaskRoomRow};
 pub use room_delegation::RoomDelegationRow;
 pub use rules::{insert_rule_from_approval, NewRule};

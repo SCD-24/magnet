@@ -16,6 +16,7 @@ use tonic::Code;
 
 use crate::common::actions::{env, Env};
 use crate::common::{isolated, shared, Fixture, AGENT, T0, USER};
+use crate::wake_sleep::syncs;
 
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
 const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
@@ -79,6 +80,22 @@ async fn a_restart_cold_boots_at_the_stored_size_keeping_the_vm() {
     assert_eq!(row.id, vm.id);
     assert_eq!(e.f.driver.count("reset"), 1);
     assert_eq!(e.f.driver.boots()[1].unwrap().vcpus, Some(4));
+}
+
+/// A restart of a RUNNING VM flushes its guest's filesystems before the reset deletes its
+/// snapshot; one of a PAUSED VM has no running guest and syncs nothing more than its pause did.
+#[tokio::test]
+async fn a_restart_syncs_the_guest_filesystems_only_of_a_running_vm() {
+    let e = env();
+    isolated_vm(&e).await;
+    restart(&e, false).await.unwrap();
+    assert_eq!(syncs(&e.desktops), 1, "restart of a running VM");
+
+    e.lifecycle.sleep(&isolated(USER, AGENT)).await.unwrap();
+    assert_eq!(syncs(&e.desktops), 2, "the pause");
+    restart(&e, false).await.unwrap();
+    assert_eq!(e.f.driver.count("reset"), 2);
+    assert_eq!(syncs(&e.desktops), 2, "restart of a paused VM");
 }
 
 /// The detached restart (the RPC's) answers once the reset is claimed, with the boot still running

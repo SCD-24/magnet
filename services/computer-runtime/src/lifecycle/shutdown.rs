@@ -158,7 +158,8 @@ impl Lifecycle {
         }
     }
 
-    /// [`Lifecycle::advance`] with `t` (claim `op`), recorded in `steps` while it runs.
+    /// [`Lifecycle::advance`] with `t` (claim `op`), recorded in `steps` while it runs. A pause
+    /// skips the guest sync: the hibernate that follows snapshots memory, so nothing is lost.
     async fn step(
         &self,
         row: &VmRow,
@@ -170,7 +171,7 @@ impl Lifecycle {
             .lock()
             .unwrap()
             .insert(row.id.clone(), (row.clone(), op));
-        let out = self.advance(row, t).await;
+        let out = self.advance_syncing(row, t, false).await;
         steps.lock().unwrap().remove(&row.id);
         out
     }

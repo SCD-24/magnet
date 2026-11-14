@@ -27,6 +27,49 @@ pub(crate) fn recording_forgets(mut f: Fixture) -> (Fixture, Arc<FakeDesktopDriv
     (f, desktops)
 }
 
+/// How long a recorded `sync_filesystems` holds before it answers, when a test watches what
+/// happens while it runs.
+pub(crate) const SYNC_DELAY: Duration = Duration::from_secs(1);
+
+/// How many `sync_filesystems` calls `desktops` has seen.
+pub(crate) fn syncs(desktops: &FakeDesktopDriver) -> usize {
+    let calls = desktops.calls();
+    calls.iter().filter(|c| c.op == "sync_filesystems").count()
+}
+
+/// A pause flushes the guest's filesystems before the VMM is paused, so the snapshot holds no
+/// half-written file.
+#[tokio::test(start_paused = true)]
+async fn a_pause_syncs_the_guest_filesystems_before_pausing() {
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    desktops.set_sync_delay(SYNC_DELAY);
+    let lifecycle = f.lifecycle.clone();
+    let sleeping = tokio::spawn(async move { lifecycle.sleep(&shared(USER)).await });
+
+    tokio::time::sleep(SYNC_DELAY / 2).await;
+    assert_eq!(syncs(&desktops), 1);
+    assert_eq!(f.driver.count("pause"), 0, "paused while the sync ran");
+
+    let paused = sleeping.await.unwrap().unwrap();
+    assert_eq!(paused.state, VmState::Paused);
+    assert_eq!(f.driver.count("pause"), 1);
+}
+
+/// A sync that fails is only logged: the pause goes on.
+#[tokio::test]
+async fn a_pause_goes_on_when_the_sync_fails() {
+    let (f, desktops) = recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    desktops.fail_on("sync_filesystems");
+
+    let paused = f.lifecycle.sleep(&shared(USER)).await.unwrap();
+
+    assert_eq!(paused.state, VmState::Paused);
+    assert_eq!(syncs(&desktops), 1);
+    assert_eq!(f.driver.count("pause"), 1);
+}
+
 /// Every sleep and wake replaces or stops the guest, so each one forgets it (its daemon channel
 /// and image digest) before anything else reaches the VM; an ensure of a RUNNING VM forgets
 /// nothing.

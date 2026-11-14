@@ -17,11 +17,11 @@ describe('settle', () => {
   it.each([
     [
       'unattended_high_risk',
-      'no user is present, so this action cannot run in this task; do not retry, report it instead',
+      'no user is present, so this action cannot run in this task; do not retry, report it instead; if work the user asked for is stalled and you cannot fix it now, tell the user in the room, naming them, what is blocked and what to allow',
     ],
     [
       'unattended_destination_not_allowed',
-      'no user is present and this host was never allowed; do not retry, report the host',
+      'no user is present and this host was never allowed; do not retry, report the host; if work the user asked for is stalled and you cannot fix it now, tell the user in the room, naming them, what is blocked and what to allow',
     ],
     [
       'skill_proposal_needs_attended_task',

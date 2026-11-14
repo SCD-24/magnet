@@ -1,0 +1,167 @@
+//! Restartable programs against Postgres (migration 0158): the upsert that keeps the restart
+//! counters, the capped rolling window, tenant isolation, and Policy Guard's read.
+
+use computer_runtime::store::VmRow;
+use computer_runtime::vm_programs::{VmProgram, VmProgramStore, RESTART_CAP, RESTART_WINDOW_S};
+use serde_json::json;
+
+use crate::common::pg::{env, seed, ulid, vms_undisturbed, Env};
+use crate::common::{scoped, shared};
+
+const COUNT_ROWS: &str = "SELECT count(*) FROM computer.vm_program WHERE vm_id = $1::text";
+
+/// A seeded user's RUNNING shared VM; returns `(agent, vm)`.
+async fn running(e: &Env) -> (String, VmRow) {
+    let (user, agent) = seed(&e.admin).await;
+    let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
+    (agent, vm)
+}
+
+fn program(vm: &VmRow, agent: &str, command: &str) -> VmProgram {
+    VmProgram {
+        vm_id: vm.id.clone(),
+        agent_id: agent.into(),
+        user_id: vm.user_id.clone(),
+        name: "web".into(),
+        command: command.into(),
+        desktop: true,
+        keep_awake_minutes: Some(30),
+        args: json!({"args": ["web", command, "desktop"], "keep_awake_minutes": 30}),
+        started_by_task_id: ulid(),
+        decision_id: Some(ulid()),
+        restart_count: 0,
+        restarts_window_start: None,
+    }
+}
+
+/// Rows of `vm` that `role` sees under `user`.
+async fn count_as(e: &Env, role: &'static str, user: &str, vm: &VmRow) -> i64 {
+    let mut tx = scoped(&e.admin, role, user).await;
+    let seen = sqlx::query_scalar(COUNT_ROWS)
+        .bind(&vm.id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    seen
+}
+
+#[tokio::test]
+async fn a_rerecord_replaces_the_spec_and_keeps_the_restart_counters() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (agent, vm) = running(&e).await;
+    let now = 1_700_000_000;
+    e.store
+        .record_program(&program(&vm, &agent, "a"))
+        .await
+        .unwrap();
+    assert!(e.store.bump_restart(&vm, &agent, "web", now).await.unwrap());
+    let again = VmProgram {
+        decision_id: None,
+        ..program(&vm, &agent, "b")
+    };
+    e.store.record_program(&again).await.unwrap();
+
+    let expected = VmProgram {
+        restart_count: 1,
+        restarts_window_start: Some(now),
+        ..again
+    };
+    assert_eq!(e.store.list_programs(&vm).await.unwrap(), [expected]);
+    e.store.forget_program(&vm, &agent, "web").await.unwrap();
+    assert_eq!(e.store.list_programs(&vm).await.unwrap(), []);
+}
+
+#[tokio::test]
+async fn restarts_are_capped_per_rolling_window() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (agent, vm) = running(&e).await;
+    let t0 = 1_700_000_000;
+    e.store
+        .record_program(&program(&vm, &agent, "a"))
+        .await
+        .unwrap();
+    for i in 0..RESTART_CAP {
+        let now = t0 + i64::from(i);
+        assert!(e.store.bump_restart(&vm, &agent, "web", now).await.unwrap());
+    }
+    let late = t0 + RESTART_WINDOW_S - 1;
+    assert!(!e
+        .store
+        .bump_restart(&vm, &agent, "web", late)
+        .await
+        .unwrap());
+    let row = &e.store.list_programs(&vm).await.unwrap()[0];
+    assert_eq!(
+        (row.restart_count, row.restarts_window_start),
+        (RESTART_CAP, Some(t0))
+    );
+
+    let next = t0 + RESTART_WINDOW_S;
+    assert!(e
+        .store
+        .bump_restart(&vm, &agent, "web", next)
+        .await
+        .unwrap());
+    let row = &e.store.list_programs(&vm).await.unwrap()[0];
+    assert_eq!(
+        (row.restart_count, row.restarts_window_start),
+        (1, Some(next))
+    );
+    assert!(!e
+        .store
+        .bump_restart(&vm, &agent, "api", next)
+        .await
+        .unwrap());
+}
+
+#[tokio::test]
+async fn another_tenant_can_neither_read_nor_write_the_rows() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (agent, vm) = running(&e).await;
+    e.store
+        .record_program(&program(&vm, &agent, "a"))
+        .await
+        .unwrap();
+    let (stranger, _) = seed(&e.admin).await;
+    assert_eq!(count_as(&e, "computer_service", &stranger, &vm).await, 0);
+
+    let theirs = VmRow {
+        user_id: stranger.clone(),
+        ..vm.clone()
+    };
+    assert_eq!(e.store.list_programs(&theirs).await.unwrap(), []);
+    assert!(!e
+        .store
+        .bump_restart(&theirs, &agent, "web", 1)
+        .await
+        .unwrap());
+    e.store
+        .forget_program(&theirs, &agent, "web")
+        .await
+        .unwrap();
+    let forged = VmProgram {
+        user_id: stranger,
+        ..program(&vm, &agent, "evil")
+    };
+    assert!(e.store.record_program(&forged).await.is_err());
+    let rows = e.store.list_programs(&vm).await.unwrap();
+    assert_eq!((rows.len(), rows[0].command.as_str()), (1, "a"));
+}
+
+#[tokio::test]
+async fn policy_guard_reads_its_tenants_rows_only() {
+    let _guard = vms_undisturbed().await;
+    let Some(e) = env().await else { return };
+    let (agent, vm) = running(&e).await;
+    e.store
+        .record_program(&program(&vm, &agent, "a"))
+        .await
+        .unwrap();
+    let (stranger, _) = seed(&e.admin).await;
+    assert_eq!(count_as(&e, "policy_owner", &vm.user_id, &vm).await, 1);
+    assert_eq!(count_as(&e, "policy_owner", &stranger, &vm).await, 0);
+}

@@ -35,6 +35,7 @@ import { grpcClients, peerTls, providerConnectionsClient, tlsMaterial } from './
 import type { RuntimeConfig, RuntimeOverrides } from './runtime-clients.js';
 import { createPollerMonitor, TASK_QUEUE_TYPE_ACTIVITY } from './poller-monitor.js';
 import type { PollerMonitor, PollerProbe } from './poller-monitor.js';
+import { createProgramsRestoredSubscriber } from './programs-restored-subscriber.js';
 import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 import { createSubscriber } from './subscriber.js';
 import { createTaskCancelSubscriber } from './task-cancel-subscriber.js';
@@ -260,7 +261,7 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, user task cancels. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, restart continuations, user task cancels. */
 export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
@@ -272,6 +273,7 @@ export const SUBSCRIBERS = [
   createAgentDeletedSubscriber,
   createKeepAwakeCheckSubscriber,
   createWakeFiredSubscriber,
+  createProgramsRestoredSubscriber,
   createTaskCancelSubscriber,
 ] as const;
 

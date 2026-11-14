@@ -75,7 +75,7 @@ schemas:
     owner: computer_owner
     writers:
       computer_service:
-        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake, agent wake and VM-side shared-file rows, and deletes a deleted agent's lock (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137, 0150, 0154)."
+        reason: "Computer Runtime's role: it writes the VM, desktop, lock, settings, package, program-owner, program keep-awake, restartable program, agent wake and VM-side shared-file rows, and deletes a deleted agent's lock (0026, 0028, 0034, 0042, 0043, 0059, 0067, 0077, 0102, 0131, 0137, 0150, 0154, 0158)."
         tables:
           action_execution: [INSERT, UPDATE]
           agent_settings: [INSERT, UPDATE, DELETE]
@@ -89,6 +89,7 @@ schemas:
           shared_file_tombstone: [INSERT, UPDATE, DELETE]
           user_package_settings: [INSERT, UPDATE, DELETE]
           vm: [INSERT, UPDATE, DELETE]
+          vm_program: [INSERT, UPDATE, DELETE]
           vm_program_owner: [INSERT, UPDATE, DELETE]
       platform_api_computer:
         reason: "Platform API's live-view state shared by its replicas: view sessions, ticket redemptions and take-over control grants (0041, 0062)."
@@ -158,7 +159,7 @@ schemas:
         tables:
           event: [INSERT]
       computer_service:
-        reason: 'Computer Runtime appends its computer.* events (computer.keep_awake_check_due joins in 0137, computer.wake_fired in 0154) and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113, 0137, 0154).'
+        reason: 'Computer Runtime appends its computer.* events (computer.keep_awake_check_due joins in 0137, computer.wake_fired in 0154, computer.programs_restored in 0160) and the VM-side shared_file.* audit events, narrowed by a RESTRICTIVE policy (0026, 0028, 0042, 0113, 0137, 0154, 0160).'
         tables:
           event: [INSERT]
       event_ingestion_writer:

@@ -10,6 +10,7 @@ mod files;
 mod install;
 mod messages;
 mod programs;
+mod restart_continuation;
 
 struct Case {
     args: Value,
@@ -63,6 +64,7 @@ impl Case {
             approved: self.approved,
             control_held_by_user: false,
             unattended: self.unattended,
+            restart: None,
         };
         evaluate(&ctx, judge)
     }
@@ -110,6 +112,7 @@ fn internal_eval(tool_ref: &str, dest: &str, domains: &[String], taint: &[String
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, JudgeResult::Allow)
 }

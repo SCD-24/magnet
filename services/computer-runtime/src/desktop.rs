@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, EnsureDesktopRequest, InstalledDeb, SetClockRequest, SetControlRequest,
-    StopDesktopRequest, StreamDesktopRequest,
+    StopDesktopRequest, StreamDesktopRequest, SyncFilesystemsRequest,
 };
 use service_kit::mtls::MtlsConfig;
 use token_verify::keys::KeyState;
@@ -50,7 +50,9 @@ pub use packages::{
     PackageCheck, PackageDriver, Reinstall, ReinstallError, CHECK_DEADLINE_S,
     MAX_PACKAGES_PER_CALL, REINSTALL_DEADLINE_S, REINSTALL_PACKAGES_PER_CALL,
 };
-pub use programs::{ProgramDriver, LIST_PROGRAMS_DEADLINE_S, STOP_PROGRAMS_DEADLINE_S};
+pub use programs::{
+    ProgramDriver, ProgramExit, ProgramStarted, LIST_PROGRAMS_DEADLINE_S, STOP_PROGRAMS_DEADLINE_S,
+};
 
 /// Chunks buffered in each direction of a desktop stream.
 pub const STREAM_BUFFER: usize = 32;
@@ -58,6 +60,9 @@ pub const STREAM_BUFFER: usize = 32;
 pub const FAKE_RFB_BANNER: &[u8] = b"RFB 003.008\n";
 /// How long setting a guest's clock may take, retry included; the bring-up goes on without it.
 pub const SET_CLOCK_DEADLINE: Duration = Duration::from_secs(2);
+/// How long syncing a guest's filesystems may take, dial included: the daemon's own 10 s bound on
+/// `sync` and 2 s for its answer to travel back.
+pub const SYNC_FILESYSTEMS_DEADLINE: Duration = Duration::from_secs(12);
 
 /// Bytes a daemon response may hold beyond [`MAX_RESULT_BYTES`] of output: its other fields and
 /// the protobuf framing. Without it an output at the cap would fail to decode after it ran.
@@ -256,6 +261,10 @@ pub trait DesktopDriver: PackageDriver + ProgramDriver + FlushDriver + Send + Sy
     /// Sets the guest's clock to `now`, the host's clock when the call is made, within
     /// [`SET_CLOCK_DEADLINE`]. The lifecycle calls it once the daemon is ready on every bring-up.
     async fn set_clock(&self, vm: &VmSpec, now: SystemTime) -> Result<ClockOutcome, DriverError>;
+    /// Flushes every guest filesystem of `vm` to its disk within [`SYNC_FILESYSTEMS_DEADLINE`],
+    /// so a pause or reset that follows leaves no file half-written. The lifecycle treats a
+    /// failure as best effort: it logs it and goes on.
+    async fn sync_filesystems(&self, vm: &VmSpec) -> Result<(), DriverError>;
     /// Drops what the driver keeps open to VM `vm_id`'s daemon. The lifecycle calls it whenever
     /// that guest is replaced or stops running, so no call reaches a new guest on an old channel.
     fn forget(&self, vm_id: &str);
@@ -438,6 +447,20 @@ impl DesktopDriver for GrpcDesktopDriver {
             Err(s) if s.code() == tonic::Code::Unimplemented => Ok(self.clock_unsupported(&vm.id)),
             Err(s) => Err(daemon_error(&s)),
         }
+    }
+
+    /// Dials the daemon afresh (no cached channel, as the guest is about to stop running) and
+    /// calls `SyncFilesystems`, all within [`SYNC_FILESYSTEMS_DEADLINE`].
+    async fn sync_filesystems(&self, vm: &VmSpec) -> Result<(), DriverError> {
+        let call = async {
+            let mut client = self.client(vm).await?;
+            let answer = client.sync_filesystems(SyncFilesystemsRequest {}).await;
+            answer.map_err(|s| daemon_error(&s))
+        };
+        tokio::time::timeout(SYNC_FILESYSTEMS_DEADLINE, call)
+            .await
+            .map_err(|_| DriverError::new("vm-daemon: sync_filesystems deadline exceeded"))??;
+        Ok(())
     }
 
     async fn agent_input(

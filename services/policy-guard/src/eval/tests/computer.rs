@@ -20,6 +20,7 @@ fn computer_eval(tool_ref: &str, held: bool) -> Decision {
         approved: false,
         control_held_by_user: held,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, JudgeResult::Allow)
 }
@@ -65,6 +66,7 @@ fn computer_internal_eval(
         approved: false,
         control_held_by_user: held,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, JudgeResult::Allow)
 }
@@ -124,6 +126,7 @@ fn computer_read_eval(rules: &[Rule], held: bool, judge: JudgeResult) -> Decisio
         approved: false,
         control_held_by_user: held,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, judge)
 }
@@ -208,6 +211,7 @@ fn tainted_computer_eval(
         approved: false,
         control_held_by_user: held,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, JudgeResult::Allow)
 }
@@ -272,6 +276,7 @@ fn computer_judged_eval(
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, judge)
 }
@@ -329,6 +334,7 @@ fn tainted_computer_write_to_other_internal_destination_asks() {
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     let d = apply_taint(&ctx, Decision::allow(STAGE_GRANT, "grant_allow"));
     assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));

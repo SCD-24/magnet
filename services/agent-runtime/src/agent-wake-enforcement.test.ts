@@ -7,11 +7,13 @@ const SRC = path.dirname(fileURLToPath(import.meta.url));
 // agent-wake.ts is the one waker; routing.ts defines createTaskFromSeed (and uses it for users).
 // keep-awake-check-subscriber.ts: system-started check-in, not an agent wake.
 // wake-fired-subscriber.ts: system-started task when an agent's own wake_when fires.
+// programs-restored-subscriber.ts: system-started continuation after a VM restart replays programs.
 const ALLOWED = new Set([
   'agent-wake.ts',
   'routing.ts',
   'keep-awake-check-subscriber.ts',
   'wake-fired-subscriber.ts',
+  'programs-restored-subscriber.ts',
 ]);
 const FORBIDDEN = [/createTaskFromSeed/, /requestedBy:\s*`agent:/];
 

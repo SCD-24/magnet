@@ -162,9 +162,12 @@ impl Lifecycle {
         let this = Arc::clone(self);
         tokio::spawn(async move {
             let agent = agent_id.as_deref();
-            let starting = this.claim_restart(&user_id, agent, ask).await?;
+            let (starting, was_running) = this.claim_restart(&user_id, agent, ask).await?;
             let claimed = starting.clone();
-            tokio::spawn(async move { this.boot_restart(claimed, agent_id.as_deref()).await });
+            tokio::spawn(async move {
+                let agent = agent_id.as_deref();
+                this.boot_restart(claimed, was_running, agent).await
+            });
             Ok(starting)
         })
         .await
@@ -186,13 +189,20 @@ impl Lifecycle {
             confirm_stop_programs,
             fresh_system_disk: false,
         };
-        let starting = self.claim_restart(user_id, Some(agent_id), ask).await?;
-        self.boot_restart(starting, Some(agent_id)).await
+        let (starting, was_running) = self.claim_restart(user_id, Some(agent_id), ask).await?;
+        self.boot_restart(starting, was_running, Some(agent_id))
+            .await
     }
 
-    /// Boots the reset-claimed `starting` and logs how it went.
-    async fn boot_restart(&self, starting: VmRow, agent_id: Option<&str>) -> Result<VmRow, Status> {
-        let restarted = self.boot_reset(starting).await;
+    /// Boots the reset-claimed `starting` and logs how it went; `was_running` (the VM was RUNNING
+    /// before the claim) syncs its guest's filesystems first.
+    async fn boot_restart(
+        &self,
+        starting: VmRow,
+        was_running: bool,
+        agent_id: Option<&str>,
+    ) -> Result<VmRow, Status> {
+        let restarted = self.boot_reset_syncing(starting, was_running).await;
         match &restarted {
             Ok(row) => tracing::info!(vm_id = %row.id, agent_id, "restarted to apply the size"),
             Err(e) => tracing::warn!(error = %e, agent_id, "restart to apply failed"),
@@ -207,7 +217,7 @@ impl Lifecycle {
         user_id: &str,
         agent_id: Option<&str>,
         ask: Ask,
-    ) -> Result<VmRow, Status> {
+    ) -> Result<(VmRow, bool), Status> {
         let key = match agent_id {
             Some(agent) => self.place(user_id, agent).await?.key,
             None => VmKey {
@@ -227,12 +237,13 @@ impl Lifecycle {
     /// (`restart_in_progress`) while the VM is STARTING under a live claim, so a second click
     /// never boots it again. With `fresh_system_disk` the claimed row asks for a fresh system
     /// disk before its boot starts, as a reset does, so a boot that fails leaves the ask set.
+    /// Also tells whether the VM was RUNNING before the claim, so its boot syncs the guest first.
     async fn claim_restart_of(
         &self,
         key: &VmKey,
         agent_id: Option<&str>,
         ask: Ask,
-    ) -> Result<VmRow, Status> {
+    ) -> Result<(VmRow, bool), Status> {
         for _ in 0..MAX_ATTEMPTS {
             let row = self.status(key).await?;
             let agents = self.agents_on_vm(&row).await?;
@@ -249,9 +260,9 @@ impl Lifecycle {
                     .set_size_failure(&key.user_id, agent, None)
                     .await?;
             }
-            let claim = self.claim_reset_unless_moved(key, Some(row.version));
-            if let ResetClaim::Claimed(starting) = claim.await? {
-                return Ok(self.fresh_if_asked(starting, ask).await);
+            let claim = self.claim_reset_noting_running(key, Some(row.version));
+            if let (ResetClaim::Claimed(starting), was_running) = claim.await? {
+                return Ok((self.fresh_if_asked(starting, ask).await, was_running));
             }
         }
         Err(conflict())

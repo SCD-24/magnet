@@ -52,6 +52,7 @@ impl RoutinesCase {
             approved: false,
             control_held_by_user: false,
             unattended: self.unattended,
+            restart: None,
         };
         evaluate(&ctx, judge)
     }

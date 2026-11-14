@@ -29,6 +29,17 @@ fn desktop_with(
     edit: impl FnOnce(&mut EvalCtx<'_>),
     switches: GateSwitches,
 ) -> Decision {
+    call_with(args, rules, None, edit, switches)
+}
+
+/// [`desktop_with`] with `restart` as the call's restart-continuation facts.
+pub(super) fn call_with(
+    args: &Value,
+    rules: &[Rule],
+    restart: Option<RestartFacts<'_>>,
+    edit: impl FnOnce(&mut EvalCtx<'_>),
+    switches: GateSwitches,
+) -> Decision {
     let domains = vec![INTERNAL_COMPUTER_DESTINATION.to_string()];
     let g = grant(GrantMode::Allow);
     let mut ctx = EvalCtx {
@@ -49,6 +60,7 @@ fn desktop_with(
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart,
     };
     edit(&mut ctx);
     switch_path(&ctx, switches)
@@ -73,7 +85,7 @@ fn desktop_eval(args: &Value, rules: &[Rule], mode: AgentMode, approved: bool) -
     desktop_with(args, rules, edit, GateSwitches::default())
 }
 
-fn desktop_args() -> Value {
+pub(super) fn desktop_args() -> Value {
     json!({"name": "app", "command": "xterm", "desktop": true})
 }
 

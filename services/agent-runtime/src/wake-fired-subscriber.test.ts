@@ -190,7 +190,13 @@ describe('wake fired subscriber', () => {
     ['program', 'condition', 'the program exited'],
     ['timer', 'condition', 'the time you set is up'],
     ['program', 'timeout', 'the wait timed out before the program exited'],
-    ['program', 'vm_restarted', 'the computer restarted, so the program is no longer running'],
+    [
+      'program',
+      'vm_restarted',
+      'the computer restarted; the platform restarts programs you had running and wakes you ' +
+        'in a separate task that lists which came back. Check with list_programs before acting, ' +
+        'and do not start the program again from this task',
+    ],
   ])('tells the agent a %s wake fired for %s in words', async (kind, reason, words) => {
     const text = await userText({ kind, reason });
     expect(text).toContain(words);

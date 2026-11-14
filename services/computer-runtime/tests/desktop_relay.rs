@@ -31,6 +31,7 @@ use guard_proto::vmdaemon::v1::{
     ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
     SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
     StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse,
+    SyncFilesystemsRequest, SyncFilesystemsResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -208,6 +209,7 @@ impl Desktop for StubDaemon {
         Ok(Response::new(ListAgentProgramsResponse {
             running: true,
             running_names: Vec::new(),
+            exited: Vec::new(),
         }))
     }
 
@@ -222,6 +224,19 @@ impl Desktop for StubDaemon {
         &self,
         _: Request<SetClockRequest>,
     ) -> Result<Response<SetClockResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
+    async fn start_agent_programs(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::StartAgentProgramsRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::StartAgentProgramsResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn sync_filesystems(
+        &self,
+        _: Request<SyncFilesystemsRequest>,
+    ) -> Result<Response<SyncFilesystemsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
 }

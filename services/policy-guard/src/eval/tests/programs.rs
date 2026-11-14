@@ -39,6 +39,7 @@ fn program_eval(tool_ref: &str, risk: RiskClass, rules: &[Rule], taint: &[String
         approved: false,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, JudgeResult::Allow)
 }
@@ -127,6 +128,7 @@ fn held_eval(
         approved,
         control_held_by_user: true,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, JudgeResult::Allow)
 }

@@ -70,7 +70,7 @@ impl Lifecycle {
                         continue;
                     };
                     let how = if op == VmOp::Reset {
-                        BringUp::Reset
+                        BringUp::UNSYNCED_RESET
                     } else {
                         BringUp::Start
                     };
@@ -124,7 +124,7 @@ impl Lifecycle {
                 {
                     let to = next(Some(row.state), Transition::Reset)?;
                     if let Some(starting) = self.claim_reset(row, to, wants_shared).await? {
-                        let rebuilt = self.cold_boot(starting, BringUp::Reset).await;
+                        let rebuilt = self.cold_boot(starting, BringUp::UNSYNCED_RESET).await;
                         return self.complete_start(rebuilt).await;
                     }
                 }
@@ -172,6 +172,8 @@ impl Lifecycle {
             .ok_or_else(conflict)?;
         // Stops that waited for this VM to wake run before anything else reaches it.
         self.stop_due_programs(&woke).await;
+        // A restore that booted cold left its programs due to start again.
+        self.replay_programs(&woke);
         Ok(Some(woke))
     }
 
@@ -273,7 +275,19 @@ impl Lifecycle {
     /// the claim in one write. A driver failure releases the claim and leaves the state
     /// unchanged; a call past its deadline fails the VM (`driver_timeout`), and one whose lease
     /// could not be held fails it (`diverged`). From FAILED those two only release the claim.
+    /// A pause first syncs the guest's filesystems.
     pub async fn advance(&self, row: &VmRow, t: Transition) -> Result<VmRow, Status> {
+        self.advance_syncing(row, t, true).await
+    }
+
+    /// [`Self::advance`], with a pause syncing the guest's filesystems first only when `sync`: a
+    /// pause on the way to a hibernate that snapshots memory loses nothing unsynced.
+    pub(super) async fn advance_syncing(
+        &self,
+        row: &VmRow,
+        t: Transition,
+        sync: bool,
+    ) -> Result<VmRow, Status> {
         let to = next(Some(row.state), t)?;
         let now = self.clock.now_secs();
         let op = match t {
@@ -302,7 +316,15 @@ impl Lifecycle {
             unseen,
             done,
         } = match t {
-            Transition::Pause => self.leased(claimed, self.driver.pause(&spec)).await,
+            Transition::Pause => {
+                let pause = async {
+                    if sync {
+                        self.sync_guest(&spec).await;
+                    }
+                    self.driver.pause(&spec).await
+                };
+                self.leased(claimed, pause).await
+            }
             Transition::Hibernate => self.leased(claimed, self.driver.hibernate(&spec)).await,
             Transition::Retire => {
                 let retire = async {
@@ -356,6 +378,7 @@ impl Lifecycle {
             Err(Fault::Timeout) => return Err(self.abandon(&starting, op, &unseen).await),
             Err(Fault::LeaseLost) => return Err(self.lease_lost(&starting, op, &unseen).await),
         }
+        self.replays.interrupt(&starting.id);
         let settle = Settle {
             to: next(Some(starting.state), Transition::Started)?,
             reason: Transition::Started.as_str(),
@@ -366,6 +389,7 @@ impl Lifecycle {
             .await?
             .ok_or_else(conflict)?;
         self.forget_programs(&booted).await;
+        self.replay_programs(&booted);
         Ok(booted)
     }
 }

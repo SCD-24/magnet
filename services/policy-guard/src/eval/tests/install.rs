@@ -23,6 +23,7 @@ fn install_eval(tool_ref: &str, rules: &[Rule], mode: AgentMode, approved: bool)
         approved,
         control_held_by_user: false,
         unattended: false,
+        restart: None,
     };
     evaluate(&ctx, JudgeResult::Allow)
 }
