@@ -228,9 +228,13 @@ async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_ag
             let _ = m.agent_input(agent, display, kind, &args).await;
         }
         let own = format!("XAUTHORITY=/run/magnet/{user}/Xauthority");
-        let calls = &host.calls()[before..];
-        assert_eq!(calls.len(), 6, "{agent}: click also hashes and observes");
-        for call in calls {
+        let (caps, clients): (Vec<_>, Vec<_>) = host.calls()[before..]
+            .iter()
+            .cloned()
+            .partition(|c| c.line().starts_with("systemctl set-property"));
+        assert_eq!(caps.len(), 1, "{agent}: exec caps its slice once");
+        assert_eq!(clients.len(), 6, "{agent}: click also hashes and observes");
+        for call in &clients {
             let line = call.line();
             let cookies: Vec<_> = call
                 .args

@@ -137,6 +137,7 @@ fn start_program(vm: &Vm, id: &str, name: &str, command: &str) -> String {
     let lower = id.to_ascii_lowercase();
     let m = vsock_manager();
     let unit = program_unit_name(&lower, "00112233aabbccdd", name);
+    run_cmd(vm, &m.agent_slice_limits(&lower)).must("set-property on the agent slice");
     run_cmd(vm, &m.program_slice_limits(&lower)).must("set-property on the programs slice");
     run_cmd(vm, &m.program_unit(&lower, &unit, name, command, false)).must("systemd-run");
     format!("{unit}.service")
@@ -350,6 +351,12 @@ async fn the_daemon_lists_reads_and_stops_a_program_during_takeover_and_with_no_
         "unchanged"
     );
     assert_eq!(show(&vm, &desktop, "TasksMax"), "512", "unchanged");
+    let agent_slice = format!("magnet_agent_{lower}.slice");
+    assert_eq!(
+        show(&vm, &agent_slice, "TasksMax"),
+        "1024",
+        "twice the unit cap"
+    );
 
     let refused = input(&vm, &id, display, "start_program", &["other", "true"]).await;
     let refused = refused.expect_err("the tcp transport refuses start_program");

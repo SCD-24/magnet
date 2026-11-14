@@ -187,6 +187,40 @@ async fn ensure_builds_private_home_profile_run_dir_and_starts_the_unit() {
     assert!(lines.last().unwrap().starts_with("systemd-run "));
 }
 
+const SLICE: &str = "magnet_agent_01arz3ndektsv4rrffq69g5faw.slice";
+
+#[tokio::test]
+async fn ensure_caps_the_agent_slice_before_it_starts_the_unit() {
+    let host = healthy_host();
+    manager(&host)
+        .ensure(&req(VmKind::Isolated, false))
+        .await
+        .unwrap();
+    let lines = host.lines();
+    let cap = format!("systemctl set-property --runtime {SLICE} TasksMax=1024");
+    let cap_at = lines.iter().position(|l| *l == cap).expect("the cap runs");
+    let run = lines
+        .iter()
+        .position(|l| l.starts_with("systemd-run"))
+        .unwrap();
+    assert!(cap_at < run, "{lines:#?}");
+}
+
+#[tokio::test]
+async fn a_failed_agent_slice_cap_fails_ensure_and_starts_nothing() {
+    let host = healthy_host();
+    host.reply(&format!("systemctl set-property --runtime {SLICE}"), 1, "");
+    let err = manager(&host)
+        .ensure(&req(VmKind::Isolated, false))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, DesktopError::CommandFailed { status: 1, .. }),
+        "{err}"
+    );
+    assert!(host.lines().iter().all(|l| !l.starts_with("systemd-run")));
+}
+
 #[test]
 fn the_default_desktop_config_is_tcp() {
     assert_eq!(DesktopConfig::default().transport, Transport::Tcp);

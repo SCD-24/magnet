@@ -29,6 +29,11 @@ const DROPPED: &[&str] = &[
     "ReadWritePaths=",
 ];
 
+fn cap_line() -> String {
+    "systemctl set-property --runtime magnet_agent_01arz3ndektsv4rrffq69g5faw.slice TasksMax=1024"
+        .into()
+}
+
 fn strip_line() -> String {
     format!("find {}", STRIP_SUID_ARGS.join(" "))
 }
@@ -135,8 +140,9 @@ async fn exec_root_returns_the_exec_result_and_strips_setuid_bits_afterwards() {
     assert_eq!(json["stderr_truncated"], false);
     assert_eq!(json["timed_out"], false);
     let lines = host.lines();
-    assert!(lines[before].starts_with(&format!("systemd-run --unit={UNIT_NAME} ")));
-    assert_eq!(lines[before + 1..], [strip_line()]);
+    assert_eq!(lines[before], cap_line());
+    assert!(lines[before + 1].starts_with(&format!("systemd-run --unit={UNIT_NAME} ")));
+    assert_eq!(lines[before + 2..], [strip_line()]);
     let limits = host.limits()[0];
     assert_eq!(limits.timeout, Duration::from_secs(20));
     assert_eq!(
@@ -161,9 +167,26 @@ async fn exec_root_at_its_timeout_stops_its_unit_then_strips() {
     let json: serde_json::Value = serde_json::from_slice(&out.result).unwrap();
     assert_eq!(json["timed_out"], true);
     assert_eq!(
-        host.lines()[before + 1..],
+        host.lines()[before + 2..],
         [format!("systemctl stop {UNIT_NAME}.service"), strip_line()]
     );
+}
+
+#[tokio::test]
+async fn a_failed_agent_slice_cap_fails_exec_root_before_the_unit() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    host.reply("systemctl set-property --runtime magnet_agent_", 1, "");
+    let err = m
+        .agent_input(AGENT, 3, "exec_root", &strings(&["id -u", "20"]))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, DesktopError::CommandFailed { status: 1, .. }),
+        "{err}"
+    );
+    assert_eq!(host.lines().len(), before + 1, "{:?}", host.lines());
+    assert!(host.limits().is_empty(), "the unit did not run");
 }
 
 #[tokio::test]

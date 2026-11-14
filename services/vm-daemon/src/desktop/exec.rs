@@ -55,6 +55,7 @@ impl DesktopManager {
         command: &str,
         timeout_s: i64,
     ) -> Result<InputOutput, DesktopError> {
+        run_ok(self.host.as_ref(), &self.agent_slice_limits(id)).await?;
         let n = self.exec_counter.fetch_add(1, Ordering::SeqCst) + 1;
         let unit = format!("magnet-exec-{id}-{n}");
         let shared = self.shared_agents.lock().unwrap().contains(id);

@@ -287,6 +287,9 @@ async fn desktops_cannot_escalate_and_run_under_hardening_and_resource_limits() 
         assert_eq!(show(&vm, &unit, property), expected, "{property} of {unit}");
     }
 
+    let slice = format!("magnet_agent_{}.slice", id.to_ascii_lowercase());
+    assert_eq!(show(&vm, &slice, "TasksMax"), "1024", "twice the unit cap");
+
     // The limits are enforced by the kernel, not just declared.
     let cgroup = show(&vm, &unit, "ControlGroup");
     let read = |file: &str| sh(&vm, &format!("cat '/sys/fs/cgroup{cgroup}/{file}'")).must(file);

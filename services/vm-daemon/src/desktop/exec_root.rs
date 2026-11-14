@@ -72,6 +72,7 @@ impl DesktopManager {
             tracing::warn!(user = %user_name(id), "exec_root refused: a root run is in progress");
             return Err(DesktopError::InstallRunning);
         };
+        run_ok(self.host.as_ref(), &self.agent_slice_limits(id)).await?;
         let task = tokio::spawn(self.root_run(id, command, timeout_s).guarded(running));
         task.await.unwrap_or_else(|e| Err(task_failed(&e)))
     }

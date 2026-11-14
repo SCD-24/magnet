@@ -36,6 +36,7 @@ fn start_on_desktop(vm: &Vm, id: &str, display: i32, name: &str, command: &str) 
     let lower = id.to_ascii_lowercase();
     let m = vsock_manager();
     let unit = program_unit_name(&lower, "00112233aabbccdd", name);
+    let agent_slice = m.agent_slice_limits(&lower);
     let slice = m.program_slice_limits(&lower);
     let unit_cmd = m.program_unit_on(
         &lower,
@@ -45,7 +46,7 @@ fn start_on_desktop(vm: &Vm, id: &str, display: i32, name: &str, command: &str) 
         false,
         Screen::Desktop(display),
     );
-    for cmd in [slice, unit_cmd] {
+    for cmd in [agent_slice, slice, unit_cmd] {
         let mut args = vec![cmd.program.as_str()];
         args.extend(cmd.args.iter().map(String::as_str));
         exec(vm, &args).must("start the desktop program");
@@ -136,6 +137,12 @@ async fn open_browser_runs_chromium_in_a_desktop_unit_and_starts_again_after_a_s
     let first = open_browser(&vm, &id, display, "browser-1");
     // 2G = 2147483648 bytes: the limits of the desktop unit the browser used to run in.
     assert_eq!(show(&vm, &first, "TasksMax"), "512");
+    let agent_slice = format!("magnet_agent_{}.slice", id.to_ascii_lowercase());
+    assert_eq!(
+        show(&vm, &agent_slice, "TasksMax"),
+        "1024",
+        "twice the unit cap"
+    );
     assert_eq!(show(&vm, &first, "MemoryMax"), "2147483648");
     exec(&vm, &["systemctl", "stop", &first]).must("stop the browser");
 

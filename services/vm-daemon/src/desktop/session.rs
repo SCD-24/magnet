@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 use super::input::{service_name, user_name, validate_agent};
+use super::limits::{BASE_TASKS_MAX, PROGRAM_TASKS_MAX};
 use super::programs::{DEFAULT_PROGRAM_MEMORY_MAX, EPHEMERAL_RANGE_SYSCTL, PORT_FLOOR_SYSCTL};
 use crate::desktop_ready::{self, SocketProbe, UnixProbe};
 use crate::displays::{self, Displays};
@@ -44,8 +45,10 @@ pub struct DesktopConfig {
     pub memory_max: String,
     /// `CPUQuota` of an agent slice.
     pub cpu_quota: String,
-    /// `TasksMax` of an agent slice.
+    /// `TasksMax` of each desktop and `exec` unit of an agent, per unit.
     pub tasks_max: u32,
+    /// `TasksMax` of each program unit without the desktop, per unit.
+    pub program_tasks_max: u32,
     /// `MemoryMax` of all of an agent's programs together (its programs slice).
     pub program_memory_max: String,
     /// The sysctl file holding the lowest port an agent may bind; see `raise_port_floor`.
@@ -67,7 +70,8 @@ impl Default for DesktopConfig {
             session_bin: "/usr/local/libexec/magnet/desktop-session".into(),
             memory_max: "2G".into(),
             cpu_quota: "200%".into(),
-            tasks_max: 512,
+            tasks_max: BASE_TASKS_MAX,
+            program_tasks_max: PROGRAM_TASKS_MAX,
             program_memory_max: DEFAULT_PROGRAM_MEMORY_MAX.into(),
             port_floor_path: PORT_FLOOR_SYSCTL.into(),
             ephemeral_range_path: EPHEMERAL_RANGE_SYSCTL.into(),
@@ -245,6 +249,7 @@ impl DesktopManager {
         self.ensure_dirs(&user).await?;
         shared::set_membership(host, &user, shared).await?;
         self.record_shared(&id, shared);
+        run_ok(host, &self.agent_slice_limits(&id)).await?;
         let started = self.start(&id, &user, req.display, shared).await?;
         let token = started.then(|| self.next_token(&id));
         let display = if started {

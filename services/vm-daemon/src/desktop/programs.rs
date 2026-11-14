@@ -297,6 +297,7 @@ impl DesktopManager {
         let shared = self.shared_agents.lock().unwrap().contains(id);
         let unit = program_unit_name(id, &random_hex()?, name);
         let cmd = self.program_unit_for(id, &unit, name, command, shared, program.mode)?;
+        shared::run_ok(self.host.as_ref(), &self.agent_slice_limits(id)).await?;
         shared::run_ok(self.host.as_ref(), &self.program_slice_limits(id)).await?;
         let out = self.host.run(&cmd).await?;
         if out.ok() {

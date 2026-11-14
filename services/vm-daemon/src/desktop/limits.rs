@@ -46,8 +46,13 @@ const CGROUP_V2_PREFIX: &str = "0::";
 const CGROUP_ROOT: &str = "/sys/fs/cgroup";
 /// The file holding a cgroup's memory limit, in bytes or `max`.
 const MEMORY_MAX_FILE: &str = "memory.max";
-/// `TasksMax` of a program without the desktop; one on the desktop gets `DesktopConfig::tasks_max`.
-const PROGRAM_TASKS_MAX: u32 = 128;
+/// `TasksMax` of a desktop or `exec` unit on a guest of 2 GiB or less.
+pub(super) const BASE_TASKS_MAX: u32 = 512;
+/// `TasksMax` of a program without the desktop on a guest of 2 GiB or less; one on the desktop
+/// gets `DesktopConfig::tasks_max`.
+pub(super) const PROGRAM_TASKS_MAX: u32 = 128;
+/// How many times a unit's `TasksMax` the agent slice holds together.
+const AGENT_SLICE_TASKS_FACTOR: u32 = 2;
 /// Positive, so the OOM killer takes a program before the desktop.
 const PROGRAM_OOM_SCORE_ADJUST: i32 = 500;
 /// Below systemd's default of 100, so a busy program does not starve the desktop.
@@ -64,10 +69,15 @@ pub(super) struct GuestLimits {
     pub program_memory_max: String,
     /// `CPUQuota` of an agent slice.
     pub cpu_quota: String,
+    /// `TasksMax` of a desktop or `exec` unit.
+    pub tasks_max: u32,
+    /// `TasksMax` of a program unit without the desktop.
+    pub program_tasks_max: u32,
 }
 
 /// The ceilings for a guest with `mem_kib` KiB of memory and `cpus` CPUs: the larger of today's
-/// value and half the guest. A guest of 2048 MiB or less gets exactly today's values.
+/// value and half the guest. The task caps grow by the factor the agent's `MemoryMax` grows by.
+/// A guest of 2048 MiB or less gets exactly today's values.
 pub(super) fn guest_limits(mem_kib: u64, cpus: u32) -> GuestLimits {
     let guest_mib = mem_kib / KIB_PER_MIB;
     // Not scaled: a real 2 GiB guest reports under 2048 MiB, and half of it already exceeds
@@ -77,6 +87,7 @@ pub(super) fn guest_limits(mem_kib: u64, cpus: u32) -> GuestLimits {
     } else {
         0
     };
+    let factor = half_mib.max(BASE_MEMORY_MIB).div_ceil(BASE_MEMORY_MIB);
     let percent = u64::from(cpus) * CPU_PERCENT_PER_CPU;
     GuestLimits {
         memory_max: mib_or(half_mib, BASE_MEMORY_MIB, BASE_MEMORY_MAX),
@@ -90,7 +101,14 @@ pub(super) fn guest_limits(mem_kib: u64, cpus: u32) -> GuestLimits {
         } else {
             BASE_CPU_QUOTA.into()
         },
+        tasks_max: scaled_tasks(BASE_TASKS_MAX, factor),
+        program_tasks_max: scaled_tasks(PROGRAM_TASKS_MAX, factor),
     }
+}
+
+/// `base` times `factor`, saturating at `u32::MAX`.
+fn scaled_tasks(base: u32, factor: u64) -> u32 {
+    u32::try_from(u64::from(base) * factor).unwrap_or(u32::MAX)
 }
 
 /// `{mib}M` when it exceeds `base_mib`, else the unchanged `base` text.
@@ -112,6 +130,23 @@ pub(super) fn programs_slice(lower_id: &str) -> String {
 }
 
 impl DesktopManager {
+    /// Caps the tasks of the whole agent slice at [`AGENT_SLICE_TASKS_FACTOR`] times a unit's cap,
+    /// so the slice, not one unit, is what a fork bomb meets. Like [`Self::program_slice_limits`],
+    /// it works before the slice is loaded and runs at every start. Public for the image tests.
+    #[must_use]
+    pub fn agent_slice_limits(&self, id: &str) -> Cmd {
+        let cap = self.cfg.tasks_max.saturating_mul(AGENT_SLICE_TASKS_FACTOR);
+        Cmd::new(
+            "systemctl",
+            [
+                "set-property",
+                "--runtime",
+                &slice_name(id),
+                &format!("TasksMax={cap}"),
+            ],
+        )
+    }
+
     /// Sets the cap on the agent's programs slice. It works before the slice is loaded, and it does
     /// not outlive a boot, so it runs at every start. Public for the image tests.
     #[must_use]
@@ -141,11 +176,11 @@ impl DesktopManager {
 
     /// A program unit's resource limits on `screen`, with `memory_max` as its `MemoryMax`, and how
     /// it ends. A desktop program keeps the desktop unit's `TasksMax`: a browser starts well over
-    /// [`PROGRAM_TASKS_MAX`] threads, and at the cap `pthread_create` fails and it crashes.
+    /// [`DesktopConfig::program_tasks_max`] threads, and at the cap `pthread_create` fails and it crashes.
     pub(super) fn program_limits(&self, screen: Screen, memory_max: &str) -> [String; 9] {
         let tasks_max = match screen {
             Screen::Desktop(_) => self.cfg.tasks_max,
-            Screen::None | Screen::Own => PROGRAM_TASKS_MAX,
+            Screen::None | Screen::Own => self.cfg.program_tasks_max,
         };
         let no_proxy = "127.0.0.1,localhost";
         [
@@ -224,6 +259,8 @@ pub(super) fn apply_guest_size(
         let l = guest_limits(mem_kib, 0);
         cfg.memory_max = l.memory_max;
         cfg.program_memory_max = l.program_memory_max;
+        cfg.tasks_max = l.tasks_max;
+        cfg.program_tasks_max = l.program_tasks_max;
     }
     if let Some(cpus) = cpus {
         cfg.cpu_quota = guest_limits(0, cpus).cpu_quota;

@@ -55,8 +55,16 @@ async fn exec_runs_sh_c_as_the_agent_in_a_sandboxed_unit_in_its_home() {
     assert_eq!(json["timed_out"], false);
     assert_eq!(json["stdout_truncated"], false);
     let calls = host.calls();
-    assert_eq!(calls.len(), before + 1, "nothing but the unit runs");
-    let run = &calls[before];
+    assert_eq!(
+        calls.len(),
+        before + 2,
+        "nothing but the cap and the unit run"
+    );
+    assert_eq!(
+        host.lines()[before],
+        "systemctl set-property --runtime magnet_agent_01arz3ndektsv4rrffq69g5faw.slice TasksMax=1024"
+    );
+    let run = &calls[before + 1];
     assert_eq!(run.program, "systemd-run");
     assert_eq!(
         run.args[run.args.len() - 4..],
@@ -88,6 +96,23 @@ async fn exec_runs_sh_c_as_the_agent_in_a_sandboxed_unit_in_its_home() {
         (limits.max_stdout, limits.max_stderr),
         (EXEC_STDOUT_MAX_BYTES, EXEC_STDERR_MAX_BYTES)
     );
+}
+
+#[tokio::test]
+async fn a_failed_agent_slice_cap_fails_exec_before_the_unit() {
+    let host = healthy_host();
+    let (m, before) = running(&host).await;
+    host.reply("systemctl set-property --runtime magnet_agent_", 1, "");
+    let err = m
+        .agent_input(AGENT, 3, "exec", &strings(&["true", "30"]))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, DesktopError::CommandFailed { status: 1, .. }),
+        "{err}"
+    );
+    assert_eq!(host.lines().len(), before + 1, "{:?}", host.lines());
+    assert!(host.limits().is_empty(), "the unit did not run");
 }
 
 #[tokio::test]
@@ -138,11 +163,10 @@ async fn exec_at_its_timeout_reports_timed_out_and_stops_its_unit() {
     assert_eq!(json["exit_code"], serde_json::Value::Null);
     assert_eq!(json["stdout"], "partial");
     let lines = host.lines();
-    assert!(
-        lines[before].starts_with("systemd-run --unit=magnet-exec-01arz3ndektsv4rrffq69g5faw-1 ")
-    );
+    assert!(lines[before + 1]
+        .starts_with("systemd-run --unit=magnet-exec-01arz3ndektsv4rrffq69g5faw-1 "));
     assert_eq!(
-        lines[before + 1..],
+        lines[before + 2..],
         ["systemctl stop magnet-exec-01arz3ndektsv4rrffq69g5faw-1.service".to_string()]
     );
 }

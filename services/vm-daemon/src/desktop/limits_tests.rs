@@ -17,6 +17,8 @@ fn today() -> GuestLimits {
         memory_max: "2G".into(),
         program_memory_max: "768M".into(),
         cpu_quota: "200%".into(),
+        tasks_max: 512,
+        program_tasks_max: 128,
     }
 }
 
@@ -37,12 +39,16 @@ fn the_defaults_equal_the_floor_limits() {
     assert_eq!(cfg.memory_max, today().memory_max);
     assert_eq!(cfg.program_memory_max, today().program_memory_max);
     assert_eq!(cfg.cpu_quota, today().cpu_quota);
+    assert_eq!(cfg.tasks_max, today().tasks_max);
+    assert_eq!(cfg.program_tasks_max, today().program_tasks_max);
 }
 
 #[test]
 fn a_four_gib_guest_raises_only_the_program_ceiling() {
     let l = limits(4096, 2);
     assert_eq!(l.memory_max, "2G");
+    assert_eq!(l.tasks_max, 512);
+    assert_eq!(l.program_tasks_max, 128);
     assert_eq!(l.program_memory_max, "2048M");
     assert_eq!(l.cpu_quota, "200%");
 }
@@ -61,6 +67,8 @@ fn a_sixteen_gib_guest_with_eight_cpus() {
     assert_eq!(l.memory_max, "8192M");
     assert_eq!(l.program_memory_max, "8192M");
     assert_eq!(l.cpu_quota, "400%");
+    assert_eq!(l.tasks_max, 2048);
+    assert_eq!(l.program_tasks_max, 512);
 }
 
 #[test]
@@ -93,6 +101,28 @@ fn a_desktop_program_scales_with_the_agent_slice() {
     let cfg = apply_guest_size(DesktopConfig::default(), Some(16384 * KIB_PER_MIB), None);
     let args = unit_args(cfg, Screen::Desktop(3));
     assert!(args.contains(&"MemoryMax=8192M".to_string()), "{args:?}");
+}
+
+#[test]
+fn the_agent_slice_is_capped_at_twice_the_unit_cap_and_saturates() {
+    let m = DesktopManager::new(Arc::new(FakeHost::new()), DesktopConfig::default());
+    let cmd = m.agent_slice_limits("abc");
+    assert_eq!(cmd.program, "systemctl");
+    assert_eq!(
+        cmd.args,
+        [
+            "set-property",
+            "--runtime",
+            "magnet_agent_abc.slice",
+            "TasksMax=1024"
+        ]
+    );
+    let cfg = DesktopConfig {
+        tasks_max: u32::MAX,
+        ..DesktopConfig::default()
+    };
+    let huge = DesktopManager::new(Arc::new(FakeHost::new()), cfg).agent_slice_limits("abc");
+    assert_eq!(huge.args[3], format!("TasksMax={}", u32::MAX));
 }
 
 #[test]
@@ -192,4 +222,44 @@ fn a_readable_guest_scales_the_config() {
     let cfg = apply_guest_size(DesktopConfig::default(), Some(16384 * KIB_PER_MIB), Some(8));
     assert_eq!(cfg.memory_max, "8192M");
     assert_eq!(cfg.cpu_quota, "400%");
+    assert_eq!(cfg.tasks_max, 2048);
+    assert_eq!(cfg.program_tasks_max, 512);
+}
+
+#[test]
+fn an_unknown_guest_size_keeps_the_configured_task_caps() {
+    let cfg = apply_guest_size(DesktopConfig::default(), None, Some(8));
+    assert_eq!(cfg.tasks_max, 512);
+    assert_eq!(cfg.program_tasks_max, 128);
+}
+
+#[test]
+fn a_big_guest_raises_the_program_unit_task_caps() {
+    let cfg = apply_guest_size(DesktopConfig::default(), Some(16384 * KIB_PER_MIB), None);
+    let desktop = unit_args(cfg.clone(), Screen::Desktop(3));
+    assert!(
+        desktop.contains(&"TasksMax=2048".to_string()),
+        "{desktop:?}"
+    );
+    let plain = unit_args(cfg, Screen::None);
+    assert!(plain.contains(&"TasksMax=512".to_string()), "{plain:?}");
+}
+
+#[test]
+fn the_task_caps_grow_with_the_guest_and_round_up_its_shortfall() {
+    // A real guest reports a little under its nominal size: a 16 GiB VM shows about 16,000 MiB.
+    for (mem_mib, tasks_max, program_tasks_max) in [
+        (16_000, 2048, 512),
+        (8_000, 1024, 256),
+        (3_900, 512, 128),
+        (2048, 512, 128),
+        (16_384, 2048, 512),
+    ] {
+        let l = limits(mem_mib, 2);
+        assert_eq!(
+            (l.tasks_max, l.program_tasks_max),
+            (tasks_max, program_tasks_max),
+            "{mem_mib} MiB"
+        );
+    }
 }

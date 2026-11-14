@@ -235,14 +235,35 @@ async fn start_caps_the_slice_then_starts_the_unit_and_says_where_the_log_is() {
     let expected = json!({"name": "web", "running": true, "log": log, "ports": "41000-48999"});
     assert_eq!(json_of(&out), expected);
     let lines = &host.lines()[before..];
-    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_eq!(lines.len(), 4, "{lines:?}");
     assert!(lines[0].starts_with(LIST));
     assert_eq!(
         lines[1],
+        format!("systemctl set-property --runtime magnet_agent_{ID}.slice TasksMax=1024")
+    );
+    assert_eq!(
+        lines[2],
         format!("systemctl set-property --runtime magnet_agent_{ID}-programs.slice MemoryMax=768M MemorySwapMax=0")
     );
-    assert!(lines[2].contains(&format!("--unit=magnet-prog-{ID}-")));
-    assert!(lines[2].contains("-web "), "{}", lines[2]);
+    assert!(lines[3].contains(&format!("--unit=magnet-prog-{ID}-")));
+    assert!(lines[3].contains("-web "), "{}", lines[3]);
+}
+
+#[tokio::test]
+async fn a_failed_agent_slice_cap_fails_the_start_before_the_unit() {
+    let host = healthy_host();
+    let (m, _) = vsock_running(&host).await;
+    host.reply(
+        &format!("systemctl set-property --runtime magnet_agent_{ID}.slice"),
+        1,
+        "",
+    );
+    let err = m
+        .agent_input(AGENT, 3, "start_program", &start_args())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, DesktopError::CommandFailed { status: 1, .. }));
+    assert!(!started(&host));
 }
 
 #[tokio::test]
