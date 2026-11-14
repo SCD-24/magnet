@@ -104,8 +104,15 @@ impl Lifecycle {
     /// reinstall it started, so replayed programs find the packages back; at once when none is in
     /// flight. A wait that runs out is logged and leaves the hold to the actions waiting on it.
     pub(super) async fn replay_packages_settled(&self, vm_id: &str) {
+        if !self.offering.pending(vm_id) {
+            return;
+        }
+        let began = Instant::now();
         let settled = self.wait_packages(vm_id, Instant::now() + PAST_THE_WAIT);
-        if timeout(REPLAY_PACKAGES_WAIT, settled).await.is_err() {
+        let timed_out = timeout(REPLAY_PACKAGES_WAIT, settled).await.is_err();
+        let waited_ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        tracing::info!(vm_id = %vm_id, waited_ms, timed_out, "replay waited for package reinstall");
+        if timed_out {
             let wait_secs = REPLAY_PACKAGES_WAIT.as_secs();
             tracing::warn!(vm_id = %vm_id, wait_secs, "package reinstall still running: programs replayed anyway");
         }
@@ -148,6 +155,8 @@ mod tests {
     const QUICK: Duration = Duration::from_secs(5);
     /// The line a replay logs when it stops waiting for the reinstall.
     const GAVE_UP: &str = "package reinstall still running: programs replayed anyway";
+    /// The line a replay logs when it waited for a pending reinstall.
+    const WAITED: &str = "replay waited for package reinstall";
 
     struct Fx {
         lc: Arc<Lifecycle>,
@@ -235,6 +244,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_cold_boot_replays_only_once_the_automatic_reinstall_finished() {
+        let logged = Logged::default();
+        let _default = tracing::subscriber::set_default(logged.clone());
         let f = fixture().await;
         f.desktops.set_reinstall_delay(REINSTALL);
         let key = f.booted(&["htop".into()]).await;
@@ -249,6 +260,7 @@ mod tests {
             "{took:?}"
         );
         assert_eq!(f.desktops.replayed_programs(), web());
+        assert_waited(&logged, &vm.id, REINSTALL, false);
     }
 
     #[tokio::test(start_paused = true)]
@@ -267,6 +279,7 @@ mod tests {
         assert_eq!(f.desktops.replayed_programs(), web());
         assert_eq!(f.offer_status(&vm).await, OfferStatus::Installing);
         assert!(logged.has(GAVE_UP), "{:?}", logged.0.lock().unwrap());
+        assert_waited(&logged, &vm.id, REPLAY_PACKAGES_WAIT, true);
         let began = Instant::now();
         f.lc.wait_packages(&vm.id, began + QUICK).await;
         assert!(
@@ -277,6 +290,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn with_no_reinstall_a_cold_boot_replays_at_once() {
+        let logged = Logged::default();
+        let _default = tracing::subscriber::set_default(logged.clone());
         let f = fixture().await;
         f.desktops.set_reinstall_delay(HOUR);
         let key = f.booted(&[]).await;
@@ -286,15 +301,72 @@ mod tests {
             "{took:?}"
         );
         assert_eq!(f.desktops.replayed_programs(), web());
+        assert!(!logged.has(WAITED), "{:?}", logged.0.lock().unwrap());
     }
 
-    /// The message of every event logged while it is the default subscriber.
+    /// Asserts that exactly one wait line for `vm_id` was logged, that it waited at least
+    /// `at_least`, and whether it timed out.
+    fn assert_waited(logged: &Logged, vm_id: &str, at_least: Duration, timed_out: bool) {
+        let waits = logged.named(WAITED);
+        assert_eq!(waits.len(), 1, "{waits:?}");
+        let wait = &waits[0];
+        assert_eq!(wait.field("vm_id"), Some(vm_id));
+        assert_eq!(
+            wait.field("timed_out"),
+            Some(timed_out.to_string().as_str())
+        );
+        let waited = wait
+            .field("waited_ms")
+            .and_then(|ms| ms.parse::<u128>().ok())
+            .unwrap_or_default();
+        assert!(waited >= at_least.as_millis(), "waited {waited}ms");
+    }
+
+    /// One event logged while it is the default subscriber: its message and its fields as
+    /// their debug text.
+    #[derive(Debug, Clone, Default)]
+    struct Line {
+        message: String,
+        fields: Vec<(String, String)>,
+    }
+
+    impl Line {
+        fn field(&self, name: &str) -> Option<&str> {
+            self.fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        }
+    }
+
+    impl Visit for Line {
+        fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+            if field.name() == "message" {
+                self.message = format!("{value:?}");
+            } else {
+                self.fields
+                    .push((field.name().to_owned(), format!("{value:?}")));
+            }
+        }
+    }
+
+    /// Every event logged while it is the default subscriber.
     #[derive(Clone, Default)]
-    struct Logged(Arc<Mutex<Vec<String>>>);
+    struct Logged(Arc<Mutex<Vec<Line>>>);
 
     impl Logged {
+        fn named(&self, message: &str) -> Vec<Line> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|l| l.message == message)
+                .cloned()
+                .collect()
+        }
+
         fn has(&self, message: &str) -> bool {
-            self.0.lock().unwrap().iter().any(|m| m == message)
+            !self.named(message).is_empty()
         }
     }
 
@@ -308,22 +380,11 @@ mod tests {
         fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
         fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
         fn event(&self, event: &tracing::Event<'_>) {
-            let mut message = Message::default();
-            event.record(&mut message);
-            self.0.lock().unwrap().push(message.0);
+            let mut line = Line::default();
+            event.record(&mut line);
+            self.0.lock().unwrap().push(line);
         }
         fn enter(&self, _: &span::Id) {}
         fn exit(&self, _: &span::Id) {}
-    }
-
-    #[derive(Default)]
-    struct Message(String);
-
-    impl Visit for Message {
-        fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
-            if field.name() == "message" {
-                self.0 = format!("{value:?}");
-            }
-        }
     }
 }

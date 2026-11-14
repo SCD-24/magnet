@@ -18,6 +18,7 @@ use computer_runtime::pg::PgStore;
 use computer_runtime::release::{run_orphan_loop, ORPHAN_SCAN_INTERVAL};
 use computer_runtime::shared::{ObjectStore, S3Objects, SharedFiles};
 use computer_runtime::shutdown::{shutdown_on, stop_servers, termination_signal};
+use computer_runtime::store::VmRow;
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
 use token_verify::keys::{KeyPublisher, KeyState};
@@ -83,8 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let lost = lifecycle.reconcile_lost_vmms().await;
     tracing::info!(failed = lost.len(), "reconciled vms against the driver");
-    let recovering = lifecycle.clone();
-    tokio::spawn(async move { recovering.recover_lost_programs(lost).await });
+    spawn_startup_recovery(&lifecycle, lost);
     let files = Arc::new(FileActions::new(
         pg.clone(),
         pg.clone(),
@@ -139,6 +139,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     grpc.await?;
     health.await??;
     Ok(())
+}
+
+/// Starts the one-off startup recovery tasks: booting the VMs the reconcile failed that have
+/// recorded programs, and waking the hibernated VMs that have them. Both are best effort.
+fn spawn_startup_recovery(lifecycle: &Arc<Lifecycle>, lost: Vec<VmRow>) {
+    let recovering = lifecycle.clone();
+    tokio::spawn(async move { recovering.recover_lost_programs(lost).await });
+    let waking = lifecycle.clone();
+    tokio::spawn(async move {
+        let woken = waking.wake_recorded_program_vms().await;
+        tracing::info!(woken, "woke hibernated vms with recorded programs");
+    });
 }
 
 /// Starts the background loops: the idle loop, the control lock scan and the orphan reconcile.

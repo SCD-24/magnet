@@ -63,6 +63,11 @@ impl OfferGate {
         })
     }
 
+    /// Whether a wait on `vm_id` would wait for a hold: one is in flight and no waiter gave up.
+    pub(crate) fn pending(&self, vm_id: &str) -> bool {
+        self.waiter(vm_id).is_some()
+    }
+
     /// Waits until the hold on `vm_id` drops or `deadline` passes; at once when there is no
     /// hold or a waiter already gave up on it. Running out of time gives the hold up.
     async fn settle(&self, vm_id: &str, deadline: Instant) {
