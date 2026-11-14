@@ -317,3 +317,193 @@ async fn release_is_retried() {
     assert_eq!(s.status_of("D").as_deref(), Some(STATUS_STARTED));
     assert_eq!(s.events().len(), 0);
 }
+
+fn out(text: &str) -> AgentOutput {
+    AgentOutput {
+        result: text.as_bytes().to_vec(),
+        content_type: "text/plain".into(),
+        ..Default::default()
+    }
+}
+
+/// The action of a call that must not run: it claimed nothing.
+fn never(_: String) -> std::future::Ready<Result<AgentOutput, Status>> {
+    panic!("a call that joins or is refused must not run the action")
+}
+
+/// Polls `f` once: its output when it is ready at once, else `None`.
+async fn poll_once<F: Future + Unpin>(f: &mut F) -> Option<F::Output> {
+    tokio::select! {
+        biased;
+        o = f => Some(o),
+        () = std::future::ready(()) => None,
+    }
+}
+
+/// How a gated run ends once its gate opens.
+enum End {
+    Ok(AgentOutput),
+    Err,
+    Panic,
+}
+
+/// A store, the in-flight map and two gates: `started` is signalled once a run is inside its
+/// action, which then waits for `gate`.
+struct Gated {
+    s: Arc<MemActions>,
+    in_flight: Arc<InFlight>,
+    started: Arc<tokio::sync::Notify>,
+    gate: Arc<tokio::sync::Notify>,
+}
+
+impl Gated {
+    fn new() -> Self {
+        let s = MemActions::new();
+        s.add_decision("U", "D", decision());
+        s.add_decision("U", "D2", decision());
+        Self {
+            s: Arc::new(s),
+            in_flight: Arc::default(),
+            started: Arc::default(),
+            gate: Arc::default(),
+        }
+    }
+
+    /// Spawns a call of `r` whose action waits for the gate, then ends as `end`; returns once
+    /// that call is inside its action.
+    async fn spawn(
+        &self,
+        r: ActionRequest,
+        end: End,
+    ) -> tokio::task::JoinHandle<Result<Outcome, Status>> {
+        let (s, in_flight) = (self.s.clone(), self.in_flight.clone());
+        let (started, gate) = (self.started.clone(), self.gate.clone());
+        let run = tokio::spawn(async move {
+            let (store, ran) = (s.clone(), r.clone());
+            execute_once(&in_flight, s.as_ref(), &r, false, 110, |id| async move {
+                let (s, r) = (store, ran);
+                started.notify_one();
+                gate.notified().await;
+                let ok = matches!(end, End::Ok(_));
+                s.finish(&r, &id, ok, None, &summary(), 111).await.unwrap();
+                match end {
+                    End::Ok(o) => Ok(o),
+                    End::Err => Err(Status::unavailable("driver_failed")),
+                    End::Panic => panic!("the action panicked"),
+                }
+            })
+            .await
+        });
+        self.started.notified().await;
+        run
+    }
+
+    async fn call(&self) -> Result<Outcome, Status> {
+        execute_once(&self.in_flight, self.s.as_ref(), &req(), false, 111, never).await
+    }
+}
+
+#[tokio::test]
+async fn a_second_call_while_the_first_runs_joins_it_and_gets_its_output() {
+    let g = Gated::new();
+    let first = g.spawn(req(), End::Ok(out("first"))).await;
+    let mut second = Box::pin(g.call());
+    assert!(
+        poll_once(&mut second).await.is_none(),
+        "it waits for the run"
+    );
+    assert_eq!(g.in_flight.len(), 1);
+    g.gate.notify_one();
+    assert_eq!(second.await.unwrap(), Outcome::Joined(out("first")));
+    assert_eq!(
+        first.await.unwrap().unwrap(),
+        Outcome::Executed(out("first"))
+    );
+    // Only the run is audited: its executed event and tool.outcome, no refusal for the join.
+    assert_eq!(reasons(&g.s), ["-"]);
+    assert_eq!(g.in_flight.len(), 0);
+    // Once it ended and no call holds the entry, the record answers.
+    assert!(matches!(g.call().await, Ok(Outcome::Replayed(_))));
+    assert_eq!(g.in_flight.len(), 0);
+}
+
+#[tokio::test]
+async fn a_run_that_fails_or_panics_leaves_its_joiners_decision_used_and_no_entry() {
+    for end in [End::Err, End::Panic] {
+        let g = Gated::new();
+        let first = g.spawn(req(), end).await;
+        let mut second = Box::pin(g.call());
+        assert!(poll_once(&mut second).await.is_none());
+        g.gate.notify_one();
+        assert_eq!(second.await.unwrap_err().message(), "decision_used");
+        match first.await {
+            Ok(ended) => assert_eq!(ended.unwrap_err().message(), "driver_failed"),
+            Err(e) => assert!(e.is_panic()),
+        }
+        assert_eq!(g.in_flight.len(), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_run_leaves_its_joiners_decision_used_and_no_entry() {
+    let g = Gated::new();
+    let r = req();
+    let mut first = Box::pin(execute_once(
+        &g.in_flight,
+        g.s.as_ref(),
+        &r,
+        false,
+        110,
+        |_| async {
+            g.gate.notified().await;
+            Ok(out("first"))
+        },
+    ));
+    assert!(poll_once(&mut first).await.is_none());
+    let mut second = Box::pin(g.call());
+    assert!(poll_once(&mut second).await.is_none());
+    drop(first);
+    assert_eq!(second.await.unwrap_err().message(), "decision_used");
+    assert_eq!(g.in_flight.len(), 0);
+}
+
+#[tokio::test]
+async fn a_claim_held_without_a_run_here_is_still_refused_as_decision_used() {
+    // The claim of a run before a restart: the row is started, this runtime has no entry.
+    let g = Gated::new();
+    assert!(matches!(
+        g.s.claim(&req(), false, 100).await.unwrap(),
+        Ok(Claim::Run(_))
+    ));
+    assert_eq!(g.call().await.unwrap_err().message(), "decision_used");
+    assert_eq!(reasons(&g.s), ["decision_used"]);
+    assert_eq!(g.in_flight.len(), 0);
+}
+
+#[tokio::test]
+async fn another_decision_runs_while_one_is_in_flight() {
+    let g = Gated::new();
+    let first = g.spawn(req(), End::Ok(out("first"))).await;
+    let other = ActionRequest {
+        decision_id: "D2".into(),
+        ..req()
+    };
+    let ran = execute_once(&g.in_flight, g.s.as_ref(), &other, false, 111, |id| {
+        let (s, other) = (g.s.clone(), other.clone());
+        async move {
+            s.finish(&other, &id, true, None, &summary(), 112)
+                .await
+                .unwrap();
+            Ok(out("other"))
+        }
+    })
+    .await;
+    assert_eq!(ran.unwrap(), Outcome::Executed(out("other")));
+    assert_eq!(g.in_flight.len(), 1);
+    g.gate.notify_one();
+    assert_eq!(
+        first.await.unwrap().unwrap(),
+        Outcome::Executed(out("first"))
+    );
+    assert_eq!(g.in_flight.len(), 0);
+}

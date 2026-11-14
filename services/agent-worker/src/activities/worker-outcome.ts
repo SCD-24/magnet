@@ -8,7 +8,7 @@ import { runRooms } from './worker-tools.js';
 import { isJsonObject } from './builtin-calls.js';
 import type { ComputerAllow } from './computer-allow.js';
 import { recordToolOutcome } from './tool-outcome.js';
-import { wrapUntrusted } from './untrusted-output.js';
+import { MAX_TOOL_RESULT_CHARS, wrapUntrusted } from './untrusted-output.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
 const TIMEOUT_TEXT =
@@ -34,19 +34,28 @@ export function errorResult(id: string, content: string): ToolResultBlock {
   return { type: 'tool_result', toolUseId: id, content, isError: true };
 }
 
-/** Settle an ALLOWed or refused outcome into a tool result, or a pending approval. */
+/** The wrapped tool result of an ALLOWed call, cut at `max` characters. */
+function allowedResult(call: Call, result: Uint8Array, max: number): Settled {
+  const text = wrapUntrusted(call.modelName, new TextDecoder().decode(result), max);
+  return {
+    result: { type: 'tool_result', toolUseId: call.toolUseId, content: text, isError: false },
+  };
+}
+
+/**
+ * Settle an ALLOWed or refused outcome into a tool result, or a pending approval. An ALLOWed
+ * result is wrapped and cut at `max` characters (MAX_TOOL_RESULT_CHARS by default).
+ */
 export function settle(
   call: Call,
   requestId: string,
   out: ActionOutcome,
   resumed: boolean,
   result: Uint8Array = out.result,
+  max = MAX_TOOL_RESULT_CHARS,
 ): Settled {
   const id = call.toolUseId;
-  if (out.outcome === Outcome.ALLOW) {
-    const text = wrapUntrusted(call.modelName, new TextDecoder().decode(result));
-    return { result: { type: 'tool_result', toolUseId: id, content: text, isError: false } };
-  }
+  if (out.outcome === Outcome.ALLOW) return allowedResult(call, result, max);
   if (out.outcome === Outcome.ASK) {
     if (resumed) return { result: errorResult(id, TIMEOUT_TEXT) };
     if (out.approvalId === '') return { result: errorResult(id, 'approval unavailable') };

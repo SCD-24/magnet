@@ -11,6 +11,8 @@ mod guard_common;
 use std::time::Duration;
 
 use chain::*;
+use computer_runtime::clock::Clock;
+use computer_runtime::execute::{ActionStore, Claim};
 use guard_common::Seed;
 use guard_proto::guard::v1::{GrantMode, Outcome};
 use tonic::Code;
@@ -65,7 +67,7 @@ async fn executing_again_is_answered_from_the_record_and_runs_nothing() {
 }
 
 #[tokio::test]
-async fn a_claim_still_in_flight_is_refused_as_decision_used() {
+async fn a_second_claim_while_in_flight_joins_and_gets_the_first_ones_output() {
     let Some(c) = chain(GrantMode::Allow, 60).await else {
         return;
     };
@@ -77,14 +79,33 @@ async fn a_claim_still_in_flight_is_refused_as_decision_used() {
     // The winner's input keeps its claim open while the other call claims.
     c.desktops.set_input_delay(Duration::from_millis(400));
     let (a, b) = tokio::join!(c.execute(&allow, &req), c.execute(&allow, &req));
-    let mut results = [a, b];
-    results.sort_by_key(Result::is_ok);
-    let [refused, ok] = results;
-    assert!(ok.is_ok());
-    let refused = refused.unwrap_err();
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!(a, b, "the joiner answers exactly as the run it joined");
+    assert!(!a.already_executed);
+    assert_eq!(c.desktops.inputs().len(), 2, "the click ran once");
+    c.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_claim_after_a_runtime_restart_is_still_refused_as_decision_used() {
+    let Some(c) = chain(GrantMode::Allow, 60).await else {
+        return;
+    };
+    let req = c.click();
+    let allow = c.allowed(&req).await;
+    // A run before a restart claimed the decision: its row is started, and this runtime has no
+    // run of it to join.
+    let now = c.clock.now_secs();
+    let claimed = c
+        .store
+        .claim(&c.runtime_request(&allow, &req), false, now)
+        .await
+        .unwrap();
+    assert!(matches!(claimed, Ok(Claim::Run(_))));
+    let refused = c.execute(&allow, &req).await.unwrap_err();
     assert_eq!(refused.code(), Code::FailedPrecondition);
     assert_eq!(refused.message(), "decision_used");
-    assert_eq!(c.desktops.inputs().len(), 2);
+    assert_eq!(c.desktops.inputs().len(), 0);
     c.cleanup().await;
 }
 

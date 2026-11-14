@@ -34,12 +34,13 @@ import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
-import { cancelSourceOf, type CancelSource } from './cancellation.js';
+import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation.js';
 import { toolContext } from './step-context.js';
 import { toBlockInit, type BlockInit } from './block-init.js';
 import { wrapUpReply } from './step-wrapup.js';
 import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
-import { suspensionOf, type Suspended } from './step-suspend.js';
+import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.js';
+import type { OutOfTime, Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import { addStepUsage, emptyUsage, fromStepUsage, spentMicros, toStepUsage } from './usage.js';
@@ -129,8 +130,13 @@ export interface ActivityDeps {
   roomPostMaxPerTask?: number;
   /** Tool rounds per step (AGENT_MAX_TOOL_ROUNDS); absent = MAX_TOOL_ROUNDS. */
   maxToolRounds?: number;
-  /** Clock (epoch ms) that times each model call for the call log; absent = Date.now. */
+  /** Clock (epoch ms) that times each model call for the call log and the step; absent = Date.now. */
   now?: () => number;
+  /**
+   * Wall time (ms) one step attempt may run. Absent = the running activity's start-to-close
+   * timeout (none outside an activity: the step never ends early for time).
+   */
+  stepTimeLimitMs?: number;
   /**
    * Tells the running step that its workflow cancelled it, checked at safe points (before each
    * model call and each tool call). Absent = the running Temporal activity's (none outside one).
@@ -204,19 +210,20 @@ async function startMessages(
   return messages;
 }
 
+/** Run a round's tool uses; it ends in a suspension, or in 'continue' once the attempt is out of time. */
 async function toolRound(
   ctx: ToolContext,
   messages: ModelMessage[],
-  blocks: ModelBlock[],
-  uses: ToolUseBlock[],
+  { blocks, uses }: { blocks: ModelBlock[]; uses: ToolUseBlock[] },
   budget: StepBudget,
+  outOfTime: OutOfTime,
 ): Promise<Suspended | undefined> {
   messages.push({ role: 'assistant', blocks });
   await checkSpawnBudget(ctx, uses, budget);
   await loadStrongKeys(ctx);
   const done = await runToolUses(ctx, uses, messages);
   if (done.results.length > 0) messages.push({ role: 'user', blocks: done.results });
-  return suspensionOf(done, messages);
+  return suspensionOf(done, messages) ?? continueIfOutOfTime(outOfTime, messages);
 }
 
 /** Once an action ran, failures become non-retryable so no retry re-proposes it. */
@@ -225,6 +232,7 @@ async function guarded<T>(ctx: ToolContext, work: () => Promise<T>): Promise<T> 
     return await work();
   } catch (err) {
     if (ctx.executed !== true || err instanceof CancelledFailure) throw err;
+    if (err instanceof StepAbandoned) throw err;
     if (err instanceof ApplicationFailure && err.nonRetryable) throw err;
     // An action already ran; a retry would re-propose it under a new request id. Keep the
     // details so the workflow can still tell a model gateway failure apart.
@@ -267,11 +275,12 @@ function endsStep(ctx: ToolContext, err: unknown): boolean {
   return err instanceof ApplicationFailure && err.nonRetryable === true;
 }
 
+/** Run the step's rounds. An attempt Temporal abandoned (StepAbandoned) records only its unsaved spend and keeps its checkpoint. */
 async function loop(
   ctx: ToolContext,
   deps: ActivityDeps,
   input: RunAgentStepInput,
-  checkpoint: StepProgress | undefined,
+  { checkpoint, outOfTime }: { checkpoint: StepProgress | undefined; outOfTime: OutOfTime },
 ): Promise<Loop> {
   const { pool, logger } = deps;
   const { userId, agentId, tools } = input;
@@ -280,9 +289,10 @@ async function loop(
   const stopKeepAlive = checkpoint?.keepAlive();
   const stopAlive = startTaskAlive(deps, input);
   try {
-    return await rounds(ctx, deps, input, state, routines);
+    return await rounds(ctx, deps, input, state, { routines, outOfTime });
   } catch (err) {
-    const terminal = endsStep(ctx, err);
+    // An abandoned attempt is retried from the checkpoint: it records its unsaved spend, nothing else.
+    const terminal = !(err instanceof StepAbandoned) && endsStep(ctx, err);
     // A retry carries the checkpointed usage on; only the calls it does not cover are recorded.
     await recordFailedUsage(deps, input, terminal ? state.total : state.unsaved);
     if (terminal) await checkpoint?.discard();
@@ -342,7 +352,7 @@ async function rounds(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   state: RoundState,
-  routines: RoutinesSnapshot | undefined,
+  { routines, outOfTime }: { routines: RoutinesSnapshot | undefined; outOfTime: OutOfTime },
 ): Promise<Loop> {
   const { messages, total } = state;
   const sized: Sized = {};
@@ -353,7 +363,7 @@ async function rounds(
     const before = messages.length;
     ctx.round = before;
     Object.assign(ctx, await roundProvenance(messages, ctx, input));
-    const waiting = await toolRound(ctx, messages, turn.blocks, turn.uses, state.budget);
+    const waiting = await toolRound(ctx, messages, turn, state.budget, outOfTime);
     if (waiting !== undefined) return suspendedLoop(waiting, total);
     await checkpointRound(ctx, deps, state, endRound(messages, before, round, toolRoundCap(deps)));
   }
@@ -375,12 +385,13 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
   const gate = createGateModeCache(deps.logger);
   return {
     async runAgentStep(input) {
+      const outOfTime = attemptClock(deps);
       const prior = await withUserContext(deps.pool, input.userId, (c) => priorResult(c, input));
       if (prior !== undefined) return prior;
       const ctx = { ...toolContext(deps, input, gate), cancel: cancelSourceOf(deps) };
       const checkpoint = checkpointFor(deps, input);
       return guarded(ctx, async () =>
-        finish(deps, input, await loop(ctx, deps, input, checkpoint), checkpoint),
+        finish(deps, input, await loop(ctx, deps, input, { checkpoint, outOfTime }), checkpoint),
       );
     },
   };

@@ -212,17 +212,17 @@ describe('formatComputerResult', () => {
   });
 
   it('keeps the tail of long exec output behind the cut marker, and shows the daemon cut', () => {
-    const stdout = 'a'.repeat(5000) + 'END';
-    const stderr = 'b'.repeat(2000) + 'LAST';
+    const stdout = 'a'.repeat(13000) + 'END';
+    const stderr = 'b'.repeat(5000) + 'LAST';
     const text = formatComputerResult(
       'application/json',
       exec({ stdout, stderr, stdout_truncated: true }),
     );
     expect(text).toBe(
       'exit_code=0\nstdout:\n[earlier output cut]\n' +
-        stdout.slice(-4000) +
+        stdout.slice(-12000) +
         '\nstderr:\n[earlier output cut]\n' +
-        stderr.slice(-1500),
+        stderr.slice(-4000),
     );
     const daemonCut = exec({ stdout: 'tail', stdout_truncated: true });
     expect(formatComputerResult('application/json', daemonCut)).toBe(

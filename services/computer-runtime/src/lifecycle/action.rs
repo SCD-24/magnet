@@ -9,7 +9,7 @@ use tonic::Status;
 
 use crate::desktop::{AgentInput, AgentOutput, InputError};
 use crate::execute::{
-    finish_durably, release_claim, ActionRequest, ActionStore, Claim, Input, Outcome,
+    execute_once, finish_durably, release_claim, ActionRequest, ActionStore, Input, Outcome,
     MAX_RESULT_BYTES,
 };
 use crate::files::{named_shape, OutcomeSummary};
@@ -101,7 +101,8 @@ impl Lifecycle {
     /// Claims the decision of `req`, then carries `input` out and records
     /// how that ended: a preparation failure other than `vm_not_running` releases the claim,
     /// any other end is finished durably. Runs on its own task: once claimed, a decision always
-    /// gets its audit.
+    /// gets its audit. A call of a decision this instance is still carrying out joins that run
+    /// ([`execute_once`]) and answers its output as [`Outcome::Joined`].
     async fn claim_and_perform(
         &self,
         actions: &dyn ActionStore,
@@ -111,11 +112,21 @@ impl Lifecycle {
         input: &Input,
     ) -> Result<Outcome, Status> {
         let now = self.clock.now_secs();
-        let claim_id = match actions.claim(req, held, now).await? {
-            Ok(Claim::Run(claim_id)) => claim_id,
-            Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
-            Err(reason) => return Err(reason.status()),
-        };
+        execute_once(&self.in_flight, actions, req, held, now, |claim_id| {
+            self.perform(actions, req, key, input, claim_id)
+        })
+        .await
+    }
+
+    /// Carries `input` out under the claim `claim_id` and records how that ended.
+    async fn perform(
+        &self,
+        actions: &dyn ActionStore,
+        req: &ActionRequest,
+        key: &VmKey,
+        input: &Input,
+        claim_id: String,
+    ) -> Result<AgentOutput, Status> {
         let started = std::time::Instant::now();
         let done = match self.prepare_unless_wake(req, key, input).await {
             Ok(Some((vm, display))) => self.send(&vm, display, req, input).await,
@@ -145,7 +156,7 @@ impl Lifecycle {
         if output.result.len() > MAX_RESULT_BYTES {
             return Err(Status::resource_exhausted("result_too_large"));
         }
-        Ok(Outcome::Executed(output))
+        Ok(output)
     }
 
     /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up

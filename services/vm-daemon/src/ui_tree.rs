@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-/// Largest rendered output, in bytes. Below the worker's 6000-character cap on computer text.
+/// Largest rendered output, in bytes. Below the worker's 24000-character cap on computer text.
 pub const OUTPUT_MAX_CHARS: usize = 5_800;
 /// Longest element value kept, in characters.
 const VALUE_MAX_CHARS: usize = 120;

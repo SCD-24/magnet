@@ -1,6 +1,6 @@
 import { CancelledFailure } from '@temporalio/activity';
 import { describe, expect, it } from 'vitest';
-import { stopIfCancelled } from './cancellation.js';
+import { StepAbandoned, stopIfCancelled } from './cancellation.js';
 import type { CancelSource } from './cancellation.js';
 
 const sourceWith = (reason: unknown): CancelSource => ({
@@ -29,6 +29,16 @@ describe('stopIfCancelled', () => {
     const error = thrownBy(sourceWith(undefined));
     expect(error).toBeInstanceOf(CancelledFailure);
     expect((error as CancelledFailure).message).toBe('CANCELLED');
+  });
+
+  it('stops an abandoned attempt with StepAbandoned, not the cancellation', () => {
+    const abandoned = { ...sourceWith(undefined), requested: () => false, abandoned: () => true };
+    expect(thrownBy(abandoned)).toBeInstanceOf(StepAbandoned);
+  });
+
+  it('keeps a workflow-requested cancel a cancellation even when also abandoned', () => {
+    const both = { ...sourceWith(undefined), abandoned: () => true };
+    expect(thrownBy(both)).toBeInstanceOf(CancelledFailure);
   });
 
   it('does nothing when no cancel was requested', () => {

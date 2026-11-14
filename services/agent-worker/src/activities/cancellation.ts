@@ -18,12 +18,30 @@ export interface CancelSource {
   signal: AbortSignal;
   /** Whether the workflow asked the step to stop (not a timeout or a worker shutdown). */
   requested(): boolean;
+  /**
+   * Whether Temporal gave up on this attempt (it timed out, or the server no longer knows it)
+   * without the workflow asking it to stop; absent = never. Temporal retries such an attempt.
+   */
+  abandoned?(): boolean;
 }
 
 /**
- * The running Temporal activity's cancellation, noticed through its heartbeat; undefined outside
- * an activity. Only a cancel the workflow requested counts: a timeout or a worker shutdown is
- * retried from the checkpoint instead.
+ * Thrown at a safe point of an attempt Temporal abandoned. Unlike the user-Stop cancellation it
+ * writes nothing on the way out and keeps the checkpoint: the retried attempt resumes from it.
+ */
+export class StepAbandoned extends Error {
+  constructor() {
+    super('step attempt abandoned (timed out or no longer known to the server)');
+    this.name = 'StepAbandoned';
+  }
+}
+
+/**
+ * The running Temporal activity's cancellation; undefined outside an activity. Only a cancel the
+ * workflow requested counts as `requested`: a timeout or a worker shutdown is retried from the
+ * checkpoint instead. A timeout reaches the signal without a heartbeat (the worker's own timers
+ * for the heartbeat and start-to-close timeouts cancel it); a heartbeat the server answers with
+ * not-found does too.
  * @returns the activity's cancel source, or undefined.
  */
 export function activityCancelSource(): CancelSource | undefined {
@@ -33,6 +51,11 @@ export function activityCancelSource(): CancelSource | undefined {
   return {
     signal,
     requested: () => signal.aborted && context.cancellationDetails?.cancelRequested === true,
+    abandoned: () => {
+      const details = signal.aborted ? context.cancellationDetails : undefined;
+      if (details === undefined || details.cancelRequested) return false;
+      return details.timedOut || details.notFound;
+    },
   };
 }
 
@@ -51,13 +74,25 @@ export function cancelSourceOf(deps: {
  * A safe point: throw the cancellation when the workflow asked the step to stop, so Temporal
  * records the activity as cancelled. The activity's own cancellation error is rethrown when known,
  * with a message that says the step was cancelled and keeps its reason (e.g. NOT_FOUND) as detail.
+ * An attempt Temporal abandoned (see `stopIfAbandoned`) stops here too, without the cancellation.
  * @param source - the step's cancel source; undefined never cancels.
  */
 export function stopIfCancelled(source: CancelSource | undefined): void {
+  stopIfAbandoned(source);
   if (source?.requested() !== true) return;
   const reason: unknown = source.signal.reason;
   if (!(reason instanceof CancelledFailure)) throw new CancelledFailure(CANCELLED_REASON);
   throw new CancelledFailure(cancelledMessage(reason.message), [reason.message], reason);
+}
+
+/**
+ * A safe point of an attempt Temporal abandoned: throw StepAbandoned, so the attempt stops before
+ * it writes anything more. A workflow-requested cancel is never an abandonment.
+ * @param source - the step's cancel source; undefined never stops.
+ */
+export function stopIfAbandoned(source: CancelSource | undefined): void {
+  if (source === undefined || source.requested()) return;
+  if (source.abandoned?.() === true) throw new StepAbandoned();
 }
 
 /**

@@ -5,11 +5,11 @@
 
 /**
  * How exec runs a command and what survives it; said when the computer is granted. Timeout cap:
- * EXEC_TIMEOUT_MAX_S (api-contract); output cap: MAX_COMPUTER_TEXT_CHARS (untrusted-output.ts);
+ * EXEC_TIMEOUT_MAX_S (api-contract); output cut: EXEC_STDOUT_TAIL_CHARS (computer/client.ts);
  * ~/.local/bin first on PATH: AGENT_BIN_DIR (vm-daemon desktop/exec.rs).
  */
 export const EXEC_RULES =
-  'exec runs one command and waits for it; you set timeout_s (at most 600). Give it what the command should need plus a margin. Each exec is a fresh shell in your home folder: cd and variables do not carry over, so chain steps with && in one command. At the timeout the command and everything it started are killed, and half-done work (a partial download or install) may remain. After a timeout do not run the same command again: read what it printed, then make it smaller (skip optional downloads such as bundled browsers or models, or split it) or run it as a program. Output beyond about 6,000 characters is cut: write long output to a file and read the part you need with tail or grep. Tools you install for yourself go in ~/.local/bin, which is on your PATH.';
+  'exec runs one command and waits for it; you set timeout_s (at most 600). Give it what the command should need plus a margin. Each exec is a fresh shell in your home folder: cd and variables do not carry over, so chain steps with && in one command. At the timeout the command and everything it started are killed, and half-done work (a partial download or install) may remain. After a timeout do not run the same command again: read what it printed, then make it smaller (skip optional downloads such as bundled browsers or models, or split it) or run it as a program. Output beyond about 12,000 characters is cut: write long output to a file and read the part you need with tail or grep. Tools you install for yourself go in ~/.local/bin, which is on your PATH. Create and change files with the files tool (write, and edit with small targeted edits), not with long heredocs or with python string replacement through exec. For Rust builds, use one CARGO_TARGET_DIR in your home folder across all checkouts. Do not run builds or tests under nice.';
 /** Replaces sleep and polling loops in exec with wake_when; said when wake_when is granted. */
 export const WAKE_WHEN_RULE =
   'Never wait with sleep or a polling loop in exec. To wait for a program to finish or for a time to pass, call wake_when with a note saying what to do next, then end your turn; you are started again when it fires or its time runs out, with no user present. In that run, call wake_when again if you still need to wait.';

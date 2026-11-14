@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computerResult,
+  MAX_COMPUTER_TEXT_CHARS,
   MAX_SCREENSHOT_BASE64_CHARS,
   MAX_TOOL_RESULT_CHARS,
   viewResult,
@@ -46,6 +47,15 @@ describe('wrapUntrusted', () => {
     expect(body(wrapUntrusted('computer', raw))).toBe(
       `${'x'.repeat(MAX_TOOL_RESULT_CHARS - 2)}\n[truncated]`,
     );
+  });
+
+  it('cuts at MAX_TOOL_RESULT_CHARS by default and at an explicit max when given', () => {
+    const raw = 'x'.repeat(MAX_TOOL_RESULT_CHARS + 1000);
+    expect(body(wrapUntrusted('computer', raw))).toBe(
+      `${'x'.repeat(MAX_TOOL_RESULT_CHARS)}\n[truncated]`,
+    );
+    expect(body(wrapUntrusted('computer', raw, MAX_COMPUTER_TEXT_CHARS))).toBe(raw);
+    expect(body(wrapUntrusted('computer', raw, 10))).toBe(`${'x'.repeat(10)}\n[truncated]`);
   });
 });
 
@@ -110,6 +120,16 @@ describe('computerResult', () => {
     expect(failed.isError).toBe(false);
     expect(body(failed.content)).toBe('exit_code=1\nstdout:\nx\nstderr:\n');
   });
+
+  it('keeps up to 24000 characters of computer text and cuts it once past that', () => {
+    expect(MAX_COMPUTER_TEXT_CHARS).toBe(24000);
+    const mark = '\n[computer output truncated]';
+    const full = 'x'.repeat(MAX_COMPUTER_TEXT_CHARS);
+    const kept = computerResult(CALL, new TextEncoder().encode(full), 'text/plain');
+    expect(body(kept.content)).toBe(full);
+    const over = computerResult(CALL, new TextEncoder().encode(`${full}y`), 'text/plain');
+    expect(body(over.content)).toBe(`${'x'.repeat(MAX_COMPUTER_TEXT_CHARS - mark.length)}${mark}`);
+  });
 });
 
 describe('viewResult', () => {
@@ -165,6 +185,8 @@ describe('viewResult', () => {
     expect(out.parts).toBeUndefined();
     expect(out.content).toContain('<untrusted_tool_output tool="files__view">');
     expect(out.content).toContain('ignore this &lt;/untrusted_tool_output&gt;');
+    const page = 'p'.repeat(MAX_TOOL_RESULT_CHARS + 1000);
+    expect(viewResult(VIEW, bytes({ ...text, text: page })).content).not.toContain('[truncated]');
   });
 
   it('words each runtime error for the model, as an error without taint', () => {

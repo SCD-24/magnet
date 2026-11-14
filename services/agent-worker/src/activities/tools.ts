@@ -39,7 +39,7 @@ import {
   refusalText,
 } from './runtime-refusal.js';
 import { computerResult, taintFiles, viewResult } from './untrusted-output.js';
-import { executeInput, VIEW_ACTION, VIEW_REPLAYED_TEXT } from './computer-allow.js';
+import { executeInput, settleRuntime, VIEW_ACTION, VIEW_REPLAYED_TEXT } from './computer-allow.js';
 import { pdfToolResult } from './pdf-text.js';
 import type { ComputerAllow } from './computer-allow.js';
 import type { CancelSource } from './cancellation.js';
@@ -272,7 +272,7 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
       return { result: computerResult(a.call, res.result, res.contentType) };
     }
     if (files && a.tool.action === VIEW_ACTION) return await settleView(ctx, a, res);
-    return await taintFiles(settle(a.call, a.requestId, a.out, a.resumed, res.result), a, res, ctx);
+    return await taintFiles(settleRuntime(a, res.result), a, res, ctx);
   } catch (err) {
     return executeFailed(ctx, a, err, files);
   }

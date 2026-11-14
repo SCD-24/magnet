@@ -11,6 +11,7 @@ import {
 } from '@magnet/runtime-contracts';
 import type { AgentReplyPayload, RunAgentStepInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
+import { NO_REPLY_SENTINEL } from './prompt-context.js';
 import { NO_UPDATE_MARKER } from './routine-delivery-block.js';
 import { EVENT_SOURCE, EVENT_TRUST } from './step-events.js';
 import type { Provenance } from './taint.js';
@@ -28,15 +29,19 @@ export interface RunReply {
   replyId: string;
 }
 
-/** Whether a reply's last non-blank line is exactly the NO_UPDATE marker: nothing is delivered. */
-export function isNoUpdateReply(text: string): boolean {
+/**
+ * Whether a reply is silent: its last non-blank line is exactly the NO_UPDATE marker, or the whole
+ * trimmed reply is the NO_REPLY sentinel. Nothing is delivered.
+ */
+export function isNoDeliveryReply(text: string): boolean {
   const lines = text.split('\n').filter((l) => l.trim() !== '');
-  return lines.at(-1)?.trim() === NO_UPDATE_MARKER;
+  const last = lines.at(-1)?.trim();
+  return last === NO_UPDATE_MARKER || text.trim() === NO_REPLY_SENTINEL;
 }
 
 /**
  * Write the delivered copy of a routine run's reply in the caller's transaction, under `id`. Writes
- * nothing for a step that is not a routine run with delivery, or for a NO_UPDATE reply.
+ * nothing for a step that is not a routine run with delivery, or for a NO_UPDATE or NO_REPLY reply.
  */
 export async function writeDeliveredCopy(
   client: pg.PoolClient,
@@ -46,7 +51,7 @@ export async function writeDeliveredCopy(
   { taint, origin }: Provenance,
 ): Promise<void> {
   const delivery = input.context.routineDelivery;
-  if (delivery === undefined || isNoUpdateReply(reply.text)) return;
+  if (delivery === undefined || isNoDeliveryReply(reply.text)) return;
   const { userId, agentId, taskId } = input;
   const text = `Routine: ${delivery.routineName}\n\n${reply.text}`;
   const routine = { id: delivery.routineId, name: delivery.routineName };

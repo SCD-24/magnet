@@ -1,16 +1,24 @@
 //! Computer actions against Postgres: decisions are executed once and every refusal is audited.
 
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use computer_runtime::clock::Clock;
-use computer_runtime::control::Action;
+use computer_runtime::control::{Action, LockRow, LockStore, Next};
+use computer_runtime::desktop::{AgentOutput, FakeDesktopDriver};
 use computer_runtime::execute::{
     hash_of, input_of, ActionRequest, ActionStore, Claim, Outcome, Reason,
 };
+use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::pg::PgStore;
+use computer_runtime::store::StoreError;
 use sqlx::postgres::PgPool;
+use tokio::sync::{mpsc, Notify};
 use tonic::Code;
 
 use crate::common::actions::{signed_request, Call};
 use crate::common::pg::{env, read_events, seed, ulid, vms_undisturbed, Env};
-use crate::common::scoped;
+use crate::common::{scoped, IMAGE};
 
 /// Seeds an `outcome` decision for `user`'s `agent` with the Action Hash of a click, decided
 /// `age` seconds before the test clock; returns the request that executes it.
@@ -165,7 +173,7 @@ async fn an_allow_decision_executes_once_and_replays_are_answered_from_the_recor
             assert!(summary.contains("computer@1:click"));
             assert!(!summary.contains("button"));
         }
-        Outcome::Executed(_) => panic!("a replay must not execute again"),
+        other => panic!("a replay must not execute again: {other:?}"),
     }
     assert_eq!(
         action_events(&e.admin, &user, &agent).await,
@@ -243,42 +251,169 @@ async fn a_claimed_decision_still_in_flight_is_used_not_expired_once_its_token_e
     );
 }
 
+/// An action store whose `finish` holds the winner until the test lets it go: the decision stays
+/// in flight (claimed, running) for as long as the test wants.
+struct HeldFinish {
+    inner: PgStore,
+    /// Notified when the winner reaches `finish`, its input done and its claim open.
+    at_finish: Arc<Notify>,
+    /// Lets `finish` go on; a permit stored before the winner waits is not lost.
+    go: Arc<Notify>,
+}
+
+#[async_trait]
+impl ActionStore for HeldFinish {
+    async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
+        self.inner.executed(req).await
+    }
+
+    async fn claim(
+        &self,
+        req: &ActionRequest,
+        held_by_user: bool,
+        now: i64,
+    ) -> Result<Result<Claim, Reason>, StoreError> {
+        self.inner.claim(req, held_by_user, now).await
+    }
+
+    async fn finish(
+        &self,
+        req: &ActionRequest,
+        claim_id: &str,
+        executed: bool,
+        output: Option<&AgentOutput>,
+        summary: &serde_json::Value,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        self.at_finish.notify_one();
+        self.go.notified().await;
+        self.inner
+            .finish(req, claim_id, executed, output, summary, now)
+            .await
+    }
+
+    async fn release(
+        &self,
+        req: &ActionRequest,
+        claim_id: &str,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        self.inner.release(req, claim_id, now).await
+    }
+}
+
+/// A lock store that reports each finished `get`. A click reads the lock once, as the last store
+/// read before it claims the decision, so a report means that call is about to claim.
+struct ReportedGets {
+    inner: PgStore,
+    reported: mpsc::UnboundedSender<()>,
+}
+
+#[async_trait]
+impl LockStore for ReportedGets {
+    async fn get(&self, user_id: &str, agent_id: &str) -> Result<LockRow, StoreError> {
+        let row = self.inner.get(user_id, agent_id).await;
+        let _ = self.reported.send(());
+        row
+    }
+
+    async fn transition(
+        &self,
+        row: &LockRow,
+        next: &Next,
+        now: i64,
+    ) -> Result<Option<LockRow>, StoreError> {
+        self.inner.transition(row, next, now).await
+    }
+
+    async fn extend(&self, row: &LockRow, expires_at: i64) -> Result<(), StoreError> {
+        self.inner.extend(row, expires_at).await
+    }
+
+    async fn warn(&self, row: &LockRow, now: i64) -> Result<Option<LockRow>, StoreError> {
+        self.inner.warn(row, now).await
+    }
+
+    async fn list_due(
+        &self,
+        now: i64,
+        warn_ahead: i64,
+        limit: i64,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        self.inner.list_due(now, warn_ahead, limit).await
+    }
+}
+
+/// The winner is held in `finish` (decision claimed, running) until every other call has read
+/// the lock, the last read before its claim; the single-threaded runtime then runs each of them
+/// on to its wait for the winner (nothing between that read and the wait does I/O) before the
+/// winner is released. So every other call must answer `Joined`: one that claimed late would be
+/// `Replayed`, and fails the test.
 #[tokio::test]
-async fn concurrent_executions_of_one_decision_have_one_winner() {
+async fn concurrent_executions_of_one_decision_have_one_winner_and_the_others_join_it() {
+    const JOINERS: usize = 5;
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
     let req = seed_decision(&e, &user, &agent, "allow", 0).await;
-    let mut tasks = Vec::new();
-    for _ in 0..6 {
-        let (l, r) = (e.lifecycle.clone(), req.clone());
-        tasks.push(tokio::spawn(
-            async move { l.execute_action(&r, &click()).await },
-        ));
-    }
-    let (mut ran, mut refused) = (0, 0);
-    for t in tasks {
-        match t.await.unwrap() {
-            Ok(Outcome::Executed(_)) => ran += 1,
-            // A loser that arrives after the winner finished is answered from the record.
-            Ok(Outcome::Replayed(_)) => {}
-            Err(s) => {
-                assert_eq!(s.message(), "decision_used");
-                refused += 1;
-            }
-        }
-    }
-    assert_eq!(ran, 1);
-    let events = action_events(&e.admin, &user, &agent).await;
-    assert_eq!(
-        events
-            .iter()
-            .filter(|(t, _)| t == "computer.action_executed")
-            .count(),
-        1
+    let out = AgentOutput {
+        result: b"first".to_vec(),
+        content_type: "text/plain".into(),
+        ..Default::default()
+    };
+    let desktops = Arc::new(FakeDesktopDriver::new());
+    desktops.set_output(out.clone());
+    let (at_finish, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let (reported, mut gets) = mpsc::unbounded_channel();
+    let lifecycle = Arc::new(
+        Lifecycle::new(
+            Arc::new(e.store.clone()),
+            e.driver.clone(),
+            e.clock.clone(),
+            IMAGE.into(),
+        )
+        .with_settings(Arc::new(e.store.clone()))
+        .with_desktops(desktops.clone())
+        .with_actions(Arc::new(HeldFinish {
+            inner: e.store.clone(),
+            at_finish: at_finish.clone(),
+            go: go.clone(),
+        }))
+        .with_locks(Arc::new(ReportedGets {
+            inner: e.store.clone(),
+            reported,
+        }))
+        .with_programs(Arc::new(e.store.clone()))
+        .with_vm_programs(Arc::new(e.store.clone())),
     );
-    // Only the in-flight losers are refused and audited.
-    assert_eq!(events.len(), 1 + refused);
+    let spawn_call = || {
+        let (l, r) = (lifecycle.clone(), req.clone());
+        tokio::spawn(async move { l.execute_action(&r, &click()).await })
+    };
+    let winner = spawn_call();
+    at_finish.notified().await;
+    let joiners: Vec<_> = (0..JOINERS).map(|_| spawn_call()).collect();
+    // The winner's own read, then one per joiner.
+    for _ in 0..=JOINERS {
+        gets.recv().await.expect("lock reads are reported");
+    }
+    tokio::task::yield_now().await;
+    assert!(!winner.is_finished(), "the winner is held in flight");
+    go.notify_one();
+    assert_eq!(
+        winner.await.unwrap().unwrap(),
+        Outcome::Executed(out.clone())
+    );
+    for joiner in joiners {
+        assert_eq!(joiner.await.unwrap().unwrap(), Outcome::Joined(out.clone()));
+    }
+    assert_eq!(desktops.inputs().len(), 1, "the click ran once");
+    // Only the winner is audited: joins append nothing.
+    assert_eq!(
+        action_events(&e.admin, &user, &agent).await,
+        [("computer.action_executed".to_string(), None)]
+    );
+    assert_eq!(outcome_events(&e.admin, &user, &agent).await.len(), 1);
 }
 
 #[tokio::test]

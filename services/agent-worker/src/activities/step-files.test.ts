@@ -4,6 +4,7 @@ import { Outcome } from '@magnet/guard-proto';
 import type { AgentTool } from '@magnet/runtime-contracts';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import { ask, base, decided, harness, textRes, useRes, ID } from './step-harness.js';
+import { MAX_COMPUTER_TEXT_CHARS } from './tools.js';
 
 const filesTool: AgentTool = {
   modelName: 'files_write',
@@ -273,6 +274,16 @@ describe('files@1 read and list outside the own folder', () => {
     await h.acts.runAgentStep(sharedInput);
     expect(toolResult(h).content).toContain('a.txt');
     expect(h.proposed[1]?.taint).toEqual(['web']);
+  });
+
+  it('wraps a full read page of computer text without cutting it', async () => {
+    const page = 'r'.repeat(MAX_COMPUTER_TEXT_CHARS);
+    const { client } = fake(page);
+    const reply = useWith('files_read', '{"path":"notes.txt"}');
+    const h = harness([reply, textRes('done')], [decided('g')], client);
+    await h.acts.runAgentStep(sharedInput);
+    expect(toolResult(h).content).toContain(page);
+    expect(toolResult(h).content).not.toContain('[truncated]');
   });
 
   it('leaves a relative read or list untainted', async () => {

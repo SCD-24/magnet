@@ -255,6 +255,7 @@ export type StepResult =
   | { kind: 'silent' }
   | { kind: 'awaiting_approval'; approvalIds: string[]; state: StepState }
   | { kind: 'awaiting_control'; state: StepState }
+  | { kind: 'continue'; state: StepState } // near the activity time limit: run a fresh step, no wait
   | {
       kind: 'agent_messages';
       calls: AgentMessageCall[];

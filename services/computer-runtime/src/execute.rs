@@ -8,11 +8,15 @@ mod mem;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
 use std::fmt;
+use std::future::Future;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use action_hash::{action_hash_value, HashInput, KIND_TOOL_CALL};
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use tokio::sync::{watch, Mutex as AsyncMutex};
 use tonic::Status;
 
 use crate::desktop::AgentOutput;
@@ -162,6 +166,154 @@ pub enum Outcome {
     Executed(AgentOutput),
     /// An earlier call carried it out; this one only replays the recorded summary.
     Replayed(String),
+    /// Another call of this runtime was carrying the same decision out when this one claimed it:
+    /// this one ran nothing and answers that call's output. The caller sees no difference from
+    /// [`Outcome::Executed`]; only the one call that ran answers `Executed`.
+    Joined(AgentOutput),
+}
+
+/// The decisions this runtime is carrying out right now, keyed by `(user_id, decision_id)`, so
+/// that a retried execute of a decision still in flight joins it instead of being refused as
+/// `decision_used`. Per [`crate::lifecycle::Lifecycle`] instance; an entry lives exactly while
+/// a call of its decision is inside [`execute_once`].
+#[derive(Default)]
+pub struct InFlight(Mutex<HashMap<(String, String), Held>>);
+
+/// The slot of a decision in flight and how many calls hold it.
+type Held = (Arc<Slot>, usize);
+
+/// One decision in flight: the lock that serializes its claims in this runtime, and how its
+/// latest run stands.
+struct Slot {
+    claim: AsyncMutex<()>,
+    run: watch::Sender<Run>,
+}
+
+/// How the latest run of a decision in this runtime stands.
+#[derive(Clone)]
+enum Run {
+    /// No call has run it here.
+    Idle,
+    /// A call claimed it and is carrying it out.
+    Running,
+    /// The run ended: with its output, or `None` when it failed, panicked or was cancelled.
+    Done(Option<Arc<AgentOutput>>),
+}
+
+/// A counted reference to the slot of one decision; the last one dropped removes the entry.
+struct Entry<'a> {
+    map: &'a InFlight,
+    key: (String, String),
+    slot: Arc<Slot>,
+}
+
+impl InFlight {
+    fn enter(&self, req: &ActionRequest) -> Entry<'_> {
+        let key = (req.user_id.clone(), req.decision_id.clone());
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (slot, refs) = map.entry(key.clone()).or_insert_with(|| {
+            let slot = Slot {
+                claim: AsyncMutex::new(()),
+                run: watch::Sender::new(Run::Idle),
+            };
+            (Arc::new(slot), 0)
+        });
+        *refs += 1;
+        Entry {
+            map: self,
+            key,
+            slot: Arc::clone(slot),
+        }
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+    }
+}
+
+impl Drop for Entry<'_> {
+    fn drop(&mut self) {
+        let mut map = self.map.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, refs)) = map.get_mut(&self.key) {
+            *refs -= 1;
+            if *refs == 0 {
+                map.remove(&self.key);
+            }
+        }
+    }
+}
+
+/// Ends the run of the winning call: unless it published an output, the run is `Done(None)` on
+/// every exit (error, panic, cancel), so a joiner never waits on a run that is gone.
+struct Publish<'a>(&'a Slot);
+
+impl Drop for Publish<'_> {
+    fn drop(&mut self) {
+        self.0.run.send_if_modified(|run| {
+            let running = matches!(run, Run::Running);
+            if running {
+                *run = Run::Done(None);
+            }
+            running
+        });
+    }
+}
+
+/// Claims the decision of `req` through `store` and, when this call wins, runs `perform` with
+/// the claim id: `perform` carries the action out and records its end, and its output answers
+/// [`Outcome::Executed`]. A call that arrives while another call of this runtime is running the
+/// same decision (same user and decision id) claims nothing and appends nothing: it waits for
+/// that run and answers [`Outcome::Joined`] with its output, or `decision_used` when it failed,
+/// panicked or was cancelled. Claims of one decision are serialized here, so a call never
+/// misses a winner whose claim committed. Without a run here (another process, or one before a
+/// restart, holds the claim) the store's verdict stands: `decision_used`.
+pub async fn execute_once<F, Fut>(
+    in_flight: &InFlight,
+    store: &dyn ActionStore,
+    req: &ActionRequest,
+    held: bool,
+    now: i64,
+    perform: F,
+) -> Result<Outcome, Status>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: Future<Output = Result<AgentOutput, Status>>,
+{
+    let entry = in_flight.enter(req);
+    let slot = &*entry.slot;
+    let claimed = slot.claim.lock().await;
+    if matches!(*slot.run.borrow(), Run::Running | Run::Done(Some(_))) {
+        drop(claimed);
+        return join(slot, req).await;
+    }
+    let claim_id = match store.claim(req, held, now).await? {
+        Ok(Claim::Run(claim_id)) => claim_id,
+        Ok(Claim::Executed(summary)) => return Ok(Outcome::Replayed(summary)),
+        Err(reason) => return Err(reason.status()),
+    };
+    slot.run.send_replace(Run::Running);
+    let publish = Publish(slot);
+    drop(claimed);
+    let output = perform(claim_id).await?;
+    slot.run
+        .send_replace(Run::Done(Some(Arc::new(output.clone()))));
+    drop(publish);
+    Ok(Outcome::Executed(output))
+}
+
+/// Waits for the run in `slot` to end and answers its output.
+async fn join(slot: &Slot, req: &ActionRequest) -> Result<Outcome, Status> {
+    tracing::debug!(decision_id = %req.decision_id, "joining an action in flight");
+    let mut rx = slot.run.subscribe();
+    let ended = rx
+        .wait_for(|run| !matches!(run, Run::Running))
+        .await
+        .map(|run| run.clone());
+    match ended {
+        Ok(Run::Done(Some(output))) => Ok(Outcome::Joined((*output).clone())),
+        _ => Err(Reason::DecisionUsed.status()),
+    }
 }
 
 /// The redacted summary recorded when an action was executed: identifiers only, never the

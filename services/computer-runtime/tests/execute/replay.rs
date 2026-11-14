@@ -96,9 +96,18 @@ async fn a_superseded_decision_is_refused_as_expired() {
     assert_eq!(e.actions.status_of(DECISION), None);
 }
 
-#[tokio::test]
-async fn concurrent_calls_with_one_decision_execute_exactly_once() {
+#[tokio::test(start_paused = true)]
+async fn concurrent_calls_with_one_decision_execute_once_and_the_others_join_it() {
     let e = Arc::new(env());
+    let out = computer_runtime::desktop::AgentOutput {
+        result: b"first".to_vec(),
+        content_type: "text/plain".into(),
+        ..Default::default()
+    };
+    e.desktops.set_output(out.clone());
+    // The winner's input stays in flight (paused tokio time) until every other call has claimed.
+    e.desktops
+        .set_input_delay(std::time::Duration::from_secs(1));
     let mut tasks = Vec::new();
     for _ in 0..8 {
         let e = e.clone();
@@ -106,14 +115,21 @@ async fn concurrent_calls_with_one_decision_execute_exactly_once() {
             async move { run_outcome(&e, &request()).await },
         ));
     }
-    let mut ran = 0;
+    let (mut ran, mut joined) = (0, 0);
     for t in tasks {
         match t.await.unwrap() {
-            Ok(Outcome::Executed(_)) => ran += 1,
-            Ok(Outcome::Replayed(_)) => {}
-            Err(s) => assert_eq!(s.message(), "decision_used"),
+            Ok(Outcome::Executed(o)) => {
+                assert_eq!(o, out);
+                ran += 1;
+            }
+            Ok(Outcome::Joined(o)) => {
+                assert_eq!(o, out, "a joiner gets the first call's output");
+                joined += 1;
+            }
+            other => panic!("no call may be refused while the first runs: {other:?}"),
         }
     }
-    assert_eq!(ran, 1);
+    assert_eq!((ran, joined), (1, 7));
     assert_eq!(e.desktops.inputs().len(), 1);
+    assert_eq!(refusal(&e).len(), 0, "a join appends no refusal");
 }

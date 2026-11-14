@@ -44,6 +44,7 @@ describe('computer tool results from the VM', () => {
     );
     expect(big.content).toContain('[computer output truncated]');
     expect(big.content).not.toContain('x'.repeat(MAX_COMPUTER_TEXT_CHARS + 1));
+    expect(big.content).not.toContain('\n[truncated]');
     expect(big.content).toContain('untrusted_tool_output');
   });
 

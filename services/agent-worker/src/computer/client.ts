@@ -178,11 +178,11 @@ function setValueText(o: Json): string {
 
 /**
  * Characters of an exec's stdout kept, from the end. With {@link EXEC_STDERR_TAIL_CHARS} and the
- * headings it stays within the 6,000-character cap on computer text (MAX_COMPUTER_TEXT_CHARS).
+ * headings it stays within the 24,000-character cap on computer text (MAX_COMPUTER_TEXT_CHARS).
  */
-export const EXEC_STDOUT_TAIL_CHARS = 4000;
+export const EXEC_STDOUT_TAIL_CHARS = 12000;
 /** Characters of an exec's stderr kept, from the end. */
-export const EXEC_STDERR_TAIL_CHARS = 1500;
+export const EXEC_STDERR_TAIL_CHARS = 4000;
 /** Put before an exec stream whose start was cut, here or by the daemon's own cap. */
 const EARLIER_OUTPUT_CUT = '[earlier output cut]';
 const EXEC_TIMED_OUT_TEXT =

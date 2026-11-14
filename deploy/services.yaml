@@ -1070,6 +1070,8 @@ services:
         # Unprivileged id each jailed VMM drops to (owns nothing else in the container).
         FIRECRACKER_JAILER_UID: '10240'
         FIRECRACKER_JAILER_GID: '10240'
+        # Guest vCPUs per agent VM (the driver defaults to 2 when unset).
+        FIRECRACKER_VCPUS: '8'
         FIRECRACKER_IMAGE_DIR: /opt/agent-vm
         FIRECRACKER_STATE_DIR: /var/lib/magnet/firecracker
         # A separate volume, not inside the state dir; the computer-cold-tier-init one-shot

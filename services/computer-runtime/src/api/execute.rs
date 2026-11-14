@@ -103,7 +103,10 @@ impl ComputerService {
         self.verify_token(&mut req, &arguments)?;
         let (result, content_type, already_executed) =
             match self.lifecycle.execute_action(&req, &input).await? {
-                Outcome::Executed(out) => (out.result, out.content_type, false),
+                // A join answers exactly as the run it joined: the worker sees no difference.
+                Outcome::Executed(out) | Outcome::Joined(out) => {
+                    (out.result, out.content_type, false)
+                }
                 Outcome::Replayed(summary) => (summary.into_bytes(), String::new(), true),
             };
         Ok(Response::new(ExecuteComputerActionResponse {

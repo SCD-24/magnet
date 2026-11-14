@@ -24,8 +24,8 @@ export const FILES_SCHEMA: Record<string, unknown> = {
           max_chars: {
             type: 'integer',
             minimum: 1,
-            maximum: 8000,
-            description: 'Most characters to return. Default 8000.',
+            maximum: 24000,
+            description: 'Most characters to return. Default 24000.',
           },
         },
         required: ['path'],
@@ -62,8 +62,8 @@ export const FILES_SCHEMA: Record<string, unknown> = {
           max_chars: {
             type: 'integer',
             minimum: 1,
-            maximum: 8000,
-            description: 'Most characters to return of a text file. Default 8000.',
+            maximum: 24000,
+            description: 'Most characters to return of a text file. Default 24000.',
           },
         },
         required: ['path', 'version', 'sha256'],

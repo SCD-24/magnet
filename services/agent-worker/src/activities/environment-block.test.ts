@@ -141,7 +141,7 @@ describe('environmentBlock computer', () => {
   it('states the exec limits the code enforces', () => {
     expect(EXEC_RULES).toContain('timeout_s (at most 600)');
     expect(EXEC_RULES).toContain('everything it started are killed');
-    expect(EXEC_RULES).toContain('Output beyond about 6,000 characters is cut');
+    expect(EXEC_RULES).toContain('Output beyond about 12,000 characters is cut');
     expect(EXEC_RULES).toContain('~/.local/bin, which is on your PATH');
   });
 
@@ -219,6 +219,7 @@ describe('environmentBlock guidance', () => {
     const text = environmentBlock({ tools: COMPUTER, context: base });
     expect(text).toContain(`Using the computer: ${guidanceDefault('computer_use')}`);
     expect(guidanceDefault('computer_use')).toContain('start_program for long-running programs');
+    expect(guidanceDefault('computer_use')).toContain('its output is already in this conversation');
     expect(guidanceDefault('installing_software')).toContain(
       'For an app that is not in Debian, follow the install-non-debian-app skill.',
     );

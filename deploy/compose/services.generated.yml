@@ -685,6 +685,7 @@ services:
       FIRECRACKER_JAILER_UID: '10240'
       FIRECRACKER_OBJECT_STORE_ADDR: 'minio:9000'
       FIRECRACKER_STATE_DIR: '/var/lib/magnet/firecracker'
+      FIRECRACKER_VCPUS: '8'
       GRPC_PORT: '4241'
       LOG_LEVEL: 'info'
       PORT: '4240'

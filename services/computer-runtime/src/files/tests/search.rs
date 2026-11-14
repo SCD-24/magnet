@@ -156,12 +156,15 @@ fn assert_cut_whole(v: &Value, total: usize, what: &str, whole: impl Fn(&str) ->
 async fn the_cut_note_survives_the_char_cap() {
     let e = env();
     let line = format!("hit{}", "é".repeat(197));
-    put(&e, "many.txt", format!("{line}\n").repeat(120).as_bytes());
-    let grep = e.call("grep", json!({"pattern": "hit"})).await;
+    let file = format!("{}.txt", "m".repeat(80));
+    put(&e, &file, format!("{line}\n").repeat(120).as_bytes());
+    let grep = e
+        .call("grep", json!({"pattern": "hit", "max_results": 100}))
+        .await;
     assert_cut_whole(&grep, 120, "matches ", |l| {
         l.ends_with(&format!(": {line}"))
     });
-    let name = "n".repeat(45);
+    let name = "n".repeat(125);
     for i in 0..300 {
         put(&e, &format!("g/{name}{i:03}.md"), b"");
     }
@@ -171,7 +174,7 @@ async fn the_cut_note_survives_the_char_cap() {
             json!({"path": "g", "pattern": "*.md", "max_results": 200}),
         )
         .await;
-    let path_chars = "g/".len() + 45 + "000.md".len();
+    let path_chars = "g/".len() + 125 + "000.md".len();
     assert_cut_whole(&glob, 300, "", |l| l.chars().count() == path_chars);
 }
 

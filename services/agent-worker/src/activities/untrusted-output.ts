@@ -6,8 +6,11 @@ import type { GateScope } from '../guard/gate-mode.js';
 import type { ToolResultBlock } from './tools.js';
 
 export { MAX_TOOL_RESULT_CHARS };
-/** Max characters of exec / ui_tree output from the VM kept before it is wrapped. */
-export const MAX_COMPUTER_TEXT_CHARS = 6000;
+/**
+ * Max characters of computer text (exec / ui_tree output from the VM, files@1 results) the model
+ * gets, cut mark included; the wrapper cuts these results at it instead of MAX_TOOL_RESULT_CHARS.
+ */
+export const MAX_COMPUTER_TEXT_CHARS = 24000;
 /** Largest screenshot (base64 characters, 5 MiB) sent to the model; matches the model gateway's cap. */
 export const MAX_SCREENSHOT_BASE64_CHARS = 5_242_880;
 const COMPUTER_TRUNCATED_MARK = '\n[computer output truncated]';
@@ -28,14 +31,15 @@ type UntrustedCall = { toolUseId: string; modelName: string };
  * Wrap tool output so the model treats it as data, never instructions.
  * @param name - model-facing tool name.
  * @param raw - raw tool output.
+ * @param max - characters of escaped output kept; MAX_TOOL_RESULT_CHARS by default.
  * @returns delimited, truncated text.
  */
-export function wrapUntrusted(name: string, raw: string): string {
+export function wrapUntrusted(name: string, raw: string, max = MAX_TOOL_RESULT_CHARS): string {
   // Escape first so the cap bounds what the model receives; never leave a split entity
   // (named, or the numeric `&#91;` that stands in for the platform marker's bracket).
   const escaped = escapeMarkup(raw);
-  const cut = escaped.length > MAX_TOOL_RESULT_CHARS;
-  const head = escaped.slice(0, MAX_TOOL_RESULT_CHARS).replace(/&#?[a-z0-9]*$/, '');
+  const cut = escaped.length > max;
+  const head = escaped.slice(0, max).replace(/&#?[a-z0-9]*$/, '');
   const body = cut ? `${head}\n[truncated]` : escaped;
   return [
     `<untrusted_tool_output tool="${escapeMarkup(name).replaceAll('"', '&quot;')}">`,
@@ -95,11 +99,11 @@ export function computerResult(
     return { ...fields, ...imageContent(call, image, text), taint };
   }
   const raw = formatComputerResult(contentType, bytes) ?? new TextDecoder().decode(bytes);
+  const keep = MAX_COMPUTER_TEXT_CHARS - COMPUTER_TRUNCATED_MARK.length;
   const capped =
-    raw.length > MAX_COMPUTER_TEXT_CHARS
-      ? raw.slice(0, MAX_COMPUTER_TEXT_CHARS) + COMPUTER_TRUNCATED_MARK
-      : raw;
-  return { ...fields, content: wrapUntrusted(call.modelName, capped), taint };
+    raw.length > MAX_COMPUTER_TEXT_CHARS ? raw.slice(0, keep) + COMPUTER_TRUNCATED_MARK : raw;
+  const content = wrapUntrusted(call.modelName, capped, MAX_COMPUTER_TEXT_CHARS);
+  return { ...fields, content, taint };
 }
 
 /** Image types the view action shows to a model; matches the Computer Runtime's list. */
@@ -169,7 +173,8 @@ export function viewResult(call: UntrustedCall, bytes: Uint8Array): ToolResultBl
     return { ...fields, content, isError: true };
   }
   if (body !== undefined && 'data_base64' in body) return viewImage(call, body);
-  const content = wrapUntrusted(call.modelName, new TextDecoder().decode(bytes));
+  const text = new TextDecoder().decode(bytes);
+  const content = wrapUntrusted(call.modelName, text, MAX_COMPUTER_TEXT_CHARS);
   return { ...fields, content, isError: false, taint: [VM_OUTPUT_TAINT] };
 }
 

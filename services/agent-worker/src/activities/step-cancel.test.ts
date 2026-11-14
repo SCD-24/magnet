@@ -5,6 +5,7 @@ import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import { fakePool } from '@magnet/db/testing';
 import { CancelledFailure } from '@temporalio/activity';
 import { describe, expect, it, vi } from 'vitest';
+import { StepAbandoned, type CancelSource } from './cancellation.js';
 import { memoryCheckpoint } from './checkpoint.js';
 import type { ProposeInput } from '../guard/client.js';
 import type { GenerateRequest } from './index.js';
@@ -146,5 +147,55 @@ describe('runAgentStep cancellation at safe points', () => {
     expect(inserts.map((q) => q.params[3])).toEqual([EVENT_TYPES.stepModelCall]);
     expect(calls.some((q) => q.sql.includes('INSERT INTO history.interaction_turn'))).toBe(false);
     expect(discard).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A cancel source Temporal trips when it gives up on the attempt (timed out / not found). */
+function abandonSwitch() {
+  const abort = new AbortController();
+  const source: CancelSource = {
+    signal: abort.signal,
+    requested: () => false,
+    abandoned: () => abort.signal.aborted,
+  };
+  return { deps: { cancelSource: () => source }, abandon: () => abort.abort() };
+}
+
+describe('runAgentStep on an attempt Temporal abandoned', () => {
+  it('stops at the next safe point after the running tool: no rows, spend stays in the checkpoint', async () => {
+    const a = abandonSwitch();
+    const guard = cancellingGuard(a.abandon);
+    const checkpoint = memoryCheckpoint('k');
+    const discard = vi.spyOn(checkpoint, 'discard');
+    const extra = { ...a.deps, guardClientFor: guard.guardClientFor, checkpoint: () => checkpoint };
+    const h = harness([useRes('echo'), textRes('done')], [], undefined, extra);
+    await expect(h.acts.runAgentStep(base)).rejects.toBeInstanceOf(StepAbandoned);
+    expect(h.requests).toHaveLength(1);
+    // Only the running tool's own row: the round was checkpointed, so its spend rides on the
+    // checkpoint (the retry records it) and is not written twice. No reply, no cancelled call.
+    expect(toolEvents(h).map((e) => e.type)).toEqual([EVENT_TYPES.toolStarted]);
+    const inserts = h.queries.filter((q) => q.sql.includes('INSERT INTO event_log.event'));
+    expect(inserts.map((q) => q.params[3])).not.toContain(EVENT_TYPES.stepModelCall);
+    expect(replies(h)).toHaveLength(0);
+    expect(discard).not.toHaveBeenCalled();
+    expect(await checkpoint.load()).toMatchObject({ rounds: [{ roundIndex: 0 }] });
+  });
+
+  it('abandoned during the final model call: no reply, one spend row, checkpoint kept', async () => {
+    const a = abandonSwitch();
+    const generate = () => {
+      a.abandon();
+      return Promise.resolve(textRes('too late'));
+    };
+    const checkpoint = memoryCheckpoint('k');
+    const discard = vi.spyOn(checkpoint, 'discard');
+    const extra = { ...a.deps, model: { generate }, checkpoint: () => checkpoint };
+    const h = harness([], [], undefined, extra);
+    await expect(h.acts.runAgentStep(base)).rejects.toBeInstanceOf(StepAbandoned);
+    const inserts = h.queries.filter((q) => q.sql.includes('INSERT INTO event_log.event'));
+    expect(inserts.map((q) => q.params[3])).toEqual([EVENT_TYPES.stepModelCall]);
+    expect(JSON.parse(inserts[0]?.params[4] as string)).toMatchObject({ calls: 1 });
+    expect(replies(h)).toHaveLength(0);
+    expect(discard).not.toHaveBeenCalled();
   });
 });

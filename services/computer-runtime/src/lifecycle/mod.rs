@@ -66,7 +66,7 @@ use crate::config::{
 use crate::control::{Control, LockStore, MemLockStore};
 use crate::desktop::{DesktopDriver, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
-use crate::execute::ActionStore;
+use crate::execute::{ActionStore, InFlight};
 use crate::keep_awake::{KeepAwakeStore, MemKeepAwake};
 use crate::machine::VmKind;
 use crate::memory::MemWakes;
@@ -138,6 +138,8 @@ pub struct Lifecycle {
     pub control: Arc<Control>,
     /// Where executed decisions are recorded; `ExecuteComputerAction` needs it.
     actions: Option<Arc<dyn ActionStore>>,
+    /// The decisions this instance is carrying out, which a retried execute joins.
+    in_flight: Arc<InFlight>,
     /// Where a successful `install_packages` records its approved packages; optional.
     pub(crate) packages: Option<Arc<dyn PackageStore>>,
     /// The VMs with a package offer check in flight.
@@ -212,6 +214,7 @@ impl Lifecycle {
             locks,
             control,
             actions: None,
+            in_flight: Arc::default(),
             packages: None,
             offering: crate::packages::OfferGate::default(),
             programs,

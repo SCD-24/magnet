@@ -8,7 +8,7 @@ import {
 } from '@magnet/runtime-contracts';
 import type { AgentTool, PendingToolUse, ToolOutcomePayload } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
-import { onCancelled, stopIfCancelled } from './cancellation.js';
+import { onCancelled, stopIfAbandoned, stopIfCancelled } from './cancellation.js';
 import { EVENT_SOURCE, EVENT_TRUST } from './step-events.js';
 import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
@@ -126,7 +126,8 @@ type EndedCall = Parameters<typeof recordToolEnded>[1];
 /**
  * Safe point before a call runs: append its tool.started (fail-soft) unless one was already
  * written for this request id (a resumed approval); then, when the workflow cancelled the step,
- * end the call as cancelled and throw the cancellation. Nothing of the call has run yet.
+ * end the call as cancelled and throw the cancellation. Nothing of the call has run yet. An attempt
+ * Temporal abandoned stops first, before any row is written.
  * @param ctx - step context; supplies the cancel source.
  * @param a - the call, its tool and the request id it is proposed under.
  * @param alreadyStarted - whether its tool.started was written by an earlier attempt.
@@ -136,6 +137,7 @@ export async function startOrStop(
   a: EndedCall,
   alreadyStarted: boolean,
 ): Promise<void> {
+  stopIfAbandoned(ctx.cancel);
   if (!alreadyStarted) await recordToolStarted(ctx, a.tool, a.requestId);
   if (ctx.cancel?.requested() !== true) return;
   await recordToolEnded(ctx, a, CANCELLED);

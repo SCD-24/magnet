@@ -19,7 +19,7 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
     title: 'Using the computer',
     description: 'How the agent chooses between commands, reading the screen and screenshots.',
     defaultText:
-      'Prefer exec for commands that finish, start_program for long-running programs, and ui_tree to read the screen; use screenshot for visual context or to verify an outcome. wait_for waits until given text appears or disappears on screen; move, click, type, key, scroll and set_value report whether the screen changed and what is focused.',
+      'Prefer exec for commands that finish, start_program for long-running programs, and ui_tree to read the screen; use screenshot for visual context or to verify an outcome. wait_for waits until given text appears or disappears on screen; move, click, type, key, scroll and set_value report whether the screen changed and what is focused. Do not read a file again, or run a command again, when its output is already in this conversation and nothing has changed since.',
   },
   {
     key: 'installing_software',
@@ -52,7 +52,7 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
     title: 'Batching tool calls',
     description: 'Which tool calls the agent may group in one turn.',
     defaultText:
-      'Batching: independent read-only calls (several file reads, several downloads, several inspection commands) may share one turn. Dependent steps (download, then extract, then inspect), destructive commands (rm, chmod, chown on files you have not checked) and installs go one turn at a time.',
+      'Batching: independent read-only calls (several file reads, several downloads, several inspection commands) may share one turn. Dependent steps (download, then extract, then inspect), destructive commands (rm, chmod, chown on files you have not checked) and installs go one turn at a time. Keep the text you write before a tool call to one line saying what you are doing; put longer explanations in your final reply.',
   },
   {
     key: 'routines',

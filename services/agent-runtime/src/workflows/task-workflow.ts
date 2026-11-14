@@ -207,7 +207,7 @@ function delegationDeps(
   };
 }
 
-/** Wait out whatever suspended the step; returns the state to resume it with. */
+/** Wait out what suspended the step (none for 'continue'); returns the state to resume it with. */
 async function resumeState(
   input: ChannelTaskInput,
   base: RunAgentStepInput,
@@ -215,8 +215,8 @@ async function resumeState(
   waiters: Waiters,
 ): Promise<StepState> {
   const { approvals, control, countWait } = waiters;
-  if (result.kind === 'awaiting_control') {
-    await awaitControl(input, control);
+  if (result.kind === 'awaiting_control' || result.kind === 'continue') {
+    if (result.kind === 'awaiting_control') await awaitControl(input, control);
     return result.state;
   }
   if (result.kind === 'agent_messages') {

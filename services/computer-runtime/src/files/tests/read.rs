@@ -62,19 +62,19 @@ async fn write_then_read_round_trips_with_a_correct_window() {
 }
 
 #[tokio::test]
-async fn reads_are_capped_at_8000_characters() {
+async fn reads_are_capped_at_24000_characters() {
     let e = env();
     e.call(
         "write",
-        json!({"path": "big.txt", "content": "a".repeat(9000)}),
+        json!({"path": "big.txt", "content": "a".repeat(25_000)}),
     )
     .await;
     let read = e
         .call("read", json!({"path": "big.txt", "max_chars": 50_000}))
         .await;
-    assert_eq!(read["text"].as_str().unwrap().len(), 8000);
-    assert_eq!(read["next_offset"], 8000);
-    assert_eq!(read["total_chars"], 9000);
+    assert_eq!(read["text"].as_str().unwrap().len(), 24_000);
+    assert_eq!(read["next_offset"], 24_000);
+    assert_eq!(read["total_chars"], 25_000);
 }
 
 #[tokio::test]
