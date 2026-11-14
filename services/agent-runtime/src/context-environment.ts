@@ -24,6 +24,14 @@ export interface ComputerSettingsClient {
     req: { userId: string; agentId: string },
     options: { timeoutMs: number },
   ): Promise<{ isolated: boolean; sharedEnabled: boolean; rootEnabled: boolean }>;
+  /**
+   * The agent's computer control lock (computer.v1.ControlLock value). Optional: the per-turn
+   * settings cache does not carry it; the full Computer client does.
+   */
+  getControl?(
+    req: { userId: string; agentId: string },
+    options: { timeoutMs: number },
+  ): Promise<{ lock: number }>;
 }
 
 /**

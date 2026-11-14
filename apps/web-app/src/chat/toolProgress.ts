@@ -1,3 +1,4 @@
+import { isControlHeldOutcome } from '@magnet/runtime-contracts';
 import type { ApiEvent } from '../api';
 import type { ChatState, ToolProgressItem, ToolState } from './chatTypes';
 import { touchTask } from './taskClocks';
@@ -75,13 +76,18 @@ function applyStarted(state: ChatState, taskId: string, payload: Payload): ChatS
   return putLine(state, taskId, { requestId, label: labelOf(payload), state: lineState });
 }
 
+/** Ended state of an outcome: paused when the user held the desktop, else by its status. */
+function endedState(payload: Payload): ToolState {
+  if (isControlHeldOutcome(payload)) return 'paused';
+  return OUTCOME_STATES.get(str(payload, 'status')) ?? 'failed';
+}
+
 /** An outcome ends its line; one that overtook its start adds the line already ended. */
 function applyOutcome(state: ChatState, taskId: string, payload: Payload): ChatState {
   const requestId = str(payload, 'requestId');
   if (!requestId) return state;
   const label = findLine(state, taskId, requestId)?.label ?? labelOf(payload);
-  const ended = OUTCOME_STATES.get(str(payload, 'status')) ?? 'failed';
-  return putLine(state, taskId, { requestId, label, state: ended });
+  return putLine(state, taskId, { requestId, label, state: endedState(payload) });
 }
 
 /**
@@ -121,6 +127,19 @@ export function toolsCleared(state: ChatState, taskId: string): Partial<ChatStat
   if (state.toolProgress?.[taskId]) fields.toolProgress = without(state.toolProgress, taskId);
   if (state.toolApprovals?.[taskId]) fields.toolApprovals = without(state.toolApprovals, taskId);
   return fields;
+}
+
+/**
+ * Drops one task's paused tool lines (control went back to the agent); other lines stay.
+ * @param state - current state.
+ * @param taskId - the task whose paused lines go.
+ * @returns the next state.
+ */
+export function pausedCleared(state: ChatState, taskId: string): ChatState {
+  const tools = state.toolProgress?.[taskId];
+  if (!tools?.some((tool) => tool.state === 'paused')) return state;
+  const kept = tools.filter((tool) => tool.state !== 'paused');
+  return { ...state, toolProgress: { ...state.toolProgress, [taskId]: kept } };
 }
 
 /**

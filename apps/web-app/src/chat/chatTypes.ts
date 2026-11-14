@@ -149,7 +149,9 @@ export type PendingPhase = 'thinking' | 'still' | 'stalled';
 /** What the thread shows in place of an endless typing indicator while a turn is pending. */
 export interface PendingView {
   /** 'waiting' means an approval is open: the timers are paused and nothing is stalled. */
-  phase: PendingPhase | 'waiting';
+  phase: PendingPhase | 'waiting' | 'paused';
+  /** 'paused': ISO time the user took over the agent's desktop (the task waits for them). */
+  pausedSince?: string;
   /** Retries already made of the message this turn answers (for the 'Still failing' line). */
   retryCount: number;
   /** Tools of the pending tasks, in start order; absent when none has started. */
@@ -160,10 +162,11 @@ export interface PendingView {
 
 /**
  * Where one tool call of a pending task stands: running (or waiting for the user's approval) until
- * its tool.outcome makes it done, failed, denied, expired or stopped (cancelled before it ran).
+ * its tool.outcome makes it done, failed, denied, expired, stopped (cancelled before it ran) or
+ * paused (not run because the user held the desktop).
  */
 export type ToolState =
-  'running' | 'waiting' | 'done' | 'failed' | 'denied' | 'expired' | 'stopped';
+  'running' | 'waiting' | 'done' | 'failed' | 'denied' | 'expired' | 'stopped' | 'paused';
 
 /** One live tool line under the pending reply (tool.started, then its tool.outcome). */
 export interface ToolProgressItem {
@@ -270,49 +273,13 @@ export interface Turn {
   skippedAgentIds?: string[];
 }
 
-/**
- * The arguments that send a user turn's message again: its text, then its files if any.
- * @param turn - the user turn.
- */
-export function resendArgs(turn: Turn): [string, AttachmentRef[]?] {
-  return turn.attachments ? [turn.text, turn.attachments] : [turn.text];
-}
-
-/** The user turn a failure follows, if any. */
-export function previousUser(turns: Turn[], index: number): Turn | undefined {
-  for (let i = index - 1; i >= 0; i -= 1) {
-    if (turns[i].role === 'user') return turns[i];
-  }
-  return undefined;
-}
-
-/**
- * The task a reply can be voted on, when it is the last reply of a finished task.
- * @param turns - the thread's turns.
- * @param index - index of the agent reply.
- */
-export function votableTask(turns: Turn[], index: number): string | undefined {
-  const { taskId, finished } = turns[index];
-  if (!taskId || !finished) return undefined;
-  const later = turns.slice(index + 1).some((t) => t.role === 'agent' && t.taskId === taskId);
-  return later ? undefined : taskId;
-}
-
-/** True for a user turn that carries files and no text (it has no text bubble). */
-export function isAttachmentOnly(turn: Turn): boolean {
-  return turn.text.trim() === '' && (turn.attachments?.length ?? 0) > 0;
-}
-
-const UNSAFE_NAME_CHARS = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu;
-
-/**
- * The name of an attachment as shown: the client-supplied name without control and bidi
- * characters, so it cannot reorder the text around it. Empty when nothing printable is left.
- * @param attachment - the attached file's reference.
- */
-export function attachmentLabel(attachment: AttachmentRef): string {
-  return attachment.name.replace(UNSAFE_NAME_CHARS, '').trim();
-}
+export {
+  resendArgs,
+  previousUser,
+  votableTask,
+  isAttachmentOnly,
+  attachmentLabel,
+} from './turnHelpers';
 
 /** State of one conversation. */
 export interface ChatState {
@@ -355,6 +322,8 @@ export interface ChatState {
   subAgents?: Record<string, number>;
   /** Pending tasks the user asked to stop, by task id, until their task.cancelled (or end). */
   stopping?: Record<string, StopPhase>;
+  /** Desktop control by agent id: ISO time the user took over (while held), of the last hand-back. */
+  controlHolds?: Record<string, { since?: string; backAt?: string }>;
 }
 
 /** Actions accepted by chatReducer. */

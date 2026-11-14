@@ -2,6 +2,7 @@ import type { Agent } from '../api';
 import {
   CANCELLED_TEXT,
   failureCopy,
+  pausedText,
   STILL_WORKING_TEXT,
   thinkingLabel,
   WAITING_TEXT,
@@ -39,6 +40,9 @@ function tasksByAgent(items: AgentPlaceholder[]): AgentTasks[] {
 function roomStatus(items: AgentPlaceholder[]): string {
   const stalled = items.find((item) => item.phase === 'stalled');
   if (stalled) return failureCopy('stalled', nameOf(stalled)).message;
+  const paused = items.find((item) => item.phase === 'paused');
+  const waiting = items.some((item) => item.phase === 'waiting');
+  if (paused?.pausedSince !== undefined && !waiting) return pausedText(paused.pausedSince);
   const agents = tasksByAgent(items);
   const still = agents.find((group) => group.phases.every((phase) => phase === 'still'));
   if (still) return `${formatHandle(still.agent.handle)}: ${STILL_WORKING_TEXT}`;
@@ -103,6 +107,9 @@ export function threadAnnouncement(view: AnnouncementView): string {
   if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, view.agents);
   if (streaming && pending) {
     if (pending.phase === 'waiting') return WAITING_TEXT;
+    if (pending.phase === 'paused' && pending.pausedSince !== undefined) {
+      return pausedText(pending.pausedSince);
+    }
     if (pending.phase === 'still') return STILL_WORKING_TEXT;
     if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
     return thinkingLabel(name);

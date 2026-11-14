@@ -130,6 +130,7 @@ function runtimeActivities(
       record(`${i.taskId}:status:${i.status}`);
       return Promise.resolve();
     },
+    readControlHolder: () => Promise.resolve({ holder: 'unknown', clientAbsent: true }),
     buildContext: () =>
       Promise.resolve({
         context: { turns: [], memoryItems: [] },

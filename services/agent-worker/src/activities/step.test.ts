@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
@@ -13,12 +13,16 @@ import {
   base,
   fakePool,
   harness,
-  liveness,
   textRes,
   useRes,
   ID,
 } from './step-harness.js';
 import { MAX_TOOL_RESULT_CHARS } from './tools.js';
+import {
+  CONTROL_HELD_REASON,
+  CONTROL_RETURNED_TEXT,
+  CONTROL_STILL_HELD_TEXT,
+} from '@magnet/runtime-contracts';
 
 describe('runAgentStep tool loop', () => {
   it('replies on a text-only response with one model call', async () => {
@@ -132,31 +136,37 @@ describe('runAgentStep tool loop', () => {
     expect(v.content).toMatch(/^approval not granted in time; nothing ran\. Do not repeat/);
   });
 
-  it('suspends awaiting control when the user holds the lock, then re-proposes after the wait', async () => {
-    const held = { outcome: Outcome.BLOCK, reason: 'control_held_by_user' };
+  it.each([
+    ['released', 'released' as const, CONTROL_RETURNED_TEXT],
+    ['absent', undefined, CONTROL_RETURNED_TEXT],
+    ['held', 'held' as const, CONTROL_STILL_HELD_TEXT],
+  ])('parks a control BLOCK, answers it unproposed (wait %s)', async (_, wait, text) => {
+    const held = { outcome: Outcome.BLOCK, reason: CONTROL_HELD_REASON };
     const h1 = harness([useRes('echo')], [held]);
     const res = await h1.acts.runAgentStep(base);
     if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
     expect(res.state.pending).toHaveLength(1);
     expect(res.state.pending[0]?.awaitControl).toBe(true);
+    expect(JSON.stringify(res.state.messages)).not.toContain(CONTROL_HELD_REASON);
+    const state = wait === undefined ? res.state : { ...res.state, controlWait: wait };
     const h2 = harness([textRes('ok')], [allow('done')]);
-    const out = await h2.acts.runAgentStep({ ...base, resume: res.state });
+    const out = await h2.acts.runAgentStep({ ...base, resume: state });
     expect(out.kind).toBe('replied');
-    expect(h2.proposed).toHaveLength(1);
-    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as { isError: boolean };
-    expect(v.isError).toBe(false);
+    expect(h2.proposed).toHaveLength(0);
+    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value;
+    expect(v).toMatchObject({ isError: true, content: text });
   });
 
-  it('turns a repeated control block after the wait into an error result', async () => {
-    const held = { outcome: Outcome.BLOCK, reason: 'control_held_by_user' };
-    const h1 = harness([useRes('echo')], [held]);
-    const res = await h1.acts.runAgentStep(base);
+  it('parks an approval-resumed call the Guard blocks for control and suspends again', async () => {
+    const h1 = harness([useRes('echo')], [ask('ap1')]);
+    const { state } = awaiting(await h1.acts.runAgentStep(base));
+    const held = { outcome: Outcome.BLOCK, reason: CONTROL_HELD_REASON };
+    const h2 = harness([], [held]);
+    const res = await h2.acts.runAgentStep({ ...base, resume: state });
     if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
-    const h2 = harness([textRes('ok')], [held]);
-    const out = await h2.acts.runAgentStep({ ...base, resume: res.state });
-    expect(out.kind).toBe('replied');
-    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as { isError: boolean };
-    expect(v.isError).toBe(true);
+    expect(h2.requests).toHaveLength(0);
+    expect(res.state.pending).toEqual([{ ...state.pending[0], awaitControl: true }]);
+    expect(JSON.stringify(res.state.messages)).not.toContain('BLOCK');
   });
 
   it('answers an unknown tool with an error result without calling the guard', async () => {
@@ -356,45 +366,5 @@ describe('runAgentStep failure after execution', () => {
     expect(err).toMatchObject({ type: 'ModelOutputLimit', nonRetryable: true });
     const writes = h.queries.filter((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
     expect(writes).toHaveLength(0);
-  });
-});
-
-describe('runAgentStep liveness ping', () => {
-  const { SECOND_MS, WINDOW_MS, alive, eventInserts, expectedPings, pings } = liveness;
-  liveness.useFakeClock();
-
-  it('pings at start and during a 70 s model call, with only the ids, writing no event', async () => {
-    const { h, run } = liveness.startSlowStep(70 * SECOND_MS);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(alive(h)).toEqual(pings(1));
-    await vi.advanceTimersByTimeAsync(WINDOW_MS);
-    expect(alive(h)).toEqual(pings(expectedPings(WINDOW_MS)));
-    expect(eventInserts(h)).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(10 * SECOND_MS);
-    expect((await run).kind).toBe('replied');
-    expect(eventInserts(h).length).toBeGreaterThan(0);
-  });
-
-  it('pings in every 60 s window of a 240 s tool round', async () => {
-    const h = liveness.slowToolRound(240 * SECOND_MS);
-    const run = h.acts.runAgentStep(base);
-    expect((await liveness.pingsPerWindow(h, 4)).every((n) => n > 0)).toBe(true);
-    expect((await run).kind).toBe('replied');
-  });
-
-  it('sends no ping after the step ends, on success or error', async () => {
-    const ok = await liveness.endedStep(textRes('x'));
-    const bad = await liveness.endedStep(new Error('model down'));
-    const counts = [alive(ok).length, alive(bad).length];
-    await vi.advanceTimersByTimeAsync(WINDOW_MS);
-    expect([alive(ok).length, alive(bad).length]).toEqual(counts);
-    expect(counts.every((n) => n >= 1)).toBe(true);
-  });
-
-  it('logs a failed send at warn and still completes the step', async () => {
-    const { h, warn } = liveness.notifyFailingStep();
-    expect((await h.acts.runAgentStep(base)).kind).toBe('replied');
-    const failed = [expect.objectContaining({ taskId: ID }), 'task_alive.send_failed'];
-    expect(warn).toHaveBeenCalledWith(...failed);
   });
 });

@@ -15,8 +15,6 @@ export interface RequestIdParts {
   round: number;
   /** Position of the tool use among the round's tool uses. */
   ordinal: number;
-  /** Salt that separates a re-proposal (after a control wait) from the original proposal. */
-  salt?: string;
   toolRef: string;
   arguments: unknown;
   destination: string;
@@ -43,11 +41,16 @@ function actionDigest(p: RequestIdParts): string {
  * @returns a 26-character Crockford base32 ULID-shaped id.
  */
 export function computerRequestId(parts: RequestIdParts): string {
+  return saltedRequestId(parts, '');
+}
+
+/** The id of `parts` with `salt` keyed in after the ordinal (empty for a computer action). */
+function saltedRequestId(parts: RequestIdParts, salt: string): string {
   const key = [
     parts.taskId,
     String(parts.round),
     String(parts.ordinal),
-    parts.salt ?? '',
+    salt,
     actionDigest(parts),
   ].join('\n');
   const digest = createHash('sha256').update(key, 'utf8').digest();
@@ -70,6 +73,5 @@ const CONNECTOR_SALT = 'connector';
  * @returns a 26-character Crockford base32 ULID-shaped id.
  */
 export function connectorRequestId(parts: RequestIdParts): string {
-  const salt = parts.salt === undefined ? CONNECTOR_SALT : `${CONNECTOR_SALT}:${parts.salt}`;
-  return computerRequestId({ ...parts, salt });
+  return saltedRequestId(parts, CONNECTOR_SALT);
 }

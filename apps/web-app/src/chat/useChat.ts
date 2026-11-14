@@ -19,6 +19,7 @@ import {
   type PendingView,
   type Turn,
 } from './chatState';
+import { pausedTasks } from './controlPause';
 import { postBody, sentTurn } from './messageBody';
 import { singleFlight } from './singleFlight';
 import { chatWithSubAgents, type ChatSignalAction } from './subAgentSignals';
@@ -325,8 +326,10 @@ function useActions({ deps, threadId, state, approvals, dispatch }: ActionsArgs)
   const args = { deps, threadId, dispatch, setPosting };
   const waiting = isWaiting(approvals, state.working);
   const perAgent = deps.room !== undefined;
-  usePendingTimers(state, perAgent || posting || waiting, dispatch);
-  useTaskTimers(state, waitingTaskIds(approvals), perAgent, dispatch);
+  const paused = pausedTasks(state);
+  usePendingTimers(state, perAgent || posting || waiting || paused.size > 0, dispatch);
+  const held = new Set([...waitingTaskIds(approvals), ...paused.keys()]);
+  useTaskTimers(state, held, perAgent, dispatch);
   const send = useSend(args);
   const { api, onUnauthorized } = deps;
   const stops = useStop({ api, dispatch, onUnauthorized, state, send, setPosting });

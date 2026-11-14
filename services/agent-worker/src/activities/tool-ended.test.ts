@@ -2,7 +2,9 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import {
+  CONTROL_HELD_CLASS,
   CONTROL_HELD_REASON,
+  CONTROL_STILL_HELD_TEXT,
   EVENT_TYPES,
   toolOutcomePayloadSchema,
   WORKER_FAILURE_TYPES,
@@ -119,7 +121,7 @@ describe('terminal tool.outcome of a started call that never ran', () => {
     const ctx = stepCtx({ outcome: Outcome.ALLOW }, refusing(CONTROL_HELD_REASON));
     const batch = await runToolUses(ctx, [use]);
     expect(batch.pending[0]?.awaitControl).toBe(true);
-    expectStartedThenEnded('error', 'not_run:control_held');
+    expectStartedThenEnded('error', CONTROL_HELD_CLASS);
   });
 
   it('writes nothing for a BLOCK, whose tool.outcome the Guard appends', async () => {
@@ -147,10 +149,27 @@ describe('resuming a pending call', () => {
     expectStartedThenEnded('error', 'not_run:not_configured');
   });
 
-  it('starts the fresh request id a control wait resumes under', async () => {
+  it('answers a parked control call without proposing it or appending a tool.outcome', async () => {
     const waiting = { ...pending, awaitControl: true };
-    await resumePending(stepCtx({ outcome: Outcome.ALLOW }), [waiting]);
-    expectStartedThenEnded('error', 'not_run:not_configured');
-    expect(events()[0]!.payload.requestId).not.toBe(PENDING_ID);
+    const proposed = vi.fn(() => {
+      throw new Error('proposed');
+    });
+    const results = await resumePending(stepCtx(proposed), [waiting], 'held');
+    expect(proposed).not.toHaveBeenCalled();
+    expect(events()).toEqual([]);
+    expect(results).toEqual([
+      { type: 'tool_result', toolUseId: 'u1', content: CONTROL_STILL_HELD_TEXT, isError: true },
+    ]);
+  });
+
+  it('parks an approved call the runtime refuses for control, recording control_held once', async () => {
+    const parked: PendingToolUse[] = [];
+    const ctx = stepCtx({ outcome: Outcome.ALLOW }, refusing(CONTROL_HELD_REASON));
+    expect(await resumePending(ctx, [pending], undefined, parked)).toEqual([]);
+    expect(parked).toEqual([{ ...pending, awaitControl: true }]);
+    const rows = events();
+    expect(rows.map((e) => e.type)).toEqual([EVENT_TYPES.toolOutcome]);
+    const cls = CONTROL_HELD_CLASS;
+    expect(rows[0]!.payload).toMatchObject({ requestId: PENDING_ID, errorClass: cls });
   });
 });

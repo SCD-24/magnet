@@ -1,5 +1,6 @@
 import type { Agent } from '../api';
-import { roomAnnouncement } from './roomAnnouncement';
+import { pausedText } from './failureCopy';
+import { roomAnnouncement, threadAnnouncement } from './roomAnnouncement';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 
 const PW_QA = { id: 'a1', handle: 'pw-qa' };
@@ -29,6 +30,20 @@ describe('roomAnnouncement status line', () => {
   it('names Still working once an agent has no task left in the thinking phase', () => {
     const items = [placeholder('T1', PW_QA, 'still'), placeholder('T2', PW_QA, 'still')];
     expect(roomAnnouncement([], AGENTS, items)).toBe('@pw-qa: Still working…');
+  });
+
+  it('announces the desktop pause, but an open approval first', () => {
+    const since = '2026-01-01T10:42:00.000Z';
+    const paused = { ...placeholder('T1', PW_QA, 'paused'), pausedSince: since };
+    expect(roomAnnouncement([], AGENTS, [paused, placeholder('T2', ATLAS)])).toBe(
+      pausedText(since),
+    );
+    expect(roomAnnouncement([], AGENTS, [paused, placeholder('T2', ATLAS, 'waiting')])).toBe(
+      'Waiting for your approval.',
+    );
+    const pending = { phase: 'paused' as const, pausedSince: since, retryCount: 0 };
+    const view = { turns: [], agents: AGENTS, streaming: PW_QA, pending };
+    expect(threadAnnouncement(view)).toBe(pausedText(since));
   });
 
   it('lists each thinking agent once, in first-seen order', () => {

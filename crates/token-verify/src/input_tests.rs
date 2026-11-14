@@ -433,10 +433,17 @@ fn only_the_four_exact_program_kinds_are_control_free() {
         assert!(is_control_free(kind), "{kind}");
     }
     for kind in [
-        "start_program",
-        "exec",
-        "install",
         "screenshot",
+        "ui_tree",
+        "wait_for",
+        "exec",
+        "start_program",
+        "click",
+        "type",
+        "key",
+        "scroll",
+        "set_value",
+        "install",
         "stop_program_x",
         "xstop_program",
         "stop_programs",

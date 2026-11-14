@@ -7,6 +7,7 @@ import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
 import { buildContextActivity } from './build-context.js';
 import type { ComputerSettingsClient } from './context-environment.js';
+import { readControlHolderActivity } from './control-holder.js';
 import { delegationActivities } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
 import type { TranscriptTurn } from './room-transcript.js';
@@ -237,6 +238,7 @@ export function createRuntimeActivities(
         ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not available' })
         : createSendAgentMessage(messaging),
     setTaskStatus: setTaskStatusActivity(deps),
+    readControlHolder: readControlHolderActivity(deps),
     buildContext: withAgentEntry(
       deps.spire,
       deps.logger,

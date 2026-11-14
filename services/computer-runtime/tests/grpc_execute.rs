@@ -6,6 +6,7 @@ use std::sync::Arc;
 use common::actions::{self, refusal, token_keys, Call, DECISION, TOKEN_KID, TOKEN_TTL};
 use common::grpc::{serve, serve_actions, status, Env, AGENT2, OTHER_USER};
 use common::{shared, Fixture, AGENT, T0, USER};
+use computer_runtime::control::Action;
 use computer_runtime::desktop::{
     AgentOutput, FAKE_EXEC_RESULT, FAKE_INSTALL_RESULT, FAKE_PROGRAM_LIST_RESULT,
     FAKE_PROGRAM_LOGS_RESULT, FAKE_PROGRAM_RESULT, FAKE_PROGRAM_STOP_RESULT,
@@ -13,7 +14,9 @@ use computer_runtime::desktop::{
 };
 use computer_runtime::execute::{EVENT_EXECUTED, MAX_RESULT_BYTES};
 use exec_token::SigningKey;
-use guard_proto::computer::v1::{ExecuteComputerActionRequest, ExecuteFileActionRequest};
+use guard_proto::computer::v1::{
+    ControlLock, ExecuteComputerActionRequest, ExecuteFileActionRequest, GetControlRequest,
+};
 use serde_json::json;
 use token_verify::keys::KeyState;
 use tonic::Code;
@@ -571,4 +574,24 @@ async fn an_output_over_the_cap_is_refused_after_it_ran_and_audited_with_its_siz
         .into_inner();
     assert!(replay.already_executed);
     assert_eq!(e.desktops.inputs().len(), 1);
+}
+
+/// FINDING: `GetControl` answers `handoff_pending` as is (api.rs `lock_of`), not `user`.
+#[tokio::test]
+async fn get_control_answers_the_agent_runtime_user_then_handoff_pending_during_a_hold() {
+    let env = serve_actions(None).await;
+    let c = &env.fixture.lifecycle.control;
+    let mut rt = env.client("spiffe://magnet.local/agent-runtime");
+    let get = GetControlRequest {
+        user_id: USER.into(),
+        agent_id: AGENT.into(),
+    };
+    c.apply(USER, AGENT, Action::TakeOver, None).await.unwrap();
+    let lock = rt.get_control(get.clone()).await.unwrap().into_inner().lock;
+    assert_eq!(lock, ControlLock::User as i32);
+    c.apply(USER, AGENT, Action::ViewerGone, None)
+        .await
+        .unwrap();
+    let lock = rt.get_control(get).await.unwrap().into_inner().lock;
+    assert_eq!(lock, ControlLock::HandoffPending as i32);
 }

@@ -1,5 +1,6 @@
 /** Model conversation messages and the JSON-safe state of a suspended agent step. */
 import { z } from 'zod';
+import type { ControlWaitResult } from './control.js';
 import { originEntrySchema, type OriginEntry } from './provenance.js';
 import {
   stepCallLogEntrySchema,
@@ -82,6 +83,8 @@ export interface StepState {
   usage?: StepUsage;
   /** Tool results the workflow produced for the step (send_agent_message); merged on resume. */
   completed?: ToolResultModelBlock[];
+  /** How the workflow's control wait ended; absent means released. */
+  controlWait?: ControlWaitResult;
 }
 
 /** A JSON value (what survives JSON.stringify / Temporal's JSON converter unchanged). */
@@ -164,4 +167,5 @@ export const stepStateSchema = z.object({
     }),
   ),
   completed: z.array(toolResultBlockSchema).optional(),
+  controlWait: z.enum(['released', 'held']).optional(),
 });

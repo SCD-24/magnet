@@ -1,6 +1,6 @@
 import type { ThreadItem } from '../api';
 import { chatReducer, initialChatState, pendingView, type ChatState } from './chatState';
-import { toolLabel } from './toolProgress';
+import { pausedCleared, toolLabel } from './toolProgress';
 
 const THREAD = 'th';
 const TASK = 'T1';
@@ -21,8 +21,9 @@ function event(type: string, payload: Record<string, unknown>): ThreadItem {
 const created = () => event('task.created', { ownerAgentId: 'A' });
 const started = (requestId: string, toolRef = 'shell@1:run', action = 'run') =>
   event('tool.started', { agentId: 'A', toolRef, action, requestId });
-const outcome = (requestId: string, status: string, toolRef = 'shell@1:run') =>
-  event('tool.outcome', { agentId: 'A', toolRef, action: 'run', requestId, status });
+const outcome = (requestId: string, status: string, toolRef = 'shell@1:run', errorClass?: string) =>
+  event('tool.outcome', { agentId: 'A', toolRef, action: 'run', requestId, status, errorClass });
+const HELD = 'not_run:control_held';
 
 /** As the Guard writes them: snake_case payload, the task id on the event row. */
 const approval = (type: string, requestId: string, approved?: boolean): ThreadItem => {
@@ -47,14 +48,55 @@ describe('tool progress', () => {
   });
 
   it.each([
-    ['error', 'failed'],
-    ['blocked', 'failed'],
-    ['surprise', 'failed'],
-    ['denied', 'denied'],
-    ['expired', 'expired'],
-    ['cancelled', 'stopped'],
-  ])('maps outcome status %s to %s', (status, state) => {
-    expect(tools(apply(working, started('R1'), outcome('R1', status)))).toEqual([['R1', state]]);
+    ['error', undefined, 'failed'],
+    ['blocked', undefined, 'failed'],
+    ['surprise', undefined, 'failed'],
+    ['denied', undefined, 'denied'],
+    ['expired', undefined, 'expired'],
+    ['cancelled', undefined, 'stopped'],
+    ['blocked', HELD, 'paused'],
+    ['error', HELD, 'paused'],
+    ['error', 'not_run:other', 'failed'],
+  ])('maps outcome status %s with errorClass %s to %s', (status, errorClass, state) => {
+    const next = apply(working, started('R1'), outcome('R1', status, 'shell@1:run', errorClass));
+    expect(tools(next)).toEqual([['R1', state]]);
+  });
+
+  it('keeps a paused line paused on a later start or approval', () => {
+    const paused = apply(working, started('R1'), outcome('R1', 'blocked', 'shell@1:run', HELD));
+    const later = apply(
+      paused,
+      started('R1'),
+      approval('approval.requested', 'R1'),
+      approval('approval.decided', 'R1', true),
+    );
+    expect(tools(later)).toEqual([['R1', 'paused']]);
+  });
+
+  it('pausedCleared drops only the paused lines of the task', () => {
+    const state = apply(
+      working,
+      started('R1'),
+      started('R2'),
+      outcome('R1', 'blocked', 'shell@1:run', HELD),
+      outcome('R2', 'ok'),
+      started('R3'),
+    );
+    expect(tools(pausedCleared(state, TASK))).toEqual([
+      ['R2', 'done'],
+      ['R3', 'running'],
+    ]);
+    expect(pausedCleared(state, 'other')).toBe(state);
+    const call = { taskId: 'T2', agentId: 'A', toolRef: 'shell@1:run', requestId: 'S1' };
+    const both = apply(
+      state,
+      event('task.created', { taskId: 'T2', ownerAgentId: 'A' }),
+      event('tool.started', call),
+      event('tool.outcome', { ...call, status: 'blocked', errorClass: HELD }),
+    );
+    expect(pausedCleared(both, TASK).toolProgress?.['T2']).toEqual([
+      { requestId: 'S1', label: 'Command', state: 'paused' },
+    ]);
   });
 
   it('adds an ended line for an outcome that overtook its start, and keeps it ended', () => {

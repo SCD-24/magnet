@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ThreadItem } from '../api';
 import { chatReducer, initialChatState, type Turn } from './chatState';
 import type { AgentPlaceholder } from './RoomPlaceholders';
+import { pausedText } from './failureCopy';
 import { Thread, type ThreadProps } from './Thread';
 
 const ATLAS = { id: 'a1', handle: 'atlas' };
@@ -70,6 +71,14 @@ describe('Thread room placeholders', () => {
   it('shows the approval wait for the agent that needs one', () => {
     renderRoom({ agentPending: [placeholder('T1', ATLAS, 'waiting'), placeholder('T2', BEA)] });
     expect(screen.getAllByText('Waiting for your approval.').length).toBeGreaterThan(0);
+    expect(screen.getByRole('img', { name: '@bea is thinking…' })).toBeInTheDocument();
+  });
+
+  it('shows the desktop pause for the agent whose desktop the user holds', () => {
+    const since = '2026-01-01T10:42:00.000Z';
+    const paused = { ...placeholder('T1', ATLAS, 'paused'), pausedSince: since };
+    renderRoom({ agentPending: [paused, placeholder('T2', BEA)] });
+    expect(screen.getAllByText(pausedText(since)).length).toBeGreaterThan(0);
     expect(screen.getByRole('img', { name: '@bea is thinking…' })).toBeInTheDocument();
   });
 

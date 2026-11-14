@@ -9,6 +9,7 @@ import {
   STILL_WORKING_TEXT,
   WAITING_TEXT,
   failureCopy,
+  pausedText,
   thinkingLabel,
   type OutcomeKind,
 } from './failureCopy';
@@ -238,6 +239,9 @@ function Stopping({ stop }: { stop: StopPhase }) {
 function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
   const phase = pending?.phase ?? 'thinking';
   if (phase === 'waiting' && !pending?.stop) return <p className="pending-text">{WAITING_TEXT}</p>;
+  if (phase === 'paused' && pending?.pausedSince !== undefined && !pending.stop) {
+    return <p className="pending-text">{pausedText(pending.pausedSince)}</p>;
+  }
   return (
     <>
       <div className="turn-bubble">

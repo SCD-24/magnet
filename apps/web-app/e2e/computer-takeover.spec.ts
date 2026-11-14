@@ -1,11 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { AGENT_A_ID } from './mock/ids';
+import { toolCallEvents, type TaskStreamEvent } from './mock/thread';
 import {
   collectPageErrors,
   expectNoSeriousViolations,
   signInWithStream,
   type PushEvent,
 } from './support/a11y';
+import { open, start } from './support/pending';
 import { MOCK_URL } from './support/visual';
 
 const PANEL_NAME = '@triage-bot details';
@@ -13,6 +15,12 @@ const STREAM = /\/v1\/computer\/stream/;
 const BANNER = '[data-testid="control-banner"]';
 const WARNING_SECONDS = 30;
 const MS_PER_SECOND = 1000;
+const PAUSE_TASK = 'task-paused';
+const COMPUTER_TOOL = 'computer@1:click';
+const TAKEN_AT = '2026-03-04T09:42:00.000Z';
+const PAUSED_LINE = 'Computer action — paused, you have control';
+const PAUSED_TEXT =
+  /^Paused while you control the desktop \(since .+\)\. Hand back control to continue\.$/;
 
 interface Posts {
   state: string;
@@ -62,12 +70,21 @@ async function expectAccessible(page: Page, selector: string): Promise<void> {
 }
 
 /** Pushes a computer.control_changed event for the fixture agent. */
-function control(push: PushEvent, payload: Record<string, unknown>): void {
+function control(push: PushEvent, payload: Record<string, unknown>, occurredAt?: string): void {
   push({
     id: `evt-${String(Math.random())}`,
     type: 'computer.control_changed',
     payload: { agent_id: AGENT_A_ID, ...payload },
+    ...(occurredAt ? { occurred_at: occurredAt } : {}),
   });
+}
+
+/** A desktop tool call of the paused task, refused because the user holds control. */
+function heldCall(): TaskStreamEvent[] {
+  return toolCallEvents(PAUSE_TASK, 1, 'blocked', 'not_run:control_held').map((event) => ({
+    ...event,
+    payload: { ...event.payload, toolRef: COMPUTER_TOOL, action: 'click' },
+  }));
 }
 
 test.beforeEach(async ({ request }) => {
@@ -182,6 +199,31 @@ test('hands back before the view disconnects when the tab is left', async ({ pag
     .poll(async () => (await mock(request)).controlPosts.map((post) => post.action))
     .toEqual(['take_over', 'hand_back']);
   expect((await mock(request)).state).toBe('agent');
+});
+
+test('pauses the running desktop tool while the user holds control', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  const app = await open(page);
+  await start(page, app);
+  const created = { threadId: app.threadId(), taskId: PAUSE_TASK, ownerAgentId: AGENT_A_ID };
+  app.push({ id: 'created-paused', type: 'task.created', payload: created });
+  const [started, outcome] = heldCall();
+  app.push(started);
+  const tools = page.locator('.turn-streaming .tool-progress-item');
+  await expect(tools).toHaveText(['Computer action — running']);
+  control(app.push, { to: 'user', version: 2, expires_at: 0 }, TAKEN_AT);
+  app.push(outcome);
+  await expect(tools).toHaveText([PAUSED_LINE]);
+  const text = page.locator('.turn-streaming .pending-text');
+  await expect(text).toHaveText(PAUSED_TEXT);
+  await expect(page.locator('.thread').getByText(/failed/i)).toHaveCount(0);
+  await expectNoSeriousViolations(page, '.thread');
+  control(app.push, { to: 'agent', version: 3, expires_at: 0 });
+  await expect(page.getByText(PAUSED_LINE)).toHaveCount(0);
+  await expect(page.getByText(PAUSED_TEXT)).toHaveCount(0);
+  await expect(page.locator('.turn-streaming')).toBeVisible();
+  await expect(page.getByRole('img', { name: '@triage-bot is thinking…' })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 /** Expects the viewer to cover the window, with the live frame below the head and banner. */

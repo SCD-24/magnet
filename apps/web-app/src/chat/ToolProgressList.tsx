@@ -8,6 +8,7 @@ const STATE_TEXT: Record<ToolState, string> = {
   denied: 'denied',
   expired: 'expired',
   stopped: 'stopped',
+  paused: 'paused, you have control',
 };
 
 /**

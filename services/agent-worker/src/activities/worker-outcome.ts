@@ -1,6 +1,10 @@
 import { Outcome, type ActionOutcome } from '@magnet/guard-proto';
-import { CONTROL_HELD_REASON } from '@magnet/runtime-contracts';
-import type { PendingToolUse } from '@magnet/runtime-contracts';
+import {
+  CONTROL_HELD_REASON,
+  CONTROL_RETURNED_TEXT,
+  CONTROL_STILL_HELD_TEXT,
+} from '@magnet/runtime-contracts';
+import type { ControlWaitResult, PendingToolUse } from '@magnet/runtime-contracts';
 import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
@@ -61,14 +65,27 @@ export function settle(
     if (out.approvalId === '') return { result: errorResult(id, 'approval unavailable') };
     return { pending: { ...call, requestId }, approvalId: out.approvalId };
   }
-  if (out.reason === CONTROL_HELD_REASON && !resumed) {
-    // The user is driving: the workflow waits for the hand-back, then re-proposes under a new id.
+  if (out.reason === CONTROL_HELD_REASON) {
+    // The user is driving: the call parks; after the wait it is answered, never re-proposed.
     return { pending: { ...call, requestId, awaitControl: true }, approvalId: '' };
   }
   const name = Outcome[out.outcome] ?? 'UNKNOWN';
   const hint = GUARD_REFUSAL_HINTS[out.reason];
   const text = `action not permitted (${name}): ${out.reason}${hint === undefined ? '' : ` (${hint})`}`;
   return { result: errorResult(id, text) };
+}
+
+/**
+ * The tool error a call parked for control is answered with once the workflow's wait ended.
+ * @param id - the tool use id.
+ * @param wait - how the wait ended; absent means released.
+ * @returns CONTROL_STILL_HELD_TEXT when still held, else CONTROL_RETURNED_TEXT.
+ */
+export function controlWaitResult(
+  id: string,
+  wait: ControlWaitResult | undefined,
+): ToolResultBlock {
+  return errorResult(id, wait === 'held' ? CONTROL_STILL_HELD_TEXT : CONTROL_RETURNED_TEXT);
 }
 
 /** Run an ALLOWed worker-executed tool, then append its tool.outcome; the result is unchanged. */

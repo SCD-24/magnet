@@ -16,7 +16,8 @@ import type { ComputerClient, ExecuteResult } from '../computer/client.js';
 import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
 import { isWorkerExecutedTool, type WorkerScope } from './worker-tools.js';
-import { errorResult, recordedWorkerCall, settle, type Settled } from './worker-outcome.js';
+import { controlWaitResult, errorResult, recordedWorkerCall, settle } from './worker-outcome.js';
+import type { Settled } from './worker-outcome.js';
 import { recordToolEnded, resumeAtSafePoint, startOrStop } from './tool-outcome.js';
 import { endedResult, ENDINGS, settleDecided, type StartedCall } from './tool-ended.js';
 import { beforeCallResult, type BeforeCallScope } from '../brain/before-call.js';
@@ -286,10 +287,9 @@ async function executeFailed(
   files: boolean,
 ): Promise<Settled> {
   if (isDecisionExpired(err) && !a.retried) return repropose(ctx, a);
-  // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so wait
-  // for the hand-back like a Guard BLOCK would (once; a repeat after the wait is an error).
-  // The wait ends with a fresh request id, so this one ends here.
-  if (!files && isControlHeld(err) && !a.resumed) {
+  // The user took the lock between the Guard's ALLOW and the execution: nothing ran, so the call
+  // parks like a Guard BLOCK would. It is never proposed again, so its request id ends here.
+  if (!files && isControlHeld(err)) {
     await recordToolEnded(ctx, a, ENDINGS.controlHeld);
     return { pending: { ...a.call, requestId: a.requestId, awaitControl: true }, approvalId: '' };
   }
@@ -307,12 +307,7 @@ async function executeFailed(
  * and connector tools, so a retried step re-derives the id the Guard already recorded. Fresh for
  * unknown tools and non-object input. Connector ids hash the destination the Guard hashes.
  */
-function requestIdFor(
-  ctx: ToolContext,
-  call: Call,
-  ordinal: number,
-  salt: string | undefined,
-): string {
+function requestIdFor(ctx: ToolContext, call: Call, ordinal: number): string {
   const tool = ctx.tools.find((t) => t.modelName === call.modelName);
   if (tool === undefined || !isJsonObject(call.input)) return ctx.newRequestId();
   const runtimeTool = isComputerTool(tool.toolRef) || isFilesTool(tool.toolRef);
@@ -321,7 +316,6 @@ function requestIdFor(
     taskId: ctx.taskId,
     round: ctx.round ?? 0,
     ordinal,
-    ...(salt === undefined ? {} : { salt }),
     toolRef: tool.toolRef,
     arguments: input,
     destination: runtimeTool ? tool.destination : (destinationOf(tool, input) ?? ''),
@@ -361,7 +355,7 @@ export async function runToolUses(
       batch.results.push(lesson);
       continue;
     }
-    const s = await propose(ctx, call, requestIdFor(ctx, call, ordinal, undefined), false);
+    const s = await propose(ctx, call, requestIdFor(ctx, call, ordinal), false);
     await addSettled(ctx, call, s, batch);
   }
   return batch;
@@ -376,24 +370,30 @@ async function addSettled(ctx: ToolContext, call: Call, s: Settled, batch: ToolB
 }
 
 /**
- * Re-propose pending tool uses with their original request ids.
+ * Re-propose approvals under their request ids; answer a call parked for control unproposed.
  * @param ctx - step context.
  * @param pending - entries from the suspended step state.
- * @returns one result per pending entry.
+ * @param controlWait - how the workflow's control wait ended; absent means released.
+ * @param parked - receives approved calls that parked for control (the step suspends on them).
+ * @returns one result per entry that settled.
  */
 export async function resumePending(
   ctx: ToolContext,
   pending: PendingToolUse[],
+  controlWait?: Parameters<typeof controlWaitResult>[1],
+  parked: PendingToolUse[] = [],
 ): Promise<ToolResultBlock[]> {
   const results: ToolResultBlock[] = [];
   for (const [ordinal, p] of pending.entries()) {
-    // A control wait ends with a fresh proposal: the earlier request id carries the BLOCK.
-    const requestId =
-      p.awaitControl === true ? requestIdFor(ctx, p, ordinal, 'control') : p.requestId;
+    if (p.awaitControl === true) {
+      results.push(controlWaitResult(p.toolUseId, controlWait));
+      continue;
+    }
     // An approval resumes under the request id its tool.started already carries.
-    const run = () => propose(ctx, p, requestId, true, p.awaitControl !== true);
+    const run = () => propose(ctx, p, p.requestId, true, true);
     const s = await resumeAtSafePoint(ctx, pending.slice(ordinal), run);
     if ('result' in s) results.push(s.result);
+    else parked.push(s.pending);
   }
   return results;
 }

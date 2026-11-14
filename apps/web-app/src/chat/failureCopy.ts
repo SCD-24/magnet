@@ -27,6 +27,19 @@ export const STILL_WORKING_TEXT = 'Still working…';
 /** Muted text while the turn waits for the user's approval. */
 export const WAITING_TEXT = 'Waiting for your approval.';
 
+const CLOCK_FORMAT = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Muted text while a task is paused because the user holds its agent's desktop.
+ * @param since - ISO time the user took over; an unreadable time reads as now.
+ * @returns e.g. 'Paused while you control the desktop (since 10:42). Hand back control to continue.'
+ */
+export function pausedText(since: string): string {
+  const at = new Date(since);
+  const time = CLOCK_FORMAT.format(Number.isNaN(at.getTime()) ? new Date() : at);
+  return `Paused while you control the desktop (since ${time}). Hand back control to continue.`;
+}
+
 /** Line added to a failure card after the same message failed again three times in a row. */
 export const STILL_FAILING_TEXT = 'Still failing. Try again later or check service status.';
 

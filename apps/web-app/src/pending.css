@@ -163,6 +163,10 @@
   color: var(--color-destructive);
 }
 
+.tool-progress-item[data-state='paused'] .tool-progress-state {
+  color: var(--color-text);
+}
+
 /* Sub-agents of a task, under its working row or its reply. */
 .sub-agents {
   box-sizing: border-box;

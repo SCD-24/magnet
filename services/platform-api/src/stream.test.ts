@@ -241,6 +241,53 @@ describe('stream alive forwarding', () => {
     expect(b).toEqual([]);
   });
 
+  const takeoverRow = (type: string, payload: object) => ({
+    id: ulid(),
+    agent_id: ulid(),
+    task_id: null,
+    type,
+    payload,
+    occurred_at: new Date('2025-01-02T03:04:05.678Z'),
+    source: 'runtime',
+    trust: 'system',
+  });
+
+  it.each([
+    [
+      'computer.control_changed',
+      takeoverRow('computer.control_changed', {
+        agent_id: ulid(),
+        from: 'agent',
+        to: 'user',
+        holder: 'user',
+        version: 3,
+        expires_at: '2025-01-02T03:09:05.678Z',
+        reason: 'user_takeover',
+      }),
+    ],
+    [
+      'tool.outcome blocked',
+      takeoverRow('tool.outcome', { status: 'blocked', errorClass: 'not_run:control_held' }),
+    ],
+    [
+      'tool.outcome error',
+      takeoverRow('tool.outcome', { status: 'error', errorClass: 'not_run:control_held' }),
+    ],
+  ])('delivers a %s event unchanged to its owner only', async (_name, row) => {
+    const a = await connect('a');
+    const b = await connect('b');
+    vi.mocked(fetchEvent).mockResolvedValueOnce(row as never);
+    notify('event_log', JSON.stringify({ id: row.id, user_id: USER_A }));
+    await vi.waitFor(() => expect(a.map((f) => f.type)).toEqual(['event']));
+    await barrier([USER_A, a], [USER_B, b]);
+    const forRow = (f: Frame) => (f as { event?: { id: string } }).event?.id === row.id;
+    expect(a.filter(forRow)).toEqual([
+      { type: 'event', event: { ...row, occurred_at: row.occurred_at.toISOString() } },
+    ]);
+    expect(fetchEvent).toHaveBeenCalledWith(expect.anything(), USER_A, row.id);
+    expect(b.filter(forRow)).toEqual([]);
+  });
+
   it('closes 4408 a slow consumer of the named user on an alive notice', async () => {
     const a = await login('a');
     sockets.push(a);

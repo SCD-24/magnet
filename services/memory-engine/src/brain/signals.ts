@@ -4,6 +4,7 @@
  * state. Knowledge only: a signal can demote a lesson, never grant anything. Pure.
  */
 import { z } from 'zod';
+import { CONTROL_HELD_CLASS } from './candidates.js';
 import type { TaskOutcome } from './candidates.js';
 import { applyCorrection, isPaused } from './lifecycle.js';
 import type { Lesson, LessonEvidence, PausedGroups } from './lifecycle.js';
@@ -55,6 +56,8 @@ export type Action = Pick<
   'eventId' | 'taskId' | 'callShape' | 'status' | 'occurredAt'
 > & {
   readonly agentId: string;
+  /** The outcome's error class; a control-held run (CONTROL_HELD_CLASS) is no check result. */
+  readonly errorClass?: string;
 };
 
 /** One brain.served row of mode on that reached the agent. */
@@ -143,14 +146,15 @@ function isCheck(a: Action): boolean {
 }
 
 /**
- * The last check-program run of each task, passed or failed (a blocked run says nothing).
+ * The last check-program run of each task, passed or failed (a blocked run, or a run not made
+ * because the user held control, says nothing).
  * @param actions - the user's tool calls.
  * @returns one check signal per task that ran a check.
  */
 export function checkSignals(actions: readonly Action[]): Signal[] {
   const last = new Map<string, Action>();
   for (const a of actions) {
-    if (!isCheck(a) || a.status === 'blocked') continue;
+    if (!isCheck(a) || a.status === 'blocked' || a.errorClass === CONTROL_HELD_CLASS) continue;
     const prev = last.get(a.taskId);
     if (prev === undefined || a.eventId > prev.eventId) last.set(a.taskId, a);
   }

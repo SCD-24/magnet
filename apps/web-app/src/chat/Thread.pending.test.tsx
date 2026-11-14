@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { PendingView, Turn } from './chatState';
+import { pausedText } from './failureCopy';
 import { Thread, type ThreadProps } from './Thread';
 
 const AGENT = { id: 'a1', handle: 'atlas' };
@@ -108,6 +109,24 @@ describe('Thread pending states', () => {
     expect(screen.getAllByText('Waiting for your approval.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Stop @atlas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('shows the desktop pause with its time, without Stop or dots', () => {
+    const since = '2026-01-01T10:42:00.000Z';
+    const view = { phase: 'paused' as const, pausedSince: since, retryCount: 0 };
+    renderThread({ streaming: AGENT, pending: view });
+    expect(screen.getAllByText(pausedText(since)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Still working…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('shows Stopping… rather than the desktop pause once Stop was asked', () => {
+    const since = '2026-01-01T10:42:00.000Z';
+    const view = { phase: 'paused' as const, pausedSince: since, retryCount: 0 };
+    renderThread({ streaming: AGENT, pending: { ...view, stop: 'stopping' as const } });
+    const row = document.querySelector('.turn-streaming');
+    expect(row).toHaveTextContent('Stopping…');
+    expect(row).not.toHaveTextContent(pausedText(since));
   });
 
   it('shows a stalled card whose Retry resends and Stop waiting cancels', () => {

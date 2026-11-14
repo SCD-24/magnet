@@ -1,4 +1,5 @@
 import { Outcome, type ActionOutcome } from '@magnet/guard-proto';
+import { CONTROL_HELD_CLASS, NOT_RUN_CLASS_PREFIX } from '@magnet/runtime-contracts';
 import type { AgentTool } from '@magnet/runtime-contracts';
 import { recordToolEnded, type ToolEnding } from './tool-outcome.js';
 import { errorResult, settle, type Settled } from './worker-outcome.js';
@@ -11,12 +12,15 @@ export interface StartedCall {
   requestId: string;
 }
 
+/** Reason of the control_held ending; recordToolEnded prefixes it, giving CONTROL_HELD_CLASS. */
+const CONTROL_HELD_ENDING = CONTROL_HELD_CLASS.slice(NOT_RUN_CLASS_PREFIX.length);
+
 /** Endings of the worker paths on which a started call never runs and nothing else records it. */
 export const ENDINGS = {
   guardUnavailable: { status: 'error', reason: 'guard_unavailable' },
   notConfigured: { status: 'error', reason: 'not_configured' },
   refused: { status: 'error', reason: 'refused' },
-  controlHeld: { status: 'error', reason: 'control_held' },
+  controlHeld: { status: 'error', reason: CONTROL_HELD_ENDING },
 } as const satisfies Record<string, ToolEnding>;
 
 /**

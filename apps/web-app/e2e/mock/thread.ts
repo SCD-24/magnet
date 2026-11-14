@@ -320,14 +320,24 @@ export interface TaskStreamEvent {
  * @param taskId - the running task.
  * @param n - index of the call, which makes the ids unique.
  * @param status - the outcome status: 'ok', 'error', 'blocked', 'denied' or 'expired'.
+ * @param errorClass - optional error class carried on the outcome, e.g. 'not_run:control_held'.
  * @returns the started and outcome events.
  */
-export function toolCallEvents(taskId: string, n: number, status = 'ok'): TaskStreamEvent[] {
+export function toolCallEvents(
+  taskId: string,
+  n: number,
+  status = 'ok',
+  errorClass?: string,
+): TaskStreamEvent[] {
   const requestId = fixtureId('toolreq', n);
   const payload = { taskId, agentId: AGENT_A_ID, toolRef: 'shell@1:run', action: 'run', requestId };
   return [
     { id: fixtureId('toolstart', n), type: 'tool.started', payload },
-    { id: fixtureId('toolout', n), type: 'tool.outcome', payload: { ...payload, status } },
+    {
+      id: fixtureId('toolout', n),
+      type: 'tool.outcome',
+      payload: { ...payload, status, ...(errorClass ? { errorClass } : {}) },
+    },
   ];
 }
 

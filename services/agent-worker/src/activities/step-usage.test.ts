@@ -217,6 +217,17 @@ describe('runAgentStep usage across suspension', () => {
     expect(modelCall(h2)).toMatchObject({ inputTokens: 2, costUsdMicros: 20 });
   });
 
+  it('spends no extra model round on a control suspension or the resume that answers it', async () => {
+    const plain = harness([useRes('echo'), textRes('done')], [allow('ok')]);
+    await plain.acts.runAgentStep(base);
+    const h1 = harness([useRes('echo')], [held]);
+    const state = suspended(await h1.acts.runAgentStep(base));
+    const h2 = harness([textRes('done')], []);
+    await h2.acts.runAgentStep({ ...base, resume: state });
+    expect(h1.requests.length + h2.requests.length).toBe(plain.requests.length);
+    expect(h2.proposed).toHaveLength(0);
+  });
+
   it('accumulates over several suspensions', async () => {
     let state = suspended(
       await harness([{ ...useRes('echo'), ...priced(1n) }], [ask('a1')]).acts.runAgentStep(base),

@@ -147,7 +147,9 @@ export async function startOrStop(
 /**
  * Safe point before a pending call is resumed: when the workflow cancelled the step, end every
  * approval left (its tool.started was written when first proposed) as cancelled, then throw the
- * cancellation. A control wait left has no open tool.started: its earlier request id has ended.
+ * cancellation. A call parked for control is skipped: it has no open tool.started, its terminal
+ * tool.outcome (the Guard's blocked row, or control_held) is already written, and it is never
+ * proposed again.
  * @param ctx - step context; supplies the cancel source and the tools.
  * @param left - the pending calls not resumed yet, in order.
  */
@@ -166,8 +168,8 @@ export async function stopPendingIfCancelled(
 
 /**
  * Resume the first of `left` between safe points: when the workflow cancelled the step, end every
- * approval left as cancelled first; when the resumed call stops at its own safe point (a control
- * wait cancelled while it starts), end every approval after it as cancelled too.
+ * approval left as cancelled first; when the resumed call stops at its own safe point (cancelled
+ * while it starts), end every approval after it as cancelled too.
  * @param ctx - step context; supplies the cancel source and the tools.
  * @param left - the pending calls not resumed yet, in order; the first is the one resumed.
  * @param resume - proposes the first call.

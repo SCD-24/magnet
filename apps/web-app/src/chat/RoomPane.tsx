@@ -8,6 +8,7 @@ import type { StreamFactory } from '../stream';
 import { InlineError } from '../states/InlineError';
 import { Composer } from './Composer';
 import { agentPendings, showsWorking, workingAgentIds } from './chatState';
+import { pausedTasks } from './controlPause';
 import { RoomHeader, headerLead } from './RoomHeader';
 import { RoomMembersControl } from './RoomMembersControl';
 import { MembersSkeleton } from './RoomMembersTrigger';
@@ -73,13 +74,19 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
   const waiting = new Set(
     list.filter((a) => (ui[a.id]?.phase ?? 'idle') !== 'resolved').map((a) => a.taskId),
   );
+  const paused = pausedTasks(chat.state);
   return agentPendings(chat.state).flatMap((item) => {
     const agent = agents.find((candidate) => candidate.id === item.agentId);
     if (!agent) return [];
-    const phase = waiting.has(item.taskId) ? 'waiting' : item.phase;
+    const since = paused.get(item.taskId);
+    let phase: AgentPlaceholder['phase'] = since === undefined ? item.phase : 'paused';
+    if (waiting.has(item.taskId)) phase = 'waiting';
+    const pausedSince = phase === 'paused' ? since : undefined;
     const stop = chat.state.stopping?.[item.taskId];
     const tools = chat.state.toolProgress?.[item.taskId];
-    return [{ taskId: item.taskId, agent, phase, stop, ...(tools?.length ? { tools } : {}) }];
+    return [
+      { taskId: item.taskId, agent, phase, stop, pausedSince, ...(tools?.length ? { tools } : {}) },
+    ];
   });
 }
 

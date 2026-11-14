@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callShapeOf, toolOutcomePayloadSchema } from './tool-outcome.js';
+import { callShapeOf, NOT_RUN_CLASS_PREFIX, toolOutcomePayloadSchema } from './tool-outcome.js';
 
 const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
@@ -48,6 +48,22 @@ describe('tool outcome contracts', () => {
     for (const status of ['denied', 'expired', 'cancelled']) {
       expect(toolOutcomePayloadSchema.safeParse({ ...payload, status }).success).toBe(true);
     }
+  });
+
+  it('accepts the ok, error and blocked statuses', () => {
+    for (const status of ['ok', 'error', 'blocked']) {
+      expect(toolOutcomePayloadSchema.safeParse({ ...payload, status }).success).toBe(true);
+    }
+  });
+
+  it('requires errorClass', () => {
+    const { errorClass, ...rest } = payload;
+    expect(errorClass).toBe('timeout');
+    expect(toolOutcomePayloadSchema.safeParse(rest).success).toBe(false);
+  });
+
+  it('pins the not-run errorClass prefix', () => {
+    expect(NOT_RUN_CLASS_PREFIX).toBe('not_run:');
   });
 });
 

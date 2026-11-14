@@ -167,9 +167,16 @@ fn the_control_free_program_and_wake_actions_pass_during_a_hold() {
 #[test]
 fn everything_else_on_the_computer_tool_stays_blocked_during_a_hold() {
     for tool in [
-        "computer@1:start_program",
-        "computer@1:exec",
         "computer@1:screenshot",
+        "computer@1:ui_tree",
+        "computer@1:wait_for",
+        "computer@1:exec",
+        "computer@1:start_program",
+        "computer@1:click",
+        "computer@1:type",
+        "computer@1:key",
+        "computer@1:scroll",
+        "computer@1:set_value",
         "computer@1:stop_program_x",
         "computer@1:xstop_program",
         "computer@1:STOP_PROGRAM",

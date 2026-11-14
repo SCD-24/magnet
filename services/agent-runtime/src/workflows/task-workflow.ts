@@ -21,7 +21,7 @@ import type {
 } from '@magnet/runtime-contracts';
 import { installApprovalHandler } from './approval-wait.js';
 import type { ApprovalWaiter } from './approval-wait.js';
-import { installControlHandler } from './control-wait.js';
+import { installControlHandler, resumeAfterControl, resumeParkedControl } from './control-wait.js';
 import type { ControlWaiter } from './control-wait.js';
 import { APPROVAL_NOT_GRANTED_TEXT, runDelegations } from './delegation-wait.js';
 import type { DelegationActivities, DelegationDeps } from './delegation-wait.js';
@@ -95,13 +95,6 @@ async function awaitApprovals(
   if (!resolved && input.unattended === true) {
     throw ApplicationFailure.nonRetryable(APPROVAL_EXPIRED_ERROR);
   }
-  await runtime.setTaskStatus({ userId, taskId, status: 'running' });
-}
-
-async function awaitControl(input: TaskWorkflowInput, control: ControlWaiter): Promise<void> {
-  const { taskId, userId } = input;
-  await runtime.setTaskStatus({ userId, taskId, status: 'awaiting_control' });
-  await control.waitForRelease();
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
 }
 
@@ -207,18 +200,18 @@ function delegationDeps(
   };
 }
 
-/** Wait out what suspended the step (none for 'continue'); returns the state to resume it with. */
+/**
+ * Wait out a suspension other than a control wait (none for 'continue'); returns the state to
+ * resume it with.
+ */
 async function resumeState(
   input: ChannelTaskInput,
   base: RunAgentStepInput,
-  result: Suspension,
+  result: Exclude<Suspension, { kind: 'awaiting_control' }>,
   waiters: Waiters,
 ): Promise<StepState> {
-  const { approvals, control, countWait } = waiters;
-  if (result.kind === 'awaiting_control' || result.kind === 'continue') {
-    if (result.kind === 'awaiting_control') await awaitControl(input, control);
-    return result.state;
-  }
+  const { approvals, countWait } = waiters;
+  if (result.kind === 'continue') return result.state;
   if (result.kind === 'agent_messages') {
     return runMessages(input, base, result, approvals, countWait);
   }
@@ -247,13 +240,19 @@ async function stepUntilReply(
   onSpawn: () => void,
 ): Promise<string | undefined> {
   let resume: StepState | undefined;
-  const countWait = waitCounter();
-  for (let rounds = 0; rounds < MAX_STEP_ROUNDS; rounds += 1) {
+  const waiters = { approvals, control, countWait: waitCounter(), onSpawn };
+  let rounds = 0;
+  while (rounds < MAX_STEP_ROUNDS) {
     control.reset();
     const result = await worker.runAgentStep(resume === undefined ? base : { ...base, resume });
     if (result.kind === 'replied') return result.replyEventId;
     if (result.kind === 'silent') return undefined;
-    resume = await resumeState(input, base, result, { approvals, control, countWait, onSpawn });
+    const resumed =
+      result.kind === 'awaiting_control'
+        ? await resumeAfterControl(input, control, result.state)
+        : await resumeParkedControl(input, control, resumeState(input, base, result, waiters));
+    if (resumed.usesRound) rounds += 1;
+    resume = resumed.state;
   }
   throw ApplicationFailure.nonRetryable('too_many_step_rounds');
 }

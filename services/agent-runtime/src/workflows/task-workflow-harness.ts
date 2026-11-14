@@ -12,6 +12,7 @@ import type { DeliveryActivities } from '../delivery-types.js';
 import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
+import type { ControlHolder } from './control-wait.js';
 
 /*
  * Needs a Temporal test server (binary download), so it only runs when
@@ -58,6 +59,17 @@ interface TurnControl {
   inputs: { userId: string; taskId: string }[];
 }
 
+/**
+ * The readControlHolder activity: answers `answers` in order, repeating the last (default: no
+ * client); `reads` counts calls.
+ */
+interface HolderControl {
+  answers: ControlHolder[];
+  reads: number;
+}
+
+const NO_CLIENT: ControlHolder = { holder: 'unknown', clientAbsent: true };
+
 interface Handle {
   signal(name: string, arg: unknown): Promise<void>;
   query(name: string): Promise<unknown>;
@@ -73,6 +85,7 @@ export interface Harness {
   roster: Pick<RunContext, 'self' | 'teammates'>;
   send: SendControl;
   turn: TurnControl;
+  control: HolderControl;
   /** Resolves once setTaskStatus records `status` (from now on). */
   statusSeen(status: string): Promise<void>;
   /** Hold setTaskStatus(`status`) after it records, until the returned release is called. */
@@ -107,6 +120,7 @@ function recordingActivities(
   onStatus: (status: string) => Promise<void> = () => Promise.resolve(),
   committed: Harness['committed'] = {},
   cancelFailures: Harness['cancelFailures'] = { remaining: 0 },
+  control: HolderControl = { answers: [NO_CLIENT], reads: 0 },
 ): RuntimeActivities &
   Pick<DeliveryActivities, 'loadReplyText' | 'deliverNotify'> &
   ThreadTurnActivities &
@@ -135,6 +149,12 @@ function recordingActivities(
     setTaskStatus: (i) => {
       calls.push(`status:${i.status}`);
       return onStatus(i.status);
+    },
+    // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
+    readControlHolder: () => {
+      control.reads += 1;
+      const answer = control.answers.length > 1 ? control.answers.shift() : control.answers[0];
+      return Promise.resolve(answer ?? NO_CLIENT);
     },
     // Mirrors the database guard: a task whose step committed its end, or that already reached a
     // final status, is left as it is.
@@ -225,6 +245,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const turn: TurnControl = { impl: () => Promise.resolve(false), inputs: [] };
   const committed: Harness['committed'] = {};
   const cancelFailures: Harness['cancelFailures'] = { remaining: 0 };
+  const control: HolderControl = { answers: [NO_CLIENT], reads: 0 };
   const statusWaits: { status: string; resolve: () => void }[] = [];
   const holds = new Map<string, Promise<void>>();
   const failStatus = new Map<string, Error>();
@@ -261,7 +282,17 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const [w1, w2] = (await Promise.all([
     mk(
       'agent-runtime',
-      recordingActivities(calls, events, send, roster, turn, onStatus, committed, cancelFailures),
+      recordingActivities(
+        calls,
+        events,
+        send,
+        roster,
+        turn,
+        onStatus,
+        committed,
+        cancelFailures,
+        control,
+      ),
     ),
     ...(options.withWorker === false ? [] : [mk('agent-worker', workerActs)]),
   ])) as { run(): Promise<void>; shutdown(): void }[];
@@ -271,6 +302,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     roster,
     send,
     turn,
+    control,
     statusSeen: (status) =>
       new Promise<void>((resolve) => {
         statusWaits.push({ status, resolve });

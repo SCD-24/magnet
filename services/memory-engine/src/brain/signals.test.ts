@@ -5,6 +5,7 @@ import { controlChangedSchema } from '../../../../packages/runtime-contracts/src
 import { taskFailedPayloadSchema } from '../../../../packages/runtime-contracts/src/task-events.js';
 import { taskFeedbackPayloadSchema } from '../../../../packages/runtime-contracts/src/task-feedback.js';
 import { toolOutcomePayloadSchema } from '../../../../packages/runtime-contracts/src/tool-outcome.js';
+import { CONTROL_HELD_CLASS } from './candidates.js';
 import type { CallShape } from './keys.js';
 import type { Lesson } from './lifecycle.js';
 import { pausedGroups } from './lifecycle.js';
@@ -157,6 +158,32 @@ describe('checkSignals', () => {
       [task(2), 'check_failed', ulidOf(3_004)],
       [task(3), 'check_passed', ulidOf(3_005)],
     ]);
+  });
+
+  it('skips a run not made because the user held control, whatever its status', () => {
+    const held = (n: number, taskId: string, status: Action['status'], minutes: number) => ({
+      ...action(n, taskId, shell('pytest'), false, minutes),
+      status,
+      errorClass: CONTROL_HELD_CLASS,
+    });
+    const actions = [
+      held(1, task(1), 'error', 0),
+      held(2, task(1), 'blocked', 1),
+      action(3, task(2), shell('make'), false, 2),
+      action(4, task(3), shell('tsc'), true, 3),
+      held(5, task(3), 'error', 4),
+    ];
+    const byTask = checkSignals(actions).map((s) => [s.taskId, s.kind, s.eventId]);
+    expect(byTask.sort()).toEqual([
+      [task(2), 'check_failed', ulidOf(3_003)],
+      [task(3), 'check_passed', ulidOf(3_004)],
+    ]);
+    const takeover = toSignal(control(1, 'agent', 'user', 5), actions);
+    expect(takeover).toMatchObject({ kind: 'takeover', taskId: task(3) });
+  });
+
+  it('pins the takeover marker to its runtime-contracts value', () => {
+    expect(CONTROL_HELD_CLASS).toBe('not_run:control_held');
   });
 });
 

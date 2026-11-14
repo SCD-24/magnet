@@ -14,6 +14,13 @@ import type { Thresholds } from './thresholds.js';
  */
 export const NOT_RUN_CLASS_PREFIX = 'not_run:';
 
+/**
+ * errorClass of a tool.outcome not run because the user held control of the agent's desktop
+ * (status 'blocked' from Policy Guard, or 'error' from agent-worker); twin of CONTROL_HELD_CLASS in
+ * packages/runtime-contracts/src/control.ts. Not a failure: the brain never learns from it.
+ */
+export const CONTROL_HELD_CLASS = `${NOT_RUN_CLASS_PREFIX}control_held`;
+
 /** One tool.outcome event as the brain reads it: the outcome plus its ids, error class and taint. */
 export interface TaskOutcome extends OutcomeRecord {
   readonly eventId: string;

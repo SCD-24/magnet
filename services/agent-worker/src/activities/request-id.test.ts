@@ -25,7 +25,6 @@ describe('computerRequestId', () => {
     ['task', { taskId: '01ARZ3NDEKTSV4RRFFQ69G5FAW' }],
     ['round', { round: 2 }],
     ['ordinal', { ordinal: 1 }],
-    ['salt', { salt: 'control' }],
     ['tool', { toolRef: 'computer@1:type' }],
     ['arguments', { arguments: { x: 1, y: 3 } }],
     ['destination', { destination: 'other' }],
@@ -38,9 +37,6 @@ describe('computerRequestId', () => {
 describe('computerRequestId golden values', () => {
   it('keeps the ids in-flight retries and approval resumes already hold', () => {
     expect(computerRequestId(parts)).toBe('703T17APPEKYZR8G2TTFTEKY7C');
-    expect(computerRequestId({ ...parts, round: 3, ordinal: 2, salt: 'control' })).toBe(
-      '500YK2TZGYHY7Y21QXXQMM7CYF',
-    );
   });
 });
 
@@ -61,7 +57,6 @@ describe('connectorRequestId', () => {
     ['task', { taskId: '01ARZ3NDEKTSV4RRFFQ69G5FAW' }],
     ['round', { round: 2 }],
     ['ordinal', { ordinal: 1 }],
-    ['salt', { salt: 'control' }],
     ['tool', { toolRef: 'echo@1:other' }],
     ['arguments', { arguments: { x: 1, y: 3 } }],
     ['destination', { destination: 'other' }],

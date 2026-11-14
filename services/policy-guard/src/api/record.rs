@@ -34,6 +34,11 @@ const EVENT_TOOL_OUTCOME: &str = "tool.outcome";
 const MAX_RESULT_PARSE_BYTES: usize = 65_536;
 /// Longest accepted `error` token of a dispatch result.
 const MAX_ERROR_TOKEN_LEN: usize = 32;
+/// Reason of the hard-stage BLOCK of a computer action while the user holds the control lock.
+const REASON_CONTROL_HELD: &str = "control_held_by_user";
+/// Error class of a tool call not run because the user holds the control lock. Mirrors
+/// `CONTROL_HELD_CLASS` in `packages/runtime-contracts/src/control.ts`; keep them equal.
+const CONTROL_HELD_CLASS: &str = "not_run:control_held";
 
 /// HTTP method of a dispatch and the guard-built body it sends, if any.
 type Wire<'a> = (&'a str, Option<&'a [u8]>);
@@ -119,7 +124,8 @@ impl Call<'_> {
         tx.commit().await.map_err(|e| store_err(&e))?;
         let out = action_outcome(&id, pb_outcome(d.outcome), (&d.stage, &d.reason), "");
         if self.req.kind == ActionKind::ToolCall as i32 {
-            let blocked = CallOutcome::new("blocked", call_shape::BLOCKED.to_string(), None, None);
+            let class = blocked_error_class(&d.reason).to_string();
+            let blocked = CallOutcome::new("blocked", class, None, None);
             self.note_outcome(&id, blocked).await;
         }
         Ok(out)
@@ -490,6 +496,15 @@ impl CallOutcome {
     }
 }
 
+/// Error class of the `tool.outcome` of a tool call blocked for `reason`.
+fn blocked_error_class(reason: &str) -> &'static str {
+    if reason == REASON_CONTROL_HELD {
+        CONTROL_HELD_CLASS
+    } else {
+        call_shape::BLOCKED
+    }
+}
+
 /// The variant name of `e`, never its detail.
 fn client_error_name(e: &ClientError) -> &'static str {
     match e {
@@ -535,7 +550,7 @@ fn result_error_class(result: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{client_error_name, result_error_class};
+    use super::{blocked_error_class, client_error_name, result_error_class};
     use crate::clients::ClientError;
 
     #[test]
@@ -567,6 +582,16 @@ mod tests {
     fn oversized_result_is_not_parsed() {
         let big = format!(r#"{{"status":500,"pad":"{}"}}"#, "a".repeat(70_000));
         assert_eq!(result_error_class(big.as_bytes()), "ok");
+    }
+
+    #[test]
+    fn control_held_block_has_its_own_class() {
+        assert_eq!(
+            blocked_error_class("control_held_by_user"),
+            "not_run:control_held"
+        );
+        assert_eq!(blocked_error_class("rule_deny"), call_shape::BLOCKED);
+        assert_eq!(blocked_error_class("no_grant"), "blocked");
     }
 
     #[test]

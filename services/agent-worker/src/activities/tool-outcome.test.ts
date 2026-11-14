@@ -224,30 +224,26 @@ describe('runToolUses tool.started', () => {
     for (const e of events)
       expect(toolOutcomePayloadSchema.safeParse(e.payload).success).toBe(true);
   });
-  it('cancelled while a resumed control wait starts: it and every approval after it are cancelled', async () => {
-    const c = cancelSwitch();
-    // The cancel lands during the control wait's own tool.started insert.
-    mocks.query.mockImplementation((_sql: string, params: unknown[] = []) => {
-      if (params[3] === EVENT_TYPES.toolStarted) c.cancel();
-      return Promise.resolve({ rows: [] });
-    });
+  it('cancelled while resuming an approval: approvals left are cancelled, a parked call gets no row', async () => {
+    mocks.query.mockResolvedValue({ rows: [] });
+    // The cancel lands after the first safe point, while A is being proposed.
+    let checks = 0;
+    const cancel = { signal: new AbortController().signal, requested: () => checks++ > 0 };
     const proposeAction = vi.fn();
-    const ctx = { ...stepCtx(Outcome.ALLOW, proposeAction), cancel: c.source };
+    const ctx = { ...stepCtx(Outcome.ALLOW, proposeAction), cancel };
     const pending = (requestId: string, awaitControl?: true) => ({
       ...{ toolUseId: requestId, modelName: 'secrets_request', input, requestId, awaitControl },
     });
     const run = resumePending(ctx, [
-      pending(ULID_B, true),
       pending(ULID_A),
+      pending(ULID_B, true),
       pending(GUARD_REQUEST_ID),
     ]);
     await expect(run).rejects.toBeInstanceOf(CancelledFailure);
+    expect(checks).toBeGreaterThan(1);
     expect(proposeAction).not.toHaveBeenCalled();
     const events = insertedEvents().map((e) => [e.type, e.payload.status, e.payload.requestId]);
-    const control = events[0]?.[2];
     expect(events).toEqual([
-      [EVENT_TYPES.toolStarted, undefined, control],
-      [EVENT_TYPES.toolOutcome, 'cancelled', control],
       [EVENT_TYPES.toolOutcome, 'cancelled', ULID_A],
       [EVENT_TYPES.toolOutcome, 'cancelled', GUARD_REQUEST_ID],
     ]);

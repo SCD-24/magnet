@@ -16,7 +16,7 @@ import {
   TYPE_ROOM_MENTION_IGNORED,
   TYPE_ROOM_NO_TARGET,
   TYPE_ROOM_WAKE_CAPPED,
-  ROOM_NOTE_EVENTS,
+  ROOM_NOTE_EVENTS as NOTES,
   applyRoomNote,
 } from './roomNotes';
 import { PAUSE_EVENTS } from './droppedNotes';
@@ -26,6 +26,7 @@ import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 import { TOOL_EVENTS as TOOLS, pendingTools, toolsCleared, onApproval } from './toolProgress';
 import { applyStop, pendingStop, stopCleared } from './stopState';
+import { CONTROL_EVENTS as CTRL, viewPhase } from './controlPause';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
 const TYPE_TASK_CREATED = 'task.created';
@@ -36,7 +37,7 @@ const TYPE_AGENT_MESSAGE = 'agent_message';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
-const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS, ...ROOM_NOTE_EVENTS, ...TOOLS]);
+const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS, ...NOTES, ...TOOLS, ...CTRL]);
 
 export * from './chatTypes';
 export { agentPendings, type AgentPending } from './taskClocks';
@@ -393,5 +394,5 @@ export function pendingView(state: ChatState, waiting: boolean): PendingView | u
   const userId = lastUserTurnId(state.turns);
   const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
   const extra = { ...pendingTools(state), ...pendingStop(state) };
-  return { phase: waiting ? 'waiting' : state.phase, retryCount, ...extra };
+  return { ...viewPhase(state, waiting), retryCount, ...extra };
 }

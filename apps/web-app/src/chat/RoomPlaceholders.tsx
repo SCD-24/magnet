@@ -10,6 +10,8 @@ export interface AgentPlaceholder {
   taskId: string;
   agent: Pick<Agent, 'id' | 'handle'>;
   phase: PendingView['phase'];
+  /** 'paused': ISO time the user took over this agent's desktop. */
+  pausedSince?: string;
   /** Set while this agent's Stop waits for the server to cancel its task. */
   stop?: StopPhase;
   /** This agent's own tool lines, in start order; absent until a tool starts. */
@@ -33,6 +35,7 @@ interface PlaceholderRowProps {
 export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps) {
   const [at] = useState(() => new Date().toISOString());
   const stop = onCancelTask ? () => onCancelTask(item.taskId) : undefined;
+  const { phase, pausedSince } = item;
   if (item.phase === 'stalled' && !item.stop) {
     return (
       <FailureCard
@@ -47,7 +50,7 @@ export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps)
   return (
     <PendingRow
       agent={item.agent}
-      pending={{ phase: item.phase, retryCount: 0, stop: item.stop, tools: item.tools }}
+      pending={{ phase, retryCount: 0, stop: item.stop, pausedSince, tools: item.tools }}
       onCancel={stop}
       taskId={item.taskId}
     />

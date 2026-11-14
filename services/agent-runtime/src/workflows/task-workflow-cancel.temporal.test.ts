@@ -212,6 +212,19 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
   );
 
   it(
+    'records a task stopped while it waits for the user to hand back control as cancelled',
+    async () => {
+      h.step.impl = () => Promise.resolve({ kind: 'awaiting_control', state: STATE });
+      const held = h.statusSeen('awaiting_control');
+      const handle = await h.start();
+      expectStopped(await stopAt(handle, held));
+      expect(h.events.map((e) => e.type)).not.toContain('task.failed');
+      expect(h.step.inputs).toHaveLength(1);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
     'records a task stopped while it awaits an approval as cancelled',
     async () => {
       h.step.impl = () =>

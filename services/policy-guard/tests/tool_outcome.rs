@@ -1,7 +1,7 @@
 //! `tool.outcome` events of `ProposeAction` (DB-gated on `DATABASE_URL`, fake clients).
 mod common;
 
-use common::{connect, new_id, Harness, Seed, MESSAGE_TOOL_REF};
+use common::{connect, new_id, set_control_lock, Harness, Seed, MESSAGE_TOOL_REF};
 use guard_proto::guard::v1::Outcome;
 use policy_guard::api::propose_action;
 use policy_guard::clients::ClientError;
@@ -103,6 +103,47 @@ async fn blocked_tool_call_appends_one_blocked_outcome() {
     assert_eq!(events[0]["errorClass"], "blocked");
     assert_eq!(events[0]["decisionId"], out.decision_id);
     assert_value_free(&seed).await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn control_held_block_appends_not_run_control_held_outcome() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    set_control_lock(&seed, "user").await;
+    let out = propose_action(&h.deps, &seed.agent, seed.computer_request())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_eq!(out.reason, "control_held_by_user");
+    let events = seed.task_events(EVENT).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["status"], "blocked");
+    assert_eq!(events[0]["errorClass"], "not_run:control_held");
+    seed.exec(
+        "DELETE FROM computer.control_lock WHERE user_id = $1::public.ulid",
+        &seed.user,
+    )
+    .await;
+    seed.cleanup().await;
+}
+
+#[tokio::test]
+async fn other_block_keeps_generic_blocked_class() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let h = Harness::new(Store::from_pool(pool));
+    seed.add_deny_rule().await;
+    let out = propose_action(&h.deps, &seed.agent, seed.request())
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block);
+    assert_ne!(out.reason, "control_held_by_user");
+    let events = seed.task_events(EVENT).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["status"], "blocked");
+    assert_eq!(events[0]["errorClass"], "blocked");
     seed.cleanup().await;
 }
 

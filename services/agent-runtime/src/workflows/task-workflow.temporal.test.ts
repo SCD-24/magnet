@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ApplicationFailure } from '@temporalio/workflow';
 import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
+import type { ControlHolder } from './control-wait.js';
 import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js';
 import { CHANNEL, type Harness, startHarness } from './task-workflow-harness.js';
+
+const NO_CLIENT: ControlHolder = { holder: 'unknown', clientAbsent: true };
 
 describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
   let h: Harness;
@@ -19,6 +22,8 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
     h.send.inputs.length = 0;
     h.step.impl = () => Promise.resolve({ kind: 'replied', replyEventId: 'R' });
     h.send.impl = () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false });
+    h.control.answers = [NO_CLIENT];
+    h.control.reads = 0;
   });
 
   const STATE = { messages: [], pending: [] };
@@ -180,35 +185,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
     'resumes after the wait timeout without a signal',
     async () => {
       h.step.impl = awaitThenReply(['AP']);
-      const handle = await h.start();
-      expect(await handle.result()).toEqual({ replyEventId: 'R' });
-      expect(h.step.inputs).toHaveLength(2);
-    },
-    SERVER_TIMEOUT_MS,
-  );
-
-  const controlThenReply = (i: { resume?: unknown }): Promise<unknown> =>
-    i.resume === undefined
-      ? Promise.resolve({ kind: 'awaiting_control', state: STATE })
-      : Promise.resolve({ kind: 'replied', replyEventId: 'R' });
-
-  it(
-    'waits for the controlReleased signal when the user holds the computer, then resumes',
-    async () => {
-      h.step.impl = controlThenReply;
-      const handle = await h.start();
-      await handle.signal('controlReleased', { agentId: 'A' });
-      expect(await handle.result()).toEqual({ replyEventId: 'R' });
-      expect(h.step.inputs[1]?.resume).toEqual(STATE);
-      expect(h.calls).toContain('status:awaiting_control');
-    },
-    SERVER_TIMEOUT_MS,
-  );
-
-  it(
-    'retries the computer action after the control wait times out',
-    async () => {
-      h.step.impl = controlThenReply;
       const handle = await h.start();
       expect(await handle.result()).toEqual({ replyEventId: 'R' });
       expect(h.step.inputs).toHaveLength(2);

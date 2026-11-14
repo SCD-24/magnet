@@ -1,9 +1,9 @@
-import { MessageRole, TaskClass } from '@magnet/guard-proto';
 import { withUserContext } from '@magnet/db';
 import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import type {
   ModelBlock,
   ModelMessage,
+  PendingToolUse,
   RunAgentStepInput,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
@@ -16,6 +16,7 @@ import type { GuardClient } from '../guard/client.js';
 import { createGateModeCache } from '../guard/gate-mode.js';
 import { createStepBudget, type StepBudget } from './budget.js';
 import { checkSpawnBudget } from './step-spawn-budget.js';
+import { buildGenerateRequest, type GenerateRequest } from './step-request.js';
 import type { CatalogueModel } from './budget.js';
 import type { ResultStore, StepCheckpoint } from './checkpoint.js';
 import {
@@ -28,15 +29,13 @@ import {
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { priorResult, recordFailedUsage, startTaskAlive } from './step-events.js';
-import { selfIdentityLine } from './prompt-context.js';
-import { promptSizeOf, requestContext, taskMessages, type PromptSize } from './prompt-parts.js';
+import { promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
 import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation.js';
 import { toolContext } from './step-context.js';
-import { toBlockInit, type BlockInit } from './block-init.js';
 import { wrapUpReply } from './step-wrapup.js';
 import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
 import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.js';
@@ -46,8 +45,8 @@ import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
 import { addStepUsage, emptyUsage, fromStepUsage, spentMicros, toStepUsage } from './usage.js';
 import type { StepOutcome } from './usage.js';
 
-/** Max tokens per call; 0 asks the model gateway for the model's own output cap. */
-export const MAX_TOKENS = 0;
+export { MAX_TOKENS, buildGenerateRequest } from './step-request.js';
+export type { GenerateRequest } from './step-request.js';
 export { MAX_TOOL_ROUNDS } from './round-budget.js';
 /** Newest screenshots left attached when older ones are detached (in batches; see below). */
 export const KEEP_RECENT_SCREENSHOTS = 2;
@@ -58,21 +57,6 @@ export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNo
 /** Temporal failure type of any other model gateway error (Connect code name in details). */
 export const MODEL_GATEWAY_ERROR = WORKER_FAILURE_TYPES.modelGateway;
 export type { BlockInit } from './block-init.js';
-
-/** Request sent to the model gateway. */
-export interface GenerateRequest {
-  userId: string;
-  agentId: string;
-  taskId: string;
-  taskClass: TaskClass;
-  system: string;
-  provider: string;
-  model: string;
-  context: string;
-  messages: { role: MessageRole; text: string; blocks?: BlockInit[] }[];
-  maxTokens: number;
-  tools: { name: string; description: string; inputSchemaJson: string }[];
-}
 
 /** Model gateway response. */
 export interface GenerateResult {
@@ -144,60 +128,20 @@ export interface ActivityDeps {
   cancelSource?: () => CancelSource | undefined;
 }
 
-function toChatMessage(m: ModelMessage): GenerateRequest['messages'][number] {
-  const role = m.role === 'assistant' ? MessageRole.ASSISTANT : MessageRole.USER;
-  const only = m.blocks.length === 1 ? m.blocks[0] : undefined;
-  if (only?.type === 'text') return { role, text: only.text };
-  return { role, text: '', blocks: m.blocks.map(toBlockInit) };
-}
-
-/**
- * Build the model request for a step. `context` holds only what stays the same for the agent
- * across tasks; the task's own context is in its user message (see prompt-parts.ts).
- * @param input - the step input.
- * @param messages - conversation so far; defaults to the resume state or the fresh context.
- * @param routines - this agent's routines read at step start; used only by a legacy resume.
- * @returns the gateway request.
- */
-export function buildGenerateRequest(
-  input: RunAgentStepInput,
-  messages: ModelMessage[] = input.resume?.messages ?? taskMessages(input),
-  routines?: RoutinesSnapshot,
-): GenerateRequest {
-  const context = requestContext(input, routines);
-  const identity = selfIdentityLine(input.context);
-  return {
-    userId: input.userId,
-    agentId: input.agentId,
-    taskId: input.taskId,
-    taskClass: input.modelClass === 'triage' ? TaskClass.TRIAGE : TaskClass.COORDINATOR,
-    system: identity === '' ? input.instructions : `${identity}\n\n${input.instructions}`,
-    provider: input.model?.provider ?? '',
-    model: input.model?.id ?? '',
-    context,
-    messages: messages.map(toChatMessage),
-    maxTokens: MAX_TOKENS,
-    tools: input.tools.map((t) => ({
-      name: t.modelName,
-      description: t.description,
-      inputSchemaJson: JSON.stringify(t.inputSchema),
-    })),
-  };
-}
-
 export type Loop = ({ kind: 'final'; result: StepOutcome & Sized } & Provenance) | Suspended;
 
 async function startMessages(
   ctx: ToolContext,
   input: RunAgentStepInput,
   routines: RoutinesSnapshot | undefined,
+  parked: PendingToolUse[],
 ): Promise<ModelMessage[]> {
   if (input.resume === undefined) return taskMessages(input, routines);
   const messages = [...input.resume.messages];
   ctx.round = messages.length;
   Object.assign(ctx, await roundProvenance(messages, ctx, input));
   const results = [
-    ...(await resumePending(ctx, input.resume.pending)),
+    ...(await resumePending(ctx, input.resume.pending, input.resume.controlWait, parked)),
     ...(input.resume.completed ?? []),
   ];
   const last = messages[messages.length - 1];
@@ -252,8 +196,9 @@ async function startState(
   input: RunAgentStepInput,
   checkpoint: StepProgress | undefined,
   routines: RoutinesSnapshot | undefined,
-): Promise<RoundState> {
-  const messages = await startMessages(ctx, input, routines);
+): Promise<RoundState & Parked> {
+  const parked: PendingToolUse[] = [];
+  const messages = await startMessages(ctx, input, routines, parked);
   const startExecuted = ctx.executed === true;
   const saved = await restoreWithReminders(checkpoint, messages, toolRoundCap(deps));
   const total = fromStepUsage(input.resume?.usage);
@@ -263,7 +208,7 @@ async function startState(
       ? {}
       : { progress: { checkpoint, carried: saved?.usage, startExecuted } };
   return {
-    ...{ messages, total, own: emptyUsage(), unsaved: emptyUsage() },
+    ...{ messages, total, own: emptyUsage(), unsaved: emptyUsage(), parked },
     ...{ budget: createStepBudget(deps, input), firstRound: saved?.rounds.length ?? 0 },
     ...progress,
   };
@@ -289,7 +234,7 @@ async function loop(
   const stopKeepAlive = checkpoint?.keepAlive();
   const stopAlive = startTaskAlive(deps, input);
   try {
-    return await rounds(ctx, deps, input, state, { routines, outOfTime });
+    return parkedLoop(state) ?? (await rounds(ctx, deps, input, state, { routines, outOfTime }));
   } catch (err) {
     // An abandoned attempt is retried from the checkpoint: it records its unsaved spend, nothing else.
     const terminal = !(err instanceof StepAbandoned) && endsStep(ctx, err);
@@ -345,6 +290,16 @@ async function finalLoop(
 function suspendedLoop(waiting: Suspended, total: RoundState['total']): Loop {
   const messages = detachMessages(waiting.state.messages);
   return { ...waiting, state: { ...waiting.state, messages, usage: toStepUsage(total) } };
+}
+
+/** Approved calls a resume parked for control; the step suspends on them before any round. */
+type Parked = { parked: PendingToolUse[] };
+
+/** The awaiting_control suspension of a resume whose approved calls parked; undefined if none did. */
+function parkedLoop(s: RoundState & Parked): Loop | undefined {
+  if (s.parked.length === 0) return undefined;
+  const state = { messages: s.messages, pending: s.parked };
+  return suspendedLoop({ kind: 'awaiting_control', state }, s.total);
 }
 
 async function rounds(

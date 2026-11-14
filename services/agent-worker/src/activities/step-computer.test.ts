@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
+import { CONTROL_RETURNED_TEXT } from '@magnet/runtime-contracts';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import { allow, ask, base, decided, harness, textRes, useRes, ID } from './step-harness.js';
 import { computerTool, fake, toolResult } from './step-computer-harness.js';
@@ -80,31 +81,81 @@ describe('computer tool execution after ALLOW', () => {
     expect(res.state.pending).toHaveLength(1);
     expect(res.state.pending[0]).toMatchObject({ awaitControl: true });
     expect(res.state.pending[0]?.requestId).toMatch(ULID);
-    // After the hand-back the action is re-proposed (a fresh request id) and executes.
+    expect(JSON.stringify(res.state.messages)).not.toContain('control_held_by_user');
+    // After the hand-back the action is answered, never re-proposed or executed.
     const back = fake('clicked');
     const h2 = harness([textRes('final')], [decided('g')], back.client);
     const out = await h2.acts.runAgentStep({ ...input, resume: res.state });
     expect(out.kind).toBe('replied');
-    expect(h2.proposed).toHaveLength(1);
-    expect(back.calls).toHaveLength(1);
-    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as { isError: boolean };
-    expect(v.isError).toBe(false);
+    expect(h2.proposed).toHaveLength(0);
+    expect(back.calls).toHaveLength(0);
+    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value;
+    expect(v).toMatchObject({ isError: true, content: CONTROL_RETURNED_TEXT });
   });
 
-  it('turns a repeated runtime control refusal after the wait into an error result', async () => {
+  it('parks an approval-resumed action the runtime refuses for control and suspends again', async () => {
+    const h1 = harness([useRes('computer_click')], [ask('ap1')]);
+    const first = await h1.acts.runAgentStep(input);
+    if (first.kind !== 'awaiting_approval') throw new Error('expected awaiting_approval');
     const held = fake(new ConnectError('control_held_by_user', Code.FailedPrecondition));
-    const h1 = harness([useRes('computer_click')], [decided('g')], held.client);
-    const res = await h1.acts.runAgentStep(input);
+    const h2 = harness([], [decided('g')], held.client);
+    const res = await h2.acts.runAgentStep({ ...input, resume: first.state });
     if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
-    const h2 = harness([textRes('final')], [decided('g')], held.client);
-    const out = await h2.acts.runAgentStep({ ...input, resume: res.state });
+    expect(h2.requests).toHaveLength(0);
+    expect(res.state.pending).toEqual([{ ...first.state.pending[0], awaitControl: true }]);
+    expect(JSON.stringify(res.state.messages)).not.toContain('control_held_by_user');
+  });
+
+  it('keeps a settled result across a re-suspension and answers the parked call after it', async () => {
+    const h1 = harness([useRes('computer_click', 'computer_click')], [ask('ap1'), ask('ap2')]);
+    const first = await h1.acts.runAgentStep(input);
+    if (first.kind !== 'awaiting_approval') throw new Error('expected awaiting_approval');
+    expect(first.state.pending).toHaveLength(2);
+    let n = 0;
+    const client: ComputerClient = {
+      executeComputerAction: () =>
+        n++ === 0
+          ? Promise.resolve({
+              status: 'ok',
+              result: new TextEncoder().encode('clicked A'),
+              alreadyExecuted: false,
+            })
+          : Promise.reject(new ConnectError('control_held_by_user', Code.FailedPrecondition)),
+      executeFileAction: () => Promise.reject(new Error('unexpected executeFileAction')),
+    };
+    const h2 = harness([], [decided('g')], client);
+    const res = await h2.acts.runAgentStep({ ...input, resume: first.state });
+    if (res.kind !== 'awaiting_control') throw new Error('expected awaiting_control');
+    expect(h2.proposed).toHaveLength(2);
+    expect(res.state.pending).toEqual([{ ...first.state.pending[1], awaitControl: true }]);
+    const kept = JSON.stringify(res.state.messages.at(-1));
+    expect(kept).toContain('clicked A');
+    expect(kept).toContain('u0');
+    const h3 = harness([textRes('final')], [decided('g')], client);
+    const out = await h3.acts.runAgentStep({
+      ...input,
+      resume: { ...res.state, controlWait: 'released' },
+    });
     expect(out.kind).toBe('replied');
-    const v = h2.requests[0]?.messages.at(-1)?.blocks?.[0]?.block.value as {
+    expect(h3.proposed).toHaveLength(0);
+    expect(n).toBe(2);
+    const msgs = h3.requests[0]?.messages ?? [];
+    const values = (role: string) =>
+      msgs.flatMap((m) =>
+        (m.blocks ?? []).filter((b) => b.block.case === role).map((b) => b.block.value),
+      );
+    const uses = values('toolUse') as { id: string }[];
+    const results = values('toolResult') as { toolUseId: string }[];
+    expect(uses.map((u) => u.id)).toEqual(['u0', 'u1']);
+    expect(results.map((r) => r.toolUseId).sort()).toEqual(['u0', 'u1']);
+    const last = (msgs.at(-1)?.blocks ?? []).map((b) => b.block.value) as {
+      toolUseId: string;
       content: string;
       isError: boolean;
-    };
-    expect(v.isError).toBe(true);
-    expect(v.content).toContain('control_held_by_user');
+    }[];
+    expect(last.map((v) => v.toolUseId)).toEqual(['u0', 'u1']);
+    expect(last[0]?.content).toContain('clicked A');
+    expect(last[1]).toMatchObject({ isError: true, content: CONTROL_RETURNED_TEXT });
   });
 
   it('propagates an unavailable runtime so the activity retries', async () => {

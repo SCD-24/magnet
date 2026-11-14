@@ -143,12 +143,21 @@ export function lockOfResponse(response: ComputerControlResponse): Action {
   };
 }
 
+/**
+ * Who holds the input lock once it moved to `to`: 'user' while the user holds it or a handoff to
+ * them is pending, else 'agent'.
+ * @param to - the event's `to` state.
+ */
+export function holderOf(to: string): Lock['holder'] {
+  return to === 'user' || to === 'handoff_pending' ? 'user' : 'agent';
+}
+
 /** The lock a `computer.control_changed` event of this agent reports, or null for another agent. */
 export function lockOfEvent(payload: Record<string, unknown>, agentId: string): Action[] {
   if (payload.agent_id !== agentId) return [];
   const { to, version, expires_at: expires, reason } = payload;
   if (typeof to !== 'string' || typeof version !== 'number') return [];
-  const holder = to === 'user' || to === 'handoff_pending' ? 'user' : 'agent';
+  const holder = holderOf(to);
   const expiresAt = typeof expires === 'number' ? expires : 0;
   if (reason === IDLE_WARNING) {
     // The warning keeps the version of the hold it warns about.
