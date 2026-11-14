@@ -3,11 +3,12 @@
 //! program sweep removes it once the program exited with status 0.
 
 use computer_runtime::config::IdleTimers;
+use computer_runtime::execute::Decision;
 use computer_runtime::vm_programs::{VmProgram, VmProgramStore};
 use serde_json::{json, Value};
 
-use crate::common::actions::{env, run_tool, Env, TASK};
-use crate::common::{shared, Fixture, AGENT, USER};
+use crate::common::actions::{decision, env, run_tool, run_tool_decided, Env, TASK};
+use crate::common::{shared, Fixture, AGENT, T0, USER};
 
 /// Timers no idle tick of these tests reaches.
 const TIMERS: IdleTimers = IdleTimers {
@@ -52,6 +53,45 @@ async fn an_executed_start_records_its_exact_arguments() {
     assert_eq!(row.args, web_args());
     assert_eq!(row.started_by_task_id, TASK);
     assert!(row.decision_id.as_deref().is_some_and(|d| !d.is_empty()));
+    assert_eq!((row.restart_count, row.restarts_window_start), (0, None));
+}
+
+/// The reason the Policy Guard writes on an agent's own restart of a program in a continuation.
+const RESTART_CONTINUATION: &str = "restart_continuation";
+
+async fn start_web_as(e: &Env<Fixture>, reason: Option<&str>) {
+    let decision = Decision {
+        reason: reason.map(str::to_string),
+        ..decision()
+    };
+    run_tool_decided(e, "computer@1:start_program", web_args(), decision)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn only_a_restart_continuation_start_counts_against_the_restart_cap() {
+    let e = env();
+    start_web_as(&e, None).await;
+    start_web_as(&e, Some("allowed")).await;
+    let row = &rows(&e).await[0];
+    assert_eq!((row.restart_count, row.restarts_window_start), (0, None));
+
+    start_web_as(&e, Some(RESTART_CONTINUATION)).await;
+    let row = &rows(&e).await[0];
+    assert_eq!(
+        (row.restart_count, row.restarts_window_start),
+        (1, Some(T0))
+    );
+    start_web_as(&e, Some(RESTART_CONTINUATION)).await;
+    assert_eq!(rows(&e).await[0].restart_count, 2);
+}
+
+#[tokio::test]
+async fn a_first_continuation_start_without_a_row_counts_nothing_and_still_runs() {
+    let e = env();
+    start_web_as(&e, Some(RESTART_CONTINUATION)).await;
+    let row = &rows(&e).await[0];
     assert_eq!((row.restart_count, row.restarts_window_start), (0, None));
 }
 

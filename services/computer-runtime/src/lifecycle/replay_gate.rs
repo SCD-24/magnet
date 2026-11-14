@@ -1,12 +1,23 @@
 //! Which VMs' program replays are due, which run, and which a newer cold boot superseded: one
-//! replay runs per VM at a time ([`super::Lifecycle::replay_programs`]).
+//! replay runs per VM at a time ([`super::Lifecycle::replay_programs`]); and how long a replay
+//! waits for its VM's package reinstall first.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use tokio::sync::watch;
+use tokio::time::{timeout, Instant};
 
+use super::Lifecycle;
 use crate::store::VmRow;
+
+/// Longest a replay waits for its VM's package check and the automatic reinstall it started
+/// before it starts the programs anyway, as long as an action waits by default.
+pub(super) const REPLAY_PACKAGES_WAIT: Duration = Duration::from_mins(5);
+/// A package-gate deadline past any replay wait (thirty years): the replay stops waiting first,
+/// so the gate never gives its hold up for the actions that wait on it.
+const PAST_THE_WAIT: Duration = Duration::from_hours(30 * 365 * 24);
 
 /// The VMs whose replay is due and those whose replay runs.
 #[derive(Debug, Clone, Default)]
@@ -85,5 +96,234 @@ impl ReplayGate {
     /// The receiver that closes once the replay of `vm_id` in flight ends, if one runs.
     pub(super) fn running(&self, vm_id: &str) -> Option<watch::Receiver<()>> {
         self.lock().running.get(vm_id).cloned()
+    }
+}
+
+impl Lifecycle {
+    /// Waits, up to [`REPLAY_PACKAGES_WAIT`], for the package check of `vm_id` and the automatic
+    /// reinstall it started, so replayed programs find the packages back; at once when none is in
+    /// flight. A wait that runs out is logged and leaves the hold to the actions waiting on it.
+    pub(super) async fn replay_packages_settled(&self, vm_id: &str) {
+        let settled = self.wait_packages(vm_id, Instant::now() + PAST_THE_WAIT);
+        if timeout(REPLAY_PACKAGES_WAIT, settled).await.is_err() {
+            let wait_secs = REPLAY_PACKAGES_WAIT.as_secs();
+            tracing::warn!(vm_id = %vm_id, wait_secs, "package reinstall still running: programs replayed anyway");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Debug;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use serde_json::json;
+    use tokio::time::Instant;
+    use tracing::field::{Field, Visit};
+    use tracing::span;
+
+    use super::REPLAY_PACKAGES_WAIT;
+    use crate::clock::FakeClock;
+    use crate::desktop::FakeDesktopDriver;
+    use crate::driver::FakeDriver;
+    use crate::lifecycle::replay_settle::REPLAY_SETTLE;
+    use crate::lifecycle::Lifecycle;
+    use crate::memory::MemStore;
+    use crate::packages::{OfferStatus, PackageStore, PackagesMem};
+    use crate::programs::MemPrograms;
+    use crate::store::{VmKey, VmRow};
+    use crate::vm_programs::{MemVmPrograms, VmProgram, VmProgramStore};
+
+    const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+    const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC0";
+    const START: i64 = 1_000_000;
+    const WEB: &str = "python3 -m http.server";
+    /// An automatic reinstall that takes a minute (virtual time).
+    const REINSTALL: Duration = Duration::from_secs(60);
+    /// A reinstall far longer than the replay waits (virtual time).
+    const HOUR: Duration = Duration::from_secs(3600);
+    /// Longer than a bring-up and a quick check take (virtual time).
+    const QUICK: Duration = Duration::from_secs(5);
+    /// The line a replay logs when it stops waiting for the reinstall.
+    const GAVE_UP: &str = "package reinstall still running: programs replayed anyway";
+
+    struct Fx {
+        lc: Arc<Lifecycle>,
+        desktops: Arc<FakeDesktopDriver>,
+        packages: Arc<PackagesMem>,
+        vm_programs: Arc<MemVmPrograms>,
+    }
+
+    /// A lifecycle with automatic reinstalls on and nothing approved yet.
+    async fn fixture() -> Fx {
+        let store = Arc::new(MemStore::new());
+        store.add_agent(USER, AGENT);
+        let desktops = Arc::new(FakeDesktopDriver::new());
+        let packages = Arc::new(PackagesMem::new());
+        packages.set_auto_reinstall(USER, true).await.unwrap();
+        let vm_programs = Arc::new(MemVmPrograms::new());
+        let lc = Lifecycle::new(
+            store.clone(),
+            Arc::new(FakeDriver::new()),
+            Arc::new(FakeClock::new(START)),
+            "img-1".into(),
+        )
+        .with_settings(store.clone())
+        .with_desktops(desktops.clone())
+        .with_programs(Arc::new(MemPrograms::new(store)))
+        .with_vm_programs(vm_programs.clone())
+        .with_packages(packages.clone());
+        let lc = Arc::new(lc);
+        Fx {
+            lc,
+            desktops,
+            packages,
+            vm_programs,
+        }
+    }
+
+    impl Fx {
+        /// The agent's VM, booted once, with a recorded `web` program; `approved` then approved,
+        /// so the next cold boot finds it missing.
+        async fn booted(&self, approved: &[String]) -> VmKey {
+            let key = self.lc.place(USER, AGENT).await.unwrap().key;
+            let vm = self.lc.ensure_running(&key).await.unwrap();
+            self.lc.programs_replayed(&vm.id).await;
+            let row = program(&vm);
+            self.vm_programs.record_program(&row).await.unwrap();
+            self.packages.approve(USER, AGENT, approved).await.unwrap();
+            key
+        }
+
+        /// Resets the VM of `key`; the row and how long its replay took after the reset.
+        async fn reset(&self, key: &VmKey) -> (VmRow, Duration) {
+            let vm = self.lc.reset(key).await.unwrap();
+            let began = Instant::now();
+            self.lc.programs_replayed(&vm.id).await;
+            (vm, began.elapsed())
+        }
+
+        async fn offer_status(&self, vm: &VmRow) -> OfferStatus {
+            let offer = self.packages.offer_for_vm(USER, &vm.id).await.unwrap();
+            offer.unwrap().status
+        }
+    }
+
+    /// A recorded `web` program of the agent on `vm`.
+    fn program(vm: &VmRow) -> VmProgram {
+        VmProgram {
+            vm_id: vm.id.clone(),
+            agent_id: AGENT.into(),
+            user_id: USER.into(),
+            name: "web".into(),
+            command: WEB.into(),
+            desktop: false,
+            keep_awake_minutes: None,
+            args: json!({ "name": "web", "command": WEB }),
+            started_by_task_id: TASK.into(),
+            decision_id: None,
+            restart_count: 0,
+            restarts_window_start: None,
+        }
+    }
+
+    fn web() -> Vec<Vec<String>> {
+        vec![vec!["web".to_string(), WEB.to_string()]]
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cold_boot_replays_only_once_the_automatic_reinstall_finished() {
+        let f = fixture().await;
+        f.desktops.set_reinstall_delay(REINSTALL);
+        let key = f.booted(&["htop".into()]).await;
+        let (vm, took) = f.reset(&key).await;
+        assert_eq!(
+            f.offer_status(&vm).await,
+            OfferStatus::Done,
+            "replayed mid-reinstall"
+        );
+        assert!(
+            took >= REINSTALL + REPLAY_SETTLE && took < REINSTALL + REPLAY_SETTLE + QUICK,
+            "{took:?}"
+        );
+        assert_eq!(f.desktops.replayed_programs(), web());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn past_the_wait_the_replay_runs_logs_it_and_actions_still_wait() {
+        let logged = Logged::default();
+        let _default = tracing::subscriber::set_default(logged.clone());
+        let f = fixture().await;
+        f.desktops.set_reinstall_delay(HOUR);
+        let key = f.booted(&["htop".into()]).await;
+        let (vm, took) = f.reset(&key).await;
+        assert!(
+            took >= REPLAY_PACKAGES_WAIT + REPLAY_SETTLE
+                && took < REPLAY_PACKAGES_WAIT + REPLAY_SETTLE + QUICK,
+            "{took:?}"
+        );
+        assert_eq!(f.desktops.replayed_programs(), web());
+        assert_eq!(f.offer_status(&vm).await, OfferStatus::Installing);
+        assert!(logged.has(GAVE_UP), "{:?}", logged.0.lock().unwrap());
+        let began = Instant::now();
+        f.lc.wait_packages(&vm.id, began + QUICK).await;
+        assert!(
+            began.elapsed() >= QUICK,
+            "the replay gave the hold up for actions"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_no_reinstall_a_cold_boot_replays_at_once() {
+        let f = fixture().await;
+        f.desktops.set_reinstall_delay(HOUR);
+        let key = f.booted(&[]).await;
+        let (_, took) = f.reset(&key).await;
+        assert!(
+            took >= REPLAY_SETTLE && took < REPLAY_SETTLE + QUICK,
+            "{took:?}"
+        );
+        assert_eq!(f.desktops.replayed_programs(), web());
+    }
+
+    /// The message of every event logged while it is the default subscriber.
+    #[derive(Clone, Default)]
+    struct Logged(Arc<Mutex<Vec<String>>>);
+
+    impl Logged {
+        fn has(&self, message: &str) -> bool {
+            self.0.lock().unwrap().iter().any(|m| m == message)
+        }
+    }
+
+    impl tracing::Subscriber for Logged {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+            span::Id::from_u64(1)
+        }
+        fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+        fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut message = Message::default();
+            event.record(&mut message);
+            self.0.lock().unwrap().push(message.0);
+        }
+        fn enter(&self, _: &span::Id) {}
+        fn exit(&self, _: &span::Id) {}
+    }
+
+    #[derive(Default)]
+    struct Message(String);
+
+    impl Visit for Message {
+        fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+            if field.name() == "message" {
+                self.0 = format!("{value:?}");
+            }
+        }
     }
 }

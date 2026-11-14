@@ -72,8 +72,14 @@ impl Env {
             destination: "internal:files".into(),
             credential_handle: String::new(),
         };
-        self.actions
-            .add_decision(USER, &decision_id, Decision { superseded: false });
+        self.actions.add_decision(
+            USER,
+            &decision_id,
+            Decision {
+                superseded: false,
+                reason: None,
+            },
+        );
         let action = action_of(TOOL, &args).expect("a valid call");
         match self.svc.execute(&req, &action).await.unwrap() {
             FileOutcome::Result(v) => v,

@@ -86,8 +86,14 @@ async fn another_users_replay_is_refused_not_answered() {
 #[tokio::test]
 async fn a_superseded_decision_is_refused_as_expired() {
     let e = env();
-    e.actions
-        .add_decision(USER, DECISION, Decision { superseded: true });
+    e.actions.add_decision(
+        USER,
+        DECISION,
+        Decision {
+            superseded: true,
+            reason: None,
+        },
+    );
     assert_eq!(
         run(&e, &request()).await.unwrap_err().message(),
         "decision_expired"

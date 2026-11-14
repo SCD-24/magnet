@@ -157,7 +157,14 @@ mod tests {
         let desktops = Arc::new(FakeDesktopDriver::new());
         let actions = Arc::new(MemActions::new());
         for id in [FIRST, SECOND] {
-            actions.add_decision(USER, id, Decision { superseded: false });
+            actions.add_decision(
+                USER,
+                id,
+                Decision {
+                    superseded: false,
+                    reason: None,
+                },
+            );
         }
         let locks = Arc::new(MemLockStore::new());
         locks.add_agent(USER, AGENT);

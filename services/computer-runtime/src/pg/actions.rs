@@ -75,16 +75,17 @@ async fn insert_tool_outcome(
     Ok(())
 }
 
-/// The decision `req` names, as visible to `req.user_id` inside `tx`: only whether it was
-/// superseded, since the verified action token already binds `req` to it.
+/// The decision `req` names, as visible to `req.user_id` inside `tx`: whether it was superseded
+/// and the reason the guard wrote, since the verified action token already binds `req` to it.
 async fn read_decision(tx: &mut Tx, req: &ActionRequest) -> Result<Option<Decision>, sqlx::Error> {
-    let superseded: Option<bool> = sqlx::query_scalar(
-        "SELECT superseded_at IS NOT NULL FROM policy.policy_decision WHERE id = $1::text",
+    let row: Option<(bool, Option<String>)> = sqlx::query_as(
+        "SELECT superseded_at IS NOT NULL, reason FROM policy.policy_decision \
+         WHERE id = $1::text",
     )
     .bind(&req.decision_id)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(superseded.map(|superseded| Decision { superseded }))
+    Ok(row.map(|(superseded, reason)| Decision { superseded, reason }))
 }
 
 /// The recorded summary of `req`'s decision when it was executed to completion.
@@ -114,6 +115,13 @@ async fn execution_exists(tx: &mut Tx, req: &ActionRequest) -> Result<bool, sqlx
 
 #[async_trait]
 impl ActionStore for PgStore {
+    async fn decision_reason(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
+        let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
+        let found = read_decision(&mut tx, req).await.map_err(|e| backend(&e))?;
+        tx.commit().await.map_err(|e| backend(&e))?;
+        Ok(found.and_then(|d| d.reason))
+    }
+
     async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
         let mut tx = self.begin(&req.user_id).await.map_err(|e| backend(&e))?;
         let summary = replay_summary(&mut tx, req)

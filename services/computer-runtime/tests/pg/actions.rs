@@ -267,6 +267,10 @@ impl ActionStore for HeldFinish {
         self.inner.executed(req).await
     }
 
+    async fn decision_reason(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
+        self.inner.decision_reason(req).await
+    }
+
     async fn claim(
         &self,
         req: &ActionRequest,

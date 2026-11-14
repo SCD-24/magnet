@@ -46,8 +46,15 @@ impl Lifecycle {
             }
             _ => return,
         };
-        if let Err(e) = kept {
-            tracing::warn!(error = %e, vm_id = %vm.id, kind = %input.kind, "program record lost");
+        match kept {
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, kind = %input.kind, "program record lost");
+            }
+            Ok(()) if input.kind == STOP_PROGRAM_KIND => {
+                tracing::info!(table = "vm_program", vm_id = %vm.id, agent_id = %req.agent_id,
+                    name = %name, reason = "stop_program", "program record deleted");
+            }
+            Ok(()) => {}
         }
     }
 
@@ -79,8 +86,12 @@ impl Lifecycle {
         };
         for row in rows.iter().filter(|r| r.agent_id == agent_id) {
             let forgot = self.vm_programs.forget_program(vm, agent_id, &row.name);
-            if let Err(e) = forgot.await {
-                tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "stopped program not forgotten");
+            match forgot.await {
+                Ok(()) => tracing::info!(table = "vm_program", vm_id = %vm.id, agent_id,
+                    name = %row.name, reason = "owner_stopped", "program record deleted"),
+                Err(e) => {
+                    tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "stopped program not forgotten");
+                }
             }
         }
     }
@@ -94,8 +105,18 @@ impl Lifecycle {
             }
         };
         for exit in exits.iter().filter(|exit| exit.clean()) {
-            let forgot = self.vm_programs.forget_program(vm, agent_id, &exit.name);
-            if let Err(e) = forgot.await {
+            self.forget_clean_exit(vm, agent_id, &exit.name).await;
+        }
+    }
+
+    /// Forgets the record of `name`, a program of `agent_id` on `vm` that exited cleanly. Best
+    /// effort: a failure is logged.
+    pub(super) async fn forget_clean_exit(&self, vm: &VmRow, agent_id: &str, name: &str) {
+        let forgot = self.vm_programs.forget_program(vm, agent_id, name);
+        match forgot.await {
+            Ok(()) => tracing::info!(table = "vm_program", vm_id = %vm.id, agent_id,
+                name = %name, reason = "clean_exit", "program record deleted"),
+            Err(e) => {
                 tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "exited program not forgotten");
             }
         }

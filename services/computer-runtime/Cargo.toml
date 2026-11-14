@@ -46,6 +46,7 @@ tempfile.workspace = true
 x509-parser = { workspace = true, features = ["verify"] }
 service-kit = { workspace = true, features = ["test-certs"] }
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
 vm-daemon = { path = "../vm-daemon" }
 
 [features]

@@ -6,11 +6,18 @@ use std::time::Duration;
 use crate::common::actions::{env, request, run, start_web, timed_env, Env};
 use crate::common::{shared, TimedFixture, AGENT, USER};
 use crate::{row_of, SHORT_LEASE};
+use async_trait::async_trait;
 use computer_runtime::clock::Clock;
 use computer_runtime::config::DEFAULT_VM_CLAIM_TIMEOUT_SECS as LEASE;
+use computer_runtime::desktop::FakeDesktopDriver;
 use computer_runtime::desktop::SET_CLOCK_DEADLINE;
+use computer_runtime::lifecycle::Lifecycle;
 use computer_runtime::machine::{Transition, VmState};
 use computer_runtime::programs::{ProgramStore, PROGRAM_START_TRACK_S};
+use computer_runtime::store::{StoreError, VmRow};
+use computer_runtime::vm_programs::{MemVmPrograms, VmProgram, VmProgramStore};
+use serde_json::Value;
+use std::sync::Arc;
 use tonic::Code;
 
 /// A timed env whose shared VM ran, then slept `sleeps` times (3 also archives it).
@@ -234,4 +241,65 @@ async fn a_slow_clock_set_does_not_push_a_wake_past_its_deadline() {
         assert_eq!(row.unwrap().state, VmState::Running, "{driver_op}");
         assert_eq!(sets_since(&e, before).len(), 1, "{driver_op}");
     }
+}
+
+/// A program store whose listing never answers: the exit check before a reset has nothing to read.
+struct Hung(MemVmPrograms);
+
+#[async_trait]
+impl VmProgramStore for Hung {
+    async fn record_program(&self, row: &VmProgram) -> Result<(), StoreError> {
+        self.0.record_program(row).await
+    }
+    async fn forget_program(&self, vm: &VmRow, agent: &str, name: &str) -> Result<(), StoreError> {
+        self.0.forget_program(vm, agent, name).await
+    }
+    async fn list_programs(&self, _vm: &VmRow) -> Result<Vec<VmProgram>, StoreError> {
+        std::future::pending().await
+    }
+    async fn bump_restart(
+        &self,
+        vm: &VmRow,
+        agent: &str,
+        name: &str,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        self.0.bump_restart(vm, agent, name, now).await
+    }
+    async fn append_programs_restored(&self, vm: &VmRow, p: &Value) -> Result<(), StoreError> {
+        self.0.append_programs_restored(vm, p).await
+    }
+}
+
+/// The longest the exit check before a running reset may hold the reset up, well under a lease.
+const EXIT_CHECK_BOUND: Duration = Duration::from_secs(10);
+
+/// The exit check before a reset has an overall limit: a check that never answers is dropped, the
+/// guest is still synced, and the reset goes on.
+#[tokio::test(start_paused = true)]
+async fn a_hung_exit_check_does_not_hold_up_a_running_reset() {
+    let f = TimedFixture::with_claim_timeout(LEASE);
+    let desktops = Arc::new(FakeDesktopDriver::new());
+    let lifecycle = Arc::new(
+        Lifecycle::new(
+            f.store.clone(),
+            f.driver.clone(),
+            f.clock.clone(),
+            crate::common::IMAGE.into(),
+        )
+        .with_settings(f.store.clone())
+        .with_desktops(desktops.clone())
+        .with_vm_programs(Arc::new(Hung(MemVmPrograms::new())))
+        .with_claim_timeout(LEASE),
+    );
+    lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    let began = tokio::time::Instant::now();
+
+    let row = lifecycle.reset(&shared(USER)).await.unwrap();
+
+    assert!(began.elapsed() <= EXIT_CHECK_BOUND, "{:?}", began.elapsed());
+    assert_eq!(row.state, VmState::Running);
+    assert_eq!(f.driver.count("reset"), 1);
+    let ops: Vec<_> = desktops.calls().iter().map(|c| c.op).collect();
+    assert!(ops.contains(&"sync_filesystems"), "{ops:?}");
 }

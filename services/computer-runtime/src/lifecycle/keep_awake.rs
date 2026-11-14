@@ -101,7 +101,7 @@ impl Lifecycle {
             (START_PROGRAM_KIND, Some(minutes)) => {
                 self.renew_keep_awake(vm, req, name, minutes).await;
             }
-            (STOP_PROGRAM_KIND, _) => self.drop_keep_awake(vm, req, name).await,
+            (STOP_PROGRAM_KIND, _) => self.drop_keep_awake(vm, req, name, "stop_program").await,
             (KEEP_PROGRAM_AWAKE_KIND, Some(minutes)) => {
                 let answer = self.answer_keep_awake(vm, req, name, minutes, output).await;
                 return Ok(answer.unwrap_or_else(|| output.clone()));
@@ -129,7 +129,7 @@ impl Lifecycle {
         let check_at = if running {
             self.renew_keep_awake(vm, req, name, minutes).await
         } else {
-            self.drop_keep_awake(vm, req, name).await;
+            self.drop_keep_awake(vm, req, name, "program_ended").await;
             None
         };
         let result = answer_of(name, running, check_at).to_string().into_bytes();
@@ -195,27 +195,37 @@ impl Lifecycle {
     }
 
     /// Drops `name`'s check time of `req`'s agent on `vm`.
-    async fn drop_keep_awake(&self, vm: &VmRow, req: &ActionRequest, name: &str) {
+    async fn drop_keep_awake(&self, vm: &VmRow, req: &ActionRequest, name: &str, reason: &str) {
         let dropped = (self.keep_awake).drop_keep_awake(&vm.user_id, &vm.id, &req.agent_id, name);
-        if let Err(e) = dropped.await {
-            tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %req.agent_id,
-                "keep-awake time not dropped");
+        match dropped.await {
+            Ok(()) => tracing::info!(table = "program_keep_awake", vm_id = %vm.id,
+                agent_id = %req.agent_id, name, reason, "program record deleted"),
+            Err(e) => tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %req.agent_id,
+                "keep-awake time not dropped"),
         }
     }
 
     /// Drops every check time of `agent_id` on `vm`, whose owner row goes or whose programs ended.
     pub(super) async fn forget_agent_keep_awake(&self, vm: &VmRow, agent_id: &str) {
         let dropped = (self.keep_awake).drop_agent_keep_awake(&vm.user_id, &vm.id, agent_id);
-        if let Err(e) = dropped.await {
-            tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "keep-awake times not dropped");
+        match dropped.await {
+            Ok(()) => tracing::info!(table = "program_keep_awake", vm_id = %vm.id, agent_id,
+                reason = "owner_forgotten", "program record deleted"),
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "keep-awake times not dropped");
+            }
         }
     }
 
     /// Drops every check time on `vm`, which just cold-booted; as for the owner rows, nothing
     /// goes when the row has moved on since `vm` was read.
     pub(super) async fn clear_keep_awake(&self, vm: &VmRow) {
-        if let Err(e) = self.keep_awake.clear_vm_keep_awake(vm).await {
-            tracing::warn!(error = %e, vm_id = %vm.id, "keep-awake times not cleared after a cold boot");
+        match self.keep_awake.clear_vm_keep_awake(vm).await {
+            Ok(()) => tracing::info!(table = "program_keep_awake", vm_id = %vm.id,
+                reason = "cold_boot", "program record deleted"),
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, "keep-awake times not cleared after a cold boot");
+            }
         }
     }
 }

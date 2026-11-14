@@ -88,7 +88,14 @@ fn lifecycle_with(
         installed_debs,
     });
     let actions = Arc::new(MemActions::new());
-    actions.add_decision(USER, DECISION, Decision { superseded: false });
+    actions.add_decision(
+        USER,
+        DECISION,
+        Decision {
+            superseded: false,
+            reason: None,
+        },
+    );
     let locks = Arc::new(MemLockStore::new());
     locks.add_agent(USER, AGENT);
     Arc::new(

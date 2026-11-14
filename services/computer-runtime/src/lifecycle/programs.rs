@@ -133,9 +133,13 @@ impl Lifecycle {
         self.forget_agent_keep_awake(vm, &owner.agent_id).await;
         self.cancel_agent_wakes(vm, &owner.agent_id).await;
         self.forget_agent_programs(vm, &owner.agent_id).await;
-        if let Err(e) = self.programs.forget_owner(owner).await {
+        match self.programs.forget_owner(owner).await {
+            Ok(()) => tracing::info!(table = "vm_program_owner", vm_id = %vm.id,
+                agent_id = %owner.agent_id, reason = "owner_stopped", "program record deleted"),
             // The row stays; the next stop of it is a no-op on the daemon.
-            tracing::warn!(error = %e, vm_id = %vm.id, "stopped program owner not forgotten");
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, "stopped program owner not forgotten");
+            }
         }
         Ok(())
     }
@@ -197,8 +201,13 @@ impl Lifecycle {
         match running.await {
             Ok(true) => true,
             Ok(false) => {
-                if let Err(e) = self.programs.forget_owner(owner).await {
-                    tracing::warn!(error = %e, vm_id = %vm.id, "idle program owner not forgotten");
+                match self.programs.forget_owner(owner).await {
+                    Ok(()) => tracing::info!(table = "vm_program_owner", vm_id = %vm.id,
+                        agent_id = %owner.agent_id, reason = "no_running_programs",
+                        "program record deleted"),
+                    Err(e) => {
+                        tracing::warn!(error = %e, vm_id = %vm.id, "idle program owner not forgotten");
+                    }
                 }
                 self.forget_agent_keep_awake(vm, &owner.agent_id).await;
                 false
@@ -338,8 +347,12 @@ impl Lifecycle {
     /// (`vm_restarted`): their programs ended.
     pub(super) async fn forget_programs(&self, vm: &VmRow) {
         let now = self.clock.now_secs();
-        if let Err(e) = self.programs.clear_vm(vm, now).await {
-            tracing::warn!(error = %e, vm_id = %vm.id, "program owners not cleared after a cold boot");
+        match self.programs.clear_vm(vm, now).await {
+            Ok(()) => tracing::info!(table = "vm_program_owner", vm_id = %vm.id,
+                reason = "cold_boot", "program record deleted"),
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, "program owners not cleared after a cold boot");
+            }
         }
         self.clear_keep_awake(vm).await;
         self.mark_restarted_wakes(vm).await;

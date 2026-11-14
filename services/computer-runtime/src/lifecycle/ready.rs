@@ -18,6 +18,9 @@ use crate::store::{Pending, VmKey, VmOp, VmRow};
 
 /// How long `wait_running` waits between looks at a VM that is not RUNNING yet.
 const READY_POLL: Duration = Duration::from_secs(1);
+/// Longest the exit check before a running reset ([`Lifecycle::forget_exited_programs`]) may take
+/// in all, so a slow store or daemon cannot hold the reset up.
+const EXIT_CHECK_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Whether `e` only means another call holds or just changed the row, so a later look may
 /// find the VM RUNNING.
@@ -134,9 +137,16 @@ impl Lifecycle {
 
     /// What the running guest of `row` (`spec`) gets before a reset stops it: the records of its
     /// programs that exited cleanly are forgotten ([`Self::forget_exited_programs`]), so the reset
-    /// does not start a finished one-shot again, then its filesystems are synced. Both best effort.
+    /// does not start a finished one-shot again, then its filesystems are synced. Both best effort;
+    /// the first stops at [`EXIT_CHECK_DEADLINE`] and the reset goes on.
     async fn before_running_reset(&self, row: &VmRow, spec: &VmSpec) {
-        self.forget_exited_programs(row).await;
+        let check = self.forget_exited_programs(row);
+        if tokio::time::timeout(EXIT_CHECK_DEADLINE, check)
+            .await
+            .is_err()
+        {
+            tracing::warn!(vm_id = %row.id, deadline_s = EXIT_CHECK_DEADLINE.as_secs(), error_kind = "exit_check_deadline", "exited programs not forgotten before the reset");
+        }
         self.sync_guest(spec).await;
     }
 

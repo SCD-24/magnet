@@ -146,6 +146,9 @@ impl fmt::Debug for ActionRequest {
 pub struct Decision {
     /// Whether a fresh decision under the same request id replaced this one.
     pub superseded: bool,
+    /// The reason the Policy Guard wrote on the decision, when it wrote one. It comes from the
+    /// stored row, never from the request.
+    pub reason: Option<String>,
 }
 
 /// What a successful claim of a decision means for the caller.
@@ -373,6 +376,11 @@ pub trait ActionStore: Send + Sync {
     /// `None`: the verified token binds `req` to that decision, whatever its expiry. Reads only
     /// (scoped to `req.user_id`) and appends nothing.
     async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError>;
+
+    /// The reason the Policy Guard wrote on the decision of `req`, read from the stored row
+    /// (scoped to `req.user_id`), never from the request. `None` when the decision is missing or
+    /// has no reason. Reads only and appends nothing.
+    async fn decision_reason(&self, req: &ActionRequest) -> Result<Option<String>, StoreError>;
 
     /// Atomically re-checks the decision and claims it for execution: reads it (scoped to
     /// `req.user_id`), applies [`check`], refuses with `ControlHeldByUser` when `held_by_user`,

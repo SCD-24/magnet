@@ -4,6 +4,7 @@
 //! died.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use computer_runtime::clock::Clock;
 use computer_runtime::driver::VmDriver;
@@ -15,6 +16,7 @@ use serde_json::{json, Value};
 use crate::common::actions::{env, run_tool, Env, OTHER_USER, TASK};
 use crate::common::{shared, Fixture, AGENT, USER};
 use crate::keep_awake_actions::keep_awake_env;
+use crate::programs::LogLines;
 
 const START: &str = "computer@1:start_program";
 const STOP: &str = "computer@1:stop_program";
@@ -57,7 +59,7 @@ async fn restart_counts(e: &Env<Fixture>) -> Vec<(String, i32)> {
         .collect()
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_reset_starts_a_recorded_program_again_and_tracks_its_owner() {
     let e = env();
     start(&e, web()).await;
@@ -68,7 +70,7 @@ async fn a_reset_starts_a_recorded_program_again_and_tracks_its_owner() {
     assert_eq!(owners[0].agent_id, AGENT);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_desktop_program_starts_once_the_agents_desktop_is_up() {
     let e = env();
     start(
@@ -85,7 +87,7 @@ async fn a_desktop_program_starts_once_the_agents_desktop_is_up() {
     assert!(ensured.is_some() && ensured < started, "{ops:?}");
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn past_the_cap_a_program_is_not_started_and_is_reported_failed() {
     let e = env();
     start(&e, web()).await;
@@ -103,7 +105,7 @@ async fn past_the_cap_a_program_is_not_started_and_is_reported_failed() {
     assert_eq!(last.1["failed"], capped);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_stopped_program_stays_stopped_and_nothing_is_reported() {
     let e = env();
     start(&e, web()).await;
@@ -113,7 +115,7 @@ async fn a_stopped_program_stays_stopped_and_nothing_is_reported() {
     assert_eq!(e.vm_programs.events(), []);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_restored_program_gets_its_keep_awake_time_back() {
     let (e, rows) = keep_awake_env();
     start(
@@ -133,7 +135,7 @@ async fn a_restored_program_gets_its_keep_awake_time_back() {
     assert_eq!(kept[0].check_at, e.f.clock.now_secs() + minutes * 60);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn each_agent_is_told_once_what_came_back() {
     let e = env();
     start(&e, web()).await;
@@ -153,7 +155,7 @@ async fn each_agent_is_told_once_what_came_back() {
     assert_eq!(*payload, expected);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_start_is_reported_with_the_daemons_reason() {
     let e = env();
     start(&e, web()).await;
@@ -166,7 +168,7 @@ async fn a_failed_start_is_reported_with_the_daemons_reason() {
     assert_eq!(payload["failed"], failed);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_warm_resume_replays_nothing() {
     let e = env();
     start(&e, web()).await;
@@ -180,7 +182,7 @@ async fn a_warm_resume_replays_nothing() {
 
 /// A live start always brings up the agent's session (its account, home and `/shared` membership)
 /// first; a replayed program off the desktop gets the same, with the agent's live shared access.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_program_off_the_desktop_starts_once_the_agents_session_is_ensured() {
     let e = env();
     let change = Change {
@@ -205,7 +207,7 @@ async fn a_program_off_the_desktop_starts_once_the_agents_session_is_ensured() {
 
 /// An agent archived, deleted or moved away has its records forgotten at the cold boot: nothing
 /// starts, nothing is reported, so nothing wakes the agent to start them again.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_agent_whose_programs_must_stop_is_forgotten_and_not_told() {
     let e = env();
     start(&e, web()).await;
@@ -218,7 +220,7 @@ async fn an_agent_whose_programs_must_stop_is_forgotten_and_not_told() {
 
 /// Only a start actually tried counts against the cap: a desktop program whose desktop did not
 /// come up was never started.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_program_never_started_does_not_count_against_its_cap() {
     let e = env();
     start(
@@ -234,7 +236,7 @@ async fn a_program_never_started_does_not_count_against_its_cap() {
 }
 
 /// A one-shot that exited 0 right before a reset is forgotten by the reset, not started again.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_program_that_exited_cleanly_before_a_reset_is_not_started_again() {
     let e = env();
     start(&e, web()).await;
@@ -248,7 +250,7 @@ async fn a_program_that_exited_cleanly_before_a_reset_is_not_started_again() {
 
 /// A cold boot that lands while the replay of the previous one has not run yet takes that replay
 /// over: one replay, one start, one event.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_cold_boot_during_a_replay_replays_once() {
     let e = env();
     start(&e, web()).await;
@@ -266,7 +268,7 @@ async fn a_cold_boot_during_a_replay_replays_once() {
 /// After a runtime crash the reconcile fails the VMs whose VMM died; one with recorded programs is
 /// booted again at once, so its programs come back without waiting for someone to use it. One
 /// without stays FAILED until its next use.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_vm_lost_in_a_crash_with_recorded_programs_boots_and_replays_them() {
     let e = env();
     start(&e, web()).await;
@@ -294,4 +296,99 @@ async fn a_vm_lost_in_a_crash_with_recorded_programs_boots_and_replays_them() {
     };
     assert_eq!(state(&lost.id), computer_runtime::machine::VmState::Running);
     assert_eq!(state(&bare.id), computer_runtime::machine::VmState::Failed);
+}
+
+/// Has `name` of the shared VM end `secs` of (paused) time from now, as a program that dies would.
+fn exit_after(e: &Env<Fixture>, secs: u64, name: &'static str, status: i32, result: &'static str) {
+    let desktops = Arc::clone(&e.desktops);
+    let vm_id = e.f.store.rows()[0].id.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        desktops.end_program(&vm_id, AGENT, name, status, result);
+    });
+}
+
+/// A replayed program that exits within the settle window is not restored: it is reported failed
+/// with how it ended and its start counts against the cap; a program still running stays restored.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_program_that_exits_at_once_is_reported_failed_not_restored() {
+    let e = env();
+    start(&e, web()).await;
+    start(&e, json!({ "name": "api", "command": "serve" })).await;
+    exit_after(&e, 1, "web", 1, "exit-code");
+    reset(&e).await;
+    let (_, payload) = e.vm_programs.events().pop().unwrap();
+    assert_eq!(payload["restored"], json!(["api"]));
+    let reason = "exited: status 1, result exit-code";
+    let failed = json!([{ "name": "web", "reason": reason }]);
+    assert_eq!(payload["failed"], failed);
+    let counts = restart_counts(&e).await;
+    assert_eq!(counts, [("api".to_string(), 1), ("web".to_string(), 1)]);
+}
+
+/// A replayed program that exited at once gets no keep-awake time back.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_program_that_exits_at_once_gets_no_keep_awake_time() {
+    let (e, rows) = keep_awake_env();
+    for name in ["web", "api"] {
+        let args = json!({ "name": name, "command": WEB, "keep_awake_minutes": 30 });
+        start(&e, args).await;
+    }
+    exit_after(&e, 1, "web", 1, "exit-code");
+    reset(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    let kept = rows.keep_awake_rows(&vm).await.unwrap();
+    let names: Vec<&str> = kept.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["api"]);
+}
+
+/// A program that exits only after the settle window is restored: the replay did not wait for it.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_program_still_running_after_the_window_stays_restored() {
+    let e = env();
+    start(&e, web()).await;
+    exit_after(&e, 60, "web", 1, "exit-code");
+    reset(&e).await;
+    let (_, payload) = e.vm_programs.events().pop().unwrap();
+    assert_eq!(payload["restored"], json!(["web"]));
+    assert_eq!(payload["failed"], json!([]));
+}
+
+/// A replayed program that exits 0 with result success within the window finished its job: its
+/// record is forgotten (and logged as a clean exit) and it is neither restored nor failed; one that
+/// fails in the same window keeps being reported failed.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_program_that_exits_cleanly_at_once_is_forgotten_not_failed() {
+    let e = env();
+    start(&e, web()).await;
+    start(&e, json!({ "name": "api", "command": "serve" })).await;
+    start(&e, json!({ "name": "job", "command": "run" })).await;
+    exit_after(&e, 1, "web", 0, "success");
+    exit_after(&e, 1, "job", 1, "exit-code");
+    let logs = LogLines::default();
+    let _guard = logs.capture();
+    reset(&e).await;
+    let (_, payload) = e.vm_programs.events().pop().unwrap();
+    assert_eq!(payload["restored"], json!(["api"]));
+    let reason = "exited: status 1, result exit-code";
+    assert_eq!(
+        payload["failed"],
+        json!([{ "name": "job", "reason": reason }])
+    );
+    let names: Vec<String> = restart_counts(&e).await.into_iter().map(|r| r.0).collect();
+    assert_eq!(names, ["api", "job"]);
+    let want = ["table=vm_program", "name=web", "reason=clean_exit"];
+    assert_eq!(logs.deletes(&want).len(), 1, "no delete line with {want:?}");
+}
+
+/// A replayed program that exits cleanly at once gets no keep-awake time back.
+#[tokio::test(start_paused = true)]
+async fn a_replayed_program_that_exits_cleanly_at_once_gets_no_keep_awake_time() {
+    let (e, rows) = keep_awake_env();
+    let args = json!({ "name": "web", "command": WEB, "keep_awake_minutes": 30 });
+    start(&e, args).await;
+    exit_after(&e, 1, "web", 0, "success");
+    reset(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    assert_eq!(rows.keep_awake_rows(&vm).await.unwrap(), []);
 }

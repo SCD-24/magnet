@@ -27,7 +27,10 @@ fn summary() -> Value {
 }
 
 fn decision() -> Decision {
-    Decision { superseded: false }
+    Decision {
+        superseded: false,
+        reason: None,
+    }
 }
 
 fn expired() -> ActionRequest {
@@ -46,7 +49,10 @@ fn a_live_decision_under_a_fresh_token_is_accepted() {
 fn a_missing_or_superseded_decision_or_an_expired_token_is_refused() {
     assert_eq!(check(None, &req()), Err(Reason::DecisionNotFound));
     assert_eq!(check(None, &expired()), Err(Reason::DecisionNotFound));
-    let superseded = Decision { superseded: true };
+    let superseded = Decision {
+        superseded: true,
+        reason: None,
+    };
     assert_eq!(
         check(Some(&superseded), &req()),
         Err(Reason::DecisionExpired)
@@ -178,7 +184,14 @@ async fn a_released_claim_under_an_expired_token_is_expired_but_a_started_one_is
 #[tokio::test]
 async fn a_superseded_decision_is_expired_and_another_users_is_not_found() {
     let s = MemActions::new();
-    s.add_decision("U", "D", Decision { superseded: true });
+    s.add_decision(
+        "U",
+        "D",
+        Decision {
+            superseded: true,
+            reason: None,
+        },
+    );
     assert_eq!(
         s.claim(&req(), false, 110).await.unwrap(),
         Err(Reason::DecisionExpired)

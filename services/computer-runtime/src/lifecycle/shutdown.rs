@@ -22,6 +22,9 @@ const SHUTDOWN_LIST_LIMIT: i64 = i32::MAX as i64;
 /// Most time spent releasing the claims of steps cut at the deadline.
 const SHUTDOWN_RELEASE_GRACE: Duration = Duration::from_secs(5);
 
+/// Most time spent syncing one guest's filesystems before its shutdown pause.
+const SHUTDOWN_SYNC_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// The step each VM is in, by vm id: the row the step started from and the op it claims.
 type InFlight = Mutex<HashMap<String, (VmRow, VmOp)>>;
 
@@ -211,13 +214,23 @@ impl Lifecycle {
         outcome
     }
 
-    /// Re-reads `vm`, then pauses it (when RUNNING) and hibernates it when it is held.
+    /// Re-reads `vm`, then pauses it (when RUNNING) and hibernates it when it is held. A RUNNING
+    /// guest's filesystems are synced first (best effort, [`SHUTDOWN_SYNC_TIMEOUT`]): the pause
+    /// itself skips the sync, and a failed hibernate leaves the guest paused with its disk unsynced.
     async fn hibernate_vm(&self, vm: &IdleVm, steps: &InFlight) -> Outcome {
         let row = match self.held_row(vm).await {
             Ok(row) => row,
             Err(outcome) => return outcome,
         };
         let paused = if row.state == VmState::Running {
+            let spec = row.spec();
+            let sync = self.sync_guest(&spec);
+            if tokio::time::timeout(SHUTDOWN_SYNC_TIMEOUT, sync)
+                .await
+                .is_err()
+            {
+                tracing::warn!(vm_id = %row.id, "guest filesystems not synced in time before the shutdown pause");
+            }
             match self.step(&row, Transition::Pause, VmOp::Pause, steps).await {
                 Ok(paused) => paused,
                 Err(e) => return Outcome::Failed("pause", e),

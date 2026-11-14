@@ -9,8 +9,10 @@
 //! is tracked like an executed one ([`Lifecycle::track_program_start`]), the agent's session is
 //! ensured as for a live start (its account, home and `/shared` membership, through
 //! [`Lifecycle::ensure_desktop`]), each program is counted against its restart cap
-//! ([`crate::vm_programs::RESTART_CAP`]) right before its start is tried, and a restored program
-//! gets its keep-awake time back. Each agent with recorded programs then gets one
+//! ([`crate::vm_programs::RESTART_CAP`]) right before its start is tried. Once every agent's
+//! programs are started the replay waits [`REPLAY_SETTLE`](super::replay_settle::REPLAY_SETTLE), once, and asks the daemon which ended
+//! meanwhile: those are reported failed with how they ended, the others restored, and a restored
+//! program gets its keep-awake time back. Each agent with recorded programs then gets one
 //! [`crate::vm_programs::PROGRAMS_RESTORED_EVENT`]. Every failure is logged and reported in that
 //! event, never returned.
 
@@ -44,13 +46,13 @@ const NO_ANSWER: &str = "daemon_unreachable";
 
 /// What came of one agent's recorded programs.
 #[derive(Debug, Default)]
-struct Replayed {
-    restored: Vec<String>,
-    failed: Vec<(String, String)>,
+pub(super) struct Replayed {
+    pub(super) restored: Vec<String>,
+    pub(super) failed: Vec<(String, String)>,
 }
 
 impl Replayed {
-    fn fail(&mut self, name: &str, reason: &str) {
+    pub(super) fn fail(&mut self, name: &str, reason: &str) {
         self.failed.push((name.to_owned(), reason.to_owned()));
     }
 
@@ -85,6 +87,14 @@ fn startable<'a>(
         }
     }
     startable
+}
+
+/// One agent's replay between its starts and its report.
+pub(super) struct Started {
+    pub(super) agent_id: String,
+    pub(super) programs: Vec<VmProgram>,
+    pub(super) out: Replayed,
+    pub(super) answered: bool,
 }
 
 /// `rows` by agent, in order.
@@ -122,7 +132,9 @@ impl Lifecycle {
 
     /// Starts again, on its own task, the recorded programs of the RUNNING `vm` when a cold boot
     /// left them due; nothing otherwise, also when another caller already started that replay.
-    /// While a replay of `vm` runs, a new one waits for it and then runs on the same task.
+    /// While a replay of `vm` runs, a new one waits for it and then runs on the same task. Each
+    /// replay first waits, bounded, for the VM's package reinstall
+    /// ([`Self::replay_packages_settled`]).
     pub(super) fn replay_programs(&self, vm: &VmRow) {
         let Some(done) = self.replays.take(vm) else {
             return;
@@ -130,6 +142,7 @@ impl Lifecycle {
         let (this, mut next) = (self.clone(), Some(vm.clone()));
         tokio::spawn(async move {
             while let Some(vm) = next {
+                this.replay_packages_settled(&vm.id).await;
                 this.replay(&vm).await;
                 next = this.replays.next(&vm.id);
             }
@@ -154,6 +167,7 @@ impl Lifecycle {
                 return;
             }
         };
+        let mut started = Vec::new();
         for (agent_id, programs) in by_agent(rows) {
             if self.replay_superseded(vm).await {
                 return;
@@ -162,19 +176,21 @@ impl Lifecycle {
                 self.forget_agent_programs(vm, &agent_id).await;
                 continue;
             }
-            let out = self.replay_agent(vm, &agent_id, &programs).await;
-            // The newer cold boot's replay starts and reports this agent again.
-            if self.replay_superseded(vm).await {
-                return;
-            }
-            self.report_replayed(vm, &agent_id, &programs, &out).await;
+            let (out, answered) = self.replay_agent(vm, &agent_id, &programs).await;
+            started.push(Started {
+                agent_id,
+                programs,
+                out,
+                answered,
+            });
         }
+        self.settle_and_report(vm, started).await;
     }
 
     /// Whether a newer cold boot of `vm` is under way or settled while its replay ran: the row is
     /// STARTING again, or the gate knows of one ([`super::replay_gate::ReplayGate::superseded`]).
     /// A failed read counts as no.
-    async fn replay_superseded(&self, vm: &VmRow) -> bool {
+    pub(super) async fn replay_superseded(&self, vm: &VmRow) -> bool {
         let superseded = self.replays.superseded(&vm.id)
             || matches!(self.store.get_by_id(&vm.user_id, &vm.id).await,
                 Ok(Some(row)) if row.state == VmState::Starting);
@@ -202,7 +218,7 @@ impl Lifecycle {
     }
 
     /// Logs what came of `agent_id`'s `programs` on `vm` and appends its event.
-    async fn report_replayed(
+    pub(super) async fn report_replayed(
         &self,
         vm: &VmRow,
         agent_id: &str,
@@ -218,21 +234,23 @@ impl Lifecycle {
     }
 
     /// Starts `agent_id`'s recorded `programs` on `vm` again, as far as the agent may still have
-    /// programs there and each one's restart cap allows.
-    async fn replay_agent(&self, vm: &VmRow, agent_id: &str, programs: &[VmProgram]) -> Replayed {
+    /// programs there and each one's restart cap allows. Whether the daemon answered comes with
+    /// it; the start ends, and the program is confirmed running, in [`Self::settle_and_report`].
+    async fn replay_agent(
+        &self,
+        vm: &VmRow,
+        agent_id: &str,
+        programs: &[VmProgram],
+    ) -> (Replayed, bool) {
         let mut out = Replayed::default();
         if let Err(status) = self.track_program_start(vm, agent_id).await {
             for program in programs {
                 out.fail(&program.name, status.message());
             }
-            return out;
+            return (out, false);
         }
         let answered = self.start_recorded(vm, agent_id, programs, &mut out).await;
-        self.end_replayed_start(vm, agent_id, answered, &out).await;
-        for program in programs.iter().filter(|p| out.restored.contains(&p.name)) {
-            self.restore_keep_awake(vm, program).await;
-        }
-        out
+        (out, answered)
     }
 
     /// Has the daemon start `programs`, after the agent's session, as far as each one's arguments
@@ -342,7 +360,13 @@ impl Lifecycle {
     /// Ends the tracked start of `agent_id` on `vm` as an executed start ends: an answered one
     /// ends at once (an unanswered one may still land, so its mark expires), and the owner goes
     /// when nothing runs.
-    async fn end_replayed_start(&self, vm: &VmRow, agent_id: &str, answered: bool, out: &Replayed) {
+    pub(super) async fn end_replayed_start(
+        &self,
+        vm: &VmRow,
+        agent_id: &str,
+        answered: bool,
+        out: &Replayed,
+    ) {
         if !answered {
             return;
         }

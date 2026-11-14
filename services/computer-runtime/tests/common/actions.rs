@@ -50,7 +50,10 @@ pub fn args() -> Value {
 
 /// The live ALLOW decision `DECISION` of `USER`, which `request()` names.
 pub fn decision() -> Decision {
-    Decision { superseded: false }
+    Decision {
+        superseded: false,
+        reason: None,
+    }
 }
 
 /// The click `DECISION` allows, as `request()` sends it.
@@ -229,8 +232,19 @@ pub async fn run_tool<F>(
     tool_ref: &str,
     arguments: Value,
 ) -> Result<Outcome, tonic::Status> {
+    run_tool_decided(e, tool_ref, arguments, decision()).await
+}
+
+/// Runs `tool_ref` with `arguments` under a fresh decision of `AGENT` stored as `decision`.
+#[allow(clippy::result_large_err)]
+pub async fn run_tool_decided<F>(
+    e: &Env<F>,
+    tool_ref: &str,
+    arguments: Value,
+    decision: Decision,
+) -> Result<Outcome, tonic::Status> {
     let decision_id = ulid::Ulid::generate().to_string();
-    e.actions.add_decision(USER, &decision_id, decision());
+    e.actions.add_decision(USER, &decision_id, decision);
     let input = input_of(tool_ref, &arguments).unwrap();
     let call = Call {
         decision_id,

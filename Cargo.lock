@@ -324,6 +324,7 @@ dependencies = [
  "tonic-prost",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "ulid",
  "unicode-normalization",
  "vm-daemon",

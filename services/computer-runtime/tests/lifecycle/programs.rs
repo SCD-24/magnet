@@ -2,7 +2,9 @@
 //! itself, on a RUNNING VM and on a sleeping one at its next wake, and what a cold boot leaves.
 
 use std::future::Future;
+use std::io;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 
 use computer_runtime::config::IdleTimers;
 use computer_runtime::desktop::FAKE_PROGRAM_LIST_RESULT;
@@ -421,4 +423,100 @@ async fn a_read_that_fails_neither_freezes_the_vm_nor_stops_its_programs() {
     assert_eq!(stops.count(), 0);
     e.programs.fail_facts(false);
     assert_eq!(e.lifecycle.idle_tick(&TIMERS).await, 1);
+}
+
+/// Collects the lines a test subscriber writes.
+#[derive(Clone, Default)]
+pub(crate) struct LogLines(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for LogLines {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LogLines {
+    /// Installs a subscriber for the current thread that ends with the returned guard.
+    pub(crate) fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let sub = tracing_subscriber::fmt()
+            .with_writer({
+                let lines = self.clone();
+                move || lines.clone()
+            })
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .finish();
+        tracing::subscriber::set_default(sub)
+    }
+
+    /// The captured lines, quotes dropped, that carry the program-record delete message and every
+    /// `field`.
+    pub(crate) fn deletes(&self, fields: &[&str]) -> Vec<String> {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        let text = text.replace('"', "");
+        let has_all = |l: &&str| fields.iter().all(|f| l.contains(f));
+        let deleted = text
+            .lines()
+            .filter(|l| l.contains("program record deleted"));
+        deleted.filter(has_all).map(str::to_owned).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_clean_exit_forgotten_by_the_sweep_logs_the_delete() {
+    let e = env();
+    start_web(&e).await;
+    let vm_id = e.f.store.rows()[0].id.clone();
+    e.desktops.end_program(&vm_id, AGENT, "web", 0, "success");
+    let logs = LogLines::default();
+    let _guard = logs.capture();
+    tick(&e).await;
+    let want = [
+        "table=vm_program",
+        &format!("vm_id={vm_id}"),
+        &format!("agent_id={AGENT}"),
+        "name=web",
+        "reason=clean_exit",
+    ];
+    assert_eq!(logs.deletes(&want).len(), 1, "no delete line with {want:?}");
+}
+
+#[tokio::test]
+async fn stop_owner_logs_the_delete_of_each_program_record_and_the_owner_row() {
+    let e = env();
+    start_web(&e).await;
+    let vm_id = e.f.store.rows()[0].id.clone();
+    delete_agent(&e).await;
+    let logs = LogLines::default();
+    let _guard = logs.capture();
+    tick(&e).await;
+    let (vm, agent) = (format!("vm_id={vm_id}"), format!("agent_id={AGENT}"));
+    let program = [
+        "table=vm_program",
+        &vm,
+        &agent,
+        "name=web",
+        "reason=owner_stopped",
+    ];
+    let owner = [
+        "table=vm_program_owner",
+        &vm,
+        &agent,
+        "reason=owner_stopped",
+    ];
+    assert_eq!(
+        logs.deletes(&program).len(),
+        1,
+        "no delete line with {program:?}"
+    );
+    assert_eq!(
+        logs.deletes(&owner).len(),
+        1,
+        "no delete line with {owner:?}"
+    );
 }

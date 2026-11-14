@@ -57,6 +57,29 @@ describe.skipIf(!dbUrl)('computer.action_execution (0043, integration)', () => {
     });
   });
 
+  it('lets computer_service read the decision reason (0171) and no other ungranted column', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await c.query('SET LOCAL ROLE computer_service');
+      const own = await c.query('SELECT reason FROM policy.policy_decision WHERE id = $1', [d1]);
+      expect(own.rows).toEqual([{ reason: 'r' }]);
+      await expectDenied(
+        c,
+        'SELECT stage FROM policy.policy_decision WHERE id = $1',
+        [d1],
+        PG_INSUFFICIENT_PRIVILEGE,
+      );
+    });
+  });
+
+  it('re-applies 0171 cleanly, twice in a row', async () => {
+    await inTx(async (c) => {
+      const sql = readFileSync(resolve(migrationsDir, '0171_computer_decision_reason.sql'), 'utf8');
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
+    });
+  });
+
   it('cannot write decisions', async () => {
     await inTx(async (c) => {
       await asTenant(c, A);

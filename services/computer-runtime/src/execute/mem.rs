@@ -147,6 +147,10 @@ impl MemActions {
 
 #[async_trait]
 impl ActionStore for MemActions {
+    async fn decision_reason(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
+        Ok(self.0.lock().unwrap().decision(req).and_then(|d| d.reason))
+    }
+
     async fn executed(&self, req: &ActionRequest) -> Result<Option<String>, StoreError> {
         Ok(self.0.lock().unwrap().replay(req))
     }

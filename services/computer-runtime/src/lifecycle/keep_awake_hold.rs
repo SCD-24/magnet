@@ -150,8 +150,9 @@ impl Lifecycle {
         let dropped =
             (self.keep_awake).drop_keep_awake(&row.user_id, &row.vm_id, &row.agent_id, &row.name);
         match dropped.await {
-            Ok(()) => tracing::info!(vm_id = %vm.id, agent_id = %row.agent_id,
-                "keep-awake time of an ended program dropped"),
+            Ok(()) => tracing::info!(table = "program_keep_awake", vm_id = %vm.id,
+                agent_id = %row.agent_id, name = %row.name, reason = "program_ended",
+                "program record deleted"),
             Err(e) => tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %row.agent_id,
                 "keep-awake time of an ended program not dropped"),
         }

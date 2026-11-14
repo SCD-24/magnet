@@ -107,7 +107,7 @@ const payload = {
   vm_id: VM,
   agent_id: AGENT,
   restored: ['web-server', 'db'],
-  failed: [{ name: 'watcher', reason: 'exited during start' }],
+  failed: [{ name: 'watcher', reason: 'exited: status 1, result exit-code' }],
   previous_task_id: TASK,
 };
 const row = (over: object = {}) => ({
@@ -146,9 +146,10 @@ describe('programs restored subscriber', () => {
     expect(text).toContain('the computer restarted');
     expect(text).toContain('web-server');
     expect(text).toContain('db');
-    expect(text).toContain('watcher (exited during start)');
+    expect(text).toContain('watcher (exited: status 1, result exit-code)');
     expect(text).toContain('carry on');
     expect(text).toContain('you may start the same program again, unchanged');
+    expect(text).toContain('read its log yourself with program_logs');
     expect(text).toContain('tell the user in the room');
     expect(text).not.toContain('restarted too often');
   });
@@ -160,7 +161,7 @@ describe('programs restored subscriber', () => {
     const text = t.start.mock.calls[0]?.[1].args[0].userText ?? '';
     expect(text).toContain('watcher (restart_cap_reached)');
     expect(text).toContain('restarted too often');
-    expect(text).toContain('tell the user in the room instead');
+    expect(text).toContain('report it to the user in the room');
     expect(text).not.toContain('you may start the same program again');
   });
 

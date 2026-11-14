@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use call_shape::{exit_error_class, shape_of_command};
-use serde_json::Value;
 use token_verify::input::is_control_free;
 use tonic::Status;
 
@@ -12,22 +10,26 @@ use crate::execute::{
     execute_once, finish_durably, release_claim, ActionRequest, ActionStore, Input, Outcome,
     MAX_RESULT_BYTES,
 };
-use crate::files::{named_shape, OutcomeSummary};
 use crate::machine::VmState;
 use crate::settings::Settings;
 use crate::store::{VmKey, VmRow};
 
 use super::programs::START_PROGRAM_KIND;
+use super::summary::summarize;
 use super::{driver_status, vm_busy, Lifecycle};
 
+/// The reason the Policy Guard writes on the decision of an agent's own restart of a program in a
+/// continuation. Source of truth: `REASON_RESTART_CONTINUATION` in
+/// services/policy-guard/src/eval/hard.rs:94.
+const REASON_RESTART_CONTINUATION: &str = "restart_continuation";
 /// Error of an action whose VM is not running after preparation; it consumes the decision.
 const VM_NOT_RUNNING: &str = "vm_not_running";
 /// Display sent with a control-free input: it has no desktop, and the daemon ignores this.
 const CONTROL_FREE_DISPLAY: i32 = 0;
 /// Kind of an action that runs a shell command as the agent's user.
-const EXEC_KIND: &str = "exec";
+pub(super) const EXEC_KIND: &str = "exec";
 /// Kind of an action that runs a shell command as root; only when the agent's settings allow it.
-const EXEC_ROOT_KIND: &str = "exec_root";
+pub(super) const EXEC_ROOT_KIND: &str = "exec_root";
 /// Error of an `exec_root` while the agent's `root_enabled` is off; it consumes nothing.
 const ROOT_NOT_ENABLED: &str = "root_not_enabled";
 
@@ -186,8 +188,48 @@ impl Lifecycle {
         self.store.touch(&vm, self.clock.now_secs()).await?;
         if input.kind == START_PROGRAM_KIND {
             self.track_program_start(&vm, &req.agent_id).await?;
+            self.count_continuation_restart(&vm, req, input).await;
         }
         Ok((vm, display))
+    }
+
+    /// Counts a `start_program` whose decision the Policy Guard wrote as an agent's own restart
+    /// in a continuation ([`REASON_RESTART_CONTINUATION`]) against the program's restart cap, as
+    /// a replay does. The reason is read from the stored decision, never from `req`. Counts
+    /// nothing when no row of the program exists yet, or when the reason is unreadable.
+    async fn count_continuation_restart(&self, vm: &VmRow, req: &ActionRequest, input: &Input) {
+        let Some(name) = input.args.first() else {
+            return;
+        };
+        if !self.is_restart_continuation(vm, req).await {
+            return;
+        }
+        let bumped = self
+            .vm_programs
+            .bump_restart(vm, &req.agent_id, name, self.clock.now_secs());
+        match bumped.await {
+            Ok(allowed) => {
+                tracing::info!(allowed, program = %name, "continuation restart counted");
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, "continuation restart not counted");
+            }
+        }
+    }
+
+    /// Whether the stored decision of `req` carries [`REASON_RESTART_CONTINUATION`]; an
+    /// unreadable decision is not one.
+    async fn is_restart_continuation(&self, vm: &VmRow, req: &ActionRequest) -> bool {
+        let Some(actions) = self.actions.as_ref() else {
+            return false;
+        };
+        match actions.decision_reason(req).await {
+            Ok(reason) => reason.as_deref() == Some(REASON_RESTART_CONTINUATION),
+            Err(e) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, "decision reason unreadable");
+                false
+            }
+        }
     }
 
     /// Whether `input` is control-free and the user holds the agent's input lock.
@@ -261,95 +303,9 @@ fn refuse_root_unless_enabled(input: &Input, settings: &Settings) -> Result<(), 
     Ok(())
 }
 
-/// Whether `kind` runs a shell command (`exec` or `exec_root`).
-fn runs_command(kind: &str) -> bool {
-    kind == EXEC_KIND || kind == EXEC_ROOT_KIND
-}
-
-/// Value-free summary of an executed action. An `exec` or `exec_root` is shaped from its command (flag and
-/// variable names only) and classed by the daemon's `exit_code` (absent: `timed_out`); any other
-/// kind is `{tool: kind, names: [kind]}`. A failed call is classed `rpc:<code>`. Infallible.
-pub(crate) fn summarize(
-    req: &ActionRequest,
-    input: &Input,
-    done: &Result<AgentOutput, Status>,
-    duration_ms: u64,
-) -> OutcomeSummary {
-    let call_shape = if runs_command(input.kind) {
-        let args: Value = serde_json::from_slice(&req.arguments).unwrap_or(Value::Null);
-        shape_of_command(args.get("command").and_then(Value::as_str).unwrap_or(""))
-    } else {
-        named_shape(input.kind, input.kind)
-    };
-    let error_class = match done {
-        Err(status) => Some(format!("rpc:{:?}", status.code())),
-        Ok(output) if runs_command(input.kind) => {
-            let result: Value = serde_json::from_slice(&output.result).unwrap_or(Value::Null);
-            let code = result["exit_code"]
-                .as_i64()
-                .and_then(|c| i32::try_from(c).ok());
-            (code != Some(0)).then(|| exit_error_class(code))
-        }
-        Ok(_) => None,
-    };
-    OutcomeSummary {
-        call_shape,
-        status: if error_class.is_some() { "error" } else { "ok" },
-        error_class,
-        duration_ms,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn request(command: &str) -> ActionRequest {
-        ActionRequest {
-            decision_id: String::new(),
-            request_id: String::new(),
-            task_id: String::new(),
-            user_id: String::new(),
-            agent_id: String::new(),
-            tool_ref: String::new(),
-            action_hash: [0; 32],
-            token_expired: false,
-            execution_token: String::new(),
-            arguments: serde_json::to_vec(&serde_json::json!({ "command": command })).unwrap(),
-            destination: String::new(),
-            credential_handle: String::new(),
-        }
-    }
-
-    fn exec_out(json: &str) -> AgentOutput {
-        AgentOutput {
-            result: json.as_bytes().to_vec(),
-            content_type: "application/json".to_string(),
-            ..Default::default()
-        }
-    }
-
-    fn exec(command: &str, out: AgentOutput) -> OutcomeSummary {
-        exec_as(EXEC_KIND, command, out)
-    }
-
-    fn exec_as(kind: &'static str, command: &str, out: AgentOutput) -> OutcomeSummary {
-        let input = Input {
-            kind,
-            args: vec![command.to_string()],
-        };
-        summarize(&request(command), &input, &Ok(out), 7)
-    }
-
-    #[test]
-    fn exec_root_is_summarized_like_exec_without_command_values() {
-        let cmd = "dnf install --assumeyes secret-pkg";
-        let out = r#"{"exit_code":1,"stdout":"","stderr":""}"#;
-        let s = exec_as(EXEC_ROOT_KIND, cmd, exec_out(out));
-        assert_eq!(s, exec(cmd, exec_out(out)));
-        assert_eq!(s.error_class.as_deref(), Some("exit:1"));
-        assert!(!s.to_json().to_string().contains("secret-pkg"));
-    }
 
     #[test]
     fn exec_root_is_refused_unless_root_is_enabled() {
@@ -364,47 +320,5 @@ mod tests {
             ..Settings::DEFAULT
         };
         assert!(refuse_root_unless_enabled(&input(EXEC_ROOT_KIND), &on).is_ok());
-    }
-
-    #[test]
-    fn exec_exit_128_is_classed_and_command_values_are_absent() {
-        let cmd = "git push --force https://user:hunter2@host/repo.git";
-        let s = exec(
-            cmd,
-            exec_out(r#"{"exit_code":128,"stdout":"","stderr":""}"#),
-        );
-        assert_eq!(s.status, "error");
-        assert_eq!(s.error_class.as_deref(), Some("exit:128"));
-        assert_eq!(s.duration_ms, 7);
-        assert_eq!(s.call_shape.program, "git");
-        let text = s.to_json().to_string();
-        assert!(!text.contains("hunter2") && !text.contains("host/repo"));
-    }
-
-    #[test]
-    fn exec_without_exit_code_is_timed_out() {
-        let s = exec("sleep 99", exec_out(r#"{"stdout":""}"#));
-        assert_eq!(s.status, "error");
-        assert_eq!(s.error_class.as_deref(), Some("timed_out"));
-    }
-
-    #[test]
-    fn exec_exit_zero_is_ok() {
-        let s = exec("ls -la", exec_out(r#"{"exit_code":0}"#));
-        assert_eq!((s.status, s.error_class), ("ok", None));
-    }
-
-    #[test]
-    fn other_kinds_are_shaped_by_kind() {
-        let input = Input {
-            kind: "click",
-            args: vec![],
-        };
-        let ok = summarize(&request(""), &input, &Ok(exec_out("{}")), 1);
-        assert_eq!(ok.call_shape, named_shape("click", "click"));
-        assert_eq!(ok.status, "ok");
-        let failed = summarize(&request(""), &input, &Err(Status::internal("x")), 1);
-        assert_eq!(failed.status, "error");
-        assert_eq!(failed.error_class.as_deref(), Some("rpc:Internal"));
     }
 }

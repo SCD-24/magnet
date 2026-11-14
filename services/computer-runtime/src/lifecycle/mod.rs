@@ -93,6 +93,7 @@ mod recover_lost;
 mod renew;
 mod replay;
 mod replay_gate;
+mod replay_settle;
 mod reset;
 mod restart;
 mod rollout;
@@ -100,6 +101,7 @@ mod shared_computer;
 mod shutdown;
 mod size;
 mod state;
+mod summary;
 mod wake;
 mod wake_sweep;
 

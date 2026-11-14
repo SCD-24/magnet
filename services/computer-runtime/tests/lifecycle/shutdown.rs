@@ -280,13 +280,45 @@ async fn a_zero_deadline_does_nothing() {
     assert_eq!(f.driver.count("pause"), 0);
 }
 
-/// The shutdown hibernate snapshots memory, so a pause on its way loses nothing unsynced: it
-/// skips the sync an idle pause does, which would only slow the shutdown.
-#[tokio::test]
-async fn the_shutdown_pause_does_not_sync_the_guest() {
+/// The shutdown pause skips its own sync, so the guest's filesystems are synced before it: the
+/// pause does not start until the sync answers.
+#[tokio::test(start_paused = true)]
+async fn the_shutdown_syncs_the_guest_before_pausing_it() {
     let (f, desktops) = crate::wake_sleep::recording_forgets(Fixture::new());
     f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    desktops.set_sync_delay(crate::wake_sleep::SYNC_DELAY);
+    let lifecycle = f.lifecycle.clone();
+    let hibernating = tokio::spawn(async move { lifecycle.hibernate_held(AMPLE).await });
+
+    tokio::time::sleep(crate::wake_sleep::SYNC_DELAY / 2).await;
+    assert_eq!(crate::wake_sleep::syncs(&desktops), 1);
+    assert_eq!(f.driver.count("pause"), 0, "paused while the sync ran");
+
+    assert_eq!(hibernating.await.unwrap(), report(1, 0, 0, 0));
+    assert_eq!(f.driver.count("pause"), 1);
+    assert_eq!(crate::wake_sleep::syncs(&desktops), 1);
+}
+
+/// A sync that never answers delays the pause by 2 s at most: the VM still hibernates.
+#[tokio::test(start_paused = true)]
+async fn a_hung_sync_delays_the_shutdown_pause_by_two_seconds_at_most() {
+    let (f, desktops) = crate::wake_sleep::recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    desktops.set_sync_delay(Duration::from_hours(1));
+    let start = tokio::time::Instant::now();
 
     assert_eq!(f.lifecycle.hibernate_held(AMPLE).await, report(1, 0, 0, 0));
-    assert_eq!(crate::wake_sleep::syncs(&desktops), 0);
+
+    assert_eq!(start.elapsed(), Duration::from_secs(2));
+    assert_eq!(f.driver.count("pause"), 1);
+}
+
+/// A sync that fails is only logged: the VM still hibernates.
+#[tokio::test]
+async fn a_failed_sync_does_not_stop_the_shutdown_hibernate() {
+    let (f, desktops) = crate::wake_sleep::recording_forgets(Fixture::new());
+    f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    desktops.fail_on("sync_filesystems");
+
+    assert_eq!(f.lifecycle.hibernate_held(AMPLE).await, report(1, 0, 0, 0));
 }
