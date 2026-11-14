@@ -288,7 +288,7 @@ export function volatileContext(context: RunContext, env?: PromptEnv): string {
     teammatesBlock(context),
     delegationBlock(context),
     env === undefined ? '' : routinesBlock(env.tools, env.routines),
-    unattendedBlock(context),
+    unattendedBlock(context, env?.tools ?? []),
     webSearchUnavailableBlock(context),
   ]);
 }

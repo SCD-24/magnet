@@ -13,9 +13,13 @@ import {
   CHOICE_MESSAGE,
   CHOICE_SUBAGENT,
   environmentBlock,
+} from './environment-block.js';
+import {
+  APPROVAL_LINE,
+  SECRET_RULES,
   SKILL_PROPOSE_GUIDANCE,
   SPAWN_GUIDANCE,
-} from './environment-block.js';
+} from './environment-rules.js';
 import { SUB_AGENT_NAME_RULE } from '@magnet/runtime-contracts';
 
 const delegateTool: AgentTool = {
@@ -153,16 +157,18 @@ describe('runAgentStep spawn_subagent', () => {
 
   it('guidance does not offer workspace isolation, which is always refused', () => {
     expect(SPAWN_GUIDANCE).not.toMatch(/isolation|workspace|working folder/i);
-    expect(SPAWN_GUIDANCE).toContain('give writers disjoint files.');
+    expect(SPAWN_GUIDANCE).toContain('Give writers disjoint files.');
   });
 
-  it('guidance names the good cases and keeps a single quick step for the agent itself', () => {
-    expect(SPAWN_GUIDANCE).toContain('long research');
-    expect(SPAWN_GUIDANCE).toContain('parallel checks');
-    expect(SPAWN_GUIDANCE).toContain('bulky output out of your own context');
-    expect(SPAWN_GUIDANCE).toContain('a single quick step: do it yourself');
-    expect(SPAWN_GUIDANCE).not.toContain('do small things yourself');
-    expect(SPAWN_GUIDANCE).toContain('Each sub-agent spends its own tokens.');
+  it('guidance names when to split, when not, what a brief needs and that parts are bounded', () => {
+    expect(SPAWN_GUIDANCE).toContain('parts that do not need each other');
+    expect(SPAWN_GUIDANCE).toContain('Spawn them all in one round: they run in parallel');
+    expect(SPAWN_GUIDANCE).toContain('Do it yourself when it is one quick step');
+    expect(SPAWN_GUIDANCE).toContain('or when each step depends on the last');
+    expect(SPAWN_GUIDANCE).toContain('A sub-agent knows nothing of this conversation');
+    expect(SPAWN_GUIDANCE).toContain('Only one running sub-agent can use the mouse and keyboard');
+    expect(SPAWN_GUIDANCE).toContain('A sub-agent that runs too long is cancelled');
+    expect(SPAWN_GUIDANCE).not.toContain('tokens');
   });
 
   it('refuses every spawn when the parent budget is exhausted, handing nothing over', async () => {
@@ -306,5 +312,44 @@ describe('environmentBlock agent-tool guidance', () => {
   it('keeps the propose line in an unattended run, so the block is the same across tasks', () => {
     const context = { ...ctx, unattended: true };
     expect(environmentBlock({ tools: [propose], context })).toContain(SKILL_PROPOSE_GUIDANCE);
+  });
+
+  const act = (toolId: string, action: string): AgentTool => ({
+    ...tool,
+    ...{ toolId, action, toolRef: `${toolId}@1:${action}` },
+  });
+  const COMPUTER = ['exec', 'click', 'screenshot'].map((a) => act('computer', a));
+
+  it('documents spawn_subagent and what may be granted, only when offered', () => {
+    const on = environmentBlock({ tools: [spawnTool, ...COMPUTER], context: ctx });
+    expect(on).toContain(SPAWN_GUIDANCE);
+    expect(on).toContain('- computer: exec, click, screenshot');
+    expect(environmentBlock({ tools: COMPUTER, context: ctx })).not.toContain(SPAWN_GUIDANCE);
+  });
+
+  it('offers no grant the Guard never lets a sub-agent hold', () => {
+    const held =
+      'secrets:use routines:list skills:read skills:propose computer:click computer:exec_root files:read';
+    const tools = held.split(' ').map((p) => act(...(p.split(':') as [string, string])));
+    const text = environmentBlock({ tools: [spawnTool, ...tools], context: ctx });
+    const rows = '- skills: read\n- computer: click\n- files: read';
+    expect(text).toMatch(new RegExp(`You may grant a sub-agent:\n${rows}(\n[^-]|$)`));
+  });
+
+  it('shows a sub-agent its ceiling and that it has no memory', () => {
+    const subAgent = { depth: 1, maxDepth: 2, tools: [{ tool_id: 'computer', actions: ['exec'] }] };
+    const text = environmentBlock({ tools: COMPUTER, context: { ...ctx, subAgent } });
+    expect(text).toContain('- computer: exec');
+    expect(text).toContain('You have no memory');
+  });
+
+  it('says computer rules, secrets, skills, propose, spawn, choosing, sub-agent, then guidance', () => {
+    const tools = [...COMPUTER, act('secrets', 'list'), propose, spawnTool, msgTool];
+    const subAgent = { depth: 1, maxDepth: 2, tools: [] };
+    const text = environmentBlock({ tools, context: { ...ctx, skills, subAgent } });
+    const parts = [APPROVAL_LINE, SECRET_RULES, 'Your skills:', SKILL_PROPOSE_GUIDANCE];
+    const later = [SPAWN_GUIDANCE, 'To choose: use', 'You are a sub-agent.', 'Using the computer:'];
+    const at = [...parts, ...later].map((t) => text.indexOf(t));
+    expect(at.every((n, k) => n >= 0 && (k === 0 || n > (at[k - 1] ?? 0)))).toBe(true);
   });
 });

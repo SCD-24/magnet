@@ -133,6 +133,7 @@ describe('seeded first-party tool input schemas', () => {
     expect(start.required).not.toContain('keep_awake_minutes');
     const base = { name: 'web', command: 'ls' };
     expect(inputProblem(start, { ...base, keep_awake_minutes: 30 })).toBeUndefined();
+    expect(inputProblem(start, { ...base, keep_awake_minutes: 10 })).toBeUndefined();
   });
 
   it('accepts wake_when with a timeout and a program', () => {
@@ -247,8 +248,8 @@ describe('seeded first-party tool input schemas', () => {
     ['computer.program_logs', { name: 'web', tail_lines: 0 }],
     ['computer.program_logs', { name: 'web', tail_lines: 1001 }],
     ['computer.stop_program', { name: '-web' }],
-    ['computer.start_program', { name: 'web', command: 'ls', keep_awake_minutes: 0 }],
-    ['computer.keep_program_awake', { name: 'web', minutes: 0 }],
+    ['computer.start_program', { name: 'web', command: 'ls', keep_awake_minutes: 9 }],
+    ['computer.keep_program_awake', { name: 'web', minutes: 9 }],
     ['computer.wake_when', { note: '' }],
     ['computer.wake_when', { note: 'x'.repeat(501) }],
     ['computer.wake_when', { note: 'n', timeout_minutes: 0 }],

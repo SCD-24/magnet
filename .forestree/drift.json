@@ -161,7 +161,8 @@
     "1097d95e",
     "36856f21",
     "eaf1e6da",
-    "b406f351"
+    "b406f351",
+    "16cb8ff8"
   ],
   "dismissals": [],
   "decisions": [
@@ -1900,6 +1901,17 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-14T00:32:14.782Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "16cb8ff8",
+      "title": "Skill proposing is now on by default; web-app says off by default",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-14T02:06:34.087Z",
         "verified": false
       }
     }
@@ -3765,6 +3777,18 @@
       "target": {
         "type": "component",
         "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "16cb8ff8",
+      "title": "Skill proposing is now on by default; web-app says off by default",
+      "target": {
+        "type": "component",
+        "id": "web-app"
       },
       "suggestion": {
         "action": "none",

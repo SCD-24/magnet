@@ -110,7 +110,7 @@ describe('skills first-party tool', () => {
     expect(seed?.riskClasses).toEqual({ read: 'read', propose: 'write-reversible' });
     expect(main.SKILLS_DESTINATION).toBe('internal:skills');
     const grant = main.DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'skills');
-    expect(grant).toEqual({ tool_id: 'skills', version: 1, actions: ['read'] });
+    expect(grant).toEqual({ tool_id: 'skills', version: 1, actions: ['read', 'propose'] });
   });
 });
 
@@ -214,7 +214,7 @@ describe('secrets first-party tool', () => {
 });
 
 describe('secrets HTTP schemas', () => {
-  const { CreateSecretRequest, SecretSummary, SetSecretValueRequest } = secrets;
+  const { CreateSecretRequest, SetSecretValueRequest } = secrets;
   const base = { name: 'github', host: 'api.github.com', scheme: 'bearer', value: 'ghp_example' };
   const LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(62), 'a'].join('.');
   const OVER_LONGEST_HOST = ['a'.repeat(63), 'a'.repeat(63), 'a'].join('.');
@@ -275,23 +275,6 @@ describe('secrets HTTP schemas', () => {
   ])('rejects a set body with %s', (_label, value) => {
     expect(SetSecretValueRequest.safeParse({ value }).success).toBe(false);
   });
-
-  it('lists a secret by its handle fields and never carries the value', () => {
-    const row = {
-      id: '6f1c2e3a-8b7d-4c9e-9a1b-2d3e4f5a6b7c',
-      name: 'github',
-      host: 'api.github.com',
-      scheme: 'bearer',
-      status: 'pending',
-      reason: 'needed for the repo sync',
-      requestedByAgent: 'agent-1',
-      taskId: null,
-      createdAt: '2026-11-01T10:00:00Z',
-      setAt: null,
-    };
-    expect(SecretSummary.parse({ ...row, value: 'ghp_example' })).toEqual(row);
-    expect(SecretSummary.safeParse({ ...row, status: 'active' }).success).toBe(false);
-  });
 });
 
 describe('main entry is browser-safe', () => {
@@ -311,6 +294,7 @@ describe('main entry is browser-safe', () => {
       'VM_BASE_COMMANDS',
       'VM_NOT_INSTALLED',
       'VM_FACTS',
+      'ROOT_FACTS',
       'COMPUTER_VIEW_TICKET_TTL_SECONDS',
       'COMPUTER_MAX_VIEWERS',
       'COMPUTER_SETTINGS_MAX_VERSION',

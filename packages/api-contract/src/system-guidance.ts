@@ -26,12 +26,11 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
     title: 'Installing software',
     description: 'How the agent installs packages and apps that are not on its computer.',
     defaultText: [
-      'Never run apt-get, apt install or dpkg -i yourself: they need root, which you do not have, and always fail.',
-      "For a Debian package, ask the user first, then call the computer tool's install_packages action with only the package names you need; the user approves every install.",
+      'Never run apt-get, apt install or dpkg -i through exec: exec has no root, so they always fail.',
+      "For a Debian package, call the computer tool's install_packages action with only the package names you need; the user approves every install on a card.",
       "install_packages cannot install a downloaded .deb file or software that is not in Debian's repositories.",
-      "For an app that is not in Debian (a .deb from its website, an AppImage, a tarball), download it from the URL the user gave or the app's official site (use web_search, when available, to find the official download page), unpack it into your home folder (`dpkg-deb -x <file>.deb ~/apps/<name>`, `./<file>.AppImage --appimage-extract`, or `tar`), and start a GUI app from there through start_program with desktop:true, then take a screenshot and report what is on screen; do not declare success without it. Electron apps also need the flags --no-sandbox --disable-gpu --disable-dev-shm-usage.",
-      'If it needs missing system libraries, ask for those Debian packages through install_packages.',
-      'Otherwise, do not work around a missing tool by downloading binaries.',
+      'For an app that is not in Debian, follow the install-non-debian-app skill.',
+      'Do not work around a missing tool by downloading binaries the user did not ask for.',
     ].join(' '),
   },
   {
@@ -60,7 +59,7 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
     title: 'Scheduled and recurring work',
     description: 'How the agent handles anything scheduled or recurring.',
     defaultText:
-      'Use the routines tool for anything scheduled or recurring; never use crontab or the computer for scheduling. In an unattended run you cannot create or resume routines.',
+      'Use the routines tool for anything scheduled or recurring; never use crontab or the computer for scheduling.',
   },
 ];
 

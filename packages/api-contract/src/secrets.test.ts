@@ -45,3 +45,22 @@ describe('SecretSummary id', () => {
     expect(res.success ? [] : res.error.issues.map((i) => i.message)).toEqual(['Invalid uuid']);
   });
 });
+
+describe('SecretSummary fields', () => {
+  it('lists a secret by its handle fields and never carries the value', () => {
+    const row = {
+      id: '6f1c2e3a-8b7d-4c9e-9a1b-2d3e4f5a6b7c',
+      name: 'github',
+      host: 'api.github.com',
+      scheme: 'bearer',
+      status: 'pending',
+      reason: 'needed for the repo sync',
+      requestedByAgent: 'agent-1',
+      taskId: null,
+      createdAt: '2026-11-01T10:00:00Z',
+      setAt: null,
+    };
+    expect(SecretSummary.parse({ ...row, value: 'ghp_example' })).toEqual(row);
+    expect(SecretSummary.safeParse({ ...row, status: 'active' }).success).toBe(false);
+  });
+});

@@ -77,11 +77,17 @@ export const VM_NOT_INSTALLED: readonly string[] = [
 /** Short statements about the VM that agents have got wrong without them. */
 export const VM_FACTS: readonly string[] = [
   'Your desktop (Xvfb) is already running and DISPLAY is set for every exec command; start_program programs have no display unless you set display:true or desktop:true. Never install or start Xvfb.',
-  'Your home folder /home survives computer resets; everything outside it is restored from the image on a reset.',
+  'Your home folder (~) survives computer resets; everything outside it is restored from the image, and programs do not restart.',
+  'Packages the user approved through install_packages are put back after a reset (at once, or when the user confirms), so check with dpkg -s before you ask for one again.',
   'You have no root and no sudo.',
   "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",
-  'The computer tool has a wait_for action that waits until text appears or disappears on screen; its input actions report whether the screen changed and which element has focus.',
-  'start_program with keep_awake_minutes keeps the VM awake past your task until a check; answer it with keep_program_awake or stop_program, or the VM sleeps and the program freezes.',
-  'To wait for a program or for time to pass, call wake_when and end your turn instead of sleeping in exec; you are started again when it fires.',
-  'Chromium is installed but not running; open-browser starts it on your desktop through start_program with desktop:true.',
+];
+
+/**
+ * The privilege facts for an agent the user has allowed exec_root, said in place of the
+ * no-root fact of {@link VM_FACTS}.
+ */
+export const ROOT_FACTS: readonly string[] = [
+  'exec and programs run without root and there is no sudo.',
+  'The user has allowed exec_root for you: it runs one command as root, asks the user each time unless they skip approvals, and reaches apt mirrors only. Use it only for system changes exec cannot make.',
 ];

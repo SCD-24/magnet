@@ -1,4 +1,4 @@
-import { VM_FACTS, VM_NOT_INSTALLED } from '@magnet/api-contract';
+import { ROOT_FACTS, VM_FACTS, VM_NOT_INSTALLED } from '@magnet/api-contract';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import type { RoutineJson } from '@magnet/db';
 import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
@@ -9,8 +9,15 @@ import {
   ROUTINE_PROMPT_CHARS,
   routinesBlock,
   unattendedBlock,
-  WAKE_WHEN_RULE,
 } from './environment-block.js';
+import {
+  APPROVAL_LINE,
+  BROWSER_RULES,
+  EXEC_RULES,
+  EXEC_WAIT_RULE,
+  PROGRAM_RULES,
+  WAKE_WHEN_RULE,
+} from './environment-rules.js';
 
 const base: RunContext = { turns: [], memoryItems: [] };
 
@@ -23,6 +30,8 @@ function tool(toolId: string, action: string): AgentTool {
 
 const COMPUTER = ['exec', 'click', 'screenshot'].map((a) => tool('computer', a));
 const INSTALL = tool('computer', 'install_packages');
+const WAKE = tool('computer', 'wake_when');
+const ROOT = tool('computer', 'exec_root');
 const ROUTINES = [tool('routines', 'list')];
 
 function routine(over: Partial<RoutineJson> = {}): RoutineJson {
@@ -42,32 +51,6 @@ function guidanceDefault(key: string): string {
   return SYSTEM_GUIDANCE_SECTIONS.find((s) => s.key === key)?.defaultText ?? '';
 }
 
-describe('environmentBlock sub-agents', () => {
-  const spawn = { ...tool('magnet', 'spawn_subagent'), toolRef: 'magnet.spawn_subagent' };
-  it('documents spawn_subagent and what may be granted, only when offered', () => {
-    const on = environmentBlock({ tools: [spawn, ...COMPUTER], context: base });
-    expect(on).toContain('run in parallel');
-    expect(on).toContain('- computer: exec, click, screenshot');
-    expect(environmentBlock({ tools: COMPUTER, context: base })).not.toContain('run in parallel');
-  });
-
-  it('offers no grant the Guard never lets a sub-agent hold', () => {
-    const held =
-      'secrets:use routines:list skills:read skills:propose computer:click computer:exec_root files:read';
-    const tools = held.split(' ').map((p) => tool(...(p.split(':') as [string, string])));
-    const text = environmentBlock({ tools: [spawn, ...tools], context: base });
-    const rows = '- skills: read\n- computer: click\n- files: read';
-    expect(text).toMatch(new RegExp(`You may grant a sub-agent:\n${rows}(\n[^-]|$)`));
-  });
-
-  it('shows a sub-agent its ceiling and that it has no memory', () => {
-    const subAgent = { depth: 1, maxDepth: 2, tools: [{ tool_id: 'computer', actions: ['exec'] }] };
-    const text = environmentBlock({ tools: COMPUTER, context: { ...base, subAgent } });
-    expect(text).toContain('- computer: exec');
-    expect(text).toContain('You have no memory');
-  });
-});
-
 describe('environmentBlock tools', () => {
   it('says there is no computer and lists missing first-party tools when nothing is granted', () => {
     const text = environmentBlock({ tools: [], context: base });
@@ -80,12 +63,11 @@ describe('environmentBlock tools', () => {
     );
     expect(text).not.toContain('Installed commands');
     expect(text).not.toContain(guidanceDefault('computer_use'));
-    expect(text).not.toContain('Chromium is not running by default');
+    for (const rule of [EXEC_RULES, EXEC_WAIT_RULE, BROWSER_RULES, PROGRAM_RULES, APPROVAL_LINE]) {
+      expect(text).not.toContain(rule);
+    }
     expect(text).not.toContain('start_program');
-    expect(text).not.toContain('one of three modes');
     expect(text).not.toContain('DISPLAY is set for every exec command');
-    expect(text).not.toContain('cannot bind ports below 41000');
-    expect(text).not.toContain('refused as high risk');
     expect(text).not.toContain('<routines>');
   });
 
@@ -113,7 +95,7 @@ describe('environmentBlock tools', () => {
 
 describe('environmentBlock computer', () => {
   it('lists the VM facts, installed commands by name and what is not installed', () => {
-    const tools = [...COMPUTER, INSTALL, tool('computer', 'wake_when')];
+    const tools = [...COMPUTER, INSTALL, WAKE];
     const text = environmentBlock({ tools, context: base });
     for (const fact of VM_FACTS) expect(text).toContain(fact);
     expect(text).toContain(WAKE_WHEN_RULE);
@@ -139,51 +121,46 @@ describe('environmentBlock computer', () => {
     expect(text).not.toContain('Start GUI apps in the background');
   });
 
-  it('says Chromium is installed but not started, and that open-browser starts it', () => {
+  it('says the exec, browser, program and approval rules in order after the facts', () => {
     const text = environmentBlock({ tools: COMPUTER, context: base });
-    expect(text).toContain(
-      'Chromium is installed but not running; open-browser starts it on your desktop through start_program with desktop:true.',
-    );
+    const order = [VM_FACTS[0], 'Not installed: ', EXEC_RULES, EXEC_WAIT_RULE, BROWSER_RULES];
+    const at = [...order, PROGRAM_RULES, APPROVAL_LINE].map((t) => text.indexOf(t));
+    expect(at.every((n, k) => n >= 0 && (k === 0 || n > (at[k - 1] ?? 0)))).toBe(true);
   });
 
-  it('explains long-running programs, their limits and their actions', () => {
-    const text = environmentBlock({ tools: COMPUTER, context: base });
-    expect(text).toContain('Use start_program for a long-running program');
-    expect(text).toContain(
-      'A program has one of three modes: none (the default), which gives it no display; display:true, which gives it a hidden display of its own; or desktop:true, which runs it on your real desktop so its windows stay visible after the call ends.',
-    );
-    expect(text).toContain(
-      'desktop:true always needs the user to approve first, and it cannot be combined with display:true.',
-    );
-    expect(text).toContain('Programs cannot use unix domain sockets, so set any software');
-    expect(text).toContain('listen on loopback ports 41000-48999');
-    expect(text).toContain(
-      'Exec commands and programs cannot bind ports below 41000, so a server run from exec on a lower port fails.',
-    );
-    expect(text).toContain(
-      'in an unattended task such as a routine it is refused as high risk, even if the user relaxed the ask rule.',
-    );
-    expect(text).toContain('after that a program freezes with the VM until its next wake.');
-    expect(text).toContain('they do not restart by themselves.');
-    expect(text).toContain(
-      'The actions are start_program, list_programs, program_logs, stop_program and keep_program_awake.',
-    );
-    expect(text).not.toContain('exec cannot keep');
+  it('says the wake_when rule in the waiting slot when granted, else the start_program one', () => {
+    const wake = environmentBlock({ tools: [...COMPUTER, WAKE], context: base });
+    expect(wake).toContain(`${EXEC_RULES}\n${WAKE_WHEN_RULE}\n${BROWSER_RULES}`);
+    expect(wake).not.toContain(EXEC_WAIT_RULE);
+    const plain = environmentBlock({ tools: COMPUTER, context: base });
+    expect(plain).toContain(`${EXEC_RULES}\n${EXEC_WAIT_RULE}\n${BROWSER_RULES}`);
+    expect(plain).not.toContain(WAKE_WHEN_RULE);
   });
 
-  it('explains keep_awake_minutes, the check-in answer and stopping, with no numeric bounds', () => {
-    const text = environmentBlock({ tools: COMPUTER, context: base });
-    expect(text).toContain('set keep_awake_minutes on start_program');
-    expect(text).toContain('for a job that must outlive the task');
-    expect(text).toContain('leave it out otherwise');
-    expect(text).toContain('Choose a realistic number of minutes');
-    expect(text).toContain('answer with keep_program_awake {name, minutes}');
-    expect(text).toContain('or with stop_program');
-    expect(text).toContain('Stop the program with stop_program as soon as its work is done.');
-    expect(text).toContain(
-      'With no answer the VM sleeps and the program freezes until its next wake.',
-    );
-    expect(text).not.toMatch(/keep_awake_minutes[^.]*\d/);
+  it('states the exec limits the code enforces', () => {
+    expect(EXEC_RULES).toContain('timeout_s (at most 600)');
+    expect(EXEC_RULES).toContain('everything it started are killed');
+    expect(EXEC_RULES).toContain('Output beyond about 6,000 characters is cut');
+    expect(EXEC_RULES).toContain('~/.local/bin, which is on your PATH');
+  });
+
+  it('says programs are refused unattended and how ports, modes and keep-awake work', () => {
+    expect(PROGRAM_RULES).toContain('In an unattended task it is refused.');
+    expect(PROGRAM_RULES).toContain('loopback TCP ports 41000-48999');
+    expect(PROGRAM_RULES).toContain('desktop:true (your real desktop');
+    expect(PROGRAM_RULES).toContain('call stop_program as soon as the work is done');
+  });
+
+  it('uses the root facts and drops the install-only fact when exec_root is offered', () => {
+    const noRoot = VM_FACTS.find((f) => f.startsWith('You have no root')) ?? '';
+    const installOnly = VM_FACTS.find((f) => f.startsWith('System packages can only')) ?? '';
+    const root = environmentBlock({ tools: [...COMPUTER, INSTALL, ROOT], context: base });
+    for (const fact of ROOT_FACTS) expect(root).toContain(fact);
+    expect([noRoot, installOnly].filter((f) => f === '' || root.includes(f))).toEqual([]);
+    const plain = environmentBlock({ tools: [...COMPUTER, INSTALL], context: base });
+    expect(plain).toContain(noRoot);
+    expect(plain).toContain(installOnly);
+    expect(ROOT_FACTS.filter((f) => plain.includes(f))).toEqual([]);
   });
 
   it('drops the install_packages sentence when that action is not granted', () => {
@@ -239,7 +216,7 @@ describe('environmentBlock guidance', () => {
     expect(text).toContain(`Using the computer: ${guidanceDefault('computer_use')}`);
     expect(guidanceDefault('computer_use')).toContain('start_program for long-running programs');
     expect(guidanceDefault('installing_software')).toContain(
-      'desktop:true, then take a screenshot and report what is on screen; do not declare success without it',
+      'For an app that is not in Debian, follow the install-non-debian-app skill.',
     );
     expect(text).toContain('Batching tool calls: Batching: independent read-only calls');
     expect(text).not.toContain('Scheduled and recurring work');
@@ -325,18 +302,34 @@ describe('routinesBlock', () => {
 });
 
 describe('unattendedBlock', () => {
-  it('tells the agent no user is present only in an unattended run', () => {
-    expect(unattendedBlock(base)).toBe('');
-    const text = unattendedBlock({ ...base, unattended: true });
-    expect(text).toContain('No user is present in this run');
-    expect(text).toContain('do not request installs or anything that needs approval');
-    expect(text).toContain('You cannot create or resume routines.');
-    expect(text).toContain('You cannot propose skills.');
+  const unattended = { ...base, unattended: true };
+  const ALL = [
+    ...[INSTALL, tool('computer', 'start_program'), ROOT, tool('files', 'delete')],
+    ...['create', 'resume', 'delete'].map((a) => tool('routines', a)),
+    tool('skills', 'propose'),
+  ];
+
+  it('is empty when a user is present', () => {
+    expect(unattendedBlock(base, ALL)).toBe('');
+  });
+
+  it('names every granted action that is refused, routines once, then unknown hosts', () => {
+    expect(unattendedBlock(unattended, ALL)).toBe(
+      'No user is present in this run and nobody will answer an approval. Refused outright here: install_packages, start_program (so no browser or desktop apps), exec_root, deleting files, creating, resuming or deleting routines, proposing skills, and requests to hosts the user has not allowed before. Do not retry a refused action or look for a way around it. Do the part you can, then report what you did, what was refused, and what the user should do or allow.',
+    );
+  });
+
+  it('names only unknown hosts when no refused action is granted', () => {
+    const text = unattendedBlock(unattended, [...COMPUTER, ...ROUTINES]);
+    expect(text).toContain(
+      'Refused outright here: requests to hosts the user has not allowed before.',
+    );
   });
 
   it('is not part of the environment block', () => {
-    const context = { ...base, unattended: true };
-    expect(environmentBlock({ tools: [], context })).not.toContain('No user is present');
+    expect(environmentBlock({ tools: ALL, context: unattended })).not.toContain(
+      'No user is present',
+    );
   });
 });
 

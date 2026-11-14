@@ -48,9 +48,11 @@ const PROGRAM_LOG_LINES_MIN = 1;
 const PROGRAM_LOG_LINES_MAX = 1000;
 const PROGRAM_LOG_LINES_DEFAULT = 200;
 
-/** The `name` argument shared by every action that addresses one program. */
-/** Smallest keep-awake minute count the schema accepts; the platform applies its own bounds. */
-const PROGRAM_KEEP_AWAKE_MINUTES_MIN = 1;
+/**
+ * Smallest keep-awake minute count the schema accepts: the platform's default floor
+ * (DEFAULT_KEEP_AWAKE_MIN_MINUTES in services/computer-runtime/src/config/keep_awake.rs).
+ */
+const PROGRAM_KEEP_AWAKE_MINUTES_MIN = 10;
 /** Characters a `wake_when` note may have. */
 const WAKE_NOTE_MIN_CHARS = 1;
 const WAKE_NOTE_MAX_CHARS = 500;
@@ -58,7 +60,15 @@ const WAKE_NOTE_MAX_CHARS = 500;
 const WAKE_TIMEOUT_MINUTES_MIN = 1;
 const WAKE_TIMEOUT_MINUTES_DEFAULT = 60;
 const WAKE_TIMEOUT_MINUTES_PLATFORM_MAX = 240;
+/** The `timeout_s` argument shared by `exec` and `exec_root`. */
+const EXEC_TIMEOUT_PROPERTY = {
+  type: 'integer',
+  minimum: EXEC_TIMEOUT_MIN_S,
+  maximum: EXEC_TIMEOUT_MAX_S,
+  description: `Seconds before the command is killed, ${EXEC_TIMEOUT_MIN_S} to ${EXEC_TIMEOUT_MAX_S}: what the command needs plus a margin.`,
+};
 
+/** The `name` argument shared by every action that addresses one program. */
 const PROGRAM_NAME_PROPERTY = {
   type: 'string',
   pattern: PROGRAM_NAME_PATTERN,
@@ -102,25 +112,18 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
       },
       ['amount', 'x', 'y'],
     ),
-    exec: computerAction('Run a shell command in the VM and return its output.', {
-      command: { type: 'string', description: 'The shell command to run.' },
-      timeout_s: {
-        type: 'integer',
-        minimum: EXEC_TIMEOUT_MIN_S,
-        maximum: EXEC_TIMEOUT_MAX_S,
-        description: 'Seconds to wait before the command is stopped.',
+    exec: computerAction(
+      `Run a shell command in your VM and wait for it. Returns its exit code, stdout and stderr. Past timeout_s it is killed and the result says TIMED OUT. Each call is a fresh shell in your home folder. For anything that must keep running or needs more than ${EXEC_TIMEOUT_MAX_S} seconds, use start_program.`,
+      {
+        command: { type: 'string', description: 'The shell command to run.' },
+        timeout_s: EXEC_TIMEOUT_PROPERTY,
       },
-    }),
+    ),
     exec_root: computerAction(
       "Run a shell command as root in your VM and return its output, for system changes such as dpkg -i or apt tools. Only available when the user has allowed root for you; every use needs the user's approval unless they skip approvals. Its network access is limited to apt mirrors, so download files with exec first.",
       {
         command: { type: 'string', description: 'The shell command to run as root.' },
-        timeout_s: {
-          type: 'integer',
-          minimum: EXEC_TIMEOUT_MIN_S,
-          maximum: EXEC_TIMEOUT_MAX_S,
-          description: 'Seconds to wait before the command is stopped.',
-        },
+        timeout_s: EXEC_TIMEOUT_PROPERTY,
       },
     ),
     wait_for: computerAction(
@@ -153,10 +156,12 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
         },
       },
     ),
-    ui_tree: computerAction('Return the accessibility tree of the current desktop.'),
+    ui_tree: computerAction(
+      'Return the accessibility tree of the desktop as a flat numbered list: [n] role "name" = value {states} @x,y,w,h. Read the screen with this before you click, and click the centre of an element\'s bounds. Prefer it to screenshot.',
+    ),
     screenshot: computerAction('Capture the screen as an image.'),
     install_packages: computerAction(
-      'Install Debian packages (apt) in your VM. Ask the user first; every install needs their approval. Only what the task needs.',
+      'Install Debian packages (apt) in your VM. The user approves every install on a card. Only what the task needs.',
       {
         packages: {
           type: 'array',
@@ -169,7 +174,7 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
       },
     ),
     start_program: computerAction(
-      'Start a long-running command (a server or daemon) in your VM so it keeps running after this call returns, unlike exec. Ask the user first by default. The VM stays awake only while you have an unfinished task, unless you set keep_awake_minutes: then the VM stays awake while the program runs, even after your task ends, until a check that many minutes away. At the check you are asked whether you still need it awake; answer with keep_program_awake (keeps it awake and sets the next check) or stop_program. With no answer the VM sleeps and the program freezes until the next wake. The platform bounds the minutes (by default 10 to 1440) and refuses a value outside the bounds. Without keep_awake_minutes the program freezes with the VM after your task, until its next wake. It does not restart after the VM boots cold. It must listen on a loopback TCP port in 41000-48999. It cannot use unix domain sockets, so set any software that needs one to TCP.',
+      'Start a command that keeps running after this call returns: a server, a daemon or a long job (a build, a large download). The platform may ask the user to approve it. It runs until it exits, you call stop_program, or the VM sleeps when your task ends; set keep_awake_minutes only if it must outlive the task (you then get a check-in task and answer with keep_program_awake or stop_program). If it listens, use a loopback TCP port in 41000-48999; unix domain sockets do not work. It does not restart after a VM reset.',
       {
         name: {
           ...PROGRAM_NAME_PROPERTY,

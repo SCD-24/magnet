@@ -26,7 +26,7 @@ export const SKILLS_SCHEMA: Record<string, unknown> = {
     },
     propose: {
       description:
-        'Propose a new skill, or a change to one of your skills, for the user to review. Nothing changes until the user accepts it.',
+        'Draft a new skill, or a change to one of yours (kind update), for the user to review; nothing changes until they accept. Call it before your final reply when the user corrected how you work or you found a procedure worth repeating. Only in a task the user gave you directly.',
       destination: SKILLS_DESTINATION,
       input_schema: {
         type: 'object',
@@ -70,7 +70,7 @@ export const SKILLS_SCHEMA: Record<string, unknown> = {
 
 /** Model-facing description of the `skills` tool. */
 export const SKILLS_DESCRIPTION =
-  'Load the full instructions of one of your skills by its key. Your skills are listed in your environment.';
+  'Load the full instructions of one of your skills by its key (read), or draft a new skill or a change to one for the user to review (propose). Your skills are listed in your environment.';
 
 /** Risk class per `skills` action. */
 export const SKILLS_RISK_CLASSES: Record<string, string> = {

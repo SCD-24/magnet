@@ -354,10 +354,9 @@ fn the_catalogue_is_fully_classified() {
         );
     }
     for (tool, action, grantable) in CLASSIFIED {
-        // `skills:propose` is in the skills schema but not in the default agent allowlist.
-        let schema_only = (*tool, *action) == ("skills", "propose");
+        // Every classified action, `skills:propose` included, is in the default agent allowlist.
         assert!(
-            schema_only || cat.iter().any(|(t, a)| t == tool && a == action),
+            cat.iter().any(|(t, a)| t == tool && a == action),
             "{tool}:{action} is not in the catalogue"
         );
         assert_eq!(never_grantable(tool, action), !grantable, "{tool}:{action}");
