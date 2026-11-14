@@ -1,5 +1,6 @@
+import { AGENT_REPLY_VIA_ROUTINE_DELIVERY } from '@magnet/runtime-contracts';
 import type { ApiEvent } from '../api';
-import type { ChatState, LessonUse, TaskExtras, TaskVerdict, Turn } from './chatTypes';
+import type { ChatState, LessonUse, RoutineLink, TaskExtras, TaskVerdict, Turn } from './chatTypes';
 
 const TYPE_LESSON_SERVED = 'brain.lesson_served';
 const TYPE_TASK_FEEDBACK = 'task.feedback';
@@ -21,6 +22,21 @@ function parseLesson(payload: Payload): LessonUse | undefined {
     return undefined;
   }
   return { lessonId, servedId, title, workedCount };
+}
+
+/** The routine of a delivered post; undefined on any other reply or a malformed routine. */
+function parseRoutine(payload: Payload): RoutineLink | undefined {
+  const { routine } = payload;
+  if (payload.via !== AGENT_REPLY_VIA_ROUTINE_DELIVERY) return undefined;
+  if (typeof routine !== 'object' || routine === null) return undefined;
+  const fields = routine as Payload;
+  const link = {
+    id: str(fields, 'id'),
+    name: str(fields, 'name'),
+    runThreadId: str(fields, 'runThreadId'),
+    replyEventId: str(fields, 'replyEventId'),
+  };
+  return Object.values(link).every(Boolean) ? link : undefined;
 }
 
 function parseVerdict(value: unknown): TaskVerdict | undefined {
@@ -79,7 +95,8 @@ export const LESSON_EVENTS: ReadonlyMap<string, typeof applyLessonEvent> = new M
 ]);
 
 /**
- * The turn an agent.reply event adds, with the lessons, verdict and finished flag its task already has.
+ * The turn an agent.reply event adds, with the lessons, verdict and finished flag its task already
+ * has, and the routine of a delivered post.
  * @param state - current state.
  * @param event - the agent.reply event.
  */
@@ -91,5 +108,7 @@ export function replyTurn(state: ChatState, event: ApiEvent): Turn {
   if (taskId) Object.assign(turn, { taskId }, state.extras?.[taskId]);
   if (event.occurred_at) turn.at = event.occurred_at;
   if (payload.origin !== undefined) turn.origin = payload.origin;
+  const routine = parseRoutine(payload);
+  if (routine) turn.routine = routine;
   return turn;
 }

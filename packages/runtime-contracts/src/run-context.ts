@@ -64,6 +64,12 @@ export interface RunContext {
    * the list could not be read. Optional for replay.
    */
   skills?: { key: string; name: string; description: string }[];
+  /**
+   * Routine runs only: where the run's result is delivered (the user's chat thread, or a room's
+   * thread and id) and which routine it is. Unset for runs-only delivery and outside routines.
+   * Optional for replay.
+   */
+  routineDelivery?: RoutineDeliveryContext;
   /** Set only on a sub-agent's turn: its depth and the tools it was granted. Optional for replay. */
   subAgent?: { depth: number; maxDepth: number; tools: { tool_id: string; actions: string[] }[] };
 }
@@ -91,3 +97,8 @@ export interface RoomMemberContext {
   self?: boolean;
   lead?: boolean;
 }
+
+/** Where a routine run's result is delivered, resolved at task start. */
+export type RoutineDeliveryContext =
+  | { kind: 'chat'; threadId: string; routineId: string; routineName: string }
+  | { kind: 'room'; threadId: string; roomId: string; routineId: string; routineName: string };

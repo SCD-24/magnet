@@ -12,7 +12,7 @@ import { RoomHeader, headerLead } from './RoomHeader';
 import { RoomMembersControl } from './RoomMembersControl';
 import { MembersSkeleton } from './RoomMembersTrigger';
 import { SecretRequests } from './SecretRequestCard';
-import { Thread } from './Thread';
+import { Thread, type ThreadProps } from './Thread';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { historyProps } from './historyProps';
@@ -52,6 +52,8 @@ export interface RoomPaneProps {
   onNewAgent?: () => void;
   /** Called with the room the Platform returned after a lead change. */
   onRoomChange?: (room: Room) => void;
+  /** Opens an agent's chat at a thread and message (a routine delivery's "View run"). */
+  onOpenAgentChat?: ThreadProps['onOpenAgentChat'];
 }
 
 type Chat = ReturnType<typeof useChat>;
@@ -89,12 +91,10 @@ function sendProps(active: boolean, chat: Chat) {
   };
 }
 
-function RoomThread({
-  room,
-  agents,
-  api,
-  chat,
-}: Pick<ConversationProps, 'room' | 'agents' | 'api'> & { chat: Chat }) {
+function RoomThread(
+  props: Pick<ConversationProps, 'room' | 'agents' | 'api' | 'onOpenAgentChat'> & { chat: Chat },
+) {
+  const { room, agents, api, chat } = props;
   const active = room.archived_at === null;
   return (
     <Thread
@@ -109,6 +109,7 @@ function RoomThread({
       onCancelTask={chat.cancelTask}
       onResumePause={active ? (c) => api.resumeRoomPause(room.id, c) : undefined}
       onVote={api.taskFeedback}
+      onOpenAgentChat={props.onOpenAgentChat}
       empty={<p className="room-empty">No messages yet. Name a member by handle to start.</p>}
     />
   );
@@ -201,7 +202,7 @@ function RoomConversation(props: ConversationProps) {
         control={<MembersControl {...props} chat={chat} membership={membership} />}
       />
       <section className="conversation" aria-label={`Room ${room.title}`}>
-        <RoomThreadWithSubAgents room={room} agents={agents} api={api} chat={chat} />
+        <RoomThreadWithSubAgents {...props} chat={chat} />
         <SecretRequests {...{ api, agents, onUnauthorized }} state={chat.state} />
         {needsLead(detail) && <PickLeadPrompt members={members} onPick={membership.setLead} />}
         <div className="status" aria-live="polite">

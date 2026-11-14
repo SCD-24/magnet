@@ -12,7 +12,7 @@ import {
   updateRoutine,
   withUserContext,
 } from '@magnet/db';
-import type { RoutineJson, RoutinePatch } from '@magnet/db';
+import type { RoutineDelivery, RoutineJson, RoutinePatch } from '@magnet/db';
 import {
   ROUTINE_MUTATION_ACTIONS,
   actionHash,
@@ -132,10 +132,17 @@ const text = (args: Record<string, unknown>, key: string): string | undefined =>
 
 const author = (r: RoutineActionRequest) => `agent:${r.agentId}` as const;
 
-/** The model-facing view of a routine (same shape the worker returned). */
+/** The tool's `delivery` and `room_id` as store fields; the store validates the values. */
+const delivery = (args: Record<string, unknown>) => ({
+  delivery: text(args, 'delivery') as RoutineDelivery | undefined,
+  deliveryRoomId: text(args, 'room_id'),
+});
+
+/** The model-facing view of a routine; `room_id` (as the tool names it) only for room delivery. */
 function view(r: RoutineJson) {
   const { id, name, cron, timezone, enabled, next_fire_at, prompt } = r;
-  return { id, name, cron, timezone, enabled, next_fire_at, prompt };
+  const room = r.delivery === 'room' ? { room_id: r.delivery_room_id } : {};
+  return { id, name, cron, timezone, enabled, next_fire_at, prompt, delivery: r.delivery, ...room };
 }
 
 async function create(c: pg.PoolClient, r: RoutineActionRequest) {
@@ -145,6 +152,7 @@ async function create(c: pg.PoolClient, r: RoutineActionRequest) {
     ...{ name: text(args, 'name') ?? '', cron: text(args, 'cron') ?? '' },
     ...{ timezone: text(args, 'timezone') ?? '', prompt: text(args, 'prompt') ?? '' },
     enabled: args['enabled'] !== false,
+    ...delivery(args),
     promptAuthor: author(r),
     requestId: r.requestId,
   });
@@ -163,6 +171,7 @@ function update(c: pg.PoolClient, r: RoutineActionRequest) {
   const patch: RoutinePatch = {
     ...{ name: text(args, 'name'), cron: text(args, 'cron') },
     ...{ timezone: text(args, 'timezone'), prompt: text(args, 'prompt') },
+    ...delivery(args),
   };
   return patchRoutine(c, r, patch);
 }

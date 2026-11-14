@@ -9,7 +9,7 @@ import { withUserContext } from '@magnet/db';
 import { monotonicFactory } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRoomsHarness } from './rooms-harness.js';
-import type { RoomsHarness } from './rooms-harness.js';
+import type { Caller, RoomsHarness } from './rooms-harness.js';
 import { insertAgentMessage } from './test-helpers.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -112,6 +112,23 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
     const next = await h.call('GET', `/v1/rooms?limit=1&pageToken=${second.id}`, 'a');
     const two = (await next.json()) as { rooms: RoomJson[] };
     expect(two.rooms.map((r) => r.id)).toEqual([first.id]);
+  });
+
+  it('filters the list to the open rooms an agent is a member of', async () => {
+    const solo = await create({ title: 'solo', agent_ids: [h.agentA] });
+    const other = await create({ title: 'other', agent_ids: [h.agentA2] });
+    const gone = await create({ title: 'gone', agent_ids: [h.agentA] });
+    await h.call('PATCH', `/v1/rooms/${gone.id}`, 'a', { archived: true, expected_version: 1 });
+    const ids = async (user: Caller): Promise<string[]> => {
+      const res = await h.call('GET', `/v1/rooms?agent_id=${h.agentA}`, user);
+      expect(res.status).toBe(HTTP_OK);
+      return ((await res.json()) as { rooms: RoomJson[] }).rooms.map((r) => r.id);
+    };
+    const mine = await ids('a');
+    expect(mine).toContain(solo.id);
+    expect(mine).not.toContain(other.id);
+    expect(mine).not.toContain(gone.id);
+    expect(await ids('b')).toEqual([]);
   });
 
   it('refuses a stale expected_version with 409 version_conflict', async () => {

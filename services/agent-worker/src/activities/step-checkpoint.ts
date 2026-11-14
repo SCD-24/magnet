@@ -359,11 +359,9 @@ async function persistFinal(
   out: Extract<Loop, { kind: 'final' }>,
   checkpoint: StepCheckpoint | undefined,
 ): Promise<StepResult> {
-  const ids = {
-    userTurnId: (deps.newId ?? newTurnId)(),
-    replyId: (deps.newId ?? newTurnId)(),
-    callId: ulid(),
-  };
+  const newId = deps.newId ?? newTurnId;
+  // In this order, so the delivered copy of a routine run sorts after the reply it copies.
+  const ids = { userTurnId: newId(), replyId: newId(), deliveryId: newId(), callId: ulid() };
   const dropped = async () => {
     // The result spreads the step's total; its type leaves the call-log fields out.
     await recordFailedUsage(deps, input, { ...emptyUsage(), ...out.result });

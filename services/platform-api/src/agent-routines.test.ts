@@ -137,14 +137,18 @@ function storedRoutine(r: RoutineActionRequest, over: Partial<RoutineJson> = {})
     ...{ id: ulid(), agent_id: r.agentId, kind: 'schedule', event_filter: null, enabled: true },
     ...{ ...NEW_ROUTINE, created_at: '2026-01-01T00:00:00.000Z' },
     ...{ updated_at: '2026-01-01T00:00:00.000Z', version: 1, next_fire_at: null },
+    ...{ delivery: 'chat', delivery_room_id: null },
     ...over,
   };
 }
 
-/** The model-facing view the handler answers with. */
-const view = ({ id, name, cron, timezone, enabled, next_fire_at, prompt }: RoutineJson) => ({
-  routine: { id, name, cron, timezone, enabled, next_fire_at, prompt },
-});
+/** The model-facing view the handler answers with: the room id only for room delivery. */
+const view = (r: RoutineJson) => {
+  const { id, name, cron, timezone, enabled, next_fire_at, prompt, delivery } = r;
+  const room = delivery === 'room' ? { room_id: r.delivery_room_id } : {};
+  const routine = { id, name, cron, timezone, enabled, next_fire_at, prompt, delivery, ...room };
+  return { routine };
+};
 
 /** Assert the request was refused before anything was executed or claimed. */
 function expectNothingRan(): void {
@@ -306,28 +310,26 @@ describe('decision re-check', () => {
 });
 
 describe('execution', () => {
-  it('creates with the agent as author and the request id, then claims the decision', async () => {
-    const r = await allowed('create', NEW_ROUTINE);
-    const routine = storedRoutine(r);
+  it('creates with the agent as author, the request id and room delivery, then claims', async () => {
+    const room = ulid();
+    const r = await allowed('create', { ...NEW_ROUTINE, delivery: 'room', room_id: room });
+    const routine = storedRoutine(r, { delivery: 'room', delivery_room_id: room });
     vi.mocked(createRoutine).mockResolvedValue(routine);
-    expect(await post(r)).toEqual({ status: HTTP.ok, body: { ok: true, result: view(routine) } });
+    const result = { routine: { ...view(routine).routine, delivery: 'room', room_id: room } };
+    expect(await post(r)).toEqual({ status: HTTP.ok, body: { ok: true, result } });
     expect(vi.mocked(createRoutine).mock.calls[0]?.[1]).toEqual({
       ...{ userId: r.userId, agentId: r.agentId, kind: 'schedule', eventFilter: null },
       ...{ ...NEW_ROUTINE, enabled: true, promptAuthor: `agent:${r.agentId}` },
-      requestId: r.requestId,
+      ...{ delivery: 'room', deliveryRoomId: room, requestId: r.requestId },
     });
     const claim = calls.find((c) => c.sql.includes(CLAIM_INSERT));
-    expect(claim?.params).toEqual([
-      r.decisionId,
-      r.userId,
-      r.agentId,
-      JSON.stringify(view(routine)),
-    ]);
+    expect(claim?.params).toEqual([r.decisionId, r.userId, r.agentId, JSON.stringify(result)]);
     expect(ran('COMMIT')).toBe(true);
   });
 
   it.each([
     ['update', { name: 'Renamed' }, { name: 'Renamed' }],
+    ['update', { delivery: 'room', room_id: 'R1' }, { delivery: 'room', deliveryRoomId: 'R1' }],
     ['pause', {}, { enabled: false }],
     ['resume', {}, { enabled: true }],
   ] as const)('%s patches only its own routine', async (action, extra, patch) => {

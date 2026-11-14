@@ -94,3 +94,24 @@ describe('task feedback verdict', () => {
     expect(agentTurn(apply(base, other))).toEqual(agentTurn(base));
   });
 });
+
+describe('routine delivery', () => {
+  const routine = { id: 'rt1', name: 'Daily digest', runThreadId: 'run-th', replyEventId: 'E9' };
+  const delivered = (payload: Record<string, unknown>): ThreadItem => ({
+    id: 'D1',
+    type: 'agent.reply',
+    payload: { threadId: THREAD, agentId: 'a1', text: 'Daily digest: hi', ...payload },
+  });
+
+  it('marks a delivered post with its routine and run', () => {
+    const state = apply(initialChatState, delivered({ via: 'routine_delivery', routine }));
+    expect(agentTurn(state)?.routine).toEqual(routine);
+  });
+
+  it('ignores a routine on another via or with a malformed routine', () => {
+    const plain = apply(initialChatState, delivered({ routine }));
+    expect(agentTurn(plain)?.routine).toBeUndefined();
+    const bad = delivered({ via: 'routine_delivery', routine: { ...routine, runThreadId: 7 } });
+    expect(agentTurn(apply(initialChatState, bad))?.routine).toBeUndefined();
+  });
+});

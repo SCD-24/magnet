@@ -100,6 +100,7 @@ function createTests(): void {
     const row = section.getByRole('listitem').first();
     await expect(row).toContainText('Evening wrap-up');
     await expect(row).toContainText('Every day at 18:30');
+    await expect(row).toContainText('Results: chat');
     await expect(section.getByRole('button', { name: 'New routine' })).toBeFocused();
     await expect(section.getByRole('status')).toHaveText('Evening wrap-up created');
     await page.reload();
@@ -257,6 +258,61 @@ function failureTests(): void {
   });
 }
 
+const ROOM = 'Launch plan';
+const ROOM_ID = 'e2e-room-launch';
+
+function delivery(dialog: Locator, label: string): Locator {
+  return dialog.getByRole('group', { name: 'Send results to' }).getByRole('radio', { name: label });
+}
+
+function deliveryTests(): void {
+  test('sends results to a room the agent is in, chosen by keyboard', async ({ page }) => {
+    const section = await openAfterSignIn(page);
+    const dialog = await openNew(page, section);
+    await dialog.getByLabel('Name').fill('Room digest');
+    await dialog.getByLabel('Prompt').fill('Post the digest.');
+    await expect(delivery(dialog, 'Chat')).toBeChecked();
+    await delivery(dialog, 'Chat').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(delivery(dialog, 'Room')).toBeChecked();
+    await expect(delivery(dialog, 'Room')).toBeFocused();
+    const picker = dialog.getByRole('combobox', { name: 'Room' });
+    await expect(picker.getByRole('option')).toHaveText(['Choose a room', ROOM]);
+    await submit(dialog, 'Create').click();
+    await expect(dialog.getByText('Choose a room.')).toBeVisible();
+    await expect(picker).toHaveAttribute('aria-invalid', 'true');
+    await picker.selectOption({ label: ROOM });
+    await submit(dialog, 'Create').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(rowOf(section, 'Room digest')).toContainText(`Results: room ${ROOM}`);
+    await page.reload();
+    await expect(rowOf(await openRoutines(page), 'Room digest')).toContainText(`room ${ROOM}`);
+  });
+
+  test('a room the server refuses is flagged on the picker', async ({ page, request }) => {
+    await control(request, { rejectRoom: ROOM_ID });
+    const section = await openAfterSignIn(page);
+    const dialog = await openEdit(page, section, STANDUP);
+    await delivery(dialog, 'Room').check();
+    const picker = dialog.getByRole('combobox', { name: 'Room' });
+    await picker.selectOption({ label: ROOM });
+    await submit(dialog, 'Save').click();
+    await expect(picker).toHaveAttribute('aria-invalid', 'true');
+    await expect(picker).toHaveAccessibleDescription('The agent is not a member of this room.');
+    await expect(dialog).toBeVisible();
+    await expectNoSeriousViolations(page, '[role="dialog"]');
+  });
+
+  test('switches a routine to run history only', async ({ page }) => {
+    const section = await openAfterSignIn(page);
+    const dialog = await openEdit(page, section, STANDUP);
+    await delivery(dialog, 'Run history only').check();
+    await submit(dialog, 'Save').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(rowOf(section, STANDUP)).toContainText('Results: run history only');
+  });
+}
+
 const PHONE = { width: 390, height: 844 };
 
 function mobileTests(): void {
@@ -292,5 +348,6 @@ test.describe('routine dialog (create)', createTests);
 test.describe('routine dialog (presets)', presetTests);
 test.describe('routine dialog (edit)', editTests);
 test.describe('routine dialog (failures)', failureTests);
+test.describe('routine dialog (delivery)', deliveryTests);
 test.describe('routine dialog (mobile)', mobileTests);
 test.describe('routine dialog (accessibility)', a11yTests);

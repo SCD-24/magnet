@@ -515,6 +515,15 @@ img.agent-avatar {
   font-weight: var(--weight-regular);
 }
 
+.turn-routine {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
 .turn-text {
   margin: 0;
   white-space: pre-wrap;

@@ -1,4 +1,8 @@
 import { Outcome } from '@magnet/guard-proto';
+import {
+  AGENT_REPLY_VIA_ROOM_POST,
+  AGENT_REPLY_VIA_ROUTINE_DELIVERY,
+} from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -54,8 +58,8 @@ interface Opts {
   handle?: string | Error;
   /** The reply text (default 'the answer is 42'). */
   text?: string;
-  /** The event is a room post. */
-  via?: 'room_post';
+  /** The event is a room post, or a routine run's delivered result. */
+  via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
 }
 
 interface Written {
@@ -188,14 +192,17 @@ describe('agent reply return', () => {
     expect(g.proposals[0]).toMatchObject({ destination: `agent:${SENDER}`, taint: [] });
   });
 
-  it('never returns a room post as the answer, and leaves the task to answer later', async () => {
-    const g = guardOf(Outcome.ALLOW);
-    const r = await run({ guard: g.guard, via: 'room_post' });
-    expect(r.messages).toEqual([]);
-    expect(g.proposals).toEqual([]);
-    expect(r.events).toEqual([]);
-    expect(await returnApprovedAnswer(r.deps as never, r.row)).toBe(false);
-  });
+  it.each([AGENT_REPLY_VIA_ROOM_POST, AGENT_REPLY_VIA_ROUTINE_DELIVERY] as const)(
+    'never returns a %s reply as the answer, and leaves the task to answer later',
+    async (via) => {
+      const g = guardOf(Outcome.ALLOW);
+      const r = await run({ guard: g.guard, via });
+      expect(r.messages).toEqual([]);
+      expect(g.proposals).toEqual([]);
+      expect(r.events).toEqual([]);
+      expect(await returnApprovedAnswer(r.deps as never, r.row)).toBe(false);
+    },
+  );
 
   it('falls back to the message thread when the message names no sender thread', async () => {
     const r = await run({ source: { senderThreadId: undefined } });

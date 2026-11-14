@@ -15,6 +15,9 @@ const MAX_TIMEZONE_LENGTH = 64;
 export type PromptAuthor = 'user' | `agent:${string}`;
 /** How a routine starts. */
 export type RoutineKind = 'schedule' | 'event';
+/** Where a routine's result is posted: the user's chat, a room, or run history only. */
+export type RoutineDelivery = 'chat' | 'room' | 'runs';
+const DELIVERIES: readonly string[] = ['chat', 'room', 'runs'] satisfies RoutineDelivery[];
 
 /** Why a store call failed; callers map it to an HTTP status or a tool error. */
 export type RoutineStoreErrorCode = 'invalid' | 'not_found' | 'limit' | 'conflict';
@@ -30,6 +33,9 @@ export interface RoutineJson {
   event_filter: Record<string, unknown> | null;
   prompt: string;
   enabled: boolean;
+  delivery: RoutineDelivery;
+  /** The room results are posted in; set only when `delivery` is `room`. */
+  delivery_room_id: string | null;
   created_at: string;
   updated_at: string;
   /** Opaque optimistic-concurrency token; changes on every update. */
@@ -49,6 +55,8 @@ export interface RoutineRow {
   event_filter: Record<string, unknown> | null;
   prompt: string;
   enabled: boolean;
+  delivery: RoutineDelivery;
+  delivery_room_id: string | null;
   created_at: Date;
   updated_at: Date;
   version: string;
@@ -63,6 +71,10 @@ export interface RoutineFields {
   eventFilter: Record<string, unknown> | null;
   prompt: string;
   enabled: boolean;
+  /** Default `chat`. */
+  delivery?: RoutineDelivery;
+  /** Required for `room` delivery; stored only then (any other delivery stores null). */
+  deliveryRoomId?: string | null;
 }
 
 /** Extra detail a store error can carry. */
@@ -164,6 +176,19 @@ export function validateShape(f: Pick<RoutineFields, 'kind' | 'cron' | 'eventFil
 }
 
 /**
+ * Validate a delivery and the room id it carries (room membership is checked by the store).
+ * @param delivery - candidate delivery.
+ * @param roomId - room id, or null.
+ * @throws RoutineStoreError `invalid` on an unknown delivery or a room delivery without a room.
+ */
+export function validateDelivery(delivery: string, roomId: string | null): void {
+  if (!DELIVERIES.includes(delivery)) throw invalid('delivery', 'invalid delivery');
+  if (delivery === 'room' && roomId === null) {
+    throw invalid('delivery_room_id', 'delivery_room_id is required for room delivery');
+  }
+}
+
+/**
  * Validate every field of a new routine.
  * @param f - candidate fields.
  * @throws RoutineStoreError `invalid` on the first failing field.
@@ -173,6 +198,7 @@ export function validateFields(f: RoutineFields): void {
   validatePrompt(f.prompt);
   validateShape(f);
   validateSchedule(f.cron, f.timezone);
+  validateDelivery(f.delivery ?? 'chat', f.deliveryRoomId ?? null);
 }
 
 function fireTime(row: RoutineRow, now: Date): string | null {
@@ -200,6 +226,8 @@ export function toJson(row: RoutineRow, now: Date): RoutineJson {
     event_filter: row.event_filter,
     prompt: row.prompt,
     enabled: row.enabled,
+    delivery: row.delivery,
+    delivery_room_id: row.delivery_room_id,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
     version: Number(row.version),

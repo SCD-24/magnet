@@ -9,6 +9,10 @@ const BASE = {
   agent_id: 'A1',
   event_filter: null,
   prompt: 'Do it',
+  delivery: 'chat' as const,
+  delivery_room_id: null,
+  enabled: true,
+  version: 1,
   created_at: '2025-01-01T00:00:00Z',
   updated_at: '2025-01-01T00:00:00Z',
 };
@@ -19,8 +23,6 @@ const DAILY: RoutineJson = {
   kind: 'schedule',
   cron: '0 9 * * *',
   timezone: 'Europe/Paris',
-  enabled: true,
-  version: 1,
   next_fire_at: '2025-06-09T07:00:00Z',
 };
 const EVENTFUL: RoutineJson = {
@@ -31,8 +33,6 @@ const EVENTFUL: RoutineJson = {
   cron: null,
   event_filter: { type: 'mail' },
   timezone: 'UTC',
-  enabled: true,
-  version: 1,
   next_fire_at: null,
 };
 const PAUSED: RoutineJson = {

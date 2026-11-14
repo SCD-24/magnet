@@ -221,3 +221,115 @@ describe('runAgentStep silent room turns', () => {
     expect(JSON.parse(reply?.params[10] as string)).toMatchObject({ text: NO_REPLY_SENTINEL });
   });
 });
+
+describe('runAgentStep routine delivery', () => {
+  const CHAT = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
+  const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
+  const ids = { routineId: '01ARZ3NDEKTSV4RRFFQ69G5FB2', routineName: 'Digest' };
+  const seen = { host: 'a.example', firstSeen: '2026-01-01T00:00:00Z', via: 'web__fetch' };
+  const chat: RunAgentStepInput = {
+    ...base,
+    ...{ taint: ['web'], origin: [seen] },
+    context: { ...base.context, routineDelivery: { kind: 'chat', threadId: CHAT, ...ids } },
+  };
+  const room: RunAgentStepInput = {
+    ...chat,
+    context: {
+      ...base.context,
+      routineDelivery: { kind: 'room', threadId: ROOM, roomId: ROOM, ...ids },
+    },
+  };
+
+  /** A pool whose run reply inserts once, as ON CONFLICT does, and whose retry check finds none. */
+  function deliverySetup(responses: GenerateResult[]) {
+    let inserted = false;
+    const db = sharedFakePool({
+      handler: (sql) => {
+        if (!sql.includes('INSERT INTO history.interaction_turn')) return [];
+        if (!sql.includes("'user'")) return [];
+        if (inserted) return [];
+        inserted = true;
+        return [{ role: 'user' }, { role: 'agent' }];
+      },
+    });
+    const h = harness(responses, [allow('ok')], undefined, { pool: db.pool });
+    const runTurn = () =>
+      db.calls.find((q) => q.sql.includes('INSERT INTO history.interaction_turn'))!;
+    const copyTurns = () =>
+      db.calls.filter(
+        (q) => q.sql.includes('INSERT INTO history.interaction_turn') && !q.sql.includes("'user'"),
+      );
+    const copyEvents = () =>
+      db.calls.filter((q) => String(q.params[4]).includes('"via":"routine_delivery"'));
+    return { ...h, runTurn, copyTurns, copyEvents };
+  }
+
+  it.each([
+    ['chat', chat, CHAT],
+    ['room', room, ROOM],
+  ])('posts one labelled copy of the %s run reply, once across retries', async (_k, input, to) => {
+    const h = deliverySetup([textRes('news'), textRes('news again')]);
+    const res = await h.acts.runAgentStep(input);
+    await h.acts.runAgentStep(input);
+    expect(h.copyTurns()).toHaveLength(1);
+    expect(h.copyEvents()).toHaveLength(1);
+    const run = h.runTurn().params;
+    const [turn, event] = [h.copyTurns()[0]!.params, h.copyEvents()[0]!.params];
+    const content = 'Routine: Digest\n\nnews';
+    // Taint and origin equal the run reply's (its turn params 11 and 12).
+    expect(turn).toEqual([event[0], base.userId, to, base.agentId, content, run[10], run[11]]);
+    expect(run[10]).toEqual(['web']);
+    expect(event.slice(1, 4)).toEqual([base.agentId, base.taskId, 'agent.reply']);
+    expect(JSON.parse(event[4] as string)).toEqual({
+      ...{ taskId: base.taskId, threadId: to, agentId: base.agentId, text: content },
+      ...{ taint: ['web'], origin: [seen], via: 'routine_delivery' },
+      routine: {
+        id: ids.routineId,
+        name: 'Digest',
+        runThreadId: base.threadId,
+        replyEventId: run[6],
+      },
+    });
+    expect(res).toEqual({ kind: 'replied', replyEventId: run[6] });
+  });
+
+  it.each(['NO_UPDATE', 'Nothing new.\nNO_UPDATE\n  \n'])(
+    'keeps the run reply but posts no copy for the marker reply %j',
+    async (text) => {
+      const h = deliverySetup([textRes(text)]);
+      expect((await h.acts.runAgentStep(chat)).kind).toBe('replied');
+      expect(h.runTurn().params[7]).toBe(text);
+      expect(h.copyTurns()).toHaveLength(0);
+      expect(h.copyEvents()).toHaveLength(0);
+    },
+  );
+
+  it.each(['NO_UPDATE yet', 'NO_UPDATE\nbut one thing changed'])(
+    'posts a copy when the last line is not exactly the marker: %j',
+    async (text) => {
+      const h = deliverySetup([textRes(text)]);
+      await h.acts.runAgentStep(chat);
+      expect(h.copyTurns()).toHaveLength(1);
+    },
+  );
+
+  it('posts no copy without a routine delivery', async () => {
+    const h = deliverySetup([textRes('news')]);
+    await h.acts.runAgentStep(base);
+    expect(h.copyTurns()).toHaveLength(0);
+    expect(h.copyEvents()).toHaveLength(0);
+  });
+
+  it('sorts the copy after the run reply even within one millisecond', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    try {
+      const h = deliverySetup([textRes('news')]);
+      await h.acts.runAgentStep(chat);
+      const replyId = h.runTurn().params[6] as string;
+      expect((h.copyTurns()[0]!.params[0] as string) > replyId).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

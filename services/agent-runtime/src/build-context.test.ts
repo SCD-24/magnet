@@ -370,3 +370,31 @@ describe('buildContext cancelled tasks', () => {
     expect(out.toolParams).toEqual([]);
   });
 });
+
+describe('buildContext routine delivery', () => {
+  const [ROUTINE, NEW_THREAD] = ['01ARZ3NDEKTSV4RRFFQ69G5FB0', '01ARZ3NDEKTSV4RRFFQ69G5FB3'];
+  const ROUTINE_SQL = 'FROM scheduling.routine';
+  const run = async (routineId: string | null) => {
+    const { pool, state } = countingPool((sql) => {
+      if (sql.includes('routine_id FROM runtime.task'))
+        return [{ definition_version: 3, routine_id: routineId }];
+      if (!sql.includes(ROUTINE_SQL)) return [];
+      return [{ name: 'Digest', delivery: 'chat', delivery_room_id: null }];
+    });
+    const deps = { ...baseDeps(pool), newId: () => NEW_THREAD };
+    const req = { userId: USER, agentId: AGENT, threadId: THREAD, taskId: TASK };
+    return { out: await createRuntimeActivities(deps).buildContext(req), sql: state.sql };
+  };
+
+  it('a routine task carries where its result is delivered', async () => {
+    const { out } = await run(ROUTINE);
+    const delivery = { kind: 'chat', threadId: NEW_THREAD, routineId: ROUTINE };
+    expect(out.context.routineDelivery).toEqual({ ...delivery, routineName: 'Digest' });
+  });
+
+  it('a task that is not a routine run reads no routine and carries no delivery', async () => {
+    const { out, sql } = await run(null);
+    expect(out.context.routineDelivery).toBeUndefined();
+    expect(sql.some((s) => s.includes(ROUTINE_SQL))).toBe(false);
+  });
+});

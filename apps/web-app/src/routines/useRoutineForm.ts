@@ -1,4 +1,7 @@
+import type { Room, RoutineDelivery } from '@magnet/api-contract';
+import { useEffect, useState } from 'react';
 import { ApiError } from '../api';
+import { useMounted } from '../useMounted';
 import type { RoutineChanges, RoutineJson, RoutinesApi } from '../routinesApi';
 import { usePatchState } from '../settings/usePatchState';
 import {
@@ -30,7 +33,7 @@ export const BANNERS = {
 
 /** Inputs of {@link useRoutineForm}. */
 export interface RoutineFormDeps {
-  api: Pick<RoutinesApi, 'createRoutine' | 'updateRoutine'>;
+  api: Pick<RoutinesApi, 'createRoutine' | 'updateRoutine' | 'listAgentRooms'>;
   agentId: string;
   /** The routine being edited; omit to create one. */
   routine?: RoutineJson;
@@ -64,8 +67,16 @@ export interface RoutineForm extends RoutineValues {
   setSchedule: (change: Partial<Schedule>) => void;
   setTimezone: (timezone: string) => void;
   setEnabled: (enabled: boolean) => void;
+  setDelivery: (delivery: RoutineDelivery) => void;
+  setDeliveryRoom: (roomId: string) => void;
+  /** Rooms the agent is in; loaded the first time Room is chosen. */
+  rooms: AgentRooms;
   submit: () => void;
 }
+
+/** The rooms a routine can post to: not asked yet, loading, loaded or failed. */
+export type AgentRooms =
+  { phase: 'idle' | 'loading' | 'failed' } | { phase: 'loaded'; rooms: Room[] };
 
 type Patch = (change: Partial<FormState>) => void;
 
@@ -73,15 +84,24 @@ function initialState(routine: RoutineJson | undefined): FormState {
   const base = { attempted: false, submitting: false, banner: '', serverErrors: {} };
   if (!routine) {
     const timezone = browserTimezone();
-    return { ...base, name: '', prompt: '', schedule: DEFAULT_SCHEDULE, timezone, enabled: true };
+    const delivery = { delivery: 'chat' as const, deliveryRoomId: '' };
+    const values = { name: '', prompt: '', schedule: DEFAULT_SCHEDULE, timezone, enabled: true };
+    return { ...base, ...values, ...delivery };
   }
   const schedule = routine.cron ? parseCron(routine.cron) : DEFAULT_SCHEDULE;
-  const { name, prompt, timezone, enabled } = routine;
-  return { ...base, name, prompt, schedule, timezone, enabled };
+  const { name, prompt, timezone, enabled, delivery } = routine;
+  const deliveryRoomId = routine.delivery_room_id ?? '';
+  return { ...base, name, prompt, schedule, timezone, enabled, delivery, deliveryRoomId };
 }
 
 function changesFor(values: RoutineValues, eventOnly: boolean): RoutineChanges {
-  const text = { name: values.name.trim(), prompt: values.prompt.trim() };
+  const room = values.delivery === 'room' ? values.deliveryRoomId : null;
+  const text = {
+    name: values.name.trim(),
+    prompt: values.prompt.trim(),
+    delivery: values.delivery,
+    delivery_room_id: room,
+  };
   if (eventOnly) return text;
   const { timezone, enabled } = values;
   return { ...text, cron: buildCron(values.schedule), timezone, enabled };
@@ -116,7 +136,9 @@ function send(deps: RoutineFormDeps, changes: RoutineChanges): Promise<RoutineJs
   const { api, agentId, routine } = deps;
   if (routine) return api.updateRoutine(routine.id, changes, routine.version);
   const { name = '', prompt = '', cron = '', timezone = '', enabled = true } = changes;
-  return api.createRoutine(agentId, { name, prompt, cron, timezone, enabled });
+  const { delivery = 'chat', delivery_room_id = null } = changes;
+  const values = { name, prompt, cron, timezone, enabled, delivery, delivery_room_id };
+  return api.createRoutine(agentId, values);
 }
 
 function setters(patch: Patch, schedule: Schedule) {
@@ -128,7 +150,30 @@ function setters(patch: Patch, schedule: Schedule) {
     setSchedule: (change: Partial<Schedule>) => edit({ schedule: { ...schedule, ...change } }),
     setTimezone: (timezone: string) => edit({ timezone }),
     setEnabled: (enabled: boolean) => edit({ enabled }),
+    setDelivery: (delivery: RoutineDelivery) => edit({ delivery }),
+    setDeliveryRoom: (deliveryRoomId: string) => edit({ deliveryRoomId }),
   };
+}
+
+/** Loads the agent's rooms once room delivery is first chosen; a 401 ends the session. */
+function useAgentRooms(deps: RoutineFormDeps, wanted: boolean): AgentRooms {
+  const [rooms, setRooms] = useState<AgentRooms>({ phase: 'idle' });
+  const mounted = useMounted();
+  const { api, agentId, onUnauthorized } = deps;
+  const start = wanted && rooms.phase === 'idle';
+  useEffect(() => {
+    if (!start) return;
+    setRooms({ phase: 'loading' });
+    api.listAgentRooms(agentId).then(
+      (loaded) => mounted.current && setRooms({ phase: 'loaded', rooms: loaded }),
+      (error: unknown) => {
+        if (!mounted.current) return;
+        if (error instanceof ApiError && error.code === 'unauthorized') return onUnauthorized();
+        setRooms({ phase: 'failed' });
+      },
+    );
+  }, [start, api, agentId, onUnauthorized, mounted]);
+  return rooms;
 }
 
 /**
@@ -138,6 +183,7 @@ function setters(patch: Patch, schedule: Schedule) {
  */
 export function useRoutineForm(deps: RoutineFormDeps): RoutineForm {
   const [state, patch] = usePatchState<FormState>(initialState(deps.routine));
+  const rooms = useAgentRooms(deps, state.delivery === 'room');
   const eventOnly = deps.routine?.kind === 'event';
   const found = validateValues(state, !eventOnly);
   const errors = state.attempted ? { ...found, ...state.serverErrors } : state.serverErrors;
@@ -153,6 +199,7 @@ export function useRoutineForm(deps: RoutineFormDeps): RoutineForm {
     editing: deps.routine !== undefined,
     cron: buildCron(state.schedule),
     errors,
+    rooms,
     submit,
     ...setters(patch, state.schedule),
   };

@@ -247,6 +247,12 @@ export interface StepModelCallPayload {
 /** `via` of an agent.reply that the rooms tool's post action wrote. */
 export const AGENT_REPLY_VIA_ROOM_POST = 'room_post';
 
+/**
+ * `via` of an agent.reply that is the delivered copy of a routine run's result, posted where the
+ * routine delivers (the user's chat or a room). It never wakes other agents.
+ */
+export const AGENT_REPLY_VIA_ROUTINE_DELIVERY = 'routine_delivery';
+
 /** Payload of agent.reply. */
 export interface AgentReplyPayload {
   taskId: string;
@@ -260,8 +266,14 @@ export interface AgentReplyPayload {
   /**
    * Set on a message a task posted to a room on its way: it is shown and routed in the room, but
    * it is not the task's answer and does not end the task. Absent on a task's own reply.
+   * `routine_delivery` marks the delivered copy of a routine run's result.
    */
-  via?: typeof AGENT_REPLY_VIA_ROOM_POST;
+  via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
+  /**
+   * Set with via `routine_delivery`: the routine that produced the copy, the thread its run
+   * replied in, and that run's own agent.reply event. Absent otherwise.
+   */
+  routine?: { id: string; name: string; runThreadId: string; replyEventId: string };
 }
 
 /** Payload of trigger.fired. */

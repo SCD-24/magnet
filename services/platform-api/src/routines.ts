@@ -143,6 +143,8 @@ async function insert(c: pg.PoolClient, userId: string, v: CreateRoutine): Promi
     eventFilter: v.event_filter ?? null,
     prompt: v.prompt,
     enabled: v.enabled,
+    delivery: v.delivery,
+    deliveryRoomId: v.delivery_room_id ?? null,
     promptAuthor: 'user',
   });
   return { status: HTTP_CREATED, body: routine };
@@ -163,8 +165,9 @@ async function create(
 
 /** Convert the API's snake_case patch to the store's, leaving absent fields absent. */
 function toStorePatch(patch: Update): RoutinePatch {
-  const { event_filter: eventFilter, ...rest } = patch;
-  return eventFilter === undefined ? rest : { ...rest, eventFilter };
+  const { event_filter: eventFilter, delivery_room_id: deliveryRoomId, ...rest } = patch;
+  const withFilter = eventFilter === undefined ? rest : { ...rest, eventFilter };
+  return deliveryRoomId === undefined ? withFilter : { ...withFilter, deliveryRoomId };
 }
 
 async function update(

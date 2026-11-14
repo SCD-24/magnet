@@ -97,6 +97,9 @@ describe('room endpoints (validation)', () => {
     expect(await codeOf(token)).toBe('invalid_page_token');
     const limit = await call('GET', '/v1/rooms?limit=0');
     expect(await codeOf(limit)).toBe('invalid_limit');
+    const agent = await call('GET', '/v1/rooms?agent_id=zz');
+    expect(agent.status).toBe(HTTP_BAD_REQUEST);
+    expect(await codeOf(agent)).toBe('invalid_id');
   });
 
   it('rejects invalid create bodies with field errors', async () => {

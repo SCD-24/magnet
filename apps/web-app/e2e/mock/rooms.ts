@@ -208,7 +208,11 @@ function handleRead(res: ServerResponse, url: URL, id?: string): void {
     return;
   }
   const all = url.searchParams.get('include_archived') === 'true';
-  const listed = rooms.filter((room) => all || room.archived_at === null).map(summary);
+  const agentId = url.searchParams.get('agent_id');
+  const listed = rooms
+    .filter((room) => all || room.archived_at === null)
+    .filter((room) => agentId === null || room.members.some((m) => m.agent_id === agentId))
+    .map(summary);
   sendJson(res, STATUS_OK, { rooms: listed, nextPageToken: '' });
 }
 
@@ -347,7 +351,8 @@ function handlePauses(req: IncomingMessage, res: ServerResponse, url: URL): bool
 }
 
 /**
- * Serves the rooms routes: GET/POST /v1/rooms and GET/PATCH /v1/rooms/:id (the PATCH honours
+ * Serves the rooms routes: GET/POST /v1/rooms (the GET filters by `agent_id` membership) and
+ * GET/PATCH /v1/rooms/:id (the PATCH honours
  * `expected_version` and answers 409 `version_conflict` with the fresh room), and PUT/DELETE
  * /v1/rooms/:id/members/:agentId (409 `member_limit` at 8; removing the lead promotes, adding
  * a member to a leadless room fills the lead as fillLead says; the

@@ -15,10 +15,14 @@ const databaseUrl = process.env.DATABASE_URL;
 const MAX_ROUTINES = 20;
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
+const HTTP_BAD_REQUEST = 400;
 const HTTP_NO_CONTENT = 204;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const MISSING = '01J0000000000000000000ZZZZ';
+const ROOMS_SQL = `INSERT INTO runtime.room (id, user_id, title) VALUES ($1, $3, 'R'), ($2, $3, 'E')`;
+const MEMBER_SQL = `INSERT INTO runtime.room_member (room_id, user_id, agent_id)
+  VALUES ($1, $2, $3)`;
 
 interface RunJson {
   task_id: string | null;
@@ -47,6 +51,8 @@ interface RoutineJson {
   enabled: boolean;
   version: number;
   next_fire_at: string | null;
+  delivery: string;
+  delivery_room_id: string | null;
 }
 
 /** Local wall-clock hour and minute of an instant in a timezone. */
@@ -109,6 +115,29 @@ describe.skipIf(databaseUrl === undefined)('routines API (requires DATABASE_URL)
       HTTP_NO_CONTENT,
     );
     expect((await h.call('DELETE', `/v1/routines/${created.id}`, 'a')).status).toBe(HTTP_NOT_FOUND);
+  });
+
+  it("sets room delivery only for the user's room with the agent in it", async () => {
+    const [room, empty] = [ulid(), ulid()];
+    await withUserContext(h.admin, h.userA, async (c) => {
+      await c.query(ROOMS_SQL, [room, empty, h.userA]);
+      await c.query(MEMBER_SQL, [room, h.userA, h.agentA]);
+    });
+    const chat = await create();
+    expect(chat).toMatchObject({ delivery: 'chat', delivery_room_id: null });
+    const toRoom = { delivery: 'room', delivery_room_id: room };
+    expect(await create(toRoom)).toMatchObject(toRoom);
+    const notMember = { delivery: 'room', delivery_room_id: empty };
+    const patch = (body: unknown) => h.call('PATCH', `/v1/routines/${chat.id}`, 'a', body);
+    const post = h.call('POST', `/v1/agents/${h.agentA}/routines`, 'a', scheduleBody(notMember));
+    for (const res of [await post, await patch(notMember)]) {
+      expect(res.status).toBe(HTTP_BAD_REQUEST);
+      const { fields } = (await res.json()) as { fields: Record<string, string[]> };
+      expect(Object.keys(fields)).toEqual(['delivery_room_id']);
+    }
+    expect(await (await patch(toRoom)).json()).toMatchObject(toRoom);
+    const runs = { delivery: 'runs', delivery_room_id: null };
+    expect(await (await patch({ delivery: 'runs' })).json()).toMatchObject(runs);
   });
 
   it('records the user as prompt author only when a PATCH carries a prompt', async () => {

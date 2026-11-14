@@ -13,10 +13,20 @@ const BASE: RoutineJson = {
   event_filter: null,
   timezone: 'Europe/Paris',
   enabled: true,
+  delivery: 'chat',
+  delivery_room_id: null,
   version: 3,
   next_fire_at: null,
   created_at: '2025-01-01T00:00:00Z',
   updated_at: '2025-01-01T00:00:00Z',
+};
+const LAUNCH = {
+  id: 'ROOM1',
+  title: 'Launch plan',
+  lead_agent_id: null,
+  archived_at: null,
+  version: 1,
+  created_at: '2025-01-01T00:00:00Z',
 };
 const EVENTFUL: RoutineJson = {
   ...BASE,
@@ -31,6 +41,7 @@ function setup(routine?: RoutineJson, apiOverrides: Record<string, jest.Mock> = 
   const api = {
     createRoutine: jest.fn().mockResolvedValue({ ...BASE, id: 'NEW' }),
     updateRoutine: jest.fn().mockResolvedValue({ ...BASE, name: 'Renamed', version: 4 }),
+    listAgentRooms: jest.fn().mockResolvedValue([LAUNCH]),
     ...apiOverrides,
   };
   const handlers = {
@@ -79,6 +90,8 @@ describe('RoutineDialog create', () => {
         prompt: 'Wrap up',
         cron: '30 18 * * *',
         enabled: true,
+        delivery: 'chat',
+        delivery_room_id: null,
       }),
     );
   });
@@ -99,6 +112,102 @@ describe('RoutineDialog create', () => {
     const { onClose } = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('RoutineDialog delivery', () => {
+  function fill(): void {
+    type('Name', 'N');
+    type('Prompt', 'P');
+  }
+
+  it('offers chat, a room or run history only, with chat checked', () => {
+    const { api } = setup();
+    const group = screen.getByRole('group', { name: 'Send results to' });
+    expect(group).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Chat' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Run history only' })).not.toBeChecked();
+    expect(screen.queryByLabelText('Room', { selector: 'select' })).not.toBeInTheDocument();
+    expect(api.listAgentRooms).not.toHaveBeenCalled();
+  });
+
+  it('requires a room once Room is chosen and sends the picked one', async () => {
+    const { api, onSaved } = setup();
+    fill();
+    fireEvent.click(screen.getByRole('radio', { name: 'Room' }));
+    expect(api.listAgentRooms).toHaveBeenCalledWith('A1');
+    const picker = await screen.findByRole('combobox', { name: 'Room' });
+    await screen.findByRole('option', { name: 'Launch plan' });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(screen.getByText('Choose a room.')).toBeInTheDocument();
+    expect(picker).toHaveAttribute('aria-invalid', 'true');
+    expect(api.createRoutine).not.toHaveBeenCalled();
+    fireEvent.change(picker, { target: { value: 'ROOM1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.createRoutine).toHaveBeenCalledWith(
+      'A1',
+      expect.objectContaining({ delivery: 'room', delivery_room_id: 'ROOM1' }),
+    );
+  });
+
+  it('sends run history only without a room', async () => {
+    const { api, onSaved } = setup();
+    fill();
+    fireEvent.click(screen.getByRole('radio', { name: 'Run history only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.createRoutine).toHaveBeenCalledWith(
+      'A1',
+      expect.objectContaining({ delivery: 'runs', delivery_room_id: null }),
+    );
+  });
+
+  it('says so when the agent is in no rooms', async () => {
+    setup(undefined, { listAgentRooms: jest.fn().mockResolvedValue([]) });
+    fireEvent.click(screen.getByRole('radio', { name: 'Room' }));
+    expect(await screen.findByText(/isn't in any rooms yet/)).toBeInTheDocument();
+  });
+
+  it('shows a failed room load', async () => {
+    setup(undefined, { listAgentRooms: jest.fn().mockRejectedValue(new Error('boom')) });
+    fireEvent.click(screen.getByRole('radio', { name: 'Room' }));
+    expect(await screen.findByText("Couldn't load rooms. Try again.")).toBeInTheDocument();
+  });
+
+  it('shows a server error on the room inline on the picker', async () => {
+    const body = { fields: { delivery_room_id: ['The agent is not in this room.'] } };
+    const createRoutine = jest
+      .fn()
+      .mockRejectedValue(new ApiError(400, 'validation', 'invalid', body));
+    setup(undefined, { createRoutine });
+    fill();
+    fireEvent.click(screen.getByRole('radio', { name: 'Room' }));
+    await screen.findByRole('option', { name: 'Launch plan' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Room' }), {
+      target: { value: 'ROOM1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('The agent is not in this room.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Room' })).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('combobox', { name: 'Room' })).toHaveAccessibleDescription(
+      'The agent is not in this room.',
+    );
+  });
+
+  it('prefills a room routine and saves its delivery', async () => {
+    const { api } = setup({ ...BASE, delivery: 'room', delivery_room_id: 'ROOM1' });
+    expect(screen.getByRole('radio', { name: 'Room' })).toBeChecked();
+    await screen.findByRole('option', { name: 'Launch plan' });
+    expect(screen.getByRole('combobox', { name: 'Room' })).toHaveValue('ROOM1');
+    fireEvent.click(screen.getByRole('radio', { name: 'Chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateRoutine).toHaveBeenCalled());
+    expect(api.updateRoutine).toHaveBeenCalledWith(
+      'R1',
+      expect.objectContaining({ delivery: 'chat', delivery_room_id: null }),
+      3,
+    );
   });
 });
 
@@ -194,7 +303,7 @@ describe('RoutineDialog edit', () => {
     await waitFor(() => expect(api.updateRoutine).toHaveBeenCalled());
     expect(api.updateRoutine).toHaveBeenCalledWith(
       'R2',
-      { name: 'On mail', prompt: 'New prompt' },
+      { name: 'On mail', prompt: 'New prompt', delivery: 'chat', delivery_room_id: null },
       3,
     );
   });

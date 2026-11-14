@@ -83,6 +83,11 @@ describe('workingFor clear', () => {
     expect(run(message(), created(), post).active).toHaveProperty('R');
   });
 
+  it('keeps working through a routine delivery by the same agent', () => {
+    const post = event('agent.reply', { agentId: 'R', via: 'routine_delivery' });
+    expect(run(message(), created(), post).active).toHaveProperty('R');
+  });
+
   it('clears on the agent reply, by task id or by agent id', () => {
     expect(run(message(), created(), event('agent.reply', { taskId: 'T1' })).active).toEqual({});
     expect(run(message(), created(), event('agent.reply', { agentId: 'R' })).active).toEqual({});

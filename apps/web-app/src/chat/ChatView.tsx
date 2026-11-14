@@ -334,6 +334,7 @@ function MainSlot(props: MainSlotProps) {
       mobile={layout.mobile}
       drawer={layout.drawer}
       onOpenAgent={selection.select}
+      onOpenAgentChat={selection.openAgentChat}
       focusComposer
     />
   );

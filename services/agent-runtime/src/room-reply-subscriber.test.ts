@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
+import { AGENT_REPLY_VIA_ROUTINE_DELIVERY } from '@magnet/runtime-contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   A,
@@ -19,6 +20,7 @@ import {
   route,
   routeWithRetryHeld,
 } from './room-reply-harness.js';
+import type { RouteOpts } from './room-reply-harness.js';
 
 const handleOverride = vi.hoisted(() => ({ value: undefined as string | undefined }));
 
@@ -102,6 +104,15 @@ describe('room reply mentions', () => {
     expect(r.tasks).toEqual([]);
     expect(g.proposals[0]).toMatchObject({ taint: ['web'] });
     expect(droppedReasons(r)).toEqual(['taint_held']);
+  });
+
+  it('a delivered routine result wakes nobody and records nothing, whatever it @mentions', async () => {
+    const g = guardOf(Outcome.ASK);
+    const opts: RouteOpts = { via: AGENT_REPLY_VIA_ROUTINE_DELIVERY, guard: g.guard };
+    const member = await route('over to @a and @outsider', opts);
+    const overHop = await route('hi @a', { ...opts, parentHop: 5 });
+    expect([member, overHop].flatMap((r) => [...r.tasks, ...r.events])).toEqual([]);
+    expect(g.proposals).toEqual([]);
   });
 
   it('ignores self, @everyone and @all, and records real non-members only (an unknown handle leaves no note)', async () => {

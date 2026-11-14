@@ -1,6 +1,7 @@
 import { withUserContext } from '@magnet/db';
 import {
   AGENT_REPLY_VIA_ROOM_POST,
+  AGENT_REPLY_VIA_ROUTINE_DELIVERY,
   DEFAULT_AGENT_MESSAGE_LIMITS,
   EVENT_TYPES,
   effectiveRoomHops,
@@ -45,8 +46,9 @@ export const replySchema = z.object({
   taint: z.array(z.string()).optional(),
   // Where that round read its content; display only, so a malformed value reads as absent.
   origin: originFieldSchema.optional(),
-  // Set on a room post, which is routed like a reply but is never its task's answer.
-  via: z.literal(AGENT_REPLY_VIA_ROOM_POST).optional(),
+  // Set on a room post, which is routed like a reply but is never its task's answer; and on a
+  // routine run's delivered result, which is shown where the routine delivers but wakes nobody.
+  via: z.enum([AGENT_REPLY_VIA_ROOM_POST, AGENT_REPLY_VIA_ROUTINE_DELIVERY]).optional(),
 });
 export type Reply = z.infer<typeof replySchema>;
 
@@ -239,7 +241,10 @@ async function wakeMember(
   await wakeAgent(deps, await wakeWithHandle(deps, row, reply, target));
 }
 
-/** The members a room reply @mentions, each with the hop and conversation its wake would carry. */
+/**
+ * The members a room reply @mentions, each with the hop and conversation its wake would carry. A
+ * routine's delivered result mentions nobody: it never wakes, holds or notes a member.
+ */
 async function mentionedMembers(
   deps: RoutingDeps,
   row: EventRow,
@@ -249,6 +254,7 @@ async function mentionedMembers(
   const parsed = replySchema.safeParse(row.payload);
   if (!parsed.success || !parsed.data.text.includes('@')) return undefined;
   const reply = parsed.data;
+  if (reply.via === AGENT_REPLY_VIA_ROUTINE_DELIVERY) return undefined;
   const room = await loadRoom(deps, row.user_id, reply.threadId);
   const parent = room === undefined ? undefined : await parentOf(deps, row, reply);
   if (room === undefined || parent === undefined) return undefined;

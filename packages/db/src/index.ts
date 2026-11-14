@@ -65,6 +65,7 @@ export {
   type DeleteRoutineInput,
   type ListRoutinesInput,
   type PromptAuthor,
+  type RoutineDelivery,
   type RoutineFields,
   type RoutineJson,
   type RoutineKind,
@@ -124,3 +125,4 @@ export {
   type SkillVersionOrigin,
 } from './skill-versions.js';
 export { lockTaskEnd } from './task-end-lock.js';
+export { latestAgentThread, listAgentThreads } from './agent-threads.js';

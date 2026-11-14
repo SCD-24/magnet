@@ -53,6 +53,13 @@ const LIST_SQL = `SELECT ${COLUMNS} FROM runtime.room
   WHERE user_id = $1 AND ($2::text IS NULL OR id < $2)
     AND ($3::boolean OR archived_at IS NULL)
   ORDER BY id DESC LIMIT $4`;
+/** LIST_SQL narrowed to the rooms agent $5 is a member of (see agent-worker rooms LIST_SQL). */
+const AGENT_LIST_SQL = `SELECT r.id, r.title, r.lead_agent_id, r.archived_at, r.version,
+    r.created_at FROM runtime.room r
+  JOIN runtime.room_member m ON m.room_id = r.id AND m.user_id = r.user_id
+  WHERE r.user_id = $1 AND ($2::text IS NULL OR r.id < $2)
+    AND ($3::boolean OR r.archived_at IS NULL) AND m.agent_id = $5
+  ORDER BY r.id DESC LIMIT $4`;
 const OWNED_COUNT_SQL = `SELECT count(*)::int AS n FROM registry.agent
   WHERE owner_id = $1 AND id = ANY($2::text[])`;
 const INSERT_ROOM_SQL = `INSERT INTO runtime.room (id, user_id, title, lead_agent_id)
@@ -106,10 +113,14 @@ async function list(deps: RoomsDeps, userId: string, q: URLSearchParams): Promis
     return fail(HTTP_BAD_REQUEST, 'invalid_page_token', 'invalid pageToken');
   }
   if (limit === undefined) return fail(HTTP_BAD_REQUEST, 'invalid_limit', 'invalid limit');
+  const agentId = q.get('agent_id');
+  if (agentId !== null && !ULID.test(agentId)) return invalidId('agent');
   const withArchived = q.get('include_archived') === 'true';
   const params = [userId, token === '' ? null : token, withArchived, limit];
+  if (agentId !== null) params.push(agentId);
+  const sql = agentId === null ? LIST_SQL : AGENT_LIST_SQL;
   return withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
-    const rows = (await c.query<RoomRow>(LIST_SQL, params)).rows;
+    const rows = (await c.query<RoomRow>(sql, params)).rows;
     const last = rows[rows.length - 1];
     const nextPageToken = rows.length === limit && last !== undefined ? last.id : '';
     return { status: HTTP_OK, body: { rooms: rows.map(roomJson), nextPageToken } };

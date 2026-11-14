@@ -13,6 +13,8 @@ const ROUTINE = {
   event_filter: null,
   prompt: 'Summarise',
   enabled: true,
+  delivery: 'chat',
+  delivery_room_id: null,
   created_at: '2025-01-01T00:00:00Z',
   updated_at: '2025-01-01T00:00:00Z',
   version: 3,
@@ -110,6 +112,8 @@ describe('createRoutine', () => {
     cron: '0 9 * * *',
     timezone: 'Europe/Paris',
     enabled: true,
+    delivery: 'room' as const,
+    delivery_room_id: 'ROOM1',
   };
 
   it('POSTs a schedule routine to the agent and parses it', async () => {
@@ -155,6 +159,64 @@ describe('deleteRoutine', () => {
   it('rejects with not_found on 404', async () => {
     reply(404, { code: 'not_found' });
     await expect(api.deleteRoutine('R1')).rejects.toMatchObject({ status: 404, code: 'not_found' });
+  });
+});
+
+describe('listAgentRooms', () => {
+  const room = (id: string) => ({
+    id,
+    title: `Room ${id}`,
+    lead_agent_id: null,
+    archived_at: null,
+    version: 1,
+    created_at: '2025-01-01T00:00:00Z',
+  });
+
+  it('pages through the rooms the server filters to the agent, with no per-room fetch', async () => {
+    reply(200, { rooms: [room('X')], nextPageToken: 'P2' });
+    reply(200, { rooms: [room('Y')], nextPageToken: '' });
+    const rooms = await api.listAgentRooms('A 1');
+    expect(rooms.map((r) => r.id)).toEqual(['X', 'Y']);
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      'http://api/v1/rooms?agent_id=A+1',
+      'http://api/v1/rooms?agent_id=A+1&pageToken=P2',
+    ]);
+  });
+});
+
+describe('getDeliveryRoom', () => {
+  const detail = {
+    id: 'R 1',
+    title: 'Launch',
+    lead_agent_id: null,
+    archived_at: null,
+    version: 1,
+    created_at: '2025-01-01T00:00:00Z',
+    members: [],
+  };
+
+  it('GETs the room', async () => {
+    reply(200, detail);
+    const room = await api.getDeliveryRoom('R 1');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://api/v1/rooms/R%201');
+    expect(room.title).toBe('Launch');
+  });
+
+  it('shares one request among concurrent calls for a room, then fetches afresh', async () => {
+    reply(200, detail);
+    const titles = await Promise.all([api.getDeliveryRoom('R 1'), api.getDeliveryRoom('R 1')]);
+    expect(titles.map((r) => r.title)).toEqual(['Launch', 'Launch']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    reply(200, { ...detail, title: 'Renamed' });
+    expect((await api.getDeliveryRoom('R 1')).title).toBe('Renamed');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets a failed request so the next call retries', async () => {
+    reply(500, { code: 'internal' });
+    await expect(api.getDeliveryRoom('R 1')).rejects.toBeInstanceOf(ApiError);
+    reply(200, detail);
+    expect((await api.getDeliveryRoom('R 1')).title).toBe('Launch');
   });
 });
 

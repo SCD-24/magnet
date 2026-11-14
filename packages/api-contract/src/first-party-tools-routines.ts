@@ -21,6 +21,18 @@ const PROMPT_PROPERTY = {
   maxLength: ROUTINE_PROMPT_MAX,
   description: 'The instruction the agent receives each time the routine fires.',
 };
+const DELIVERY_PROPERTY = {
+  type: 'string',
+  enum: ['chat', 'room', 'runs'],
+  description:
+    "Where each run's result is posted: chat (your chat with the user, the default), room (a " +
+    'room you are in; set room_id) or runs (run history only).',
+};
+const ROOM_ID_PROPERTY = {
+  type: 'string',
+  minLength: 1,
+  description: 'Id of the room to post results in. Required when delivery is room.',
+};
 const ROUTINE_ID_PROPERTY = { type: 'string', description: 'Id of one of your routines.' };
 
 /** One `routines` action: a strict object over `properties`. */
@@ -52,17 +64,21 @@ export const ROUTINES_SCHEMA: Record<string, unknown> = {
         timezone: TIMEZONE_PROPERTY,
         prompt: PROMPT_PROPERTY,
         enabled: { type: 'boolean', description: 'Start enabled. Default true.' },
+        delivery: DELIVERY_PROPERTY,
+        room_id: ROOM_ID_PROPERTY,
       },
       ['name', 'cron', 'timezone', 'prompt'],
     ),
     update: routinesAction(
-      'Change the name, schedule, timezone or prompt of one of your routines.',
+      'Change the name, schedule, timezone, prompt or delivery of one of your routines.',
       {
         ...byId,
         name: NAME_PROPERTY,
         cron: CRON_PROPERTY,
         timezone: TIMEZONE_PROPERTY,
         prompt: PROMPT_PROPERTY,
+        delivery: DELIVERY_PROPERTY,
+        room_id: ROOM_ID_PROPERTY,
       },
       ['routine_id'],
       { minProperties: 2 },

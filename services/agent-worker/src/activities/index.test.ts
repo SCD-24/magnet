@@ -64,6 +64,7 @@ describe('buildGenerateRequest', () => {
       ...{ id: 'r1', agent_id: 'a1', name: 'Digest', kind: 'schedule' as const, cron: '0 9 * * *' },
       ...{ timezone: 'UTC', event_filter: null, prompt: 'Sum up', enabled: true, version: 1 },
       ...{ created_at: at, updated_at: at, next_fire_at: null },
+      ...{ delivery: 'chat' as const, delivery_room_id: null },
     };
     const withTool = { ...input, tools: [routinesTool] };
     const messages = taskMessages(withTool, { ok: true, routines: [routine] });

@@ -194,6 +194,9 @@ export interface TaskExtras {
   finished?: boolean;
 }
 
+/** A delivered post's routine; 'View run' opens runThreadId at the run's reply replyEventId. */
+export type RoutineLink = Record<'id' | 'name' | 'runThreadId' | 'replyEventId', string>;
+
 /** One rendered turn of the thread. */
 export interface Turn {
   id: string;
@@ -241,6 +244,8 @@ export interface Turn {
   verdict?: TaskVerdict;
   /** 'agent' turns: the task completed; the thumbs show only then. */
   finished?: boolean;
+  /** 'agent' turns: set on a routine's delivered post (via routine_delivery). */
+  routine?: RoutineLink;
   /** ISO time the agent replied, taken from the reply event when it carries one. */
   at?: string;
   /** 'user' turns: the files sent with the message; absent when there are none. */

@@ -60,6 +60,26 @@ describe.skipIf(databaseUrl === undefined)('agent thread list (requires DATABASE
     expect(body.threads[0]?.last_event_id).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
   });
 
+  it('lists a thread whose only activity is a routine delivery', async () => {
+    const agent = await h.newAgent('a');
+    const thread = ulid();
+    const payload = {
+      taskId: null,
+      threadId: thread,
+      agentId: agent,
+      text: 'done',
+      via: 'routine_delivery',
+    };
+    await withUserContext(h.admin, h.userA, (c) =>
+      c.query(
+        `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+         VALUES ($1, 'agent.reply', $2, now(), $3, 'web-app', 'untrusted')`,
+        [ulid(), JSON.stringify(payload), h.userA],
+      ),
+    );
+    expect((await list(agent)).threads.map((t) => t.thread_id)).toEqual([thread]);
+  });
+
   it('honours limit', async () => {
     const agent = await h.newAgent('a');
     const first = ulid();

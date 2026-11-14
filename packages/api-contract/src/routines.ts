@@ -52,6 +52,16 @@ export const RoutineKind = z.enum(['schedule', 'event']);
 /** Inferred type of {@link RoutineKind}. */
 export type RoutineKind = z.infer<typeof RoutineKind>;
 
+/**
+ * Where a routine's result is posted: the agent's `chat` with the user (default), a `room`
+ * (named by `delivery_room_id`), or `runs` (run history only).
+ */
+export const RoutineDelivery = z.enum(['chat', 'room', 'runs']);
+/** Inferred type of {@link RoutineDelivery}. */
+export type RoutineDelivery = z.infer<typeof RoutineDelivery>;
+
+const ROOM_ID_REQUIRED = 'delivery_room_id is required for room delivery';
+
 /** A stored routine as the Platform API returns it. */
 export const Routine = z.object({
   id,
@@ -63,6 +73,8 @@ export const Routine = z.object({
   event_filter: eventFilter.nullable(),
   prompt,
   enabled: z.boolean(),
+  delivery: RoutineDelivery,
+  delivery_room_id: id.nullable(),
   created_at: z.string().min(1),
   updated_at: z.string().min(1),
 });
@@ -71,7 +83,7 @@ export type Routine = z.infer<typeof Routine>;
 
 /**
  * Request body to create a routine. A `schedule` routine needs `cron`; an `event` routine
- * needs `event_filter`. Strict.
+ * needs `event_filter`; `room` delivery needs `delivery_room_id`. Strict.
  */
 export const CreateRoutine = z
   .object({
@@ -83,9 +95,14 @@ export const CreateRoutine = z
     event_filter: eventFilter.nullish(),
     prompt,
     enabled: z.boolean().default(true),
+    delivery: RoutineDelivery.default('chat'),
+    delivery_room_id: id.nullish(),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (value.delivery === 'room' && value.delivery_room_id == null) {
+      ctx.addIssue({ code: 'custom', path: ['delivery_room_id'], message: ROOM_ID_REQUIRED });
+    }
     if (value.kind === 'schedule' && value.cron == null) {
       ctx.addIssue({
         code: 'custom',
@@ -104,7 +121,10 @@ export const CreateRoutine = z
 /** Inferred (parsed) type of {@link CreateRoutine}. */
 export type CreateRoutine = z.infer<typeof CreateRoutine>;
 
-/** Request body to update a routine: any subset of the editable fields. Strict. */
+/**
+ * Request body to update a routine: any subset of the editable fields. Setting `delivery` to
+ * `room` needs `delivery_room_id` in the same update. Strict.
+ */
 export const UpdateRoutine = z
   .object({
     name: name.optional(),
@@ -113,8 +133,15 @@ export const UpdateRoutine = z
     event_filter: eventFilter.nullable().optional(),
     prompt: prompt.optional(),
     enabled: z.boolean().optional(),
+    delivery: RoutineDelivery.optional(),
+    delivery_room_id: id.nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.delivery === 'room' && value.delivery_room_id == null) {
+      ctx.addIssue({ code: 'custom', path: ['delivery_room_id'], message: ROOM_ID_REQUIRED });
+    }
+  });
 /** Inferred type of {@link UpdateRoutine}. */
 export type UpdateRoutine = z.infer<typeof UpdateRoutine>;
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { RoutineJson, RoutineRunJson, RoutinesApi } from '../routinesApi';
 import { usePatchState } from '../settings/usePatchState';
 import { RoutineRuns } from './RoutineRuns';
@@ -9,7 +9,7 @@ import type { Outcome, RoutinesModel } from './useRoutines';
 /** Props of RoutineRow. */
 export interface RoutineRowProps {
   routine: RoutineJson;
-  api: Pick<RoutinesApi, 'listRoutineRuns'>;
+  api: Pick<RoutinesApi, 'listRoutineRuns' | 'getDeliveryRoom'>;
   model: Pick<RoutinesModel, 'toggle' | 'remove'> &
     Partial<Pick<RoutinesModel, 'runsKeys' | 'noteRuns'>>;
   onUnauthorized: () => void;
@@ -50,6 +50,32 @@ function NextLine({ routine }: { routine: RoutineJson }) {
   return (
     <span className="routine-next">{`Next ${when} (${timezoneLabel(routine.timezone)})`}</span>
   );
+}
+
+/** Title of the room a routine posts to; undefined until loaded or when it cannot be. */
+function useRoomTitle(api: RoutineRowProps['api'], roomId: string | null): string | undefined {
+  const [title, setTitle] = useState<{ id: string; title: string }>();
+  useEffect(() => {
+    if (roomId === null) return;
+    let live = true;
+    api.getDeliveryRoom(roomId).then(
+      (room) => live && setTitle({ id: roomId, title: room.title }),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, roomId]);
+  return title?.id === roomId ? title.title : undefined;
+}
+
+function DeliveryLine({ routine, api }: { routine: RoutineJson; api: RoutineRowProps['api'] }) {
+  const roomId = routine.delivery === 'room' ? routine.delivery_room_id : null;
+  const title = useRoomTitle(api, roomId);
+  let text = 'Results: chat';
+  if (routine.delivery === 'runs') text = 'Results: run history only';
+  else if (routine.delivery === 'room') text = title ? `Results: room ${title}` : 'Results: room';
+  return <span className="routine-delivery">{text}</span>;
 }
 
 /** Row state; focus returns to the Delete button whenever the confirm closes. */
@@ -151,17 +177,19 @@ function RowActions({ state, patch, panelId, deleteRef, onEdit }: ActionsProps) 
 
 interface MainProps {
   routine: RoutineJson;
+  api: RoutineRowProps['api'];
   busy: boolean;
   onToggle: () => void;
 }
 
-function RowMain({ routine, busy, onToggle }: MainProps) {
+function RowMain({ routine, api, busy, onToggle }: MainProps) {
   return (
     <div className="routine-main">
       <div className="routine-summary">
         <span className="routine-name">{routine.name}</span>
         <span className="routine-schedule">{scheduleLabel(routine)}</span>
         <NextLine routine={routine} />
+        <DeliveryLine routine={routine} api={api} />
       </div>
       <Switch
         checked={routine.enabled}
@@ -223,7 +251,7 @@ export function RoutineRow(props: RoutineRowProps) {
   const runs = { api, routine, onUnauthorized, onOpenThread, ...useLiveRuns(props) };
   return (
     <li className="routine-row" aria-busy={state.busy}>
-      <RowMain routine={routine} busy={state.busy} onToggle={() => void toggle()} />
+      <RowMain routine={routine} api={api} busy={state.busy} onToggle={() => void toggle()} />
       <RowActions {...{ state, patch, panelId, deleteRef }} onEdit={() => onEdit(routine)} />
       <RowNotes name={routine.name} state={state} patch={patch} onDelete={() => void remove()} />
       <div id={panelId} hidden={!state.open}>

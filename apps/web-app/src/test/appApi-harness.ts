@@ -37,6 +37,8 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     updateRoutine: jest.fn(),
     deleteRoutine: jest.fn(),
     listRoutineRuns: jest.fn(),
+    listAgentRooms: jest.fn().mockResolvedValue([]),
+    getDeliveryRoom: jest.fn(),
     getNotificationPrefs: jest.fn().mockResolvedValue({
       ...{ quietStartMin: null, quietEndMin: null },
       ...{ timezone: 'UTC', batchWindowSecs: 300 },

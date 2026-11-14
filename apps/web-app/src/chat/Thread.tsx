@@ -31,9 +31,9 @@ import { threadAnnouncement } from './roomAnnouncement';
 import { formatHandle } from './handle';
 import { noteBody } from './noteBody';
 import { CopyAnnouncerProvider, useCopyMessage } from './copyAnnouncer';
-import { AgentText } from './AgentText';
 import { UserTurn } from './UserTurn';
 import { ReplyActions } from './ReplyActions';
+import { AgentReplyBody } from './RoutineLine';
 import { LessonMarker } from './LessonMarker';
 import { ReplySubAgents } from './TaskSubAgents';
 import { dayBreaks, type DayLabel } from './dayDivider';
@@ -162,7 +162,7 @@ function AuthorLine({ name, at }: { name: string; at?: string }) {
   );
 }
 
-type AgentTurnProps = Pick<ThreadProps, 'agents' | 'onVote'> & { turns: Turn[]; index: number };
+type AgentTurnProps = ThreadProps & { index: number };
 
 function AgentActions({ turns, index, onVote }: Omit<AgentTurnProps, 'agents'>) {
   const turn = turns[index];
@@ -186,13 +186,11 @@ function AgentTurn(props: AgentTurnProps) {
   const turn = turns[index];
   const agent = turnAgent(turn, agents);
   return (
-    <li className="turn turn-agent">
+    <li className="turn turn-agent" id={agentMessageDomId(turn.id)} tabIndex={-1}>
       {agent && <AgentAvatar agent={agent} />}
       <div className="turn-main">
         <AuthorLine name={authorOf(turn, agents)} at={turn.at} />
-        <div className="turn-bubble">
-          <AgentText text={turn.text} />
-        </div>
+        <AgentReplyBody turn={turn} onOpenAgentChat={props.onOpenAgentChat} />
         <OriginBadge origin={turn.origin} />
         {turn.lessons?.map((lesson) => (
           <LessonMarker key={lesson.servedId} lesson={lesson} />
@@ -292,7 +290,7 @@ function TurnItem(props: { turns: Turn[]; index: number } & ThreadView) {
   const turn = turns[index];
   if (turn.role === 'user') return <UserTurn turn={turn} />;
   if (turn.role === 'agent') {
-    return <AgentTurn turns={turns} index={index} agents={agents} onVote={props.onVote} />;
+    return <AgentTurn {...props} />;
   }
   if (turn.role === 'note') return <NoteTurn turn={turn} agents={agents} pause={props.pause} />;
   if (turn.role === 'failure') return <FailureTurn turn={turn} {...props} />;

@@ -15,6 +15,11 @@ const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const AUTHOR_SQL = 'SELECT prompt_author FROM scheduling.routine WHERE id = $1';
 const LOCK_PROBE_SQL = 'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS got';
+const ROOM_SQL = `INSERT INTO runtime.room (id, user_id, title) VALUES ($1, $2, 'Room')`;
+const MEMBER_SQL =
+  'INSERT INTO runtime.room_member (room_id, user_id, agent_id) VALUES ($1, $2, $3)';
+const RAW_ROUTINE_SQL = `INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, prompt)
+  VALUES ($1, $2, $3, 'old', 'schedule', '0 9 * * *', 'p')`;
 
 const a1 = fixture('A1');
 const a2 = fixture('A2');
@@ -50,6 +55,37 @@ const input = (over: Partial<CreateRoutineInput> = {}): CreateRoutineInput => ({
   ...over,
 });
 
+const roomA = fixture('RA');
+const roomEmpty = fixture('RE');
+const roomB = fixture('RB');
+const roomArchived = fixture('RR');
+
+/**
+ * Seed as {@link seed}, plus A's room with a1 in it, A's room without a1 and B's room with b1, then
+ * act as platform_api_routines (the role platform-api writes routines with) in A's context.
+ */
+async function seedRooms(c: pg.Client): Promise<pg.PoolClient> {
+  await seed(c);
+  await c.query(ROOM_SQL, [roomA, A]);
+  await c.query(MEMBER_SQL, [roomA, A, a1]);
+  await c.query(ROOM_SQL, [roomEmpty, A]);
+  await c.query(ROOM_SQL, [roomArchived, A]);
+  await c.query(MEMBER_SQL, [roomArchived, A, a1]);
+  await c.query('UPDATE runtime.room SET archived_at = now() WHERE id = $1', [roomArchived]);
+  await asTenant(c, B);
+  await c.query(ROOM_SQL, [roomB, B]);
+  await c.query(MEMBER_SQL, [roomB, B, b1]);
+  await asTenant(c, A);
+  await c.query('SET LOCAL ROLE platform_api_routines');
+  return asStore(c);
+}
+
+async function fieldOf(p: Promise<unknown>): Promise<string | undefined> {
+  const err = await p.catch((e: unknown) => e);
+  if (err instanceof RoutineStoreError && err.code === 'invalid') return err.detail.field;
+  throw new Error(`expected an invalid RoutineStoreError, got ${String(err)}`);
+}
+
 async function codeOf(p: Promise<unknown>): Promise<string> {
   try {
     await p;
@@ -66,6 +102,7 @@ describe.skipIf(!dbUrl)('routines store (integration)', () => {
       const s = await seed(c);
       const made = await createRoutine(s, input({ promptAuthor: agentAuthor }));
       expect(made.next_fire_at).not.toBeNull();
+      expect(made).toMatchObject({ delivery: 'chat', delivery_room_id: null });
       expect(made.version).toBeGreaterThan(0);
       const rows = await c.query(AUTHOR_SQL, [made.id]);
       expect(rows.rows[0].prompt_author).toBe(agentAuthor);
@@ -189,6 +226,58 @@ describe.skipIf(!dbUrl)('routines store (integration)', () => {
         'invalid',
       );
       expect(await codeOf(updateRoutine(s, { ...base, patch: {} }))).toBe('invalid');
+    });
+  });
+
+  it('reads delivery chat for a routine stored without one', async () => {
+    await inTx(async (c) => {
+      const s = await seed(c);
+      await c.query(RAW_ROUTINE_SQL, [fixture('R0'), A, a1]);
+      const [old] = await listRoutines(s, { userId: A });
+      expect(old).toMatchObject({ delivery: 'chat', delivery_room_id: null });
+    });
+  });
+
+  it("creates a room delivery only for the user's room with the agent in it", async () => {
+    await inTx(async (c) => {
+      const s = await seedRooms(c);
+      const room = { delivery: 'room' as const, deliveryRoomId: roomA };
+      const made = await createRoutine(s, input(room));
+      expect(made).toMatchObject({ delivery: 'room', delivery_room_id: roomA });
+      for (const deliveryRoomId of [roomEmpty, roomB, roomArchived, fixture('RN'), null]) {
+        const bad = input({ delivery: 'room', deliveryRoomId });
+        expect(await fieldOf(createRoutine(s, bad))).toBe('delivery_room_id');
+      }
+      const runs = await createRoutine(s, input({ delivery: 'runs', deliveryRoomId: roomA }));
+      expect(runs).toMatchObject({ delivery: 'runs', delivery_room_id: null });
+    });
+  });
+
+  it('updates delivery on the merged row and clears the room when leaving room delivery', async () => {
+    await inTx(async (c) => {
+      const s = await seedRooms(c);
+      const made = await createRoutine(s, input());
+      const base = { userId: A, routineId: made.id, promptAuthor: 'user' as const };
+      expect(await fieldOf(updateRoutine(s, { ...base, patch: { delivery: 'room' } }))).toBe(
+        'delivery_room_id',
+      );
+      const toB = { delivery: 'room' as const, deliveryRoomId: roomB };
+      expect(await fieldOf(updateRoutine(s, { ...base, patch: toB }))).toBe('delivery_room_id');
+      const toArchived = { delivery: 'room' as const, deliveryRoomId: roomArchived };
+      expect(await fieldOf(updateRoutine(s, { ...base, patch: toArchived }))).toBe(
+        'delivery_room_id',
+      );
+      const inRoom = await updateRoutine(s, {
+        ...base,
+        patch: { delivery: 'room', deliveryRoomId: roomA },
+      });
+      expect(inRoom).toMatchObject({ delivery: 'room', delivery_room_id: roomA });
+      const again = await updateRoutine(s, { ...base, patch: { delivery: 'room' } });
+      expect(again).toMatchObject({ delivery: 'room', delivery_room_id: roomA });
+      const runs = await updateRoutine(s, { ...base, patch: { delivery: 'runs' } });
+      expect(runs).toMatchObject({ delivery: 'runs', delivery_room_id: null });
+      const kept = await updateRoutine(s, { ...base, patch: { deliveryRoomId: roomA } });
+      expect(kept).toMatchObject({ delivery: 'runs', delivery_room_id: null });
     });
   });
 

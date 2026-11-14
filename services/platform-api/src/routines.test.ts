@@ -116,6 +116,8 @@ describe('routines endpoints (validation)', () => {
       [{ ...valid, agent_id: '01J0000000000000000000OTHR' }, 'agent_id'],
       [{ ...valid, prompt: 'é'.repeat(9000) }, 'prompt'],
       [{ ...valid, name: '' }, 'name'],
+      [{ ...valid, delivery: 'email' }, 'delivery'],
+      [{ ...valid, delivery: 'room' }, 'delivery_room_id'],
     ];
     for (const [body, field] of bodies) {
       const res = await call('POST', path, body);
@@ -129,7 +131,8 @@ describe('routines endpoints (validation)', () => {
 
   it('rejects invalid update bodies', async () => {
     const path = `/v1/routines/${ROUTINE}`;
-    for (const body of [{}, { kind: 'event' }, { cron: 'bad' }, { expected_version: -1 }]) {
+    const bodies = [{}, { kind: 'event' }, { cron: 'bad' }, { expected_version: -1 }];
+    for (const body of [...bodies, { delivery: 'email' }, { delivery: 'room' }]) {
       const res = await call('PATCH', path, body);
       expect(res.status).toBe(HTTP_BAD_REQUEST);
       expect(await codeOf(res)).toBe('invalid_argument');

@@ -47,3 +47,31 @@ describe('workingAgentIds', () => {
     expect(workingAgentIds(stalled)).toEqual([]);
   });
 });
+
+describe('routine delivery', () => {
+  const delivered: ThreadItem = {
+    id: 'D1',
+    type: 'agent.reply',
+    payload: {
+      threadId: THREAD,
+      agentId: 'A',
+      text: 'Digest: hi',
+      via: 'routine_delivery',
+      routine: { id: 'rt1', name: 'Digest', runThreadId: 'run', replyEventId: 'E9' },
+    },
+  };
+
+  it('neither opens nor closes a working state', () => {
+    const idle = apply(delivered);
+    expect(idle.working).toBe(false);
+    expect(idle.turns).toHaveLength(1);
+    const busy = apply({
+      id: 'C',
+      type: 'task.created',
+      payload: { taskId: 'T1', threadId: THREAD, ownerAgentId: 'A' },
+    });
+    const after = apply(delivered, busy);
+    expect(after.working).toBe(true);
+    expect(workingAgentIds(after)).toEqual(['A']);
+  });
+});

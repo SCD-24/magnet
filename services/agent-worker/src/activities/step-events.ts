@@ -11,6 +11,7 @@ import { withAttachmentMarker } from './attachment-refs.js';
 import { callLogUsageFields, type CallLog } from './call-log.js';
 import { NO_REPLY_SENTINEL } from './prompt-context.js';
 import type { PromptSize } from './prompt-parts.js';
+import { writeDeliveredCopy } from './routine-delivery-copy.js';
 import type { ActivityDeps, GenerateResult } from './step.js';
 import type { Provenance } from './taint.js';
 import { hasUsage, modelUsageOf } from './usage.js';
@@ -47,8 +48,12 @@ const FIND_SILENT_CALL = `SELECT id FROM event_log.event
  */
 type SizedOutcome = StepOutcome & { promptSize?: PromptSize; endedAtToolCap?: true };
 
-/** Ids of the rows one step attempt inserts. */
-export type Ids = { userTurnId: string; replyId: string; callId: string };
+/**
+ * Ids of the rows one step attempt inserts. `deliveryId`, of a routine run's delivered copy, comes
+ * after `replyId` from the same monotonic factory so the copy sorts after the run reply; without
+ * it no copy is written.
+ */
+export type Ids = { userTurnId: string; replyId: string; callId: string; deliveryId?: string };
 
 /** The id of the task's agent turn, if one was already inserted. */
 export async function findAgentTurn(
@@ -136,7 +141,10 @@ async function insertTurns(
   return turns.rows.some((r) => r.role === 'agent');
 }
 
-/** Insert the turns and events of a finished step; returns the agent reply id. */
+/**
+ * Insert the turns and events of a finished step; returns the agent reply id. A routine run with
+ * delivery also writes its delivered copy, only in the attempt that inserted the reply.
+ */
 export async function persist(
   client: pg.PoolClient,
   input: RunAgentStepInput,
@@ -149,6 +157,10 @@ export async function persist(
     return (await findAgentTurn(client, taskId)) ?? ids.replyId;
   }
   await appendEvents(client, input, result, ids, provenance);
+  if (ids.deliveryId !== undefined) {
+    const reply = { text: result.text, replyId: ids.replyId };
+    await writeDeliveredCopy(client, input, reply, ids.deliveryId, provenance);
+  }
   return ids.replyId;
 }
 

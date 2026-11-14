@@ -7,9 +7,11 @@ import {
   validateFields,
   validateName,
   validatePrompt,
+  validateDelivery,
   validateSchedule,
   validateShape,
   type PromptAuthor,
+  type RoutineDelivery,
   type RoutineFields,
   type RoutineJson,
   type RoutineRow,
@@ -19,9 +21,12 @@ export * from './routines-store-core.js';
 
 const MICROS_PER_SECOND = 1_000_000;
 const COLUMNS = `id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
-  created_at, updated_at,
+  delivery, delivery_room_id, created_at, updated_at,
   (extract(epoch FROM updated_at) * ${String(MICROS_PER_SECOND)})::bigint AS version`;
 const AGENT_OWNED_SQL = 'SELECT 1 FROM registry.agent WHERE id = $1 AND owner_id = $2';
+const ROOM_MEMBER_SQL = `SELECT 1 FROM runtime.room r
+  JOIN runtime.room_member m ON m.room_id = r.id
+  WHERE r.id = $1 AND r.user_id = $2 AND m.agent_id = $3 AND r.archived_at IS NULL`;
 const LIST_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
   WHERE user_id = $1 AND ($2::text IS NULL OR agent_id = $2) AND ($3::text IS NULL OR id < $3)
   ORDER BY id DESC LIMIT $4`;
@@ -31,13 +36,15 @@ const BY_REQUEST_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
   WHERE user_id = $1 AND created_request_id = $2`;
 const INSERT_SQL = `INSERT INTO scheduling.routine
   (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled,
-   prompt_author, created_request_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12) RETURNING ${COLUMNS}`;
+   prompt_author, created_request_id, delivery, delivery_room_id)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14)
+  RETURNING ${COLUMNS}`;
 const LOCK_ROW_SQL = `SELECT ${COLUMNS} FROM scheduling.routine
   WHERE id = $1 AND user_id = $2 AND ($3::text IS NULL OR agent_id = $3) FOR UPDATE`;
 const UPDATE_SQL = `UPDATE scheduling.routine
   SET name = $3, cron = $4, timezone = $5, event_filter = $6::jsonb, prompt = $7, enabled = $8,
       prompt_author = CASE WHEN $9::boolean THEN $10 ELSE prompt_author END,
+      delivery = $11, delivery_room_id = $12,
       updated_at = clock_timestamp()
   WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`;
 const DELETE_SQL = `DELETE FROM scheduling.routine
@@ -48,6 +55,12 @@ const jsonOrNull = (value: unknown): string | null =>
 
 const notFound = (what: string): RoutineStoreError =>
   new RoutineStoreError('not_found', `${what} not found`);
+
+/** The room id to store: the given one for `room` delivery, null for any other. */
+const storedRoomId = (
+  delivery: RoutineDelivery,
+  roomId: string | null | undefined,
+): string | null => (delivery === 'room' ? (roomId ?? null) : null);
 
 /** Input of {@link createRoutine}. */
 export interface CreateRoutineInput extends RoutineFields {
@@ -88,6 +101,20 @@ export interface DeleteRoutineInput {
   userId: string;
   agentId?: string;
   routineId: string;
+}
+
+/** Throws `invalid` (delivery_room_id) unless the room is the user's and the agent a member. */
+async function assertRoomMember(
+  c: pg.PoolClient,
+  userId: string,
+  agentId: string,
+  roomId: string,
+): Promise<void> {
+  const r = await c.query(ROOM_MEMBER_SQL, [roomId, userId, agentId]);
+  if ((r.rowCount ?? 0) === 0) {
+    const message = 'delivery_room_id must be a room of yours that the agent is in';
+    throw new RoutineStoreError('invalid', message, { field: 'delivery_room_id' });
+  }
 }
 
 async function assertAgentOwned(c: pg.PoolClient, userId: string, agentId: string): Promise<void> {
@@ -137,6 +164,7 @@ async function assertUnderCap(c: pg.PoolClient, userId: string): Promise<void> {
 
 async function insertRow(c: pg.PoolClient, i: CreateRoutineInput): Promise<RoutineRow> {
   const params = [ulid(), i.userId, i.agentId, i.name, i.kind, i.cron, i.timezone];
+  const delivery = i.delivery ?? 'chat';
   const inserted = await c.query<RoutineRow>(INSERT_SQL, [
     ...params,
     jsonOrNull(i.eventFilter),
@@ -144,6 +172,8 @@ async function insertRow(c: pg.PoolClient, i: CreateRoutineInput): Promise<Routi
     i.enabled,
     i.promptAuthor,
     i.requestId ?? null,
+    delivery,
+    storedRoomId(delivery, i.deliveryRoomId),
   ]);
   const row = inserted.rows[0];
   if (row === undefined) throw new Error('routine insert returned no row');
@@ -163,6 +193,9 @@ export async function createRoutine(
 ): Promise<RoutineJson> {
   validateFields(input);
   await assertAgentOwned(c, input.userId, input.agentId);
+  if (input.delivery === 'room' && input.deliveryRoomId != null) {
+    await assertRoomMember(c, input.userId, input.agentId, input.deliveryRoomId);
+  }
   // Serialise a user's creates so the limit cannot be exceeded by concurrent requests.
   await c.query(LOCK_SQL, [input.userId]);
   const existing = await findByRequest(c, input);
@@ -172,6 +205,8 @@ export async function createRoutine(
 }
 
 function merged(row: RoutineRow, patch: RoutinePatch): RoutineRow {
+  const delivery = patch.delivery ?? row.delivery;
+  const roomId = patch.deliveryRoomId === undefined ? row.delivery_room_id : patch.deliveryRoomId;
   return {
     ...row,
     name: patch.name ?? row.name,
@@ -180,6 +215,8 @@ function merged(row: RoutineRow, patch: RoutinePatch): RoutineRow {
     event_filter: patch.eventFilter === undefined ? row.event_filter : patch.eventFilter,
     prompt: patch.prompt ?? row.prompt,
     enabled: patch.enabled ?? row.enabled,
+    delivery,
+    delivery_room_id: storedRoomId(delivery, roomId),
   };
 }
 
@@ -190,6 +227,7 @@ function validatePatch(patch: RoutinePatch, next: RoutineRow): void {
   if (patch.cron !== undefined || patch.timezone !== undefined) {
     validateSchedule(next.cron, next.timezone);
   }
+  validateDelivery(next.delivery, next.delivery_room_id);
 }
 
 async function lockRow(
@@ -216,6 +254,8 @@ async function save(
     n.enabled,
     author.changed,
     author.value,
+    n.delivery,
+    n.delivery_room_id,
   ]);
   const out = saved.rows[0];
   if (out === undefined) throw notFound('routine');
@@ -243,6 +283,11 @@ export async function updateRoutine(
   }
   const next = merged(row, input.patch);
   validatePatch(input.patch, next);
+  const deliveryChanged =
+    input.patch.delivery !== undefined || input.patch.deliveryRoomId !== undefined;
+  if (deliveryChanged && next.delivery_room_id !== null) {
+    await assertRoomMember(c, input.userId, row.agent_id, next.delivery_room_id);
+  }
   const author = { changed: input.patch.prompt !== undefined, value: input.promptAuthor };
   return save(c, input.userId, next, author);
 }

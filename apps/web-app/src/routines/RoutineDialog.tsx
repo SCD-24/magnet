@@ -1,3 +1,4 @@
+import type { RoutineDelivery } from '@magnet/api-contract';
 import { useMemo, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import type { RoutineJson, RoutinesApi } from '../routinesApi';
@@ -10,11 +11,17 @@ const NAME_SLACK = 20;
 const NAME_ERROR_ID = 'routine-name-error';
 const PROMPT_ERROR_ID = 'routine-prompt-error';
 const TIMEZONE_ERROR_ID = 'routine-timezone-error';
+const ROOM_ERROR_ID = 'routine-room-error';
+const DELIVERY_OPTIONS: readonly { value: RoutineDelivery; label: string }[] = [
+  { value: 'chat', label: 'Chat' },
+  { value: 'room', label: 'Room' },
+  { value: 'runs', label: 'Run history only' },
+];
 const FORM_ERROR_ID = 'routine-form-error';
 
 /** Props of RoutineDialog. */
 export interface RoutineDialogProps {
-  api: Pick<RoutinesApi, 'createRoutine' | 'updateRoutine'>;
+  api: Pick<RoutinesApi, 'createRoutine' | 'updateRoutine' | 'listAgentRooms'>;
   agentId: string;
   /** The routine to edit; omit to create a new one. */
   routine?: RoutineJson;
@@ -114,6 +121,80 @@ function EnabledField({ form }: { form: RoutineForm }) {
   );
 }
 
+function RoomOptions({ form }: { form: RoutineForm }) {
+  const { rooms, deliveryRoomId } = form;
+  if (rooms.phase !== 'loaded') return <option value="">Loading rooms…</option>;
+  const known = rooms.rooms.some((room) => room.id === deliveryRoomId);
+  return (
+    <>
+      <option value="">Choose a room</option>
+      {rooms.rooms.map((room) => (
+        <option key={room.id} value={room.id}>
+          {room.title}
+        </option>
+      ))}
+      {deliveryRoomId !== '' && !known && <option value={deliveryRoomId}>Unavailable room</option>}
+    </>
+  );
+}
+
+function RoomNote({ form }: { form: RoutineForm }) {
+  if (form.rooms.phase === 'failed') {
+    return <p className="field-error">Couldn&apos;t load rooms. Try again.</p>;
+  }
+  if (form.rooms.phase === 'loaded' && form.rooms.rooms.length === 0) {
+    return <p className="settings-help">This agent isn&apos;t in any rooms yet.</p>;
+  }
+  return null;
+}
+
+function RoomField({ form }: { form: RoutineForm }) {
+  const error = form.errors.deliveryRoom;
+  return (
+    <div className="field">
+      <label htmlFor="routine-delivery-room">Room</label>
+      <select
+        id="routine-delivery-room"
+        value={form.deliveryRoomId}
+        disabled={form.submitting || form.rooms.phase !== 'loaded'}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(error, ROOM_ERROR_ID)}
+        onChange={(event) => form.setDeliveryRoom(event.target.value)}
+      >
+        <RoomOptions form={form} />
+      </select>
+      <RoomNote form={form} />
+      <p id={ROOM_ERROR_ID} role="alert" className="field-error">
+        {error}
+      </p>
+    </div>
+  );
+}
+
+function DeliveryField({ form }: { form: RoutineForm }) {
+  return (
+    <>
+      <fieldset className="settings-fieldset field">
+        <legend>Send results to</legend>
+        {DELIVERY_OPTIONS.map(({ value, label }) => (
+          <label key={value} className="settings-radio">
+            <input
+              type="radio"
+              name="routine-delivery"
+              value={value}
+              checked={form.delivery === value}
+              disabled={form.submitting}
+              onChange={() => form.setDelivery(value)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {form.delivery === 'room' && <RoomField form={form} />}
+    </>
+  );
+}
+
 function EventTrigger({ routine }: { routine: RoutineJson }) {
   return (
     <div className="field">
@@ -180,6 +261,7 @@ function RoutineFormView(props: { form: RoutineForm; routine?: RoutineJson; onCl
       <NameField form={form} />
       <PromptField form={form} />
       <TriggerSection form={form} routine={routine} />
+      <DeliveryField form={form} />
       <p id={FORM_ERROR_ID} role="alert" className="field-error routine-banner">
         {form.banner}
       </p>

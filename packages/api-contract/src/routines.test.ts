@@ -55,6 +55,15 @@ describe('CreateRoutine', () => {
   it('rejects unknown keys', () => {
     expect(creates({ ...schedule, extra: 1 })).toBe(false);
   });
+
+  it('defaults delivery to chat and requires a room id for room delivery', () => {
+    expect(CreateRoutine.parse(schedule).delivery).toBe('chat');
+    expect(creates({ ...schedule, delivery: 'runs' })).toBe(true);
+    expect(creates({ ...schedule, delivery: 'room', delivery_room_id: 'RM1' })).toBe(true);
+    expect(creates({ ...schedule, delivery: 'room' })).toBe(false);
+    expect(creates({ ...schedule, delivery: 'room', delivery_room_id: null })).toBe(false);
+    expect(creates({ ...schedule, delivery: 'email' })).toBe(false);
+  });
 });
 
 describe('UpdateRoutine', () => {
@@ -65,6 +74,17 @@ describe('UpdateRoutine', () => {
     expect(UpdateRoutine.safeParse({ prompt: '' }).success).toBe(false);
     expect(UpdateRoutine.safeParse({ name: 'x'.repeat(NAME_MAX + 1) }).success).toBe(false);
     expect(UpdateRoutine.safeParse({ agent_id: 'A2' }).success).toBe(false);
+  });
+
+  it('accepts a delivery change and requires a room id when switching to room', () => {
+    expect(UpdateRoutine.safeParse({ delivery: 'runs' }).success).toBe(true);
+    expect(UpdateRoutine.safeParse({ delivery: 'room', delivery_room_id: 'RM1' }).success).toBe(
+      true,
+    );
+    expect(UpdateRoutine.safeParse({ delivery: 'room' }).success).toBe(false);
+    expect(UpdateRoutine.safeParse({ delivery: 'room', delivery_room_id: null }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -80,11 +100,17 @@ describe('response schemas', () => {
       event_filter: null,
       prompt: 'p',
       enabled: true,
+      delivery: 'chat',
+      delivery_room_id: null,
       created_at: '2025-01-01T00:00:00Z',
       updated_at: '2025-01-01T00:00:00Z',
     };
     expect(Routine.safeParse(stored).success).toBe(true);
     expect(Routine.safeParse({ ...stored, kind: 'other' }).success).toBe(false);
+    expect(
+      Routine.safeParse({ ...stored, delivery: 'room', delivery_room_id: 'RM1' }).success,
+    ).toBe(true);
+    expect(Routine.safeParse({ ...stored, delivery: 'email' }).success).toBe(false);
   });
 
   it('RoutineRun parses a run', () => {

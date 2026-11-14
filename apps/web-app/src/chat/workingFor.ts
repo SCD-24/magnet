@@ -1,3 +1,4 @@
+import { AGENT_REPLY_VIA_ROUTINE_DELIVERY } from '@magnet/runtime-contracts';
 import type { ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
 import type { AgentMessageItem } from '@magnet/api-contract';
@@ -82,8 +83,9 @@ function close(state: WorkingForState, taskId: string): WorkingForState {
 }
 
 function onReply(state: WorkingForState, payload: Record<string, unknown>): WorkingForState {
-  // A task that posts to a room is still working.
-  if (str(payload, 'via') === VIA_ROOM_POST) return state;
+  // A task that posts to a room is still working; a routine's delivered post is no reply at all.
+  const via = str(payload, 'via');
+  if (via === VIA_ROOM_POST || via === AGENT_REPLY_VIA_ROUTINE_DELIVERY) return state;
   const taskId = str(payload, 'taskId');
   if (taskId) return close(state, taskId);
   const agentId = str(payload, 'agentId');

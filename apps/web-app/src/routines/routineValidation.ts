@@ -1,4 +1,4 @@
-import { Routine } from '@magnet/api-contract';
+import { Routine, type RoutineDelivery } from '@magnet/api-contract';
 import type { ZodType } from 'zod';
 import { scheduleError, type Schedule } from './schedulePresets';
 
@@ -13,6 +13,9 @@ export interface RoutineValues {
   schedule: Schedule;
   timezone: string;
   enabled: boolean;
+  delivery: RoutineDelivery;
+  /** The room results go to; '' while none is picked. */
+  deliveryRoomId: string;
 }
 
 /** Inline error of each field; a field without an entry is fine. */
@@ -21,6 +24,7 @@ export interface FieldErrors {
   prompt?: string;
   schedule?: string;
   timezone?: string;
+  deliveryRoom?: string;
 }
 
 const NAME_REQUIRED = 'Give the routine a name.';
@@ -28,6 +32,7 @@ const NAME_TOO_LONG = `Name must be ${String(NAME_MAX)} characters or fewer.`;
 const PROMPT_REQUIRED = 'Describe what the agent should do.';
 const PROMPT_TOO_LONG = 'Prompt is too long. Shorten it and try again.';
 const TIMEZONE_INVALID = 'Choose a valid timezone.';
+const ROOM_REQUIRED = 'Choose a room.';
 
 function valid(schema: ZodType, value: string): boolean {
   return schema.safeParse(value).success;
@@ -76,6 +81,8 @@ export function validateValues(values: RoutineValues, scheduled: boolean): Field
   const prompt = promptError(values.prompt);
   if (name) errors.name = name;
   if (prompt) errors.prompt = prompt;
+  if (values.delivery === 'room' && values.deliveryRoomId === '')
+    errors.deliveryRoom = ROOM_REQUIRED;
   if (!scheduled) return errors;
   const schedule = scheduleError(values.schedule);
   if (schedule) errors.schedule = schedule;
@@ -88,6 +95,7 @@ const SERVER_FIELDS: Record<string, keyof FieldErrors> = {
   prompt: 'prompt',
   cron: 'schedule',
   timezone: 'timezone',
+  delivery_room_id: 'deliveryRoom',
 };
 
 /**

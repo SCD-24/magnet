@@ -1,6 +1,7 @@
-import { Routine } from '@magnet/api-contract';
+import { Routine, type Room, type RoutineDelivery } from '@magnet/api-contract';
 import { z } from 'zod';
 import { send, type ApiConfig } from './api';
+import { roomsApi, type RoomsApi } from './roomsApi';
 
 /** Most routines one list request may return. */
 const MAX_PAGE_SIZE = 200;
@@ -53,6 +54,9 @@ export interface NewRoutine {
   cron: string;
   timezone: string;
   enabled: boolean;
+  /** Where the result is posted; `room` needs `delivery_room_id`. */
+  delivery: RoutineDelivery;
+  delivery_room_id: string | null;
 }
 
 /** Editable fields of a routine; an event routine only takes `name` and `prompt`. */
@@ -74,6 +78,10 @@ export interface RoutinesApi {
   deleteRoutine(id: string): Promise<void>;
   /** One page of a routine's runs. */
   listRoutineRuns(id: string, query?: RoutinesQuery): Promise<RoutineRunsPage>;
+  /** Open rooms the agent is a member of: the rooms a routine of it can post to. */
+  listAgentRooms(agentId: string): Promise<Room[]>;
+  /** The room a routine posts to. */
+  getDeliveryRoom(roomId: string): Promise<Room>;
 }
 
 function withQuery(base: string, query: RoutinesQuery): string {
@@ -98,6 +106,37 @@ async function listEverything(
   return routines;
 }
 
+async function agentRooms(rooms: RoomsApi, agentId: string): Promise<Room[]> {
+  const found: Room[] = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await rooms.listRooms(pageToken ? { agentId, pageToken } : { agentId });
+    found.push(...page.rooms);
+    pageToken = page.nextPageToken || undefined;
+  } while (pageToken);
+  return found;
+}
+
+/** getRoom that shares one in-flight request per room, so a list of rows fetches each room once. */
+function sharedGetRoom(rooms: RoomsApi): (roomId: string) => Promise<Room> {
+  const inFlight = new Map<string, Promise<Room>>();
+  return (roomId) => {
+    const pending = inFlight.get(roomId);
+    if (pending) return pending;
+    const request = rooms.getRoom(roomId).finally(() => inFlight.delete(roomId));
+    inFlight.set(roomId, request);
+    return request;
+  };
+}
+
+function roomCalls(config: ApiConfig): Pick<RoutinesApi, 'listAgentRooms' | 'getDeliveryRoom'> {
+  const rooms = roomsApi(config);
+  return {
+    listAgentRooms: (agentId) => agentRooms(rooms, agentId),
+    getDeliveryRoom: sharedGetRoom(rooms),
+  };
+}
+
 function pagingCalls(config: ApiConfig, base: string) {
   const routineUrl = (id: string): string => `${base}/routines/${encodeURIComponent(id)}`;
   const listRoutines: RoutinesApi['listRoutines'] = async (agentId, query = {}) => {
@@ -119,6 +158,7 @@ function pagingCalls(config: ApiConfig, base: string) {
 export function routinesApi(config: ApiConfig): RoutinesApi {
   const { routineUrl, listRoutines, listRoutineRuns } = pagingCalls(config, `${config.apiUrl}/v1`);
   return {
+    ...roomCalls(config),
     listRoutines,
     listRoutineRuns,
     listAllRoutines: (agentId) => listEverything(listRoutines, agentId),

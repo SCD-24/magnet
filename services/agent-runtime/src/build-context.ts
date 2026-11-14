@@ -6,6 +6,7 @@ import { readCancelledContext, withCancelled } from './cancelled-context.js';
 import { contextFlags } from './context-flags.js';
 import { environmentFacts, hasSkillsTool, sharedComputerSettings } from './context-environment.js';
 import { memberRooms } from './context-rooms.js';
+import { routineDelivery } from './context-routine-delivery.js';
 import { readRosterPage, rosterOf } from './context-roster.js';
 import { delegationTargets, roomDelegationFacts } from './room-delegation.js';
 import type { RoomDelegationFacts } from './room-delegation.js';
@@ -93,23 +94,24 @@ async function taskFacts(c: pg.PoolClient, taskId: string) {
 }
 
 /**
- * The agent at the definition version the task was pinned to (the active one when unpinned), and
- * the task's sub-agent row when it is a sub-agent's. A routine task stamped 0 is pinned to the
- * active version here, at its first turn (see routine-pin.ts).
+ * The agent at the definition version the task was pinned to (the active one when unpinned), the
+ * task's sub-agent row when it is a sub-agent's, and its routine when it is a routine run. A
+ * routine task stamped 0 is pinned to the active version here, at its first turn (see routine-pin.ts).
  */
 async function loadAgent(deps: RuntimeActivityDeps, ids: Ids, taskId: string | undefined) {
   const read = (c: pg.PoolClient) => taskFacts(c, taskId ?? '');
   const facts =
     taskId === undefined ? undefined : await withUserContext(deps.pool, ids.userId, read);
   if (taskId !== undefined && needsRoutinePin(facts)) {
-    return { agent: await loadRoutineAgent(deps, ids, taskId), sub: facts?.sub };
+    const agent = await loadRoutineAgent(deps, ids, taskId);
+    return { agent, sub: facts?.sub, routineId: facts?.routineId };
   }
   const definitionVersion = facts?.pin;
   const agent = await deps.agents.getAgent({
     ...ids,
     ...(definitionVersion ? { definitionVersion } : {}),
   });
-  return { agent, sub: facts?.sub };
+  return { agent, sub: facts?.sub, routineId: facts?.routineId };
 }
 
 type LoadedAgent = Awaited<ReturnType<typeof loadAgent>>['agent'];
@@ -180,7 +182,7 @@ async function firstReads(
     ]),
     taskPlace(deps, messagingOn, { userId, taskId }),
   ]);
-  return [thread, loaded.agent, page, place, loaded.sub] as const;
+  return [thread, loaded.agent, page, place, loaded.sub, loaded.routineId] as const;
 }
 
 /**
@@ -254,16 +256,18 @@ export function buildContextActivity(
     const turnDeps = perTurnDeps(deps);
     const req = { userId, agentId, threadId, taskId };
     const first = await firstReads(turnDeps, messagingOn, req);
-    const [thread, agent, page, , sub] = first;
+    const [thread, agent, page, , sub, routineId] = first;
     const later = await laterReads(turnDeps, messagingOn, { ...req, unattended }, first);
     const { offer, view, flags, rooms, environment } = later;
+    const delivery =
+      routineId === undefined ? {} : await routineDelivery(deps, { userId, agentId }, routineId);
     // A sub-agent has no memory and no teammates (it only answers its parent); it keeps its identity.
     const own = sub === undefined;
     const roster = rosterOf(page, agentId, agent, own && thread.room === undefined);
     return {
       context: {
         ...{ memoryItems: own ? thread.memoryItems : [], ...view, ...roster },
-        ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub) },
+        ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub), ...delivery },
       },
       ...agentFields(agent, offer.tools),
     };

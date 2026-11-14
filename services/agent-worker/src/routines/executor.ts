@@ -81,8 +81,9 @@ export function isRoutinesTool(toolRef: string): boolean {
 
 /** The model-facing view of a routine. */
 function view(r: RoutineJson) {
-  const { id, name, cron, timezone, enabled, next_fire_at, prompt } = r;
-  return { id, name, cron, timezone, enabled, next_fire_at, prompt };
+  const { id, name, cron, timezone, enabled, next_fire_at, prompt, delivery } = r;
+  const base = { id, name, cron, timezone, enabled, next_fire_at, prompt, delivery };
+  return delivery === 'room' ? { ...base, room_id: r.delivery_room_id } : base;
 }
 
 /** This agent's routines, read as `agent_worker_routines` in the user's RLS context. */

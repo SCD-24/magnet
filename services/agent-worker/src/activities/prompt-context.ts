@@ -8,6 +8,7 @@ import {
   unattendedBlock,
 } from './environment-block.js';
 import type { RoutinesSnapshot } from './environment-block.js';
+import { routineDeliveryBlock } from './routine-delivery-block.js';
 
 /** A handle with exactly one leading @, whether or not the stored value already has one. */
 function atHandle(handle: string): string {
@@ -271,7 +272,7 @@ export function stableContext(context: RunContext, env?: PromptEnv): string {
  * block (room turns only), then the <your_rooms> block, then the attachments block of the message
  * being answered, then the teammates block when the run context has an identity or roster, then
  * the delegation targets block when the agent can delegate, then the routines block, the
- * unattended notice and the web search key-check notice. Each block keeps its own data framing.
+ * unattended notice, the routine delivery block (routine runs posted to chat or a room) and the web search key-check notice. Each block keeps its own data framing.
  * @param context - the run context built by agent-runtime.
  * @param env - the tools offered this turn and, with a routines tool, the routines read at step
  *   start, the attachments of the waking message, and the members it also named.
@@ -289,6 +290,7 @@ export function volatileContext(context: RunContext, env?: PromptEnv): string {
     delegationBlock(context),
     env === undefined ? '' : routinesBlock(env.tools, env.routines),
     unattendedBlock(context, env?.tools ?? []),
+    routineDeliveryBlock(context),
     webSearchUnavailableBlock(context),
   ]);
 }

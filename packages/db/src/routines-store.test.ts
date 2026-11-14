@@ -35,6 +35,8 @@ const row: RoutineRow = {
   created_at: new Date('2026-01-01T00:00:00Z'),
   updated_at: new Date('2026-01-02T00:00:00Z'),
   version: '1767312000000000',
+  delivery: 'chat',
+  delivery_room_id: null,
 };
 
 function invalidField(fn: () => void): string | undefined {

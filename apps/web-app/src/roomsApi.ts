@@ -24,6 +24,8 @@ export interface RoomsPageResult {
 
 /** Options of GET /v1/rooms. */
 export interface ListRoomsQuery {
+  /** Only the rooms this agent is a member of. */
+  agentId?: string;
   includeArchived?: boolean;
   pageToken?: string;
   limit?: number;
@@ -68,6 +70,7 @@ function resumeUrl(config: ApiConfig, roomId: string, correlationId: string): st
 
 function listUrl(config: ApiConfig, query: ListRoomsQuery): string {
   const params = new URLSearchParams();
+  if (query.agentId !== undefined) params.set('agent_id', query.agentId);
   if (query.includeArchived === true) params.set('include_archived', 'true');
   if (query.pageToken) params.set('pageToken', query.pageToken);
   if (query.limit !== undefined) params.set('limit', String(query.limit));

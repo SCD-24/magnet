@@ -245,3 +245,27 @@ describe('createRoutinesClient', () => {
     expect(timeout.mock.calls).toEqual([[ROUTINES_API_TIMEOUT_MS], [customMs]]);
   });
 });
+
+describe('executeRoutines list view', () => {
+  const row = (delivery: string, delivery_room_id: string | null) => ({
+    ...{ id: ROUTINE_ID, agent_id: AGENT, name: 'Digest', kind: 'schedule', cron: null },
+    ...{ timezone: 'UTC', event_filter: null, prompt: 'summarise', enabled: false },
+    ...{ delivery, delivery_room_id, version: 1 },
+    ...{ created_at: new Date(0), updated_at: new Date(0) },
+  });
+
+  it('shows delivery, and the room id only for room delivery', async () => {
+    const rows = [row('room', 'room1'), row('runs', null)];
+    const { pool } = fakePool({ rows });
+    const { routinesCall } = call('list', { pool, input: {} });
+    const out = await executeRoutines(routinesCall);
+    expect(out).toMatchObject({
+      ok: true,
+      result: {
+        routines: [{ delivery: 'room', room_id: 'room1' }, { delivery: 'runs' }],
+      },
+    });
+    const listed = (out as { result: { routines: Record<string, unknown>[] } }).result.routines;
+    expect(listed[1]).not.toHaveProperty('room_id');
+  });
+});

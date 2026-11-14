@@ -1,7 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
-import { attachmentRefSchema } from '@magnet/runtime-contracts';
+import {
+  AGENT_REPLY_VIA_ROOM_POST,
+  AGENT_REPLY_VIA_ROUTINE_DELIVERY,
+  attachmentRefSchema,
+} from '@magnet/runtime-contracts';
 import type { AttachmentRef } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
 import { vi } from 'vitest';
@@ -60,8 +64,8 @@ export interface RouteOpts {
   taint?: string[];
   /** The payload's origin field; any shape, as the worker is not trusted. */
   origin?: unknown;
-  /** The event is a room post. */
-  via?: 'room_post';
+  /** The event is a room post, or a routine run's delivered result. */
+  via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
   guard?: GuardClient;
   /**
    * The mentioned member's task for this reply already exists (a lookback replay): true for every

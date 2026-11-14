@@ -20,11 +20,26 @@ const ROUTINE_RUNS = /^\/v1\/routines\/([^/]+)\/runs$/;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 200;
 
-let store = seeded();
+const DELIVERIES = ['chat', 'room', 'runs'];
+const ROOM_REJECTED = 'The agent is not a member of this room.';
+
+/** Gives stored routines the default delivery: the agent's chat. */
+function withDelivery(entries: Stored[]): Stored[] {
+  for (const { routine } of entries) {
+    routine.delivery ??= 'chat';
+    routine.delivery_room_id ??= null;
+  }
+  return entries;
+}
+
+let store = withDelivery(seeded());
+/** Room the next saves reject with a 400 on `delivery_room_id`, as the Platform does. */
+let rejectedRoom: string | null = null;
 
 /** Restores the seeded routines. */
 export function resetRoutines(): void {
-  store = seeded();
+  store = withDelivery(seeded());
+  rejectedRoom = null;
 }
 
 function limitOf(url: URL): number {
@@ -86,10 +101,34 @@ interface PatchBody {
   prompt?: string;
   cron?: string;
   timezone?: string;
+  delivery?: string;
+  delivery_room_id?: string | null;
   expected_version: number;
 }
 
 const EDITABLE = ['name', 'prompt', 'cron', 'timezone'] as const;
+
+interface Delivery {
+  delivery?: unknown;
+  delivery_room_id?: unknown;
+}
+
+/** True when the delivery fields are absent or valid: `room` needs a room id. */
+function deliveryOk(body: Delivery): boolean {
+  const { delivery, delivery_room_id: room } = body;
+  if (delivery === undefined) return room === undefined || room === null;
+  if (typeof delivery !== 'string' || !DELIVERIES.includes(delivery)) return false;
+  if (delivery === 'room') return typeof room === 'string' && room !== '';
+  return room === undefined || room === null;
+}
+
+/** Answers 400 when the body sends results to the rejected room; true when it did. */
+function roomRejected(res: ServerResponse, body: Delivery): boolean {
+  if (rejectedRoom === null || body.delivery_room_id !== rejectedRoom) return false;
+  const fields = { delivery_room_id: [ROOM_REJECTED] };
+  sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request', message: ROOM_REJECTED, fields });
+  return true;
+}
 const DEFAULT_NEXT_FIRE = '2026-03-05T09:00:00.000Z';
 
 function parsePatch(raw: string): PatchBody | undefined {
@@ -99,7 +138,8 @@ function parsePatch(raw: string): PatchBody | undefined {
     const textOk = EDITABLE.every(
       (key) => body[key] === undefined || typeof body[key] === 'string',
     );
-    const valid = enabledOk && textOk && typeof body.expected_version === 'number';
+    const versioned = typeof body.expected_version === 'number';
+    const valid = enabledOk && textOk && versioned && deliveryOk(body);
     return valid ? (body as PatchBody) : undefined;
   } catch {
     return undefined;
@@ -114,8 +154,13 @@ function applyPatch(res: ServerResponse, entry: Stored, body: PatchBody, conflic
     sendJson(res, STATUS_CONFLICT, { code: 'version_conflict', message });
     return;
   }
+  if (roomRejected(res, body)) return;
   for (const key of EDITABLE) {
     if (body[key] !== undefined) entry.routine[key] = body[key];
+  }
+  if (body.delivery !== undefined) {
+    entry.routine.delivery = body.delivery;
+    entry.routine.delivery_room_id = body.delivery_room_id ?? null;
   }
   apply(entry, body.enabled ?? entry.routine.enabled);
   sendJson(res, STATUS_OK, entry.routine);
@@ -127,6 +172,8 @@ interface CreateBody {
   cron: string;
   timezone: string;
   enabled: boolean;
+  delivery: string;
+  delivery_room_id: string | null;
 }
 
 function parseCreate(raw: string): CreateBody | undefined {
@@ -136,7 +183,9 @@ function parseCreate(raw: string): CreateBody | undefined {
       (value) => typeof value === 'string' && value !== '',
     );
     const valid = text && body.kind === 'schedule' && typeof body.enabled === 'boolean';
-    return valid ? (body as CreateBody) : undefined;
+    if (!valid || !deliveryOk(body)) return undefined;
+    const delivery = { delivery: body.delivery ?? 'chat', delivery_room_id: null };
+    return { ...delivery, ...body } as CreateBody;
   } catch {
     return undefined;
   }
@@ -167,6 +216,7 @@ async function create(req: IncomingMessage, res: ServerResponse, agentId: string
   gated(res, 'routine-create', () => {
     const body = parseCreate(raw);
     if (!body) return sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
+    if (roomRejected(res, body)) return;
     if (store.length >= ROUTINE_LIMIT) {
       const message = 'routine limit reached';
       return sendJson(res, STATUS_CONFLICT, { code: 'routine_limit', message });
@@ -228,13 +278,15 @@ export const handleRoutines: Handler = (req, res, url) => route(req, res, url);
 interface ControlBody {
   routines?: string;
   external?: { name?: string; enabled?: boolean };
+  rejectRoom?: string;
 }
 
 function applyControl(body: ControlBody): void {
   if (body.routines === 'empty') store = [];
-  else if (body.routines === 'default') store = seeded();
-  else if (body.routines === 'full') store = full();
+  else if (body.routines === 'default') store = withDelivery(seeded());
+  else if (body.routines === 'full') store = withDelivery(full());
   else if (body.routines !== undefined) throw new Error('unknown routines seed');
+  if (typeof body.rejectRoom === 'string') rejectedRoom = body.rejectRoom;
   const { external } = body;
   if (!external) return;
   const entry = store.find((e) => e.routine.name === external.name);
@@ -253,8 +305,9 @@ async function control(req: IncomingMessage, res: ServerResponse): Promise<void>
 
 /**
  * Test-only route: POST /__mock/routines with { routines: 'empty' | 'default' | 'full' } replaces the
- * routine list, and { external: { name, enabled } } changes a routine out-of-band (bumping its
- * version), as another client would.
+ * routine list, { external: { name, enabled } } changes a routine out-of-band (bumping its
+ * version), as another client would, and { rejectRoom: id } makes saves that send results to that
+ * room answer 400 on `delivery_room_id`, as when the agent left it.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
