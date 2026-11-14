@@ -8,6 +8,7 @@ pub mod ports;
 pub mod preamble;
 pub mod quota;
 pub mod report;
+pub mod route_select;
 pub mod shadow;
 pub mod target;
 
@@ -23,6 +24,8 @@ pub(crate) mod ports_tests;
 mod quota_tests;
 #[cfg(test)]
 mod report_tests;
+#[cfg(test)]
+mod route_select_tests;
 #[cfg(test)]
 mod shadow_tests;
 #[cfg(test)]

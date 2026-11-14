@@ -41,6 +41,35 @@ export function secretAgentName(agents: Agent[], agentId: string | null): string
   return agent ? formatHandle(agent.handle) : UNKNOWN_AGENT;
 }
 
+/**
+ * The path prefixes a secret serves, for display.
+ * @param row - the secret.
+ * @returns the prefixes, comma separated, or 'Any path'.
+ */
+export function secretPrefixesText(row: SecretSummary): string {
+  return row.pathPrefixes.length === 0 ? 'Any path' : row.pathPrefixes.join(', ');
+}
+
+/**
+ * The agents a secret is attached to, for display. An empty list means every agent.
+ * @param row - the secret.
+ * @param agents - the agents this client knows.
+ * @returns the @handles, comma separated, or 'All agents'.
+ */
+export function secretAgentsText(row: SecretSummary, agents: Agent[]): string {
+  if (row.agentIds.length === 0) return 'All agents';
+  return row.agentIds.map((id) => secretAgentName(agents, id)).join(', ');
+}
+
+/**
+ * Whether a secret is attached to the one agent that asked for it and nobody else.
+ * @param row - the secret.
+ * @returns true when its only agent is the requester.
+ */
+export function isOnlyRequester(row: SecretSummary): boolean {
+  return row.agentIds.length === 1 && row.agentIds[0] === row.requestedByAgent;
+}
+
 /** Changes on what the thread really receives: tasks, replies and any event of a running turn. */
 function refreshKey({ tasks, pending, turns, activity }: ChatState): string {
   return [tasks.length, pending.length, turns.length, activity].join('/');

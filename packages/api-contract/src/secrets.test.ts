@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CreateSecretRequest, SecretSummary } from './secrets.js';
+import { CreateSecretRequest, SecretSummary, UpdateSecretRoutingRequest } from './secrets.js';
 
 const MAX_LABEL_LENGTH = 63;
 const MAX_HOST_LENGTH = 128;
@@ -59,8 +59,70 @@ describe('SecretSummary fields', () => {
       taskId: null,
       createdAt: '2026-11-01T10:00:00Z',
       setAt: null,
+      pathPrefixes: ['/repos/scd-24/magnet'],
+      agentIds: ['agent-1'],
+      unscopedDefault: false,
+      respectExistingAuth: true,
     };
     expect(SecretSummary.parse({ ...row, value: 'ghp_example' })).toEqual(row);
     expect(SecretSummary.safeParse({ ...row, status: 'active' }).success).toBe(false);
+  });
+});
+
+describe('CreateSecretRequest routing', () => {
+  const base = create('api.github.com');
+
+  it('defaults to the whole host, all agents, no default flag, no auth deference', () => {
+    expect(CreateSecretRequest.parse(base)).toMatchObject({
+      pathPrefixes: [],
+      agentIds: [],
+      unscopedDefault: false,
+      respectExistingAuth: false,
+    });
+  });
+
+  it('accepts routing fields', () => {
+    const body = {
+      ...base,
+      pathPrefixes: ['/repos/scd-24/magnet/'],
+      agentIds: ['a1'],
+      unscopedDefault: true,
+      respectExistingAuth: true,
+    };
+    expect(CreateSecretRequest.safeParse(body).success).toBe(true);
+  });
+
+  it.each([
+    ['percent', ['/repos/a%2Fb']],
+    ['dot-dot', ['/repos/../x']],
+    ['empty segment', ['/repos//x']],
+    ['duplicate after normalizing', ['/Repos/x', '/repos/x/']],
+  ])('refuses a bad prefix: %s', (_label, pathPrefixes) => {
+    expect(CreateSecretRequest.safeParse({ ...base, pathPrefixes }).success).toBe(false);
+  });
+
+  it('refuses more than 8 prefixes and accepts exactly 8', () => {
+    const prefixes = (n: number) => Array.from({ length: n }, (_, i) => `/p${i}`);
+    expect(CreateSecretRequest.safeParse({ ...base, pathPrefixes: prefixes(8) }).success).toBe(
+      true,
+    );
+    expect(CreateSecretRequest.safeParse({ ...base, pathPrefixes: prefixes(9) }).success).toBe(
+      false,
+    );
+  });
+
+  it('refuses duplicate agent ids', () => {
+    expect(CreateSecretRequest.safeParse({ ...base, agentIds: ['a', 'a'] }).success).toBe(false);
+  });
+});
+
+describe('UpdateSecretRoutingRequest', () => {
+  it('accepts a partial update and refuses an empty or bad one', () => {
+    expect(UpdateSecretRoutingRequest.safeParse({ agentIds: [] }).success).toBe(true);
+    expect(UpdateSecretRoutingRequest.safeParse({}).success).toBe(false);
+    expect(UpdateSecretRoutingRequest.safeParse({ pathPrefixes: ['/a/../b'] }).success).toBe(false);
+    expect(UpdateSecretRoutingRequest.safeParse({ pathPrefixes: ['/a'], extra: 1 }).success).toBe(
+      false,
+    );
   });
 });

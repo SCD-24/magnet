@@ -31,6 +31,8 @@ service UserSecrets {
   rpc PutSecret(PutSecretRequest) returns (PutSecretResponse);
   // DeleteSecret removes the secret and its host index entry. Idempotent.
   rpc DeleteSecret(DeleteSecretRequest) returns (DeleteSecretResponse);
+  // PutHostRoutes replaces the routes stored in the host index entry for host.
+  rpc PutHostRoutes(PutHostRoutesRequest) returns (PutHostRoutesResponse);
 }
 
 // ProviderConnection is the non-secret state of one connected provider.
@@ -436,6 +438,15 @@ message ModelPricing {
   double output_per_million = 2;
 }
 
+// HostRoute is one egress route in a host index entry.
+message HostRoute {
+  string handle = 1;
+  repeated string prefixes = 2;
+  repeated string agents = 3;
+  bool unscoped_default = 4;
+  bool respect_existing_auth = 5;
+}
+
 message PutSecretRequest {
   string user_id = 1;
   // [a-z0-9-]{1,40}; the credential handle is user.<name>.
@@ -450,6 +461,8 @@ message PutSecretRequest {
   string username = 6;
   // The raw secret value. Never logged or returned.
   string value = 7;
+  // Routes of all the user's active secrets on host after this write.
+  repeated HostRoute routes = 8;
 }
 
 message PutSecretResponse {}
@@ -457,6 +470,16 @@ message PutSecretResponse {}
 message DeleteSecretRequest {
   string user_id = 1;
   string name = 2;
+  // Routes of all the user's remaining active secrets on host after this delete.
+  repeated HostRoute routes = 3;
 }
 
 message DeleteSecretResponse {}
+
+message PutHostRoutesRequest {
+  string user_id = 1;
+  string host = 2;
+  repeated HostRoute routes = 3;
+}
+
+message PutHostRoutesResponse {}

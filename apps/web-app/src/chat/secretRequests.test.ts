@@ -22,6 +22,10 @@ const ROW: SecretSummary = {
   taskId: 'T1',
   createdAt: '2026-01-01T00:00:00.000Z',
   setAt: null,
+  pathPrefixes: [],
+  agentIds: [],
+  unscopedDefault: false,
+  respectExistingAuth: false,
 };
 const OTHER: SecretSummary = {
   ...ROW,
@@ -35,6 +39,7 @@ const client = (rows: SecretSummary[] = [ROW]) => ({
   create: jest.fn(),
   setValue: jest.fn(),
   revoke: jest.fn(),
+  updateRouting: jest.fn(),
   deleteRecord: jest.fn(),
 });
 

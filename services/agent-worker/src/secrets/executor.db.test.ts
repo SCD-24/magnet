@@ -1,13 +1,18 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { ulid } from 'ulid';
-import { withUserContext } from '@magnet/db';
+import { insertSecretRequest, withUserContext } from '@magnet/db';
 import { executeSecrets } from './executor.js';
 
 const dbUrl = process.env['DATABASE_URL'] ?? '';
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
-const REQUEST = { name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' };
+const REQUEST = {
+  name: 'github',
+  host: 'api.github.com',
+  scheme: 'bearer',
+  reason: 'read repos',
+} as const;
 const STORED_SQL =
   'SELECT requested_by_agent, task_id, status FROM runtime.user_secret WHERE user_id = $1';
 
@@ -67,6 +72,51 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
     expect(await s.stored()).toHaveLength(1);
   });
 
+  it('keeps a prefix secret and a default on one host side by side', async () => {
+    const s = await seed();
+    const prefixed = { ...REQUEST, name: 'repo', path_prefixes: ['/Repos/O/R'] };
+    expect(await s.run('request', REQUEST)).toMatchObject({ ok: true });
+    expect(await s.run('request', prefixed)).toMatchObject({ ok: true });
+    expect(await s.stored()).toHaveLength(2);
+  });
+
+  it('names the existing secret and prefix when a prefix is taken', async () => {
+    const s = await seed();
+    await s.run('request', { ...REQUEST, path_prefixes: ['/repos/o/r'] });
+    const out = await s.run('request', { ...REQUEST, name: 'dup', path_prefixes: ['/repos/o/r'] });
+    expect(out).toEqual({
+      ok: false,
+      text: expect.stringContaining('secret github for the prefix /repos/o/r'),
+    });
+  });
+
+  it('stores only_this_agent as the caller, and lists usable_by_you', async () => {
+    const s = await seed();
+    await s.run('request', { ...REQUEST, only_this_agent: true });
+    const mine = await s.run('list');
+    expect(mine).toMatchObject({ result: { secrets: [{ usable_by_you: true }] } });
+    const other = await executeSecrets({
+      ...{ pool: worker, userId: s.userId, agentId: ulid(), taskId: 'task-1', action: 'list' },
+      input: {},
+    });
+    expect(other).toMatchObject({ result: { secrets: [{ usable_by_you: false }] } });
+  });
+
+  it('maps the trigger conflict of a lost race to the named text', async () => {
+    const s = await seed();
+    await s.run('request', { ...REQUEST, path_prefixes: ['/repos/o/r'] });
+    // Racing writer: its pre-check saw nothing, so only the trigger can refuse it.
+    const raced = withUserContext(admin, s.userId, async (c) => {
+      await insertSecretRequest(c, {
+        userId: s.userId,
+        ...REQUEST,
+        name: 'late',
+        pathPrefixes: ['/repos/o/r'],
+      });
+    });
+    await expect(raced).rejects.toMatchObject({ code: '23505', detail: 'github' });
+  });
+
   it("lists only the caller's own secrets, as metadata (row-level security)", async () => {
     const mine = await seed();
     const other = await seed();
@@ -75,7 +125,9 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
     expect(await mine.run('list')).toEqual({
       ok: true,
       result: {
-        secrets: [{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'pending' }],
+        secrets: [
+          ...[{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'pending' }],
+        ].map((v) => ({ ...v, path_prefixes: [], usable_by_you: true })),
       },
     });
   });

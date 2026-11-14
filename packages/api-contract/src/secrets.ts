@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SECRET_NAME_PATTERN, SECRET_SCHEMES } from './first-party-tools-secrets.js';
+import { normalizePrefix, SECRET_MAX_PATH_PREFIXES } from './secret-routing.js';
 
 /** Longest secret value, in characters: the cap the model gateway enforces. */
 export const SECRET_MAX_VALUE_LENGTH = 8_192;
@@ -98,6 +99,42 @@ function checkSchemeFields(req: SchemeFields, ctx: z.RefinementCtx): void {
   checkUsernameField(req, ctx);
 }
 
+const PathPrefixes = z.array(z.string()).max(SECRET_MAX_PATH_PREFIXES);
+const AgentIds = z.array(z.string().min(1));
+
+type RoutingInput = { pathPrefixes?: string[]; agentIds?: string[] };
+
+/** Every prefix must normalize for `host` and stay unique once normalized. */
+function checkPrefixes(prefixes: string[], host: string, ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  prefixes.forEach((raw, index) => {
+    const res = normalizePrefix(raw, host);
+    const reason = !res.ok ? res.reason : seen.has(res.prefix) ? 'is a duplicate' : null;
+    if (reason !== null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pathPrefixes', index],
+        message: `path prefix ${reason}`,
+      });
+    } else if (res.ok) {
+      seen.add(res.prefix);
+    }
+  });
+}
+
+/** Agent ids must be unique. */
+function checkAgentIds(ids: string[], ctx: z.RefinementCtx): void {
+  if (new Set(ids).size !== ids.length) {
+    ctx.addIssue({ code: 'custom', path: ['agentIds'], message: 'agentIds must be unique' });
+  }
+}
+
+/** Check the routing lists; `host` is where the prefixes are used (empty when not known yet). */
+function checkRouting(req: RoutingInput, host: string, ctx: z.RefinementCtx): void {
+  checkPrefixes(req.pathPrefixes ?? [], host, ctx);
+  checkAgentIds(req.agentIds ?? [], ctx);
+}
+
 /** Body that creates a secret pinned to one host. The value is accepted once and never returned. */
 export const CreateSecretRequest = z
   .object({
@@ -107,9 +144,20 @@ export const CreateSecretRequest = z
     header: z.string().optional(),
     username: z.string().optional(),
     value: SecretValue,
+    /** Path prefixes the secret is limited to (stored canonical; empty = the whole host). */
+    pathPrefixes: PathPrefixes.default([]),
+    /** Agents the secret is attached to; empty = all agents. */
+    agentIds: AgentIds.default([]),
+    /** Also serves requests no prefix matches, when it has prefixes. */
+    unscopedDefault: z.boolean().default(false),
+    /** Leave a request alone when the agent already sent its own credentials. */
+    respectExistingAuth: z.boolean().default(false),
   })
   .strict()
-  .superRefine(checkSchemeFields);
+  .superRefine((req, ctx) => {
+    checkSchemeFields(req, ctx);
+    checkRouting(req, req.host, ctx);
+  });
 /** Inferred type of {@link CreateSecretRequest}. */
 export type CreateSecretRequest = z.infer<typeof CreateSecretRequest>;
 
@@ -117,6 +165,27 @@ export type CreateSecretRequest = z.infer<typeof CreateSecretRequest>;
 export const SetSecretValueRequest = z.object({ value: SecretValue }).strict();
 /** Inferred type of {@link SetSecretValueRequest}. */
 export type SetSecretValueRequest = z.infer<typeof SetSecretValueRequest>;
+
+/**
+ * Body that changes which requests a secret serves. Prefixes are validated here without host
+ * case folding: the server normalizes them again with the secret's stored host.
+ */
+export const UpdateSecretRoutingRequest = z
+  .object({
+    pathPrefixes: PathPrefixes.optional(),
+    agentIds: AgentIds.optional(),
+    unscopedDefault: z.boolean().optional(),
+    respectExistingAuth: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((req, ctx) => {
+    if (Object.keys(req).length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'at least one routing field is required' });
+    }
+    checkRouting(req, '', ctx);
+  });
+/** Inferred type of {@link UpdateSecretRoutingRequest}. */
+export type UpdateSecretRoutingRequest = z.infer<typeof UpdateSecretRoutingRequest>;
 
 /** A secret as the API lists it. The value is never part of it. */
 export const SecretSummary = z.object({
@@ -133,6 +202,12 @@ export const SecretSummary = z.object({
   createdAt: z.string(),
   /** When the value was set, or null if it never was. */
   setAt: z.string().nullable(),
+  /** Canonical path prefixes; empty = the whole host. */
+  pathPrefixes: z.array(z.string()),
+  /** Attached agent ids; empty = all agents. */
+  agentIds: z.array(z.string()),
+  unscopedDefault: z.boolean(),
+  respectExistingAuth: z.boolean(),
 });
 /** Inferred type of {@link SecretSummary}. */
 export type SecretSummary = z.infer<typeof SecretSummary>;

@@ -1,0 +1,35 @@
+{
+  "legacy": {
+    "handle": "user.github-pat"
+  },
+  "routed": {
+    "handle": "user.github-default",
+    "routes": [
+      {
+        "handle": "user.github-default",
+        "prefixes": [],
+        "agents": [],
+        "unscoped_default": false,
+        "respect_existing_auth": false
+      },
+      {
+        "handle": "user.github-magnet",
+        "prefixes": ["/repos/scd-24/magnet"],
+        "agents": ["agent-1"],
+        "unscoped_default": false,
+        "respect_existing_auth": true
+      }
+    ]
+  },
+  "routed_without_handle": {
+    "routes": [
+      {
+        "handle": "user.github-magnet",
+        "prefixes": ["/repos/scd-24/magnet"],
+        "agents": [],
+        "unscoped_default": true,
+        "respect_existing_auth": false
+      }
+    ]
+  }
+}

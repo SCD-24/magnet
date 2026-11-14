@@ -44,6 +44,10 @@ export function seedPendingSecret(over: Partial<SecretSummary> = {}): SecretSumm
     taskId: null,
     createdAt: new Date(0).toISOString(),
     setAt: null,
+    pathPrefixes: [],
+    agentIds: [],
+    unscopedDefault: false,
+    respectExistingAuth: false,
     ...over,
   };
   rows.push(row);

@@ -5,6 +5,8 @@ import { casUpdate, markReauth, putPart, withMode } from './vault-cas.js';
 import type { Call, DocumentChange, ReauthMarker } from './vault-cas.js';
 import { activeCredential, toDocument } from './vault-document.js';
 import type { AuthMode, ConnectionDocument } from './vault-document.js';
+import { userSecretApi } from './vault-hosts.js';
+import type { HostRoute, UserSecretStore } from './vault-hosts.js';
 import { createPresenceCache, isLive } from './vault-presence.js';
 import type { KvMeta } from './vault-presence.js';
 
@@ -109,12 +111,7 @@ export interface CredentialStore extends ReauthMarker {
   hasHandle(userId: string, handle: string): Promise<boolean>;
 }
 
-/** User secrets: `creds/<handle>` = {header, value, host} plus a host index; delete removes both. */
-export interface UserSecretStore {
-  getHostHandle(userId: string, host: string): Promise<string | undefined>;
-  putUserSecret(u: string, h: string, host: string, rec: Record<string, string>): Promise<void>;
-  deleteUserSecret(userId: string, handle: string): Promise<void>;
-}
+export type { HostRoute, UserSecretStore };
 export type GatewayStore = CredentialStore & UserSecretStore;
 
 /** Validate ids before any path is built. */
@@ -353,34 +350,6 @@ function handleApi(call: Call, now: () => number): HandleApi {
   };
 }
 
-/** Vault path for a user secret record or host index; the segment is validated first. */
-function userPath(userId: string, dir: 'creds' | 'hosts', segment: string): string {
-  if (!isUserId(userId) || !/^[a-z0-9][a-z0-9.-]*$/.test(segment)) throw new Error('invalid ref');
-  return secretPath(userId, segment, dir);
-}
-
-function userSecretApi(call: Call): UserSecretStore {
-  return {
-    async getHostHandle(userId, host) {
-      const handle = (await readSecret(call, userPath(userId, 'hosts', host)))?.handle;
-      return typeof handle === 'string' ? handle : undefined;
-    },
-    async putUserSecret(userId, handle, host, inject) {
-      await writeSecret(call, userPath(userId, 'creds', handle), { ...inject, host });
-      await writeSecret(call, userPath(userId, 'hosts', host), { handle });
-    },
-    async deleteUserSecret(userId, handle) {
-      const credPath = userPath(userId, 'creds', handle);
-      const host = (await readSecret(call, credPath))?.host;
-      const hostPath = typeof host === 'string' ? userPath(userId, 'hosts', host) : undefined;
-      if (hostPath && (await readSecret(call, hostPath))?.handle === handle) {
-        await removeSecret(call, hostPath);
-      }
-      await removeSecret(call, credPath);
-    },
-  };
-}
-
 type HandleApi = Pick<
   CredentialStore,
   'putHandle' | 'getHandleInfo' | 'deleteHandle' | 'hasHandle'
@@ -395,6 +364,9 @@ export function createCredentialStore(opts: CredentialStoreOptions): GatewayStor
   const call = makeCall(opts);
   const now = opts.now ?? Date.now;
   const cache = createCache(now);
-  const rest = { ...handleApi(call, now), ...userSecretApi(call) };
+  const rest = {
+    ...handleApi(call, now),
+    ...userSecretApi(call, { readSecret, writeSecret, removeSecret, secretPath }),
+  };
   return { ...credApi(call, cache), ...pendingApi(call), ...rest };
 }

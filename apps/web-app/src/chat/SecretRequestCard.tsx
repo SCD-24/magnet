@@ -4,7 +4,10 @@ import type { Agent, Api } from '../api';
 import { isSecretAuthError, secretErrorText, type SecretsApi } from '../secretsApi';
 import type { ChatState } from './chatTypes';
 import {
+  isOnlyRequester,
   secretAgentName,
+  secretAgentsText,
+  secretPrefixesText,
   useSecretRequests,
   type SecretRequests as Control,
 } from './secretRequests';
@@ -22,6 +25,7 @@ function focusComposer(): void {
 interface CardProps {
   row: SecretSummary;
   agentName: string;
+  agents: Agent[];
   secrets: SecretsApi;
   control: Control;
   onUnauthorized: () => void;
@@ -45,27 +49,27 @@ function useCardCall({ onUnauthorized }: Pick<CardProps, 'onUnauthorized'>) {
   return { busy, error, run };
 }
 
-function CardDetails({ row, agentName }: Pick<CardProps, 'row' | 'agentName'>) {
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="approval-arg">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function CardDetails({ row, agentName, agents }: Pick<CardProps, 'row' | 'agentName' | 'agents'>) {
   return (
     <dl className="approval-args">
-      <div className="approval-arg">
-        <dt>Agent</dt>
-        <dd>{agentName}</dd>
-      </div>
-      <div className="approval-arg">
-        <dt>Name</dt>
-        <dd>{row.name}</dd>
-      </div>
-      <div className="approval-arg">
-        <dt>Host</dt>
-        <dd>{row.host}</dd>
-      </div>
-      {row.reason !== null && (
-        <div className="approval-arg">
-          <dt>Reason</dt>
-          <dd>{row.reason}</dd>
-        </div>
-      )}
+      <Detail label="Agent">{agentName}</Detail>
+      <Detail label="Name">{row.name}</Detail>
+      <Detail label="Host">{row.host}</Detail>
+      <Detail label="Prefixes">{secretPrefixesText(row)}</Detail>
+      <Detail label="Agents">
+        {secretAgentsText(row, agents)}
+        {isOnlyRequester(row) && ' (Only this agent)'}
+      </Detail>
+      {row.reason !== null && <Detail label="Reason">{row.reason}</Detail>}
     </dl>
   );
 }
@@ -187,7 +191,7 @@ function CardButtons({ name, form }: { name: string; form: CardForm }) {
 }
 
 function PendingCard(props: CardProps) {
-  const { row, agentName } = props;
+  const { row, agentName, agents } = props;
   const form = useCardForm(props);
   const domId = cardDomId(row.id);
   return (
@@ -195,7 +199,7 @@ function PendingCard(props: CardProps) {
       <h3 id={`${domId}-title`} className="approval-title">
         Secret requested: {row.name}
       </h3>
-      <CardDetails row={row} agentName={agentName} />
+      <CardDetails row={row} agentName={agentName} agents={agents} />
       <p className="approval-meta">{NEVER_SEES_NOTE}</p>
       <form onSubmit={form.submit}>
         <SecretValueInput id={`${domId}-value`} label={`Value for ${row.name}`} entry={form} />
@@ -242,7 +246,7 @@ function SecretRequestList(props: SecretRequestsProps & { secrets: SecretsApi })
   const { secrets, agents, state, onUnauthorized } = props;
   const control = useSecretRequests(secrets, state, onUnauthorized);
   const nameOf = (row: SecretSummary): string => secretAgentName(agents, row.requestedByAgent);
-  const shared = { secrets, control, onUnauthorized };
+  const shared = { secrets, control, agents, onUnauthorized };
   return (
     <>
       {control.saved.map((row) => (

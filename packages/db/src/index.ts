@@ -108,12 +108,17 @@ export {
   deleteRevokedSecret,
   getUserSecret,
   insertSecretRequest,
+  listActiveHostSecrets,
   listUserSecrets,
   markSecretRevoked,
   markSecretSet,
+  updateSecretRouting,
   type InsertSecretRequestInput,
+  type ListActiveHostSecretsInput,
+  type SecretRoutingInput,
   type SecretScheme,
   type SecretStatus,
+  type UpdateSecretRoutingInput,
   type UserSecretRow,
 } from './secrets.js';
 export {

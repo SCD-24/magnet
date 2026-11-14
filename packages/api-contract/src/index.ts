@@ -34,6 +34,7 @@ export * from './model-routing.js';
 export * from './reserved-handles.js';
 export * from './rooms.js';
 export * from './routines.js';
+export * from './secret-routing.js';
 export * from './shared-files.js';
 export * from './skill-proposals.js';
 export * from './skill-versions.js';

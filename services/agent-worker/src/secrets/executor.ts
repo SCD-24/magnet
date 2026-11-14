@@ -4,9 +4,16 @@
  * or lists secrets here, always scoped to the calling user. The agent never sees a value and never
  * waits for one: a request only stores a pending row for the user to answer in chat.
  */
-import { insertSecretRequest, listUserSecrets, withUserContext } from '@magnet/db';
+import {
+  insertSecretRequest,
+  listActiveHostSecrets,
+  listUserSecrets,
+  withUserContext,
+} from '@magnet/db';
 import type { UserSecretRow } from '@magnet/db';
 import { CreateSecretRequest } from '@magnet/api-contract/secrets';
+import { normalizePrefix, routingConflict, SECRET_MAX_PATH_PREFIXES } from '@magnet/api-contract';
+import type { RoutingFields } from '@magnet/api-contract';
 import type { ModelBlock } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
@@ -25,6 +32,8 @@ const PG_UNIQUE_VIOLATION = '23505';
  * agent; the check only needs one to judge the name, host, scheme, header and username.
  */
 const VALUE_PLACEHOLDER = 'x';
+/** Constraint name the database trigger sets when two secrets of one host overlap. */
+const ROUTE_CONFLICT_CONSTRAINT = 'user_secret_route_conflict';
 /** Longest reason, as the tool schema and the table accept it. */
 const REASON_MAX_LENGTH = 500;
 
@@ -60,9 +69,35 @@ function view(r: UserSecretRow) {
   return { name: r.name, host: r.host, scheme: r.scheme, status: r.status };
 }
 
+/** `view` plus where the secret applies, for `list`; usable_by_you is false for another agent's. */
+function listView(r: UserSecretRow, agentId: string) {
+  const usable = r.agent_ids.length === 0 || r.agent_ids.includes(agentId);
+  return { ...view(r), path_prefixes: r.path_prefixes, usable_by_you: usable };
+}
+
+/** Tool error for a request whose route overlaps secret `name`; `what` says where. Never a value. */
+function conflictText(host: string, name: string, what: string): string {
+  return `conflict: ${host} already has the secret ${name} for ${what}; use it, request a different path prefix, or ask the user to revoke it first`;
+}
+
+/** The routes both secrets claim: shared prefixes, or the host default. */
+function clash(a: RoutingFields, b: RoutingFields): string {
+  const shared = a.pathPrefixes.filter((p) => b.pathPrefixes.includes(p));
+  const bothDefault = (f: RoutingFields) => f.pathPrefixes.length === 0 || f.unscopedDefault;
+  if (shared.length > 0) return `the prefix ${shared.join(', ')}`;
+  return bothDefault(a) && bothDefault(b) ? 'the host default' : 'an overlapping route';
+}
+
+const routing = (r: UserSecretRow): RoutingFields => ({
+  ...{ pathPrefixes: r.path_prefixes, agentIds: r.agent_ids },
+  unscopedDefault: r.unscoped_default,
+});
+
 /** The tool error for input the contract rejects, or undefined when the request is well formed. */
 function requestProblem(input: Record<string, unknown>): string | undefined {
   const { reason, ...fields } = input;
+  delete fields['path_prefixes'];
+  delete fields['only_this_agent'];
   const parsed = CreateSecretRequest.safeParse({ ...fields, value: VALUE_PLACEHOLDER });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -70,6 +105,26 @@ function requestProblem(input: Record<string, unknown>): string | undefined {
   }
   if (typeof reason !== 'string' || reason === '') return 'invalid: reason is required';
   return reason.length > REASON_MAX_LENGTH ? 'invalid: reason is too long' : undefined;
+}
+
+/** The canonical, de-duplicated prefixes of a request, or the tool error for a bad one. */
+function prefixesOf(input: Record<string, unknown>): { prefixes: string[] } | { error: string } {
+  const raw = input['path_prefixes'] ?? [];
+  const host = text(input, 'host') ?? '';
+  const limit = `at most ${SECRET_MAX_PATH_PREFIXES} prefixes, each starting with / and made of whole path segments of A-Z a-z 0-9 . _ ~ -, for example /repos/owner/repo`;
+  if (!Array.isArray(raw) || raw.length > SECRET_MAX_PATH_PREFIXES) {
+    return { error: `invalid: path_prefixes: allowed is ${limit}` };
+  }
+  const out = new Set<string>();
+  for (const p of raw) {
+    const n =
+      typeof p === 'string'
+        ? normalizePrefix(p, host)
+        : { ok: false as const, reason: 'must be a string' };
+    if (!n.ok) return { error: `invalid: path_prefixes: ${n.reason}; allowed is ${limit}` };
+    out.add(n.prefix);
+  }
+  return { prefixes: [...out] };
 }
 
 /** The text that tells the agent where its request for `row` stands. */
@@ -85,7 +140,11 @@ function standing(row: UserSecretRow, isNew: boolean): string {
 }
 
 /** Insert the pending row for a validated request, recording the calling agent and task. */
-function insertPending(c: pg.PoolClient, call: SecretsCall): Promise<UserSecretRow> {
+function insertPending(
+  c: pg.PoolClient,
+  call: SecretsCall,
+  route: { pathPrefixes: string[]; agentIds: string[] },
+): Promise<UserSecretRow> {
   const { input } = call;
   return insertSecretRequest(c, {
     ...{ userId: call.userId, name: text(input, 'name') ?? '', host: text(input, 'host') ?? '' },
@@ -94,29 +153,42 @@ function insertPending(c: pg.PoolClient, call: SecretsCall): Promise<UserSecretR
       reason: text(input, 'reason') ?? null,
     },
     ...{ header: text(input, 'header') ?? null, username: text(input, 'username') ?? null },
-    ...{ requestedByAgent: call.agentId, taskId: call.taskId },
+    ...{ requestedByAgent: call.agentId, taskId: call.taskId, ...route },
   });
+}
+
+/** The refusal naming the active secret on the host whose route the new request would overlap. */
+async function routeConflict(
+  c: pg.PoolClient,
+  call: SecretsCall,
+  mine: RoutingFields,
+): Promise<string | undefined> {
+  const host = text(call.input, 'host') ?? '';
+  const active = await listActiveHostSecrets(c, { userId: call.userId, host });
+  const taken = active.find((r) => routingConflict(routing(r), mine));
+  return taken && conflictText(host, taken.name, clash(routing(taken), mine));
 }
 
 async function request(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutcome> {
   const problem = requestProblem(call.input);
   if (problem !== undefined) return { ok: false, text: problem };
+  const parsed = prefixesOf(call.input);
+  if ('error' in parsed) return { ok: false, text: parsed.error };
   const rows = await listUserSecrets(c, call.userId);
   const existing = rows.find((r) => r.name === call.input['name']);
   if (existing)
     return { ok: true, result: { ...view(existing), message: standing(existing, false) } };
-  const taken = rows.find((r) => r.host === call.input['host'] && r.status !== 'revoked');
-  if (taken) {
-    const message = `conflict: ${taken.host} already has the active secret ${taken.name}; use it, or ask the user to revoke it first`;
-    return { ok: false, text: message };
-  }
-  const row = await insertPending(c, call);
+  const agentIds = call.input['only_this_agent'] === true ? [call.agentId] : [];
+  const route = { pathPrefixes: parsed.prefixes, agentIds };
+  const refused = await routeConflict(c, call, { ...route, unscopedDefault: false });
+  if (refused !== undefined) return { ok: false, text: refused };
+  const row = await insertPending(c, call, route);
   return { ok: true, result: { ...view(row), message: standing(row, true) } };
 }
 
 async function list(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutcome> {
   const rows = await listUserSecrets(c, call.userId);
-  return { ok: true, result: { secrets: rows.map(view) } };
+  return { ok: true, result: { secrets: rows.map((r) => listView(r, call.agentId)) } };
 }
 
 const HANDLERS: Record<string, (c: pg.PoolClient, call: SecretsCall) => Promise<SecretsOutcome>> = {
@@ -126,7 +198,15 @@ const HANDLERS: Record<string, (c: pg.PoolClient, call: SecretsCall) => Promise<
 
 /** A unique violation means another request won the name or host; anything else is hidden. */
 function failed(call: SecretsCall, err: unknown): SecretsOutcome {
-  const pgCode = (err as { code?: unknown } | null)?.code;
+  const e = err as { code?: unknown; constraint?: unknown; detail?: unknown } | null;
+  const pgCode = e?.code;
+  if (pgCode === PG_UNIQUE_VIOLATION && e?.constraint === ROUTE_CONFLICT_CONSTRAINT) {
+    const name = typeof e.detail === 'string' ? e.detail : 'another secret';
+    return {
+      ok: false,
+      text: conflictText(text(call.input, 'host') ?? 'the host', name, 'an overlapping route'),
+    };
+  }
   if (pgCode === PG_UNIQUE_VIOLATION) {
     return { ok: false, text: 'conflict: that name or host already has a secret; call list' };
   }

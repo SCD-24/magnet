@@ -207,6 +207,13 @@ describe('secrets first-party tool', () => {
     expect(nameRe.test(name)).toBe(false);
   });
 
+  it('routes by up to 8 path prefixes, can pin to one agent, and list shows usable_by_you', () => {
+    const p = schema.actions.request?.input_schema.properties as Record<string, object>;
+    expect(p.path_prefixes).toMatchObject({ type: 'array', maxItems: 8 });
+    expect(p.only_this_agent).toMatchObject({ type: 'boolean' });
+    expect(JSON.stringify(schema.actions.list)).toMatch(/path prefixes.*usable_by_you/);
+  });
+
   it('offers the three schemes and caps the reason at 500 characters', () => {
     expect(props.scheme?.enum).toEqual(['bearer', 'basic', 'header']);
     expect(props.reason).toMatchObject({ maxLength: 500 });
@@ -353,9 +360,18 @@ describe('main entry is browser-safe', () => {
       'WEB_SEARCH_PUT_RESPONSE_FIXTURE',
       'BROADCAST_HANDLES',
       'RESERVED_HANDLES',
+      'SECRET_MAX_PATH_PREFIXES',
+      'FOLDED_HOSTS',
     ]);
     // Pure, browser-safe helpers; every other function export stays forbidden.
-    const pureFunctions = new Set(['isReservedHandle', 'zod3MaxItems']);
+    const pureFunctions = new Set([
+      'isReservedHandle',
+      'zod3MaxItems',
+      'normalizePrefix',
+      'routingConflict',
+      'pathSegments',
+      'selectRoute',
+    ]);
     for (const [name, value] of Object.entries(main)) {
       if (pureFunctions.has(name)) {
         expect(typeof value, `${name} is not a function`).toBe('function');

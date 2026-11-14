@@ -15,6 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::addr::HostLookup;
 use crate::credentials::{CredError, Credential, CredentialStore};
 use crate::proxy::{serve, serve_vm, ProxyConfig, ProxyState};
+use crate::vm::route_select::Route;
 
 /// Fake DNS: fixed answers, never touches the network.
 pub struct MapLookup(pub HashMap<String, Vec<IpAddr>>);
@@ -134,7 +135,10 @@ pub const SECRET: &str = "Bearer sekret";
 /// Credential lookups seen by the store: `(uid, handle)`.
 pub type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
-pub struct MemStore(HashMap<(String, String), String>, Calls);
+/// Host routes served by [`MemStore`], keyed by `(uid, host)`.
+pub type HostRoutes = HashMap<(String, String), Vec<Route>>;
+
+pub struct MemStore(HashMap<(String, String), String>, Calls, HostRoutes);
 
 #[tonic::async_trait]
 impl CredentialStore for MemStore {
@@ -146,6 +150,11 @@ impl CredentialStore for MemStore {
             header: "Authorization".into(),
             value: value.clone(),
         })
+    }
+
+    async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
+        let key = (uid.to_string(), host.to_string());
+        Ok(self.2.get(&key).cloned().unwrap_or_default())
     }
 }
 
@@ -224,7 +233,7 @@ pub async fn launch(
     let creds = HashMap::from([(owner, SECRET.to_string())]);
     let allow = ProxyState::parse_allowlist("127.0.0.1");
     let calls = Calls::default();
-    let store = MemStore(creds, calls.clone());
+    let store = MemStore(creds, calls.clone(), HostRoutes::new());
     let mut config = test_config(upstream);
     tweak(&mut config);
     let state = ProxyState::with_config(keys, Arc::new(store), allow, config);

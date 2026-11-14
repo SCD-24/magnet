@@ -24,7 +24,7 @@ const V1: &str = "MAGNET-VM 1 VM01\r\n";
 pub(super) const V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
 pub(super) const HANDLE: &str = "user.gh";
 /// Obvious fake credential value.
-const FAKE_SECRET: &str = "Bearer fake-secret-value";
+pub(super) const FAKE_SECRET: &str = "Bearer fake-secret-value";
 /// Lower-case part of [`FAKE_SECRET`] to look for in upstream requests.
 pub(super) const FAKE_SECRET_LOWER: &str = "bearer fake-secret-value";
 pub(super) const MISMATCH: &str = r#"{"reason":"credential_host_mismatch"}"#;
@@ -32,7 +32,7 @@ pub(super) const SPOOFY_GET: &str = "GET /repo.git/info/refs?service=upload HTTP
     Connection: close\r\nAuthorization: Bearer client-supplied\r\n\
     Proxy-Authorization: Basic client-proxy\r\nX-Execution-Token: client-token\r\nCookie: vm=1\r\n\r\n";
 
-fn store_pinned_to(host: Option<&str>) -> FakeStore {
+pub(super) fn store_pinned_to(host: Option<&str>) -> FakeStore {
     FakeStore::new(UP, HANDLE, FAKE_SECRET, host)
 }
 
@@ -46,12 +46,16 @@ pub(super) struct Rig {
     upstream_root: String,
 }
 
-fn default_reply() -> String {
+pub(super) fn default_reply() -> String {
     let headers = format!("X-Leak: {FAKE_SECRET}\r\nX-Ok: yes\r\n");
     http_response("200 OK", &headers, "ok")
 }
 
-async fn rig_with(reply: String, store: FakeStore, tweak: impl FnOnce(&mut ProxyConfig)) -> Rig {
+pub(super) async fn rig_with(
+    reply: String,
+    store: FakeStore,
+    tweak: impl FnOnce(&mut ProxyConfig),
+) -> Rig {
     let (upstream, log, upstream_root) = tls_upstream(UP, reply).await;
     let (ca, proxy_root) = test_vm_ca();
     let mut config = test_config(upstream);
@@ -130,7 +134,7 @@ pub(super) fn assert_has(text: &str, part: impl AsRef<str>) {
     assert!(text.contains(part.as_ref()), "{}: {text}", part.as_ref());
 }
 
-fn assert_lacks(text: &str, parts: &[&str]) {
+pub(super) fn assert_lacks(text: &str, parts: &[&str]) {
     for part in parts {
         assert!(!text.contains(part), "{part}: {text}");
     }
@@ -207,7 +211,7 @@ async fn request_target_authority_cannot_leave_the_connect_host() {
 
 /// An opaque tunnel: the guest sees the upstream's own certificate, its own
 /// headers reach upstream untouched and nothing is injected or scrubbed.
-async fn assert_opaque(r: &Rig, preamble: &str) {
+pub(super) async fn assert_opaque(r: &Rig, preamble: &str) {
     let text = through(r.vm, preamble, &r.upstream_root, SPOOFY_GET).await;
     assert_has(&text, FAKE_SECRET);
     let up = seen(&r.log);

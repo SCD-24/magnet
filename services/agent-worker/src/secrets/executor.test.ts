@@ -3,10 +3,16 @@ import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ insert: vi.fn(), list: vi.fn(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  insert: vi.fn(),
+  list: vi.fn(),
+  active: vi.fn(),
+  query: vi.fn(),
+}));
 vi.mock('@magnet/db', () => ({
   insertSecretRequest: mocks.insert,
   listUserSecrets: mocks.list,
+  listActiveHostSecrets: mocks.active,
   withUserContext: (_pool: unknown, _user: string, fn: (c: unknown) => Promise<unknown>) =>
     fn({ query: mocks.query }),
 }));
@@ -26,7 +32,8 @@ const pool = {} as pg.Pool;
 const REQUEST = { name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' };
 const row = (over: Record<string, unknown> = {}) => ({
   ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'pending' },
-  ...{ id: 'row-1', user_id: 'u1', reason: 'secret-reason', ...over },
+  ...{ id: 'row-1', user_id: 'u1', reason: 'secret-reason' },
+  ...{ path_prefixes: [], agent_ids: [], unscoped_default: false, ...over },
 });
 const call = (action: string, input: Record<string, unknown> = {}) => ({
   ...{ pool, userId: 'u1', agentId: 'a1', taskId: 't1', action, input },
@@ -35,7 +42,10 @@ const request = (input: Record<string, unknown> = REQUEST) =>
   executeSecrets(call('request', input));
 
 describe('executeSecrets', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.active.mockResolvedValue([]);
+  });
 
   it('recognises the secrets tool ref', () => {
     expect(isSecretsTool('secrets@1:request')).toBe(true);
@@ -50,7 +60,7 @@ describe('executeSecrets', () => {
     expect(mocks.insert).toHaveBeenCalledWith(expect.anything(), {
       ...{ userId: 'u1', name: 'github', host: 'api.github.com', scheme: 'header' },
       ...{ header: 'X-Api-Key', username: null, reason: 'read repos' },
-      ...{ requestedByAgent: 'a1', taskId: 't1' },
+      ...{ requestedByAgent: 'a1', taskId: 't1', pathPrefixes: [], agentIds: [] },
     });
     expect(out).toMatchObject({ ok: true, result: { name: 'github', status: 'pending' } });
     const message = (out as { result: { message: string } }).result.message;
@@ -80,16 +90,74 @@ describe('executeSecrets', () => {
 
   it('refuses a second active secret on the same host with a clear error', async () => {
     mocks.list.mockResolvedValue([row({ name: 'other' })]);
+    mocks.active.mockResolvedValue([row({ name: 'other' })]);
     const out = await request();
     expect(mocks.insert).not.toHaveBeenCalled();
     expect(out).toEqual({
       ok: false,
-      text: expect.stringContaining('api.github.com already has the active secret other'),
+      text: expect.stringMatching(
+        /api\.github\.com already has the secret other for the host default/,
+      ),
     });
+  });
+
+  it('names the existing secret and the clashing prefix', async () => {
+    const mine = row({ name: 'mine', path_prefixes: ['/repos/o/r', '/repos/o/x'] });
+    mocks.list.mockResolvedValue([mine]);
+    mocks.active.mockResolvedValue([mine]);
+    const out = await request({ ...REQUEST, name: 'new', path_prefixes: ['/Repos/O/R/'] });
+    expect(out).toEqual({
+      ok: false,
+      text: expect.stringContaining('secret mine for the prefix /repos/o/r'),
+    });
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  it('lets a prefix secret and a default coexist, and keeps the prefix canonical', async () => {
+    const dflt = row({ name: 'dflt' });
+    mocks.list.mockResolvedValue([dflt]);
+    mocks.active.mockResolvedValue([dflt]);
+    mocks.insert.mockResolvedValue(row({ name: 'new' }));
+    const out = await request({ ...REQUEST, name: 'new', path_prefixes: ['/Repos/O/R/'] });
+    expect(out).toMatchObject({ ok: true });
+    expect(mocks.insert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ pathPrefixes: ['/repos/o/r'], agentIds: [] }),
+    );
+  });
+
+  it('does not conflict with a secret kept to another agent', async () => {
+    const other = row({ name: 'theirs', agent_ids: ['a2'] });
+    mocks.list.mockResolvedValue([other]);
+    mocks.active.mockResolvedValue([other]);
+    mocks.insert.mockResolvedValue(row({ name: 'new' }));
+    expect(await request({ ...REQUEST, name: 'new', only_this_agent: true })).toMatchObject({
+      ok: true,
+    });
+    expect(mocks.insert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ agentIds: ['a1'] }),
+    );
+  });
+
+  it('rejects a bad prefix with what is allowed, before reading any row', async () => {
+    const out = await request({ ...REQUEST, path_prefixes: ['repos/x'] });
+    expect(out).toEqual({
+      ok: false,
+      text: expect.stringMatching(/^invalid: path_prefixes: must start with \/.*allowed is/),
+    });
+    expect(mocks.list).not.toHaveBeenCalled();
+  });
+
+  it('rejects more than 8 prefixes', async () => {
+    const many = Array.from({ length: 9 }, (_v, i) => `/p${i}`);
+    const out = await request({ ...REQUEST, path_prefixes: many });
+    expect(out).toEqual({ ok: false, text: expect.stringContaining('at most 8') });
   });
 
   it('allows the host again when its other secret is revoked', async () => {
     mocks.list.mockResolvedValue([row({ name: 'other', status: 'revoked' })]);
+    mocks.active.mockResolvedValue([]);
     mocks.insert.mockResolvedValue(row());
     expect(await request()).toMatchObject({ ok: true });
     expect(mocks.insert).toHaveBeenCalledOnce();
@@ -113,15 +181,23 @@ describe('executeSecrets', () => {
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 
-  it('lists metadata only', async () => {
-    mocks.list.mockResolvedValue([row()]);
+  it('lists metadata, prefixes and whether the caller can use each, never a value', async () => {
+    const mine = row({ path_prefixes: ['/repos/o/r'], agent_ids: ['a1'] });
+    const theirs = row({ name: 'theirs', agent_ids: ['a2'] });
+    mocks.list.mockResolvedValue([mine, row({ name: 'all' }), theirs]);
     const out = await executeSecrets(call('list'));
+    const base = { host: 'api.github.com', scheme: 'bearer', status: 'pending' };
     expect(out).toEqual({
       ok: true,
       result: {
-        secrets: [{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'pending' }],
+        secrets: [
+          { ...base, name: 'github', path_prefixes: ['/repos/o/r'], usable_by_you: true },
+          { ...base, name: 'all', path_prefixes: [], usable_by_you: true },
+          { ...base, name: 'theirs', path_prefixes: [], usable_by_you: false },
+        ],
       },
     });
+    expect(JSON.stringify(out)).not.toContain('secret-reason');
   });
 
   it('rejects an unknown action', async () => {
@@ -137,6 +213,17 @@ describe('executeSecrets', () => {
     expect(await request()).toEqual({ ok: false, text: expect.stringContaining('conflict:') });
   });
 
+  it('maps the trigger conflict of a race to the named text', async () => {
+    mocks.list.mockResolvedValue([]);
+    mocks.active.mockResolvedValue([]);
+    const err = { code: '23505', constraint: 'user_secret_route_conflict', detail: 'winner' };
+    mocks.insert.mockRejectedValue(Object.assign(new Error('dup'), err));
+    expect(await request()).toEqual({
+      ok: false,
+      text: expect.stringContaining('api.github.com already has the secret winner'),
+    });
+  });
+
   it('hides a database error behind a generic tool error and logs it', async () => {
     mocks.list.mockRejectedValue(new Error('connection refused: secret-detail'));
     const warn = vi.fn();
@@ -150,7 +237,10 @@ describe('executeSecrets', () => {
 });
 
 describe('runSecretsCall', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.active.mockResolvedValue([]);
+  });
   const step = { pool, userId: 'u1', agentId: 'a1', taskId: 't1' };
 
   it('shapes a result as JSON tool_result content', async () => {
@@ -158,7 +248,7 @@ describe('runSecretsCall', () => {
     const { result } = await runSecretsCall(step, { toolUseId: 'tu1', input: {}, action: 'list' });
     expect(result).toMatchObject({ type: 'tool_result', toolUseId: 'tu1', isError: false });
     expect(JSON.parse(result.content as string)).toEqual({
-      secrets: [{ name: 'github', host: 'api.github.com', scheme: 'bearer', status: 'pending' }],
+      secrets: [expect.objectContaining({ name: 'github', usable_by_you: true })],
     });
   });
 
@@ -173,7 +263,10 @@ describe('runSecretsCall', () => {
 });
 
 describe('tools.ts dispatch of secrets@1', () => {
-  beforeEach(() => vi.resetAllMocks());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.active.mockResolvedValue([]);
+  });
   const tool = {
     ...{ modelName: 'secrets_request', toolRef: 'secrets@1:request', toolId: 'secrets' },
     ...{ version: 1, action: 'request', description: 'asks', inputSchema: { type: 'object' } },

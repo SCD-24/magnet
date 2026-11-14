@@ -88,7 +88,7 @@ pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 pub type ProxyBody = UnsyncBoxBody<Bytes, BoxError>;
 
 /// Hop-by-hop headers never forwarded in either direction.
-const HOP_BY_HOP: [&str; 8] = [
+pub(crate) const HOP_BY_HOP: [&str; 8] = [
     "connection",
     "keep-alive",
     "proxy-connection",
@@ -99,7 +99,7 @@ const HOP_BY_HOP: [&str; 8] = [
     "upgrade",
 ];
 /// Request headers that are replaced or must never reach upstream.
-const STRIPPED: [&str; 5] = [
+pub(crate) const STRIPPED: [&str; 5] = [
     "authorization",
     "proxy-authorization",
     TOKEN_HEADER,
@@ -129,7 +129,7 @@ fn full(bytes: Bytes) -> ProxyBody {
 }
 
 /// Header names nominated by `Connection` header values (lower-cased).
-fn connection_nominated(headers: &HeaderMap) -> Vec<String> {
+pub(crate) fn connection_nominated(headers: &HeaderMap) -> Vec<String> {
     headers
         .get_all(http::header::CONNECTION)
         .iter()

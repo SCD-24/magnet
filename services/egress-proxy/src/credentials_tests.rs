@@ -10,14 +10,15 @@ use guard_proto::guard::v1::KeySet as ProtoKeySet;
 use token_verify::keys::KeyState;
 use tokio::net::TcpListener;
 
+use crate::credentials::host_index_tests::vault_hosts_body;
 use crate::credentials::{
-    CredError, Credential, CredentialRecord, CredentialStore, HostIndexCache, NoCredentials,
-    VaultStore, INDEX_CACHE_MAX, INDEX_TTL,
+    CredError, Credential, CredentialRecord, CredentialStore, NoCredentials, VaultStore,
 };
 use crate::proxy::{serve, ProxyState};
 use crate::test_util::{
     default_reply, fake_server, http_response, now, raw, test_config, Calls, Harness, SECRET,
 };
+use crate::vm::route_select::Route;
 
 const SECRET_JSON: &str = r#"{"data":{"data":{"header":"Authorization","value":"Bearer s3"}}}"#;
 const PINNED_JSON: &str =
@@ -37,6 +38,8 @@ fn vault_reply(req: &str) -> String {
         http_response("200 OK", "", r#"{"data":{"data":{"handle":"user.gh"}}}"#)
     } else if line.contains("/users/u1/hosts/foreign.test ") {
         http_response("200 OK", "", r#"{"data":{"data":{"handle":"h1"}}}"#)
+    } else if let Some(body) = vault_hosts_body(line) {
+        http_response("200 OK", "", &body)
     } else if line.contains("/users/u1/hosts/boom.test ") || line.contains("/creds/boom ") {
         http_response("500 Internal Server Error", "", "{}")
     } else {
@@ -44,7 +47,7 @@ fn vault_reply(req: &str) -> String {
     }
 }
 
-async fn store() -> (VaultStore, crate::test_util::Log) {
+pub(crate) async fn store() -> (VaultStore, crate::test_util::Log) {
     let (addr, log) = fake_server(vault_reply).await;
     let store = VaultStore::new(&format!("http://{addr}/"), "vt-secret".into()).unwrap();
     (store, log)
@@ -150,57 +153,6 @@ async fn store_without_an_index_fails_closed() {
     assert_eq!(got.unwrap_err(), CredError::Unavailable);
 }
 
-/// Index with one entry (`hit.test`) and one failing host, counting reads.
-#[derive(Default)]
-struct CountingIndex(AtomicUsize);
-
-#[tonic::async_trait]
-impl CredentialStore for CountingIndex {
-    async fn resolve(&self, _uid: &str, _handle: &str) -> Result<Credential, CredError> {
-        Err(CredError::NotOwned)
-    }
-
-    async fn host_handle(&self, _uid: &str, host: &str) -> Result<Option<String>, CredError> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        match host {
-            "hit.test" => Ok(Some("user.gh".into())),
-            "boom.test" => Err(CredError::Unavailable),
-            _ => Ok(None),
-        }
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn index_cache_reuses_answers_for_its_ttl_and_never_errors() {
-    let (index, cache) = (CountingIndex::default(), HostIndexCache::default());
-    let reads = || index.0.load(Ordering::SeqCst);
-    for _ in 0..2 {
-        let hit = cache.lookup(&index, "u1", "hit.test").await.unwrap();
-        assert_eq!(hit.as_deref(), Some("user.gh"));
-        assert_eq!(cache.lookup(&index, "u1", "none.test").await.unwrap(), None);
-    }
-    assert_eq!(reads(), 2);
-    let _ = cache.lookup(&index, "u2", "hit.test").await.unwrap();
-    assert_eq!(reads(), 3, "keyed per user");
-    for _ in 0..2 {
-        let err = cache.lookup(&index, "u1", "boom.test").await.unwrap_err();
-        assert_eq!(err, CredError::Unavailable);
-    }
-    assert_eq!(reads(), 5, "errors are not cached");
-    tokio::time::advance(INDEX_TTL).await;
-    let _ = cache.lookup(&index, "u1", "hit.test").await.unwrap();
-    assert_eq!(reads(), 6, "expired");
-}
-
-#[tokio::test]
-async fn index_cache_is_bounded() {
-    let (index, cache) = (CountingIndex::default(), HostIndexCache::default());
-    for i in 0..=INDEX_CACHE_MAX {
-        let _ = cache.lookup(&index, "u1", &format!("h{i}.test")).await;
-    }
-    assert!(cache.len() <= INDEX_CACHE_MAX && !cache.is_empty());
-}
-
 #[test]
 fn debug_output_hides_secrets() {
     let store = VaultStore::new("http://v", "vt-secret".into()).unwrap();
@@ -267,8 +219,11 @@ async fn service_path_enforces_the_record_pin_before_upstream() {
 }
 
 /// Fake store for proxy tests: one record and a host index, counting reads of each.
+/// A host in `routes` answers those routes; every handle they name resolves to
+/// `Bearer fake-<handle>` (the `handle` record keeps `value`).
 pub(crate) struct FakeStore {
     pub(crate) index: Mutex<HashMap<String, Result<Option<String>, CredError>>>,
+    pub(crate) routes: Mutex<HashMap<String, Vec<Route>>>,
     pub(crate) handle: &'static str,
     pub(crate) record_host: Option<String>,
     pub(crate) record_header: &'static str,
@@ -289,6 +244,7 @@ impl FakeStore {
         let entry = (indexed_host.to_owned(), Ok(Some(handle.to_owned())));
         Self {
             index: Mutex::new(HashMap::from([entry])),
+            routes: Mutex::default(),
             handle,
             record_host: host.map(str::to_owned),
             record_header: "Authorization",
@@ -296,6 +252,29 @@ impl FakeStore {
             index_reads: AtomicUsize::new(0),
             record_reads: AtomicUsize::new(0),
         }
+    }
+
+    fn value_of(&self, handle: &str) -> Option<String> {
+        if handle == self.handle {
+            return Some(self.value.into());
+        }
+        let routes = self.routes.lock().unwrap();
+        let named = routes.values().flatten().any(|r| r.handle == handle);
+        named.then(|| format!("Bearer fake-{handle}"))
+    }
+}
+
+/// The store's legacy `{handle}` index, answered through the trait's default `host_routes`.
+struct Legacy<'a>(&'a FakeStore);
+
+#[tonic::async_trait]
+impl CredentialStore for Legacy<'_> {
+    async fn resolve(&self, uid: &str, handle: &str) -> Result<Credential, CredError> {
+        self.0.resolve(uid, handle).await
+    }
+
+    async fn host_handle(&self, uid: &str, host: &str) -> Result<Option<String>, CredError> {
+        self.0.host_handle(uid, host).await
     }
 }
 
@@ -307,11 +286,9 @@ impl CredentialStore for FakeStore {
 
     async fn resolve_record(&self, uid: &str, handle: &str) -> Result<CredentialRecord, CredError> {
         self.record_reads.fetch_add(1, Ordering::SeqCst);
-        if uid != "u1" || handle != self.handle {
-            return Err(CredError::NotOwned);
-        }
+        let value = self.value_of(handle).filter(|_| uid == "u1");
+        let value = value.ok_or(CredError::NotOwned)?;
         let header = self.record_header.into();
-        let value = self.value.into();
         let cred = Credential { header, value };
         let host = self.record_host.clone();
         Ok(CredentialRecord { cred, host })
@@ -321,5 +298,14 @@ impl CredentialStore for FakeStore {
         self.index_reads.fetch_add(1, Ordering::SeqCst);
         let index = self.index.lock().unwrap();
         index.get(host).cloned().unwrap_or(Ok(None))
+    }
+
+    async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
+        let found = self.routes.lock().unwrap().get(host).cloned();
+        let Some(routes) = found else {
+            return Legacy(self).host_routes(uid, host).await;
+        };
+        self.index_reads.fetch_add(1, Ordering::SeqCst);
+        Ok(routes)
     }
 }

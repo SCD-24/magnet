@@ -1,5 +1,11 @@
 import { ApiError, createApi } from './api';
-import { secretErrorText, type SecretsApi } from './secretsApi';
+import {
+  createSecretBody,
+  NO_SECRET_FIELDS,
+  secretErrorText,
+  type SecretFields,
+  type SecretsApi,
+} from './secretsApi';
 
 const FAKE_VALUE = 'fake-secret-value-do-not-use';
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -40,6 +46,10 @@ describe('secrets api', () => {
       host: 'a.example',
       scheme: 'bearer' as const,
       value: FAKE_VALUE,
+      pathPrefixes: [],
+      agentIds: [],
+      unscopedDefault: false,
+      respectExistingAuth: false,
     };
     await secrets.create(body);
     const [url, init] = fetchMock.mock.calls[0];
@@ -66,6 +76,17 @@ describe('secrets api', () => {
     expect(init.method).toBe('DELETE');
   });
 
+  it('updates routing with PATCH on /routing and returns the summary', async () => {
+    reply(200, { id: ID });
+    await expect(
+      secrets.updateRouting(ID, { pathPrefixes: ['/a'], unscopedDefault: true }),
+    ).resolves.toEqual({ id: ID });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`http://api/v1/secrets/${ID}/routing`);
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body)).toEqual({ pathPrefixes: ['/a'], unscopedDefault: true });
+  });
+
   it('deletes the record of a revoked secret with DELETE on /record', async () => {
     reply(204);
     await expect(secrets.deleteRecord(ID)).resolves.toBeUndefined();
@@ -75,9 +96,49 @@ describe('secrets api', () => {
   });
 });
 
+describe('createSecretBody', () => {
+  const fields: SecretFields = { ...NO_SECRET_FIELDS, name: 'n', host: 'a.example' };
+
+  it('sends the routing fields with the API defaults when none are set', () => {
+    expect(createSecretBody(fields, FAKE_VALUE)).toEqual({
+      name: 'n',
+      host: 'a.example',
+      scheme: 'bearer',
+      value: FAKE_VALUE,
+      pathPrefixes: [],
+      agentIds: [],
+      unscopedDefault: false,
+      respectExistingAuth: false,
+    });
+  });
+
+  it('sends the routing fields trimmed and without blank entries', () => {
+    const routed = {
+      ...fields,
+      pathPrefixes: [' /a ', ' '],
+      agentIds: ['ag-1', ''],
+      unscopedDefault: true,
+      respectExistingAuth: true,
+    };
+    expect(createSecretBody(routed, FAKE_VALUE)).toMatchObject({
+      pathPrefixes: ['/a'],
+      agentIds: ['ag-1'],
+      unscopedDefault: true,
+      respectExistingAuth: true,
+    });
+  });
+});
+
 describe('secretErrorText', () => {
   it.each([
     [new ApiError(409, 'conflict', 'secret_conflict'), /name or host is already in use/],
+    [
+      new ApiError(409, 'conflict', 'secret_conflict', {
+        code: 'secret_conflict',
+        message: 'the route conflicts with secret "x" on prefix /a',
+      }),
+      /the route conflicts with secret "x" on prefix \/a/,
+    ],
     [new ApiError(409, 'conflict', 'secret_revoked'), /was revoked/],
     [new ApiError(409, 'conflict', 'secret_not_revoked'), /Only revoked secrets can be deleted/],
     [new ApiError(400, 'validation', 'invalid_body'), /not accepted/],

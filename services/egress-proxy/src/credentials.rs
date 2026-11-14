@@ -2,13 +2,20 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use service_kit::host::normalize_host;
-use tokio::time::Instant;
+
+use crate::vm::route_select::Route;
+
+mod host_index;
+#[cfg(test)]
+pub(crate) mod host_index_tests;
+
+pub(crate) use host_index::HostDoc;
+pub use host_index::{HostIndexCache, INDEX_CACHE_MAX, INDEX_TTL};
 
 /// Longest accepted `uid` / credential handle.
 pub const MAX_SEGMENT_LEN: usize = 128;
@@ -18,10 +25,6 @@ const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
 const VAULT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Handle prefix of user secrets, the only credentials the host index may name.
 const USER_HANDLE_PREFIX: &str = "user.";
-/// How long a host index answer (present or missing) is reused.
-pub const INDEX_TTL: Duration = Duration::from_secs(30);
-/// Most host index answers kept in memory.
-pub const INDEX_CACHE_MAX: usize = 1024;
 
 /// A header to inject into the outbound request. The value is a secret.
 pub struct Credential {
@@ -87,6 +90,30 @@ pub trait CredentialStore: Send + Sync {
     async fn host_handle(&self, _uid: &str, _host: &str) -> Result<Option<String>, CredError> {
         Err(CredError::Unavailable)
     }
+
+    /// The routes `uid` stored for `host`, empty if there are none. Stores
+    /// that only know [`Self::host_handle`] yield one all-agents default route.
+    async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
+        let handle = self.host_handle(uid, host).await?;
+        Ok(handle.map(default_route).into_iter().collect())
+    }
+}
+
+/// The route a legacy `{handle}` index entry stands for: every agent, no prefixes.
+fn default_route(handle: String) -> Route {
+    Route {
+        handle,
+        prefixes: Vec::new(),
+        agents: Vec::new(),
+        unscoped_default: false,
+        respect_existing_auth: false,
+    }
+}
+
+/// The handle of the all-agents default route, the one legacy callers can use.
+fn default_handle(routes: &[Route]) -> Option<String> {
+    let all_agents = |r: &&Route| r.prefixes.is_empty() && r.agents.is_empty();
+    routes.iter().find(all_agents).map(|r| r.handle.clone())
 }
 
 /// Store used when Vault is not configured: every lookup fails closed.
@@ -159,11 +186,6 @@ struct Secret {
     header: String,
     value: String,
     host: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct HostEntry {
-    handle: String,
 }
 
 /// Vault KV v2 backed store (`secret/data/users/<uid>/creds/<handle>`, host
@@ -264,85 +286,23 @@ impl CredentialStore for VaultStore {
     }
 
     async fn host_handle(&self, uid: &str, host: &str) -> Result<Option<String>, CredError> {
+        Ok(default_handle(&self.host_routes(uid, host).await?))
+    }
+
+    async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
         if !safe_segment(uid) || !safe_handle(host) {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let path = format!("users/{uid}/hosts/{host}");
-        let Some(HostEntry { handle }) = self.read_kv(&path).await? else {
-            return Ok(None);
+        let Some(doc) = self.read_kv::<HostDoc>(&path).await? else {
+            return Ok(Vec::new());
         };
-        if !handle.starts_with(USER_HANDLE_PREFIX) || !safe_handle(&handle) {
-            return Err(CredError::Unavailable);
+        let routes = doc.into_routes()?;
+        let user_only = |r: &Route| r.handle.starts_with(USER_HANDLE_PREFIX);
+        if routes.iter().all(user_only) {
+            Ok(routes)
+        } else {
+            Err(CredError::Unavailable)
         }
-        Ok(Some(handle))
-    }
-}
-
-#[derive(Clone)]
-struct IndexAnswer {
-    handle: Option<String>,
-    read_at: Instant,
-}
-
-impl IndexAnswer {
-    fn is_fresh(&self) -> bool {
-        self.read_at.elapsed() < INDEX_TTL
-    }
-}
-
-/// Host index answers per `(uid, host)`, for [`INDEX_TTL`]. Errors are never
-/// cached: the next caller asks the store again.
-#[derive(Default)]
-pub struct HostIndexCache {
-    entries: Mutex<HashMap<(String, String), IndexAnswer>>,
-}
-
-impl HostIndexCache {
-    fn lock(&self) -> MutexGuard<'_, HashMap<(String, String), IndexAnswer>> {
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn store(&self, key: (String, String), handle: Option<String>) {
-        let mut entries = self.lock();
-        if entries.len() >= INDEX_CACHE_MAX {
-            entries.retain(|_, answer| answer.is_fresh());
-        }
-        if entries.len() >= INDEX_CACHE_MAX {
-            entries.clear();
-        }
-        let read_at = Instant::now();
-        entries.insert(key, IndexAnswer { handle, read_at });
-    }
-
-    /// Answers currently held.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.lock().len()
-    }
-
-    /// True when no answer is held.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// The handle `uid` stored for `host`, from the cache or `creds`.
-    ///
-    /// # Errors
-    /// The store failed.
-    pub async fn lookup(
-        &self,
-        creds: &dyn CredentialStore,
-        uid: &str,
-        host: &str,
-    ) -> Result<Option<String>, CredError> {
-        let key = (uid.to_owned(), host.to_owned());
-        let cached = self.lock().get(&key).cloned();
-        if let Some(answer) = cached.filter(IndexAnswer::is_fresh) {
-            return Ok(answer.handle);
-        }
-        let handle = creds.host_handle(uid, host).await?;
-        self.store(key, handle.clone());
-        Ok(handle)
     }
 }

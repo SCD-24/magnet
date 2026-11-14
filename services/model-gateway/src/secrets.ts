@@ -1,11 +1,13 @@
+import { SECRET_MAX_PATH_PREFIXES, normalizePrefix, routingConflict } from '@magnet/api-contract';
+import type { RoutingFields } from '@magnet/api-contract';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext, ServiceImpl } from '@connectrpc/connect';
-import type { UserSecrets } from '@magnet/guard-proto';
+import type { HostRoute as ProtoRoute, UserSecrets } from '@magnet/guard-proto';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
-import { isUserId } from './deps.js';
+import { isUlid, isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
-import type { UserSecretStore } from './vault.js';
+import type { HostRoute, UserSecretStore } from './vault.js';
 
 type Impl = ServiceImpl<typeof UserSecrets>;
 
@@ -25,7 +27,8 @@ const SCHEMES = ['bearer', 'basic', 'header'] as const;
 type Scheme = (typeof SCHEMES)[number];
 
 /** The handle under which a user secret's credential is stored. */
-const handleOf = (name: string): string => `user.${name}`;
+const HANDLE_PREFIX = 'user.';
+const handleOf = (name: string): string => `${HANDLE_PREFIX}${name}`;
 
 function checkName(name: string): void {
   if (!NAME_RE.test(name)) throw invalidArgument('name must match [a-z0-9-]{1,40}');
@@ -52,6 +55,47 @@ function checkScheme(scheme: string): Scheme {
   return scheme as Scheme;
 }
 
+/** A prefix must already be canonical: one that normalizePrefix would change or refuse is refused. */
+function checkPrefix(prefix: string, host: string): void {
+  const result = normalizePrefix(prefix, host);
+  if (!result.ok || result.prefix !== prefix)
+    throw invalidArgument('route prefix is not canonical');
+}
+
+function checkRoute(route: ProtoRoute, host: string): HostRoute {
+  if (!route.handle.startsWith(HANDLE_PREFIX)) throw invalidArgument('route handle is invalid');
+  checkName(route.handle.slice(HANDLE_PREFIX.length));
+  if (route.prefixes.length > SECRET_MAX_PATH_PREFIXES) throw invalidArgument('too many prefixes');
+  for (const prefix of route.prefixes) checkPrefix(prefix, host);
+  if (!route.agents.every(isUlid)) throw invalidArgument('agent ids must be ULIDs');
+  return {
+    handle: route.handle,
+    prefixes: [...route.prefixes],
+    agents: [...route.agents],
+    unscoped_default: route.unscopedDefault,
+    respect_existing_auth: route.respectExistingAuth,
+  };
+}
+
+const fieldsOf = (r: HostRoute): RoutingFields => ({
+  pathPrefixes: r.prefixes,
+  agentIds: r.agents,
+  unscopedDefault: r.unscoped_default,
+});
+
+/** Validate a host's route list: each route, and no two routes that could both serve one request. */
+function checkRoutes(routes: readonly ProtoRoute[], host: string): HostRoute[] {
+  const checked = routes.map((r) => checkRoute(r, host));
+  const clash = checked.some((a, i) =>
+    checked.slice(i + 1).some((b) => routingConflict(fieldsOf(a), fieldsOf(b))),
+  );
+  if (clash) throw invalidArgument('routes conflict: same prefix or default for the same agents');
+  return checked;
+}
+
+/** Routes sent with a delete: the host is unknown here, so they are checked as for a non-folded host. */
+const NO_HOST = '';
+
 interface PutReq {
   userId: string;
   name: string;
@@ -60,14 +104,16 @@ interface PutReq {
   header: string;
   username: string;
   value: string;
+  routes: readonly ProtoRoute[];
 }
 
 /** Validate every field that is not the value, and require header/username only for their scheme. */
-function checkPut(req: PutReq): Scheme {
+function checkPut(req: PutReq): { scheme: Scheme; routes: HostRoute[] } {
   if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
   checkName(req.name);
   checkHost(req.host);
   const scheme = checkScheme(req.scheme);
+  const routes = checkRoutes(req.routes, req.host);
   if (scheme === 'header') checkHeader(req.header);
   else if (req.header !== '') throw invalidArgument('header is only valid for scheme header');
   if (scheme === 'basic' && (req.username === '' || req.username.includes(':'))) {
@@ -78,7 +124,7 @@ function checkPut(req: PutReq): Scheme {
   if (req.value === '' || req.value.length > MAX_VALUE_LENGTH || CONTROL_CHARS_RE.test(req.value)) {
     throw invalidArgument('value is empty, too long or contains control characters');
   }
-  return scheme;
+  return { scheme, routes };
 }
 
 /** Pre-format the header and value for verbatim injection by the egress proxy. */
@@ -102,43 +148,60 @@ async function vaultCall<T>(deps: GenerateDeps, userId: string, run: () => Promi
 
 /** The deps' store as a user-secret store; a store without the methods cannot serve these RPCs. */
 function secretStore({ store }: GenerateDeps): UserSecretStore {
-  const { getHostHandle, putUserSecret, deleteUserSecret } = store;
-  if (!getHostHandle || !putUserSecret || !deleteUserSecret) {
+  const { getHostHandle, putUserSecret, deleteUserSecret, putHostRoutes } = store;
+  if (!getHostHandle || !putUserSecret || !deleteUserSecret || !putHostRoutes) {
     throw new ConnectError('user secrets unavailable', Code.Unimplemented);
   }
   return {
     getHostHandle: getHostHandle.bind(store),
     putUserSecret: putUserSecret.bind(store),
     deleteUserSecret: deleteUserSecret.bind(store),
+    putHostRoutes: putHostRoutes.bind(store),
   };
 }
 
 async function putSecret(deps: GenerateDeps, req: PutReq) {
-  const scheme = checkPut(req);
+  const { scheme, routes } = checkPut(req);
   const handle = handleOf(req.name);
   const store = secretStore(deps);
-  await vaultCall(deps, req.userId, async () => {
-    const owner = await store.getHostHandle(req.userId, req.host);
-    if (owner !== undefined && owner !== handle) {
-      throw new ConnectError('a secret already exists for this host', Code.AlreadyExists);
-    }
-    await store.putUserSecret(req.userId, handle, req.host, format(scheme, req));
-  });
+  await vaultCall(deps, req.userId, () =>
+    store.putUserSecret(req.userId, handle, req.host, format(scheme, req), routes),
+  );
   deps.logger.info({ userId: req.userId, handle, host: req.host, scheme }, 'user secret stored');
   return {};
 }
 
-async function deleteSecret(deps: GenerateDeps, req: { userId: string; name: string }) {
+async function deleteSecret(
+  deps: GenerateDeps,
+  req: { userId: string; name: string; routes: readonly ProtoRoute[] },
+) {
   if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
   checkName(req.name);
+  const routes = checkRoutes(req.routes, NO_HOST);
   const handle = handleOf(req.name);
-  await vaultCall(deps, req.userId, () => secretStore(deps).deleteUserSecret(req.userId, handle));
+  await vaultCall(deps, req.userId, () =>
+    secretStore(deps).deleteUserSecret(req.userId, handle, routes),
+  );
   deps.logger.info({ userId: req.userId, handle }, 'user secret deleted');
   return {};
 }
 
+async function putHostRoutes(
+  deps: GenerateDeps,
+  req: { userId: string; host: string; routes: readonly ProtoRoute[] },
+) {
+  if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
+  checkHost(req.host);
+  const routes = checkRoutes(req.routes, req.host);
+  await vaultCall(deps, req.userId, () =>
+    secretStore(deps).putHostRoutes(req.userId, req.host, routes),
+  );
+  deps.logger.info({ userId: req.userId, host: req.host }, 'host routes stored');
+  return {};
+}
+
 /**
- * Build the UserSecrets service: PutSecret and DeleteSecret, callable by platform-api only
+ * Build the UserSecrets service: PutSecret, DeleteSecret and PutHostRoutes, callable by platform-api only
  * (`MODEL_GATEWAY_CALLERS.userSecrets`, checked before validation or any Vault access). The
  * secret value is never logged, returned or placed in an error.
  * @param deps - store and logger (and optional caller override).
@@ -154,6 +217,10 @@ export function createUserSecrets(deps: GenerateDeps): Impl {
     deleteSecret: async (req, ctx: HandlerContext) => {
       requireCaller(ctx, allowed);
       return deleteSecret(deps, req);
+    },
+    putHostRoutes: async (req, ctx: HandlerContext) => {
+      requireCaller(ctx, allowed);
+      return putHostRoutes(deps, req);
     },
   };
 }

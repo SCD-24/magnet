@@ -189,6 +189,16 @@ Callable by platform-api only (SPIFFE peer check); other peers are rejected.
 - `CompleteSubscriptionLink`: exchanges the returned code for tokens and stores the connection under `llm`.
 - `DeleteConnection`: removes the user's connection.
 
+### platform.v1.UserSecrets
+
+Callable by platform-api only (SPIFFE peer check, before validation or any Vault access). Vault holds each secret at `users/<uid>/creds/user.<name>` (`{header, value, host}`) and one host index per host at `users/<uid>/hosts/<host>`: `{routes, handle?}`. `routes` is a list of `{handle, prefixes, agents, unscoped_default, respect_existing_auth}` (empty `agents` means all agents; empty `prefixes` means the host default); `handle` is the all-agents, no-prefix route's handle, kept for older readers. An empty route list removes the index. Postgres is the authority on which secrets exist; the gateway does not check whether a host already has a secret.
+
+- `PutSecret`: validates, writes the record, then writes the host index from `routes` (the host's routes after this write).
+- `DeleteSecret(user_id, name, routes)`: removes the record and rewrites the host index from `routes` (the host's remaining routes).
+- `PutHostRoutes(user_id, host, routes)`: rewrites the host index only.
+
+Validation (`InvalidArgument`, nothing written): route handles are `user.<name>`; prefixes are canonical (`normalizePrefix` from `@magnet/api-contract` would not change or refuse them); agent ids are ULIDs; at most 8 prefixes per route; no two routes share a key (a prefix, or the default) while serving overlapping agents or both serving all agents (`routingConflict`). Logs carry the handle and host only, never prefixes, agents or values.
+
 ### Error codes
 
 - `FailedPrecondition` `provider_not_connected`: the user has no usable connection for the provider.

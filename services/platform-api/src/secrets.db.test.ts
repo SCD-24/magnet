@@ -133,6 +133,29 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect((await call('POST', '/v1/secrets', moved)).status).toBe(HTTP_CREATED);
   });
 
+  it('keeps several secrets on one host by prefix, names the clash, and routes the rest on revoke', async () => {
+    const mk = (name: string, pathPrefixes: string[]) =>
+      call('POST', '/v1/secrets', { ...CREATE, name, pathPrefixes });
+    const one = (await (await mk('one', ['/a'])).json()) as { id: string };
+    expect((await mk('two', ['/b'])).status).toBe(HTTP_CREATED);
+    const clash = await mk('three', ['/a']);
+    expect(clash.status).toBe(HTTP_CONFLICT);
+    expect(await clash.json()).toMatchObject({ message: expect.stringContaining('"one"') });
+    expect(putSecret).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        routes: [
+          expect.objectContaining({ handle: 'user.one' }),
+          expect.objectContaining({ handle: 'user.two' }),
+        ],
+      }),
+    );
+    expect((await call('DELETE', `/v1/secrets/${one.id}`)).status).toBe(HTTP_NO_CONTENT);
+    expect(deleteSecret).toHaveBeenCalledWith({
+      ...{ userId: userA, name: 'one' },
+      routes: [expect.objectContaining({ handle: 'user.two', prefixes: ['/b'] })],
+    });
+  });
+
   it('fills a pending row with its metadata, replaces it, and revokes it', async () => {
     const pending = await seedPending(userA, 'jira', 'jira.example.com');
     const filled = await call('PUT', `/v1/secrets/${pending.id}/value`, { value: FAKE_VALUE });
@@ -144,7 +167,7 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     expect(replaced.status).toBe(HTTP_OK);
     expect(putSecret).toHaveBeenCalledTimes(2);
     expect((await call('DELETE', `/v1/secrets/${pending.id}`)).status).toBe(HTTP_NO_CONTENT);
-    expect(deleteSecret).toHaveBeenCalledWith({ userId: userA, name: 'jira' });
+    expect(deleteSecret).toHaveBeenCalledWith({ userId: userA, name: 'jira', routes: [] });
     expect((await rowsOf(userA))[0]?.status).toBe('revoked');
     const again = await call('PUT', `/v1/secrets/${pending.id}/value`, { value: 'fake-three' });
     expect(again.status).toBe(HTTP_CONFLICT);

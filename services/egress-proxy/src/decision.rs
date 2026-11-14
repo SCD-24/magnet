@@ -1,6 +1,8 @@
 //! Structured per-request decision log. Carries no path, query, header or
 //! token field by construction, so nothing sensitive can be logged here.
 
+use crate::vm::route_select::Tier;
+
 /// Reason code for a refusal; later attached to responses as an extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReasonCode(pub &'static str);
@@ -101,7 +103,7 @@ pub struct Decision {
     pub caller: CallerKind,
     /// Guest VM id, when the caller is a VM.
     pub vm_id: Option<String>,
-    /// Credential handle injected (never its value), on intercepted requests.
+    /// Handle of the selected route's credential (never its value), on intercepted requests.
     pub cred: Option<String>,
 }
 
@@ -110,9 +112,42 @@ pub fn emit(d: &Decision) {
     emit_attributed(d, None, false);
 }
 
+/// How the credential of an intercepted request was chosen: the `cred_match` field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredMatch {
+    /// A route was selected by this rule and its secret injected.
+    Route(Tier),
+    /// The selected route keeps the header the client already sent; nothing injected.
+    ClientAuth,
+    /// No route applies: nothing injected, the client's own headers go upstream.
+    NoRoute,
+}
+
+impl CredMatch {
+    /// Stable log value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Route(tier) => tier.as_str(),
+            Self::ClientAuth => "client_auth",
+            Self::NoRoute => "none",
+        }
+    }
+}
+
 /// [`emit`] plus the agent behind a VM request: `agent_id` is the agent's
 /// ULID and `system` marks root system traffic. Empty and false when unknown.
 pub fn emit_attributed(d: &Decision, agent_id: Option<&str>, system: bool) {
+    log_decision(d, agent_id, system, "");
+}
+
+/// [`emit_attributed`] for a request on an intercepted connection, with how its
+/// credential was chosen.
+pub fn emit_intercepted(d: &Decision, agent_id: Option<&str>, system: bool, matched: CredMatch) {
+    log_decision(d, agent_id, system, matched.as_str());
+}
+
+fn log_decision(d: &Decision, agent_id: Option<&str>, system: bool, cred_match: &str) {
     tracing::info!(
         target: "egress.decision",
         decision = d.decision.as_str(),
@@ -126,6 +161,7 @@ pub fn emit_attributed(d: &Decision, agent_id: Option<&str>, system: bool) {
         agent_id = agent_id.unwrap_or(""),
         system,
         cred = d.cred.as_deref().unwrap_or(""),
+        cred_match,
     );
 }
 

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use http::header::{CONTENT_LENGTH, EXPECT};
+use http::header::{AUTHORIZATION, CONTENT_LENGTH, EXPECT};
 use http::{HeaderMap, Method, Request, Response, StatusCode, Uri};
 use http_body_util::BodyExt;
 use hyper::body::{Body, Incoming};
@@ -24,20 +24,27 @@ use tokio::sync::OwnedSemaphorePermit;
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_rustls::TlsAcceptor;
 
-use super::vm_cred_cache::{pinned_credential, CredCache};
+use super::vm_cred_cache::CredCache;
 use super::vm_serve::{connect_ok, refuse};
 use super::vm_tunnel::Tunnel;
 use super::{cred_failure, ProxyState};
 use crate::addr::{check_destination, Route};
-use crate::credentials::{CredError, Credential, HostIndexCache};
+use crate::credentials::{CredError, HostIndexCache};
 use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict, VM_BYTE_BUDGET};
 use crate::forward::{
     inject, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, BoxError, Egress,
     ProxyBody,
 };
 use crate::vm::ca::VmCa;
+use crate::vm::gate::Who;
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::quota::VmSlot;
+use crate::vm::route_select::{self, Selection};
+use routing::Auth;
+
+mod routing;
+
+pub(super) use routing::routes_for;
 
 /// Interception state; exists only with a configured CA.
 pub(super) struct Interceptor {
@@ -56,28 +63,14 @@ impl Interceptor {
     }
 }
 
-/// The handle to intercept `host` with; `None` means an opaque tunnel, always off 443.
-///
-/// # Errors
-/// The index could not be read: the caller refuses rather than tunnels.
-pub(super) async fn handle_for(
-    state: &ProxyState,
-    user_id: Option<&str>,
-    (host, port): (&str, u16),
-) -> Result<Option<String>, CredError> {
-    let (Some(uid), Some(interceptor), HTTPS_PORT) = (user_id, &state.vm.intercept, port) else {
-        return Ok(None);
-    };
-    let creds = state.creds.as_ref();
-    interceptor.index.lookup(creds, uid, host).await
-}
-
 /// One intercepted connection: who it is for and what it holds.
 struct Session {
     state: Arc<ProxyState>,
     vm_id: String,
     uid: String,
-    handle: String,
+    routes: Vec<route_select::Route>,
+    agent: Option<String>,
+    system: bool,
     host: String,
     slot: Arc<VmSlot>,
     creds: Arc<CredCache>,
@@ -89,10 +82,10 @@ pub(super) fn begin(
     state: &Arc<ProxyState>,
     req: Request<Incoming>,
     tunnel: Tunnel,
-    (vm_id, user_id): (&str, Option<&str>),
-    handle: String,
+    (vm_id, who): (&str, Who<'_>),
+    routes: Vec<route_select::Route>,
 ) -> Response<ProxyBody> {
-    let (Some(interceptor), Some(uid)) = (&state.vm.intercept, user_id) else {
+    let (Some(interceptor), Some(uid)) = (&state.vm.intercept, who.user) else {
         return cred_failure(CredError::Unavailable);
     };
     let Ok(tls) = interceptor.ca.server_config(&tunnel.host) else {
@@ -103,7 +96,9 @@ pub(super) fn begin(
         state: state.clone(),
         vm_id: vm_id.to_owned(),
         uid: uid.to_owned(),
-        handle,
+        routes,
+        agent: who.agent.map(str::to_owned),
+        system: who.system,
         host: tunnel.host,
         slot: Arc::new(tunnel.slot),
         creds: interceptor.creds.clone(),
@@ -149,12 +144,14 @@ where
     }
 }
 
-/// Serves one request and logs its `egress.decision` line (handle only).
+/// Serves one request with the route its path selects and logs its
+/// `egress.decision` line (handle only, never the path).
 async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody> {
     let method = req.method().to_string();
-    let resp = respond(session, req).await;
+    let selection = routing::choose(session, req.uri().path());
+    let resp = respond(session, req, selection).await;
     let reason = resp.extensions().get::<ReasonCode>().copied();
-    decision::emit(&Decision {
+    let d = Decision {
         decision: reason.map_or(Verdict::Allow, |_| Verdict::Refuse),
         reason: reason.map_or("ok", |r| r.0),
         method,
@@ -163,12 +160,18 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
         status: resp.status().as_u16(),
         caller: CallerKind::Vm,
         vm_id: Some(session.vm_id.clone()),
-        cred: Some(session.handle.clone()),
-    });
+        cred: selection.map(|s| s.route.handle.clone()),
+    };
+    let matched = routing::cred_match(selection, &resp);
+    decision::emit_intercepted(&d, session.agent.as_deref(), session.system, matched);
     resp
 }
 
-async fn respond(session: &Session, req: Request<Incoming>) -> Response<ProxyBody> {
+async fn respond(
+    session: &Session,
+    req: Request<Incoming>,
+    selection: Option<Selection<'_>>,
+) -> Response<ProxyBody> {
     if !session.slot.charge(0) {
         return over_budget();
     }
@@ -180,10 +183,9 @@ async fn respond(session: &Session, req: Request<Incoming>) -> Response<ProxyBod
         Ok(url) => url,
         Err(refusal) => return *refusal,
     };
-    let (state, uid) = (&session.state, &session.uid);
-    match pinned_credential(state, &session.creds, (uid, &session.handle, &session.host)).await {
-        Ok(record) => send(session, url, req, &record.cred).await,
-        Err(e) => cred_failure(e),
+    match selection {
+        Some(selection) => routing::with_route(session, url, req, selection).await,
+        None => send(session, url, req, &Auth::Passthrough).await,
     }
 }
 
@@ -311,14 +313,20 @@ fn declared_length(headers: &HeaderMap) -> Option<u64> {
 
 /// Outbound headers: the VM's own, minus what never goes upstream, plus the
 /// credential. `Content-Length` survives so a sized body is not sent chunked.
-fn outbound_headers(mut headers: HeaderMap, cred: &Credential) -> Result<HeaderMap, ()> {
+fn outbound_headers(mut headers: HeaderMap, auth: &Auth<'_>) -> Result<HeaderMap, ()> {
     let length = headers.get(CONTENT_LENGTH).cloned();
+    let kept = auth.kept(&headers);
     strip_request_headers(&mut headers, false);
     headers.remove(EXPECT);
     if let Some(length) = length {
         headers.insert(CONTENT_LENGTH, length);
     }
-    inject(&mut headers, cred)?;
+    for value in kept {
+        headers.append(AUTHORIZATION, value);
+    }
+    if let Some(cred) = auth.injected() {
+        inject(&mut headers, cred)?;
+    }
     Ok(headers)
 }
 
@@ -333,11 +341,11 @@ async fn send(
     session: &Session,
     url: reqwest::Url,
     req: Request<Incoming>,
-    cred: &Credential,
+    auth: &Auth<'_>,
 ) -> Response<ProxyBody> {
     let vm = &session.state.vm;
     let (parts, body) = req.into_parts();
-    let Ok(headers) = outbound_headers(parts.headers, cred) else {
+    let Ok(headers) = outbound_headers(parts.headers, auth) else {
         return cred_failure(CredError::Unavailable);
     };
     let Some(client) = client_for(&vm.egress, &url) else {
@@ -350,19 +358,19 @@ async fn send(
         .request(parts.method, url)
         .headers(headers)
         .body(body);
-    finish(session, outbound, &upload, cred).await
+    finish(session, outbound, &upload, auth).await
 }
 
 async fn finish(
     session: &Session,
     outbound: reqwest::RequestBuilder,
     upload: &Upload,
-    cred: &Credential,
+    auth: &Auth<'_>,
 ) -> Response<ProxyBody> {
     let idle = session.state.vm.config.tunnel_idle;
     match wait_for_head(outbound.send(), upload, idle).await {
         None => json_reason(StatusCode::GATEWAY_TIMEOUT, "upstream_timeout"),
-        Some(Ok(resp)) => relay_response(session, resp, cred),
+        Some(Ok(resp)) => relay_response(session, resp, auth.secret()),
         Some(Err(e)) => upload
             .lock()
             .stop
@@ -375,7 +383,7 @@ async fn finish(
 fn relay_response(
     session: &Session,
     resp: reqwest::Response,
-    cred: &Credential,
+    secret: Option<&str>,
 ) -> Response<ProxyBody> {
     let egress = &session.state.vm.egress;
     let limit = (Instant::now() + egress.total_timeout, egress.body_idle);
@@ -383,7 +391,7 @@ fn relay_response(
     let meter: BodyMeter = Box::new(move |n| slot.charge(n));
     relay(
         resp,
-        Some(&cred.value),
+        secret,
         egress.max_response_bytes,
         None,
         limit,

@@ -27,6 +27,7 @@ export function secret(userId: string, over: Partial<UserSecretRow>): UserSecret
     ...{ id: ulid(), user_id: userId, name: 'tok', host: 'mcp.example.com', scheme: 'bearer' },
     ...{ header: null, username: null, status: 'set', reason: null, requested_by_agent: null },
     ...{ task_id: null, created_at: now, updated_at: now, set_at: now },
+    ...{ path_prefixes: [], agent_ids: [], unscoped_default: false, respect_existing_auth: false },
     ...over,
   };
 }

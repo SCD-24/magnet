@@ -1,3 +1,5 @@
+import { SECRET_MAX_PATH_PREFIXES } from './secret-routing.js';
+
 /** Destination of the `secrets` tool: the user's secret requests, served in-platform. */
 export const SECRETS_DESTINATION = 'internal:secrets';
 
@@ -38,6 +40,18 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
           },
           header: { type: 'string', description: 'Header name; only for the header scheme.' },
           username: { type: 'string', description: 'Username; only for the basic scheme.' },
+          path_prefixes: {
+            type: 'array',
+            maxItems: SECRET_MAX_PATH_PREFIXES,
+            items: { type: 'string' },
+            description:
+              "Limit the secret to these URL path prefixes of the host, e.g. '/v1/repos'. Each starts with '/', has no trailing '/', and uses only A-Z a-z 0-9 . _ ~ - in its segments. Omit to cover the whole host.",
+          },
+          only_this_agent: {
+            type: 'boolean',
+            description:
+              'Attach the secret to only you. Default false: every agent of the user may use it.',
+          },
           reason: {
             type: 'string',
             maxLength: SECRET_REASON_MAX_LENGTH,
@@ -49,7 +63,8 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
       },
     },
     list: {
-      description: 'List your secrets by name, host and status. Values are never shown.',
+      description:
+        'List your secrets by name, host, path prefixes and status, and whether you may use each (usable_by_you). Values are never shown.',
       destination: SECRETS_DESTINATION,
       input_schema: {
         type: 'object',

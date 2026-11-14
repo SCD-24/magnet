@@ -1,165 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { Client } from '@connectrpc/connect';
 import { SecretSummary } from '@magnet/api-contract/secrets';
-import type { UserSecretRow } from '@magnet/db';
-import type { UserSecrets } from '@magnet/guard-proto';
-import { createLogger, startHttpServer } from '@magnet/service-kit';
-import type { HttpServer } from '@magnet/service-kit';
-import type pg from 'pg';
-import { ulid } from 'ulid';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRoutes } from './routes.js';
-import { stubDirectory, stubVerifier } from './test-helpers.js';
+import { describe, expect, it } from 'vitest';
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
-const PG_UNIQUE_VIOLATION = '23505';
-const USER = ulid();
-const OTHER = ulid();
-/** Obviously fake; it must never show up in a response or a log line. */
-const FAKE_VALUE = 'fake-value-do-not-leak-7f3a9c';
-const CREATE = { name: 'github', host: 'api.github.com', scheme: 'bearer', value: FAKE_VALUE };
-const NONE = { rows: [], rowCount: 0 };
+import {
+  CREATE,
+  FAKE_VALUE,
+  ROUTE_GITHUB,
+  ROUTE_OPEN,
+  OTHER,
+  USER,
+  call,
+  db,
+  deleteSecret,
+  putSecret,
+  seed,
+  start,
+  logLines,
+  useSecretsHarness,
+  HTTP_OK,
+  HTTP_CREATED,
+  HTTP_NO_CONTENT,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_CONFLICT,
+  HTTP_BAD_GATEWAY,
+  HTTP_UNAVAILABLE,
+} from './secrets-harness.js';
 
-/** In-memory runtime.user_secret that rolls back to its state at BEGIN, as Postgres would. */
-interface FakeDb {
-  rows: UserSecretRow[];
-}
-
-function row(userId: string, over: Partial<UserSecretRow>): UserSecretRow {
-  const now = new Date();
-  return {
-    id: randomUUID(),
-    user_id: userId,
-    name: 'pending-one',
-    host: 'pending.example.com',
-    scheme: 'bearer',
-    header: null,
-    username: null,
-    status: 'pending',
-    reason: null,
-    requested_by_agent: null,
-    task_id: null,
-    created_at: now,
-    updated_at: now,
-    set_at: null,
-    ...over,
-  };
-}
-
-const answer = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });
-
-/** INSERT of a pending row: params are user, name, host, scheme, header, username, ... task. */
-function insertRow(db: FakeDb, p: string[]) {
-  const [userId = '', name = '', host = '', scheme = '', header = null, username = null] = p;
-  const clash = db.rows.some(
-    (r) => r.user_id === userId && (r.name === name || (r.host === host && r.status !== 'revoked')),
-  );
-  if (clash)
-    return Promise.reject(Object.assign(new Error('unique'), { code: PG_UNIQUE_VIOLATION }));
-  const made = row(userId, {
-    ...{ name, host, header, username },
-    scheme: scheme as UserSecretRow['scheme'],
-    task_id: p[8] ?? null,
-  });
-  db.rows.push(made);
-  return answer([made]);
-}
-
-/** UPDATE of a status: the SQL of each helper tells which transition it is. */
-function updateRow(db: FakeDb, sql: string, p: string[]) {
-  const mine = db.rows.find((r) => r.user_id === p[0] && r.id === p[1]);
-  const toRevoked = sql.includes("status = 'revoked'");
-  const allowed = toRevoked
-    ? mine?.status !== 'revoked'
-    : mine?.status === (sql.includes("status = 'pending'") ? 'pending' : 'set');
-  if (mine === undefined || !allowed) return answer([]);
-  mine.status = toRevoked ? 'revoked' : 'set';
-  if (!toRevoked) mine.set_at = new Date();
-  return answer([mine]);
-}
-
-/** DELETE of a revoked row by id: the role's policy lets nothing else go. */
-function deleteRow(db: FakeDb, p: string[]) {
-  const gone = db.rows.filter((r) => r.id === p[0] && r.status === 'revoked');
-  db.rows = db.rows.filter((r) => !gone.includes(r));
-  return answer(gone.map((r) => ({ id: r.id })));
-}
-
-/** A pool whose clients answer the user_secret SQL from `db`. */
-function fakePool(db: FakeDb): pg.Pool {
-  const connect = () => {
-    let snapshot: UserSecretRow[] = [];
-    const query = vi.fn((sql: string, p: string[] = []) => {
-      if (sql === 'BEGIN') snapshot = db.rows.map((r) => ({ ...r }));
-      if (sql === 'ROLLBACK') db.rows = snapshot;
-      if (!sql.includes('runtime.user_secret')) return Promise.resolve(NONE);
-      if (sql.startsWith('INSERT')) return insertRow(db, p);
-      if (sql.startsWith('UPDATE')) return updateRow(db, sql, p);
-      if (sql.startsWith('DELETE')) return deleteRow(db, p);
-      const mine = db.rows.filter((r) => r.user_id === p[0]);
-      return answer(sql.includes('FOR UPDATE') ? mine.filter((r) => r.id === p[1]) : mine);
-    });
-    return Promise.resolve({ query, release: vi.fn() });
-  };
-  return { connect } as unknown as pg.Pool;
-}
-
-const db: FakeDb = { rows: [] };
-const putSecret = vi.fn();
-const deleteSecret = vi.fn();
-const userSecrets = { putSecret, deleteSecret } as unknown as Client<typeof UserSecrets>;
-const logLines: string[] = [];
-let server: HttpServer;
-let base: string;
-
-function start(secrets: Client<typeof UserSecrets> | undefined): Promise<HttpServer> {
-  return startHttpServer({
-    service: 'platform-api',
-    port: 0,
-    host: '127.0.0.1',
-    logger: createLogger('test', 'trace', { write: (line: string) => void logLines.push(line) }),
-    handler: createRoutes({
-      verifier: stubVerifier,
-      userDirectory: stubDirectory({ a: USER, b: OTHER }, USER),
-      agents: {} as never,
-      pool: fakePool(db),
-      userSecrets: secrets,
-      webOrigin: 'https://app.example',
-    }),
-  });
-}
-
-const call = (method: string, path: string, body?: unknown, token = 'good-a'): Promise<Response> =>
-  fetch(`${base}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
-  });
-const seed = (userId: string, over: Partial<UserSecretRow> = {}): UserSecretRow => {
-  const made = row(userId, over);
-  db.rows.push(made);
-  return made;
-};
-
-beforeAll(async () => {
-  server = await start(userSecrets);
-  base = `http://127.0.0.1:${server.port}`;
-});
-afterAll(() => server.close());
-beforeEach(() => {
-  db.rows = [];
-  logLines.length = 0;
-  putSecret.mockReset().mockResolvedValue({});
-  deleteSecret.mockReset().mockResolvedValue({});
-});
+useSecretsHarness();
 
 describe('GET /v1/secrets', () => {
   it('lists only the caller rows and filters by status and task', async () => {
@@ -190,6 +59,7 @@ describe('POST /v1/secrets', () => {
       header: '',
       username: '',
       value: FAKE_VALUE,
+      routes: [ROUTE_GITHUB],
     });
     expect(db.rows).toHaveLength(1);
     expect(db.rows[0]).toMatchObject({ status: 'set' });
@@ -272,6 +142,7 @@ describe('PUT /v1/secrets/:id/value', () => {
       header: '',
       username: 'bot',
       value: FAKE_VALUE,
+      routes: [{ ...ROUTE_OPEN, handle: 'user.jira' }],
     });
     expect(db.rows[0]).toMatchObject({ status: 'set' });
   });
@@ -323,7 +194,7 @@ describe('DELETE /v1/secrets/:id', () => {
   it('removes the value from the gateway and marks the row revoked, idempotently', async () => {
     const set = seed(USER, { name: 'gone', status: 'set' });
     expect((await call('DELETE', `/v1/secrets/${set.id}`)).status).toBe(HTTP_NO_CONTENT);
-    expect(deleteSecret).toHaveBeenCalledWith({ userId: USER, name: 'gone' });
+    expect(deleteSecret).toHaveBeenCalledWith({ userId: USER, name: 'gone', routes: [] });
     expect(db.rows[0]).toMatchObject({ status: 'revoked' });
     expect((await call('DELETE', `/v1/secrets/${set.id}`)).status).toBe(HTTP_NO_CONTENT);
     expect(deleteSecret).toHaveBeenCalledTimes(1);

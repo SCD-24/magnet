@@ -16,6 +16,8 @@ import {
   type SecretsApi,
 } from '../secretsApi';
 import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
+import { SecretRoutingEdit } from './SecretRoutingEdit';
+import { RoutingCells, SecretRoutingFields, routingInvalid } from './SecretRoutingFields';
 
 /** A compile error here means the contract gained a scheme this form does not offer. */
 const SCHEME_LABELS: Record<SecretScheme, string> = {
@@ -29,7 +31,7 @@ const STATUS_LABELS: Record<SecretStatus, string> = {
   set: 'Set',
   revoked: 'Revoked',
 };
-const COLUMNS = ['Name', 'Host', 'Status', 'Requested by', 'Actions'];
+const COLUMNS = ['Name', 'Host', 'Prefixes', 'Agents', 'Status', 'Requested by', 'Actions'];
 const NOT_AN_AGENT = '—';
 /** Runs a write: resolves to null when it worked, else to the fixed text to show. */
 type Run = (call: () => Promise<unknown>, done: string) => Promise<string | null>;
@@ -158,6 +160,7 @@ function RowActions(props: RowProps) {
         {row.status === 'set' ? 'Replace value' : 'Set value'}
         <span className="visually-hidden"> {row.name}</span>
       </button>
+      <SecretRoutingEdit {...props} />
       <RevokeButton {...props} />
     </div>
   );
@@ -173,6 +176,7 @@ function SecretRow(props: RowProps) {
     <tr>
       <td>{row.name}</td>
       <td>{row.host}</td>
+      <RoutingCells row={row} agents={control.agents} />
       <td>{STATUS_LABELS[row.status]}</td>
       <td>{requestedBy(control.agents, row.requestedByAgent)}</td>
       <td>
@@ -298,6 +302,18 @@ function FieldsFor({
   ));
 }
 
+function AddFields(props: { fields: SecretFields; set: SetFields; agents: Agent[] }) {
+  const { fields, set, agents } = props;
+  return (
+    <>
+      <FieldsFor specs={BASE_SECRET_FIELDS} fields={fields} set={set} />
+      <SchemeSelect value={fields.scheme} onChange={(scheme) => set({ scheme })} />
+      <FieldsFor specs={SCHEME_SECRET_FIELDS[fields.scheme]} fields={fields} set={set} />
+      <SecretRoutingFields host={fields.host} agents={agents} value={fields} onChange={set} />
+    </>
+  );
+}
+
 /**
  * Adds a secret. The other fields stay on a failure so they can be corrected; the value does not
  * (see useSecretValueEntry).
@@ -311,14 +327,14 @@ function AddForm({ secrets, control }: Omit<RowProps, 'row'>) {
   return (
     <form onSubmit={(event) => void entry.submit(event)}>
       <h4>Add a secret</h4>
-      <FieldsFor specs={BASE_SECRET_FIELDS} fields={fields} set={set} />
-      <SchemeSelect value={fields.scheme} onChange={(scheme) => set({ scheme })} />
-      <FieldsFor specs={SCHEME_SECRET_FIELDS[fields.scheme]} fields={fields} set={set} />
+      <AddFields fields={fields} set={set} agents={control.agents} />
       <SecretValueInput id="secret-add-value" label="Value" entry={entry} />
       <button
         type="submit"
         className="button button-primary"
-        disabled={entry.busy || !canAddSecret(fields, entry.value)}
+        disabled={
+          entry.busy || !canAddSecret(fields, entry.value) || routingInvalid(fields, fields.host)
+        }
       >
         Add secret
       </button>
@@ -367,8 +383,8 @@ export interface SecretsSectionProps {
 }
 
 /**
- * The user's secrets: name, host, status and who asked, with add, set or replace value, revoke, and
- * delete of a revoked record, each after a confirm. Renders nothing without a secrets client.
+ * The user's secrets: name, host, routing, status and who asked, with add, set or replace value,
+ * edit routing, revoke, and delete of a revoked record, each after a confirm. Renders nothing without a secrets client.
  * @param props - backend and unauthorized handler.
  * @returns the section.
  */

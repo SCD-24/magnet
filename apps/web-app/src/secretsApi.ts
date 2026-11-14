@@ -3,6 +3,7 @@ import type {
   SecretScheme,
   SecretStatus,
   SecretSummary,
+  UpdateSecretRoutingRequest,
 } from '@magnet/api-contract/secrets';
 import { ApiError, isUnauthorized, send, withQuery, type ApiConfig } from './api';
 
@@ -34,6 +35,8 @@ export interface SecretsApi {
   /** The caller's secrets, as summaries without their values. */
   list(query?: SecretsQuery): Promise<SecretSummary[]>;
   create(body: CreateSecretRequest): Promise<SecretSummary>;
+  /** Changes which requests a secret serves; answers the updated summary. */
+  updateRouting(id: string, body: UpdateSecretRoutingRequest): Promise<SecretSummary>;
   /** Fills a pending secret or replaces the value of a set one. */
   setValue(id: string, value: string): Promise<SecretSummary>;
   /** Removes the value and marks the secret revoked; its name stays taken until the record is deleted. */
@@ -53,17 +56,24 @@ export function secretsApi(config: ApiConfig): SecretsApi {
   return {
     list: (query = {}) => send<SecretSummary[]>(config, withQuery(base, query)),
     create: (body) => send<SecretSummary>(config, base, body),
+    updateRouting: (id, body) => send<SecretSummary>(config, `${one(id)}/routing`, body, 'PATCH'),
     setValue: (id, value) => send<SecretSummary>(config, `${one(id)}/value`, { value }, 'PUT'),
     revoke: (id) => send<void>(config, one(id), undefined, 'DELETE'),
     deleteRecord: (id) => send<void>(config, `${one(id)}/record`, undefined, 'DELETE'),
   };
 }
 
-/** The fixed text of a 409. */
-function conflictText(reason: string): string {
-  if (reason === REASON_REVOKED) return TEXT_REVOKED;
-  if (reason === REASON_NOT_REVOKED) return TEXT_NOT_REVOKED;
-  return reason === REASON_CONFLICT ? TEXT_IN_USE : TEXT_FAILED;
+/** The server's sentence for a name or route clash, or the fixed text when it sent none. */
+function clashText(body: unknown): string {
+  const message = (body as { message?: unknown } | null)?.message;
+  return typeof message === 'string' && message !== '' ? message : TEXT_IN_USE;
+}
+
+/** The text of a 409: the server's own sentence for a clash, fixed text otherwise. */
+function conflictText(error: ApiError): string {
+  if (error.reason === REASON_REVOKED) return TEXT_REVOKED;
+  if (error.reason === REASON_NOT_REVOKED) return TEXT_NOT_REVOKED;
+  return error.reason === REASON_CONFLICT ? clashText(error.body) : TEXT_FAILED;
 }
 
 /**
@@ -73,7 +83,7 @@ function conflictText(reason: string): string {
  */
 export function secretErrorText(error: unknown): string {
   if (!(error instanceof ApiError)) return TEXT_FAILED;
-  if (error.code === 'conflict') return conflictText(error.reason);
+  if (error.code === 'conflict') return conflictText(error);
   if (error.code === 'validation') return TEXT_INVALID;
   if (error.code === 'too_large') return TEXT_TOO_LONG;
   if (error.code === 'not_found') return TEXT_GONE;
@@ -97,6 +107,10 @@ export interface SecretFields {
   scheme: SecretScheme;
   header: string;
   username: string;
+  pathPrefixes: string[];
+  agentIds: string[];
+  unscopedDefault: boolean;
+  respectExistingAuth: boolean;
 }
 
 /** An empty Add form. */
@@ -106,6 +120,10 @@ export const NO_SECRET_FIELDS: SecretFields = {
   scheme: 'bearer',
   header: '',
   username: '',
+  pathPrefixes: [],
+  agentIds: [],
+  unscopedDefault: false,
+  respectExistingAuth: false,
 };
 
 /** One text field of the Add form. */
@@ -127,8 +145,14 @@ export const SCHEME_SECRET_FIELDS: Record<SecretScheme, SecretFieldSpec[]> = {
   header: [{ key: 'header', label: 'Header name' }],
 };
 
+/** Trims each entry and drops the blank ones. */
+function trimmedEntries(items: string[]): string[] {
+  return items.map((item) => item.trim()).filter((item) => item !== '');
+}
+
 /**
- * The request body of a new secret: a scheme's own field is sent only for that scheme.
+ * The request body of a new secret: a scheme's own field is sent only for that scheme; the
+ * routing fields are always sent, with the API's defaults when the form leaves them empty.
  * @param fields - the form's fields.
  * @param value - the secret value, passed through and not kept.
  * @returns the body of POST /v1/secrets.
@@ -136,7 +160,17 @@ export const SCHEME_SECRET_FIELDS: Record<SecretScheme, SecretFieldSpec[]> = {
 export function createSecretBody(fields: SecretFields, value: string): CreateSecretRequest {
   const { name, host, scheme } = fields;
   const own = SCHEME_SECRET_FIELDS[scheme].map(({ key }) => [key, fields[key].trim()]);
-  return { name: name.trim(), host: host.trim(), scheme, value, ...Object.fromEntries(own) };
+  return {
+    name: name.trim(),
+    host: host.trim(),
+    scheme,
+    value,
+    ...Object.fromEntries(own),
+    pathPrefixes: trimmedEntries(fields.pathPrefixes),
+    agentIds: trimmedEntries(fields.agentIds),
+    unscopedDefault: fields.unscopedDefault,
+    respectExistingAuth: fields.respectExistingAuth,
+  };
 }
 
 /**

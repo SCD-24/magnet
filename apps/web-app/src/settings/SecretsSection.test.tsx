@@ -16,6 +16,10 @@ const SET: SecretSummary = {
   taskId: 'T1',
   createdAt: '2026-01-01T00:00:00.000Z',
   setAt: '2026-01-02T00:00:00.000Z',
+  pathPrefixes: [],
+  agentIds: [],
+  unscopedDefault: false,
+  respectExistingAuth: false,
 };
 const PENDING: SecretSummary = {
   ...SET,
@@ -42,6 +46,7 @@ function client(rows: SecretSummary[] = [SET, PENDING, REVOKED]) {
     setValue: jest.fn().mockResolvedValue(SET),
     revoke: jest.fn().mockResolvedValue(undefined),
     deleteRecord: jest.fn().mockResolvedValue(undefined),
+    updateRouting: jest.fn().mockResolvedValue(SET),
   };
 }
 
@@ -90,7 +95,58 @@ describe('SecretsSection', () => {
     expect(set).toHaveTextContent('@atlas');
     expect(rowOf('stripe-key')).toHaveTextContent('Waiting for a value');
     expect(rowOf('stripe-key')).toHaveTextContent('An agent');
-    expect(within(rowOf('old-token')).getAllByRole('cell')[3]).toHaveTextContent('—');
+    expect(within(rowOf('old-token')).getAllByRole('cell')[5]).toHaveTextContent('—');
+  });
+
+  it('has the columns in order and shows prefixes and agents, with their fallbacks', async () => {
+    const routed: SecretSummary = {
+      ...SET,
+      pathPrefixes: ['/repos/a', '/repos/b'],
+      agentIds: ['A1'],
+    };
+    await setup(client([routed, PENDING]));
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Name',
+      'Host',
+      'Prefixes',
+      'Agents',
+      'Status',
+      'Requested by',
+      'Actions',
+    ]);
+    const cells = within(rowOf('github-token')).getAllByRole('cell');
+    expect(cells[2]).toHaveTextContent('/repos/a, /repos/b');
+    expect(cells[3]).toHaveTextContent('@atlas');
+    const plain = within(rowOf('stripe-key')).getAllByRole('cell');
+    expect(plain[2]).toHaveTextContent('Any path');
+    expect(plain[3]).toHaveTextContent('All agents');
+  });
+
+  it('offers Edit routing on set and pending secrets but not revoked ones', async () => {
+    await setup();
+    expect(
+      within(rowOf('github-token')).getByRole('button', { name: /^Edit routing/ }),
+    ).toBeVisible();
+    expect(
+      within(rowOf('stripe-key')).getByRole('button', { name: /^Edit routing/ }),
+    ).toBeVisible();
+    expect(within(rowOf('old-token')).queryByRole('button', { name: /^Edit routing/ })).toBeNull();
+  });
+
+  it('saves edited routing through updateRouting and reloads', async () => {
+    const { secrets } = await setup();
+    await click(/^Edit routing/, rowOf('github-token'));
+    await click('Add path prefix', rowOf('github-token'));
+    fireEvent.change(screen.getByLabelText('Path prefix 1'), { target: { value: '/repos/a' } });
+    await click(/^Save/, rowOf('github-token'));
+    expect(secrets.updateRouting).toHaveBeenCalledWith(
+      SET.id,
+      expect.objectContaining({
+        pathPrefixes: ['/repos/a'],
+      }),
+    );
+    expect(screen.getByText('Routing saved.')).toBeInTheDocument();
+    expect(secrets.list).toHaveBeenCalledTimes(2);
   });
 
   it('wraps the table in a horizontally scrollable region', async () => {
@@ -156,11 +212,45 @@ describe('SecretsSection add', () => {
       host: 'api.example.com',
       scheme: 'bearer',
       value: FAKE_VALUE,
+      pathPrefixes: [],
+      agentIds: [],
+      unscopedDefault: false,
+      respectExistingAuth: false,
     });
     expect(screen.getByLabelText('Name')).toHaveValue('');
     expect(screen.getByText('Secret added.')).toBeInTheDocument();
     expect(secrets.list).toHaveBeenCalledTimes(2);
     expectValueAbsent(container);
+  });
+
+  it('sends the routing fields chosen on the form', async () => {
+    const { secrets } = await setup();
+    fillAdd();
+    await click('Add path prefix');
+    change('Path prefix 1', '/repos/a');
+    fireEvent.click(screen.getByRole('checkbox', { name: '@atlas' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Use for other requests to this host' }));
+    fireEvent.click(screen.getByRole('switch', { name: "Keep the tool's own login" }));
+    await click('Add secret');
+    expect(secrets.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pathPrefixes: ['/repos/a'],
+        agentIds: ['A1'],
+        unscopedDefault: true,
+        respectExistingAuth: true,
+      }),
+    );
+  });
+
+  it('blocks Add secret while a prefix is invalid and says why', async () => {
+    await setup();
+    fillAdd();
+    await click('Add path prefix');
+    change('Path prefix 1', 'repos');
+    expect(screen.getByRole('alert')).toHaveTextContent('must start with /');
+    expect(screen.getByRole('button', { name: 'Add secret' })).toBeDisabled();
+    change('Path prefix 1', '/Repos/X');
+    expect(screen.getByRole('button', { name: 'Add secret' })).toBeEnabled();
   });
 
   it('asks for the username on basic and sends it', async () => {

@@ -295,7 +295,6 @@ async fn connect(
     req: Request<Incoming>,
 ) -> Response<ProxyBody> {
     let vm = &state.vm;
-    let user_id = who.user;
     let tunnel = match admit(vm, vm_id, who, req.uri()).await {
         Ok(t) => t,
         Err(reason) => return refuse(reason),
@@ -304,9 +303,9 @@ async fn connect(
         Ok(addrs) => addrs,
         Err(reason) => return refuse(reason),
     };
-    match vm_intercept::handle_for(state, user_id, (&tunnel.host, tunnel.port)).await {
+    match vm_intercept::routes_for(state, who, (&tunnel.host, tunnel.port)).await {
         Ok(None) => open_tunnel(vm, req, tunnel, checked).await,
-        Ok(Some(handle)) => vm_intercept::begin(state, req, tunnel, (vm_id, user_id), handle),
+        Ok(Some(routes)) => vm_intercept::begin(state, req, tunnel, (vm_id, who), routes),
         Err(e) => cred_failure(e),
     }
 }

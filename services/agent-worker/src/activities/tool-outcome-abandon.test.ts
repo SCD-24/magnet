@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ query: vi.fn(), insert: vi.fn(), list: vi.fn() }));
 vi.mock('@magnet/db', () => ({
   insertSecretRequest: mocks.insert,
+  listActiveHostSecrets: () => Promise.resolve([]),
   listUserSecrets: mocks.list,
   withUserContext: (_pool: unknown, _user: string, fn: (c: unknown) => Promise<unknown>) =>
     fn({ query: mocks.query }),

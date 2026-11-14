@@ -17,6 +17,7 @@ import {
   listUserSecrets,
   markSecretRevoked,
   markSecretSet,
+  updateSecretRouting,
 } from './secrets.js';
 
 const PG_CHECK_VIOLATION = '23514';
@@ -61,6 +62,10 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
         header: null,
         username: null,
         set_at: null,
+        path_prefixes: [],
+        agent_ids: [],
+        unscoped_default: false,
+        respect_existing_auth: false,
       });
       expect(await listUserSecrets(c, A)).toEqual([row]);
       expect(await getUserSecret(c, A, row.id)).toEqual(row);
@@ -123,6 +128,10 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
         PG_INSUFFICIENT_PRIVILEGE,
       );
       await expectDenied(c, 'DELETE FROM runtime.user_secret', [], PG_INSUFFICIENT_PRIVILEGE);
+      const routing = { userId: A, secretId: row.id, pathPrefixes: ['/repos'] };
+      await expect(updateSecretRouting(c, routing)).rejects.toMatchObject({
+        code: PG_INSUFFICIENT_PRIVILEGE,
+      });
     });
   });
 
@@ -195,6 +204,10 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
       'created_at',
       'updated_at',
       'set_at',
+      'path_prefixes',
+      'agent_ids',
+      'unscoped_default',
+      'respect_existing_auth',
     ]);
   });
 

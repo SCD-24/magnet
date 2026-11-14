@@ -22,10 +22,22 @@ export interface UserSecretRow {
   created_at: Date;
   updated_at: Date;
   set_at: Date | null;
+  path_prefixes: string[];
+  agent_ids: string[];
+  unscoped_default: boolean;
+  respect_existing_auth: boolean;
+}
+
+/** Where a secret applies. Omitted fields keep the column defaults on insert. */
+export interface SecretRoutingInput {
+  pathPrefixes?: string[];
+  agentIds?: string[];
+  unscopedDefault?: boolean;
+  respectExistingAuth?: boolean;
 }
 
 /** Fields of a pending secret request. */
-export interface InsertSecretRequestInput {
+export interface InsertSecretRequestInput extends SecretRoutingInput {
   userId: string;
   name: string;
   host: string;
@@ -37,11 +49,33 @@ export interface InsertSecretRequestInput {
   taskId?: string | null;
 }
 
+/** Routing fields of one secret to change; omitted fields keep their stored value. */
+export interface UpdateSecretRoutingInput extends SecretRoutingInput {
+  userId: string;
+  secretId: string;
+}
+
+/** The live secrets of one user on one host. */
+export interface ListActiveHostSecretsInput {
+  userId: string;
+  host: string;
+}
+
 const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reason,
-  requested_by_agent, task_id, created_at, updated_at, set_at`;
+  requested_by_agent, task_id, created_at, updated_at, set_at,
+  path_prefixes, agent_ids, unscoped_default, respect_existing_auth`;
 const INSERT_SQL = `INSERT INTO runtime.user_secret
-  (user_id, name, host, scheme, header, username, reason, requested_by_agent, task_id)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLUMNS}`;
+  (user_id, name, host, scheme, header, username, reason, requested_by_agent, task_id,
+    path_prefixes, agent_ids, unscoped_default, respect_existing_auth)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${COLUMNS}`;
+const ROUTING_COLUMNS: [keyof SecretRoutingInput, string][] = [
+  ['pathPrefixes', 'path_prefixes'],
+  ['agentIds', 'agent_ids'],
+  ['unscopedDefault', 'unscoped_default'],
+  ['respectExistingAuth', 'respect_existing_auth'],
+];
+const LIST_ACTIVE_HOST_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
+  WHERE user_id = $1 AND host = $2 AND status <> 'revoked' ORDER BY created_at, name`;
 const LIST_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 ORDER BY created_at, name`;
 const LIST_BY_STATUS_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
@@ -75,8 +109,50 @@ export async function insertSecretRequest(
     input.reason ?? null,
     input.requestedByAgent ?? null,
     input.taskId ?? null,
+    input.pathPrefixes ?? [],
+    input.agentIds ?? [],
+    input.unscopedDefault ?? false,
+    input.respectExistingAuth ?? false,
   ]);
   return res.rows[0]!;
+}
+
+/**
+ * The live (not revoked) secrets of a user on one host, oldest first. Carries the routing fields
+ * and the id (the handle the selector uses); never a value.
+ * @param client - client scoped to the user.
+ * @param input - the tenant id and the host.
+ */
+export async function listActiveHostSecrets(
+  client: pg.PoolClient | pg.Client,
+  input: ListActiveHostSecretsInput,
+): Promise<UserSecretRow[]> {
+  return (await client.query<UserSecretRow>(LIST_ACTIVE_HOST_SQL, [input.userId, input.host])).rows;
+}
+
+/**
+ * Change the routing fields of a live secret; only the fields given are set, and updated_at
+ * always moves. A conflict with another live secret raises unique_violation (23505) with DETAIL
+ * naming that secret, and is not caught here. Needs UPDATE on runtime.user_secret.
+ * @param client - client scoped to the user.
+ * @param input - the tenant id, the secret id and the fields to set.
+ * @returns the updated row, or null when no live row matches.
+ */
+export async function updateSecretRouting(
+  client: pg.PoolClient | pg.Client,
+  input: UpdateSecretRoutingInput,
+): Promise<UserSecretRow | null> {
+  const sets = ['updated_at = now()'];
+  const params: unknown[] = [input.userId, input.secretId];
+  for (const [field, column] of ROUTING_COLUMNS) {
+    const value = input[field];
+    if (value === undefined) continue;
+    params.push(value);
+    sets.push(`${column} = $${params.length}`);
+  }
+  const sql = `UPDATE runtime.user_secret SET ${sets.join(', ')}
+    WHERE user_id = $1 AND id = $2 AND status <> 'revoked' RETURNING ${COLUMNS}`;
+  return (await client.query<UserSecretRow>(sql, params)).rows[0] ?? null;
 }
 
 /**

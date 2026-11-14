@@ -22,6 +22,10 @@ const ROW: SecretSummary = {
   taskId: 'T1',
   createdAt: '2026-01-01T00:00:00.000Z',
   setAt: null,
+  pathPrefixes: [],
+  agentIds: [],
+  unscopedDefault: false,
+  respectExistingAuth: false,
 };
 const OTHER: SecretSummary = {
   ...ROW,
@@ -90,6 +94,33 @@ describe('SecretRequests', () => {
     expect(card).toHaveTextContent('To read the repo');
     expect(screen.queryByText(/other-thread-token/)).toBeNull();
     expect(screen.getAllByRole('region')).toHaveLength(1);
+  });
+
+  it('shows the routing before a value is typed: any path and all agents by default', async () => {
+    setup();
+    const card = await screen.findByRole('region', { name: /github-token/ });
+    expect(card).toHaveTextContent('Any path');
+    expect(card).toHaveTextContent('All agents');
+    expect(card).not.toHaveTextContent('Only this agent');
+    expect(screen.getByLabelText(/^Value for/)).toHaveValue('');
+  });
+
+  it('lists the requested prefixes and attached agents', async () => {
+    const other: Agent = { id: 'A2', handle: 'borealis', status: 'active' };
+    setup(client([{ ...ROW, pathPrefixes: ['/repos/a', '/repos/b'], agentIds: ['A1', 'A2'] }]), [
+      AGENT,
+      other,
+    ]);
+    const card = await screen.findByRole('region', { name: /github-token/ });
+    expect(card).toHaveTextContent('/repos/a, /repos/b');
+    expect(card).toHaveTextContent('@atlas, @borealis');
+    expect(card).not.toHaveTextContent('Only this agent');
+  });
+
+  it('says Only this agent when the attached agent is the requester', async () => {
+    setup(client([{ ...ROW, agentIds: ['A1'] }]));
+    const card = await screen.findByRole('region', { name: /github-token/ });
+    expect(card).toHaveTextContent('@atlas (Only this agent)');
   });
 
   it('falls back to a generic name for an agent it does not know', async () => {
