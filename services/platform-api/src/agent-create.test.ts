@@ -69,6 +69,9 @@ describe('POST /v1/agents', () => {
             'program_logs',
             'stop_program',
             'keep_program_awake',
+            'wake_when',
+            'list_wakes',
+            'cancel_wake',
           ],
         },
         {

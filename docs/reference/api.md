@@ -150,6 +150,17 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PUT** | `/v1/model-providers/:provider/auth-mode` |  |
 | **GET** | `/v1/tasks/:id/sub-agents` | List sub-agents for a task (client: apps/web-app/src/subAgentsApi.ts; response: packages/api-contract/src/sub-agents.ts) |
 | **POST** | `/v1/tasks:cancel` |  |
+| **GET** | `/v1/computer/wakes` |  |
+| **POST** | `/v1/computer/wakes/:wakeId/cancel` |  |
 <!-- generated:end comp:platform-api -->
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).
+
+### Computer wakes (`/v1/computer/wakes`)
+
+Both routes act for the signed-in user only; no user id is read from the request. Neither wakes the VM.
+
+- `GET /v1/computer/wakes?agent_id=<ULID>`: the caller's pending wakes, soonest deadline first, at most 50 (`MAX_LISTED_WAKES`; there is no cursor). `agent_id` is optional and limits the list to one agent. Answers `200 {wakes: [{id, agent_id, kind, program_name, note, deadline_at, created_at}]}`; `note` is the agent's untrusted plain text.
+- `POST /v1/computer/wakes/:wakeId/cancel`: cancels one pending wake. Answers `204` with no body.
+
+Errors: `400 invalid_id` (`agent_id` or `wakeId` is not a ULID), `404 wake_not_found` (cancel only: the caller has no such pending wake), `503 computer_unavailable` (no computer available), `502`/`503` for an upstream Computer Runtime failure.

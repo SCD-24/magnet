@@ -61,6 +61,9 @@ vi.mock('./keep-awake-check-subscriber.js', () => ({
 vi.mock('./room-reply-subscriber.js', () => ({
   createRoomReplySubscriber: vi.fn(() => fakes.subscriber),
 }));
+vi.mock('./wake-fired-subscriber.js', () => ({
+  createWakeFiredSubscriber: vi.fn(() => fakes.subscriber),
+}));
 vi.mock('./subscriber.js', () => ({ createSubscriber: vi.fn(() => fakes.subscriber) }));
 vi.mock('./task-cancel-subscriber.js', () => ({
   createTaskCancelSubscriber: vi.fn(() => fakes.subscriber),

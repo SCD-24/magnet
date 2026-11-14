@@ -86,7 +86,7 @@ function setup(first: ComputerStatus['state'], next: ComputerStatus['state'] = f
       answerOffer: jest.fn(),
       forgetPackage: jest.fn(),
       setPackageSettings: jest.fn(),
-    },
+    } as unknown as ComputerAccess['api'],
     streamUrl: 'ws://h/v1/computer/stream',
     getToken: () => 'tok',
   };

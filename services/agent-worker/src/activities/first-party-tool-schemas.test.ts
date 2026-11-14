@@ -67,6 +67,9 @@ describe('seeded first-party tool input schemas', () => {
     'computer.program_logs': { name: 'web', tail_lines: 50 },
     'computer.stop_program': { name: 'web' },
     'computer.keep_program_awake': { name: 'web', minutes: 60 },
+    'computer.wake_when': { note: 'Check the build.' },
+    'computer.list_wakes': {},
+    'computer.cancel_wake': { wake_id: 'w1' },
     'routines.list': {},
     'routines.create': { name: 'n', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' },
     'routines.update': { routine_id: 'r', name: 'n' },
@@ -132,6 +135,12 @@ describe('seeded first-party tool input schemas', () => {
     expect(inputProblem(start, { ...base, keep_awake_minutes: 30 })).toBeUndefined();
   });
 
+  it('accepts wake_when with a timeout and a program', () => {
+    const wake = schemaOf('computer', 'wake_when');
+    const full = { note: 'n', timeout_minutes: 240, program: 'web' };
+    expect(inputProblem(wake, full)).toBeUndefined();
+  });
+
   it('has a valid sample for every seeded action', () => {
     expect(Object.keys(VALID).sort()).toEqual(allActions.map(([i, a]) => `${i}.${a}`).sort());
   });
@@ -167,6 +176,8 @@ describe('seeded first-party tool input schemas', () => {
     ['computer.keep_program_awake', {}],
     ['computer.keep_program_awake', { minutes: 60 }],
     ['computer.keep_program_awake', { name: 'web' }],
+    ['computer.wake_when', { timeout_minutes: 60 }],
+    ['computer.cancel_wake', {}],
     ['routines.create', { name: 'n' }],
     ['routines.update', { routine_id: 'r' }],
     ['routines.pause', {}],
@@ -191,6 +202,9 @@ describe('seeded first-party tool input schemas', () => {
     ['computer.keep_program_awake', { name: 1, minutes: 60 }],
     ['computer.exec_root', { command: 1, timeout_s: 5 }],
     ['computer.exec_root', { command: 'ls', timeout_s: '5' }],
+    ['computer.wake_when', { note: 'n', timeout_minutes: '60' }],
+    ['computer.wake_when', { note: 'n', program: 1 }],
+    ['computer.cancel_wake', { wake_id: 1 }],
     ['routines.create', { name: 1, cron: 'c', timezone: 'UTC', prompt: 'p' }],
   ] as const)('%s rejects wrong types %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
@@ -235,6 +249,11 @@ describe('seeded first-party tool input schemas', () => {
     ['computer.stop_program', { name: '-web' }],
     ['computer.start_program', { name: 'web', command: 'ls', keep_awake_minutes: 0 }],
     ['computer.keep_program_awake', { name: 'web', minutes: 0 }],
+    ['computer.wake_when', { note: '' }],
+    ['computer.wake_when', { note: 'x'.repeat(501) }],
+    ['computer.wake_when', { note: 'n', timeout_minutes: 0 }],
+    ['computer.wake_when', { note: 'n', program: 'Web' }],
+    ['computer.cancel_wake', { wake_id: '' }],
     ['routines.create', { name: '', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' }],
     ['routines.create', { name: 'x'.repeat(121), cron: 'c', timezone: 'UTC', prompt: 'p' }],
     ['routines.create', { name: 'n', cron: 'c', timezone: 'UTC', prompt: 'x'.repeat(16385) }],

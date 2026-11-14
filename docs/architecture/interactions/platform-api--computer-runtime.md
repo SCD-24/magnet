@@ -2,7 +2,7 @@
 # Interaction: Platform API → Agent VMs
 
 - **Participants:** `platform-api` → `computer-runtime`
-- **Transport:** `gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay)`
+- **Transport:** `gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay; ListWakes, CancelWake for the user's pending wake_when wakes)`
 <!-- generated:end edge:platform-api→computer-runtime -->
 
 ## Contract

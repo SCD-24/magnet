@@ -157,7 +157,11 @@
     "49576484",
     "e795e654",
     "eccdf052:9edf4e14",
-    "0a15baea"
+    "0a15baea",
+    "1097d95e",
+    "36856f21",
+    "eaf1e6da",
+    "b406f351"
   ],
   "dismissals": [],
   "decisions": [
@@ -1852,6 +1856,50 @@
         "actor": "external-agent",
         "via": "chat",
         "at": "2026-11-13T14:10:35.328Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "1097d95e",
+      "title": "agent-runtime subscribes to computer.wake_fired and creates a woken task, which the declared edge does not list",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-14T00:32:11.934Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "36856f21",
+      "title": "platform-api exposes GET /v1/computer/wakes, which is not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-14T00:32:12.537Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "eaf1e6da",
+      "title": "platform-api exposes POST /v1/computer/wakes/:wakeId/cancel, which is not declared",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-14T00:32:13.780Z",
+        "verified": false
+      }
+    },
+    {
+      "id": "b406f351",
+      "title": "A pending program wake now keeps a RUNNING VM awake, which the declared idle exceptions do not include",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "external-agent",
+        "via": "chat",
+        "at": "2026-11-14T00:32:14.782Z",
         "verified": false
       }
     }
@@ -3653,6 +3701,67 @@
     {
       "id": "0a15baea",
       "title": "New tokenless vm-daemon RPC SetClock not in the declared isolation boundary",
+      "target": {
+        "type": "component",
+        "id": "computer-runtime"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "1097d95e",
+      "title": "agent-runtime subscribes to computer.wake_fired and creates a woken task, which the declared edge does not list",
+      "target": {
+        "type": "connection",
+        "from": "agent-orchestrator",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "agent-orchestrator",
+          "to": "operational-store",
+          "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; RLS-restricted)"
+        }
+      }
+    },
+    {
+      "id": "36856f21",
+      "title": "platform-api exposes GET /v1/computer/wakes, which is not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/computer/wakes"
+        }
+      }
+    },
+    {
+      "id": "eaf1e6da",
+      "title": "platform-api exposes POST /v1/computer/wakes/:wakeId/cancel, which is not declared",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "POST",
+          "path": "/v1/computer/wakes/:wakeId/cancel"
+        }
+      }
+    },
+    {
+      "id": "b406f351",
+      "title": "A pending program wake now keeps a RUNNING VM awake, which the declared idle exceptions do not include",
       "target": {
         "type": "component",
         "id": "computer-runtime"

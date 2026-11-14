@@ -39,6 +39,7 @@ import { createRoomReplySubscriber } from './room-reply-subscriber.js';
 import { createSubscriber } from './subscriber.js';
 import { createTaskCancelSubscriber } from './task-cancel-subscriber.js';
 import { warnWebSearchUnreachable } from './web-search-warning.js';
+import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
 
 export { providerConnectionsClient };
@@ -259,7 +260,7 @@ function toolFamilies(config: RuntimeConfig): {
   return { computerConfigured: computerEnabled(config), filesConfigured: filesEnabled(config) };
 }
 
-/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, user task cancels. */
+/** Event-log subscribers the runtime runs: task routing, agent-message delivery, direct-message answer return (replies and failures), room reply mentions, approved held room wakes, control lock, agent deletion, keep-awake check-ins, wake_when wakes, user task cancels. */
 export const SUBSCRIBERS = [
   createSubscriber,
   createAgentMessageSubscriber,
@@ -270,6 +271,7 @@ export const SUBSCRIBERS = [
   createControlSubscriber,
   createAgentDeletedSubscriber,
   createKeepAwakeCheckSubscriber,
+  createWakeFiredSubscriber,
   createTaskCancelSubscriber,
 ] as const;
 

@@ -18,11 +18,14 @@ const COMPUTER_ACTION_PREFIX: &str = "computer@1:";
 /// and an agent must always be able to see and stop its own programs. Kept here so the Guard's
 /// hard rule stays self-contained; a test holds it equal to the definition the runtime and the VM
 /// daemon share (`token_verify::input::CONTROL_FREE_KINDS`).
-pub(super) const CONTROL_FREE_ACTIONS: [&str; 4] = [
+pub(super) const CONTROL_FREE_ACTIONS: [&str; 7] = [
     "list_programs",
     "program_logs",
     "stop_program",
     "keep_program_awake",
+    "wake_when",
+    "list_wakes",
+    "cancel_wake",
 ];
 
 /// Whether `tool_ref` is exactly a pinned computer call of a [`CONTROL_FREE_ACTIONS`] action; never

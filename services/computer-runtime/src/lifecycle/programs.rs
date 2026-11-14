@@ -112,7 +112,7 @@ impl Lifecycle {
 
     /// Whether `agent_id` may have no programs on `vm`: its settings place it elsewhere, or it was
     /// archived or no longer exists.
-    async fn must_leave(&self, vm: &VmRow, agent_id: &str) -> Result<bool, StoreError> {
+    pub(super) async fn must_leave(&self, vm: &VmRow, agent_id: &str) -> Result<bool, StoreError> {
         let settings = self.settings.get(&vm.user_id, agent_id).await?;
         let place = Placement::resolve(&vm.user_id, agent_id, settings);
         if !placed_on(vm, &place.key) {
@@ -128,6 +128,7 @@ impl Lifecycle {
         ProgramDriver::stop_programs(self.desktops.as_ref(), &vm.spec(), &owner.agent_id).await?;
         tracing::info!(vm_id = %vm.id, agent_id = %owner.agent_id, "programs stopped");
         self.forget_agent_keep_awake(vm, &owner.agent_id).await;
+        self.cancel_agent_wakes(vm, &owner.agent_id).await;
         if let Err(e) = self.programs.forget_owner(owner).await {
             // The row stays; the next stop of it is a no-op on the daemon.
             tracing::warn!(error = %e, vm_id = %vm.id, "stopped program owner not forgotten");
@@ -137,7 +138,8 @@ impl Lifecycle {
 
     /// Whether the RUNNING `vm` stays awake: an owner of programs on it that keeps them has an
     /// unfinished task and a running program, or a running program whose keep-awake check time
-    /// still holds ([`Self::keep_awake_holds`]). An owner whose programs must stop never counts. A
+    /// still holds ([`Self::keep_awake_holds`]), or a pending program wake holds it
+    /// ([`Self::wake_holds`]). An owner whose programs must stop never counts. A
     /// read that fails keeps the VM awake for this scan, so a database hiccup never freezes a
     /// program mid-task. Called only for a VM whose idle timer ran out.
     pub(crate) async fn held_awake(&self, vm: &VmRow) -> bool {
@@ -157,7 +159,7 @@ impl Lifecycle {
                 return true;
             }
         }
-        false
+        self.wake_holds(vm).await
     }
 
     async fn owner_keeps_vm_awake(
@@ -323,12 +325,14 @@ impl Lifecycle {
     /// restarts them, so a pending stop has nothing left to do. `vm` is the row this caller last
     /// held: when the row has moved on nothing is forgotten, as the owners may be of another
     /// holder's guest. Failing to, or leaving the owners for that reason, costs a no-op stop at
-    /// worst.
+    /// worst. Its pending program wakes are marked restarted, for the sweep to fire
+    /// (`vm_restarted`): their programs ended.
     pub(super) async fn forget_programs(&self, vm: &VmRow) {
         let now = self.clock.now_secs();
         if let Err(e) = self.programs.clear_vm(vm, now).await {
             tracing::warn!(error = %e, vm_id = %vm.id, "program owners not cleared after a cold boot");
         }
         self.clear_keep_awake(vm).await;
+        self.mark_restarted_wakes(vm).await;
     }
 }

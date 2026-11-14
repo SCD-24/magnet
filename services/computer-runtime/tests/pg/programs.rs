@@ -73,7 +73,7 @@ async fn set_agent_status(pool: &PgPool, user: &str, agent: &str, status: &str) 
 }
 
 /// A task of `agent` in `status`; returns its id.
-async fn add_task(pool: &PgPool, user: &str, agent: &str, status: &str) -> String {
+pub(crate) async fn add_task(pool: &PgPool, user: &str, agent: &str, status: &str) -> String {
     let id = ulid();
     let mut tx = scoped(pool, "runtime_service", user).await;
     sqlx::query(

@@ -41,6 +41,7 @@ const SECRETS_TOOL = 'secrets';
 const SKILLS_TOOL = 'skills';
 const PROPOSE_ACTION = 'propose';
 const INSTALL_ACTION = 'install_packages';
+const WAKE_ACTION = 'wake_when';
 /** Tool id of the built-in agent tools (send_agent_message, delegate_task), named by model name. */
 const BUILTIN_TOOL = 'magnet';
 const COMPUTER_GUIDANCE_KEYS = [
@@ -63,6 +64,9 @@ const BROWSER_RULES =
 /** How long-running programs work and what they cannot do; said when the computer is granted. */
 const PROGRAM_RULES =
   'Anything started from exec stops when that command ends. Use start_program for a long-running program (a server or daemon); it may ask the user first; in an unattended task such as a routine it is refused as high risk, even if the user relaxed the ask rule. A program has one of three modes: none (the default), which gives it no display; display:true, which gives it a hidden display of its own; or desktop:true, which runs it on your real desktop so its windows stay visible after the call ends. desktop:true always needs the user to approve first, and it cannot be combined with display:true. Programs cannot use unix domain sockets, so set any software that needs one to TCP. Programs must listen on loopback ports 41000-48999; other agents on a shared VM can reach those ports. Exec commands and programs cannot bind ports below 41000, so a server run from exec on a lower port fails. The VM stays awake only while you have an unfinished task; after that a program freezes with the VM until its next wake. To keep a program awake after your task ends, set keep_awake_minutes on start_program; use it only for a job that must outlive the task, such as a server a user reaches later, and leave it out otherwise. Choose a realistic number of minutes for how long the job must run. At each check time you get a task asking whether the program still needs to stay awake: answer with keep_program_awake {name, minutes} to keep it awake for that many more minutes, or with stop_program. Stop the program with stop_program as soon as its work is done. With no answer the VM sleeps and the program freezes until its next wake. A VM reset ends programs, and they do not restart by themselves. The actions are start_program, list_programs, program_logs, stop_program and keep_program_awake.';
+/** Replaces sleep and polling loops in exec with wake_when; said when wake_when is granted. */
+export const WAKE_WHEN_RULE =
+  'Never wait with sleep or a polling loop in exec. To wait for a program to finish or for a time to pass, call wake_when with a note saying what to do next, then end your turn; you are started again when it fires or its time runs out, with no user present. In that run, call wake_when again if you still need to wait.';
 /** How stored secrets reach their host and what the agent cannot do with them; said when the secrets tool is granted. */
 const SECRET_RULES =
   'You can use a stored secret without seeing it: once the user sets a secret for a host, requests from your computer to that host carry it automatically, git over HTTPS included, and no value goes in the URL. Choose its scheme to match the host: bearer sends a token, basic sends a username and password (it needs a username), header sends a custom header. For git over HTTPS to github.com, GitHub documents basic with username x-access-token and the token as the password. A changed scheme or a revoked secret needs a new name: a revoked name stays taken, and the scheme cannot be edited, so the user revokes the old secret and adds the new one under a new name. git is not installed by default: install it with install_packages, which needs user approval; if you do not have install_packages, tell the user. You cannot revoke or replace a secret yourself: the user does that in the account menu, Settings, Account tab, Secrets section. For a host that has a stored secret, do not suggest SSH keys or a credential helper.';
@@ -169,16 +173,30 @@ function canInstall(tools: readonly AgentTool[]): boolean {
   return tools.some((t) => t.toolId === COMPUTER_TOOL && t.action === INSTALL_ACTION);
 }
 
+/** Whether the computer's wake_when action is offered. */
+function canWake(tools: readonly AgentTool[]): boolean {
+  return tools.some((t) => t.toolId === COMPUTER_TOOL && t.action === WAKE_ACTION);
+}
+
+/** The VM facts that apply to the offered actions: install and wake_when lines need their action. */
+function vmFacts(tools: readonly AgentTool[]): readonly string[] {
+  return VM_FACTS.filter(
+    (f) =>
+      (canInstall(tools) || !f.includes(INSTALL_ACTION)) &&
+      (canWake(tools) || !f.includes(WAKE_ACTION)),
+  );
+}
+
 /** Placement, VM facts and the command lists; only when a computer tool is granted. */
 function computerLines(tools: readonly AgentTool[], context: RunContext): string[] {
   if (!granted(tools, COMPUTER_TOOL)) return [];
-  const facts = canInstall(tools) ? VM_FACTS : VM_FACTS.filter((f) => !f.includes(INSTALL_ACTION));
   const commands = VM_BASE_COMMANDS.map((c) => c.command);
   return [
     `${placementLine(context.computer)} Placement changes apply when the computer next wakes.`,
-    facts.join(' '),
+    vmFacts(tools).join(' '),
     BROWSER_RULES,
     PROGRAM_RULES,
+    ...(canWake(tools) ? [WAKE_WHEN_RULE] : []),
     `Installed commands: ${commands.join(', ')}.`,
     `Not installed: ${VM_NOT_INSTALLED.join(', ')}.`,
   ];

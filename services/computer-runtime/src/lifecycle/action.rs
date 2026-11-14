@@ -69,9 +69,12 @@ impl Lifecycle {
             return Ok(Outcome::Replayed(summary));
         }
         self.refuse_keep_awake_out_of_range(req, input)?;
+        self.refuse_wake_out_of_range(input)?;
         let place = self.place(&req.user_id, &req.agent_id).await?;
         refuse_root_unless_enabled(input, &place.settings)?;
-        if !self.control_free_during_hold(req, input).await? {
+        if !self.control_free_during_hold(req, input).await?
+            && !self.wake_skips_vm(&place.key, input).await?
+        {
             let vm = self.wait_running(&place.key).await?;
             self.wait_packages(&vm.id, deadline).await;
         }
@@ -114,8 +117,9 @@ impl Lifecycle {
             Err(reason) => return Err(reason.status()),
         };
         let started = std::time::Instant::now();
-        let done = match self.prepare(req, key, input).await {
-            Ok((vm, display)) => self.send(&vm, display, req, input).await,
+        let done = match self.prepare_unless_wake(req, key, input).await {
+            Ok(Some((vm, display))) => self.send(&vm, display, req, input).await,
+            Ok(None) => self.perform_wake(req, key, input).await,
             Err(e) if e.message() != VM_NOT_RUNNING => {
                 release_claim(actions, req, &claim_id, self.clock.now_secs()).await;
                 return Err(e);
@@ -149,7 +153,7 @@ impl Lifecycle {
     /// no desktop, so it works with a broken one, and pushes no lock; it sends
     /// [`CONTROL_FREE_DISPLAY`]. A `start_program` is recorded last, so that only the send follows
     /// the record. The hold is read again here because `wait_running` may have taken minutes.
-    async fn prepare(
+    pub(super) async fn prepare(
         &self,
         req: &ActionRequest,
         key: &VmKey,
@@ -194,7 +198,7 @@ impl Lifecycle {
     /// used all the same; the daemon call then fails and that error is the answer. Not RUNNING
     /// answers `vm_not_running`; a live driver call on it answers `vm_busy`, which stays free to
     /// retry.
-    async fn running_as_is(&self, key: &VmKey) -> Result<VmRow, Status> {
+    pub(super) async fn running_as_is(&self, key: &VmKey) -> Result<VmRow, Status> {
         let vm = self.store.get(key).await?;
         let vm = vm.filter(|vm| vm.state == VmState::Running);
         let vm = vm.ok_or_else(|| Status::failed_precondition(VM_NOT_RUNNING))?;

@@ -23,7 +23,10 @@ mod restart_shared;
 mod shared_computer;
 mod shutdown;
 mod size;
+mod wake_actions;
 mod wake_sleep;
+mod wake_store;
+mod wake_sweep;
 
 use common::{Fixture, TimedFixture};
 use computer_runtime::clock::Clock;

@@ -2,7 +2,7 @@
 # Interaction: Agent Control → Postgres
 
 - **Participants:** `agent-orchestrator` → `operational-store`
-- **Transport:** `SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; RLS-restricted)`
+- **Transport:** `SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; RLS-restricted)`
 <!-- generated:end edge:agent-orchestrator→operational-store -->
 
 ## Contract

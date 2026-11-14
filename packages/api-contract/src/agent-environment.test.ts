@@ -29,6 +29,7 @@ describe('agent environment facts', () => {
       'install_packages',
       'display:true',
       'desktop:true',
+      'wake_when',
     ]) {
       expect(text).toContain(needle);
     }

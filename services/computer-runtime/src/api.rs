@@ -10,41 +10,43 @@ pub(crate) mod packages;
 mod settings;
 mod shared;
 mod shared_computer;
+mod status;
 mod stream;
+mod wakes;
 
 use std::sync::Arc;
 
 use guard_proto::computer::v1::computer_server::{Computer, ComputerServer};
 use guard_proto::computer::v1::{
     AcquireControlRequest, AnswerOfferRequest, AnswerOfferResponse, AnswerSharedOfferRequest,
-    CommitSharedFileRequest, ComputerSettings, ControlLock, ControlResponse,
-    DeleteOwnComputerRequest, DeleteOwnComputerResponse, DeleteSharedFileRequest,
+    CancelWakeRequest, CancelWakeResponse, CommitSharedFileRequest, ComputerSettings,
+    ControlResponse, DeleteOwnComputerRequest, DeleteOwnComputerResponse, DeleteSharedFileRequest,
     DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
     ExecuteComputerActionRequest, ExecuteComputerActionResponse, ExecuteFileActionRequest,
     ExecuteFileActionResponse, ForgetPackageRequest, ForgetPackageResponse,
     GetComputerSettingsRequest, GetControlRequest, GetSharedComputerRequest,
     GetSharedComputerResponse, GetStatusRequest, GetStatusResponse, ListPackagesRequest,
     ListPackagesResponse, ListSharedChangesRequest, ListSharedChangesResponse,
-    ListSharedPackagesRequest, MoveSharedFileRequest, OpenStreamRequest, OpenStreamResponse,
-    PutSharedFileRequest, PutSharedFileResponse, ReleaseControlRequest, RequestControlRequest,
-    ResetRequest, ResetResponse, RestartSharedComputerRequest, RestartToApplyRequest,
-    RestartToApplyResponse, SetPackageSettingsRequest, SetPackageSettingsResponse,
-    SharedFileResponse, SleepRequest, SleepResponse, UpdateComputerSettingsRequest,
+    ListSharedPackagesRequest, ListWakesRequest, ListWakesResponse, MoveSharedFileRequest,
+    OpenStreamRequest, OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse,
+    ReleaseControlRequest, RequestControlRequest, ResetRequest, ResetResponse,
+    RestartSharedComputerRequest, RestartToApplyRequest, RestartToApplyResponse,
+    SetPackageSettingsRequest, SetPackageSettingsResponse, SharedFileResponse, SleepRequest,
+    SleepResponse, UpdateComputerSettingsRequest,
 };
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 
-use crate::config::{DEFAULT_PAUSE_AFTER_SECS, ETA_COLD_SECS, ETA_RESTORE_SECS, ETA_RESUME_SECS};
-use crate::control::{Action, ControlState, LockRow};
+use crate::config::DEFAULT_PAUSE_AFTER_SECS;
+use crate::control::{Action, LockRow};
 use crate::files::FileActions;
 use crate::lifecycle::Lifecycle;
-use crate::machine::RestorePath;
 use crate::shared::SharedFiles;
-use crate::store::VmRow;
 
 use auth::{authorize, ids};
 pub use auth::{check_caller, check_executor, check_platform_api, check_vm_caller};
+pub use status::{eta_seconds, lock_of};
 use stream::relay;
 
 /// The `Computer` service.
@@ -99,17 +101,6 @@ impl ComputerService {
     }
 }
 
-/// The wire form of a lock state.
-#[must_use]
-pub fn lock_of(state: ControlState) -> ControlLock {
-    match state {
-        ControlState::Agent => ControlLock::Agent,
-        ControlState::User => ControlLock::User,
-        ControlState::HandoffPending => ControlLock::HandoffPending,
-        ControlState::Requested => ControlLock::Requested,
-    }
-}
-
 fn control_response(row: &LockRow) -> ControlResponse {
     ControlResponse {
         agent_id: row.agent_id.clone(),
@@ -122,17 +113,6 @@ fn control_response(row: &LockRow) -> ControlResponse {
 /// A request's `expected_version` as the optional version check (0 or less: no check).
 fn expected(v: i32) -> Option<i32> {
     (v > 0).then_some(v)
-}
-
-/// Estimated seconds until `row` is RUNNING.
-#[must_use]
-pub fn eta_seconds(row: &VmRow) -> i32 {
-    match RestorePath::of(Some(row.state)) {
-        RestorePath::None => 0,
-        RestorePath::Resume => ETA_RESUME_SECS,
-        RestorePath::Restore => ETA_RESTORE_SECS,
-        RestorePath::Cold => ETA_COLD_SECS,
-    }
 }
 
 #[tonic::async_trait]
@@ -395,5 +375,19 @@ impl Computer for ComputerService {
         request: Request<AnswerSharedOfferRequest>,
     ) -> Result<Response<AnswerOfferResponse>, Status> {
         self.answer_shared_offer_of(request).await
+    }
+
+    async fn list_wakes(
+        &self,
+        request: Request<ListWakesRequest>,
+    ) -> Result<Response<ListWakesResponse>, Status> {
+        self.list_wakes_of(request).await
+    }
+
+    async fn cancel_wake(
+        &self,
+        request: Request<CancelWakeRequest>,
+    ) -> Result<Response<CancelWakeResponse>, Status> {
+        self.cancel_wake_of(request).await
     }
 }

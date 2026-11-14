@@ -197,6 +197,16 @@ service Computer {
   // As AnswerOffer, for an offer of the user's shared VM; an offer of any other VM is NOT_FOUND
   // as AnswerOffer answers it.
   rpc AnswerSharedOffer(AnswerSharedOfferRequest) returns (AnswerOfferResponse);
+
+  // Wakes: what the user's agents registered with the computer tool's wake_when.
+  //
+  // The user's pending wakes, of agent_id only when it is set, soonest deadline first. A plain
+  // read: it never wakes or creates a VM. INVALID_ARGUMENT for a user_id that is not a ULID or an
+  // agent_id that is set and not a ULID.
+  rpc ListWakes(ListWakesRequest) returns (ListWakesResponse);
+  // Cancels the user's pending wake wake_id; a cancelled wake appends no event. NOT_FOUND
+  // ("wake_not_found") when the user has no such pending wake.
+  rpc CancelWake(CancelWakeRequest) returns (CancelWakeResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -777,3 +787,38 @@ message AnswerSharedOfferRequest {
   // Offer packages to remove from the approved list.
   repeated string forget = 4;
 }
+
+message ListWakesRequest {
+  string user_id = 1;
+  // Empty: the wakes of every agent of the user.
+  string agent_id = 2;
+}
+
+// A pending wake.
+message Wake {
+  string id = 1;
+  // The agent that registered it.
+  string agent_id = 2;
+  // "timer", or "program" (it waits for program_name to exit).
+  string kind = 3;
+  // Empty for a timer.
+  string program_name = 4;
+  // The agent's note: untrusted text, shown to the user it belongs to.
+  string note = 5;
+  // When it fires at the latest, epoch seconds.
+  int64 deadline_at = 6;
+  // When it was registered, epoch seconds.
+  int64 created_at = 7;
+}
+
+message ListWakesResponse {
+  // Soonest deadline first.
+  repeated Wake wakes = 1;
+}
+
+message CancelWakeRequest {
+  string user_id = 1;
+  string wake_id = 2;
+}
+
+message CancelWakeResponse {}

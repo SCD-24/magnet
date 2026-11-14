@@ -1,0 +1,204 @@
+//! `wake_when`, `list_wakes` and `cancel_wake` from the action path: answered by the runtime, never
+//! sent to the daemon, a timer never wakes the VM, a program wake needs its program running, and
+//! the timeout and caps are enforced. Also the user's own list and cancel.
+
+use std::sync::Arc;
+
+use computer_runtime::clock::Clock;
+use computer_runtime::config::WakeLimits;
+use computer_runtime::control::LockStore;
+use computer_runtime::execute::{ActionStore, Outcome};
+use computer_runtime::lifecycle::Lifecycle;
+use computer_runtime::machine::VmState;
+use computer_runtime::memory::MemWakes;
+use computer_runtime::wake::{Registered, WakeStore};
+use serde_json::{json, Value};
+use tonic::{Code, Status};
+
+use crate::common::actions::{env, run_tool, start_web, Env, OTHER_USER, TASK};
+use crate::common::wake::wake;
+use crate::common::{shared, Fixture, IMAGE, USER};
+
+/// A second agent of `USER`.
+const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
+const WAKE_WHEN: &str = "computer@1:wake_when";
+const LIST: &str = "computer@1:list_wakes";
+const CANCEL: &str = "computer@1:cancel_wake";
+const SECS_PER_MINUTE: i64 = 60;
+
+/// An action `Env` whose lifecycle records wakes in the returned store.
+pub(crate) fn wake_env() -> (Env<Fixture>, Arc<MemWakes>) {
+    let mut e = env();
+    let store = e.f.store.clone();
+    let wakes = Arc::new(MemWakes::new(store.clone()));
+    let clock = e.f.clock.clone();
+    let lifecycle = Lifecycle::new(store.clone(), e.f.driver.clone(), clock, IMAGE.into())
+        .with_settings(store)
+        .with_desktops(e.desktops.clone())
+        .with_locks(e.locks.clone() as Arc<dyn LockStore>)
+        .with_actions(e.actions.clone() as Arc<dyn ActionStore>)
+        .with_programs(e.programs.clone())
+        .with_wakes(wakes.clone())
+        .with_wake_limits(WakeLimits::default());
+    e.lifecycle = Arc::new(lifecycle);
+    (e, wakes)
+}
+
+/// The JSON answer of a wake action with `arguments`.
+#[allow(clippy::result_large_err)]
+pub(crate) async fn answer(
+    e: &Env<Fixture>,
+    tool: &str,
+    arguments: Value,
+) -> Result<Value, Status> {
+    let Outcome::Executed(output) = run_tool(e, tool, arguments).await? else {
+        panic!("not executed");
+    };
+    assert_eq!(output.content_type, "application/json");
+    Ok(serde_json::from_slice(&output.result).unwrap())
+}
+
+/// Registers a wake with `arguments` and answers its id.
+pub(crate) async fn register(e: &Env<Fixture>, arguments: Value) -> String {
+    let answer = answer(e, WAKE_WHEN, arguments).await.unwrap();
+    answer["wake_id"].as_str().unwrap().to_owned()
+}
+
+fn assert_refused(err: &Status, code: Code, prefix: &str) {
+    assert_eq!(err.code(), code, "{err:?}");
+    assert!(err.message().starts_with(prefix), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_timer_is_registered_listed_and_cancelled_without_the_daemon() {
+    let (e, wakes) = wake_env();
+    let now = e.f.clock.now_secs();
+    let args = json!({ "note": "check the build", "timeout_minutes": 30 });
+    let registered = answer(&e, WAKE_WHEN, args).await.unwrap();
+    let id = registered["wake_id"].as_str().unwrap().to_owned();
+    assert_eq!(registered["fires_by"], json!(now + 30 * SECS_PER_MINUTE));
+    assert_eq!(registered["holds_vm_awake"], json!(false));
+    assert!(registered["message"]
+        .as_str()
+        .unwrap()
+        .contains("End your turn now"));
+
+    let listed = answer(&e, LIST, json!({})).await.unwrap();
+    let expected = json!({ "wake_id": id, "kind": "timer", "program": null,
+        "note": "check the build", "fires_by": now + 1_800, "created_at": now });
+    assert_eq!(listed, json!({ "wakes": [expected] }));
+
+    let cancelled = answer(&e, CANCEL, json!({ "wake_id": id })).await.unwrap();
+    assert_eq!(cancelled, json!({ "wake_id": id, "cancelled": true }));
+    assert_eq!(
+        answer(&e, LIST, json!({})).await.unwrap(),
+        json!({ "wakes": [] })
+    );
+    let again = answer(&e, CANCEL, json!({ "wake_id": id }))
+        .await
+        .unwrap_err();
+    assert_refused(&again, Code::NotFound, "wake_not_found");
+    assert!(e.desktops.inputs().is_empty(), "nothing reached the daemon");
+    assert_eq!(wakes.events(), [], "a cancel appends no event");
+}
+
+#[tokio::test]
+async fn a_timer_never_wakes_a_sleeping_vm() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    e.lifecycle.sleep(&shared(USER)).await.unwrap();
+    let calls = e.f.driver.calls().len();
+    register(&e, json!({ "note": "later" })).await;
+    assert_eq!(e.f.store.rows()[0].state, VmState::Paused);
+    assert_eq!(e.f.driver.calls().len(), calls, "no driver call");
+    assert_eq!(wakes.wakes().len(), 1);
+}
+
+#[tokio::test]
+async fn the_timeout_defaults_to_an_hour_and_is_capped() {
+    let (e, wakes) = wake_env();
+    let now = e.f.clock.now_secs();
+    let answer_default = answer(&e, WAKE_WHEN, json!({ "note": "n" })).await.unwrap();
+    assert_eq!(
+        answer_default["fires_by"],
+        json!(now + 60 * SECS_PER_MINUTE)
+    );
+    let too_long = json!({ "note": "n", "timeout_minutes": 241 });
+    let refused = answer(&e, WAKE_WHEN, too_long).await.unwrap_err();
+    assert_refused(&refused, Code::InvalidArgument, "wake_timeout_out_of_range");
+    assert_eq!(wakes.wakes().len(), 1);
+}
+
+#[tokio::test]
+async fn a_fourth_pending_wake_of_an_agent_is_refused_with_a_clear_message() {
+    let (e, wakes) = wake_env();
+    for _ in 0..3 {
+        register(&e, json!({ "note": "n" })).await;
+    }
+    let refused = answer(&e, WAKE_WHEN, json!({ "note": "n" }))
+        .await
+        .unwrap_err();
+    assert_refused(&refused, Code::ResourceExhausted, "wake_limit_reached");
+    assert!(refused.message().contains("3 pending wakes"));
+    assert_eq!(wakes.wakes().len(), 3);
+}
+
+#[tokio::test]
+async fn a_program_wake_needs_its_program_running_and_holds_the_vm() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    let args = json!({ "note": "n", "program": "api" });
+    let refused = answer(&e, WAKE_WHEN, args).await.unwrap_err();
+    assert_refused(
+        &refused,
+        Code::FailedPrecondition,
+        "wake_program_not_running",
+    );
+    let args = json!({ "note": "n", "program": "web" });
+    let registered = answer(&e, WAKE_WHEN, args).await.unwrap();
+    assert_eq!(registered["holds_vm_awake"], json!(true));
+    let listed = answer(&e, LIST, json!({})).await.unwrap();
+    assert_eq!(listed["wakes"][0]["program"], json!("web"));
+    assert_eq!(wakes.wakes().len(), 1);
+}
+
+#[tokio::test]
+async fn an_agent_neither_lists_nor_cancels_another_agents_wake() {
+    let (e, wakes) = wake_env();
+    start_web(&e).await;
+    let vm = e.f.store.rows().remove(0);
+    let theirs = wake(&vm, OTHER_AGENT, TASK, false, i64::MAX);
+    let stored = wakes.register_wake(&theirs, &WakeLimits::default()).await;
+    assert_eq!(stored.unwrap(), Registered::Stored);
+    assert_eq!(
+        answer(&e, LIST, json!({})).await.unwrap(),
+        json!({ "wakes": [] })
+    );
+    let refused = answer(&e, CANCEL, json!({ "wake_id": theirs.id })).await;
+    assert_refused(&refused.unwrap_err(), Code::NotFound, "wake_not_found");
+}
+
+#[tokio::test]
+async fn the_user_lists_and_cancels_the_wakes_of_their_agents_only() {
+    let (e, wakes) = wake_env();
+    let id = register(&e, json!({ "note": "n" })).await;
+    let all = e.lifecycle.list_wakes(USER, None).await.unwrap();
+    assert_eq!(
+        all.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(),
+        [id.as_str()]
+    );
+    assert_eq!(
+        e.lifecycle
+            .list_wakes(USER, Some(OTHER_AGENT))
+            .await
+            .unwrap(),
+        []
+    );
+    assert_eq!(e.lifecycle.list_wakes(OTHER_USER, None).await.unwrap(), []);
+    let stranger = e.lifecycle.cancel_wake(OTHER_USER, &id).await.unwrap_err();
+    assert_eq!(stranger.code(), Code::NotFound);
+    e.lifecycle.cancel_wake(USER, &id).await.unwrap();
+    let ended = wakes.wakes().remove(0).1.unwrap();
+    assert_eq!(ended.1, "cancelled");
+    assert_eq!(wakes.events(), []);
+}

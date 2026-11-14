@@ -82,5 +82,6 @@ export const VM_FACTS: readonly string[] = [
   "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",
   'The computer tool has a wait_for action that waits until text appears or disappears on screen; its input actions report whether the screen changed and which element has focus.',
   'start_program with keep_awake_minutes keeps the VM awake past your task until a check; answer it with keep_program_awake or stop_program, or the VM sleeps and the program freezes.',
+  'To wait for a program or for time to pass, call wake_when and end your turn instead of sleeping in exec; you are started again when it fires.',
   'Chromium is installed but not running; open-browser starts it on your desktop through start_program with desktop:true.',
 ];

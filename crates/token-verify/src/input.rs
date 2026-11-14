@@ -7,6 +7,8 @@ use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value};
 
+use crate::input_wake::{cancel_wake_args, wake_when_args};
+
 const TOOL_PREFIX: &str = "computer@1:";
 
 /// Smallest `exec` timeout, in seconds.
@@ -61,11 +63,14 @@ const START_PROGRAM_OPTIONAL_KEYS: [&str; 3] = ["display", "desktop", "keep_awak
 /// The only inputs allowed while the user holds control or the desktop is broken or absent. They
 /// never touch the display, and an agent must always be able to see and stop its own programs. One
 /// definition, because the VM daemon, the Computer Runtime and the Policy Guard must all agree.
-pub const CONTROL_FREE_KINDS: [&str; 4] = [
+pub const CONTROL_FREE_KINDS: [&str; 7] = [
     "list_programs",
     "program_logs",
     "stop_program",
     "keep_program_awake",
+    "wake_when",
+    "list_wakes",
+    "cancel_wake",
 ];
 
 /// One input action for the VM daemon's `AgentInput`.
@@ -73,7 +78,7 @@ pub const CONTROL_FREE_KINDS: [&str; 4] = [
 pub struct Input {
     /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree`, `screenshot`,
     /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs`,
-    /// `stop_program` or `keep_program_awake`.
+    /// `stop_program`, `keep_program_awake`, `wake_when`, `list_wakes` or `cancel_wake`.
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
     pub args: Vec<String>,
@@ -111,7 +116,7 @@ fn click_keys(args: &Value) -> Option<&'static [&'static str]> {
 }
 
 /// An optional argument that is present but not valid.
-struct Invalid;
+pub(crate) struct Invalid;
 
 /// Maps a tool's arguments to the daemon's input arguments; `None` when they are invalid.
 type ArgsOf = fn(&Value) -> Option<Vec<String>>;
@@ -129,7 +134,7 @@ fn point(args: &Value) -> Result<Option<(i64, i64)>, Invalid> {
 }
 
 /// The optional integer `key` of `args`: `Ok(None)` when absent, `Err` outside `range`.
-fn optional_int(
+pub(crate) fn optional_int(
     args: &Value,
     key: &str,
     range: RangeInclusive<i64>,
@@ -319,6 +324,8 @@ fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
         "program_logs" => Some(("program_logs", program_logs_args)),
         "stop_program" => Some(("stop_program", stop_program_args)),
         "keep_program_awake" => Some(("keep_program_awake", keep_program_awake_args)),
+        "wake_when" => Some(("wake_when", wake_when_args)),
+        "cancel_wake" => Some(("cancel_wake", cancel_wake_args)),
         _ => None,
     }
 }
@@ -371,6 +378,7 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         "ui_tree" => ("ui_tree", &[]),
         "screenshot" => ("screenshot", &[]),
         "list_programs" => ("list_programs", &[]),
+        "list_wakes" => ("list_wakes", &[]),
         _ => return None,
     };
     if obj.len() != keys.len() {

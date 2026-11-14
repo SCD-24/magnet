@@ -277,3 +277,33 @@ describe('computerStreamTarget', () => {
     });
   });
 });
+
+describe('wakes', () => {
+  const wake = {
+    id: 'w1',
+    agent_id: 'a1',
+    kind: 'timer',
+    program_name: '',
+    note: 'check',
+    deadline_at: 1,
+    created_at: 0,
+  };
+
+  it('GETs the agent’s pending wakes from the user-scoped route', async () => {
+    reply(200, { wakes: [wake] });
+    await expect(api.listWakes('a1')).resolves.toEqual([wake]);
+    expect(lastCall()).toMatchObject({
+      url: 'http://api/v1/computer/wakes?agent_id=a1',
+      method: 'GET',
+    });
+  });
+
+  it('POSTs the cancel of one wake', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 204 });
+    await api.cancelWake('w/1');
+    expect(lastCall()).toMatchObject({
+      url: 'http://api/v1/computer/wakes/w%2F1/cancel',
+      method: 'POST',
+    });
+  });
+});

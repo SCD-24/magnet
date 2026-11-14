@@ -69,6 +69,8 @@ function setup(state: ComputerStatus['state']): ComputerAccess {
       answerOffer: jest.fn(),
       forgetPackage: jest.fn(),
       setPackageSettings: jest.fn(),
+      listWakes: jest.fn(async () => []),
+      cancelWake: jest.fn(),
     },
     streamUrl: 'ws://h/v1/computer/stream',
     getToken: () => 'tok',

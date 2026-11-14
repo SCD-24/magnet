@@ -94,14 +94,17 @@ fn invalid_keep_program_awake_arguments_map_to_nothing() {
 }
 
 #[test]
-fn keep_program_awake_is_control_free_and_the_list_has_four_kinds() {
+fn keep_program_awake_is_control_free_and_the_list_has_seven_kinds() {
     assert_eq!(
         CONTROL_FREE_KINDS,
         [
             "list_programs",
             "program_logs",
             "stop_program",
-            "keep_program_awake"
+            "keep_program_awake",
+            "wake_when",
+            "list_wakes",
+            "cancel_wake"
         ]
     );
     assert!(is_control_free("keep_program_awake"));

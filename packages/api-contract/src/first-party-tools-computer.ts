@@ -51,6 +51,13 @@ const PROGRAM_LOG_LINES_DEFAULT = 200;
 /** The `name` argument shared by every action that addresses one program. */
 /** Smallest keep-awake minute count the schema accepts; the platform applies its own bounds. */
 const PROGRAM_KEEP_AWAKE_MINUTES_MIN = 1;
+/** Characters a `wake_when` note may have. */
+const WAKE_NOTE_MIN_CHARS = 1;
+const WAKE_NOTE_MAX_CHARS = 500;
+/** Minutes a `wake_when` may wait; the platform's default is 60 and its maximum 240. */
+const WAKE_TIMEOUT_MINUTES_MIN = 1;
+const WAKE_TIMEOUT_MINUTES_DEFAULT = 60;
+const WAKE_TIMEOUT_MINUTES_PLATFORM_MAX = 240;
 
 const PROGRAM_NAME_PROPERTY = {
   type: 'string',
@@ -223,5 +230,34 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
         },
       },
     ),
+    wake_when: computerAction(
+      'Ask to be woken later with a new task that carries your note. With program, you are woken when that background program no longer runs; without it, when the timeout passes. Use list_wakes to see your wakes and cancel_wake to drop one.',
+      {
+        note: {
+          type: 'string',
+          minLength: WAKE_NOTE_MIN_CHARS,
+          maxLength: WAKE_NOTE_MAX_CHARS,
+          description: 'What to do when woken.',
+        },
+        timeout_minutes: {
+          type: 'integer',
+          minimum: WAKE_TIMEOUT_MINUTES_MIN,
+          description: `Minutes until the wake times out; default ${WAKE_TIMEOUT_MINUTES_DEFAULT}. The platform refuses more than ${WAKE_TIMEOUT_MINUTES_PLATFORM_MAX}.`,
+        },
+        program: {
+          ...PROGRAM_NAME_PROPERTY,
+          description: 'Wake when this program, as named to start_program, no longer runs.',
+        },
+      },
+      ['timeout_minutes', 'program'],
+    ),
+    list_wakes: computerAction('List your pending wakes with their id, note and trigger.'),
+    cancel_wake: computerAction('Cancel a pending wake.', {
+      wake_id: {
+        type: 'string',
+        minLength: 1,
+        description: 'Id of the wake, as list_wakes gives it.',
+      },
+    }),
   },
 };

@@ -1,0 +1,296 @@
+//! `wake_when`, `list_wakes` and `cancel_wake` from the action path, and the user's own list and
+//! cancel. The three kinds are answered by the runtime itself and never reach the daemon; they are
+//! claimed and audited like every action. A timer, a list and a cancel never wake, touch or start
+//! the VM (a missing VM is created first, as the wake needs one); a program wake needs its VM
+//! RUNNING, with the named program of the calling agent running, and keeps it RUNNING
+//! ([`Lifecycle::wake_holds`]). A timeout outside the deployment's limits answers
+//! `INVALID_ARGUMENT` (`wake_timeout_out_of_range`) before the claim; a full cap answers
+//! `RESOURCE_EXHAUSTED` and consumes the decision. An agent lists and cancels only its own pending
+//! wakes. The note is never logged.
+
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tonic::Status;
+
+use crate::config::WakeLimits;
+use crate::desktop::AgentOutput;
+use crate::execute::{ActionRequest, Input};
+use crate::store::{VmKey, VmRow};
+use crate::wake::{Registered, WakeKind, WakeRow};
+
+use super::Lifecycle;
+
+/// The input kind that registers a wake.
+const WAKE_WHEN_KIND: &str = "wake_when";
+/// The input kind that lists the calling agent's pending wakes.
+const LIST_WAKES_KIND: &str = "list_wakes";
+/// The input kind that cancels one of the calling agent's pending wakes.
+const CANCEL_WAKE_KIND: &str = "cancel_wake";
+/// `wake_when`'s argument positions: `[note, timeout_minutes, program]`.
+const NOTE_ARG: usize = 0;
+const TIMEOUT_ARG: usize = 1;
+const PROGRAM_ARG: usize = 2;
+/// `cancel_wake`'s argument position: `[wake_id]`.
+const WAKE_ID_ARG: usize = 0;
+const SECS_PER_MINUTE: i64 = 60;
+/// Seconds the daemon gets to list an agent's running programs for a wake; a slower VM answers
+/// nothing, so it never holds up a registration or the idle scan.
+pub(super) const WAKE_PROGRAM_CHECK_SECS: u64 = 10;
+/// Media type of every wake answer.
+const JSON: &str = "application/json";
+/// What a registered wake tells the agent to do.
+const END_TURN: &str = "Wake registered. End your turn now: do not wait, sleep or poll. You \
+     will be woken with your note when it fires.";
+/// Error of a `timeout_minutes` outside the deployment's limits; it consumes nothing.
+const TIMEOUT_OUT_OF_RANGE: &str = "wake_timeout_out_of_range";
+/// Error of a program wake on a program the agent does not run.
+const PROGRAM_NOT_RUNNING: &str = "wake_program_not_running: you have no running program with \
+     that name; start it with start_program first";
+/// Error of a program wake whose VM could not list the agent's programs in time.
+const PROGRAM_UNKNOWN: &str = "wake_program_unknown: your programs could not be listed; try again";
+/// Error of a `cancel_wake` or `CancelWake` of no pending wake of the caller.
+const WAKE_NOT_FOUND: &str = "wake_not_found";
+
+/// Whether `kind` is one of the wake kinds the runtime answers itself.
+pub(super) fn is_wake_kind(kind: &str) -> bool {
+    [WAKE_WHEN_KIND, LIST_WAKES_KIND, CANCEL_WAKE_KIND].contains(&kind)
+}
+
+/// Argument `at` of `input`, or `""`.
+fn arg(input: &Input, at: usize) -> &str {
+    input.args.get(at).map_or("", String::as_str)
+}
+
+/// The program a `wake_when` waits on, if any.
+fn program_of(input: &Input) -> Option<&str> {
+    let program = arg(input, PROGRAM_ARG);
+    (input.kind == WAKE_WHEN_KIND && !program.is_empty()).then_some(program)
+}
+
+/// The explanation of a refused registration.
+fn refusal(verdict: Registered, limits: &WakeLimits) -> Status {
+    let message = match verdict {
+        Registered::AgentPendingFull => format!(
+            "wake_limit_reached: you already have {} pending wakes; cancel one with cancel_wake",
+            limits.agent_pending
+        ),
+        Registered::UserPendingFull => format!(
+            "wake_limit_reached: this user's agents already have {} pending wakes",
+            limits.user_pending
+        ),
+        Registered::AgentDailyFull | Registered::Stored => format!(
+            "wake_limit_reached: you registered {} wakes in the last 24 hours",
+            limits.agent_daily
+        ),
+    };
+    Status::resource_exhausted(message)
+}
+
+/// How the agent and the user see a pending wake.
+fn wake_json(row: &WakeRow) -> Value {
+    json!({
+        "wake_id": row.id,
+        "kind": row.kind.as_str(),
+        "program": row.program_name,
+        "note": row.note,
+        "fires_by": row.deadline_at,
+        "created_at": row.created_at,
+    })
+}
+
+impl Lifecycle {
+    /// Refuses (`INVALID_ARGUMENT`, `wake_timeout_out_of_range`) a `wake_when` whose timeout lies
+    /// outside the deployment's limits.
+    pub(super) fn refuse_wake_out_of_range(&self, input: &Input) -> Result<(), Status> {
+        if input.kind == WAKE_WHEN_KIND && self.timeout_minutes(input).is_none() {
+            return Err(Status::invalid_argument(TIMEOUT_OUT_OF_RANGE));
+        }
+        Ok(())
+    }
+
+    /// The minutes of `input`'s wake: its `timeout_minutes`, or the default when absent; `None`
+    /// when out of range.
+    fn timeout_minutes(&self, input: &Input) -> Option<i64> {
+        let given = arg(input, TIMEOUT_ARG);
+        if given.is_empty() {
+            return Some(self.wake_limits.default_timeout_minutes);
+        }
+        let most = self.wake_limits.max_timeout_minutes;
+        given.parse::<i64>().ok().filter(|m| (1..=most).contains(m))
+    }
+
+    /// Whether the action path leaves the VM of `key` as it is for `input`: a list or a cancel,
+    /// and a timer once the VM exists. A program wake waits for its VM like any action.
+    pub(super) async fn wake_skips_vm(&self, key: &VmKey, input: &Input) -> Result<bool, Status> {
+        if !is_wake_kind(input.kind) || program_of(input).is_some() {
+            return Ok(false);
+        }
+        if input.kind != WAKE_WHEN_KIND {
+            return Ok(true);
+        }
+        Ok(self.store.get(key).await?.is_some())
+    }
+
+    /// [`Self::prepare`] for every input but a wake, which needs no desktop and no running VM:
+    /// `None` for a wake.
+    pub(super) async fn prepare_unless_wake(
+        &self,
+        req: &ActionRequest,
+        key: &VmKey,
+        input: &Input,
+    ) -> Result<Option<(VmRow, i32)>, Status> {
+        if is_wake_kind(input.kind) {
+            return Ok(None);
+        }
+        self.prepare(req, key, input).await.map(Some)
+    }
+
+    /// Answers the wake `input` of `req` on the VM at `key`, without the daemon.
+    pub(super) async fn perform_wake(
+        &self,
+        req: &ActionRequest,
+        key: &VmKey,
+        input: &Input,
+    ) -> Result<AgentOutput, Status> {
+        let answer = match input.kind {
+            WAKE_WHEN_KIND => self.register_wake(req, key, input).await?,
+            LIST_WAKES_KIND => self.list_own_wakes(req).await?,
+            _ => self.cancel_own_wake(req, input).await?,
+        };
+        Ok(AgentOutput {
+            result: answer.to_string().into_bytes(),
+            content_type: JSON.into(),
+            ..AgentOutput::default()
+        })
+    }
+
+    /// Registers `input`'s wake for `req`'s agent and task, within the caps.
+    async fn register_wake(
+        &self,
+        req: &ActionRequest,
+        key: &VmKey,
+        input: &Input,
+    ) -> Result<Value, Status> {
+        let minutes = self.timeout_minutes(input);
+        let minutes = minutes.ok_or_else(|| Status::invalid_argument(TIMEOUT_OUT_OF_RANGE))?;
+        let vm = self.wake_vm(key, &req.agent_id, program_of(input)).await?;
+        let row = self.new_wake(req, &vm, input, minutes);
+        let verdict = self.wakes.register_wake(&row, &self.wake_limits).await?;
+        if verdict != Registered::Stored {
+            return Err(refusal(verdict, &self.wake_limits));
+        }
+        tracing::info!(vm_id = %vm.id, agent_id = %row.agent_id, wake_id = %row.id,
+            kind = row.kind.as_str(), deadline_at = row.deadline_at, "wake registered");
+        Ok(json!({
+            "wake_id": row.id,
+            "fires_by": row.deadline_at,
+            "holds_vm_awake": row.kind == WakeKind::Program,
+            "message": END_TURN,
+        }))
+    }
+
+    /// The pending wake `input` asks for, on `vm`, `minutes` from now.
+    fn new_wake(&self, req: &ActionRequest, vm: &VmRow, input: &Input, minutes: i64) -> WakeRow {
+        let now = self.clock.now_secs();
+        let program = program_of(input).map(str::to_owned);
+        WakeRow {
+            id: ulid::Ulid::generate().to_string(),
+            vm_id: vm.id.clone(),
+            agent_id: req.agent_id.clone(),
+            user_id: vm.user_id.clone(),
+            task_id: req.task_id.clone(),
+            kind: program
+                .as_ref()
+                .map_or(WakeKind::Timer, |_| WakeKind::Program),
+            program_name: program,
+            note: arg(input, NOTE_ARG).to_owned(),
+            deadline_at: now + minutes * SECS_PER_MINUTE,
+            created_at: now,
+            restarted_at: 0,
+        }
+    }
+
+    /// The VM of a new wake at `key`: a timer's as it is; a program wake's RUNNING, with
+    /// `agent_id`'s `program` running on it.
+    async fn wake_vm(
+        &self,
+        key: &VmKey,
+        agent_id: &str,
+        program: Option<&str>,
+    ) -> Result<VmRow, Status> {
+        let Some(name) = program else {
+            let vm = self.store.get(key).await?;
+            return vm.ok_or_else(|| Status::not_found("vm_not_found"));
+        };
+        let vm = self.running_as_is(key).await?;
+        match self.running_names_within(&vm, agent_id).await {
+            Some(names) if names.iter().any(|n| n == name) => Ok(vm),
+            Some(_) => Err(Status::failed_precondition(PROGRAM_NOT_RUNNING)),
+            None => Err(Status::unavailable(PROGRAM_UNKNOWN)),
+        }
+    }
+
+    /// The names of `agent_id`'s running programs on `vm`, asked within
+    /// [`WAKE_PROGRAM_CHECK_SECS`]; `None` (logged) when the daemon does not answer in time.
+    pub(super) async fn running_names_within(
+        &self,
+        vm: &VmRow,
+        agent_id: &str,
+    ) -> Option<Vec<String>> {
+        let spec = vm.spec();
+        let names = self.desktops.running_program_names(&spec, agent_id);
+        let within = Duration::from_secs(WAKE_PROGRAM_CHECK_SECS);
+        match tokio::time::timeout(within, names).await {
+            Ok(Ok(names)) => Some(names),
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, vm_id = %vm.id, agent_id, "wake programs unknown");
+                None
+            }
+            Err(_) => {
+                tracing::warn!(vm_id = %vm.id, agent_id, "wake programs not listed in time");
+                None
+            }
+        }
+    }
+
+    /// `list_wakes`: the calling agent's pending wakes.
+    async fn list_own_wakes(&self, req: &ActionRequest) -> Result<Value, Status> {
+        let rows = self.list_wakes(&req.user_id, Some(&req.agent_id)).await?;
+        let wakes: Vec<Value> = rows.iter().map(wake_json).collect();
+        Ok(json!({ "wakes": wakes }))
+    }
+
+    /// `cancel_wake`: cancels one of the calling agent's pending wakes, with no event.
+    async fn cancel_own_wake(&self, req: &ActionRequest, input: &Input) -> Result<Value, Status> {
+        let wake_id = arg(input, WAKE_ID_ARG);
+        let now = self.clock.now_secs();
+        let agent = Some(req.agent_id.as_str());
+        let cancelled = self.wakes.cancel_wake(&req.user_id, wake_id, agent, now);
+        if !cancelled.await? {
+            return Err(Status::not_found(WAKE_NOT_FOUND));
+        }
+        tracing::info!(agent_id = %req.agent_id, wake_id, "wake cancelled by its agent");
+        Ok(json!({ "wake_id": wake_id, "cancelled": true }))
+    }
+
+    /// `ListWakes`: the user's pending wakes, of `agent_id` only when given, by deadline.
+    pub async fn list_wakes(
+        &self,
+        user_id: &str,
+        agent_id: Option<&str>,
+    ) -> Result<Vec<WakeRow>, Status> {
+        Ok(self.wakes.pending_wakes(user_id, agent_id).await?)
+    }
+
+    /// `CancelWake`: cancels the user's pending wake `wake_id`, with no event. `NOT_FOUND`
+    /// (`wake_not_found`) when the user has no such pending wake.
+    pub async fn cancel_wake(&self, user_id: &str, wake_id: &str) -> Result<(), Status> {
+        let now = self.clock.now_secs();
+        if !self.wakes.cancel_wake(user_id, wake_id, None, now).await? {
+            return Err(Status::not_found(WAKE_NOT_FOUND));
+        }
+        tracing::info!(user_id, wake_id, "wake cancelled by its user");
+        Ok(())
+    }
+}

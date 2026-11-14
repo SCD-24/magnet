@@ -28,6 +28,9 @@ describe('computer first-party tool', () => {
     'program_logs',
     'stop_program',
     'keep_program_awake',
+    'wake_when',
+    'list_wakes',
+    'cancel_wake',
   ];
 
   it('is a first-party id, a seed and a default grant over the same actions', () => {
@@ -49,6 +52,9 @@ describe('computer first-party tool', () => {
       program_logs: 'read',
       stop_program: 'write-reversible',
       keep_program_awake: 'write-reversible',
+      wake_when: 'write-reversible',
+      list_wakes: 'read',
+      cancel_wake: 'write-reversible',
     });
     for (const a of Object.values(schema.actions)) expect(a.destination).toBe('internal:computer');
     const click = schema.actions.click as unknown as {

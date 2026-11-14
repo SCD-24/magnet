@@ -16,12 +16,29 @@ import {
   type RestartComputer,
   type RestartSharedComputer,
 } from '@magnet/api-contract';
-import { ApiError, send, type ApiConfig } from './api';
+import { z } from 'zod';
+import { ApiError, send, withQuery, type ApiConfig } from './api';
 import type { RenewResult } from './auth';
 
 /** Subprotocol noVNC offers; the gateway selects it over the bearer one. */
 const BINARY_PROTOCOL = 'binary';
 const HTTP_NOT_FOUND = 404;
+
+/** A wake an agent registered with the computer tool's wake_when, still pending. */
+export const PendingWake = z.object({
+  id: z.string(),
+  agent_id: z.string(),
+  /** `timer`, or `program` (it waits for `program_name` to exit). */
+  kind: z.string(),
+  program_name: z.string(),
+  /** The agent's note: untrusted plain text. */
+  note: z.string(),
+  /** When it fires at the latest, epoch seconds. */
+  deadline_at: z.number(),
+  created_at: z.number(),
+});
+export type PendingWake = z.infer<typeof PendingWake>;
+const PendingWakes = z.object({ wakes: z.array(PendingWake) });
 
 /** Calls of the computer API (`/v1/agents/{id}/computer`). Failures reject with an ApiError. */
 export interface ComputerApi {
@@ -77,6 +94,10 @@ export interface ComputerApi {
    * with the stored value.
    */
   setPackageSettings(agentId: string, autoReinstall: boolean): Promise<PackageSettings>;
+  /** The agent's pending wakes (`GET /v1/computer/wakes`), soonest deadline first. */
+  listWakes(agentId: string): Promise<PendingWake[]>;
+  /** Cancels one of the caller's pending wakes; rejects with a 404 ApiError when it is gone. */
+  cancelWake(wakeId: string): Promise<void>;
 }
 
 /**
@@ -194,6 +215,19 @@ export function computerApi(config: ApiConfig): ComputerApi {
     createViewTicket: async (agentId) =>
       ComputerViewTicket.parse(await call(agentId, '/view-ticket', {}, 'POST')),
     ...agentPackageCalls(call),
+    ...wakeCalls(config),
+  };
+}
+
+/** The wake calls (`/v1/computer/wakes`): user-scoped, filtered to one agent when listing. */
+function wakeCalls(config: ApiConfig): Pick<ComputerApi, 'listWakes' | 'cancelWake'> {
+  const base = `${config.apiUrl}/v1/computer/wakes`;
+  return {
+    listWakes: async (agentId) =>
+      PendingWakes.parse(await send<unknown>(config, withQuery(base, { agent_id: agentId }))).wakes,
+    cancelWake: async (wakeId) => {
+      await send<unknown>(config, `${base}/${encodeURIComponent(wakeId)}/cancel`, {}, 'POST');
+    },
   };
 }
 

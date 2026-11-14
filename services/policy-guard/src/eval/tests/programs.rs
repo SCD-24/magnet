@@ -148,12 +148,15 @@ fn the_guards_control_free_list_is_the_shared_definition() {
 }
 
 #[test]
-fn the_four_control_free_program_actions_pass_during_a_hold() {
+fn the_control_free_program_and_wake_actions_pass_during_a_hold() {
     for tool in [
         "computer@1:list_programs",
         "computer@1:program_logs",
         "computer@1:stop_program",
         "computer@1:keep_program_awake",
+        "computer@1:wake_when",
+        "computer@1:list_wakes",
+        "computer@1:cancel_wake",
     ] {
         assert_eq!(held_allowed(tool, false).outcome, Outcome::Allow, "{tool}");
     }

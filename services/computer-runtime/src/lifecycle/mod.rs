@@ -60,17 +60,21 @@ use std::sync::Arc;
 use tonic::Status;
 
 use crate::clock::Clock;
-use crate::config::{KeepAwakeLimits, DEFAULT_PAUSE_AFTER_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS};
+use crate::config::{
+    KeepAwakeLimits, WakeLimits, DEFAULT_PAUSE_AFTER_SECS, DEFAULT_VM_CLAIM_TIMEOUT_SECS,
+};
 use crate::control::{Control, LockStore, MemLockStore};
 use crate::desktop::{DesktopDriver, FakeDesktopDriver};
 use crate::driver::{DriverError, VmDriver};
 use crate::execute::ActionStore;
 use crate::keep_awake::{KeepAwakeStore, MemKeepAwake};
 use crate::machine::VmKind;
+use crate::memory::MemWakes;
 use crate::packages::PackageStore;
 use crate::programs::{MemPrograms, ProgramStore};
 use crate::settings::{version_conflict, Change, MemSettings, Placement, Settings, SettingsStore};
 use crate::store::{shared_access, Pending, VmKey, VmOp, VmRow, VmStore};
+use crate::wake::WakeStore;
 
 mod action;
 mod delete;
@@ -91,6 +95,8 @@ mod shared_computer;
 mod shutdown;
 mod size;
 mod state;
+mod wake;
+mod wake_sweep;
 
 use desktop::DaemonGate;
 
@@ -135,6 +141,10 @@ pub struct Lifecycle {
     pub(crate) keep_awake: Arc<dyn KeepAwakeStore>,
     /// Bounds of a keep-awake time and the grace of an unanswered check.
     pub(crate) keep_awake_limits: KeepAwakeLimits,
+    /// `wake_when` wakes; in memory until [`Lifecycle::with_wakes`].
+    pub(crate) wakes: Arc<dyn WakeStore>,
+    /// Bounds of `wake_when`: its timeout and the caps on wakes.
+    pub(crate) wake_limits: WakeLimits,
     /// How many seconds a VM claim lives without renewal (see the lease in the module doc).
     pub(crate) claim_timeout: i64,
     /// Seconds of inactivity after which the idle loop pauses a RUNNING VM; an automatic
@@ -178,6 +188,7 @@ impl Lifecycle {
         let control = Self::wire(&locks, &clock, &store, &desktops);
         let programs = Arc::new(MemPrograms::new(store.clone()));
         let keep_awake = Arc::new(MemKeepAwake::new(store.clone()));
+        let wakes = Arc::new(MemWakes::new(store.clone()));
         Self {
             store,
             driver,
@@ -193,6 +204,8 @@ impl Lifecycle {
             programs,
             keep_awake,
             keep_awake_limits: KeepAwakeLimits::default(),
+            wakes,
+            wake_limits: WakeLimits::default(),
             claim_timeout: DEFAULT_VM_CLAIM_TIMEOUT_SECS,
             pause_after: DEFAULT_PAUSE_AFTER_SECS,
             digests: guest_cache::Digests::default(),
@@ -245,6 +258,20 @@ impl Lifecycle {
     #[must_use]
     pub fn with_keep_awake_limits(mut self, limits: KeepAwakeLimits) -> Self {
         self.keep_awake_limits = limits;
+        self
+    }
+
+    /// Records `wake_when` wakes in `wakes`.
+    #[must_use]
+    pub fn with_wakes(mut self, wakes: Arc<dyn WakeStore>) -> Self {
+        self.wakes = wakes;
+        self
+    }
+
+    /// Sets the bounds of `wake_when`.
+    #[must_use]
+    pub fn with_wake_limits(mut self, limits: WakeLimits) -> Self {
+        self.wake_limits = limits;
         self
     }
 

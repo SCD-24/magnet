@@ -272,7 +272,8 @@ impl Lifecycle {
         vm.state == VmState::Starting && vm.pending.is_some_and(|p| p.live(now))
     }
 
-    /// `FAILED_PRECONDITION` when a cold boot of `vm` would hurt the work of one of `agents`.
+    /// `FAILED_PRECONDITION` when a cold boot of `vm` would hurt the work of one of `agents`. A
+    /// pending program wake counts as a running program: the boot would end its program.
     pub(super) async fn check_restart(
         &self,
         vm: &VmRow,
@@ -294,7 +295,9 @@ impl Lifecycle {
                 return Err(Status::failed_precondition(RESTART_TASKS_UNFINISHED));
             }
         }
-        if !confirm_stop_programs && self.programs_running(vm).await? {
+        if !confirm_stop_programs
+            && (self.programs_running(vm).await? || self.program_wakes_pending(vm).await?)
+        {
             return Err(Status::failed_precondition(RESTART_PROGRAMS_RUNNING));
         }
         Ok(())

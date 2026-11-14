@@ -17,6 +17,7 @@ mod rows;
 mod settings;
 mod shared;
 mod vm;
+mod wake;
 
 pub use actions::DECISION_LOCK_SQL;
 

@@ -10,10 +10,16 @@ use crate::presign::S3Config;
 use crate::shared::SyncWriteScope;
 
 mod keep_awake;
+mod wake;
 
 pub use keep_awake::{
     KeepAwakeLimits, DEFAULT_KEEP_AWAKE_GRACE_SECS, DEFAULT_KEEP_AWAKE_MAX_MINUTES,
     DEFAULT_KEEP_AWAKE_MIN_MINUTES,
+};
+pub use wake::{
+    WakeLimits, DEFAULT_WAKE_TIMEOUT_MINUTES, MAX_PENDING_WAKES_PER_AGENT,
+    MAX_PENDING_WAKES_PER_USER, MAX_WAKES_PER_AGENT_PER_DAY, MAX_WAKE_TIMEOUT_MINUTES,
+    WAKE_DAILY_WINDOW_SECS,
 };
 
 /// Env prefix for `COMPUTER_TLS_*` mTLS material.

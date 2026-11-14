@@ -9,6 +9,7 @@ import {
   ROUTINE_PROMPT_CHARS,
   routinesBlock,
   unattendedBlock,
+  WAKE_WHEN_RULE,
 } from './environment-block.js';
 
 const base: RunContext = { turns: [], memoryItems: [] };
@@ -112,8 +113,10 @@ describe('environmentBlock tools', () => {
 
 describe('environmentBlock computer', () => {
   it('lists the VM facts, installed commands by name and what is not installed', () => {
-    const text = environmentBlock({ tools: [...COMPUTER, INSTALL], context: base });
+    const tools = [...COMPUTER, INSTALL, tool('computer', 'wake_when')];
+    const text = environmentBlock({ tools, context: base });
     for (const fact of VM_FACTS) expect(text).toContain(fact);
+    expect(text).toContain(WAKE_WHEN_RULE);
     expect(text).toMatch(/Installed commands: bash, sh, .*chromium, open-browser, import\./);
     expect(text).not.toContain('imagemagick');
     expect(text).toContain(`Not installed: ${VM_NOT_INSTALLED.join(', ')}.`);
@@ -187,7 +190,7 @@ describe('environmentBlock computer', () => {
     const text = environmentBlock({ tools: COMPUTER, context: base });
     const installFact = VM_FACTS.find((f) => f.includes('install_packages')) ?? '';
     expect(installFact).not.toBe('');
-    expect(text).not.toContain(installFact);
+    expect([installFact, 'wake_when'].filter((t) => text.includes(t))).toEqual([]);
     expect(text).not.toContain('install_packages (needs user approval)');
     expect(text).toContain(`${NO_INSTALL}\nInstalling software: `);
     expect(text).not.toContain('You cannot install system packages.');

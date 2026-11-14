@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod input;
+mod input_wake;
 pub mod install;
 pub mod keys;
 
@@ -13,5 +14,7 @@ mod input_keep_awake_tests;
 mod input_root_tests;
 #[cfg(test)]
 mod input_tests;
+#[cfg(test)]
+mod input_wake_tests;
 #[cfg(test)]
 mod keys_tests;

@@ -23,16 +23,19 @@ impl Lifecycle {
     /// first, so a stopped owner holds nothing awake. A RUNNING VM stays awake only while the
     /// owner of a running program on it has an unfinished task, or while one of its running
     /// programs has a keep-awake check time that is not yet due, or is due and either not yet
-    /// asked or asked less than the grace time ago. The program sweep asks a due check once, with
+    /// asked or asked less than the grace time ago, or while a pending program wake on it has not
+    /// reached its deadline. The program sweep asks a due check once, with
     /// a `computer.keep_awake_check_due` event, when its owner has no unfinished task; a check
-    /// with no answer inside the grace time holds no more. Last, a RUNNING VM off the target image
-    /// and inactive for [`IMAGE_MOVE_QUIET_SECS`] is moved onto it when a restart would hurt no
-    /// work on it and no live view is open on it ([`Lifecycle::move_onto_target`]), at most
-    /// [`IMAGE_MOVES_PER_TICK`] per scan; a move is one step but appends two events (`reset`,
-    /// `started`). Returns the steps taken.
+    /// with no answer inside the grace time holds no more. The wake sweep then fires due wakes
+    /// with a `computer.wake_fired` event ([`Lifecycle::sweep_wakes`]). Last, a RUNNING VM off
+    /// the target image and inactive for [`IMAGE_MOVE_QUIET_SECS`] is moved onto it when a
+    /// restart would hurt no work on it and no live view is open on it
+    /// ([`Lifecycle::move_onto_target`]), at most [`IMAGE_MOVES_PER_TICK`] per scan; a move is one
+    /// step but appends two events (`reset`, `started`). Returns the steps taken.
     pub async fn idle_tick(&self, timers: &IdleTimers) -> usize {
         let failed = self.fail_stale_claims().await;
         self.sweep_programs().await;
+        self.sweep_wakes().await;
         let mut steps = failed.len();
         let stages = [
             (VmState::Failed, timers.archive_after, Transition::Retire),

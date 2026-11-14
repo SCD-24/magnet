@@ -11,6 +11,7 @@ import { stoppable } from './stopState';
 import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PackageOfferCard } from './PackageOfferCard';
+import { PendingWakes } from './PendingWakes';
 import { SecretRequests } from './SecretRequestCard';
 import { SubAgentSignals } from './TaskSubAgents';
 import { Thread } from './Thread';
@@ -178,11 +179,29 @@ function OfferCard({ conversation, chat }: OfferCardProps) {
   );
 }
 
-/** The offer and secret cards (if any), the working status and the composer under the thread. */
+/**
+ * The agent's pending wakes, when the computer API is there. Read again whenever the chat's working
+ * flag flips: the turn that registered a wake ended, or the woken task started.
+ */
+function WakesLine({ conversation, chat }: OfferCardProps) {
+  const { computer, agent, onUnauthorized } = conversation;
+  if (!computer) return null;
+  return (
+    <PendingWakes
+      api={computer.api}
+      agentId={agent.id}
+      refreshKey={chat.state.working}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
+/** The offer and secret cards (if any), pending wakes, the working status and the composer. */
 function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft | undefined) {
   return (
     <>
       <OfferCard conversation={props} chat={chat} />
+      <WakesLine conversation={props} chat={chat} />
       <SecretRequests
         api={props.api}
         agents={props.agents}

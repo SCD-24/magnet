@@ -20,6 +20,9 @@ use crate::store::{
 
 mod agent_rows;
 mod settings;
+mod wake;
+
+pub use wake::MemWakes;
 
 #[derive(Default)]
 struct Inner {

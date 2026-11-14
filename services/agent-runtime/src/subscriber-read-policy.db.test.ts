@@ -1,5 +1,5 @@
 import { withUserContext } from '@magnet/db';
-import { KEEP_AWAKE_CHECK_DUE_EVENT } from '@magnet/runtime-contracts';
+import { KEEP_AWAKE_CHECK_DUE_EVENT, WAKE_FIRED_EVENT } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
@@ -15,6 +15,7 @@ describe.skipIf(!DATABASE_URL)('runtime_subscriber_read against postgres', () =>
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
   const userId = ulid();
   const listedId = ulid();
+  const wakeFiredId = ulid();
   const unlistedId = ulid();
 
   const insert = (id: string, type: string): Promise<unknown> =>
@@ -30,13 +31,14 @@ describe.skipIf(!DATABASE_URL)('runtime_subscriber_read against postgres', () =>
   const visibleIds = async (): Promise<string[]> => {
     const r = await runtime.query<{ id: string }>(
       'SELECT id FROM event_log.event WHERE id = ANY($1::text[])',
-      [[listedId, unlistedId]],
+      [[listedId, wakeFiredId, unlistedId]],
     );
-    return r.rows.map((row) => row.id);
+    return r.rows.map((row) => row.id).sort();
   };
 
   beforeAll(async () => {
     await insert(listedId, KEEP_AWAKE_CHECK_DUE_EVENT);
+    await insert(wakeFiredId, WAKE_FIRED_EVENT);
     await insert(unlistedId, UNLISTED_TYPE);
   }, TIMEOUT_MS);
 
@@ -45,7 +47,7 @@ describe.skipIf(!DATABASE_URL)('runtime_subscriber_read against postgres', () =>
     await admin.end();
   });
 
-  it('reads computer.keep_awake_check_due across tenants and no type outside the list', async () => {
-    expect(await visibleIds()).toEqual([listedId]);
+  it('reads computer.keep_awake_check_due and computer.wake_fired across tenants and no type outside the list', async () => {
+    expect(await visibleIds()).toEqual([listedId, wakeFiredId].sort());
   });
 });

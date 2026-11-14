@@ -6,7 +6,13 @@ import { describe, expect, it } from 'vitest';
 const SRC = path.dirname(fileURLToPath(import.meta.url));
 // agent-wake.ts is the one waker; routing.ts defines createTaskFromSeed (and uses it for users).
 // keep-awake-check-subscriber.ts: system-started check-in, not an agent wake.
-const ALLOWED = new Set(['agent-wake.ts', 'routing.ts', 'keep-awake-check-subscriber.ts']);
+// wake-fired-subscriber.ts: system-started task when an agent's own wake_when fires.
+const ALLOWED = new Set([
+  'agent-wake.ts',
+  'routing.ts',
+  'keep-awake-check-subscriber.ts',
+  'wake-fired-subscriber.ts',
+]);
 const FORBIDDEN = [/createTaskFromSeed/, /requestedBy:\s*`agent:/];
 
 /** Source files (not tests) under dir, relative to the src root. */

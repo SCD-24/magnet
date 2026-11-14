@@ -24,3 +24,4 @@ pub mod shared_path;
 pub mod shutdown;
 pub mod size;
 pub mod store;
+pub mod wake;
