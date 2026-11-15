@@ -114,6 +114,12 @@
   margin: 0;
 }
 
+/* Headings are focused by script (tabIndex -1) on navigation, not by the user: no ring on them.
+   The global :focus-visible rule in app.css still rings every interactive control. */
+.settings-view :is(h1, h2, h3)[tabindex='-1']:focus {
+  outline: none;
+}
+
 /* Setting row: label and help on the left, control on the right. */
 .settings-view-row {
   display: flex;
@@ -208,4 +214,36 @@
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent-strong);
+}
+
+/* Settings nav on narrow screens: fade the scrolling edge(s) that still have links beyond them.
+   SettingsShell sets data-fade-start / data-fade-end from the scroll position. */
+@media (max-width: 639px) {
+  .settings-shell-nav {
+    --settings-nav-fade-start: 0px;
+    --settings-nav-fade-end: 0px;
+
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      black var(--settings-nav-fade-start),
+      black calc(100% - var(--settings-nav-fade-end)),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      black var(--settings-nav-fade-start),
+      black calc(100% - var(--settings-nav-fade-end)),
+      transparent 100%
+    );
+  }
+
+  .settings-shell-nav[data-fade-start] {
+    --settings-nav-fade-start: var(--space-6);
+  }
+
+  .settings-shell-nav[data-fade-end] {
+    --settings-nav-fade-end: var(--space-6);
+  }
 }

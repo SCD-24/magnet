@@ -38,6 +38,13 @@ describe('settingsPageAt', () => {
     expect(settingsPageAt('/settings/agents/')?.id).toBe('agents');
   });
 
+  it('puts About in its own group', () => {
+    expect(settingsPageAt('/settings/about')?.group).toBe('about');
+    expect(SETTINGS_PAGES.filter((page) => page.group === 'about').map((page) => page.id)).toEqual([
+      'about',
+    ]);
+  });
+
   it('returns undefined otherwise', () => {
     expect(settingsPageAt('/settings')).toBeUndefined();
     expect(settingsPageAt('/settings/nope')).toBeUndefined();

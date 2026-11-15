@@ -176,10 +176,15 @@
     min-height: var(--tap-target-size);
   }
 
-  .routine-switch {
-    min-width: var(--tap-target-size);
-    min-height: var(--tap-target-size);
-    border-radius: var(--radius-control);
+  /* Keep the 32x24 pill track; grow only the hit area to the tap target. */
+  .routine-switch::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--tap-target-size);
+    height: var(--tap-target-size);
+    transform: translate(-50%, -50%);
   }
 
   .routine-link {

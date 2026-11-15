@@ -34,7 +34,7 @@ interface RowProps {
 function PersonRow({ list, user, busy, decide }: RowProps) {
   const onDecide = (verb: Verb): void => decide(list, user, verb);
   return (
-    <li>
+    <li className="settings-row">
       <span>
         {user.username} ({user.email}
         {!user.emailVerified && ' unverified'})
@@ -53,7 +53,7 @@ function PersonRow({ list, user, busy, decide }: RowProps) {
 function Rows(props: Omit<RowProps, 'user'> & { users: PendingUser[] }) {
   const { users, ...rest } = props;
   return (
-    <ul>
+    <ul className="provider-list">
       {users.map((user) => (
         <PersonRow key={user.id} user={user} {...rest} />
       ))}

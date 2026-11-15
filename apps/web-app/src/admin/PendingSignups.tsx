@@ -58,7 +58,7 @@ export function PendingSignups({ api, onUnauthorized, onForbidden }: PendingSign
   const tabs = TAB_IDS.map((id) => ({ id, label: labels[id] }));
   return (
     <SettingsSection title="People" headingId="people-section" sectionRef={p.root}>
-      <p>Admins are set in the server configuration</p>
+      <p className="settings-help">Admins are set in the server configuration</p>
       <p role="status">{p.announce}</p>
       {p.problem && <p role="alert">{p.problem}</p>}
       <SettingsTabs tabs={tabs} active={tab} onSelect={setTab} panels={peoplePanels(p)} />

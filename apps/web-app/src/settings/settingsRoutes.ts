@@ -40,7 +40,7 @@ export const SETTINGS_ROWS: Record<string, SettingsPageId> = {
 };
 
 /** Sidebar group a settings page belongs to. */
-export type SettingsGroup = 'personal' | 'agent' | 'workspace' | 'admin';
+export type SettingsGroup = 'personal' | 'agent' | 'workspace' | 'admin' | 'about';
 
 /** One settings page: id, URL path, sidebar label and group. */
 export interface SettingsRoute {
@@ -58,7 +58,7 @@ function route(id: SettingsPageId, label: string, group: SettingsGroup): Setting
 export const SETTINGS_PAGES: ReadonlyArray<SettingsRoute> = [
   route('account', 'Account', 'personal'),
   route('appearance', 'Appearance', 'personal'),
-  route('about', 'About', 'personal'),
+  route('about', 'About', 'about'),
   route('agents', 'Agents', 'agent'),
   route('skills', 'Skills', 'agent'),
   route('tools', 'Tools', 'agent'),

@@ -43,4 +43,41 @@ describe('responsive layout CSS', () => {
     expect(main).toContain("import './railDrawer.css'");
     expect(main).toContain("import './iconRail.css'");
   });
+
+  it('keeps the routine switch a pill track on phones and grows only its hit area', () => {
+    const css = read('routines.css');
+    const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
+    expect(phone).not.toMatch(/\.routine-switch \{[^}]*(min-width|min-height|border-radius)/);
+    expect(phone).toMatch(/\.routine-switch::after \{[^}]*width: var\(--tap-target-size\)/);
+  });
+
+  it('drops the ring on script-focused settings headings but keeps it on controls', () => {
+    const settings = read('settingsPage.css');
+    const global = read('app.css');
+    // Programmatic focus on the page heading (tabIndex -1) must not draw the global :focus-visible ring.
+    expect(settings).toMatch(
+      /\.settings-view :is\(h1, h2, h3\)\[tabindex='-1'\]:focus \{\s*outline: none;/,
+    );
+    // Interactive controls keep their ring: the global rule still draws it, and no settings focus-visible rule removes it.
+    expect(global).toMatch(
+      /:focus-visible \{\s*outline: var\(--focus-width\) solid var\(--color-accent\);/,
+    );
+    expect(settings).toMatch(
+      /\.settings-view-overflow-item:focus-visible,[\s\S]*?\{\s*outline: var\(--focus-width\) solid var\(--color-accent\);/,
+    );
+    const rules = settings.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(rules).not.toMatch(/:focus-visible[^{}]*\{\s*outline: none/);
+  });
+
+  it('gives Lessons, Shared computer and Agent guidance the same form-width column', () => {
+    [
+      'brain/BrainPage.tsx',
+      'sharedComputer/SharedComputerPage.tsx',
+      'system/SystemPage.tsx',
+    ].forEach((name) => {
+      const src = read(name);
+      const page = src.slice(src.indexOf('<SettingsPage'), src.indexOf('</SettingsPage>'));
+      expect(page).toMatch(/\swidth="form"/);
+    });
+  });
 });

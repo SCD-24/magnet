@@ -21,9 +21,19 @@ describe('SettingsShell', () => {
     const labels = Array.from(nav.querySelectorAll('.settings-shell-group-label')).map(
       (el) => el.textContent,
     );
-    expect(labels).toEqual(['You', 'Agents', 'Workspace', 'Admin', 'About']);
+    expect(labels).toEqual(['You', 'Agents', 'Workspace', 'Admin']);
     expect(within(nav).getAllByRole('link')[0]).toHaveTextContent('← Chat');
     expect(screen.getByText('Page body')).toBeInTheDocument();
+  });
+
+  it('shows About as the last link with no group heading', () => {
+    const { nav } = setup();
+    const links = within(nav).getAllByRole('link');
+    expect(links[links.length - 1]).toHaveTextContent('About');
+    expect(within(nav).queryByText('About', { selector: 'p' })).toBeNull();
+    const aboutGroup = links[links.length - 1].parentElement;
+    expect(aboutGroup?.querySelector('.settings-shell-group-label')).toBeNull();
+    expect(aboutGroup?.querySelectorAll('a')).toHaveLength(1);
   });
 
   it('marks only the open page as current', () => {
@@ -61,5 +71,49 @@ describe('SettingsShell', () => {
     const { onChat } = setup();
     fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
     expect(onChat).toHaveBeenCalledTimes(1);
+  });
+
+  describe('narrow-screen nav row', () => {
+    const proto = HTMLElement.prototype as { scrollIntoView?: unknown };
+    const original = proto.scrollIntoView;
+    afterEach(() => {
+      proto.scrollIntoView = original;
+    });
+
+    it('scrolls the current link into view', () => {
+      const scrollIntoView = jest.fn();
+      proto.scrollIntoView = scrollIntoView;
+      setup(ALL, 'tools');
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.instances[0]).toHaveTextContent('Tools');
+    });
+
+    it('does not throw where scrollIntoView is missing', () => {
+      proto.scrollIntoView = undefined;
+      expect(() => setup(ALL, 'tools')).not.toThrow();
+    });
+
+    it('shows no fade when nothing overflows', () => {
+      const { nav } = setup();
+      expect(nav).not.toHaveAttribute('data-fade-start');
+      expect(nav).not.toHaveAttribute('data-fade-end');
+    });
+
+    it('fades the edges that have more links beyond them', () => {
+      const { nav } = setup();
+      Object.defineProperty(nav, 'scrollWidth', { configurable: true, value: 900 });
+      Object.defineProperty(nav, 'clientWidth', { configurable: true, value: 375 });
+      fireEvent.scroll(nav);
+      expect(nav).not.toHaveAttribute('data-fade-start');
+      expect(nav).toHaveAttribute('data-fade-end');
+      nav.scrollLeft = 200;
+      fireEvent.scroll(nav);
+      expect(nav).toHaveAttribute('data-fade-start');
+      expect(nav).toHaveAttribute('data-fade-end');
+      nav.scrollLeft = 525;
+      fireEvent.scroll(nav);
+      expect(nav).toHaveAttribute('data-fade-start');
+      expect(nav).not.toHaveAttribute('data-fade-end');
+    });
   });
 });
