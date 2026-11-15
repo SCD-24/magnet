@@ -1,6 +1,5 @@
 import { useId, useRef, useState } from 'react';
 import type { ApprovedPackage } from '@magnet/api-contract';
-import { InlineError } from '../states/InlineError';
 import { SkeletonRows } from '../states/Skeleton';
 import { PackageOffer } from './PackageOffer';
 import { usePackages, type PackagesControl, type PackagesTarget } from './usePackages';
@@ -16,6 +15,7 @@ const AUTO_HELP =
   "Turn this off to be asked first. Approved packages are reinstalled only after the system disk is reset or the computer's image is updated, not after a restart. They are never uninstalled.";
 const EMPTY_TEXT = 'No approved packages yet. Agents ask before installing anything.';
 const SHARED_TEXT = 'This computer is shared by all your agents.';
+const LOAD_FAILED = "Couldn't load the packages.";
 
 /**
  * Props of ApprovedPackages: one agent's computer (`api` and `agentId`) or the shared one (the
@@ -42,7 +42,7 @@ function ApprovedList({ approved, busy, onRemove }: ListProps) {
       {approved.map(({ name, source }) => (
         <li key={name} className="package-row">
           <span className="package-name">{name}</span>
-          {source === 'local' && <span className="settings-help">local file</span>}
+          {source === 'local' && <span className="package-tag">local file</span>}
           <button
             type="button"
             className="button button-sm"
@@ -151,6 +151,18 @@ function Body({ control, notice, remove, toggle }: { control: PackagesControl } 
 
 type RemoveParts = Pick<ReturnType<typeof useRemove>, 'notice' | 'remove' | 'toggle'>;
 
+/** Says the packages did not load, with a Try again that reads them again. */
+function LoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="inline-error" role="alert">
+      <p className="inline-error-text">{LOAD_FAILED}</p>
+      <button type="button" className="button" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 /**
  * The Computer tab's packages: a pending reinstall offer (if any) and the approved list with a
  * Remove per package, which only stops future offers. It reads and writes whichever computer the
@@ -171,9 +183,7 @@ export function ApprovedPackages(props: ApprovedPackagesProps) {
       {control.phase === 'loading' && (
         <SkeletonRows count={SKELETON_ROWS} label="Loading packages…" />
       )}
-      {control.phase === 'error' && (
-        <InlineError message="Couldn't load the packages." onRetry={control.refetch} />
-      )}
+      {control.phase === 'error' && <LoadError onRetry={control.refetch} />}
       <Body control={control} notice={notice} remove={remove} toggle={toggle} />
     </section>
   );

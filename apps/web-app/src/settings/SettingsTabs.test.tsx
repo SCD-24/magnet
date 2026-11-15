@@ -62,8 +62,8 @@ describe('SettingsTabs', () => {
     expect(screen.getByText('abo')).toBeInTheDocument();
   });
 
-  it('is vertical by default and moves with Up/Down, wrapping at both ends', () => {
-    render(<Harness />);
+  it('moves with Up/Down, wrapping at both ends, when vertical', () => {
+    render(<Harness orientation="vertical" />);
     expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical');
     fireEvent.keyDown(tab('Account'), { key: 'ArrowUp' });
     expect(tab('About')).toHaveAttribute('aria-selected', 'true');
@@ -74,9 +74,33 @@ describe('SettingsTabs', () => {
     expect(tab('Appearance')).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('lays out horizontally at a 1280px desktop viewport by default', () => {
+    window.matchMedia = jest.fn().mockImplementation(() => ({
+      matches: false,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    }));
+    try {
+      render(<Harness />);
+      const list = screen.getByRole('tablist');
+      expect(list).toHaveAttribute('aria-orientation', 'horizontal');
+      expect(list.style.flexDirection).toBe('row');
+      expect(list.style.overflowX).toBe('auto');
+      fireEvent.keyDown(tab('Account'), { key: 'ArrowRight' });
+      expect(tab('Appearance')).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      delete (window as { matchMedia?: unknown }).matchMedia;
+    }
+  });
+
+  it('keeps the column layout when vertical is requested', () => {
+    render(<Harness orientation="vertical" />);
+    expect(screen.getByRole('tablist').style.flexDirection).toBe('');
+  });
+
   it('ignores Left/Right when vertical', () => {
     const onSelect = jest.fn();
-    render(<Harness onSelect={onSelect} />);
+    render(<Harness orientation="vertical" onSelect={onSelect} />);
     fireEvent.keyDown(tab('Account'), { key: 'ArrowRight' });
     fireEvent.keyDown(tab('Account'), { key: 'ArrowLeft' });
     expect(onSelect).not.toHaveBeenCalled();
@@ -100,23 +124,6 @@ describe('SettingsTabs', () => {
     expect(tab('About')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tab('About'), { key: 'Home' });
     expect(tab('Account')).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('switches to a horizontal list on mobile widths', () => {
-    window.matchMedia = jest.fn().mockImplementation(() => ({
-      matches: true,
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-    }));
-    try {
-      render(<Harness />);
-      expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 639px)');
-      expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'horizontal');
-      fireEvent.keyDown(tab('Account'), { key: 'ArrowRight' });
-      expect(tab('Appearance')).toHaveAttribute('aria-selected', 'true');
-    } finally {
-      delete (window as { matchMedia?: unknown }).matchMedia;
-    }
   });
 
   it('selects on click and ignores other keys', () => {
@@ -143,7 +150,7 @@ describe('SettingsTabs', () => {
       />,
     );
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['One', 'Two']);
-    fireEvent.keyDown(tab('One'), { key: 'ArrowDown' });
+    fireEvent.keyDown(tab('One'), { key: 'ArrowRight' });
     expect(onSelect).toHaveBeenCalledWith('two');
   });
 });

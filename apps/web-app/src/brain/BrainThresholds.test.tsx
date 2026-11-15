@@ -79,6 +79,30 @@ describe('Brain thresholds', () => {
     expect(screen.getByRole('table', { name: 'Learning thresholds' })).toBeVisible();
   });
 
+  it('scrolls the table sideways so Ceiling and Action are not clipped', async () => {
+    show(makeBrain());
+    await openTab('Advanced');
+    const table = await screen.findByRole('table', { name: 'Learning thresholds' });
+    expect(table.parentElement).toHaveClass('settings-table-scroll');
+  });
+
+  it('lets keyboard users focus the scroll area, named as a region', async () => {
+    show(makeBrain());
+    await openTab('Advanced');
+    const region = await screen.findByRole('region', { name: 'Learning thresholds table' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toContainElement(screen.getByRole('table', { name: 'Learning thresholds' }));
+  });
+
+  it('says No thresholds learned yet. when there are none', async () => {
+    const brain = makeBrain();
+    brain.thresholds.mockResolvedValue({ thresholds: [] });
+    show(brain);
+    await openTab('Advanced');
+    expect(await screen.findByText('No thresholds learned yet.')).toBeVisible();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
   it('lists each setting with its value, floor and ceiling', async () => {
     show(makeBrain());
     await openTab('Advanced');
@@ -89,8 +113,8 @@ describe('Brain thresholds', () => {
         .map((c) => c.textContent),
     ).toEqual(expect.arrayContaining(['3', '2', '8']));
     expect(
-      screen.getByRole('button', { name: 'Unlock Successful runs before a lesson is strong' }),
-    ).toBeVisible();
+      screen.getByRole('button', { name: 'Lock Successful runs before a lesson is strong' }),
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('locks at the typed value, defaulting to the current one', async () => {
@@ -126,7 +150,7 @@ describe('Brain thresholds', () => {
     const brain = makeBrain();
     show(brain);
     await openTab('Advanced');
-    await click(await screen.findByRole('button', { name: /^Unlock Successful runs/ }));
+    await click(await screen.findByRole('button', { name: /^Lock Successful runs/ }));
     expect(brain.unlockThreshold).toHaveBeenCalledWith('strongRuns');
   });
 

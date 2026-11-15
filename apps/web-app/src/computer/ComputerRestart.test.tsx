@@ -1,9 +1,13 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComputerSettings, ComputerViewState } from '@magnet/api-contract';
 import { ApiError } from '../api';
 import type { ComputerApi } from '../computerApi';
 import { savedFixture, settingsFixture } from './computerFixtures';
 import { ComputerPlacement } from './ComputerPlacement';
+import { ComputerRestart } from './ComputerRestart';
+import type { RestartControl } from './useComputerRestart';
 
 const SETTLE_TICKS = 8;
 const RUNNING = { isolated: true, version: 2, agents_on_vm: 1 };
@@ -211,5 +215,57 @@ describe('ComputerRestart', () => {
     fireEvent.click(button());
     await settle();
     expect(restartComputer).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Declaration body of the computer.css rule whose selector is exactly `selector`. */
+function cssRule(selector: string): string {
+  const css = readFileSync(join(__dirname, '..', 'computer.css'), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return css.match(new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+}
+
+describe('ComputerRestart on the shared computer', () => {
+  const restart = {
+    restart: jest.fn(),
+    restarting: false,
+    message: '',
+  } as unknown as RestartControl;
+  const shared = {
+    exists: true,
+    agentsOnVm: 2,
+    isolated: false,
+    programsRunning: false,
+    held: false,
+  };
+
+  it('puts the every-agent note first in the section, in one column above the button', () => {
+    render(<ComputerRestart computer={shared} restart={restart} />);
+    const section = screen.getByRole('region', { name: 'Restart' });
+    const note = within(section).getByText('All 2 agents on this computer will restart.');
+    expect(section.firstElementChild).toBe(note);
+    expect(note).toHaveClass('placement-restart-note');
+    expect(note).not.toHaveClass('placement-option-help');
+    expect(note.compareDocumentPosition(within(section).getByRole('button'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('spaces the note under the status line with the section spacing token', () => {
+    expect(cssRule('.placement-restart')).toContain('margin: var(--space-4) 0 0');
+    const note = cssRule('.placement-restart-note');
+    expect(note).toContain('margin: 0');
+    expect(note).not.toContain('grid-column');
+  });
+
+  it('sets the red reset action on its own row, 24px below the restart', () => {
+    const zone = cssRule('.computer-danger-zone');
+    expect(zone).toContain('display: grid');
+    expect(zone).toContain('justify-items: start');
+    expect(zone).toContain('margin-top: var(--space-5)');
+    expect(cssRule('.button-danger-text')).toContain('color: var(--color-destructive)');
   });
 });

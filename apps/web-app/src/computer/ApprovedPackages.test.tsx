@@ -141,4 +141,19 @@ describe('ApprovedPackages', () => {
     await flush();
     expect(answerOffer).toHaveBeenCalledWith('a1', 'o1', { reinstall: ['jq'], forget: [] });
   });
+
+  it('offers Try again when the packages fail to load, and shows them once they load', async () => {
+    const listPackages = jest
+      .fn<Promise<ComputerPackages>, []>()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValue({ approved: [JQ], offer: null, shared: false, autoReinstall: true });
+    const api = { listPackages } as unknown as ComputerApi;
+    render(<ApprovedPackages api={api} agentId="a1" active onUnauthorized={jest.fn()} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't load the packages.");
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Remove jq' })).toBeInTheDocument();
+    expect(listPackages).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

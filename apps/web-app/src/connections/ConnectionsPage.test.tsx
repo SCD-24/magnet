@@ -124,7 +124,7 @@ describe('ConnectionsPage', () => {
     expect(screen.getByRole('heading', { name: 'Connections', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Connected' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('heading', { name: 'Tracker', level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Connections', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connections', level: 2 })).toBeNull();
     expect(screen.getByText('mcp.tracker.example')).toBeInTheDocument();
     expect(screen.getByText('Status: Active')).toBeInTheDocument();
   });
@@ -147,12 +147,23 @@ describe('ConnectionsPage', () => {
     expect(primary[0].closest('.settings-view-actions')).not.toBeNull();
   });
 
+  it('hides the header add button until the lists are ready', async () => {
+    const api = makeConnections();
+    api.listConnections.mockReturnValue(new Promise(() => undefined));
+    render(<ConnectionsPage api={api} onUnauthorized={jest.fn()} redirect={jest.fn()} />);
+    expect(await screen.findByRole('status')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /connector/i })).toBeNull();
+  });
+
   it('shows one sentence and its button when nothing is connected', async () => {
     const api = makeConnections();
     api.listConnections.mockResolvedValue([]);
     render(<ConnectionsPage api={api} onUnauthorized={jest.fn()} redirect={jest.fn()} />);
     expect(await screen.findByText('Nothing is connected yet.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Add your first connector' }));
+    expect(
+      screen.getAllByRole('button', { name: /^Add (your first |a custom )?connector$/ }),
+    ).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Add connector' }));
     expect(screen.getByLabelText('Server address')).toBeInTheDocument();
   });
 
@@ -162,7 +173,8 @@ describe('ConnectionsPage', () => {
     await renderPage(api);
     fireEvent.click(screen.getByRole('tab', { name: 'Custom connectors' }));
     expect(screen.getByText('No custom connectors yet.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Add a custom connector' }));
+    expect(screen.queryByRole('button', { name: 'Add a custom connector' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add connector' }));
     expect(screen.getByLabelText('Server address')).toBeInTheDocument();
   });
 

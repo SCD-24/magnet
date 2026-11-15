@@ -92,12 +92,12 @@ function ConnectorRow({ item }: { item: ConnectorListItem }) {
 export type ConnectedProps = Omit<RowActions, 'listed'> & {
   connections: ConnectionItem[];
   listed: ListedConnectorItem[];
-  /** Opens the add flow from the empty state. */
-  onAdd: () => void;
+  /** Opens the add flow from the empty state; omitted when the page header already offers it. */
+  onAdd?: () => void;
 };
 
 /** One sentence and the button that fixes it, shown when a tab has nothing to list. */
-function EmptyState({ text, action }: { text: string; action: ReactNode }) {
+function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
   return (
     <div className="empty-state">
       <p className="system-description">{text}</p>
@@ -122,11 +122,11 @@ function AddButton({ label, onAdd }: { label: string; onAdd: () => void }) {
 export function ConnectedPanel({ connections, onAdd, ...actions }: ConnectedProps) {
   return (
     <>
-      <SettingsSection title="Connections" headingId="connections-heading">
+      <section className="settings-view-section" aria-label="Connections">
         {connections.length === 0 && (
           <EmptyState
             text="Nothing is connected yet."
-            action={<AddButton label="Add your first connector" onAdd={onAdd} />}
+            action={onAdd && <AddButton label="Add your first connector" onAdd={onAdd} />}
           />
         )}
         <ul className="connections-list">
@@ -134,7 +134,7 @@ export function ConnectedPanel({ connections, onAdd, ...actions }: ConnectedProp
             <ConnectionRow key={item.id} item={item} {...actions} />
           ))}
         </ul>
-      </SettingsSection>
+      </section>
       <ListedApps listed={actions.listed} busyId={actions.busyId} onConnect={actions.onStart} />
     </>
   );
@@ -150,14 +150,14 @@ export function CustomPanel({
   onAdd,
 }: {
   connectors: ConnectorListItem[];
-  onAdd: () => void;
+  onAdd?: () => void;
 }) {
   return (
     <SettingsSection title="Custom connectors" headingId="connectors-heading">
       {connectors.length === 0 && (
         <EmptyState
           text="No custom connectors yet."
-          action={<AddButton label="Add a custom connector" onAdd={onAdd} />}
+          action={onAdd && <AddButton label="Add a custom connector" onAdd={onAdd} />}
         />
       )}
       <ul className="connections-list">

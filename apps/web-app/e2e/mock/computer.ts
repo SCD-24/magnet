@@ -14,6 +14,8 @@ const STATUS_FIELD = /^\/v1\/agents\/([^/]+)\/computer$/;
 const TICKET_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/view-ticket$/;
 const CONTROL_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/control$/;
 const SETTINGS_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
+/** The packages of an agent's computer or of the shared one (`GET /v1/computer/packages`). */
+const PACKAGES_FIELD = /^\/v1\/(?:agents\/[^/]+\/)?computer\/packages$/;
 const IDLE_SECONDS = 300;
 const MS_PER_SECOND = 1000;
 const DEFAULT_WAKE_MS = 400;
@@ -178,6 +180,17 @@ async function settings(req: IncomingMessage, res: ServerResponse, agentId: stri
   }
 }
 
+/** Approved packages (`ComputerPackages`), so the packages section renders in screenshots. */
+const PACKAGES = {
+  approved: [
+    { name: 'jq', approvedAt: '2026-11-01T09:00:00Z', source: 'apt' },
+    { name: 'ripgrep', approvedAt: '2026-11-03T14:30:00Z', source: 'apt' },
+    { name: 'mytool', approvedAt: '2026-11-05T11:15:00Z', source: 'local' },
+  ],
+  offer: null,
+  autoReinstall: true,
+};
+
 function lockBody(expiresAt = 0) {
   return {
     lock: computer.state === 'user' ? 'user' : 'agent',
@@ -243,7 +256,8 @@ function ticket(res: ServerResponse): void {
 }
 
 /**
- * Serves the computer status and view-ticket routes of the fixture agent.
+ * Serves the computer status, view-ticket, control, settings and packages routes of the fixture
+ * agent, and the shared computer's packages.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -253,7 +267,9 @@ export const handleComputer: Handler = (req, res, url) => {
   if (req.method === 'GET' && STATUS_FIELD.test(url.pathname)) status(res);
   else if (req.method === 'POST' && TICKET_FIELD.test(url.pathname)) ticket(res);
   else if (req.method === 'POST' && CONTROL_FIELD.test(url.pathname)) void control(req, res);
-  else if (SETTINGS_FIELD.test(url.pathname) && (req.method === 'GET' || req.method === 'PUT')) {
+  else if (req.method === 'GET' && PACKAGES_FIELD.test(url.pathname)) {
+    sendJson(res, STATUS_OK, { ...PACKAGES, shared: url.pathname === '/v1/computer/packages' });
+  } else if (SETTINGS_FIELD.test(url.pathname) && (req.method === 'GET' || req.method === 'PUT')) {
     const agentId = decodeURIComponent(SETTINGS_FIELD.exec(url.pathname)?.[1] ?? '');
     void settings(req, res, agentId);
   } else return false;

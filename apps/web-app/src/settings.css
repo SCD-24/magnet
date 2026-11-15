@@ -148,7 +148,8 @@
 }
 
 .settings-tab:focus-visible,
-.settings-tabpanel:focus-visible {
+.settings-tabpanel:focus-visible,
+.settings-table-scroll:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -428,4 +429,43 @@
 
 .brain-tabs .settings-tabpanel {
   padding: var(--space-4) 0;
+}
+
+.people-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.threshold-lock {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+.threshold-lock[aria-pressed='true'] {
+  border-color: var(--color-accent);
+}
+/* Approved packages: one row each, name + tag left, Remove right. */
+.package-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.package-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.package-name {
+  font-family: var(--font-mono, monospace);
+}
+.package-tag {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+.package-row .button {
+  margin-left: auto;
 }

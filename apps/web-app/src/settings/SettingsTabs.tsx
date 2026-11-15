@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 
 /** Props of SettingsTabs. */
 export interface SettingsTabsProps<Id extends string = string> {
@@ -8,8 +8,8 @@ export interface SettingsTabsProps<Id extends string = string> {
   onSelect: (tab: Id) => void;
   panels: Record<Id, ReactNode>;
   /**
-   * Axis of the tab list; decides which arrow keys move. Defaults to 'vertical', or
-   * 'horizontal' on mobile widths where the tabs become a scrolling row.
+   * Axis of the tab list; decides which arrow keys move and how the list lays out.
+   * Defaults to 'horizontal', a single row at every viewport width.
    */
   orientation?: Orientation;
 }
@@ -17,19 +17,13 @@ export interface SettingsTabsProps<Id extends string = string> {
 /** Layout axis of the tab list. */
 export type Orientation = 'vertical' | 'horizontal';
 
-const MOBILE_QUERY = '(max-width: 639px)';
-
-function useDefaultOrientation(): Orientation {
-  const [mobile, setMobile] = useState(() => window.matchMedia?.(MOBILE_QUERY).matches ?? false);
-  useEffect(() => {
-    const query = window.matchMedia?.(MOBILE_QUERY);
-    if (!query?.addEventListener) return undefined;
-    const onChange = (event: MediaQueryListEvent): void => setMobile(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return mobile ? 'horizontal' : 'vertical';
-}
+/** Inline row layout for a horizontal list; overrides the column base layout in settings.css. */
+const HORIZONTAL_LAYOUT: CSSProperties = {
+  flexDirection: 'row',
+  overflowX: 'auto',
+  borderRight: 0,
+  borderBottom: '1px solid var(--color-border-subtle)',
+};
 
 const ARROWS: Record<Orientation, { forward: string; back: string }> = {
   vertical: { forward: 'ArrowDown', back: 'ArrowUp' },
@@ -113,6 +107,7 @@ function TabList<Id extends string>({
       aria-label="Settings sections"
       aria-orientation={orientation}
       className="settings-tabs"
+      style={orientation === 'horizontal' ? HORIZONTAL_LAYOUT : undefined}
     >
       {tabs.map((tab) => (
         <Tab key={tab.id} {...{ tab, refs, onSelect, onKeyDown }} selected={tab.id === active} />
@@ -147,7 +142,7 @@ function TabPanels<Id extends string>({
 
 /**
  * Accessible tablist with one always-mounted tabpanel per tab.
- * @param props - the tab list, active tab, selection handler, panel contents and optional orientation.
+ * @param props - the tab list, active tab, selection handler, panel contents and optional orientation (default horizontal).
  * @returns the tablist and panels.
  */
 export function SettingsTabs<Id extends string>({
@@ -157,10 +152,9 @@ export function SettingsTabs<Id extends string>({
   panels,
   orientation,
 }: SettingsTabsProps<Id>) {
-  const fallback = useDefaultOrientation();
   return (
     <>
-      <TabList {...{ tabs, active, onSelect }} orientation={orientation ?? fallback} />
+      <TabList {...{ tabs, active, onSelect }} orientation={orientation ?? 'horizontal'} />
       <TabPanels tabs={tabs} active={active} panels={panels} />
     </>
   );

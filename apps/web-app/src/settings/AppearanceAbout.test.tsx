@@ -16,7 +16,8 @@ describe('Appearance and About sections', () => {
     globalThis.fetch = fetchSpy;
     const { container } = render(<AppearanceSection />);
     expect(container.querySelector('section#appearance-theme')).not.toBeNull();
-    expect(screen.getByRole('heading', { name: 'Theme' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Theme' })).toBeNull();
+    expect(screen.getAllByText('Theme')).toHaveLength(1);
     expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked();
     expect(screen.getByText(/Auto follows your device/)).toBeInTheDocument();

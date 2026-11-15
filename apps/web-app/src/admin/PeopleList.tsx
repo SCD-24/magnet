@@ -14,7 +14,7 @@ function DecideButton({ verb, user, busy, onDecide }: DecideProps) {
   return (
     <button
       type="button"
-      className="button button-sm"
+      className={`button button-sm${verb === 'approveUser' ? ' button-primary' : ''}`}
       disabled={busy === user.id}
       aria-label={`${label} ${user.username}`}
       onClick={() => onDecide(verb)}
@@ -53,7 +53,7 @@ function PersonRow({ list, user, busy, decide }: RowProps) {
 function Rows(props: Omit<RowProps, 'user'> & { users: PendingUser[] }) {
   const { users, ...rest } = props;
   return (
-    <ul className="provider-list">
+    <ul className="provider-list people-list">
       {users.map((user) => (
         <PersonRow key={user.id} user={user} {...rest} />
       ))}

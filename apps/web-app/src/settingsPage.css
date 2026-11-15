@@ -1,24 +1,14 @@
 /* Settings pages: explicit heading scale (h1 > h2 > h3) and section spacing. */
 
-.settings-view {
-  --settings-view-width-form: 760px;
-  --settings-view-width-list: 1040px;
+/* One column for every settings page: 720px at most, left-aligned against the view's fixed
+   gutter (.files-view padding), so the h1 sits in the same place on every page.
+   Two classes beat .system-column's single-class max-width and centring. */
+.system-column.settings-view {
+  --settings-view-width: 720px;
 
-  gap: var(--space-6);
-}
-
-/* Two classes beat .system-column's single-class max-width, and this file loads after system.css. */
-.settings-view.settings-view-form,
-.settings-view.settings-view-list {
   gap: var(--space-4);
-}
-
-.settings-view.settings-view-form {
-  max-width: var(--settings-view-width-form);
-}
-
-.settings-view.settings-view-list {
-  max-width: var(--settings-view-width-list);
+  max-width: var(--settings-view-width);
+  margin-inline: 0;
 }
 
 .settings-view-header {

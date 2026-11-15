@@ -94,7 +94,7 @@ const TABS: ReadonlyArray<{ id: ConnectionsTab; label: string }> = [
   { id: 'custom', label: 'Custom connectors' },
 ];
 
-type BodyProps = { state: ListState; retry: () => void; onAdd: () => void } & Omit<
+type BodyProps = { state: ListState; retry: () => void; onAdd?: () => void } & Omit<
   RowActions,
   'listed'
 >;
@@ -245,7 +245,14 @@ function StatusLine({
 }
 
 /** The settings page frame; Add connector is the one primary action. */
-function Frame({ onAdd, children }: { onAdd: () => void; children: ReactNode }) {
+function Frame({
+  onAdd,
+  children,
+}: {
+  /** Omitted while the lists are not ready, which hides the header button. */
+  onAdd?: () => void;
+  children: ReactNode;
+}) {
   return (
     <SettingsPage
       width="list"
@@ -253,9 +260,11 @@ function Frame({ onAdd, children }: { onAdd: () => void; children: ReactNode }) 
       description={DESCRIPTION}
       learnMore={<p>{LEARN_MORE}</p>}
       actions={
-        <button type="button" className="button button-primary" onClick={onAdd}>
-          Add connector
-        </button>
+        onAdd && (
+          <button type="button" className="button button-primary" onClick={onAdd}>
+            Add connector
+          </button>
+        )
       }
     >
       {children}
@@ -286,13 +295,14 @@ export function ConnectionsPage(props: ConnectionsPageProps) {
   const listed = useStartListed({ api, redirect, onUnauthorized });
   const dialogs = { api, onUnauthorized, adding, setAdding, remove, reload, redirect };
   const actions = { busyId: listed.busyId, onRemove: remove.setTarget, onEnableWrite: setWriting };
+  const open = (): void => setAdding(true);
   return (
     <>
-      <Frame onAdd={() => setAdding(true)}>
+      <Frame onAdd={state.phase === 'ready' ? open : undefined}>
         <StatusLine failure={remove.failure} startError={listed.error} />
         <Body
           {...{ state, retry, ...actions }}
-          onAdd={() => setAdding(true)}
+          onAdd={state.phase === 'ready' ? undefined : open}
           onReview={setReviewing}
           onStart={listed.start}
         />

@@ -133,7 +133,7 @@ export function ToolCard(props: ToolCardProps) {
       <SettingRow heading labelId={headingId} label={tool.displayName} help={tool.description}>
         <Switch
           checked={tool.includeInNewAgents}
-          label="New agents get this"
+          label={`${tool.displayName}: New agents get this`}
           disabled={card.busy}
           onChange={(next) => void card.toggle(next)}
         />

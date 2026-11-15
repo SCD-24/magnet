@@ -12,7 +12,10 @@ export interface SettingsPageProps {
   learnMore?: ReactNode;
   /** The page's primary action, top right of the header. */
   actions?: ReactNode;
-  /** Content width: 'form' for settings forms, 'list' for lists of items. Defaults to 'form'. */
+  /**
+   * Ignored: every settings page shares one column so the title never moves between pages.
+   * @deprecated Kept until the pages stop passing it.
+   */
   width?: 'form' | 'list';
   /** Leaves the page; shown as a back button when given. */
   onBack?: () => void;
@@ -75,16 +78,16 @@ function PageHeader({
 }
 
 /**
- * The shared frame of a settings page: the scrolling view, a centred column of the given width,
- * the header (back button, focused title, description, Learn more, actions), then the content.
- * @param props - the title, texts, actions slot, width, back handler and content.
+ * The shared frame of a settings page: the scrolling view, one left-aligned column shared by
+ * every page, the header (back button, focused title, description, Learn more, actions), then
+ * the content.
+ * @param props - the title, texts, actions slot, back handler and content.
  * @returns the page.
  */
 export function SettingsPage(props: SettingsPageProps) {
-  const width = props.width ?? 'form';
   return (
     <div className="files-view system-view">
-      <div className={`system-column settings-view settings-view-${width}`}>
+      <div className="system-column settings-view">
         <PageHeader {...props} />
         {props.children}
       </div>

@@ -33,6 +33,26 @@ const PENDING_USER = {
   status: 'pending',
 };
 
+/** Three pending sign-ups, so the row spacing of the People list can be checked. */
+const PENDING_USERS = [
+  PENDING_USER,
+  {
+    ...PENDING_USER,
+    id: 'e2e-pending-2',
+    username: 'e2e-pending-2',
+    email: 'pending2@example.test',
+    signedUpAt: '2026-01-03T09:15:00.000Z',
+  },
+  {
+    ...PENDING_USER,
+    id: 'e2e-pending-3',
+    username: 'e2e-pending-3',
+    email: 'pending3@example.test',
+    emailVerified: false,
+    signedUpAt: '2026-01-04T17:40:00.000Z',
+  },
+];
+
 /** The shared computer of a user who has none yet (`SharedComputerStatus` with `exists: false`). */
 const NO_SHARED_COMPUTER = {
   exists: false,
@@ -58,6 +78,29 @@ const EMPTY_BRAIN_STATS = {
   matched_own_recovery: NO_LESSONS,
 };
 
+const BRAIN_THRESHOLDS = [
+  {
+    name: 'activationTasks',
+    value: 3,
+    floor: 2,
+    ceiling: 8,
+    locked: false,
+    default_value: 3,
+    reason: 'default',
+    updated_at: null,
+  },
+  {
+    name: 'strongRuns',
+    value: 5,
+    floor: 4,
+    ceiling: 12,
+    locked: true,
+    default_value: 5,
+    reason: 'locked by you',
+    updated_at: '2026-11-01T10:00:00Z',
+  },
+];
+
 /** Fixed GET answers by path; each body passes the parser of the page's own *Api.ts. */
 const STATIC_READS: Record<string, unknown> = {
   '/v1/computer': NO_SHARED_COMPUTER,
@@ -67,7 +110,7 @@ const STATIC_READS: Record<string, unknown> = {
   '/v1/me/brain/lessons': { groups: [], lessons: [] },
   '/v1/me/brain/stats': EMPTY_BRAIN_STATS,
   '/v1/me/brain/mode': { agent_id: null, mode: BRAIN_MODE },
-  '/v1/me/brain/thresholds': { thresholds: [] },
+  '/v1/me/brain/thresholds': { thresholds: BRAIN_THRESHOLDS },
   '/v1/me/brain/thresholds/changes': { changes: [] },
 };
 
@@ -111,7 +154,7 @@ function readBodyFor(url: URL): unknown {
   if (pathname === GUIDANCE_PATH) return guidanceList();
   if (pathname === ADMIN_USERS_PATH) {
     const pending = url.searchParams.get('status') === 'pending';
-    return { users: pending ? [PENDING_USER] : [] };
+    return { users: pending ? PENDING_USERS : [] };
   }
   const agentId = AGENT_BRAIN_MODE.exec(pathname)?.[1];
   if (agentId !== undefined) return { agent_id: decodeURIComponent(agentId), mode: BRAIN_MODE };

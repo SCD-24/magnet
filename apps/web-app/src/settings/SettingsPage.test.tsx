@@ -33,6 +33,19 @@ describe('SettingsPage', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('puts every page in the same column, whatever width is asked for', () => {
+    const column = (width?: 'form' | 'list') => {
+      const { unmount } = render(<SettingsPage title="Tools" description="Tools." width={width} />);
+      const element = screen.getByRole('heading', { level: 1 }).closest('.settings-view');
+      const className = element?.className;
+      unmount();
+      return className;
+    };
+    expect(column()).toBe('system-column settings-view');
+    expect(column('form')).toBe('system-column settings-view');
+    expect(column('list')).toBe('system-column settings-view');
+  });
+
   it('names a section by its heading', () => {
     render(
       <SettingsPage title="Agents" description="Agents.">

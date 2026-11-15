@@ -37,7 +37,7 @@ export function AdminPage({ api, isAdmin, onUnauthorized }: AdminPageProps) {
     <SettingsPage
       width="list"
       title="People"
-      description="Approve or reject people who ask to sign up."
+      description="Approve or reject people who ask to sign up. Admins are set in the server configuration."
     >
       <PendingSignups api={api} onUnauthorized={onUnauthorized} onForbidden={onForbidden} />
     </SettingsPage>

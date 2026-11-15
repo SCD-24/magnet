@@ -35,12 +35,7 @@ function ThemeOptions(props: { theme: Theme; onPick: (theme: Theme) => void }) {
 export function AppearanceSection() {
   const { theme, setTheme, saving, error } = useTheme();
   return (
-    <section
-      id="appearance-theme"
-      className="settings-section"
-      aria-labelledby="appearance-heading"
-    >
-      <h3 id="appearance-heading">Theme</h3>
+    <section id="appearance-theme" className="settings-section" aria-label="Appearance">
       <ThemeOptions theme={theme} onPick={setTheme} />
       <p id="appearance-hint" className="settings-help">
         Auto follows your device&apos;s light or dark setting.

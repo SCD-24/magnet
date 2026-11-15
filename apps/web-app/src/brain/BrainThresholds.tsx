@@ -1,5 +1,5 @@
 import type { BrainThreshold, BrainThresholdChange } from '@magnet/api-contract';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ApiError } from '../api';
 import { SettingsSection } from '../settings/SettingsPage';
 import type { BrainData, Context } from './brainState';
@@ -9,7 +9,7 @@ import { thresholdLabel } from './thresholdLabels';
 export const THRESHOLD_FAILED = 'That did not work. Try again.';
 /** Shown when the typed lock value is not a number. */
 export const NOT_A_NUMBER = 'Enter a number.';
-const COLUMNS = ['Setting', 'Value', 'Floor', 'Ceiling', 'Action'];
+const COLUMNS = ['Setting', 'Value', 'Floor', 'Ceiling', 'Lock'];
 
 /** The server's own words for a failure, else a plain line. */
 function errorText(error: unknown): string {
@@ -97,16 +97,23 @@ function RowButton({ label, text, onClick }: RowButtonProps) {
   );
 }
 
-function Toggle({ row, actions }: { row: BrainThreshold; actions: Actions }) {
+/**
+ * One lock control per row: a toggle button whose pressed state is the lock. Pressing it on a
+ * locked row unlocks; on an unlocked row it opens the lock editor at the current value.
+ */
+function LockToggle({ row, actions }: { row: BrainThreshold; actions: Actions }) {
   const label = thresholdLabel(row.name);
-  return row.locked ? (
-    <RowButton label={`Unlock ${label}`} text="Unlock" onClick={actions.unlock} />
-  ) : (
-    <RowButton
-      label={`Lock ${label}`}
-      text="Lock"
-      onClick={() => actions.setTyping(String(row.value))}
-    />
+  return (
+    <button
+      type="button"
+      className="button button-sm threshold-lock"
+      aria-label={`Lock ${label}`}
+      aria-pressed={row.locked}
+      onClick={() => (row.locked ? void actions.unlock() : actions.setTyping(String(row.value)))}
+    >
+      <span aria-hidden="true">{row.locked ? '🔒' : '🔓'}</span>
+      Lock
+    </button>
   );
 }
 
@@ -114,7 +121,7 @@ function Action({ row, actions }: { row: BrainThreshold; actions: Actions }) {
   return (
     <>
       {actions.typing === null ? (
-        <Toggle row={row} actions={actions} />
+        <LockToggle row={row} actions={actions} />
       ) : (
         <LockEditor row={row} actions={actions} />
       )}
@@ -131,14 +138,11 @@ function Row({ row, ctx }: RowProps) {
   const actions = useRowActions({ row, ctx });
   return (
     <tr>
-      <th scope="row">
-        {thresholdLabel(row.name)}
-        {row.locked && ' (locked)'}
-      </th>
-      <td>{row.value}</td>
-      <td>{row.floor}</td>
-      <td>{row.ceiling}</td>
-      <td>
+      <th scope="row">{thresholdLabel(row.name)}</th>
+      <td data-label="Value">{row.value}</td>
+      <td data-label="Floor">{row.floor}</td>
+      <td data-label="Ceiling">{row.ceiling}</td>
+      <td data-label="Lock">
         <Action row={row} actions={actions} />
       </td>
     </tr>
@@ -165,25 +169,43 @@ function ChangeLog({ changes }: { changes: BrainThresholdChange[] }) {
   );
 }
 
+/** The sideways scroll area; focusable so keyboard users can scroll it at narrow widths. */
+function ScrollArea({ children }: { children: ReactNode }) {
+  return (
+    // A scrollable region must be reachable by keyboard.
+    <div
+      className="settings-table-scroll"
+      role="region"
+      aria-label="Learning thresholds table"
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+    >
+      {children}
+    </div>
+  );
+}
+
 function Table({ rows, ctx }: { rows: BrainThreshold[]; ctx: Context }) {
   return (
-    <table className="settings-table">
-      <caption className="visually-hidden">Learning thresholds</caption>
-      <thead>
-        <tr>
-          {COLUMNS.map((name) => (
-            <th key={name} scope="col">
-              {name}
-            </th>
+    <ScrollArea>
+      <table className="settings-table">
+        <caption className="visually-hidden">Learning thresholds</caption>
+        <thead>
+          <tr>
+            {COLUMNS.map((name) => (
+              <th key={name} scope="col">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <Row key={row.name} row={row} ctx={ctx} />
           ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <Row key={row.name} row={row} ctx={ctx} />
-        ))}
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </ScrollArea>
   );
 }
 
@@ -202,7 +224,11 @@ export function Thresholds({ data, ctx }: { data: BrainData; ctx: Context }) {
       headingId="brain-thresholds"
       description="The brain adjusts these numbers itself, slowly, and never outside the floor and ceiling shown. Lock one to keep it where you want it."
     >
-      <Table rows={thresholds} ctx={ctx} />
+      {thresholds.length === 0 ? (
+        <p className="system-description">No thresholds learned yet.</p>
+      ) : (
+        <Table rows={thresholds} ctx={ctx} />
+      )}
       {thresholdChanges !== undefined && <ChangeLog changes={thresholdChanges} />}
     </SettingsSection>
   );

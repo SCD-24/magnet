@@ -39,7 +39,7 @@ async function renderPage(api = makeTools()) {
   const onUnauthorized = jest.fn();
   render(<ToolsPage api={api} onUnauthorized={onUnauthorized} requestUrl={REQUEST_URL} />);
   const card = await screen.findByRole('region', { name: 'Web search' });
-  const toggle = within(card).getByRole('switch', { name: 'New agents get this' });
+  const toggle = within(card).getByRole('switch', { name: 'Web search: New agents get this' });
   return { api, onUnauthorized, card, toggle };
 }
 
@@ -50,7 +50,9 @@ describe('ToolsPage', () => {
     expect(screen.getByText(/Choose which ones new agents get\./)).toBeInTheDocument();
     expect(within(card).getByText('Look things up on the web.')).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
-    expect(toggle).toHaveAccessibleName('New agents get this');
+    expect(toggle).toHaveAccessibleName('Web search: New agents get this');
+    const mailSwitch = within(screen.getByRole('region', { name: 'Mail' })).getByRole('switch');
+    expect(mailSwitch).toHaveAccessibleName('Mail: New agents get this');
     expect(within(card).getByRole('heading', { name: 'Web search', level: 3 })).toBeInTheDocument();
     expect(within(card).getByText('Only reads')).toBeInTheDocument();
     expect(within(card).getByText('Costs money')).toBeInTheDocument();

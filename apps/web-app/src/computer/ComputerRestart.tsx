@@ -39,7 +39,7 @@ function subjectOf(props: ComputerRestartProps): RestartSubject | null {
 function Others({ subject }: { subject: RestartSubject }) {
   if (subject.agentsOnVm <= 1 || subject.isolated) return null;
   return (
-    <p className="placement-option-help">{`All ${subject.agentsOnVm} agents on this computer will restart.`}</p>
+    <p className="placement-restart-note">{`All ${subject.agentsOnVm} agents on this computer will restart.`}</p>
   );
 }
 

@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { SettingsSection } from '../settings/SettingsPage';
 import { SettingsTabs } from '../settings/SettingsTabs';
 import type { AdminApi, ListStatus } from './adminApi';
 import { PeopleList, PendingEmpty } from './PeopleList';
@@ -57,11 +56,12 @@ export function PendingSignups({ api, onUnauthorized, onForbidden }: PendingSign
   const labels = { pending: pendingLabel(p.pending), rejected: 'Rejected' };
   const tabs = TAB_IDS.map((id) => ({ id, label: labels[id] }));
   return (
-    <SettingsSection title="People" headingId="people-section" sectionRef={p.root}>
-      <p className="settings-help">Admins are set in the server configuration</p>
-      <p role="status">{p.announce}</p>
+    <section ref={p.root} aria-label="Sign-up requests" className="settings-view-section">
+      <p role="status" className="visually-hidden">
+        {p.announce}
+      </p>
       {p.problem && <p role="alert">{p.problem}</p>}
       <SettingsTabs tabs={tabs} active={tab} onSelect={setTab} panels={peoplePanels(p)} />
-    </SettingsSection>
+    </section>
   );
 }

@@ -94,7 +94,46 @@ test('settings states, full-page screenshots', async ({ page }) => {
     await expect(thresholds).toBeVisible();
     await thresholds.scrollIntoViewIfNeeded();
     await shot('lessons-learning-thresholds');
+    if (width < 700) {
+      const scroller = page.getByRole('region', { name: 'Learning thresholds table' });
+      await scroller.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+      });
+      await expect
+        .poll(() => scroller.evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1))
+        .toBe(true);
+      await shot('lessons-learning-thresholds-scrolled');
+    }
 
     await page.goto('/');
   }
+});
+
+test('settings dark theme and keyboard focus screenshots', async ({ page }) => {
+  test.setTimeout(120_000);
+  mkdirSync(OUT_DIR, { recursive: true });
+  await signIn(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 375, height: HEIGHT });
+  for (const id of ['tools', 'shared-computer']) {
+    await open(page, `/settings/${id}`);
+    await page.screenshot({ path: `${OUT_DIR}/${id}-dark-375.png`, fullPage: true });
+  }
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1280, height: HEIGHT });
+  await open(page, '/settings/tools');
+  const heading = page.getByRole('heading', { level: 1, name: 'Tools' });
+  await expect(heading).toBeVisible();
+  // A key press first, so the browser treats the next focus as keyboard focus (:focus-visible).
+  await page.keyboard.press('Shift');
+  await heading.focus();
+  await page.screenshot({ path: `${OUT_DIR}/tools-focus-heading-1280.png` });
+  const toggle = '[role="switch"], input[type="checkbox"]';
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press('Tab');
+    if (await page.evaluate((s) => document.activeElement?.matches(s) ?? false, toggle)) break;
+  }
+  await expect(page.locator(`:is(${toggle}):focus-visible`)).toHaveCount(1);
+  await page.screenshot({ path: `${OUT_DIR}/tools-focus-toggle-1280.png` });
 });

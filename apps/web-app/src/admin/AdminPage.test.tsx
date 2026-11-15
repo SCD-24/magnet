@@ -87,7 +87,7 @@ describe('Admin page', () => {
     let done: (v: unknown) => void = () => undefined;
     admin.approveUser.mockReturnValue(new Promise((r) => (done = r)));
     await openAdmin(admin);
-    expect(await screen.findByText('Admins are set in the server configuration')).toBeVisible();
+    expect(await screen.findByText(/Admins are set in the server configuration/)).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Approve alice' }));
     expect(screen.getByRole('button', { name: 'Approve alice' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reject alice' })).toBeDisabled();
@@ -130,6 +130,26 @@ describe('Admin page', () => {
     await openAdmin(makeAdmin([], []));
     expect(await screen.findByText('No one is waiting for approval.')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Pending (0)' })).toBeInTheDocument();
+  });
+
+  it('styles Approve as primary and Reject as secondary, with a gap list', async () => {
+    await openAdmin(makeAdmin());
+    expect(await screen.findByRole('button', { name: 'Approve alice' })).toHaveClass(
+      'button-primary',
+    );
+    const reject = screen.getByRole('button', { name: 'Reject alice' });
+    expect(reject).not.toHaveClass('button-primary');
+    expect(reject.closest('ul')).toHaveClass('people-list');
+  });
+
+  it('does not repeat the page heading and keeps the admin note in the description', async () => {
+    await openAdmin(makeAdmin());
+    await screen.findByText('alice (a@x.io)');
+    expect(screen.getAllByRole('heading', { name: 'People' })).toHaveLength(1);
+    const note = screen.getByText(/Admins are set in the server configuration/);
+    expect(note).toHaveClass('settings-view-description');
+    expect(screen.queryByRole('heading', { name: 'Sign-up requests' })).toBeNull();
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
   });
 
   it('focuses the page title when it opens', async () => {
