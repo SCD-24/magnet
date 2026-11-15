@@ -12,6 +12,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: '0 3 * * *'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -43,6 +45,7 @@ jobs:
 
   typescript:
     name: TypeScript
+    needs: [changes]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -63,10 +66,12 @@ jobs:
 
       # Unit suites only (vitest.shared.ts defaults VITEST_SUITE to unit); any skipped test fails.
       - name: Test
+        if: needs.changes.outputs.pnpm != ''
         env:
           VITEST_REPORT_DIR: ${{ github.workspace }}/test-results/unit
+          PNPM_FLAGS: ${{ needs.changes.outputs.pnpm }}
         run: |
-          pnpm -r --if-present test
+          pnpm $PNPM_FLAGS --if-present test
           node scripts/assert-no-skipped-tests.mjs "$VITEST_REPORT_DIR"
 
       - name: Deploy manifest drift
@@ -76,6 +81,7 @@ jobs:
 
   rust:
     name: Rust
+    needs: [changes]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -88,44 +94,49 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        if: needs.changes.outputs.cargo != ''
+        run: cargo clippy ${{ needs.changes.outputs.cargo }} --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test --workspace
+        if: needs.changes.outputs.cargo != ''
+        run: cargo test ${{ needs.changes.outputs.cargo }}
 
   changes:
     name: Changes
     runs-on: ubuntu-latest
     outputs:
-      integration: ${{ steps.filter.outputs.integration }}
+      integration: ${{ steps.affected.outputs.integration }}
+      pnpm: ${{ steps.affected.outputs.pnpm }}
+      cargo: ${{ steps.affected.outputs.cargo }}
     steps:
-      # The steps below read no working-tree files: git diff --name-only compares trees only.
-      # Only this workflow file is checked out, blobless, in non-cone mode (cone mode would add every
-      # root-level file).
+      # Full history so scripts/affected.mjs can diff against the PR base.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          filter: blob:none
-          sparse-checkout: .github/workflows/ci.yml
-          sparse-checkout-cone-mode: false
+          fetch-depth: 0
 
-      - name: Detect integration-relevant changes
-        id: filter
+      # Pull requests are scoped to the affected packages and crates; push to main and the
+      # nightly schedule always run everything (--full). affected.mjs also falls back to a full
+      # run on any doubt.
+      - name: Compute affected packages
+        id: affected
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PATTERN: ^(db/|packages/|services/|crates/|proto/|infra/postgres/|infra/minio/|scripts/|\.github/workflows/ci\.yml$|\.github/actions/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.shared\.ts|tsconfig\.base\.json|Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$)
         run: |
-          if [ "$EVENT_NAME" != pull_request ]; then
-            echo "integration=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ "$EVENT_NAME" = pull_request ]; then
+            args=(--base "$BASE_SHA")
+          else
+            args=(--full)
           fi
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          if git diff --name-only "$BASE_SHA" HEAD | grep -qE "$PATTERN"; then
+          node scripts/affected.mjs "${args[@]}"
+          if node scripts/affected.mjs "${args[@]}" --is integration; then
             echo "integration=true" >> "$GITHUB_OUTPUT"
           else
             echo "integration=false" >> "$GITHUB_OUTPUT"
           fi
+          echo "pnpm=$(node scripts/affected.mjs "${args[@]}" --pnpm-flags)" >> "$GITHUB_OUTPUT"
+          echo "cargo=$(node scripts/affected.mjs "${args[@]}" --cargo-flags)" >> "$GITHUB_OUTPUT"
 
   integration:
     name: Integration

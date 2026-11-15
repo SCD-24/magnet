@@ -15,20 +15,45 @@ The steps run in this order and stop at the first failure (`gate: FAILED at <ste
 3. `lint:prettier`, `lint:eslint` (one cached root ESLint run over packages, services and infra), `lint:web-app`, `lint:buf`, `lint:rustfmt`, `lint:clippy`.
 4. `typecheck`: `pnpm typecheck`.
 5. `db:migrate`: `pnpm db:migrate` against `DATABASE_URL`, so a fresh database works for the integration step. Already-applied migrations are skipped, so rerunning it is safe.
-6. `test`: `pnpm test`, the unit run: parallel, with the service variables (`DATABASE_URL`, `TEMPORAL_TEST_SERVER`, `SHARED_FILES_S3_*`, `MINIO_*`, `REQUIRE_INTEGRATION_SERVICES`) removed from its environment and `VITEST_SUITE=unit`, so no `*.db.test.ts` / `*.temporal.test.ts` suite runs (Vitest JSON reports go to `test-results/gate/reports/unit`).
-7. `test:integration`: `pnpm test:integration`, which runs only those service-backed Vitest suites (`VITEST_SUITE=integration`) plus the Rust integration targets of policy-guard and computer-runtime (`cargo test --no-fail-fast -p policy-guard -p computer-runtime --test '*'`); reports in `test-results/gate/reports/integration`. Every Vitest suite therefore runs exactly once.
+6. `test`: `pnpm test`, the unit run: parallel, with the service variables (`DATABASE_URL`, `TEMPORAL_TEST_SERVER`, `SHARED_FILES_S3_*`, `MINIO_*`, `REQUIRE_INTEGRATION_SERVICES`) removed from its environment and `VITEST_SUITE=unit`, so no `*.db.test.ts` / `*.temporal.test.ts` suite runs (Vitest JSON reports go to `test-results/gate/reports/unit`). Unless the scope is full, it runs `pnpm test --affected` instead (see [Scope](#scope)).
+7. `test:integration`: `pnpm test:integration`, which runs only those service-backed Vitest suites (`VITEST_SUITE=integration`) plus the Rust integration targets of policy-guard and computer-runtime (`cargo test --no-fail-fast -p policy-guard -p computer-runtime --test '*'`); reports in `test-results/gate/reports/integration`. Every Vitest suite therefore runs exactly once. The step is skipped, with a reason, unless the `integration` flag is set.
 8. `zero-skipped`: no Vitest `skipped`/`todo`/`failed` test and no cargo `ignored` or failed test, and every suite reported tests.
 9. `deploy:check`: `pnpm deploy:check`, only when the diff from `git merge-base origin/main HEAD` touches `deploy/`, `docker-compose.yml` or `scripts/gen-deploy.mjs`; otherwise `skipped` with that reason.
 
 Web E2E (Playwright) is not part of the gate yet.
 
+## Scope
+
+`scripts/affected.mjs` diffs `HEAD` against `git merge-base origin/main HEAD`, maps each changed path to the pnpm workspace package and cargo crate that owns it, adds everything that depends on them, and prints one JSON line: `{full, pnpm, cargo, integration, deploy, reason}`. A `proto/` change seeds `@magnet/guard-proto` and the `guard-proto` crate. Markdown, `docs/`, `.forestree/`, `deploy/`, `docker-compose.yml` and other `.github/` files are known not to matter; any other path no package owns forces a full run.
+
+- `integration` is set when a path the integration suites depend on changed (`db/`, `packages/`, `services/`, `crates/`, `proto/`, `scripts/`, the postgres and minio infra, the CI workflow and actions, the root manifests and lockfiles).
+- `deploy` is set when `deploy/`, `docker-compose.yml` or `scripts/gen-deploy.mjs` changed.
+
+Where the scope is decided:
+
+- Pull requests: the `Changes` job of `.github/workflows/ci.yml` runs `affected.mjs --base <PR base sha>`, and the TypeScript, Rust and Integration jobs run only for the affected packages, crates and integration flag.
+- Push to `main` and the nightly schedule (`0 3 * * *`): `affected.mjs --full`, so everything runs.
+- The gate follows the same rule: on `main`, or with no merge-base, it runs full; otherwise it uses the affected set. It has no schedule, so the nightly full run exists only in CI.
+
+Fallbacks: any doubt gives a full run, and `reason` says why. That covers a trigger path (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `vitest.shared.ts`, `tsconfig.base.json`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.github/workflows/ci.yml`, `.forestree/checks.json`, anything under `scripts/`, `db/` or `.github/actions/`, or a root eslint or prettier config), an unowned path that is not ignorable, a failed git, `cargo metadata` or manifest read, `--full` or `AFFECTED_FULL=1`, and a base equal to `HEAD` with no changes.
+
+An affected unit run tests only the affected packages (`pnpm --filter <name> run test`) and crates (`cargo test -p <name>`), and nothing when none is affected. Named test files passed to `pnpm test` win over `--affected`.
+
+## Sandbox skips
+
+`pnpm test` and `pnpm test --affected`, and so the gate's `test` step, pass cargo the socket skips from `scripts/sandbox-skips.mjs`. When `CI` is unset, it probe-binds a unix socket in a temp directory and `127.0.0.1` port 0. Only if one bind fails with EPERM or EACCES does cargo get `--skip` for `desktop::dial`, `driver::firecracker` and `api::auth::tests::shared_computer`, with a warning on stderr that names them. Other errors, a successful probe, or any non-empty `CI` never skip anything.
+
+The skip is not in the result file, so a sandbox run can still record PASS. The stderr warning is the only record. The socket-binding tests of `services/agent-worker` (`spire-svids.test.ts`) and the computer-runtime `tests/*.rs` gRPC tests are not skipped by this mechanism.
+
 ## Result file
 
-The result is written even when a step fails, to `test-results/gate/<sha>.json` and `test-results/gate/latest.json` (gitignored). Schema 1: `sha`, `baseSha`, `branch`, `dirty`, `startedAt`, `finishedAt`, `versions` (node, pnpm, cargo), `steps[]` (`name`, `status` of `passed|failed|skipped|not_run`, `exitCode`, `durationMs`, `reason?`) and `tests` (`unit` and `integration` as `passed/skipped/failed`, `cargo` as `passed/ignored/failed`). Counts come from the Vitest JSON reports and from cargo's `test result:` lines.
+The result is written even when a step fails, to `test-results/gate/<sha>.json` and `test-results/gate/latest.json` (gitignored). Schema 1: `sha`, `baseSha`, `branch`, `dirty`, `startedAt`, `finishedAt`, `versions` (node, pnpm, cargo), `steps[]` (`name`, `status` of `passed|failed|skipped|not_run`, `exitCode`, `durationMs`, `reason?`) and `tests` (`unit` and `integration` as `passed/skipped/failed`, `cargo` as `passed/ignored/failed`). Counts come from the Vitest JSON reports and from cargo's `test result:` lines. `affected` holds the scope's fields (see [Scope](#scope)); results written before scoping have none.
+
+The affected set is resolved once, before the steps are planned. `affected.mjs` prints it to stdout (CI copies it into job outputs), `pnpm test --affected` prints it to stderr as `affected: {...}`, and the gate logs it as `gate: affected {...}` and stores it as `affected` in the result file.
 
 ## The PR block
 
-`pnpm gate --pr <n>` first checks that `gh pr view <n> --json headRefOid` equals `HEAD` (push first otherwise), then replaces only the text between `<!-- magnet-gate:start -->` and `<!-- magnet-gate:end -->` in the PR body with `gh pr edit <n> --body-file`. If the markers are missing it appends the block. Running it twice leaves the body unchanged. The block is generated only from the result file: full head SHA, PASS/FAIL, finish time, each step, test counts and whether `deploy:check` ran.
+`pnpm gate --pr <n>` first checks that `gh pr view <n> --json headRefOid` equals `HEAD` (push first otherwise), then replaces only the text between `<!-- magnet-gate:start -->` and `<!-- magnet-gate:end -->` in the PR body with `gh pr edit <n> --body-file`. If the markers are missing it appends the block. Running it twice leaves the body unchanged. The block is generated only from the result file: full head SHA, PASS/FAIL, finish time, each step, test counts, the affected set (one `- affected:` line: `full (<reason>)`, or the packages, crates and integration flag) and whether `deploy:check` ran.
 
 `pnpm gate:verify <n>` exits 0 only when the block parses, its SHA equals the PR head, every step is `passed` or `skipped` with a reason, and no test was skipped, ignored or failed. Otherwise it prints one of `STALE: gate ran on <sha7>, PR head is <sha7>`, `MISSING`, `FAILED at <step>`, `SKIPPED TESTS: <n>` or `MALFORMED` and exits non-zero.
 

@@ -11,6 +11,18 @@ const HEX_SHA = '[0-9a-f]{40}';
 export const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
 
 /**
+ * One-line text of what the gate tested.
+ * @param {{full: boolean, pnpm: string[], cargo: string[], integration: boolean, reason: string}} affected - affected set of the result.
+ * @returns {string} `full (reason)` or the affected packages and crates with the reason.
+ */
+export function affectedText(affected) {
+  const reason = oneLine(affected.reason);
+  if (affected.full) return `full (${reason})`;
+  const list = (names) => (names.length > 0 ? names.join(', ') : 'none');
+  return `pnpm ${list(affected.pnpm)}; cargo ${list(affected.cargo)}; integration ${affected.integration ? 'yes' : 'no'} (${reason})`;
+}
+
+/**
  * Reduce a gate result to what the PR block carries.
  * @param {object} result - gate result (schema 1).
  * @returns {object} sha, verdict, finishedAt, dirty, steps and tests.
@@ -25,6 +37,8 @@ export function blockData(result) {
   });
   const ok = steps.every((s) => s.status === 'passed' || s.status === 'skipped');
   return {
+    // Results written before affected scoping carry no affected set; their block has no such line.
+    ...(result.affected ? { affected: affectedText(result.affected) } : {}),
     sha: result.sha,
     verdict: ok ? 'PASS' : 'FAIL',
     finishedAt: result.finishedAt,
@@ -67,6 +81,7 @@ export function renderBlock(result) {
     `- finished: ${data.finishedAt}`,
     `- dirty: ${data.dirty}`,
     `- deploy:check: ${deployText}`,
+    ...(data.affected ? [`- affected: ${data.affected}`] : []),
     '- steps:',
     ...data.steps.map(stepLine),
     '- tests:',
@@ -131,9 +146,10 @@ export function parseBlock(text) {
   const data = { sha: head?.[1], verdict: head?.[2], steps: [], tests: {} };
   let section = '';
   for (const line of lines.slice(1)) {
-    const top = /^- (finished|dirty|deploy:check|steps|tests):\s*(.*)$/.exec(line);
+    const top = /^- (finished|dirty|deploy:check|affected|steps|tests):\s*(.*)$/.exec(line);
     if (top) {
       section = top[1];
+      if (section === 'affected' && top[2]) data.affected = top[2];
       if (section === 'finished') data.finishedAt = top[2];
       if (section === 'dirty')
         data.dirty = top[2] === 'true' ? true : top[2] === 'false' ? false : undefined;

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MARKER_START,
   parseArgs,
+  parseBlock,
   renderBlock,
   spliceBlock,
   touchesDeploy,
@@ -13,6 +14,7 @@ import { verifyBody } from '../scripts/gate-verify.mjs';
 import {
   BASE,
   COMMAND_STEPS,
+  FULL,
   GOOD_ENV,
   OTHER,
   SHA,
@@ -131,6 +133,65 @@ describe('step order and fail-fast', () => {
   });
 });
 
+describe('affected scoping', () => {
+  const partial = {
+    full: false,
+    pnpm: ['@magnet/a', '@magnet/b'],
+    cargo: [],
+    integration: false,
+    deploy: false,
+    reason: '2 files changed since ccccccc',
+  };
+
+  it('tests only what a branch affects and skips integration it cannot reach', async () => {
+    const h = harness({ affected: partial, unit: [] });
+    const out = await run(h);
+    expect(out.exitCode).toBe(0);
+    expect(h.affectedArgs).toEqual([['--base', BASE]]);
+    expect(stepCalls(h)).toContain('pnpm test --affected');
+    expect(stepCalls(h)).not.toContain('pnpm test');
+    expect(stepCalls(h)).not.toContain('pnpm test:integration');
+    const integration = out.result?.steps.find((s) => s.name === 'test:integration');
+    expect(integration).toMatchObject({ status: 'skipped' });
+    expect(integration?.reason).toContain('merge-base');
+    expect(out.result?.affected).toEqual(partial);
+    expect(verifyBody(out.block ?? '', SHA).ok).toBe(true);
+  });
+
+  it('still runs the integration suites when the branch reaches them', async () => {
+    const h = harness({ affected: { ...partial, integration: true }, integration: [] });
+    const out = await run(h);
+    expect(stepCalls(h)).toContain('pnpm test:integration');
+    expect(out.errors.join('\n')).toContain('integration: no tests were reported');
+  });
+
+  it('runs everything on main, whatever the branch diff says', async () => {
+    const h = harness({ affected: partial, branch: 'main' });
+    const out = await run(h);
+    expect(h.affectedArgs).toEqual([['--full']]);
+    expect(stepCalls(h)).toContain('pnpm test');
+    expect(stepCalls(h)).toContain('pnpm test:integration');
+    expect(out.result?.affected).toEqual({ ...FULL, reason: 'on main: full run' });
+  });
+
+  it('records the affected set and its reason in the block, and reads it back', async () => {
+    const out = await run(harness({ affected: partial }));
+    const line =
+      '- affected: pnpm @magnet/a, @magnet/b; cargo none; integration no (2 files changed since ccccccc)';
+    expect(out.block).toContain(line);
+    expect(parseBlock(out.block ?? '')?.affected).toBe(line.slice('- affected: '.length));
+    const full = await run(harness());
+    expect(full.block).toContain('- affected: full (full run requested)');
+  });
+
+  it('still verifies a block written before the affected line existed', async () => {
+    const out = await run(harness());
+    const old = (out.block ?? '').replace(/^- affected: .*\n/m, '');
+    expect(old).not.toContain('affected');
+    expect(verifyBody(old, SHA).ok).toBe(true);
+  });
+});
+
 describe('deploy:check', () => {
   it.each([['deploy/helm/magnet/values.yaml'], ['docker-compose.yml'], ['scripts/gen-deploy.mjs']])(
     'runs for a change to %s',
@@ -198,6 +259,7 @@ describe('result file', () => {
     expect(byName).toEqual(JSON.parse(JSON.stringify(out.result)));
     expect(Object.keys(byName).sort()).toEqual(
       [
+        'affected',
         'baseSha',
         'branch',
         'dirty',

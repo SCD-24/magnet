@@ -46,16 +46,18 @@ describe('changes jobs fetch only the paths they read', () => {
   const checkoutOf = (workflow: Workflow) =>
     workflow.jobs['changes']?.steps?.find((s) => s.uses?.startsWith('actions/checkout@'));
 
-  // ci.yml: `git diff --name-only` reads trees only, so only the workflow file is checked out.
+  // ci.yml: scripts/affected.mjs diffs against the base, so the changes job needs full history
+  // (fetch-depth: 0) rather than a blobless sparse checkout.
+  it('ci.yml checks out with full history so affected.mjs can diff against the base', () => {
+    expect(checkoutOf(ci)?.with).toEqual({ 'fetch-depth': 0 });
+  });
+
   // infra.yml: dorny/paths-filter with inline filters reads no files (API on pull_request, git
   // objects on push).
-  it.each([
-    ['ci.yml', ci, '.github/workflows/ci.yml'],
-    ['infra.yml', infraWorkflow, '.github/workflows/infra.yml'],
-  ])('%s checks out blobless with an exact non-cone sparse list', (_name, workflow, path) => {
-    expect(checkoutOf(workflow)?.with).toEqual({
+  it('infra.yml checks out blobless with an exact non-cone sparse list', () => {
+    expect(checkoutOf(infraWorkflow)?.with).toEqual({
       filter: 'blob:none',
-      'sparse-checkout': path,
+      'sparse-checkout': '.github/workflows/infra.yml',
       'sparse-checkout-cone-mode': false,
     });
   });

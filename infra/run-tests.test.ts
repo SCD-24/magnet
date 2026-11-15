@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { e2eEnv, groupByRunner, isEntry } from '../scripts/run-tests.mjs';
+import {
+  affectedCommands,
+  e2eEnv,
+  groupByRunner,
+  isEntry,
+  isNodeTestFile,
+} from '../scripts/run-tests.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const webApp = resolve(root, 'apps/web-app');
@@ -39,6 +45,48 @@ describe('groupByRunner', () => {
   it('separates specs and jest files of the same package', () => {
     const groups = groupByRunner(['apps/web-app/e2e/a.spec.ts', 'apps/web-app/src/b.test.ts']);
     expect(groups.map((g) => g.script).sort()).toEqual(['test', 'test:e2e:shards']);
+  });
+});
+
+describe('isNodeTestFile', () => {
+  it('is true only for a test file no workspace package owns', () => {
+    expect(isNodeTestFile('scripts/affected.test.mjs')).toBe(true);
+    expect(isNodeTestFile('infra/gate.test.ts')).toBe(false);
+    expect(isNodeTestFile('scripts/affected.mjs')).toBe(false);
+  });
+});
+
+describe('affectedCommands', () => {
+  const PACKAGES_AT_ONCE = 3;
+
+  it('filters pnpm to the affected packages and cargo to the affected crates', () => {
+    const commands = affectedCommands(
+      { pnpm: ['@magnet/db', '@magnet/infra'], cargo: ['exec-token'] },
+      PACKAGES_AT_ONCE,
+    );
+    expect(commands).toEqual([
+      {
+        cmd: 'pnpm',
+        args: [
+          '--filter',
+          '@magnet/db',
+          '--filter',
+          '@magnet/infra',
+          '--if-present',
+          '--workspace-concurrency=3',
+          'run',
+          'test',
+        ],
+      },
+      { cmd: 'cargo', args: ['test', '-p', 'exec-token'] },
+    ]);
+  });
+
+  it('leaves out a half with nothing affected', () => {
+    expect(affectedCommands({ pnpm: [], cargo: ['exec-token'] }).map((c) => c.cmd)).toEqual([
+      'cargo',
+    ]);
+    expect(affectedCommands({ pnpm: [], cargo: [] })).toEqual([]);
   });
 });
 

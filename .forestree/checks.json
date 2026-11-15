@@ -5,7 +5,7 @@
       "id": "test",
       "name": "Tests (ci.yml)",
       "kind": "test",
-      "command": "COREPACK_HOME=/tmp/corepack CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only nice -n 19 node scripts/run-tests.mjs",
+      "command": "COREPACK_HOME=/tmp/corepack CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only node scripts/run-tests.mjs --affected",
       "enabled": true,
       "scope": "repo"
     },
@@ -13,7 +13,7 @@
       "id": "rust",
       "name": "Rust fmt/clippy (ci.yml)",
       "kind": "external",
-      "command": "PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only nice -n 19 sh -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings'",
+      "command": "PATH=\"$HOME/.cargo/bin:$PATH\" CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only sh -c 'cargo fmt --all --check && crates=$(node scripts/affected.mjs --cargo-flags) && { [ -z \"$crates\" ] || cargo clippy $crates --all-targets -- -D warnings; }'",
       "enabled": true,
       "scope": "repo"
     },
@@ -29,7 +29,7 @@
       "id": "typecheck",
       "name": "Typecheck (ci.yml)",
       "kind": "external",
-      "command": "COREPACK_HOME=/tmp/corepack pnpm typecheck",
+      "command": "COREPACK_HOME=/tmp/corepack sh -c 'packages=$(node scripts/affected.mjs --pnpm-flags) && { [ -z \"$packages\" ] || pnpm $packages run --if-present typecheck; }'",
       "enabled": true,
       "scope": "repo"
     },
@@ -37,7 +37,7 @@
       "id": "deploy",
       "name": "Deploy manifest drift (ci.yml)",
       "kind": "external",
-      "command": "COREPACK_HOME=/tmp/corepack pnpm deploy:check",
+      "command": "COREPACK_HOME=/tmp/corepack sh -c 'if node scripts/affected.mjs --is deploy; then pnpm deploy:check; fi'",
       "enabled": true,
       "scope": "repo"
     }

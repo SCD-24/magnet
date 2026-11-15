@@ -1,7 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runGate, type GateResult, type RunnerResult } from '../scripts/gate.mjs';
+import {
+  runGate,
+  type GateAffected,
+  type GateResult,
+  type RunnerResult,
+} from '../scripts/gate.mjs';
 
 export const SHA = 'a'.repeat(40);
 export const OTHER = 'b'.repeat(40);
@@ -57,7 +62,21 @@ export const STEP_NAMES = [
 export const cargoLine = (passed: number, ignored = 0, failed = 0): string =>
   `test result: ok. ${String(passed)} passed; ${String(failed)} failed; ${String(ignored)} ignored; 0 measured; 0 filtered out; finished in 0.1s\n`;
 
+/** What the stubbed resolver answers for `--full`, and for a branch unless the setup says otherwise. */
+export const FULL: GateAffected = {
+  full: true,
+  pnpm: ['@magnet/a'],
+  cargo: ['crate-a'],
+  integration: true,
+  deploy: true,
+  reason: 'full run requested',
+};
+
 export interface Setup {
+  /** Affected set the resolver answers for a branch (`--base <sha>`). */
+  affected?: GateAffected;
+  /** Branch git reports (default `feature`). */
+  branch?: string;
   statusOut?: string;
   changed?: string[];
   failOn?: string;
@@ -76,6 +95,9 @@ export interface Harness {
   /** Env each step command was run with, keyed by the command line. */
   envs: Record<string, Record<string, string> | undefined>;
   edits: string[];
+  /** Arguments each affected-set resolution was asked with. */
+  affectedArgs: string[][];
+  affected: (argv: string[]) => GateAffected;
   root: string;
   runner: (cmd: string, args: string[], opts?: { env?: Record<string, string> }) => RunnerResult;
 }
@@ -98,7 +120,7 @@ export const harness = (setup: Setup = {}): Harness => {
   const git = (args: string[]): RunnerResult => {
     const key = args.join(' ');
     if (key === 'rev-parse HEAD') return ok(`${SHA}\n`);
-    if (key.startsWith('rev-parse --abbrev-ref')) return ok('feature\n');
+    if (key.startsWith('rev-parse --abbrev-ref')) return ok(`${setup.branch ?? 'feature'}\n`);
     if (key.startsWith('merge-base')) return ok(`${BASE}\n`);
     if (key.startsWith('diff --name-only')) return ok((setup.changed ?? ['README.md']).join('\n'));
     if (key === 'status --porcelain') return ok(setup.statusOut ?? '');
@@ -122,7 +144,7 @@ export const harness = (setup: Setup = {}): Harness => {
       if (setup.noTools?.includes(cmd)) return { status: null, stdout: '', stderr: 'ENOENT' };
       return ok(`${cmd} 1.0.0\n`);
     }
-    if (key === 'pnpm test') {
+    if (key === 'pnpm test' || key === 'pnpm test --affected') {
       writeReport(opts?.env?.VITEST_REPORT_DIR, setup.unit ?? ['passed', 'passed']);
       if (setup.failOn !== key) return ok(setup.unitCargo ?? cargoLine(3));
     }
@@ -133,7 +155,12 @@ export const harness = (setup: Setup = {}): Harness => {
     if (setup.failOn === key) return { status: setup.failCode ?? 3, stdout: '', stderr: '' };
     return ok();
   };
-  return { calls, envs, edits, root, runner };
+  const affectedArgs: string[][] = [];
+  const affected = (argv: string[]): GateAffected => {
+    affectedArgs.push(argv);
+    return argv.includes('--full') ? FULL : (setup.affected ?? FULL);
+  };
+  return { calls, envs, edits, affectedArgs, affected, root, runner };
 };
 
 export const run = (h: Harness, argv: string[] = [], env: Record<string, string> = GOOD_ENV) => {
@@ -143,6 +170,7 @@ export const run = (h: Harness, argv: string[] = [], env: Record<string, string>
     argv,
     env,
     runner: h.runner,
+    affected: h.affected,
     root: h.root,
     now: () => new Date('2026-01-02T03:04:05.000Z'),
     nodeVersion: 'v22.0.0',

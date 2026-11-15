@@ -13,6 +13,9 @@
  * (and asserts none skipped), `rust` runs only the Rust targets and needs only DATABASE_URL and
  * POLICY_GUARD_DB_PASSWORD (policy-guard's tests log in as magnet_policy_guard); unset runs both.
  * Any other value is an error.
+ * `INTEGRATION_PACKAGE_CONCURRENCY` (a positive whole number, never more than the cores) is how many
+ * packages run their Vitest suites at once. The default is 1: every package shares the one
+ * `<name>_test` database, so raise it only for packages known not to collide there.
  * Usage: DATABASE_URL=postgres://... SHARED_FILES_S3_ENDPOINT=... SHARED_FILES_S3_ACCESS_KEY=...
  * SHARED_FILES_S3_SECRET_KEY=... MINIO_ROOT_USER=... MINIO_ROOT_PASSWORD=... MINIO_*_PASSWORD=... MINIO_MC_IMAGE=... pnpm test:integration
  */
@@ -27,6 +30,7 @@ import {
   run as assertNoSkipped,
   summarizeDir,
 } from './assert-no-skipped-tests.mjs';
+import { concurrencyFlag, packageConcurrency } from './package-concurrency.mjs';
 import { preferRustup } from './rustup-path.mjs';
 import { prepareTestEnv } from './test-db.mjs';
 
@@ -44,6 +48,8 @@ const TEST_KIND = 'test';
  * @typedef {{pkg: string, target: string, features: string[]}} CargoSkippedTarget - a gated target whose features are off.
  * @typedef {{runs: CargoTestRun[], skipped: CargoSkippedTarget[], missing: string[], unknownFeatures: string[]}} CargoTestSelection
  */
+/** Packages tested at once unless INTEGRATION_PACKAGE_CONCURRENCY says otherwise (one shared database). */
+const DEFAULT_PACKAGE_CONCURRENCY = 1;
 /** Values of INTEGRATION_PART; unset runs every part. */
 const PARTS = ['vitest', 'rust'];
 /** Object store of the shared-folder end-to-end tests. */
@@ -347,12 +353,22 @@ export function runIntegration() {
  * @returns {number} exit status.
  */
 function execVitest(env, reportDir) {
+  let concurrency;
+  try {
+    concurrency = packageConcurrency(env.INTEGRATION_PACKAGE_CONCURRENCY, {
+      name: 'INTEGRATION_PACKAGE_CONCURRENCY',
+      fallback: DEFAULT_PACKAGE_CONCURRENCY,
+    });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
   rmSync(reportDir, { recursive: true, force: true });
   mkdirSync(reportDir, { recursive: true });
   return exec(
     'pnpm',
     [
-      '--workspace-concurrency=1',
+      concurrencyFlag(concurrency),
       // Run every package even after one fails, so one failing package can't hide the rest.
       '--no-bail',
       '--filter',

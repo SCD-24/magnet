@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { resolveAffectedHere } from './affected.mjs';
 import { parseCargoCounts, summarizeDir } from './assert-no-skipped-tests.mjs';
 import { renderBlock, spliceBlock, oneLine } from './gate-block.mjs';
 import { LINT_STEPS } from './lint.mjs';
@@ -47,6 +48,8 @@ const UNIT_ENV_CLEARED = {
   VITEST_SUITE: 'unit',
 };
 const USAGE_EXIT = 2;
+/** Branch whose gate always runs everything. */
+const MAIN_BRANCH = 'main';
 const DEPLOY_PATHS = ['deploy/', 'docker-compose.yml', 'scripts/gen-deploy.mjs'];
 
 /** Environment the gate needs, with the README "Integration tests" fix for each. */
@@ -266,13 +269,16 @@ function vitestCounts(dir) {
 /**
  * Check the collected counts for skipped, ignored, failed or missing tests.
  * @param {ReturnType<typeof zeroCounts>} tests - counts collected so far.
+ * @param {{unit: boolean, integration: boolean}} required - suites that must report at least one
+ *   test. An affected run may legitimately report none (no Vitest package affected).
  * @returns {string} problems joined, empty when there are none.
  */
-function skippedProblems(tests) {
+function skippedProblems(tests, required) {
   const problems = [];
   for (const k of ['unit', 'integration']) {
     const { passed, skipped, failed } = tests[k];
-    if (passed + skipped + failed === 0) problems.push(`${k}: no tests were reported`);
+    if (required[k] && passed + skipped + failed === 0)
+      problems.push(`${k}: no tests were reported`);
     if (skipped + failed > 0) problems.push(`${k}: ${skipped} skipped, ${failed} failed`);
   }
   const { ignored, failed } = tests.cargo;
@@ -281,13 +287,29 @@ function skippedProblems(tests) {
 }
 
 /**
+ * Decide what the gate tests: everything on main (or when no merge-base is known), otherwise what
+ * scripts/affected.mjs says the branch affects - which is itself everything on a trigger path, an
+ * unknown path or a git / cargo failure.
+ * @param {object} d - gate dependencies.
+ * @param {{branch: string, baseSha: string | null}} git - git state.
+ * @returns {object} affected set: full, pnpm, cargo, integration, deploy, reason.
+ */
+function resolveScope(d, git) {
+  if (git.branch === MAIN_BRANCH)
+    return { ...d.affected(['--full']), reason: `on ${MAIN_BRANCH}: full run` };
+  if (!git.baseSha) return { ...d.affected(['--full']), reason: 'no merge-base: full run' };
+  return d.affected(['--base', git.baseSha]);
+}
+
+/**
  * Build the fixed step list after the preflight.
  * @param {object} git - result of gitInfo.
  * @param {{unit: string, integration: string}} dirs - Vitest report directories.
  * @param {ReturnType<typeof zeroCounts>} tests - counts, filled in by the test steps.
+ * @param {{full: boolean, integration: boolean}} scope - affected set from resolveScope.
  * @returns {object[]} step specs.
  */
-function planSteps(git, dirs, tests) {
+function planSteps(git, dirs, tests, scope) {
   const collect = (key, dir) => (res) => {
     tests[key] = vitestCounts(dir);
     const c = parseCargoCounts(res.stdout);
@@ -305,20 +327,28 @@ function planSteps(git, dirs, tests) {
     {
       name: 'test',
       cmd: 'pnpm',
-      args: ['test'],
+      args: scope.full ? ['test'] : ['test', '--affected'],
       env: { VITEST_REPORT_DIR: dirs.unit, ...UNIT_ENV_CLEARED },
       reports: dirs.unit,
       collect: collect('unit', dirs.unit),
     },
+    scope.integration
+      ? {
+          name: 'test:integration',
+          cmd: 'pnpm',
+          args: ['test:integration'],
+          env: { INTEGRATION_REPORT_DIR: dirs.integration },
+          reports: dirs.integration,
+          collect: collect('integration', dirs.integration),
+        }
+      : {
+          name: 'test:integration',
+          skip: `no path the integration suites depend on changed since merge-base ${base}`,
+        },
     {
-      name: 'test:integration',
-      cmd: 'pnpm',
-      args: ['test:integration'],
-      env: { INTEGRATION_REPORT_DIR: dirs.integration },
-      reports: dirs.integration,
-      collect: collect('integration', dirs.integration),
+      name: 'zero-skipped',
+      check: () => skippedProblems(tests, { unit: scope.full, integration: scope.integration }),
     },
-    { name: 'zero-skipped', check: () => skippedProblems(tests) },
     deploy
       ? { name: 'deploy:check', cmd: 'pnpm', args: ['deploy:check'] }
       : {
@@ -376,7 +406,7 @@ function writeResult(root, result) {
  * @param {object} parts - pieces collected during the run.
  * @returns {object} gate result (schema 1).
  */
-function buildResult({ git, d, startedAt, versions, steps, tests }) {
+function buildResult({ git, d, startedAt, versions, steps, tests, affected }) {
   return {
     schema: SCHEMA,
     sha: git.sha,
@@ -388,6 +418,7 @@ function buildResult({ git, d, startedAt, versions, steps, tests }) {
     versions,
     steps,
     tests,
+    affected,
   };
 }
 
@@ -426,6 +457,7 @@ async function runPlan(d, specs, steps) {
  */
 function withDefaults(opts) {
   return {
+    affected: (argv) => resolveAffectedHere(argv, opts.env ?? process.env),
     argv: [],
     env: process.env,
     runner: execRunner,
@@ -504,7 +536,8 @@ function preflightSteps(d, pre, specs) {
 
 /**
  * Run the gate.
- * @param {object} [opts] - dependencies: argv, env, runner, root, now, nodeVersion, log, err.
+ * @param {object} [opts] - dependencies: argv, env, runner, root, now, nodeVersion, log, err,
+ *   affected (resolves the affected set from scripts/affected.mjs arguments).
  * @returns {Promise<{exitCode: number, result?: object, block?: string}>} outcome.
  */
 export async function runGate(opts = {}) {
@@ -533,10 +566,13 @@ export async function runGate(opts = {}) {
     unit: join(d.root, 'test-results/gate/reports/unit'),
     integration: join(d.root, 'test-results/gate/reports/integration'),
   };
-  const specs = planSteps(git, dirs, tests);
+  const affected = resolveScope(d, git);
+  d.log(`gate: affected ${JSON.stringify(affected)}`);
+  const specs = planSteps(git, dirs, tests, affected);
   const { steps, failed: preFailed } = preflightSteps(d, pre, specs);
   const failed = preFailed ?? (await runPlan(d, specs, steps));
-  return finish(d, args, buildResult({ git, d, startedAt, versions, steps, tests }), failed);
+  const parts = { git, d, startedAt, versions, steps, tests, affected };
+  return finish(d, args, buildResult(parts), failed);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

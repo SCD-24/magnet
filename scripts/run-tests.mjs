@@ -7,17 +7,27 @@
  * With test-file arguments (repo-relative): runs each owning package's `test` script scoped to
  * its files, so `pnpm test -- path/to/x.test.ts` works. A package whose files include an
  * integration suite runs with VITEST_SUITE=integration and DATABASE_URL pointed at the derived
- * `<name>_test` database (created and migrated first).
- * TEST_MAX_WORKERS (a count or a share of the cores, default 25%) caps Jest and Vitest workers;
- * the unit run also tests one package at a time and caps cargo's build jobs and test threads to it.
+ * `<name>_test` database (created and migrated first). A root-owned `*.test.mjs` file (scripts/)
+ * runs with `node --test`.
+ * With `--affected`: the unit run scoped by scripts/affected.mjs - only the workspace packages
+ * (`pnpm --filter`) and crates (`cargo test -p`) the branch affects, the whole unit run when the
+ * resolver answers `full`, and nothing at all when the change affects no package or crate. Test
+ * files named next to `--affected` win: only those run.
+ * TEST_MAX_WORKERS (a count or a share of the cores, default 25%) caps Jest and Vitest workers of
+ * each package; the unit run also caps cargo's build jobs and test threads to it.
+ * TEST_PACKAGE_CONCURRENCY (a positive whole number, default 2, never more than the cores) is how
+ * many packages the unit run tests at once; set it to 1 to test one package at a time.
  */
 /* global process, URL */
 import { spawnSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolveAffectedHere } from './affected.mjs';
+import { isEntry } from './is-entry.mjs';
+import { concurrencyFlag, packageConcurrency } from './package-concurrency.mjs';
 import { preferRustup } from './rustup-path.mjs';
+import { resolveSocketSkips, skipArgs } from './sandbox-skips.mjs';
 import { prepareTestEnv } from './test-db.mjs';
 
 /** Suffixes of the service-backed Vitest suites (see INTEGRATION_TEST_GLOBS in vitest.shared.ts). */
@@ -79,6 +89,13 @@ function workerCount(cap) {
 
 /** The cap as a count, validated before any test runs. */
 const WORKER_COUNT = String(workerCount(MAX_WORKERS));
+/** Packages the unit run tests at once unless TEST_PACKAGE_CONCURRENCY says otherwise. */
+const DEFAULT_PACKAGE_CONCURRENCY = 2;
+/** Packages the unit run tests at once, validated before any test runs. */
+const PACKAGE_CONCURRENCY = packageConcurrency(process.env.TEST_PACKAGE_CONCURRENCY, {
+  name: 'TEST_PACKAGE_CONCURRENCY',
+  fallback: DEFAULT_PACKAGE_CONCURRENCY,
+});
 
 /**
  * Cargo variables for the cap, keeping any the caller already set.
@@ -193,18 +210,99 @@ function cargoTest(crateDir, file) {
   return run('cargo', args, root, withCargoCap(process.env));
 }
 
+/** Directory of the root-level `node:test` files. */
+const SCRIPTS_DIR = 'scripts';
+
 /**
- * Whole-repo unit run: `pnpm -r test` (one package at a time) then cargo, both without services.
- * Names whichever failed as the last stderr line.
- * @returns {number} exit status.
+ * Run every scripts/*.test.mjs with `node --test`; they belong to no workspace package.
+ * @param {NodeJS.ProcessEnv} env - environment.
+ * @returns {number} exit status (0 when there are none).
  */
-function runAll() {
+function runScriptTests(env) {
+  const files = readdirSync(join(root, SCRIPTS_DIR))
+    .filter((name) => name.endsWith(NODE_TEST_SUFFIX))
+    .map((name) => join(SCRIPTS_DIR, name));
+  return files.length > 0 ? run('node', ['--test', ...files], root, env) : 0;
+}
+
+/**
+ * Whole-repo unit run: `pnpm -r test` (TEST_PACKAGE_CONCURRENCY packages at a time), the scripts
+ * tests, then cargo, all without services. Names whichever failed as the last stderr line.
+ * @returns {Promise<number>} exit status.
+ */
+async function runAll() {
   const env = unitEnv();
-  const pnpmStatus = pnpm(['-r', '--if-present', '--workspace-concurrency=1', 'test'], root, env);
-  const cargoStatus = run('cargo', ['test', '--workspace'], root, withCargoCap(env));
-  const failed = [pnpmStatus && 'pnpm -r test', cargoStatus && 'cargo'].filter(Boolean);
+  const pnpmArgs = ['-r', '--if-present', concurrencyFlag(PACKAGE_CONCURRENCY), 'test'];
+  const pnpmStatus = pnpm(pnpmArgs, root, env);
+  const scriptsStatus = runScriptTests(env);
+  const cargoArgs = ['test', '--workspace', ...skipArgs(await resolveSocketSkips())];
+  const cargoStatus = run('cargo', cargoArgs, root, withCargoCap(env));
+  const failed = [
+    pnpmStatus && 'pnpm -r test',
+    scriptsStatus && 'scripts tests',
+    cargoStatus && 'cargo',
+  ].filter(Boolean);
   if (failed.length > 0) process.stderr.write(`failed: ${failed.join(', ')}\n`);
-  return cargoStatus || pnpmStatus;
+  return cargoStatus || scriptsStatus || pnpmStatus;
+}
+
+/** Flag selecting the affected-scoped unit run. */
+const AFFECTED_FLAG = '--affected';
+
+/**
+ * Commands of an affected (not full) unit run: one pnpm run over the affected packages, one cargo
+ * run over the affected crates; a half with nothing affected is left out.
+ * @param {{pnpm: string[], cargo: string[]}} affected - result of scripts/affected.mjs.
+ * @param {number} [concurrency] - packages to test at once (default: TEST_PACKAGE_CONCURRENCY).
+ * @returns {{cmd: string, args: string[]}[]} commands, in run order.
+ */
+export function affectedCommands(affected, concurrency = PACKAGE_CONCURRENCY) {
+  const commands = [];
+  if (affected.pnpm.length > 0) {
+    const filters = affected.pnpm.flatMap((name) => ['--filter', name]);
+    const args = [...filters, '--if-present', concurrencyFlag(concurrency), 'run', 'test'];
+    commands.push({ cmd: 'pnpm', args });
+  }
+  if (affected.cargo.length > 0) {
+    const packages = affected.cargo.flatMap((name) => ['-p', name]);
+    commands.push({ cmd: 'cargo', args: ['test', ...packages] });
+  }
+  return commands;
+}
+
+/**
+ * Affected unit run: the whole unit run when the resolver answers `full` (a trigger path, an
+ * unknown path, a git or cargo failure, or no branch to compare), otherwise only the affected
+ * packages and crates. Prints the affected set and its reason first.
+ * @returns {Promise<number>} exit status.
+ */
+async function runAffected() {
+  const affected = resolveAffectedHere();
+  process.stderr.write(`affected: ${JSON.stringify(affected)}\n`);
+  if (affected.full) return runAll();
+  const commands = affectedCommands(affected);
+  if (commands.length === 0) process.stderr.write('affected: no package or crate to test\n');
+  const env = unitEnv();
+  const skips = skipArgs(await resolveSocketSkips());
+  let status = 0;
+  for (const { cmd, args } of commands) {
+    const full = cmd === 'cargo' ? [...args, ...skips] : args;
+    status = run(cmd, full, root, cmd === 'cargo' ? withCargoCap(env) : env) || status;
+  }
+  return status;
+}
+
+/** Suffix of the root-level `node:test` files (scripts/*.test.mjs), which no package script runs. */
+const NODE_TEST_SUFFIX = '.test.mjs';
+
+/**
+ * Whether a test file belongs to no workspace package and runs with `node --test`. Sending it to
+ * the root `test` script instead would start this runner again with the same arguments.
+ * @param {string} file - repo-relative test file.
+ * @returns {boolean} true for a root-owned `*.test.mjs` file.
+ */
+export function isNodeTestFile(file) {
+  return file.endsWith(NODE_TEST_SUFFIX) && packageDirOf(file) === root;
 }
 
 /**
@@ -217,18 +315,33 @@ export function e2eEnv(env) {
 }
 
 /**
- * Run the given test files, or the whole unit run when there are none.
+ * Run the given test files, the affected unit run for `--affected`, or the whole unit run when
+ * there are no arguments. Named files win over `--affected`: a check runner appends them to the
+ * configured command to run exactly those.
+ * @param {string[]} files - repo-relative test files, or the `--affected` flag.
+ * @returns {Promise<number>} exit status.
+ */
+async function main(files) {
+  const named = files.filter((file) => file !== AFFECTED_FLAG);
+  if (named.length > 0) return runFiles(named);
+  return files.includes(AFFECTED_FLAG) ? await runAffected() : await runAll();
+}
+
+/**
+ * Run the given test files, each with the runner that owns it.
  * @param {string[]} files - repo-relative test files.
  * @returns {number} exit status.
  */
-function main(files) {
-  if (files.length === 0) return runAll();
+function runFiles(files) {
   let status = 0;
   const rustFiles = files.filter((file) => file.endsWith('.rs') && crateDirOf(file));
   for (const file of rustFiles) {
     status = cargoTest(crateDirOf(file) ?? root, file) || status;
   }
-  const jsFiles = files.filter((file) => !rustFiles.includes(file));
+  const nodeFiles = files.filter(isNodeTestFile);
+  if (nodeFiles.length > 0)
+    status = run('node', ['--test', ...nodeFiles], root, unitEnv()) || status;
+  const jsFiles = files.filter((file) => !rustFiles.includes(file) && !nodeFiles.includes(file));
   for (const { dir, script, files: scoped } of groupByRunner(jsFiles)) {
     const integration = scoped.some((f) => INTEGRATION_SUFFIXES.some((s) => f.endsWith(s)));
     const env = integration ? integrationEnv() : unitEnv();
@@ -242,24 +355,9 @@ function main(files) {
   return status;
 }
 
-/**
- * Whether the module at `moduleUrl` is the process entry script. Compares real paths: Node
- * resolves symlinks in `import.meta.url` but not in `process.argv[1]`, so a symlinked checkout
- * would otherwise skip the run and exit 0.
- * @param {string | undefined} argvPath - process.argv[1].
- * @param {string} moduleUrl - the module's import.meta.url.
- * @returns {boolean} true when both name the same file.
- */
-export function isEntry(argvPath, moduleUrl) {
-  if (!argvPath) return false;
-  try {
-    return realpathSync(argvPath) === realpathSync(fileURLToPath(moduleUrl));
-  } catch {
-    return false;
-  }
-}
+export { isEntry };
 
 if (isEntry(process.argv[1], import.meta.url)) {
   preferRustup();
-  process.exit(main(process.argv.slice(FIRST_ARG_INDEX).filter((arg) => arg !== '--')));
+  process.exit(await main(process.argv.slice(FIRST_ARG_INDEX).filter((arg) => arg !== '--')));
 }
