@@ -2,7 +2,8 @@ import type { BrainLesson, BrainLessonList } from '@magnet/api-contract';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { BrainPage } from './BrainPage';
 import type { BrainApi } from './brainApi';
-import { useBrainRoute } from './useBrainRoute';
+import { openSettingsPage, useSettingsRoute } from '../settings/useSettingsRoute';
+import { lessonHash, useBrainFocus } from './lessonFocus';
 
 const GIT = { kind: 'tool', name: 'git' } as const;
 const EMPTY: BrainLessonList = { groups: [], lessons: [] };
@@ -68,13 +69,15 @@ function makeBrain() {
 }
 
 function Shell() {
-  const route = useBrainRoute(true);
+  const route = useSettingsRoute(true);
   return (
     <>
       <button type="button" onClick={route.hide}>
         Leave
       </button>
-      {route.open && <BrainPage api={makeBrain()} agents={[]} onUnauthorized={jest.fn()} />}
+      {route.page === 'lessons' && (
+        <BrainPage api={makeBrain()} agents={[]} onUnauthorized={jest.fn()} />
+      )}
     </>
   );
 }
@@ -91,7 +94,7 @@ afterEach(() => {
 
 describe('Brain lesson focus', () => {
   it('focuses, shows and scrolls to the lesson named in the address', async () => {
-    window.history.replaceState({}, '', '/brain#lesson-L1');
+    window.history.replaceState({}, '', '/settings/lessons#lesson-L1');
     render(<Shell />);
     const heading = await screen.findByRole('heading', { name: /Text of L1/ });
     expect(heading).toHaveFocus();
@@ -101,7 +104,7 @@ describe('Brain lesson focus', () => {
   });
 
   it('says so in plain text when the lesson is not in the loaded list', async () => {
-    window.history.replaceState({}, '', '/brain#lesson-L9');
+    window.history.replaceState({}, '', '/settings/lessons#lesson-L9');
     render(<Shell />);
     expect(await screen.findByText(GONE)).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -109,14 +112,14 @@ describe('Brain lesson focus', () => {
   });
 
   it('shows no notice when no lesson is focused', async () => {
-    window.history.replaceState({}, '', '/brain');
+    window.history.replaceState({}, '', '/settings/lessons');
     render(<Shell />);
     await screen.findByRole('heading', { name: /Text of L1/ });
     expect(screen.queryByText(GONE)).toBeNull();
   });
 
   it('clears the focus when the page is left', async () => {
-    window.history.replaceState({}, '', '/brain#lesson-L9');
+    window.history.replaceState({}, '', '/settings/lessons#lesson-L9');
     render(<Shell />);
     await screen.findByText(GONE);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Leave' })));
@@ -125,31 +128,19 @@ describe('Brain lesson focus', () => {
   });
 });
 
-describe('useBrainRoute focus', () => {
-  it('carries the lesson id with show and drops it on hide and leave', () => {
-    const { result } = renderHook(() => useBrainRoute(true));
-    expect(result.current.focusLessonId).toBeNull();
-    act(() => result.current.show('L 1'));
-    expect([result.current.open, result.current.focusLessonId]).toEqual([true, 'L 1']);
-    act(() => result.current.hide());
-    expect([result.current.open, result.current.focusLessonId]).toEqual([false, null]);
-    act(() => result.current.show('L2'));
-    act(() => result.current.leave());
-    expect(result.current.focusLessonId).toBeNull();
+describe('useBrainFocus', () => {
+  it('reads the lesson from the Lessons page address and drops it on leaving', () => {
+    const { result } = renderHook(() => useBrainFocus());
+    expect(result.current).toBeNull();
+    act(() => openSettingsPage('lessons', lessonHash('L 1')));
+    expect(result.current).toBe('L 1');
+    act(() => openSettingsPage('account'));
+    expect(result.current).toBeNull();
   });
 
-  it('names no lesson on a plain show', () => {
-    const { result } = renderHook(() => useBrainRoute(true));
-    act(() => result.current.show());
-    expect(result.current.focusLessonId).toBeNull();
-  });
-
-  it('updates every mounted instance', () => {
-    const a = renderHook(() => useBrainRoute(true));
-    const b = renderHook(() => useBrainRoute(true));
-    act(() => a.result.current.show('L1'));
-    expect([b.result.current.open, b.result.current.focusLessonId]).toEqual([true, 'L1']);
-    act(() => b.result.current.hide());
-    expect(a.result.current.focusLessonId).toBeNull();
+  it('names no lesson on a plain open', () => {
+    const { result } = renderHook(() => useBrainFocus());
+    act(() => openSettingsPage('lessons'));
+    expect(result.current).toBeNull();
   });
 });

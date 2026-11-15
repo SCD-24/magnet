@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { Agent } from '../api';
-import { SETTINGS_PATH } from '../settingsLink';
+import { settingsHref } from '../settings/useSettingsRoute';
 import { AgentAvatar } from './AgentAvatar';
 import type { PendingView } from './chatState';
 import {
@@ -21,7 +21,7 @@ import { timeOf } from './turnTime';
 
 type ReplyAgent = Pick<Agent, 'id' | 'handle'>;
 
-const PROVIDERS_HREF = `${SETTINGS_PATH}#model-providers`;
+const PROVIDERS_HREF = settingsHref('account', 'model-providers');
 
 /** What a failure card shows under Details. */
 export interface FailureDetails {

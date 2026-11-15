@@ -16,7 +16,7 @@ const OPENAI = JSON.stringify(['openai', 'gpt-4o']);
 const ANTHROPIC = JSON.stringify(['anthropic', 'claude-sonnet-4']);
 const LABELS: Record<string, string> = { [OPENAI]: 'GPT-4o', [ANTHROPIC]: 'Claude Sonnet 4' };
 const DEFAULT_BADGE = 'Model: Default model';
-const SETTINGS_HEADING = 'Settings';
+const SETTINGS_HEADING = 'Account';
 
 function makeApi() {
   return baseAppApi({
@@ -62,11 +62,22 @@ function chooseSettings(): void {
 
 const REFRESHING = 'Refreshing your agents…';
 
-/** Opens the settings modal from the account menu; resolves on the settings page heading. */
+/** Resolves on the Account page heading once the agents refresh is over. */
+async function accountHeading(): Promise<HTMLElement> {
+  await waitFor(() => expect(screen.queryByText(REFRESHING)).not.toBeInTheDocument());
+  return screen.findByRole('heading', { name: SETTINGS_HEADING, level: 1 });
+}
+
+/** Opens Settings from the account menu; resolves on the Account page heading. */
 async function openSettings(): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name: /Account menu for s$/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
-  return screen.findByRole('heading', { name: SETTINGS_HEADING });
+  return accountHeading();
+}
+
+/** Leaves Settings through the shell's Chat link. */
+function closeSettings(): void {
+  fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
 }
 
 /** Clicks the header model badge and resolves on the panel's Model select. */
@@ -110,6 +121,8 @@ function reject(status: number, name: string): ApiError {
 }
 
 const PINNED = readFixture('set-model.200.json');
+
+afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('App model picker in the agent panel', () => {
   it('opens the panel from the badge on the focused Model section', async () => {
@@ -160,7 +173,7 @@ describe('App model picker in the agent panel', () => {
     expect(railBadge()).toHaveTextContent('Default model');
   });
 
-  it('has no model picker in the settings modal', async () => {
+  it('has no model picker on the Account settings page', async () => {
     renderApp(makeApi());
     await openSettings();
     expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
@@ -177,7 +190,7 @@ describe('App settings refresh', () => {
     api.setAgentModel.mockResolvedValue(PINNED);
     renderApp(api);
     await openSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    closeSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Model: gpt-4o' }));
     await pickAndSave(ANTHROPIC);
     await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(1));
@@ -189,8 +202,8 @@ describe('App settings refresh', () => {
     listSequence(api, page(AGENT), new Error('down'));
     renderApp(api);
     await openSettings();
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(window.location.pathname).toBe('/settings/account');
+    closeSettings();
     expect(screen.getByRole('button', { name: DEFAULT_BADGE })).toBeInTheDocument();
   });
 
@@ -200,7 +213,7 @@ describe('App settings refresh', () => {
     listSequence(api, page(AGENT), page(AGENT), denied);
     renderApp(api);
     await openSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    closeSettings();
     fireEvent.click(screen.getByRole('button', { name: /Account menu for s$/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
     expect(await screen.findByText('Sign in to talk to your agents')).toBeInTheDocument();
@@ -225,7 +238,9 @@ describe('App settings refresh edge cases', () => {
   it('does not refetch on the initial open from a settings resume', async () => {
     const api = makeApi();
     renderApp(api, { returnTo: 'settings' });
-    await screen.findByRole('heading', { name: SETTINGS_HEADING });
+    await screen.findByRole('heading', { name: SETTINGS_HEADING, level: 1 });
+    expect(screen.queryByText(REFRESHING)).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/settings/account');
     expect(api.listAgents).toHaveBeenCalledTimes(1);
     expect(api.getMe).toHaveBeenCalledTimes(1);
   });
@@ -240,7 +255,7 @@ describe('App overlapping refreshes', () => {
     renderApp(api);
     await screen.findByRole('button', { name: /Account menu for s$/ });
     chooseSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    closeSettings();
     chooseSettings();
   }
 
@@ -249,9 +264,9 @@ describe('App overlapping refreshes', () => {
     const b = deferred<unknown>();
     await reopenWith(a.promise, b.promise);
     await act(async () => b.resolve(page(PINNED)));
-    await screen.findByRole('heading', { name: SETTINGS_HEADING });
+    await accountHeading();
     await act(async () => a.resolve(page(AGENT)));
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    closeSettings();
     expect(screen.getByRole('button', { name: 'Model: gpt-4o' })).toBeInTheDocument();
   });
 
@@ -262,11 +277,11 @@ describe('App overlapping refreshes', () => {
     await act(async () => a.resolve(page(AGENT)));
     expect(screen.getByText(REFRESHING)).toBeInTheDocument();
     await act(async () => b.resolve(page(AGENT)));
-    await screen.findByRole('heading', { name: SETTINGS_HEADING });
+    await accountHeading();
   });
 });
 
-describe('SettingsModal focus restore across layouts', () => {
+describe('Settings focus restore across layouts', () => {
   const NONE = { agents: [], nextPageToken: null };
 
   it.each([
@@ -282,7 +297,7 @@ describe('SettingsModal focus restore across layouts', () => {
     chooseSettings();
     await act(async () => refresh.resolve(second));
     await waitFor(() => expect(screen.queryByText(REFRESHING)).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    closeSettings();
     expect(screen.getByRole('button', { name: /Account menu for s$/ })).toHaveFocus();
   });
 });

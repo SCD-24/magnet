@@ -66,9 +66,22 @@ const click = (el: HTMLElement) => act(async () => fireEvent.click(el));
 const type = (el: HTMLElement, value: string) =>
   act(async () => fireEvent.change(el, { target: { value } }));
 
+const openTab = async (name: string): Promise<void> => {
+  const tab = await screen.findByRole('tab', { name });
+  await act(async () => fireEvent.click(tab));
+};
+
 describe('Brain thresholds', () => {
+  it('names the table and heading Learning thresholds', async () => {
+    show(makeBrain());
+    await openTab('Advanced');
+    expect(await screen.findByRole('heading', { name: 'Learning thresholds' })).toBeVisible();
+    expect(screen.getByRole('table', { name: 'Learning thresholds' })).toBeVisible();
+  });
+
   it('lists each setting with its value, floor and ceiling', async () => {
     show(makeBrain());
+    await openTab('Advanced');
     const row = (await screen.findByText('Separate tasks before a lesson is used')).closest('tr');
     expect(
       within(row as HTMLElement)
@@ -83,6 +96,7 @@ describe('Brain thresholds', () => {
   it('locks at the typed value, defaulting to the current one', async () => {
     const brain = makeBrain();
     show(brain);
+    await openTab('Advanced');
     await click(await screen.findByRole('button', { name: /^Lock Separate tasks/ }));
     const input = screen.getByLabelText(/Lock value for Separate tasks/);
     expect(input).toHaveValue(3);
@@ -101,6 +115,7 @@ describe('Brain thresholds', () => {
       }),
     );
     show(brain);
+    await openTab('Advanced');
     await click(await screen.findByRole('button', { name: /^Lock Separate tasks/ }));
     await type(screen.getByLabelText(/Lock value for Separate tasks/), '99');
     await click(screen.getByRole('button', { name: /^Save lock for Separate tasks/ }));
@@ -110,6 +125,7 @@ describe('Brain thresholds', () => {
   it('unlocks a locked setting', async () => {
     const brain = makeBrain();
     show(brain);
+    await openTab('Advanced');
     await click(await screen.findByRole('button', { name: /^Unlock Successful runs/ }));
     expect(brain.unlockThreshold).toHaveBeenCalledWith('strongRuns');
   });
@@ -117,6 +133,7 @@ describe('Brain thresholds', () => {
   it('lists recent changes with old and new value, reason and time', async () => {
     const brain = makeBrain();
     show(brain);
+    await openTab('Advanced');
     const summary = await screen.findByText('Recent changes');
     expect(brain.thresholdChanges).toHaveBeenCalledWith(expect.any(Number));
     await click(summary);
@@ -128,7 +145,7 @@ describe('Brain thresholds', () => {
     const { thresholds, lockThreshold, unlockThreshold, thresholdChanges, ...rest } = makeBrain();
     void [thresholds, lockThreshold, unlockThreshold, thresholdChanges];
     show(rest);
-    await screen.findByLabelText('Default brain mode');
+    await openTab('Advanced');
     expect(screen.queryByText('Recent changes')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });
@@ -137,7 +154,7 @@ describe('Brain thresholds', () => {
     const brain = makeBrain();
     brain.thresholds.mockRejectedValue(new ApiError(503, 'unknown'));
     show(brain);
-    expect(await screen.findByLabelText('Default brain mode')).toBeVisible();
+    await openTab('Advanced');
     expect(screen.queryByRole('table')).toBeNull();
   });
 });

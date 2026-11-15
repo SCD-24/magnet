@@ -1,0 +1,106 @@
+/* Settings shell: grouped sidebar beside the open page; one scrolling row on narrow screens. */
+
+.settings-shell {
+  --settings-sidebar-width: 220px;
+
+  display: grid;
+  grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family);
+}
+
+.settings-shell-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-3);
+  border-right: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  overflow-y: auto;
+}
+
+.settings-shell-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.settings-shell-group-label {
+  margin: 0;
+  padding: 0 var(--space-3);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  text-transform: uppercase;
+}
+
+.settings-shell-chat,
+.settings-shell-item {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--motion-fast);
+}
+
+.settings-shell-chat:hover,
+.settings-shell-item:hover {
+  background: var(--color-surface-2);
+}
+
+.settings-shell-chat:focus-visible,
+.settings-shell-item:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.settings-shell-item[aria-current='page'] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-shell-page {
+  min-width: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 639px) {
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-shell-nav {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border-subtle);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .settings-shell-group {
+    flex-direction: row;
+    align-items: center;
+    flex: none;
+  }
+
+  .settings-shell-group-label {
+    display: none;
+  }
+
+  .settings-shell-chat {
+    flex: none;
+  }
+}

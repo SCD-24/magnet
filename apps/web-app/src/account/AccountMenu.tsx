@@ -4,22 +4,6 @@ import { agentInitials } from '../chat/agentLogo';
 /** Props of AccountMenu. */
 export interface AccountMenuProps {
   username: string;
-  /** Opens the System page; the item is omitted when not given. */
-  onSystem?: () => void;
-  /** Opens the Admin page; the item is omitted when not given. */
-  onAdmin?: () => void;
-  /** Opens the Computer page (the shared computer); the item is omitted when not given. */
-  onComputer?: () => void;
-  /** Opens the Agents page; the item is omitted when not given. */
-  onAgents?: () => void;
-  /** Opens the Skills page; the item is omitted when not given. */
-  onSkills?: () => void;
-  /** Opens the Lessons page; the item is omitted when not given. */
-  onBrain?: () => void;
-  /** Opens the Tools page; the item is omitted when not given. */
-  onTools?: () => void;
-  /** Opens the Connections page; the item is omitted when not given. */
-  onConnections?: () => void;
   /** Opens the Review page; the item is omitted when not given. */
   onReview?: () => void;
   /** Proposals waiting for review, shown as a badge on the Review item; hidden at 0. */
@@ -85,27 +69,8 @@ function ReviewItem({ count = 0, action }: { count?: number; action: () => void 
   );
 }
 
-function PageItems(props: PopoverProps & { choose: (action: () => void) => () => void }) {
-  const { onAdmin, onComputer, onSystem, onAgents, onSkills, onBrain, onTools, onConnections } =
-    props;
-  const { onReview, reviewCount, choose } = props;
-  return (
-    <>
-      {onSystem && <MenuItem label="System" action={choose(onSystem)} />}
-      {onComputer && <MenuItem label="Computer" action={choose(onComputer)} />}
-      {onAdmin && <MenuItem label="Admin" action={choose(onAdmin)} />}
-      {onAgents && <MenuItem label="Agents" action={choose(onAgents)} />}
-      {onSkills && <MenuItem label="Skills" action={choose(onSkills)} />}
-      {onBrain && <MenuItem label="Lessons" action={choose(onBrain)} />}
-      {onTools && <MenuItem label="Tools" action={choose(onTools)} />}
-      {onConnections && <MenuItem label="Connections" action={choose(onConnections)} />}
-      {onReview && <ReviewItem count={reviewCount} action={choose(onReview)} />}
-    </>
-  );
-}
-
 function MenuPopover(props: PopoverProps) {
-  const { username, root, close, onSettings, onSignOut } = props;
+  const { username, root, close, onSettings, onReview, reviewCount, onSignOut } = props;
   const onKeyDown = useMenuKeyboard(root, close);
   const choose = (action: () => void) => (): void => {
     close();
@@ -114,8 +79,8 @@ function MenuPopover(props: PopoverProps) {
   return (
     <div role="menu" tabIndex={-1} className="account-menu" onKeyDown={onKeyDown}>
       <p className="account-name">{username}</p>
-      <PageItems {...props} choose={choose} />
       <MenuItem label="Settings" action={choose(onSettings)} />
+      {onReview && <ReviewItem count={reviewCount} action={choose(onReview)} />}
       <hr className="account-separator" />
       <MenuItem label="Sign out" action={choose(onSignOut)} />
     </div>
@@ -152,8 +117,8 @@ function RowContent({ initials, username }: { initials: string; username: string
 }
 
 /**
- * Account row (avatar, username, chevron) that opens a menu with System, Computer, Agents, Skills,
- * Lessons, Tools, Connections, Review (with its pending count), Settings and Sign out.
+ * Account row (avatar, username, chevron) that opens a menu with Settings, Review (with its pending
+ * count, only when onReview is given) and Sign out.
  * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
  * @param props - username and the action callbacks.
  * @returns the account menu.

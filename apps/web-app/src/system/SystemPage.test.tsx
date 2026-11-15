@@ -27,26 +27,30 @@ function makeSystem(sections: GuidanceItem[] = [SECTION, OTHER]) {
 
 async function renderPage(system = makeSystem()) {
   const onUnauthorized = jest.fn();
-  render(<SystemPage api={system} onUnauthorized={onUnauthorized} onBack={jest.fn()} />);
+  render(<SystemPage api={system} onUnauthorized={onUnauthorized} />);
   const card = await screen.findByRole('region', { name: 'Batching tool calls' });
   return { system, onUnauthorized, card };
 }
 
 describe('SystemPage', () => {
-  it('shows the intro, a card per section and the read-only facts', async () => {
+  it('shows the intro, a collapsed row per section and the closed read-only facts', async () => {
     const { card } = await renderPage();
-    expect(screen.getByRole('heading', { name: 'System', level: 1 })).toBeInTheDocument();
-    expect(screen.getByText(/The guidance every agent gets\./)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Agent guidance', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText(/The guidance every agent gets/)).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2);
     expect(within(card).getByText('Default batching text')).toBeInTheDocument();
-    expect(within(card).queryByText('Customized')).toBeNull();
-    const facts = screen.getByRole('region', { name: 'What agents know about their computer' });
+    expect(within(card).getByText('Default')).toBeInTheDocument();
+    expect(within(card).queryByRole('textbox')).toBeNull();
+    const summary = screen.getByText('What agents know about their computer (read-only)');
+    const facts = summary.closest('details') as HTMLDetailsElement;
+    expect(facts.open).toBe(false);
     expect(within(facts).getByText(VM_FACTS[0])).toBeInTheDocument();
-    expect(within(facts).getByText(/cannot be edited/)).toBeInTheDocument();
   });
 
   it('shows the Customized badge for a customized section', async () => {
     await renderPage(makeSystem([{ ...SECTION, text: 'mine', customized: true }]));
     expect(screen.getByText('Customized')).toBeInTheDocument();
+    expect(screen.queryByText('Default')).toBeNull();
   });
 
   it('edits and saves, shows the new text and returns focus to Edit', async () => {
@@ -105,6 +109,7 @@ describe('SystemPage', () => {
     expect(await within(card).findByText('Default batching text')).toBeInTheDocument();
     expect(system.resetGuidance).toHaveBeenCalledWith('batching');
     expect(within(card).queryByText('Customized')).toBeNull();
+    expect(within(card).getByText('Default')).toBeInTheDocument();
     expect(within(card).getByRole('status')).toHaveTextContent('Reset to default');
   });
 
@@ -122,7 +127,7 @@ describe('SystemPage', () => {
   it('shows an error with retry when loading fails', async () => {
     const system = makeSystem();
     system.listGuidance.mockRejectedValueOnce(new ApiError(500, 'unknown'));
-    render(<SystemPage api={system} onUnauthorized={jest.fn()} onBack={jest.fn()} />);
+    render(<SystemPage api={system} onUnauthorized={jest.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load/);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('region', { name: 'Batching tool calls' })).toBeInTheDocument();
@@ -132,11 +137,11 @@ describe('SystemPage', () => {
     const system = makeSystem();
     system.listGuidance.mockRejectedValue(new ApiError(401, 'unauthorized'));
     const onUnauthorized = jest.fn();
-    render(<SystemPage api={system} onUnauthorized={onUnauthorized} onBack={jest.fn()} />);
+    render(<SystemPage api={system} onUnauthorized={onUnauthorized} />);
     await waitFor(() => expect(onUnauthorized).toHaveBeenCalled());
   });
 
-  it('opens from the account menu above Settings and goes back to the chat', async () => {
+  it('opens from the Settings page link and goes back to the chat', async () => {
     const api = makeApi([{ id: 'A1', handle: 'atlas', status: 'active' }]);
     render(
       <App
@@ -149,12 +154,19 @@ describe('SystemPage', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: /Account menu for sam$/ }));
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
-    expect(items.slice(0, 2)).toEqual(['System', 'Settings']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'System' }));
-    expect(await screen.findByRole('heading', { name: 'System', level: 1 })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/system');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
-    expect(screen.queryByRole('heading', { name: 'System', level: 1 })).toBeNull();
+    expect(items).toEqual(['Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Agent guidance',
+      }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Agent guidance', level: 1 }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/settings/agent-guidance');
+    fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
+    expect(screen.queryByRole('heading', { name: 'Agent guidance', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
   });
 });

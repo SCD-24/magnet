@@ -24,7 +24,7 @@ const NOTES: SkillItem = {
 };
 const ATLAS: Agent = { id: 'A1', handle: '@atlas', status: 'active' };
 const INTRO =
-  'Instructions your agents can load when a task needs them. A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
+  'A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
 const SCOPED_NOTES: SkillItem = { ...NOTES, scope_agent_id: 'A1', scope_agent_name: 'Atlas' };
 const RESET_TEXT =
   'Restore the built-in skills to their defaults? Your own skills are not changed.';
@@ -61,7 +61,8 @@ describe('SkillsPage', () => {
     renderPage(makeSkills([INSTALL, CUSTOM_RESEARCH, NOTES]));
     const research = await card(/^deep-research/);
     expect(screen.getByRole('heading', { name: 'Skills', level: 1 })).toHaveFocus();
-    expect(screen.getByText(INTRO)).toBeVisible();
+    expect(screen.getByText('Instructions agents load when a task needs them.')).toBeVisible();
+    expect(screen.getByText(INTRO)).toBeInTheDocument();
     expect(within(research).getByText('Built-in')).toBeVisible();
     expect(within(research).getByText('Customized')).toBeVisible();
     expect(within(research).getByRole('button', { name: 'Reset to default' })).toBeVisible();
@@ -162,7 +163,9 @@ describe('SkillsPage', () => {
   it('resets defaults after the exact confirmation and keeps your skills', async () => {
     const { skills } = renderPage(makeSkills([CUSTOM_RESEARCH, NOTES]));
     await card(/^deep-research/);
-    fireEvent.click(screen.getByRole('button', { name: 'Reset defaults' }));
+    expect(screen.queryByRole('button', { name: 'Reset defaults' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More skill actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reset defaults' }));
     const confirm = dialog('Reset defaults');
     expect(within(confirm).getByText(RESET_TEXT)).toBeVisible();
     skills.listSkills.mockResolvedValue([RESEARCH, NOTES]);
@@ -170,6 +173,24 @@ describe('SkillsPage', () => {
     expect(skills.resetDefaults).toHaveBeenCalledTimes(1);
     expect(await card(/^web-research/)).toBeVisible();
     expect(region(/^Release notes/)).toBeVisible();
+  });
+
+  it('filters the list with toggle chips', async () => {
+    renderPage(makeSkills([INSTALL, SCOPED_NOTES, { ...NOTES, key: 'plain', name: 'Plain' }]));
+    await card(/^Release notes/);
+    const chip = (name: string) => screen.getByRole('button', { name });
+    expect(chip('All')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(chip('Built-in'));
+    expect(chip('Built-in')).toHaveAttribute('aria-pressed', 'true');
+    expect(chip('All')).toHaveAttribute('aria-pressed', 'false');
+    expect(region(/^install-non-debian-app/)).toBeVisible();
+    expect(screen.queryByRole('region', { name: /^Plain/ })).toBeNull();
+    fireEvent.click(chip('Yours'));
+    expect(region(/^Plain/)).toBeVisible();
+    expect(screen.queryByRole('region', { name: /^install-non-debian-app/ })).toBeNull();
+    fireEvent.click(chip('Limited to one agent'));
+    expect(region(/^Release notes/)).toBeVisible();
+    expect(screen.queryByRole('region', { name: /^Plain/ })).toBeNull();
   });
 
   it('makes a scoped skill available to all agents only after confirmation', async () => {
@@ -229,7 +250,7 @@ describe('SkillsPage', () => {
 describe('Skills page in the app', () => {
   afterEach(() => window.history.pushState({}, '', '/'));
 
-  it('opens from the account menu between Agents and Tools and goes back', async () => {
+  it('opens from the Settings page link and goes back', async () => {
     render(
       <App
         auth={makeAuth()}
@@ -244,19 +265,24 @@ describe('Skills page in the app', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: /Account menu for sam$/ }));
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
-    expect(items).toEqual(['System', 'Agents', 'Skills', 'Tools', 'Settings', 'Sign out']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Skills' }));
+    expect(items).toEqual(['Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Skills',
+      }),
+    );
     expect(await screen.findByRole('heading', { name: 'Skills', level: 1 })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/skills');
+    expect(window.location.pathname).toBe('/settings/skills');
     expect(await screen.findByText(NO_TOOL)).toBeVisible();
     fireEvent.click(screen.getByRole('link', { name: 'Open Tools' }));
     expect(await screen.findByRole('heading', { name: 'Tools', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Skills', level: 1 })).toBeNull();
-    expect(window.location.pathname).toBe('/tools');
+    expect(window.location.pathname).toBe('/settings/tools');
   });
 
   it('goes back to the chat', async () => {
-    window.history.pushState({}, '', '/skills');
+    window.history.pushState({}, '', '/settings/skills');
     render(
       <App
         auth={makeAuth()}
@@ -267,7 +293,7 @@ describe('Skills page in the app', () => {
       />,
     );
     await card(/^web-research/);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
     expect(screen.queryByRole('heading', { name: 'Skills', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
   });

@@ -4,7 +4,7 @@ import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
 /** Header buttons: the agent-panel toggle and the model badge. */
 const HEADER_BUTTONS = 2;
-const TAB_NAMES = ['Account', 'Appearance', 'About'];
+const PAGE_NAMES = ['Account', 'Appearance', 'About'];
 const LOGIN_HEADING = 'Mock identity provider login';
 const DESKTOP = { width: 1280, height: 800 };
 /** Tablet width, where the rail is a 64px icon rail. */
@@ -31,8 +31,7 @@ async function expectOperable(page: Page): Promise<void> {
   await trigger(page).click();
   await expect(menu(page)).toBeVisible();
   await expect(menu(page)).toBeInViewport({ ratio: 1 });
-  await expect(item(page, 'Settings')).toBeVisible();
-  await expect(item(page, 'Sign out')).toBeVisible();
+  await expect(menu(page).getByRole('menuitem')).toHaveText(['Settings', /^Review/, 'Sign out']);
   await page.keyboard.press('Escape');
   await expect(menu(page)).toHaveCount(0);
 }
@@ -123,42 +122,46 @@ test('clicking outside closes the menu', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+const settingsNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Settings' });
+
 async function openSettings(page: Page): Promise<Locator> {
   await signIn(page);
   await trigger(page).click();
   await item(page, 'Settings').click();
-  const dialog = page.getByRole('dialog', { name: 'Settings' });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  await expect(page).toHaveURL(/\/settings\/account$/);
+  const nav = settingsNav(page);
+  await expect(nav).toBeVisible();
+  return nav;
 }
 
-test('Settings item opens the modal with every tab reachable', async ({ page }) => {
+test('the menu lists exactly Settings, Review and Sign out', async ({ page }) => {
+  await signIn(page);
+  await trigger(page).click();
+  await expect(menu(page).getByRole('menuitem')).toHaveText(['Settings', /^Review/, 'Sign out']);
+});
+
+test('Settings item opens the settings page with every personal page reachable', async ({
+  page,
+}) => {
   const errors = collectPageErrors(page);
-  const dialog = await openSettings(page);
-  const sections = dialog.getByRole('tablist', { name: 'Settings sections' });
-  await expect(sections.getByRole('tab')).toHaveText(TAB_NAMES);
-  for (const name of TAB_NAMES) {
-    await dialog.getByRole('tab', { name, exact: true }).click();
-    await expect(dialog.getByRole('tab', { name, exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
+  const nav = await openSettings(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  for (const name of PAGE_NAMES) {
+    await nav.getByRole('link', { name, exact: true }).click();
+    await expect(nav.getByRole('link', { name, exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
     );
-    await expect(dialog.getByRole('tabpanel', { name })).toBeVisible();
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
   }
   expect(errors).toEqual([]);
 });
 
-test('closing settings with the X returns focus to the avatar button', async ({ page }) => {
-  await openSettings(page);
-  await page.getByRole('button', { name: 'Close settings' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(trigger(page)).toBeFocused();
-});
-
-test('closing settings with Escape returns focus to the avatar button', async ({ page }) => {
-  await openSettings(page);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+test('leaving settings with the Chat link returns focus to the avatar button', async ({ page }) => {
+  const nav = await openSettings(page);
+  await nav.getByRole('link', { name: '← Chat' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(settingsNav(page)).toHaveCount(0);
   await expect(trigger(page)).toBeFocused();
 });
 
@@ -213,9 +216,9 @@ test('after sign-out a protected route redirects to sign-in with no agent data',
   await page.goto('/');
   await expect(page.getByRole('heading', { name: LOGIN_HEADING })).toBeVisible();
   await expect(page.locator('.chat-header-name')).toHaveCount(0);
-  await page.goto('/settings');
+  await page.goto('/settings/account');
   await expect(page.getByRole('heading', { name: LOGIN_HEADING })).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(settingsNav(page)).toHaveCount(0);
 });
 
 test('Back after sign-out does not restore the session', async ({ page }) => {

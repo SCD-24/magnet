@@ -278,17 +278,18 @@ async function expectNoAgentSettings(dialog: Locator): Promise<void> {
   await expect(dialog.getByLabel('Time zone')).toHaveCount(0);
 }
 
-async function settingsModalHasNoAgentSettings({ page }: Fixtures): Promise<void> {
+async function settingsPagesHaveNoAgentSettings({ page }: Fixtures): Promise<void> {
   const errors = collectPageErrors(page);
   await openPanel(page);
   await page.getByRole('button', { name: MENU_TRIGGER }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Settings' });
-  await expect(dialog).toBeVisible();
-  for (const tab of ['Account', 'Appearance', 'About']) {
-    await dialog.getByRole('tab', { name: tab, exact: true }).click();
-    await expect(dialog.getByRole('tabpanel', { name: tab })).toBeVisible();
-    await expectNoAgentSettings(dialog);
+  const nav = page.getByRole('navigation', { name: 'Settings' });
+  await expect(nav).toBeVisible();
+  const settings = page.locator('.settings-shell-page');
+  for (const name of ['Account', 'Appearance', 'About']) {
+    await nav.getByRole('link', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+    await expectNoAgentSettings(settings);
   }
   expect(errors).toEqual([]);
 }
@@ -327,6 +328,6 @@ test.describe('per-agent settings isolation', () => {
   test('saving prefs on A never shows A’s values in B, even briefly', prefsOnANeverShowOnB);
   test('a slow prefs save on A is never applied to B’s view', slowPrefsSaveOnA);
   test('after a reload A shows what was saved and B is unchanged', reloadKeepsSavedA);
-  test('the Account Settings modal holds no per-agent settings', settingsModalHasNoAgentSettings);
+  test('the personal settings pages hold no per-agent settings', settingsPagesHaveNoAgentSettings);
   test('the versioned notifications mock route is per agent and 409s', versionedRouteIsPerAgent);
 });

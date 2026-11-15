@@ -1,0 +1,211 @@
+/* Settings pages: explicit heading scale (h1 > h2 > h3) and section spacing. */
+
+.settings-view {
+  --settings-view-width-form: 760px;
+  --settings-view-width-list: 1040px;
+
+  gap: var(--space-6);
+}
+
+/* Two classes beat .system-column's single-class max-width, and this file loads after system.css. */
+.settings-view.settings-view-form,
+.settings-view.settings-view-list {
+  gap: var(--space-4);
+}
+
+.settings-view.settings-view-form {
+  max-width: var(--settings-view-width-form);
+}
+
+.settings-view.settings-view-list {
+  max-width: var(--settings-view-width-list);
+}
+
+.settings-view-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.settings-view-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  min-width: 0;
+}
+
+.settings-view-heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.settings-view-header h1 {
+  margin: 0;
+}
+
+.settings-view-description,
+.settings-view-section-description {
+  margin: 0;
+  font-size: var(--font-size-md);
+  color: var(--color-text-2);
+}
+
+.settings-view-learn-more {
+  min-width: 0;
+  color: var(--color-text-2);
+}
+
+.settings-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.settings-view-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Sections sit --space-6 apart (column gap + margin), every one after the first under a rule. */
+.settings-view-section ~ .settings-view-section {
+  margin-top: calc(var(--space-6) - var(--space-4));
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.settings-view-section-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+@media (max-width: 639px) {
+  .settings-view-heading-row {
+    flex-direction: column;
+  }
+}
+
+.settings-view h1 {
+  font-family: var(--font-display);
+  font-size: var(--font-size-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.settings-view h2 {
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-semibold);
+  margin: 0;
+}
+
+.settings-view h3 {
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-semibold);
+  margin: 0;
+}
+
+/* Setting row: label and help on the left, control on the right. */
+.settings-view-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.settings-view-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.settings-view-row-label {
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+}
+
+.settings-view-row-help {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.settings-view-row-control {
+  flex: none;
+}
+
+@media (max-width: 639px) {
+  .settings-view-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+}
+
+/* Overflow menu: a dots trigger opening a list of actions. */
+.settings-view-overflow {
+  position: relative;
+  display: inline-block;
+}
+
+.settings-view-overflow-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: var(--z-drawer);
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  margin-top: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+}
+
+.settings-view-overflow-item {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-view-overflow-item:hover {
+  background: var(--color-surface-2);
+}
+
+.settings-view-overflow-item:focus-visible,
+.settings-view-overflow-trigger:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+/* Skills filter chips: a row of toggle buttons. */
+.skill-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.skill-filter[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}

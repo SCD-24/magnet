@@ -2,6 +2,7 @@ import {
   SETTINGS_ROWS,
   SETTINGS_TABS,
   clearSettingsLink,
+  showSettingsLink,
   parseSettingsHref,
   readSettingsLink,
   rememberPendingSettings,
@@ -113,9 +114,41 @@ describe('parseSettingsHref', () => {
 
   it.each([
     '/settings/x',
+    '/settings/agents/extra',
     '/settings?a=1',
     'https://x.test/settings#web-search',
     '//evil/settings',
     '/relative',
   ])('ignores %s', (href) => expect(parseSettingsHref(href)).toBeUndefined());
+});
+
+describe('page hrefs', () => {
+  it.each(Object.entries(SETTINGS_ROWS))('opens row %s from both href forms', (row, page) => {
+    const isTab = SETTINGS_TABS.some((t) => t.id === page);
+    const base = isTab ? { tab: page } : { tab: 'account', page };
+    expect(parseSettingsHref(`/settings#${row}`)).toEqual({ ...base, row });
+    expect(parseSettingsHref(`/settings/${page}#${row}`)).toEqual({ ...base, row });
+    expect(parseSettingsHref(`/settings/${page}`)).toEqual(base);
+  });
+
+  it('keeps the page but drops a row that belongs elsewhere', () => {
+    expect(parseSettingsHref('/settings/agents#web-search')).toEqual({
+      tab: 'account',
+      page: 'agents',
+    });
+  });
+
+  it('reads the new path from the address bar', () => {
+    window.history.replaceState({}, '', '/settings/appearance#appearance-theme');
+    expect(readSettingsLink()).toEqual({ tab: 'appearance', row: 'appearance-theme' });
+  });
+
+  it('writes the new form back and remembers it across sign-in', () => {
+    showSettingsLink({ tab: 'account', page: 'agents' });
+    expect(window.location.pathname).toBe('/settings/agents');
+    rememberPendingSettings();
+    window.history.replaceState({}, '', '/');
+    expect(readSettingsLink()).toEqual({ tab: 'account', page: 'agents' });
+    expect(window.sessionStorage.getItem('magnet.pendingSettings')).toBe('/settings/agents');
+  });
 });

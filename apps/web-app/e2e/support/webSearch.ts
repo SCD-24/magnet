@@ -3,6 +3,8 @@ import { mockUrl } from '../mock/http';
 
 const USERNAME = 'e2e-user';
 const MOCK_URL = mockUrl();
+/** The page beside the settings sidebar. */
+export const SETTINGS_PAGE = '.settings-shell-page';
 
 /**
  * Sets the mock's web search state (see e2e/mock/webSearch.ts).
@@ -43,7 +45,7 @@ export function resetWebSearchMock(): void {
 /**
  * Signs in and opens Settings from the account menu.
  * @param page - the Playwright page.
- * @returns the Settings dialog.
+ * @returns the open settings page (the Account page).
  */
 export async function openSettings(page: Page): Promise<Locator> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
@@ -54,17 +56,18 @@ export async function openSettings(page: Page): Promise<Locator> {
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: `Account menu for ${USERNAME}` }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Settings' });
-  await expect(dialog).toBeVisible();
-  return dialog;
+  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+  const settingsPage = page.locator(SETTINGS_PAGE);
+  await expect(settingsPage).toBeVisible();
+  return settingsPage;
 }
 
 /**
- * Asserts Settings opened in-app at the web search row: scrolled into view and highlighted.
+ * Asserts the Account settings page opened in-app at the web search row: scrolled into view and highlighted.
  * @param page - the Playwright page.
  */
 export async function expectWebSearchRowHighlighted(page: Page): Promise<void> {
-  const row = page.getByRole('dialog', { name: 'Settings' }).locator('#web-search');
+  const row = page.locator(`${SETTINGS_PAGE} #web-search`);
   await expect(row).toHaveAttribute('data-highlighted', '');
   await expect(row).toBeInViewport();
 }

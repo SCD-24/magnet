@@ -1,7 +1,7 @@
 import type { ConnectionItem } from '@magnet/api-contract';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError } from '../api';
-import { EnableWriteDialog, openAuthorize, ReconnectNotice } from './ListedApps';
+import { EnableWriteDialog, ListedApps, openAuthorize, ReconnectNotice } from './ListedApps';
 
 const CONNECTION: ConnectionItem = {
   id: '01HZX3K6M8Q2V4W6Y8Z0A2B4C9',
@@ -41,6 +41,34 @@ describe('ReconnectNotice', () => {
     );
     expect(screen.getByText(/Remove it and connect again/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('ListedApps', () => {
+  const APP = {
+    id: 'calendar',
+    name: 'Calendar',
+    tool_prefix: 'calendar',
+    endpoint: 'https://mcp.calendar.example/mcp',
+    read_scopes: [],
+    write_scopes: [],
+    tools: [],
+  };
+
+  it('shows an h2 section with h3 item titles and a non-primary Connect', () => {
+    const onConnect = jest.fn();
+    render(<ListedApps listed={[APP]} busyId={null} onConnect={onConnect} />);
+    expect(screen.getByRole('heading', { name: 'Apps', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Calendar', level: 3 })).toBeInTheDocument();
+    const connect = screen.getByRole('button', { name: 'Connect Calendar' });
+    expect(connect).not.toHaveClass('button-primary');
+    fireEvent.click(connect);
+    expect(onConnect).toHaveBeenCalledWith('calendar');
+  });
+
+  it('says so when there are no apps', () => {
+    render(<ListedApps listed={[]} busyId={null} onConnect={jest.fn()} />);
+    expect(screen.getByText('No apps to connect yet.')).toBeInTheDocument();
   });
 });
 

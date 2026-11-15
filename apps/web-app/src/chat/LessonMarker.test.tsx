@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useBrainRoute } from '../brain/useBrainRoute';
+import { useBrainFocus } from '../brain/lessonFocus';
+import { useSettingsRoute } from '../settings/useSettingsRoute';
 import { LessonMarker, lessonMarkerText } from './LessonMarker';
 
 const lesson = { lessonId: 'L1', servedId: 'S1', title: 'Check the lockfile', workedCount: 3 };
@@ -14,9 +15,10 @@ describe('LessonMarker', () => {
     );
   });
 
-  it('opens the lesson on the Brain page for a separately mounted route consumer', () => {
+  it('opens the lesson on the Lessons page for a separately mounted route consumer', () => {
     function Consumer() {
-      const { open, focusLessonId } = useBrainRoute(true);
+      const open = useSettingsRoute(true).page === 'lessons';
+      const focusLessonId = useBrainFocus();
       return <output>{`${String(open)} ${String(focusLessonId)}`}</output>;
     }
     render(
@@ -28,11 +30,11 @@ describe('LessonMarker', () => {
     const link = screen.getByRole('link', {
       name: 'Used a lesson: Check the lockfile (worked 3 times)',
     });
-    expect(link).toHaveAttribute('href', '/brain#lesson-L1');
+    expect(link).toHaveAttribute('href', '/settings/lessons#lesson-L1');
     expect(screen.getByRole('status')).toHaveTextContent('false null');
     fireEvent.click(link);
     expect(screen.getByRole('status')).toHaveTextContent('true L1');
-    expect(window.location.pathname + window.location.hash).toBe('/brain#lesson-L1');
+    expect(window.location.pathname + window.location.hash).toBe('/settings/lessons#lesson-L1');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

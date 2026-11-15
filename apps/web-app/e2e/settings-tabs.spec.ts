@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openSettings } from './support/webSearch';
 
 const USERNAME = 'e2e-user';
-const TAB_NAMES = ['Account', 'Appearance', 'About'];
+const PAGE_NAMES = ['Account', 'Appearance', 'About'];
 /** The row highlight lasts 2s (HIGHLIGHT_MS in src/settings/useRowHighlight.ts). */
 const HIGHLIGHT_MS = 2000;
 const VIEWPORTS = {
@@ -17,10 +17,11 @@ function collectPageErrors(page: Page): string[] {
   return errors;
 }
 
-const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
+const nav = (page: Page) => page.getByRole('navigation', { name: 'Settings' });
+const link = (page: Page, name: string) => nav(page).getByRole('link', { name, exact: true });
 
-async function selectedTab(page: Page, name: string): Promise<void> {
-  await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+async function currentPage(page: Page, name: string): Promise<void> {
+  await expect(link(page, name)).toHaveAttribute('aria-current', 'page');
 }
 
 async function openSettingsFromMenu(page: Page): Promise<void> {
@@ -30,77 +31,76 @@ async function openSettingsFromMenu(page: Page): Promise<void> {
   await page.getByRole('menuitem', { name: 'Settings' }).click();
 }
 
-test('switches tabs with the keyboard', async ({ page }) => {
+test('the sidebar lists the personal pages and marks the open one', async ({ page }) => {
   const errors = collectPageErrors(page);
   await openSettingsFromMenu(page);
-  const dialog = page.getByRole('dialog', { name: 'Settings' });
-  const list = dialog.getByRole('tablist', { name: 'Settings sections' });
-  await expect(list.getByRole('tab')).toHaveText(TAB_NAMES);
-  await selectedTab(page, 'Account');
-  await tab(page, 'Account').focus();
-  await page.keyboard.press('ArrowDown');
-  await selectedTab(page, 'Appearance');
-  await expect(dialog.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
-  await expect(page.locator('#settings-panel-account')).toBeHidden();
-  await page.keyboard.press('ArrowDown');
-  await selectedTab(page, 'About');
-  await page.keyboard.press('ArrowDown');
-  await selectedTab(page, 'Account');
-  await page.keyboard.press('End');
-  await selectedTab(page, 'About');
-  await page.keyboard.press('Home');
-  await selectedTab(page, 'Account');
-  await page.keyboard.press('ArrowUp');
-  await selectedTab(page, 'About');
+  await expect(page).toHaveURL(/\/settings\/account$/);
+  await expect(nav(page).getByRole('link').first()).toHaveText('← Chat');
+  for (const name of PAGE_NAMES) await expect(link(page, name)).toBeVisible();
+  await currentPage(page, 'Account');
+  await expect(nav(page).locator('[aria-current="page"]')).toHaveCount(1);
+  for (const name of PAGE_NAMES) {
+    await link(page, name).click();
+    await currentPage(page, name);
+    await expect(page).toHaveURL(new RegExp(`/settings/${name.toLowerCase()}$`));
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+    await expect(nav(page).locator('[aria-current="page"]')).toHaveCount(1);
+  }
   expect(errors).toEqual([]);
 });
 
-test('the tab list is vertical, so Left and Right do nothing', async ({ page }) => {
+test('sidebar items are links that can be reached with Tab and Enter', async ({ page }) => {
   await openSettingsFromMenu(page);
-  const list = page.getByRole('tablist', { name: 'Settings sections' });
-  await expect(list).toHaveAttribute('aria-orientation', 'vertical');
-  await tab(page, 'Account').focus();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowLeft');
-  await selectedTab(page, 'Account');
+  await expect(link(page, 'Appearance')).toHaveAttribute('href', '/settings/appearance');
+  await link(page, 'Account').focus();
+  await page.keyboard.press('Tab');
+  await expect(link(page, 'Appearance')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await currentPage(page, 'Appearance');
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
 });
 
-test('deep link opens the row on the right tab', async ({ page }) => {
+test('Back returns to the previous settings page', async ({ page }) => {
+  await openSettingsFromMenu(page);
+  await link(page, 'About').click();
+  await currentPage(page, 'About');
+  await page.goBack();
+  await currentPage(page, 'Account');
+  await expect(page).toHaveURL(/\/settings\/account$/);
+});
+
+test('deep link opens the row on its page', async ({ page }) => {
   const errors = collectPageErrors(page);
   await page.clock.install();
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/settings#about-app');
-  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
-  await selectedTab(page, 'About');
+  await page.goto('/settings/about#about-app');
+  await currentPage(page, 'About');
   const row = page.locator('#about-app');
   await expect(row).toBeVisible();
   await expect(row).toBeInViewport();
   await expect(row).toHaveAttribute('data-highlighted', '');
   await page.clock.runFor(HIGHLIGHT_MS);
   await expect(row).not.toHaveAttribute('data-highlighted');
-  expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe('/settings#about-app');
-  await page.getByRole('button', { name: 'Close settings' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe('/settings/about#about-app');
+  await link(page, '← Chat').click();
+  await expect(nav(page)).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe('/');
   expect(errors).toEqual([]);
 });
 
-for (const hash of ['notifications', 'notifications-per-agent']) {
-  test(`removed #${hash} deep link falls back to Account`, async ({ page }) => {
-    const errors = collectPageErrors(page);
-    await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-    await page.goto(`/settings#${hash}`);
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
-    await selectedTab(page, 'Account');
-    await expect(tab(page, 'Notifications')).toHaveCount(0);
-    expect(errors).toEqual([]);
-  });
-}
-
-test('deep link to the theme row selects Appearance', async ({ page }) => {
+test('an unknown row on the Account page opens the page without a highlight', async ({ page }) => {
+  const errors = collectPageErrors(page);
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/settings#appearance-theme');
-  await selectedTab(page, 'Appearance');
+  await page.goto('/settings/account#notifications');
+  await currentPage(page, 'Account');
+  await expect(nav(page).getByRole('link', { name: 'Notifications' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('deep link to the theme row opens Appearance', async ({ page }) => {
+  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
+  await page.goto('/settings/appearance#appearance-theme');
+  await currentPage(page, 'Appearance');
   await expect(page.locator('#appearance-theme')).toBeVisible();
 });
 
@@ -162,33 +162,33 @@ async function connectAnthropic(
 }
 
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
-  test(`Escape in the Disconnect question cancels it first, then closes Settings (${name})`, async ({
+  test(`Escape in the Disconnect question cancels it first, then leaves Settings open (${name})`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
     await connectAnthropic(page);
-    const dialog = await openSettings(page);
-    const trigger = dialog.getByRole('button', { name: /Disconnect Anthropic/ });
+    const settings = await openSettings(page);
+    const trigger = settings.getByRole('button', { name: /Disconnect Anthropic/ });
     await trigger.click();
-    const confirm = dialog.getByRole('group', { name: 'Confirm disconnecting Anthropic' });
+    const confirm = settings.getByRole('group', { name: 'Confirm disconnecting Anthropic' });
     await expect(confirm).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
-    await expect(dialog).toBeVisible();
+    await expect(nav(page)).toBeVisible();
     await expect(trigger).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings\/account$/);
   });
 }
 
 test('no subscription UI for Anthropic when the subscription flag is off', async ({ page }) => {
   await connectAnthropic(page);
-  const dialog = await openSettings(page);
+  const settings = await openSettings(page);
   await expect(
-    dialog.locator('.provider-anthropic').getByText('Connected', { exact: true }),
+    settings.locator('.provider-anthropic').getByText('Connected', { exact: true }),
   ).toBeVisible();
-  await expect(dialog.getByRole('switch', { name: 'Use my Claude subscription' })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Use my Claude subscription' })).toHaveCount(0);
+  await expect(settings.getByRole('switch', { name: 'Use my Claude subscription' })).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: 'Use my Claude subscription' })).toHaveCount(0);
   await expect(page.locator('#anthropic-auth-mode')).toHaveCount(0);
 });
 
@@ -199,8 +199,8 @@ test('the subscription switch sends the auth mode when toggled from the keyboard
     subscriptionAvailable: true,
     hasSubscription: true,
   });
-  const dialog = await openSettings(page);
-  const toggle = dialog.getByRole('switch', { name: 'Use my Claude subscription' });
+  const settings = await openSettings(page);
+  const toggle = settings.getByRole('switch', { name: 'Use my Claude subscription' });
   await expect(toggle).toBeVisible();
   await expect(toggle).not.toBeChecked();
   await toggle.focus();

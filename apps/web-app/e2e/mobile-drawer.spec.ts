@@ -137,7 +137,7 @@ test('the account menu opens inside the viewport from the drawer', async ({ page
   await openDrawer(page);
   await page.getByRole('button', { name: MENU_TRIGGER }).click();
   await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('menuitem')).toHaveText(['Settings', /^Review/, 'Sign out']);
 });
 
 test('the open drawer has no serious accessibility violations', async ({ page }) => {

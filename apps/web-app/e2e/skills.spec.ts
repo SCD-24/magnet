@@ -2,18 +2,20 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { AGENT_A_ID } from './mock/ids';
 import { ACCESS_TOKEN } from './mock/oidc';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
-import { MENU_TRIGGER, MOCK_URL } from './support/visual';
+import { openSettingsPage } from './support/settings';
+import { MOCK_URL } from './support/visual';
 
-const INTRO =
-  'Instructions your agents can load when a task needs them. A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
+const DESCRIPTION = 'Instructions agents load when a task needs them.';
+const LEARN_MORE =
+  'A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
 const RESET_TEXT =
   'Restore the built-in skills to their defaults? Your own skills are not changed.';
 
 const WIDE_VIEWPORT = { width: 1600, height: 900 };
 /** 48rem at the default 16px root size: the width the pages used to be clamped to. */
 const CLAMPED_WIDTH_PX = 768;
-/** 64rem at the default 16px root size: the widest the content column may be. */
-const COLUMN_MAX_PX = 1024;
+/** The widest the list-width content column may be (--settings-view-width-list). */
+const COLUMN_MAX_PX = 1040;
 /** The column's left and right gaps may differ by this much (sub-pixel rounding). */
 const CENTRE_TOLERANCE_PX = 2;
 
@@ -52,20 +54,7 @@ async function withoutSkillsTool(request: APIRequestContext): Promise<void> {
 
 async function openSkillsPage(page: Page): Promise<void> {
   await signIn(page);
-  await page.getByRole('button', { name: MENU_TRIGGER }).click();
-  await expect(page.getByRole('menuitem')).toHaveText([
-    'System',
-    'Agents',
-    'Skills',
-    'Lessons',
-    'Tools',
-    'Connections',
-    'Review',
-    'Settings',
-    'Sign out',
-  ]);
-  await page.getByRole('menuitem', { name: 'Skills' }).click();
-  await expect(page).toHaveURL(/\/skills$/);
+  await openSettingsPage(page, 'Skills', 'skills');
   await expect(page.getByRole('heading', { name: 'Skills', level: 1 })).toBeFocused();
   await expect(region(page, /^web-research/)).toBeVisible();
 }
@@ -81,9 +70,11 @@ test.describe('skills page', () => {
   test('adds, edits and resets skills', async ({ page }) => {
     const errors = collectPageErrors(page);
     await openSkillsPage(page);
-    await expect(page.getByText(INTRO)).toBeVisible();
+    await expect(page.getByText(DESCRIPTION)).toBeVisible();
+    await page.getByText('Learn more', { exact: true }).click();
+    await expect(page.getByText(LEARN_MORE)).toBeVisible();
     await expect(region(page, /^web-research/)).toContainText('Built-in');
-    await expectNoViolations(page, '.system-view');
+    await expectNoViolations(page, '.settings-shell-page');
 
     await page.getByRole('button', { name: 'Add skill' }).click();
     const add = dialog(page, 'Add skill');
@@ -105,7 +96,8 @@ test.describe('skills page', () => {
     await edit.getByRole('button', { name: 'Save' }).click();
     await expect(region(page, /^deep-research/)).toContainText('Customized');
 
-    await page.getByRole('button', { name: 'Reset defaults' }).click();
+    await page.getByRole('button', { name: 'More skill actions' }).click();
+    await page.getByRole('menuitem', { name: 'Reset defaults' }).click();
     const confirm = dialog(page, 'Reset defaults');
     await expect(confirm).toContainText(RESET_TEXT);
     await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();

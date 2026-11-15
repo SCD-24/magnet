@@ -66,6 +66,8 @@ function me(): unknown {
     username: 'e2e-user',
     defaultAgentId: currentDefaultId() ?? null,
     modelProvidersReady: true,
+    // Admin so the People page is reachable; no spec relies on a non-admin mock user.
+    isAdmin: true,
     agentBootstrap,
     server: { version: E2E_APP_VERSION, builtAt: E2E_APP_BUILT_AT },
   };

@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
 import type { SharedComputerApi } from '../computerApi';
 import { ApprovedPackages } from '../computer/ApprovedPackages';
+import { SettingsPage } from '../settings/SettingsPage';
 import { ComputerActions } from './ComputerActions';
 import { AgentsCard, SharedFilesCard, StatusCard } from './ComputerOverview';
 import { useSharedComputer, type SharedComputerState } from './useSharedComputer';
 
+const DESCRIPTION = 'Changes here affect every agent without its own computer.';
 const INTRO =
   'The computer all your agents share, unless an agent has its own. Opening this page does not wake it.';
 const LOAD_FAILED = "Couldn't load the computer.";
@@ -14,28 +15,8 @@ export interface SharedComputerPageProps {
   /** The user-level computer client; no call takes an agent id. */
   api: SharedComputerApi;
   onUnauthorized: () => void;
-  /** Leaves the page; shown as a back button when given. */
-  onBack?: () => void;
   /** Opens the Shared files page; the link is shown when given. */
   onOpenSharedFiles?: () => void;
-}
-
-/** Title row; the title takes focus when the page opens. */
-function Header({ onBack }: { onBack?: () => void }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus(), []);
-  return (
-    <header className="files-header">
-      {onBack && (
-        <button type="button" className="button button-sm" onClick={onBack}>
-          Back to chat
-        </button>
-      )}
-      <h1 ref={title} tabIndex={-1} className="files-title">
-        Computer
-      </h1>
-    </header>
-  );
 }
 
 function Ready(props: SharedComputerPageProps & { state: SharedComputerState }) {
@@ -44,11 +25,12 @@ function Ready(props: SharedComputerPageProps & { state: SharedComputerState }) 
   const status = state.status;
   return (
     <>
-      <StatusCard status={status} />
-      <AgentsCard status={status} />
-      {status.exists && (
-        <ComputerActions {...{ api, status, onUnauthorized }} onSettled={state.refresh} />
-      )}
+      <StatusCard status={status}>
+        {status.exists && (
+          <ComputerActions {...{ api, status, onUnauthorized }} onSettled={state.refresh} />
+        )}
+      </StatusCard>
+      {status.agents.length > 0 && <AgentsCard status={status} />}
       <div className="system-card">
         <ApprovedPackages api={api} active headingLevel="h2" onUnauthorized={onUnauthorized} />
       </div>
@@ -74,21 +56,23 @@ function Sections(props: SharedComputerPageProps & { state: SharedComputerState 
 }
 
 /**
- * Full-page Computer view: the one computer all the user's agents share. Its status and agents,
- * which agents have root, restart and reset of the system disk (only once it exists), the approved
- * packages and a link to Shared files. It uses only the user-level API, never an agent id.
+ * Full-page Computer view: the one computer all the user's agents share. In order: the status card
+ * with restart and, set apart, reset of the system disk (only once it exists); the agents using it
+ * (only when there are any); the approved packages; and a link to Shared files. The status data
+ * carries no size or uptime, so none is shown. It uses only the user-level API, never an agent id.
  * @param props - the user-level client, the expiry callback, the back handler and the files link.
  * @returns the page.
  */
 export function SharedComputerPage(props: SharedComputerPageProps) {
   const state = useSharedComputer(props.api, props.onUnauthorized);
   return (
-    <div className="files-view system-view">
-      <div className="system-column">
-        <Header onBack={props.onBack} />
-        <p className="system-intro">{INTRO}</p>
-        <Sections {...props} state={state} />
-      </div>
-    </div>
+    <SettingsPage
+      title="Shared computer"
+      description={DESCRIPTION}
+      learnMore={<p>{INTRO}</p>}
+      width="form"
+    >
+      <Sections {...props} state={state} />
+    </SettingsPage>
   );
 }

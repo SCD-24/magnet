@@ -1,5 +1,6 @@
 import type { BrainMode, BrainStats } from '@magnet/api-contract';
 import type { Agent } from '../api';
+import { SettingsSection } from '../settings/SettingsPage';
 import type { BrainData, Context } from './brainState';
 import { BrainTotals } from './BrainTotals';
 
@@ -9,21 +10,32 @@ const MODE_OPTIONS: ReadonlyArray<{ mode: BrainMode; label: string }> = [
   { mode: 'on', label: 'On: lessons are recorded and used' },
 ];
 
+/** Lesson states that count as lessons in use. */
+const LIVE_STATES = ['candidate', 'active', 'strong'] as const;
+
 /**
- * Line with the shadow would-have-served count and the lessons by state.
+ * Compact three-number strip: lessons in use, archived lessons, and the lessons that would have
+ * been served in shadow mode.
  * @param props - the stats.
- * @returns the line.
+ * @returns the strip.
  */
-export function StatsLine({ stats }: { stats: BrainStats }) {
-  const counts = Object.entries(stats.lessons_by_state)
-    .map(([state, count]) => `${count} ${state}`)
-    .join(', ');
-  const served = stats.shadow_would_have_served;
-  const noun = served === 1 ? 'lesson' : 'lessons';
+export function StatsStrip({ stats }: { stats: BrainStats }) {
+  const byState = stats.lessons_by_state;
+  const live = LIVE_STATES.reduce((sum, state) => sum + byState[state], 0);
+  const items: ReadonlyArray<[string, number]> = [
+    ['Lessons', live],
+    ['Archived', byState.archived],
+    ['Would have been served in shadow mode', stats.shadow_would_have_served],
+  ];
   return (
-    <p className="system-description">
-      In shadow mode, {served} {noun} would have been served. Lessons: {counts}.
-    </p>
+    <dl className="brain-stats" aria-label="Lesson totals">
+      {items.map(([label, value]) => (
+        <div key={label} className="brain-stat">
+          <dd>{value}</dd>
+          <dt>{label}</dt>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -73,10 +85,7 @@ const isOn = (data: BrainData): boolean =>
 export function Modes({ data, agents, ctx }: { data: BrainData; agents: Agent[]; ctx: Context }) {
   const change = useModeChange(ctx);
   return (
-    <section aria-labelledby="brain-modes">
-      <h2 id="brain-modes" className="agents-page-heading">
-        Brain mode
-      </h2>
+    <SettingsSection title="Brain mode" headingId="brain-modes">
       <ModeSelect
         label="Default brain mode"
         value={data.defaultMode}
@@ -91,6 +100,6 @@ export function Modes({ data, agents, ctx }: { data: BrainData; agents: Agent[];
         />
       ))}
       <BrainTotals stats={data.stats} enabled={isOn(data)} />
-    </section>
+    </SettingsSection>
   );
 }

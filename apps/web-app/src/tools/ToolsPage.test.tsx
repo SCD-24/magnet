@@ -37,27 +37,21 @@ function makeTools(tools: ToolItem[] = [SEARCH, MAIL]) {
 
 async function renderPage(api = makeTools()) {
   const onUnauthorized = jest.fn();
-  render(
-    <ToolsPage
-      api={api}
-      onUnauthorized={onUnauthorized}
-      requestUrl={REQUEST_URL}
-      onBack={jest.fn()}
-    />,
-  );
+  render(<ToolsPage api={api} onUnauthorized={onUnauthorized} requestUrl={REQUEST_URL} />);
   const card = await screen.findByRole('region', { name: 'Web search' });
-  const toggle = within(card).getByRole('switch', { name: /Web search/ });
+  const toggle = within(card).getByRole('switch', { name: 'New agents get this' });
   return { api, onUnauthorized, card, toggle };
 }
 
 describe('ToolsPage', () => {
-  it('lists each tool with its switch, actions and plain risk labels', async () => {
+  it('lists each tool as a row with an h3, its switch, actions and plain risk labels', async () => {
     const { card, toggle } = await renderPage();
     expect(screen.getByRole('heading', { name: 'Tools', level: 1 })).toBeInTheDocument();
     expect(screen.getByText(/Choose which ones new agents get\./)).toBeInTheDocument();
     expect(within(card).getByText('Look things up on the web.')).toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
-    expect(toggle).toHaveAccessibleName('Include in new agents: Web search');
+    expect(toggle).toHaveAccessibleName('New agents get this');
+    expect(within(card).getByRole('heading', { name: 'Web search', level: 3 })).toBeInTheDocument();
     expect(within(card).getByText('Only reads')).toBeInTheDocument();
     expect(within(card).getByText('Costs money')).toBeInTheDocument();
     const mail = screen.getByRole('region', { name: 'Mail' });
@@ -65,16 +59,14 @@ describe('ToolsPage', () => {
     expect(within(card).queryByRole('button', { name: 'Reset to default' })).toBeNull();
   });
 
-  it('gives tools sharing a model-facing name distinct headings and switch names', async () => {
+  it('gives tools sharing a model-facing name distinct headings', async () => {
     const fetchTool: ToolItem = { ...SEARCH, id: 'web_fetch', displayName: 'Web fetch' };
     await renderPage(makeTools([fetchTool, SEARCH]));
-    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(['Web fetch', 'Web search']);
-    const names = screen.getAllByRole('switch').map((s) => s.getAttribute('aria-label'));
-    expect(names).toEqual([
-      'Include in new agents: Web fetch',
-      'Include in new agents: Web search',
-    ]);
+    const rows = screen.getAllByRole('region').map((r) => r.getAttribute('aria-labelledby'));
+    expect(rows).toEqual(['tool-web_fetch', 'tool-web_search']);
+    expect(screen.getAllByRole('switch')).toHaveLength(2);
   });
 
   it('turns a tool off, disables the switch while saving and keeps focus on it', async () => {
@@ -181,12 +173,13 @@ describe('ToolsPage', () => {
   it('links to the request page in a new tab', async () => {
     await renderPage();
     const link = screen.getByRole('link', { name: 'Request a tool (opens in a new tab)' });
+    expect(link.closest('footer')).not.toBeNull();
     expect(link).toHaveAttribute('href', REQUEST_URL);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('opens from the account menu between System and Settings and goes back', async () => {
+  it('opens from the Settings page link and goes back', async () => {
     const api = makeApi([{ id: 'A1', handle: 'atlas', status: 'active' }]);
     render(
       <App
@@ -200,11 +193,16 @@ describe('ToolsPage', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: /Account menu for sam$/ }));
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
-    expect(items.slice(0, 2)).toEqual(['Tools', 'Settings']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Tools' }));
+    expect(items).toEqual(['Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Tools',
+      }),
+    );
     expect(await screen.findByRole('heading', { name: 'Tools', level: 1 })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/tools');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    expect(window.location.pathname).toBe('/settings/tools');
+    fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
     expect(screen.queryByRole('heading', { name: 'Tools', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
   });

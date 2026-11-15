@@ -1,6 +1,9 @@
-import type { AdminApi } from './adminApi';
-import { PeopleLists } from './PeopleList';
-import { usePeople } from './usePeople';
+import { useState, type ReactNode } from 'react';
+import { SettingsSection } from '../settings/SettingsPage';
+import { SettingsTabs } from '../settings/SettingsTabs';
+import type { AdminApi, ListStatus } from './adminApi';
+import { PeopleList, PendingEmpty } from './PeopleList';
+import { usePeople, type Load } from './usePeople';
 
 /** Props of PendingSignups. */
 export interface PendingSignupsProps {
@@ -10,22 +13,55 @@ export interface PendingSignupsProps {
   onForbidden: () => void;
 }
 
+function pendingLabel(pending: Load): string {
+  return pending.phase === 'ready' ? `Pending (${pending.users.length})` : 'Pending';
+}
+
+type People = ReturnType<typeof usePeople>;
+
+const TAB_IDS: ListStatus[] = ['pending', 'rejected'];
+
+function peoplePanels(p: People): Record<ListStatus, ReactNode> {
+  const shared = { busy: p.busy, decide: p.decide };
+  const rejectedEmpty = <p>No rejected sign-ups.</p>;
+  return {
+    pending: (
+      <PeopleList
+        list="pending"
+        title="Pending"
+        state={p.pending}
+        empty={<PendingEmpty />}
+        {...shared}
+      />
+    ),
+    rejected: (
+      <PeopleList
+        list="rejected"
+        title="Rejected"
+        state={p.rejected}
+        empty={rejectedEmpty}
+        {...shared}
+      />
+    ),
+  };
+}
+
 /**
- * People section: pending sign-ups (Approve/Reject) and rejected ones (Approve).
+ * People section: Pending (Approve/Reject) and Rejected (Approve) tabs.
  * @param props - the admin client and the error callbacks.
  * @returns the section.
  */
 export function PendingSignups({ api, onUnauthorized, onForbidden }: PendingSignupsProps) {
   const p = usePeople(api, onUnauthorized, onForbidden);
+  const [tab, setTab] = useState<ListStatus>('pending');
+  const labels = { pending: pendingLabel(p.pending), rejected: 'Rejected' };
+  const tabs = TAB_IDS.map((id) => ({ id, label: labels[id] }));
   return (
-    <section ref={p.root} className="system-card" aria-labelledby="people-section">
-      <h2 id="people-section" className="system-card-title">
-        People
-      </h2>
+    <SettingsSection title="People" headingId="people-section" sectionRef={p.root}>
       <p>Admins are set in the server configuration</p>
       <p role="status">{p.announce}</p>
       {p.problem && <p role="alert">{p.problem}</p>}
-      <PeopleLists {...p} />
-    </section>
+      <SettingsTabs tabs={tabs} active={tab} onSelect={setTab} panels={peoplePanels(p)} />
+    </SettingsSection>
   );
 }

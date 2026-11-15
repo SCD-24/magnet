@@ -1,6 +1,7 @@
 import type { ToolCatalogAction } from '@magnet/api-contract/tool-catalog';
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { SettingRow } from '../settings/SettingRow';
 import { Switch } from '../routines/Switch';
 import type { ToolItem } from './toolsApi';
 
@@ -75,83 +76,69 @@ function useCard({ tool, onToggle, onReset }: ToolCardProps) {
   return { root, busy, notice, toggle, reset };
 }
 
-function Actions({ actions }: { actions: ToolItem['actions'] }) {
+/** The disclosed list of what a tool can do, with its risk labels. */
+function ActionList({ actions }: { actions: ToolItem['actions'] }) {
   return (
-    <details className="tool-actions">
-      <summary>{`Actions (${String(actions.length)})`}</summary>
-      <ul>
-        {actions.map((action) => (
-          <li key={action.name}>
-            <span className="tool-action-name">{action.name}</span>
-            <span className="tool-risk">{RISK_LABELS[action.risk]}</span>
-            <span className="system-description">{action.description}</span>
-          </li>
-        ))}
-      </ul>
-    </details>
+    <ul>
+      {actions.map((action) => (
+        <li key={action.name}>
+          <span className="tool-action-name">{action.name}</span>
+          <span className="tool-risk">{RISK_LABELS[action.risk]}</span>
+          <span className="system-description">{action.description}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-/** Props of SwitchRow. */
-interface SwitchRowProps {
-  tool: ToolItem;
-  /** True while a save runs; the switch is disabled so a click is not silently dropped. */
-  busy: boolean;
-  onToggle: (next: boolean) => void;
-}
-
-function SwitchRow({ tool, busy, onToggle }: SwitchRowProps) {
-  return (
-    <div className="tool-switch-row">
-      <span aria-hidden="true">Include in new agents</span>
-      <Switch
-        checked={tool.includeInNewAgents}
-        label={`Include in new agents: ${tool.displayName}`}
-        disabled={busy}
-        onChange={onToggle}
-      />
-    </div>
-  );
-}
-
-/** Props of DefaultNote. */
-interface DefaultNoteProps {
+/** Props of MoreDetails. */
+interface MoreDetailsProps {
   tool: ToolItem;
   /** True while a save runs; reset is disabled so a click is not silently dropped. */
   busy: boolean;
   onReset: () => void;
 }
 
-function DefaultNote({ tool, busy, onReset }: DefaultNoteProps) {
-  if (tool.includeInNewAgents === tool.default) return null;
+/** Disclosure with the per-tool actions: reset to default (when changed) and the action list. */
+function MoreDetails({ tool, busy, onReset }: MoreDetailsProps) {
+  const changed = tool.includeInNewAgents !== tool.default;
   return (
-    <div className="app-actions">
-      <span className="system-description">{`Default: ${tool.default ? 'On' : 'Off'}`}</span>
-      <button type="button" className="button button-sm" disabled={busy} onClick={onReset}>
-        Reset to default
-      </button>
-    </div>
+    <details className="tool-actions">
+      <summary>More</summary>
+      {changed && (
+        <div className="app-actions">
+          <span className="system-description">{`Default: ${tool.default ? 'On' : 'Off'}`}</span>
+          <button type="button" className="button button-sm" disabled={busy} onClick={onReset}>
+            Reset to default
+          </button>
+        </div>
+      )}
+      <ActionList actions={tool.actions} />
+    </details>
   );
 }
 
 /**
- * Card of one tool: name, description, the "Include in new agents" switch, reset and actions.
+ * One tool as a setting row: name, description, the "New agents get this" switch, and a
+ * disclosure with reset and the tool's actions.
  * @param props - the tool and the toggle and reset actions.
- * @returns the card.
+ * @returns the row.
  */
 export function ToolCard(props: ToolCardProps) {
   const { tool } = props;
   const card = useCard(props);
   const headingId = `tool-${tool.id}`;
   return (
-    <section ref={card.root} className="system-card" aria-labelledby={headingId}>
-      <h2 id={headingId} className="system-card-title">
-        {tool.displayName}
-      </h2>
-      <p className="system-description">{tool.description}</p>
-      <SwitchRow tool={tool} busy={card.busy} onToggle={(next) => void card.toggle(next)} />
-      <DefaultNote tool={tool} busy={card.busy} onReset={() => void card.reset()} />
-      <Actions actions={tool.actions} />
+    <section ref={card.root} className="tool-row" aria-labelledby={headingId}>
+      <SettingRow heading labelId={headingId} label={tool.displayName} help={tool.description}>
+        <Switch
+          checked={tool.includeInNewAgents}
+          label="New agents get this"
+          disabled={card.busy}
+          onChange={(next) => void card.toggle(next)}
+        />
+      </SettingRow>
+      <MoreDetails tool={tool} busy={card.busy} onReset={() => void card.reset()} />
       <p className="system-status" role={card.notice?.failed ? 'alert' : 'status'}>
         {card.notice?.text}
       </p>

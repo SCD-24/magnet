@@ -45,17 +45,22 @@ describe('App account menu and step-up resume', () => {
     expect(screen.queryByLabelText('Conversation with @atlas')).not.toBeInTheDocument();
   });
 
-  it('opens settings in a modal from the account menu, keeping the chat', async () => {
+  it('opens the Account settings page from the account menu, keeping the chat', async () => {
     renderApp({ api: makeApi([ATLAS]) });
     await typeAndEnter('keep me');
     fireEvent.click(screen.getByRole('button', { name: /Account menu for sam$/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
-    expect(
-      await within(dialog).findByRole('heading', { name: 'Settings', level: 2 }),
-    ).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
-    expect(screen.queryByRole('heading', { name: 'Settings', level: 2 })).toBeNull();
+    const nav = await screen.findByRole('navigation', { name: 'Settings' });
+    expect(await screen.findByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
+    expect(within(nav).getByRole('link', { name: 'Account' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(window.location.pathname).toBe('/settings/account');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(within(nav).getByRole('link', { name: '← Chat' }));
+    expect(screen.queryByRole('heading', { name: 'Account', level: 1 })).toBeNull();
+    expect(window.location.pathname).toBe('/');
     expect(screen.getByText('keep me')).toBeVisible();
   });
 
@@ -81,5 +86,6 @@ describe('App account menu and step-up resume', () => {
     };
     renderApp({ api: makeApi([ATLAS]), resume });
     expect(await screen.findByLabelText('Link code')).toHaveValue('ABCD2345');
+    expect(window.location.pathname).toBe('/settings/account');
   });
 });

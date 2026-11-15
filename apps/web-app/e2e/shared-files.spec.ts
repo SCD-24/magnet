@@ -224,14 +224,14 @@ test.describe('file viewer', () => {
     await page.getByRole('button', { name: 'More actions for README.md' }).click();
     await page.getByRole('menuitem', { name: 'Open' }).click();
     const viewer = page.locator(VIEWER);
-    await expect(viewer.getByRole('heading', { name: 'Plan' })).toBeVisible();
+    await expect(viewer.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
     await expect(viewer.getByRole('listitem')).toHaveText('step one');
     await expectNoSeriousViolations(page, VIEWER);
     await page.getByRole('button', { name: 'Source' }).click();
     await expect(page.getByRole('region', { name: 'Contents of README.md' })).toContainText(
       '# Plan',
     );
-    await expect(viewer.getByRole('heading', { name: 'Plan' })).toHaveCount(0);
+    await expect(viewer.getByRole('heading', { name: 'Plan', exact: true })).toHaveCount(0);
     await page.goBack();
     await expect(page.getByRole('row', { name: /README\.md/ })).toBeVisible();
   });

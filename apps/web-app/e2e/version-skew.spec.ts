@@ -47,14 +47,18 @@ test('an older server shows the banner, How to update opens About, and Dismiss l
   await expect(banner(page)).toBeVisible();
   await expect(banner(page).getByRole('button', { name: 'Reload' })).toHaveCount(0);
   await banner(page).getByRole('button', { name: 'How to update' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Settings' });
-  await expect(dialog.getByRole('tab', { name: 'About', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  await expect(page).toHaveURL(/\/settings\/about/);
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Settings' })
+      .getByRole('link', { name: 'About', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#about-update')).toBeVisible();
   await expect(page.locator('#about-update')).toContainText('docker compose up -d --build');
-  await page.getByRole('button', { name: 'Close settings' }).click();
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('link', { name: '← Chat' })
+    .click();
   await banner(page).getByRole('button', { name: 'Dismiss' }).click();
   await expect(banner(page)).toHaveCount(0);
   await page.reload();

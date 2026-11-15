@@ -17,9 +17,13 @@ test.afterEach(async ({ request }) => {
 const html = (page: Page): Locator => page.locator('html');
 
 async function openAppearance(page: Page): Promise<Locator> {
-  const dialog = await openSettings(page);
-  await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
-  const group = dialog.getByRole('group', { name: 'Theme' });
+  const settings = await openSettings(page);
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('link', { name: 'Appearance', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
+  const group = settings.getByRole('group', { name: 'Theme' });
   await expect(group).toBeVisible();
   return group;
 }
@@ -42,7 +46,9 @@ test('choosing Dark sets data-theme on <html> and survives a reload', async ({ p
     .toBe('dark');
 
   await page.reload();
-  await expect(page.locator('.chat-header-name')).toBeVisible();
+  // The reload keeps the settings page open; the chat header is behind it.
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
+  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
   await expect(html(page)).toHaveAttribute('data-theme', 'dark');
 });
 

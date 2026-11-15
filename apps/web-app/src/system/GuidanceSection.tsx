@@ -173,21 +173,23 @@ function Actions({ section, card }: { section: GuidanceItem; card: Card }) {
   );
 }
 
-/** The effective text, or the editor, with the buttons that belong to the card's mode. */
+/** The editor with the description, or the one-line preview with the buttons of the card's mode. */
 function Body({ section, card }: { section: GuidanceItem; card: Card }) {
-  if (card.mode === 'edit') return <Editor title={section.title} card={card} />;
-  return (
-    <>
-      <p className="system-text">{section.text}</p>
-      {card.mode === 'view' ? <Actions section={section} card={card} /> : <Confirm card={card} />}
-    </>
-  );
+  if (card.mode === 'edit') {
+    return (
+      <>
+        <p className="system-description">{section.description}</p>
+        <Editor title={section.title} card={card} />
+      </>
+    );
+  }
+  return card.mode === 'view' ? <Actions section={section} card={card} /> : <Confirm card={card} />;
 }
 
 /**
- * Card of one guidance section: title, description, effective text, edit and reset.
+ * Collapsed row of one guidance section: title, badge, one-line preview, and inline edit and reset.
  * @param props - the section and the save and reset actions.
- * @returns the card.
+ * @returns the row.
  */
 export function GuidanceSection(props: GuidanceSectionProps) {
   const { section } = props;
@@ -196,11 +198,13 @@ export function GuidanceSection(props: GuidanceSectionProps) {
   const role = card.notice?.failed ? 'alert' : 'status';
   return (
     <section className="system-card" aria-labelledby={headingId}>
-      <h2 className="system-card-title">
-        <span id={headingId}>{section.title}</span>
-        {section.customized && <span className="system-badge">Customized</span>}
-      </h2>
-      <p className="system-description">{section.description}</p>
+      <div className="system-row-head">
+        <h3 id={headingId} className="system-card-title">
+          {section.title}
+        </h3>
+        <span className="system-badge">{section.customized ? 'Customized' : 'Default'}</span>
+      </div>
+      {card.mode !== 'edit' && <p className="system-preview">{section.text}</p>}
       <Body section={section} card={card} />
       <p className="system-status" role={role} aria-live="polite">
         {card.notice?.text}

@@ -32,3 +32,40 @@
 .connections-list > li > .field-error {
   align-self: flex-start;
 }
+
+.agent-rows {
+  gap: 0;
+}
+
+.agent-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.agent-row-name {
+  font-weight: var(--weight-semibold);
+}
+
+.agent-row-model,
+.agent-row-status {
+  color: var(--color-text-2);
+  font-size: var(--font-size-label);
+}
+
+.agent-row-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.agent-archived {
+  margin-top: var(--space-4);
+}
+
+.agent-archived > summary {
+  cursor: pointer;
+  color: var(--color-text-2);
+}

@@ -38,12 +38,16 @@ async function clickAddKey(page: Page, role: 'complementary' | 'dialog'): Promis
   await addKey.click();
 }
 
-test('Add key opens Settings at the highlighted web search row', async ({ page, request }) => {
+test('Add key opens the Account settings page at the highlighted web search row', async ({
+  page,
+  request,
+}) => {
   const errors = collectPageErrors(page);
   await configureWebSearch(request, { available: true, toolEnabled: true });
   await signIn(page);
   await clickAddKey(page, 'complementary');
   await expectWebSearchRowHighlighted(page);
+  await expect(page).toHaveURL(/\/settings\/account#web-search$/);
   expect(await stillSamePage(page)).toBe(true);
   expect(errors).toEqual([]);
 });
@@ -65,7 +69,7 @@ test('no Add key prompt once the user has a key, or when search is unavailable',
   await expect(panel.getByText('Web search is off')).toHaveCount(0);
 });
 
-test('the chat link in the no-key reply opens in-app Settings at the highlighted row', async ({
+test('the chat link in the no-key reply opens the in-app settings page at the highlighted row', async ({
   page,
   request,
 }) => {
@@ -80,6 +84,7 @@ test('the chat link in the no-key reply opens in-app Settings at the highlighted
   await markPage(page);
   await link.click();
   await expectWebSearchRowHighlighted(page);
+  await expect(page).toHaveURL(/\/settings\/account#web-search$/);
   expect(await stillSamePage(page)).toBe(true);
   expect(errors).toEqual([]);
 });
@@ -87,7 +92,10 @@ test('the chat link in the no-key reply opens in-app Settings at the highlighted
 test.describe('on a phone', () => {
   test.use({ viewport: MOBILE_VIEWPORT });
 
-  test('Add key scrolls Settings down to the highlighted row', async ({ page, request }) => {
+  test('Add key scrolls the settings page down to the highlighted row', async ({
+    page,
+    request,
+  }) => {
     await configureWebSearch(request, { available: true, toolEnabled: true });
     await signIn(page);
     await clickAddKey(page, 'dialog');

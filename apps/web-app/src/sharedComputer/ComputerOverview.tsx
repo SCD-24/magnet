@@ -2,9 +2,10 @@ import { useId, type MouseEvent, type ReactNode } from 'react';
 import type { SharedComputerAgent, SharedComputerStatus } from '@magnet/api-contract';
 import { formatHandle } from '../chat/handle';
 import { SHARED_PATH } from '../files/useSharedRoute';
+import { SettingRow } from '../settings/SettingRow';
+import { SettingsSection } from '../settings/SettingsPage';
 
 const NOT_CREATED_TEXT = 'Not created yet. It is created the first time an agent uses it.';
-const NO_AGENTS_TEXT = 'No agent uses this computer yet.';
 const NO_ROOT_TEXT = 'No agent has root on this computer.';
 const ROOT_HELP =
   "Root is turned on or off per agent, with Allow root on the agent's Computer tab.";
@@ -19,19 +20,16 @@ const STATES: Record<string, { tone: string; text: string }> = {
 const OFFLINE = { tone: 'offline', text: 'Offline' };
 
 /**
- * A titled card of the Computer page; its heading names the region.
+ * A titled section of the Computer page; its h2 names the region.
  * @param props - the title and the content.
- * @returns the card.
+ * @returns the section.
  */
 export function Card({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section className="system-card" aria-labelledby={id}>
-      <h2 id={id} className="system-card-title">
-        {title}
-      </h2>
+    <SettingsSection title={title} headingId={id}>
       {children}
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -47,10 +45,16 @@ function StateLine({ state }: { state: string }) {
 
 /**
  * The shared computer's state, or that it does not exist yet. Reading it never wakes the computer.
- * @param props - the status as last read.
+ * @param props - the status as last read and the actions to group under the state.
  * @returns the Status card.
  */
-export function StatusCard({ status }: { status: SharedComputerStatus }) {
+export function StatusCard({
+  status,
+  children,
+}: {
+  status: SharedComputerStatus;
+  children?: ReactNode;
+}) {
   return (
     <Card title="Status">
       {status.exists ? (
@@ -58,6 +62,7 @@ export function StatusCard({ status }: { status: SharedComputerStatus }) {
       ) : (
         <p className="system-description">{NOT_CREATED_TEXT}</p>
       )}
+      {children}
     </Card>
   );
 }
@@ -75,22 +80,18 @@ function RootLine({ rootAgents }: { rootAgents: SharedComputerAgent[] }) {
 }
 
 /**
- * The agents on the shared computer, and read-only which of them have root (changed per agent).
+ * The agents using the shared computer (the caller omits it when there are none), and read-only which of them have root (changed per agent).
  * @param props - the status as last read.
  * @returns the agents card.
  */
 export function AgentsCard({ status }: { status: SharedComputerStatus }) {
   return (
-    <Card title="Agents on this computer">
-      {status.agents.length === 0 ? (
-        <p className="system-description">{NO_AGENTS_TEXT}</p>
-      ) : (
-        <ul>
-          {status.agents.map((agent) => (
-            <li key={agent.id}>{`${agent.name} (${formatHandle(agent.handle)})`}</li>
-          ))}
-        </ul>
-      )}
+    <Card title="Agents using this computer">
+      <ul>
+        {status.agents.map((agent) => (
+          <li key={agent.id}>{`${agent.name} (${formatHandle(agent.handle)})`}</li>
+        ))}
+      </ul>
       <RootLine rootAgents={status.root_agents} />
       <p className="system-description">{ROOT_HELP}</p>
     </Card>
@@ -100,7 +101,7 @@ export function AgentsCard({ status }: { status: SharedComputerStatus }) {
 /**
  * The link to the Shared files page, which opens in place of this one.
  * @param props - opens the Shared files page.
- * @returns the Shared files card.
+ * @returns the Shared files link row.
  */
 export function SharedFilesCard({ onOpen }: { onOpen: () => void }) {
   const open = (event: MouseEvent<HTMLAnchorElement>): void => {
@@ -108,13 +109,10 @@ export function SharedFilesCard({ onOpen }: { onOpen: () => void }) {
     onOpen();
   };
   return (
-    <Card title="Shared files">
-      <p className="system-description">Files every agent can use are kept in Shared files.</p>
-      <p className="system-text">
-        <a href={SHARED_PATH} onClick={open}>
-          Open Shared files
-        </a>
-      </p>
-    </Card>
+    <SettingRow label="Shared files" help="Files every agent can use are kept in Shared files.">
+      <a href={SHARED_PATH} onClick={open}>
+        Open Shared files
+      </a>
+    </SettingRow>
   );
 }

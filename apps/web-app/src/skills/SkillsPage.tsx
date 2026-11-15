@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { ConfirmDialog, type ConfirmDialogProps } from '../agentsPage/ConfirmDialog';
 import type { Agent, Api } from '../api';
-import { TOOLS_PATH } from '../tools/useToolsRoute';
+import { OverflowMenu } from '../settings/OverflowMenu';
+import { SettingsPage, SettingsSection } from '../settings/SettingsPage';
+import { settingsHref } from '../settings/useSettingsRoute';
 import { SkillCard } from './SkillCard';
 import { SkillEditor } from './SkillEditor';
+import { matchesFilter, SkillFilters, type SkillFilter } from './SkillFilters';
 import { SkillHistory } from './SkillHistory';
 import type { SkillReachContext } from './SkillReach';
 import type { SkillHistoryApi, SkillItem, SkillReachApi, SkillsApi } from './skillsApi';
 import { LOAD_FAILED, useNoSkillsTool, useSkills, type SkillsState } from './useSkills';
 
-/** The line under the page title. */
+/** The longer help under the page description, shown under Learn more. */
 export const SKILLS_INTRO =
-  'Instructions your agents can load when a task needs them. A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
+  'A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
 /** Confirmation text of Reset defaults. */
 export const RESET_DEFAULTS_TEXT =
   'Restore the built-in skills to their defaults? Your own skills are not changed.';
@@ -30,8 +33,6 @@ export interface SkillsPageProps {
   onUnauthorized: () => void;
   /** Opens the Tools page; without it the note has no link. */
   onOpenTools?: () => void;
-  /** Leaves the page; shown as a back button when given. */
-  onBack?: () => void;
 }
 
 /** The open editor: a skill to edit, or `{}` to add one. */
@@ -46,6 +47,7 @@ function usePageState() {
   const [status, setStatus] = useState('');
   const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
+  const [filter, setFilter] = useState<SkillFilter>('all');
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     // Runs after a closed dialog has restored focus, so the title wins.
@@ -60,6 +62,8 @@ function usePageState() {
     ...{ editing, setEditing, confirming, setConfirming, status, setStatus, title, done },
     historyKey,
     setHistoryKey,
+    filter,
+    setFilter,
   };
 }
 
@@ -150,29 +154,6 @@ function Dialogs(props: DialogsProps) {
   );
 }
 
-/** Title row; the title takes focus when the page opens. */
-function Header({
-  onBack,
-  title,
-}: {
-  onBack?: () => void;
-  title: RefObject<HTMLHeadingElement | null>;
-}) {
-  useEffect(() => title.current?.focus(), [title]);
-  return (
-    <header className="files-header">
-      {onBack && (
-        <button type="button" className="button button-sm" onClick={onBack}>
-          Back to chat
-        </button>
-      )}
-      <h1 ref={title} tabIndex={-1} className="files-title">
-        Skills
-      </h1>
-    </header>
-  );
-}
-
 /** Note that no agent can load skills yet, linking to the Tools page when it can be opened. */
 function ToolNote({ onOpenTools }: { onOpenTools?: () => void }) {
   const open = (event: MouseEvent): void => {
@@ -183,7 +164,7 @@ function ToolNote({ onOpenTools }: { onOpenTools?: () => void }) {
     <p className="system-intro">
       None of your agents has the Skills tool, so they cannot load skills yet.{' '}
       {onOpenTools && (
-        <a href={TOOLS_PATH} onClick={open}>
+        <a href={settingsHref('tools')} onClick={open}>
           Open Tools
         </a>
       )}
@@ -244,10 +225,7 @@ function historyProps(skill: SkillItem, state: PageState, history?: HistoryConte
 function Group({ heading, items, empty, state, history, reach }: GroupProps) {
   const id = `skills-${heading.toLowerCase().replace(/\W+/g, '-')}`;
   return (
-    <section className="agents-page-section" aria-labelledby={id}>
-      <h2 id={id} className="agents-page-heading">
-        {heading}
-      </h2>
+    <SettingsSection title={heading} headingId={id}>
       {items.length === 0 && <p className="system-description">{empty}</p>}
       <ul className="agents-page-list">
         {items.map((skill) => (
@@ -261,7 +239,7 @@ function Group({ heading, items, empty, state, history, reach }: GroupProps) {
           />
         ))}
       </ul>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -275,32 +253,41 @@ interface ListsProps {
 function Lists({ skills, state, history, reach }: ListsProps) {
   if (skills.phase === 'loading') return <p role="status">Loading the skills…</p>;
   if (skills.phase === 'error') return <LoadError retry={skills.retry} />;
-  const builtin = skills.skills.filter((skill) => skill.builtin);
-  const own = skills.skills.filter((skill) => !skill.builtin);
+  const shown = skills.skills.filter((skill) => matchesFilter(skill, state.filter));
+  const builtin = shown.filter((skill) => skill.builtin);
+  const own = shown.filter((skill) => !skill.builtin);
   const common = { state, history, reach };
   return (
     <>
-      <Group heading="Built-in skills" items={builtin} empty="" {...common} />
-      <Group
-        heading="Your skills"
-        items={own}
-        empty="You have no skills of your own yet."
-        {...common}
-      />
+      <SkillFilters active={state.filter} onChange={state.setFilter} />
+      {builtin.length > 0 && (
+        <Group heading="Built-in skills" items={builtin} empty="" {...common} />
+      )}
+      {(own.length > 0 || state.filter !== 'builtin') && (
+        <Group heading="Your skills" items={own} empty={ownEmpty(state.filter)} {...common} />
+      )}
     </>
   );
 }
 
-function Toolbar({ state }: { state: PageState }) {
+/** The note under an empty Your skills group. */
+function ownEmpty(filter: SkillFilter): string {
+  return filter === 'all' ? 'You have no skills of your own yet.' : 'No skills match this filter.';
+}
+
+/** Reset defaults as an overflow action; Add skill is the page's primary button. */
+function PageActions({ state }: { state: PageState }) {
   return (
-    <div className="app-actions">
-      <button type="button" className="button" onClick={() => state.setEditing({})}>
+    <>
+      <button type="button" className="button button-primary" onClick={() => state.setEditing({})}>
         Add skill
       </button>
-      <button type="button" className="button" onClick={() => state.setConfirming({ all: true })}>
-        Reset defaults
-      </button>
-    </div>
+      <OverflowMenu
+        label="More skill actions"
+        items={[{ key: 'reset', label: 'Reset defaults' }]}
+        onChoose={() => state.setConfirming({ all: true })}
+      />
+    </>
   );
 }
 
@@ -333,6 +320,11 @@ function reachContext(
   };
 }
 
+/** The history and reach wiring of the lists. */
+function contexts(props: SkillsPageProps, skills: SkillsState, state: PageState) {
+  return { history: historyContext(props, skills), reach: reachContext(props, skills, state) };
+}
+
 /**
  * Full-page Skills view: the built-in skills (edit, reset) and the user's own (edit, delete), with
  * Add skill and Reset defaults, and a note when no agent has the Skills tool.
@@ -344,23 +336,20 @@ export function SkillsPage(props: SkillsPageProps) {
   const noTool = useNoSkillsTool(props.agentTools, props.agents);
   const state = usePageState();
   return (
-    <div className="files-view system-view">
-      <div className="system-column">
-        <Header onBack={props.onBack} title={state.title} />
-        <p className="system-intro">{SKILLS_INTRO}</p>
-        {noTool && <ToolNote onOpenTools={props.onOpenTools} />}
-        <Toolbar state={state} />
-        <p className="system-status" role="status">
-          {state.status}
-        </p>
-        <Lists
-          skills={skills}
-          state={state}
-          history={historyContext(props, skills)}
-          reach={reachContext(props, skills, state)}
-        />
-        <Dialogs state={state} skills={skills} onUnauthorized={props.onUnauthorized} />
-      </div>
-    </div>
+    <SettingsPage
+      width="list"
+      title="Skills"
+      titleRef={state.title}
+      description="Instructions agents load when a task needs them."
+      learnMore={<p>{SKILLS_INTRO}</p>}
+      actions={<PageActions state={state} />}
+    >
+      {noTool && <ToolNote onOpenTools={props.onOpenTools} />}
+      <p className="system-status" role="status">
+        {state.status}
+      </p>
+      <Lists skills={skills} state={state} {...contexts(props, skills, state)} />
+      <Dialogs state={state} skills={skills} onUnauthorized={props.onUnauthorized} />
+    </SettingsPage>
   );
 }

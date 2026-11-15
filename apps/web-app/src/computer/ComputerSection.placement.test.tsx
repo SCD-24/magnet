@@ -54,10 +54,10 @@ async function settle(): Promise<void> {
   });
 }
 
-/** Clicks the link and checks it opens the page in the app rather than loading `/computer`. */
+/** Clicks the link and checks it opens the page in the app rather than loading `/settings/shared-computer`. */
 function followLink(name: string, onOpenComputer: jest.Mock): void {
   const link = screen.getByRole('link', { name });
-  expect(link).toHaveAttribute('href', '/computer');
+  expect(link).toHaveAttribute('href', '/settings/shared-computer');
   expect(fireEvent.click(link)).toBe(false);
   expect(onOpenComputer).toHaveBeenCalledTimes(1);
 }

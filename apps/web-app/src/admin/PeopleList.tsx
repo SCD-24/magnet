@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ListStatus, PendingUser } from './adminApi';
 import type { Load, Verb } from './usePeople';
 
@@ -65,51 +66,46 @@ export interface PeopleListProps {
   list: ListStatus;
   title: string;
   state: Load;
-  empty: string;
+  empty: ReactNode;
   busy: string | null;
   decide: RowProps['decide'];
 }
 
-interface ListsProps {
-  pending: Load;
-  rejected: Load;
-  busy: string | null;
-  decide: RowProps['decide'];
-}
-
-/** Both lists: pending sign-ups, then rejected ones. */
-export function PeopleLists(props: ListsProps) {
-  const { pending, rejected, ...shared } = props;
+/** The calm empty state of the Pending tab: a check mark and one sentence. */
+export function PendingEmpty() {
   return (
-    <>
-      <PeopleList
-        list="pending"
-        title="Pending sign-ups"
-        state={pending}
-        empty="No sign-ups are waiting."
-        {...shared}
-      />
-      <PeopleList
-        list="rejected"
-        title="Rejected sign-ups"
-        state={rejected}
-        empty="No rejected sign-ups."
-        {...shared}
-      />
-    </>
+    <p className="people-empty">
+      <svg
+        className="people-empty-icon"
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M5 12.5l4.5 4.5L19 7.5" />
+      </svg>
+      No one is waiting for approval.
+    </p>
   );
 }
 
-/** One titled list of people with its loading, error and empty states. */
+/** One list of people with its loading, error and empty states; the heading is for focus only. */
 export function PeopleList({ list, title, state, empty, busy, decide }: PeopleListProps) {
   return (
     <div data-list={list}>
-      <h3 tabIndex={-1} className="system-card-title">
+      <h3 tabIndex={-1} className="visually-hidden">
         {title}
       </h3>
       {state.phase === 'loading' && <p>Loading…</p>}
-      {state.phase === 'error' && <p role="alert">Could not load {title.toLowerCase()}.</p>}
-      {state.phase === 'ready' && state.users.length === 0 && <p>{empty}</p>}
+      {state.phase === 'error' && (
+        <p role="alert">Could not load the {title.toLowerCase()} list.</p>
+      )}
+      {state.phase === 'ready' && state.users.length === 0 && empty}
       {state.phase === 'ready' && state.users.length > 0 && (
         <Rows list={list} users={state.users} busy={busy} decide={decide} />
       )}

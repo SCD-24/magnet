@@ -98,9 +98,7 @@ function makeConnections() {
 }
 
 async function renderPage(api = makeConnections(), redirect = jest.fn()) {
-  render(
-    <ConnectionsPage api={api} onUnauthorized={jest.fn()} onBack={jest.fn()} redirect={redirect} />,
-  );
+  render(<ConnectionsPage api={api} onUnauthorized={jest.fn()} redirect={redirect} />);
   await screen.findByRole('heading', { name: 'Tracker' });
   return api;
 }
@@ -111,7 +109,7 @@ function fill(label: string, value: string) {
 
 /** Opens the dialog, fills the details and previews; resolves on the review step. */
 async function openReview(key = '') {
-  fireEvent.click(screen.getByRole('button', { name: 'Add a custom connector' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add connector' }));
   fill('Server address', 'https://mcp.tracker.example/mcp');
   fill('Name', 'Issue Tracker');
   if (key) fill('API key (optional)', key);
@@ -120,15 +118,52 @@ async function openReview(key = '') {
 }
 
 describe('ConnectionsPage', () => {
-  it('lists connections with their status and the custom connectors', async () => {
+  it('lists connections with their status on the Connected tab', async () => {
     const api = await renderPage();
     expect(api.listConnections).toHaveBeenCalledWith();
     expect(screen.getByRole('heading', { name: 'Connections', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Connected' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Tracker', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Connections', level: 2 })).toBeInTheDocument();
     expect(screen.getByText('mcp.tracker.example')).toBeInTheDocument();
     expect(screen.getByText('Status: Active')).toBeInTheDocument();
+  });
+
+  it('lists the custom connectors on the Custom connectors tab', async () => {
+    await renderPage();
+    expect(screen.queryByRole('heading', { name: 'notes' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom connectors' }));
     const custom = screen.getByRole('region', { name: 'Custom connectors' });
-    expect(within(custom).getByRole('heading', { name: 'notes' })).toBeInTheDocument();
+    expect(within(custom).getByRole('heading', { name: 'notes', level: 3 })).toBeInTheDocument();
     expect(within(custom).getByText('1 tool')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Tracker' })).toBeNull();
+  });
+
+  it('has one primary button, Add connector, in the page header', async () => {
+    await renderPage();
+    const primary = Array.from(document.querySelectorAll('button.button-primary'));
+    expect(primary).toHaveLength(1);
+    expect(primary[0]).toHaveTextContent('Add connector');
+    expect(primary[0].closest('.settings-view-actions')).not.toBeNull();
+  });
+
+  it('shows one sentence and its button when nothing is connected', async () => {
+    const api = makeConnections();
+    api.listConnections.mockResolvedValue([]);
+    render(<ConnectionsPage api={api} onUnauthorized={jest.fn()} redirect={jest.fn()} />);
+    expect(await screen.findByText('Nothing is connected yet.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Add your first connector' }));
+    expect(screen.getByLabelText('Server address')).toBeInTheDocument();
+  });
+
+  it('shows one sentence and its button when there are no custom connectors', async () => {
+    const api = makeConnections();
+    api.listConnectors.mockResolvedValue([]);
+    await renderPage(api);
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom connectors' }));
+    expect(screen.getByText('No custom connectors yet.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a custom connector' }));
+    expect(screen.getByLabelText('Server address')).toBeInTheDocument();
   });
 
   it('lists the listed apps and connect sends the browser to the authorize URL', async () => {
@@ -194,7 +229,7 @@ describe('ConnectionsPage', () => {
       <ConnectionsPage
         api={api}
         onUnauthorized={jest.fn()}
-        onBack={jest.fn()}
+
         redirect={jest.fn()}
       />,
     );
@@ -278,7 +313,7 @@ describe('ConnectionsPage', () => {
       cleanup_failed: ['delete_credential'],
     };
     api.previewConnector.mockRejectedValue(new ApiError(502, 'unknown', 'connect_failed', body));
-    fireEvent.click(screen.getByRole('button', { name: 'Add a custom connector' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add connector' }));
     fill('Server address', 'https://mcp.tracker.example/mcp');
     fill('Name', 'Issue Tracker');
     fill('API key (optional)', KEY);
@@ -320,7 +355,7 @@ describe('ConnectionsPage', () => {
     expect(alert).toHaveTextContent('Already done: delete the stored key.');
   });
 
-  it('opens from the account menu and goes back', async () => {
+  it('opens from the Settings page link and goes back', async () => {
     const api = makeApi([{ id: 'A1', handle: 'atlas', status: 'active' }]);
     render(
       <App
@@ -332,10 +367,15 @@ describe('ConnectionsPage', () => {
       />,
     );
     fireEvent.click(await screen.findByRole('button', { name: /Account menu for sam$/ }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Connections' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Connections',
+      }),
+    );
     expect(await screen.findByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-    expect(window.location.pathname).toBe('/connections');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    expect(window.location.pathname).toBe('/settings/connections');
+    fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
     expect(screen.queryByRole('heading', { name: 'Connections', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
   });

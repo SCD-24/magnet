@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import type { ComputerApi } from '../computerApi';
+import { settingsHref } from '../settings/useSettingsRoute';
 import { OWN_RESET_EFFECTS, ResetSystemDisk } from '../sharedComputer/ResetSystemDisk';
-import { COMPUTER_PATH } from '../sharedComputer/useComputerRoute';
 import { OfferBlock } from './ApprovedPackages';
 import { ComputerRestart } from './ComputerRestart';
 import type { RestartControl } from './useComputerRestart';
@@ -25,7 +25,7 @@ function ComputerLink({
     onOpen();
   };
   return (
-    <a href={COMPUTER_PATH} onClick={open}>
+    <a href={settingsHref('shared-computer')} onClick={open}>
       {children}
     </a>
   );

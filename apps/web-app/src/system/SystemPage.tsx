@@ -1,44 +1,24 @@
 import { VM_BASE_COMMANDS, VM_FACTS, VM_NOT_INSTALLED } from '@magnet/api-contract';
-import { useEffect, useRef } from 'react';
+import { SettingsPage } from '../settings/SettingsPage';
 import { GuidanceSection } from './GuidanceSection';
 import type { SystemApi } from './systemApi';
 import { LOAD_FAILED, useSystemGuidance, type GuidanceState } from './useSystemGuidance';
 
-const INTRO =
-  'The guidance every agent gets. Edit any part to fit how you work, or reset it to the default.';
-const FACTS_TITLE = 'What agents know about their computer';
+const DESCRIPTION = 'The guidance every agent gets, which you can edit or reset to the default.';
+const LEARN_MORE = 'Edit any part to fit how you work, or reset it to the default.';
+const FACTS_TITLE = 'What agents know about their computer (read-only)';
 
 /** Props of SystemPage. */
 export interface SystemPageProps {
   api: SystemApi;
   onUnauthorized: () => void;
-  /** Leaves the page; shown as a back button when given. */
-  onBack?: () => void;
-}
-
-/** Title row; the title takes focus when the page opens. */
-function Header({ onBack }: { onBack?: () => void }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus(), []);
-  return (
-    <header className="files-header">
-      {onBack && (
-        <button type="button" className="button button-sm" onClick={onBack}>
-          Back to chat
-        </button>
-      )}
-      <h1 ref={title} tabIndex={-1} className="files-title">
-        System
-      </h1>
-    </header>
-  );
 }
 
 /** A heading with a bullet list under it. */
 function FactList({ heading, items }: { heading?: string; items: readonly string[] }) {
   return (
     <>
-      {heading && <h3>{heading}</h3>}
+      {heading && <h4>{heading}</h4>}
       <ul>
         {items.map((item) => (
           <li key={item}>{item}</li>
@@ -52,18 +32,23 @@ const COMMANDS = VM_BASE_COMMANDS.map(({ command, package: pkg }) =>
   pkg ? `${command} (${pkg})` : command,
 );
 
-/** Read-only facts about the agent's computer: they describe the machine, so they cannot be edited. */
+/** Read-only facts about the agent's computer: collapsed, since they describe the machine and cannot be edited. */
 function Facts() {
   return (
-    <section className="system-card" aria-labelledby="system-facts">
-      <h2 id="system-facts" className="system-card-title">
-        {FACTS_TITLE}
-      </h2>
-      <p className="system-description">These are facts about the computer and cannot be edited.</p>
-      <FactList items={VM_FACTS} />
-      <FactList heading="Installed commands" items={COMMANDS} />
-      <FactList heading="Not installed" items={VM_NOT_INSTALLED} />
-    </section>
+    <details className="system-facts">
+      <summary>{FACTS_TITLE}</summary>
+      <div className="system-facts-columns">
+        <div>
+          <FactList items={VM_FACTS} />
+        </div>
+        <div>
+          <FactList heading="Installed commands" items={COMMANDS} />
+        </div>
+        <div>
+          <FactList heading="Not installed" items={VM_NOT_INSTALLED} />
+        </div>
+      </div>
+    </details>
   );
 }
 
@@ -98,16 +83,17 @@ function Sections({ state }: { state: GuidanceState }) {
  * @param props - the system-guidance client, the expiry callback and the back handler.
  * @returns the page.
  */
-export function SystemPage({ api, onUnauthorized, onBack }: SystemPageProps) {
+export function SystemPage({ api, onUnauthorized }: SystemPageProps) {
   const state = useSystemGuidance(api, onUnauthorized);
   return (
-    <div className="files-view system-view">
-      <div className="system-column">
-        <Header onBack={onBack} />
-        <p className="system-intro">{INTRO}</p>
-        <Sections state={state} />
-        <Facts />
-      </div>
-    </div>
+    <SettingsPage
+      title="Agent guidance"
+      description={DESCRIPTION}
+      learnMore={<p>{LEARN_MORE}</p>}
+      width="form"
+    >
+      <Sections state={state} />
+      <Facts />
+    </SettingsPage>
   );
 }

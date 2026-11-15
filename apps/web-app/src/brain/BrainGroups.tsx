@@ -5,6 +5,7 @@ import type {
   BrainLessonList,
 } from '@magnet/api-contract';
 import { useRef, useState } from 'react';
+import { SettingsSection } from '../settings/SettingsPage';
 import type { Context } from './brainState';
 import { LessonCard } from './LessonCard';
 
@@ -151,10 +152,7 @@ export function Groups({ heading, kind, list, ctx }: GroupsProps) {
   const groups = list.groups.filter((totals) => totals.group.kind === kind);
   const headingId = `brain-${kind}-groups`;
   return (
-    <section aria-labelledby={headingId}>
-      <h2 id={headingId} className="agents-page-heading">
-        {heading}
-      </h2>
+    <SettingsSection title={heading} headingId={headingId}>
       {groups.length === 0 && <p className="system-description">No lessons yet.</p>}
       {groups.map((totals, index) => (
         <GroupSection
@@ -165,6 +163,6 @@ export function Groups({ heading, kind, list, ctx }: GroupsProps) {
           ctx={ctx}
         />
       ))}
-    </section>
+    </SettingsSection>
   );
 }

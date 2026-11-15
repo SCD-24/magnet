@@ -20,6 +20,8 @@ import './pending.css';
 import './files.css';
 import './system.css';
 import './agentsPage.css';
+import './settingsPage.css';
+import './settingsShell.css';
 import './tools.css';
 import './rooms.css';
 import './routines.css';

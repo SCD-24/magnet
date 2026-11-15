@@ -91,6 +91,6 @@ describe('OAuthCallback', () => {
     );
     expect(await screen.findByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
     expect(connections.completeListed).toHaveBeenCalledWith({ state: STATE, code: CODE });
-    expect(window.location.pathname).toBe('/connections');
+    expect(window.location.pathname).toBe('/settings/connections');
   });
 });

@@ -3,15 +3,27 @@ import { useEffect, useRef } from 'react';
 /** How long a deep-linked row stays highlighted, in milliseconds. */
 export const HIGHLIGHT_MS = 2000;
 
-/** Scrolls the element into view and highlights it; returns the undo. */
-function reveal(element: HTMLElement): () => void {
+/** Centers the element in the viewport. */
+function center(element: HTMLElement): void {
   element.scrollIntoView?.({ block: 'center' });
+}
+
+/**
+ * Scrolls the element into view and highlights it; returns the undo. Content above the row that
+ * finishes loading shifts it away, so it is re-centered on each DOM change while highlighted.
+ */
+function reveal(element: HTMLElement): () => void {
+  center(element);
   element.setAttribute('data-highlighted', '');
-  const timer = setTimeout(() => element.removeAttribute('data-highlighted'), HIGHLIGHT_MS);
-  return () => {
+  const follow = new MutationObserver(() => center(element));
+  follow.observe(document.body, { childList: true, subtree: true });
+  const timer = setTimeout(() => stop(), HIGHLIGHT_MS);
+  function stop(): void {
     clearTimeout(timer);
+    follow.disconnect();
     element.removeAttribute('data-highlighted');
-  };
+  }
+  return stop;
 }
 
 /**

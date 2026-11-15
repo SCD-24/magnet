@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { App } from '../App';
 import type { ComputerApi } from '../computerApi';
 import { makeApi } from '../test/appApi-harness';
@@ -27,15 +27,20 @@ const menuButton = () => screen.findByRole('button', { name: /Account menu for s
 describe('Computer page from the account menu', () => {
   beforeEach(() => window.history.pushState({}, '', '/'));
 
-  it('opens the page from the Computer item and goes back with focus on the menu trigger', async () => {
+  it('opens the page from the Settings page link and goes back with focus on the menu trigger', async () => {
     renderApp(makeShared());
     fireEvent.click(await menuButton());
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Computer' }));
-    const title = await screen.findByRole('heading', { name: 'Computer', level: 1 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Shared computer',
+      }),
+    );
+    const title = await screen.findByRole('heading', { name: 'Shared computer', level: 1 });
     expect(title).toHaveFocus();
-    expect(window.location.pathname).toBe('/computer');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
-    expect(screen.queryByRole('heading', { name: 'Computer', level: 1 })).toBeNull();
+    expect(window.location.pathname).toBe('/settings/shared-computer');
+    fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
+    expect(screen.queryByRole('heading', { name: 'Shared computer', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
     expect(await menuButton()).toHaveFocus();
   });

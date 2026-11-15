@@ -3,10 +3,12 @@ import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/
 import { openLongThread, pushReply, scrollTo, threadRegion } from './support/long-thread';
 import { FORMATTED_REPLY, openReplyApp, sendAndReply } from './support/markdown';
 import { MENU_TRIGGER, MOCK_URL } from './support/visual';
+import { SETTINGS_PAGES, type SettingsRoute } from '../src/settings/settingsRoutes';
 
 const PANEL_NAME = '@triage-bot details';
 const ACCOUNT_ROOT = '.account';
 const PANEL_ROOT = 'aside.agent-panel';
+const SETTINGS_ROOT = '.settings-shell';
 const DIALOG_ROOT = '[role="dialog"]';
 const ROUTINE_COUNT = 4;
 
@@ -33,7 +35,47 @@ async function openRoutines(page: Page): Promise<Locator> {
 async function openSettings(page: Page): Promise<void> {
   await openMenu(page);
   await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
+}
+
+async function gotoSettingsPage(page: Page, route: SettingsRoute): Promise<void> {
+  if (route.id !== 'account') {
+    await page
+      .getByRole('navigation', { name: 'Settings' })
+      .getByRole('link', { name: route.label, exact: true })
+      .click();
+  }
+  await expect(page.getByRole('heading', { name: route.label, level: 1 })).toBeVisible();
+}
+
+/** Test body that scans one settings page, then each of its in-page tabs. */
+function settingsPageScan(route: SettingsRoute) {
+  return async ({ page }: { page: Page }): Promise<void> => {
+    const errors = collectPageErrors(page);
+    await signIn(page);
+    await openSettings(page);
+    await gotoSettingsPage(page, route);
+    await expectNoSeriousViolations(page, SETTINGS_ROOT);
+    const tabs = page.locator(SETTINGS_ROOT).getByRole('tab');
+    const count = await tabs.count();
+    for (let index = 0; index < count; index += 1) {
+      await tabs.nth(index).click();
+      await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true');
+      await expectNoSeriousViolations(page, SETTINGS_ROOT);
+    }
+    expect(errors).toEqual([]);
+  };
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`axe: settings pages (${scheme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+    });
+
+    for (const route of SETTINGS_PAGES) test(`settings ${route.id} page`, settingsPageScan(route));
+  });
 }
 
 function routinesTests(): void {
@@ -112,15 +154,8 @@ test.describe('axe: serious and critical violations', () => {
     const errors = collectPageErrors(page);
     await signIn(page);
     await openMenu(page);
+    await expect(page.getByRole('menuitem')).toHaveText(['Settings', 'Review', 'Sign out']);
     await expectNoSeriousViolations(page, ACCOUNT_ROOT);
-    expect(errors).toEqual([]);
-  });
-
-  test('account settings modal', async ({ page }) => {
-    const errors = collectPageErrors(page);
-    await signIn(page);
-    await openSettings(page);
-    await expectNoSeriousViolations(page, DIALOG_ROOT);
     expect(errors).toEqual([]);
   });
 });
@@ -243,7 +278,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await signIn(page);
       await page.getByRole('button', { name: 'Shared files' }).first().click();
       await page.getByRole('button', { name: 'plan.md', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Plan' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Plan', exact: true })).toBeVisible();
       await expectNoSeriousViolations(page, 'section.file-view');
       await page.getByRole('button', { name: 'Edit' }).click();
       await expect(page.getByRole('textbox', { name: 'Contents of plan.md' })).toBeFocused();

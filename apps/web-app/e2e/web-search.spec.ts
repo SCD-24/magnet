@@ -5,13 +5,13 @@ import {
   openSettings,
   receivedWebSearch,
   resetWebSearchMock,
+  SETTINGS_PAGE,
 } from './support/webSearch';
 
 const KEY = 'BSA-secret-k9x2';
 const KEY_HINT = 'k9x2';
 /** The mock rejects this key with invalid_api_key. */
 const BAD_KEY = 'bad-key';
-const DIALOG = '[role="dialog"]';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const MIN_TOUCH_TARGET = 44;
 const VIEWPORTS = {
@@ -36,9 +36,9 @@ test('the Web search row is hidden when the deployment has no search provider', 
   page,
 }) => {
   const errors = collectPageErrors(page);
-  const dialog = await openSettings(page);
-  await expect(dialog.getByRole('heading', { name: 'Model providers' })).toBeVisible();
-  await expect(dialog.getByRole('heading', { name: 'Web search' })).toHaveCount(0);
+  const settings = await openSettings(page);
+  await expect(settings.getByRole('heading', { name: 'Model providers' })).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'Web search' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -76,7 +76,7 @@ test('saving a key turns it On with a hint, announces it in the row and focuses 
   await expect(field).toHaveValue('');
   await expect(field).toBeFocused();
   await expect(row.getByRole('status')).toHaveText('Web search key saved.');
-  const providers = page.locator(DIALOG).getByRole('region', { name: 'Model providers' });
+  const providers = page.locator(SETTINGS_PAGE).getByRole('region', { name: 'Model providers' });
   await expect(providers.getByRole('status')).toHaveText('');
   await expect(row.getByRole('button', { name: 'Replace key' })).toBeVisible();
   expect((await receivedWebSearch(request)).saved).toEqual([KEY]);
@@ -131,18 +131,18 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await configureWebSearch(request, { available: true });
     const row = await openRow(page);
-    await expectNoSeriousViolations(page, DIALOG);
+    await expectNoSeriousViolations(page, SETTINGS_PAGE);
     await saveKey(row, BAD_KEY);
     await expect(row.getByRole('alert')).toBeVisible();
-    await expectNoSeriousViolations(page, DIALOG);
+    await expectNoSeriousViolations(page, SETTINGS_PAGE);
     await saveKey(row, KEY);
     await expect(row).toContainText('On');
-    await expectNoSeriousViolations(page, DIALOG);
+    await expectNoSeriousViolations(page, SETTINGS_PAGE);
   });
 }
 
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
-  test(`Escape in the Remove question cancels it first, then closes Settings (${name})`, async ({
+  test(`Escape in the Remove question cancels it first, then leaves Settings open (${name})`, async ({
     page,
     request,
   }) => {
@@ -159,10 +159,10 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     await expect(row.getByText('Web search key saved.')).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
     await expect(trigger).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings\/account$/);
   });
 }
 
@@ -182,6 +182,6 @@ test.describe('on a phone', () => {
       const box = await target.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET);
     }
-    await expectNoSeriousViolations(page, DIALOG);
+    await expectNoSeriousViolations(page, SETTINGS_PAGE);
   });
 });

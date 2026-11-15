@@ -48,16 +48,17 @@ export function isSettingsShortcut(event: KeyboardEvent, mac: boolean): boolean 
 export interface SettingsShortcutOptions {
   /** Whether the shortcut is active (e.g. only when signed in). */
   enabled: boolean;
-  /** Whether Settings is already open. */
+  /** Whether the Account settings page is already open. */
   open: boolean;
-  /** Opens Settings. */
+  /** Opens Settings at `/settings/account`. */
   onOpen: () => void;
   /** Platform override; defaults to {@link isMacPlatform}. */
   mac?: boolean;
 }
 
 /**
- * Opens Settings on Cmd/Ctrl+, except from text inputs or when already open.
+ * Opens Settings (`/settings/account`) on Cmd/Ctrl+, except from text inputs or when the Account
+ * page is already open.
  * @param options - enabled/open flags, the open handler and an optional platform override.
  */
 export function useSettingsShortcut({

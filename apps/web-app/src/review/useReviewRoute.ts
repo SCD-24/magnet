@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { subscribeAddress } from '../settings/useSettingsRoute';
 
 /** Path of the Review view. */
 export const REVIEW_PATH = '/review';
@@ -43,9 +44,8 @@ export function useReviewRoute(enabled: boolean): ReviewRoute {
   const keepFocus = useRef(false);
   const open = enabled && at;
   useEffect(() => {
-    const sync = (): void => setAt(atReview());
-    window.addEventListener('popstate', sync);
-    return () => window.removeEventListener('popstate', sync);
+    // In-app moves to another page (e.g. Settings) close this view too.
+    return subscribeAddress(() => setAt(atReview()));
   }, []);
   useFocusTriggerOnClose(open, keepFocus);
   const show = useCallback(() => {

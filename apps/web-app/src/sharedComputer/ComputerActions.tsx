@@ -2,7 +2,6 @@ import type { SharedComputerStatus } from '@magnet/api-contract';
 import type { SharedComputerApi } from '../computerApi';
 import { ComputerRestart } from '../computer/ComputerRestart';
 import { useComputerRestart } from '../computer/useComputerRestart';
-import { Card } from './ComputerOverview';
 import { ResetSystemDisk, SHARED_RESET_EFFECTS } from './ResetSystemDisk';
 
 const RESET_INTRO =
@@ -30,27 +29,26 @@ function subjectOf(status: SharedComputerStatus) {
 }
 
 /**
- * Restart and Reset system disk for the shared computer. Both go through one restart control, so
- * they share its busy state and its refusals, which one status line announces.
+ * Restart (a normal button) and, set apart below it, Reset system disk (a red text button) for
+ * the shared computer, to sit inside the Status card. Both go through one restart control, so they
+ * share its busy state and its refusals, which one status line announces.
  * @param props - the user-level client, the status, the reread and the sign-out callback.
- * @returns the two cards and the status line.
+ * @returns the grouped actions and the status line.
  */
 export function ComputerActions({ api, status, onSettled, onUnauthorized }: ComputerActionsProps) {
   const restart = useComputerRestart({ api, onSettled, onUnauthorized });
   return (
     <>
-      <Card title="Restart computer">
-        <ComputerRestart computer={subjectOf(status)} restart={restart} />
-      </Card>
-      <Card title="Reset system disk">
+      <ComputerRestart computer={subjectOf(status)} restart={restart} />
+      <div className="computer-danger-zone">
         <p className="system-description">{RESET_INTRO}</p>
         <ResetSystemDisk
           restart={restart}
           programsRunning={status.programs_running}
           effects={SHARED_RESET_EFFECTS}
         />
-      </Card>
-      <p className="system-status" role="status" data-testid="computer-restart-notice">
+      </div>
+      <p className="system-status" aria-live="polite" data-testid="computer-restart-notice">
         {restart.message}
       </p>
     </>

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { SettingsTabs } from './SettingsTabs';
-import type { SettingsTabId } from '../settingsLink';
+import { SETTINGS_TABS, type SettingsTabId } from '../settingsLink';
 
 const PANELS = {
   account: <p>acc</p>,
@@ -19,6 +19,7 @@ function Harness({
   const [active, setActive] = useState<SettingsTabId>('account');
   return (
     <SettingsTabs
+      tabs={SETTINGS_TABS}
       active={active}
       panels={PANELS}
       orientation={orientation}
@@ -125,5 +126,24 @@ describe('SettingsTabs', () => {
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(tab('Appearance'));
     expect(onSelect).toHaveBeenCalledWith('appearance');
+  });
+
+  it('renders a custom tab list', () => {
+    const tabs = [
+      { id: 'one', label: 'One' },
+      { id: 'two', label: 'Two' },
+    ] as const;
+    const onSelect = jest.fn();
+    render(
+      <SettingsTabs
+        tabs={tabs}
+        active="one"
+        onSelect={onSelect}
+        panels={{ one: <p>1</p>, two: <p>2</p> }}
+      />,
+    );
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['One', 'Two']);
+    fireEvent.keyDown(tab('One'), { key: 'ArrowDown' });
+    expect(onSelect).toHaveBeenCalledWith('two');
   });
 });

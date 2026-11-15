@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AgentTemplateItem, AgentTemplatesApi } from './agentTemplatesApi';
+import { SettingsSection } from '../settings/SettingsPage';
 import { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog';
 import { TemplateCard } from './TemplateCard';
 import { TemplateEditor } from './TemplateEditor';
@@ -202,17 +203,18 @@ export function DefinitionsSection({ api, onUnauthorized, onCreateFrom }: Defini
   const templates = useAgentTemplates(api, onUnauthorized);
   const state = useSectionState();
   return (
-    <section className="agents-page-section" aria-labelledby={HEADING_ID}>
-      <h2 ref={state.heading} id={HEADING_ID} tabIndex={-1} className="agents-page-heading">
-        Agent definitions
-      </h2>
-      <p className="system-intro">{DEFINITIONS_INTRO}</p>
+    <SettingsSection
+      title="Agent definitions"
+      description={DEFINITIONS_INTRO}
+      headingId={HEADING_ID}
+      headingRef={state.heading}
+    >
       <Toolbar state={state} />
       <p className="system-status" role="status">
         {state.status}
       </p>
       <Cards templates={templates} state={state} onCreateFrom={onCreateFrom} />
       <Dialogs state={state} templates={templates} onUnauthorized={onUnauthorized} />
-    </section>
+    </SettingsSection>
   );
 }

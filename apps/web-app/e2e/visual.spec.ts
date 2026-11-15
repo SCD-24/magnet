@@ -75,7 +75,8 @@ async function openAccountMenu(page: Page): Promise<void> {
 async function openSettings(page: Page): Promise<void> {
   await openAccountMenu(page);
   await page.getByRole('menuitem', { name: 'Settings' }).click();
-  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
 }
 
 async function openPanel(page: Page): Promise<void> {
@@ -94,8 +95,12 @@ async function showThread(page: Page): Promise<void> {
 
 async function showAppearance(page: Page): Promise<void> {
   await openSettings(page);
-  await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
+  await page
+    .getByRole('navigation', { name: 'Settings' })
+    .getByRole('link', { name: 'Appearance', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/settings\/appearance$/);
+  await expect(page.getByRole('heading', { name: 'Appearance', level: 1 })).toBeVisible();
 }
 
 function routinesSection(page: Page): Locator {

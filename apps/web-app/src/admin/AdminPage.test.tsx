@@ -39,7 +39,9 @@ async function openMenu() {
 async function openAdmin(admin: ReturnType<typeof makeAdmin>) {
   renderApp({ api: meApi(true), admin });
   await openMenu();
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Admin' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
+  const nav = await screen.findByRole('navigation', { name: 'Settings' });
+  fireEvent.click(within(nav).getByRole('link', { name: 'People' }));
 }
 
 describe('Admin page', () => {
@@ -71,6 +73,7 @@ describe('Admin page', () => {
   it('lists rejected users with only an Approve button', async () => {
     const admin = makeAdmin([USER], [GONE]);
     await openAdmin(admin);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Rejected' }));
     expect(await screen.findByText('carol (c@x.io)')).toBeInTheDocument();
     expect(admin.listUsers).toHaveBeenCalledWith('rejected');
     expect(screen.queryByRole('button', { name: 'Reject carol' })).toBeNull();
@@ -93,7 +96,7 @@ describe('Admin page', () => {
     expect(screen.getByRole('button', { name: 'Approve bob' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Reject bob' }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Rejected bob'));
-    expect(screen.getByRole('heading', { name: 'Pending sign-ups' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Pending' })).toHaveFocus();
   });
 
   it('shows inline errors for cannot_decide_self and other failures', async () => {
@@ -105,15 +108,55 @@ describe('Admin page', () => {
     expect(await screen.findByText('You cannot decide your own account.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Approve alice' }));
     const alert = await screen.findByText('That did not work. Try again.');
-    expect(within(alert.parentElement as HTMLElement).getByText('Pending sign-ups')).toBeTruthy();
+    expect(within(alert.parentElement as HTMLElement).getByText('Pending')).toBeTruthy();
   });
 
-  it('hides the nav entry from non-admins and shows 403 at /admin', async () => {
+  it('shows Pending (n) and Rejected tabs and switches between them', async () => {
+    const admin = makeAdmin([USER, USER2], [GONE]);
+    await openAdmin(admin);
+    const pending = await screen.findByRole('tab', { name: 'Pending (2)' });
+    expect(pending).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Rejected' }));
+    expect(screen.getByRole('tab', { name: 'Rejected' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Approve carol' })).toBeVisible();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Pending (2)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve alice' }));
+    expect(await screen.findByRole('tab', { name: 'Pending (1)' })).toBeInTheDocument();
+    for (const [status] of admin.listUsers.mock.calls)
+      expect(['pending', 'rejected']).toContain(status);
+  });
+
+  it('shows a calm empty state when no one is pending', async () => {
+    await openAdmin(makeAdmin([], []));
+    expect(await screen.findByText('No one is waiting for approval.')).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Pending (0)' })).toBeInTheDocument();
+  });
+
+  it('focuses the page title when it opens', async () => {
+    await openAdmin(makeAdmin());
+    expect(await screen.findByRole('heading', { name: 'People', level: 1 })).toHaveFocus();
+  });
+
+  it('hides the nav entry from non-admins and shows 403 at /settings/people', async () => {
     const admin = makeAdmin();
-    window.history.pushState({}, '', '/admin');
+    window.history.pushState({}, '', '/settings/people');
     renderApp({ api: meApi(false), admin });
     expect(await screen.findByRole('heading', { name: '403 Forbidden' })).toBeInTheDocument();
     expect(admin.listUsers).not.toHaveBeenCalled();
+    const nav = screen.getByRole('navigation', { name: 'Settings' });
+    expect(within(nav).queryByRole('link', { name: 'People' })).toBeNull();
+  });
+
+  it('opens as People under the settings shell for admins', async () => {
+    const admin = makeAdmin();
+    await openAdmin(admin);
+    expect(await screen.findByRole('heading', { name: 'People', level: 1 })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/settings/people');
+    const nav = screen.getByRole('navigation', { name: 'Settings' });
+    expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
   it('has no Admin menu entry for non-admins', async () => {
@@ -126,7 +169,7 @@ describe('Admin page', () => {
   it('shows the 403 page when the API answers 403', async () => {
     const admin = makeAdmin();
     admin.listUsers.mockRejectedValue(new ApiError(403, 'unknown'));
-    window.history.pushState({}, '', '/admin');
+    window.history.pushState({}, '', '/settings/people');
     renderApp({ api: meApi(true), admin });
     expect(await screen.findByRole('heading', { name: '403 Forbidden' })).toBeInTheDocument();
   });

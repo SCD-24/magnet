@@ -2,7 +2,7 @@ import { CompleteListedRequest } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isUnauthorized } from '../api';
 import { listedErrorText, type ConnectionsApi } from './connectionsApi';
-import { CONNECTIONS_PATH } from './useConnectionsRoute';
+import { settingsHref, subscribeAddress } from '../settings/useSettingsRoute';
 
 /** Path the providers of listed connectors send the browser back to. */
 export const OAUTH_CALLBACK_PATH = '/oauth/callback';
@@ -111,7 +111,7 @@ export function OAuthCallback(props: OAuthCallbackProps) {
 /** Open state of the OAuth callback page and the return to Connections. */
 export interface OAuthCallbackRoute {
   open: boolean;
-  /** Replaces the callback address with `/connections` (no history entry) and closes the page. */
+  /** Replaces the callback address with `/settings/connections` (no history entry) and closes the page. */
   finish: () => void;
 }
 
@@ -123,12 +123,10 @@ export interface OAuthCallbackRoute {
 export function useOAuthCallbackRoute(enabled: boolean): OAuthCallbackRoute {
   const [at, setAt] = useState(() => window.location.pathname === OAUTH_CALLBACK_PATH);
   useEffect(() => {
-    const sync = (): void => setAt(window.location.pathname === OAUTH_CALLBACK_PATH);
-    window.addEventListener('popstate', sync);
-    return () => window.removeEventListener('popstate', sync);
+    return subscribeAddress(() => setAt(window.location.pathname === OAUTH_CALLBACK_PATH));
   }, []);
   const finish = useCallback(() => {
-    window.history.replaceState({}, '', CONNECTIONS_PATH);
+    window.history.replaceState({}, '', settingsHref('connections'));
     setAt(false);
   }, []);
   return { open: enabled && at, finish };

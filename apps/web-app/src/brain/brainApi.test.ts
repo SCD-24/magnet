@@ -1,7 +1,5 @@
-import { act, renderHook } from '@testing-library/react';
 import { ApiError } from '../api';
 import { brainApi } from './brainApi';
-import { BRAIN_PATH, useBrainRoute } from './useBrainRoute';
 
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
@@ -253,34 +251,5 @@ describe('brainApi errors', () => {
       code: 'unknown',
       reason: 'brain_unavailable',
     });
-  });
-});
-
-describe('useBrainRoute', () => {
-  afterEach(() => {
-    window.history.replaceState({}, '', '/');
-  });
-
-  it('is open on /brain when enabled, and closed when not', () => {
-    window.history.replaceState({}, '', BRAIN_PATH);
-    expect(renderHook(() => useBrainRoute(true)).result.current.open).toBe(true);
-    expect(renderHook(() => useBrainRoute(false)).result.current.open).toBe(false);
-  });
-
-  it('show and hide move the address bar', () => {
-    const { result } = renderHook(() => useBrainRoute(true));
-    act(() => result.current.show());
-    expect([window.location.pathname, result.current.open]).toEqual([BRAIN_PATH, true]);
-    act(() => result.current.hide());
-    expect([window.location.pathname, result.current.open]).toEqual(['/', false]);
-  });
-
-  it('follows the history on popstate', () => {
-    const { result } = renderHook(() => useBrainRoute(true));
-    act(() => {
-      window.history.pushState({}, '', BRAIN_PATH);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    });
-    expect(result.current.open).toBe(true);
   });
 });

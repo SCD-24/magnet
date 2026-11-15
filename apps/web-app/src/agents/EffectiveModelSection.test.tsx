@@ -93,7 +93,7 @@ describe('EffectiveModelSection', () => {
     expect(await screen.findByText(/Anthropic isn't connected/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Connect Anthropic' })).toHaveAttribute(
       'href',
-      '/settings#model-providers',
+      '/settings/account#model-providers',
     );
   });
 
@@ -102,7 +102,7 @@ describe('EffectiveModelSection', () => {
     expect(await screen.findByText(/OpenAI sign-in expired/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute(
       'href',
-      '/settings#model-providers',
+      '/settings/account#model-providers',
     );
   });
 

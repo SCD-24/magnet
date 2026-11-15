@@ -152,7 +152,7 @@ describe('Thread pending states', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
       'href',
-      '/settings#model-providers',
+      '/settings/account#model-providers',
     );
   });
 

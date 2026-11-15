@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { collectPageErrors, expectNoViolations, signIn } from './support/a11y';
-import { MENU_TRIGGER, MOCK_URL } from './support/visual';
+import { openSettingsPage, backToChat, settingsNav } from './support/settings';
+import { MOCK_URL } from './support/visual';
 
 const INTRO =
   'Starting points for new agents. Editing one does not change agents you already have.';
@@ -10,8 +11,8 @@ const RESET_TEXT =
 const WIDE_VIEWPORT = { width: 1600, height: 900 };
 /** 48rem at the default 16px root size: the width the pages used to be clamped to. */
 const CLAMPED_WIDTH_PX = 768;
-/** 64rem at the default 16px root size: the widest the content column may be. */
-const COLUMN_MAX_PX = 1024;
+/** The widest the list-width content column may be (--settings-view-width-list). */
+const COLUMN_MAX_PX = 1040;
 /** The column's left and right gaps may differ by this much (sub-pixel rounding). */
 const CENTRE_TOLERANCE_PX = 2;
 
@@ -41,9 +42,9 @@ async function expectCenteredColumn(page: Page): Promise<void> {
 
 async function openAgentsPage(page: Page): Promise<void> {
   await signIn(page);
-  await page.getByRole('button', { name: MENU_TRIGGER }).click();
-  await page.getByRole('menuitem', { name: 'Agents' }).click();
+  await openSettingsPage(page, 'Agents', 'agents');
   await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeFocused();
+  await page.getByRole('tab', { name: 'Templates' }).click();
   await expect(region(page, /^Developer/)).toBeVisible();
 }
 
@@ -65,26 +66,17 @@ test.describe('agents page', () => {
     await request.post(`${MOCK_URL}/__mock/reset`);
   });
 
-  test('sits between System and Skills and lists agents and definitions', async ({ page }) => {
+  test('opens from the Settings sidebar and lists agents and definitions', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page);
-    await page.getByRole('button', { name: MENU_TRIGGER }).click();
-    await expect(page.getByRole('menuitem')).toHaveText([
-      'System',
-      'Agents',
-      'Skills',
-      'Tools',
-      'Settings',
-      'Sign out',
-    ]);
-    await page.getByRole('menuitem', { name: 'Agents' }).click();
-    await expect(page).toHaveURL(/\/agents$/);
+    await openSettingsPage(page, 'Agents', 'agents');
     await expect(page.getByRole('heading', { name: 'Your agents' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Templates' }).click();
     await expect(page.getByText(INTRO)).toBeVisible();
     await expect(region(page, /^Assistant/)).toContainText('Built-in');
-    await expectNoViolations(page, '.system-view');
-    await page.getByRole('button', { name: 'Back to chat' }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expectNoViolations(page, '.settings-shell-page');
+    await backToChat(page);
+    await expect(settingsNav(page)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -135,25 +127,28 @@ test.describe('agents page', () => {
     expect(created.bodies).toEqual([expect.objectContaining({ template: 'design' })]);
   });
 
-  test('spans the window with a centred column on Agents and System', async ({ page }) => {
+  test('spans the window with a centred column on Agents and Agent guidance', async ({ page }) => {
     await page.setViewportSize(WIDE_VIEWPORT);
     await openAgentsPage(page);
     await expectCenteredColumn(page);
-    await page.getByRole('button', { name: 'Back to chat' }).click();
-    await page.getByRole('button', { name: MENU_TRIGGER }).click();
-    await page.getByRole('menuitem', { name: 'System' }).click();
-    await expect(page.getByRole('heading', { name: 'System', level: 1 })).toBeFocused();
+    await backToChat(page);
+    await openSettingsPage(page, 'Agent guidance', 'agent-guidance');
+    await expect(page.getByRole('heading', { name: 'Agent guidance', level: 1 })).toBeFocused();
     await expectCenteredColumn(page);
   });
 
   test('opens an agent, and removes one by archiving it', async ({ page, request }) => {
     await request.post(`${MOCK_URL}/__mock/seed`, { data: { agents: 'two' } });
-    await openAgentsPage(page);
-    const second = region(page, /^@second-bot/);
-    await second.getByRole('button', { name: 'Remove' }).click();
-    await expect(second).toContainText('@second-bot is archived.');
-    await expect(second.getByRole('button', { name: 'Delete permanently…' })).toBeVisible();
-    await second.getByRole('button', { name: 'Open' }).click();
+    await signIn(page);
+    await openSettingsPage(page, 'Agents', 'agents');
+    await page.getByRole('button', { name: 'More actions for @second-bot' }).click();
+    await page.getByRole('menuitem', { name: 'Remove' }).click();
+    const archived = page.locator('details.agent-archived');
+    await archived.locator('summary').click();
+    await expect(archived.getByText('@second-bot')).toBeVisible();
+    await expect(archived.getByRole('button', { name: 'Delete permanently…' })).toBeVisible();
+    await page.getByRole('button', { name: /^More actions for/ }).click();
+    await page.getByRole('menuitem', { name: 'Open' }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toHaveCount(0);
   });

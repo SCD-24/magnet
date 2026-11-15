@@ -1,6 +1,7 @@
 import type { BrainThreshold, BrainThresholdChange } from '@magnet/api-contract';
 import { useState } from 'react';
 import { ApiError } from '../api';
+import { SettingsSection } from '../settings/SettingsPage';
 import type { BrainData, Context } from './brainState';
 import { thresholdLabel } from './thresholdLabels';
 
@@ -167,7 +168,7 @@ function ChangeLog({ changes }: { changes: BrainThresholdChange[] }) {
 function Table({ rows, ctx }: { rows: BrainThreshold[]; ctx: Context }) {
   return (
     <table className="settings-table">
-      <caption className="visually-hidden">Brain settings</caption>
+      <caption className="visually-hidden">Learning thresholds</caption>
       <thead>
         <tr>
           {COLUMNS.map((name) => (
@@ -196,16 +197,13 @@ export function Thresholds({ data, ctx }: { data: BrainData; ctx: Context }) {
   const { thresholds, thresholdChanges } = data;
   if (thresholds === undefined || !ctx.api.lockThreshold || !ctx.api.unlockThreshold) return null;
   return (
-    <section aria-labelledby="brain-thresholds">
-      <h2 id="brain-thresholds" className="agents-page-heading">
-        Brain settings
-      </h2>
-      <p className="system-description">
-        The brain adjusts these numbers itself, slowly, and never outside the floor and ceiling
-        shown. Lock one to keep it where you want it.
-      </p>
+    <SettingsSection
+      title="Learning thresholds"
+      headingId="brain-thresholds"
+      description="The brain adjusts these numbers itself, slowly, and never outside the floor and ceiling shown. Lock one to keep it where you want it."
+    >
       <Table rows={thresholds} ctx={ctx} />
       {thresholdChanges !== undefined && <ChangeLog changes={thresholdChanges} />}
-    </section>
+    </SettingsSection>
   );
 }

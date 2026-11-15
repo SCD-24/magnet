@@ -22,29 +22,36 @@ async function signInAndFocusTrigger(page: Page): Promise<Locator> {
   return trigger;
 }
 
+const settingsNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Settings' });
+
 function openTests(): void {
-  test('opens Settings and returns focus to the account trigger on close', async ({ page }) => {
+  test('opens Settings at /settings/account and Chat returns focus to the account trigger', async ({
+    page,
+  }) => {
     const errors = collectPageErrors(page);
     const trigger = await signInAndFocusTrigger(page);
     await page.keyboard.press(SHORTCUT);
-    const dialog = page.getByRole('dialog', { name: 'Settings' });
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    await expect(settingsNav(page)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await settingsNav(page).getByRole('link', { name: '← Chat' }).click();
+    await expect(settingsNav(page)).toHaveCount(0);
     await expect(trigger).toBeFocused();
     expect(errors).toEqual([]);
   });
 }
 
 function guardTests(): void {
-  test('does not open a second dialog while Settings is open', async ({ page }) => {
+  test('does not add a history entry while the Account page is open', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signInAndFocusTrigger(page);
     await page.keyboard.press(SHORTCUT);
-    const dialog = page.getByRole('dialog', { name: 'Settings' });
-    await expect(dialog).toBeVisible();
+    await expect(settingsNav(page)).toBeVisible();
+    const length = await page.evaluate(() => window.history.length);
     await page.keyboard.press(SHORTCUT);
-    await expect(dialog).toHaveCount(1);
+    await expect(settingsNav(page)).toHaveCount(1);
+    await expect(page).toHaveURL(/\/settings\/account$/);
+    expect(await page.evaluate(() => window.history.length)).toBe(length);
     expect(errors).toEqual([]);
   });
 
@@ -53,7 +60,8 @@ function guardTests(): void {
     await signIn(page, (p) => p.locator('.chat-header-model'));
     await page.getByRole('textbox').first().focus();
     await page.keyboard.press(SHORTCUT);
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+    await expect(settingsNav(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/\/settings/);
     expect(errors).toEqual([]);
   });
 }

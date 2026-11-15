@@ -20,8 +20,8 @@ async function settle(): Promise<void> {
 }
 
 async function renderPage(shared = makeShared()) {
-  render(<SharedComputerPage api={shared} onUnauthorized={jest.fn()} onBack={jest.fn()} />);
-  await screen.findByRole('region', { name: 'Restart computer' });
+  render(<SharedComputerPage api={shared} onUnauthorized={jest.fn()} />);
+  await screen.findByRole('region', { name: 'Status' });
   return shared;
 }
 

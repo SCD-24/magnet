@@ -1,7 +1,7 @@
 import type { EffectiveModel, ListModelsResponse } from '@magnet/api-contract';
 import type { MouseEvent } from 'react';
 import type { Agent, Api } from '../api';
-import { SETTINGS_PATH } from '../settingsLink';
+import { settingsHref } from '../settings/useSettingsRoute';
 import { useLoad } from './useLoad';
 
 /** Props of EffectiveModelSection. */
@@ -20,7 +20,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   openrouter: 'OpenRouter',
 };
 
-const PROVIDERS_HREF = `${SETTINGS_PATH}#model-providers`;
+const PROVIDERS_HREF = settingsHref('account', 'model-providers');
 /** Id of the Model combobox input in the same Overview tab (see settings/ModelSection). */
 const MODEL_PICKER_ID = 'model-select';
 

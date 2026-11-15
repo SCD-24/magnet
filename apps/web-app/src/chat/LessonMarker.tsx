@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
-import { BRAIN_PATH, useBrainRoute } from '../brain/useBrainRoute';
+import { lessonHash } from '../brain/lessonFocus';
+import { openSettingsPage, settingsHref } from '../settings/useSettingsRoute';
 import type { LessonUse } from './chatTypes';
 
 /**
@@ -11,17 +12,16 @@ export function lessonMarkerText(lesson: LessonUse): string {
   return `Used a lesson: ${lesson.title} (worked ${times})`;
 }
 
-/** A link under an agent reply that opens the lesson it used on the Brain page. */
+/** A link under an agent reply that opens the lesson it used on the Lessons page. */
 export function LessonMarker({ lesson }: { lesson: LessonUse }) {
-  const { show } = useBrainRoute(true);
-  const href = `${BRAIN_PATH}#lesson-${encodeURIComponent(lesson.lessonId)}`;
+  const hash = lessonHash(lesson.lessonId);
   const open = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();
-    show(lesson.lessonId);
+    openSettingsPage('lessons', hash);
   };
   return (
     <p className="lesson-marker">
-      <a href={href} onClick={open}>
+      <a href={settingsHref('lessons', hash)} onClick={open}>
         {lessonMarkerText(lesson)}
       </a>
     </p>

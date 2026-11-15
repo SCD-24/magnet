@@ -4,38 +4,28 @@ import type {
   DisconnectFailureBody,
   ListedConnectorItem,
 } from '@magnet/api-contract';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '../agentsPage/ConfirmDialog';
 import { isUnauthorized } from '../api';
+import { SettingsPage } from '../settings/SettingsPage';
+import { SettingsTabs } from '../settings/SettingsTabs';
 import { disconnectFailureOf, type ConnectionsApi } from './connectionsApi';
-import { ChangesNotice, ResolvedReviewSlot as ReviewSlot } from './ConnectionChanges';
+import { ConnectedPanel, CustomPanel, type RowActions } from './ConnectionLists';
+import { ResolvedReviewSlot as ReviewSlot } from './ConnectionChanges';
 import { CustomConnectorDialog } from './CustomConnectorDialog';
-import {
-  assignLocation,
-  EnableWriteDialog,
-  ListedApps,
-  ReconnectNotice,
-  useStartListed,
-  type Redirect,
-} from './ListedApps';
+import { assignLocation, EnableWriteDialog, useStartListed, type Redirect } from './ListedApps';
 import { STEP_LABELS } from './useConnectorForm';
 
-const INTRO =
-  'Remote tool servers your agents can use. Connect an app, or add a custom connector and review its tools, then grant it to agents.';
+const DESCRIPTION = 'Remote tool servers your agents can use.';
+/** The longer help under the description, shown under Learn more. */
+const LEARN_MORE =
+  'Connect an app, or add a custom connector and review its tools, then grant it to agents.';
 const LOAD_FAILED = 'Could not load your connections.';
-
-const STATUS_LABELS: Record<ConnectionItem['status'], string> = {
-  active: 'Active',
-  needs_reconnect: 'Needs reconnecting',
-  revoked: 'Revoked',
-};
 
 /** Props of ConnectionsPage. */
 export interface ConnectionsPageProps {
   api: ConnectionsApi;
   onUnauthorized: () => void;
-  /** Leaves the page; shown as a back button when given. */
-  onBack?: () => void;
   /** Sends the browser to a provider's sign-in; defaults to `window.location.assign`. */
   redirect?: Redirect;
 }
@@ -96,155 +86,46 @@ function useLoad(
   }, [api, version, setState]);
 }
 
-/** Title row and intro; the title takes focus when the page opens. */
-function Header({ onBack }: { onBack?: () => void }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus(), []);
+/** Tab ids of the Connections page. */
+type ConnectionsTab = 'connected' | 'custom';
+
+const TABS: ReadonlyArray<{ id: ConnectionsTab; label: string }> = [
+  { id: 'connected', label: 'Connected' },
+  { id: 'custom', label: 'Custom connectors' },
+];
+
+type BodyProps = { state: ListState; retry: () => void; onAdd: () => void } & Omit<
+  RowActions,
+  'listed'
+>;
+
+function LoadFailed({ retry }: { retry: () => void }) {
   return (
-    <>
-      <header className="files-header">
-        {onBack && (
-          <button type="button" className="button button-sm" onClick={onBack}>
-            Back to chat
-          </button>
-        )}
-        <h1 ref={title} tabIndex={-1} className="files-title">
-          Connections
-        </h1>
-      </header>
-      <p className="system-intro">{INTRO}</p>
-    </>
-  );
-}
-
-/** Whether write access can be asked for: an active OAuth connection, not yet writable, with its server bound. */
-function canEnableWrite(item: ConnectionItem): boolean {
-  return (
-    item.auth_kind === 'oauth' &&
-    item.status === 'active' &&
-    item.mcp_server_id !== null &&
-    !item.write_enabled
-  );
-}
-
-/** What a connection row does besides showing itself. */
-interface RowActions {
-  listed: ListedConnectorItem[];
-  busyId: string | null;
-  onRemove: (item: ConnectionItem) => void;
-  /** Starts the sign-in to a listed connector: connect, or reconnect. */
-  onStart: (listedId: string) => void;
-  onEnableWrite: (item: ConnectionItem) => void;
-  onReview: (item: ConnectionItem) => void;
-}
-
-function ReconnectSlot({ item, listed, busyId, onStart }: RowActions & { item: ConnectionItem }) {
-  if (item.status !== 'needs_reconnect') return null;
-  const match = listed.find((l) => l.id === item.listed_id);
-  const busy = match !== undefined && busyId === match.id;
-  return <ReconnectNotice item={item} listed={match} busy={busy} onReconnect={onStart} />;
-}
-
-function ConnectionRow(props: RowActions & { item: ConnectionItem }) {
-  const { item } = props;
-  return (
-    <li className="system-card">
-      <h3 className="system-card-title">{item.name}</h3>
-      <p className="system-description">{item.host}</p>
-      <p className="system-description">{`Status: ${STATUS_LABELS[item.status]}`}</p>
-      <ChangesNotice item={item} onReview={props.onReview} />
-      <ReconnectSlot {...props} />
-      <RowButtons {...props} />
-    </li>
-  );
-}
-
-function RowButtons({ item, onRemove, onEnableWrite }: RowActions & { item: ConnectionItem }) {
-  return (
-    <div className="app-actions">
-      {canEnableWrite(item) && (
-        <button
-          type="button"
-          className="button button-sm"
-          aria-label={`Turn on writing for ${item.name}`}
-          onClick={() => onEnableWrite(item)}
-        >
-          Turn on writing
-        </button>
-      )}
-      <button
-        type="button"
-        className="button button-sm"
-        aria-label={`Remove ${item.name}`}
-        onClick={() => onRemove(item)}
-      >
-        Remove
+    <div className="files-error" role="alert">
+      <p>{LOAD_FAILED}</p>
+      <button type="button" className="button" onClick={retry}>
+        Try again
       </button>
     </div>
   );
 }
 
-function ConnectorRow({ item }: { item: ConnectorListItem }) {
-  const count = item.tools.length;
-  return (
-    <li className="system-card">
-      <h3 className="system-card-title">{item.prefix}</h3>
-      <p className="system-description">{item.url}</p>
-      <p className="system-description">{`${String(count)} tool${count === 1 ? '' : 's'}`}</p>
-    </li>
-  );
-}
-
-type ListsProps = Omit<RowActions, 'listed'> & {
-  connections: ConnectionItem[];
-  connectors: ConnectorListItem[];
-  listed: ListedConnectorItem[];
-};
-
-function Lists({ connections, connectors, ...actions }: ListsProps) {
-  return (
-    <>
-      <section aria-labelledby="connections-heading">
-        <h2 id="connections-heading">Connections</h2>
-        {connections.length === 0 && <p className="system-description">No connections yet.</p>}
-        <ul className="connections-list">
-          {connections.map((item) => (
-            <ConnectionRow key={item.id} item={item} {...actions} />
-          ))}
-        </ul>
-      </section>
-      <ListedApps listed={actions.listed} busyId={actions.busyId} onConnect={actions.onStart} />
-      <section aria-labelledby="connectors-heading">
-        <h2 id="connectors-heading">Custom connectors</h2>
-        {connectors.length === 0 && <p className="system-description">No custom connectors yet.</p>}
-        <ul className="connections-list">
-          {connectors.map((item) => (
-            <ConnectorRow key={item.id} item={item} />
-          ))}
-        </ul>
-      </section>
-    </>
-  );
-}
-
-function Body({
-  state,
-  retry,
-  ...actions
-}: { state: ListState; retry: () => void } & Omit<RowActions, 'listed'>) {
+function Body({ state, retry, onAdd, ...actions }: BodyProps) {
+  const [tab, setTab] = useState<ConnectionsTab>('connected');
   if (state.phase === 'loading') return <p role="status">Loading your connections…</p>;
-  if (state.phase === 'error') {
-    return (
-      <div className="files-error" role="alert">
-        <p>{LOAD_FAILED}</p>
-        <button type="button" className="button" onClick={retry}>
-          Try again
-        </button>
-      </div>
-    );
-  }
+  if (state.phase === 'error') return <LoadFailed retry={retry} />;
   const { connections, connectors, listed } = state;
-  return <Lists {...{ connections, connectors, listed }} {...actions} />;
+  return (
+    <SettingsTabs
+      tabs={TABS}
+      active={tab}
+      onSelect={setTab}
+      panels={{
+        connected: <ConnectedPanel {...{ connections, listed, onAdd }} {...actions} />,
+        custom: <CustomPanel connectors={connectors} onAdd={onAdd} />,
+      }}
+    />
+  );
 }
 
 /**
@@ -338,25 +219,56 @@ function WriteSlot({ api, onUnauthorized, writing, setWriting, redirect }: Dialo
   );
 }
 
-interface ToolbarProps {
-  onAdd: () => void;
-  failure: RemoveFailure | null;
-  startError: string;
-}
-
-function Toolbar({ onAdd, failure, startError }: ToolbarProps) {
+function Slots(props: DialogsProps) {
   return (
     <>
-      <p>
-        <button type="button" className="button button-primary" onClick={onAdd}>
-          Add a custom connector
-        </button>
-      </p>
-      <p className="system-status" role="alert">
-        {failure ? removeFailureText(failure) : startError}
-      </p>
+      <AddSlot {...props} />
+      <RemoveSlot {...props} />
+      <WriteSlot {...props} />
     </>
   );
+}
+
+/** The failure line of a remove or a sign-in start; empty when all is well. */
+function StatusLine({
+  failure,
+  startError,
+}: {
+  failure: RemoveFailure | null;
+  startError: string;
+}) {
+  return (
+    <p className="system-status" role="alert">
+      {failure ? removeFailureText(failure) : startError}
+    </p>
+  );
+}
+
+/** The settings page frame; Add connector is the one primary action. */
+function Frame({ onAdd, children }: { onAdd: () => void; children: ReactNode }) {
+  return (
+    <SettingsPage
+      width="list"
+      title="Connections"
+      description={DESCRIPTION}
+      learnMore={<p>{LEARN_MORE}</p>}
+      actions={
+        <button type="button" className="button button-primary" onClick={onAdd}>
+          Add connector
+        </button>
+      }
+    >
+      {children}
+    </SettingsPage>
+  );
+}
+
+/** Which add, turn-on-writing and review dialogs are open. */
+function useOpenDialogs() {
+  const [adding, setAdding] = useState(false);
+  const [writing, setWriting] = useState<ConnectionItem | null>(null);
+  const [reviewing, setReviewing] = useState<ConnectionItem | null>(null);
+  return { adding, setAdding, writing, setWriting, reviewing, setReviewing };
 }
 
 /**
@@ -367,26 +279,26 @@ function Toolbar({ onAdd, failure, startError }: ToolbarProps) {
  * @returns the page.
  */
 export function ConnectionsPage(props: ConnectionsPageProps) {
-  const { api, onUnauthorized, onBack, redirect = assignLocation } = props;
+  const { api, onUnauthorized, redirect = assignLocation } = props;
   const { state, reload, retry } = useConnectionsData(api, onUnauthorized);
-  const [adding, setAdding] = useState(false);
-  const [writing, setWriting] = useState<ConnectionItem | null>(null);
-  const [reviewing, setReviewing] = useState<ConnectionItem | null>(null);
+  const { adding, setAdding, writing, setWriting, reviewing, setReviewing } = useOpenDialogs();
   const remove = useRemove(api);
   const listed = useStartListed({ api, redirect, onUnauthorized });
   const dialogs = { api, onUnauthorized, adding, setAdding, remove, reload, redirect };
   const actions = { busyId: listed.busyId, onRemove: remove.setTarget, onEnableWrite: setWriting };
   return (
-    <div className="files-view system-view">
-      <div className="system-column">
-        <Header onBack={onBack} />
-        <Toolbar onAdd={() => setAdding(true)} failure={remove.failure} startError={listed.error} />
-        <Body {...{ state, retry, ...actions }} onReview={setReviewing} onStart={listed.start} />
-      </div>
-      <AddSlot {...dialogs} writing={writing} setWriting={setWriting} />
-      <RemoveSlot {...dialogs} writing={writing} setWriting={setWriting} />
-      <WriteSlot {...dialogs} writing={writing} setWriting={setWriting} />
+    <>
+      <Frame onAdd={() => setAdding(true)}>
+        <StatusLine failure={remove.failure} startError={listed.error} />
+        <Body
+          {...{ state, retry, ...actions }}
+          onAdd={() => setAdding(true)}
+          onReview={setReviewing}
+          onStart={listed.start}
+        />
+      </Frame>
+      <Slots {...dialogs} writing={writing} setWriting={setWriting} />
       <ReviewSlot {...{ api, onUnauthorized, reviewing, setReviewing, reload }} />
-    </div>
+    </>
   );
 }

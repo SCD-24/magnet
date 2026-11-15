@@ -14,7 +14,6 @@ import type { BrainApi } from './brain/brainApi';
 import type { ReviewApi } from './review/reviewApi';
 import { useReviewCount } from './review/useReviewCount';
 import { useViewRoutes, type ViewRoutes } from './review/useViewRoutes';
-import { SettingsModal } from './account/SettingsModal';
 import type { Agent, Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import { ChatShell } from './chat/ChatShell';
@@ -26,11 +25,10 @@ import { useDeepLink, type DeepLink } from './deepLink';
 import type { ComputerAccess } from './computerApi';
 import type { SharedFilesApi } from './sharedFilesApi';
 import { GateProvider } from './gate/GateContext';
-import { ChannelsSettings } from './settings/ChannelsSettings';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
 import { SettingsOpenerProvider, type OpenSettingsAt } from './settingsOpener';
-import type { SettingsTarget } from './settingsLink';
+import type { SettingsPageId } from './settings/settingsRoutes';
 import type { StreamFactory } from './stream';
 import { settingsProps, useSettingsWithShortcut } from './useAppSettings';
 import { ThemeProvider } from './theme/ThemeProvider';
@@ -86,8 +84,6 @@ type BodyProps = RoutedApp & {
   onAgentPlaced: SessionControl['placeAgent'];
   onAgentRemoved: SessionControl['removeAgent'];
   onDefaultChanged: SessionControl['setDefaultAgentId'];
-  settingsOpen: boolean;
-  onSettingsOpen: (open: boolean) => void;
   refreshing: boolean;
   onOpenSettings: () => void;
   onOpenSettingsAt: OpenSettingsAt;
@@ -95,10 +91,14 @@ type BodyProps = RoutedApp & {
   deepLink: DeepLink;
   onRetry: () => void;
   onBootstrap: () => Promise<void>;
-  settingsTarget?: SettingsTarget;
 };
 
 import { GatedNotice, Status, WithMenu } from './AppNotices';
+
+/** Opens one settings page when its client is given; the menu item is omitted otherwise. */
+function pageOpener(props: BodyProps, page: SettingsPageId, client: unknown) {
+  return client === undefined ? undefined : () => props.settingsRoute.show(page);
+}
 
 function Chat(props: BodyProps) {
   const { session, auth } = props;
@@ -106,14 +106,6 @@ function Chat(props: BodyProps) {
   const menu = (
     <AccountMenu
       username={session.username}
-      onSystem={props.system ? props.systemRoute.show : undefined}
-      onAdmin={props.admin && session.isAdmin ? props.adminRoute.show : undefined}
-      onComputer={props.computer?.shared ? props.computerRoute.show : undefined}
-      onAgents={props.agentTemplates ? props.agentsRoute.show : undefined}
-      onSkills={props.skills ? props.skillsRoute.show : undefined}
-      onBrain={props.brain ? props.brainRoute.show : undefined}
-      onTools={props.tools ? props.toolsRoute.show : undefined}
-      onConnections={props.connections ? props.connectionsRoute.show : undefined}
       onReview={props.review ? props.reviewRoute.show : undefined}
       reviewCount={reviewCount}
       onSettings={props.onOpenSettings}
@@ -197,7 +189,7 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
       railFooter={props.menu}
       onOpenSettings={props.onOpenSettings}
       onOpenSharedFiles={props.sharedFiles ? props.sharedRoute.show : undefined}
-      onOpenComputer={props.computer?.shared ? props.computerRoute.show : undefined}
+      onOpenComputer={pageOpener(props, 'shared-computer', props.computer?.shared)}
       computer={props.computer}
       connections={props.connections}
       {...agentCallbacks(props)}
@@ -208,10 +200,10 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
   );
 }
 
-/** Opens an agent in the chat, leaving the Agents page (if open) so the chat can take focus. */
+/** Opens an agent in the chat, leaving Settings (if open) so the chat can take focus. */
 function openAgentFor(props: BodyProps): (id: string) => void {
   return (id) => {
-    props.agentsRoute.leave();
+    props.settingsRoute.leave();
     props.newAgent.openExisting(id);
   };
 }
@@ -220,7 +212,7 @@ function NewAgentSlot(props: BodyProps) {
   const { newAgent, session } = props;
   if (!newAgent.open) return null;
   const created = (agent: Agent): void => {
-    props.agentsRoute.leave();
+    props.settingsRoute.leave();
     newAgent.created(agent);
   };
   return (
@@ -238,21 +230,6 @@ function NewAgentSlot(props: BodyProps) {
       templates={props.agentTemplates}
       initialTemplate={newAgent.template}
     />
-  );
-}
-
-function Overlays(props: BodyProps) {
-  const { settingsOpen, onSettingsOpen } = props;
-  const closeSettings = () => onSettingsOpen(false);
-  return (
-    <>
-      <NewAgentSlot {...props} />
-      {settingsOpen && (
-        <SettingsModal title="Settings" className="settings-modal" onClose={closeSettings}>
-          <SettingsBody {...props} />
-        </SettingsModal>
-      )}
-    </>
   );
 }
 
@@ -274,27 +251,11 @@ function Ready(props: BodyProps) {
               <Chat {...props} />
             </div>
             <PageViews {...props} onOpenAgent={openAgentFor(props)} />
-            <Overlays {...props} />
+            <NewAgentSlot {...props} />
           </GateProvider>
         </SubAgentsProvider>
       </SharedImageProvider>
     </SettingsOpenerProvider>
-  );
-}
-
-function SettingsBody(props: BodyProps) {
-  const { auth, api, onUnauthorized, onProvidersChanged, resume, refreshing } = props;
-  if (refreshing) return <Status text="Refreshing your agents…" />;
-  return (
-    <ChannelsSettings
-      api={api}
-      stepUp={auth.stepUp}
-      onUnauthorized={onUnauthorized}
-      linkCode={resume?.linkCode}
-      resumeSkipAll={resume?.skipAll}
-      onProvidersChanged={onProvidersChanged}
-      target={props.settingsTarget}
-    />
   );
 }
 
@@ -352,21 +313,20 @@ function ThemedMain(props: { api?: PreferencesApi; ready: boolean; children: Rea
 export function App(props: AppProps) {
   const control = useSession(props.auth, props.api);
   const { expire, refreshProviders, refresh, retry, bootstrap, ...session } = control;
-  const settings = useSettingsWithShortcut(props.resume, refresh, session.phase === 'ready');
-  const newAgent = useNewAgent(control, settings.settingsOpen);
-  const deepLink = useDeepLink(props.api, session.phase === 'ready', expire);
-  const routes = useViewRoutes(session.phase === 'ready');
+  const ready = session.phase === 'ready';
+  const routes = useViewRoutes(ready);
+  const settings = useSettingsWithShortcut(props.resume, refresh, ready, routes.settingsRoute);
+  const newAgent = useNewAgent(control, false);
+  const deepLink = useDeepLink(props.api, ready, expire);
   return (
-    <ThemedMain api={props.preferences} ready={session.phase === 'ready'}>
+    <ThemedMain api={props.preferences} ready={ready}>
       <Body
         {...props}
-        session={session}
+        {...{ session, newAgent, deepLink }}
         onUnauthorized={expire}
         onProvidersChanged={refreshProviders}
         {...agentEditProps(control)}
         {...settingsProps(settings)}
-        newAgent={newAgent}
-        deepLink={deepLink}
         {...routes}
         onRetry={retry}
         onBootstrap={bootstrap}

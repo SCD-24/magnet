@@ -27,12 +27,12 @@ async function open(gate: ReturnType<typeof fakeGate>) {
 }
 
 const heading = (name: string) => screen.queryByRole('heading', { name });
-const tabs = () => screen.getAllByRole('tab').map((t) => t.textContent);
+const pageTitle = () => screen.getByRole('heading', { level: 1 }).textContent;
 
 describe('what settings show in each gate mode', () => {
-  it('off: nothing new, and the tabs stay as they were', async () => {
+  it('off: nothing new, and the Account page stays as it was', async () => {
     const gate = await open(fakeGate('off'));
-    expect(tabs()).toEqual(['Account', 'Appearance', 'About']);
+    expect(pageTitle()).toBe('Account');
     expect(heading('Allowed sites')).toBeNull();
     expect(heading('Site bundles')).toBeNull();
     expect(heading('Skip all approvals')).toBeNull();
@@ -42,7 +42,7 @@ describe('what settings show in each gate mode', () => {
 
   it('shadow: only the allowlist and the bundles', async () => {
     await open(fakeGate('shadow'));
-    expect(tabs()).toEqual(['Account', 'Appearance', 'About']);
+    expect(pageTitle()).toBe('Account');
     expect(heading('Allowed sites')).not.toBeNull();
     expect(heading('Site bundles')).not.toBeNull();
     expect(heading('Skip all approvals')).toBeNull();

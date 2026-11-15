@@ -19,6 +19,7 @@ import { handleFaultControl } from './faults.js';
 import { handleControl } from './model.js';
 import { handleOidc } from './oidc.js';
 import { handleRoutinesControl } from './routines.js';
+import { handleSettingsPages } from './settingsPages.js';
 import { handleSharedFilesControl } from './sharedFiles.js';
 import { handleOverviewControl } from './usage.js';
 import { handleWebSearchControl } from './webSearch.js';
@@ -64,6 +65,7 @@ const handlers: Handler[] = [
   handleOverviewControl,
   handleWebSearchControl,
   handleTaskCancel,
+  handleSettingsPages,
   handleApi,
 ];
 

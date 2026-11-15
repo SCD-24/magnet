@@ -110,7 +110,7 @@ test('shows the defaults, saves "Its own computer" with Shared files, and keeps 
   expect(errors).toEqual([]);
 });
 
-test('a shared agent links to the Computer page instead of restart and packages', async ({
+test('a shared agent links to the Shared computer page instead of restart and packages', async ({
   page,
 }) => {
   const computer = await openComputer(page);
@@ -118,8 +118,8 @@ test('a shared agent links to the Computer page instead of restart and packages'
   await expect(computer.getByRole('button', { name: /^Restart/ })).toHaveCount(0);
   await expect(computer.getByRole('heading', { name: 'Approved packages' })).toHaveCount(0);
   await computer.getByRole('link', { name: SHARED_LINK }).click();
-  await expect(page).toHaveURL(/\/computer$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Computer' })).toBeFocused();
+  await expect(page).toHaveURL(/\/settings\/shared-computer$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Shared computer' })).toBeFocused();
 });
 
 test('hides the Shared files option under "Shared computer" and restores it', async ({ page }) => {

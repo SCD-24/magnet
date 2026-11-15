@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { SettingsPage } from '../settings/SettingsPage';
 import { ToolCard } from './ToolCard';
 import type { ToolsApi } from './toolsApi';
 import { LOAD_FAILED, useToolDefaults, type ToolsState } from './useToolDefaults';
 
-const INTRO =
-  'Tools your agents can use. Choose which ones new agents get. Changing this does not change agents you already have.';
+/** The longer help under the description, shown under Learn more. */
+const LEARN_MORE =
+  'Choose which ones new agents get. Changing this does not change agents you already have.';
 
 /** Props of ToolsPage. */
 export interface ToolsPageProps {
@@ -12,35 +13,15 @@ export interface ToolsPageProps {
   onUnauthorized: () => void;
   /** Where the "Request a tool" link goes; it opens in a new tab. */
   requestUrl: string;
-  /** Leaves the page; shown as a back button when given. */
-  onBack?: () => void;
-}
-
-/** Title row; the title takes focus when the page opens. */
-function Header({ onBack }: { onBack?: () => void }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus(), []);
-  return (
-    <header className="files-header">
-      {onBack && (
-        <button type="button" className="button button-sm" onClick={onBack}>
-          Back to chat
-        </button>
-      )}
-      <h1 ref={title} tabIndex={-1} className="files-title">
-        Tools
-      </h1>
-    </header>
-  );
 }
 
 function RequestLink({ url }: { url: string }) {
   return (
-    <p>
+    <footer className="tool-footer">
       <a className="button" href={url} target="_blank" rel="noopener noreferrer">
         Request a tool<span className="visually-hidden"> (opens in a new tab)</span>
       </a>
-    </p>
+    </footer>
   );
 }
 
@@ -75,16 +56,17 @@ function Cards({ state }: { state: ToolsState }) {
  * @param props - the tool-defaults client, the expiry callback, the request URL and the back handler.
  * @returns the page.
  */
-export function ToolsPage({ api, onUnauthorized, requestUrl, onBack }: ToolsPageProps) {
+export function ToolsPage({ api, onUnauthorized, requestUrl }: ToolsPageProps) {
   const state = useToolDefaults(api, onUnauthorized);
   return (
-    <div className="files-view system-view">
-      <div className="system-column">
-        <Header onBack={onBack} />
-        <p className="system-intro">{INTRO}</p>
-        <Cards state={state} />
-        <RequestLink url={requestUrl} />
-      </div>
-    </div>
+    <SettingsPage
+      width="list"
+      title="Tools"
+      description="Tools your agents can use."
+      learnMore={<p>{LEARN_MORE}</p>}
+    >
+      <Cards state={state} />
+      <RequestLink url={requestUrl} />
+    </SettingsPage>
   );
 }

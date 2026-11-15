@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Agent, Api } from '../api';
 import { AgentDeleteSlot, useAgentLifecycle, type AgentLifecycle } from '../chat/agentLifecycle';
-import { DEFAULT_AGENT_REASON } from '../chat/defaultAgentReason';
-import { formatHandle } from '../chat/handle';
+import { SettingsSection } from '../settings/SettingsPage';
+import { AgentRow, ArchivedRow } from './AgentRow';
 
 const HEADING_ID = 'your-agents-heading';
 /** What Remove does: it archives; an archived agent can then be deleted permanently. */
@@ -26,94 +26,12 @@ export interface YourAgentsSectionProps {
   onAgentRemoved: (id: string) => void;
 }
 
-interface RemoveProps {
-  agent: Agent;
-  lifecycle: AgentLifecycle;
-  reasonId: string;
-}
-
-/** Archives an active agent or asks to delete an archived one; off (with its reason) for the default. */
-function RemoveButton({ agent, lifecycle, reasonId }: RemoveProps) {
-  const isDefault = agent.id === lifecycle.defaultAgentId;
-  const archived = agent.status === 'archived';
-  const remove = (): void => {
-    if (isDefault) return;
-    if (archived) lifecycle.askDelete(agent.id);
-    else lifecycle.archive(agent.id);
-  };
+/** Active agents as rows, sorted by handle. */
+function ActiveList(props: YourAgentsSectionProps & { lifecycle: AgentLifecycle }) {
+  const active = [...props.agents].sort((a, b) => a.handle.localeCompare(b.handle));
   return (
-    <button
-      type="button"
-      className={archived ? 'button button-sm button-danger' : 'button button-sm'}
-      aria-disabled={isDefault || undefined}
-      aria-describedby={isDefault ? reasonId : undefined}
-      onClick={remove}
-    >
-      {archived ? 'Delete permanently…' : 'Remove'}
-    </button>
-  );
-}
-
-interface RowProps {
-  agent: Agent;
-  lifecycle: AgentLifecycle;
-  onOpenAgent: (id: string) => void;
-}
-
-/** The default agent's reason for Remove being off, the archived status and the last failure. */
-function RowNotes({ agent, lifecycle, reasonId }: RemoveProps) {
-  const error = lifecycle.errorFor(agent.id);
-  return (
-    <>
-      {agent.id === lifecycle.defaultAgentId && (
-        <p id={reasonId} className="settings-help">
-          {DEFAULT_AGENT_REASON}
-        </p>
-      )}
-      <p className="system-status" role="status">
-        {agent.status === 'archived' ? `${formatHandle(agent.handle)} is archived.` : ''}
-      </p>
-      {error && (
-        <p role="alert" className="field-error">
-          {error}
-        </p>
-      )}
-    </>
-  );
-}
-
-function AgentRow({ agent, lifecycle, onOpenAgent }: RowProps) {
-  const reasonId = useId();
-  const headingId = `your-agent-${agent.id}`;
-  return (
-    <li>
-      <section className="system-card" aria-labelledby={headingId}>
-        <h3 id={headingId} className="system-card-title">
-          {formatHandle(agent.handle)}{' '}
-          {agent.status === 'archived' && <span className="system-badge">Archived</span>}
-        </h3>
-        {agent.title && <p className="system-text">{agent.title}</p>}
-        {agent.description && <p className="system-description">{agent.description}</p>}
-        <div className="app-actions">
-          <button type="button" className="button button-sm" onClick={() => onOpenAgent(agent.id)}>
-            Open
-          </button>
-          <RemoveButton agent={agent} lifecycle={lifecycle} reasonId={reasonId} />
-        </div>
-        <RowNotes agent={agent} lifecycle={lifecycle} reasonId={reasonId} />
-      </section>
-    </li>
-  );
-}
-
-/** Active and archived agents in one list, sorted by handle so archiving does not move a row. */
-function AgentList(props: YourAgentsSectionProps & { lifecycle: AgentLifecycle }) {
-  const all = [...props.agents, ...(props.archivedAgents ?? [])].sort((a, b) =>
-    a.handle.localeCompare(b.handle),
-  );
-  return (
-    <ul className="agents-page-list">
-      {all.map((agent) => (
+    <ul className="agents-page-list agent-rows" aria-label="Your agents">
+      {active.map((agent) => (
         <AgentRow
           key={agent.id}
           agent={agent}
@@ -122,6 +40,21 @@ function AgentList(props: YourAgentsSectionProps & { lifecycle: AgentLifecycle }
         />
       ))}
     </ul>
+  );
+}
+
+/** The collapsed group of archived agents; absent when there are none. */
+function ArchivedGroup({ archived, lifecycle }: { archived: Agent[]; lifecycle: AgentLifecycle }) {
+  if (archived.length === 0) return null;
+  return (
+    <details className="agent-archived">
+      <summary>Archived ({archived.length})</summary>
+      <ul className="agents-page-list agent-rows" aria-label="Archived agents">
+        {archived.map((agent) => (
+          <ArchivedRow key={agent.id} agent={agent} lifecycle={lifecycle} />
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -142,30 +75,32 @@ function useSection(props: YourAgentsSectionProps) {
 }
 
 /**
- * The Your agents section of the Agents page: each agent with Open and Remove, and New agent.
- * Remove archives an active agent; on an archived one it asks to delete it permanently.
+ * The Your agents section of the Agents page: active agents as rows with a More actions menu (Open, Remove), New agent,
+ * and a collapsed group of archived agents with Delete permanently….
  * @param props - the agents, the backend and the session callbacks.
  * @returns the section.
  */
 export function YourAgentsSection(props: YourAgentsSectionProps) {
   const { heading, lifecycle } = useSection(props);
   return (
-    <section className="agents-page-section" aria-labelledby={HEADING_ID}>
-      <h2 ref={heading} id={HEADING_ID} tabIndex={-1} className="agents-page-heading">
-        Your agents
-      </h2>
-      <p className="system-intro">{REMOVE_HELP}</p>
+    <SettingsSection
+      title="Your agents"
+      description={REMOVE_HELP}
+      headingId={HEADING_ID}
+      headingRef={heading}
+    >
       <div className="app-actions">
         <button type="button" className="button button-primary" onClick={props.onNewAgent}>
           New agent
         </button>
       </div>
-      <AgentList {...props} lifecycle={lifecycle} />
+      <ActiveList {...props} lifecycle={lifecycle} />
+      <ArchivedGroup archived={props.archivedAgents ?? []} lifecycle={lifecycle} />
       <AgentDeleteSlot
         lifecycle={lifecycle}
         api={props.api}
         onUnauthorized={props.onUnauthorized}
       />
-    </section>
+    </SettingsSection>
   );
 }

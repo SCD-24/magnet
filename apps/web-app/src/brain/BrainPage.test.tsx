@@ -96,12 +96,60 @@ const dialog = (name: string): HTMLElement => screen.getByRole('dialog', { name 
 const click = (el: HTMLElement) => act(async () => fireEvent.click(el));
 const button = (root: HTMLElement, name: string) => within(root).getByRole('button', { name });
 
+const tab = (name: string) => screen.getByRole('tab', { name });
+
+describe('BrainPage tabs', () => {
+  it('has Lessons, Agents and Advanced, with Lessons selected first', async () => {
+    renderPage();
+    await card(/Text of L1/);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Lessons',
+      'Agents',
+      'Advanced',
+    ]);
+    expect(tab('Lessons')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('combobox', { name: 'Default brain mode' })).toBeNull();
+  });
+
+  it('shows the brain modes under Agents', async () => {
+    renderPage();
+    await card(/Text of L1/);
+    await click(tab('Agents'));
+    expect(screen.getByRole('combobox', { name: 'Default brain mode' })).toBeVisible();
+    expect(screen.queryByRole('region', { name: /Text of L1/ })).toBeNull();
+  });
+
+  it('shows the thresholds and their change log under Advanced', async () => {
+    const brain = {
+      ...makeBrain(),
+      thresholds: jest.fn().mockResolvedValue({ thresholds: [] }),
+      lockThreshold: jest.fn(),
+      unlockThreshold: jest.fn(),
+      thresholdChanges: jest.fn().mockResolvedValue({ changes: [] }),
+    };
+    render(<BrainPage api={brain as never} agents={[]} onUnauthorized={jest.fn()} />);
+    await screen.findByRole('region', { name: /Text of L1/ });
+    await click(tab('Advanced'));
+    expect(screen.getByRole('heading', { name: 'Learning thresholds' })).toBeVisible();
+    expect(screen.getByText('Recent changes')).toBeVisible();
+  });
+
+  it('selects Lessons for a lesson link and keeps the focus', async () => {
+    window.history.replaceState({}, '', '/settings/lessons#lesson-L2');
+    Element.prototype.scrollIntoView = jest.fn();
+    renderPage();
+    expect(await screen.findByRole('heading', { name: /Text of L2/ })).toHaveFocus();
+    expect(tab('Lessons')).toHaveAttribute('aria-selected', 'true');
+    window.history.replaceState({}, '', '/');
+  });
+});
+
 describe('BrainPage', () => {
   it('lists lessons by tool then program with group totals, facts and stats', async () => {
     renderPage();
     const git = await screen.findByRole('region', { name: 'git' });
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Brain mode', 'Tools', 'Programs']);
+    expect(headings).toEqual(['Tools', 'Programs']);
     expect(screen.getByRole('heading', { name: 'Lessons', level: 1 })).toHaveFocus();
     expect(within(git).getByText('2 lessons, 8 worked, 2 failed')).toBeVisible();
     const l1 = within(git).getByRole('region', { name: /Text of L1/ });
@@ -114,10 +162,7 @@ describe('BrainPage', () => {
     expect(within(git).queryByRole('region', { name: /Text of L3/ })).toBeNull();
     const pytest = screen.getByRole('region', { name: 'pytest' });
     expect(within(pytest).getByRole('region', { name: /Text of L3/ })).toBeVisible();
-    expect(screen.getByText(/9 lessons would have been served/)).toBeVisible();
-    expect(
-      screen.getByText(/1 candidate, 2 active, 0 strong, 0 archived, 3 deleted/),
-    ).toBeVisible();
+    expect(within(screen.getByLabelText('Lesson totals')).getByText('9')).toBeVisible();
   });
 
   it('fetches the lessons grouped by tool and by program', async () => {
@@ -234,8 +279,8 @@ describe('BrainPage', () => {
 describe('Lessons page in the app', () => {
   afterEach(() => window.history.pushState({}, '', '/'));
 
-  it('opens at /brain and goes back to the chat', async () => {
-    window.history.pushState({}, '', '/brain');
+  it('opens at /settings/lessons and goes back to the chat', async () => {
+    window.history.pushState({}, '', '/settings/lessons');
     render(
       <App
         auth={makeAuth()}
@@ -246,12 +291,12 @@ describe('Lessons page in the app', () => {
       />,
     );
     await card(/Text of L1/);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
     expect(screen.queryByRole('heading', { name: 'Lessons', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
   });
 
-  it('opens from the Lessons item of the account menu', async () => {
+  it('opens from the Settings page link', async () => {
     render(
       <App
         auth={makeAuth()}
@@ -262,8 +307,13 @@ describe('Lessons page in the app', () => {
       />,
     );
     fireEvent.click(await screen.findByRole('button', { name: /Account menu for/ }));
-    await click(screen.getByRole('menuitem', { name: 'Lessons' }));
+    await click(screen.getByRole('menuitem', { name: 'Settings' }));
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Lessons',
+      }),
+    );
     await card(/Text of L1/);
-    expect(window.location.pathname).toBe('/brain');
+    expect(window.location.pathname).toBe('/settings/lessons');
   });
 });

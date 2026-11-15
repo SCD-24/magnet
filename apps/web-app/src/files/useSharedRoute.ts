@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeAddress } from '../settings/useSettingsRoute';
 
 /** Path of the Shared files view. */
 export const SHARED_PATH = '/shared';
@@ -29,9 +30,8 @@ export function useSharedRoute(enabled: boolean): SharedRoute {
   const wasOpen = useRef(false);
   const open = enabled && at;
   useEffect(() => {
-    const sync = (): void => setAt(atShared());
-    window.addEventListener('popstate', sync);
-    return () => window.removeEventListener('popstate', sync);
+    // In-app moves to another page (e.g. Settings) close this view too.
+    return subscribeAddress(() => setAt(atShared()));
   }, []);
   useEffect(() => {
     if (wasOpen.current && !open) document.querySelector<HTMLElement>(TRIGGER)?.focus();

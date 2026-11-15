@@ -122,7 +122,13 @@ function ResetButton({
   onOpen: () => void;
 }) {
   return (
-    <button ref={button} type="button" className="button" disabled={disabled} onClick={onOpen}>
+    <button
+      ref={button}
+      type="button"
+      className="button-danger-text"
+      disabled={disabled}
+      onClick={onOpen}
+    >
       Reset system disk…
     </button>
   );

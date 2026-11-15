@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { SETTINGS_TABS, type SettingsTabId } from '../settingsLink';
 
 /** Props of SettingsTabs. */
-export interface SettingsTabsProps {
-  active: SettingsTabId;
-  onSelect: (tab: SettingsTabId) => void;
-  panels: Record<SettingsTabId, ReactNode>;
+export interface SettingsTabsProps<Id extends string = string> {
+  /** The tabs, in display order. */
+  tabs: ReadonlyArray<{ id: Id; label: string }>;
+  active: Id;
+  onSelect: (tab: Id) => void;
+  panels: Record<Id, ReactNode>;
   /**
    * Axis of the tab list; decides which arrow keys move. Defaults to 'vertical', or
    * 'horizontal' on mobile widths where the tabs become a scrolling row.
@@ -35,8 +36,13 @@ const ARROWS: Record<Orientation, { forward: string; back: string }> = {
   horizontal: { forward: 'ArrowRight', back: 'ArrowLeft' },
 };
 
-function nextIndex(key: string, index: number, orientation: Orientation): number | undefined {
-  const last = SETTINGS_TABS.length - 1;
+function nextIndex(
+  key: string,
+  index: number,
+  count: number,
+  orientation: Orientation,
+): number | undefined {
+  const last = count - 1;
   const { forward, back } = ARROWS[orientation];
   if (key === forward) return index === last ? 0 : index + 1;
   if (key === back) return index === 0 ? last : index - 1;
@@ -45,17 +51,17 @@ function nextIndex(key: string, index: number, orientation: Orientation): number
   return undefined;
 }
 
-type TabRefs = { current: Partial<Record<SettingsTabId, HTMLButtonElement | null>> };
+type TabRefs = { current: Partial<Record<string, HTMLButtonElement | null>> };
 
-interface TabProps {
-  tab: (typeof SETTINGS_TABS)[number];
+interface TabProps<Id extends string> {
+  tab: { id: Id; label: string };
   selected: boolean;
   refs: TabRefs;
-  onSelect: (tab: SettingsTabId) => void;
+  onSelect: (tab: Id) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
-function Tab({ tab, selected, refs, onSelect, onKeyDown }: TabProps) {
+function Tab<Id extends string>({ tab, selected, refs, onSelect, onKeyDown }: TabProps<Id>) {
   return (
     <button
       ref={(node) => {
@@ -76,15 +82,16 @@ function Tab({ tab, selected, refs, onSelect, onKeyDown }: TabProps) {
   );
 }
 
-function useTabKeys(
-  active: SettingsTabId,
-  onSelect: (tab: SettingsTabId) => void,
+function useTabKeys<Id extends string>(
+  tabs: SettingsTabsProps<Id>['tabs'],
+  active: Id,
+  onSelect: (tab: Id) => void,
   orientation: Orientation,
 ) {
   const refs: TabRefs = useRef({});
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-    const index = SETTINGS_TABS.findIndex((tab) => tab.id === active);
-    const next = SETTINGS_TABS[nextIndex(event.key, index, orientation) ?? -1];
+    const index = tabs.findIndex((tab) => tab.id === active);
+    const next = tabs[nextIndex(event.key, index, tabs.length, orientation) ?? -1];
     if (!next) return;
     event.preventDefault();
     refs.current[next.id]?.focus();
@@ -93,12 +100,13 @@ function useTabKeys(
   return { refs, onKeyDown };
 }
 
-function TabList({
+function TabList<Id extends string>({
+  tabs,
   active,
   onSelect,
   orientation,
-}: Pick<SettingsTabsProps, 'active' | 'onSelect'> & { orientation: Orientation }) {
-  const { refs, onKeyDown } = useTabKeys(active, onSelect, orientation);
+}: Pick<SettingsTabsProps<Id>, 'tabs' | 'active' | 'onSelect'> & { orientation: Orientation }) {
+  const { refs, onKeyDown } = useTabKeys(tabs, active, onSelect, orientation);
   return (
     <div
       role="tablist"
@@ -106,17 +114,21 @@ function TabList({
       aria-orientation={orientation}
       className="settings-tabs"
     >
-      {SETTINGS_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <Tab key={tab.id} {...{ tab, refs, onSelect, onKeyDown }} selected={tab.id === active} />
       ))}
     </div>
   );
 }
 
-function TabPanels({ active, panels }: Pick<SettingsTabsProps, 'active' | 'panels'>) {
+function TabPanels<Id extends string>({
+  tabs,
+  active,
+  panels,
+}: Pick<SettingsTabsProps<Id>, 'tabs' | 'active' | 'panels'>) {
   return (
     <>
-      {SETTINGS_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <div
           key={tab.id}
           role="tabpanel"
@@ -135,15 +147,21 @@ function TabPanels({ active, panels }: Pick<SettingsTabsProps, 'active' | 'panel
 
 /**
  * Accessible tablist with one always-mounted tabpanel per tab.
- * @param props - active tab, selection handler, panel contents and optional orientation.
+ * @param props - the tab list, active tab, selection handler, panel contents and optional orientation.
  * @returns the tablist and panels.
  */
-export function SettingsTabs({ active, onSelect, panels, orientation }: SettingsTabsProps) {
+export function SettingsTabs<Id extends string>({
+  tabs,
+  active,
+  onSelect,
+  panels,
+  orientation,
+}: SettingsTabsProps<Id>) {
   const fallback = useDefaultOrientation();
   return (
     <>
-      <TabList {...{ active, onSelect }} orientation={orientation ?? fallback} />
-      <TabPanels active={active} panels={panels} />
+      <TabList {...{ tabs, active, onSelect }} orientation={orientation ?? fallback} />
+      <TabPanels tabs={tabs} active={active} panels={panels} />
     </>
   );
 }

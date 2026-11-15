@@ -47,3 +47,22 @@ describe('useRowHighlight', () => {
     expect(row).not.toHaveAttribute('data-highlighted');
   });
 });
+
+describe('useRowHighlight layout shifts', () => {
+  it('re-centers the row when content loads above it', async () => {
+    const row = addRow('decisions');
+    renderHook(() => useRowHighlight('decisions'));
+    document.body.prepend(document.createElement('div'));
+    await waitFor(() => expect(row.scrollIntoView).toHaveBeenCalledTimes(2));
+  });
+
+  it('stops re-centering once the highlight ends', async () => {
+    jest.useFakeTimers();
+    const row = addRow('decisions');
+    renderHook(() => useRowHighlight('decisions'));
+    act(() => jest.advanceTimersByTime(HIGHLIGHT_MS));
+    document.body.prepend(document.createElement('div'));
+    await Promise.resolve();
+    expect(row.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+});

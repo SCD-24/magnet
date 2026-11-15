@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { SettingsPage } from '../settings/SettingsPage';
 import type { AdminApi } from './adminApi';
 import { PendingSignups } from './PendingSignups';
 
@@ -8,23 +9,18 @@ export interface AdminPageProps {
   /** False for non-admins: the page then shows the 403 notice without calling the API. */
   isAdmin: boolean;
   onUnauthorized: () => void;
-  onBack?: () => void;
 }
 
-function Header({ title, onBack }: { title: string; onBack?: () => void }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+/** The 403 page shown to non-admins and after a 403 from the API. */
+function ForbiddenPage() {
   return (
-    <header className="files-header">
-      {onBack && (
-        <button type="button" className="button button-sm" onClick={onBack}>
-          Back to chat
-        </button>
-      )}
-      <h1 ref={ref} tabIndex={-1} className="files-title">
-        {title}
-      </h1>
-    </header>
+    <SettingsPage
+      width="list"
+      title="403 Forbidden"
+      description="Admin tools are only available to administrators."
+    >
+      <p role="alert">You do not have permission to view this page.</p>
+    </SettingsPage>
   );
 }
 
@@ -33,25 +29,17 @@ function Header({ title, onBack }: { title: string; onBack?: () => void }) {
  * @param props - the admin client, admin flag and handlers.
  * @returns the page.
  */
-export function AdminPage({ api, isAdmin, onUnauthorized, onBack }: AdminPageProps) {
+export function AdminPage({ api, isAdmin, onUnauthorized }: AdminPageProps) {
   const [forbidden, setForbidden] = useState(false);
   const onForbidden = useCallback(() => setForbidden(true), []);
-  if (!isAdmin || forbidden) {
-    return (
-      <div className="files-view system-view">
-        <div className="system-column">
-          <Header title="403 Forbidden" onBack={onBack} />
-          <p role="alert">You do not have permission to view this page.</p>
-        </div>
-      </div>
-    );
-  }
+  if (!isAdmin || forbidden) return <ForbiddenPage />;
   return (
-    <div className="files-view system-view">
-      <div className="system-column">
-        <Header title="Admin" onBack={onBack} />
-        <PendingSignups api={api} onUnauthorized={onUnauthorized} onForbidden={onForbidden} />
-      </div>
-    </div>
+    <SettingsPage
+      width="list"
+      title="People"
+      description="Approve or reject people who ask to sign up."
+    >
+      <PendingSignups api={api} onUnauthorized={onUnauthorized} onForbidden={onForbidden} />
+    </SettingsPage>
   );
 }

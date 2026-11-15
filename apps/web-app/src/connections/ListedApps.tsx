@@ -2,6 +2,7 @@ import type { ConnectionItem, ListedConnectorItem } from '@magnet/api-contract';
 import { useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import { isUnauthorized } from '../api';
+import { SettingsSection } from '../settings/SettingsPage';
 import { listedErrorText, type ConnectionsApi } from './connectionsApi';
 
 const START_FAILED = 'Could not start connecting. Try again.';
@@ -98,7 +99,7 @@ export function ReconnectNotice({ item, listed, busy, onReconnect }: ReconnectPr
       <p>{`${item.name} needs reconnecting. Its tools stop working until you sign in again.`}</p>
       <button
         type="button"
-        className="button button-sm button-primary"
+        className="button button-sm"
         aria-label={`Reconnect ${item.name}`}
         disabled={busy}
         onClick={() => onReconnect(listed.id)}
@@ -128,7 +129,7 @@ function ListedRow({ item, busy, onConnect }: ListedRowProps) {
       <div className="app-actions">
         <button
           type="button"
-          className="button button-sm button-primary"
+          className="button button-sm"
           aria-label={`Connect ${item.name}`}
           disabled={busy}
           onClick={onConnect}
@@ -150,8 +151,7 @@ export interface ListedAppsProps {
 /** The reviewed apps a user may connect with one click (read-only first). */
 export function ListedApps({ listed, busyId, onConnect }: ListedAppsProps) {
   return (
-    <section aria-labelledby="listed-heading">
-      <h2 id="listed-heading">Apps</h2>
+    <SettingsSection title="Apps" headingId="listed-heading">
       {listed.length === 0 && <p className="system-description">No apps to connect yet.</p>}
       <ul className="connections-list">
         {listed.map((item) => (
@@ -163,7 +163,7 @@ export function ListedApps({ listed, busyId, onConnect }: ListedAppsProps) {
           />
         ))}
       </ul>
-    </section>
+    </SettingsSection>
   );
 }
 

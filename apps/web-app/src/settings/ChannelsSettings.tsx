@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import type { Api } from '../api';
 import type { StepUpState } from '../auth';
-import type { SettingsTabId, SettingsTarget } from '../settingsLink';
+import type { SettingsTarget } from '../settingsLink';
+import { Status } from '../AppNotices';
 import { GateSettings } from '../gate/GateSettings';
 import { AboutSection } from './AboutSection';
 import { AppearanceSection } from './AppearanceSection';
@@ -10,14 +11,16 @@ import { IdentitiesSection } from './IdentitiesSection';
 import { LinkSection } from './LinkSection';
 import { ModelProvidersSection } from './ModelProvidersSection';
 import { SecretsSection } from './SecretsSection';
-import { SettingsTabs } from './SettingsTabs';
+import { SettingsPage } from './SettingsPage';
 import { useIdentities } from './useIdentities';
 import { useRowHighlight } from './useRowHighlight';
 
 const noop = (): void => undefined;
+const ACCOUNT_TITLE = 'Account';
+const ACCOUNT_DESCRIPTION = 'Model providers, secrets and linked channels.';
 
-/** Props of ChannelsSettings. */
-export interface ChannelsSettingsProps {
+/** Props of AccountSettings. */
+export interface AccountSettingsProps {
   api: Api;
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
@@ -27,24 +30,34 @@ export interface ChannelsSettingsProps {
   resumeSkipAll?: boolean;
   /** Called after a model provider is connected or disconnected. */
   onProvidersChanged?: (ready?: boolean) => void;
+  /** Id of a row to scroll to and highlight on open. */
+  row?: string;
+}
+
+/** Props of ChannelsSettings. */
+export interface ChannelsSettingsProps extends Omit<AccountSettingsProps, 'row'> {
   /** Deep-link target: the tab to open and optionally a row to reveal. */
   target?: SettingsTarget;
 }
 
-/** Each provider connect or disconnect bumps the revision, which remounts (reloads) Decisions. */
-interface Panel {
-  identities: ReturnType<typeof useIdentities>;
-  providersRev: number;
-  onProvidersChanged: (ready?: boolean) => void;
-}
-
-function accountPanel(props: ChannelsSettingsProps, panel: Panel) {
+/**
+ * The Account page: model providers, decisions, secrets, channel linking, identities and the gate.
+ * @param props - backend, step-up trigger, unauthorized handler, resume state and optional row.
+ * @returns the page.
+ */
+export function AccountSettings(props: AccountSettingsProps) {
   const { api, stepUp, onUnauthorized, linkCode } = props;
-  const { identities } = panel;
+  const identities = useIdentities(api, onUnauthorized);
+  const [providersRev, setProvidersRev] = useState(0);
+  const onChanged = (ready?: boolean): void => {
+    setProvidersRev((n) => n + 1);
+    (props.onProvidersChanged ?? noop)(ready);
+  };
+  useRowHighlight(props.row);
   return (
-    <>
-      <ModelProvidersSection {...{ api, onUnauthorized }} onChanged={panel.onProvidersChanged} />
-      <DecisionsSection key={panel.providersRev} {...{ api, onUnauthorized }} />
+    <SettingsPage title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
+      <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
+      <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
       <SecretsSection {...{ api, onUnauthorized }} />
       <LinkSection
         {...{ api, stepUp, onUnauthorized }}
@@ -53,38 +66,57 @@ function accountPanel(props: ChannelsSettingsProps, panel: Panel) {
       />
       <IdentitiesSection identities={identities} />
       <GateSettings {...{ api, stepUp, onUnauthorized }} resumeSkipAll={props.resumeSkipAll} />
-    </>
+    </SettingsPage>
   );
-}
-
-function buildPanels(props: ChannelsSettingsProps, panel: Panel): Record<SettingsTabId, ReactNode> {
-  return {
-    account: accountPanel(props, panel),
-    appearance: <AppearanceSection />,
-    about: <AboutSection />,
-  };
 }
 
 /**
- * Settings body: tabs for account (providers, channels), appearance and about.
- * @param props - backend, step-up trigger, unauthorized handler and optional target.
+ * The Account page while the agents are being refreshed.
+ * @returns the page with its status line.
+ */
+export function AccountRefreshing() {
+  return (
+    <SettingsPage title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
+      <Status text="Refreshing your agents…" />
+    </SettingsPage>
+  );
+}
+
+/**
+ * The Appearance page.
+ * @param props - optional row to scroll to and highlight on open.
  * @returns the page.
  */
-export function ChannelsSettings(props: ChannelsSettingsProps) {
-  const identities = useIdentities(props.api, props.onUnauthorized);
-  const [tab, setTab] = useState<SettingsTabId>(props.target?.tab ?? 'account');
-  const [providersRev, setProvidersRev] = useState(0);
-  const onProvidersChanged = (ready?: boolean): void => {
-    setProvidersRev((n) => n + 1);
-    (props.onProvidersChanged ?? noop)(ready);
-  };
-  const panels = buildPanels(props, { identities, providersRev, onProvidersChanged });
-  useRowHighlight(props.target?.row);
+export function AppearanceSettings(props: { row?: string }) {
+  useRowHighlight(props.row);
   return (
-    <div className="settings">
-      <div className="settings-page">
-        <SettingsTabs active={tab} onSelect={setTab} panels={panels} />
-      </div>
-    </div>
+    <SettingsPage title="Appearance" description="How the app looks on this device.">
+      <AppearanceSection />
+    </SettingsPage>
   );
+}
+
+/**
+ * The About page.
+ * @param props - optional row to scroll to and highlight on open.
+ * @returns the page.
+ */
+export function AboutSettings(props: { row?: string }) {
+  useRowHighlight(props.row);
+  return (
+    <SettingsPage title="About" description="Version and build information.">
+      <AboutSection />
+    </SettingsPage>
+  );
+}
+
+/**
+ * Compatibility wrapper: opens the page the target names (Account by default).
+ * @param props - page props plus the optional deep-link target.
+ * @returns the page.
+ */
+export function ChannelsSettings({ target, ...rest }: ChannelsSettingsProps) {
+  if (target?.tab === 'appearance') return <AppearanceSettings row={target.row} />;
+  if (target?.tab === 'about') return <AboutSettings row={target.row} />;
+  return <AccountSettings {...rest} row={target?.row} />;
 }

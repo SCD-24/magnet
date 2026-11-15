@@ -61,44 +61,81 @@ const region = (name: string | RegExp): HTMLElement => screen.getByRole('region'
 const card = (name: RegExp): Promise<HTMLElement> => screen.findByRole('region', { name });
 const dialog = (name: string): HTMLElement => screen.getByRole('dialog', { name });
 
-describe('AgentsPage: your agents', () => {
-  it('lists each agent with its handle, title and description, and focuses the title', async () => {
+function renderTemplates(templates?: ReturnType<typeof makeAgentTemplates>) {
+  const result = renderPage(templates);
+  fireEvent.click(screen.getByRole('tab', { name: 'Templates' }));
+  return result;
+}
+
+const row = (name: string): HTMLElement => screen.getByText(name).closest('li') as HTMLElement;
+const menuFor = (name: string): HTMLElement =>
+  screen.getByRole('button', { name: `More actions for ${name}` });
+
+describe('AgentsPage: tabs', () => {
+  it('shows Your agents first and switches to Templates', async () => {
     renderPage();
-    expect(screen.getByRole('heading', { name: 'Agents', level: 1 })).toHaveFocus();
-    const atlas = region('@atlas');
-    expect(within(atlas).getByText('Assistant')).toBeVisible();
-    expect(within(atlas).getByText('Helps with everything.')).toBeVisible();
-    expect(region(/@old/)).toHaveTextContent('Archived');
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(tabs).toEqual(['Your agents', 'Templates']);
+    expect(screen.getByRole('tab', { name: 'Your agents' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByRole('button', { name: 'Add definition' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Templates' }));
+    expect(screen.getByRole('button', { name: 'Add definition' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'New agent' })).toBeNull();
     await card(/^Developer/);
   });
+});
 
-  it('opens an agent and starts a new one', async () => {
+describe('AgentsPage: your agents', () => {
+  it('lists each agent with its name, model and status, and focuses the title', () => {
+    renderPage();
+    expect(screen.getByRole('heading', { name: 'Agents', level: 1 })).toHaveFocus();
+    const atlas = row('@atlas');
+    expect(within(atlas).getByText('Default model')).toBeVisible();
+    expect(within(atlas).getByText('active')).toBeVisible();
+    expect(within(atlas).getByText(/default agent/i)).toBeVisible();
+    expect(screen.getAllByRole('list', { name: 'Your agents' })[0].children).toHaveLength(2);
+  });
+
+  it('keeps archived agents in a collapsed group at the bottom', () => {
+    renderPage();
+    const group = screen.getByText('Archived (1)').closest('details') as HTMLDetailsElement;
+    expect(group.open).toBe(false);
+    expect(within(group).getByText('@old')).toBeInTheDocument();
+    expect(group.previousElementSibling).toBe(screen.getByRole('list', { name: 'Your agents' }));
+    expect(screen.getAllByRole('list', { name: 'Your agents' })[0]).not.toContainElement(group);
+  });
+
+  it('opens an agent from its row menu and starts a new one', () => {
     const { onOpenAgent, onNewAgent } = renderPage();
-    fireEvent.click(within(region('@bolt')).getByRole('button', { name: 'Open' }));
+    fireEvent.click(menuFor('@bolt'));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open', 'Remove']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open' }));
     expect(onOpenAgent).toHaveBeenCalledWith('A2');
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
     expect(onNewAgent).toHaveBeenCalledTimes(1);
-    await card(/^Developer/);
   });
 
-  it('removes an active agent by archiving it; the default agent cannot be removed', async () => {
+  it('removes an active agent by archiving it; the default agent has no Remove', async () => {
     const { api, onAgentPlaced } = renderPage();
-    const keep = within(region('@atlas')).getByRole('button', { name: 'Remove' });
-    expect(keep).toHaveAttribute('aria-disabled', 'true');
-    expect(keep).toHaveAccessibleDescription(/default agent/i);
-    fireEvent.click(keep);
+    fireEvent.click(menuFor('@atlas'));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open']);
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Open' }), { key: 'Escape' });
     expect(api.archiveAgent).not.toHaveBeenCalled();
-    await act(async () =>
-      fireEvent.click(within(region('@bolt')).getByRole('button', { name: 'Remove' })),
-    );
+    fireEvent.click(menuFor('@bolt'));
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' })));
     expect(api.archiveAgent).toHaveBeenCalledWith('A2', 5);
     expect(onAgentPlaced).toHaveBeenCalledWith(expect.objectContaining({ status: 'archived' }));
   });
 
   it('deletes an archived agent permanently after the typed confirmation', async () => {
     const { api, onAgentRemoved } = renderPage();
-    await card(/^Developer/);
-    fireEvent.click(within(region(/@old/)).getByRole('button', { name: 'Delete permanently…' }));
+    fireEvent.click(screen.getByText('Archived (1)'));
+    const del = within(row('@old')).getByRole('button', { name: 'Delete permanently…' });
+    expect(del).toHaveClass('button-danger-text');
+    fireEvent.click(del);
     const confirm = within(dialog('Delete agent permanently')).getByRole('button', {
       name: 'Delete agent',
     });
@@ -112,7 +149,7 @@ describe('AgentsPage: your agents', () => {
 
 describe('AgentsPage: agent definitions', () => {
   it('lists built-in then custom definitions with their badges and actions', async () => {
-    renderPage(makeAgentTemplates([BUILTIN_TEMPLATES[0], CUSTOMIZED_DEV, WRITER]));
+    renderTemplates(makeAgentTemplates([BUILTIN_TEMPLATES[0], CUSTOMIZED_DEV, WRITER]));
     const builder = await card(/^Builder/);
     expect(
       screen.getByText(
@@ -139,7 +176,7 @@ describe('AgentsPage: agent definitions', () => {
   it('edits a built-in definition through the labelled editor and marks it customized', async () => {
     const templates = makeAgentTemplates();
     templates.updateTemplate.mockResolvedValue(CUSTOMIZED_DEV);
-    renderPage(templates);
+    renderTemplates(templates);
     fireEvent.click(within(await card(/^Developer/)).getByRole('button', { name: 'Edit' }));
     const editor = dialog('Edit Developer');
     const title = within(editor).getByLabelText('Title');
@@ -160,7 +197,7 @@ describe('AgentsPage: agent definitions', () => {
 
   it('resets a customized built-in definition after confirmation', async () => {
     const templates = makeAgentTemplates([CUSTOMIZED_DEV]);
-    renderPage(templates);
+    renderTemplates(templates);
     const builder = await card(/^Builder/);
     fireEvent.click(within(builder).getByRole('button', { name: 'Reset to default' }));
     templates.listTemplates.mockResolvedValue([DEV]);
@@ -179,7 +216,7 @@ describe('AgentsPage: agent definitions', () => {
     templates.createTemplate
       .mockRejectedValueOnce(new ApiError(409, 'conflict', 'template_limit'))
       .mockResolvedValueOnce(WRITER);
-    renderPage(templates);
+    renderTemplates(templates);
     await card(/^Developer/);
     fireEvent.click(screen.getByRole('button', { name: 'Add definition' }));
     const editor = dialog('Add definition');
@@ -202,7 +239,7 @@ describe('AgentsPage: agent definitions', () => {
 
   it('deletes a custom definition after confirmation', async () => {
     const templates = makeAgentTemplates([WRITER]);
-    renderPage(templates);
+    renderTemplates(templates);
     fireEvent.click(within(await card(/^Writer/)).getByRole('button', { name: 'Delete' }));
     templates.listTemplates.mockResolvedValue([]);
     const confirm = dialog('Delete definition');
@@ -214,7 +251,7 @@ describe('AgentsPage: agent definitions', () => {
 
   it('resets defaults after the exact confirmation and keeps the custom definitions', async () => {
     const templates = makeAgentTemplates([CUSTOMIZED_DEV, WRITER]);
-    renderPage(templates);
+    renderTemplates(templates);
     await card(/^Builder/);
     fireEvent.click(screen.getByRole('button', { name: 'Reset defaults' }));
     const confirm = dialog('Reset defaults');
@@ -231,7 +268,7 @@ describe('AgentsPage: agent definitions', () => {
   });
 
   it('creates an agent from a definition', async () => {
-    const { onCreateFrom } = renderPage();
+    const { onCreateFrom } = renderTemplates();
     const writer = await card(/^Writer/);
     fireEvent.click(within(writer).getByRole('button', { name: 'Create agent from this' }));
     expect(onCreateFrom).toHaveBeenCalledWith(WRITER.key);
@@ -240,7 +277,7 @@ describe('AgentsPage: agent definitions', () => {
   it('shows an error with retry when loading fails', async () => {
     const templates = makeAgentTemplates();
     templates.listTemplates.mockRejectedValueOnce(new ApiError(500, 'unknown'));
-    renderPage(templates);
+    renderTemplates(templates);
     expect(await screen.findByText('Could not load the agent definitions.')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await card(/^Developer/)).toBeVisible();
@@ -266,22 +303,28 @@ describe('Agents page in the app', () => {
 
   afterEach(() => window.history.pushState({}, '', '/'));
 
-  it('opens from the account menu between System and Tools and goes back', async () => {
+  it('opens from the Settings page link and goes back', async () => {
     renderApp();
     fireEvent.click(await screen.findByRole('button', { name: /Account menu for sam$/ }));
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent);
-    expect(items).toEqual(['System', 'Agents', 'Tools', 'Settings', 'Sign out']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Agents' }));
+    expect(items).toEqual(['Settings', 'Sign out']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    fireEvent.click(
+      within(await screen.findByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Agents',
+      }),
+    );
     expect(await screen.findByRole('heading', { name: 'Agents', level: 1 })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/agents');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    expect(window.location.pathname).toBe('/settings/agents');
+    fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
     expect(screen.queryByRole('heading', { name: 'Agents', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
   });
 
   it('opens the New agent modal with the definition preselected', async () => {
-    window.history.pushState({}, '', '/agents');
+    window.history.pushState({}, '', '/settings/agents');
     renderApp();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Templates' }));
     const writer = await card(/^Writer/);
     fireEvent.click(within(writer).getByRole('button', { name: 'Create agent from this' }));
     const modal = await screen.findByRole('dialog', { name: 'New agent' });
@@ -291,10 +334,10 @@ describe('Agents page in the app', () => {
   });
 
   it('leaves the page when an agent is opened', async () => {
-    window.history.pushState({}, '', '/agents');
+    window.history.pushState({}, '', '/settings/agents');
     renderApp();
-    await card(/^Developer/);
-    fireEvent.click(within(region('@atlas')).getByRole('button', { name: 'Open' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for @atlas' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open' }));
     expect(screen.queryByRole('heading', { name: 'Agents', level: 1 })).toBeNull();
     expect(window.location.pathname).toBe('/');
   });

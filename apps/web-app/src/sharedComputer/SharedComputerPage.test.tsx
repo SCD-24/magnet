@@ -17,7 +17,6 @@ function renderPage(shared = makeShared()) {
     <SharedComputerPage
       api={shared}
       onUnauthorized={onUnauthorized}
-      onBack={jest.fn()}
       onOpenSharedFiles={onOpenSharedFiles}
     />,
   );
@@ -36,10 +35,10 @@ describe('SharedComputerPage', () => {
   it('shows loading, then focuses the title and shows the status and the agents', async () => {
     renderPage();
     expect(screen.getByRole('status')).toHaveTextContent('Loading the computer…');
-    expect(screen.getByRole('heading', { name: 'Computer', level: 1 })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Shared computer', level: 1 })).toHaveFocus();
     const status = await region('Status');
-    expect(within(status).getByRole('status')).toHaveTextContent('Running');
-    const agents = await region('Agents on this computer');
+    expect(within(status).getByText('Running')).toBeInTheDocument();
+    const agents = await region('Agents using this computer');
     const items = within(agents)
       .getAllByRole('listitem')
       .map((item) => item.textContent);
@@ -53,12 +52,44 @@ describe('SharedComputerPage', () => {
     ['FAILED', 'Offline'],
   ])('describes %s in the agent tab words', async (state, words) => {
     renderPage(makeShared(statusFixture({ state })));
-    expect(within(await region('Status')).getByRole('status')).toHaveTextContent(words);
+    expect(within(await region('Status')).getByText(words)).toBeInTheDocument();
+  });
+
+  it('orders status, agents, packages, then the Shared files link', async () => {
+    renderPage();
+    await region('Approved packages');
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(['Status', 'Agents using this computer', 'Approved packages']);
+    const link = screen.getByRole('link', { name: 'Open Shared files' });
+    const packages = screen.getByRole('region', { name: 'Approved packages' });
+    expect(packages.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('groups restart and a red text reset in the status card, apart from any primary button', async () => {
+    renderPage();
+    const status = await region('Status');
+    const restart = within(status).getByRole('button', { name: 'Restart computer' });
+    const reset = within(status).getByRole('button', { name: 'Reset system disk…' });
+    expect(restart).toHaveClass('button');
+    expect(reset).toHaveClass('button-danger-text');
+    expect(status.querySelector('.button-primary')).toBeNull();
+    for (const sibling of [reset.previousElementSibling, reset.nextElementSibling]) {
+      expect(sibling?.classList.contains('button-primary') ?? false).toBe(false);
+    }
+    expect(reset.closest('.computer-danger-zone')).not.toBe(
+      restart.closest('.computer-danger-zone'),
+    );
+  });
+
+  it('omits the agents section when no agent uses the computer', async () => {
+    renderPage(makeShared(statusFixture({ agents: [] })));
+    await region('Status');
+    expect(screen.queryByRole('region', { name: 'Agents using this computer' })).toBeNull();
   });
 
   it('lists the agents with root and says where root is changed', async () => {
     renderPage(makeShared(statusFixture({ root_agents: [ATLAS, NOVA] })));
-    const agents = await region('Agents on this computer');
+    const agents = await region('Agents using this computer');
     expect(
       within(agents).getByText('Agents with root on this computer: @atlas, @nova'),
     ).toBeInTheDocument();
@@ -67,7 +98,7 @@ describe('SharedComputerPage', () => {
 
   it('says when no agent has root', async () => {
     renderPage();
-    const agents = await region('Agents on this computer');
+    const agents = await region('Agents using this computer');
     expect(within(agents).getByText('No agent has root on this computer.')).toBeInTheDocument();
   });
 

@@ -5,7 +5,7 @@ import { MOCK_URL } from './support/visual';
 const PANEL_NAME = '@triage-bot details';
 const PANEL_ROOT = 'aside.agent-panel';
 const NARROW = { width: 700, height: 800 };
-const PROVIDERS_HREF = '/settings#model-providers';
+const PROVIDERS_HREF = '/settings/account#model-providers';
 
 async function setStatus(request: APIRequestContext, status: string): Promise<void> {
   const response = await request.post(`${MOCK_URL}/__mock/overview`, { data: { status } });
