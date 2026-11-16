@@ -187,6 +187,17 @@ async fn ensure_builds_private_home_profile_run_dir_and_starts_the_unit() {
     assert!(lines.last().unwrap().starts_with("systemd-run "));
 }
 
+#[tokio::test]
+async fn systemd_run_bounds_stop_time() {
+    let host = healthy_host();
+    manager(&host)
+        .ensure(&req(VmKind::Isolated, false))
+        .await
+        .unwrap();
+    let last = host.lines().last().unwrap().clone();
+    assert!(last.contains("--property TimeoutStopSec=10"), "{last}");
+}
+
 const SLICE: &str = "magnet_agent_01arz3ndektsv4rrffq69g5faw.slice";
 
 #[tokio::test]

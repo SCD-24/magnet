@@ -306,8 +306,10 @@ impl ActionStore for HeldFinish {
     }
 }
 
-/// A lock store that reports each finished `get`. A click reads the lock once, as the last store
-/// read before it claims the decision, so a report means that call is about to claim.
+/// A lock store that reports each finished `get`. A click that only joins reads the lock once
+/// (`held`), as the last store read before it claims the decision, so a report from it means that
+/// call is about to claim. The call that wins the claim reads it a second time, when it brings
+/// up the desktop (`resync`).
 struct ReportedGets {
     inner: PgStore,
     reported: mpsc::UnboundedSender<()>,
@@ -349,7 +351,8 @@ impl LockStore for ReportedGets {
 }
 
 /// The winner is held in `finish` (decision claimed, running) until every other call has read
-/// the lock, the last read before its claim; the single-threaded runtime then runs each of them
+/// the lock, the last read before its claim (the winner's own two reads are drained first, so
+/// each report counted afterwards is a joiner's); the single-threaded runtime then runs each of them
 /// on to its wait for the winner (nothing between that read and the wait does I/O) before the
 /// winner is released. So every other call must answer `Joined`: one that claimed late would be
 /// `Replayed`, and fails the test.
@@ -396,9 +399,10 @@ async fn concurrent_executions_of_one_decision_have_one_winner_and_the_others_jo
     };
     let winner = spawn_call();
     at_finish.notified().await;
+    while gets.try_recv().is_ok() {}
     let joiners: Vec<_> = (0..JOINERS).map(|_| spawn_call()).collect();
-    // The winner's own read, then one per joiner.
-    for _ in 0..=JOINERS {
+    // The winner's reads were drained above: one report per joiner.
+    for _ in 0..JOINERS {
         gets.recv().await.expect("lock reads are reported");
     }
     tokio::task::yield_now().await;

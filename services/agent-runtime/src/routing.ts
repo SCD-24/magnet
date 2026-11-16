@@ -128,7 +128,7 @@ const insertTask = (seed: Pick<TaskSeed, 'input'>): string => `INSERT INTO runti
 
 const INSERT_DELEGATED_TASK = `INSERT INTO runtime.task
   (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, requested_by, hop, correlation_id, definition_version, parent_task_id, inherited_taint, run_id, unattended)
-  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE((SELECT p.unattended FROM runtime.task p WHERE p.id = $12), false))
+  VALUES ($1, $2, $3, 'queued', $4, $5, 'normal', $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE((SELECT p.unattended FROM runtime.task p WHERE p.id = $12::public.ulid), false))
   ON CONFLICT (source_event_id, owner_agent_id) DO NOTHING RETURNING id`;
 
 const INSERT_CREATED_EVENT = `INSERT INTO event_log.event

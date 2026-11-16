@@ -10,6 +10,9 @@ use crate::error::DesktopError;
 use crate::host::Cmd;
 use crate::shared::run_ok;
 
+/// XFCE helpers ignore SIGTERM; the session is throwaway, so systemd SIGKILLs the rest after this bound.
+const DESKTOP_STOP_TIMEOUT_S: u32 = 10;
+
 /// `mkdir -p -m 700` of `dirs` with the agent's own uid and gid. For every folder made inside one
 /// the agent can write: there root never creates, chowns or chmods a path, because a symlink the
 /// agent planted would redirect it.
@@ -147,10 +150,10 @@ impl DesktopManager {
             "--collect".into(),
             "--quiet".into(),
         ];
-        let props = self
-            .sandbox_props(user, shared)
-            .into_iter()
-            .chain(["Restart=on-failure".to_string()]);
+        let props = self.sandbox_props(user, shared).into_iter().chain([
+            "Restart=on-failure".to_string(),
+            format!("TimeoutStopSec={DESKTOP_STOP_TIMEOUT_S}"),
+        ]);
         for p in props {
             args.push("--property".into());
             args.push(p);

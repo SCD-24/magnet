@@ -79,9 +79,11 @@ async fn a_desktop_program_opens_a_window_but_still_cannot_read_another_home_or_
     let display = desktop_of(&vm, &id).await;
     ensure(&vm, &other, false).await;
 
-    let window =
-        "xterm -e sleep 30 & timeout 20 xdotool search --sync --onlyvisible --class xterm \
-        >/dev/null; echo window_rc=$?; kill %1";
+    let window = "xterm -e sleep 30 & window_rc=1; i=0; \
+        while [ $i -lt 40 ]; do \
+        if xdotool search --onlyvisible --class xterm >/dev/null 2>&1; then window_rc=0; break; fi; \
+        i=$((i+1)); sleep 0.5; done; \
+        echo window_rc=$window_rc; kill %1";
     let unit = start_on_desktop(&vm, &id, display, "window-proof", window);
     let log = log_when_finished(&vm, &id, &unit, "window-proof");
     eprintln!("DESKTOP WINDOW PROOF\n{log}");
