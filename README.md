@@ -15,7 +15,7 @@ Magnet is a multi-agent platform: users run agents that act through sandboxed VM
 | `services/`     | TypeScript backend services                                                                                                         |
 | `apps/`         | Frontend apps (`web-app` PWA)                                                                                                       |
 | `packages/`     | Shared TypeScript packages                                                                                                          |
-| `crates/`       | Shared Rust crates (action-hash, call-shape, exec-token, guard-proto, service-kit, token-verify)                                    |
+| `crates/`       | Shared Rust crates (action-hash, call-shape, exec-token, guard-proto, service-kit, token-verify) and the devflow repo helper CLI    |
 | `proto/`        | Protobuf contracts (`guard`, `platform`, `registry`, `oauth`, `computer`, `runtime`, `vmdaemon`; `spire` and `vendor` are vendored) |
 | `db/migrations` | Postgres migrations                                                                                                                 |
 | `infra/`        | Dev infrastructure configs and compose test                                                                                         |
@@ -288,7 +288,7 @@ This needs the Rust toolchain. The first run downloads the Temporal test server;
 
 ## Rust services
 
-The Cargo workspace (`Cargo.toml`) holds six crates under `crates/` (`action-hash`, `call-shape`, `exec-token`, `guard-proto`, `service-kit`, `token-verify`) and five services under `services/`: `policy-guard`, `egress-proxy`, `oauth-broker`, `vm-daemon` and `computer-runtime`. Each service reads `PORT`, `GRPC_PORT` and `LOG_LEVEL` from env. Run one with `cargo run -p policy-guard`. `pnpm lint` runs `cargo fmt --check` and `cargo clippy -D warnings`. `pnpm test` runs `cargo test --workspace`.
+The Cargo workspace (`Cargo.toml`) holds seven crates under `crates/` (`action-hash`, `call-shape`, `devflow`, `exec-token`, `guard-proto`, `service-kit`, `token-verify`) and five services under `services/`: `policy-guard`, `egress-proxy`, `oauth-broker`, `vm-daemon` and `computer-runtime`. Each service reads `PORT`, `GRPC_PORT` and `LOG_LEVEL` from env. Run one with `cargo run -p policy-guard`. `pnpm lint` runs `cargo fmt --check` and `cargo clippy -D warnings`. `pnpm test` runs `cargo test --workspace`.
 
 ## Protobuf contract
 

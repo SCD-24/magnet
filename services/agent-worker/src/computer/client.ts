@@ -81,7 +81,10 @@ const WORKER_INSTALL_MARGIN_MS = WORKER_INSTALL_MARGIN_S * MS_PER_S;
 export const INSTALL_DEADLINE_EXTRA_MS =
   INSTALL_TIMEOUT_MS + RUNTIME_INSTALL_MARGIN_MS + WORKER_INSTALL_MARGIN_MS;
 
-/** Deadline for a files action; no VM is involved. */
+/** Prefix of a files path in the computer home, which the runtime reads from the VM. */
+const HOME_PATH_PREFIX = '~/';
+
+/** Deadline for a files action that involves no VM. */
 const FILE_ACTION_TIMEOUT_MS = 60_000;
 
 /** An ALLOWed computer action to carry out. */
@@ -293,6 +296,19 @@ function computerDeadlineMs(input: ExecuteInput, actionTimeoutMs: number): numbe
   return actionTimeoutMs + seconds * MS_PER_S + EXEC_DEADLINE_MARGIN_MS;
 }
 
+/** The path a files action names: `prefix` for a list, `path` for the rest. */
+function filePath(input: ExecuteInput): unknown {
+  const args = input.arguments as { path?: unknown; prefix?: unknown } | null;
+  return input.toolRef.endsWith(':list') ? args?.prefix : args?.path;
+}
+
+/** The deadline of one files action: a '~/' path reaches the VM, so it gets the computer deadline. */
+function fileDeadlineMs(input: ExecuteInput, actionTimeoutMs: number): number {
+  const path = filePath(input);
+  const home = typeof path === 'string' && path.startsWith(HOME_PATH_PREFIX);
+  return home ? actionTimeoutMs : FILE_ACTION_TIMEOUT_MS;
+}
+
 function toResult(res: ExecuteResult): ExecuteResult {
   return {
     status: res.status,
@@ -320,7 +336,9 @@ export function createComputerClient(options: ComputerClientOptions): ComputerCl
     },
     executeFileAction: async (input) => {
       const request = create(ExecuteFileActionRequestSchema, requestFields(input));
-      return toResult(await rpc.executeFileAction(request, { timeoutMs: FILE_ACTION_TIMEOUT_MS }));
+      return toResult(
+        await rpc.executeFileAction(request, { timeoutMs: fileDeadlineMs(input, timeoutMs) }),
+      );
     },
   };
 }

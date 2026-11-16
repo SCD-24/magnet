@@ -12,6 +12,10 @@ use super::{PinnedRef, MAX_READ_CHARS, PATH_OUTSIDE, TOOL_PREFIX};
 use crate::shared::may_write;
 use crate::shared_path::{self, PathError};
 
+/// Expected-failure code of a `~` or `~/...` path that did not make a valid home call (for
+/// example `view`, or arguments a home call does not take): it is refused, never stored.
+pub(crate) const HOME_CALL_INVALID: &str = "invalid_home_call";
+
 /// A parsed `files@1` call. Paths are still relative to the agent's folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -267,11 +271,21 @@ fn checked(rel: &str) -> Result<String, &'static str> {
     shared_path::normalize(rel).map_err(path_code)
 }
 
+/// Whether `rel` names the agent's home folder inside its VM: exactly `~` or starting `~/`.
+fn is_home(rel: &str) -> bool {
+    rel == "~" || rel.starts_with("~/")
+}
+
 /// The stored path of `rel` inside `agent_id`'s folder: `agents/<agent_id>/<rel>`, or the
-/// expected-failure code when `rel` is malformed or leaves the folder.
+/// expected-failure code when `rel` is malformed or leaves the folder. A home path (`~` or
+/// `~/...`) is never a stored path: it answers [`HOME_CALL_INVALID`], because a valid home
+/// call runs on the VM and never reaches object storage.
 pub(super) fn scope(agent_id: &str, rel: &str) -> Result<String, &'static str> {
     if agent_id.is_empty() || agent_id.contains(['/', '\\', '\0']) {
         return Err(PATH_OUTSIDE);
+    }
+    if is_home(rel) {
+        return Err(HOME_CALL_INVALID);
     }
     let full = format!("{}{}", folder_of(agent_id), checked(rel)?);
     shared_path::normalize(&full).map_err(|_| "invalid_path")?;

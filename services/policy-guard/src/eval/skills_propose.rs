@@ -51,6 +51,7 @@ mod tests {
             requested_by: Some("user".to_string()),
             routine_id: None,
             inherited_taint: vec![],
+            unattended: false,
         }
     }
 

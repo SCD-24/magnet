@@ -10,9 +10,10 @@
 # systemd service (see services/vm-daemon/src/desktop.rs).
 #
 # Base toolset: bash, coreutils, find, grep, tar, gzip, python3, apt, dpkg, chromium, curl, wget,
-# zip, unzip and nano. Dev tooling is never baked in; it is installed only on approved request via
-# the computer@1:install_packages action. sudo, git, gcc, g++, clang, make, cmake, nodejs, npm,
-# docker, podman, playwright and selenium stay absent from the image.
+# zip, unzip, nano, git, rg (ripgrep), ctags (universal-ctags) and devflow. Compilers, node, npm,
+# docker and the rest are installed only on approved request via the
+# computer@1:install_packages action. sudo, gcc, g++, clang, make, cmake, nodejs, npm, docker,
+# podman, playwright and selenium stay absent from the image.
 #
 # Node: apt offers current Node through NodeSource's repository (deb.nodesource.com), never
 # Debian's older nodejs. The image ships NodeSource's signing key (fingerprint checked against
@@ -52,7 +53,7 @@ FROM ${RUST_IMAGE} AS build
 ENV CARGO_INCREMENTAL=0
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p vm-daemon
+RUN cargo build --release --locked -p vm-daemon -p devflow
 
 FROM ${VM_BASE_IMAGE}
 ARG GIT_SHA=unknown
@@ -69,7 +70,7 @@ RUN apt-get update \
       xvfb xauth x11vnc xdotool chromium openbox xterm \
       xfwm4 xfce4-panel xfdesktop4 thunar xfce4-terminal xfconf librsvg2-common \
       at-spi2-core python3-pyatspi python3-xlib imagemagick xfonts-base \
-      curl wget zip unzip nano iptables iproute2 libnss3-tools gpg \
+      curl wget zip unzip nano git ripgrep universal-ctags iptables iproute2 libnss3-tools gpg \
  && update-alternatives --set iptables /usr/sbin/iptables-legacy \
  && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy \
  && export GNUPGHOME="$(mktemp -d)" \
@@ -99,12 +100,13 @@ RUN install -d -m 0755 /usr/local/share/magnet \
     fi
 
 COPY --from=build /src/target/release/vm-daemon /usr/local/bin/vm-daemon
+COPY --from=build /src/target/release/devflow /usr/local/bin/devflow
 COPY agent-vm/desktop-session.sh /usr/local/libexec/magnet/desktop-session
 COPY agent-vm/open-browser /usr/local/bin/open-browser
 COPY agent-vm/vm-daemon.service /etc/systemd/system/vm-daemon.service
 
 # Agents must never be able to escalate: strip every setuid/setgid bit, then enable the daemon.
-RUN chmod 0755 /usr/local/libexec/magnet/desktop-session /usr/local/bin/open-browser /usr/local/bin/vm-daemon \
+RUN chmod 0755 /usr/local/libexec/magnet/desktop-session /usr/local/bin/open-browser /usr/local/bin/vm-daemon /usr/local/bin/devflow \
  && find / -xdev -type f \( -perm -4000 -o -perm -2000 \) -exec chmod a-s {} + \
  && systemctl enable vm-daemon.service
 

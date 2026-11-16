@@ -142,6 +142,37 @@ describe('seeded first-party tool input schemas', () => {
     expect(inputProblem(wake, full)).toBeUndefined();
   });
 
+  it.each([
+    ['files.read', { path: '~/repo/a.ts' }],
+    ['files.write', { path: '~/repo/a.ts', content: 'x', expected_sha256: 'a'.repeat(64) }],
+    ['files.delete', { path: '~/repo/a.ts', expected_sha256: 'a'.repeat(64) }],
+    [
+      'files.edit',
+      {
+        path: '~/repo/a.ts',
+        expected_sha256: 'a'.repeat(64),
+        edits: [{ old_string: 'a', new_string: 'b' }],
+      },
+    ],
+    ['files.edit', { path: '~/repo/a.ts', edits: [{ old_string: 'a', new_string: '' }] }],
+  ] as const)('%s accepts home-path input %j', (key, input) => {
+    const [id, action] = key.split('.') as [string, string];
+    expect(inputProblem(schemaOf(id, action), input)).toBeUndefined();
+  });
+
+  it.each([
+    ['files.write', { path: '~/a', content: 'x', expected_sha256: 'a'.repeat(63) }],
+    ['files.delete', { path: '~/a', expected_sha256: 'A'.repeat(64) }],
+    ['files.edit', { path: '~/a', expected_sha256: 'zz' }],
+    ['files.edit', { path: '~/a', edits: [] }],
+    ['files.edit', { path: '~/a', edits: [{ old_string: 'a' }] }],
+    ['files.edit', { path: '~/a', edits: [{ old_string: 'a', new_string: 'b', extra: 1 }] }],
+    ['files.edit', { path: '~/a', new_string: 'b' }],
+  ] as const)('%s rejects home-path input %j', (key, input) => {
+    const [id, action] = key.split('.') as [string, string];
+    expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
+  });
+
   it('has a valid sample for every seeded action', () => {
     expect(Object.keys(VALID).sort()).toEqual(allActions.map(([i, a]) => `${i}.${a}`).sort());
   });

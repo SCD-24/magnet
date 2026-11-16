@@ -193,12 +193,39 @@ const SHARED_ROOT_ARG = new Map([
 /** The {error} codes of an edit whose body shows lines of the file, so they are content. */
 const EDIT_CONTENT_ERRORS = new Set(['edit_not_found', 'edit_ambiguous']);
 
+/** The path or prefix a files@1 read, list, grep, glob or edit names, when it is a string. */
+function sharedRootArg(
+  tool: { toolRef: string; action: string },
+  input: unknown,
+): string | undefined {
+  const arg = SHARED_ROOT_ARG.get(tool.action);
+  if (!isFilesTool(tool.toolRef) || arg === undefined) return undefined;
+  const value = (input as { [key: string]: unknown } | null)?.[arg];
+  return typeof value === 'string' ? value : undefined;
+}
+
 /** True when a files@1 read, list, grep, glob or edit names a path or prefix that starts with '/'. */
 function readsSharedRoot(tool: { toolRef: string; action: string }, input: unknown): boolean {
-  const arg = SHARED_ROOT_ARG.get(tool.action);
-  if (!isFilesTool(tool.toolRef) || arg === undefined) return false;
-  const value = (input as { [key: string]: unknown } | null)?.[arg];
-  return typeof value === 'string' && value.startsWith('/');
+  return sharedRootArg(tool, input)?.startsWith('/') === true;
+}
+
+/** Prefix of a path in the user's computer home, which the VM user's own tools can fill with web text. */
+const HOME_PREFIX = '~/';
+
+/**
+ * True when a files@1 result read the computer home ('~/') and shows content: a successful read,
+ * list, grep or glob, or an edit's `edit_not_found` / `edit_ambiguous` (which show lines of the file).
+ * A successful edit and any other {error} body are not content.
+ */
+function readsHomeContent(
+  tool: { toolRef: string; action: string },
+  input: unknown,
+  bytes: Uint8Array,
+): boolean {
+  if (sharedRootArg(tool, input)?.startsWith(HOME_PREFIX) !== true) return false;
+  if (tool.action !== 'edit') return !isErrorBody(tool.action, bytes);
+  const error = jsonObject(bytes)?.['error'];
+  return typeof error === 'string' && EDIT_CONTENT_ERRORS.has(error);
 }
 
 /** True when the runtime result is an {error} body without file content. */
@@ -211,7 +238,8 @@ function isErrorBody(action: string, bytes: Uint8Array): boolean {
 /**
  * Taint a settled files@1 result that read the shared root. The shared root holds web text other
  * agents saved, so a successful read, list, grep, glob or edit of a path or prefix starting with '/' carries the web
- * taint. An {error} body is not content, except an edit's `edit_not_found` and `edit_ambiguous`,
+ * taint, as does one of a '~/' path in the computer home (an edit only when it errors with file lines).
+ * An {error} body is not content, except an edit's `edit_not_found` and `edit_ambiguous`,
  * which show lines of the file. A computer result that reaches here has an empty content
  * type: it comes from the VM all the same, so it carries the taint when the Guard's gate is in
  * enforce only.
@@ -233,6 +261,7 @@ export async function taintFiles(
   if (fromVm && (await gate.gateEnforced())) {
     return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
   }
-  if (!readsSharedRoot(a.tool, a.call.input) || isErrorBody(a.tool.action, bytes)) return settled;
+  const shared = readsSharedRoot(a.tool, a.call.input) && !isErrorBody(a.tool.action, bytes);
+  if (!shared && !readsHomeContent(a.tool, a.call.input, bytes)) return settled;
   return { result: { ...settled.result, taint: [VM_OUTPUT_TAINT] } };
 }

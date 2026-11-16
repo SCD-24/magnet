@@ -30,7 +30,6 @@ const NOT_INSTALLED_PACKAGES: Readonly<Record<string, readonly string[]>> = {
   clang: ['clang'],
   make: ['make', 'build-essential'],
   cmake: ['cmake'],
-  git: ['git'],
   node: ['nodejs'],
   npm: ['npm', 'nodejs'],
   docker: ['docker.io', 'docker-ce', 'docker-ce-cli', 'docker-cli'],

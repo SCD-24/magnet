@@ -7,8 +7,9 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
 use crate::error::DesktopError;
-use crate::host::HostError;
+use crate::host::{Cmd, HostError};
 
 /// Every uid and gid on any entry under `home_root`, nested files included. Symlinks are not
 /// followed (the link's own owner counts) and other filesystems are not entered. A missing root
@@ -69,6 +70,27 @@ fn failure(path: &str, reason: &str) -> DesktopError {
     DesktopError::Host(HostError(format!(
         "cannot list the owners of the files under {path}: {reason}"
     )))
+}
+
+impl DesktopManager {
+    /// The uid owning the agent's home; `None` with no home. Refuses any uid outside the agent
+    /// range, so a log is never read as root or a system account.
+    pub(super) async fn home_owner(&self, user: &str) -> Result<Option<u32>, DesktopError> {
+        let home = self.home(user);
+        let out = self
+            .host
+            .run(&Cmd::new("stat", ["-c", "%u", &home]))
+            .await?;
+        if !out.ok() {
+            return Ok(None);
+        }
+        match out.stdout.trim().parse() {
+            Ok(uid) if (MIN_AGENT_UID..=MAX_AGENT_UID).contains(&uid) => Ok(Some(uid)),
+            _ => Err(DesktopError::Policy(format!(
+                "{home} is not owned by an agent uid"
+            ))),
+        }
+    }
 }
 
 #[cfg(test)]

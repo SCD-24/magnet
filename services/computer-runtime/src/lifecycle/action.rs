@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use token_verify::input::is_control_free;
+use token_verify::input::{is_control_free, is_home_file, is_home_read};
 use tonic::Status;
 
 use crate::desktop::{AgentInput, AgentOutput, InputError};
@@ -32,6 +32,9 @@ pub(super) const EXEC_KIND: &str = "exec";
 pub(super) const EXEC_ROOT_KIND: &str = "exec_root";
 /// Error of an `exec_root` while the agent's `root_enabled` is off; it consumes nothing.
 const ROOT_NOT_ENABLED: &str = "root_not_enabled";
+/// Error of a home input while the VM is off the target image, whose daemon may not know the
+/// home kinds; it consumes nothing.
+const VM_IMAGE_OUTDATED: &str = "vm_image_outdated";
 
 impl Lifecycle {
     /// Carries out `input` on the agent's desktop, but only after re-checking the Policy Guard's
@@ -57,6 +60,10 @@ impl Lifecycle {
     /// Once the VM is RUNNING, the action also waits for its package check and automatic
     /// reinstall after a bring-up ([`Self::wait_packages`]), within the same `claim_timeout`
     /// from arrival; a wait that runs out proceeds. A control-free input during a hold does not.
+    /// A home input (see [`is_home_file`]) needs no desktop: a home read runs during a hold as a
+    /// control-free input does, and a home write, edit or delete is refused like any other input.
+    /// A home input on a VM off the target image answers `FAILED_PRECONDITION`
+    /// (`vm_image_outdated`) before the claim, leaving the decision unused and unaudited.
     pub async fn execute_action(
         self: &Arc<Self>,
         req: &ActionRequest,
@@ -80,13 +87,8 @@ impl Lifecycle {
             let vm = self.wait_running(&place.key).await?;
             self.wait_packages(&vm.id, deadline).await;
         }
-        let held = !is_control_free(input.kind)
-            && self
-                .control
-                .get(&req.user_id, &req.agent_id)
-                .await?
-                .state
-                .blocks_agent();
+        self.refuse_home_off_target(&place.key, input).await?;
+        let held = self.held(req, input).await?;
         let this = Arc::clone(self);
         let (req, input) = (req.clone(), input.clone());
         tokio::spawn(async move {
@@ -162,8 +164,8 @@ impl Lifecycle {
     }
 
     /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up
-    /// the agent's desktop; returns the VM and the desktop's display. A control-free input starts
-    /// no desktop, so it works with a broken one, and pushes no lock; it sends
+    /// the agent's desktop; returns the VM and the desktop's display. A control-free or home input
+    /// starts no desktop, so it works with a broken one, and pushes no lock; it sends
     /// [`CONTROL_FREE_DISPLAY`]. A `start_program` is recorded last, so that only the send follows
     /// the record. The hold is read again here because `wait_running` may have taken minutes.
     pub(super) async fn prepare(
@@ -180,7 +182,7 @@ impl Lifecycle {
         if vm.state != VmState::Running {
             return Err(Status::failed_precondition(VM_NOT_RUNNING));
         }
-        let display = if is_control_free(input.kind) {
+        let display = if needs_no_desktop(input.kind) {
             CONTROL_FREE_DISPLAY
         } else {
             self.ensure_desktop(key, &req.agent_id).await?.0.display
@@ -232,13 +234,39 @@ impl Lifecycle {
         }
     }
 
-    /// Whether `input` is control-free and the user holds the agent's input lock.
+    /// Whether the user's hold refuses `input`: it holds the agent's input lock and `input` is
+    /// neither control-free nor a home read.
+    async fn held(&self, req: &ActionRequest, input: &Input) -> Result<bool, Status> {
+        if skips_hold(input.kind) {
+            return Ok(false);
+        }
+        let control = self.control.get(&req.user_id, &req.agent_id).await?;
+        Ok(control.state.blocks_agent())
+    }
+
+    /// Refuses a home input with `vm_image_outdated` when the VM at `key` is off the target
+    /// image. No VM yet passes: the action then answers as it would without this check.
+    async fn refuse_home_off_target(&self, key: &VmKey, input: &Input) -> Result<(), Status> {
+        if !is_home_file(input.kind) {
+            return Ok(());
+        }
+        let Some(vm) = self.store.get(key).await? else {
+            return Ok(());
+        };
+        if self.off_target(&vm).await {
+            return Err(Status::failed_precondition(VM_IMAGE_OUTDATED));
+        }
+        Ok(())
+    }
+
+    /// Whether `input` runs during a hold (control-free or a home read) and the user holds the
+    /// agent's input lock.
     async fn control_free_during_hold(
         &self,
         req: &ActionRequest,
         input: &Input,
     ) -> Result<bool, Status> {
-        if !is_control_free(input.kind) {
+        if !skips_hold(input.kind) {
             return Ok(false);
         }
         let control = self.control.get(&req.user_id, &req.agent_id).await?;
@@ -293,6 +321,17 @@ impl Lifecycle {
             InputError::Failed(e) | InputError::Driver(e) => driver_status(&e),
         })
     }
+}
+
+/// Whether an input of `kind` runs while the user holds the lock: control-free or a home read.
+fn skips_hold(kind: &str) -> bool {
+    is_control_free(kind) || is_home_read(kind)
+}
+
+/// Whether an input of `kind` needs neither the desktop nor a display: control-free or a home
+/// input.
+fn needs_no_desktop(kind: &str) -> bool {
+    is_control_free(kind) || is_home_file(kind)
 }
 
 /// Refuses an `exec_root` unless `settings` enable root.

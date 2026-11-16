@@ -378,8 +378,7 @@ describe('environmentBlock secrets', () => {
     expect(text).toContain('GitHub documents basic with username x-access-token');
     expect(text).toContain('A changed scheme or a revoked secret needs a new name');
     expect(text).toContain('a revoked name stays taken, and the scheme cannot be edited');
-    expect(text).toContain('git is not installed by default: install it with install_packages');
-    expect(text).toContain('if you do not have install_packages, tell the user');
+    expect(text).toContain('git is installed on the computer.');
     expect(text).toContain('You cannot revoke or replace a secret yourself');
     expect(text).toContain(
       'the user does that in the account menu, Settings, Account tab, Secrets section',

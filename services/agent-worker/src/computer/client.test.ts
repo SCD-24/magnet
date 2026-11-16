@@ -251,6 +251,29 @@ describe('computer client deadlines', () => {
     expectDeadline(c.timeouts, 60_000);
   });
 
+  it('gives a files action on a ~/ path the computer deadline, others the file deadline', async () => {
+    const file = (args: unknown, toolRef = 'files@1:read') => ({
+      ...input,
+      toolRef,
+      arguments: args,
+    });
+    const cases: [ExecuteInput, number][] = [
+      [file({ path: '~/a.txt' }), 420_000],
+      [file({ prefix: '~/' }, 'files@1:list'), 420_000],
+      [file({ path: 'a.txt' }), 60_000],
+      [file({ prefix: 'a/', path: '~/x' }, 'files@1:list'), 60_000],
+      [file({ path: '/shared/a.txt' }), 60_000],
+    ];
+    for (const [call, ms] of cases) {
+      const h = harness();
+      await h.client.executeFileAction(call);
+      expectDeadline(h.timeouts, ms);
+    }
+    const custom = harness(500_000);
+    await custom.client.executeFileAction(file({ path: '~/a.txt' }));
+    expectDeadline(custom.timeouts, 500_000);
+  });
+
   it('extends the deadline of exec by its timeout_s plus a margin', async () => {
     const exec = {
       ...input,

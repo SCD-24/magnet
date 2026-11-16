@@ -34,6 +34,9 @@ pub mod switches;
 mod taint;
 #[cfg(test)]
 mod tests;
+mod vm_home;
+#[cfg(test)]
+mod vm_home_tests;
 
 use serde_json::Value;
 

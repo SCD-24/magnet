@@ -132,6 +132,22 @@
     "package": "xdotool"
   },
   {
+    "command": "git",
+    "package": "git"
+  },
+  {
+    "command": "rg",
+    "package": "ripgrep"
+  },
+  {
+    "command": "ctags",
+    "package": "universal-ctags"
+  },
+  {
+    "command": "devflow",
+    "package": null
+  },
+  {
     "command": "chromium",
     "package": "chromium"
   },

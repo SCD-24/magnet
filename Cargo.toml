@@ -7,6 +7,7 @@ members = [
   "crates/action-hash",
   "crates/token-verify",
   "crates/call-shape",
+  "crates/devflow",
   "services/policy-guard",
   "services/egress-proxy",
   "services/oauth-broker",
@@ -58,6 +59,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 rand = "0.10"
 futures-util = "0.3"
 unicode-normalization = "0.1"
+# devflow: secret, declaration and manifest patterns (d-4, d-5, d-7 build on it)
+regex = "1.13"
 guard-proto = { path = "crates/guard-proto" }
 service-kit = { path = "crates/service-kit" }
 exec-token = { path = "crates/exec-token" }

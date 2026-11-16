@@ -52,7 +52,7 @@ fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<Decision> {
             "definition_version",
             "definition_version_mismatch",
         )),
-        Some(_) => skills_propose_check(tp, &req.tool_ref, req.unattended),
+        Some(_) => skills_propose_check(tp, &req.tool_ref, req.unattended || tp.unattended()),
     }
 }
 
@@ -247,6 +247,7 @@ mod tests {
             requested_by: None,
             routine_id: None,
             inherited_taint: Vec::new(),
+            unattended: false,
         }
     }
 

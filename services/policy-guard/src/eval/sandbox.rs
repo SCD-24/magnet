@@ -1,7 +1,8 @@
 //! Judge-skip reasons for sandbox actions: READ on files, computer, routines, rooms, skills or secrets,
-//! reversible write on computer, rooms or secrets.
+//! reversible write on computer, rooms, secrets or a `~/` home path of files.
 
 use super::rooms::ROOMS_POST_TOOL_REF;
+use super::vm_home::writes_vm_home;
 use super::{
     is_computer_tool, is_files_tool, is_rooms_action, is_rooms_tool, is_routines_tool,
     is_secrets_tool, is_skills_tool, EvalCtx, RiskClass, INTERNAL_COMPUTER_DESTINATION,
@@ -20,9 +21,11 @@ const REASON_SECRETS_REQUEST: &str = "secrets_request";
 const REASON_SKILLS_PROPOSE: &str = "skills_propose";
 const REASON_ROOMS_POST: &str = "rooms_post";
 const REASON_COMPUTER_WRITE: &str = "computer_write";
+const REASON_VM_HOME_WRITE: &str = "vm_home_write";
 
 /// Judge-skip reason: READ on files/computer/routines/rooms/skills/secrets or reversible write on
-/// computer, secrets, or `rooms@1:post` on rooms (exact match). A READ on rooms skips the judge
+/// computer, secrets, a files write or edit of a `~/` home path, or `rooms@1:post` on rooms
+/// (exact match). A READ on rooms skips the judge
 /// only for the read-only actions: a READ-risk `rooms@1:post` is a caller's risk mismatch, and it
 /// falls through to the judge instead of taking this skip.
 pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
@@ -43,6 +46,11 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
             Some(REASON_ROOMS_POST)
         }
         (RiskClass::WriteReversible, INTERNAL_COMPUTER_DESTINATION) => Some(REASON_COMPUTER_WRITE),
+        (RiskClass::WriteReversible, INTERNAL_FILES_DESTINATION)
+            if writes_vm_home(ctx.tool_ref, ctx.arguments) =>
+        {
+            Some(REASON_VM_HOME_WRITE)
+        }
         _ => None,
     }
 }

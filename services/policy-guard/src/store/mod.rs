@@ -93,6 +93,8 @@ pub struct TaskPrincipal {
     pub routine_id: Option<String>,
     /// Taint labels the task inherited from the tainted agent turn that woke it (empty when none).
     pub inherited_taint: Vec<String>,
+    /// The task's stored unattended fact (`runtime.task.unattended`): no user attends it.
+    pub unattended: bool,
 }
 
 impl TaskPrincipal {
@@ -108,12 +110,12 @@ impl TaskPrincipal {
                 .is_some_and(|r| r.starts_with("agent:"))
     }
 
-    /// True when no user attends the task: a routine firing, the one case the task scheduler starts
-    /// a workflow as unattended. A proposal carries that flag itself; the egress proxy has no
-    /// proposal, so it reads the same fact from the task.
+    /// True when no user attends the task: the stored unattended fact, or a routine firing. A
+    /// proposal carries that flag itself and the two only tighten each other; the egress proxy has
+    /// no proposal, so it reads the same fact from the task.
     #[must_use]
     pub fn unattended(&self) -> bool {
-        self.routine_id.is_some()
+        self.unattended || self.routine_id.is_some()
     }
 }
 
@@ -157,7 +159,7 @@ impl Store {
         let row = sqlx::query(
             "SELECT user_id::text AS user_id, owner_agent_id::text AS owner, mode, \
              definition_version, goal, hop, delegation_depth, requested_by, routine_id::text AS routine_id, \
-             inherited_taint FROM policy.task_principal(($1::text)::public.ulid)",
+             inherited_taint, unattended FROM policy.task_principal(($1::text)::public.ulid)",
         )
         .bind(task_id)
         .fetch_optional(&self.pool)
@@ -178,6 +180,7 @@ impl Store {
                 inherited_taint: r
                     .try_get::<Option<Vec<String>>, _>("inherited_taint")?
                     .unwrap_or_default(),
+                unattended: r.try_get("unattended")?,
             })
         })
         .transpose()
@@ -200,6 +203,7 @@ mod tests {
             requested_by: requested_by.map(str::to_string),
             routine_id: routine.map(str::to_string),
             inherited_taint: Vec::new(),
+            unattended: false,
         }
     }
 

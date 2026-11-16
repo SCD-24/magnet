@@ -2,12 +2,16 @@
 
 pub mod action;
 pub mod input;
+mod input_home;
+mod input_program;
 mod input_wake;
 pub mod install;
 pub mod keys;
 
 #[cfg(test)]
 mod action_tests;
+#[cfg(test)]
+mod input_home_tests;
 #[cfg(test)]
 mod input_keep_awake_tests;
 #[cfg(test)]

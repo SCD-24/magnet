@@ -355,7 +355,7 @@ impl Call<'_> {
             rules,
             approved,
             control_held_by_user: false,
-            unattended: self.req.unattended,
+            unattended: self.req.unattended || self.tp.unattended(),
             restart: None,
         }
     }
@@ -492,7 +492,7 @@ impl Call<'_> {
             rules: &rules,
             approved,
             control_held_by_user,
-            unattended: self.req.unattended,
+            unattended: self.req.unattended || self.tp.unattended(),
             restart: Some(RestartFacts {
                 principal: self.tp,
                 recorded: recorded.as_ref(),
@@ -516,7 +516,7 @@ impl Call<'_> {
     /// read only for a restart continuation's task. A store error is logged and finds none, so the
     /// unattended block stands.
     async fn recorded_program(&self) -> Option<RecordedProgram> {
-        let candidate = self.req.unattended
+        let candidate = (self.req.unattended || self.tp.unattended())
             && self.req.tool_ref == eval::START_PROGRAM_TOOL_REF
             && self.tp.requested_by.as_deref() == Some(eval::RESTART_REQUESTER);
         let (name, command, _) = eval::program_call(&self.args).filter(|_| candidate)?;

@@ -10,6 +10,10 @@ export const REFUSAL_CODES = new Set([
   Code.NotFound,
 ]);
 
+/** Refusal reasons for a computer whose VM image is out of date, and a deployment without computers. */
+export const VM_IMAGE_OUTDATED_REASON = 'vm_image_outdated';
+export const COMPUTER_UNAVAILABLE_REASON = 'computer_unavailable';
+
 const TOKEN_HINT =
   'the approval for this action could not be verified; nothing ran; propose the action again';
 
@@ -22,6 +26,8 @@ const REFUSAL_HINTS: Record<string, string> = {
   token_mismatch: TOKEN_HINT,
   decision_used: 'this action is already being carried out',
   [CONTROL_HELD_REASON]: 'the user is controlling the desktop',
+  [VM_IMAGE_OUTDATED_REASON]: 'restart your computer to update it, then try again',
+  [COMPUTER_UNAVAILABLE_REASON]: 'this deployment has no computers, so ~/ paths do not work',
 };
 
 /**

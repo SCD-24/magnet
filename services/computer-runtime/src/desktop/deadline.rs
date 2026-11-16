@@ -1,10 +1,12 @@
 //! Deadlines of the `AgentInput` calls from the computer runtime to a VM daemon. Installs can
 //! take minutes, and a start must end before the owner row's in-flight mark does, so `install` and
-//! `start_program` get one; every other kind keeps its call unbounded.
+//! `start_program` get one; the home kinds get one each too; every other kind keeps its call
+//! unbounded.
 
 use std::future::Future;
 use std::time::Duration;
 
+use token_verify::input::{is_home_file, is_home_read};
 use token_verify::install::{INSTALL_STOP_BUDGET_S, INSTALL_TIMEOUT_S};
 
 /// Seconds allowed for the daemon's work after apt: the setuid/setgid strip (a `find` over the
@@ -24,6 +26,11 @@ pub const INSTALL_DEADLINE_MARGIN_S: u64 =
 /// stop could forget an owner while its start is still on the wire.
 pub const START_PROGRAM_DEADLINE_S: u64 = 120;
 
+/// How long a home read, list, grep or glob may take.
+pub const HOME_READ_DEADLINE_S: u64 = 30;
+/// How long a home write, edit or delete may take.
+pub const HOME_WRITE_DEADLINE_S: u64 = 60;
+
 const INSTALL_KIND: &str = "install";
 const START_PROGRAM_KIND: &str = "start_program";
 
@@ -35,6 +42,8 @@ pub fn input_deadline(kind: &str) -> Option<Duration> {
             INSTALL_TIMEOUT_S + INSTALL_DEADLINE_MARGIN_S,
         )),
         START_PROGRAM_KIND => Some(Duration::from_secs(START_PROGRAM_DEADLINE_S)),
+        home if is_home_read(home) => Some(Duration::from_secs(HOME_READ_DEADLINE_S)),
+        home if is_home_file(home) => Some(Duration::from_secs(HOME_WRITE_DEADLINE_S)),
         _ => None,
     }
 }
@@ -83,6 +92,25 @@ mod tests {
         ] {
             assert_eq!(input_deadline(kind), None, "{kind}");
         }
+    }
+
+    #[test]
+    fn home_reads_get_30_seconds_and_home_changes_60() {
+        for kind in ["home_read", "home_list", "home_grep", "home_glob"] {
+            assert_eq!(
+                input_deadline(kind),
+                Some(Duration::from_secs(30)),
+                "{kind}"
+            );
+        }
+        for kind in ["home_write", "home_edit", "home_delete"] {
+            assert_eq!(
+                input_deadline(kind),
+                Some(Duration::from_secs(60)),
+                "{kind}"
+            );
+        }
+        assert_eq!(input_deadline("home_view"), None);
     }
 
     #[test]

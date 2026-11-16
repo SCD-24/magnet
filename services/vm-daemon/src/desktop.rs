@@ -11,6 +11,7 @@
 mod capture;
 mod exec;
 mod exec_root;
+mod home_files;
 mod home_owners;
 mod home_repair;
 mod input;
@@ -23,6 +24,7 @@ mod session;
 mod set_value;
 mod uid_map;
 mod wait;
+mod xdotool;
 
 #[cfg(test)]
 mod capture_tests;
@@ -30,6 +32,8 @@ mod capture_tests;
 mod exec_root_tests;
 #[cfg(test)]
 mod exec_tests;
+#[cfg(test)]
+mod home_files_tests;
 #[cfg(test)]
 mod input_tests;
 #[cfg(test)]

@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::input::{user_name, InputOutput};
 use super::programs::{json_output, PROGRAM_PORT_MAX, PROGRAM_PORT_MIN};
-use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
+use super::session::DesktopManager;
 use crate::error::DesktopError;
 use crate::host::{Cmd, HostError, Limits};
 use crate::shared;
@@ -376,24 +376,5 @@ impl DesktopManager {
                 &max,
             ],
         )
-    }
-
-    /// The uid owning the agent's home; `None` with no home. Refuses any uid outside the agent
-    /// range, so a log is never read as root or a system account.
-    async fn home_owner(&self, user: &str) -> Result<Option<u32>, DesktopError> {
-        let home = self.home(user);
-        let out = self
-            .host
-            .run(&Cmd::new("stat", ["-c", "%u", &home]))
-            .await?;
-        if !out.ok() {
-            return Ok(None);
-        }
-        match out.stdout.trim().parse() {
-            Ok(uid) if (MIN_AGENT_UID..=MAX_AGENT_UID).contains(&uid) => Ok(Some(uid)),
-            _ => Err(DesktopError::Policy(format!(
-                "{home} is not owned by an agent uid"
-            ))),
-        }
     }
 }

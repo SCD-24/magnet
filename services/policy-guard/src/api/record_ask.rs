@@ -100,7 +100,10 @@ impl Call<'_> {
             action_hash: &self.hash,
             risk_class: risk_name(ev.risk),
             action: &action,
-            ttl_secs: approval_ttl_secs(self.req.unattended, self.d.approval_ttl_secs),
+            ttl_secs: approval_ttl_secs(
+                self.req.unattended || self.tp.unattended(),
+                self.d.approval_ttl_secs,
+            ),
             channel_code: &code,
             not_convertible_reason: super::convertible::not_convertible_reason(&action),
             origin: origin.as_ref(),

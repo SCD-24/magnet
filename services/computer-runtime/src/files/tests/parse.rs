@@ -1,5 +1,7 @@
 use super::*;
-use crate::files::parse::{scope, scope_prefix, scope_write};
+use crate::files::parse::{
+    scope, scope_list, scope_prefix, scope_read, scope_write, HOME_CALL_INVALID,
+};
 
 #[test]
 fn calls_parse_strictly() {
@@ -102,4 +104,24 @@ fn scope_write_keeps_the_shared_root_away_from_other_agents_and_uploads() {
     ] {
         assert_eq!(scope_write(AGENT, &bad), Err(PATH_OUTSIDE), "{bad}");
     }
+}
+
+#[test]
+fn a_home_path_never_becomes_a_stored_path() {
+    for home in ["~", "~/", "~/a.md", "~/repos/app/src/a.ts", "~/d/"] {
+        assert_eq!(scope(AGENT, home), Err(HOME_CALL_INVALID), "{home}");
+        assert_eq!(scope_read(AGENT, home), Err(HOME_CALL_INVALID), "{home}");
+        assert_eq!(scope_write(AGENT, home), Err(HOME_CALL_INVALID), "{home}");
+        assert_eq!(scope_prefix(AGENT, home), Err(HOME_CALL_INVALID), "{home}");
+        assert_eq!(scope_list(AGENT, home), Err(HOME_CALL_INVALID), "{home}");
+    }
+    // Only `~` itself or a `~/` start names the home folder.
+    assert_eq!(
+        scope(AGENT, "~notes.md").unwrap(),
+        format!("agents/{AGENT}/~notes.md")
+    );
+    assert_eq!(
+        scope(AGENT, "a/~/b.md").unwrap(),
+        format!("agents/{AGENT}/a/~/b.md")
+    );
 }

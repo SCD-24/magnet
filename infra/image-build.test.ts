@@ -215,8 +215,19 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(text).toMatch(/apt-get purge -y --auto-remove sudo/);
     expect(text).toMatch(/find \/ -xdev -type f .*-perm -4000 -o -perm -2000.*chmod a-s/);
     const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
-    const dev = 'sudo git gcc g++ clang make cmake nodejs npm docker podman playwright selenium';
-    expect(packages).toEqual(expect.arrayContaining(['curl', 'wget', 'zip', 'unzip', 'nano']));
+    const dev = 'sudo gcc g++ clang make cmake nodejs npm docker podman playwright selenium';
+    expect(packages).toEqual(
+      expect.arrayContaining([
+        'curl',
+        'wget',
+        'zip',
+        'unzip',
+        'nano',
+        'git',
+        'ripgrep',
+        'universal-ctags',
+      ]),
+    );
     expect(packages.filter((p) => dev.split(' ').includes(p))).toEqual([]);
   });
 
@@ -332,6 +343,18 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(session).not.toContain('supervise');
     expect(session).not.toContain('chromium-supervision');
     expect(session).toContain('wait "$x11vnc_pid"');
+  });
+
+  describe('devflow', () => {
+    it('is built with the daemon, copied from the build stage and made executable', () => {
+      expect(text).toContain('cargo build --release --locked -p vm-daemon -p devflow');
+      expect(lines).toContain(
+        'COPY --from=build /src/target/release/devflow /usr/local/bin/devflow',
+      );
+      expect(
+        lines.some((line) => /^RUN chmod 0755 .*\/usr\/local\/bin\/devflow\b/.test(line)),
+      ).toBe(true);
+    });
   });
 
   describe('open-browser', () => {

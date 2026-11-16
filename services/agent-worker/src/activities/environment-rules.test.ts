@@ -4,7 +4,7 @@ import { EXEC_RULES, SECRET_RULES } from './environment-rules.js';
 describe('EXEC_RULES file and build guidance', () => {
   it('tells the agent to create and change files with the files tool, not heredocs or exec scripts', () => {
     expect(EXEC_RULES).toContain(
-      'Create and change files with the files tool (write, and edit with small targeted edits), not with long heredocs or with python string replacement through exec.',
+      'Files anywhere are created and changed with the files tool (write, and edit with small targeted edits); a path starting with ~/ is a file in your home folder on the computer, such as a repository checkout. Never use long heredocs or python string replacement through exec for this.',
     );
   });
 

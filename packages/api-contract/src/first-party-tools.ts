@@ -196,7 +196,7 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     name: 'files',
     kind: 'builtin',
     description:
-      "Read and list files in the agent's own folder or, for paths starting with '/', the user's shared root (e.g. '/report.pdf'). View opens a file the user attached to a message. Write, edit and delete also accept a leading '/' for the shared root.",
+      "Read and list files in the agent's own folder or, for paths starting with '/', the user's shared root (e.g. '/report.pdf'). View opens a file the user attached to a message. Write, edit and delete also accept a leading '/' for the shared root. A path starting with '~/' is a file in your computer's home folder (for example a repository checkout); view does not take '~/' paths.",
     schema: FILES_SCHEMA,
     riskClasses: {
       read: 'read',
