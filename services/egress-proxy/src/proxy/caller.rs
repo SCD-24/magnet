@@ -6,6 +6,7 @@ use std::sync::Arc;
 use http::{Method, Request, Response};
 use hyper::body::Incoming;
 
+use super::vm_registry::handle_registry;
 use super::vm_serve::handle_vm;
 use super::{handle, ProxyState};
 use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict};
@@ -29,6 +30,9 @@ pub enum Caller {
         agent_id: Option<String>,
         /// True for the `MAGNET-AGENT system` marker (root system traffic).
         system: bool,
+        /// True when the agent line ends in `nocred`: served by the registries
+        /// path, with no credential and no Guard check.
+        nocred: bool,
     },
 }
 
@@ -39,6 +43,7 @@ impl From<VmHead> for Caller {
             user_id: head.user_id,
             agent_id: head.agent_id,
             system: head.system,
+            nocred: head.nocred,
         }
     }
 }
@@ -74,13 +79,18 @@ pub(super) async fn logged(
             user_id,
             agent_id,
             system,
+            nocred,
         } => {
             let who = Who {
                 user: user_id.as_deref(),
                 agent: agent_id.as_deref(),
                 system,
             };
-            let resp = handle_vm(state, &vm_id, who, req).await;
+            let resp = if nocred {
+                handle_registry(state, &vm_id, who, req).await
+            } else {
+                handle_vm(state, &vm_id, who, req).await
+            };
             agent = (agent_id, system);
             (CallerKind::Vm, Some(vm_id), resp)
         }

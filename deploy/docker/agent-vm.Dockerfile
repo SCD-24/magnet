@@ -8,6 +8,7 @@
 # fonts that xterm loads by default. The vm-daemon creates one
 # Linux user per agent (uid >= 20000, 0700 home) and starts each agent's desktop as a sandboxed
 # systemd service (see services/vm-daemon/src/desktop.rs).
+# The system user magnet-verify (uid and gid 19990, no home, no login) runs verify checks on a clean tree; it is never an agent.
 #
 # Base toolset: bash, coreutils, find, grep, tar, gzip, python3, apt, dpkg, chromium, curl, wget,
 # zip, unzip, nano, git, rg (ripgrep), ctags (universal-ctags) and devflow. Compilers, node, npm,
@@ -88,6 +89,8 @@ RUN apt-get update \
  && apt-get purge -y --auto-remove sudo \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system shared \
+ && groupadd --system --gid 19990 magnet-verify \
+ && useradd --system --uid 19990 --gid 19990 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin magnet-verify \
  && mkdir -p /usr/local/libexec/magnet /run/magnet
 
 RUN install -d -m 0755 /usr/local/share/magnet \

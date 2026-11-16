@@ -21,6 +21,8 @@ const SERVICE_NAME: &str = "vm-daemon";
 const DEFAULT_PORT: u16 = 4230;
 /// Default gRPC port (tcp transport; over vsock the port is fixed, see `vm_daemon::vsock`).
 const DEFAULT_GRPC_PORT: u16 = 4231;
+/// Env holding the soft size bound of one agent's safe-run scratch, in bytes.
+const SAFE_SCRATCH_MAX_BYTES_ENV: &str = "VM_DAEMON_SAFE_SCRATCH_MAX_BYTES";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -68,9 +70,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(SystemHost),
             vm_daemon::desktop::scale_to_guest(DesktopConfig {
                 transport,
+                safe_scratch_max_bytes: safe_scratch_max_bytes(
+                    std::env::var(SAFE_SCRATCH_MAX_BYTES_ENV).ok().as_deref(),
+                ),
                 ..DesktopConfig::default()
             }),
         ));
+        // Before anything is served: no safe run of this daemon exists yet.
+        manager.sweep_safe_runs().await;
+        // Before anything is served: a verify unit that still runs is of a run this daemon lost.
+        manager.stop_leftover_verify_units().await;
         let keys = Arc::new(TrustedKeys::new(trusted_root()));
         let desktop =
             DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new())).with_sync(sync);
@@ -95,6 +104,13 @@ fn trusted_root() -> Option<[u8; ED25519_PUBLIC_KEY_LEN]> {
         .ok()
 }
 
+/// The scratch bound in `raw`: a positive integer, else the default.
+fn safe_scratch_max_bytes(raw: Option<&str>) -> u64 {
+    raw.and_then(|value| value.parse::<u64>().ok())
+        .filter(|bytes| *bytes > 0)
+        .unwrap_or_else(|| DesktopConfig::default().safe_scratch_max_bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
@@ -108,5 +124,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn the_scratch_bound_is_a_positive_integer_or_the_default() {
+        let default = super::DesktopConfig::default().safe_scratch_max_bytes;
+        assert_eq!(super::safe_scratch_max_bytes(Some("4096")), 4096);
+        for raw in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("-1"),
+            Some("1G"),
+            Some(" 5"),
+        ] {
+            assert_eq!(super::safe_scratch_max_bytes(raw), default, "{raw:?}");
+        }
     }
 }

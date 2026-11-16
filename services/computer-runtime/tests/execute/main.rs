@@ -7,6 +7,7 @@ mod common;
 mod failures;
 mod hold;
 mod home;
+mod jobs;
 mod placement;
 mod refusals;
 mod replay;

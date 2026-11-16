@@ -6,6 +6,9 @@
 
 pub mod api;
 mod api_flush;
+mod api_util;
+mod api_verify;
+mod api_workspace;
 pub mod browser_trust;
 pub mod clock;
 pub mod control;
@@ -21,6 +24,7 @@ pub mod local_deb;
 pub mod netsetup;
 pub mod peer_uid;
 pub mod pkg_change;
+mod registry_net;
 pub mod reinstall;
 pub mod relay;
 pub mod rfb;

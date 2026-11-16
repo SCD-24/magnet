@@ -7,7 +7,6 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use bytes::Bytes;
 use http::{Method, Request, Response, StatusCode, Uri};
 use http_body_util::{BodyExt, Empty};
 use hyper::body::Incoming;
@@ -23,6 +22,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 
 use super::caller::{logged, Caller};
+use super::vm_plain::plain;
 use super::vm_tunnel::{spawn_tunnel, Tunnel};
 use super::{cred_failure, vm_intercept, ProxyConfig, ProxyState, ACCEPT_BACKOFF};
 use crate::addr::{HostLookup, PublicResolver};
@@ -30,10 +30,8 @@ use crate::decision::{
     ReasonCode, PORT_NOT_ALLOWED, TUNNEL_CAP, UPSTREAM_TIMEOUT, UPSTREAM_UNREACHABLE,
     VM_BYTE_BUDGET, VM_CONNECTION_CAP,
 };
-use crate::forward::{forward, json_reason, Egress, ProxyBody};
+use crate::forward::{json_reason, Egress, ProxyBody};
 use crate::vm::gate::{enforce_at_listed, Who};
-use crate::vm::policy::check_plain;
-use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
 use crate::vm::ports::check_connect;
 use crate::vm::preamble::{read_vm_head, PreambleError};
 use crate::vm::quota::{monotonic, VmQuota};
@@ -48,10 +46,10 @@ use crate::vm::VmConfig;
 pub(super) struct VmState {
     pub(super) config: VmConfig,
     pub(super) egress: Egress,
-    resolver: PublicResolver,
+    pub(super) resolver: PublicResolver,
     lookup: Arc<dyn HostLookup>,
-    tunnels: Arc<Semaphore>,
-    quota: Arc<VmQuota>,
+    pub(super) tunnels: Arc<Semaphore>,
+    pub(super) quota: Arc<VmQuota>,
     /// Present only with a configured CA.
     pub(super) intercept: Option<vm_intercept::Interceptor>,
     #[cfg(test)]
@@ -78,7 +76,7 @@ impl VmState {
     }
 
     /// True when exactly `host:port` is in the VM private allowlist.
-    fn listed(&self, host: &str, port: u16) -> bool {
+    pub(super) fn listed(&self, host: &str, port: u16) -> bool {
         is_private_listed(&self.egress.private_allowlist, host, port)
     }
 
@@ -214,53 +212,6 @@ pub(super) async fn handle_vm(
     plain(&state, vm_id, who, req).await
 }
 
-/// The normalized host and port of a plain request that passes the shape and list rules.
-fn plain_host(
-    vm: &VmState,
-    req: &Request<Incoming>,
-) -> Result<(String, u16), Box<Response<ProxyBody>>> {
-    let uri = req.uri();
-    let (Some(scheme), Some(host)) = (uri.scheme_str(), uri.host()) else {
-        let refusal = json_reason(StatusCode::BAD_REQUEST, "absolute_uri_required");
-        return Err(Box::new(refusal));
-    };
-    let default = if scheme == "https" {
-        HTTPS_PORT
-    } else {
-        HTTP_PORT
-    };
-    let port = uri.port_u16().unwrap_or(default);
-    let host = normalize_host(host);
-    check_plain(req.method().as_str(), scheme, port)
-        .and_then(|()| vm.config.check_host(&host))
-        .map_err(|reason| Box::new(refuse(reason)))?;
-    Ok((host, port))
-}
-
-async fn plain(
-    state: &ProxyState,
-    vm_id: &str,
-    who: Who<'_>,
-    req: Request<Incoming>,
-) -> Response<ProxyBody> {
-    let (host, port) = match plain_host(&state.vm, &req) {
-        Ok(target) => target,
-        Err(refusal) => return *refusal,
-    };
-    let slot = match state.vm.quota.try_acquire(vm_id) {
-        Ok(slot) => slot,
-        Err(reason) => return refuse(reason),
-    };
-    let listed = state.vm.listed(&host, port);
-    if let Err(reason) = enforce_at_listed(&state.vm.config, who, &host, HTTPS_PORT, listed).await {
-        return refuse(reason);
-    }
-    // GET/HEAD only: any request body is dropped, never forwarded.
-    let (parts, _body) = req.into_parts();
-    let meter = Some(Box::new(move |n| slot.charge(n)) as _);
-    forward(&state.vm.egress, parts, Bytes::new(), None, true, 0, meter).await
-}
-
 /// Validated CONNECT target: normalized host and a port `check_connect` allows.
 fn connect_target(vm: &VmState, system: bool, uri: &Uri) -> Result<(String, u16), ReasonCode> {
     let authority = uri.authority().ok_or(PORT_NOT_ALLOWED)?;
@@ -334,12 +285,14 @@ pub(super) fn connect_ok() -> Response<ProxyBody> {
 }
 
 /// Shadow-gate hook: the Guard is asked in the background and the request is
-/// never touched, refused or delayed by it.
+/// never touched, refused or delayed by it. A `nocred` caller is never put to
+/// the Guard: the registry list is its whole policy.
 fn gate_observe(state: &ProxyState, caller: &Caller, req: &Request<Incoming>) {
     let Caller::Vm {
         user_id,
         agent_id,
         system,
+        nocred: false,
         ..
     } = caller
     else {

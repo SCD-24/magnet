@@ -103,6 +103,34 @@ A6 Daemon side of later features, in this image: `run_job` (bounded command, def
    workspace prepare/finish RPCs (used in SET C). proto/vmdaemon and proto/computer changes with
    the checked-in generated TS.
 
+### A0 spike results
+
+Measured on a real Firecracker VM (kernel 6.1.155, systemd 257.13):
+
+- `PrivateNetwork=yes` on a transient unit gives the unit only `lo`.
+- overlayfs accepts `lowerdir=/proc/<pid>/fd/<n>`. The upper and work directories must be owned
+  by the agent before the mount.
+- A listener bound in a named network namespace is reachable only from units with
+  `NetworkNamespacePath=` set to that namespace.
+- `RuntimeMaxSec` + `RemainAfterExit` + `ExitType=cgroup` gives `exited`/`success` for an early
+  exit and `failed`/`timeout` at the limit.
+- `ReadOnlyPaths` and `ReadWritePaths` layer by most specific path.
+- Plain transient units share `/tmp` unless `PrivateTmp=yes`.
+- The guest has no `nf_tables` and no `xt_owner`.
+- The verify tree is built with a bare `git init`, a depth-1 fetch whose `--upload-pack` command
+  carries `-c safe.directory=* -c uploadpack.allowAnySHA1InWant=true`, and a checkout into a
+  work tree.
+
+Known limits:
+
+- Only proxy-aware tools work with `net: 'registries'`.
+- Redirect targets must be on the registry list.
+- `npm audit` is off.
+- The safe-run size bound is soft.
+- LFS files are pointers in verify trees.
+- A 2 GiB guest may not fit a verify run beside the desktop.
+- Install and build scripts still run repository code.
+
 
 ## SET B - First working slice (and trial round 1)
 

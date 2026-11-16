@@ -31,6 +31,8 @@ pub(super) const SYSTEMCTL_NOT_LOADED: i32 = 5;
 /// MIT-MAGIC-COOKIE-1 there and starts Xvfb with `-auth` on it, so only clients that can read
 /// the agent's `0700` run directory (its own uid, and root) may connect to its display.
 const XAUTHORITY_FILE: &str = "Xauthority";
+/// Default of [`DesktopConfig::safe_scratch_max_bytes`]: 10 GiB.
+pub const DEFAULT_SAFE_SCRATCH_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 
 /// Paths and limits of the desktops; the defaults match the VM image.
 #[derive(Debug, Clone)]
@@ -60,6 +62,8 @@ pub struct DesktopConfig {
     /// How long `ensure` waits for the VNC socket to accept a connection. The default is
     /// `VM_DAEMON_DESKTOP_READY_SECS` seconds (at least 1; 20 when unset or invalid).
     pub ready_timeout: Duration,
+    /// Soft size bound of one agent's safe-run scratch, in bytes.
+    pub safe_scratch_max_bytes: u64,
 }
 
 impl Default for DesktopConfig {
@@ -79,6 +83,7 @@ impl Default for DesktopConfig {
             ready_timeout: desktop_ready::ready_timeout(
                 std::env::var(desktop_ready::READY_SECS_ENV).ok().as_deref(),
             ),
+            safe_scratch_max_bytes: DEFAULT_SAFE_SCRATCH_MAX_BYTES,
         }
     }
 }
@@ -137,6 +142,10 @@ pub struct DesktopManager {
     /// taken by `stop_program`, list or logs; `stop_all_programs` takes it, so it cannot run
     /// mid-start.
     pub(super) program_starts: Mutex<()>,
+    /// State of the per-agent registry namespaces.
+    pub(super) registries: super::exec_net::Registries,
+    /// State of the verify runs.
+    pub(super) verify: super::verify::VerifyRuns,
 }
 
 impl DesktopManager {
@@ -168,6 +177,8 @@ impl DesktopManager {
             exec_counter: AtomicU64::new(0),
             installer,
             program_starts: Mutex::new(()),
+            registries: super::exec_net::Registries::default(),
+            verify: super::verify::VerifyRuns::default(),
         }
     }
 

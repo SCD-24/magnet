@@ -3,6 +3,8 @@
 use guard_proto::vmdaemon::v1::InstalledDeb;
 
 use super::exec::EXEC_COMMAND_MAX_BYTES;
+use super::exec_opts::{self, ExecRequest};
+use super::jobs::{self, RunJob};
 use super::programs::{self, StartProgram};
 use super::session::{DesktopManager, MAX_DISPLAY};
 use super::set_value::{self, SetValue};
@@ -29,8 +31,12 @@ pub struct InputOutput {
 enum Action {
     /// One `xdotool` invocation with these arguments.
     Xdotool(Vec<String>),
-    /// `sh -c <command>` as the agent, killed after `timeout_s` seconds.
-    Exec { command: String, timeout_s: i64 },
+    /// `sh -c <command>` as the agent, killed after `timeout_s` seconds, with the options `req`.
+    Exec {
+        command: String,
+        timeout_s: i64,
+        req: ExecRequest,
+    },
     /// `sh -c <command>` as root, killed after `timeout_s` seconds.
     ExecRoot { command: String, timeout_s: i64 },
     /// The windows and accessibility tree of the agent's desktop.
@@ -45,6 +51,8 @@ enum Action {
     SetValue(SetValue),
     /// Starts a background program.
     StartProgram(StartProgram),
+    /// Starts a background job.
+    RunJob(RunJob),
 }
 
 pub(super) use super::xdotool::xdotool_args;
@@ -104,13 +112,27 @@ fn exec_args(command: &str, timeout: &str) -> Option<(String, i64)> {
     command_ok.then(|| (command.to_string(), timeout_s))
 }
 
+/// The `exec` of `command` with the options `req`; malformed when the command or timeout is.
+fn exec_action(command: &str, timeout: &str, req: ExecRequest) -> Result<Action, DesktopError> {
+    let (command, timeout_s) =
+        exec_args(command, timeout).ok_or_else(|| bad_input("malformed input arguments"))?;
+    Ok(Action::Exec {
+        command,
+        timeout_s,
+        req,
+    })
+}
+
 /// Validates one agent input; the values are checked again here, never trusted from the token.
+/// An `exec` is `[command, timeout]`, or with options `[command, timeout, cwd, safe, net]`
+/// (see [`exec_opts::parse`]); an `exec_root` takes no options.
 fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
     let malformed = || bad_input("malformed input arguments");
     match (kind, args) {
-        ("exec", [command, timeout]) => exec_args(command, timeout)
-            .map(|(command, timeout_s)| Action::Exec { command, timeout_s })
-            .ok_or_else(malformed),
+        ("exec", [command, timeout]) => exec_action(command, timeout, ExecRequest::default()),
+        ("exec", [command, timeout, cwd, safe, net]) => {
+            exec_action(command, timeout, exec_opts::parse(cwd, safe, net)?)
+        }
         ("exec_root", [command, timeout]) => exec_args(command, timeout)
             .map(|(command, timeout_s)| Action::ExecRoot { command, timeout_s })
             .ok_or_else(malformed),
@@ -120,6 +142,7 @@ fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
         ("wait_for", _) => wait::parse(args).map(Action::WaitFor),
         ("set_value", _) => set_value::parse(args).map(Action::SetValue),
         ("start_program", _) => programs::parse_start(args).map(Action::StartProgram),
+        ("run_job", _) => jobs::parse(args).map(Action::RunJob),
         ("exec" | "exec_root" | "ui_tree" | "screenshot", _) => Err(malformed()),
         _ => xdotool_args(kind, args).map(Action::Xdotool),
     }
@@ -152,7 +175,9 @@ impl DesktopManager {
 
     /// Performs one agent input action as the agent's user: `xdotool` for the input kinds,
     /// `sh -c` in a sandboxed unit for `exec` (as root, unsandboxed, for `exec_root`), and the `ui_tree` / `screenshot` / `wait_for` /
-    /// `set_value` helpers on the agent's own display. Refused with [`DesktopError::ControlHeldByUser`], before anything
+    /// `set_value` helpers on the agent's own display. An `exec` may name a working directory
+    /// under the home, a safe run or registry access; a `run_job` starts a background job and,
+    /// like `start_program`, takes the display and control checks. Refused with [`DesktopError::ControlHeldByUser`], before anything
     /// runs, while the user holds the lock, and with [`DesktopError::DisplayMismatch`] unless
     /// `display` is the one [`Self::ensure`] recorded for the agent's running desktop. Only the
     /// exact kinds of [`is_control_free`] skip both checks and the display range check: they never
@@ -195,8 +220,11 @@ impl DesktopManager {
             return out.map(|out| (out, Vec::new()));
         }
         if is_control_free(kind) {
-            let out = self.control_free_program_input(&id, kind, args).await;
-            return out.map(|out| (out, Vec::new()));
+            let mut out = self.control_free_program_input(&id, kind, args).await?;
+            if kind == "list_programs" {
+                out = self.mark_jobs(&id, out).await;
+            }
+            return Ok((out, Vec::new()));
         }
         if !(1..=MAX_DISPLAY).contains(&display) {
             return Err(DesktopError::InvalidArgument(format!(
@@ -239,9 +267,11 @@ impl DesktopManager {
         let (id, display) = target;
         let out = match action {
             Action::Xdotool(xdo_args) => self.xdotool(target, xdo_args).await,
-            Action::Exec { command, timeout_s } => {
-                self.exec(id, display, &command, timeout_s).await
-            }
+            Action::Exec {
+                command,
+                timeout_s,
+                req,
+            } => self.exec(id, display, &command, timeout_s, &req).await,
             Action::ExecRoot { command, timeout_s } => {
                 return self.exec_root(id, &command, timeout_s).await;
             }
@@ -251,6 +281,7 @@ impl DesktopManager {
             Action::WaitFor(w) => self.wait_for(target, &w).await,
             Action::SetValue(v) => self.set_value(target, &v).await,
             Action::StartProgram(p) => self.start_program(id, &p).await,
+            Action::RunJob(job) => self.run_job(id, &job).await,
         };
         out.map(|out| (out, Vec::new()))
     }

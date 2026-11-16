@@ -239,6 +239,41 @@ impl Desktop for StubDaemon {
     ) -> Result<Response<SyncFilesystemsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+
+    async fn prepare_workspace(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::PrepareWorkspaceRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::PrepareWorkspaceResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
+    async fn finish_workspace(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::FinishWorkspaceRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::FinishWorkspaceResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
+    async fn start_verify(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::StartVerifyRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::StartVerifyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
+    async fn get_verify(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::GetVerifyRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::GetVerifyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+
+    async fn stop_verify(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::StopVerifyRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::StopVerifyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {

@@ -338,6 +338,16 @@ append nothing: `PERMISSION_DENIED`, a non-ULID id, `arguments_not_canonical_jso
 of an executed decision is answered from the record whatever the token's expiry, and appends nothing
 either. The token is never logged or stored. `ExecuteFileAction` is described below.
 
+`run_job` starts a named command that runs to completion in the background for at most its `minutes`.
+It needs the desktop and the input lock like `start_program` and is tracked as a program of the agent,
+but it is never started again after a cold boot. The VM stays awake until 120 seconds past the job's
+minutes, or until the job has ended. Minutes above `RUN_JOB_MAX_MINUTES` answer `INVALID_ARGUMENT`
+(`run_job_minutes_out_of_range`) before any wake or claim. `exec` takes the options `cwd` (a folder
+under `~/`), `safe` (a sandboxed run) and `net` (network access to the package registries), which reach
+the VM daemon as three more arguments after the command and timeout. A home input, a `run_job` or an
+`exec` with options on a VM that is off the target image answers `FAILED_PRECONDITION`
+(`vm_image_outdated`) before the claim and appends nothing.
+
 ## Control
 
 `GetControl` reads the per-agent input lock (`control.rs`, table `computer.control_lock`).
@@ -504,6 +514,7 @@ A VM not hibernated within the deadline stays as it was. Its VMM ends with the p
 | `PROGRAM_KEEP_AWAKE_MIN_MINUTES`   | 10            | Fewest keep-awake minutes an agent may ask for in `start_program`'s `keep_awake_minutes` or `keep_program_awake`'s `minutes`; a smaller ask is refused                                                                                                                                                                                                                  |
 | `PROGRAM_KEEP_AWAKE_MAX_MINUTES`   | 1440          | Most keep-awake minutes an agent may ask for in those fields; a larger ask is refused                                                                                                                                                                                                                                                                                   |
 | `PROGRAM_KEEP_AWAKE_GRACE_SECS`    | 900           | Seconds the VM stays held awake after a keep-awake check-in was asked and went unanswered                                                                                                                                                                                                                                                                               |
+| `RUN_JOB_MAX_MINUTES`              | 120           | Most minutes a `run_job` may ask for in `minutes`; a larger ask is refused                                                                                                                                                                                                                                                                                              |
 | `SHARED_FILES_S3_ENDPOINT`         | unset         | MinIO/S3 endpoint; endpoint, access key and secret key are all set or all unset                                                                                                                                                                                                                                                                                         |
 | `SHARED_FILES_S3_PUBLIC_ENDPOINT`  | endpoint      | Endpoint named in the presigned URLs handed to VMs; also the object-store relay target unless `FIRECRACKER_OBJECT_STORE_ADDR` is set                                                                                                                                                                                                                                    |
 | `SHARED_FILES_S3_ACCESS_KEY`       | unset         | Access key                                                                                                                                                                                                                                                                                                                                                              |
@@ -521,7 +532,7 @@ To turn `SHARED_SYNC_WRITE_SCOPE` on, set `SHARED_SYNC_WRITE_SCOPE=enforce` in `
 Without the `SHARED_FILES_S3_*` trio, `PutSharedFile`, `CommitSharedFile` and `ListSharedChanges`
 answer `UNAVAILABLE` (`shared_files_unavailable`) after their validation and authorization checks;
 `MoveSharedFile` and `DeleteSharedFile` still change the rows. The
-`IDLE_*` values and both quotas must be numbers greater than zero, or the service refuses to start. `PROGRAM_KEEP_AWAKE_MIN_MINUTES` and `PROGRAM_KEEP_AWAKE_MAX_MINUTES` must be whole numbers from 1 to 10080, `PROGRAM_KEEP_AWAKE_GRACE_SECS` a whole number greater than zero, and a minimum above the maximum also refuses to start. `PORT` and `GRPC_PORT` fall back to their defaults when unparsable.
+`IDLE_*` values and both quotas must be numbers greater than zero, or the service refuses to start. `PROGRAM_KEEP_AWAKE_MIN_MINUTES` and `PROGRAM_KEEP_AWAKE_MAX_MINUTES` must be whole numbers from 1 to 10080, `PROGRAM_KEEP_AWAKE_GRACE_SECS` a whole number greater than zero, `RUN_JOB_MAX_MINUTES` a whole number from 1 to 120, and a minimum above the maximum also refuses to start. `PORT` and `GRPC_PORT` fall back to their defaults when unparsable.
 
 `VM_DRIVER` accepts `fake`, `firecracker` or empty (`fake`); any other value refuses to start. The
 `FIRECRACKER_*` variables are read only when `VM_DRIVER=firecracker`; `*` marks the ones that are

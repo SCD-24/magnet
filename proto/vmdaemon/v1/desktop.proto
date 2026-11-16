@@ -80,7 +80,145 @@ service Desktop {
   // a desktop program needs the agent's desktop up first. One program failing never stops the
   // others: each gets its own result. INVALID_ARGUMENT for a malformed agent_id.
   rpc StartAgentPrograms(StartAgentProgramsRequest) returns (StartAgentProgramsResponse);
+  // Makes a sub-agent's workspace at ~/.sub-agents/<sub_agent_id> in the agent's home: a git
+  // worktree of repo_path on a new branch sub/<sub_agent_id> from base_ref, or a plain folder when
+  // repo_path is empty. Takes no Guard token: the Computer Runtime makes it for a sub-agent it
+  // starts itself. Only the Computer Runtime may call it. Idempotent on request_id.
+  rpc PrepareWorkspace(PrepareWorkspaceRequest) returns (PrepareWorkspaceResponse);
+  // Ends a sub-agent's workspace: one that holds changes since base_sha is left in place (kept),
+  // anything else is removed. Like PrepareWorkspace takes no Guard token; only the Computer Runtime
+  // may call it. Idempotent: a workspace already gone answers kept=false.
+  rpc FinishWorkspace(FinishWorkspaceRequest) returns (FinishWorkspaceResponse);
+  // Starts a verify run: builds a tree of repo_path at commit_sha, runs setup, then each check in
+  // order, and keeps the results for GetVerify. Like PrepareWorkspace takes no Guard token; only
+  // the Computer Runtime may call it. Idempotent on run_id: a known run answers its current state.
+  rpc StartVerify(StartVerifyRequest) returns (StartVerifyResponse);
+  // Reports a verify run's state and the results so far. Read-only. Like StartVerify takes no
+  // Guard token; only the Computer Runtime may call it. A run the daemon does not know answers
+  // VERIFY_STATE_UNKNOWN.
+  rpc GetVerify(GetVerifyRequest) returns (GetVerifyResponse);
+  // Stops a verify run: the running check is killed and no later check runs. Like StartVerify
+  // takes no Guard token; only the Computer Runtime may call it. Idempotent: a finished or unknown
+  // run is left alone.
+  rpc StopVerify(StopVerifyRequest) returns (StopVerifyResponse);
 }
+
+message PrepareWorkspaceRequest {
+  string agent_id = 1;
+  string sub_agent_id = 2;
+  // A `~/` path of a git repository in the agent's home; empty = no repository, a plain folder
+  // is made.
+  string repo_path = 3;
+  // The ref the worktree's branch starts from.
+  string base_ref = 4;
+  // Idempotency key.
+  string request_id = 5;
+}
+
+message PrepareWorkspaceResponse {
+  // `~/.sub-agents/<sub_agent_id>`.
+  string path = 1;
+  // "worktree" or "folder".
+  string kind = 2;
+  // `sub/<sub_agent_id>`; empty for a folder.
+  string branch = 3;
+  // The commit the branch starts at; empty for a folder.
+  string base_sha = 4;
+}
+
+message FinishWorkspaceRequest {
+  string agent_id = 1;
+  string sub_agent_id = 2;
+  // The commit the workspace started at (PrepareWorkspaceResponse.base_sha).
+  string base_sha = 3;
+  // The repository the worktree was made from; empty for a folder.
+  string repo_path = 4;
+}
+
+message FinishWorkspaceResponse {
+  // True when the workspace holds changes and was left in place.
+  bool kept = 1;
+  // The workspace's HEAD when kept; empty otherwise.
+  string head_sha = 2;
+}
+
+// The state of a verify run.
+enum VerifyState {
+  VERIFY_STATE_UNSPECIFIED = 0;
+  // Accepted, not started yet.
+  VERIFY_STATE_QUEUED = 1;
+  // Building its tree or running setup or a check.
+  VERIFY_STATE_RUNNING = 2;
+  // Finished, stopped or failed to start; the results are final.
+  VERIFY_STATE_DONE = 3;
+  // The daemon knew the run but lost it (restart) before it finished.
+  VERIFY_STATE_LOST = 4;
+  // The daemon does not know the run.
+  VERIFY_STATE_UNKNOWN = 5;
+}
+
+// A command a verify run runs, with its time limit in seconds.
+message VerifyCommand {
+  string command = 1;
+  uint32 timeout_s = 2;
+}
+
+// One check of a verify run.
+message VerifyCheck {
+  string id = 1;
+  string command = 2;
+  uint32 timeout_s = 3;
+}
+
+message StartVerifyRequest {
+  string agent_id = 1;
+  // ULID; idempotency key.
+  string run_id = 2;
+  // A `~/` path of a git repository in the agent's home.
+  string repo_path = 3;
+  string commit_sha = 4;
+  // Optional: runs before the checks.
+  VerifyCommand setup = 5;
+  repeated VerifyCheck checks = 6;
+  string cache_key = 7;
+}
+
+message StartVerifyResponse {
+  VerifyState state = 1;
+}
+
+message GetVerifyRequest {
+  string run_id = 1;
+}
+
+// How one command of a verify run ended.
+message VerifyCheckResult {
+  string id = 1;
+  int32 exit_code = 2;
+  int64 duration_ms = 3;
+  // The last 200 lines of output, at most 64 KiB.
+  string output_tail = 4;
+  bool timed_out = 5;
+  // Whether the command ran at all.
+  bool ran = 6;
+}
+
+message GetVerifyResponse {
+  VerifyState state = 1;
+  // Unset when the run has no setup.
+  VerifyCheckResult setup = 2;
+  // One per check, in request order.
+  repeated VerifyCheckResult results = 3;
+  bool stopped = 4;
+  // A fixed code when the run could not build its tree or start; empty otherwise.
+  string error = 5;
+}
+
+message StopVerifyRequest {
+  string run_id = 1;
+}
+
+message StopVerifyResponse {}
 
 message StartAgentProgramsRequest {
   string agent_id = 1;
@@ -260,7 +398,8 @@ message AgentInputRequest {
   // exec_root (command timeout_s; runs as root, only when the agent has root enabled), install (packages...), ui_tree (no args), screenshot (no args),
   // start_program (name command [display]; display is "true" when the program asks for a hidden
   // display of its own, "desktop" when it asks for the agent's real desktop display (the user
-  // approves this), and absent otherwise).
+  // approves this), and absent otherwise). exec may carry 5 args (command timeout_s cwd safe net;
+  // an empty string means absent), run_job (name command minutes cwd net).
   string kind = 3;
   repeated string args = 4;
   // The Policy Guard's action token for exactly this input.

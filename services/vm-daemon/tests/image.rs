@@ -93,6 +93,29 @@ async fn each_agent_gets_an_unprivileged_user_with_a_private_home() {
     assert!(!as_agent(&vm, &a, "sudo -n true").ok());
 }
 
+/// The uid and gid the image gives the verify user (`deploy/docker/agent-vm.Dockerfile`).
+const VERIFY_UID: u32 = 19_990;
+
+#[test]
+fn the_verify_user_has_a_fixed_uid_below_the_agent_range_and_no_home_or_login() {
+    let Some(vm) = vm(Role::Shared) else { return };
+    for flag in ["-u", "-g"] {
+        let id = exec(&vm, &["id", flag, "magnet-verify"]).must("id of magnet-verify");
+        let id: u32 = id.parse().expect("a numeric id");
+        assert_eq!(id, VERIFY_UID, "id {flag} magnet-verify");
+        assert!(id < MIN_AGENT_UID, "{id} is in the agent range");
+    }
+    let passwd = exec(&vm, &["getent", "passwd", "magnet-verify"]).must("getent passwd");
+    assert!(
+        passwd.ends_with(":/nonexistent:/usr/sbin/nologin"),
+        "{passwd}"
+    );
+    assert!(
+        !exec(&vm, &["test", "-e", "/nonexistent"]).ok(),
+        "the verify user's home exists"
+    );
+}
+
 #[tokio::test]
 async fn ensure_desktop_is_idempotent_and_leaves_a_running_unit_alone() {
     let Some(vm) = vm(Role::Shared) else { return };

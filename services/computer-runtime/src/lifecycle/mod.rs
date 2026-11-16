@@ -78,6 +78,7 @@ use crate::vm_programs::{MemVmPrograms, VmProgramStore};
 use crate::wake::WakeStore;
 
 mod action;
+mod action_gate;
 mod delete;
 mod desktop;
 mod fence;

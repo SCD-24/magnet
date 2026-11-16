@@ -20,6 +20,9 @@ use super::Lifecycle;
 const SWEEP_PAGE: usize = 100;
 /// The input kind that starts a background program.
 pub(super) const START_PROGRAM_KIND: &str = "start_program";
+/// The input kind that starts a job: a program bounded by its minutes, tracked like a start but
+/// never recorded for a replay.
+pub(super) const RUN_JOB_KIND: &str = "run_job";
 /// The input kind with which an agent stops one of its programs.
 pub(super) const STOP_PROGRAM_KIND: &str = "stop_program";
 /// A start refused because the agent's programs here must stop.
@@ -219,13 +222,15 @@ impl Lifecycle {
         }
     }
 
-    /// What an answered program input means for the record of `agent_id` on `vm`. A start the
+    /// What an answered program input means for the record of `agent_id` on `vm`. A start is a
+    /// `start_program` or a `run_job`. A start the
     /// daemon answered, even with an error, can land no more, so it ends; one with no answer (a
     /// dropped connection, a deadline: [`InputError::Driver`]) may have run, so it stays in flight
     /// until its mark expires. A start the daemon refused or failed, or a stop it carried out, may
     /// have ended the agent's last program, but the row is per agent and others may run, so it goes
     /// only when the daemon lists none; if it cannot tell, the idle scan decides later. The
-    /// program's durable record follows the same answer ([`Self::settle_vm_program`]).
+    /// program's durable record follows the same answer ([`Self::settle_vm_program`]); a job has
+    /// none.
     pub(super) async fn settle_program_input(
         &self,
         vm: &VmRow,
@@ -235,13 +240,13 @@ impl Lifecycle {
     ) {
         self.settle_vm_program(vm, req, input, sent).await;
         let (agent_id, kind) = (req.agent_id.as_str(), input.kind.as_str());
-        if kind == START_PROGRAM_KIND && !matches!(sent, Err(InputError::Driver(_))) {
+        let start = matches!(kind, START_PROGRAM_KIND | RUN_JOB_KIND);
+        if start && !matches!(sent, Err(InputError::Driver(_))) {
             if let Err(e) = self.programs.end_start(vm, agent_id).await {
                 tracing::warn!(error = %e, vm_id = %vm.id, "program start not ended; it expires");
             }
         }
-        let start_refused = kind == START_PROGRAM_KIND
-            && matches!(sent, Err(e) if !matches!(e, InputError::Driver(_)));
+        let start_refused = start && matches!(sent, Err(e) if !matches!(e, InputError::Driver(_)));
         if start_refused || (kind == STOP_PROGRAM_KIND && sent.is_ok()) {
             self.drop_owner_without_programs(vm, agent_id).await;
         }
@@ -259,8 +264,8 @@ impl Lifecycle {
         }
     }
 
-    /// Records a `start_program` of `agent_id` on `vm` before it reaches the daemon, so no program
-    /// runs untracked. An agent that may have no programs here is refused (`programs_stop_due`):
+    /// Records a `start_program` or `run_job` of `agent_id` on `vm` before it reaches the daemon,
+    /// so no program runs untracked. An agent that may have no programs here is refused (`programs_stop_due`):
     /// its program would only be stopped again. A stop still pending for the agent here runs
     /// first, or the new program would fall to it; when it fails, or another start holds it back,
     /// the start answers `UNAVAILABLE`, which leaves the decision free to retry. The mark is timed

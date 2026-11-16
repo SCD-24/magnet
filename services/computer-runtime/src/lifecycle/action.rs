@@ -14,7 +14,8 @@ use crate::machine::VmState;
 use crate::settings::Settings;
 use crate::store::{VmKey, VmRow};
 
-use super::programs::START_PROGRAM_KIND;
+use super::action_gate::needs_current_image;
+use super::programs::{RUN_JOB_KIND, START_PROGRAM_KIND};
 use super::summary::summarize;
 use super::{driver_status, vm_busy, Lifecycle};
 
@@ -32,8 +33,8 @@ pub(super) const EXEC_KIND: &str = "exec";
 pub(super) const EXEC_ROOT_KIND: &str = "exec_root";
 /// Error of an `exec_root` while the agent's `root_enabled` is off; it consumes nothing.
 const ROOT_NOT_ENABLED: &str = "root_not_enabled";
-/// Error of a home input while the VM is off the target image, whose daemon may not know the
-/// home kinds; it consumes nothing.
+/// Error of a home input, a `run_job` or an `exec` with options while the VM is off the target
+/// image, whose daemon may not know them; it consumes nothing.
 const VM_IMAGE_OUTDATED: &str = "vm_image_outdated";
 
 impl Lifecycle {
@@ -56,14 +57,16 @@ impl Lifecycle {
     /// An `exec_root` while the agent's `root_enabled` is off answers `FAILED_PRECONDITION`
     /// (`root_not_enabled`) before any wake or claim, leaving the decision unused and unaudited.
     /// A keep-awake time outside the deployment's limits answers `INVALID_ARGUMENT`
-    /// (`keep_awake_minutes_out_of_range`) the same way.
+    /// (`keep_awake_minutes_out_of_range`) the same way, and so do the minutes of a `run_job`
+    /// above the deployment's maximum (`run_job_minutes_out_of_range`).
     /// Once the VM is RUNNING, the action also waits for its package check and automatic
     /// reinstall after a bring-up ([`Self::wait_packages`]), within the same `claim_timeout`
     /// from arrival; a wait that runs out proceeds. A control-free input during a hold does not.
     /// A home input (see [`is_home_file`]) needs no desktop: a home read runs during a hold as a
     /// control-free input does, and a home write, edit or delete is refused like any other input.
-    /// A home input on a VM off the target image answers `FAILED_PRECONDITION`
-    /// (`vm_image_outdated`) before the claim, leaving the decision unused and unaudited.
+    /// A home input, a `run_job` or an `exec` with options on a VM off the target image answers
+    /// `FAILED_PRECONDITION` (`vm_image_outdated`) before the claim, leaving the decision unused
+    /// and unaudited.
     pub async fn execute_action(
         self: &Arc<Self>,
         req: &ActionRequest,
@@ -78,6 +81,7 @@ impl Lifecycle {
             return Ok(Outcome::Replayed(summary));
         }
         self.refuse_keep_awake_out_of_range(req, input)?;
+        self.refuse_run_job_out_of_range(input)?;
         self.refuse_wake_out_of_range(input)?;
         let place = self.place(&req.user_id, &req.agent_id).await?;
         refuse_root_unless_enabled(input, &place.settings)?;
@@ -87,7 +91,7 @@ impl Lifecycle {
             let vm = self.wait_running(&place.key).await?;
             self.wait_packages(&vm.id, deadline).await;
         }
-        self.refuse_home_off_target(&place.key, input).await?;
+        self.refuse_off_target(&place.key, input).await?;
         let held = self.held(req, input).await?;
         let this = Arc::clone(self);
         let (req, input) = (req.clone(), input.clone());
@@ -167,7 +171,7 @@ impl Lifecycle {
     /// the agent's desktop; returns the VM and the desktop's display. A control-free or home input
     /// starts no desktop, so it works with a broken one, and pushes no lock; it sends
     /// [`CONTROL_FREE_DISPLAY`]. A `start_program` is recorded last, so that only the send follows
-    /// the record. The hold is read again here because `wait_running` may have taken minutes.
+    /// the record; a `run_job` is recorded the same way, but never counted as a restart. The hold is read again here because `wait_running` may have taken minutes.
     pub(super) async fn prepare(
         &self,
         req: &ActionRequest,
@@ -188,8 +192,10 @@ impl Lifecycle {
             self.ensure_desktop(key, &req.agent_id).await?.0.display
         };
         self.store.touch(&vm, self.clock.now_secs()).await?;
-        if input.kind == START_PROGRAM_KIND {
+        if matches!(input.kind, START_PROGRAM_KIND | RUN_JOB_KIND) {
             self.track_program_start(&vm, &req.agent_id).await?;
+        }
+        if input.kind == START_PROGRAM_KIND {
             self.count_continuation_restart(&vm, req, input).await;
         }
         Ok((vm, display))
@@ -244,10 +250,11 @@ impl Lifecycle {
         Ok(control.state.blocks_agent())
     }
 
-    /// Refuses a home input with `vm_image_outdated` when the VM at `key` is off the target
-    /// image. No VM yet passes: the action then answers as it would without this check.
-    async fn refuse_home_off_target(&self, key: &VmKey, input: &Input) -> Result<(), Status> {
-        if !is_home_file(input.kind) {
+    /// Refuses a home input, a `run_job` or an `exec` with options ([`needs_current_image`]) with
+    /// `vm_image_outdated` when the VM at `key` is off the target image. No VM yet passes: the
+    /// action then answers as it would without this check.
+    async fn refuse_off_target(&self, key: &VmKey, input: &Input) -> Result<(), Status> {
+        if !needs_current_image(input.kind, &input.args) {
             return Ok(());
         }
         let Some(vm) = self.store.get(key).await? else {

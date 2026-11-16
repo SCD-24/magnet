@@ -71,10 +71,59 @@ fn fc_config(state_dir: &Path) -> FirecrackerConfig {
     parse(&env).unwrap()
 }
 
-/// The stub daemon's `Desktop`: records each `AgentInput`, answering [`OBSERVED`]; no more.
+/// The stub daemon's `Desktop`: records each `AgentInput`, answering [`OBSERVED`], and each
+/// workspace and verify request, answering from `work`; no more.
 #[derive(Clone, Default)]
 struct StubDesktop {
     inputs: Arc<Mutex<Vec<AgentInputRequest>>>,
+    work: Arc<Mutex<StubWork>>,
+}
+
+/// One workspace or verify request the stub daemon got.
+#[derive(Debug, Clone, PartialEq)]
+enum WorkRequest {
+    Prepare(pb::PrepareWorkspaceRequest),
+    Finish(pb::FinishWorkspaceRequest),
+    Start(pb::StartVerifyRequest),
+    Get(pb::GetVerifyRequest),
+    Stop(pb::StopVerifyRequest),
+}
+
+/// How the stub daemon answers workspace and verify calls, and what it got.
+#[derive(Default)]
+struct StubWork {
+    prepared: pb::PrepareWorkspaceResponse,
+    finished: pb::FinishWorkspaceResponse,
+    started: pb::StartVerifyResponse,
+    status: pb::GetVerifyResponse,
+    /// Refuses every call with this code and message, while set.
+    refusal: Option<(Code, String)>,
+    /// Never answers, while set.
+    stall: bool,
+    requests: Vec<WorkRequest>,
+}
+
+impl StubDesktop {
+    /// Records `request`, then stalls, refuses, or answers what `pick` takes from `work`.
+    async fn work<T>(
+        &self,
+        request: WorkRequest,
+        pick: impl FnOnce(&StubWork) -> T,
+    ) -> Result<Response<T>, Status> {
+        let (stall, answer) = {
+            let mut work = self.work.lock().unwrap();
+            work.requests.push(request);
+            let answer = match &work.refusal {
+                Some((code, message)) => Err(Status::new(*code, message.clone())),
+                None => Ok(Response::new(pick(&work))),
+            };
+            (work.stall, answer)
+        };
+        if stall {
+            std::future::pending::<()>().await;
+        }
+        answer
+    }
 }
 
 /// What the stub daemon answers every input: an observation.
@@ -174,6 +223,41 @@ impl Desktop for StubDesktop {
         _: Request<pb::SyncFilesystemsRequest>,
     ) -> Result<Response<pb::SyncFilesystemsResponse>, Status> {
         Ok(Response::new(pb::SyncFilesystemsResponse {}))
+    }
+    async fn prepare_workspace(
+        &self,
+        request: Request<pb::PrepareWorkspaceRequest>,
+    ) -> Result<Response<pb::PrepareWorkspaceResponse>, Status> {
+        let request = WorkRequest::Prepare(request.into_inner());
+        self.work(request, |w| w.prepared.clone()).await
+    }
+    async fn finish_workspace(
+        &self,
+        request: Request<pb::FinishWorkspaceRequest>,
+    ) -> Result<Response<pb::FinishWorkspaceResponse>, Status> {
+        let request = WorkRequest::Finish(request.into_inner());
+        self.work(request, |w| w.finished.clone()).await
+    }
+    async fn start_verify(
+        &self,
+        request: Request<pb::StartVerifyRequest>,
+    ) -> Result<Response<pb::StartVerifyResponse>, Status> {
+        let request = WorkRequest::Start(request.into_inner());
+        self.work(request, |w| w.started).await
+    }
+    async fn get_verify(
+        &self,
+        request: Request<pb::GetVerifyRequest>,
+    ) -> Result<Response<pb::GetVerifyResponse>, Status> {
+        let request = WorkRequest::Get(request.into_inner());
+        self.work(request, |w| w.status.clone()).await
+    }
+    async fn stop_verify(
+        &self,
+        request: Request<pb::StopVerifyRequest>,
+    ) -> Result<Response<pb::StopVerifyResponse>, Status> {
+        let request = WorkRequest::Stop(request.into_inner());
+        self.work(request, |_| pb::StopVerifyResponse {}).await
     }
 }
 
@@ -467,3 +551,5 @@ async fn sync_filesystems_is_answered_by_the_daemon() {
 
 #[path = "dial_conn_tests.rs"]
 mod conn;
+#[path = "dial_workspace_tests.rs"]
+mod workspace;

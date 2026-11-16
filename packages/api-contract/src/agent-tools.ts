@@ -5,7 +5,7 @@ import { Zod3Int, zod3MaxItems } from './errors.js';
 export const AGENT_TOOLS_MAX_TOOLS = 20;
 
 /** Most actions one grant can list. */
-export const AGENT_TOOLS_MAX_ACTIONS = 20;
+export const AGENT_TOOLS_MAX_ACTIONS = 32;
 
 /** Largest `expected_version` a client may send; the version is a Postgres int4. */
 export const AGENT_TOOLS_MAX_VERSION = 2_147_483_647;

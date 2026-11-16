@@ -43,9 +43,9 @@ def bind(family, addr, port):
 for family, addr in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
     for port in (3128, 4230):
         bind(family, addr, port)
-server = socket.socket(); server.bind(("127.0.0.1", 41000)); server.listen(1)
-print("listen 41000 ok")
-peer = socket.create_connection(("127.0.0.1", 41000)); server.accept()
+server = socket.socket(); server.bind(("127.0.0.1", 41100)); server.listen(1)
+print("listen 41100 ok")
+peer = socket.create_connection(("127.0.0.1", 41100)); server.accept()
 print("loopback ok")
 proxy = socket.create_connection(("127.0.0.1", 3128))
 proxy.sendall(b"GET http://program.invalid/ HTTP/1.1\r\n\r\n")
@@ -220,7 +220,7 @@ async fn the_daemon_sets_the_port_floor_and_a_program_binds_and_connects_as_allo
         "bind 127.0.0.1 4230 EACCES",
         "bind ::1 3128 EACCES",
         "bind ::1 4230 EACCES",
-        "listen 41000 ok",
+        "listen 41100 ok",
         "loopback ok",
         "af_unix EAFNOSUPPORT",
         "socketpair x",

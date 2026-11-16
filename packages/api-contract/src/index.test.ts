@@ -38,8 +38,8 @@ describe('computer first-party tool', () => {
     const seed = main.FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'computer');
     expect(seed?.name).toBe('computer');
     const schema = seed?.schema as { actions: Record<string, { destination: string }> };
-    expect(Object.keys(schema.actions)).toEqual(actions);
-    expect(Object.keys(seed?.riskClasses ?? {})).toEqual(actions);
+    expect(Object.keys(schema.actions)).toEqual([...actions, 'run_job']);
+    expect(Object.keys(seed?.riskClasses ?? {})).toEqual([...actions, 'run_job']);
     expect(seed?.riskClasses).toMatchObject({
       screenshot: 'read',
       ui_tree: 'read',

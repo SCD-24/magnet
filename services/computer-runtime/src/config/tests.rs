@@ -304,6 +304,7 @@ fn keep_awake_limits_default_and_follow_the_environment() {
         min_minutes: 10,
         max_minutes: 1_440,
         grace_secs: 900,
+        run_job_max_minutes: 120,
     };
     assert_eq!(cfg.keep_awake, defaults);
     assert_eq!(cfg.keep_awake, KeepAwakeLimits::default());
@@ -312,12 +313,14 @@ fn keep_awake_limits_default_and_follow_the_environment() {
         ("PROGRAM_KEEP_AWAKE_MIN_MINUTES", "5"),
         ("PROGRAM_KEEP_AWAKE_MAX_MINUTES", "60"),
         ("PROGRAM_KEEP_AWAKE_GRACE_SECS", "120"),
+        ("RUN_JOB_MAX_MINUTES", "45"),
     ])
     .unwrap();
     let set = KeepAwakeLimits {
         min_minutes: 5,
         max_minutes: 60,
         grace_secs: 120,
+        run_job_max_minutes: 45,
     };
     assert_eq!(cfg.keep_awake, set);
     let equal = [
@@ -326,6 +329,13 @@ fn keep_awake_limits_default_and_follow_the_environment() {
         ("PROGRAM_KEEP_AWAKE_MAX_MINUTES", "30"),
     ];
     assert_eq!(parse(&equal).unwrap().keep_awake.max_minutes, 30);
+    for value in ["0", "121"] {
+        let job = [
+            ("DATABASE_URL", "postgres://x"),
+            ("RUN_JOB_MAX_MINUTES", value),
+        ];
+        assert_eq!(parse(&job).unwrap_err().0, "RUN_JOB_MAX_MINUTES", "{value}");
+    }
 }
 
 #[test]

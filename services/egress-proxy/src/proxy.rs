@@ -48,6 +48,8 @@ mod vm_gate_tests;
 mod vm_intercept;
 #[cfg(test)]
 mod vm_intercept_tests;
+mod vm_plain;
+mod vm_registry;
 mod vm_serve;
 #[cfg(test)]
 mod vm_tests;

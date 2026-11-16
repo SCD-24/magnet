@@ -5,15 +5,12 @@
 
 use std::convert::Infallible;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
-use futures_util::StreamExt;
 use http::header::{AUTHORIZATION, CONTENT_LENGTH, EXPECT};
 use http::{HeaderMap, Method, Request, Response, StatusCode, Uri};
-use http_body_util::BodyExt;
-use hyper::body::{Body, Incoming};
+use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::upgrade::OnUpgrade;
@@ -21,19 +18,18 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use rustls::ServerConfig;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::OwnedSemaphorePermit;
-use tokio::time::{timeout, timeout_at, Instant};
+use tokio::time::{timeout, Instant};
 use tokio_rustls::TlsAcceptor;
 
 use super::vm_cred_cache::CredCache;
-use super::vm_serve::{connect_ok, refuse};
+use super::vm_serve::connect_ok;
 use super::vm_tunnel::Tunnel;
 use super::{cred_failure, ProxyState};
 use crate::addr::{check_destination, Route};
 use crate::credentials::{CredError, HostIndexCache};
-use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict, VM_BYTE_BUDGET};
+use crate::decision::{self, CallerKind, Decision, ReasonCode, Verdict};
 use crate::forward::{
-    inject, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, BoxError, Egress,
-    ProxyBody,
+    inject, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, Egress, ProxyBody,
 };
 use crate::vm::ca::VmCa;
 use crate::vm::gate::Who;
@@ -41,9 +37,13 @@ use crate::vm::policy::HTTPS_PORT;
 use crate::vm::quota::VmSlot;
 use crate::vm::route_select::{self, Selection};
 use routing::Auth;
+use upload::{over_budget, too_large, upload_body, wait_for_head, Upload};
 
+mod registry;
 mod routing;
+mod upload;
 
+pub(super) use registry::begin as begin_registry;
 pub(super) use routing::routes_for;
 
 /// Interception state; exists only with a configured CA.
@@ -113,29 +113,50 @@ async fn run(
     session: Session,
     upgrade: OnUpgrade,
     tls: Arc<ServerConfig>,
-    _permit: OwnedSemaphorePermit,
+    permit: OwnedSemaphorePermit,
 ) {
+    let (host, idle) = (session.host.clone(), session.state.idle_timeout);
+    let session = Arc::new(session);
+    let handler = move |req: Request<Incoming>| {
+        let session = session.clone();
+        async move { logged(&session, req).await }
+    };
+    terminate((host, idle), upgrade, tls, permit, handler).await;
+}
+
+/// Terminates TLS for `host` and answers each request with `handler`; the
+/// permit, and whatever `handler` owns, last as long as the connection.
+async fn terminate<H, F>(
+    (host, idle): (String, Duration),
+    upgrade: OnUpgrade,
+    tls: Arc<ServerConfig>,
+    _permit: OwnedSemaphorePermit,
+    handler: H,
+) where
+    H: Fn(Request<Incoming>) -> F + Send + 'static,
+    F: Future<Output = Response<ProxyBody>> + Send + 'static,
+{
     let Ok(upgraded) = upgrade.await else {
-        tracing::debug!(host = %session.host, "egress.tunnel_upgrade_failed");
+        tracing::debug!(%host, "egress.tunnel_upgrade_failed");
         return;
     };
-    let idle = session.state.idle_timeout;
     let accept = TlsAcceptor::from(tls).accept(TokioIo::new(upgraded));
     if let Ok(Ok(stream)) = timeout(idle, accept).await {
-        serve_requests(session, stream, idle).await;
+        serve_requests(handler, stream, idle).await;
     } else {
-        tracing::debug!(host = %session.host, "egress.intercept_handshake_failed");
+        tracing::debug!(%host, "egress.intercept_handshake_failed");
     }
 }
 
-async fn serve_requests<S>(session: Session, stream: S, idle: Duration)
+async fn serve_requests<S, H, F>(handler: H, stream: S, idle: Duration)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    H: Fn(Request<Incoming>) -> F,
+    F: Future<Output = Response<ProxyBody>>,
 {
-    let session = Arc::new(session);
     let svc = service_fn(move |req| {
-        let session = session.clone();
-        async move { Ok::<_, Infallible>(logged(&session, req).await) }
+        let answer = handler(req);
+        async move { Ok::<_, Infallible>(answer.await) }
     });
     let mut builder = http1::Builder::new();
     builder.timer(TokioTimer::new()).header_read_timeout(idle);
@@ -212,101 +233,6 @@ fn target_url(
     reqwest::Url::parse(&format!("https://{host}{path}")).map_err(|_| bad_target())
 }
 
-fn too_large() -> Response<ProxyBody> {
-    json_reason(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large")
-}
-
-fn over_budget() -> Response<ProxyBody> {
-    refuse(VM_BYTE_BUDGET)
-}
-
-struct UploadProgress {
-    seen: u64,
-    last: Instant,
-    /// The refusal to answer with, once the upload was cut.
-    stop: Option<fn() -> Response<ProxyBody>>,
-}
-
-/// Counts a request body against the cap and the VM's byte budget, and
-/// remembers when a chunk last moved.
-struct Upload {
-    cap: u64,
-    slot: Arc<VmSlot>,
-    progress: Mutex<UploadProgress>,
-}
-
-impl Upload {
-    fn new(cap: u64, slot: Arc<VmSlot>) -> Self {
-        let progress = UploadProgress {
-            seen: 0,
-            last: Instant::now(),
-            stop: None,
-        };
-        Self {
-            cap,
-            slot,
-            progress: Mutex::new(progress),
-        }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, UploadProgress> {
-        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn last(&self) -> Instant {
-        self.lock().last
-    }
-
-    fn admit(&self, len: usize) -> Result<(), BoxError> {
-        let n = u64::try_from(len).unwrap_or(u64::MAX);
-        let mut progress = self.lock();
-        progress.last = Instant::now();
-        progress.seen = progress.seen.saturating_add(n);
-        if progress.seen > self.cap {
-            progress.stop = Some(too_large);
-            return Err("request body over the cap".into());
-        }
-        if !self.slot.charge(n) {
-            progress.stop = Some(over_budget);
-            return Err("byte budget spent".into());
-        }
-        Ok(())
-    }
-}
-
-fn upload_body(body: Incoming, upload: Arc<Upload>) -> reqwest::Body {
-    if body.is_end_stream() {
-        return reqwest::Body::from(Bytes::new());
-    }
-    let stream = body.into_data_stream().map(move |chunk| {
-        let bytes = chunk.map_err(|e| Box::new(e) as BoxError)?;
-        upload.admit(bytes.len())?;
-        Ok::<Bytes, BoxError>(bytes)
-    });
-    reqwest::Body::wrap_stream(stream)
-}
-
-/// Waits for the response head while the upload may take long: `None` once
-/// `idle` passes with neither a request chunk moving nor a response.
-async fn wait_for_head<F>(
-    send: F,
-    upload: &Upload,
-    idle: Duration,
-) -> Option<reqwest::Result<reqwest::Response>>
-where
-    F: Future<Output = reqwest::Result<reqwest::Response>>,
-{
-    tokio::pin!(send);
-    loop {
-        if let Ok(result) = timeout_at(upload.last() + idle, &mut send).await {
-            return Some(result);
-        }
-        if Instant::now() >= upload.last() + idle {
-            return None;
-        }
-    }
-}
-
 fn declared_length(headers: &HeaderMap) -> Option<u64> {
     headers.get(CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
 }
@@ -370,7 +296,7 @@ async fn finish(
     let idle = session.state.vm.config.tunnel_idle;
     match wait_for_head(outbound.send(), upload, idle).await {
         None => json_reason(StatusCode::GATEWAY_TIMEOUT, "upstream_timeout"),
-        Some(Ok(resp)) => relay_response(session, resp, auth.secret()),
+        Some(Ok(resp)) => relay_response(&session.state, &session.slot, resp, auth.secret()),
         Some(Err(e)) => upload
             .lock()
             .stop
@@ -381,13 +307,14 @@ async fn finish(
 /// Relays unchanged but for the size cap and the scrubbed secret; never
 /// follows a redirect.
 fn relay_response(
-    session: &Session,
+    state: &ProxyState,
+    slot: &Arc<VmSlot>,
     resp: reqwest::Response,
     secret: Option<&str>,
 ) -> Response<ProxyBody> {
-    let egress = &session.state.vm.egress;
+    let egress = &state.vm.egress;
     let limit = (Instant::now() + egress.total_timeout, egress.body_idle);
-    let slot = session.slot.clone();
+    let slot = slot.clone();
     let meter: BodyMeter = Box::new(move |n| slot.charge(n));
     relay(
         resp,

@@ -10,20 +10,28 @@
 
 mod capture;
 mod exec;
+mod exec_net;
+mod exec_opts;
 mod exec_root;
 mod home_files;
 mod home_owners;
 mod home_repair;
 mod input;
+mod jobs;
 mod limits;
 mod programs;
 mod programs_awake;
 mod programs_names;
 mod programs_unit;
+mod safe_mount;
+mod scratch;
 mod session;
+mod session_unit;
 mod set_value;
 mod uid_map;
+mod verify;
 mod wait;
+mod workspace;
 mod xdotool;
 
 #[cfg(test)]
@@ -61,8 +69,10 @@ pub use capture::{
     UI_TREE_TIMEOUT,
 };
 pub use exec::{EXEC_COMMAND_MAX_BYTES, EXEC_STDERR_MAX_BYTES, EXEC_STDOUT_MAX_BYTES};
+pub use exec_opts::{ExecMode, ExecOpts};
 pub(crate) use input::is_ulid;
 pub use input::{agent_id_of_user, user_name, InputOutput, CONTENT_TYPE_JSON};
+pub use jobs::RunJob;
 pub use limits::scale_to_guest;
 pub use programs::{
     raise_port_floor, EPHEMERAL_RANGE_SYSCTL, MAX_PROGRAMS_PER_AGENT, PORT_FLOOR_SYSCTL,
@@ -73,3 +83,4 @@ pub use programs_unit::{program_unit_name, Screen};
 pub use session::{
     DesktopConfig, DesktopInfo, DesktopManager, DesktopRequest, MAX_AGENT_UID, MIN_AGENT_UID,
 };
+pub use workspace::WorkspaceError;

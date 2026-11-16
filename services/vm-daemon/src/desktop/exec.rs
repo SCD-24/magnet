@@ -4,10 +4,10 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::input::{service_name, slice_name, user_name, InputOutput, CONTENT_TYPE_JSON};
-use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
-use super::uid_map::{create_user, UidMap};
-use crate::browser_trust;
+use super::exec_opts::{ExecMode, ExecOpts, ExecRequest};
+use super::input::{bad_input, user_name, InputOutput, CONTENT_TYPE_JSON};
+use super::safe_mount::SafeRun;
+use super::session::DesktopManager;
 use crate::error::DesktopError;
 use crate::host::{Cmd, Limits};
 use crate::netsetup::ip_allow_property;
@@ -30,8 +30,8 @@ pub(super) const AGENT_BIN_DIR: &str = ".local/bin";
 pub(super) const SYSTEMD_DEFAULT_PATH: &str =
     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// The JSON result of an `exec`.
-pub(super) fn exec_result(out: &crate::host::Limited) -> Vec<u8> {
+/// The JSON result of an `exec`, as a value.
+fn exec_json(out: &crate::host::Limited) -> serde_json::Value {
     serde_json::json!({
         "exit_code": out.status,
         "stdout": String::from_utf8_lossy(&out.stdout),
@@ -40,26 +40,131 @@ pub(super) fn exec_result(out: &crate::host::Limited) -> Vec<u8> {
         "stderr_truncated": out.stderr_truncated,
         "timed_out": out.timed_out,
     })
-    .to_string()
-    .into_bytes()
+}
+
+/// The JSON result of an `exec`.
+pub(super) fn exec_result(out: &crate::host::Limited) -> Vec<u8> {
+    exec_json(out).to_string().into_bytes()
+}
+
+/// The JSON result of a safe `exec`: the plain result plus what [`SafeRun::finish`] reported.
+fn safe_exec_result(out: &crate::host::Limited, discarded: serde_json::Value) -> Vec<u8> {
+    let mut json = exec_json(out);
+    json["discarded_writes"] = discarded;
+    json.to_string().into_bytes()
+}
+
+/// One `exec` about to run: the agent, its unit and display, the command and its timeout.
+struct ExecRun<'a> {
+    id: &'a str,
+    unit: &'a str,
+    display: i32,
+    command: &'a str,
+    timeout_s: i64,
 }
 
 impl DesktopManager {
     /// Runs `sh -c <command>` as the agent in a transient unit with the desktop's sandbox, in
     /// its home and on its display. At the timeout the `systemd-run` client's process group is
     /// killed and the unit is stopped, which kills everything the command started.
+    ///
+    /// `req` may move the run to a folder under the home, make it a safe run (no network, no
+    /// display, writes discarded and listed under `discarded_writes`) or give it registry
+    /// access (vsock transport only). The options are resolved before anything of the run
+    /// reaches the host, and a safe run's overlay is always unmounted once it was mounted.
     pub(super) async fn exec(
         &self,
         id: &str,
         display: i32,
         command: &str,
         timeout_s: i64,
+        req: &ExecRequest,
     ) -> Result<InputOutput, DesktopError> {
-        run_ok(self.host.as_ref(), &self.agent_slice_limits(id)).await?;
         let n = self.exec_counter.fetch_add(1, Ordering::SeqCst) + 1;
         let unit = format!("magnet-exec-{id}-{n}");
+        let (opts, safe_run) = self.exec_mode(id, &unit, req).await?;
+        let run = ExecRun {
+            id,
+            unit: &unit,
+            display,
+            command,
+            timeout_s,
+        };
+        let ran = self.run_exec_unit(&run, &opts).await;
+        let result = match safe_run {
+            // Before `?`: the overlay is unmounted whether or not the unit ran.
+            Some(safe_run) => {
+                let discarded = safe_run.finish(self).await;
+                safe_exec_result(&ran?, discarded)
+            }
+            None => exec_result(&ran?),
+        };
+        Ok(InputOutput {
+            result,
+            content_type: CONTENT_TYPE_JSON,
+        })
+    }
+
+    /// The unit options of `req`, and the mounted overlay when it is a safe run.
+    async fn exec_mode(
+        &self,
+        id: &str,
+        unit: &str,
+        req: &ExecRequest,
+    ) -> Result<(ExecOpts, Option<SafeRun>), DesktopError> {
+        let Some(cwd_rel) = req.cwd_rel.as_deref() else {
+            // Safe runs and registries are bound to a folder: without one, refuse.
+            return if req.safe || req.registries {
+                Err(bad_input("malformed input arguments"))
+            } else {
+                Ok((ExecOpts::default(), None))
+            };
+        };
+        let working_dir = Some(format!("{}/{cwd_rel}", self.home(&user_name(id))));
+        let (mode, safe_run) = match (req.safe, req.registries) {
+            (true, true) => return Err(bad_input("malformed input arguments")),
+            (true, false) => self.safe_mode(id, cwd_rel, unit).await?,
+            (false, true) => (self.registries_mode(id, cwd_rel).await?, None),
+            (false, false) => (ExecMode::Plain, None),
+        };
+        Ok((ExecOpts { working_dir, mode }, safe_run))
+    }
+
+    /// Prepares the scratch and mounts the overlay of a safe run in the folder `cwd_rel`.
+    async fn safe_mode(
+        &self,
+        id: &str,
+        cwd_rel: &str,
+        unit: &str,
+    ) -> Result<(ExecMode, Option<SafeRun>), DesktopError> {
+        let scratch = self.prepare(id, cwd_rel).await?;
+        let run = self.begin(id, cwd_rel, unit).await?;
+        let props = run.props().into_iter().chain(scratch.props()).collect();
+        Ok((ExecMode::Safe(props), Some(run)))
+    }
+
+    /// The registries mode of the folder `cwd_rel`; only the vsock transport has the relay.
+    async fn registries_mode(&self, id: &str, cwd_rel: &str) -> Result<ExecMode, DesktopError> {
+        if self.cfg.transport != Transport::Vsock {
+            return Err(DesktopError::Policy(
+                "registries need the vsock transport".into(),
+            ));
+        }
+        let props = self.registries_props(id, cwd_rel).await?;
+        Ok(ExecMode::Registries(props))
+    }
+
+    /// Caps the agent's slice, runs the unit of `run` and stops it when it timed out.
+    async fn run_exec_unit(
+        &self,
+        run: &ExecRun<'_>,
+        opts: &ExecOpts,
+    ) -> Result<crate::host::Limited, DesktopError> {
+        let ExecRun { id, unit, .. } = *run;
+        run_ok(self.host.as_ref(), &self.agent_slice_limits(id)).await?;
         let shared = self.shared_agents.lock().unwrap().contains(id);
-        let cmd = self.exec_unit(id, &unit, display, command, timeout_s, shared);
+        let (display, timeout_s) = (run.display, run.timeout_s);
+        let cmd = self.exec_unit_with(id, unit, display, run.command, timeout_s, shared, opts);
         let limits = Limits {
             timeout: Duration::from_secs(timeout_s.unsigned_abs()),
             max_stdout: EXEC_STDOUT_MAX_BYTES,
@@ -74,10 +179,7 @@ impl DesktopManager {
                 tracing::error!(unit, error = %e, "cannot stop the timed-out exec unit");
             }
         }
-        Ok(InputOutput {
-            result: exec_result(&out),
-            content_type: CONTENT_TYPE_JSON,
-        })
+        Ok(out)
     }
 
     /// The `systemd-run` invocation of one `exec`. Public for the tests that pin its sandbox.
@@ -91,169 +193,8 @@ impl DesktopManager {
         timeout_s: i64,
         shared: bool,
     ) -> Cmd {
-        let user = user_name(id);
-        let mut args: Vec<String> = vec![
-            format!("--unit={unit}"),
-            format!("--slice={}", slice_name(id)),
-            format!("--uid={user}"),
-            format!("--gid={user}"),
-            "--collect".into(),
-            "--quiet".into(),
-            "--wait".into(),
-            "--pipe".into(),
-            format!("--working-directory={}", self.home(&user)),
-        ];
-        let props = self.sandbox_props(&user, shared).into_iter().chain([
-            format!("RuntimeMaxSec={}", timeout_s + EXEC_UNIT_GRACE_S),
-            format!("Environment=DISPLAY=:{display}"),
-        ]);
-        for p in props {
-            args.push("--property".into());
-            args.push(p);
-        }
-        args.extend(["--".into(), "/bin/sh".into(), "-c".into(), command.into()]);
-        Cmd::new("systemd-run", args)
-    }
-
-    /// Creates the user if missing, with the uid the map holds for it across VM resets, and checks
-    /// an existing user's uid against the agent range and the map. A new user's browsers trust
-    /// the VM CA when it is installed; a failure there is logged and does not fail this call.
-    pub(super) async fn ensure_user(&self, user: &str) -> Result<(), DesktopError> {
-        let host = self.host.as_ref();
-        let mut map = UidMap::load(&self.cfg.home_root)?;
-        if let Some(u) = self.uid_of(user).await? {
-            if !(MIN_AGENT_UID..=MAX_AGENT_UID).contains(&u) {
-                return Err(DesktopError::Policy(format!(
-                    "{user} has uid {u}, outside {MIN_AGENT_UID}..={MAX_AGENT_UID}"
-                )));
-            }
-            return map.adopt(user, u);
-        }
-        let uid = map.uid_for_new_user(host, user).await?;
-        create_user(host, user, &self.home(user), uid).await?;
-        browser_trust::install_user(host, Path::new("/"), user, &self.home(user)).await;
-        match self.uid_of(user).await? {
-            Some(u) if u == uid => Ok(()),
-            Some(u) => Err(DesktopError::Policy(format!(
-                "{user} has uid {u}, not the mapped {uid}"
-            ))),
-            None => Err(DesktopError::Policy(format!("{user} was not created"))),
-        }
-    }
-
-    async fn uid_of(&self, user: &str) -> Result<Option<u32>, DesktopError> {
-        let out = self.host.run(&Cmd::new("id", ["-u", user])).await?;
-        Ok(out.ok().then(|| out.stdout.trim().parse().ok()).flatten())
-    }
-
-    /// Home `0700`, Chromium profile, and the run directory for the VNC socket.
-    pub(super) async fn ensure_dirs(&self, user: &str) -> Result<(), DesktopError> {
-        let host = self.host.as_ref();
-        let home = self.home(user);
-        let owner = format!("{user}:{user}");
-        run_ok(host, &Cmd::new("chown", [owner.as_str(), &home])).await?;
-        run_ok(host, &Cmd::new("chmod", ["0700", &home])).await?;
-        for dir in [
-            format!("{home}/.config"),
-            format!("{home}/.config/chromium-profile"),
-        ] {
-            run_ok(
-                host,
-                &Cmd::new(
-                    "install",
-                    ["-d", "-m", "0700", "-o", user, "-g", user, &dir],
-                ),
-            )
-            .await?;
-        }
-        // Agents may traverse the parent (to reach their own directory) but not list it.
-        run_ok(
-            host,
-            &Cmd::new(
-                "install",
-                [
-                    "-d",
-                    "-m",
-                    "0711",
-                    "-o",
-                    "root",
-                    "-g",
-                    "root",
-                    &self.cfg.run_root,
-                ],
-            ),
-        )
-        .await?;
-        run_ok(
-            host,
-            &Cmd::new(
-                "install",
-                [
-                    "-d",
-                    "-m",
-                    "0700",
-                    "-o",
-                    user,
-                    "-g",
-                    user,
-                    &self.run_dir(user),
-                ],
-            ),
-        )
-        .await
-    }
-
-    /// Starts the sandboxed Xvfb + x11vnc service in the agent's slice unless it already runs;
-    /// returns whether it started it.
-    pub(super) async fn start(
-        &self,
-        id: &str,
-        user: &str,
-        display: i32,
-        shared: bool,
-    ) -> Result<bool, DesktopError> {
-        let host = self.host.as_ref();
-        let unit = service_name(id);
-        let active = host
-            .run(&Cmd::new("systemctl", ["is-active", "--quiet", &unit]))
-            .await?;
-        if active.ok() {
-            return Ok(false);
-        }
-        let socket = self.socket(user);
-        // A stale socket from a crashed session would make x11vnc fail to bind.
-        run_ok(host, &Cmd::new("rm", ["--force", &socket])).await?;
-        run_ok(host, &self.systemd_run(id, user, display, shared)).await?;
-        Ok(true)
-    }
-
-    /// The `systemd-run` invocation that starts the desktop. Public for the tests that pin
-    /// its sandboxing properties.
-    #[must_use]
-    pub fn systemd_run(&self, id: &str, user: &str, display: i32, shared: bool) -> Cmd {
-        let mut args: Vec<String> = vec![
-            format!("--unit={}", service_name(id).trim_end_matches(".service")),
-            format!("--slice={}", slice_name(id)),
-            format!("--uid={user}"),
-            format!("--gid={user}"),
-            "--collect".into(),
-            "--quiet".into(),
-        ];
-        let props = self
-            .sandbox_props(user, shared)
-            .into_iter()
-            .chain(["Restart=on-failure".to_string()]);
-        for p in props {
-            args.push("--property".into());
-            args.push(p);
-        }
-        args.extend([
-            "--".into(),
-            self.cfg.session_bin.clone(),
-            display.to_string(),
-            self.socket(user),
-        ]);
-        Cmd::new("systemd-run", args)
+        let opts = ExecOpts::default();
+        self.exec_unit_with(id, unit, display, command, timeout_s, shared, &opts)
     }
 
     /// Sandbox, limits and network rules shared by an agent's desktop unit and its `exec` units.

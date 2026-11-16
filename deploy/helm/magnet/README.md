@@ -85,6 +85,8 @@ What changes on upgrade from a cluster that left the gate off:
   covered by a live run grant, asks. The card is the Guard's; nothing is sent until it is approved.
 - VM connects to a new public host ask the same way (`approval_required`) instead of connecting.
 - Package installs from the guest still use `EGRESS_VM_SYSTEM_ALLOWLIST` (default `deb.debian.org,deb.nodesource.com`).
+- Dependency installs through the `registries` path use `EGRESS_VM_REGISTRY_ALLOWLIST` (default `registry.npmjs.org,registry.yarnpkg.com,crates.io,index.crates.io,static.crates.io,pypi.org,files.pythonhosted.org,proxy.golang.org,sum.golang.org`).
+- Roll the agent VM image out before or together with the services of this release. Image versions are git shas, so no minimum-version check exists; on an older VM the new exec options and `run_job` answer `vm_image_outdated` until the computer restarts.
   Other hosts the agents already use need allow-list rows before unattended or routine runs, or
   those runs are refused with no card.
 

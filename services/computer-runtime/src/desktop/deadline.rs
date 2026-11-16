@@ -1,7 +1,7 @@
 //! Deadlines of the `AgentInput` calls from the computer runtime to a VM daemon. Installs can
 //! take minutes, and a start must end before the owner row's in-flight mark does, so `install` and
-//! `start_program` get one; the home kinds get one each too; every other kind keeps its call
-//! unbounded.
+//! `start_program` get one; a `run_job` is started like a program and gets the same one; the home
+//! kinds get one each too; every other kind keeps its call unbounded.
 
 use std::future::Future;
 use std::time::Duration;
@@ -33,6 +33,8 @@ pub const HOME_WRITE_DEADLINE_S: u64 = 60;
 
 const INSTALL_KIND: &str = "install";
 const START_PROGRAM_KIND: &str = "start_program";
+/// Kind of a job: its start is short too, and queues behind a stop like a `start_program`.
+const RUN_JOB_KIND: &str = "run_job";
 
 /// The deadline of an `AgentInput` of `kind`; `None` when that kind has none.
 #[must_use]
@@ -41,7 +43,7 @@ pub fn input_deadline(kind: &str) -> Option<Duration> {
         INSTALL_KIND => Some(Duration::from_secs(
             INSTALL_TIMEOUT_S + INSTALL_DEADLINE_MARGIN_S,
         )),
-        START_PROGRAM_KIND => Some(Duration::from_secs(START_PROGRAM_DEADLINE_S)),
+        START_PROGRAM_KIND | RUN_JOB_KIND => Some(Duration::from_secs(START_PROGRAM_DEADLINE_S)),
         home if is_home_read(home) => Some(Duration::from_secs(HOME_READ_DEADLINE_S)),
         home if is_home_file(home) => Some(Duration::from_secs(HOME_WRITE_DEADLINE_S)),
         _ => None,
@@ -74,6 +76,10 @@ mod tests {
         );
         assert_eq!(
             input_deadline("start_program"),
+            Some(Duration::from_secs(START_PROGRAM_DEADLINE_S))
+        );
+        assert_eq!(
+            input_deadline("run_job"),
             Some(Duration::from_secs(START_PROGRAM_DEADLINE_S))
         );
         for kind in [

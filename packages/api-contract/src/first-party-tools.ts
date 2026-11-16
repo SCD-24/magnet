@@ -226,7 +226,8 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       'list_programs, program_logs and stop_program; keep_program_awake answers the check that asks whether a program started with keep_awake_minutes still needs the VM awake. ' +
       'wake_when asks to be woken later with a note, at a timeout or when a program stops; ' +
       'list_wakes and cancel_wake manage pending wakes. exec_root runs a command as root, only ' +
-      'when the user has allowed root for you; use it only for system changes exec cannot make.',
+      'when the user has allowed root for you; use it only for system changes exec cannot make. ' +
+      'exec takes cwd, safe and net options; run_job runs one bounded command in the background.',
     schema: COMPUTER_SCHEMA,
     riskClasses: {
       move: 'write-reversible',
@@ -252,6 +253,8 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       wake_when: 'write-reversible',
       list_wakes: 'read',
       cancel_wake: 'write-reversible',
+      // Reversible: bounded, no secrets, and allowed in unattended runs.
+      run_job: 'write-reversible',
     },
   },
   {

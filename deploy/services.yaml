@@ -925,6 +925,10 @@ services:
       # deb.nodesource.com); the only hosts system traffic reaches when the gate enforces. Does nothing
       # while the gate is off.
       EGRESS_VM_SYSTEM_ALLOWLIST: deb.debian.org,deb.nodesource.com
+      # Package registries an agent VM reaches for dependency installs (exec/run_job with net
+      # 'registries'). These connections carry no stored secret, allow GET and HEAD only and are
+      # not put to the Guard.
+      EGRESS_VM_REGISTRY_ALLOWLIST: registry.npmjs.org,registry.yarnpkg.com,crates.io,index.crates.io,static.crates.io,pypi.org,files.pythonhosted.org,proxy.golang.org,sum.golang.org
       # Private hosts the agent VM listener may reach (exact lowercase host:port, comma-separated,
       # e.g. magnet.home.arpa:443). Empty means none. Set via .env (Compose) or values (Helm).
       EGRESS_VM_PRIVATE_HOST_ALLOWLIST: ''

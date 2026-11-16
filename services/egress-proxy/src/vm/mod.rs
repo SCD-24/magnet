@@ -72,6 +72,11 @@ pub const VM_GATE_ALLOW_OFF_ENV: &str = "EGRESS_VM_GATE_ALLOW_OFF";
 const NODE_ENV: &str = "NODE_ENV";
 /// Env var with the only hosts root system traffic may reach while the gate enforces.
 pub const VM_SYSTEM_ALLOWLIST_ENV: &str = "EGRESS_VM_SYSTEM_ALLOWLIST";
+/// Env var with the only hosts a `nocred` connection may reach; unset means
+/// [`DEFAULT_REGISTRY_ALLOWLIST`], set (also to the empty string) replaces it.
+pub const VM_REGISTRY_ALLOWLIST_ENV: &str = "EGRESS_VM_REGISTRY_ALLOWLIST";
+/// Package registries a `nocred` connection may reach when the variable is unset.
+pub const DEFAULT_REGISTRY_ALLOWLIST: &str = "registry.npmjs.org,registry.yarnpkg.com,crates.io,index.crates.io,static.crates.io,pypi.org,files.pythonhosted.org,proxy.golang.org,sum.golang.org";
 /// Default intercepted request body cap (1 GiB).
 pub const DEFAULT_MAX_REQUEST_BYTES: u64 = 1_073_741_824;
 /// Default tunnel idle timeout (5 minutes).
@@ -173,6 +178,8 @@ pub struct VmConfig {
     pub gate: Option<Arc<EnforceGate>>,
     /// Whether CONNECT may reach ports other than 443, and their idle timeout.
     pub ports: PortPolicy,
+    /// The only hosts a `nocred` connection may reach; empty allows nothing.
+    pub registry_allowlist: HostList,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -203,6 +210,14 @@ fn parse_port(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<u16>, Strin
 
 fn parse_list(get: &dyn Fn(&str) -> Option<String>, key: &str) -> Result<HostList, String> {
     HostList::parse(&get(key).unwrap_or_default()).map_err(|e| format!("{key}: {e}"))
+}
+
+/// The registry list: the default when the variable is unset, otherwise exactly
+/// what it says (the empty string allows nothing).
+fn parse_registry_list(get: &dyn Fn(&str) -> Option<String>) -> Result<HostList, String> {
+    let raw = get(VM_REGISTRY_ALLOWLIST_ENV);
+    HostList::parse(raw.as_deref().unwrap_or(DEFAULT_REGISTRY_ALLOWLIST))
+        .map_err(|e| format!("{VM_REGISTRY_ALLOWLIST_ENV}: {e}"))
 }
 
 impl VmConfig {
@@ -241,6 +256,7 @@ impl VmConfig {
             system_allowlist: parse_list(get, VM_SYSTEM_ALLOWLIST_ENV)?,
             gate: None,
             ports,
+            registry_allowlist: parse_registry_list(get)?,
         })
     }
 

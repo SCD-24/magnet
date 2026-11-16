@@ -67,7 +67,7 @@ mod pull;
 mod push;
 mod rescan;
 mod resolver;
-mod safe_fs;
+pub(crate) mod safe_fs;
 mod state;
 pub mod watch;
 

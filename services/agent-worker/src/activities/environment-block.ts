@@ -21,14 +21,13 @@ import {
 } from '@magnet/runtime-contracts';
 import type { AgentTool, RunContext } from '@magnet/runtime-contracts';
 import {
-  APPROVAL_LINE,
   BROWSER_RULES,
   COMPLEXITY_GUIDANCE,
+  computerRuleLines,
   EXEC_RULES,
   EXEC_WAIT_RULE,
   INSTALL_ONLY_FACT_START,
   NO_ROOT_FACT_START,
-  PROGRAM_RULES,
   SECRET_RULES,
   SKILL_PROPOSE_GUIDANCE,
   SPAWN_GUIDANCE,
@@ -207,8 +206,7 @@ function computerLines(tools: readonly AgentTool[], context: RunContext): string
     EXEC_RULES,
     canWake(tools) ? WAKE_WHEN_RULE : EXEC_WAIT_RULE,
     BROWSER_RULES,
-    PROGRAM_RULES,
-    APPROVAL_LINE,
+    ...computerRuleLines((a) => offers(tools, COMPUTER_TOOL, a)),
   ];
 }
 

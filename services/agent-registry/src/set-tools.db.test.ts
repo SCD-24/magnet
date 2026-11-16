@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Code, ConnectError } from '@connectrpc/connect';
+import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { createAgentTx, getAgentTx } from './agents.js';
@@ -8,6 +9,7 @@ import { getDefinitionTx } from './definitions.js';
 import { codeOf, handleName, unique } from './test-support.js';
 
 const MAX_TOOLS = 20;
+const MAX_ACTIONS = AGENT_TOOLS_MAX_ACTIONS;
 const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
 const grant = (toolId: string, actions: string[], version = 1): object => ({
   toolId,
@@ -128,16 +130,16 @@ describe.skipIf(!hasDb)('setAgentToolsTx (requires DATABASE_URL)', () => {
     await expectUntouched(id);
   });
 
-  it('enforces the 20 tool and 20 action limits', async () => {
+  it('enforces the 20 tool and 32 action limits', async () => {
     const id = await mkAgent();
     const many = Array.from({ length: MAX_TOOLS + 1 }, (_, i) => grant(`x${i}`, ['a']));
-    const actions = Array.from({ length: MAX_TOOLS + 1 }, (_, i) => `a${i}`);
+    const actions = Array.from({ length: MAX_ACTIONS + 1 }, (_, i) => `a${i}`);
     expect(await codeOf(setTools(id, many, { acknowledge: true }))).toBe(Code.InvalidArgument);
     expect(await codeOf(setTools(id, [grant('t1', actions)], { acknowledge: true }))).toBe(
       Code.InvalidArgument,
     );
     const atLimit = Array.from({ length: MAX_TOOLS }, (_, i) =>
-      grant(`x${i}`, actions.slice(0, MAX_TOOLS)),
+      grant(`x${i}`, actions.slice(0, MAX_ACTIONS)),
     );
     expect((await setTools(id, atLimit, { acknowledge: true })).changed).toBe(true);
   });

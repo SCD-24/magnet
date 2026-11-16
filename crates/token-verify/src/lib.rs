@@ -2,7 +2,9 @@
 
 pub mod action;
 pub mod input;
+mod input_exec;
 mod input_home;
+mod input_job;
 mod input_program;
 mod input_wake;
 pub mod install;

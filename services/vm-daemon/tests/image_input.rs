@@ -6,7 +6,11 @@
 
 #[path = "image_input/desktop_programs.rs"]
 mod desktop_programs;
+#[path = "image_input/exec_options.rs"]
+mod exec_options;
 mod image_common;
+#[path = "image_input/jobs.rs"]
+mod jobs;
 #[path = "image_input/keys.rs"]
 mod keys;
 #[path = "image_input/programs.rs"]

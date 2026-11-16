@@ -33,12 +33,12 @@ pub enum Screen {
 }
 
 /// Log directory in the agent's home.
-const LOG_DIR: &str = ".magnet-programs";
+pub(super) const LOG_DIR: &str = ".magnet-programs";
 /// Size of one log file. The older one is kept as `<name>.log.1`, so a program holds at most
 /// twice this on disk.
-const LOG_SEGMENT_BYTES: u32 = 4 * 1024 * 1024;
+pub(super) const LOG_SEGMENT_BYTES: u32 = 4 * 1024 * 1024;
 /// All the unit's wrapper needs: to make the namespaces and mount `/proc`, and to drop to the agent.
-const WRAPPER_CAPABILITIES: &str = "CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP";
+pub(super) const WRAPPER_CAPABILITIES: &str = "CAP_SYS_ADMIN CAP_SETUID CAP_SETGID CAP_SETPCAP";
 /// Bytes of log one `program_logs` returns; at most 6 times this once escaped as JSON, which fits
 /// `RESULT_MAX_BYTES`.
 pub(super) const LOG_READ_MAX_BYTES: usize = 256 * 1024;
@@ -49,7 +49,7 @@ const LOG_READ_LIMITS: Limits = Limits {
     max_stderr: LOG_READ_STDERR_MAX_BYTES,
 };
 /// What [`DesktopManager::program_props`] takes out of the `exec` sandbox to set itself.
-const REPLACED_PROPS: [&str; 6] = [
+pub(super) const REPLACED_PROPS: [&str; 6] = [
     "MemoryMax=",
     "TasksMax=",
     "ReadWritePaths=",
@@ -62,7 +62,7 @@ const REPLACED_PROPS: [&str; 6] = [
 /// `$1` command, `$2` log directory, `$3` log file, `$4` segment size, `$5` home. The command's exit status
 /// comes back through fd 3. Past a failed log write the output is drained, never left to SIGPIPE.
 /// `stdbuf`: `head` buffers its output otherwise, and a running server's log would stay empty.
-pub(super) const PROGRAM_WRAPPER: &str = r#"cd -- "$5"
+pub(super) const PROGRAM_WRAPPER: &str = r#"cd -- "$5" || exit 1
 mkdir -p -- "$2"
 rm -f -- "$3.1"
 rc=$({ { /bin/sh -c "$1" 2>&1 3>&-; echo "$?" >&3; } | {
@@ -121,7 +121,7 @@ shift
 exec /bin/sh -c "$wrapper" program 'echo "the display did not start" >&2; exit 1' "$@"
 "#;
 /// The interpreter of [`NAMESPACE_INIT`]. Part of the image: `perl-base` is essential in Debian.
-const INIT_INTERPRETER: &str = "/usr/bin/perl";
+pub(super) const INIT_INTERPRETER: &str = "/usr/bin/perl";
 /// PID 1 of the namespace, whose arguments are the [`PROGRAM_WRAPPER`] line. When PID 1 exits the
 /// kernel kills the namespace, so it stays until `wait` says it has no child left: every orphan is
 /// its child, so that means no process is left, however the program backgrounded itself. The same
@@ -156,7 +156,7 @@ pub fn program_unit_name(lower_id: &str, random: &str, name: &str) -> String {
 /// `unshare` parent stays root: it waits for the namespace's first process, [`NAMESPACE_INIT`], and
 /// passes on its exit status, and the program cannot see it. A setuid clears `--kill-child`'s signal, so stopping
 /// relies on the unit's cgroup: every process gets SIGTERM, then SIGKILL at the stop timeout.
-fn pid_namespace_prefix(user: &str) -> Vec<String> {
+pub(super) fn pid_namespace_prefix(user: &str) -> Vec<String> {
     [
         "/usr/bin/unshare",
         "--pid",
@@ -178,7 +178,7 @@ fn pid_namespace_prefix(user: &str) -> Vec<String> {
 
 /// What the namespace's init runs: the log wrapper, behind the display wrapper when the program
 /// has a display of its own. The log wrapper's arguments follow.
-fn runner_argv(display: bool) -> Vec<String> {
+pub(super) fn runner_argv(display: bool) -> Vec<String> {
     let mut argv = vec!["/bin/sh".to_string(), "-c".into()];
     if display {
         let (first, count) = (
@@ -309,7 +309,7 @@ impl DesktopManager {
     /// How the unit reaches X. Shut out by default; on the desktop, its display, the cookie in the
     /// run directory (read-only under `ProtectSystem=strict`) and `AF_UNIX`, since the desktop's
     /// Xvfb listens on unix sockets only.
-    fn display_access(&self, user: &str, screen: Screen) -> Vec<String> {
+    pub(super) fn display_access(&self, user: &str, screen: Screen) -> Vec<String> {
         if let Screen::Desktop(display) = screen {
             return vec![
                 "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".into(),

@@ -225,7 +225,7 @@ message AgentToolGrant {
   string tool_id = 1;
   // Pinned tool version, >= 1.
   int32 version = 2;
-  // 1-20 actions.
+  // 1-32 actions.
   repeated string actions = 3;
 }
 

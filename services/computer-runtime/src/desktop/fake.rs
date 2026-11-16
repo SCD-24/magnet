@@ -18,6 +18,11 @@ use crate::packages::FailedPackage;
 mod controls;
 mod flush;
 mod seams;
+mod verify;
+mod workspace;
+
+pub use verify::VerifyCall;
+pub use workspace::{WorkspaceCall, FAKE_BASE_SHA};
 
 /// What the fake desktop answers to an `exec` input.
 pub const FAKE_EXEC_RESULT: &[u8] = br#"{"exit_code":0,"stdout":"fake-exec","stderr":""}"#;
@@ -80,6 +85,8 @@ pub struct FakeDesktopDriver {
     programs: Mutex<super::fake_programs::RunningPrograms>,
     replayed: Mutex<super::fake_programs::ReplayedPrograms>,
     flush: Mutex<flush::FakeFlush>,
+    workspaces: Mutex<workspace::FakeWorkspaces>,
+    verify: Mutex<verify::FakeVerify>,
     forgotten: Mutex<Vec<String>>,
     clock: Mutex<FakeClock>,
 }

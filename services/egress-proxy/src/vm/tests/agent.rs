@@ -37,6 +37,38 @@ async fn agent_line_names_the_agent_and_leaves_http_intact() {
 }
 
 #[tokio::test]
+async fn nocred_suffix_sets_nocred_and_leaves_http_intact() {
+    let (head, tail) = head_of(&format!("MAGNET-AGENT {ULID} nocred\r\nGET / HTTP/1.1\r\n"))
+        .await
+        .unwrap();
+    assert_eq!((head.agent_id.as_deref(), head.system), (Some(ULID), false));
+    assert!(head.nocred);
+    assert_eq!(tail, "GET / HTTP/1.1\r\n");
+    let (plain, _) = head_of(&format!("MAGNET-AGENT {ULID}\r\n")).await.unwrap();
+    assert!(!plain.nocred);
+    let (system, _) = head_of("MAGNET-AGENT system\r\n").await.unwrap();
+    assert!(!system.nocred);
+}
+
+#[tokio::test]
+async fn any_other_suffix_and_system_nocred_are_malformed() {
+    for suffix in [
+        " other",
+        "  nocred",
+        " nocred x",
+        " nocred ",
+        " NOCRED",
+        "nocred",
+    ] {
+        let line = format!("MAGNET-AGENT {ULID}{suffix}\r\n");
+        let err = head_of(&line).await.unwrap_err();
+        assert_eq!(err, PreambleError::Malformed, "{line:?}");
+    }
+    let err = head_of("MAGNET-AGENT system nocred\r\n").await.unwrap_err();
+    assert_eq!(err, PreambleError::Malformed);
+}
+
+#[tokio::test]
 async fn system_marker_never_lands_in_agent_id() {
     let (head, tail) = head_of("MAGNET-AGENT system\r\nGET /").await.unwrap();
     assert_eq!((head.agent_id, head.system), (None, true));

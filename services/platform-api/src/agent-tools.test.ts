@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
+import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -15,6 +16,7 @@ const AGENT_A = ulid();
 const AGENT_B = ulid();
 const TOOL = ulid();
 const PRIVATE_TOOL = ulid();
+const TOO_MANY_ACTIONS = Array.from({ length: AGENT_TOOLS_MAX_ACTIONS + 1 }, (_, i) => `a${i}`);
 
 interface FakeTool {
   owner: string | null;
@@ -355,16 +357,7 @@ describe('PUT /v1/agents/{id}/tools', () => {
     ['version 0', put([grant(TOOL, 0)])],
     ['duplicate tool_id', put([grant(), grant()])],
     ['too many tools', put(Array.from({ length: 21 }, () => grant(ulid())))],
-    [
-      'too many actions',
-      put([
-        grant(
-          TOOL,
-          2,
-          Array.from({ length: 21 }, (_, i) => `a${i}`),
-        ),
-      ]),
-    ],
+    ['too many actions', put([grant(TOOL, 2, TOO_MANY_ACTIONS)])],
   ])('answers 400 invalid_body for %s', async (_n, body) => {
     const [status, res] = await call('PUT', path(), body);
     expect([status, res.code]).toEqual([400, 'invalid_body']);

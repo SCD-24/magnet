@@ -4,7 +4,10 @@
 //!
 //! An optional second line may follow: `MAGNET-AGENT <ulid>\r\n` for an agent or
 //! `MAGNET-AGENT system\r\n` for root system traffic. Without it the bytes
-//! after the preamble are HTTP and pass through untouched.
+//! after the preamble are HTTP and pass through untouched. An agent's line may
+//! end in ` nocred` (`MAGNET-AGENT <ulid> nocred\r\n`): the VM daemon writes
+//! that for commands that install dependencies, and the connection is then
+//! served by the registries path, which never carries a credential.
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -32,6 +35,8 @@ const AGENT_MARKER: &[u8] = b"MAGNET-AGENT";
 const SYSTEM_AGENT: &str = "system";
 /// Length of a ULID.
 const ULID_LEN: usize = 26;
+/// End of an agent line that asks for the registries path: one space, one word.
+const NOCRED_SUFFIX: &str = " nocred";
 
 /// What a preamble says about the connection.
 #[derive(Debug, PartialEq, Eq)]
@@ -144,6 +149,7 @@ pub async fn read_preamble_within<R: AsyncRead + Unpin>(
 struct AgentLine {
     agent_id: Option<String>,
     system: bool,
+    nocred: bool,
 }
 
 /// Everything the connection head says: the preamble and the agent line.
@@ -157,6 +163,9 @@ pub struct VmHead {
     pub agent_id: Option<String>,
     /// True for the `MAGNET-AGENT system` marker.
     pub system: bool,
+    /// True when the agent line ends in `nocred`; such a connection is served
+    /// by the registries path.
+    pub nocred: bool,
 }
 
 /// A stream that yields `head` first, then the inner stream; writes pass through.
@@ -229,12 +238,19 @@ fn parse_agent(line: &[u8]) -> Result<AgentLine, PreambleError> {
         return Ok(AgentLine {
             agent_id: None,
             system: true,
+            nocred: false,
         });
     }
-    if value.len() == ULID_LEN && value.bytes().all(is_crockford) {
+    // Only an agent's ULID may carry the suffix: `system nocred` fails below.
+    let (id, nocred) = match value.strip_suffix(NOCRED_SUFFIX) {
+        Some(id) => (id, true),
+        None => (value, false),
+    };
+    if id.len() == ULID_LEN && id.bytes().all(is_crockford) {
         return Ok(AgentLine {
-            agent_id: Some(value.to_owned()),
+            agent_id: Some(id.to_owned()),
             system: false,
+            nocred,
         });
     }
     Err(PreambleError::Malformed)
@@ -290,12 +306,17 @@ where
         .await
         .map_err(|_| PreambleError::Silent)??;
     let waited = started.elapsed();
-    let AgentLine { agent_id, system } = agent;
+    let AgentLine {
+        agent_id,
+        system,
+        nocred,
+    } = agent;
     let head_of = VmHead {
         vm_id,
         user_id,
         agent_id,
         system,
+        nocred,
     };
     Ok((head_of, Replay::new(head, stream, waited)))
 }

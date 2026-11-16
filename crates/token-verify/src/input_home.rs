@@ -111,7 +111,7 @@ pub(crate) fn home_input_of(action: &str, arguments: &Value) -> Option<Input> {
 
 /// The part of `path` after `~/`: non-empty, at most [`HOME_PATH_MAX_BYTES`], without NUL,
 /// backslash or a `..` segment. `None` for a path that does not start with `~/`.
-fn home_path(path: &str) -> Option<&str> {
+pub(crate) fn home_path(path: &str) -> Option<&str> {
     let rest = path.strip_prefix(HOME_PREFIX)?;
     let ok = !rest.is_empty()
         && rest.len() <= HOME_PATH_MAX_BYTES

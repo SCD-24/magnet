@@ -6,35 +6,38 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, ExitedProgram, FlushSharedRequest,
-    FlushSharedResponse, ListAgentProgramsRequest, ListAgentProgramsResponse, ProgramStartResult,
-    ReinstallLocalDebsRequest, ReinstallPackagesRequest, ReinstallPackagesResponse,
-    SetClockRequest, SetClockResponse, SetControlRequest, SetControlResponse,
-    StartAgentProgramsRequest, StartAgentProgramsResponse, StopAgentProgramsRequest,
-    StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest,
-    SyncFilesystemsRequest, SyncFilesystemsResponse,
+    EnsureDesktopRequest, EnsureDesktopResponse, FinishWorkspaceRequest, FinishWorkspaceResponse,
+    FlushSharedRequest, FlushSharedResponse, GetVerifyRequest, GetVerifyResponse,
+    ListAgentProgramsRequest, ListAgentProgramsResponse, PrepareWorkspaceRequest,
+    PrepareWorkspaceResponse, ProgramStartResult, ReinstallLocalDebsRequest,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
+    SetControlRequest, SetControlResponse, StartAgentProgramsRequest, StartAgentProgramsResponse,
+    StartVerifyRequest, StartVerifyResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
+    StopDesktopRequest, StopDesktopResponse, StopVerifyRequest, StopVerifyResponse,
+    StreamDesktopRequest, SyncFilesystemsRequest, SyncFilesystemsResponse,
 };
-use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::api_flush;
+use crate::api_util::{authorize, exited_of, status_of, sync_all, vm_kind};
+use crate::api_verify;
+use crate::api_workspace;
 use crate::clock::{self, WakeHandle};
 use crate::control::{self, StreamGrant};
-use crate::desktop::{DesktopManager, DesktopRequest, ProgramExit};
-use crate::error::DesktopError;
-use crate::host::{Cmd, Host, SystemHost};
+use crate::desktop::{DesktopManager, DesktopRequest};
+use crate::host::{Host, SystemHost};
 use crate::keys::{unix_now, TrustedKeys};
 use crate::local_deb;
 use crate::reinstall;
-use crate::shared::VmKind;
 use crate::stream;
 use crate::sync::FlushHandle;
 use crate::token::{self, Ledger};
+
+pub use crate::api_util::check_caller;
 
 /// Workload path of the Computer Runtime, the only permitted caller.
 pub const COMPUTER_RUNTIME_WORKLOAD: &str = "/computer-runtime";
@@ -88,68 +91,6 @@ impl DesktopService {
     #[must_use]
     pub fn into_server(self) -> DesktopServer<Self> {
         DesktopServer::new(self)
-    }
-}
-
-/// Refuses every workload except the Computer Runtime.
-pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == COMPUTER_RUNTIME_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
-}
-
-fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
-    check_caller(&peer_spiffe_id(request)?)
-}
-
-fn status_of(e: &DesktopError) -> Status {
-    if let DesktopError::InvalidArgument(m) = e {
-        Status::invalid_argument(m.clone())
-    } else if matches!(e, DesktopError::ControlHeldByUser) {
-        Status::failed_precondition("control_held_by_user")
-    } else if matches!(e, DesktopError::DisplayMismatch) {
-        Status::failed_precondition("display_mismatch")
-    } else if matches!(e, DesktopError::InstallRunning) {
-        Status::failed_precondition("install_already_running")
-    } else {
-        tracing::error!(error = %e, "desktop provisioning failed");
-        Status::internal("desktop_failed")
-    }
-}
-
-/// Runs `sync` on `host` within [`SYNC_FILESYSTEMS_TIMEOUT`]: `sync_timed_out` past it,
-/// `sync_failed` when it cannot run or exits non-zero.
-async fn sync_all(host: &dyn Host) -> Result<(), Status> {
-    let cmd = Cmd::new("sync", std::iter::empty::<&str>());
-    let failed = match tokio::time::timeout(SYNC_FILESYSTEMS_TIMEOUT, host.run(&cmd)).await {
-        Ok(Ok(out)) if out.ok() => return Ok(()),
-        Ok(Ok(out)) => format!("exit status {}", out.status),
-        Ok(Err(e)) => e.to_string(),
-        Err(_) => {
-            let timeout_s = SYNC_FILESYSTEMS_TIMEOUT.as_secs();
-            tracing::warn!(timeout_s, "guest filesystem sync timed out");
-            return Err(Status::deadline_exceeded("sync_timed_out"));
-        }
-    };
-    tracing::warn!(error = %failed, "guest filesystem sync failed");
-    Err(Status::internal("sync_failed"))
-}
-
-fn exited_of(exit: ProgramExit) -> ExitedProgram {
-    ExitedProgram {
-        name: exit.name,
-        exit_status: exit.exit_status,
-        result: exit.result,
-    }
-}
-
-fn vm_kind(kind: i32) -> Result<VmKind, Status> {
-    match PbKind::try_from(kind) {
-        Ok(PbKind::Shared) => Ok(VmKind::Shared),
-        Ok(PbKind::Isolated) => Ok(VmKind::Isolated),
-        _ => Err(Status::invalid_argument("kind is required")),
     }
 }
 
@@ -339,6 +280,51 @@ impl Desktop for DesktopService {
         }))
     }
 
+    // Takes no Guard token: the runtime makes the workspace of a sub-agent it starts itself.
+    async fn prepare_workspace(
+        &self,
+        request: Request<PrepareWorkspaceRequest>,
+    ) -> Result<Response<PrepareWorkspaceResponse>, Status> {
+        authorize(&request)?;
+        api_workspace::prepare_workspace(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token, like PrepareWorkspace. Only the Computer Runtime may call it.
+    async fn finish_workspace(
+        &self,
+        request: Request<FinishWorkspaceRequest>,
+    ) -> Result<Response<FinishWorkspaceResponse>, Status> {
+        authorize(&request)?;
+        api_workspace::finish_workspace(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token: the runtime starts a verify run itself. Only the Computer Runtime may.
+    async fn start_verify(
+        &self,
+        request: Request<StartVerifyRequest>,
+    ) -> Result<Response<StartVerifyResponse>, Status> {
+        authorize(&request)?;
+        api_verify::start_verify(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
+    async fn get_verify(
+        &self,
+        request: Request<GetVerifyRequest>,
+    ) -> Result<Response<GetVerifyResponse>, Status> {
+        authorize(&request)?;
+        api_verify::get_verify(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
+    async fn stop_verify(
+        &self,
+        request: Request<StopVerifyRequest>,
+    ) -> Result<Response<StopVerifyResponse>, Status> {
+        authorize(&request)?;
+        api_verify::stop_verify(&self.manager, request.into_inner()).await
+    }
+
     type StreamDesktopStream = stream::Outbound;
 
     async fn stream_desktop(
@@ -377,331 +363,5 @@ mod list_programs_tests;
 mod start_programs_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_computer_runtime_is_allowed() {
-        let ok = SpiffeId::parse("spiffe://magnet.local/computer-runtime").unwrap();
-        assert!(check_caller(&ok).is_ok());
-        for uri in [
-            "spiffe://magnet.local/platform-api",
-            "spiffe://magnet.local/agent-runtime",
-            "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV",
-            "spiffe://magnet.local/computer-runtime/x",
-        ] {
-            let err = check_caller(&SpiffeId::parse(uri).unwrap()).unwrap_err();
-            assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
-        }
-    }
-
-    #[test]
-    fn kind_is_required() {
-        assert!(vm_kind(0).is_err());
-        assert!(vm_kind(99).is_err());
-        assert_eq!(vm_kind(PbKind::Shared as i32).unwrap(), VmKind::Shared);
-    }
-
-    mod agent_input {
-        use action_hash::{action_hash_value, HashInput, KIND_TOOL_CALL};
-        use exec_token::{
-            mint_action, mint_key_set, ActionClaims, KeySetClaims, SigningKey,
-            AUDIENCE_AGENT_COMPUTER, AUDIENCE_KEY_SET,
-        };
-        use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
-        use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
-        use tokio_stream::wrappers::TcpListenerStream;
-        use tonic::transport::{Channel, Endpoint, Server};
-
-        use super::*;
-        use crate::desktop::DesktopConfig;
-        use crate::desktop_ready::fake::FakeProbe;
-        use crate::host::{FakeHost, LimitedReply};
-        use crate::keys_tests::{cfg, published, root};
-
-        const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
-        const TOOL: &str = "computer@1:click";
-
-        fn trusted(guard: &SigningKey, now: u64) -> Arc<TrustedKeys> {
-            let root = root();
-            let keys = Arc::new(TrustedKeys::new(Some(root.public_key_bytes())));
-            let claims = KeySetClaims {
-                iss: "policy-guard".into(),
-                aud: AUDIENCE_KEY_SET.into(),
-                iat: now,
-                exp: now + 600,
-                keys: vec![published(guard, now + 3600)],
-            };
-            keys.accept(&mint_key_set(&root, &claims).unwrap(), now)
-                .unwrap();
-            keys
-        }
-
-        fn token(guard: &SigningKey, now: u64) -> String {
-            token_for(guard, now, TOOL, &serde_json::json!({ "button": "1" }))
-        }
-
-        fn token_for(
-            guard: &SigningKey,
-            now: u64,
-            tool: &str,
-            arguments: &serde_json::Value,
-        ) -> String {
-            let input = HashInput {
-                user_id: "user",
-                agent_id: AGENT,
-                task_id: "task",
-                kind: KIND_TOOL_CALL,
-                tool_ref: tool,
-                destination: "desktop",
-                credential_handle: "",
-            };
-            let claims = ActionClaims {
-                jti: "j1".into(),
-                iss: "policy-guard".into(),
-                aud: AUDIENCE_AGENT_COMPUTER.into(),
-                sub: AGENT.into(),
-                uid: "user".into(),
-                tid: "task".into(),
-                rid: "req".into(),
-                did: "dec".into(),
-                tool: tool.into(),
-                ah: hex::encode(action_hash_value(&input, arguments)),
-                iat: now,
-                exp: now + 120,
-            };
-            mint_action(guard, &claims).unwrap()
-        }
-
-        fn request(token: String) -> AgentInputRequest {
-            AgentInputRequest {
-                agent_id: AGENT.into(),
-                display: 3,
-                kind: "click".into(),
-                args: vec!["1".into()],
-                execution_token: token,
-                tool_ref: TOOL.into(),
-                arguments: br#"{"button":"1"}"#.to_vec(),
-                destination: "desktop".into(),
-                credential_handle: String::new(),
-            }
-        }
-
-        async fn serve(ca: &TestCa, host: &Arc<FakeHost>, keys: Arc<TrustedKeys>) -> u16 {
-            let home = tempfile::tempdir().unwrap();
-            let config = DesktopConfig {
-                home_root: home.path().to_str().unwrap().into(),
-                ..DesktopConfig::default()
-            };
-            let manager = Arc::new(DesktopManager::with_probe(
-                host.clone(),
-                config,
-                FakeProbe::ready_after(0),
-            ));
-            let service = DesktopService::new(manager, keys, Arc::new(Ledger::new()));
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let port = listener.local_addr().unwrap().port();
-            let server = Server::builder()
-                .tls_config(cfg(ca, "spiffe://magnet.local/vm-daemon").server_tls())
-                .unwrap()
-                .add_service(service.into_server())
-                .serve_with_incoming(TcpListenerStream::new(listener));
-            // The temp home goes with the server task when the test's runtime shuts down.
-            tokio::spawn(async move {
-                let _home = home;
-                server.await
-            });
-            port
-        }
-
-        fn client(ca: &TestCa, port: u16) -> DesktopClient<Channel> {
-            let uri = "spiffe://magnet.local/computer-runtime";
-            let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
-                .unwrap()
-                .tls_config(cfg(ca, uri).client_tls(TEST_DNS_NAME))
-                .unwrap()
-                .connect_lazy();
-            DesktopClient::new(channel)
-        }
-
-        /// Starts `AGENT`'s desktop on display 3; returns the number of host lines so far.
-        async fn ensure(c: &mut DesktopClient<Channel>, host: &FakeHost) -> usize {
-            host.reply("id -u", 0, "20001\n");
-            host.reply("systemctl is-active", 3, "");
-            c.ensure_desktop(EnsureDesktopRequest {
-                agent_id: AGENT.into(),
-                kind: PbKind::Shared as i32,
-                shared_enabled: false,
-                display: 3,
-            })
-            .await
-            .unwrap();
-            host.lines().len()
-        }
-
-        async fn refusal(c: &mut DesktopClient<Channel>, r: AgentInputRequest) -> String {
-            let status = c.agent_input(r).await.unwrap_err();
-            assert_eq!(status.code(), tonic::Code::FailedPrecondition);
-            status.message().to_string()
-        }
-
-        #[tokio::test(start_paused = true)]
-        async fn input_reaches_the_host_only_with_a_valid_unused_token() {
-            let (ca, host, guard) = (
-                TestCa::new(),
-                Arc::new(FakeHost::new()),
-                SigningKey::generate("g1"),
-            );
-            let now = unix_now();
-            let port = serve(&ca, &host, trusted(&guard, now)).await;
-            let mut c = client(&ca, port);
-            let before = ensure(&mut c, &host).await;
-            assert_eq!(
-                refusal(&mut c, request(String::new())).await,
-                "token_missing"
-            );
-            let mut wrong = request(token(&guard, now));
-            wrong.args = vec!["3".into()];
-            assert_eq!(refusal(&mut c, wrong).await, "token_mismatch");
-            assert_eq!(host.lines().len(), before);
-            let out = c.agent_input(request(token(&guard, now))).await.unwrap();
-            assert_eq!(out.into_inner().content_type, "application/json");
-            let ran = host.lines();
-            let click = |l: &&String| l.ends_with(" xdotool click 1");
-            assert_eq!(ran[before..].iter().filter(click).count(), 1);
-            let again = request(token(&guard, now));
-            assert_eq!(refusal(&mut c, again).await, "token_replayed");
-            assert_eq!(host.lines(), ran, "a replay reaches the host zero times");
-        }
-
-        #[tokio::test]
-        async fn a_screenshot_returns_its_png_and_content_type() {
-            let (ca, host, guard) = (
-                TestCa::new(),
-                Arc::new(FakeHost::new()),
-                SigningKey::generate("g1"),
-            );
-            let now = unix_now();
-            let port = serve(&ca, &host, trusted(&guard, now)).await;
-            let mut c = client(&ca, port);
-            ensure(&mut c, &host).await;
-            let png = b"\x89PNG\r\n\x1a\nimage".to_vec();
-            let reply = LimitedReply {
-                stdout: png.clone(),
-                ..LimitedReply::default()
-            };
-            host.reply_limited("runuser", reply);
-            let tool = "computer@1:screenshot";
-            let r = AgentInputRequest {
-                kind: "screenshot".into(),
-                args: vec![],
-                execution_token: token_for(&guard, now, tool, &serde_json::json!({})),
-                tool_ref: tool.into(),
-                arguments: b"{}".to_vec(),
-                ..request(String::new())
-            };
-            let out = c.agent_input(r).await.unwrap().into_inner();
-            assert_eq!(out.result, png);
-            assert_eq!(out.content_type, "image/png");
-        }
-
-        #[tokio::test]
-        async fn input_naming_another_display_is_refused_display_mismatch() {
-            let (ca, host, guard) = (
-                TestCa::new(),
-                Arc::new(FakeHost::new()),
-                SigningKey::generate("g1"),
-            );
-            let now = unix_now();
-            let port = serve(&ca, &host, trusted(&guard, now)).await;
-            let mut c = client(&ca, port);
-            let before = ensure(&mut c, &host).await;
-            let mut other = request(token(&guard, now));
-            other.display = 4;
-            assert_eq!(refusal(&mut c, other).await, "display_mismatch");
-            assert_eq!(host.lines().len(), before);
-        }
-
-        #[tokio::test]
-        async fn without_trusted_keys_no_input_reaches_the_host() {
-            let (ca, host, guard) = (
-                TestCa::new(),
-                Arc::new(FakeHost::new()),
-                SigningKey::generate("g1"),
-            );
-            let port = serve(&ca, &host, Arc::new(TrustedKeys::new(None))).await;
-            let mut c = client(&ca, port);
-            let r = request(token(&guard, unix_now()));
-            assert_eq!(refusal(&mut c, r).await, "token_invalid");
-            assert_eq!(host.lines(), Vec::<String>::new());
-        }
-    }
-
-    mod sync_filesystems {
-        use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
-        use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
-        use tokio_stream::wrappers::TcpListenerStream;
-        use tonic::transport::{Channel, Endpoint, Server};
-
-        use super::*;
-        use crate::desktop::DesktopConfig;
-        use crate::host::FakeHost;
-        use crate::keys_tests::cfg;
-
-        /// Serves a `Desktop` service running its commands on `host`; returns a client of `uri`.
-        async fn client(host: &Arc<FakeHost>, uri: &str) -> DesktopClient<Channel> {
-            let ca = TestCa::new();
-            let manager = Arc::new(DesktopManager::new(host.clone(), DesktopConfig::default()));
-            let keys = Arc::new(TrustedKeys::new(None));
-            let service = DesktopService::new(manager, keys, Arc::new(Ledger::new()))
-                .with_clock(host.clone(), clock::wake_handle());
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let port = listener.local_addr().unwrap().port();
-            let server = Server::builder()
-                .tls_config(cfg(&ca, "spiffe://magnet.local/vm-daemon").server_tls())
-                .unwrap()
-                .add_service(service.into_server())
-                .serve_with_incoming(TcpListenerStream::new(listener));
-            tokio::spawn(server);
-            let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
-                .unwrap()
-                .tls_config(cfg(&ca, uri).client_tls(TEST_DNS_NAME))
-                .unwrap()
-                .connect_lazy();
-            DesktopClient::new(channel)
-        }
-
-        #[tokio::test]
-        async fn a_caller_other_than_the_runtime_is_refused_and_nothing_is_synced() {
-            let host = Arc::new(FakeHost::new());
-            let mut c = client(&host, "spiffe://magnet.local/platform-api").await;
-            let status = c
-                .sync_filesystems(SyncFilesystemsRequest {})
-                .await
-                .unwrap_err();
-            assert_eq!(status.code(), tonic::Code::PermissionDenied);
-            assert_eq!(host.lines(), Vec::<String>::new());
-        }
-
-        #[tokio::test]
-        async fn the_runtime_gets_every_filesystem_synced() {
-            let host = Arc::new(FakeHost::new());
-            let mut c = client(&host, "spiffe://magnet.local/computer-runtime").await;
-            c.sync_filesystems(SyncFilesystemsRequest {}).await.unwrap();
-            assert_eq!(host.lines(), vec!["sync".to_string()]);
-        }
-
-        #[tokio::test]
-        async fn a_failing_sync_answers_sync_failed() {
-            let host = Arc::new(FakeHost::new());
-            host.reply("sync", 1, "");
-            let mut c = client(&host, "spiffe://magnet.local/computer-runtime").await;
-            let status = c
-                .sync_filesystems(SyncFilesystemsRequest {})
-                .await
-                .unwrap_err();
-            assert_eq!(status.code(), tonic::Code::Internal);
-            assert_eq!(status.message(), "sync_failed");
-        }
-    }
-}
+#[path = "api_tests.rs"]
+mod tests;

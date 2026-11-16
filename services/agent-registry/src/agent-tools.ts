@@ -45,7 +45,7 @@ function withTools(spec: AgentSpec, tools: AgentSpec['tools']): AgentSpec {
  * Replace the tool allowlist (spec.tools) of the active definition: create the next version and
  * deploy it atomically, leaving every other spec field as it was. The new spec is re-validated
  * (duplicate tool_id, version >= 1 and at least one action per grant are InvalidArgument; at most
- * 20 grants and 20 actions each). Any change to the set of tool_id@version:action is risky and
+ * 20 grants and 32 actions each). Any change to the set of tool_id@version:action is risky and
  * deploys with eval status not_required. The same set in any order is a no-op (changed=false, nothing written).
  * @param client - scoped client.
  * @param req - request.

@@ -60,6 +60,12 @@ const WAKE_NOTE_MAX_CHARS = 500;
 const WAKE_TIMEOUT_MINUTES_MIN = 1;
 const WAKE_TIMEOUT_MINUTES_DEFAULT = 60;
 const WAKE_TIMEOUT_MINUTES_PLATFORM_MAX = 240;
+/** Minutes a `run_job` may run before it is stopped. */
+const RUN_JOB_MINUTES_MIN = 1;
+const RUN_JOB_MINUTES_DEFAULT = 30;
+const RUN_JOB_MINUTES_MAX = 120;
+/** Characters a `~/` home path may have. */
+const HOME_PATH_MAX_CHARS = 1026;
 /** The `timeout_s` argument shared by `exec` and `exec_root`. */
 const EXEC_TIMEOUT_PROPERTY = {
   type: 'integer',
@@ -73,6 +79,22 @@ const PROGRAM_NAME_PROPERTY = {
   type: 'string',
   pattern: PROGRAM_NAME_PATTERN,
   description: 'Name of the program, as given to start_program.',
+};
+
+/** The `cwd` argument shared by `exec` and `run_job`. */
+const HOME_CWD_PROPERTY = {
+  type: 'string',
+  pattern: '^~/',
+  maxLength: HOME_PATH_MAX_CHARS,
+  description: 'A folder in your home to run in, starting with ~/.',
+};
+
+/** The `net` argument shared by `exec` and `run_job`. */
+const NET_REGISTRIES_PROPERTY = {
+  type: 'string',
+  enum: ['registries'],
+  description:
+    'Install dependencies from the public package registries with no stored secret. Needs cwd; not with safe.',
 };
 
 export const COMPUTER_SCHEMA: Record<string, unknown> = {
@@ -113,11 +135,19 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
       ['amount', 'x', 'y'],
     ),
     exec: computerAction(
-      `Run a shell command in your VM and wait for it. Returns its exit code, stdout and stderr. Past timeout_s it is killed and the result says TIMED OUT. Each call is a fresh shell in your home folder. For anything that must keep running or needs more than ${EXEC_TIMEOUT_MAX_S} seconds, use start_program.`,
+      `Run a shell command in your VM and wait for it. Returns its exit code, stdout and stderr. Past timeout_s it is killed and the result says TIMED OUT. Each call is a fresh shell in your home folder. For anything that must keep running or needs more than ${EXEC_TIMEOUT_MAX_S} seconds, use start_program. Optional: cwd runs it in a folder of your home, safe runs it with no network on a throwaway copy of cwd, and net: 'registries' lets it install dependencies from the public package registries.`,
       {
         command: { type: 'string', description: 'The shell command to run.' },
         timeout_s: EXEC_TIMEOUT_PROPERTY,
+        cwd: HOME_CWD_PROPERTY,
+        safe: {
+          type: 'boolean',
+          description:
+            'Run with no network on a throwaway copy of cwd: changes to the folder are discarded and listed in the result. Needs cwd; not with net.',
+        },
+        net: NET_REGISTRIES_PROPERTY,
       },
+      ['cwd', 'safe', 'net'],
     ),
     exec_root: computerAction(
       "Run a shell command as root in your VM and return its output, for system changes such as dpkg -i or apt tools. Only available when the user has allowed root for you; every use needs the user's approval unless they skip approvals. Its network access is limited to apt mirrors, so download files with exec first.",
@@ -264,5 +294,29 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
         description: 'Id of the wake, as list_wakes gives it.',
       },
     }),
+    run_job: computerAction(
+      "Start one bounded command in the background, such as a long build or test run. It is stopped after minutes. It has no network unless net is 'registries', and no display. It keeps the computer awake for its time and is never started again after a restart. list_programs, program_logs, stop_program and wake_when see it by its name.",
+      {
+        name: {
+          ...PROGRAM_NAME_PROPERTY,
+          description: 'A new name for the job; one name per running program or job.',
+        },
+        command: {
+          type: 'string',
+          minLength: PROGRAM_COMMAND_MIN_CHARS,
+          maxLength: PROGRAM_COMMAND_MAX_CHARS,
+          description: 'The shell command to run in the background.',
+        },
+        minutes: {
+          type: 'integer',
+          minimum: RUN_JOB_MINUTES_MIN,
+          maximum: RUN_JOB_MINUTES_MAX,
+          description: `Minutes before the job is stopped, ${RUN_JOB_MINUTES_MIN} to ${RUN_JOB_MINUTES_MAX}; default ${RUN_JOB_MINUTES_DEFAULT}.`,
+        },
+        cwd: HOME_CWD_PROPERTY,
+        net: NET_REGISTRIES_PROPERTY,
+      },
+      ['minutes', 'cwd', 'net'],
+    ),
   },
 };

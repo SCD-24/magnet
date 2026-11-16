@@ -7,13 +7,19 @@ use std::ops::RangeInclusive;
 
 use serde_json::Value;
 
+use crate::input_exec::exec_args;
 use crate::input_home::home_input_of;
+use crate::input_job::run_job_args;
 use crate::input_program::{
     keep_program_awake_args, program_logs_args, start_program_args, stop_program_args,
 };
 use crate::input_wake::{cancel_wake_args, wake_when_args};
 
+pub use crate::input_exec::EXEC_NET_REGISTRIES;
 pub use crate::input_home::{is_home_file, is_home_read, HOME_FILE_KINDS};
+pub use crate::input_job::{
+    RUN_JOB_MINUTES_CODEC_MAX, RUN_JOB_MINUTES_DEFAULT, RUN_JOB_MINUTES_MIN,
+};
 pub use crate::input_program::program_name_ok;
 
 const TOOL_PREFIX: &str = "computer@1:";
@@ -84,7 +90,7 @@ pub const CONTROL_FREE_KINDS: [&str; 7] = [
 pub struct Input {
     /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree`, `screenshot`,
     /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs`,
-    /// `stop_program`, `keep_program_awake`, `wake_when`, `list_wakes` or `cancel_wake`; or, for a
+    /// `stop_program`, `keep_program_awake`, `wake_when`, `list_wakes`, `cancel_wake` or `run_job`; or, for a
     /// `files@1` call on a `~/` path, one of [`HOME_FILE_KINDS`].
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
@@ -220,6 +226,7 @@ pub fn is_control_free(kind: &str) -> bool {
 /// list; `None` for any other tool.
 fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
     match name {
+        "exec" => Some(("exec", exec_args)),
         "install_packages" => Some(("install", install_args)),
         "scroll" => Some(("scroll", scroll_args)),
         "wait_for" => Some(("wait_for", wait_for_args)),
@@ -230,6 +237,7 @@ fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
         "keep_program_awake" => Some(("keep_program_awake", keep_program_awake_args)),
         "wake_when" => Some(("wake_when", wake_when_args)),
         "cancel_wake" => Some(("cancel_wake", cancel_wake_args)),
+        "run_job" => Some(("run_job", run_job_args)),
         _ => None,
     }
 }
@@ -280,7 +288,6 @@ pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
         "click" => ("click", click_keys(arguments)?),
         "type" => ("type", &["text"]),
         "key" => ("key", &["combo"]),
-        "exec" => ("exec", &["command", "timeout_s"]),
         "exec_root" => ("exec_root", &["command", "timeout_s"]),
         "ui_tree" => ("ui_tree", &[]),
         "screenshot" => ("screenshot", &[]),

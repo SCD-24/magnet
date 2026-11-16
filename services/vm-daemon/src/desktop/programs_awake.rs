@@ -31,7 +31,8 @@ fn parse_minutes(minutes: &str) -> Result<i64, DesktopError> {
 
 impl DesktopManager {
     /// Answers `{name, running}` for the agent's program `name`; an unknown or ended program is
-    /// `running: false`. Validates `minutes` but does not use it.
+    /// `running: false`. Validates `minutes` but does not use it. A job is refused: its life is
+    /// its minutes.
     pub(super) async fn keep_program_awake(
         &self,
         id: &str,
@@ -40,6 +41,9 @@ impl DesktopManager {
     ) -> Result<InputOutput, DesktopError> {
         let name = parse_name(name)?;
         parse_minutes(minutes)?;
+        if self.job_names(id).await?.contains(name) {
+            return Err(bad_input("job_not_extendable"));
+        }
         let loaded = self.loaded_programs(id).await?;
         let running = loaded
             .iter()

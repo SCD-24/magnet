@@ -8,6 +8,8 @@ use super::{ProgramExit, ProgramStarted};
 /// What the fake desktop answers to a `start_program` input.
 pub const FAKE_PROGRAM_RESULT: &[u8] =
     br#"{"name":"web","running":true,"log":"/home/agent/.programs/web.log","ports":"41000-48999"}"#;
+/// What the fake desktop answers to a `run_job` input.
+pub const FAKE_JOB_RESULT: &[u8] = br#"{"name":"web","running":true,"job":true,"minutes":30}"#;
 /// What the fake desktop answers to a `stop_program` input.
 pub const FAKE_PROGRAM_STOP_RESULT: &[u8] = br#"{"name":"web","running":false}"#;
 /// What the fake desktop answers to a `list_programs` input: nothing runs, as after a cold boot.
@@ -40,7 +42,7 @@ impl RunningPrograms {
             return false;
         };
         match kind {
-            "start_program" => self.start(vm_id, agent_id, name),
+            "start_program" | "run_job" => self.start(vm_id, agent_id, name),
             "stop_program" => {
                 self.0
                     .remove(&(vm_id.to_string(), agent_id.to_string(), name.clone()));
@@ -131,6 +133,7 @@ impl ReplayedPrograms {
 pub(super) fn program_output(kind: &str, running: bool) -> Option<(&'static [u8], &'static str)> {
     let result = match kind {
         "start_program" => FAKE_PROGRAM_RESULT,
+        "run_job" => FAKE_JOB_RESULT,
         "stop_program" => FAKE_PROGRAM_STOP_RESULT,
         "list_programs" => FAKE_PROGRAM_LIST_RESULT,
         "program_logs" => FAKE_PROGRAM_LOGS_RESULT,

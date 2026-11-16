@@ -230,6 +230,35 @@ describe('formatComputerResult', () => {
     );
   });
 
+  const heading =
+    'discarded writes (the command changed these paths in the working folder; the changes were thrown away):';
+
+  it('lists discarded writes after stderr, in order, with the cut line when truncated', () => {
+    const discarded_writes = { paths: ['target/a.o', 'src/b.rs'], truncated: false };
+    expect(formatComputerResult('application/json', exec({ stderr: 'e', discarded_writes }))).toBe(
+      `exit_code=0\nstdout:\n\nstderr:\ne\n${heading}\ntarget/a.o\nsrc/b.rs`,
+    );
+    const cut = exec({ discarded_writes: { paths: ['x'], truncated: true } });
+    expect(formatComputerResult('application/json', cut)).toBe(
+      `exit_code=0\nstdout:\n\nstderr:\n\n${heading}\nx\n[more paths were changed; the list is cut]`,
+    );
+  });
+
+  it('renders nothing for an empty or malformed discarded-writes field', () => {
+    for (const discarded_writes of [{ paths: [] }, { paths: [1] }, 'x', null, ['a']]) {
+      expect(formatComputerResult('application/json', exec({ discarded_writes }))).toBe(
+        'exit_code=0\nstdout:\n\nstderr:\n',
+      );
+    }
+  });
+
+  it('lists discarded writes after a timed-out exec too', () => {
+    const body = exec({ exit_code: null, timed_out: true, discarded_writes: { paths: ['f'] } });
+    const text = formatComputerResult('application/json', body) ?? '';
+    expect(text.startsWith('TIMED OUT')).toBe(true);
+    expect(text.endsWith(`stderr (last part):\n\n${heading}\nf`)).toBe(true);
+  });
+
   it('leaves images, malformed JSON and unrecognised objects alone', () => {
     expect(formatComputerResult('image/png', json({ changed: true }))).toBeUndefined();
     expect(formatComputerResult('application/json', new TextEncoder().encode('{'))).toBeUndefined();

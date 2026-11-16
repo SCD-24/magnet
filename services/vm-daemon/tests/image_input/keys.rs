@@ -81,8 +81,8 @@ pub async fn trust_guard(vm: &Vm) {
     );
 }
 
-/// The tool call and canonical arguments a desktop input is derived from (`input_of`).
-fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
+/// The arguments of the tool call behind an input whose `args` are one value per name of `names`.
+fn named_call(kind: &str, args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
     let names: &[&str] = match kind {
         "move" => &["x", "y"],
         "click" => &["button"],
@@ -97,7 +97,7 @@ fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
         other => panic!("no tool for input kind {other}"),
     };
     assert_eq!(names.len(), args.len(), "{kind} takes {names:?}");
-    let object: serde_json::Map<_, _> = names
+    names
         .iter()
         .zip(args)
         .map(|(n, a)| {
@@ -108,7 +108,58 @@ fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
             };
             ((*n).to_string(), value)
         })
-        .collect();
+        .collect()
+}
+
+/// Adds the optional `cwd` (`~/` + `cwd_rel`) and `net` of an `exec` or `run_job`; empty is absent.
+fn add_cwd_and_net(
+    object: &mut serde_json::Map<String, serde_json::Value>,
+    cwd_rel: &str,
+    net: &str,
+) {
+    if !cwd_rel.is_empty() {
+        object.insert("cwd".into(), format!("~/{cwd_rel}").into());
+    }
+    if !net.is_empty() {
+        object.insert("net".into(), net.into());
+    }
+}
+
+/// The arguments of an `exec` with options: `[command, timeout_s, cwd_rel, safe, net]`.
+fn exec_call(args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
+    let [command, timeout_s, cwd_rel, safe, net] = args else {
+        panic!("exec with options takes 5 arguments: {args:?}");
+    };
+    let mut object = named_call("exec", &[command, timeout_s]);
+    assert!(matches!(*safe, "" | "true"), "safe is \"true\" or empty");
+    if *safe == "true" {
+        object.insert("safe".into(), true.into());
+    }
+    add_cwd_and_net(&mut object, cwd_rel, net);
+    object
+}
+
+/// The arguments of a `run_job`: `[name, command, minutes, cwd_rel, net]`.
+fn run_job_call(args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
+    let [name, command, minutes, cwd_rel, net] = args else {
+        panic!("run_job takes 5 arguments: {args:?}");
+    };
+    let minutes = minutes.parse::<i64>().expect("an integer argument");
+    let mut object = serde_json::Map::new();
+    object.insert("name".into(), (*name).into());
+    object.insert("command".into(), (*command).into());
+    object.insert("minutes".into(), minutes.into());
+    add_cwd_and_net(&mut object, cwd_rel, net);
+    object
+}
+
+/// The tool call and canonical arguments a desktop input is derived from (`input_of`).
+fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
+    let object = match (kind, args.len()) {
+        ("exec", 5) => exec_call(args),
+        ("run_job", _) => run_job_call(args),
+        _ => named_call(kind, args),
+    };
     let bytes = serde_json::to_vec(&object).unwrap();
     (
         format!("computer@1:{kind}"),

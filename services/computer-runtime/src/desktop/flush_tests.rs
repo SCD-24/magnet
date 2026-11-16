@@ -140,6 +140,36 @@ impl Desktop for Stub {
     ) -> Result<Response<pb::SyncFilesystemsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+    async fn prepare_workspace(
+        &self,
+        _: Request<pb::PrepareWorkspaceRequest>,
+    ) -> Result<Response<pb::PrepareWorkspaceResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn finish_workspace(
+        &self,
+        _: Request<pb::FinishWorkspaceRequest>,
+    ) -> Result<Response<pb::FinishWorkspaceResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn start_verify(
+        &self,
+        _: Request<pb::StartVerifyRequest>,
+    ) -> Result<Response<pb::StartVerifyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn get_verify(
+        &self,
+        _: Request<pb::GetVerifyRequest>,
+    ) -> Result<Response<pb::GetVerifyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
+    async fn stop_verify(
+        &self,
+        _: Request<pb::StopVerifyRequest>,
+    ) -> Result<Response<pb::StopVerifyResponse>, Status> {
+        Err(Status::unimplemented("stub"))
+    }
 }
 
 /// Dials the stub daemon over an in-memory pipe, or fails as an unreachable daemon does.

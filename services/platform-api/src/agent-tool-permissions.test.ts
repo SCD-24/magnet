@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
+import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import type { AgentAdmin, Agents } from '@magnet/guard-proto';
 import { ToolPermissionLevel } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -202,7 +203,12 @@ describe('PUT /v1/agents/:id/tools/:toolId/permissions', () => {
     ['unknown level', { actions: [{ action: 'read', level: 'maybe' }] }],
     [
       'too many actions',
-      { actions: Array.from({ length: 21 }, (_, i) => ({ action: `a${i}`, level: 'ask' })) },
+      {
+        actions: Array.from({ length: AGENT_TOOLS_MAX_ACTIONS + 1 }, (_, i) => ({
+          action: `a${i}`,
+          level: 'ask',
+        })),
+      },
     ],
     ['extra key', { actions: [{ action: 'read', level: 'ask' }], extra: 1 }],
     ['malformed json', '{nope'],

@@ -42,6 +42,12 @@ pub const UNATTENDED_DESTINATION_NOT_ALLOWED: ReasonCode =
 pub const GATE_UNAVAILABLE: ReasonCode = ReasonCode("gate_unavailable");
 /// The connection names no agent and no user while the gate enforces.
 pub const NO_AGENT_IDENTITY: ReasonCode = ReasonCode("no_agent_identity");
+/// A `nocred` connection asked for a host outside the registry list, or for plain HTTP.
+pub const REGISTRY_NOT_ALLOWED: ReasonCode = ReasonCode("registry_not_allowed");
+/// A `nocred` connection cannot be served: no interception CA is configured.
+pub const REGISTRY_UNAVAILABLE: ReasonCode = ReasonCode("registry_unavailable");
+/// A request on a `nocred` connection declared a body.
+pub const REGISTRY_BODY_NOT_ALLOWED: ReasonCode = ReasonCode("registry_body_not_allowed");
 
 /// Who sent the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

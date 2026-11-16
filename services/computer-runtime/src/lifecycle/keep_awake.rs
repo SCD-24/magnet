@@ -2,7 +2,9 @@
 //! `keep_program_awake` the daemon answered with a running program set the program's check time;
 //! a `keep_program_awake` of an ended program and a `stop_program` drop it, and so does every
 //! removal of the agent's or the VM's owner rows. Minutes outside the deployment's limits are
-//! refused before anything reaches the daemon. Every row is the calling agent's own on the VM its
+//! refused before anything reaches the daemon. A `run_job` the daemon answered sets its job's
+//! check time past the job's bounded life ([`RUN_JOB_HOLD_MARGIN_S`]), so the VM stays awake for
+//! it even with no unfinished task; minutes above the deployment's maximum are refused. Every row is the calling agent's own on the VM its
 //! action ran on. Like the owner bookkeeping, a failed write is logged and never fails the action.
 
 use serde_json::{json, Value};
@@ -14,7 +16,7 @@ use crate::keep_awake::KeepAwakeRow;
 use crate::store::VmRow;
 use crate::vm_programs::VmProgram;
 
-use super::programs::{START_PROGRAM_KIND, STOP_PROGRAM_KIND};
+use super::programs::{RUN_JOB_KIND, START_PROGRAM_KIND, STOP_PROGRAM_KIND};
 use super::Lifecycle;
 
 /// The input kind with which an agent renews, or asks after, a program's keep-awake time.
@@ -25,6 +27,13 @@ const START_MINUTES_KEY: &str = "keep_awake_minutes";
 const KEEP_MINUTES_KEY: &str = "minutes";
 /// Error of a keep-awake time outside the deployment's limits; it consumes nothing.
 const OUT_OF_RANGE: &str = "keep_awake_minutes_out_of_range";
+/// Error of a `run_job` whose minutes exceed the deployment's maximum; it consumes nothing.
+const RUN_JOB_OUT_OF_RANGE: &str = "run_job_minutes_out_of_range";
+/// Index of the minutes among a `run_job`'s input arguments `[name, command, minutes, cwd, net]`.
+const RUN_JOB_MINUTES_ARG: usize = 2;
+/// Seconds a job's keep-awake row holds past the job's minutes, so the daemon has ended the job
+/// before the check comes due.
+const RUN_JOB_HOLD_MARGIN_S: i64 = 120;
 const SECS_PER_MINUTE: i64 = 60;
 
 fn out_of_range() -> Status {
@@ -47,6 +56,11 @@ fn requested_minutes(kind: &str, arguments: &[u8]) -> Result<Option<i64>, Status
             .map(Some)
             .ok_or_else(out_of_range),
     }
+}
+
+/// The minutes of a `run_job` with the input arguments `args`; `None` when they cannot be read.
+fn job_minutes(args: &[String]) -> Option<i64> {
+    args.get(RUN_JOB_MINUTES_ARG)?.parse().ok()
 }
 
 /// Whether the daemon's answer to a `keep_program_awake` says the program runs; `None` when the
@@ -83,9 +97,22 @@ impl Lifecycle {
         }
     }
 
+    /// Refuses (`INVALID_ARGUMENT`, `run_job_minutes_out_of_range`) a `run_job` whose minutes
+    /// exceed the deployment's maximum, or cannot be read.
+    pub(super) fn refuse_run_job_out_of_range(&self, input: &Input) -> Result<(), Status> {
+        if input.kind != RUN_JOB_KIND {
+            return Ok(());
+        }
+        match job_minutes(&input.args) {
+            Some(m) if m <= self.keep_awake_limits.run_job_max_minutes => Ok(()),
+            _ => Err(Status::invalid_argument(RUN_JOB_OUT_OF_RANGE)),
+        }
+    }
+
     /// What the daemon's answer `sent` to `input` on `vm` means for the program's check time. A
     /// `keep_program_awake` answer is replaced by `{name, running}`, plus the new `check_at` when
-    /// one was recorded. Any other answer, and every failure, passes through unchanged.
+    /// one was recorded. A `run_job` the daemon answered records its job's check time. Any other
+    /// answer, and every failure, passes through unchanged.
     pub(super) async fn settle_keep_awake(
         &self,
         vm: &VmRow,
@@ -101,6 +128,7 @@ impl Lifecycle {
             (START_PROGRAM_KIND, Some(minutes)) => {
                 self.renew_keep_awake(vm, req, name, minutes).await;
             }
+            (RUN_JOB_KIND, _) => self.hold_for_job(vm, req, name, &input.args).await,
             (STOP_PROGRAM_KIND, _) => self.drop_keep_awake(vm, req, name, "stop_program").await,
             (KEEP_PROGRAM_AWAKE_KIND, Some(minutes)) => {
                 let answer = self.answer_keep_awake(vm, req, name, minutes, output).await;
@@ -157,6 +185,23 @@ impl Lifecycle {
         })
         .ok()
         .map(|()| check_at)
+    }
+
+    /// Records the check time of the job `name` that `req` started on `vm` with the input
+    /// arguments `args`: its minutes from now plus [`RUN_JOB_HOLD_MARGIN_S`], not yet asked. The
+    /// program sweep drops the row once the daemon no longer reports the job running.
+    async fn hold_for_job(&self, vm: &VmRow, req: &ActionRequest, name: &str, args: &[String]) {
+        let Some(minutes) = job_minutes(args) else {
+            tracing::warn!(vm_id = %vm.id, agent_id = %req.agent_id,
+                "run_job minutes unreadable; keep-awake time not recorded");
+            return;
+        };
+        let mut row = self.check_time(vm, &req.agent_id, &req.task_id, name, minutes);
+        row.check_at += RUN_JOB_HOLD_MARGIN_S;
+        if let Err(e) = self.keep_awake.put_keep_awake(&row).await {
+            tracing::warn!(error = %e, vm_id = %vm.id, agent_id = %req.agent_id,
+                "keep-awake time of a job not recorded");
+        }
     }
 
     /// Gives `program`, started again after a cold boot, the check time its `keep_awake_minutes`

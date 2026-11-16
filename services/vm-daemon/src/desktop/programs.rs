@@ -169,7 +169,7 @@ fn ports_are_limited(floor_path: &str, range_path: &str) -> bool {
         && words(range_path).as_deref() == Some(EPHEMERAL_PORT_RANGE)
 }
 
-fn random_hex() -> Result<String, DesktopError> {
+pub(super) fn random_hex() -> Result<String, DesktopError> {
     let mut bytes = [0_u8; UNIT_RANDOM_BYTES];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
@@ -202,7 +202,7 @@ fn parse_unit_line(prefix: &str, line: &str) -> Option<Program> {
 }
 
 /// The finished units to clear before `name` can start: its own, then any others the cap needs.
-fn units_to_clear(loaded: &[Program], name: &str) -> Result<Vec<String>, DesktopError> {
+pub(super) fn units_to_clear(loaded: &[Program], name: &str) -> Result<Vec<String>, DesktopError> {
     if loaded
         .iter()
         .any(|p| p.name == name && p.state == State::Running)
@@ -279,7 +279,7 @@ impl DesktopManager {
         })))
     }
 
-    fn check_can_start(&self) -> Result<(), DesktopError> {
+    pub(super) fn check_can_start(&self) -> Result<(), DesktopError> {
         if self.cfg.transport != Transport::Vsock {
             return Err(DesktopError::Policy(
                 "programs need the vsock transport".into(),
@@ -328,7 +328,7 @@ impl DesktopManager {
     }
 
     /// Stops a unit and unloads it: a stop can leave it failed, which would keep it listed.
-    async fn stop_unit(&self, unit: &str) -> Result<(), DesktopError> {
+    pub(super) async fn stop_unit(&self, unit: &str) -> Result<(), DesktopError> {
         let stop = Cmd::new("systemctl", ["stop", unit]);
         let out = self.host.run(&stop).await?;
         if !out.ok() && out.status != SYSTEMCTL_NOT_LOADED {

@@ -18,6 +18,7 @@ The Egress Proxy is the only path for outbound requests carrying credentials: it
 - `EGRESS_VM_MAX_REQUEST_BYTES` (1073741824 = 1 GiB): request body cap on intercepted connections.
 - `EGRESS_VM_GATE_MODE` (`off` in the binary; Helm and Compose `enforce`): Guard destination gate for VM traffic: `off`, `shadow` or `enforce` (below). `GUARD_URL` (https) must be set in `shadow` and `enforce`; `off` ignores it and builds no Guard client. When `NODE_ENV=production` and the mode is `off`, the process refuses to start unless `EGRESS_VM_GATE_ALLOW_OFF` is exactly `1` (any other value, including `true`, is not an opt-out).
 - `EGRESS_VM_SYSTEM_ALLOWLIST` (empty): the only hosts root system traffic (`MAGNET-AGENT system`) may reach in `enforce`, in the same list format as `EGRESS_VM_ALLOWLIST`. It is parsed at startup in every mode, so a malformed value stops the proxy even in `off`; only `enforce` uses it. Empty in `enforce` logs a startup warning `egress.vm_system_allowlist_empty` and refuses all system traffic.
+- `EGRESS_VM_REGISTRY_ALLOWLIST` (`registry.npmjs.org,registry.yarnpkg.com,crates.io,index.crates.io,static.crates.io,pypi.org,files.pythonhosted.org,proxy.golang.org,sum.golang.org`): the hosts a guest VM's no-credential `registries` connections (`MAGNET-AGENT <ulid> nocred`) may reach, in the same list format as `EGRESS_VM_ALLOWLIST`. Unset means this default; set to the empty string means none. See "Registries path".
 - `EGRESS_IDLE_TIMEOUT_MS` (60000): on both listeners, a connection that does not deliver a complete request head within this time, including an idle keep-alive connection between requests, is closed.
 - `EGRESS_READONLY_ALLOWLIST` (empty): comma-separated hosts (exact, case-insensitive) that tokenless GET/HEAD may reach.
 - `EGRESS_PRIVATE_HOST_ALLOWLIST` (empty): comma-separated exact `host:port` entries allowed to resolve to private addresses (logged at startup as `egress.private_allowlist` when non-empty). It never applies to the guest-VM listener.
@@ -92,6 +93,24 @@ Known limits:
 - The gated host is the CONNECT authority. An allowed site can still receive a bad upload. This is accepted.
 - A plain GET/HEAD is gated once when it starts; its response body is not rechecked. System traffic is not rechecked.
 - apt follows redirects, and each hop is a new request. If `deb.debian.org` or `deb.nodesource.com` redirects to a host not in `EGRESS_VM_SYSTEM_ALLOWLIST`, the hop is refused with `destination_not_allowed` and apt fails in `enforce`. The apt sources behind this note were read from `debian:trixie-slim` (Debian mirror and security, both `deb.debian.org`) and NodeSource's `deb.nodesource.com` (Release, Packages and `.deb` all answered 200 with no redirect), not from a built agent image, so confirm them on a built image before enforcing.
+
+## Registries path
+
+Dependency installs in the guest (exec and `run_job` with net `registries`) reach package registries through this path.
+
+- The agent line is `MAGNET-AGENT <ulid> nocred`. An older proxy closes such a connection.
+- Only `CONNECT` to port 443 of a host in `EGRESS_VM_REGISTRY_ALLOWLIST` is accepted; plain HTTP is refused.
+- `EGRESS_VM_DENYLIST` still applies. The per-VM quota, the tunnel cap and the public-address check still apply.
+- The connection is always TLS-intercepted. It is refused when no VM CA is configured.
+- Per request: GET and HEAD only, with no body (a `Content-Length` above 0 or any `Transfer-Encoding` is refused). `Authorization`, `Cookie` and `Proxy-Authorization` are stripped and nothing is injected. Redirects are never followed.
+- The Guard is not consulted, also for unattended runs.
+- Reason codes: `registry_not_allowed`, `registry_unavailable`, `registry_body_not_allowed`.
+
+Known limits:
+
+- Only proxy-aware tools work.
+- A redirect target must itself be on the list.
+- `npm audit` POSTs are refused.
 
 ## TLS interception
 

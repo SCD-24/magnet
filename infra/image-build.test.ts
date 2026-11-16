@@ -231,6 +231,26 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(packages.filter((p) => dev.split(' ').includes(p))).toEqual([]);
   });
 
+  it('creates the magnet-verify user with uid and gid 19990, no home and no login, before the setuid strip', () => {
+    expect(text).toContain('groupadd --system --gid 19990 magnet-verify');
+    const useradd = /useradd ([^&\n]*) magnet-verify(?= |$)/m.exec(text);
+    expect(useradd, 'the Dockerfile has no useradd of magnet-verify').not.toBeNull();
+    for (const flag of [
+      '--system',
+      '--uid 19990',
+      '--gid 19990',
+      '--no-create-home',
+      '--home-dir /nonexistent',
+      '--shell /usr/sbin/nologin',
+    ]) {
+      expect(useradd?.[1]).toContain(flag);
+    }
+    const strip = text.indexOf('chmod a-s');
+    expect(strip).toBeGreaterThan(0);
+    expect(text.indexOf('groupadd --system --gid 19990 magnet-verify')).toBeLessThan(strip);
+    expect(useradd?.index).toBeLessThan(strip);
+  });
+
   it('ships an XFCE desktop and keeps openbox and xterm as the fallback', () => {
     const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
     const xfce = ['xfwm4', 'xfce4-panel', 'xfdesktop4', 'thunar', 'xfce4-terminal', 'xfconf'];

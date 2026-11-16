@@ -177,7 +177,7 @@ async fn ensure_builds_private_home_profile_run_dir_and_starts_the_unit() {
     for expected in [
         format!("chown {USER}:{USER} {home}"),
         format!("chmod 0700 {home}"),
-        format!("install -d -m 0700 -o {USER} -g {USER} {home}/.config/chromium-profile"),
+        format!("setpriv --reuid={USER} --regid={USER} --clear-groups --no-new-privs -- mkdir -p -m 700 -- {home}/.config {home}/.config/chromium-profile"),
         "install -d -m 0711 -o root -g root /run/magnet".to_string(),
         format!("install -d -m 0700 -o {USER} -g {USER} /run/magnet/{USER}"),
         format!("rm --force /run/magnet/{USER}/vnc.sock"),

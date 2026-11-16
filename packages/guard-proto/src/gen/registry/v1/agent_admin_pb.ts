@@ -629,7 +629,7 @@ export type AgentToolGrant = Message<"registry.v1.AgentToolGrant"> & {
   version: number;
 
   /**
-   * 1-20 actions.
+   * 1-32 actions.
    *
    * @generated from field: repeated string actions = 3;
    */

@@ -205,19 +205,51 @@ function streamTail(text: unknown, max: number, daemonCut: unknown): string {
   return cut ? `${EARLIER_OUTPUT_CUT}\n${tail}` : tail;
 }
 
+/** Heading of the paths a safe exec changed in its working folder. */
+const DISCARDED_WRITES_HEADING =
+  'discarded writes (the command changed these paths in the working folder; the changes were thrown away):';
+/** Put after the discarded paths when the daemon cut the list. */
+const DISCARDED_WRITES_CUT = '[more paths were changed; the list is cut]';
+
+/**
+ * The paths of a `discarded_writes` object, or undefined unless they are a non-empty string array.
+ * @param d - the object.
+ * @returns the paths.
+ */
+function discardedPaths(d: Json): string[] | undefined {
+  const paths = d['paths'];
+  if (!Array.isArray(paths) || paths.length === 0) return undefined;
+  return paths.every((p) => typeof p === 'string') ? (paths as string[]) : undefined;
+}
+
+/**
+ * The discarded-writes part of an exec result, starting with a newline, or '' when there is none.
+ * @param v - the daemon's `discarded_writes` field.
+ * @returns the part to append.
+ */
+function discardedText(v: unknown): string {
+  const d = asObject(v);
+  const paths = d === undefined ? undefined : discardedPaths(d);
+  if (d === undefined || paths === undefined) return '';
+  const lines = [DISCARDED_WRITES_HEADING, ...paths];
+  if (d['truncated'] === true) lines.push(DISCARDED_WRITES_CUT);
+  return `\n${lines.join('\n')}`;
+}
+
 /**
  * Render an exec result: TIMED OUT first when it timed out, else its exit code, then the tails of
- * stdout and stderr, in that order.
+ * stdout and stderr, in that order, then any discarded writes.
  * @param o - the daemon's exec JSON.
  * @returns the text for the model.
  */
 function execText(o: Json): string {
   const out = streamTail(o['stdout'], EXEC_STDOUT_TAIL_CHARS, o['stdout_truncated']);
   const err = streamTail(o['stderr'], EXEC_STDERR_TAIL_CHARS, o['stderr_truncated']);
+  const discarded = discardedText(o['discarded_writes']);
   if (o['timed_out'] === true) {
-    return `${EXEC_TIMED_OUT_TEXT}\nstdout (last part):\n${out}\nstderr (last part):\n${err}`;
+    return `${EXEC_TIMED_OUT_TEXT}\nstdout (last part):\n${out}\nstderr (last part):\n${err}${discarded}`;
   }
-  return `exit_code=${String(o['exit_code'])}\nstdout:\n${out}\nstderr:\n${err}`;
+  return `exit_code=${String(o['exit_code'])}\nstdout:\n${out}\nstderr:\n${err}${discarded}`;
 }
 
 /** The JSON object of a JSON computer result, or undefined for anything else. */
