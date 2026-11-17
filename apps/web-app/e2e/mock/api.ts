@@ -25,6 +25,7 @@ import { handleRoutines } from './routines.js';
 import { handleSecrets } from './secrets.js';
 import { handleTools } from './tools.js';
 import { handleAgentTemplates } from './agentTemplates.js';
+import { handleSetups, resetSetups } from './setups.js';
 import { handleSkills } from './skills.js';
 import { handleSharedFiles } from './sharedFiles.js';
 import { agentOverview } from './usage.js';
@@ -45,11 +46,13 @@ let chosenDefaultId: string | undefined;
 
 /**
  * Forgets a default agent chosen through PUT /v1/me/default-agent and the theme saved through
- * PUT /v1/me/preferences (both are /v1/me state, reset together by POST /__mock/reset).
+ * PUT /v1/me/preferences, and the setups saved or applied through the setups routes (all are
+ * /v1/me or per-agent state, reset together by POST /__mock/reset).
  */
 export function resetDefaultAgent(): void {
   chosenDefaultId = undefined;
   resetPreferences();
+  resetSetups();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -203,8 +206,8 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleAgentTemplates(req, res, url.pathname) || handleSkills(req, res, url.pathname)) {
     return true;
   }
-  if (handleComputer(req, res, url) || handleWebSearch(req, res, url)) return true;
-  if (handleAuthMode(req, res, url)) return true;
+  if (handleSetups(req, res, url) || handleComputer(req, res, url)) return true;
+  if (handleWebSearch(req, res, url) || handleAuthMode(req, res, url)) return true;
   if (handleSecrets(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname)) return true;

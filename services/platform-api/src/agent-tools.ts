@@ -97,7 +97,7 @@ async function ownAgent(
 }
 
 /** Why a grant cannot be saved: the 422 code and message. */
-interface GrantProblem {
+export interface GrantProblem {
   code:
     | 'unknown_tool'
     | 'tool_not_approved'
@@ -165,8 +165,16 @@ function checkUsable(
   return { code: 'unknown_action', message: `tool ${toolId} has no action ${missing}` };
 }
 
-/** Validate every grant against the tool registry; answers the first problem (in order) as 422. */
-async function grantsValid(
+/**
+ * Validate every grant against the tool registry; answers the first problem (in order) as 422
+ * with its {@link GrantProblem} code, and a failed registry call as `tool_registry_unavailable`.
+ * @param tools - tool registry client.
+ * @param userId - authenticated caller.
+ * @param grants - the grants to validate.
+ * @param res - response; receives the answer when a grant is not valid.
+ * @returns true when every grant is valid; false after answering.
+ */
+export async function grantsValid(
   tools: Client<typeof ToolAdmin>,
   userId: string,
   grants: AgentToolGrant[],

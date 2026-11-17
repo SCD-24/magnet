@@ -1,3 +1,4 @@
+import { GENERAL_SETUP_KEY } from '@magnet/api-contract/setups';
 import { useRef, type KeyboardEvent } from 'react';
 import { roleLogoSrc, type StartOption } from './agentRoles';
 
@@ -14,6 +15,8 @@ export interface RoleCardsProps {
   value: string | null;
   disabled?: boolean;
   onChange: (key: string) => void;
+  /** Titles of the listed setups by key; a card whose setup is not General names it. */
+  setupTitles?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -31,6 +34,8 @@ export function arrowTarget(key: string, index: number, count: number): number |
 
 interface RoleCardProps {
   option: StartOption;
+  /** Title of the card's setup, shown when it is not General. */
+  setupTitle?: string;
   checked: boolean;
   tabStop: boolean;
   disabled?: boolean;
@@ -38,7 +43,9 @@ interface RoleCardProps {
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
-function RoleCard({ option, checked, tabStop, disabled, onSelect, onKeyDown }: RoleCardProps) {
+function RoleCard(props: RoleCardProps) {
+  const { option, setupTitle, checked, tabStop, disabled, onSelect, onKeyDown } = props;
+  const showSetup = setupTitle !== undefined && option.setupKey !== GENERAL_SETUP_KEY;
   return (
     <button
       type="button"
@@ -54,6 +61,7 @@ function RoleCard({ option, checked, tabStop, disabled, onSelect, onKeyDown }: R
       <span className="role-card-text">
         <span className="role-card-name">{option.label}</span>
         <span className="role-card-desc">{option.description}</span>
+        {showSetup && <span className="role-card-desc">{`Setup: ${setupTitle}`}</span>}
       </span>
     </button>
   );
@@ -74,10 +82,11 @@ function useArrowKeys(options: readonly StartOption[], onChange: (key: string) =
 
 /**
  * Definition cards as one radio group: a single tab stop, arrow keys move and select.
- * @param props - group label id, the cards, the picked key and change handler.
+ * @param props - group label id, the cards, the picked key, change handler and setup titles.
  * @returns the radio group.
  */
-export function RoleCards({ labelledBy, options, value, disabled, onChange }: RoleCardsProps) {
+export function RoleCards(props: RoleCardsProps) {
+  const { labelledBy, options, value, disabled, onChange, setupTitles } = props;
   const { group, onKeyDown } = useArrowKeys(options, onChange);
   // The first card is the tab stop until a listed card is picked.
   const picked = options.some((option) => option.key === value);
@@ -87,6 +96,7 @@ export function RoleCards({ labelledBy, options, value, disabled, onChange }: Ro
         <RoleCard
           key={option.key}
           option={option}
+          setupTitle={setupTitles?.[option.setupKey]}
           checked={option.key === value}
           tabStop={option.key === value || (!picked && index === 0)}
           disabled={disabled}

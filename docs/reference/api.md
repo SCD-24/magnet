@@ -152,6 +152,15 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/tasks:cancel` |  |
 | **GET** | `/v1/computer/wakes` |  |
 | **POST** | `/v1/computer/wakes/:wakeId/cancel` |  |
+| **GET** | `/v1/me/setups` | List the built-in setups (flag-listed ones only while NATIVE_DEVELOPMENT is on) and the user's saved setups, each with what it adds over the user's new-agent tool defaults |
+| **POST** | `/v1/me/setups` | Save an agent's current tools, enabled agent-level skills and sub-agent setting as a setup (max 20 per user) |
+| **DELETE** | `/v1/me/setups/:key` | Delete a saved setup; agents that applied it keep their recorded additions |
+| **GET** | `/v1/agents/:id/setup` | The agent's current setup (key, sub-agent setting, the tool actions it added, and its skills not yet written as pendingSkills) |
+| **GET** | `/v1/agents/:id/setup/preview` | What applying setup ?key= would add, remove and switch on or off |
+| **PUT** | `/v1/agents/:id/setup` | Apply a setup: subtract the current setup's additions, add the new setup's actions, one new definition version; then replace the setup's skill rows (never over the user's own) |
+| **DELETE** | `/v1/agents/:id/setup` | Remove the setup: subtract exactly its recorded additions (never restores defaults), clear spec.setup and the setup's skill rows |
+| **PUT** | `/v1/me/skills/:key/default` | Set the user's default (on or off) of a skill for every agent without its own setting |
+| **DELETE** | `/v1/me/skills/:key/default` | Clear the user's default of a skill (back to the built-in default) |
 <!-- generated:end comp:platform-api -->
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).

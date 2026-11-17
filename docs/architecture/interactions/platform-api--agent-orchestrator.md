@@ -2,7 +2,7 @@
 # Interaction: Platform API → Agent Control
 
 - **Participants:** `platform-api` → `agent-orchestrator`
-- **Transport:** `gRPC (agent CRUD, definitions, deploys, channel links, notification prefs; tool, MCP and connection admin)`
+- **Transport:** `gRPC (agent CRUD, definitions, deploys, setups (SetAgentSetup), channel links, notification prefs; tool, MCP and connection admin)`
 <!-- generated:end edge:platform-api→agent-orchestrator -->
 
 ## Contract

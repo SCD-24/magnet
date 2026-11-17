@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@magnet/service-kit';
 import { ROUTINE_ACTIONS_PATH } from './agent-routines.js';
+import { configSchema } from './config.js';
 import { assertGuardWired, optionalDeps, start, startFull } from './main.js';
 
 afterEach(() => {
@@ -24,6 +25,13 @@ const fullModeEnv = {
 const guardTrio = { GUARD_TLS_CERT: 'cert.pem', GUARD_TLS_KEY: 'key.pem', GUARD_TLS_CA: 'ca.pem' };
 
 describe('platform-api', () => {
+  it('passes NATIVE_DEVELOPMENT through optionalDeps, off by default', () => {
+    expect(optionalDeps(configSchema.parse({})).nativeDevelopment).toBe(false);
+    expect(optionalDeps(configSchema.parse({ NATIVE_DEVELOPMENT: 'true' })).nativeDevelopment).toBe(
+      true,
+    );
+  });
+
   it('serves /healthz and 404s unknown paths', async () => {
     const handle = await start({ PORT: 0, LOG_LEVEL: 'silent' });
     try {

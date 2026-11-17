@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, isUnauthorized, type Agent, type Api, type CreateAgentInput } from '../api';
 import { pinValue, useModels, type ModelCatalog } from '../settings/useModelPicker';
 import { usePatchState } from '../settings/usePatchState';
 import { validateHandle } from './agentHandle';
 import { SCRATCH, type StartOption } from './agentRoles';
 import { findOwn, ownMessage, TAKEN_BY_OTHER, type OwnAgent } from './ownAgents';
+import type { SetupItem } from './setupsApi';
 
 const FAILED = 'Could not create the agent. Check the details and try again.';
 const DELEGATES_FAILED =
@@ -92,6 +93,10 @@ export interface NewAgentForm {
   setModel: (model: string) => void;
   /** Agents picked as delegation targets. */
   delegates: string[];
+  /** The listed setups; none while loading or when they could not be loaded. */
+  setups: SetupItem[];
+  /** The listed setup of the picked card, if any. */
+  setup?: SetupItem;
   setDelegates: (ids: string[]) => void;
   /** The created agent whose delegation targets could not be saved, until the user continues. */
   createdAgent: Agent | null;
@@ -250,6 +255,30 @@ function useFormState(own: readonly OwnAgent[]): [FormState, Patch] {
   return [{ ...picked, delegates }, patch];
 }
 
+/** The listed setups, loaded once; a rejected or throwing load leaves none. */
+function useSetups(api: Api): SetupItem[] {
+  const [setups, setSetups] = useState<SetupItem[]>([]);
+  const client = useRef(api);
+  useEffect(() => {
+    let live = true;
+    new Promise<SetupItem[]>((resolve) => resolve(client.current.listSetups())).then(
+      (list) => live && setSetups(list),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return setups;
+}
+
+/** The listed setups and the one of the picked card, if any. */
+function useSetupChoice(deps: NewAgentFormDeps, choice: string | null) {
+  const setups = useSetups(deps.api);
+  const option = deps.options.find((o) => o.key === choice);
+  return { setups, setup: option && setups.find((setup) => setup.key === option.setupKey) };
+}
+
 /**
  * State and actions of the New agent form.
  * @param deps - backend client, handles in use and callbacks.
@@ -270,6 +299,7 @@ export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
     coordinator: state.choice === COORDINATOR,
     model,
     catalog,
+    ...useSetupChoice(deps, state.choice),
     handleError,
     ownMatch,
     valid,

@@ -43,6 +43,7 @@ interface Row {
   title: string;
   description: string;
   instructions: string;
+  setup_key?: string | null;
   seq: number;
 }
 
@@ -57,6 +58,7 @@ function fakePool(store: Map<string, Row>): pg.Pool {
     title: p[1] as string,
     description: p[2] as string,
     instructions: p[3] as string,
+    setup_key: (p[4] ?? null) as string | null,
   });
   const result = (rows: Row[]) => ({ rows, rowCount: rows.length });
   const sorted = () => [...store.values()].sort((a, b) => a.seq - b.seq);
@@ -147,6 +149,9 @@ describe('agent template routes', () => {
       builtin: true,
       customized: false,
     });
+    expect(templates.map((t) => t.setupKey)).toEqual(
+      BUILTIN_AGENT_TEMPLATES.map((t) => t.setupKey),
+    );
     expect(templates.every((t) => t.builtin && !t.customized)).toBe(true);
   });
 
@@ -172,6 +177,26 @@ describe('agent template routes', () => {
     expect((await call('DELETE', tpl(`/${made.key}`))).status).toBe(HTTP_NO_CONTENT);
     expect((await call('DELETE', tpl(`/${made.key}`))).status).toBe(HTTP_NOT_FOUND);
     expect((await call('PUT', tpl(`/${made.key}`), TEXTS)).status).toBe(HTTP_NOT_FOUND);
+  });
+
+  it('stores a built-in setupKey and clears it on reset', async () => {
+    const res = await call('PUT', tpl('/dev'), { ...OVERRIDE, setupKey: 'custom-x' });
+    expect(await res.json()).toMatchObject({ key: 'dev', setupKey: 'custom-x' });
+    expect((await list()).find((t) => t.key === 'dev')?.setupKey).toBe('custom-x');
+    await call('PUT', tpl('/dev'), OVERRIDE);
+    expect((await list()).find((t) => t.key === 'dev')?.setupKey).toBe('developer');
+    await call('PUT', tpl('/dev'), { ...OVERRIDE, setupKey: 'custom-x' });
+    expect((await call('DELETE', tpl('/dev'))).status).toBe(HTTP_NO_CONTENT);
+    expect((await list()).find((t) => t.key === 'dev')?.setupKey).toBe('developer');
+  });
+
+  it('round-trips a custom setupKey; none means general', async () => {
+    expect((await addCustom()).setupKey).toBe('general');
+    const made = await addCustom({ ...TEXTS, setupKey: 'custom-a' });
+    expect(made.setupKey).toBe('custom-a');
+    const edited = { ...TEXTS, setupKey: 'custom-b' };
+    expect(await (await call('PUT', tpl(`/${made.key}`), edited)).json()).toMatchObject(edited);
+    expect((await list()).at(-1)?.setupKey).toBe('custom-b');
   });
 
   it('answers 413 payload_too_large for an oversized body', async () => {
@@ -210,6 +235,7 @@ describe('agent template routes', () => {
     ['long description', { ...TEXTS, description: 'd'.repeat(301) }],
     ['long instructions', { ...TEXTS, instructions: 'i'.repeat(16001) }],
     ['extra key', { ...TEXTS, key: 'dev' }],
+    ['bad setupKey', { ...TEXTS, setupKey: 'Bad Key' }],
     ['not JSON', 'x'],
   ])('answers 400 for %s', async (_, body) => {
     const res = await call('POST', tpl(), body);

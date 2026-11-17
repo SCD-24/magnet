@@ -217,6 +217,8 @@ async function applyNew(
     agentId: p.agentId,
   });
   if (made === 'limit') throw new AcceptRefused('skill_limit');
+  // A key reserved for a built-in skill is refused before anything is written.
+  if (made === 'reserved') throw new AcceptRefused('key_taken');
   // An invalid key cannot be filed (the table CHECK), so both refusals mean the key is taken.
   if (typeof made === 'string') throw new AcceptRefused('key_taken');
 }

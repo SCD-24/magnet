@@ -5,7 +5,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent. It also shows the shared task board, approval cards with the exact action, per-agent memory (view, edit, delete), the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view. An account Settings modal (tabs: Account, Appearance, Notifications, About) holds model providers, channel linking and linked identities, theme information and per-agent notification preferences; each settings row has a stable id and /settings#<id> deep-links to it. Settings can delete the record of a revoked secret, and the window is wider. Account-menu pages: Lessons (/brain: lessons grouped by tool or program; pin, edit, delete, pause a group; per-agent brain modes; thresholds with locks; stats), Connections (listed apps with OAuth sign-in and a write switch, pasted-key connections, custom MCP connectors with a review step, a list of changed tools to approve, reconnect notices; /oauth/callback finishes a sign-in), Skills (history and rollback, reach badge, per-agent opt-outs and a per-agent switch for proposing skills, off by default) and Review (skill proposals the agent filed, with a diff to accept, edit, reject or widen; the pending count shows in the account menu). Replies on finished tasks carry a thumbs up and down, and a note when a lesson was served."
+              "text": "The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent; preview, apply, remove and save setups (bundles of tool actions, skills and a sub-agent setting) on any agent and point templates at one. It also shows the shared task board, approval cards with the exact action, per-agent memory (view, edit, delete), the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view. An account Settings modal (tabs: Account, Appearance, Notifications, About) holds model providers, channel linking and linked identities, theme information and per-agent notification preferences; each settings row has a stable id and /settings#<id> deep-links to it. Settings can delete the record of a revoked secret, and the window is wider. Account-menu pages: Lessons (/brain: lessons grouped by tool or program; pin, edit, delete, pause a group; per-agent brain modes; thresholds with locks; stats), Connections (listed apps with OAuth sign-in and a write switch, pasted-key connections, custom MCP connectors with a review step, a list of changed tools to approve, reconnect notices; /oauth/callback finishes a sign-in), Skills (history and rollback, reach badge, per-agent skill settings (on, off or from a setup, and the tool actions a skill is missing), per-user defaults for new agents, and a per-agent switch for proposing skills, on by default) and Review (skill proposals the agent filed, with a diff to accept, edit, reject or widen; the pending count shows in the account menu). Replies on finished tasks carry a thumbs up and down, and a note when a lesson was served."
             },
             "h": 180,
             "id": "widget-1791968689689-0",
@@ -2644,6 +2644,51 @@
                   "desc": "",
                   "method": "POST",
                   "path": "/v1/computer/wakes/:wakeId/cancel"
+                },
+                {
+                  "desc": "List the built-in setups (flag-listed ones only while NATIVE_DEVELOPMENT is on) and the user's saved setups, each with what it adds over the user's new-agent tool defaults",
+                  "method": "GET",
+                  "path": "/v1/me/setups"
+                },
+                {
+                  "desc": "Save an agent's current tools, enabled agent-level skills and sub-agent setting as a setup (max 20 per user)",
+                  "method": "POST",
+                  "path": "/v1/me/setups"
+                },
+                {
+                  "desc": "Delete a saved setup; agents that applied it keep their recorded additions",
+                  "method": "DELETE",
+                  "path": "/v1/me/setups/:key"
+                },
+                {
+                  "desc": "The agent's current setup (key, sub-agent setting, the tool actions it added, and its skills not yet written as pendingSkills)",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/setup"
+                },
+                {
+                  "desc": "What applying setup ?key= would add, remove and switch on or off",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/setup/preview"
+                },
+                {
+                  "desc": "Apply a setup: subtract the current setup's additions, add the new setup's actions, one new definition version; then replace the setup's skill rows (never over the user's own)",
+                  "method": "PUT",
+                  "path": "/v1/agents/:id/setup"
+                },
+                {
+                  "desc": "Remove the setup: subtract exactly its recorded additions (never restores defaults), clear spec.setup and the setup's skill rows",
+                  "method": "DELETE",
+                  "path": "/v1/agents/:id/setup"
+                },
+                {
+                  "desc": "Set the user's default (on or off) of a skill for every agent without its own setting",
+                  "method": "PUT",
+                  "path": "/v1/me/skills/:key/default"
+                },
+                {
+                  "desc": "Clear the user's default of a skill (back to the built-in default)",
+                  "method": "DELETE",
+                  "path": "/v1/me/skills/:key/default"
                 }
               ]
             },
@@ -2662,6 +2707,11 @@
                   "desc": "Optional URL to fetch OIDC discovery/JWKS from when the issuer URL is not reachable from the service (e.g. inside Compose). Tokens are still validated against OIDC_ISSUER.",
                   "example": "http://keycloak:8080/realms/magnet",
                   "key": "OIDC_DISCOVERY_URL"
+                },
+                {
+                  "desc": "true or 1 turns on the native development features (Developer and QA setups, the dev skills, the plan tool's catalogue and grant routes); default off",
+                  "example": "false",
+                  "key": "NATIVE_DEVELOPMENT"
                 }
               ]
             },
@@ -2832,7 +2882,7 @@
     },
     {
       "from": "platform-api",
-      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id); runtime.user_secret metadata via platform_api_secrets (select, insert, update; delete revoked rows only); runtime.user_skills, runtime.skill_version and runtime.skill_proposal via platform_api_skills · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events, room.pause_resumed, room.lead_changed and task.feedback only; role-restricted)",
+      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id); runtime.user_secret metadata via platform_api_secrets (select, insert, update; delete revoked rows only); runtime.user_skills, runtime.skill_setting, runtime.skill_version and runtime.skill_proposal via platform_api_skills; runtime.user_setup via platform_api_setups · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events, room.pause_resumed, room.lead_changed and task.feedback only; role-restricted)",
       "to": "operational-store"
     },
     {
@@ -2932,7 +2982,7 @@
     },
     {
       "from": "platform-api",
-      "protocol": "gRPC (agent CRUD, definitions, deploys, channel links, notification prefs; tool, MCP and connection admin)",
+      "protocol": "gRPC (agent CRUD, definitions, deploys, setups (SetAgentSetup), channel links, notification prefs; tool, MCP and connection admin)",
       "to": "agent-orchestrator"
     },
     {
@@ -2952,7 +3002,7 @@
     },
     {
       "from": "agent-worker",
-      "protocol": "SQL (checkpoints; read runtime.task id/status under a per-task end lock before the final write; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome, tool.started and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written)",
+      "protocol": "SQL (checkpoints; read runtime.task id/status under a per-task end lock before the final write; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and runtime.skill_setting and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome, tool.started and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written)",
       "to": "operational-store"
     },
     {

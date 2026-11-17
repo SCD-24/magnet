@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isUnauthorized, type Agent, type Api } from '../api';
-import type { SkillItem, SkillsApi, SkillTexts } from './skillsApi';
+import type { SkillDefaultsApi, SkillItem, SkillsApi, SkillTexts } from './skillsApi';
 
 /** Shown when the skills cannot be loaded. */
 export const LOAD_FAILED = 'Could not load the skills.';
@@ -19,7 +19,14 @@ export interface SkillsState {
   remove: (key: string) => Promise<void>;
   /** Resets every built-in skill; the user's own stay. */
   resetDefaults: () => Promise<void>;
+  /** Saves whether a skill is on for new agents; only when the client has the default calls. */
+  setDefault?: (key: string, enabled: boolean) => Promise<void>;
+  /** Drops the user's default of a skill; only when the client has the default calls. */
+  clearDefault?: (key: string) => Promise<void>;
 }
+
+/** The skills client, with the default calls when the client supports them. */
+type SkillsClient = SkillsApi & Partial<SkillDefaultsApi>;
 
 /** Runs `run`, reporting an expired session before rethrowing any failure. */
 function useGuard(onUnauthorized: () => void) {
@@ -45,7 +52,7 @@ function withSaved(all: SkillItem[], saved: SkillItem): SkillItem[] {
 }
 
 /** Save, remove and reset; remove and reset reload the list, since a reset restores defaults. */
-function useMutations(api: SkillsApi, guard: Guard, set: SetSkills) {
+function useMutations(api: SkillsClient, guard: Guard, set: SetSkills) {
   const reload = async (): Promise<void> => set(await api.listSkills());
   const save = (key: string | null, texts: SkillTexts): Promise<void> =>
     guard(async () => {
@@ -62,16 +69,43 @@ function useMutations(api: SkillsApi, guard: Guard, set: SetSkills) {
       await api.resetDefaults();
       await reload();
     });
-  return { save, remove, resetDefaults };
+  return { save, remove, resetDefaults, ...defaultMutations(api, guard, set, reload) };
 }
 
 /**
- * Loads the user's skills and offers save, remove and reset that keep the list in step.
+ * Set and clear of a skill's default, when the client has both calls. A set puts the answered
+ * skill in place; a clear reloads, since the skill's own default then applies.
+ */
+function defaultMutations(
+  api: SkillsClient,
+  guard: Guard,
+  set: SetSkills,
+  reload: () => Promise<void>,
+) {
+  const { setDefault, clearDefault } = api;
+  if (!setDefault || !clearDefault) return {};
+  return {
+    setDefault: (key: string, enabled: boolean): Promise<void> =>
+      guard(async () => {
+        const saved = await setDefault(key, enabled);
+        set((all) => withSaved(all, saved));
+      }),
+    clearDefault: (key: string): Promise<void> =>
+      guard(async () => {
+        await clearDefault(key);
+        await reload();
+      }),
+  };
+}
+
+/**
+ * Loads the user's skills and offers save, remove and reset that keep the list in step, and set
+ * and clear of a skill's default when the client has those calls.
  * @param api - the skills client.
  * @param onUnauthorized - called when the session has expired.
  * @returns the state and its actions.
  */
-export function useSkills(api: SkillsApi, onUnauthorized: () => void): SkillsState {
+export function useSkills(api: SkillsClient, onUnauthorized: () => void): SkillsState {
   const [phase, setPhase] = useState<SkillsState['phase']>('loading');
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const guard = useGuard(onUnauthorized);

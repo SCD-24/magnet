@@ -1,3 +1,4 @@
+import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import { skillsForAgent } from '@magnet/db';
 import type pg from 'pg';
@@ -32,7 +33,12 @@ function setup(over: Partial<EnvironmentDeps> = {}) {
 
 const facts = (
   deps: EnvironmentDeps,
-  extra: { computerGuidance?: boolean; unattended?: boolean; skillsGranted?: boolean },
+  extra: {
+    computerGuidance?: boolean;
+    unattended?: boolean;
+    skillsGranted?: boolean;
+    granted?: ReadonlySet<string>;
+  },
 ) => environmentFacts(deps, { userId: USER, agentId: AGENT, ...extra });
 
 describe('environmentFacts computer placement', () => {
@@ -112,11 +118,12 @@ describe('environmentFacts guidance', () => {
 describe('environmentFacts skills', () => {
   const SKILL = { key: 'summarise', name: 'Summarise', description: 'Shorten a text.' };
 
-  it('lists the agent skills when a skills tool is granted', async () => {
+  it('lists the agent skills bounded by the granted tool actions when a skills tool is granted', async () => {
     vi.mocked(skillsForAgent).mockResolvedValueOnce([SKILL]);
-    const out = await facts(setup().deps, { skillsGranted: true });
+    const granted = new Set(['web:fetch']);
+    const out = await facts(setup().deps, { skillsGranted: true, granted });
     expect(out.skills).toEqual([SKILL]);
-    expect(skillsForAgent).toHaveBeenCalledWith(expect.anything(), USER, AGENT);
+    expect(skillsForAgent).toHaveBeenCalledWith(expect.anything(), USER, AGENT, granted);
   });
 
   it('is absent and skips the read when no skills tool is granted', async () => {
@@ -126,11 +133,19 @@ describe('environmentFacts skills', () => {
     expect(skillsForAgent).not.toHaveBeenCalled();
   });
 
-  it('caps the list at 100 skills', async () => {
-    const many = Array.from({ length: 150 }, (_, i) => ({ ...SKILL, key: `k${i}` }));
+  const many = Array.from({ length: 150 }, (_, i) => ({ ...SKILL, key: `k${i}` }));
+  const builtins = BUILTIN_SKILL_KEYS.map((key) => ({ ...SKILL, key }));
+
+  it('caps the custom skills at 100', async () => {
     vi.mocked(skillsForAgent).mockResolvedValueOnce(many);
     const out = await facts(setup().deps, { skillsGranted: true });
-    expect(out.skills).toHaveLength(100);
+    expect(out.skills).toEqual(many.slice(0, 100));
+  });
+
+  it('lists every built-in first, beyond 100 custom skills', async () => {
+    vi.mocked(skillsForAgent).mockResolvedValueOnce([...many, ...builtins]);
+    const out = await facts(setup().deps, { skillsGranted: true });
+    expect(out.skills).toEqual([...builtins, ...many.slice(0, 100)]);
   });
 
   it('is undefined and logs when the read fails', async () => {

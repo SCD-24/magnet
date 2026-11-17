@@ -21,6 +21,13 @@ export interface EventFilter {
   goal?: string;
 }
 
+/** The setup an agent was set up with: its key, whether it may spawn sub-agents, added actions. */
+export interface AgentSetupSpec {
+  key: string;
+  sub_agents: boolean;
+  added: { tool_id: string; actions: string[] }[];
+}
+
 /** An agent definition spec (JSON object validated against the schema). */
 export interface AgentSpec {
   name: string;
@@ -31,6 +38,7 @@ export interface AgentSpec {
   triggers?: { crons?: CronTrigger[]; event_filters?: EventFilter[] };
   memory?: object;
   collaboration?: { can_delegate_to?: string[] };
+  setup?: AgentSetupSpec;
 }
 
 const ajv = new Ajv2020({ allErrors: true });

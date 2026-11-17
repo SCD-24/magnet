@@ -1,4 +1,5 @@
 import type { Agent } from '../api';
+import { BUILTIN_SETUPS } from '@magnet/api-contract/setups';
 
 /**
  * A full api stub for `<App>` with every method mocked; reads resolve empty.
@@ -76,6 +77,31 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
       .mockResolvedValue({ agent_id: 'A', version: 1, can_delegate_to: [] }),
     putAgentDelegates: jest.fn(),
     listAgentSkills: jest.fn().mockResolvedValue([]),
+    getAgentSetup: jest.fn().mockResolvedValue({
+      key: null,
+      title: 'General',
+      subAgents: true,
+      added: [],
+      pendingSkills: [],
+      definitionVersion: 1,
+    }),
+    listSetups: jest.fn().mockResolvedValue([
+      {
+        key: 'general',
+        builtin: true,
+        title: 'General',
+        description: BUILTIN_SETUPS[0].description,
+        tools: [],
+        skills: [],
+        subAgents: true,
+        adds: [],
+      },
+    ]),
+    saveSetup: jest.fn(),
+    deleteSetup: jest.fn(),
+    previewSetup: jest.fn(),
+    applySetup: jest.fn(),
+    removeSetup: jest.fn(),
     setAgentSkill: jest.fn(),
   };
 }

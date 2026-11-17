@@ -1,9 +1,4 @@
-import type {
-  AgentMessageItem,
-  AgentThreadList,
-  CancelTasksResponse,
-  SubAgentsResponse,
-} from '@magnet/api-contract';
+import type { AgentThreadList, CancelTasksResponse, SubAgentsResponse } from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import { isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
 import type { PostMessageInput } from './messageInput';
@@ -19,6 +14,8 @@ import { routinesApi, type RoutinesApi } from './routinesApi';
 import { subAgentsApi } from './subAgentsApi';
 import { secretsApi, type SecretsApi } from './secretsApi';
 import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
+import { setupsApi, type SetupsApi } from './agents/setupsApi';
+import type { AgentsPage, EventsPage, Me } from './apiTypes';
 import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
 import { cancelTasks } from './taskCancelApi';
 
@@ -74,73 +71,15 @@ export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'unauthorized';
 }
 
-/** Signed-in user as returned by GET /v1/me. */
-export interface Me {
-  userId: string;
-  username: string;
-  defaultAgentId: string | null;
-  /** Whether a model provider is connected; null when unknown. */
-  modelProvidersReady: boolean | null;
-  /**
-   * Outcome of the first-agent bootstrap run by this request: 'created' when the Assistant was just
-   * made, 'done' when nothing was needed, 'unavailable' or 'failed' when it could not run.
-   * Absent from older backends.
-   */
-  agentBootstrap?: AgentBootstrapStatus;
-  /** Whether the user may use the admin API; absent from older backends. */
-  isAdmin?: boolean;
-  /** The server's build; absent when the server has no version. */
-  server?: { version: string; builtAt?: string };
-}
-
-/** Outcome of the first-agent bootstrap. */
-export type AgentBootstrapStatus = 'created' | 'done' | 'unavailable' | 'failed';
-
-/** Agent as returned by GET /v1/agents; it also returns the version and model pin. */
-export interface Agent {
-  id: string;
-  handle: string;
-  status: string;
-  /** Role line the agent introduces itself with; absent from older backends. */
-  title?: string;
-  /** What the agent is for; empty when none was written. */
-  description?: string;
-  /** Instructions the agent follows on every turn; absent from older backends. */
-  instructions?: string;
-  modelClass?: string;
-  version?: number | null;
-  model_provider?: string | null;
-  model_id?: string | null;
-}
-
-/** Page of agents. */
-export interface AgentsPage {
-  agents: Agent[];
-  nextPageToken: string | null;
-}
-
-/** Event-log event as delivered by the API and the stream. */
-export interface ApiEvent {
-  id: string;
-  agent_id?: string | null;
-  task_id?: string | null;
-  type: string;
-  payload: Record<string, unknown>;
-  occurred_at?: string;
-  source?: string;
-  trust?: string;
-  /** Sub-agents of the event's task, on the events that open or close a task; absent when none. */
-  sub_agents?: number;
-}
-
-/** Item of a thread's history and of the stream: an event-log event or an agent message. */
-export type ThreadItem = ApiEvent | AgentMessageItem;
-
-/** Page of thread events. */
-export interface EventsPage {
-  events: ThreadItem[];
-  nextAfter: string | null;
-}
+export type {
+  AgentBootstrapStatus,
+  Agent,
+  AgentsPage,
+  ApiEvent,
+  ThreadItem,
+  EventsPage,
+  Me,
+} from './apiTypes';
 
 export type { AttachmentRef, PostMessageInput } from './messageInput';
 
@@ -204,7 +143,8 @@ export interface Api
     ModelsApi,
     ModelProvidersApi,
     RoomsApi,
-    RoutinesApi {
+    RoutinesApi,
+    SetupsApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -318,7 +258,8 @@ type Split = AgentsApi &
   ModelsApi &
   ModelProvidersApi &
   RoomsApi &
-  RoutinesApi;
+  RoutinesApi &
+  SetupsApi;
 
 function listAgentsPage(config: ApiConfig, opts: AgentsQuery = {}): Promise<AgentsPage> {
   const { includeArchived, ...rest } = opts;
@@ -367,6 +308,7 @@ export function createApi(config: ApiConfig): Api {
     ...modelProvidersApi(config),
     ...roomsApi(config),
     ...routinesApi(config),
+    ...setupsApi(config),
     ...subAgentsApi(config),
     cancelTasks: (taskIds) => cancelTasks(config, taskIds),
     secrets: secretsApi(config),

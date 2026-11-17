@@ -19,14 +19,15 @@ export interface AgentsPageProps extends YourAgentsSectionProps {
   onCreateFrom: (key: string) => void;
 }
 
-type PanelProps = Pick<AgentsPageProps, 'templates' | 'onCreateFrom' | 'onUnauthorized'>;
+type PanelProps = Pick<AgentsPageProps, 'templates' | 'onCreateFrom' | 'onUnauthorized' | 'api'>;
 
-function TemplatesPanel({ templates, onCreateFrom, onUnauthorized }: PanelProps) {
+function TemplatesPanel({ templates, onCreateFrom, onUnauthorized, api }: PanelProps) {
   return (
     <DefinitionsSection
       api={templates}
       onUnauthorized={onUnauthorized}
       onCreateFrom={onCreateFrom}
+      listSetups={() => api.listSetups()}
     />
   );
 }
@@ -52,7 +53,7 @@ export function AgentsPage({ templates, onCreateFrom, ...agents }: AgentsPagePro
           agents: <YourAgentsSection {...agents} />,
           templates: (
             <TemplatesPanel
-              {...{ templates, onCreateFrom }}
+              {...{ templates, onCreateFrom, api: agents.api }}
               onUnauthorized={agents.onUnauthorized}
             />
           ),

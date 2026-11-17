@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_SKILLS,
   BUILTIN_SKILL_KEYS,
+  DEV_SKILL_KEYS,
+  RESERVED_SKILL_KEYS,
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
   SKILL_KEY_PATTERN,
+  isReservedSkillKey,
+  skillRequirementKey,
 } from './skills.js';
 
 const BUILTIN_COUNT = 5;
@@ -30,5 +34,57 @@ describe('BUILTIN_SKILLS', () => {
 
   it('matches BUILTIN_SKILL_KEYS in order', () => {
     expect(BUILTIN_SKILLS.map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS]);
+  });
+
+  it('keeps every existing built-in on by default with no requirements', () => {
+    for (const skill of BUILTIN_SKILLS) {
+      expect(skill.optIn).toBe(false);
+      expect(skill.requires).toEqual([]);
+    }
+  });
+});
+
+describe('RESERVED_SKILL_KEYS', () => {
+  it('equals the sixteen keys of the 0175 CHECK, in order', () => {
+    expect([...RESERVED_SKILL_KEYS]).toEqual([
+      'install-non-debian-app',
+      'share-screenshot-or-file',
+      'web-research',
+      'report-from-files',
+      'check-before-done',
+      'dev-workflow',
+      'dev-after-pr',
+      'dev-setup',
+      'dev-map',
+      'dev-plan',
+      'dev-implement',
+      'dev-tests',
+      'dev-review',
+      'dev-debug',
+      'dev-standards',
+      'dev-test-health',
+    ]);
+  });
+
+  it('has unique keys of a valid shape', () => {
+    expect(new Set(RESERVED_SKILL_KEYS).size).toBe(RESERVED_SKILL_KEYS.length);
+    for (const key of RESERVED_SKILL_KEYS) expect(key).toMatch(SKILL_KEY_PATTERN);
+  });
+
+  it('keeps the dev keys out of the built-ins that have texts', () => {
+    const builtins: readonly string[] = BUILTIN_SKILL_KEYS;
+    for (const key of DEV_SKILL_KEYS) expect(builtins).not.toContain(key);
+  });
+
+  it('tells reserved keys from custom ones', () => {
+    expect(isReservedSkillKey('web-research')).toBe(true);
+    expect(isReservedSkillKey('dev-review')).toBe(true);
+    expect(isReservedSkillKey('code-review')).toBe(false);
+  });
+});
+
+describe('skillRequirementKey', () => {
+  it('joins the tool id and action with a colon', () => {
+    expect(skillRequirementKey('files', 'grep')).toBe('files:grep');
   });
 });

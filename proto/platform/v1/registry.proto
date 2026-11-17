@@ -84,6 +84,9 @@ message Agent {
   string description = 11;
   // Active definition collaboration.can_delegate_to: agent ids this agent may delegate to.
   repeated string can_delegate_to = 12;
+  // True when the pinned definition's spec.setup.sub_agents is false; spawn_subagent is then not
+  // offered.
+  bool spawn_disabled = 13;
 }
 
 // AgentToolRef pins a tool version and the actions an agent may use.

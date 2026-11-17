@@ -1,31 +1,35 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { ConfirmDialog, type ConfirmDialogProps } from '../agentsPage/ConfirmDialog';
 import type { Agent, Api } from '../api';
 import { OverflowMenu } from '../settings/OverflowMenu';
 import { SettingsPage, SettingsSection } from '../settings/SettingsPage';
 import { settingsHref } from '../settings/useSettingsRoute';
-import { SkillCard } from './SkillCard';
-import { SkillEditor } from './SkillEditor';
+import { SkillCard, type SkillDefaultContext } from './SkillCard';
 import { matchesFilter, SkillFilters, type SkillFilter } from './SkillFilters';
 import { SkillHistory } from './SkillHistory';
 import type { SkillReachContext } from './SkillReach';
-import type { SkillHistoryApi, SkillItem, SkillReachApi, SkillsApi } from './skillsApi';
+import { Dialogs } from './SkillsPageDialogs';
+import type {
+  SkillDefaultsApi,
+  SkillHistoryApi,
+  SkillItem,
+  SkillReachApi,
+  SkillsApi,
+} from './skillsApi';
 import { LOAD_FAILED, useNoSkillsTool, useSkills, type SkillsState } from './useSkills';
 
 /** The longer help under the page description, shown under Learn more. */
 export const SKILLS_INTRO =
   'A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
-/** Confirmation text of Reset defaults. */
-export const RESET_DEFAULTS_TEXT =
-  'Restore the built-in skills to their defaults? Your own skills are not changed.';
+export { RESET_DEFAULTS_TEXT } from './SkillsPageDialogs';
 
 /** Props of SkillsPage. */
 export interface SkillsPageProps {
   /**
    * The skills client; with the history calls too, each skill gets a History button, and with
-   * the widen call each scoped skill gets a reach button.
+   * the widen call each scoped skill gets a reach button, and with the default calls each skill
+   * gets an 'On for new agents' switch.
    */
-  api: SkillsApi & Partial<SkillHistoryApi & SkillReachApi>;
+  api: SkillsApi & Partial<SkillHistoryApi & SkillReachApi & SkillDefaultsApi>;
   /** Reads each agent's tools, to tell whether any agent can load skills at all. */
   agentTools: Pick<Api, 'getAgentTools'>;
   /** The user's active agents. */
@@ -67,92 +71,8 @@ function usePageState() {
   };
 }
 
-type PageState = ReturnType<typeof usePageState>;
-type ConfirmTexts = Pick<
-  ConfirmDialogProps,
-  'title' | 'message' | 'confirmLabel' | 'confirm' | 'onDone' | 'failedText'
->;
-type Done = (text: string) => void;
-
-/** Texts and action of the Reset defaults confirmation. */
-function resetAllProps(skills: SkillsState, done: Done): ConfirmTexts {
-  return {
-    title: 'Reset defaults',
-    message: RESET_DEFAULTS_TEXT,
-    confirmLabel: 'Reset defaults',
-    confirm: skills.resetDefaults,
-    onDone: () => done('The built-in skills were restored to their defaults.'),
-    failedText: 'Could not reset the skills. Try again.',
-  };
-}
-
-/** Texts and action of resetting one built-in skill, or deleting one of the user's own. */
-function removeOneProps(skill: SkillItem, skills: SkillsState, done: Done): ConfirmTexts {
-  const { builtin, name } = skill;
-  const confirm = (): Promise<void> => skills.remove(skill.key);
-  if (!builtin) {
-    return {
-      confirm,
-      title: 'Delete skill',
-      message: `Delete ${name}? Your agents stop seeing it. This cannot be undone.`,
-      confirmLabel: 'Delete',
-      onDone: () => done(`${name} was deleted.`),
-      failedText: 'Could not delete the skill. Try again.',
-    };
-  }
-  return {
-    confirm,
-    title: 'Reset to default',
-    message: `Reset ${name} to its default texts?`,
-    confirmLabel: 'Reset to default',
-    onDone: () => done(`${name} was reset to its default.`),
-    failedText: 'Could not reset the skill. Try again.',
-  };
-}
-
-interface DialogsProps {
-  state: PageState;
-  skills: SkillsState;
-  onUnauthorized: () => void;
-}
-
-/** The editor of the open skill, or of a new one. */
-function EditorSlot({ state, skills, onUnauthorized }: DialogsProps) {
-  const { editing } = state;
-  if (!editing) return null;
-  const key = editing.skill?.key ?? null;
-  const saved = (texts: { name: string }): void => {
-    state.setEditing(null);
-    state.setStatus(`${texts.name} was saved.`);
-  };
-  return (
-    <SkillEditor
-      skill={editing.skill}
-      save={(texts) => skills.save(key, texts)}
-      onUnauthorized={onUnauthorized}
-      onClose={() => state.setEditing(null)}
-      onSaved={saved}
-    />
-  );
-}
-
-function Dialogs(props: DialogsProps) {
-  const { state, skills, onUnauthorized } = props;
-  if (state.editing) return <EditorSlot {...props} />;
-  if (!state.confirming) return null;
-  const { confirming, done } = state;
-  const texts =
-    'all' in confirming
-      ? resetAllProps(skills, done)
-      : removeOneProps(confirming.skill, skills, done);
-  return (
-    <ConfirmDialog
-      {...texts}
-      onUnauthorized={onUnauthorized}
-      onClose={() => state.setConfirming(null)}
-    />
-  );
-}
+/** State of the Skills page: its dialogs, status line, open history and filter. */
+export type PageState = ReturnType<typeof usePageState>;
 
 /** Note that no agent can load skills yet, linking to the Tools page when it can be opened. */
 function ToolNote({ onOpenTools }: { onOpenTools?: () => void }) {
@@ -198,6 +118,7 @@ interface GroupProps {
   state: PageState;
   history?: HistoryContext;
   reach?: SkillReachContext;
+  defaults?: SkillDefaultContext;
 }
 
 /** The History button handler and the open history of one card, when the client supports it. */
@@ -222,7 +143,7 @@ function historyProps(skill: SkillItem, state: PageState, history?: HistoryConte
 }
 
 /** One titled list of skill cards. */
-function Group({ heading, items, empty, state, history, reach }: GroupProps) {
+function Group({ heading, items, empty, state, history, reach, defaults }: GroupProps) {
   const id = `skills-${heading.toLowerCase().replace(/\W+/g, '-')}`;
   return (
     <SettingsSection title={heading} headingId={id}>
@@ -235,6 +156,7 @@ function Group({ heading, items, empty, state, history, reach }: GroupProps) {
             onEdit={() => state.setEditing({ skill })}
             onRemove={() => state.setConfirming({ skill })}
             reach={reach}
+            defaults={defaults}
             {...historyProps(skill, state, history)}
           />
         ))}
@@ -248,15 +170,16 @@ interface ListsProps {
   state: PageState;
   history?: HistoryContext;
   reach?: SkillReachContext;
+  defaults?: SkillDefaultContext;
 }
 
-function Lists({ skills, state, history, reach }: ListsProps) {
+function Lists({ skills, state, history, reach, defaults }: ListsProps) {
   if (skills.phase === 'loading') return <p role="status">Loading the skills…</p>;
   if (skills.phase === 'error') return <LoadError retry={skills.retry} />;
   const shown = skills.skills.filter((skill) => matchesFilter(skill, state.filter));
   const builtin = shown.filter((skill) => skill.builtin);
   const own = shown.filter((skill) => !skill.builtin);
-  const common = { state, history, reach };
+  const common = { state, history, reach, defaults };
   return (
     <>
       <SkillFilters active={state.filter} onChange={state.setFilter} />
@@ -320,9 +243,20 @@ function reachContext(
   };
 }
 
-/** The history and reach wiring of the lists. */
+/** The default wiring, or undefined when the client has no default calls. */
+function defaultsContext(skills: SkillsState, state: PageState): SkillDefaultContext | undefined {
+  const { setDefault, clearDefault } = skills;
+  if (!setDefault || !clearDefault) return undefined;
+  return { setDefault, clearDefault, onStatus: state.setStatus };
+}
+
+/** The history, reach and default wiring of the lists. */
 function contexts(props: SkillsPageProps, skills: SkillsState, state: PageState) {
-  return { history: historyContext(props, skills), reach: reachContext(props, skills, state) };
+  return {
+    history: historyContext(props, skills),
+    reach: reachContext(props, skills, state),
+    defaults: defaultsContext(skills, state),
+  };
 }
 
 /**

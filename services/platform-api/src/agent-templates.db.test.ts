@@ -6,16 +6,21 @@
  * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
  * cleanly without it.
  */
-import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
+import {
+  BUILTIN_AGENT_TEMPLATES,
+  builtinAgentTemplate,
+} from '@magnet/api-contract/agent-templates';
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createCustom,
+  deleteRow,
   readTemplates,
   resetBuiltins,
   saveOverride,
+  updateCustom,
   userTemplate,
 } from './agent-templates-store.js';
 
@@ -33,10 +38,13 @@ END $$`;
 const FORGE_SQL = `INSERT INTO runtime.user_agent_templates
   (user_id, key, builtin, title, description, instructions) VALUES ($1, 'qa', true, 'x', '', 'x')`;
 const TEXTS = { title: 'Mine', description: '', instructions: 'Only mine.' };
+/** A saved setup key as setups-store makes it: `custom-` and a lowercase ULID. */
+const SAVED = `custom-${ulid().toLowerCase()}`;
 
 describe.skipIf(databaseUrl === undefined)('agent templates RLS (requires DATABASE_URL)', () => {
   const userA = ulid();
   const userB = ulid();
+  const userC = ulid();
   let admin: pg.Pool;
   let api: pg.Pool;
 
@@ -49,7 +57,7 @@ describe.skipIf(databaseUrl === undefined)('agent templates RLS (requires DATABA
   });
   afterAll(async () => {
     await admin.query('DELETE FROM runtime.user_agent_templates WHERE user_id = ANY($1)', [
-      [userA, userB],
+      [userA, userB, userC],
     ]);
     await api.end();
     await admin.end();
@@ -70,5 +78,25 @@ describe.skipIf(databaseUrl === undefined)('agent templates RLS (requires DATABA
     const after = await withUserContext(api, userA, readTemplates);
     expect(after.filter((t) => t.customized)).toEqual([]);
     expect(after.at(-1)).toEqual(made);
+  });
+
+  it('stores setupKey, returns it, and clears it when a built-in is reset', async () => {
+    const dev = builtinAgentTemplate('dev');
+    if (dev === undefined) throw new Error('missing built-in dev');
+    const asC = <T>(fn: (c: pg.PoolClient) => Promise<T>) => withUserContext(api, userC, fn);
+    await asC((c) => saveOverride(c, dev, { ...TEXTS, setupKey: SAVED }));
+    expect((await userTemplate(api, userC, 'dev'))?.setupKey).toBe(SAVED);
+    const made = await asC((c) => createCustom(c, userC, TEXTS));
+    expect((await userTemplate(api, userC, made?.key ?? ''))?.setupKey).toBe('general');
+    await asC((c) => updateCustom(c, made?.key ?? '', { ...TEXTS, setupKey: SAVED }));
+    expect((await userTemplate(api, userC, made?.key ?? ''))?.setupKey).toBe(SAVED);
+    await asC((c) => deleteRow(c, 'dev'));
+    expect((await userTemplate(api, userC, 'dev'))?.setupKey).toBe(dev.setupKey);
+    await asC((c) => saveOverride(c, dev, { ...TEXTS, setupKey: SAVED }));
+    await asC(resetBuiltins);
+    expect((await asC(readTemplates)).map((t) => t.setupKey)).toEqual([
+      ...BUILTIN_AGENT_TEMPLATES.map((t) => t.setupKey),
+      SAVED,
+    ]);
   });
 });

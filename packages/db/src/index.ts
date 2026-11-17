@@ -83,12 +83,25 @@ export {
 export {
   agentSkills,
   mergeSkills,
+  missingRequirements,
   skillInstructions,
   skillsForAgent,
   userSkills,
   type AgentSkillSummary,
   type SkillRow,
 } from './skills.js';
+export {
+  clearAgentSkillSetting,
+  clearSetupSkills,
+  clearUserSkillDefault,
+  deleteSkillSettings,
+  replaceSetupSkills,
+  setAgentSkillSetting,
+  setUserSkillDefault,
+  skillSettingRows,
+  type SkillSettingRow,
+  type SkillSettingSource,
+} from './skill-settings.js';
 export {
   countProposals,
   decideProposal,

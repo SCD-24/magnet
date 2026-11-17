@@ -59,7 +59,8 @@ const buildTimestamp = buildValue
  * with no client certificate for https:// without those files - only with
  * MAGNET_INSECURE_DEV_AUTH=1) and COMPUTER_TICKET_SECRET (HMAC key for computer view tickets,
  * at least 32 characters) are both needed for the /v1/agents/:id/computer routes and
- * /v1/computer/stream; when either is unset they answer 503. WEB_SEARCH_PROVIDER (`brave` or empty)
+ * /v1/computer/stream; when either is unset they answer 503. NATIVE_DEVELOPMENT (`true` or `1`;
+ * default off) turns on the native development features. WEB_SEARCH_PROVIDER (`brave` or empty)
  * only tells GET /v1/model-providers whether web search is available on this deployment.
  */
 export const configSchema = z
@@ -105,6 +106,12 @@ export const configSchema = z
     COMPUTER_URL: optionalString,
     // True only where computer-runtime drives real VMs (it ships with a fake driver until #182/#184).
     COMPUTER_VMS_AVAILABLE: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().optional(),
+    ),
+    // NATIVE_DEVELOPMENT: 'true' or '1' turns on the native development features; unset, empty or
+    // anything else is off.
+    NATIVE_DEVELOPMENT: z.preprocess(
       (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
       z.boolean().optional(),
     ),

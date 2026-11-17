@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { BUILTIN_SETUPS } from '@magnet/api-contract/setups';
 import type { Agent, Api } from '../api';
 import { readFixture } from '../test/contractFixtures';
 import { ChatView } from './ChatView';
@@ -44,6 +45,26 @@ async function renderChat(onAgentChanged = jest.fn()) {
       .mockImplementation(async (id: string) => (id === 'A2' ? BOLT_PREFS : PREFS)),
     putNotificationPrefs: jest.fn().mockImplementation(async (_id, prefs) => prefs),
     listAgentSkills: jest.fn().mockResolvedValue([]),
+    getAgentSetup: jest.fn().mockResolvedValue({
+      key: null,
+      title: 'General',
+      subAgents: true,
+      added: [],
+      pendingSkills: [],
+      definitionVersion: 1,
+    }),
+    listSetups: jest.fn().mockResolvedValue([
+      {
+        key: 'general',
+        builtin: true,
+        title: 'General',
+        description: BUILTIN_SETUPS[0].description,
+        tools: [],
+        skills: [],
+        subAgents: true,
+        adds: [],
+      },
+    ]),
   };
   await act(async () => {
     render(
@@ -256,6 +277,7 @@ describe('ChatView agent panel placeholder sections', () => {
       'Delegation',
       'Usage, last 30 days',
       'Notifications for @atlas',
+      'Setup for @atlas',
       'Skills for @atlas',
     ]);
     fireEvent.click(screen.getByRole('tab', { name: 'Routines' }));
@@ -290,8 +312,10 @@ describe('ChatView agent panel (narrow)', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const back = screen.getByRole('button', { name: 'Back to conversation' });
     expect(back).toHaveFocus();
-    const last = screen.getByRole('button', { name: 'Save notification settings' });
-    await waitFor(() => expect(last).toBeEnabled());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save notification settings' })).toBeEnabled(),
+    );
+    const last = await screen.findByRole('button', { name: 'Save as setup' });
     fireEvent.keyDown(back, { key: 'Tab', shiftKey: true });
     expect(last).toHaveFocus();
     fireEvent.keyDown(last, { key: 'Tab' });

@@ -2,7 +2,7 @@
 # Interaction: Platform API → Postgres
 
 - **Participants:** `platform-api` → `operational-store`
-- **Transport:** `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id); runtime.user_secret metadata via platform_api_secrets (select, insert, update; delete revoked rows only); runtime.user_skills, runtime.skill_version and runtime.skill_proposal via platform_api_skills · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events, room.pause_resumed, room.lead_changed and task.feedback only; role-restricted)`
+- **Transport:** `SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id); runtime.user_secret metadata via platform_api_secrets (select, insert, update; delete revoked rows only); runtime.user_skills, runtime.skill_setting, runtime.skill_version and runtime.skill_proposal via platform_api_skills; runtime.user_setup via platform_api_setups · event_log: SQL read / LISTEN (live stream, user-scoped); SQL append (shared_file.* audit events, room.pause_resumed, room.lead_changed and task.feedback only; role-restricted)`
 <!-- generated:end edge:platform-api→operational-store -->
 
 ## Contract

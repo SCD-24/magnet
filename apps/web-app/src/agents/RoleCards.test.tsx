@@ -7,12 +7,23 @@ import { arrowTarget, RoleCards } from './RoleCards';
 const TEMPLATES = BUILTIN_AGENT_TEMPLATES.map((t) => ({ ...t, builtin: true, customized: false }));
 const OPTIONS = startOptions(TEMPLATES);
 
-function Harness({ initial = null }: { initial?: string | null }) {
+interface HarnessProps {
+  initial?: string | null;
+  setupTitles?: Record<string, string>;
+}
+
+function Harness({ initial = null, setupTitles }: HarnessProps) {
   const [key, setKey] = useState<string | null>(initial);
   return (
     <>
       <p id="l">Start from</p>
-      <RoleCards labelledBy="l" options={OPTIONS} value={key} onChange={setKey} />
+      <RoleCards
+        labelledBy="l"
+        options={OPTIONS}
+        value={key}
+        onChange={setKey}
+        setupTitles={setupTitles}
+      />
     </>
   );
 }
@@ -51,6 +62,15 @@ describe('RoleCards', () => {
   it('keeps the first card as the tab stop while the picked key is not listed', () => {
     render(<Harness initial="custom-gone" />);
     expect(screen.getAllByRole('radio')[0].tabIndex).toBe(0);
+  });
+
+  it('names a listed setup other than General on its card', () => {
+    render(<Harness setupTitles={{ general: 'General', developer: 'Developer setup' }} />);
+    expect(screen.getByRole('radio', { name: /Developer/ })).toHaveTextContent(
+      'Setup: Developer setup',
+    );
+    expect(screen.getByRole('radio', { name: /Coordinator/ })).not.toHaveTextContent('Setup:');
+    expect(screen.getByRole('radio', { name: /QA/ })).not.toHaveTextContent('Setup:');
   });
 
   it('moves focus and selection with the arrow keys', () => {

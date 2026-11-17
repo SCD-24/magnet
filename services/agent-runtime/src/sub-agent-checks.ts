@@ -1,4 +1,5 @@
-import { skillsForAgent, withUserContext } from '@magnet/db';
+import { BUILTIN_SKILLS, skillRequirementKey } from '@magnet/api-contract/skills';
+import { missingRequirements, skillsForAgent, withUserContext } from '@magnet/db';
 import { escapeMarkup, spawnToolInputSchema } from '@magnet/runtime-contracts';
 import type {
   PrepareSubAgentInput,
@@ -214,6 +215,26 @@ async function grantedCall(
   return call.skills.length > 0 && !reads ? rejected(SKILLS_NOT_READABLE) : granted;
 }
 
+/**
+ * Why a granted built-in skill needs tool actions the granted call does not hold; undefined when
+ * every granted skill is covered. Custom skills have no requirements.
+ */
+function skillRequirementRefusal(call: SpawnToolInput): string | undefined {
+  const childGranted = new Set(
+    call.tools.flatMap((t) => t.actions.map((a) => skillRequirementKey(t.tool_id, a))),
+  );
+  for (const key of call.skills) {
+    const builtin = BUILTIN_SKILLS.find((s) => s.key === key);
+    if (builtin === undefined) continue;
+    const missing = missingRequirements(builtin.requires, childGranted);
+    if (missing.length > 0) {
+      const names = missing.map(echoed).join(', ');
+      return `you cannot grant skill ${echoed(key)}: it needs tool actions the sub-agent is not granted: ${names}`;
+    }
+  }
+  return undefined;
+}
+
 /** The refusal of an input that fails validation, naming the first field and what is wrong. */
 function invalidInput(error: ZodError): string {
   const issue = error.issues[0];
@@ -236,5 +257,7 @@ export async function checks(deps: SubAgentDeps, input: PrepareSubAgentInput): P
   if (placement !== undefined) return rejected(placement);
   const granted = await grantedCall(deps, input, call, loaded);
   if ('status' in granted) return granted;
+  const unmet = skillRequirementRefusal(granted);
+  if (unmet !== undefined) return rejected(unmet);
   return { call: granted, parent: loaded.parent };
 }

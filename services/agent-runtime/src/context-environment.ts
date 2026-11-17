@@ -1,3 +1,4 @@
+import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import { effectiveGuidance, skillsForAgent, withUserContext } from '@magnet/db';
 import type { RunContext } from '@magnet/runtime-contracts';
@@ -7,7 +8,10 @@ import type { CapLogger } from './agent-message-dropped.js';
 /** Upper bound on the settings lookup, so a slow computer-runtime cannot stall a task's start. */
 export const COMPUTER_SETTINGS_TIMEOUT_MS = 5000;
 
-/** Upper bound on the skills listed in the run context, so a large library cannot bloat the prompt. */
+/**
+ * Upper bound on the custom skills listed in the run context, so a large library cannot bloat the
+ * prompt; built-ins are listed beyond it.
+ */
 const SKILLS_CAP = 100;
 
 /** Tool references of the skills family; one surviving the turn's tool filtering grants the skills. */
@@ -118,19 +122,32 @@ async function userGuidance(
   }
 }
 
+type SkillList = NonNullable<RunContext['skills']>;
+
+const BUILTIN_KEYS: ReadonlySet<string> = new Set(BUILTIN_SKILL_KEYS);
+
+/** Every built-in skill, first, then at most {@link SKILLS_CAP} custom skills. */
+function builtinsThenCapped(skills: SkillList): SkillList {
+  const builtins = skills.filter((s) => BUILTIN_KEYS.has(s.key));
+  const custom = skills.filter((s) => !BUILTIN_KEYS.has(s.key));
+  return [...builtins, ...custom.slice(0, SKILLS_CAP)];
+}
+
 /**
- * The agent's usable skills, capped at {@link SKILLS_CAP}. A failed read is logged and leaves
- * the list unset, so the task still runs without it.
+ * The agent's usable skills: every built-in, then the custom ones capped at {@link SKILLS_CAP}.
+ * With `granted`, a skill whose requirements are not all in it is left out. A failed read is
+ * logged and leaves the list unset, so the task still runs without it.
  */
 async function agentSkills(
   deps: EnvironmentDeps,
   ids: { userId: string; agentId: string },
+  granted: ReadonlySet<string> | undefined,
 ): Promise<RunContext['skills']> {
   try {
     const skills = await withUserContext(deps.pool, ids.userId, (c) =>
-      skillsForAgent(c, ids.userId, ids.agentId),
+      skillsForAgent(c, ids.userId, ids.agentId, granted),
     );
-    return skills.slice(0, SKILLS_CAP);
+    return builtinsThenCapped(skills);
   } catch (err) {
     deps.logger?.warn(
       { event: 'skills.unreadable', agentId: ids.agentId, error: errorMessage(err) },
@@ -147,32 +164,38 @@ function onlyKeys(skills: RunContext['skills'], keys: string[] | undefined) {
     : skills.filter((s) => keys.includes(s.key));
 }
 
+/** What the environment facts of one task are read for. */
+interface EnvironmentRequest {
+  userId: string;
+  agentId: string;
+  computerGuidance?: boolean;
+  unattended?: boolean;
+  skillsGranted?: boolean;
+  /** A sub-agent's snapshot: only these skill keys are listed. */
+  skillKeys?: string[];
+  /** The requirement keys of the tool actions offered; skills needing others are left out. */
+  granted?: ReadonlySet<string>;
+}
+
 /**
  * The run-context fields read from the environment at task start.
  * @param deps - pool, optional computer-runtime client and logger.
  * @param req - the task's user and agent; `computerGuidance` when a computer tool is offered
  *   (the only case that reads the placement); `unattended` for a task with no user present;
- *   `skillsGranted` when a skills tool is granted (the only case that reads the skills).
+ *   `skillsGranted` when a skills tool is granted (the only case that reads the skills);
+ *   `granted`, the requirement keys of the tool actions offered, to leave out skills needing others.
  * @returns fields to spread into the run context; `computer`, `unattended` and `skills` only when
  *   they apply.
  */
 export async function environmentFacts(
   deps: EnvironmentDeps,
-  req: {
-    userId: string;
-    agentId: string;
-    computerGuidance?: boolean;
-    unattended?: boolean;
-    skillsGranted?: boolean;
-    /** A sub-agent's snapshot: only these skill keys are listed. */
-    skillKeys?: string[];
-  },
+  req: EnvironmentRequest,
 ): Promise<EnvironmentFacts> {
   const { userId, agentId } = req;
   const [computer, guidance, skills] = await Promise.all([
     req.computerGuidance === true ? computerPlacement(deps, { userId, agentId }) : undefined,
     userGuidance(deps, userId),
-    req.skillsGranted === true ? agentSkills(deps, { userId, agentId }) : undefined,
+    req.skillsGranted === true ? agentSkills(deps, { userId, agentId }, req.granted) : undefined,
   ]);
   const listed = onlyKeys(skills, req.skillKeys);
   return {

@@ -1,0 +1,150 @@
+/**
+ * Setups: a bundle of tool actions, skills and settings an agent is set up with. Built-in setups
+ * are defined here; a user may also save custom setups (`custom-<lowercase ulid>`) from an agent.
+ */
+import { z } from 'zod';
+import { AGENT_TOOLS_MAX_TOOLS, AGENT_TOOLS_MAX_VERSION, AgentToolGrant } from './agent-tools.js';
+import { Zod3Int } from './errors.js';
+
+/** Key of the General setup: the caller's new-agent tool defaults. */
+export const GENERAL_SETUP_KEY = 'general';
+/** Shape of any setup key, built-in or custom. */
+export const SETUP_KEY_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
+/** Most custom setups one user may keep. */
+export const MAX_SAVED_SETUPS = 20;
+/** Longest setup title. */
+export const SETUP_TITLE_MAX = 80;
+/** Longest setup description (may be empty). */
+export const SETUP_DESCRIPTION_MAX = 300;
+/** Most skills one setup may list (the runtime.user_setup CHECK holds the same number). */
+export const SETUP_SKILLS_MAX = 32;
+/**
+ * Most tool grants one setup may hold: as many as one agent can be granted (the runtime.user_setup
+ * CHECK holds the same number).
+ */
+export const SETUP_TOOLS_MAX = AGENT_TOOLS_MAX_TOOLS;
+
+/** Crockford base32 ULID; the first char is 0-7 because a ULID is 128 bits. */
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+/** A custom setup key: `custom-` and a lowercase ULID, so it fits SETUP_KEY_PATTERN. */
+export const CustomSetupKey = z.string().regex(/^custom-[0-7][0-9a-hjkmnp-tv-z]{25}$/);
+
+/** One built-in setup definition. */
+export interface BuiltinSetup {
+  readonly key: string;
+  readonly title: string;
+  readonly description: string;
+  /** The tool grants it sets; 'user-defaults' means the caller's new-agent tool defaults. */
+  readonly tools: 'user-defaults' | readonly AgentToolGrant[];
+  /** Keys of the skills it enables. */
+  readonly skills: readonly string[];
+  readonly settings: { readonly subAgents: boolean };
+  /** 'flag' = listed only while the platform-api deployment flag NATIVE_DEVELOPMENT is on. */
+  readonly listed: 'always' | 'flag';
+}
+
+/** The built-in setups, in list order. */
+export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
+  {
+    key: GENERAL_SETUP_KEY,
+    title: 'General',
+    description: 'Your default tools for new agents.',
+    tools: 'user-defaults',
+    skills: [],
+    settings: { subAgents: true },
+    listed: 'always',
+  },
+];
+
+/**
+ * The built-in setup with a key.
+ * @param key - a built-in setup key.
+ * @returns its definition, or undefined for any other string.
+ */
+export function builtinSetup(key: string): BuiltinSetup | undefined {
+  return BUILTIN_SETUPS.find((s) => s.key === key);
+}
+
+/** One tool's actions a setup added. */
+export const SetupAddition = z.object({
+  tool_id: z.string().min(1),
+  actions: z.array(z.string()).min(1),
+});
+/** Inferred type of {@link SetupAddition}. */
+export type SetupAddition = z.infer<typeof SetupAddition>;
+
+/**
+ * One setup as the API lists it. For General, `tools` is the caller's new-agent tool defaults;
+ * `adds` is what the setup adds over those defaults ([] for General).
+ */
+export const SetupItem = z.object({
+  key: z.string(),
+  builtin: z.boolean(),
+  title: z.string(),
+  description: z.string(),
+  tools: z.array(AgentToolGrant),
+  skills: z.array(z.string()),
+  subAgents: z.boolean(),
+  adds: z.array(SetupAddition),
+});
+/** Inferred type of {@link SetupItem}. */
+export type SetupItem = z.infer<typeof SetupItem>;
+
+/** The setups the caller may choose from. */
+export const SetupList = z.object({ setups: z.array(SetupItem) });
+/** Inferred type of {@link SetupList}. */
+export type SetupList = z.infer<typeof SetupList>;
+
+/**
+ * Body that saves a custom setup. The server snapshots agent `fromAgent`'s current tools, enabled
+ * agent-level skills and sub-agent setting.
+ */
+export const SaveSetupBody = z
+  .object({
+    title: z.string().min(1).max(SETUP_TITLE_MAX),
+    description: z.string().max(SETUP_DESCRIPTION_MAX),
+    fromAgent: z.string().regex(ULID),
+  })
+  .strict();
+/** Inferred type of {@link SaveSetupBody}. */
+export type SaveSetupBody = z.infer<typeof SaveSetupBody>;
+
+/** Body that applies a setup to an agent at its active definition version. */
+export const PutAgentSetup = z
+  .object({
+    key: z.string().regex(SETUP_KEY_PATTERN),
+    expected_version: Zod3Int.min(1).max(AGENT_TOOLS_MAX_VERSION),
+  })
+  .strict();
+/** Inferred type of {@link PutAgentSetup}. */
+export type PutAgentSetup = z.infer<typeof PutAgentSetup>;
+
+/**
+ * An agent's setup. `key` null means General (no setup recorded). `pendingSkills` lists skills of
+ * the active setup that have no agent row yet: the skill-row write after a create or apply did
+ * not land, and the agent page offers Re-apply.
+ */
+export const AgentSetupState = z.object({
+  key: z.string().nullable(),
+  title: z.string(),
+  subAgents: z.boolean(),
+  added: z.array(SetupAddition),
+  pendingSkills: z.array(z.string()),
+  definitionVersion: z.number().int().min(1),
+});
+/** Inferred type of {@link AgentSetupState}. */
+export type AgentSetupState = z.infer<typeof AgentSetupState>;
+
+/** What applying setup `key` to an agent would change. */
+export const SetupPreview = z.object({
+  key: z.string(),
+  adds: z.array(SetupAddition),
+  removes: z.array(SetupAddition),
+  skillsOn: z.array(z.string()),
+  skillsOff: z.array(z.string()),
+  subAgents: z.boolean(),
+  definitionVersion: z.number().int().min(1),
+});
+/** Inferred type of {@link SetupPreview}. */
+export type SetupPreview = z.infer<typeof SetupPreview>;

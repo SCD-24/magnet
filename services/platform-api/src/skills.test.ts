@@ -8,6 +8,7 @@ import {
   SkillList,
   skillKeyFromName,
 } from '@magnet/api-contract/skills';
+import type { BuiltinSkill } from '@magnet/api-contract/skills';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -28,6 +29,20 @@ const TEXTS = { name: 'Code review', description: 'Review a diff.', instructions
 const OVERRIDE = { name: 'research', description: 'Look it up.', instructions: 'Cite sources.' };
 const NONE = { rows: [], rowCount: 0 };
 
+/** A built-in as the list route returns it, before any override or default of the user. */
+const listedBuiltin = (i: number): Skill => {
+  const { key, name, description, instructions } = BUILTIN_SKILLS[i] as BuiltinSkill;
+  return {
+    key,
+    builtin: true,
+    customized: false,
+    name,
+    description,
+    instructions,
+    defaultEnabled: true,
+  };
+};
+
 interface Row {
   key: string;
   builtin: boolean;
@@ -37,10 +52,19 @@ interface Row {
   seq: number;
 }
 
-/** In-memory runtime.user_skills and runtime.agent_skill_optouts of one user. */
+/** One runtime.skill_setting row as @magnet/db reads it; `agent_id` null for a user default. */
+interface Setting {
+  agent_id: string | null;
+  skill_key: string;
+  enabled: boolean;
+  source: string;
+}
+
+/** In-memory runtime.user_skills and runtime.skill_setting of one user. */
 interface FakeDb {
   skills: Map<string, Row>;
-  optouts: Set<string>;
+  /** Setting rows by `<agent id, or empty for a default>/<key>`. */
+  settings: Map<string, Setting>;
 }
 
 const done = (rowCount: number) => Promise.resolve({ rows: [], rowCount });
@@ -70,20 +94,38 @@ function skillQuery(db: FakeDb, sql: string, p: unknown[], seq: () => number) {
   return done(0);
 }
 
-/** Answers the agent_skill_optouts statements; ids are `<agent>/<key>`. */
-function optoutQuery(db: FakeDb, sql: string, p: unknown[]) {
-  const [, agent, key] = p as string[];
+const settingId = (agent: string | null, key: string) => `${agent ?? ''}/${key}`;
+
+/** Answers the runtime.skill_setting statements of @magnet/db by their distinctive clauses. */
+function settingQuery(db: FakeDb, sql: string, p: unknown[]) {
   if (sql.startsWith('SELECT')) {
-    const mine = [...db.optouts].filter((o) => o.startsWith(`${agent}/`));
-    return rowsOf(mine.map((o) => ({ skill_key: o.slice(`${agent}/`.length) })));
+    const agent = p[1] as string | null;
+    const rows = [...db.settings.values()].filter(
+      (r) => r.agent_id === null || r.agent_id === agent,
+    );
+    return rowsOf(rows);
   }
   if (sql.startsWith('INSERT')) {
-    db.optouts.add(`${agent}/${key}`);
+    const isDefault = sql.includes('NULL, $2');
+    const [agent, key, enabled] = (isDefault ? [null, ...p.slice(1)] : p.slice(1)) as [
+      string | null,
+      string,
+      boolean,
+    ];
+    db.settings.set(settingId(agent, key), {
+      agent_id: agent,
+      skill_key: key,
+      enabled,
+      source: 'user',
+    });
     return done(1);
   }
-  if (sql.includes('agent_id')) return done(db.optouts.delete(`${agent}/${key}`) ? 1 : 0);
-  const skillKey = p[1] as string; // DELETE of every agent's opt-out of one skill: ($1 user, $2 key)
-  for (const o of db.optouts) if (o.endsWith(`/${skillKey}`)) db.optouts.delete(o);
+  if (sql.includes('skill_key = $3'))
+    return done(db.settings.delete(settingId(p[1] as string, p[2] as string)) ? 1 : 0);
+  const key = p[1] as string;
+  if (sql.includes('agent_id IS NULL'))
+    return done(db.settings.delete(settingId(null, key)) ? 1 : 0);
+  for (const [id, r] of db.settings) if (r.skill_key === key) db.settings.delete(id);
   return done(0);
 }
 
@@ -91,7 +133,7 @@ function optoutQuery(db: FakeDb, sql: string, p: unknown[]) {
 function fakePool(db: FakeDb): pg.Pool {
   let n = 0;
   const query = vi.fn((sql: string, p: unknown[] = []) => {
-    if (sql.includes('runtime.agent_skill_optouts')) return optoutQuery(db, sql, p);
+    if (sql.includes('runtime.skill_setting')) return settingQuery(db, sql, p);
     if (sql.includes('runtime.user_skills')) return skillQuery(db, sql, p, () => ++n);
     return Promise.resolve(NONE);
   });
@@ -99,7 +141,7 @@ function fakePool(db: FakeDb): pg.Pool {
   return { connect } as unknown as pg.Pool;
 }
 
-const db: FakeDb = { skills: new Map(), optouts: new Set() };
+const db: FakeDb = { skills: new Map(), settings: new Map() };
 let server: HttpServer;
 let base: string;
 
@@ -138,15 +180,15 @@ beforeAll(async () => {
 afterAll(() => server.close());
 beforeEach(() => {
   db.skills.clear();
-  db.optouts.clear();
-  getAgent.mockReset().mockResolvedValue(registryAgent);
+  db.settings.clear();
+  getAgent.mockReset().mockResolvedValue({ ...registryAgent, tools: [] });
 });
 
 describe('skill routes', () => {
   it('lists the built-in skills with their defaults', async () => {
     const skills = await list();
     expect(skills.map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS]);
-    expect(skills[0]).toEqual({ ...BUILTIN_SKILLS[0], builtin: true, customized: false });
+    expect(skills[0]).toEqual(listedBuiltin(0));
   });
 
   it('overrides a built-in on PUT and resets it on DELETE (idempotent)', async () => {
@@ -156,11 +198,7 @@ describe('skill routes', () => {
     expect((await list()).find((s) => s.key === 'web-research')).toMatchObject(OVERRIDE);
     expect((await call('DELETE', me('/web-research'))).status).toBe(HTTP_NO_CONTENT);
     expect((await call('DELETE', me('/web-research'))).status).toBe(HTTP_NO_CONTENT);
-    expect((await list()).find((s) => s.key === 'web-research')).toEqual({
-      ...BUILTIN_SKILLS[2],
-      builtin: true,
-      customized: false,
-    });
+    expect((await list()).find((s) => s.key === 'web-research')).toEqual(listedBuiltin(2));
   });
 
   it('adds, edits and removes a custom skill keyed by its name, after the built-ins', async () => {
@@ -183,11 +221,9 @@ describe('skill routes', () => {
 
   it('answers 409 skill_name_taken when the name maps to an existing key', async () => {
     await addCustom();
-    for (const name of ['code review!', 'Web Research']) {
-      const res = await call('POST', me(), { ...TEXTS, name });
-      expect(res.status).toBe(HTTP_CONFLICT);
-      expect(await res.json()).toMatchObject({ code: 'skill_name_taken' });
-    }
+    const res = await call('POST', me(), { ...TEXTS, name: 'code review!' });
+    expect(res.status).toBe(HTTP_CONFLICT);
+    expect(await res.json()).toMatchObject({ code: 'skill_name_taken' });
     expect(db.skills.size).toBe(1);
   });
 
@@ -205,7 +241,7 @@ describe('skill routes', () => {
     expect((await call('POST', me(':reset'))).status).toBe(HTTP_NO_CONTENT);
     const skills = await list();
     expect(skills.filter((s) => s.customized)).toEqual([]);
-    expect(skills.at(-1)).toEqual(made);
+    expect(skills.at(-1)).toEqual({ ...made, defaultEnabled: true });
   });
 
   it.each([
@@ -234,6 +270,12 @@ describe('skill routes', () => {
 
 describe('agent skill routes', () => {
   it('lists every skill enabled until the user switches one off for the agent', async () => {
+    const userRow = (enabled: boolean) => ({
+      agent_id: AGENT,
+      skill_key: 'web-research',
+      enabled,
+      source: 'user',
+    });
     await addCustom();
     const all = [...BUILTIN_SKILL_KEYS, 'code-review'];
     expect((await agentList()).map((s) => [s.key, s.enabled])).toEqual(all.map((k) => [k, true]));
@@ -243,17 +285,29 @@ describe('agent skill routes', () => {
     expect((await agentList()).filter((s) => !s.enabled).map((s) => s.key)).toEqual([
       'web-research',
     ]);
-    expect(db.optouts).toEqual(new Set([`${AGENT}/web-research`]));
-    await call('PUT', ofAgent('/web-research'), { enabled: true });
+    expect([...db.settings.values()]).toEqual([userRow(false)]);
+    const on = await call('PUT', ofAgent('/web-research'), { enabled: true });
+    expect(await on.json()).toMatchObject({ enabled: true, source: 'default' });
     expect((await agentList()).every((s) => s.enabled)).toBe(true);
-    expect(db.optouts.size).toBe(0);
+    expect([...db.settings.values()]).toEqual([]);
   });
 
-  it('drops the opt-outs of a removed custom skill', async () => {
+  it("stores the agent's row only for a value other than the user's default", async () => {
+    await call('PUT', me('/web-research/default'), { enabled: false });
+    const on = await call('PUT', ofAgent('/web-research'), { enabled: true });
+    expect(await on.json()).toMatchObject({ enabled: true, source: 'user' });
+    expect(db.settings.get(`${AGENT}/web-research`)).toMatchObject({ enabled: true });
+    const off = await call('PUT', ofAgent('/web-research'), { enabled: false });
+    expect(await off.json()).toMatchObject({ enabled: false, source: 'default' });
+    expect(db.settings.has(`${AGENT}/web-research`)).toBe(false);
+  });
+
+  it('drops the skill settings of a removed custom skill', async () => {
     await addCustom();
     await call('PUT', ofAgent('/code-review'), { enabled: false });
+    expect(db.settings.size).toBe(1);
     expect((await call('DELETE', me('/code-review'))).status).toBe(HTTP_NO_CONTENT);
-    expect(db.optouts.size).toBe(0);
+    expect(db.settings.size).toBe(0);
   });
 
   it('answers 404 for an unknown skill and 400 for a bad body or agent id', async () => {
@@ -261,7 +315,7 @@ describe('agent skill routes', () => {
     const bad = await call('PUT', ofAgent('/web-research'), { enabled: 'no' });
     expect(bad.status).toBe(HTTP_BAD_REQUEST);
     expect((await call('GET', ofAgent('', 'not-an-id'))).status).toBe(HTTP_BAD_REQUEST);
-    expect(db.optouts.size).toBe(0);
+    expect(db.settings.size).toBe(0);
   });
 
   it("answers 404 for another user's agent", async () => {
@@ -269,7 +323,7 @@ describe('agent skill routes', () => {
     expect((await call('GET', ofAgent())).status).toBe(HTTP_NOT_FOUND);
     const put = await call('PUT', ofAgent('/web-research'), { enabled: false });
     expect(put.status).toBe(HTTP_NOT_FOUND);
-    expect(db.optouts.size).toBe(0);
+    expect(db.settings.size).toBe(0);
   });
 });
 

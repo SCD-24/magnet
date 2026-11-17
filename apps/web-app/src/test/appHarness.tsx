@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { BUILTIN_SETUPS } from '@magnet/api-contract/setups';
 import { BUILTIN_AGENT_TEMPLATES } from '@magnet/api-contract/agent-templates';
 import { App } from '../App';
 import type { AgentTemplateItem } from '../agentsPage/agentTemplatesApi';
@@ -42,6 +43,27 @@ export function makeAuth(token: string | null = 'tok') {
   };
 }
 
+/** The General setup as GET /v1/me/setups lists it with no tool defaults. */
+const GENERAL_SETUP = {
+  key: 'general',
+  builtin: true,
+  title: 'General',
+  description: BUILTIN_SETUPS[0].description,
+  tools: [],
+  skills: [],
+  subAgents: true,
+  adds: [],
+};
+/** An agent with no setup recorded, as GET /v1/agents/:id/setup answers it. */
+const GENERAL_SETUP_STATE = {
+  key: null,
+  title: 'General',
+  subAgents: true,
+  added: [],
+  pendingSkills: [],
+  definitionVersion: 1,
+};
+
 /**
  * The api stubs every App test needs, with `overrides` spread over them.
  * @param overrides - stubs that replace or extend the defaults.
@@ -60,6 +82,8 @@ export function baseAppApi<T extends object = Record<never, never>>(overrides: T
       .fn()
       .mockResolvedValue({ agent_id: 'A', version: 1, can_delegate_to: [] }),
     listAgentSkills: jest.fn().mockResolvedValue([]),
+    getAgentSetup: jest.fn().mockResolvedValue(GENERAL_SETUP_STATE),
+    listSetups: jest.fn().mockResolvedValue([GENERAL_SETUP]),
     getModelRouting: jest
       .fn()
       .mockResolvedValue({ tiers: {}, decider: null, allow_stronger: false, version: 0 }),

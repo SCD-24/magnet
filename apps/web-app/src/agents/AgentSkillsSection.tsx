@@ -19,10 +19,13 @@ interface Notice {
   failed: boolean;
 }
 
+/** What the user changed on one skill: its switch, and the source the save answered with. */
+type Change = Pick<AgentSkillItem, 'enabled'> & Partial<Pick<AgentSkillItem, 'source'>>;
+
 /** The skills with the switches the user changed applied over the loaded ones. */
-function applied(skills: AgentSkillItem[], changed: Record<string, boolean>): AgentSkillItem[] {
+function applied(skills: AgentSkillItem[], changed: Record<string, Change>): AgentSkillItem[] {
   return skills.map((skill) =>
-    skill.key in changed ? { ...skill, enabled: changed[skill.key] === true } : skill,
+    skill.key in changed ? { ...skill, ...changed[skill.key] } : skill,
   );
 }
 
@@ -34,32 +37,36 @@ function applied(skills: AgentSkillItem[], changed: Record<string, boolean>): Ag
 function useAgentSkills(props: AgentSkillsSectionProps) {
   const { api, agent, onUnauthorized } = props;
   const load = useLoad(() => api.listAgentSkills(agent.id), agent.id, onUnauthorized);
-  const [changed, setChanged] = useState<Record<string, boolean>>({});
+  const [changed, setChanged] = useState<Record<string, Change>>({});
   const [notice, setNotice] = useState<Notice | null>(null);
   const saving = useRef(false);
-  const set = (key: string, on: boolean): void => setChanged((all) => ({ ...all, [key]: on }));
+  const set = (key: string, change: Change): void =>
+    setChanged((all) => ({ ...all, [key]: { ...all[key], ...change } }));
   const toggle = async (skill: AgentSkillItem, next: boolean): Promise<void> => {
     if (saving.current) return;
     saving.current = true;
-    set(skill.key, next);
+    set(skill.key, { enabled: next });
     setNotice(null);
-    const ok = await saveSwitch(props, skill.key, next);
-    if (!ok) set(skill.key, !next);
-    setNotice(ok ? savedNotice(skill, next, agent) : failedNotice(skill));
+    const saved = await saveSwitch(props, skill.key, next);
+    set(skill.key, saved ? { enabled: next, source: saved.source } : { enabled: !next });
+    setNotice(saved ? savedNotice(skill, next, agent) : failedNotice(skill));
     saving.current = false;
   };
   const skills = load.data ? applied(load.data, changed) : null;
   return { load, skills, notice, toggle };
 }
 
-/** Saves one switch; resolves false when the save failed (an expired session is reported). */
-async function saveSwitch(props: AgentSkillsSectionProps, key: string, on: boolean) {
+/** Saves one switch; resolves null when the save failed (an expired session is reported). */
+async function saveSwitch(
+  props: AgentSkillsSectionProps,
+  key: string,
+  on: boolean,
+): Promise<AgentSkillItem | null> {
   try {
-    await props.api.setAgentSkill(props.agent.id, key, on);
-    return true;
+    return await props.api.setAgentSkill(props.agent.id, key, on);
   } catch (error) {
     if (isUnauthorized(error)) props.onUnauthorized();
-    return false;
+    return null;
   }
 }
 
@@ -81,15 +88,31 @@ function SkillRow({
   skill: AgentSkillItem;
   onToggle: (next: boolean) => void;
 }) {
+  const missing = skill.missing ?? [];
   return (
     <li>
       <div className="settings-row">
-        <Switch checked={skill.enabled} label={`Use ${skill.name}`} onChange={onToggle} />
+        <Switch
+          checked={skill.enabled}
+          label={`Use ${skill.name}`}
+          disabled={missing.length > 0}
+          onChange={onToggle}
+        />
         <span aria-hidden="true">{skill.name}</span>
+        {skill.source === 'setup' && <span className="system-badge">from setup</span>}
       </div>
       <p className="settings-help">{skill.description}</p>
+      {missing.length > 0 && <p className="settings-help">{missingText(missing)}</p>}
     </li>
   );
+}
+
+/**
+ * Why a skill's switch is off limits: the tool actions it needs that the agent's grants lack.
+ * Runtime availability, such as the computer being off, is not reflected.
+ */
+function missingText(missing: string[]): string {
+  return `Needs tool actions this agent is not granted: ${missing.join(', ')}`;
 }
 
 function Body({ state }: { state: AgentSkills }) {

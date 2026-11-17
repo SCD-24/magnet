@@ -93,6 +93,40 @@ describe('AgentSkillsSection', () => {
     );
   });
 
+  it('marks a skill an agent setup switched as from setup', async () => {
+    renderSection([
+      { ...RESEARCH, source: 'setup' },
+      { ...NOTES, source: 'user' },
+    ]);
+    await screen.findByRole('switch', { name: 'Use web-research' });
+    expect(within(section()).getAllByText('from setup')).toHaveLength(1);
+  });
+
+  it('drops the setup mark once the user switches the skill', async () => {
+    const { api } = renderSection([{ ...RESEARCH, source: 'setup' }]);
+    const research = await screen.findByRole('switch', { name: 'Use web-research' });
+    api.setAgentSkill.mockResolvedValue({ ...RESEARCH, enabled: false, source: 'user' });
+    await act(async () => fireEvent.click(research));
+    expect(within(section()).queryByText('from setup')).toBeNull();
+  });
+
+  it('disables the switch of a skill that needs tool actions the agent is not granted', async () => {
+    const { api } = renderSection([
+      { ...NOTES, missing: ['files:write', 'web_fetch:fetch'] },
+      RESEARCH,
+    ]);
+    const notes = await screen.findByRole('switch', { name: 'Use Release notes' });
+    expect(notes).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Use web-research' })).toBeEnabled();
+    expect(
+      within(section()).getByText(
+        'Needs tool actions this agent is not granted: files:write, web_fetch:fetch',
+      ),
+    ).toBeVisible();
+    fireEvent.click(notes);
+    expect(api.setAgentSkill).not.toHaveBeenCalled();
+  });
+
   it('shows an error with retry when loading fails', async () => {
     const { api } = renderSection([], new ApiError(500, 'unknown'));
     expect(await within(section()).findByText('Could not load the skills.')).toBeVisible();

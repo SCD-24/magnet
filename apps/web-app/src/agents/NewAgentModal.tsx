@@ -1,24 +1,20 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import type { Agent, Api } from '../api';
 import { ConfirmDeleteDialog } from '../chat/ConfirmDeleteDialog';
 import { formatHandle } from '../chat/handle';
 import type { AgentTemplatesApi } from '../agentsPage/agentTemplatesApi';
-import {
-  LOAD_FAILED,
-  useAgentTemplates,
-  type AgentTemplatesState,
-} from '../agentsPage/useAgentTemplates';
+import { useAgentTemplates } from '../agentsPage/useAgentTemplates';
 import { ModelCombobox } from '../settings/ModelCombobox';
 import { defaultModelValue, useNewAgentForm, type NewAgentForm } from './useNewAgentForm';
 import { HANDLE_MAX, TITLE_MAX } from './agentHandle';
 import { DelegatePicker, delegateOptions } from './DelegatesSection';
-import { startOptions, type StartOption } from './agentRoles';
-import { RoleCards } from './RoleCards';
+import { startOptions } from './agentRoles';
+import { RoleField, type RoleFieldProps } from './NewAgentRoleField';
+import { NewAgentSetupPreview } from './NewAgentSetupPreview';
 import { OwnedHandleActions, type OwnedHandleActionsProps } from './OwnedHandleActions';
 import { ownAgentsOf } from './ownAgents';
 
-const ROLE_LABEL_ID = 'new-agent-role-label';
 const HANDLE_ERROR_ID = 'new-agent-handle-error';
 const HANDLE_HELP_ID = 'new-agent-handle-help';
 const FORM_ERROR_ID = 'new-agent-error';
@@ -170,72 +166,6 @@ function Actions({ form, onClose }: { form: NewAgentForm; onClose: () => void })
   );
 }
 
-/** Where loading the definitions stands; Start from scratch stays on offer meanwhile. */
-function DefinitionsStatus({ definitions }: { definitions: AgentTemplatesState }) {
-  if (definitions.phase === 'loading') {
-    return (
-      <p className="settings-help" role="status">
-        Loading your agent definitions…
-      </p>
-    );
-  }
-  if (definitions.phase !== 'error') return null;
-  return (
-    <div className="field-error" role="alert">
-      <p>{`${LOAD_FAILED} You can still start from scratch.`}</p>
-      <button type="button" className="button button-sm" onClick={definitions.retry}>
-        Try again
-      </button>
-    </div>
-  );
-}
-
-interface RoleFieldProps {
-  form: NewAgentForm;
-  options: readonly StartOption[];
-  definitions: AgentTemplatesState;
-}
-
-/**
- * Moves focus to the picked card, else the first, once the definitions have loaded (the cards are
- * not shown while they load), unless the user has moved focus meanwhile.
- * @param phase - where loading the definitions stands.
- */
-function useFocusCardsWhenLoaded(phase: AgentTemplatesState['phase']): void {
-  const wasLoading = useRef(phase === 'loading');
-  useEffect(() => {
-    if (phase === 'loading') wasLoading.current = true;
-    if (phase === 'loading' || !wasLoading.current) return;
-    wasLoading.current = false;
-    const active = document.activeElement;
-    if (active !== document.body && !active?.classList.contains('modal-close')) return;
-    const radios = document.querySelectorAll<HTMLElement>('.new-agent [role="radio"]');
-    const picked = Array.from(radios).find((r) => r.getAttribute('aria-checked') === 'true');
-    (picked ?? radios[0])?.focus();
-  }, [phase]);
-}
-
-function RoleField({ form, options, definitions }: RoleFieldProps) {
-  useFocusCardsWhenLoaded(definitions.phase);
-  return (
-    <>
-      <p id={ROLE_LABEL_ID} className="new-agent-label">
-        Start from
-      </p>
-      <DefinitionsStatus definitions={definitions} />
-      {definitions.phase !== 'loading' && (
-        <RoleCards
-          labelledBy={ROLE_LABEL_ID}
-          options={options}
-          value={form.choice}
-          disabled={form.submitting}
-          onChange={form.pickChoice}
-        />
-      )}
-    </>
-  );
-}
-
 interface FormViewProps extends RoleFieldProps {
   agents: readonly Agent[];
   owned: OwnedProps;
@@ -250,6 +180,7 @@ function NewAgentFormView({ form, agents, owned, onClose, ...cards }: FormViewPr
   return (
     <form className="new-agent" onSubmit={submit} aria-busy={form.submitting}>
       <RoleField form={form} {...cards} />
+      <NewAgentSetupPreview setup={form.setup} />
       <HandleField form={form} />
       <OwnedActions form={form} owned={owned} />
       <TitleField form={form} />

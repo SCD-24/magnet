@@ -2,6 +2,7 @@ import {
   BUILTIN_SKILLS,
   MAX_CUSTOM_SKILLS,
   PutAgentSkill,
+  PutSkillDefault,
   SkillBody,
   builtinSkill,
   skillKeyFromName,
@@ -26,6 +27,7 @@ const SKILLS_PATH = '/v1/me/skills';
 const RESET_PATH = '/v1/me/skills:reset';
 const SKILL_PATH = /^\/v1\/me\/skills\/([^/:]+)$/;
 const HISTORY_PATH = /^\/v1\/me\/skills\/([^/:]+)\/(versions|rollback)$/;
+const DEFAULT_PATH = /^\/v1\/me\/skills\/([^/:]+)\/default$/;
 const WIDEN_PATH = /^\/v1\/me\/skills\/([^/:]+)\/widen$/;
 const AGENT_SKILLS_PATH = /^\/v1\/agents\/([^/:]+)\/skills$/;
 const AGENT_SKILL_PATH = /^\/v1\/agents\/([^/:]+)\/skills\/([^/]+)$/;
@@ -34,8 +36,10 @@ const AGENT_SKILL_PATH = /^\/v1\/agents\/([^/:]+)\/skills\/([^/]+)$/;
 let overrides = new Map<string, SkillBody>();
 /** The user's own skills, oldest first. */
 let custom: Skill[] = [];
-/** Keys switched off per agent id. */
-let off = new Map<string, Set<string>>();
+/** The switches the user set per agent id, by skill key. */
+let chosen = new Map<string, Map<string, boolean>>();
+/** The user's default per skill key, set through PUT /v1/me/skills/:key/default. */
+let defaults = new Map<string, boolean>();
 /** Saved versions per skill key, oldest first. */
 let history = new Map<string, SkillVersion[]>();
 
@@ -43,7 +47,8 @@ let history = new Map<string, SkillVersion[]>();
 export function resetSkills(): void {
   overrides = new Map();
   custom = [];
-  off = new Map();
+  chosen = new Map();
+  defaults = new Map();
   history = new Map();
 }
 
@@ -63,13 +68,18 @@ function record(key: string, texts: SkillBody, origin: SkillVersion['origin']): 
   history.set(key, [...saved, { ...texts, version, origin, created_at }]);
 }
 
+/** The skill with its `defaultEnabled`: the user's default, else the skill's own (on). */
+function withDefault(skill: Skill): Skill {
+  return { ...skill, defaultEnabled: defaults.get(skill.key) ?? true };
+}
+
 /** Every skill as GET lists it: built-ins with overrides applied, then custom ones. */
 function listed(): Skill[] {
   const builtins = BUILTIN_SKILLS.map((s) => {
     const override = overrides.get(s.key);
     return { ...s, ...override, builtin: true, customized: override !== undefined };
   });
-  return [...builtins, ...custom];
+  return [...builtins, ...custom].map(withDefault);
 }
 
 /** The body validated against `schema`, or undefined when it is not JSON or does not match. */
@@ -149,6 +159,37 @@ function handleWiden(req: IncomingMessage, res: ServerResponse, pathname: string
   return true;
 }
 
+async function putDefault(req: IncomingMessage, res: ServerResponse, key: string): Promise<void> {
+  const body = await parse(req, PutSkillDefault);
+  if (!body) return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_body' });
+  defaults.set(key, body.enabled);
+  sendJson(
+    res,
+    STATUS_OK,
+    listed().find((s) => s.key === key),
+  );
+}
+
+/**
+ * Serves PUT and DELETE /v1/me/skills/:key/default: PUT answers the skill with `defaultEnabled`
+ * set, DELETE answers 204 and returns the skill to its own default; 404 `unknown_skill` for a
+ * key the user has no skill for.
+ */
+function handleDefault(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
+  const hit = DEFAULT_PATH.exec(pathname);
+  if (!hit || (req.method !== 'PUT' && req.method !== 'DELETE')) return false;
+  const key = decodeURIComponent(hit[1] as string);
+  if (!listed().some((s) => s.key === key)) {
+    sendJson(res, STATUS_NOT_FOUND, { code: 'unknown_skill' });
+  } else if (req.method === 'PUT') {
+    void putDefault(req, res, key);
+  } else {
+    defaults.delete(key);
+    res.writeHead(STATUS_NO_CONTENT).end();
+  }
+  return true;
+}
+
 /** Serves GET /v1/me/skills/:key/versions (newest first) and POST .../rollback. */
 function handleHistory(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   const hit = HISTORY_PATH.exec(pathname);
@@ -184,15 +225,14 @@ function handleOne(req: IncomingMessage, res: ServerResponse, key: string): bool
   return true;
 }
 
-/** Every skill with whether it is on for the agent. */
+/** Every skill with whether it is on for the agent: its own switch, else the user's default. */
 function agentSkills(agentId: string): AgentSkill[] {
-  const offKeys = off.get(agentId) ?? new Set<string>();
-  return listed().map(({ key, name, description }) => ({
-    key,
-    name,
-    description,
-    enabled: !offKeys.has(key),
-  }));
+  const own = chosen.get(agentId);
+  return listed().map(({ key, name, description, defaultEnabled }) => {
+    const set = own?.get(key);
+    const enabled = set ?? defaultEnabled ?? true;
+    return { key, name, description, enabled, source: set === undefined ? 'default' : 'user' };
+  });
 }
 
 async function putAgentSkill(
@@ -203,13 +243,12 @@ async function putAgentSkill(
 ) {
   const body = await parse(req, PutAgentSkill);
   if (!body) return sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_body' });
+  if (!agentSkills(agentId).some((s) => s.key === key)) {
+    return sendJson(res, STATUS_NOT_FOUND, { code: 'unknown_skill' });
+  }
+  chosen.set(agentId, (chosen.get(agentId) ?? new Map()).set(key, body.enabled));
   const skill = agentSkills(agentId).find((s) => s.key === key);
-  if (!skill) return sendJson(res, STATUS_NOT_FOUND, { code: 'unknown_skill' });
-  const offKeys = off.get(agentId) ?? new Set<string>();
-  if (body.enabled) offKeys.delete(key);
-  else offKeys.add(key);
-  off.set(agentId, offKeys);
-  sendJson(res, STATUS_OK, { ...skill, enabled: body.enabled });
+  sendJson(res, STATUS_OK, skill);
 }
 
 /** Serves GET and PUT /v1/agents/:id/skills[/:key]. */
@@ -252,7 +291,7 @@ export function handleSkills(req: IncomingMessage, res: ServerResponse, pathname
     return true;
   }
   if (handleHistory(req, res, pathname)) return true;
-  if (handleWiden(req, res, pathname)) return true;
+  if (handleWiden(req, res, pathname) || handleDefault(req, res, pathname)) return true;
   const hit = SKILL_PATH.exec(pathname);
   if (hit) return handleOne(req, res, decodeURIComponent(hit[1] as string));
   return handleAgent(req, res, pathname);

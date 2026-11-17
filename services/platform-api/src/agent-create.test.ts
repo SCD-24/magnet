@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { CreateAgentRequest } from '@magnet/api-contract';
+import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
 import { describe, expect, it } from 'vitest';
 import { buildCreateSpec } from './agent-create.js';
 import {
@@ -9,8 +10,10 @@ import {
   body,
   CATALOGUE,
   createAgent,
+  DEFAULT_MODEL,
   defaultSpec,
   getAgent,
+  getDefinition,
   installHarness,
   listModels,
   post,
@@ -93,6 +96,17 @@ describe('POST /v1/agents', () => {
       'fetch',
     ]);
   });
+
+  it.each(['assistant', 'coordinator', 'design', 'pm', 'dev', 'qa'])(
+    'creates from the %s template with General: no setup and no skill rows',
+    async (template) => {
+      expect((await post({ handle: 'alice-dev', title: 'Alice', template })).status).toBe(201);
+      const texts = builtinAgentTemplate(template);
+      const parsed = CreateAgentRequest.parse({ handle: 'alice-dev', title: 'Alice', template });
+      expect(sentSpec()).toEqual(buildCreateSpec(parsed, DEFAULT_MODEL, undefined, texts));
+      expect(getDefinition).not.toHaveBeenCalled();
+    },
+  );
 
   it('normalizes the handle and defaults the title to it', async () => {
     const res = await post({ handle: '@Alice-QA', role: 'qa' });

@@ -10,6 +10,7 @@ import {
   listAgentRequestsTx,
   rejectAgentRequestTx,
 } from './agent-requests.js';
+import { setAgentSetupTx } from './agent-setup.js';
 import { setAgentToolsTx } from './agent-tools.js';
 import { setDelegationTargetsTx } from './delegation-targets.js';
 import {
@@ -56,6 +57,7 @@ export const ALLOWED_CALLERS = {
   rollbackDeployment: PLATFORM,
   setAgentModel: PLATFORM,
   setAgentTools: PLATFORM,
+  setAgentSetup: PLATFORM,
   getToolPermissions: PLATFORM,
   setToolPermissions: PLATFORM,
   updateAgentProfile: PLATFORM,
@@ -155,6 +157,7 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
     rollbackDeployment: scoped(a.rollbackDeployment, rollbackDeploymentTx),
     setAgentModel: scoped(a.setAgentModel, setAgentModelTx),
     setAgentTools: scoped(a.setAgentTools, setAgentToolsTx),
+    setAgentSetup: scoped(a.setAgentSetup, setAgentSetupTx),
     ...toolPermissionHandlers(scoped),
     ...profileHandlers(scoped),
     createAgentRequest: scoped(a.createAgentRequest, createAgentRequestTx),

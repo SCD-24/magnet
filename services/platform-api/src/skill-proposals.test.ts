@@ -306,6 +306,17 @@ describe('skill proposal review routes', () => {
     expect(skill('triage-inbox')?.instructions).toBe('Mine.');
   });
 
+  it('answers 409 key_taken for a new skill whose key is reserved, writing nothing', async () => {
+    const p = file({ key: 'dev-plan' });
+    const res = await accept(p.id);
+    expect(res.status).toBe(HTTP_CONFLICT);
+    expect(await res.json()).toMatchObject({ code: 'key_taken' });
+    expect(seenSql.some((s) => s.startsWith('INSERT'))).toBe(false);
+    expect(db.skills).toEqual([]);
+    expect(db.versions).toEqual([]);
+    expect(await pendingCount()).toBe(1);
+  });
+
   it('answers 409 already_decided to a second accept and to a reject after it', async () => {
     const p = file();
     expect((await accept(p.id)).status).toBe(HTTP_OK);

@@ -189,6 +189,7 @@ describe('AgentsPage: agent definitions', () => {
       title: 'Builder',
       description: DEV.description,
       instructions: DEV.instructions,
+      setupKey: 'developer',
     });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(within(region(/^Builder/)).getByText('Customized')).toBeVisible();

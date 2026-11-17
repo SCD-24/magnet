@@ -23,6 +23,9 @@ const AGENT_TEMPLATES_ENTRY = fileURLToPath(
 const SKILLS_ENTRY = fileURLToPath(
   new URL('../../packages/api-contract/src/skills.ts', import.meta.url),
 );
+const SETUPS_ENTRY = fileURLToPath(
+  new URL('../../packages/api-contract/src/setups.ts', import.meta.url),
+);
 /** The runtime contracts' dist/ is not built either; bundle their browser-safe source entry. */
 const RUNTIME_CONTRACTS_ENTRY = fileURLToPath(
   new URL('../../packages/runtime-contracts/src/index.ts', import.meta.url),
@@ -33,6 +36,7 @@ const aliases: Record<string, string> = {
   '@magnet/api-contract/tool-catalog': TOOL_CATALOG_ENTRY,
   '@magnet/api-contract/agent-templates': AGENT_TEMPLATES_ENTRY,
   '@magnet/api-contract/skills': SKILLS_ENTRY,
+  '@magnet/api-contract/setups': SETUPS_ENTRY,
   '@magnet/api-contract': API_CONTRACT_ENTRY,
   '@magnet/runtime-contracts': RUNTIME_CONTRACTS_ENTRY,
 };

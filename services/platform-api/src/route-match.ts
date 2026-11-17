@@ -28,6 +28,8 @@ import { isRoomRoute } from './rooms.js';
 import { isRoutineRoute } from './routines.js';
 import { dispatchSecrets, isSecretsRoute } from './secrets.js';
 import type { SecretsDeps } from './secrets.js';
+import type { SetupDeps } from './setup-skill-rows.js';
+import { dispatchSetups, isSetupsRoute } from './setups.js';
 import { isSharedFilesRoute } from './shared-files.js';
 import {
   dispatchUserSettings as dispatchSkillSettings,
@@ -77,7 +79,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
 
 /**
  * Whether a request is a `/v1/me` settings route, a skill route (including its versions and the
- * review of agent proposals), a secret route, a connector route
+ * review of agent proposals), a setup route, a secret route, a connector route
  * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
  * change review) the task feedback route, the preferences route, a shared computer route
  * (`/v1/computer...`) or a wake route (`/v1/computer/wakes...`).
@@ -89,6 +91,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isSkillSettingsRoute(method, path) ||
     isSkillVersionsRoute(method, path) ||
     isSkillProposalsRoute(method, path) ||
+    isSetupsRoute(method, path) ||
     isSecretsRoute(method, path) ||
     isConnectorsRoute(method, path) ||
     isConnectionChangesRoute(method, path) ||
@@ -104,6 +107,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
 
 /** Dependencies of every route {@link dispatchUserSettings} can reach. */
 type UserSettingsDeps = SkillsDeps &
+  SetupDeps &
   SecretsDeps &
   GateSettingsDeps &
   ConnectorsDeps &
@@ -114,6 +118,22 @@ type UserSettingsDeps = SkillsDeps &
   UserPreferencesDeps &
   ModelRoutingDeps &
   SharedComputerDeps;
+
+/** The `/v1/me` settings and skill routes (with versions and proposals), then the setup routes. */
+function dispatchSkillsAndSetups(
+  deps: UserSettingsDeps,
+  userId: string,
+  req: IncomingMessage,
+  path: string,
+  res: ServerResponse,
+): Promise<void> | null {
+  return (
+    dispatchSkillSettings(deps, userId, req, path, res) ??
+    dispatchSkillVersions(deps, userId, req, path, res) ??
+    dispatchSkillProposals(deps, userId, req, path, res) ??
+    dispatchSetups(deps, userId, req, path, res)
+  );
+}
 
 /**
  * The `/v1/me` settings and skill routes, the secret routes, then the gate settings routes.
@@ -132,9 +152,7 @@ export function dispatchUserSettings(
   res: ServerResponse,
 ): Promise<void> | null {
   return (
-    dispatchSkillSettings(deps, userId, req, path, res) ??
-    dispatchSkillVersions(deps, userId, req, path, res) ??
-    dispatchSkillProposals(deps, userId, req, path, res) ??
+    dispatchSkillsAndSetups(deps, userId, req, path, res) ??
     dispatchSecrets(deps, userId, req, path, res) ??
     dispatchConnectors(deps, userId, req, path, res) ??
     dispatchConnectionChanges(deps, userId, req, path, res) ??

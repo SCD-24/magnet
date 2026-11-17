@@ -2,15 +2,25 @@ import {
   MAX_CUSTOM_SKILLS,
   SKILL_KEY_PATTERN,
   builtinSkill,
+  isReservedSkillKey,
   skillKeyFromName,
 } from '@magnet/api-contract/skills';
 import type { AgentSkill, BuiltinSkill, Skill, SkillBody } from '@magnet/api-contract/skills';
-import { agentSkills, appendVersion } from '@magnet/db';
+import {
+  agentSkills,
+  appendVersion,
+  clearAgentSkillSetting,
+  deleteSkillSettings,
+  setAgentSkillSetting,
+  userSkills,
+} from '@magnet/db';
 import type { SkillVersionOrigin } from '@magnet/db';
 import type pg from 'pg';
 
-/** Why a custom skill could not be added. */
-export type CreateRefusal = 'invalid_name' | 'name_taken' | 'limit';
+/**
+ * Why a custom skill could not be added; 'reserved' when its key is one of RESERVED_SKILL_KEYS.
+ */
+export type CreateRefusal = 'invalid_name' | 'name_taken' | 'limit' | 'reserved';
 
 /** The accepted agent proposal a write applies. */
 export interface ProposalSource {
@@ -37,12 +47,6 @@ const COUNT_CUSTOM_SQL = `SELECT count(*)::int AS n FROM runtime.user_skills
   WHERE user_id = $1 AND NOT builtin`;
 const DELETE_SQL = 'DELETE FROM runtime.user_skills WHERE user_id = $1 AND key = $2';
 const RESET_SQL = 'DELETE FROM runtime.user_skills WHERE user_id = $1 AND builtin RETURNING key';
-const DROP_OPTOUTS_SQL = `DELETE FROM runtime.agent_skill_optouts
-  WHERE user_id = $1 AND skill_key = $2`;
-const OPT_OUT_SQL = `INSERT INTO runtime.agent_skill_optouts (user_id, agent_id, skill_key)
-  VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`;
-const OPT_IN_SQL = `DELETE FROM runtime.agent_skill_optouts
-  WHERE user_id = $1 AND agent_id = $2 AND skill_key = $3`;
 const WIDEN_SQL = `UPDATE runtime.user_skills SET scope_agent_id = NULL
   WHERE user_id = $1 AND key = $2`;
 const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
@@ -111,7 +115,7 @@ export async function createCustom(
 ): Promise<Skill | CreateRefusal> {
   const key = proposal === undefined ? skillKeyFromName(body.name) : proposal.key;
   if (key === undefined || !SKILL_KEY_PATTERN.test(key)) return 'invalid_name';
-  if (builtinSkill(key) !== undefined) return 'name_taken';
+  if (isReservedSkillKey(key)) return 'reserved';
   await lockSkills(client, userId);
   const counted = await client.query<{ n: number }>(COUNT_CUSTOM_SQL, [userId]);
   if ((counted.rows[0]?.n ?? 0) >= MAX_CUSTOM_SKILLS) return 'limit';
@@ -150,7 +154,7 @@ export async function updateCustom(
 
 /**
  * Delete one row: a built-in key's override (reset to default) or a custom skill together with
- * its per-agent opt-outs. Resetting a built-in appends a 'reset' version holding the default
+ * its runtime.skill_setting rows (every agent's and the user's default). Resetting a built-in appends a 'reset' version holding the default
  * texts; deleting a custom skill appends nothing, so its history stays readable.
  * @param client - a client running under the user's RLS context.
  * @param userId - tenant ULID.
@@ -166,14 +170,14 @@ export async function deleteSkill(
   const deleted = ((await client.query(DELETE_SQL, [userId, key])).rowCount ?? 0) > 0;
   const def = builtinSkill(key);
   if (!deleted) return false;
-  if (def === undefined) await client.query(DROP_OPTOUTS_SQL, [userId, key]);
+  if (def === undefined) await deleteSkillSettings(client, userId, key);
   else await recordVersion(client, key, def, 'reset');
   return true;
 }
 
 /**
  * Delete every override of a built-in skill (each appends a 'reset' version); custom skills and
- * opt-outs stay.
+ * skill settings stay.
  * @param client - a client running under the user's RLS context.
  * @param userId - tenant ULID.
  */
@@ -203,13 +207,17 @@ export async function widenSkill(
 }
 
 /**
- * Switch one skill on or off for one agent.
+ * Switch one skill on or off for one agent, under the per-user skills lock. A value equal to the
+ * user's current default for the skill (the user's default, else the skill's own) removes the
+ * agent's runtime.skill_setting row, whoever wrote it, so the agent follows later changes of the
+ * default; any other value is stored as the user's row (source 'user'), replacing a setup's.
  * @param client - a client running under the user's RLS context.
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID (its ownership already checked).
  * @param key - the skill key.
- * @param enabled - false writes the opt-out row, true deletes it.
- * @returns the agent's skill, or undefined when the user has no skill with that key.
+ * @param enabled - the new value.
+ * @returns the agent's skill (source 'default' when the row was removed, else 'user'), or
+ *   undefined when the user has no skill with that key.
  */
 export async function setAgentSkill(
   client: pg.PoolClient,
@@ -218,8 +226,14 @@ export async function setAgentSkill(
   key: string,
   enabled: boolean,
 ): Promise<AgentSkill | undefined> {
+  await lockSkills(client, userId);
   const skill = (await agentSkills(client, userId, agentId)).find((s) => s.key === key);
   if (skill === undefined) return undefined;
-  await client.query(enabled ? OPT_IN_SQL : OPT_OUT_SQL, [userId, agentId, key]);
-  return { ...skill, enabled };
+  const def = (await userSkills(client, userId)).find((s) => s.key === key)?.defaultEnabled;
+  if (enabled === (def ?? true)) {
+    await clearAgentSkillSetting(client, userId, agentId, key);
+    return { ...skill, enabled, source: 'default' };
+  }
+  await setAgentSkillSetting(client, userId, agentId, key, enabled);
+  return { ...skill, enabled, source: 'user' };
 }

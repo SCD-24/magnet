@@ -9,6 +9,7 @@ import type pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';
+import type { RoutesDeps } from './routes-deps.js';
 import { createRoutes } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
@@ -80,8 +81,17 @@ export const emptyPool = {
 let server: HttpServer;
 let base = '';
 
-/** Starts a platform-api test server, with or without the AgentAdmin and model clients. */
-export function start(withAdmin: boolean, withModels = true): Promise<HttpServer> {
+/**
+ * Starts a platform-api test server, with or without the AgentAdmin and model clients.
+ * @param withAdmin - whether the AgentAdmin client is configured.
+ * @param withModels - whether the model gateway client is configured.
+ * @param extra - route dependencies that replace the defaults (pool, tool registry, flag, logger).
+ */
+export function start(
+  withAdmin: boolean,
+  withModels = true,
+  extra: Partial<RoutesDeps> = {},
+): Promise<HttpServer> {
   return startHttpServer({
     service: 'platform-api',
     port: 0,
@@ -95,6 +105,7 @@ export function start(withAdmin: boolean, withModels = true): Promise<HttpServer
       webOrigin: 'https://app.example',
       agentAdmin: withAdmin ? admin : undefined,
       models: withModels ? models : undefined,
+      ...extra,
     }),
   });
 }
@@ -118,10 +129,13 @@ export const sentSpec = (): unknown =>
 /** Base URL of the shared test server. */
 export const baseUrl = (): string => base;
 
-/** Registers the server and mock-reset hooks for the calling test file. */
-export function installHarness(): void {
+/**
+ * Registers the server and mock-reset hooks for the calling test file.
+ * @param extra - route dependencies that replace the defaults of the shared server.
+ */
+export function installHarness(extra: Partial<RoutesDeps> = {}): void {
   beforeAll(async () => {
-    server = await start(true);
+    server = await start(true, true, extra);
     base = `http://127.0.0.1:${server.port}`;
   });
   afterAll(() => server.close());

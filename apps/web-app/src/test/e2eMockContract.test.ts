@@ -7,6 +7,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
 import { AgentSkillList, SkillList } from '@magnet/api-contract/skills';
+import { AgentSetupState, SetupList, SetupPreview } from '@magnet/api-contract/setups';
 import { z, type ZodType } from 'zod';
 // A relative path: the web app's jest and vite configs do not map this contract entry.
 import { SecretSummary } from '../../../../packages/api-contract/src/secrets';
@@ -16,6 +17,7 @@ import { ORIGIN } from '../../e2e/mock/http.js';
 import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
 import { handleSecrets, resetSecrets, seedPendingSecret } from '../../e2e/mock/secrets.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
+import { handleSetups, resetSetups } from '../../e2e/mock/setups.js';
 import { handleSkills, resetSkills } from '../../e2e/mock/skills.js';
 import { RoomDetail, RoomsPage } from '../roomsApi';
 import { RoutineRunsPage, RoutinesPage } from '../routinesApi';
@@ -74,6 +76,7 @@ beforeEach(() => {
   resetRooms();
   resetRoutines();
   resetSkills();
+  resetSetups();
   resetSecrets();
 });
 
@@ -142,6 +145,16 @@ describe('e2e mock server matches the web app schemas', () => {
   it('GET /v1/me/agent-templates matches AgentTemplateList', () => {
     const handle: Handle = (req, res, url) => handleAgentTemplates(req, res, url.pathname);
     expectValid(handle, '/v1/me/agent-templates', AgentTemplateList);
+    const { templates } = AgentTemplateList.parse(get(handle, '/v1/me/agent-templates').body);
+    expect(templates.every((t) => typeof t.setupKey === 'string')).toBe(true);
+    expect(templates.find((t) => t.key === 'dev')?.setupKey).toBe('developer');
+  });
+
+  it('GET /v1/me/setups and /v1/agents/:id/setup[/preview] match the setups schemas', () => {
+    expectValid(handleSetups, '/v1/me/setups', SetupList);
+    expectValid(handleSetups, `/v1/agents/${AGENT_A_ID}/setup`, AgentSetupState);
+    expectValid(handleSetups, `/v1/agents/${AGENT_A_ID}/setup/preview?key=general`, SetupPreview);
+    expect(SetupList.parse(get(handleSetups, '/v1/me/setups').body).setups).toHaveLength(1);
   });
 
   it('GET /v1/me/skills and /v1/agents/:id/skills match SkillList and AgentSkillList', () => {

@@ -112,6 +112,26 @@ describe('validateSpec', () => {
       expect(codeOf(() => validateSpec(extra))).toBe(Code.InvalidArgument);
     });
   });
+  describe('setup', () => {
+    const setup = {
+      key: 'research',
+      sub_agents: false,
+      added: [{ tool_id: 't1', actions: ['send'] }],
+    };
+    it('accepts a valid setup', () => {
+      expect(validateSpec({ ...base, setup }).setup).toEqual(setup);
+    });
+    it('rejects an unknown field, a bad key and an empty actions list', () => {
+      const bad = [
+        { ...setup, extra: 1 },
+        { ...setup, key: 'Bad Key' },
+        { ...setup, added: [{ tool_id: 't1', actions: [] }] },
+      ];
+      for (const s of bad) {
+        expect(codeOf(() => validateSpec({ ...base, setup: s }))).toBe(Code.InvalidArgument);
+      }
+    });
+  });
   it('rejects malformed JSON bytes', () => {
     expect(codeOf(() => parseSpec(new TextEncoder().encode('{nope')))).toBe(Code.InvalidArgument);
   });

@@ -122,7 +122,8 @@ describe('buildContext computer and files tools', () => {
     const skills = { ...described, modelName: 'skills__read', toolRef: 'skills@1:read' };
     const { out } = await run({}, [described, skills]);
     expect(out.context.skills).toEqual([SKILL]);
-    expect(skillsForAgent).toHaveBeenCalledWith(expect.anything(), USER, AGENT);
+    const granted = new Set(['T1:send']);
+    expect(skillsForAgent).toHaveBeenCalledWith(expect.anything(), USER, AGENT, granted);
   });
 
   it('leaves skills out and skips the read when no skills tool is offered', async () => {

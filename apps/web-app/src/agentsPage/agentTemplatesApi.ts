@@ -9,16 +9,19 @@ import { send, type ApiConfig } from '../api';
 export type AgentTemplateItem = AgentTemplate;
 
 /** Texts of a definition the user saves. */
-export type AgentTemplateTexts = AgentTemplateBody;
+export type AgentTemplateTexts = Omit<AgentTemplateBody, 'setupKey'>;
+
+/** What saving a definition sends: its texts and, when set, the key of the setup it starts with. */
+export type AgentTemplateSave = AgentTemplateTexts & Pick<AgentTemplateBody, 'setupKey'>;
 
 /** Calls of the agent definitions API (`/v1/me/agent-templates`). Failures reject with an ApiError. */
 export interface AgentTemplatesApi {
   /** Built-in definitions in card order, then the user's own. */
   listTemplates(): Promise<AgentTemplateItem[]>;
   /** Adds one of the user's own definitions; 409 `template_limit` at the limit. */
-  createTemplate(texts: AgentTemplateTexts): Promise<AgentTemplateItem>;
+  createTemplate(texts: AgentTemplateSave): Promise<AgentTemplateItem>;
   /** Overrides a built-in definition or edits one of the user's own. */
-  updateTemplate(key: string, texts: AgentTemplateTexts): Promise<AgentTemplateItem>;
+  updateTemplate(key: string, texts: AgentTemplateSave): Promise<AgentTemplateItem>;
   /** Resets a built-in definition to its default, or removes one of the user's own. */
   deleteTemplate(key: string): Promise<void>;
   /** Resets every built-in definition; the user's own are kept. */

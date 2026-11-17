@@ -27,6 +27,47 @@ export const BUILTIN_SKILL_KEYS = [
 ] as const;
 export type BuiltinSkillKey = (typeof BUILTIN_SKILL_KEYS)[number];
 
+/** Keys of the development-workflow skills; reserved, though their texts are not shipped yet. */
+export const DEV_SKILL_KEYS = [
+  'dev-workflow',
+  'dev-after-pr',
+  'dev-setup',
+  'dev-map',
+  'dev-plan',
+  'dev-implement',
+  'dev-tests',
+  'dev-review',
+  'dev-debug',
+  'dev-standards',
+  'dev-test-health',
+] as const;
+
+/**
+ * Every key reserved for a built-in skill: the keys of the `user_skills_builtin_keys` CHECK of
+ * migration 0175, in its order. A custom skill can never take one of them.
+ */
+export const RESERVED_SKILL_KEYS = [...BUILTIN_SKILL_KEYS, ...DEV_SKILL_KEYS] as const;
+export type ReservedSkillKey = (typeof RESERVED_SKILL_KEYS)[number];
+
+/**
+ * Whether a key is reserved for a built-in skill.
+ * @param key - any skill key.
+ * @returns true for one of {@link RESERVED_SKILL_KEYS}.
+ */
+export function isReservedSkillKey(key: string): key is ReservedSkillKey {
+  return (RESERVED_SKILL_KEYS as readonly string[]).includes(key);
+}
+
+/**
+ * The requirement key of one tool action, as a built-in skill's `requires` lists it.
+ * @param toolId - the tool's id.
+ * @param action - the action of that tool.
+ * @returns `<toolId>:<action>`.
+ */
+export function skillRequirementKey(toolId: string, action: string): string {
+  return `${toolId}:${action}`;
+}
+
 /** One built-in skill: an instruction pack every agent of the user gets unless switched off. */
 export interface BuiltinSkill {
   readonly key: BuiltinSkillKey;
@@ -35,6 +76,13 @@ export interface BuiltinSkill {
   readonly description: string;
   /** The full instructions the agent loads when it uses the skill. */
   readonly instructions: string;
+  /** True when the skill is off until the user switches it on. */
+  readonly optIn: boolean;
+  /**
+   * Every tool action the instructions tell the agent to use, each written
+   * `<tool_id>:<action>` (see {@link skillRequirementKey}).
+   */
+  readonly requires: readonly string[];
 }
 
 /** The built-in skills, in list order; the single source of their texts. */
@@ -59,6 +107,8 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         'install_packages; the user must approve it.',
       'Never run apt-get or dpkg -i yourself.',
     ].join('\n'),
+    optIn: false,
+    requires: [],
   },
   {
     key: 'share-screenshot-or-file',
@@ -71,6 +121,8 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '3. Reference it in your reply as ![<description>](/shared/<name>.png); link other ' +
         'files the same way without the leading `!`.',
     ].join('\n'),
+    optIn: false,
+    requires: [],
   },
   {
     key: 'web-research',
@@ -83,6 +135,8 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '3. Answer with the URLs you relied on cited next to the claims they support.',
       '4. Say plainly what you could not verify.',
     ].join('\n'),
+    optIn: false,
+    requires: [],
   },
   {
     key: 'report-from-files',
@@ -99,6 +153,8 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         'your reply.',
       'Never state a fact from a file you did not read.',
     ].join('\n'),
+    optIn: false,
+    requires: [],
   },
   {
     key: 'check-before-done',
@@ -114,6 +170,8 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '4. If a step failed, say so and show the output; never report success you did not see.',
       'A report of how it will be done is not done.',
     ].join('\n'),
+    optIn: false,
+    requires: [],
   },
 ];
 
@@ -168,6 +226,8 @@ export const Skill = z.object({
   name: z.string(),
   description: z.string(),
   instructions: z.string(),
+  /** The user's default for every agent (an agent's own setting wins over it). */
+  defaultEnabled: z.boolean().optional(),
   /** The agent the skill is scoped to; missing (reads as null) when it reaches every agent. */
   scope_agent_id: z.string().nullable().optional(),
   /** Name of the scoped agent; null when that agent no longer exists. Missing when unscoped. */
@@ -180,14 +240,24 @@ export const SkillList = z.object({ skills: z.array(Skill) });
 export type SkillList = z.infer<typeof SkillList>;
 
 /**
- * One skill of an agent: `enabled` is false when the user switched it off for that agent. The
- * scope fields follow {@link Skill}: a missing `scope_agent_id` means unscoped (reads as null).
+ * One skill of an agent: `enabled` says whether the skill is on for that agent. The scope fields
+ * follow {@link Skill}: a missing `scope_agent_id` means unscoped (reads as null).
  */
 export const AgentSkill = z.object({
   key: z.string(),
   name: z.string(),
   description: z.string(),
   enabled: z.boolean(),
+  /**
+   * Who decided `enabled` for this agent: the user, an agent setup, or nobody ('default': the
+   * agent has no row of its own and follows the user's default).
+   */
+  source: z.enum(['default', 'user', 'setup']).optional(),
+  /**
+   * Requirements of the skill missing from the agent's grants (its spec grants); runtime
+   * availability gates such as the computer being off are not reflected. Missing when none are.
+   */
+  missing: z.array(z.string()).optional(),
   /** The agent the skill is scoped to; missing (reads as null) when it reaches every agent. */
   scope_agent_id: z.string().nullable().optional(),
   /** Name of the scoped agent; null when that agent no longer exists. Missing when unscoped. */
@@ -202,3 +272,7 @@ export type AgentSkillList = z.infer<typeof AgentSkillList>;
 /** Body of `PUT /v1/agents/:id/skills/:key`. */
 export const PutAgentSkill = z.object({ enabled: z.boolean() }).strict();
 export type PutAgentSkill = z.infer<typeof PutAgentSkill>;
+
+/** Body of `PUT /v1/me/skills/:key/default`. */
+export const PutSkillDefault = z.object({ enabled: z.boolean() }).strict();
+export type PutSkillDefault = z.infer<typeof PutSkillDefault>;

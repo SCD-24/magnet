@@ -5,6 +5,7 @@
  * instruction, so it is not tainted; a filing only answers a fixed text.
  */
 import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
+import { skillRequirementKey } from '@magnet/api-contract/skills';
 import { fileProposal, skillBaseHash, skillInstructions, withUserContext } from '@magnet/db';
 import type { ModelBlock } from '@magnet/runtime-contracts';
 import type pg from 'pg';
@@ -55,6 +56,11 @@ export interface SkillsScope {
    * here, because the Guard checks the tool ceiling but does not know skill keys.
    */
   grantedSkills?: readonly string[] | undefined;
+  /**
+   * The tools offered on this step. A skill whose requires are not among their actions reads as
+   * unknown; absent, requirements are not checked.
+   */
+  tools?: readonly { toolId: string; action: string }[] | undefined;
 }
 
 /** One skills tool call, with its scope from trusted step state. */
@@ -83,11 +89,21 @@ export function isSkillsTool(toolRef: string): boolean {
   return toolRef.startsWith(SKILLS_TOOL_PREFIX);
 }
 
-/** Read one skill's instructions in the user's context; null when unknown or opted out. */
+/** The requirement keys of the step's offered tool actions; undefined when the step has none. */
+function grantedActions(call: SkillsCall): ReadonlySet<string> | undefined {
+  return call.tools === undefined
+    ? undefined
+    : new Set(call.tools.map((t) => skillRequirementKey(t.toolId, t.action)));
+}
+
+/**
+ * Read one skill's instructions in the user's context; null when unknown, switched off for the
+ * agent, or requiring a tool action the step does not offer.
+ */
 function readSkill(call: SkillsCall, key: string): Promise<string | null> {
   return withUserContext(call.pool, call.userId, async (c) => {
     await c.query(SKILLS_ROLE_SQL);
-    return skillInstructions(c, call.userId, call.agentId, key);
+    return skillInstructions(c, call.userId, call.agentId, key, grantedActions(call));
   });
 }
 
@@ -115,7 +131,8 @@ function fileDraft(call: SkillsCall, taskId: string, draft: ProposeInput) {
     await c.query(SKILLS_ROLE_SQL);
     let baseHash: string | null = null;
     if (draft.kind === 'update') {
-      const current = await skillInstructions(c, call.userId, call.agentId, draft.key);
+      const granted = grantedActions(call);
+      const current = await skillInstructions(c, call.userId, call.agentId, draft.key, granted);
       if (current === null) return { ok: false, text: NO_SKILL_TO_UPDATE_TEXT };
       baseHash = skillBaseHash(current);
     }

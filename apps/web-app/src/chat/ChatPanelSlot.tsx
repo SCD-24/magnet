@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AgentConnectionsSection } from '../agents/AgentConnectionsSection';
 import { AgentSkillsSection } from '../agents/AgentSkillsSection';
 import { AgentUsageSection } from '../agents/AgentUsageSection';
@@ -5,6 +6,7 @@ import { DelegatesSection } from '../agents/DelegatesSection';
 import { EffectiveModelSection } from '../agents/EffectiveModelSection';
 import { DangerZoneSection, DefaultAgentSection } from '../agents/DangerZoneSection';
 import { ProfileSection } from '../agents/ProfileSection';
+import { SetupSection } from '../agents/SetupSection';
 import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
 import { AgentSkipAllSection } from '../gate/AgentSkipAllSection';
@@ -95,24 +97,65 @@ function AgentDelegates({ agent, agents, api, onUnauthorized }: ChatPanelProps) 
   );
 }
 
-/** Per-agent skill switches; keyed by agent so switching agents starts fresh. */
-function AgentSkills({ agent, api, onUnauthorized }: ChatPanelProps) {
+/** Panel props with the setup revision, bumped after each setup change so sections reload. */
+type RevisedProps = ChatPanelProps & { revision: number };
+
+/** The agent's setup; keyed by agent so switching agents starts fresh. */
+function AgentSetup({
+  agent,
+  api,
+  onUnauthorized,
+  onChanged,
+}: ChatPanelProps & { onChanged: () => void }) {
   return (
-    <AgentSkillsSection key={agent.id} api={api} agent={agent} onUnauthorized={onUnauthorized} />
+    <SetupSection
+      key={agent.id}
+      api={api}
+      agent={agent}
+      onUnauthorized={onUnauthorized}
+      onChanged={onChanged}
+    />
+  );
+}
+
+/** Per-agent skill switches; keyed by agent and setup revision, so either change starts fresh. */
+function AgentSkills({ agent, api, onUnauthorized, revision }: RevisedProps) {
+  return (
+    <AgentSkillsSection
+      key={`${agent.id}:${String(revision)}`}
+      api={api}
+      agent={agent}
+      onUnauthorized={onUnauthorized}
+    />
   );
 }
 
 /** Connections of the agent, when the session has a connections client. */
-function AgentConnections({ agent, api, connections, onUnauthorized }: ChatPanelProps) {
+function AgentConnections({ agent, api, connections, onUnauthorized, revision }: RevisedProps) {
   if (!connections) return null;
   return (
     <AgentConnectionsSection
-      key={agent.id}
+      key={`${agent.id}:${String(revision)}`}
       api={connections}
       tools={api}
       agent={agent}
       onUnauthorized={onUnauthorized}
     />
+  );
+}
+
+/**
+ * Setup, Skills and Connections. The setup revision is bumped after each setup change and keys
+ * the sibling sections, which load on mount, so they read the agent again.
+ */
+function SetupAndSkills(props: ChatPanelProps) {
+  const [revision, setRevision] = useState(0);
+  return (
+    <>
+      <AgentSetup {...props} onChanged={() => setRevision((n) => n + 1)} />
+      <AgentSkills {...props} revision={revision} />
+      <AgentConnections {...props} revision={revision} />
+    </>
   );
 }
 
@@ -180,7 +223,7 @@ function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Skills, Connections and Danger zone. */
+/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Setup, Skills, Connections and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
   return (
@@ -198,8 +241,7 @@ function OverviewTab(props: ChatPanelProps) {
       <AgentDelegates {...props} />
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
-      <AgentSkills {...props} />
-      <AgentConnections {...props} />
+      <SetupAndSkills {...props} />
       <AgentDefault {...props} />
       <AgentDangerZone {...props} />
     </>

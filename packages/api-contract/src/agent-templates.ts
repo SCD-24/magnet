@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_INSTRUCTIONS, FIRST_AGENT_TITLE } from './agent-defaults.js';
+import { SETUP_KEY_PATTERN } from './setups.js';
 
 /** Shortest template title. */
 export const AGENT_TEMPLATE_TITLE_MIN = 1;
@@ -49,6 +50,11 @@ export interface BuiltinAgentTemplate {
   readonly instructions: string;
   /** Handle suggested for an agent made from it (no `@`). */
   readonly handleHint: string;
+  /**
+   * The setup an agent made from it starts with; a key that is not defined, or not listed under
+   * the current flag, means General.
+   */
+  readonly setupKey: string;
 }
 
 /** The built-in agent definitions, in card order; the single source of their texts. */
@@ -60,6 +66,7 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
     description: '',
     instructions: DEFAULT_INSTRUCTIONS,
     handleHint: 'assistant',
+    setupKey: 'general',
   },
   {
     key: 'coordinator',
@@ -70,6 +77,7 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
       'You are the coordinator. Break goals into steps, route work to the right teammate, ' +
       'track progress, and report back concisely.',
     handleHint: 'coordinator',
+    setupKey: 'general',
   },
   {
     key: 'dev',
@@ -80,6 +88,7 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
       'You are a software developer. Write correct, tested, maintainable code and explain ' +
       'your changes concisely.',
     handleHint: 'dev-agent',
+    setupKey: 'developer',
   },
   {
     key: 'design',
@@ -90,6 +99,7 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
       'You are a designer. Propose clear, accessible interface designs and explain the ' +
       'reasoning behind them.',
     handleHint: 'design-agent',
+    setupKey: 'general',
   },
   {
     key: 'qa',
@@ -100,6 +110,7 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
       'You are a QA engineer. Find defects, write precise reproduction steps, and verify ' +
       'fixes against the acceptance criteria.',
     handleHint: 'qa-agent',
+    setupKey: 'qa',
   },
   {
     key: 'pm',
@@ -110,6 +121,7 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
       'You are a product manager. Clarify goals, write crisp requirements, and keep ' +
       'priorities and scope explicit.',
     handleHint: 'pm-agent',
+    setupKey: 'general',
   },
 ];
 
@@ -134,6 +146,7 @@ export const AgentTemplateBody = z
       .string()
       .min(AGENT_TEMPLATE_INSTRUCTIONS_MIN)
       .max(AGENT_TEMPLATE_INSTRUCTIONS_MAX),
+    setupKey: z.string().regex(SETUP_KEY_PATTERN).optional(),
   })
   .strict();
 export type AgentTemplateBody = z.infer<typeof AgentTemplateBody>;
@@ -151,6 +164,7 @@ export const AgentTemplate = z.object({
   instructions: z.string(),
   cardDescription: z.string(),
   handleHint: z.string(),
+  setupKey: z.string().optional(),
 });
 export type AgentTemplate = z.infer<typeof AgentTemplate>;
 

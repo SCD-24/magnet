@@ -6,7 +6,8 @@ import type { SubAgentDeps } from './sub-agent-types.js';
 
 const mocks = vi.hoisted(() => ({ skills: vi.fn(), room: vi.fn() }));
 
-vi.mock('@magnet/db', () => ({
+vi.mock('@magnet/db', async (importOriginal) => ({
+  missingRequirements: (await importOriginal<typeof import('@magnet/db')>()).missingRequirements,
   withUserContext: (pool: { client: unknown }, _u: string, fn: (c: unknown) => unknown) =>
     fn(pool.client),
   skillsForAgent: mocks.skills,

@@ -107,6 +107,25 @@ describe('skillsApi', () => {
       { url: `${BASE}/nope/widen`, method: 'POST', body: {} },
     ]);
   });
+
+  it('sets a default through PUT /default and clears it through DELETE /default', async () => {
+    const saved = { ...custom, defaultEnabled: false };
+    reply(HTTP_OK, saved);
+    reply(HTTP_NO_CONTENT);
+    await expect(api.setDefault('a b', false)).resolves.toEqual(saved);
+    await expect(api.clearDefault('a b')).resolves.toBeUndefined();
+    expect([call(0), call(1)]).toEqual([
+      { url: `${BASE}/a%20b/default`, method: 'PUT', body: { enabled: false } },
+      { url: `${BASE}/a%20b/default`, method: 'DELETE', body: undefined },
+    ]);
+  });
+
+  it('rejects a default answer that fails the contract and a refused clear', async () => {
+    reply(HTTP_OK, { key: 'x' });
+    reply(HTTP_NOT_FOUND, { code: 'unknown_skill' });
+    await expect(api.setDefault('x', true)).rejects.toThrow();
+    await expect(api.clearDefault('x')).rejects.toMatchObject({ reason: 'unknown_skill' });
+  });
 });
 
 describe('agentSkillsApi', () => {

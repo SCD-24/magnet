@@ -10,6 +10,7 @@ import type {
   AgentTemplateBody,
   BuiltinAgentTemplate,
 } from '@magnet/api-contract/agent-templates';
+import { GENERAL_SETUP_KEY } from '@magnet/api-contract/setups';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -21,6 +22,8 @@ interface TemplateRow {
   title: string;
   description: string;
   instructions: string;
+  /** NULL: a built-in override uses the built-in's setup; a custom template uses General. */
+  setup_key: string | null;
 }
 
 /** Shortest and longest handle the create API accepts. */
@@ -29,21 +32,22 @@ const HANDLE_MAX = 32;
 /** Handle hinted for a custom template whose title yields no usable handle. */
 const FALLBACK_HANDLE_HINT = 'my-agent';
 
-const COLUMNS = 'key, builtin, title, description, instructions';
+const COLUMNS = 'key, builtin, title, description, instructions, setup_key';
 const OWN = "user_id = current_setting('app.user_id', true)";
 const ROWS_SQL = `SELECT ${COLUMNS} FROM runtime.user_agent_templates WHERE ${OWN}
   ORDER BY updated_at, key`;
 const ROW_SQL = `SELECT ${COLUMNS} FROM runtime.user_agent_templates WHERE ${OWN} AND key = $1`;
 const UPSERT_OVERRIDE_SQL = `INSERT INTO runtime.user_agent_templates
-  (user_id, key, builtin, title, description, instructions)
-  VALUES (current_setting('app.user_id', true), $1, true, $2, $3, $4)
+  (user_id, key, builtin, title, description, instructions, setup_key)
+  VALUES (current_setting('app.user_id', true), $1, true, $2, $3, $4, $5)
   ON CONFLICT (user_id, key) DO UPDATE SET title = excluded.title,
-  description = excluded.description, instructions = excluded.instructions, updated_at = now()`;
+  description = excluded.description, instructions = excluded.instructions,
+  setup_key = excluded.setup_key, updated_at = now()`;
 const INSERT_CUSTOM_SQL = `INSERT INTO runtime.user_agent_templates
-  (user_id, key, builtin, title, description, instructions)
-  VALUES (current_setting('app.user_id', true), $1, false, $2, $3, $4)`;
+  (user_id, key, builtin, title, description, instructions, setup_key)
+  VALUES (current_setting('app.user_id', true), $1, false, $2, $3, $4, $5)`;
 const UPDATE_CUSTOM_SQL = `UPDATE runtime.user_agent_templates
-  SET title = $2, description = $3, instructions = $4, updated_at = now()
+  SET title = $2, description = $3, instructions = $4, setup_key = $5, updated_at = now()
   WHERE ${OWN} AND key = $1 AND NOT builtin`;
 const COUNT_CUSTOM_SQL = `SELECT count(*)::int AS n FROM runtime.user_agent_templates
   WHERE ${OWN} AND NOT builtin`;
@@ -67,6 +71,20 @@ export function customHandleHint(title: string): string {
   return usable ? slug : FALLBACK_HANDLE_HINT;
 }
 
+/** The stored columns of a body, in SQL parameter order after the key; no setupKey is NULL. */
+const bodyParams = (body: AgentTemplateBody): (string | null)[] => [
+  body.title,
+  body.description,
+  body.instructions,
+  body.setupKey ?? null,
+];
+
+/** The row a saved body becomes. */
+function toRow(key: string, builtin: boolean, body: AgentTemplateBody): TemplateRow {
+  const { title, description, instructions } = body;
+  return { key, builtin, title, description, instructions, setup_key: body.setupKey ?? null };
+}
+
 /** A built-in template with the user's override texts applied (when there is one). */
 function builtinItem(def: BuiltinAgentTemplate, row: TemplateRow | undefined): AgentTemplate {
   return {
@@ -78,6 +96,7 @@ function builtinItem(def: BuiltinAgentTemplate, row: TemplateRow | undefined): A
     instructions: row?.instructions ?? def.instructions,
     cardDescription: def.cardDescription,
     handleHint: def.handleHint,
+    setupKey: row?.setup_key ?? def.setupKey,
   };
 }
 
@@ -92,6 +111,7 @@ function customItem(row: TemplateRow): AgentTemplate {
     instructions: row.instructions,
     cardDescription: row.description,
     handleHint: customHandleHint(row.title),
+    setupKey: row.setup_key ?? GENERAL_SETUP_KEY,
   };
 }
 
@@ -158,13 +178,8 @@ export async function saveOverride(
   def: BuiltinAgentTemplate,
   body: AgentTemplateBody,
 ): Promise<AgentTemplate> {
-  await client.query(UPSERT_OVERRIDE_SQL, [
-    def.key,
-    body.title,
-    body.description,
-    body.instructions,
-  ]);
-  return builtinItem(def, { key: def.key, builtin: true, ...body });
+  await client.query(UPSERT_OVERRIDE_SQL, [def.key, ...bodyParams(body)]);
+  return builtinItem(def, toRow(def.key, true, body));
 }
 
 /**
@@ -184,8 +199,8 @@ export async function createCustom(
   const counted = await client.query<{ n: number }>(COUNT_CUSTOM_SQL);
   if ((counted.rows[0]?.n ?? 0) >= MAX_CUSTOM_TEMPLATES) return null;
   const key = `${CUSTOM_TEMPLATE_PREFIX}${ulid()}`;
-  await client.query(INSERT_CUSTOM_SQL, [key, body.title, body.description, body.instructions]);
-  return customItem({ key, builtin: false, ...body });
+  await client.query(INSERT_CUSTOM_SQL, [key, ...bodyParams(body)]);
+  return customItem(toRow(key, false, body));
 }
 
 /**
@@ -200,9 +215,8 @@ export async function updateCustom(
   key: string,
   body: AgentTemplateBody,
 ): Promise<AgentTemplate | undefined> {
-  const params = [key, body.title, body.description, body.instructions];
-  const res = await client.query(UPDATE_CUSTOM_SQL, params);
-  return (res.rowCount ?? 0) > 0 ? customItem({ key, builtin: false, ...body }) : undefined;
+  const res = await client.query(UPDATE_CUSTOM_SQL, [key, ...bodyParams(body)]);
+  return (res.rowCount ?? 0) > 0 ? customItem(toRow(key, false, body)) : undefined;
 }
 
 /**

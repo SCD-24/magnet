@@ -13,8 +13,8 @@ const SKILL_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name,
 const OTHER_SKILL_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name, description, instructions)
   VALUES ($1, $2, $3, $2, 'Not yours', $4)`;
 const [BUILTIN] = BUILTIN_SKILLS;
-const OPTOUT_SQL = `INSERT INTO runtime.agent_skill_optouts (user_id, agent_id, skill_key)
-  VALUES ($1, $2, 'my-skill')`;
+const SWITCHED_OFF_SQL = `INSERT INTO runtime.skill_setting (user_id, agent_id, skill_key, enabled, source)
+  VALUES ($1, $2, 'my-skill', false, 'user')`;
 
 describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
@@ -25,7 +25,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () 
   afterAll(async () => {
     try {
       if (seededUsers.length > 0) {
-        await admin.query('DELETE FROM runtime.agent_skill_optouts WHERE user_id = ANY($1)', [
+        await admin.query('DELETE FROM runtime.skill_setting WHERE user_id = ANY($1)', [
           seededUsers,
         ]);
         await admin.query('DELETE FROM runtime.user_skills WHERE user_id = ANY($1)', [seededUsers]);
@@ -37,7 +37,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () 
     }
   });
 
-  /** A fresh user with a custom skill and agents `a` and `optedOut` (opted out of it). */
+  /** A fresh user with a custom skill and agents `a` and `optedOut` (switched off for it). */
   async function seed() {
     const [userId, a, optedOut] = [ulid(), ulid(), ulid()] as const;
     seededUsers.push(userId);
@@ -46,7 +46,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () 
       await c.query(AGENT_SQL, [a, userId]);
       await c.query(AGENT_SQL, [optedOut, userId]);
       await c.query(SKILL_SQL, [userId]);
-      await c.query(OPTOUT_SQL, [userId, optedOut]);
+      await c.query(SWITCHED_OFF_SQL, [userId, optedOut]);
     });
     const run = (agentId: string, name: string) =>
       executeSkills({ pool: worker, userId, agentId, action: 'read', input: { name } });
@@ -61,7 +61,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () 
     });
   });
 
-  it('returns unknown_skill for an unknown key and for an opted-out agent', async () => {
+  it('returns unknown_skill for an unknown key and for an agent it is switched off for', async () => {
     const s = await seed();
     const unknown = { ok: true, result: { error: UNKNOWN_SKILL } };
     expect(await s.run(s.a, 'missing')).toEqual(unknown);

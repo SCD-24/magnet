@@ -198,6 +198,18 @@ describe('oidc discovery config', () => {
   });
 });
 
+describe('native development config', () => {
+  const flag = (env: Record<string, string>) => configSchema.parse(env).NATIVE_DEVELOPMENT;
+
+  it('is off unless set to true or 1', () => {
+    expect(flag({})).toBeFalsy();
+    expect(flag({ NATIVE_DEVELOPMENT: '' })).toBe(false);
+    expect(flag({ NATIVE_DEVELOPMENT: '0' })).toBe(false);
+    expect(flag({ NATIVE_DEVELOPMENT: 'true' })).toBe(true);
+    expect(flag({ NATIVE_DEVELOPMENT: '1' })).toBe(true);
+  });
+});
+
 describe('registry mtls config', () => {
   it('rejects REGISTRY_MTLS_URL without all guard TLS material', () => {
     const tls = { GUARD_TLS_CERT: 'c', GUARD_TLS_KEY: 'k', GUARD_TLS_CA: 'a' };

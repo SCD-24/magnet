@@ -9,6 +9,7 @@ import {
   SKILL_NAME_MAX,
   SkillBody,
   builtinSkill,
+  skillRequirementKey,
 } from '@magnet/api-contract/skills';
 import type { Agents } from '@magnet/guard-proto';
 import { agentSkills, userSkills, withUserContext } from '@magnet/db';
@@ -16,6 +17,12 @@ import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/se
 import type pg from 'pg';
 import type { z } from 'zod';
 import { dispatchMe, isMeRoute } from './agent-templates.js';
+import {
+  dispatchSkillDefaults,
+  isHiddenSkill,
+  isSkillDefaultsRoute,
+  visibleSkills,
+} from './skill-defaults.js';
 import {
   createCustom,
   deleteSkill,
@@ -42,7 +49,12 @@ export interface SkillsDeps {
   pool: pg.Pool;
   /** Registry Agents client, used to confirm the caller owns the agent. */
   agents: Client<typeof Agents>;
+  /** NATIVE_DEVELOPMENT; while off, the development-workflow skill keys are hidden. */
+  nativeDevelopment?: boolean | undefined;
 }
+
+/** An agent as the registry answers it. */
+type RegistryAgent = Awaited<ReturnType<Client<typeof Agents>['getAgent']>>;
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -163,13 +175,16 @@ function withScope<T extends { key: string }>(
 
 async function listSkills(c: Ctx): Promise<void> {
   const skills = await inUser(c, (client) => userSkills(client, c.userId));
-  sendJson(c.res, HTTP_OK, { skills: withScope(skills, await scopesByKey(c)) });
+  sendJson(c.res, HTTP_OK, {
+    skills: withScope(visibleSkills(c.deps, skills), await scopesByKey(c)),
+  });
 }
 
 const REFUSALS = {
   invalid_name: [HTTP_BAD_REQUEST, 'invalid_body', 'invalid fields: name'],
   name_taken: [HTTP_CONFLICT, 'skill_name_taken', 'a skill with this name exists'],
   limit: [HTTP_CONFLICT, 'skill_limit', 'too many custom skills'],
+  reserved: [HTTP_CONFLICT, 'reserved_key', 'this name is reserved for a built-in skill'],
 } as const;
 
 async function addCustom(c: Ctx): Promise<void> {
@@ -183,6 +198,7 @@ async function addCustom(c: Ctx): Promise<void> {
 
 async function putSkill(c: Ctx, key: string): Promise<void> {
   const def = builtinSkill(key);
+  if (isHiddenSkill(c.deps, key)) return unknownSkill(c.res);
   if (def === undefined && !SKILL_KEY_PATTERN.test(key)) return unknownSkill(c.res);
   const body = await parseBody(c, SkillBody);
   if (body === undefined) return;
@@ -197,6 +213,7 @@ async function putSkill(c: Ctx, key: string): Promise<void> {
 
 async function removeSkill(c: Ctx, key: string): Promise<void> {
   const builtin = builtinSkill(key) !== undefined;
+  if (isHiddenSkill(c.deps, key)) return unknownSkill(c.res);
   if (!builtin && !SKILL_KEY_PATTERN.test(key)) return unknownSkill(c.res);
   const deleted = await inUser(c, (client) => deleteSkill(client, c.userId, key));
   if (!builtin && !deleted) return unknownSkill(c.res);
@@ -208,34 +225,51 @@ async function resetAll(c: Ctx): Promise<void> {
   c.res.writeHead(HTTP_NO_CONTENT).end();
 }
 
-/** Whether the caller owns the agent; answers 404 (or the upstream failure) when not. */
-async function ownAgent(c: Ctx, agentId: string): Promise<boolean> {
+/** The caller's agent; undefined after answering 404 (or the upstream failure) when not theirs. */
+async function ownAgent(c: Ctx, agentId: string): Promise<RegistryAgent | undefined> {
   if (!ULID.test(agentId)) {
     sendError(c.res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
-    return false;
+    return undefined;
   }
   try {
-    await c.deps.agents.getAgent({ userId: c.userId, agentId });
-    return true;
+    return await c.deps.agents.getAgent({ userId: c.userId, agentId });
   } catch (err) {
     if (err instanceof ConnectError && err.code === Code.NotFound) {
       sendError(c.res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
     } else {
       sendUpstreamError(c.res, err, 'registry_unavailable');
     }
-    return false;
+    return undefined;
   }
 }
 
+/** The requirement keys an agent's grants hold: `<tool_id>:<action>` of each granted action. */
+function grantedOf(agent: RegistryAgent): Set<string> {
+  return new Set(
+    agent.tools.flatMap((t) => t.actions.map((a) => skillRequirementKey(t.toolId, a))),
+  );
+}
+
+/**
+ * Every visible skill of the agent with `source` and `missing`. `missing` lists the requirements
+ * not in the agent's grants (its spec grants); runtime availability gates (the computer off, no
+ * search key) are not reflected, so a skill with no `missing` can still be unusable on a turn
+ * where a gate hides its tool.
+ */
 async function listAgentSkills(c: Ctx, agentId: string): Promise<void> {
-  if (!(await ownAgent(c, agentId))) return;
-  const skills = await inUser(c, (client) => agentSkills(client, c.userId, agentId));
-  sendJson(c.res, HTTP_OK, { skills: withScope(skills, await scopesByKey(c)) });
+  const agent = await ownAgent(c, agentId);
+  if (agent === undefined) return;
+  const granted = grantedOf(agent);
+  const skills = await inUser(c, (client) => agentSkills(client, c.userId, agentId, granted));
+  sendJson(c.res, HTTP_OK, {
+    skills: withScope(visibleSkills(c.deps, skills), await scopesByKey(c)),
+  });
 }
 
 async function putAgentSkill(c: Ctx, agentId: string, key: string): Promise<void> {
+  if (isHiddenSkill(c.deps, key)) return unknownSkill(c.res);
   const body = await parseBody(c, PutAgentSkill);
-  if (body === undefined || !(await ownAgent(c, agentId))) return;
+  if (body === undefined || (await ownAgent(c, agentId)) === undefined) return;
   const saved = await inUser(c, (client) =>
     setAgentSkill(client, c.userId, agentId, key, body.enabled),
   );
@@ -256,8 +290,13 @@ function dispatchAgent(c: Ctx, path: string): Promise<void> {
  * name is taken or at the limit), `PUT /v1/me/skills/:key` (override a built-in or edit a custom
  * one), `DELETE /v1/me/skills/:key` (reset a built-in, idempotent; remove a custom one),
  * `POST /v1/me/skills:reset` (reset every built-in; custom ones stay), `GET /v1/agents/:id/skills`
- * (every skill with whether it is enabled for the agent) and `PUT /v1/agents/:id/skills/:key`
- * (`{enabled}`: switch it on or off for that agent). Only the agent's owner is served.
+ * (every skill with whether it is enabled for the agent, who decided that (`source`) and the
+ * requirements missing from the agent's grants (`missing`); runtime availability gates are not
+ * reflected) and `PUT /v1/agents/:id/skills/:key` (`{enabled}`: switch it on or off for that
+ * agent; a value equal to the user's default removes the agent's setting (`source` 'default'),
+ * any other is stored as the user's (`source` 'user'); the answer carries no `missing`, only
+ * `GET /v1/agents/:id/skills` does). Only the agent's owner is served. While NATIVE_DEVELOPMENT is
+ * off, a development-workflow key is left out of every list and answers 404 `unknown_skill`.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.
@@ -282,17 +321,19 @@ export function dispatchSkills(
 }
 
 /**
- * Whether a request is a `/v1/me` settings route (agent templates, tool defaults) or a skill
- * route.
+ * Whether a request is a `/v1/me` settings route (agent templates, tool defaults), a skill route
+ * or a skill default route.
  * @param method - HTTP method.
  * @param path - request path.
  */
 export function isUserSettingsRoute(method: string | undefined, path: string): boolean {
-  return isMeRoute(method, path) || isSkillsRoute(method, path);
+  return (
+    isMeRoute(method, path) || isSkillsRoute(method, path) || isSkillDefaultsRoute(method, path)
+  );
 }
 
 /**
- * The `/v1/me` settings routes, then the skill routes.
+ * The `/v1/me` settings routes, then the skill routes, then the skill default routes.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.
@@ -307,5 +348,9 @@ export function dispatchUserSettings(
   path: string,
   res: ServerResponse,
 ): Promise<void> | null {
-  return dispatchMe(deps, userId, req, path, res) ?? dispatchSkills(deps, userId, req, path, res);
+  return (
+    dispatchMe(deps, userId, req, path, res) ??
+    dispatchSkills(deps, userId, req, path, res) ??
+    dispatchSkillDefaults(deps, userId, req, path, res)
+  );
 }

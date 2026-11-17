@@ -15,6 +15,13 @@ vi.mock('@magnet/db', async (original) => ({
   ...(await original<object>()),
   skillsForAgent: mocks.skills,
 }));
+/** A stand-in for a built-in that needs a tool action: the shipped built-ins need none. */
+vi.mock('@magnet/api-contract/skills', async (original) => {
+  const real = await original<typeof import('@magnet/api-contract/skills')>();
+  const standIn = (s: (typeof real.BUILTIN_SKILLS)[number]) =>
+    s.key === 'web-research' ? { ...s, requires: ['web_search:search'] } : s;
+  return { ...real, BUILTIN_SKILLS: real.BUILTIN_SKILLS.map(standIn) };
+});
 vi.mock('./room-routing.js', async (original) => ({
   ...(await original<object>()),
   loadRoom: () => Promise.resolve(undefined),
@@ -43,6 +50,7 @@ const SEARCH_REF: ToolRef = { toolId: 'web_search', version: 1, actions: ['searc
 const SEARCH = { tool_id: 'web_search', actions: ['search'] };
 const SKILL = { key: 'report-style', name: 'Report style', description: 'How reports are written' };
 const OTHER_SKILL = { key: 'house-voice', name: 'House voice', description: 'Tone of replies' };
+const BUILTIN = { key: 'web-research', name: 'web-research', description: 'Research the web' };
 const NOT_READABLE =
   'you cannot grant skills: reading skills is not one of your own current tools; pass an empty skills list';
 
@@ -203,5 +211,28 @@ describe('a sub-agent spawned with skills and no skills tool', () => {
     expect(out.tools.map((t) => `${t.toolRef}:${t.action}`)).toContain('skills@1:read');
     expect(out.context.skills).toEqual([SKILL]);
     expect(out.context.subAgent?.tools).toEqual(JSON.parse(w.stored().ceiling));
+  });
+});
+
+describe('prepareSubAgent: a built-in skill needs its tool actions granted', () => {
+  it("refuses a built-in whose requirements are outside the child's tools, asking and writing nothing", async () => {
+    mocks.skills.mockResolvedValue([SKILL, BUILTIN]);
+    const w = world();
+    expect(await w.prepare(request(spawn([], [BUILTIN.key])))).toEqual({
+      status: 'rejected',
+      error:
+        'you cannot grant skill web-research: it needs tool actions the sub-agent is not granted: ' +
+        'web_search:search',
+    });
+    expect(w.proposals).toEqual([]);
+    expect(w.inserts).toEqual([]);
+  });
+
+  it("grants a built-in whose requirements are within the child's tools", async () => {
+    mocks.skills.mockResolvedValue([SKILL, BUILTIN]);
+    const w = world();
+    const res = await w.prepare(request(spawn([SEARCH], [BUILTIN.key, SKILL.key])));
+    expect(res).toMatchObject({ status: 'started', subAgentId: SUB_AGENT });
+    expect(JSON.parse(w.stored().skills)).toEqual(expect.arrayContaining([BUILTIN.key, SKILL.key]));
   });
 });

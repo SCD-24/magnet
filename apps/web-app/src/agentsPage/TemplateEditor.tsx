@@ -4,22 +4,27 @@ import {
   AGENT_TEMPLATE_TITLE_MAX,
   MAX_CUSTOM_TEMPLATES,
 } from '@magnet/api-contract/agent-templates';
-import { useRef, useState, type FormEvent } from 'react';
+import { GENERAL_SETUP_KEY } from '@magnet/api-contract/setups';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import { ApiError, isUnauthorized } from '../api';
-import type { AgentTemplateItem, AgentTemplateTexts } from './agentTemplatesApi';
+import type { SetupItem } from '../agents/setupsApi';
+import type { AgentTemplateItem, AgentTemplateSave, AgentTemplateTexts } from './agentTemplatesApi';
 
 const TITLE_ID = 'template-title';
 const SAVE_FAILED = 'Could not save the definition. Try again.';
 const LIMIT_TEXT = `You can keep up to ${String(MAX_CUSTOM_TEMPLATES)} of your own definitions. Delete one to add another.`;
 const INSTRUCTIONS_ROWS = 10;
+const SETUP_ID = 'template-setup';
 
 /** Props of TemplateEditor. */
 export interface TemplateEditorProps {
   /** The definition to edit; undefined adds a new one. */
   template?: AgentTemplateItem;
-  /** Saves the texts; the editor closes through `onSaved` once it resolves. */
-  save: (texts: AgentTemplateTexts) => Promise<void>;
+  /** Saves the texts and setup key; the editor closes through `onSaved` once it resolves. */
+  save: (texts: AgentTemplateSave) => Promise<void>;
+  /** The setups a definition may start with; a failed list leaves only General. */
+  listSetups: () => Promise<SetupItem[]>;
   onUnauthorized: () => void;
   onClose: () => void;
   onSaved: (texts: AgentTemplateTexts) => void;
@@ -30,7 +35,7 @@ function failureText(error: unknown): string {
 }
 
 /** Save state of the editor and the submit handler that saves the texts once. */
-function useSave(props: TemplateEditorProps, texts: AgentTemplateTexts, valid: boolean) {
+function useSave(props: TemplateEditorProps, texts: AgentTemplateSave, valid: boolean) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Set synchronously so a second submit in the same tick never saves twice.
@@ -54,17 +59,37 @@ function useSave(props: TemplateEditorProps, texts: AgentTemplateTexts, valid: b
   return { busy, error, onSubmit };
 }
 
-/** The texts being edited, starting from the definition's, with the save state. */
+/** The listed setups once loaded; none while loading or after a failed or throwing load. */
+function useSetups(listSetups: () => Promise<SetupItem[]>): SetupItem[] {
+  const [setups, setSetups] = useState<SetupItem[]>([]);
+  const load = useRef(listSetups);
+  useEffect(() => {
+    let live = true;
+    new Promise<SetupItem[]>((resolve) => resolve(load.current())).then(
+      (list) => live && setSetups(list),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return setups;
+}
+
+/** The texts being edited, starting from the definition's, with the setup key and save state. */
 function useEditor(props: TemplateEditorProps) {
   const [texts, setTexts] = useState<AgentTemplateTexts>({
     title: props.template?.title ?? '',
     description: props.template?.description ?? '',
     instructions: props.template?.instructions ?? '',
   });
+  // Untouched, the stored key is saved again even when it is not listed.
+  const [setupKey, setSetupKey] = useState(props.template?.setupKey);
   const valid = texts.title.trim() !== '' && texts.instructions.trim() !== '';
   const set = (field: keyof AgentTemplateTexts) => (value: string) =>
     setTexts((current) => ({ ...current, [field]: value }));
-  return { texts, set, valid, ...useSave(props, texts, valid) };
+  const body = setupKey === undefined ? texts : { ...texts, setupKey };
+  return { texts, set, setupKey, setSetupKey, valid, ...useSave(props, body, valid) };
 }
 
 interface FieldProps {
@@ -150,6 +175,35 @@ function Fields({ editor }: { editor: Editor }) {
   );
 }
 
+interface SetupFieldProps {
+  editor: Editor;
+  listSetups: () => Promise<SetupItem[]>;
+}
+
+/** The setup new agents from this definition start with; an unlisted key shows General. */
+function SetupField({ editor, listSetups }: SetupFieldProps) {
+  const setups = useSetups(listSetups).filter((setup) => setup.key !== GENERAL_SETUP_KEY);
+  const listed = setups.some((setup) => setup.key === editor.setupKey);
+  return (
+    <div className="field">
+      <label htmlFor={SETUP_ID}>Setup</label>
+      <select
+        id={SETUP_ID}
+        value={listed ? editor.setupKey : GENERAL_SETUP_KEY}
+        disabled={editor.busy}
+        onChange={(event) => editor.setSetupKey(event.target.value)}
+      >
+        <option value={GENERAL_SETUP_KEY}>General</option>
+        {setups.map((setup) => (
+          <option key={setup.key} value={setup.key}>
+            {setup.title}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function EditorActions({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   return (
     <div className="new-agent-actions">
@@ -184,6 +238,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
     >
       <form className="new-agent" onSubmit={editor.onSubmit} aria-busy={editor.busy}>
         <Fields editor={editor} />
+        <SetupField editor={editor} listSetups={props.listSetups} />
         <p role="alert" className="field-error">
           {editor.error}
         </p>

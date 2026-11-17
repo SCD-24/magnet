@@ -2,12 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { CreateAgentRequest, DEFAULT_AGENT_TOOLS, isReservedHandle } from '@magnet/api-contract';
-import { DEFAULT_INSTRUCTIONS } from '@magnet/api-contract/agent-defaults';
-import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
 import type { AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
   PROVIDERS,
@@ -17,15 +16,15 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
-import { userTemplate } from './agent-templates-store.js';
-import { userToolGrants } from './tool-defaults.js';
+import { builtinTexts, setupSkillsWritten, startingPoint } from './agent-create-start.js';
+import type { StartDeps, StartingTexts } from './agent-create-start.js';
+import type { SpecSetup } from './setup-skill-rows.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { sendInvalidFields } from './validation.js';
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
@@ -35,15 +34,9 @@ const FIRST_VERSION = 1;
 const READ_BACK_MESSAGE = 'agent created; re-read it with GET /v1/agents/:id';
 const HANDLE_FORMAT_MESSAGE = 'handle must be 3-32 letters, digits or -';
 const HANDLE_RESERVED_MESSAGE = 'handle is reserved';
+const SKILLS_FAILED = { warning: 'setup_skills_failed' };
 
-/** The texts a new agent starts from: a template's description and instructions. */
-export interface StartingTexts {
-  description: string;
-  instructions: string;
-}
-
-/** The blank start of role `custom`: no description, the registry's default instructions. */
-const BLANK_START: StartingTexts = { description: '', instructions: DEFAULT_INSTRUCTIONS };
+export type { StartingTexts } from './agent-create-start.js';
 
 /** The agent definition spec a request builds (validated again by the registry). */
 export interface CreateSpec {
@@ -52,6 +45,8 @@ export interface CreateSpec {
   instructions: string;
   model?: ModelPick;
   tools: AgentToolGrant[];
+  /** The setup the agent starts with; absent for General. */
+  setup?: SpecSetup;
 }
 
 /** The provider and model id recorded in a spec. */
@@ -63,30 +58,18 @@ export interface ModelPick {
 type Admin = Client<typeof AgentAdmin>;
 type Parsed = CreateAgentRequest;
 
-/** {@link AgentModelDeps} plus the pool the caller's tool preferences are read from. */
-export type CreateAgentDeps = AgentModelDeps & { pool?: pg.Pool | undefined };
+/**
+ * {@link AgentModelDeps} plus the pool the caller's tool preferences, templates and setups are
+ * read from, the setup flag, the tool registry client and the logger.
+ */
+export type CreateAgentDeps = AgentModelDeps &
+  StartDeps & { pool?: pg.Pool | undefined; logger?: Logger | undefined };
 
 interface Ctx {
-  deps: AgentModelDeps;
+  deps: CreateAgentDeps;
   admin: Admin;
   userId: string;
   res: ServerResponse;
-}
-
-/**
- * The template key a request selects: `template`, else its role (a built-in key); undefined for
- * role `custom`, the blank start.
- * @param req - parsed request.
- */
-function selectedTemplateKey(req: Parsed): string | undefined {
-  if (req.template !== undefined) return req.template;
-  return req.role === 'custom' ? undefined : req.role;
-}
-
-/** The built-in texts of the request's selection (no user overrides); blank for anything else. */
-function builtinTexts(req: Parsed): StartingTexts {
-  const key = selectedTemplateKey(req);
-  return (key === undefined ? undefined : builtinAgentTemplate(key)) ?? BLANK_START;
 }
 
 /**
@@ -188,12 +171,17 @@ async function resolveModel(c: Ctx, req: Parsed): Promise<ModelPick | null | und
   return { provider, id: model };
 }
 
-async function readBack(c: Ctx, agentId: string, status: number): Promise<void> {
+async function readBack(
+  c: Ctx,
+  agentId: string,
+  status: number,
+  extra: object = {},
+): Promise<void> {
   const { res, userId } = c;
   try {
     const agent = await c.deps.agents.getAgent({ userId, agentId });
     res.setHeader('location', `/v1/agents/${agentId}`);
-    sendJson(res, status, toAgentJson(agent));
+    sendJson(res, status, { ...toAgentJson(agent), ...extra });
   } catch {
     sendError(res, HTTP_BAD_GATEWAY, 'agent_read_failed', READ_BACK_MESSAGE);
   }
@@ -247,11 +235,18 @@ async function onAlreadyExists(
   await readBack(c, agentId, HTTP_OK);
 }
 
+/** After a create with a setup: write its skill rows; the body's warning when they failed. */
+async function skillWarning(c: Ctx, spec: CreateSpec, agentId: string): Promise<object> {
+  if (spec.setup === undefined) return {};
+  const deps = { ...c.deps, agentAdmin: c.admin };
+  return (await setupSkillsWritten(deps, c.userId, agentId)) ? {} : SKILLS_FAILED;
+}
+
 async function create(c: Ctx, req: Parsed, spec: CreateSpec, key?: string): Promise<void> {
   const specJson = new TextEncoder().encode(JSON.stringify(spec));
   try {
     const agent = await c.admin.createAgent({ userId: c.userId, handle: req.handle, specJson });
-    await readBack(c, agent.id, HTTP_CREATED);
+    await readBack(c, agent.id, HTTP_CREATED, await skillWarning(c, spec, agent.id));
   } catch (err) {
     if (!(err instanceof ConnectError)) throw err;
     if (err.code === Code.AlreadyExists) return onAlreadyExists(c, req.handle, spec, key);
@@ -263,66 +258,26 @@ async function create(c: Ctx, req: Parsed, spec: CreateSpec, key?: string): Prom
 }
 
 /**
- * The caller's new-agent tool grants: undefined (DEFAULT_AGENT_TOOLS) without a pool. Answers a
- * failed preferences read like the module's other upstream failures (502, or 503 with
- * Retry-After) and returns null.
+ * The spec of a create: the resolved model, and the caller's tool defaults, template texts and
+ * setup. Answers the failure and returns null.
  */
-async function startingTools(
-  deps: CreateAgentDeps,
-  userId: string,
-  res: ServerResponse,
-): Promise<AgentToolGrant[] | undefined | null> {
-  if (deps.pool === undefined) return undefined;
-  try {
-    return await userToolGrants(deps.pool, userId);
-  } catch (err) {
-    sendUpstreamError(res, err, 'tool_defaults_unavailable');
-    return null;
-  }
-}
-
-function unknownTemplate(res: ServerResponse): null {
-  sendError(res, HTTP_NOT_FOUND, 'unknown_template', 'unknown agent template');
-  return null;
-}
-
-/** The caller's effective texts for a selected template key, read from the pool. */
-async function storedTexts(
-  pool: pg.Pool,
-  userId: string,
-  key: string,
-  res: ServerResponse,
-): Promise<StartingTexts | null> {
-  try {
-    return (await userTemplate(pool, userId, key)) ?? unknownTemplate(res);
-  } catch (err) {
-    sendUpstreamError(res, err, 'agent_templates_unavailable');
-    return null;
-  }
+async function startedSpec(c: Ctx, req: Parsed): Promise<CreateSpec | null> {
+  const model = await resolveModel(c, req);
+  if (model === undefined) return null;
+  const start = await startingPoint(c.deps, c.userId, req, c.res);
+  if (start === null) return null;
+  const spec = buildCreateSpec(req, model, start.tools, start.texts);
+  return start.setup === undefined ? spec : { ...spec, setup: start.setup };
 }
 
 /**
- * The texts the new agent starts from: the caller's effective template (their override of a
- * built-in, the built-in default, or one of their custom templates), or the blank start for role
- * `custom`. Without a pool only built-in defaults resolve. Answers 404 `unknown_template` for a
- * key the caller does not have, or the upstream error when the templates cannot be read, and
- * returns null.
- */
-async function startingTexts(
-  deps: CreateAgentDeps,
-  userId: string,
-  req: Parsed,
-  res: ServerResponse,
-): Promise<StartingTexts | null> {
-  const key = selectedTemplateKey(req);
-  if (key === undefined) return BLANK_START;
-  if (deps.pool !== undefined) return storedTexts(deps.pool, userId, key, res);
-  return builtinAgentTemplate(key) ?? unknownTemplate(res);
-}
-
-/**
- * Handle POST /v1/agents: create an agent owned by the caller.
- * @param deps - registry and gateway clients.
+ * Handle POST /v1/agents: create an agent owned by the caller, from the selected template's texts
+ * and setup. A setup other than General adds its grants over the caller's tool defaults (422 with
+ * the codes of PUT /v1/agents/:id/tools when they are not valid, 503 `tool_registry_unavailable`
+ * without a tool registry; nothing is created) and records `spec.setup`; its skill rows are
+ * written after the create, retried once, and a second failure answers 201 with
+ * `warning: 'setup_skills_failed'`. A failed setup read answers 503 `setups_unavailable`.
+ * @param deps - registry, gateway and tool registry clients, pool, flag and logger.
  * @param userId - authenticated caller (always the owner; the body cannot name one).
  * @param req - request.
  * @param res - response.
@@ -344,11 +299,6 @@ export async function createAgent(
   const parsed = parseRequest(res, raw);
   if (parsed === undefined) return;
   const c: Ctx = { deps, admin, userId, res };
-  const model = await resolveModel(c, parsed);
-  if (model === undefined) return;
-  const tools = await startingTools(deps, userId, res);
-  if (tools === null) return;
-  const template = await startingTexts(deps, userId, parsed, res);
-  if (template === null) return;
-  await create(c, parsed, buildCreateSpec(parsed, model, tools, template), header.key);
+  const spec = await startedSpec(c, parsed);
+  if (spec !== null) await create(c, parsed, spec, header.key);
 }

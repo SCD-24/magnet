@@ -28,7 +28,7 @@ const rowsOf = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length }
 /** Answers the skill statements of the list routes from `stored`; anything else gets no rows. */
 function fakePool(): pg.Pool {
   const query = vi.fn((sql: string) => {
-    if (sql.includes('runtime.agent_skill_optouts')) return rowsOf([]);
+    if (sql.includes('runtime.skill_setting')) return rowsOf([]);
     if (sql.includes('scope_agent_id IS NOT NULL')) {
       const scoped = stored.filter((s) => s.scope !== null);
       return rowsOf(scoped.map((s) => ({ key: s.key, scope_agent_id: s.scope })));
@@ -92,7 +92,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(({ agentId }: { agentId: string }) =>
       agentId === AGENT
-        ? Promise.resolve(registryAgent)
+        ? Promise.resolve({ ...registryAgent, tools: [] })
         : Promise.reject(new ConnectError('gone', Code.NotFound)),
     );
 });

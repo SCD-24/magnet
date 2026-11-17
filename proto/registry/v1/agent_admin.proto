@@ -28,6 +28,9 @@ service AgentAdmin {
   // SetAgentTools creates and deploys a new definition version with only spec.tools replaced
   // (the per-agent tool allowlist); caller is platform-api.
   rpc SetAgentTools(SetAgentToolsRequest) returns (SetAgentToolsResponse);
+  // SetAgentSetup creates and deploys one new definition version with spec.tools and spec.setup
+  // replaced; caller is platform-api.
+  rpc SetAgentSetup(SetAgentSetupRequest) returns (SetAgentSetupResponse);
   // UpdateAgentProfile creates and activates a new definition version with only spec.name,
   // spec.description and spec.instructions replaced (model and tools carried over exactly);
   // caller is platform-api.
@@ -243,6 +246,41 @@ message SetAgentToolsRequest {
 }
 
 message SetAgentToolsResponse {
+  Agent agent = 1;
+  Definition definition = 2;
+  // Unset when unchanged.
+  Deployment deployment = 3;
+  bool changed = 4;
+}
+
+// SetupAddition is one tool and the actions of it a setup added to the allowlist.
+message SetupAddition {
+  string tool_id = 1;
+  repeated string actions = 2;
+}
+
+// AgentSetup is the setup an agent was set up with (spec.setup).
+message AgentSetup {
+  string key = 1;
+  // Whether the agent may spawn sub-agents.
+  bool sub_agents = 2;
+  // Tool actions the setup added; each must be in the new allowlist.
+  repeated SetupAddition added = 3;
+}
+
+// SetAgentSetupRequest replaces spec.tools and spec.setup of the active definition together.
+message SetAgentSetupRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // The complete new allowlist, max 20 grants; empty removes every tool.
+  repeated AgentToolGrant tools = 3;
+  // Unset clears spec.setup (General).
+  optional AgentSetup setup = 4;
+  // The active_definition_version the caller last saw.
+  int32 expected_version = 5;
+}
+
+message SetAgentSetupResponse {
   Agent agent = 1;
   Definition definition = 2;
   // Unset when unchanged.

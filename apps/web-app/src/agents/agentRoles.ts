@@ -1,3 +1,4 @@
+import { GENERAL_SETUP_KEY } from '@magnet/api-contract/setups';
 import type { AgentTemplateItem } from '../agentsPage/agentTemplatesApi';
 import { logoSrc, type AgentLogoVariant } from '../chat/agentLogo';
 
@@ -17,6 +18,8 @@ export interface StartOption {
   suggestedTitle: string;
   /** Colored mark shown on the card. */
   logo: AgentLogoVariant;
+  /** Key of the setup the agent is created with; Start from scratch is General. */
+  setupKey: string;
 }
 
 /** Colored marks of the built-in definitions that have one; every other card is neutral. */
@@ -37,6 +40,7 @@ export const SCRATCH_OPTION: StartOption = {
   suggestedHandle: 'my-agent',
   suggestedTitle: '',
   logo: NEUTRAL_LOGO,
+  setupKey: GENERAL_SETUP_KEY,
 };
 
 function optionOf(template: AgentTemplateItem): StartOption {
@@ -47,6 +51,7 @@ function optionOf(template: AgentTemplateItem): StartOption {
     suggestedHandle: template.handleHint,
     suggestedTitle: template.title,
     logo: (template.builtin && BUILTIN_LOGOS[template.key]) || NEUTRAL_LOGO,
+    setupKey: template.setupKey ?? GENERAL_SETUP_KEY,
   };
 }
 

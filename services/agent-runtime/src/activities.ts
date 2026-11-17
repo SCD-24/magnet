@@ -55,6 +55,7 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       name?: string;
       description?: string;
       canDelegateTo?: string[];
+      spawnDisabled?: boolean;
     }>;
     /** One page of the user's agents (by handle); unset disables the teammate roster. */
     listAgents?(req: { userId: string; pageSize: number }): Promise<{

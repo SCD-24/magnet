@@ -21,6 +21,8 @@ import {
 const TEMPLATES_PATH = '/v1/me/agent-templates';
 const RESET_PATH = '/v1/me/agent-templates:reset';
 const TEMPLATE_PATH = /^\/v1\/me\/agent-templates\/([^/]+)$/;
+/** Setup a custom definition carries when its body names none. */
+const DEFAULT_SETUP_KEY = 'general';
 
 /** The user's overrides of built-in definitions, by key. */
 let overrides = new Map<string, AgentTemplateBody>();
@@ -62,7 +64,8 @@ async function create(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   const key = `custom-${fixtureId('template', nextCustom)}`;
   nextCustom += 1;
-  const template = { key, builtin: false, customized: false, ...body };
+  const setupKey = body.setupKey ?? DEFAULT_SETUP_KEY;
+  const template = { key, builtin: false, customized: false, ...body, setupKey };
   custom.push({ ...template, cardDescription: '', handleHint: 'my-agent' });
   sendJson(res, STATUS_CREATED, custom.at(-1));
 }

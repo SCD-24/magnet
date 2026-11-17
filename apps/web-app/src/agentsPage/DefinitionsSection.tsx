@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { SetupItem } from '../agents/setupsApi';
 import type { AgentTemplateItem, AgentTemplatesApi } from './agentTemplatesApi';
 import { SettingsSection } from '../settings/SettingsPage';
 import { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog';
@@ -20,6 +21,8 @@ export interface DefinitionsSectionProps {
   onUnauthorized: () => void;
   /** Opens the New agent modal with this definition picked. */
   onCreateFrom: (key: string) => void;
+  /** The setups a definition may start with. */
+  listSetups: () => Promise<SetupItem[]>;
 }
 
 /** The open editor: a definition to edit, or `{}` to add one. */
@@ -110,10 +113,11 @@ interface DialogsProps {
   state: SectionState;
   templates: AgentTemplatesState;
   onUnauthorized: () => void;
+  listSetups: () => Promise<SetupItem[]>;
 }
 
 /** The editor of the open definition, or of a new one. */
-function EditorSlot({ state, templates, onUnauthorized }: DialogsProps) {
+function EditorSlot({ state, templates, onUnauthorized, listSetups }: DialogsProps) {
   const { editing } = state;
   if (!editing) return null;
   const key = editing.template?.key ?? null;
@@ -125,6 +129,7 @@ function EditorSlot({ state, templates, onUnauthorized }: DialogsProps) {
     <TemplateEditor
       template={editing.template}
       save={(texts) => templates.save(key, texts)}
+      listSetups={listSetups}
       onUnauthorized={onUnauthorized}
       onClose={() => state.setEditing(null)}
       onSaved={saved}
@@ -196,10 +201,12 @@ function Toolbar({ state }: { state: SectionState }) {
 /**
  * The Agent definitions section of the Agents page: the user's starting points for new agents,
  * with edit, reset, delete, add and Reset defaults.
- * @param props - the definitions client, the expiry callback and the create-from handler.
+ * @param props - the definitions client, the expiry callback, the create-from handler and the
+ *   setups list.
  * @returns the section.
  */
-export function DefinitionsSection({ api, onUnauthorized, onCreateFrom }: DefinitionsSectionProps) {
+export function DefinitionsSection(props: DefinitionsSectionProps) {
+  const { api, onUnauthorized, onCreateFrom, listSetups } = props;
   const templates = useAgentTemplates(api, onUnauthorized);
   const state = useSectionState();
   return (
@@ -214,7 +221,12 @@ export function DefinitionsSection({ api, onUnauthorized, onCreateFrom }: Defini
         {state.status}
       </p>
       <Cards templates={templates} state={state} onCreateFrom={onCreateFrom} />
-      <Dialogs state={state} templates={templates} onUnauthorized={onUnauthorized} />
+      <Dialogs
+        state={state}
+        templates={templates}
+        onUnauthorized={onUnauthorized}
+        listSetups={listSetups}
+      />
     </SettingsSection>
   );
 }

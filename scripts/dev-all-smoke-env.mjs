@@ -40,6 +40,7 @@ const FIXED_VALUES = Object.freeze({
   // Host processes cannot run Firecracker (root, /dev/kvm): computer-runtime uses the fake.
   VM_DRIVER: 'fake',
   COMPUTER_VMS_AVAILABLE: 'false',
+  NATIVE_DEVELOPMENT: 'false',
   SHARED_SYNC_WRITE_SCOPE: 'off',
   AGENT_MESSAGE_MAX_HOPS: '6',
   AGENT_MAX_TOOL_ROUNDS: '40',

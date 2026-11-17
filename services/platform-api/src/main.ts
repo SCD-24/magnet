@@ -60,6 +60,7 @@ type FullDeps = ClientDeps & {
   sharedFiles?: SharedFilesSettings;
   computerTicketSecret?: string;
   computerVmsAvailable?: boolean;
+  nativeDevelopment?: boolean;
   webSearchProvider?: string;
   server?: ServerBuild | undefined;
 };
@@ -101,6 +102,7 @@ function buildFull(logger: Logger, deps: FullDeps) {
     sharedFiles,
     computerTicketSecret: deps.computerTicketSecret,
     computerVmsAvailable: deps.computerVmsAvailable,
+    nativeDevelopment: deps.nativeDevelopment,
     webSearchProvider: deps.webSearchProvider,
     server: deps.server,
     logger,
@@ -233,17 +235,21 @@ function sharedFilesSettings(config: Config): SharedFilesSettings | undefined {
 }
 
 /**
- * Computer Runtime settings from config. `computerVmsAvailable` is false unless
+ * Computer Runtime settings and the NATIVE_DEVELOPMENT flag from config. `computerVmsAvailable` is false unless
  * COMPUTER_VMS_AVAILABLE is set, because computer-runtime has no real VM driver yet.
  */
 function computerSettings(
   config: Config,
-): Pick<FullDeps, 'computerUrl' | 'computerTicketSecret' | 'computerVmsAvailable'> {
+): Pick<
+  FullDeps,
+  'computerUrl' | 'computerTicketSecret' | 'computerVmsAvailable' | 'nativeDevelopment'
+> {
   const { COMPUTER_URL: computerUrl, COMPUTER_TICKET_SECRET: computerTicketSecret } = config;
   return {
     ...(computerUrl ? { computerUrl } : {}),
     ...(computerTicketSecret ? { computerTicketSecret } : {}),
     computerVmsAvailable: config.COMPUTER_VMS_AVAILABLE ?? false,
+    nativeDevelopment: config.NATIVE_DEVELOPMENT ?? false,
   };
 }
 

@@ -7,6 +7,7 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_CONFLICT = 409;
 const BASE = 'http://api/v1/me/agent-templates';
 const KEY = 'custom-01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const KEY_SETUP = 'custom-01arz3ndektsv4rrffq69g5fav';
 
 const fetchMock = jest.fn();
 
@@ -67,6 +68,16 @@ describe('agentTemplatesApi', () => {
     reply(HTTP_NO_CONTENT);
     await expect(api.resetDefaults()).resolves.toBeUndefined();
     expect(lastCall()).toMatchObject({ url: `${BASE}:reset`, method: 'POST' });
+  });
+
+  it('sends the setup key with the texts', async () => {
+    const withSetup = { ...body, setupKey: 'general' };
+    reply(HTTP_CREATED, { ...template, setupKey: 'general' });
+    await api.createTemplate(withSetup);
+    expect(lastCall()).toEqual({ url: BASE, method: 'POST', body: JSON.stringify(withSetup) });
+    reply(HTTP_OK, { ...template, setupKey: KEY_SETUP });
+    await api.updateTemplate(KEY, { ...body, setupKey: KEY_SETUP });
+    expect(JSON.parse(lastCall().body ?? '')).toEqual({ ...body, setupKey: KEY_SETUP });
   });
 
   it('rejects a malformed list and surfaces the limit as an ApiError', async () => {

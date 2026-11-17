@@ -143,7 +143,9 @@ async function resetAll(deps: AgentTemplatesDeps, userId: string, res: ServerRes
  * at the limit), `PUT /v1/me/agent-templates/:key` (override a built-in or edit a custom one),
  * `DELETE /v1/me/agent-templates/:key` (reset a built-in, idempotent; remove a custom one) and
  * `POST /v1/me/agent-templates:reset` (reset every built-in; custom ones stay). Rows are per user
- * under row-level security; existing agents are never touched.
+ * under row-level security; existing agents are never touched. POST and PUT store the optional
+ * `setupKey` (none: a built-in uses its own setup, a custom template General); every template is
+ * returned with its effective `setupKey`.
  * @param deps - route dependencies.
  * @param userId - authenticated caller.
  * @param req - request.

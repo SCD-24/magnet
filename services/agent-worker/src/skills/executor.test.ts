@@ -11,6 +11,7 @@ vi.mock('@magnet/db', () => ({
 import {
   executeSkills,
   isSkillsTool,
+  NO_SKILL_TO_UPDATE_TEXT,
   runSkillsCall,
   SKILL_NOT_GRANTED_TEXT,
   SKILLS_ROLE_SQL,
@@ -40,6 +41,39 @@ describe('executeSkills', () => {
       'u1',
       'a1',
       'web-research',
+      undefined,
+    );
+  });
+
+  it("bounds the read by the step's offered tool actions", async () => {
+    mocks.skillInstructions.mockResolvedValue(null);
+    const tools = [
+      { toolId: 'files', action: 'read' },
+      { toolId: 'web', action: 'fetch' },
+    ];
+    const out = await executeSkills({ ...call({ name: 'report-from-files' }), tools });
+    expect(out).toEqual({ ok: true, result: { error: UNKNOWN_SKILL } });
+    expect(mocks.skillInstructions).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+      'a1',
+      'report-from-files',
+      new Set(['files:read', 'web:fetch']),
+    );
+  });
+
+  it("bounds an update proposal's base read by the offered tool actions", async () => {
+    mocks.skillInstructions.mockResolvedValue(null);
+    const input = { key: 'b', kind: 'update', name: 'B', description: 'd', instructions: 'i' };
+    const tools = [{ toolId: 'files', action: 'grep' }];
+    const out = await executeSkills({ ...call(input), action: 'propose', taskId: 't1', tools });
+    expect(out).toEqual({ ok: false, text: NO_SKILL_TO_UPDATE_TEXT });
+    expect(mocks.skillInstructions).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+      'a1',
+      'b',
+      new Set(['files:grep']),
     );
   });
 
@@ -89,7 +123,13 @@ describe('executeSkills on a sub-agent turn', () => {
     mocks.skillInstructions.mockResolvedValue('Do the thing.');
     const out = await executeSkills(granted({ name: 'a' }, ['a']));
     expect(out).toEqual({ ok: true, result: { instructions: 'Do the thing.' } });
-    expect(mocks.skillInstructions).toHaveBeenCalledWith(expect.anything(), 'u1', 'a1', 'a');
+    expect(mocks.skillInstructions).toHaveBeenCalledWith(
+      expect.anything(),
+      'u1',
+      'a1',
+      'a',
+      undefined,
+    );
   });
 
   it('refuses a proposal for a key outside the grant before anything is filed', async () => {

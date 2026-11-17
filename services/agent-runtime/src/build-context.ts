@@ -1,3 +1,4 @@
+import { skillRequirementKey } from '@magnet/api-contract/skills';
 import { withUserContext } from '@magnet/db';
 import type { AgentTool, RuntimeActivities } from '@magnet/runtime-contracts';
 import type pg from 'pg';
@@ -125,7 +126,16 @@ function agentFields(agent: LoadedAgent, tools: AgentTool[], sub: SubAgentTurn |
   };
 }
 
-/** The environment facts of a turn; `unattended` is set only for a task with no user present. */
+/** The skill requirement keys of the tool actions offered this turn. */
+function grantedRequirements(tools: AgentTool[]): Set<string> {
+  return new Set(tools.map((t) => skillRequirementKey(t.toolId, t.action)));
+}
+
+/**
+ * The environment facts of a turn; `unattended` is set only for a task with no user present.
+ * Skills are bounded by the tool actions offered this turn (a sub-agent's already within its
+ * ceiling).
+ */
 function turnEnvironment(
   deps: RuntimeActivityDeps,
   ids: Ids,
@@ -139,6 +149,7 @@ function turnEnvironment(
     ...(skillKeys === undefined ? {} : { skillKeys }),
     computerGuidance: flags.computerGuidance === true,
     skillsGranted: hasSkillsTool(tools),
+    granted: grantedRequirements(tools),
     ...(unattended === true ? { unattended } : {}),
   });
 }
@@ -215,7 +226,8 @@ type First = Awaited<ReturnType<typeof firstReads>>;
 /**
  * The reads that need the agent and thread: the delegation gates, then the tools and the
  * transcript view together, then the room list and the environment together (error precedence:
- * as listed). A sub-agent starts fresh (its brief only, no transcript) and never delegates.
+ * as listed). A sub-agent starts fresh (its brief only, no transcript) and never delegates. An
+ * agent with spawning disabled is never offered spawn_subagent.
  */
 async function laterReads(
   deps: RuntimeActivityDeps,
@@ -226,7 +238,8 @@ async function laterReads(
   const [thread, agent, page, place, sub] = first;
   const ids = { userId: req.userId, agentId: req.agentId };
   const turn = { ...req, room: thread.room, canDelegateTo: agent.canDelegateTo };
-  const gates = await turnGates(deps, messagingOn, turn, place, sub !== undefined);
+  const open = await turnGates(deps, messagingOn, turn, place, sub !== undefined);
+  const gates = agent.spawnDisabled === true ? { ...open, spawn: false } : open;
   const [setup, view] = await allInOrder([
     turnSetup(deps, req, agent, gates, sub),
     sub === undefined ? turnsView(deps, req, thread, { page, agent }) : { turns: [] },
