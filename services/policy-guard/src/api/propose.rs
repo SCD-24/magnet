@@ -8,8 +8,8 @@ use super::convert::{is_ulid, store_err, unrecorded_block};
 use super::decide::Prefetched;
 use super::Deps;
 use crate::eval::{
-    action_hash, canonical_arguments, is_runtime_executed, skills_propose_check, Decision,
-    HashInput, Outcome,
+    action_hash, canonical_arguments, is_runtime_executed, plan_check, reviewer_check,
+    skills_propose_check, Decision, HashInput, Outcome, PlanCaller,
 };
 use crate::store::{DecisionRow, SubAgentRow, TaskPrincipal};
 
@@ -54,6 +54,33 @@ fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<Decision> {
         )),
         Some(_) => skills_propose_check(tp, &req.tool_ref, req.unattended || tp.unattended()),
     }
+}
+
+/// The plan tool's caller limits for a tool call: who may call which plan action, and on which
+/// plan and task. `Some` is a BLOCK; `None` for every other action kind and tool.
+fn plan_gate(call: &Call<'_>) -> Option<Decision> {
+    if call.req.kind != ActionKind::ToolCall as i32 {
+        return None;
+    }
+    let sub = call.sub.as_ref();
+    let caller = PlanCaller {
+        is_sub: sub.is_some(),
+        plan_id: sub.and_then(|s| s.plan_id.as_deref()),
+        plan_task_id: sub.and_then(|s| s.plan_task_id.as_deref()),
+        review_id: sub.and_then(|s| s.review_id.as_deref()),
+    };
+    plan_check(&caller, &call.req.tool_ref, &call.args)
+}
+
+/// The reviewer's fixed tool set: for a sub-agent whose row has a `review_id`, a tool call or a
+/// spawn is checked against it. `Some` is a BLOCK; `None` for every other caller and action kind.
+fn reviewer_gate(call: &Call<'_>) -> Option<Decision> {
+    call.sub.as_ref()?.review_id.as_ref()?;
+    let is_spawn = call.req.kind == ActionKind::SpawnSubagent as i32;
+    if !is_spawn && call.req.kind != ActionKind::ToolCall as i32 {
+        return None;
+    }
+    reviewer_check(is_spawn, &call.req.tool_ref, &call.args)
 }
 
 /// The request's taint labels, de-duplicated in request order, followed by any label the task
@@ -136,6 +163,9 @@ pub(super) async fn process(
     };
     // The task is resolved (uid known), so these blocks are persisted like any decision.
     if let Some(blocked) = task_checks(tp, req) {
+        return call.record_block(&blocked).await;
+    }
+    if let Some(blocked) = plan_gate(&call).or_else(|| reviewer_gate(&call)) {
         return call.record_block(&blocked).await;
     }
     let prior = d.store.latest_decision(&tp.user_id, &req.request_id).await;

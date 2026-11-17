@@ -2,7 +2,7 @@
 # Interaction: Agent Control → Postgres
 
 - **Participants:** `agent-orchestrator` → `operational-store`
-- **Transport:** `SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; subscribe computer.programs_restored, which starts the agent's unattended restart-continuation task (requested_by computer-runtime:restart); RLS-restricted)`
+- **Transport:** `SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules; reads runtime.plan and runtime.plan_task to check the plan task a sub-agent is spawned for, and removes a deleted agent's plans through runtime.purge_agent_plans) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; subscribe computer.programs_restored, which starts the agent's unattended restart-continuation task (requested_by computer-runtime:restart); RLS-restricted)`
 <!-- generated:end edge:agent-orchestrator→operational-store -->
 
 ## Contract

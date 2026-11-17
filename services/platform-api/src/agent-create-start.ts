@@ -17,6 +17,7 @@ import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { grantsValid } from './agent-tools.js';
 import { userTemplate } from './agent-templates-store.js';
+import { flaggedToolsAllowed } from './flagged-tools.js';
 import { addSetup } from './setup-apply.js';
 import { writeSetupSkillRows } from './setup-skill-rows.js';
 import type { SpecSetup } from './setup-skill-rows.js';
@@ -231,6 +232,7 @@ export async function startingPoint(
   if (setup === null) return null;
   if (setup === undefined) return { texts, tools };
   const applied = withSetup(tools ?? DEFAULT_AGENT_TOOLS, setup);
+  if (!flaggedToolsAllowed(deps, [], applied.tools, res)) return null;
   if (!(await setupGrantsValid(deps, userId, applied, res))) return null;
   return { texts, ...applied };
 }

@@ -30,6 +30,21 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 /** A custom setup key: `custom-` and a lowercase ULID, so it fits SETUP_KEY_PATTERN. */
 export const CustomSetupKey = z.string().regex(/^custom-[0-7][0-9a-hjkmnp-tv-z]{25}$/);
 
+/**
+ * First-party tools an agent gets only from a setup or a hand-made grant: never a new-agent
+ * default, never listed as 'Not available', and behind the NATIVE_DEVELOPMENT flag for new grants.
+ */
+export const SETUP_ONLY_TOOL_IDS = ['plan'] as const;
+
+/**
+ * Whether a tool id is a setup-only first-party tool.
+ * @param id - a tool id.
+ * @returns true for an id in {@link SETUP_ONLY_TOOL_IDS}.
+ */
+export function isSetupOnlyTool(id: string): boolean {
+  return (SETUP_ONLY_TOOL_IDS as readonly string[]).includes(id);
+}
+
 /** One built-in setup definition. */
 export interface BuiltinSetup {
   readonly key: string;

@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 use crate::eval::builtin::{is_desktop_start_program, is_install_packages};
 use crate::eval::{
     parse_destination, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
-    INTERNAL_ROUTINES_DESTINATION, INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
+    INTERNAL_PLAN_DESTINATION, INTERNAL_ROUTINES_DESTINATION, INTERNAL_SECRETS_DESTINATION,
+    INTERNAL_SKILLS_DESTINATION,
 };
 
 /// `ConvertApprovalToRule` refusal for package installs; the Platform API relays it as `ruleError`.
@@ -35,6 +36,7 @@ pub(super) fn rule_conditions(action: &Value) -> Option<Value> {
             | INTERNAL_ROUTINES_DESTINATION
             | INTERNAL_SKILLS_DESTINATION
             | INTERNAL_SECRETS_DESTINATION
+            | INTERNAL_PLAN_DESTINATION
     ) {
         return Some(json!({"tool_ref": tool_ref}));
     }
@@ -73,6 +75,7 @@ mod tests {
             ("routines@1:list", INTERNAL_ROUTINES_DESTINATION),
             ("skills@1:read", INTERNAL_SKILLS_DESTINATION),
             ("secrets@1:request", INTERNAL_SECRETS_DESTINATION),
+            ("plan@1:update", INTERNAL_PLAN_DESTINATION),
         ] {
             assert_eq!(
                 rule_conditions(&action(tool, dest)),

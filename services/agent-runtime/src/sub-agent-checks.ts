@@ -10,6 +10,7 @@ import type pg from 'pg';
 import type { ZodError } from 'zod';
 import { parentInRoomOf } from './room-delegation.js';
 import { loadRoom } from './room-routing.js';
+import { planTaskRefusal } from './sub-agent-plan-task.js';
 import {
   ISOLATION_UNAVAILABLE,
   SKILLS_READ_ACTION,
@@ -38,8 +39,8 @@ const SELECT_PARENT = `SELECT t.hop, t.correlation_id, t.delegation_depth,
   FROM runtime.task t LEFT JOIN event_log.event e ON e.id = t.source_event_id
   WHERE t.id = $1 AND t.owner_agent_id = $2`;
 
-const SELECT_PARENT_SUB_AGENT =
-  'SELECT id, root_task_id, depth, tools_ceiling, skills FROM runtime.sub_agent WHERE child_task_id = $1';
+const SELECT_PARENT_SUB_AGENT = `SELECT id, root_task_id, depth, tools_ceiling, skills, plan_id, plan_task_id
+  FROM runtime.sub_agent WHERE child_task_id = $1`;
 
 /** The parsed call and the spawning parent, or why the call is refused. */
 export type Checked = { call: SpawnToolInput; parent: Parent } | PrepareSubAgentResult;
@@ -75,11 +76,17 @@ async function loadSubAgent(
     depth: number;
     tools_ceiling: CeilingTool[];
     skills: string[];
+    plan_id?: string | null;
+    plan_task_id?: string | null;
   }>(SELECT_PARENT_SUB_AGENT, [input.taskId]);
   const s = subRes.rows[0];
   if (s === undefined) return undefined;
-  const { id, depth, skills } = s;
-  return { id, rootTaskId: s.root_task_id, depth, ceiling: s.tools_ceiling, skills };
+  const { id, depth, skills, plan_id: planId, plan_task_id: planTaskId } = s;
+  return {
+    ...{ id, rootTaskId: s.root_task_id, depth, ceiling: s.tools_ceiling, skills },
+    ...(typeof planId === 'string' ? { planId } : {}),
+    ...(typeof planTaskId === 'string' ? { planTaskId } : {}),
+  };
 }
 
 async function loadParent(
@@ -235,6 +242,17 @@ function skillRequirementRefusal(call: SpawnToolInput): string | undefined {
   return undefined;
 }
 
+/** Why the call's plan task is refused; read in its own user transaction, only when named. */
+function planRefusal(
+  deps: SubAgentDeps,
+  input: PrepareSubAgentInput,
+  call: SpawnToolInput,
+  parent: Parent,
+): Promise<string | undefined> {
+  if (call.plan_task === undefined) return Promise.resolve(undefined);
+  return withUserContext(deps.pool, input.userId, (c) => planTaskRefusal(c, input, call, parent));
+}
+
 /** The refusal of an input that fails validation, naming the first field and what is wrong. */
 function invalidInput(error: ZodError): string {
   const issue = error.issues[0];
@@ -255,6 +273,8 @@ export async function checks(deps: SubAgentDeps, input: PrepareSubAgentInput): P
   if (loaded === undefined) return rejected('unknown task');
   const placement = await placementRefusal(deps, input, loaded.parent);
   if (placement !== undefined) return rejected(placement);
+  const plan = await planRefusal(deps, input, call, loaded.parent);
+  if (plan !== undefined) return rejected(plan);
   const granted = await grantedCall(deps, input, call, loaded);
   if ('status' in granted) return granted;
   const unmet = skillRequirementRefusal(granted);

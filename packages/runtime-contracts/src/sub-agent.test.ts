@@ -71,7 +71,14 @@ describe('spawnToolInputSchema', () => {
   );
   it('tells the model the allowed name form and offers no isolation option', () => {
     const { properties } = SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA;
-    expect(Object.keys(properties)).toEqual(['name', 'brief', 'tools', 'skills', 'complexity']);
+    expect(Object.keys(properties)).toEqual([
+      'name',
+      'brief',
+      'tools',
+      'skills',
+      'complexity',
+      'plan_task',
+    ]);
     expect(properties.complexity.enum).toEqual(['low', 'medium', 'high']);
     expect(properties.name.description).toContain('one line of letters, digits, spaces');
     expect(properties.name.description).toContain(String(MAX_SUB_AGENT_NAME_LENGTH));
@@ -94,6 +101,21 @@ describe('spawnToolInputSchema', () => {
     expect(spawnToolInputSchema.safeParse({ ...ok, isolation: 'workspace' }).success).toBe(true);
     expect(spawnToolInputSchema.safeParse({ ...ok, isolation: 'none' }).success).toBe(false);
   });
+  it('keeps a valid plan_task and refuses a bad plan id, a bad task id or an extra key', () => {
+    const planTask = { plan: '01HZY3N8V6Q2W4E5R7T9Y0ABCD', task: 'n1-build' };
+    expect(spawnToolInputSchema.parse({ ...ok, plan_task: planTask })).toEqual({
+      ...ok,
+      plan_task: planTask,
+    });
+    const refused = [
+      { ...planTask, plan: '81HZY3N8V6Q2W4E5R7T9Y0ABCD' },
+      { ...planTask, task: 'N1' },
+      { ...planTask, extra: 'x' },
+    ];
+    for (const plan_task of refused) {
+      expect(spawnToolInputSchema.safeParse({ ...ok, plan_task }).success).toBe(false);
+    }
+  });
 });
 
 describe('neverGrantableToSubAgents', () => {
@@ -111,6 +133,12 @@ describe('neverGrantableToSubAgents', () => {
     expect(neverGrantableToSubAgents('magnet.delegate', '')).toBe(true);
     expect(neverGrantableToSubAgents('files', 'read')).toBe(false);
     expect(neverGrantableToSubAgents('secret', 'use')).toBe(false);
+  });
+  it("refuses the lead's plan actions and allows a sub-agent's own plan actions", () => {
+    expect(neverGrantableToSubAgents('plan', 'create')).toBe(true);
+    expect(neverGrantableToSubAgents('plan', 'show')).toBe(false);
+    expect(neverGrantableToSubAgents('plan', 'task')).toBe(false);
+    expect(neverGrantableToSubAgents('plan', 'record_review')).toBe(false);
   });
 });
 

@@ -9,6 +9,12 @@ pub mod gate;
 mod hard;
 pub mod matcher;
 pub mod mcp;
+mod plan;
+#[cfg(test)]
+mod plan_tests;
+mod reviewer;
+#[cfg(test)]
+mod reviewer_tests;
 pub mod room_chain;
 pub mod room_delegate;
 mod rooms;
@@ -34,11 +40,10 @@ pub mod switches;
 mod taint;
 #[cfg(test)]
 mod tests;
+mod types;
 mod vm_home;
 #[cfg(test)]
 mod vm_home_tests;
-
-use serde_json::Value;
 
 use crate::config::GateMode;
 
@@ -53,6 +58,11 @@ pub use hard::{
     program_call, RestartFacts, REASON_RESTART_CONTINUATION, RESTART_REQUESTER,
     START_PROGRAM_TOOL_REF,
 };
+pub use plan::{
+    is_plan_action, is_plan_tool, plan_check, PlanCaller, INTERNAL_PLAN_DESTINATION,
+    PLAN_TOOL_PREFIX,
+};
+pub use reviewer::{reviewer_check, REVIEWER_REFS};
 pub use rooms::{is_rooms_action, is_rooms_tool, INTERNAL_ROOMS_DESTINATION};
 pub use routines::{is_routines_tool, INTERNAL_ROUTINES_DESTINATION, ROUTINES_TOOL_PREFIX};
 use sandbox::is_internal_runtime;
@@ -63,6 +73,10 @@ use taint::apply_taint_in;
 pub use taint::{
     apply_taint, judge_taint, labels_to_write, lift_approved_host, lift_handoff, lift_room_post,
     taint_lift_host, REASON_HANDOFF_LIFTED, REASON_TAINT_LIFTED_APPROVED_HOST,
+};
+pub use types::{
+    AgentMode, Decision, EvalCtx, Grant, GrantMode, JudgeResult, Outcome, RiskClass, Rule,
+    RuleMode, Scope, Stage,
 };
 
 /// Stage name: always-ask rules.
@@ -108,215 +122,19 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
     is_computer_tool(tool_ref) || is_files_tool(tool_ref)
 }
 
-/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills, rooms
-/// or secrets action.
+/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills, rooms,
+/// secrets or plan action.
 #[must_use]
 pub fn is_worker_executed(tool_ref: &str) -> bool {
     routines::is_worker_executed(tool_ref)
         || skills::is_worker_executed(tool_ref)
         || rooms::is_worker_executed(tool_ref)
         || secrets::is_worker_executed(tool_ref)
+        || plan::is_worker_executed(tool_ref)
 }
 
 /// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.
 pub const INTERNAL_COMPUTER_DESTINATION: &str = "internal:computer";
-
-/// Evaluation outcome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    /// Execute.
-    Allow,
-    /// Needs an approval.
-    Ask,
-    /// Refused.
-    Block,
-}
-
-/// A decision with the stage and reason that produced it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Decision {
-    /// Outcome.
-    pub outcome: Outcome,
-    /// Stage that produced it.
-    pub stage: String,
-    /// Reason code.
-    pub reason: String,
-}
-
-impl Decision {
-    fn new(outcome: Outcome, stage: &str, reason: &str) -> Self {
-        Self {
-            outcome,
-            stage: stage.to_string(),
-            reason: reason.to_string(),
-        }
-    }
-
-    /// An ALLOW decision.
-    #[must_use]
-    pub fn allow(stage: &str, reason: &str) -> Self {
-        Self::new(Outcome::Allow, stage, reason)
-    }
-
-    /// An ASK decision.
-    #[must_use]
-    pub fn ask(stage: &str, reason: &str) -> Self {
-        Self::new(Outcome::Ask, stage, reason)
-    }
-
-    /// A BLOCK decision.
-    #[must_use]
-    pub fn block(stage: &str, reason: &str) -> Self {
-        Self::new(Outcome::Block, stage, reason)
-    }
-}
-
-/// Agent mode of the task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AgentMode {
-    /// Normal interactive mode.
-    Normal,
-    /// Proactive mode: only READ actions.
-    Proactive,
-}
-
-/// Side-effect class of the tool action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RiskClass {
-    /// No side effects.
-    Read,
-    /// Reversible write.
-    WriteReversible,
-    /// Irreversible write.
-    WriteIrreversible,
-    /// Spends money.
-    Spend,
-}
-
-/// Mode of a tool grant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GrantMode {
-    /// Allowed.
-    Allow,
-    /// Needs approval.
-    Approve,
-    /// Denied.
-    Deny,
-}
-
-/// A tool grant with its limits.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Grant {
-    /// Grant mode.
-    pub mode: GrantMode,
-    /// Limits JSON (`per_action_spend_cap`, `amount_path`).
-    pub limits: Value,
-}
-
-/// Rule scope.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    /// All of the user's agents.
-    User,
-    /// One agent (`scope_ref` = agent id).
-    Agent,
-    /// One tool (`scope_ref` = tool id or `tool_ref` glob).
-    Tool,
-}
-
-/// Rule mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuleMode {
-    /// Allow.
-    Allow,
-    /// Ask.
-    Ask,
-    /// Deny.
-    Deny,
-}
-
-/// A user policy rule.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Rule {
-    /// Scope.
-    pub scope: Scope,
-    /// Scope reference.
-    pub scope_ref: Option<String>,
-    /// Conditions JSON (`tool_ref`, `destination_host`, `args`).
-    pub conditions: Value,
-    /// Mode.
-    pub mode: RuleMode,
-    /// Always ask regardless of other rules.
-    pub always_ask: bool,
-    /// True when the rule has expired (ignored).
-    pub expired: bool,
-}
-
-/// The intent judge's answer, or its absence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JudgeResult {
-    /// Judge agrees.
-    Allow,
-    /// Judge asks for approval.
-    Ask,
-    /// Judge blocks.
-    Block,
-    /// Judge unreachable or unusable.
-    Unavailable,
-}
-
-/// Everything the evaluation needs.
-#[derive(Debug, Clone, Copy)]
-pub struct EvalCtx<'a> {
-    /// Proposing agent.
-    pub agent_id: &'a str,
-    /// Tool reference.
-    pub tool_ref: &'a str,
-    /// The raw destination, as proposed.
-    pub destination: &'a str,
-    /// Destination host, if the destination parsed.
-    pub host: Option<&'a str>,
-    /// Parsed arguments.
-    pub arguments: &'a Value,
-    /// Untrusted taint labels.
-    pub taint: &'a [String],
-    /// Untrusted justification: never consulted by any stage.
-    pub justification: &'a str,
-    /// Task mode.
-    pub mode: AgentMode,
-    /// Tool risk class.
-    pub risk: RiskClass,
-    /// Domains the tool may reach.
-    pub allowed_domains: &'a [String],
-    /// Credential handle of the action (empty when none).
-    pub credential_handle: &'a str,
-    /// Name of the argument that must carry the destination URL (empty when none).
-    pub destination_arg: &'a str,
-    /// Grant for the tool, if any.
-    pub grant: Option<&'a Grant>,
-    /// The user's rules.
-    pub rules: &'a [Rule],
-    /// An approved approval satisfies ask / always-ask outcomes, a judge ASK or unavailable
-    /// judge, and taint; it never overrides a deny, a block or a judge BLOCK.
-    pub approved: bool,
-    /// The user holds the agent's computer input lock (`computer.control_lock`); only
-    /// consulted for computer tools.
-    pub control_held_by_user: bool,
-    /// No human is attending the task (a routine run): high-risk actions are denied.
-    pub unattended: bool,
-    /// Facts of a possible restart continuation (`None` when not loaded): consulted only to lift
-    /// the unattended block and the built-in desktop ask for a program the runtime recorded.
-    pub restart: Option<RestartFacts<'a>>,
-}
-
-/// Result of the stages before the judge.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stage {
-    /// A stage decided: a tightening, or an ALLOW that skips the judge.
-    Done(Decision),
-    /// Nothing tightened; the judge may still tighten this ALLOW.
-    NeedsJudge(Decision),
-}
 
 /// Stages before the judge. A tainted computer write stays allowed only when both gates enforce.
 #[must_use]

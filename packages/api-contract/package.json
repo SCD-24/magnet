@@ -29,6 +29,11 @@
       "development": "./src/setups.ts",
       "default": "./dist/setups.js"
     },
+    "./plan": {
+      "types": "./src/plan.ts",
+      "development": "./src/plan.ts",
+      "default": "./dist/plan.js"
+    },
     "./secrets": {
       "types": "./src/secrets.ts",
       "development": "./src/secrets.ts",

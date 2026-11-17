@@ -1,0 +1,24 @@
+import type { AgentTool } from '@magnet/runtime-contracts';
+import { describe, expect, it } from 'vitest';
+import { missingLines, toolLines } from './environment-tools.js';
+
+function tool(toolId: string, action: string): AgentTool {
+  return {
+    ...{ modelName: `${toolId}__${action}`, toolRef: `${toolId}@1:${action}`, toolId, action },
+    ...{ version: 1, description: '', inputSchema: {}, destination: '', credentialHandle: '' },
+  };
+}
+
+describe('environment tool lines', () => {
+  it('never lists a setup-only tool as not available', () => {
+    expect(missingLines([])).toEqual([
+      'You have no computer.',
+      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms.',
+    ]);
+  });
+
+  it('lists the plan tool under the tools an agent has when it holds plan actions', () => {
+    const lines = toolLines([tool('plan', 'create'), tool('plan', 'show')]);
+    expect(lines).toEqual(['Tools you have:', '- plan: create, show']);
+  });
+});

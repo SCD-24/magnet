@@ -1,4 +1,5 @@
 import { FIRST_PARTY_TOOL_SEEDS, type FirstPartyToolSeed } from '@magnet/api-contract';
+import { SETUP_ONLY_TOOL_IDS } from '@magnet/api-contract/setups';
 import {
   PutToolDefault,
   TOOL_DISPLAY_NAMES,
@@ -16,6 +17,11 @@ import {
 
 const TOOLS_PATH = '/v1/me/tools';
 const TOOL_PATH = /^\/v1\/me\/tools\/([^/]+)$/;
+
+/** The seeds new agents may get: every first-party tool but the setup-only ones. */
+const LISTED_SEEDS = FIRST_PARTY_TOOL_SEEDS.filter(
+  (seed) => !(SETUP_ONLY_TOOL_IDS as readonly string[]).includes(seed.id),
+);
 
 /** The user's saved include choices by tool id; a tool without one follows its default. */
 let overrides = new Map<string, boolean>();
@@ -48,7 +54,7 @@ function entryOf(seed: FirstPartyToolSeed): ToolCatalogEntry {
 }
 
 function seedOf(id: string): FirstPartyToolSeed | undefined {
-  return FIRST_PARTY_TOOL_SEEDS.find((seed) => seed.id === id);
+  return LISTED_SEEDS.find((seed) => seed.id === id);
 }
 
 async function put(req: IncomingMessage, res: ServerResponse, seed: FirstPartyToolSeed) {
@@ -74,7 +80,7 @@ async function put(req: IncomingMessage, res: ServerResponse, seed: FirstPartyTo
  */
 export function handleTools(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   if (pathname === TOOLS_PATH && req.method === 'GET') {
-    sendJson(res, STATUS_OK, { tools: FIRST_PARTY_TOOL_SEEDS.map(entryOf) });
+    sendJson(res, STATUS_OK, { tools: LISTED_SEEDS.map(entryOf) });
     return true;
   }
   const hit = TOOL_PATH.exec(pathname);

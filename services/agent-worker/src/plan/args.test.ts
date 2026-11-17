@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { BAD_REPO_TEXT, planArgs } from './args.js';
+
+const AGENT = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
+const scope = { agentId: AGENT };
+
+describe('planArgs', () => {
+  it('replaces repo by its key and label for create, map and show', () => {
+    for (const action of ['create', 'map', 'show']) {
+      const out = planArgs(action, { repo: 'https://git.example.org/team/app.git', x: 1 }, scope);
+      expect(out).toEqual({
+        ok: true,
+        args: { x: 1, repo_key: 'git.example.org/team/app', repo_label: 'team/app' },
+      });
+    }
+  });
+
+  it('keys a ~/ path to the agent', () => {
+    expect(planArgs('create', { repo: '~/src/app' }, scope)).toEqual({
+      ok: true,
+      args: { repo_key: `local:${AGENT}:~/src/app`, repo_label: 'app' },
+    });
+  });
+
+  it('adds the key of remote for update and keeps remote', () => {
+    const input = { plan: 'p', remote: 'git@git.example.org:team/app.git' };
+    expect(planArgs('update', input, scope)).toEqual({
+      ok: true,
+      args: { ...input, repo_key: 'git.example.org/team/app', repo_label: 'team/app' },
+    });
+  });
+
+  it('refuses a repo or remote that is neither a remote URL nor a ~/ path', () => {
+    const refused = { ok: false, text: BAD_REPO_TEXT };
+    expect(planArgs('create', { repo: '/etc/app' }, scope)).toEqual(refused);
+    expect(planArgs('show', { repo: 'ftp://h/x' }, scope)).toEqual(refused);
+    expect(planArgs('update', { plan: 'p', remote: '~/' }, scope)).toEqual(refused);
+  });
+
+  it('leaves args without a repo as they are', () => {
+    expect(planArgs('show', { plan: 'p' }, scope)).toEqual({ ok: true, args: { plan: 'p' } });
+  });
+
+  it('reports a pull-request tool only on a tool that is not first-party', () => {
+    const connector = [{ toolId: 'code_host', action: 'create_pull_request' }];
+    const firstParty = [{ toolId: 'files', action: 'create_pull_request' }];
+    const other = [{ toolId: 'code_host', action: 'list_issues' }];
+    const ship = (tools: { toolId: string; action: string }[]) =>
+      planArgs('ship', { plan: 'p' }, { agentId: AGENT, tools });
+    expect(ship(connector)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: true } });
+    expect(ship(firstParty)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: false } });
+    expect(ship(other)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: false } });
+    expect(planArgs('ship', { plan: 'p' }, scope)).toEqual({
+      ok: true,
+      args: { plan: 'p', has_pr_tool: false },
+    });
+  });
+
+  it('marks a note and moves a decision kind to decision_kind', () => {
+    expect(planArgs('note', { plan: 'p', text: 't' }, scope)).toEqual({
+      ok: true,
+      args: { plan: 'p', text: 't', kind: 'note' },
+    });
+    expect(planArgs('decision', { plan: 'p', kind: 'design', text: 't' }, scope)).toEqual({
+      ok: true,
+      args: { plan: 'p', text: 't', kind: 'decision', decision_kind: 'design' },
+    });
+  });
+});

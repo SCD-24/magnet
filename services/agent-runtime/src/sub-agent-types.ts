@@ -124,6 +124,9 @@ export interface ParentSubAgent {
   depth: number;
   ceiling: CeilingTool[];
   skills: string[];
+  /** The plan and plan task the sub-agent was spawned for, when it names one. */
+  planId?: string;
+  planTaskId?: string;
 }
 
 /** The spawning task and its sub-agent row, if any. */

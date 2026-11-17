@@ -28,6 +28,8 @@ pub const DEFAULT_SUB_AGENT_MAX_TOTAL: i32 = 50;
 /// `tool_id:action`, `tool_id:*` (every action) or a bare tool ref. Every non-tool action kind
 /// (message, `request_review`, handoff, broadcast, `agent_request`, delegate) is refused from a
 /// sub-agent task separately. Approval-requiring actions are grantable and still ask the user.
+/// The `plan:*` entries are the lead's plan actions: a sub-agent reads its plan, reports on its
+/// own task and writes notes, and never changes the plan itself.
 pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "secrets:*",
     "routines:*",
@@ -35,6 +37,14 @@ pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "rooms:post",
     "computer:exec_root",
     "computer:install_packages",
+    "plan:create",
+    "plan:update",
+    "plan:verify",
+    "plan:review",
+    "plan:finding",
+    "plan:checks",
+    "plan:ship",
+    "plan:state",
     DELEGATE_TOOL_REF,
     AGENT_MESSAGE_TOOL_REF,
 ];

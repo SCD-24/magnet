@@ -42,8 +42,10 @@ const COUNT_TOTAL = 'SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root
 
 const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
   (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, depth, name, brief, tools_ceiling, skills, isolation, workspace_path,
-   model_tier, model_provider, model_id, model_source, complexity_hint, decision_ms, decision_confidence, status)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 'running')`;
+   model_tier, model_provider, model_id, model_source, complexity_hint, decision_ms, decision_confidence,
+   plan_id, plan_task_id, status)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
+   $22, $23, 'running')`;
 
 /**
  * What the insert needs: the prepare input, the parsed call, the parent, the pinned version and
@@ -197,6 +199,7 @@ function insertRow(
     ...[JSON.stringify(canonicalTools(call.tools)), JSON.stringify([...call.skills].sort())],
     ...[call.isolation ?? 'none', workspacePath ?? null],
     ...[m.tier, m.provider, m.model, m.source, m.complexityHint, m.decisionMs, m.confidence],
+    ...[call.plan_task?.plan ?? null, call.plan_task?.task ?? null],
   ]);
 }
 

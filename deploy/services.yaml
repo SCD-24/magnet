@@ -165,8 +165,8 @@ services:
         # view-ticket HMAC key (at least 32 characters). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
-        # Native development features: the Developer and QA setups, the dev skills and the plan
-        # tool's catalogue and grant routes. Off by default.
+        # Native development features - the Developer and QA setups, the dev skills, and new
+        # grants of the plan tool; off by default.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
         COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'

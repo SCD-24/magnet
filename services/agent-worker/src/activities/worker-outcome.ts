@@ -5,6 +5,7 @@ import {
   CONTROL_STILL_HELD_TEXT,
 } from '@magnet/runtime-contracts';
 import type { ControlWaitResult, PendingToolUse } from '@magnet/runtime-contracts';
+import { isPlanTool, runPlanCall } from '../plan/executor.js';
 import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
@@ -98,12 +99,13 @@ export async function recordedWorkerCall(ctx: ToolContext, a: ComputerAllow): Pr
   return settled;
 }
 
-/** Run an ALLOWed routines, skills, secrets or rooms action in the worker. */
+/** Run an ALLOWed routines, skills, secrets, plan or rooms action in the worker. */
 function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
   if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
   if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
   if (isSecretsTool(a.tool.toolRef))
     return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
+  if (isPlanTool(a.tool.toolRef)) return runPlanCall(ctx, { ...a.call, action: a.tool.action });
   return runRooms(ctx, a);
 }
 

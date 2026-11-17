@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DEFAULT_AGENT_TOOLS, FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
 import type { AgentToolGrant, FirstPartyToolSeed } from '@magnet/api-contract';
+import { isSetupOnlyTool } from '@magnet/api-contract/setups';
 import { PutToolDefault, TOOL_DISPLAY_NAMES, ToolRisk } from '@magnet/api-contract/tool-catalog';
 import type { ToolCatalogAction, ToolCatalogEntry } from '@magnet/api-contract/tool-catalog';
 import { withUserContext } from '@magnet/db';
@@ -36,6 +37,12 @@ const UPSERT_SQL = `INSERT INTO runtime.user_tool_defaults (user_id, tool_id, in
   DO UPDATE SET include_in_new_agents = excluded.include_in_new_agents, updated_at = now()`;
 const DELETE_SQL = `DELETE FROM runtime.user_tool_defaults
   WHERE user_id = current_setting('app.user_id', true) AND tool_id = $1`;
+
+/**
+ * The first-party tools a user may choose for new agents: every seed except the setup-only ones,
+ * which an agent gets only from a setup or a hand-made grant.
+ */
+const NEW_AGENT_SEEDS = FIRST_PARTY_TOOL_SEEDS.filter((s) => !isSetupOnlyTool(s.id));
 
 /** A user's include choices, keyed by tool id; tools the user never chose are absent. */
 export type ToolOverrides = ReadonlyMap<string, boolean>;
@@ -90,7 +97,8 @@ async function readOverrides(client: pg.PoolClient): Promise<Map<string, boolean
 /**
  * The tool grants a new agent of the user starts with: DEFAULT_AGENT_TOOLS minus the tools the
  * user excluded, then the tools the user enabled that the defaults lack (all their seed actions).
- * With no overrides this equals DEFAULT_AGENT_TOOLS.
+ * A setup-only tool is never added, whatever the overrides say. With no overrides this equals
+ * DEFAULT_AGENT_TOOLS.
  * @param overrides - the user's include choices.
  * @param defaults - the built-in grants (a parameter for tests).
  */
@@ -99,7 +107,7 @@ export function effectiveToolGrants(
   defaults: readonly AgentToolGrant[] = DEFAULT_AGENT_TOOLS,
 ): AgentToolGrant[] {
   const kept = defaults.filter((t) => overrides.get(t.tool_id) !== false);
-  const extras = FIRST_PARTY_TOOL_SEEDS.filter(
+  const extras = NEW_AGENT_SEEDS.filter(
     (s) => overrides.get(s.id) === true && !defaults.some((t) => t.tool_id === s.id),
   ).map((s) => ({
     tool_id: s.id,
@@ -133,7 +141,7 @@ export function userToolGrants(pool: pg.Pool, userId: string): Promise<AgentTool
 
 async function listTools(deps: ToolDefaultsDeps, userId: string, res: ServerResponse) {
   const overrides = await withUserContext(deps.pool, userId, readOverrides);
-  const tools = FIRST_PARTY_TOOL_SEEDS.map((s) => toEntry(s, overrides.get(s.id)));
+  const tools = NEW_AGENT_SEEDS.map((s) => toEntry(s, overrides.get(s.id)));
   sendJson(res, HTTP_OK, { tools });
 }
 
@@ -181,7 +189,8 @@ async function deleteTool(
 }
 
 /**
- * Handle `GET /v1/me/tools` (every first-party tool with the caller's include choice),
+ * Handle `GET /v1/me/tools` (every first-party tool but the setup-only ones, with the caller's
+ * include choice),
  * `PUT /v1/me/tools/:id` (store the choice for new agents) and `DELETE /v1/me/tools/:id` (reset
  * it to the default; idempotent). Rows are per user under row-level security.
  * @param deps - route dependencies.
@@ -201,7 +210,7 @@ export function dispatchToolDefaults(
   if (!isToolDefaultsRoute(req.method, path)) return null;
   if (path === TOOL_DEFAULTS_PATH) return listTools(deps, userId, res);
   const id = TOOL_DEFAULT_PATH.exec(path)?.[1] ?? '';
-  const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === id);
+  const seed = NEW_AGENT_SEEDS.find((s) => s.id === id);
   if (seed === undefined) {
     unknownTool(res);
     return Promise.resolve();

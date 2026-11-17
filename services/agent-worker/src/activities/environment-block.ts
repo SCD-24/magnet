@@ -4,13 +4,7 @@
  * The per-task parts (its routines, whether a user is present) are separate blocks the caller puts
  * in the task's own context. Pure: the caller reads routines once per step and passes them in.
  */
-import {
-  FIRST_PARTY_TOOL_IDS,
-  ROOT_FACTS,
-  VM_BASE_COMMANDS,
-  VM_FACTS,
-  VM_NOT_INSTALLED,
-} from '@magnet/api-contract';
+import { ROOT_FACTS, VM_BASE_COMMANDS, VM_FACTS, VM_NOT_INSTALLED } from '@magnet/api-contract';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import type { RoutineJson } from '@magnet/db';
 import {
@@ -37,6 +31,17 @@ import {
   UNATTENDED_REFUSALS,
   WAKE_WHEN_RULE,
 } from './environment-rules.js';
+import {
+  BUILTIN_TOOL,
+  COMPUTER_TOOL,
+  escapeField,
+  granted,
+  INSTALL_ACTION,
+  missingLines,
+  toolLines,
+} from './environment-tools.js';
+
+export { escapeField };
 
 /** Most routines listed; the rest are counted. */
 export const MAX_LISTED_ROUTINES = 20;
@@ -53,16 +58,12 @@ export interface EnvironmentInput {
   context: RunContext;
 }
 
-const COMPUTER_TOOL = 'computer';
 const ROUTINES_TOOL = 'routines';
 const SECRETS_TOOL = 'secrets';
 const SKILLS_TOOL = 'skills';
 const PROPOSE_ACTION = 'propose';
-const INSTALL_ACTION = 'install_packages';
 const WAKE_ACTION = 'wake_when';
 const ROOT_ACTION = 'exec_root';
-/** Tool id of the built-in agent tools (send_agent_message, delegate_task), named by model name. */
-const BUILTIN_TOOL = 'magnet';
 const COMPUTER_GUIDANCE_KEYS = [
   'computer_use',
   'installing_software',
@@ -94,58 +95,12 @@ const CHOICES: readonly (readonly [string, string])[] = [
   [AGENT_MESSAGE_TOOL_REF, CHOICE_MESSAGE],
 ];
 
-/** Escape markup and flatten line breaks so stored text cannot close a block or fake lines. */
-export function escapeField(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 /**
  * Neutralise `<your_environment>` and `</your_environment>` tags in the user's guidance so it
  * cannot close or reopen the block. The rest is the user's own instruction and stays as written.
  */
 export function neutraliseEnvironmentTags(text: string): string {
   return text.replace(ENVIRONMENT_TAG, '&lt;$1your_environment&gt;');
-}
-
-/** Whether any offered tool belongs to `toolId`. */
-function granted(tools: readonly AgentTool[], toolId: string): boolean {
-  return tools.some((t) => t.toolId === toolId);
-}
-
-/** The name an action is listed under, with the approval note on install_packages. */
-function actionLabel(t: AgentTool): string {
-  if (t.toolId === BUILTIN_TOOL) return escapeField(t.modelName);
-  const name = escapeField(t.action);
-  return t.toolId === COMPUTER_TOOL && t.action === INSTALL_ACTION
-    ? `${name} (needs user approval)`
-    : name;
-}
-
-/** One `- tool: action, action` line per granted tool, in the order tools are offered. */
-function toolLines(tools: readonly AgentTool[]): string[] {
-  const groups = new Map<string, string[]>();
-  for (const t of tools) {
-    const actions = groups.get(t.toolId) ?? [];
-    actions.push(actionLabel(t));
-    groups.set(t.toolId, actions);
-  }
-  if (groups.size === 0) return ['You have no tools.'];
-  const rows = [...groups].map(([id, actions]) => `- ${escapeField(id)}: ${actions.join(', ')}`);
-  return ['Tools you have:', ...rows];
-}
-
-/** Which first-party tools are not offered, with the computer said plainly. */
-function missingLines(tools: readonly AgentTool[]): string[] {
-  const missing = FIRST_PARTY_TOOL_IDS.filter((id) => id !== COMPUTER_TOOL && !granted(tools, id));
-  return [
-    granted(tools, COMPUTER_TOOL) ? '' : 'You have no computer.',
-    missing.length === 0 ? '' : `Not available: ${missing.join(', ')}.`,
-  ];
 }
 
 /** Where the computer runs and whether /shared is there; unknown when not checked. */

@@ -1,0 +1,66 @@
+import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
+import { describe, expect, it } from 'vitest';
+import { dbUrl, inTx } from './__fixtures__/db.js';
+
+// The registry's risk lookup (services/tool-mcp-registry/src/tool-risk.ts, allowedDomains) hands the
+// Guard the seeded schema's top-level `allowed_domains`, and the Guard treats a plan call as internal
+// only when that list is exactly ['internal:plan']. These assertions read the rows the migrations seed.
+const PLAN_DOMAIN = 'internal:plan';
+const READ_ACTIONS = ['show'];
+const WRITE_ACTIONS = [
+  'create',
+  'update',
+  'task',
+  'verify',
+  'review',
+  'record_review',
+  'finding',
+  'map',
+  'checks',
+  'ship',
+  'state',
+  'note',
+  'decision',
+];
+
+interface PlanVersionRow {
+  kind: string;
+  owner_id: string | null;
+  user_id: string | null;
+  status: string;
+  schema: { allowed_domains?: unknown; actions?: Record<string, { destination?: unknown }> };
+  risk_classes: Record<string, string>;
+}
+
+describe.skipIf(!dbUrl)('plan tool seed: allowed domain and risk classes (integration)', () => {
+  it('seeds an approved global plan version 1 bound to internal:plan only', async () => {
+    await inTx(async (c) => {
+      const res = await c.query<PlanVersionRow>(
+        `SELECT t.kind, t.owner_id, v.user_id, v.status, v.schema, v.risk_classes
+           FROM tools.tool t JOIN tools.tool_version v ON v.tool_id = t.id
+          WHERE t.name = 'plan' AND v.version = 1`,
+      );
+      expect(res.rows).toHaveLength(1);
+      const row = res.rows[0]!;
+      expect(row).toMatchObject({ kind: 'builtin', owner_id: null, user_id: null });
+      expect(row.status).toBe('approved');
+      expect(row.schema.allowed_domains).toEqual([PLAN_DOMAIN]);
+
+      const actions = row.schema.actions ?? {};
+      expect(Object.keys(actions).sort()).toEqual([...READ_ACTIONS, ...WRITE_ACTIONS].sort());
+      for (const [name, def] of Object.entries(actions)) {
+        expect({ name, destination: def.destination }).toEqual({ name, destination: PLAN_DOMAIN });
+      }
+
+      const expectedRisk = Object.fromEntries([
+        ...READ_ACTIONS.map((a) => [a, 'read']),
+        ...WRITE_ACTIONS.map((a) => [a, 'write-reversible']),
+      ]);
+      expect(row.risk_classes).toEqual(expectedRisk);
+
+      const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'plan');
+      expect(row.schema).toEqual(seed?.schema);
+      expect(row.risk_classes).toEqual(seed?.riskClasses);
+    });
+  });
+});

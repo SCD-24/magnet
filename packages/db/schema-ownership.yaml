@@ -5,12 +5,13 @@ logins:
     reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
   magnet_agent_worker:
     memberOf:
+      - agent_worker_plan
       - agent_worker_rooms
       - agent_worker_routines
       - agent_worker_secrets
       - agent_worker_skills
       - agent_worker_writer
-    reason: 'Agent Worker inherits its writer, routines, skills, secrets and rooms roles (0012, 0071, 0081, 0086, 0088).'
+    reason: 'Agent Worker inherits its writer, routines, skills, secrets, rooms and plan roles (0012, 0071, 0081, 0086, 0088, 0177).'
   magnet_computer_runtime:
     memberOf: [computer_service]
     reason: 'Computer Runtime connects as computer_service (0028).'
@@ -271,7 +272,7 @@ schemas:
       'policy.task_sub_agent(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
-        reason: "The Guard looks up a child task's sub-agent ceiling; it has no read on runtime.sub_agent (0147)."
+        reason: "The Guard looks up a child task's sub-agent ceiling, and the plan task and review a sub-agent works on; it has no read on runtime.sub_agent (0147, 0177)."
       'policy.task_principal(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -434,6 +435,46 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_rooms, runtime_owner]
         reason: 'Permanent room delete with its members, agent messages and history turns (0051).'
+      'runtime.purge_agent_plans(ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "Removes a deleted agent's plans, with their children, and its repository maps in the current tenant; runtime_service holds no DELETE on the plan store (0177)."
+      'runtime.plan_create(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; it starts a plan only here, with the caller and its taint derived from the task in SQL (0179).'
+      'runtime.plan_update(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; the lead changes an open plan only here, with the caller and its taint derived from the task in SQL (0179).'
+      'runtime.plan_task_set(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; the lead starts or blocks tasks only here, and a sub-agent only the one task it was spawned for (0180).'
+      'runtime.plan_state(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; only the lead pauses, resumes, abandons or reopens a plan, and only here (0180).'
+      'runtime.plan_note(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; the lead and a sub-agent of the plan add a note or a decision only here, with the taint derived from the task in SQL (0180).'
+      'runtime.plan_record_checks(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; only the lead records the checks it ran, which finish or fail the started tasks, and only here (0181).'
+      'runtime.plan_ship(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; only the lead marks a plan ready to ship or shipped, and only here, behind the task, finding and approval gates (0181).'
+      'runtime.plan_map(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the repository map; the lead reads and writes it only here, a sub-agent only reads the map of its own plan, and a reviewer none (0181).'
+      'runtime.plan_show(ulid,jsonb)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; it reads a plan only here, where SQL decides what a sub-agent may read and reports the taint of every result (0181).'
   scheduling:
     owner: scheduling_owner
     writers:

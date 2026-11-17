@@ -1,0 +1,151 @@
+/**
+ * What the model sees of a plan call. Pure: no I/O. A refusal carries a hint on what to do next, a
+ * result carries advice where the next step is not obvious from the data, and a show result is cut
+ * to the tool result budget so the wrapper never has to cut it mid-JSON.
+ */
+import { PLAN_ATTEMPTS_BEFORE_ESCALATION } from '@magnet/api-contract/plan';
+import type { PlanErrorCode, PlanShipMode } from '@magnet/api-contract/plan';
+import { escapeMarkup } from '@magnet/runtime-contracts';
+import { MAX_TOOL_RESULT_CHARS } from '../activities/untrusted-output.js';
+
+/** One short sentence per plan error code: what the caller does next. */
+export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
+  plan_task_unknown: 'this step is not a task the plan store knows; report it to the user and stop',
+  plan_not_found:
+    'no plan of yours has that id or repository; check the id with show or create one',
+  plan_not_yours:
+    'this plan belongs to another agent or task; work only on the plan you were given',
+  plan_lead_only: 'only the lead agent may do this; report back to the lead instead',
+  plan_not_linked: 'this sub-agent is not linked to a plan; report back to the lead instead',
+  plan_task_not_yours: 'you may only change the task you were given; report back to the lead',
+  plan_not_open:
+    'the plan is paused, waiting for the user, shipped or abandoned; use state to resume or reopen it first',
+  plan_open_exists: 'this agent already has an open plan for this repository; show it instead',
+  plan_needs_approval:
+    'this plan is marked risky and waits for the user to approve it; tell the user and stop',
+  plan_cap: 'the plan holds as much as it may; finish or remove items before adding more',
+  plan_limit:
+    'this agent holds as many open plans or repository maps as it may; ship or abandon a plan, or ask the user to remove an unused repository map',
+  plan_invalid: 'an argument is not valid for this plan; check the ids and values and try again',
+  plan_task_state: 'a task is not in a state this allows; show the plan to see each task status',
+  plan_wave_not_ready: 'finish and verify the earlier wave first',
+  plan_base_locked:
+    'the base cannot change after work started; abandon and create a new plan if it must',
+  plan_not_ready: 'not every task is done yet; finish and verify the open tasks first',
+  plan_finding_open: 'a blocking finding is still open; resolve or acknowledge it first',
+  plan_map_read_only: 'a sub-agent may only read the repository map; ask the lead to change it',
+};
+
+/** Advice on a verify that escalated. */
+export const ESCALATE_NEXT = `this task failed verification ${PLAN_ATTEMPTS_BEFORE_ESCALATION} times: stop retrying, set the plan to needs_user with what you tried`;
+/** Note on a create that found an open plan. */
+export const EXISTING_PLAN_NOTE =
+  'an open plan for this repository already exists; it is returned and nothing was changed';
+/** How to finish a ship in each mode. */
+export const SHIP_NEXT: Readonly<Record<PlanShipMode, string>> = {
+  pr: 'open the pull request with your pull-request tool, then call ship again with result.pr_url (an https URL) and result.pr_number',
+  'push-only':
+    'no pull-request tool is offered on this step, so this plan ships push-only: push the branch, call ship again with result.pushed_sha, and tell the user the branch name so they can open the pull request themselves',
+  local: 'this repository has no remote: commit the work and call ship again with an empty result',
+};
+
+/** Text fields never shortened: ids, statuses and the view name. */
+const KEPT_KEYS: ReadonlySet<string> = new Set(['id', 'status', 'view']);
+/** Shortest a text field is cut to. */
+const MIN_FIELD_CHARS = 40;
+const CUT_MARK = ' [cut]';
+/** The search for the cap halves its range each step. */
+const HALVES = 2;
+
+/**
+ * The tool error of a plan refusal.
+ * @param code - the plan error code.
+ * @returns `plan_refused: <code> (<hint>)`.
+ */
+export function refusalText(code: PlanErrorCode): string {
+  return `plan_refused: ${code} (${PLAN_REFUSAL_HINTS[code]})`;
+}
+
+/** True for a key whose text value is never shortened. */
+function isKept(key: string | undefined): boolean {
+  return key === undefined || KEPT_KEYS.has(key) || key.endsWith('_id');
+}
+
+/** A copy of a value with every shortenable text field over `cap` characters cut to it. */
+function capped(value: unknown, cap: number, key?: string): unknown {
+  if (typeof value === 'string') {
+    return isKept(key) || value.length <= cap + CUT_MARK.length
+      ? value
+      : `${value.slice(0, cap)}${CUT_MARK}`;
+  }
+  if (Array.isArray(value)) return value.map((v: unknown) => capped(v, cap));
+  if (typeof value !== 'object' || value === null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) out[k] = capped(v, cap, k);
+  return out;
+}
+
+/** Characters the wrapper would keep of a result: its escaped JSON. */
+function size(value: unknown): number {
+  return escapeMarkup(JSON.stringify(value)).length;
+}
+
+/** The longest shortenable text field of a value. */
+function longest(value: unknown, key?: string): number {
+  if (typeof value === 'string') return isKept(key) ? 0 : value.length;
+  if (Array.isArray(value)) return Math.max(0, ...value.map((v: unknown) => longest(v)));
+  if (typeof value !== 'object' || value === null) return 0;
+  return Math.max(0, ...Object.entries(value).map(([k, v]) => longest(v, k)));
+}
+
+/**
+ * A show result that fits the tool result budget. The longest text fields are shortened first
+ * (one cap for all, the highest that fits); ids, statuses and every array entry stay whole.
+ * @param result - the show result.
+ * @param budget - characters of escaped JSON allowed; MAX_TOOL_RESULT_CHARS by default.
+ * @returns the result itself when it fits, else a shortened copy with `truncated: true`.
+ */
+export function fitShow(
+  result: Record<string, unknown>,
+  budget = MAX_TOOL_RESULT_CHARS,
+): Record<string, unknown> {
+  if (size(result) <= budget) return result;
+  const marked = { ...result, truncated: true };
+  let [low, high] = [MIN_FIELD_CHARS, longest(result)];
+  while (low < high) {
+    const mid = low + Math.ceil((high - low) / HALVES);
+    if (size(capped(marked, mid)) <= budget) low = mid;
+    else high = mid - 1;
+  }
+  return capped(marked, low) as Record<string, unknown>;
+}
+
+/** The ship mode of a result, if it names one. */
+function shipMode(result: Record<string, unknown>): PlanShipMode | undefined {
+  const mode = result['mode'];
+  return typeof mode === 'string' && Object.hasOwn(SHIP_NEXT, mode)
+    ? (mode as PlanShipMode)
+    : undefined;
+}
+
+/**
+ * The result the model sees for one plan call: the store's result plus what to do next.
+ * @param action - the plan action.
+ * @param input - the validated model input.
+ * @param result - the plan function's result.
+ * @returns verify with escalate gets `next`; a create that found an open plan gets `note`; a ship
+ *   without `result` that returned a mode gets `next` for that mode; show is cut to the budget.
+ */
+export function renderResult(
+  action: string,
+  input: Record<string, unknown>,
+  result: Record<string, unknown>,
+): Record<string, unknown> {
+  if (action === 'verify' && result['escalate'] === true) return { ...result, next: ESCALATE_NEXT };
+  if (action === 'create' && result['created'] === false) {
+    return { ...result, note: EXISTING_PLAN_NOTE };
+  }
+  const mode = action === 'ship' && !Object.hasOwn(input, 'result') ? shipMode(result) : undefined;
+  if (mode !== undefined) return { ...result, next: SHIP_NEXT[mode] };
+  return action === 'show' ? fitShow(result) : result;
+}

@@ -1,13 +1,14 @@
-//! Judge-skip reasons for sandbox actions: READ on files, computer, routines, rooms, skills or secrets,
-//! reversible write on computer, rooms, secrets or a `~/` home path of files.
+//! Judge-skip reasons for sandbox actions: READ on files, computer, routines, rooms, skills, secrets or plan,
+//! reversible write on computer, rooms, secrets, plan or a `~/` home path of files.
 
 use super::rooms::ROOMS_POST_TOOL_REF;
 use super::vm_home::writes_vm_home;
 use super::{
-    is_computer_tool, is_files_tool, is_rooms_action, is_rooms_tool, is_routines_tool,
-    is_secrets_tool, is_skills_tool, EvalCtx, RiskClass, INTERNAL_COMPUTER_DESTINATION,
-    INTERNAL_FILES_DESTINATION, INTERNAL_ROOMS_DESTINATION, INTERNAL_ROUTINES_DESTINATION,
-    INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
+    is_computer_tool, is_files_tool, is_plan_action, is_plan_tool, is_rooms_action, is_rooms_tool,
+    is_routines_tool, is_secrets_tool, is_skills_tool, EvalCtx, RiskClass,
+    INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION, INTERNAL_PLAN_DESTINATION,
+    INTERNAL_ROOMS_DESTINATION, INTERNAL_ROUTINES_DESTINATION, INTERNAL_SECRETS_DESTINATION,
+    INTERNAL_SKILLS_DESTINATION,
 };
 
 /// Reasons a sandbox READ or reversible write skips the judge (see `sandbox_allow_reason`).
@@ -22,12 +23,15 @@ const REASON_SKILLS_PROPOSE: &str = "skills_propose";
 const REASON_ROOMS_POST: &str = "rooms_post";
 const REASON_COMPUTER_WRITE: &str = "computer_write";
 const REASON_VM_HOME_WRITE: &str = "vm_home_write";
+const REASON_PLAN_READ: &str = "plan_read";
+const REASON_PLAN_WRITE: &str = "plan_write";
 
 /// Judge-skip reason: READ on files/computer/routines/rooms/skills/secrets or reversible write on
 /// computer, secrets, a files write or edit of a `~/` home path, or `rooms@1:post` on rooms
 /// (exact match). A READ on rooms skips the judge
 /// only for the read-only actions: a READ-risk `rooms@1:post` is a caller's risk mismatch, and it
-/// falls through to the judge instead of taking this skip.
+/// falls through to the judge instead of taking this skip. A READ or a reversible write on plan
+/// skips the judge only for one of the accepted plan actions (exact match).
 pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
     match (ctx.risk, ctx.destination) {
         (RiskClass::Read, INTERNAL_COMPUTER_DESTINATION) => Some(REASON_COMPUTER_READ),
@@ -51,15 +55,22 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
         {
             Some(REASON_VM_HOME_WRITE)
         }
+        (RiskClass::Read, INTERNAL_PLAN_DESTINATION) if is_plan_action(ctx.tool_ref) => {
+            Some(REASON_PLAN_READ)
+        }
+        (RiskClass::WriteReversible, INTERNAL_PLAN_DESTINATION) if is_plan_action(ctx.tool_ref) => {
+            Some(REASON_PLAN_WRITE)
+        }
         _ => None,
     }
 }
 
 /// Whether the action targets its own tool's `internal:` destination legitimately: `files@`
 /// on `internal:files`, `computer@` on `internal:computer`, `routines@` on `internal:routines`,
-/// `skills@` on `internal:skills`, `secrets@` on `internal:secrets` or an accepted rooms action
-/// (`rooms@1:list`, `rooms@1:read`, `rooms@1:post`) on `internal:rooms`, with allowed domains
-/// exactly that destination. Any other `internal:*` destination, pairing or rooms action is invalid.
+/// `skills@` on `internal:skills`, `secrets@` on `internal:secrets`, an accepted rooms action
+/// (`rooms@1:list`, `rooms@1:read`, `rooms@1:post`) on `internal:rooms` or an accepted plan action
+/// (one of the 14 `plan@1:` refs) on `internal:plan`, with allowed domains exactly that
+/// destination. Any other `internal:*` destination, pairing, rooms action or plan action is invalid.
 pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
     let expected = if is_files_tool(ctx.tool_ref) {
         INTERNAL_FILES_DESTINATION
@@ -76,6 +87,11 @@ pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
         INTERNAL_ROOMS_DESTINATION
     } else if is_secrets_tool(ctx.tool_ref) {
         INTERNAL_SECRETS_DESTINATION
+    } else if is_plan_tool(ctx.tool_ref) {
+        if !is_plan_action(ctx.tool_ref) {
+            return false;
+        }
+        INTERNAL_PLAN_DESTINATION
     } else {
         return false;
     };

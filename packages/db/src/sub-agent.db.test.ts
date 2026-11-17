@@ -113,12 +113,37 @@ describe.skipIf(!dbUrl)('runtime.sub_agent and its policy lookups (0147, integra
           root_task_id: root,
           tools_ceiling: ['files.read'],
           skills: [],
+          plan_id: null,
+          plan_task_id: null,
+          review_id: null,
         },
       ]);
       await asTenant(c, OTHER);
       expect((await c.query('SELECT * FROM policy.task_sub_agent($1)', [s.child])).rows).toEqual(
         [],
       );
+    });
+  });
+
+  it('returns the plan, plan task and review a sub-agent works on (0177)', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, U);
+      await c.query('SET LOCAL ROLE runtime_service');
+      const s = await spawn(c, randomUlid(), 'running');
+      const plan = randomUlid();
+      const review = randomUlid();
+      await c.query(
+        `UPDATE runtime.sub_agent SET plan_id = $2, plan_task_id = 'fix-parser', review_id = $3
+          WHERE id = $1`,
+        [s.id, plan, review],
+      );
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE policy_owner');
+      const res = await c.query(
+        'SELECT plan_id, plan_task_id, review_id FROM policy.task_sub_agent($1)',
+        [s.child],
+      );
+      expect(res.rows).toEqual([{ plan_id: plan, plan_task_id: 'fix-parser', review_id: review }]);
     });
   });
 

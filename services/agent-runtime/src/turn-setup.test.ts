@@ -39,10 +39,14 @@ const names = async (
   d: RuntimeActivityDeps,
   sub?: Parameters<typeof turnSetup>[4],
   gates: Parameters<typeof turnSetup>[3] = GATES,
-) => (await turnSetup(d, REQ, { tools: REFS }, gates, sub)).offer.tools.map((t) => t.modelName);
+  tools: ToolRef[] = REFS,
+) => (await turnSetup(d, REQ, { tools }, gates, sub)).offer.tools.map((t) => t.modelName);
 
 describe('turnSetup sub-agent turns', () => {
-  const ceiling = { depth: 1, skills: [], ceiling: [{ tool_id: 'docs', actions: ['read'] }] };
+  const ceiling = {
+    ...{ depth: 1, skills: [], reviewer: false },
+    ceiling: [{ tool_id: 'docs', actions: ['read'] }],
+  };
 
   it('offers a sub-agent only the granted tools and actions', async () => {
     const got = await names(deps(3), ceiling);
@@ -81,6 +85,35 @@ describe('turnSetup sub-agent turns', () => {
     expect(got).not.toContain(SPAWN_SUBAGENT_TOOL_NAME);
     expect(got).toContain('send_agent_message');
     expect(got).toEqual(expect.arrayContaining(['docs_read', 'docs_write', 'mail_send']));
+  });
+});
+
+describe('turnSetup plan reviews', () => {
+  const PLAN: ToolRef = { toolId: 'plan', version: 1, actions: ['read', 'record_review'] };
+  const planCeiling = [{ tool_id: 'plan', actions: ['read', 'record_review'] }];
+  const sub = (reviewer: boolean) => ({ depth: 1, skills: [], reviewer, ceiling: planCeiling });
+
+  it('never offers a reviewer spawn_subagent, though the gates and depth allow it', async () => {
+    expect(await names(deps(3), sub(false), GATES, [PLAN])).toContain(SPAWN_SUBAGENT_TOOL_NAME);
+    expect(await names(deps(3), sub(true), GATES, [PLAN])).not.toContain(SPAWN_SUBAGENT_TOOL_NAME);
+  });
+
+  it('offers record_review to a reviewer only, never to a lead or an ordinary sub-agent', async () => {
+    expect(await names(deps(3), sub(true), GATES, [PLAN])).toEqual(
+      expect.arrayContaining(['plan_read', 'plan_record_review']),
+    );
+    for (const turn of [undefined, sub(false)]) {
+      const got = await names(deps(3), turn, GATES, [PLAN]);
+      expect(got).toContain('plan_read');
+      expect(got).not.toContain('plan_record_review');
+    }
+  });
+
+  it('drops a lead plan ref that holds only record_review', async () => {
+    const only: ToolRef = { ...PLAN, actions: ['record_review'] };
+    const got = await names(deps(3), undefined, GATES, [only, ...REFS]);
+    expect(got.filter((n) => n.startsWith('plan_'))).toEqual([]);
+    expect(got).toContain('docs_read');
   });
 });
 

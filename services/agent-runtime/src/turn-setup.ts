@@ -60,6 +60,25 @@ async function resolveTools(
   return mapped;
 }
 
+/** Tool id of the first-party plan tool. */
+const PLAN_TOOL_ID = 'plan';
+
+/** The plan action only a reviewer sub-agent may call. */
+const RECORD_REVIEW_ACTION = 'record_review';
+
+/**
+ * The refs without the plan tool's record_review unless the turn is a reviewer's; a plan ref left
+ * with no action is dropped. The Guard refuses that call from anyone else, so it is not offered.
+ */
+function withoutForeignReview(refs: ToolRef[], reviewer: boolean): ToolRef[] {
+  if (reviewer) return refs;
+  return refs.flatMap((r) => {
+    if (r.toolId !== PLAN_TOOL_ID) return [r];
+    const actions = r.actions.filter((a) => a !== RECORD_REVIEW_ACTION);
+    return actions.length > 0 ? [{ ...r, actions }] : [];
+  });
+}
+
 /** Why web_search was dropped for a user who should have it. */
 type WebSearchFlags = { needsKey: boolean; unavailable: boolean };
 
@@ -107,6 +126,8 @@ function turnFlags(
  * The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms,
  * `solo` (not a room) gates the rooms tool, `delegateTo` lists the agents delegate_task may
  * name (see delegationTargets), and `spawn` is off in rooms and for a task delegated out of one.
+ * A reviewer sub-agent is never offered spawn_subagent, and only a reviewer is offered the plan
+ * tool's record_review.
  */
 export async function turnSetup(
   deps: RuntimeActivityDeps,
@@ -116,14 +137,19 @@ export async function turnSetup(
   sub?: SubAgentTurn,
 ) {
   const offered = offeredRefs(agent.tools ?? [], gates.solo);
-  const refs = sub === undefined ? offered : applyCeiling(offered, sub.ceiling);
+  const bounded = sub === undefined ? offered : applyCeiling(offered, sub.ceiling);
+  const refs = withoutForeignReview(bounded, sub?.reviewer === true);
   // A sub-agent never delegates or messages; spawn is withheld at the depth limit.
   const turnMessaging = sub === undefined && gates.messaging;
   const found = await contextTools(deps, req, refs, turnMessaging);
   const delegateTo = sub === undefined ? gates.delegateTo : [];
   const base = await delegationOffer(deps.agents, delegateTo, { userId: req.userId, found });
   const limits = deps.subAgentLimits;
-  const spawn = gates.spawn && limits !== undefined && (sub?.depth ?? 0) < limits.maxDepth;
+  const spawn =
+    gates.spawn &&
+    sub?.reviewer !== true &&
+    limits !== undefined &&
+    (sub?.depth ?? 0) < limits.maxDepth;
   const offer = spawn ? { ...base, tools: [...base.tools, spawnTool()] } : base;
   return { found, offer, flags: turnFlags(deps, turnMessaging, found, offer.handles) };
 }

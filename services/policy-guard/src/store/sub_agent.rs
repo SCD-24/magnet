@@ -19,6 +19,12 @@ pub struct SubAgentRow {
     pub tools_ceiling: Value,
     /// Frozen skills.
     pub skills: Value,
+    /// The plan the sub-agent was started for; `None` when it has no plan link.
+    pub plan_id: Option<String>,
+    /// The plan task the sub-agent was started for.
+    pub plan_task_id: Option<String>,
+    /// The review the sub-agent was started for: set only on the reviewer the runtime starts.
+    pub review_id: Option<String>,
 }
 
 impl Store {
@@ -31,7 +37,8 @@ impl Store {
         let mut tx = self.begin(user_id).await?;
         let row = sqlx::query(
             "SELECT sub_agent_id::text AS id, depth, root_task_id::text AS root, \
-             tools_ceiling, skills FROM policy.task_sub_agent(($1::text)::public.ulid)",
+             tools_ceiling, skills, plan_id::text AS plan_id, plan_task_id, \
+             review_id::text AS review_id FROM policy.task_sub_agent(($1::text)::public.ulid)",
         )
         .bind(task_id)
         .fetch_optional(&mut *tx)
@@ -44,6 +51,9 @@ impl Store {
                 root_task_id: r.try_get("root")?,
                 tools_ceiling: r.try_get("tools_ceiling")?,
                 skills: r.try_get("skills")?,
+                plan_id: r.try_get("plan_id")?,
+                plan_task_id: r.try_get("plan_task_id")?,
+                review_id: r.try_get("review_id")?,
             })
         })
         .transpose()

@@ -20,6 +20,7 @@ import type { AgentAdmin, ToolAdmin } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
 import { grantsValid } from './agent-tools.js';
+import { flaggedToolsAllowed } from './flagged-tools.js';
 import { switchSetup } from './setup-apply.js';
 import type { SetupSwitch } from './setup-apply.js';
 import {
@@ -298,6 +299,7 @@ async function applyChange(c: Ctx, change: Change): Promise<void> {
   const active = await ownedActive(c);
   if (active === undefined) return;
   const next = switchSetup(active.tools, active.setup, target && targetOf(target));
+  if (!flaggedToolsAllowed(c.deps, active.tools, next.tools, res)) return;
   if (validateWith && !(await grantsValid(validateWith, userId, addedGrants(next), res))) return;
   if (!(await registrySaved(c, change, next)) || !(await skillRowsWritten(c))) return;
   try {
@@ -343,7 +345,8 @@ async function deleteSetup(c: Ctx): Promise<void> {
  * which DELETE clears). `GET /v1/agents/:id/setup/preview?key=` answers what applying a setup would
  * change. `PUT /v1/agents/:id/setup` applies a setup: the current setup's recorded additions are
  * subtracted, the target's grants added, the grants of the tools it adds validated like
- * `PUT /v1/agents/:id/tools` (422),
+ * `PUT /v1/agents/:id/tools` (422, `tool_not_available` for a setup-only tool it adds while
+ * NATIVE_DEVELOPMENT is off),
  * the tools and setup saved in one registry write (409 `version_conflict`), then the setup's
  * skill rows written (502 `setup_skills_failed` when that fails after the registry write).
  * `DELETE /v1/agents/:id/setup?expected_version=N` removes the setup the same way. 400 for a bad

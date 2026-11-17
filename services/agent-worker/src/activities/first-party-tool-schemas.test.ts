@@ -16,6 +16,10 @@ const schemaOf = (toolId: string, action: string): unknown => {
   return found.input_schema;
 };
 
+const PLAN_ID = '01J00000000000000000000000';
+const SHA = 'a'.repeat(40);
+const CHECK = { command: 'make test', exit_code: 0 };
+
 const allActions = FIRST_PARTY_TOOL_SEEDS.flatMap((seed) =>
   Object.entries(seed.schema.actions as Record<string, ActionSchema>).map(
     ([action, a]) => [seed.id, action, a.input_schema] as const,
@@ -92,6 +96,20 @@ describe('seeded first-party tool input schemas', () => {
     'rooms.list': {},
     'rooms.read': { room_id: 'r', limit: 20, before: 'm' },
     'rooms.post': { room_id: 'r', text: 'hi' },
+    'plan.create': { repo: '~/repo', request: 'r', goal: 'g' },
+    'plan.show': { repo: '~/repo' },
+    'plan.update': { plan: PLAN_ID },
+    'plan.task': { plan: PLAN_ID, op: 'start', ids: ['t1'] },
+    'plan.verify': { plan: PLAN_ID, scope: 'plan', commit: SHA, checks: [CHECK] },
+    'plan.review': { plan: PLAN_ID, commit: SHA },
+    'plan.record_review': { verdict: 'pass', summary: 's', findings: [] },
+    'plan.finding': { plan: PLAN_ID, op: 'resolve', ids: [PLAN_ID] },
+    'plan.map': { op: 'read', repo: '~/repo' },
+    'plan.checks': { plan: PLAN_ID, checks: [{ tier: 'fast', command: 'make test' }] },
+    'plan.ship': { plan: PLAN_ID },
+    'plan.state': { plan: PLAN_ID, to: 'pause' },
+    'plan.note': { plan: PLAN_ID, text: 'n' },
+    'plan.decision': { plan: PLAN_ID, kind: 'scope', text: 'd' },
   };
 
   it('accepts click with and without coordinates', () => {
@@ -236,6 +254,7 @@ describe('seeded first-party tool input schemas', () => {
     ['routines.update', { routine_id: 'r' }],
     ['routines.pause', {}],
     ['routines.delete', {}],
+    ['plan.create', { repo: '~/repo', request: 'r' }],
   ] as const)('%s rejects missing required fields %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
@@ -314,6 +333,8 @@ describe('seeded first-party tool input schemas', () => {
     ['routines.create', { name: '', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' }],
     ['routines.create', { name: 'x'.repeat(121), cron: 'c', timezone: 'UTC', prompt: 'p' }],
     ['routines.create', { name: 'n', cron: 'c', timezone: 'UTC', prompt: 'x'.repeat(16385) }],
+    ['plan.task', { plan: PLAN_ID, op: 'start', ids: [] }],
+    ['plan.verify', { plan: PLAN_ID, scope: 'plan', commit: 'a'.repeat(39), checks: [CHECK] }],
   ] as const)('%s rejects out-of-range %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();

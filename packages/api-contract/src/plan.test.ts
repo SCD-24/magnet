@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import {
+  PLAN_ACTIONS,
+  PLAN_ACTION_NAMES,
+  PLAN_ERROR_CODES,
+  PLAN_LEAD_ONLY_ACTIONS,
+  PLAN_REPO_MAX,
+  isLocalRepoKey,
+  planAction,
+  repoKey,
+} from './plan.js';
+
+const AGENT = '01HZY3V6Q8M2N4P5R7S9T0VWXY';
+const TEAM_APP = { key: 'example.org/Team/App', label: 'Team/App' };
+
+describe('PLAN_ACTIONS', () => {
+  it('lists the fourteen actions in order', () => {
+    expect(PLAN_ACTION_NAMES).toEqual([
+      'create',
+      'show',
+      'update',
+      'task',
+      'verify',
+      'review',
+      'record_review',
+      'finding',
+      'map',
+      'checks',
+      'ship',
+      'state',
+      'note',
+      'decision',
+    ]);
+  });
+
+  it('marks only show as read', () => {
+    expect(PLAN_ACTIONS.filter((a) => a.risk === 'read').map((a) => a.name)).toEqual(['show']);
+  });
+
+  it('names the eight lead-only actions', () => {
+    expect(PLAN_LEAD_ONLY_ACTIONS).toEqual([
+      'create',
+      'update',
+      'verify',
+      'review',
+      'finding',
+      'checks',
+      'ship',
+      'state',
+    ]);
+  });
+
+  it('has exactly four actions off', () => {
+    expect(PLAN_ACTIONS.filter((a) => !a.on).map((a) => a.name)).toEqual([
+      'review',
+      'record_review',
+      'finding',
+      'checks',
+    ]);
+    expect(planAction('record_review')).toMatchObject({ lead: false, subAgent: 'reviewer' });
+    expect(planAction('nope')).toBeUndefined();
+  });
+});
+
+describe('PLAN_ERROR_CODES', () => {
+  it('are unique plan_ codes', () => {
+    for (const code of PLAN_ERROR_CODES) expect(code).toMatch(/^plan_[a-z_]+$/);
+    expect(new Set(PLAN_ERROR_CODES).size).toBe(PLAN_ERROR_CODES.length);
+  });
+});
+
+describe('repoKey', () => {
+  it.each([
+    'https://x:tok@Example.org/Team/App.git',
+    'ssh://git@example.org:2222/Team/App',
+    'git@example.org:Team/App.git',
+  ])('keys the remote %s without its credentials', (input) => {
+    expect(repoKey(input, AGENT)).toEqual(TEAM_APP);
+  });
+
+  it('keeps a non-default https port and drops the default one', () => {
+    expect(repoKey('https://example.org:8443/a/b', AGENT)?.key).toBe('example.org:8443/a/b');
+    expect(repoKey('https://example.org:443/a/b', AGENT)?.key).toBe('example.org/a/b');
+  });
+
+  it('keys a home path to the agent', () => {
+    const local = repoKey('~/work/app/', AGENT);
+    expect(local).toEqual({ key: `local:${AGENT}:~/work/app`, label: 'app' });
+    expect(isLocalRepoKey(local?.key ?? '')).toBe(true);
+    expect(isLocalRepoKey(TEAM_APP.key)).toBe(false);
+  });
+
+  it('keys a remote on a host named local as a remote, never as a local repo', () => {
+    const remote = repoKey('https://local/org/repo', AGENT);
+    expect(remote).toEqual({ key: 'local/org/repo', label: 'org/repo' });
+    expect(isLocalRepoKey(remote?.key ?? '')).toBe(false);
+    expect(repoKey('https://LOCAL:8080/org/repo', AGENT)).toBeUndefined();
+  });
+
+  it.each([
+    '',
+    'app',
+    'https://example.org',
+    'https://example.org/a b',
+    'https://example.org/a?x=1',
+    'https://local:8080/org/repo',
+    `https://example.org/${'a'.repeat(PLAN_REPO_MAX + 1 - 'https://example.org/'.length)}`,
+  ])('refuses %j', (input) => {
+    expect(repoKey(input, AGENT)).toBeUndefined();
+  });
+});

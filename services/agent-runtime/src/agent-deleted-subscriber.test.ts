@@ -45,6 +45,36 @@ describe('agent.deleted subscriber', () => {
     expect(select?.params).toEqual([AGENT]);
   });
 
+  it('purges the deleted agent plans once, after the cancels', async () => {
+    const t = setup([{ id: 'T1', workflow_id: 'w1' }]);
+    await handleAgentDeleted(t.deps, row({ agent_id: AGENT }));
+    const purges = t.queries.filter((q) => q.sql.includes('runtime.purge_agent_plans'));
+    expect(purges.map((q) => q.params)).toEqual([[AGENT]]);
+    const sqls = t.queries.map((q) => q.sql);
+    const cancelAt = sqls.map((s) => s.includes("status = 'cancelled'"));
+    const purgeAt = sqls.findIndex((s) => s.includes('runtime.purge_agent_plans'));
+    expect(cancelAt.lastIndexOf(true)).toBeGreaterThanOrEqual(0);
+    expect(purgeAt).toBeGreaterThan(cancelAt.lastIndexOf(true));
+  });
+
+  it('rejects when the plan purge fails so the event is retried', async () => {
+    const t = setup([]);
+    const query = vi.fn((sql: string) =>
+      sql.includes('purge_agent_plans')
+        ? Promise.reject(new Error('purge failed'))
+        : Promise.resolve({ rows: [] }),
+    );
+    const deps = {
+      ...t.deps,
+      pool: {
+        connect: () => Promise.resolve({ query, release: () => undefined }),
+      } as unknown as pg.Pool,
+    };
+    await expect(handleAgentDeleted(deps, row({ agent_id: AGENT }))).rejects.toThrow(
+      'purge failed',
+    );
+  });
+
   it('selects tasks waiting on delegations so a fan-in coordinator is cancelled too', async () => {
     const t = setup([{ id: 'T1', workflow_id: 'w1' }]);
     await handleAgentDeleted(t.deps, row({ agent_id: AGENT }));

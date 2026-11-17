@@ -1,0 +1,80 @@
+/**
+ * The p_args of one plan function call, from the validated tool input and trusted step state.
+ * Pure: no I/O. The repository the model names becomes the key the plan is filed under, and the
+ * facts only the worker knows (the note kind, whether a pull-request tool is offered) are added.
+ */
+import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
+import { repoKey } from '@magnet/api-contract/plan';
+
+/** Tool error of a repo or remote that is neither a remote URL nor a `~/` path. */
+export const BAD_REPO_TEXT = 'invalid: repo must be a remote URL or a path under ~/';
+/** The action a connector tool offers to open a pull request. */
+const PR_ACTION = 'create_pull_request';
+const FIRST_PARTY: ReadonlySet<string> = new Set(FIRST_PARTY_TOOL_IDS);
+/** The input field that names the repository, per action. */
+const REPO_FIELD: Readonly<Record<string, string>> = {
+  create: 'repo',
+  map: 'repo',
+  show: 'repo',
+  update: 'remote',
+};
+
+/** What the args need from the step. */
+export interface PlanArgsScope {
+  /** The calling agent: a `~/` path is keyed to it. */
+  agentId: string;
+  /** The tools offered on this step. */
+  tools?: readonly { toolId: string; action: string }[] | undefined;
+}
+
+/** The p_args of a call, or the tool error that refuses it. */
+export type PlanArgs = { ok: true; args: Record<string, unknown> } | { ok: false; text: string };
+
+/** True when the step offers a pull-request action on a tool that is not first-party. */
+function hasPrTool(scope: PlanArgsScope): boolean {
+  return (scope.tools ?? []).some((t) => t.action === PR_ACTION && !FIRST_PARTY.has(t.toolId));
+}
+
+/** Replace the repository field by repo_key and repo_label; `remote` itself stays for update. */
+function withRepoKey(action: string, args: Record<string, unknown>, agentId: string): PlanArgs {
+  const field = REPO_FIELD[action];
+  if (field === undefined || !Object.hasOwn(args, field)) return { ok: true, args };
+  const raw = args[field];
+  const key = typeof raw === 'string' ? repoKey(raw, agentId) : undefined;
+  if (key === undefined) return { ok: false, text: BAD_REPO_TEXT };
+  const rest = { ...args };
+  if (field === 'repo') delete rest['repo'];
+  return { ok: true, args: { ...rest, repo_key: key.key, repo_label: key.label } };
+}
+
+/** Add what only the worker knows to the args of one action. */
+function withStepFacts(
+  action: string,
+  args: Record<string, unknown>,
+  scope: PlanArgsScope,
+): Record<string, unknown> {
+  if (action === 'note') return { ...args, kind: 'note' };
+  if (action === 'decision') {
+    const { kind, ...rest } = args;
+    return { ...rest, kind: 'decision', decision_kind: kind };
+  }
+  if (action === 'ship') return { ...args, has_pr_tool: hasPrTool(scope) };
+  return args;
+}
+
+/**
+ * The p_args of one plan function call.
+ * @param action - the plan action.
+ * @param input - the model input, already validated against the action schema.
+ * @param scope - the calling agent and the step's tools.
+ * @returns the args, or the tool error of a repo that is not a remote URL or a `~/` path.
+ */
+export function planArgs(
+  action: string,
+  input: Record<string, unknown>,
+  scope: PlanArgsScope,
+): PlanArgs {
+  const keyed = withRepoKey(action, input, scope.agentId);
+  if (!keyed.ok) return keyed;
+  return { ok: true, args: withStepFacts(action, keyed.args, scope) };
+}

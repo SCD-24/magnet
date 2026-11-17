@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 use super::super::{
     AgentMode, Grant, GrantMode, Stage, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
-    INTERNAL_SECRETS_DESTINATION, STAGE_GRANT, STAGE_HARD,
+    INTERNAL_PLAN_DESTINATION, INTERNAL_SECRETS_DESTINATION, STAGE_GRANT, STAGE_HARD,
 };
 use super::*;
 
@@ -170,6 +170,15 @@ fn computer_write_is_taint_exempt_only_when_both_gates_enforce() {
         );
         assert!(is_taint_exempt(gate, GateMode::Off, &secrets), "{gate:?}");
     }
+    let plan = EvalCtx {
+        tool_ref: "plan@1:update",
+        ..reversible(INTERNAL_PLAN_DESTINATION, &labels)
+    };
+    let allow = Decision::allow(STAGE_GRANT, "plan_write");
+    for gate in [GateMode::Off, GateMode::Enforce] {
+        let kept = apply_taint_in(gate, gate, &plan, allow.clone());
+        assert_eq!(kept, allow, "{gate:?} plan");
+    }
 }
 
 #[test]
@@ -218,7 +227,7 @@ fn labels(tool_ref: &str, risk: RiskClass, args: &Value, mode: GateMode) -> Vec<
 #[test]
 fn labels_to_write_taints_each_outside_content_row_in_enforce() {
     let none = Value::Null;
-    let rows: [(&str, RiskClass, Value); 13] = [
+    let rows: [(&str, RiskClass, Value); 15] = [
         ("web_fetch@1:fetch", RiskClass::Read, none.clone()),
         ("web_search@1:search", RiskClass::Read, none.clone()),
         ("crm@1:lookup", RiskClass::Read, none.clone()),
@@ -242,6 +251,12 @@ fn labels_to_write_taints_each_outside_content_row_in_enforce() {
         ),
         ("files@1:glob", RiskClass::Read, json!({"path": "/shared"})),
         ("rooms@1:read", RiskClass::Read, none.clone()),
+        ("plan@1:show", RiskClass::Read, none.clone()),
+        (
+            "plan@1:map",
+            RiskClass::WriteReversible,
+            json!({"op": "read"}),
+        ),
         ("web_fetch@2:fetch", RiskClass::Read, none.clone()),
         ("computer@1:click", RiskClass::Read, none),
     ];
@@ -279,6 +294,12 @@ fn labels_to_write_leaves_everything_else_untainted() {
         ("rooms@1:post", RiskClass::WriteReversible, Value::Null),
         ("skills@1:read", RiskClass::Read, Value::Null),
         ("crm@1:update", RiskClass::WriteReversible, Value::Null),
+        (
+            "plan@1:map",
+            RiskClass::WriteReversible,
+            json!({"op": "write"}),
+        ),
+        ("plan@1:create", RiskClass::WriteReversible, Value::Null),
     ];
     for (tool_ref, risk, args) in rows {
         let got = labels(tool_ref, risk, &args, GateMode::Enforce);

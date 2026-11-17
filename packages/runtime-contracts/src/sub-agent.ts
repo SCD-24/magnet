@@ -30,6 +30,11 @@ export const SUB_AGENT_NAME_RULE =
 // script are allowed, so a name such as "Büro-Recherche" passes.
 const NAME_PATTERN = /^[\p{L}\p{M}\p{N} _.-]+$/u;
 
+/** A plan id (a ULID); equals `PLAN_ID_PATTERN` of `packages/api-contract/src/plan.ts`. */
+const PLAN_ID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+/** A plan task id; equals `PLAN_TASK_ID_PATTERN` of `packages/api-contract/src/plan.ts`. */
+const PLAN_TASK_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
 /**
  * What a sub-agent can never be granted, whatever its parent holds. An entry is
  * `tool_id:action`, `tool_id:*` (every action) or a bare tool ref. Mirrors the Guard's
@@ -44,6 +49,14 @@ export const NEVER_GRANTABLE_TO_SUB_AGENTS: readonly string[] = [
   'rooms:post',
   'computer:exec_root',
   'computer:install_packages',
+  'plan:create',
+  'plan:update',
+  'plan:verify',
+  'plan:review',
+  'plan:finding',
+  'plan:checks',
+  'plan:ship',
+  'plan:state',
   DELEGATE_TOOL_REF,
   AGENT_MESSAGE_TOOL_REF,
 ];
@@ -87,6 +100,13 @@ export const spawnToolInputSchema = z
     skills: z.array(keySchema).max(MAX_SUB_AGENT_LIST_ITEMS),
     isolation: z.literal('workspace').optional(),
     complexity: z.enum(['low', 'medium', 'high']).optional(),
+    plan_task: z
+      .object({
+        plan: z.string().regex(PLAN_ID_PATTERN),
+        task: z.string().regex(PLAN_TASK_ID_PATTERN),
+      })
+      .strict()
+      .optional(),
   })
   .superRefine((v, ctx) => {
     const seen = new Set<string>();
@@ -144,6 +164,17 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
       type: 'string',
       enum: ['low', 'medium', 'high'],
       description: 'Optional hint of how hard the sub-agent task is: low, medium or high.',
+    },
+    plan_task: {
+      type: 'object',
+      properties: {
+        plan: { type: 'string' },
+        task: { type: 'string' },
+      },
+      required: ['plan', 'task'],
+      additionalProperties: false,
+      description:
+        'Only when the sub-agent builds one task of your plan: the plan id and the task id. It can then read that task, mark it started or blocked and write notes on the plan.',
     },
   },
   required: ['name', 'brief', 'tools', 'skills'],

@@ -17,6 +17,15 @@ const INSERT_SUB_AGENT: &str = "INSERT INTO runtime.sub_agent \
      VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8, 'n', 'b', \
      $9::jsonb, '[]'::jsonb, 'none', NULL, 'running')";
 
+/// The runtime's insert of a sub-agent started for a plan: [`INSERT_SUB_AGENT`] plus the plan,
+/// plan task and review it was started for.
+const INSERT_LINKED_SUB_AGENT: &str = "INSERT INTO runtime.sub_agent \
+     (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, \
+     depth, name, brief, tools_ceiling, skills, isolation, workspace_path, status, plan_id, \
+     plan_task_id, review_id) \
+     VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8, 'n', 'b', \
+     $9::jsonb, '[]'::jsonb, 'none', NULL, 'running', $10::text, $11, $12::text)";
+
 /// The runtime's end of a sub-agent (`END_ONE` of `sub-agent-lifecycle.ts`).
 const END_SUB_AGENT: &str = "UPDATE runtime.sub_agent SET status = $2, ended_at = now() \
      WHERE id = $1::text AND status = 'running'";
@@ -80,6 +89,35 @@ impl SubAgent {
             .bind(&self.parent_sub)
             .bind(self.depth)
             .bind(ceiling)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Writes the running sub-agent row as [`Self::insert`] does, with the plan, plan task and
+    /// review it was started for.
+    pub async fn insert_linked(
+        &self,
+        ceiling: &str,
+        plan_id: Option<&str>,
+        plan_task_id: Option<&str>,
+        review_id: Option<&str>,
+    ) {
+        let mut tx = self.task.tx().await;
+        sqlx::query(INSERT_LINKED_SUB_AGENT)
+            .bind(&self.id)
+            .bind(&self.task.user)
+            .bind(&self.task.agent)
+            .bind(&self.parent_task)
+            .bind(&self.root)
+            .bind(&self.task.task)
+            .bind(&self.parent_sub)
+            .bind(self.depth)
+            .bind(ceiling)
+            .bind(plan_id)
+            .bind(plan_task_id)
+            .bind(review_id)
             .execute(&mut *tx)
             .await
             .unwrap();

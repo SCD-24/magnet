@@ -4,6 +4,7 @@ import {
   FIRST_PARTY_TOOL_IDS,
 } from '@magnet/api-contract';
 import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
+import { isSetupOnlyTool } from '@magnet/api-contract/setups';
 import { TOOL_DISPLAY_NAMES, ToolCatalogList } from '@magnet/api-contract/tool-catalog';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -113,11 +114,13 @@ describe('tool default routes', () => {
     getAgent.mockReset().mockResolvedValue(registryAgent);
   });
 
-  it('lists every first-party tool in catalogue order with seed actions and risks', async () => {
+  it('lists every first-party tool but the setup-only ones, in catalogue order', async () => {
     const { tools } = await list();
-    expect(tools.map((t) => t.id)).toEqual([...FIRST_PARTY_TOOL_IDS]);
-    for (const [i, tool] of tools.entries()) {
-      const seed = FIRST_PARTY_TOOL_SEEDS[i];
+    expect(tools.map((t) => t.id)).toEqual(
+      FIRST_PARTY_TOOL_IDS.filter((id) => !isSetupOnlyTool(id)),
+    );
+    for (const tool of tools) {
+      const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === tool.id);
       const actions = Object.keys((seed?.schema['actions'] ?? {}) as object);
       expect(tool.actions.map((a) => a.name)).toEqual(actions);
       expect(tool.actions.map((a) => a.risk)).toEqual(actions.map((a) => seed?.riskClasses[a]));
@@ -147,6 +150,10 @@ describe('tool default routes', () => {
   it('answers 404 for an unknown tool and 400 for an invalid body', async () => {
     expect((await put('nope', true)).status).toBe(HTTP_NOT_FOUND);
     expect((await call('DELETE', '/nope')).status).toBe(HTTP_NOT_FOUND);
+    const plan = await put('plan', true);
+    expect(plan.status).toBe(HTTP_NOT_FOUND);
+    expect(await plan.json()).toMatchObject({ code: 'unknown_tool' });
+    expect((await call('DELETE', '/plan')).status).toBe(HTTP_NOT_FOUND);
     for (const raw of [
       '{}',
       '{"includeInNewAgents":"yes"}',
@@ -219,6 +226,12 @@ describe('effective tool grants', () => {
     const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'files');
     expect(files?.actions).toEqual(Object.keys((seed?.schema['actions'] ?? {}) as object));
     expect(grants.some((t) => t.tool_id === 'routines')).toBe(false);
+  });
+
+  it('never adds a setup-only tool, even with a stored override for it', () => {
+    const grants = effectiveToolGrants(new Map([['plan', true]]));
+    expect(grants.some((t) => t.tool_id === 'plan')).toBe(false);
+    expect(grants).toEqual(DEFAULT_AGENT_TOOLS);
   });
 
   it('rejects when the preferences cannot be read, never silently using defaults', async () => {

@@ -8,12 +8,14 @@ import type {
   GetAgentToolsResponse,
   PutAgentToolsResponse,
 } from '@magnet/api-contract';
+import { isSetupOnlyTool } from '@magnet/api-contract/setups';
 import { WRITE_RISKS } from '@magnet/api-contract/tool-catalog';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 import { failRegistry } from './agent-model.js';
 import { CONN_HANDLE_PREFIX } from './connector-shared.js';
+import { flaggedToolsAllowed } from './flagged-tools.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
@@ -28,6 +30,11 @@ export interface AgentToolsDeps {
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
   /** Tool registry client; absent when TOOL_REGISTRY_URL is unset (routes answer 503). */
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
+  /**
+   * NATIVE_DEVELOPMENT: the native development features - the Developer and QA setups, the dev
+   * skills, and new grants of the plan tool; off by default.
+   */
+  nativeDevelopment?: boolean | undefined;
 }
 
 const HTTP_OK = 200;
@@ -228,10 +235,38 @@ async function getTools(
     const body: GetAgentToolsResponse = { version: def.version, tools: entries };
     sendJson(res, HTTP_OK, body);
   } catch (err) {
-    if (err instanceof ConnectError && err.code === Code.NotFound) {
-      return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
-    }
-    sendUpstreamError(res, err, 'registry_unavailable');
+    failDefinitionRead(res, err);
+  }
+}
+
+/** Answer a failed definition read: 404 for an unknown agent, else the upstream failure. */
+function failDefinitionRead(res: ServerResponse, err: unknown): void {
+  if (err instanceof ConnectError && err.code === Code.NotFound) {
+    return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
+  }
+  sendUpstreamError(res, err, 'registry_unavailable');
+}
+
+/**
+ * Whether the PUT may save `next`: while NATIVE_DEVELOPMENT is off, a body that names a
+ * setup-only tool is checked against the active definition's tools; any other body makes no read.
+ */
+async function putAllowed(
+  deps: AgentToolsDeps & { agentAdmin: Client<typeof AgentAdmin> },
+  c: { userId: string; agentId: string; res: ServerResponse },
+  next: AgentToolGrant[],
+): Promise<boolean> {
+  if (deps.nativeDevelopment === true || !next.some((t) => isSetupOnlyTool(t.tool_id))) {
+    return true;
+  }
+  const { userId, agentId, res } = c;
+  try {
+    const def = await deps.agentAdmin.getDefinition({ userId, agentId, version: 0 });
+    const spec = specTools.parse(JSON.parse(new TextDecoder().decode(def.specJson)));
+    return flaggedToolsAllowed(deps, spec.tools, next, res);
+  } catch (err) {
+    failDefinitionRead(res, err);
+    return false;
   }
 }
 
@@ -244,6 +279,7 @@ async function putTools(
   const input = await parsePut(req, res);
   if (input === undefined) return;
   if (!(await ownAgent(deps, userId, agentId, res))) return;
+  if (!(await putAllowed(deps, { userId, agentId, res }, input.tools))) return;
   if (!(await grantsValid(tools, userId, input.tools, res))) return;
   try {
     const r = await deps.agentAdmin.setAgentTools({
@@ -293,7 +329,8 @@ function toPutResponse(
  * tool is listed with `available: false`). PUT validates every grant against the tool registry
  * (422 `unknown_tool`, `tool_not_approved`, `tool_kind_unsupported` for a `code` tool,
  * `unknown_action`, `connection_write_not_enabled` for a write action on a listed connection
- * whose write is off; nothing is written) and then saves
+ * whose write is off; nothing is written), refuses a setup-only tool the agent does not hold while
+ * NATIVE_DEVELOPMENT is off (422 `tool_not_available`), and then saves
  * a new definition version through the registry (409 `version_conflict` with the agent, 404 for an unknown or another user's agent). 400 for a bad id
  * or body, 503 when the tool registry or registry admin is not configured.
  * @param deps - registry and tool registry clients.

@@ -39,6 +39,8 @@ const ROUTING = {
 const AGENT_PAIR = { modelProvider: 'anthropic', modelId: 'sonnet' };
 /** Insert parameters from model_tier on (see INSERT_SUB_AGENT). */
 const MODEL_AT = 14;
+/** The model parameters: model_tier to decision_confidence. */
+const MODEL_PARAMS = 7;
 
 const answer = (over: Partial<RouteModelAnswer> = {}): RouteModelAnswer => ({
   ...{ provider: 'anthropic', model: 'haiku', tier: 'fast', source: 'rule' },
@@ -105,7 +107,8 @@ const request = (complexity?: string): PrepareSubAgentInput => ({
 });
 
 /** The model columns of the one inserted sub-agent row. */
-const stored = (s: ReturnType<typeof setup>) => s.inserts[0]?.slice(MODEL_AT);
+const stored = (s: ReturnType<typeof setup>) =>
+  s.inserts[0]?.slice(MODEL_AT, MODEL_AT + MODEL_PARAMS);
 
 beforeEach(() => {
   mocks.created

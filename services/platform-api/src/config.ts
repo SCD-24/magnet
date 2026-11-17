@@ -59,9 +59,10 @@ const buildTimestamp = buildValue
  * with no client certificate for https:// without those files - only with
  * MAGNET_INSECURE_DEV_AUTH=1) and COMPUTER_TICKET_SECRET (HMAC key for computer view tickets,
  * at least 32 characters) are both needed for the /v1/agents/:id/computer routes and
- * /v1/computer/stream; when either is unset they answer 503. NATIVE_DEVELOPMENT (`true` or `1`;
- * default off) turns on the native development features. WEB_SEARCH_PROVIDER (`brave` or empty)
- * only tells GET /v1/model-providers whether web search is available on this deployment.
+ * /v1/computer/stream; when either is unset they answer 503. NATIVE_DEVELOPMENT (`true` or `1`)
+ * turns on the native development features - the Developer and QA setups, the dev skills, and new
+ * grants of the plan tool; off by default. WEB_SEARCH_PROVIDER (`brave` or empty) only tells
+ * GET /v1/model-providers whether web search is available on this deployment.
  */
 export const configSchema = z
   .object({
@@ -109,8 +110,9 @@ export const configSchema = z
       (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
       z.boolean().optional(),
     ),
-    // NATIVE_DEVELOPMENT: 'true' or '1' turns on the native development features; unset, empty or
-    // anything else is off.
+    // NATIVE_DEVELOPMENT: 'true' or '1' turns on the native development features - the Developer
+    // and QA setups, the dev skills, and new grants of the plan tool; off by default (unset, empty
+    // or anything else is off).
     NATIVE_DEVELOPMENT: z.preprocess(
       (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
       z.boolean().optional(),

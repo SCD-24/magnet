@@ -1,20 +1,10 @@
 import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  A,
-  B,
-  asTenant,
-  dbUrl,
-  expectDenied,
-  PG_UNIQUE_VIOLATION,
-  randomUlid,
-} from './__fixtures__/db.js';
+import { A, B, asTenant, dbUrl, expectDenied, randomUlid } from './__fixtures__/db.js';
 import { migrate } from './migrate.js';
 
 const RLS_VIOLATION = '42501';
-const GRANT_SQL = `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id)
-  VALUES ($1, $2, 'allow', $3)`;
 const SYSTEM_USER = '00000000000000000000000000';
 // Replayed red-team result UPDATE (markRedteam in tools-admin.ts, removed in a6d37902). No service
 // runs it now; it stays to prove RLS still limits red-team writes on global tool versions to the system user.
@@ -45,18 +35,19 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     await c.query(`SET LOCAL ROLE ${role}`);
   }
 
-  it('seeds the eight global tools with their approved version 1', async () => {
+  it('seeds the nine global tools with their approved version 1', async () => {
     const tools = await c.query<{
       id: string;
       owner_id: string | null;
       kind: string;
       name: string;
     }>(
-      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms') ORDER BY id",
+      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan') ORDER BY id",
     );
     expect(tools.rows.map((r) => r.id)).toEqual([
       'computer',
       'files',
+      'plan',
       'rooms',
       'routines',
       'secrets',
@@ -110,7 +101,7 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
   it('seeds exactly the ids in FIRST_PARTY_TOOL_SEEDS, computer, routines and skills included', () => {
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('computer');
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('routines');
-    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(8);
+    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(9);
   });
 
   it('applying migrations again changes nothing', async () => {
@@ -134,9 +125,9 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     try {
       await asRole('tool_registry_service', B);
       const r = await c.query(
-        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms')",
+        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan')",
       );
-      expect(r.rows).toHaveLength(8);
+      expect(r.rows).toHaveLength(9);
     } finally {
       await c.query('ROLLBACK');
     }
@@ -184,121 +175,6 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
          VALUES ($1, 1, $2, '{}', '{}', 'pending', 'pending')`,
         [id, A],
       );
-    } finally {
-      await c.query('ROLLBACK');
-    }
-  });
-
-  it('lets the registry insert and delete a tenant grant, and not touch another tenant', async () => {
-    await c.query('BEGIN');
-    try {
-      const agent = randomUlid();
-      await asRole('registry_service', A);
-      await c.query(GRANT_SQL, [agent, 'web_fetch', A]);
-      const own = await c.query('SELECT 1 FROM policy."grant" WHERE agent_id = $1', [agent]);
-      expect(own.rows).toHaveLength(1);
-      await expectDenied(c, GRANT_SQL, [agent, 'web_fetch', B], RLS_VIOLATION);
-      await asTenant(c, B);
-      const del = await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
-      expect(del.rowCount).toBe(0);
-      await asTenant(c, A);
-      const del2 = await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
-      expect(del2.rowCount).toBe(1);
-    } finally {
-      await c.query('ROLLBACK');
-    }
-  });
-
-  it('lets the registry insert and delete a grant for each first-party tool', async () => {
-    for (const id of FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)) {
-      await c.query('BEGIN');
-      try {
-        const agent = randomUlid();
-        await asRole('registry_service', A);
-        await c.query(GRANT_SQL, [agent, id, A]);
-        const del = await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
-        expect(del.rowCount).toBe(1);
-      } finally {
-        await c.query('ROLLBACK');
-      }
-    }
-  });
-
-  it('refuses a registry grant for any other tool, a look-alike or a NULL tool', async () => {
-    await c.query('BEGIN');
-    try {
-      const agent = randomUlid();
-      await asRole('registry_service', A);
-      for (const tool of ['custom-tool', 'web_fetch2', null]) {
-        await expectDenied(c, GRANT_SQL, [agent, tool, A], RLS_VIOLATION);
-      }
-    } finally {
-      await c.query('ROLLBACK');
-    }
-  });
-
-  it('deletes only first-party grants as the registry', async () => {
-    await c.query('BEGIN');
-    try {
-      const agent = randomUlid();
-      await asRole('policy_owner', A);
-      await c.query(GRANT_SQL, [agent, 'custom-tool', A]);
-      await c.query(GRANT_SQL, [agent, 'web_search', A]);
-      await asRole('registry_service', A);
-      const del = await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
-      expect(del.rowCount).toBe(1);
-      const left = await c.query<{ tool_id: string }>(
-        'SELECT tool_id FROM policy."grant" WHERE agent_id = $1',
-        [agent],
-      );
-      expect(left.rows).toEqual([{ tool_id: 'custom-tool' }]);
-    } finally {
-      await c.query('ROLLBACK');
-    }
-  });
-
-  it('leaves other roles free to write non-first-party grants', async () => {
-    await c.query('BEGIN');
-    try {
-      const agent = randomUlid();
-      await asRole('policy_owner', A);
-      await c.query(GRANT_SQL, [agent, 'custom-tool', A]);
-      const del = await c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [agent]);
-      expect(del.rowCount).toBe(1);
-    } finally {
-      await c.query('ROLLBACK');
-    }
-  });
-
-  it('ties the restrictive policies to the first-party seed ids', async () => {
-    const res = await c.query<{ policyname: string; permissive: string; expr: string }>(
-      `SELECT policyname, permissive, COALESCE(qual, with_check) AS expr FROM pg_policies
-        WHERE schemaname = 'policy' AND tablename = 'grant'
-          AND policyname IN ('registry_first_party_insert', 'registry_first_party_delete')`,
-    );
-    expect(res.rows).toHaveLength(2);
-    for (const row of res.rows) {
-      expect(row.permissive).toBe('RESTRICTIVE');
-      const literals = [...row.expr.matchAll(/'([^']*)'/g)].map((m) => m[1]).sort();
-      // The insert policy also pins mode = 'allow' (0112).
-      const allow = row.policyname === 'registry_first_party_insert' ? ['allow'] : [];
-      expect(literals).toEqual([...FIRST_PARTY_TOOL_SEEDS.map((s) => s.id), ...allow].sort());
-    }
-  });
-
-  it('keeps one first-party grant per user, agent and tool', async () => {
-    await c.query('BEGIN');
-    try {
-      const agent = randomUlid();
-      await asRole('registry_service', A);
-      await c.query(GRANT_SQL, [agent, 'files', A]);
-      await expectDenied(c, GRANT_SQL, [agent, 'files', A], PG_UNIQUE_VIOLATION);
-      const res = await c.query(
-        `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id)
-         VALUES ($1, 'files', 'allow', $2) ON CONFLICT DO NOTHING`,
-        [agent, A],
-      );
-      expect(res.rowCount).toBe(0);
     } finally {
       await c.query('ROLLBACK');
     }

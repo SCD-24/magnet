@@ -45,6 +45,10 @@ export function guardArguments(call: SpawnToolInput): Uint8Array {
     name_sha256: sha256(call.name),
     skills: [...call.skills].sort(),
     tools: canonicalTools(call.tools),
+    // Only a call that names a plan task carries it, so any other hashes as before.
+    ...(call.plan_task === undefined
+      ? {}
+      : { plan_task: { plan: call.plan_task.plan, task: call.plan_task.task } }),
   };
   return canonicalize(args);
 }

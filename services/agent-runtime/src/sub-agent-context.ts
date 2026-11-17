@@ -15,14 +15,16 @@ const TOOL_DESCRIPTION =
   'part needs, chosen from your own.';
 
 const SUB_AGENT_SQL =
-  'SELECT depth, tools_ceiling, skills, model_provider, model_id FROM runtime.sub_agent ' +
-  'WHERE child_task_id = $1';
+  'SELECT depth, tools_ceiling, skills, model_provider, model_id, review_id ' +
+  'FROM runtime.sub_agent WHERE child_task_id = $1';
 
 /** What a sub-agent turn is bounded by. */
 export interface SubAgentTurn {
   depth: number;
   ceiling: CeilingTool[];
   skills: string[];
+  /** True when the sub-agent was started to review a plan (its row has a review_id). */
+  reviewer: boolean;
   /** The model routed for this sub-agent at spawn; absent when none was stored. */
   model?: { provider: string; id: string };
 }
@@ -55,6 +57,7 @@ export async function subAgentTurnOf(
   type Row = { depth: number; tools_ceiling: CeilingTool[]; skills: string[] } & {
     model_provider: string | null;
     model_id: string | null;
+    review_id?: string | null;
   };
   const res = await c.query<Row>(SUB_AGENT_SQL, [taskId]);
   const row = res.rows[0];
@@ -64,6 +67,8 @@ export async function subAgentTurnOf(
     provider !== null && provider !== '' && id !== null && id !== '' ? { provider, id } : undefined;
   return {
     ...{ depth: row.depth, ceiling: row.tools_ceiling, skills: row.skills },
+    // A row without the column (undefined) is not a reviewer's either.
+    reviewer: typeof row.review_id === 'string',
     ...(model === undefined ? {} : { model }),
   };
 }

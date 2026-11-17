@@ -6,13 +6,15 @@
 
 use super::gate::DestinationFacts;
 use super::mcp::is_mcp_tool;
+use super::plan::plan_shows_content;
 use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
 use super::shared_root::reads_shared_root;
 use super::vm_home::{shows_vm_home_content, writes_vm_home};
 use super::{
     is_computer_tool, is_runtime_executed, is_worker_executed, Decision, EvalCtx, Outcome,
     RiskClass, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
-    INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION, STAGE_TAINT,
+    INTERNAL_PLAN_DESTINATION, INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
+    STAGE_TAINT,
 };
 use crate::config::GateMode;
 use serde_json::Value;
@@ -32,7 +34,9 @@ pub const REASON_TAINTED_CONNECTOR: &str = "tainted_connector_input";
 const REASON_TAINTED_INPUT: &str = "tainted_input";
 
 /// Whether the action is a `WriteReversible` exempt from the taint ASK: `internal:files` or
-/// `internal:secrets` (a request only creates a pending row the user fills), or `internal:computer`
+/// `internal:secrets` (a request only creates a pending row the user fills), `internal:plan` (a
+/// write to the agent's own plan store; no irreversible or spend action exists there, and one would
+/// still ask), or `internal:computer`
 /// and a files write or edit of a `~/` home path (it can run code in the VM) only when both the
 /// Guard destination gate and the VM egress gate enforce. Either gate off or
 /// shadow leaves a VM `exec` asking, so a drifted config cannot reopen that path. The handlers
@@ -44,9 +48,10 @@ fn is_taint_exempt(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) ->
     let computer = gate_mode == GateMode::Enforce && vm_gate == GateMode::Enforce;
     match ctx.destination {
         INTERNAL_FILES_DESTINATION if writes_vm_home(ctx.tool_ref, ctx.arguments) => computer,
-        INTERNAL_FILES_DESTINATION | INTERNAL_SECRETS_DESTINATION | INTERNAL_SKILLS_DESTINATION => {
-            true
-        }
+        INTERNAL_FILES_DESTINATION
+        | INTERNAL_SECRETS_DESTINATION
+        | INTERNAL_SKILLS_DESTINATION
+        | INTERNAL_PLAN_DESTINATION => true,
         INTERNAL_COMPUTER_DESTINATION => computer,
         _ => false,
     }
@@ -143,6 +148,8 @@ pub fn lift_approved_host(
 }
 
 /// Whether a successful result of this call carries outside content, as the agent worker taints it.
+/// A `plan@1:show` and a `plan@1:map` read count: the Guard decides before the call runs, so it
+/// labels every one, as it does `rooms@1:read`.
 fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) -> bool {
     if is_mcp_tool(tool_ref) {
         return true;
@@ -159,13 +166,16 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
     if reads_shared_root(tool_ref, arguments) || shows_vm_home_content(tool_ref, arguments) {
         return true;
     }
+    if plan_shows_content(tool_ref, arguments) {
+        return true;
+    }
     !is_runtime_executed(tool_ref) && !is_worker_executed(tool_ref) && risk == RiskClass::Read
 }
 
 /// The labels a call's result adds to its task's taint, which the Guard writes only once the gate
 /// enforces, except for an MCP tool of any risk class, written in every mode: `["web"]` for a web tool, a dispatched read connector, any computer action,
 /// `files@1:view`, `files@1:read`, `files@1:grep`, `files@1:glob`, `files@1:edit` or `files@1:list` of a '/'-prefixed
-/// or `~/`-prefixed (VM home) path or prefix, and `rooms@1:read`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
+/// or `~/`-prefixed (VM home) path or prefix, `rooms@1:read`, `plan@1:show` and `plan@1:map` with `op` `read`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
 /// canonical arguments of the action.
 #[must_use]
 pub fn labels_to_write(

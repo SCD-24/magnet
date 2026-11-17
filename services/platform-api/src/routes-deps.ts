@@ -52,7 +52,10 @@ export interface RoutesDeps extends SecretsDeps {
   computerTicketSecret?: string | undefined;
   /** False when no real VM driver is deployed: the computer status says so and tickets answer 503. */
   computerVmsAvailable?: boolean | undefined;
-  /** NATIVE_DEVELOPMENT; while off, setups listed 'flag' and the dev skill keys are hidden. */
+  /**
+   * NATIVE_DEVELOPMENT: the native development features - the Developer and QA setups, the dev
+   * skills, and new grants of the plan tool; off by default.
+   */
   nativeDevelopment?: boolean | undefined;
   /** Clock in epoch milliseconds for ticket expiry (tests). */
   now?: (() => number) | undefined;
