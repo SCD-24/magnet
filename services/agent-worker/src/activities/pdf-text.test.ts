@@ -99,6 +99,26 @@ describe('extractPdfText', () => {
     expect(out).toMatchObject({ ok: false });
   });
 
+  it('hands pdf.js options that allow no eval, platform decoder, font, fetch or XFA work', async () => {
+    const echo = `const { parentPort, workerData } = require('node:worker_threads');
+      parentPort.postMessage({ ok: true, text: JSON.stringify(workerData.options),
+        totalPages: 0, pagesCapped: false, textCapped: false });`;
+    const out = await extractPdfText(fixture('text'), DEFAULT_PDF_LIMITS, echo);
+    expect(JSON.parse(out.ok ? out.text : '{}')).toMatchObject({
+      isEvalSupported: false,
+      isImageDecoderSupported: false,
+      isOffscreenCanvasSupported: false,
+      useSystemFonts: false,
+      disableFontFace: true,
+      enableXfa: false,
+      useWasm: false,
+      useWorkerFetch: false,
+      disableRange: true,
+      disableStream: true,
+      disableAutoFetch: true,
+    });
+  });
+
   it('stops at the page cap and says so', async () => {
     const out = await extractPdfText(fixture('many-pages'));
     expect(out).toMatchObject({ ok: true, totalPages: MAX_PDF_PAGES + 1, pagesCapped: true });

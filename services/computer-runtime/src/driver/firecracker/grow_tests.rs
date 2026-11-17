@@ -1,5 +1,4 @@
 use std::ffi::OsStr;
-use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 use crate::driver::DriverErrorKind;
@@ -122,20 +121,17 @@ async fn a_failed_check_fails_clearly_and_leaves_the_file_as_it_was() {
 }
 
 /// A tool that hangs is bounded: with time paused the limit passes as soon as nothing else can run,
-/// and the child is killed with the dropped call.
+/// and the child is killed with the dropped call. The tool is `sleep` itself because a script written
+/// by the test could not be run while another test's forked child still held it open for writing
+/// (ETXTBSY).
 #[tokio::test(start_paused = true)]
 async fn a_grow_past_its_limit_fails_clearly() {
-    let dir = tempfile::tempdir().unwrap();
-    let hanging = dir.path().join("hang");
-    std::fs::write(&hanging, "#!/bin/sh\nexec sleep 600\n").unwrap();
-    std::fs::set_permissions(&hanging, PermissionsExt::from_mode(0o755)).unwrap();
+    let volume = Path::new("workspace.ext4");
     let step = async {
-        files::run(hanging.to_str().unwrap(), &[]).await.unwrap();
+        files::run("sleep", &[OsStr::new("600")]).await.unwrap();
         Ok::<(), DriverError>(())
     };
-    let bounded = bounded_grow(&hanging, GROW_TIMEOUT, step)
-        .await
-        .unwrap_err();
+    let bounded = bounded_grow(volume, GROW_TIMEOUT, step).await.unwrap_err();
     assert_eq!(bounded.kind(), DriverErrorKind::WorkspaceGrowFailed);
     assert!(
         bounded.message().contains("timed out after 240s"),

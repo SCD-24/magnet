@@ -22,9 +22,15 @@ const FILES_PDF_ACTIONS = new Set(['view', 'read']);
 const ESCAPED_LENGTH: Record<string, number> = { '&': 5, '<': 4, '>': 4 };
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/;
 
-/** pdf.js options: no scripting, font, URL, range, stream or XFA work; nothing is fetched. */
+/**
+ * pdf.js options: no scripting, font, URL, range, stream or XFA work; nothing is fetched and no
+ * code is built from PDF content. The pdf.js in unpdf 2 has no eval path and ignores
+ * isEvalSupported, which stays false for any build that reads it.
+ */
 const PDF_OPTIONS = {
   verbosity: 0,
+  isEvalSupported: false,
+  isImageDecoderSupported: false,
   useSystemFonts: false,
   disableFontFace: true,
   enableXfa: false,

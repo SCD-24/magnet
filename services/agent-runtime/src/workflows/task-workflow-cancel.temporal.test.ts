@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/workflow';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js';
 import { TASK_CANCEL_SIGNAL } from './task-cancel.js';
 import { CHANNEL, type Harness, startHarness } from './task-workflow-harness.js';
@@ -22,6 +22,14 @@ const CANCELLED_EVENT = {
 };
 /** Built-in query every workflow answers; used only to wait until the workflow caught up. */
 const STACK_TRACE_QUERY = '__stack_trace';
+/** Longest wait for the workflow to park on its control-wait timer, in milliseconds. */
+const PARK_TIMEOUT_MS = 30_000;
+
+/** Timers a workflow history has started: one per wait that parked on a timeout. */
+function timersStarted(history: unknown): number {
+  const events = (history as { events?: { timerStartedEventAttributes?: unknown }[] }).events;
+  return (events ?? []).filter((e) => e.timerStartedEventAttributes != null).length;
+}
 const COMPLETED_EVENT = {
   type: 'task.completed',
   payload: { taskId: 'T', threadId: 'TH', replyEventId: 'R' },
@@ -215,9 +223,19 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
     'records a task stopped while it waits for the user to hand back control as cancelled',
     async () => {
       h.step.impl = () => Promise.resolve({ kind: 'awaiting_control', state: STATE });
-      const held = h.statusSeen('awaiting_control');
       const handle = await h.start();
-      expectStopped(await stopAt(handle, held));
+      // Stopping at the status write races the entry lock read, and the time-skipping test server
+      // rejects a cancel request for an activity that completed meanwhile and never retries that
+      // workflow task. So the cancel waits for the timer instead; the status-write-to-entry-read
+      // window is no longer hit here (a test-server limit), and the real-server 60/60 run is the
+      // only check on it.
+      const parked = vi.waitFor(
+        async () => expect(timersStarted(await handle.fetchHistory())).toBe(1),
+        {
+          timeout: PARK_TIMEOUT_MS,
+        },
+      );
+      expectStopped(await stopAt(handle, parked));
       expect(h.events.map((e) => e.type)).not.toContain('task.failed');
       expect(h.step.inputs).toHaveLength(1);
     },
