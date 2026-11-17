@@ -23,6 +23,7 @@ import type { ConnectorsListedDeps } from './connectors-listed.js';
 import { dispatchGate, isGateRoute, type GateSettingsDeps } from './gate-settings.js';
 import { isDecisionProvidersRoute } from './decision-providers.js';
 import { isModelProviderRoute } from './model-providers.js';
+import { isPlansRoute } from './plans.js';
 import { isRoomPauseRoute } from './room-pauses.js';
 import { isRoomRoute } from './rooms.js';
 import { isRoutineRoute } from './routines.js';
@@ -73,7 +74,8 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isRoomRoute(method, path) ||
     isRoomPauseRoute(method, path) ||
     isSystemGuidanceRoute(method, path) ||
-    isSubAgentsRoute(method, path)
+    isSubAgentsRoute(method, path) ||
+    isPlansRoute(method, path)
   );
 }
 

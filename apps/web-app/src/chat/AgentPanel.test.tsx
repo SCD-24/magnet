@@ -145,6 +145,39 @@ describe('AgentPanel tabs', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Computer' }));
     expect(onTabChange).toHaveBeenCalledWith('computer');
   });
+
+  it('passes the Plans tab and its needs-you flag through', () => {
+    render(
+      <AgentPanel
+        agent={BOLT}
+        narrow={false}
+        onClose={jest.fn()}
+        tab="plans"
+        plans={<p>pl</p>}
+        plansNeedYou
+      />,
+    );
+    expect(screen.getByRole('tab', { name: 'Plans needs you' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText('pl')).toBeVisible();
+  });
+
+  it('shows Overview for a remembered Plans tab when the agent has no plans', () => {
+    render(
+      <AgentPanel
+        agent={BOLT}
+        narrow={false}
+        onClose={jest.fn()}
+        tab="plans"
+        overview={<p>ov</p>}
+      />,
+    );
+    expect(screen.queryByRole('tab', { name: /Plans/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('ov')).toBeVisible();
+  });
 });
 
 describe('AgentPanel narrow', () => {

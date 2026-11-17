@@ -24,6 +24,10 @@ export interface AgentPanelProps {
   routines?: ReactNode;
   /** Computer tab. */
   computer?: ReactNode;
+  /** Plans tab; without it there is no Plans tab. */
+  plans?: ReactNode;
+  /** A plan waits on the user: the Plans tab shows a dot and says so. */
+  plansNeedYou?: boolean;
 }
 
 function useTabTrap(ref: RefObject<HTMLElement | null>, active: boolean): void {
@@ -136,6 +140,8 @@ function PanelContent(props: AgentPanelProps) {
         overview={props.overview}
         routines={props.routines}
         computer={props.computer}
+        plans={props.plans}
+        plansNeedYou={props.plansNeedYou}
       />
     </>
   );

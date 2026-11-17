@@ -277,7 +277,10 @@ describe.skipIf(!dbUrl)('plan functions: update (0179, integration)', () => {
     await planTx(async (c) => {
       const plan = await start(c, { risk: { deletes_data: true } });
       await setPlan(c, plan, 'approved_at = now()');
-      expect((await update(c, plan, { goal: 'Reworded.' })).approved).toBe(true);
+      // 0184 part F: a fingerprinted field (goal) change clears the approval.
+      expect((await update(c, plan, { goal: 'Reworded.' })).approved).toBe(false);
+      await setPlan(c, plan, 'approved_at = now()');
+      expect((await readPlan(c, U, plan.id))['approved_at']).not.toBeNull();
       const changed = await update(c, plan, { add_tasks: [taskItem('t3')] });
       expect(changed).toMatchObject({ approval_required: true, approved: false });
     });

@@ -74,7 +74,7 @@ describe.skipIf(!dbUrl)('plan functions: taint of a write result (0179, integrat
     await planTx(async (c) => {
       const asked = await ask(c, ['web']);
       expect(asked).toMatchObject({ status: 'needs_user', question: QUESTION, tainted: true });
-      const clean = await seedTask(c, U, AGENT);
+      const clean = await seedTask(c, U, AGENT, [], { requestedBy: 'user', late: true });
       expect(await writeFlags(c, clean, asked.id)).toEqual(flags(true));
       const shown = await showPlan<{ plan: PlanSummary }>(c, U, clean, { plan: asked.id });
       expect(shown.plan.tainted).toBe(true);
@@ -85,7 +85,7 @@ describe.skipIf(!dbUrl)('plan functions: taint of a write result (0179, integrat
     await planTx(async (c) => {
       const asked = await ask(c, []);
       expect(asked).toMatchObject({ status: 'needs_user', question: QUESTION, tainted: false });
-      const later = await seedTask(c, U, AGENT);
+      const later = await seedTask(c, U, AGENT, [], { requestedBy: 'user', late: true });
       expect(await writeFlags(c, later, asked.id)).toEqual(flags(false));
       expect(await readPlan(c, U, asked.id)).toMatchObject({ tainted: false });
     });

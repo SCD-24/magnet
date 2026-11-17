@@ -161,6 +161,11 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **DELETE** | `/v1/agents/:id/setup` | Remove the setup: subtract exactly its recorded additions (never restores defaults), clear spec.setup and the setup's skill rows |
 | **PUT** | `/v1/me/skills/:key/default` | Set the user's default (on or off) of a skill for every agent without its own setting |
 | **DELETE** | `/v1/me/skills/:key/default` | Clear the user's default of a skill (back to the built-in default) |
+| **GET** | `/v1/agents/:id/plans` | The agent's development plans, newest first (optionally only those of one thread), each with what it waits on from the user and whether it is stalled |
+| **GET** | `/v1/plans/:id` | One plan: tasks by wave, self-run checks, reviews with their commit range, findings, notes and decisions, the repo map, model rounds and tokens, and the version an approval covers |
+| **POST** | `/v1/plans/:id/approve` | The user approves a plan marked risky, for the version they were shown |
+| **POST** | `/v1/plans/:id/risk/clear` | The user says a declared risk flag does not apply; with no flag left the plan needs no approval |
+| **POST** | `/v1/plans/:id/findings/:fid/acknowledge` | The user acknowledges a blocking review finding the lead closed with a reason, so the plan may ship |
 <!-- generated:end comp:platform-api -->
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).

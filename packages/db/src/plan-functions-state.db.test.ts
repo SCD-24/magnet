@@ -22,7 +22,6 @@ const TEXT_OVER_MAX = 4001;
 const ALLOWED: [string, string, string][] = [
   ['open', 'pause', 'paused'],
   ['paused', 'resume', 'open'],
-  ['needs_user', 'resume', 'open'],
   ['open', 'needs_user', 'needs_user'],
   ['paused', 'needs_user', 'needs_user'],
   ['open', 'abandon', 'abandoned'],
@@ -118,6 +117,15 @@ describe.skipIf(!dbUrl)('plan functions: state (0180, integration)', () => {
     });
   });
 
+  it('refuses a resume of a plan in needs_user from the task of the lead', async () => {
+    await planTx(async (c) => {
+      const plan = await start(c);
+      await setStatus(c, plan, 'needs_user');
+      await refused(c, plan.task, plan, { to: 'resume' }, 'plan_waits_for_user');
+      expect((await readPlan(c, U, plan.id))['status']).toBe('needs_user');
+    });
+  });
+
   it('needs a question for needs_user, stores it, and clears it on resume', async () => {
     await planTx(async (c) => {
       const plan = await start(c);
@@ -128,7 +136,8 @@ describe.skipIf(!dbUrl)('plan functions: state (0180, integration)', () => {
       const asked = await move(c, plan.task, plan, { to: 'needs_user', question: 'Which base?' });
       expect(asked).toMatchObject({ status: 'needs_user', question: 'Which base?' });
       expect(await readPlan(c, U, plan.id)).toMatchObject({ question: 'Which base?' });
-      const resumed = await move(c, plan.task, plan, { to: 'resume', reason: 'Answered.' });
+      const user = await seedTask(c, U, AGENT, [], { requestedBy: 'user', late: true });
+      const resumed = await move(c, user, plan, { to: 'resume', reason: 'Answered.' });
       expect(resumed).toMatchObject({ status: 'open', question: null, status_reason: 'Answered.' });
     });
   });

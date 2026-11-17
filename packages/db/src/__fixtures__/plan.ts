@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { expect } from 'vitest';
 import { asTenant, inTx, lockMigrationDdl, randomUlid } from './db.js';
 
-/** Shared helpers for the DB-gated tests of the plan functions (0179, 0180, 0181). */
+/** Shared helpers for the DB-gated tests of the plan functions (0179, 0180, 0181, 0184). */
 
 /** Role the agent worker calls the plan functions as. */
 export const PLAN_ROLE = 'agent_worker_plan';
@@ -10,6 +10,8 @@ export const PLAN_ROLE = 'agent_worker_plan';
 export const PLAN_OWNER_ROLE = 'runtime_owner';
 /** SQLSTATE of a refusal raised by a plan function. */
 export const PLAN_REFUSAL_STATE = 'P0001';
+/** First character of a late task id: the highest a ULID may start with. */
+const LATE_ID_PREFIX = '7';
 
 /** A plan function, named without its `runtime.plan_` prefix. */
 export type PlanFn =
@@ -118,6 +120,9 @@ export async function asOwner<T extends pg.QueryResultRow = Row>(
  * @param user the tenant
  * @param agent the agent that owns the task
  * @param inheritedTaint taint labels the task starts with; none by default
+ * @param opts who requested the task (NULL when absent) and whether its id sorts after every id
+ *   `runtime.plan_new_id()` mints (`late`): `randomUlid()` is not time-ordered, so a task seeded
+ *   later does not sort later by itself
  * @returns the task id
  */
 export async function seedTask(
@@ -125,14 +130,16 @@ export async function seedTask(
   user: string,
   agent: string,
   inheritedTaint: string[] = [],
+  opts: { requestedBy?: string; late?: boolean } = {},
 ): Promise<string> {
-  const id = randomUlid();
+  const id = opts.late ? LATE_ID_PREFIX + randomUlid().slice(1) : randomUlid();
   await asOwner(
     c,
     user,
-    `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, inherited_taint)
-     VALUES ($1, $2, $3, 'normal', 0, $4)`,
-    [id, agent, user, inheritedTaint],
+    `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, inherited_taint,
+       requested_by)
+     VALUES ($1, $2, $3, 'normal', 0, $4, $5)`,
+    [id, agent, user, inheritedTaint, opts.requestedBy ?? null],
   );
   return id;
 }

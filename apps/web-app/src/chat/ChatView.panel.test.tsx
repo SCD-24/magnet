@@ -37,6 +37,7 @@ async function renderChat(onAgentChanged = jest.fn()) {
     postMessage: jest.fn().mockResolvedValue({ eventId: 'E0' }),
     listApprovals: jest.fn().mockResolvedValue({ approvals: [], nextAfter: null }),
     listAllRoutines: jest.fn().mockResolvedValue([]),
+    listPlans: jest.fn().mockResolvedValue([]),
     getAgentDelegates: jest
       .fn()
       .mockResolvedValue({ agent_id: 'A1', version: 1, can_delegate_to: [] }),

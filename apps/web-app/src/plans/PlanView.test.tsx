@@ -1,0 +1,205 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ApiError } from '../api';
+import type { PlanDetail } from './plansApi';
+import { PlanView, SHIPPED_TEXT } from './PlanView';
+import { PLAN_CHANGED_TEXT } from './usePlans';
+
+const PLAN = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+const SHA = 'a'.repeat(40);
+const HOSTILE = '<img src=x onerror=alert(1)> and [click](https://evil.example)';
+
+const DETAIL: PlanDetail = {
+  id: PLAN,
+  agent_id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+  repo_key: 'repo-web',
+  repo_label: 'web',
+  status: 'open',
+  status_reason: null,
+  question: null,
+  request: 'Add a button',
+  goal: 'A button',
+  out_of_scope: '',
+  assumptions: '',
+  impact: '',
+  base_ref: null,
+  base_sha: null,
+  branch: null,
+  risk: { deletes_data: true, changes_public_contract: false, changes_stored_format: true },
+  approval_required: true,
+  approved_at: null,
+  ship_mode: null,
+  pr_url: null,
+  pr_number: null,
+  pushed_sha: null,
+  tainted: false,
+  version: 'v1',
+  needs: 'approval',
+  stalled: false,
+  thread_ids: [],
+  created_at: '2026-11-17T09:00:00Z',
+  updated_at: '2026-11-17T10:00:00Z',
+  tasks: [],
+  checks: [],
+  reviews: [],
+  findings: [],
+  notes: [],
+  map: null,
+  usage: {
+    rounds: 2,
+    input_tokens: 10,
+    output_tokens: 5,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+  },
+};
+
+const APPROVED: PlanDetail = {
+  ...DETAIL,
+  needs: null,
+  approved_at: DETAIL.updated_at,
+  version: 'v2',
+};
+
+function task(id: string, wave: number, title: string): PlanDetail['tasks'][number] {
+  return {
+    id,
+    wave,
+    title,
+    brief: '',
+    files: ['src/a.ts'],
+    shared_files: [],
+    complexity: 'low',
+    done_when: 'tests pass',
+    status: 'open',
+    block_reason: null,
+    branch: null,
+    verify_failures: 0,
+  };
+}
+
+function plansApi(plan: PlanDetail = DETAIL) {
+  return {
+    listPlans: jest.fn().mockResolvedValue([]),
+    getPlan: jest.fn().mockResolvedValue(plan),
+    approvePlan: jest.fn().mockResolvedValue(APPROVED),
+    clearPlanRisk: jest.fn().mockResolvedValue(DETAIL),
+    acknowledgeFinding: jest.fn().mockResolvedValue(DETAIL),
+  };
+}
+
+async function renderView(api: ReturnType<typeof plansApi>) {
+  render(<PlanView api={api} planId={PLAN} onUnauthorized={jest.fn()} />);
+  await screen.findByRole('heading', { name: 'web' });
+}
+
+describe('PlanView', () => {
+  it('approves at the shown version and the box disappears with the answer', async () => {
+    const api = plansApi();
+    await renderView(api);
+    const box = screen.getByRole('region', { name: 'Your approval' });
+    expect(within(box).getByText('This plan deletes data.')).toBeInTheDocument();
+    expect(within(box).getByText('This plan changes a stored format.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve plan' }));
+    expect(api.approvePlan).toHaveBeenCalledWith(PLAN, 'v1');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Your approval' })).toBeNull());
+  });
+
+  it('clears the flag whose Does not apply was pressed', async () => {
+    const api = plansApi();
+    await renderView(api);
+    fireEvent.click(screen.getByRole('button', { name: /does not apply: deletes data/i }));
+    expect(api.clearPlanRisk).toHaveBeenCalledWith(PLAN, ['deletes_data'], 'v1');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve plan' })).toBeEnabled());
+  });
+
+  it('acknowledges a finding through the api with its id', async () => {
+    const finding = {
+      id: 'f1',
+      review_id: 'r1',
+      severity: 'major' as const,
+      file: null,
+      line: null,
+      text: 'Check this',
+      status: 'open' as const,
+      resolution_reason: null,
+      fix_task_id: null,
+      ack_required: true,
+      acked_at: null,
+    };
+    const api = plansApi({ ...DETAIL, needs: 'acknowledgement', findings: [finding] });
+    await renderView(api);
+    fireEvent.click(screen.getByRole('button', { name: /acknowledge/i }));
+    expect(api.acknowledgeFinding).toHaveBeenCalledWith(PLAN, 'f1');
+    await waitFor(() => expect(screen.queryByRole('button', { name: /acknowledge/i })).toBeNull());
+  });
+
+  it('shows the changed message after a 409 plan_changed', async () => {
+    const api = plansApi();
+    api.approvePlan.mockRejectedValue(new ApiError(409, 'conflict', 'plan_changed'));
+    await renderView(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve plan' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PLAN_CHANGED_TEXT);
+  });
+
+  it('shows the stored question for an answer', async () => {
+    await renderView(plansApi({ ...DETAIL, needs: 'answer', question: 'Which branch?' }));
+    expect(screen.getByText('Which branch?')).toBeInTheDocument();
+    expect(screen.getByText('Answer in the conversation.')).toBeInTheDocument();
+  });
+
+  it('shows markup and markdown in plan text as the literal characters', async () => {
+    await renderView(plansApi({ ...DETAIL, goal: HOSTILE, question: HOSTILE, needs: 'answer' }));
+    expect(screen.getAllByText(HOSTILE)).toHaveLength(2);
+    expect(document.querySelector('img')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it.each(['javascript:alert(1)', 'http://example.com/pr/1'])(
+    'renders no link for a pull request URL of %s',
+    async (url) => {
+      await renderView(plansApi({ ...DETAIL, ship_mode: 'pr', pr_url: url, pr_number: 1 }));
+      expect(screen.getByText('pull request')).toBeInTheDocument();
+      expect(screen.queryByRole('link')).toBeNull();
+    },
+  );
+
+  it('links an https pull request in a new tab without opener or referrer', async () => {
+    const url = 'https://example.com/pr/7';
+    await renderView(
+      plansApi({ ...DETAIL, status: 'shipped', pr_url: url, pr_number: 7, pushed_sha: SHA }),
+    );
+    const link = screen.getByRole('link', { name: /pull request #7/i });
+    expect(link).toHaveAttribute('href', url);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+    expect(screen.getByText(SHIPPED_TEXT)).toBeInTheDocument();
+  });
+
+  it('groups tasks by wave in order and labels checks by who ran them', async () => {
+    const tasks = [task('t3', 2, 'Third'), task('t1', 1, 'First'), task('t2', 1, 'Second')];
+    tasks[0] = { ...tasks[0], status: 'blocked', block_reason: 'no access', verify_failures: 2 };
+    const check = {
+      id: 'c1',
+      scope: 'plan' as const,
+      wave: null,
+      commit_sha: SHA,
+      command: 'pnpm test',
+      exit_code: 0,
+      summary: 'all green',
+      at: DETAIL.updated_at,
+    };
+    const checks = [
+      { ...check, source: 'self' as const },
+      { ...check, id: 'c2', source: 'runtime' as const },
+    ];
+    await renderView(plansApi({ ...DETAIL, tasks, checks }));
+    const waves = screen.getAllByRole('heading', { level: 5 }).map((h) => h.textContent);
+    expect(waves).toEqual(['Wave 1', 'Wave 2']);
+    const titles = screen.getAllByText(/^(First|Second|Third)$/).map((el) => el.textContent);
+    expect(titles).toEqual(['First', 'Second', 'Third']);
+    expect(screen.getByText('Blocked: no access')).toBeInTheDocument();
+    expect(screen.getByText('failed verification 2 times')).toBeInTheDocument();
+    expect(screen.getByText('self-run')).toBeInTheDocument();
+    expect(screen.getByText('runtime-run')).toBeInTheDocument();
+  });
+});

@@ -49,6 +49,12 @@ async function move(c: pg.Client, plan: Plan, args: PlanArgs): Promise<PlanSumma
   return (await callPlan(c, U, 'state', plan.task, { plan: plan.id, ...args })).plan;
 }
 
+/** The same move from a turn the user typed after the question: the lead's task may not make it. */
+async function userMove(c: pg.Client, plan: Plan, args: PlanArgs): Promise<PlanSummary> {
+  const task = await seedTask(c, U, AGENT, [], { requestedBy: 'user', late: true });
+  return move(c, { ...plan, task }, args);
+}
+
 /** Sets the status and the question of the plan row as the table owner. */
 async function setRow(c: pg.Client, plan: Plan, status: string, question: string): Promise<void> {
   const sql = 'UPDATE runtime.plan SET status = $2, question = $3 WHERE id = $1';
@@ -74,7 +80,7 @@ describe.skipIf(!dbUrl)('plan functions: the question of a plan state (0180, int
     await planTx(async (c) => {
       const plan = await start(c);
       await move(c, plan, { to: 'needs_user', question: QUESTION });
-      const resumed = await move(c, plan, { to: 'resume' });
+      const resumed = await userMove(c, plan, { to: 'resume' });
       expect(resumed).toMatchObject({ status: 'open', question: null });
       expect((await readPlan(c, U, plan.id))['question']).toBeNull();
     });
@@ -86,7 +92,7 @@ describe.skipIf(!dbUrl)('plan functions: the question of a plan state (0180, int
       await move(c, plan, { to: 'needs_user', question: QUESTION });
       const abandoned = await move(c, plan, { to: 'abandon' });
       expect(abandoned).toMatchObject({ status: 'abandoned', question: null });
-      const reopened = await move(c, plan, { to: 'reopen' });
+      const reopened = await userMove(c, plan, { to: 'reopen' });
       expect(reopened).toMatchObject({ status: 'open', question: null });
       expect((await readPlan(c, U, plan.id))['question']).toBeNull();
     });
@@ -98,7 +104,8 @@ describe.skipIf(!dbUrl)('plan functions: the question of a plan state (0180, int
       for (const [from, to] of LEAVING) {
         await setRow(c, plan, from, QUESTION);
         // A question in the arguments of another target is never stored.
-        const summary = await move(c, plan, { to, question: 'Ignored?' });
+        const leave = from === 'needs_user' && to === 'resume' ? userMove : move;
+        const summary = await leave(c, plan, { to, question: 'Ignored?' });
         expect(summary, `${from} to ${to}`).toMatchObject({ question: null });
       }
     });

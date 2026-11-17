@@ -11,6 +11,8 @@ import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
 import { AgentSkipAllSection } from '../gate/AgentSkipAllSection';
 import { ReachOutsideSection } from '../gate/ReachOutsideSection';
+import { PlansTab } from '../plans/PlansTab';
+import { usePlans } from '../plans/usePlans';
 import { RoutinesSection } from '../routines/RoutinesSection';
 import { ModelSection } from '../settings/ModelSection';
 import { NotificationsSection } from '../settings/NotificationsSection';
@@ -265,9 +267,30 @@ function ComputerTab(props: ChatPanelProps) {
   );
 }
 
-/** The open agent panel: Overview (Model, Usage, Notifications), Routines and Computer tabs. */
+/** The Plans tab and whether a plan waits on the user; no tab while the agent has no plans. */
+function usePlansSlot(props: ChatPanelProps) {
+  const { api, agent, stream, selection, onUnauthorized } = props;
+  const { plans, needs } = usePlans({ api, agentId: agent.id, stream, onUnauthorized });
+  if (plans.length === 0) return { plans: undefined, plansNeedYou: false };
+  const onOpenThread = (threadId: string): void =>
+    selection.openAgentChat({ agentId: agent.id, threadId, messageId: '' });
+  const tab = (
+    <PlansTab
+      api={api}
+      agent={agent}
+      plans={plans}
+      stream={stream}
+      onUnauthorized={onUnauthorized}
+      onOpenThread={onOpenThread}
+    />
+  );
+  return { plans: tab, plansNeedYou: needs > 0 };
+}
+
+/** The open agent panel: Overview (Model, Usage, Notifications), Routines, Computer, and Plans when the agent has plans. */
 export function ChatPanel(props: ChatPanelProps) {
   const { panel, agent } = props;
+  const plans = usePlansSlot(props);
   return (
     <AgentPanel
       agent={agent}
@@ -279,6 +302,8 @@ export function ChatPanel(props: ChatPanelProps) {
       overview={<OverviewTab {...props} />}
       routines={<AgentRoutines {...props} />}
       computer={<ComputerTab {...props} />}
+      plans={plans.plans}
+      plansNeedYou={plans.plansNeedYou}
     />
   );
 }

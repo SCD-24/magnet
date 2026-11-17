@@ -77,6 +77,13 @@ describe('PLAN_ERROR_CODES', () => {
       expect(PLAN_ERROR_CODES).toContain(code);
     }
   });
+
+  it('include plan_waits_for_user once, as the last code', () => {
+    const code = 'plan_waits_for_user';
+    expect(code).toMatch(/^plan_[a-z_]+$/);
+    expect(PLAN_ERROR_CODES.filter((c) => c === code)).toHaveLength(1);
+    expect(PLAN_ERROR_CODES.at(-1)).toBe(code);
+  });
 });
 
 describe('repoKey', () => {

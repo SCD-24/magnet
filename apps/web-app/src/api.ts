@@ -15,6 +15,7 @@ import { subAgentsApi } from './subAgentsApi';
 import { secretsApi, type SecretsApi } from './secretsApi';
 import { agentSkillsApi, type AgentSkillsApi } from './skills/skillsApi';
 import { setupsApi, type SetupsApi } from './agents/setupsApi';
+import { plansApi, type PlansApi } from './plans/plansApi';
 import type { AgentsPage, EventsPage, Me } from './apiTypes';
 import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
 import { cancelTasks } from './taskCancelApi';
@@ -144,7 +145,8 @@ export interface Api
     ModelProvidersApi,
     RoomsApi,
     RoutinesApi,
-    SetupsApi {
+    SetupsApi,
+    PlansApi {
   getMe(): Promise<Me>;
   listAgents(opts?: AgentsQuery): Promise<AgentsPage>;
   getThreadEvents(threadId: string, opts?: EventsQuery): Promise<EventsPage>;
@@ -259,7 +261,8 @@ type Split = AgentsApi &
   ModelProvidersApi &
   RoomsApi &
   RoutinesApi &
-  SetupsApi;
+  SetupsApi &
+  PlansApi;
 
 function listAgentsPage(config: ApiConfig, opts: AgentsQuery = {}): Promise<AgentsPage> {
   const { includeArchived, ...rest } = opts;
@@ -309,6 +312,7 @@ export function createApi(config: ApiConfig): Api {
     ...roomsApi(config),
     ...routinesApi(config),
     ...setupsApi(config),
+    ...plansApi(config),
     ...subAgentsApi(config),
     cancelTasks: (taskIds) => cancelTasks(config, taskIds),
     secrets: secretsApi(config),

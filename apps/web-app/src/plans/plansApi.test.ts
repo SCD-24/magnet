@@ -1,0 +1,142 @@
+import type { PlanDetail, PlanListItem } from '@magnet/api-contract/plan-view';
+import { ApiError } from '../api';
+import { plansApi } from './plansApi';
+
+const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const PLAN = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
+const FINDING = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
+const PLAN_URL = `http://api/v1/plans/${PLAN}`;
+const LIST_URL = `http://api/v1/agents/${AGENT}/plans`;
+
+const fetchMock = jest.fn();
+
+function reply(status: number, body?: unknown): void {
+  fetchMock.mockResolvedValueOnce({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  });
+}
+
+function lastCall(): { url: string; method: string; body?: string } {
+  const [url, init] = fetchMock.mock.calls.at(-1);
+  return { url, method: init.method, body: init.body };
+}
+
+const api = plansApi({ apiUrl: 'http://api', ingestionUrl: 'http://i', getToken: () => 't' });
+
+const ITEM: PlanListItem = {
+  id: PLAN,
+  agent_id: AGENT,
+  repo_label: 'web',
+  status: 'open',
+  needs: 'approval',
+  stalled: false,
+  question: null,
+  tasks_total: 2,
+  tasks_done: 1,
+  thread_ids: [THREAD],
+  updated_at: '2026-11-17T10:00:00Z',
+};
+
+const DETAIL: PlanDetail = {
+  id: PLAN,
+  agent_id: AGENT,
+  repo_label: 'web',
+  status: 'open',
+  needs: 'approval',
+  stalled: false,
+  question: null,
+  thread_ids: [THREAD],
+  updated_at: '2026-11-17T10:00:00Z',
+  repo_key: 'repo-web',
+  status_reason: null,
+  request: 'Add a button',
+  goal: 'A button',
+  out_of_scope: '',
+  assumptions: '',
+  impact: '',
+  base_ref: null,
+  base_sha: null,
+  branch: null,
+  risk: { deletes_data: true, changes_public_contract: false, changes_stored_format: false },
+  approval_required: true,
+  approved_at: null,
+  ship_mode: null,
+  pr_url: null,
+  pr_number: null,
+  pushed_sha: null,
+  tainted: false,
+  version: 'v1',
+  created_at: '2026-11-17T09:00:00Z',
+  tasks: [],
+  checks: [],
+  reviews: [],
+  findings: [],
+  notes: [],
+  map: null,
+  usage: {
+    rounds: 0,
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+  },
+};
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
+});
+
+describe('plansApi', () => {
+  it('lists the plans of an agent, of one thread only when given', async () => {
+    reply(200, { plans: [ITEM] });
+    await expect(api.listPlans(AGENT)).resolves.toEqual([ITEM]);
+    expect(lastCall()).toMatchObject({ url: LIST_URL, method: 'GET' });
+
+    reply(200, { plans: [] });
+    await expect(api.listPlans(AGENT, THREAD)).resolves.toEqual([]);
+    expect(lastCall()).toMatchObject({ url: `${LIST_URL}?thread=${THREAD}`, method: 'GET' });
+  });
+
+  it('reads a plan and sends the three actions', async () => {
+    reply(200, DETAIL);
+    await expect(api.getPlan(PLAN)).resolves.toEqual(DETAIL);
+    expect(lastCall()).toMatchObject({ url: PLAN_URL, method: 'GET' });
+
+    reply(200, DETAIL);
+    await expect(api.approvePlan(PLAN, 'v1')).resolves.toEqual(DETAIL);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/approve`,
+      method: 'POST',
+      body: JSON.stringify({ version: 'v1' }),
+    });
+
+    reply(200, DETAIL);
+    await expect(api.clearPlanRisk(PLAN, ['deletes_data'], 'v1')).resolves.toEqual(DETAIL);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/risk/clear`,
+      method: 'POST',
+      body: JSON.stringify({ flags: ['deletes_data'], version: 'v1' }),
+    });
+
+    reply(200, DETAIL);
+    await expect(api.acknowledgeFinding(PLAN, FINDING)).resolves.toEqual(DETAIL);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/findings/${FINDING}/acknowledge`,
+      method: 'POST',
+      body: '{}',
+    });
+  });
+
+  it('rejects a reply that does not match the schema and surfaces a conflict as an ApiError', async () => {
+    reply(200, { plans: [{ id: 1 }] });
+    await expect(api.listPlans(AGENT)).rejects.toThrow();
+    reply(200, { ...DETAIL, pr_url: 'http://example.test/pr/1' });
+    await expect(api.getPlan(PLAN)).rejects.toThrow();
+    reply(409, { code: 'plan_changed' });
+    await expect(api.approvePlan(PLAN, 'v1')).rejects.toBeInstanceOf(ApiError);
+  });
+});

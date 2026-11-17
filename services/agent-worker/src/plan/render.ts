@@ -41,6 +41,8 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
     'a review needs the plan base (set base_sha with update) and a commit that differs from it',
   plan_finding_state:
     'a finding named here is not open; show the findings view and name only open ones',
+  plan_waits_for_user:
+    'this plan waits for the answer of the user; tell the user what you asked and stop. Only a new message from the user lets you resume it; you may abandon it instead',
 };
 
 /** Advice on a verify that escalated. */

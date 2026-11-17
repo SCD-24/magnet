@@ -1,5 +1,5 @@
 import { act, fireEvent, renderHook } from '@testing-library/react';
-import { useAgentPanel } from './useAgentPanel';
+import { shownTab, useAgentPanel } from './useAgentPanel';
 
 type Listener = (event: { matches: boolean }) => void;
 
@@ -161,6 +161,15 @@ describe('useAgentPanel tab', () => {
     act(() => result.current.toggle());
     act(() => result.current.toggle());
     expect(result.current.tab).toBe('routines');
+  });
+
+  it('shows a remembered Plans tab only for an agent with plans, else Overview', () => {
+    const { result } = renderHook(() => useAgentPanel('A1'));
+    act(() => result.current.setTab('plans'));
+    expect(result.current.tab).toBe('plans');
+    expect(shownTab(result.current.tab, true)).toBe('plans');
+    expect(shownTab(result.current.tab, false)).toBe('overview');
+    expect(shownTab('routines', false)).toBe('routines');
   });
 });
 

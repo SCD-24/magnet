@@ -12,7 +12,7 @@ const TRIGGER_SELECTOR = '[data-agent-panel-trigger]';
 export type AgentPanelSection = 'profile' | 'model' | 'notifications' | 'routines' | 'computer';
 
 /** Tab of the agent panel. */
-export type AgentPanelTab = 'overview' | 'routines' | 'computer';
+export type AgentPanelTab = 'overview' | 'routines' | 'computer' | 'plans';
 
 const DEFAULT_TAB: AgentPanelTab = 'overview';
 /** Lets the selected agent and its tab render before a section is focused. */
@@ -21,6 +21,16 @@ const SECTION_FOCUS_DELAY_MS = 50;
 /** The tab that holds a section. */
 export function tabOfSection(section: AgentPanelSection): AgentPanelTab {
   return section === 'routines' || section === 'computer' ? section : DEFAULT_TAB;
+}
+
+/**
+ * The tab to show: a remembered Plans tab falls back to Overview for an agent without plans.
+ * @param tab - the remembered tab.
+ * @param hasPlans - whether the agent has a Plans tab.
+ * @returns the tab to show.
+ */
+export function shownTab(tab: AgentPanelTab, hasPlans: boolean): AgentPanelTab {
+  return tab === 'plans' && !hasPlans ? DEFAULT_TAB : tab;
 }
 
 /** State and controls of the agent panel. */

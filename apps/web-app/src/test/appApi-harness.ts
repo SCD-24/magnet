@@ -103,5 +103,10 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     applySetup: jest.fn(),
     removeSetup: jest.fn(),
     setAgentSkill: jest.fn(),
+    listPlans: jest.fn().mockResolvedValue([]),
+    getPlan: jest.fn(),
+    approvePlan: jest.fn(),
+    clearPlanRisk: jest.fn(),
+    acknowledgeFinding: jest.fn(),
   };
 }

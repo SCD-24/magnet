@@ -1,5 +1,6 @@
 import { STATUS_BAD_REQUEST, STATUS_NO_CONTENT, readBody, sendJson, type Handler } from './http.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { resetPlans, seedPlans } from './plans.js';
 
 /** Fault targets of the routines routes (any method). */
 export type RoutineTarget =
@@ -97,18 +98,41 @@ async function setFault(req: IncomingMessage, res: ServerResponse): Promise<void
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
+async function setPlans(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let plans: unknown;
+  try {
+    plans = (JSON.parse(await readBody(req)) as { plans?: unknown }).plans;
+  } catch {
+    plans = undefined;
+  }
+  if (plans !== 'seeded' && plans !== 'none') {
+    sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
+    return;
+  }
+  resetPlans();
+  if (plans === 'seeded') seedPlans();
+  res.writeHead(STATUS_NO_CONTENT).end();
+}
+
 /**
  * Test-only route: POST /__mock/fault with { target: 'agents' | 'agent-profile' | 'events' | 'room-member' | 'routines' |
  * 'routine-create' | 'routine-patch' | 'routine-delete' | 'routine-runs', mode, ms? } injects a failure or delay into
  * the matching route (mode 'conflict' answers one 409 on routine-patch, or one 409 member_limit on
  * room-member; 'unauthorized' a 401). 'room-member' covers PUT/DELETE /v1/rooms/:id/members/:agentId.
+ * POST /__mock/plans with { plans: 'seeded' | 'none' } replaces the Plan view's plans with the two
+ * seeded plans of agent A (see plans.ts) or with none; POST /__mock/reset also leaves none.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
  * @returns true when the route belongs to fault control.
  */
 export const handleFaultControl: Handler = (req, res, url) => {
-  if (req.method !== 'POST' || url.pathname !== '/__mock/fault') return false;
+  if (req.method !== 'POST') return false;
+  if (url.pathname === '/__mock/plans') {
+    void setPlans(req, res);
+    return true;
+  }
+  if (url.pathname !== '/__mock/fault') return false;
   void setFault(req, res);
   return true;
 };

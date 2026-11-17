@@ -89,6 +89,7 @@ export function baseAppApi<T extends object = Record<never, never>>(overrides: T
       .mockResolvedValue({ tiers: {}, decider: null, allow_stronger: false, version: 0 }),
     listDecisionProviders: jest.fn().mockResolvedValue({ providers: [] }),
     listDecisionModels: jest.fn().mockResolvedValue({ models: [] }),
+    listPlans: jest.fn().mockResolvedValue([]),
     ...overrides,
   };
 }

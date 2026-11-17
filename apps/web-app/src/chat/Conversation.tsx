@@ -12,6 +12,7 @@ import { EmptyChat } from './EmptyChat';
 import { formatHandle } from './handle';
 import { PackageOfferCard } from './PackageOfferCard';
 import { PendingWakes } from './PendingWakes';
+import { PlanThreadStrip } from './PlanThreadStrip';
 import { SecretRequests } from './SecretRequestCard';
 import { SubAgentSignals } from './TaskSubAgents';
 import { Thread } from './Thread';
@@ -196,10 +197,25 @@ function WakesLine({ conversation, chat }: OfferCardProps) {
   );
 }
 
+/** One line per plan of the conversation's thread that waits on the user, read again when the chat's working flag flips. */
+function PlanStrip({ conversation, chat }: OfferCardProps) {
+  const { api, agent, onUnauthorized } = conversation;
+  return (
+    <PlanThreadStrip
+      api={api}
+      agent={agent}
+      threadId={chat.threadId}
+      refreshKey={chat.state.working}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
 /** The offer and secret cards (if any), pending wakes, the working status and the composer. */
 function renderFooter(props: ConversationProps, chat: Chat, draft: ComposerDraft | undefined) {
   return (
     <>
+      <PlanStrip conversation={props} chat={chat} />
       <OfferCard conversation={props} chat={chat} />
       <WakesLine conversation={props} chat={chat} />
       <SecretRequests

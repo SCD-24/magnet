@@ -25,6 +25,7 @@ import { handleRoutines } from './routines.js';
 import { handleSecrets } from './secrets.js';
 import { handleTools } from './tools.js';
 import { handleAgentTemplates } from './agentTemplates.js';
+import { handlePlans, resetPlans } from './plans.js';
 import { handleSetups, resetSetups } from './setups.js';
 import { handleSkills } from './skills.js';
 import { handleSharedFiles } from './sharedFiles.js';
@@ -53,6 +54,7 @@ export function resetDefaultAgent(): void {
   chosenDefaultId = undefined;
   resetPreferences();
   resetSetups();
+  resetPlans();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -208,7 +210,7 @@ export const handleApi: Handler = (req, res, url) => {
   }
   if (handleSetups(req, res, url) || handleComputer(req, res, url)) return true;
   if (handleWebSearch(req, res, url) || handleAuthMode(req, res, url)) return true;
-  if (handleSecrets(req, res, url)) return true;
+  if (handleSecrets(req, res, url) || handlePlans(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;
   if (handleAgentWrite(req, res, url.pathname)) return true;
   if (handleDefaultAgent(req, res, url.pathname)) return true;

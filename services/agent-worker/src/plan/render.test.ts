@@ -22,6 +22,12 @@ describe('refusal hints', () => {
     expect(hint?.trim()).toBeTruthy();
     expect(refusalText(code)).toBe(`plan_refused: ${code} (${hint})`);
   });
+
+  it('tells a caller on a plan that waits for the user to tell the user and stop', () => {
+    const text = refusalText('plan_waits_for_user');
+    expect(text).toContain('plan_waits_for_user');
+    expect(text).toContain('tell the user what you asked and stop');
+  });
 });
 
 describe('renderResult', () => {

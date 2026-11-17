@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
 import { AgentSkillList, Skill, SkillList } from '@magnet/api-contract/skills';
 import { AgentSetupState, SetupItem, SetupList, SetupPreview } from '@magnet/api-contract/setups';
+import { PlanDetail, PlanList } from '@magnet/api-contract/plan-view';
 import { z, type ZodType } from 'zod';
 // A relative path: the web app's jest and vite configs do not map this contract entry.
 import { SecretSummary } from '../../../../packages/api-contract/src/secrets';
@@ -15,6 +16,7 @@ import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID, fixtureId } from '../../e2e/mock/id
 import { handleAgentTemplates, resetAgentTemplates } from '../../e2e/mock/agentTemplates.js';
 import { ORIGIN } from '../../e2e/mock/http.js';
 import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
+import { handlePlans, resetPlans, seedPlans } from '../../e2e/mock/plans.js';
 import { handleSecrets, resetSecrets, seedPendingSecret } from '../../e2e/mock/secrets.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
 import { handleSetups, resetSetups } from '../../e2e/mock/setups.js';
@@ -97,6 +99,7 @@ beforeEach(() => {
   resetSkills();
   resetSetups();
   resetSecrets();
+  resetPlans();
 });
 
 describe('e2e mock server matches the web app schemas', () => {
@@ -233,6 +236,19 @@ describe('e2e mock server matches the web app schemas', () => {
     expectValid(handleSecrets, '/v1/secrets', summaries);
     expectValid(handleSecrets, '/v1/secrets?status=pending', summaries);
     expect(get(handleSecrets, '/v1/secrets?status=set').body).toEqual([]);
+  });
+
+  it('GET /v1/agents/:id/plans and /v1/plans/:id of the seeded plans match the plan view', () => {
+    seedPlans();
+    const listPath = `/v1/agents/${AGENT_A_ID}/plans`;
+    expectValid(handlePlans, listPath, PlanList);
+    const { plans } = PlanList.parse(get(handlePlans, listPath).body);
+    expect(plans).toHaveLength(2);
+    for (const { id } of plans) expectValid(handlePlans, `/v1/plans/${id}`, PlanDetail);
+  });
+
+  it('GET /v1/agents/:id/plans lists no plan until they are seeded', () => {
+    expect(get(handlePlans, `/v1/agents/${AGENT_A_ID}/plans`).body).toEqual({ plans: [] });
   });
 
   it('GET /v1/routines/:id/runs matches RoutineRunsPage', () => {

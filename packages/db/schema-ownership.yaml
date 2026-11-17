@@ -30,6 +30,7 @@ logins:
       - platform_api_files
       - platform_api_guidance
       - platform_api_model_routing
+      - platform_api_plans
       - platform_api_preferences
       - platform_api_reader
       - platform_api_room_events
@@ -39,7 +40,7 @@ logins:
       - platform_api_setups
       - platform_api_skills
       - platform_api_tool_defaults
-    reason: 'Platform API holds one least-privilege role per feature; files and room events are SET-only (0012, 0027, 0063).'
+    reason: "Platform API holds one least-privilege role per feature; files and room events are SET-only (0012, 0027, 0063); platform_api_plans reads the plan store and executes the user's plan actions (0184)."
   magnet_policy_guard:
     memberOf: [policy_owner]
     reason: 'Policy Guard connects as its own role and inherits policy_owner only (0108).'
@@ -454,7 +455,7 @@ schemas:
       'runtime.plan_state(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
-        reason: 'The agent worker has no table access to the plan store; only the lead pauses, resumes, abandons or reopens a plan, and only here (0180).'
+        reason: 'The agent worker has no table access to the plan store; only the lead pauses, resumes, abandons or reopens a plan, and only here (0180); a plan that waits for the user is resumed or reopened only by a turn the user typed after the question (0184).'
       'runtime.plan_note(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -499,6 +500,18 @@ schemas:
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
         reason: 'runtime_service only reads plan_review; it fails the review still running under a reviewer that ended only here (0182).'
+      'runtime.plan_approve(ulid,text)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the plan store; the user approves the version of a risky plan they saw only here, and no agent role executes it (0184).'
+      'runtime.plan_clear_risk(ulid,text[],text)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the plan store; the user clears risk flags of the plan version they saw only here, and no agent role executes it (0184).'
+      'runtime.plan_ack_finding(ulid,ulid)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the plan store; the user acknowledges a finding that was closed with a reason only here, and no agent role executes it (0184).'
   scheduling:
     owner: scheduling_owner
     writers:

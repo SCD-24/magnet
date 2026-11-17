@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
-import type { AgentPanelTab } from './useAgentPanel';
+import { shownTab, type AgentPanelTab } from './useAgentPanel';
 
 /** Props of AgentPanelTabs. */
 export interface AgentPanelTabsProps {
@@ -8,6 +8,10 @@ export interface AgentPanelTabsProps {
   overview: ReactNode;
   routines: ReactNode;
   computer: ReactNode;
+  /** Plans tab; without it there is no Plans tab. */
+  plans?: ReactNode;
+  /** A plan waits on the user: the Plans tab shows a dot and says so. */
+  plansNeedYou?: boolean;
 }
 
 interface TabDef {
@@ -18,13 +22,15 @@ interface TabDef {
 const OVERVIEW: TabDef = { id: 'overview', label: 'Overview' };
 const ROUTINES: TabDef = { id: 'routines', label: 'Routines' };
 const COMPUTER: TabDef = { id: 'computer', label: 'Computer' };
+const PLANS: TabDef = { id: 'plans', label: 'Plans' };
 
 /**
- * The tabs to show, in order: Overview, Routines, Computer.
+ * The tabs to show, in order: Overview, Routines, Computer, then Plans when the agent has plans.
+ * @param hasPlans - whether the agent has at least one plan.
  * @returns the tab definitions.
  */
-export function agentPanelTabs(): TabDef[] {
-  return [OVERVIEW, ROUTINES, COMPUTER];
+export function agentPanelTabs(hasPlans = false): TabDef[] {
+  return hasPlans ? [OVERVIEW, ROUTINES, COMPUTER, PLANS] : [OVERVIEW, ROUTINES, COMPUTER];
 }
 
 function nextIndex(key: string, index: number, count: number): number | undefined {
@@ -44,9 +50,20 @@ interface TabProps {
   refs: TabRefs;
   onSelect: (tab: AgentPanelTab) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  needsYou?: boolean;
 }
 
-function Tab({ tab, selected, refs, onSelect, onKeyDown }: TabProps) {
+/** A dot after the tab label, also said in text. */
+function NeedsYou() {
+  return (
+    <>
+      <span className="qs-unread-dot" style={{ marginLeft: 'var(--space-1)' }} aria-hidden="true" />
+      <span className="visually-hidden"> needs you</span>
+    </>
+  );
+}
+
+function Tab({ tab, selected, refs, onSelect, onKeyDown, needsYou }: TabProps) {
   return (
     <button
       ref={(node) => {
@@ -63,6 +80,7 @@ function Tab({ tab, selected, refs, onSelect, onKeyDown }: TabProps) {
       onKeyDown={onKeyDown}
     >
       {tab.label}
+      {needsYou && <NeedsYou />}
     </button>
   );
 }
@@ -82,20 +100,27 @@ function useTabKeys(tabs: TabDef[], active: AgentPanelTab, onSelect: (tab: Agent
 }
 
 /**
- * Sticky tab row (Overview, Routines, Computer) above one always-mounted tabpanel per tab, so
- * unsaved edits in Overview survive switching tabs. Arrow keys, Home and End move and activate.
- * @param props - active tab, selection handler and the content of each tab.
+ * Sticky tab row (Overview, Routines, Computer, and Plans when given) above one always-mounted
+ * tabpanel per tab, so unsaved edits in Overview survive switching tabs. Arrow keys, Home and End
+ * move and activate.
+ * @param props - active tab, selection handler, the content of each tab and the Plans needs flag.
  * @returns the tablist and the scrolling panel body.
  */
-export function AgentPanelTabs({ active, onSelect, ...panels }: AgentPanelTabsProps) {
-  const tabs = agentPanelTabs();
-  const current = tabs.some((tab) => tab.id === active) ? active : OVERVIEW.id;
+export function AgentPanelTabs({ active, onSelect, plansNeedYou, ...panels }: AgentPanelTabsProps) {
+  const hasPlans = panels.plans !== undefined;
+  const tabs = agentPanelTabs(hasPlans);
+  const current = shownTab(active, hasPlans);
   const { refs, onKeyDown } = useTabKeys(tabs, current, onSelect);
   return (
     <>
       <div role="tablist" aria-label="Agent sections" className="agent-panel-tabs">
         {tabs.map((tab) => (
-          <Tab key={tab.id} {...{ tab, refs, onSelect, onKeyDown }} selected={tab.id === current} />
+          <Tab
+            key={tab.id}
+            {...{ tab, refs, onSelect, onKeyDown }}
+            selected={tab.id === current}
+            needsYou={tab.id === PLANS.id && plansNeedYou === true}
+          />
         ))}
       </div>
       <TabPanels tabs={tabs} current={current} panels={panels} />
@@ -106,7 +131,7 @@ export function AgentPanelTabs({ active, onSelect, ...panels }: AgentPanelTabsPr
 function TabPanels(props: {
   tabs: TabDef[];
   current: AgentPanelTab;
-  panels: Record<AgentPanelTab, ReactNode>;
+  panels: Partial<Record<AgentPanelTab, ReactNode>>;
 }) {
   return (
     <div className="agent-panel-body">

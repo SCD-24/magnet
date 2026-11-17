@@ -1,0 +1,244 @@
+/* Plan view: the agent's plans, one plan in full and the user's actions on it. */
+
+.plan-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  color: var(--color-text);
+}
+
+.plan-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.plan-list,
+.plan-items,
+.plan-flags {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.plan-repo {
+  font-weight: var(--weight-semibold);
+}
+
+.plan-status,
+.plan-muted {
+  color: var(--color-text-2);
+}
+
+.plan-signal,
+.plan-warning {
+  color: var(--color-warning);
+  font-weight: var(--weight-medium);
+}
+
+.plan-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.plan-title {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-semibold);
+}
+
+.plan-section h4,
+.plan-wave h5,
+.plan-map-box h5 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.plan-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.plan-wave {
+  margin-bottom: var(--space-3);
+}
+
+.plan-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.plan-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.plan-field dt,
+.plan-label {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-medium);
+}
+
+.plan-field dd {
+  margin: 0;
+}
+
+.plan-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  color: var(--color-text-2);
+}
+
+.plan-needs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-approval-border);
+  border-radius: var(--radius-card);
+  background: var(--color-approval-bg);
+}
+
+.plan-needs p {
+  margin: 0;
+}
+
+.plan-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.plan-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.plan-item p {
+  margin: 0;
+}
+
+.plan-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.plan-badge {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+}
+
+.plan-code,
+.plan-files {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.plan-context {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--color-border-strong);
+}
+
+.plan-map {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.plan-button,
+.plan-primary {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.plan-button {
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.plan-primary {
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.plan-primary:hover:not(:disabled) {
+  background: var(--color-accent-strong);
+}
+
+.plan-button:disabled,
+.plan-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.plan-error {
+  margin: 0;
+  color: var(--color-destructive);
+}
+
+.plan-thread-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.plan-thread-strip p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

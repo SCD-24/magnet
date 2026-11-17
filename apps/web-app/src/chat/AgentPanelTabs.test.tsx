@@ -3,7 +3,13 @@ import { useState } from 'react';
 import { AgentPanelTabs } from './AgentPanelTabs';
 import type { AgentPanelTab } from './useAgentPanel';
 
-function Harness({ initial = 'overview' }: { initial?: AgentPanelTab }) {
+interface HarnessProps {
+  initial?: AgentPanelTab;
+  plans?: boolean;
+  plansNeedYou?: boolean;
+}
+
+function Harness({ initial = 'overview', plans = false, plansNeedYou }: HarnessProps) {
   const [active, setActive] = useState<AgentPanelTab>(initial);
   return (
     <AgentPanelTabs
@@ -12,6 +18,8 @@ function Harness({ initial = 'overview' }: { initial?: AgentPanelTab }) {
       overview={<p>overview body</p>}
       routines={<p>routines body</p>}
       computer={<p>computer body</p>}
+      plans={plans ? <p>plans body</p> : undefined}
+      plansNeedYou={plansNeedYou}
     />
   );
 }
@@ -79,6 +87,38 @@ describe('AgentPanelTabs', () => {
     fireEvent.keyDown(tab('Computer'), { key: 'Home' });
     expect(tab('Overview')).toHaveFocus();
     expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('adds Plans last with its tabpanel, and End lands on it', () => {
+    render(<Harness plans />);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Overview',
+      'Routines',
+      'Computer',
+      'Plans',
+    ]);
+    fireEvent.keyDown(tab('Overview'), { key: 'End' });
+    expect(tab('Plans')).toHaveFocus();
+    expect(tab('Plans')).toHaveAttribute('aria-controls', 'agent-panel-tabpanel-plans');
+    expect(screen.getByRole('tabpanel', { name: 'Plans' })).toHaveAttribute(
+      'id',
+      'agent-panel-tabpanel-plans',
+    );
+    expect(screen.getByText('plans body')).toBeVisible();
+    expect(screen.queryByText('needs you')).not.toBeInTheDocument();
+  });
+
+  it('says the Plans tab needs the user only when set', () => {
+    render(<Harness plans plansNeedYou />);
+    expect(screen.getByRole('tab', { name: 'Plans needs you' })).toBeInTheDocument();
+    expect(screen.getByText('needs you')).toHaveClass('visually-hidden');
+  });
+
+  it('shows Overview for a remembered Plans tab without plans', () => {
+    render(<Harness initial="plans" />);
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('overview body')).toBeVisible();
   });
 
   it('ignores other keys', () => {
