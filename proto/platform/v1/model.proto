@@ -483,3 +483,28 @@ message PutHostRoutesRequest {
 }
 
 message PutHostRoutesResponse {}
+
+// Embeddings is hosted by model-gateway; memory-engine is the only caller. It uses the
+// user's own connection for the requested provider.
+service Embeddings {
+  // Embed returns the vectors for the inputs.
+  rpc Embed(EmbedRequest) returns (EmbedResponse);
+}
+
+message EmbedRequest {
+  string user_id = 1;
+  string provider = 2;
+  string model = 3;
+  repeated string inputs = 4;
+}
+
+// Embedding is one vector.
+message Embedding {
+  repeated float values = 1;
+}
+
+message EmbedResponse {
+  repeated Embedding vectors = 1;
+  int32 dimensions = 2;
+  int64 input_tokens = 3;
+}

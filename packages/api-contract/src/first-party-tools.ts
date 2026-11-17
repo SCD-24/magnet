@@ -23,6 +23,12 @@ import {
 
 import { PLAN_DESCRIPTION, PLAN_RISK_CLASSES, PLAN_SCHEMA } from './first-party-tools-plan.js';
 
+import {
+  MEMORY_DESCRIPTION,
+  MEMORY_RISK_CLASSES,
+  MEMORY_SCHEMA,
+} from './first-party-tools-memory.js';
+
 export { FILES_DESTINATION } from './first-party-files.js';
 export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
@@ -46,6 +52,7 @@ export const FIRST_PARTY_TOOL_IDS = [
   'secrets',
   'rooms',
   'plan',
+  'memory',
 ] as const;
 
 /** Id of one first-party tool. */
@@ -299,5 +306,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: PLAN_DESCRIPTION,
     schema: PLAN_SCHEMA,
     riskClasses: PLAN_RISK_CLASSES,
+  },
+  {
+    id: 'memory',
+    name: 'memory',
+    kind: 'builtin',
+    description: MEMORY_DESCRIPTION,
+    schema: MEMORY_SCHEMA,
+    riskClasses: MEMORY_RISK_CLASSES,
   },
 ];

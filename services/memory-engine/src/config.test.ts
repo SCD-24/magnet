@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configSchema } from './config.js';
+import { configSchema, retrievalSettings } from './config.js';
 
 describe('configSchema', () => {
   it('keeps the brain job off by default, as deploy does', () => {
@@ -7,5 +7,47 @@ describe('configSchema', () => {
     expect(configSchema.parse({ BRAIN_JOB_INTERVAL_MS: '60000' }).BRAIN_JOB_INTERVAL_MS).toBe(
       60_000,
     );
+  });
+
+  it('defaults the retrieval settings: flag off, 5000 ms, no model, no gateway', () => {
+    const c = configSchema.parse({});
+    expect(c.RETRIEVAL_INDEX_INTERVAL_MS).toBe(5000);
+    expect(retrievalSettings(c)).toEqual({
+      enabled: false,
+      intervalMs: 5000,
+      embeddingModel: undefined,
+      gatewayUrl: undefined,
+    });
+    expect(configSchema.parse({ MODEL_GATEWAY_URL: '' }).MODEL_GATEWAY_URL).toBeUndefined();
+  });
+
+  it('turns the flag on for true or 1 only', () => {
+    for (const on of ['true', '1', ' TRUE ']) {
+      expect(configSchema.parse({ NATIVE_DEVELOPMENT: on }).NATIVE_DEVELOPMENT).toBe(true);
+    }
+    for (const off of ['', 'false', '0', 'yes']) {
+      expect(configSchema.parse({ NATIVE_DEVELOPMENT: off }).NATIVE_DEVELOPMENT).toBe(false);
+    }
+  });
+
+  it('parses the embedding model, interval and gateway URL', () => {
+    const c = configSchema.parse({
+      RETRIEVAL_EMBEDDING_MODEL: 'openrouter:vendor/embed:v1',
+      RETRIEVAL_INDEX_INTERVAL_MS: '0',
+      MODEL_GATEWAY_URL: 'http://model-gateway:4102',
+    });
+    expect(retrievalSettings(c)).toEqual({
+      enabled: false,
+      intervalMs: 0,
+      embeddingModel: { provider: 'openrouter', model: 'vendor/embed:v1' },
+      gatewayUrl: 'http://model-gateway:4102',
+    });
+    expect(configSchema.safeParse({ RETRIEVAL_INDEX_INTERVAL_MS: '-1' }).success).toBe(false);
+  });
+
+  it('refuses a malformed RETRIEVAL_EMBEDDING_MODEL', () => {
+    for (const bad of ['text-embedding-3-small', 'openai:', ':model', 'nope:model', 'openai: ']) {
+      expect(configSchema.safeParse({ RETRIEVAL_EMBEDDING_MODEL: bad }).success).toBe(false);
+    }
   });
 });

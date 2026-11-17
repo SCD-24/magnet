@@ -9,6 +9,9 @@ pub mod gate;
 mod hard;
 pub mod matcher;
 pub mod mcp;
+mod memory;
+#[cfg(test)]
+mod memory_tests;
 mod plan;
 #[cfg(test)]
 mod plan_tests;
@@ -57,6 +60,9 @@ pub(crate) use hard::has_wildcard;
 pub use hard::{
     program_call, RestartFacts, REASON_RESTART_CONTINUATION, RESTART_REQUESTER,
     START_PROGRAM_TOOL_REF,
+};
+pub use memory::{
+    is_memory_tool, MEMORY_DESTINATION as INTERNAL_MEMORY_DESTINATION, MEMORY_PREFIX,
 };
 pub use plan::{
     is_plan_action, is_plan_tool, plan_check, PlanCaller, INTERNAL_PLAN_DESTINATION,
@@ -123,7 +129,7 @@ pub fn is_runtime_executed(tool_ref: &str) -> bool {
 }
 
 /// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills, rooms,
-/// secrets or plan action.
+/// secrets, plan or memory action.
 #[must_use]
 pub fn is_worker_executed(tool_ref: &str) -> bool {
     routines::is_worker_executed(tool_ref)
@@ -131,6 +137,7 @@ pub fn is_worker_executed(tool_ref: &str) -> bool {
         || rooms::is_worker_executed(tool_ref)
         || secrets::is_worker_executed(tool_ref)
         || plan::is_worker_executed(tool_ref)
+        || memory::is_worker_executed(tool_ref)
 }
 
 /// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.

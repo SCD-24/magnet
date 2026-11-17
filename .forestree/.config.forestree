@@ -441,6 +441,11 @@
                   "desc": "ChatGPT subscription sign-in client id; empty disables it",
                   "example": "",
                   "key": "OPENAI_OAUTH_CLIENT_ID"
+                },
+                {
+                  "desc": "Memory Engine only: gRPC address of Model Gateway, used by the retrieval embed client (services/memory-engine/src/retrieval/embed-client.ts) for Embeddings calls",
+                  "example": "model-gateway:50051",
+                  "key": "MODEL_GATEWAY_URL"
                 }
               ]
             },
@@ -454,10 +459,10 @@
           },
           {
             "data": {
-              "text": "Model Gateway and Memory & Context Engine do not call each other. The full labels now folded into card-level edges: Memory → Postgres: SQL (brain schema: lessons, evidence, served, thresholds, links; brain_writer) · event_log: SQL read (tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed, task.feedback; memory_engine_reader); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL. Platform API → Model Gateway: gRPC (ListModels per user; ProviderConnections, platform-api peer only). Platform API → Memory: gRPC (list / correct / delete memory; BrainAdmin: lessons, groups, modes, start over, stats, thresholds; platform-api peer only). Agent Worker → Model Gateway: gRPC (model calls). Agent Worker → Memory: gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error and strong lessons before a call; knowledge only, never permission). Model Gateway → Hosted LLM Providers: HTTPS (authenticated)."
+              "text": "Memory & Context Engine → Model Gateway: gRPC Embeddings (retrieval index embed client; address from MODEL_GATEWAY_URL). Model Gateway never calls Memory & Context Engine. The full labels now folded into card-level edges: Memory → Postgres: SQL (brain schema: lessons, evidence, served, thresholds, links; brain_writer) · event_log: SQL read (tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed, task.feedback; memory_engine_reader); SQL append (brain.lesson_served only; role-restricted) · Interaction History: SQL (read) · Identity & Memory: SQL. Platform API → Model Gateway: gRPC (ListModels per user; ProviderConnections, platform-api peer only). Platform API → Memory: gRPC (list / correct / delete memory; BrainAdmin: lessons, groups, modes, start over, stats, thresholds; platform-api peer only). Agent Worker → Model Gateway: gRPC (model calls). Agent Worker → Memory: gRPC mTLS (BrainLookup: optional, fail-open lessons after a tool error and strong lessons before a call; knowledge only, never permission). Model Gateway → Hosted LLM Providers: HTTPS (authenticated)."
             },
             "h": 200,
-            "id": "widget-1794317397992-3",
+            "id": "widget-1794921605836-3",
             "title": "Merged connection detail",
             "type": "note",
             "w": 350,
@@ -2922,7 +2927,7 @@
     },
     {
       "from": "model-gateway",
-      "protocol": "HTTPS (authenticated LLM provider calls)",
+      "protocol": "HTTPS (authenticated LLM provider calls; embedding calls for the retrieval index with the user's own provider connection, only for a user who turned search by meaning on)",
       "to": "connected-apps"
     },
     {
@@ -2942,12 +2947,12 @@
     },
     {
       "from": "agent-orchestrator",
-      "protocol": "gRPC (context build; relevance / planning)",
+      "protocol": "gRPC (context build: recent turns plus the memory items most relevant to the task text, recency as the tie-break; the answer says whether retrieval is on, and the memory tool is offered only then)",
       "to": "model-gateway"
     },
     {
       "from": "agent-worker",
-      "protocol": "gRPC mTLS (model calls; BrainLookup lessons, fail-open, knowledge only)",
+      "protocol": "gRPC mTLS (model calls; BrainLookup lessons, fail-open, knowledge only; Retrieval.Search for the memory tool - ranked snippets from the caller agent's memories, history and skills, answered as untrusted tool output, unavailable while retrieval is off)",
       "to": "model-gateway"
     },
     {
@@ -2997,7 +3002,7 @@
     },
     {
       "from": "model-gateway",
-      "protocol": "SQL (brain schema; memory) · event_log: read outcomes / feedback, append brain.lesson_served (role-restricted)",
+      "protocol": "SQL (brain schema; memory items; the per-user retrieval index in schema memory - chunks, queue, state and the embedding setting - written only by the Memory & Context Engine; reads history turns and custom skills to index them; runtime.retrieval_task_scope to learn which agent a search is for) · event_log: read outcomes / feedback, append brain.lesson_served (role-restricted)",
       "to": "operational-store"
     },
     {

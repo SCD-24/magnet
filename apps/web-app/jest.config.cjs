@@ -54,6 +54,7 @@ module.exports = {
     '^@magnet/api-contract/setups$': '<rootDir>/../../packages/api-contract/src/setups.ts',
     '^@magnet/api-contract/plan$': '<rootDir>/../../packages/api-contract/src/plan.ts',
     '^@magnet/api-contract/plan-view$': '<rootDir>/../../packages/api-contract/src/plan-view.ts',
+    '^@magnet/api-contract/retrieval$': '<rootDir>/../../packages/api-contract/src/retrieval.ts',
     '^@magnet/api-contract/tool-catalog$':
       '<rootDir>/../../packages/api-contract/src/tool-catalog.ts',
     '^@magnet/api-contract$': '<rootDir>/../../packages/api-contract/src/index.ts',

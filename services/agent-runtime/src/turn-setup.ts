@@ -79,6 +79,18 @@ function withoutForeignReview(refs: ToolRef[], reviewer: boolean): ToolRef[] {
   });
 }
 
+/** Tool id of the first-party memory tool. */
+const MEMORY_TOOL_ID = 'memory';
+
+/**
+ * The refs without the memory tool unless memory-engine answered that retrieval is enabled; an
+ * engine that does not say, or has it off, has no memory for the tool to search.
+ */
+function withoutDisabledMemory(refs: ToolRef[], retrieval: boolean): ToolRef[] {
+  if (retrieval) return refs;
+  return refs.filter((r) => r.toolId !== MEMORY_TOOL_ID);
+}
+
 /** Why web_search was dropped for a user who should have it. */
 type WebSearchFlags = { needsKey: boolean; unavailable: boolean };
 
@@ -122,22 +134,32 @@ function turnFlags(
   );
 }
 
+/** What a turn may offer (see turnSetup); `retrieval` unset counts as off. */
+type TurnGates = {
+  messaging: boolean;
+  solo: boolean;
+  delegateTo: string[];
+  spawn: boolean;
+  retrieval?: boolean;
+};
+
 /**
  * The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms,
  * `solo` (not a room) gates the rooms tool, `delegateTo` lists the agents delegate_task may
  * name (see delegationTargets), and `spawn` is off in rooms and for a task delegated out of one.
  * A reviewer sub-agent is never offered spawn_subagent, and only a reviewer is offered the plan
- * tool's record_review.
+ * tool's record_review. The memory tool is offered only when `retrieval` is set.
  */
 export async function turnSetup(
   deps: RuntimeActivityDeps,
   req: { userId: string; agentId: string; threadId: string },
   agent: TurnAgent,
-  gates: { messaging: boolean; solo: boolean; delegateTo: string[]; spawn: boolean },
+  gates: TurnGates,
   sub?: SubAgentTurn,
 ) {
   const offered = offeredRefs(agent.tools ?? [], gates.solo);
-  const bounded = sub === undefined ? offered : applyCeiling(offered, sub.ceiling);
+  const remembered = withoutDisabledMemory(offered, gates.retrieval === true);
+  const bounded = sub === undefined ? remembered : applyCeiling(remembered, sub.ceiling);
   const refs = withoutForeignReview(bounded, sub?.reviewer === true);
   // A sub-agent never delegates or messages; spawn is withheld at the depth limit.
   const turnMessaging = sub === undefined && gates.messaging;

@@ -13,6 +13,7 @@ import {
   PolicyGuard,
   GetToolRisksRequestSchema,
   ContentBlockSchema,
+  Embeddings,
   DescribeToolsRequestSchema,
   GenerateRequestSchema,
   GenerateResponseSchema,
@@ -26,6 +27,7 @@ import {
   EnsureRunningRequestSchema,
   GetStatusResponseSchema,
   RestorePath,
+  Retrieval,
   VmKind,
   VmState,
   RoomSchema,
@@ -150,6 +152,8 @@ describe('platform.v1 tool use', () => {
 
   it('round-trips ListModelsResponse and exposes ModelGateway.listModels', () => {
     expect(ModelGateway.method.listModels).toBeDefined();
+    expect(Retrieval.method.search).toBeDefined();
+    expect(Embeddings.method.embed).toBeDefined();
     const res = create(ListModelsResponseSchema, {
       models: [
         {

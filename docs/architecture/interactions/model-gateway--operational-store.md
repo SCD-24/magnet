@@ -2,7 +2,7 @@
 # Interaction: Model & Memory Services → Postgres
 
 - **Participants:** `model-gateway` → `operational-store`
-- **Transport:** `SQL (brain schema; memory) · event_log: read outcomes / feedback, append brain.lesson_served (role-restricted)`
+- **Transport:** `SQL (brain schema; memory items; the per-user retrieval index in schema memory - chunks, queue, state and the embedding setting - written only by the Memory & Context Engine; reads history turns and custom skills to index them; runtime.retrieval_task_scope to learn which agent a search is for) · event_log: read outcomes / feedback, append brain.lesson_served (role-restricted)`
 <!-- generated:end edge:model-gateway→operational-store -->
 
 ## Contract

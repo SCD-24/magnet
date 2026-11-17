@@ -9,7 +9,30 @@ export const DEFAULT_GRPC_PORT = 4103;
 /** Default pause between brain job runs: 0, the loop is off unless set (as in deploy). */
 export const DEFAULT_BRAIN_JOB_INTERVAL_MS = 0;
 
+/** Default pause between retrieval indexer runs in ms; `0` switches the loop off. */
+export const DEFAULT_RETRIEVAL_INDEX_INTERVAL_MS = 5000;
+
+/** Providers the model gateway knows: the only prefixes `RETRIEVAL_EMBEDDING_MODEL` may carry. */
+export const EMBEDDING_PROVIDERS = ['anthropic', 'openai', 'openrouter'] as const;
+
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
+
+const EMBEDDING_PROVIDER_SET: ReadonlySet<string> = new Set(EMBEDDING_PROVIDERS);
+
+/**
+ * Split `<provider>:<model>` at the first colon.
+ * @param value - raw RETRIEVAL_EMBEDDING_MODEL.
+ * @returns the parts, or undefined when the provider is unknown or the model is empty.
+ */
+function splitEmbeddingModel(value: string): { provider: string; model: string } | undefined {
+  const at = value.indexOf(':');
+  if (at < 0) return undefined;
+  const provider = value.slice(0, at);
+  const model = value.slice(at + 1);
+  return EMBEDDING_PROVIDER_SET.has(provider) && model.trim() !== ''
+    ? { provider, model }
+    : undefined;
+}
 
 /** Environment schema for memory-engine. */
 export const configSchema = z
@@ -22,6 +45,32 @@ export const configSchema = z
     GRPC_TLS_CA: z.string().min(1).optional(),
     LOG_LEVEL: z.string().default('info'),
     BRAIN_JOB_INTERVAL_MS: z.coerce.number().int().min(0).default(DEFAULT_BRAIN_JOB_INTERVAL_MS),
+    // NATIVE_DEVELOPMENT: 'true' or '1' turns the retrieval index on (the same parsing as
+    // platform-api); off by default (unset, empty or anything else is off).
+    NATIVE_DEVELOPMENT: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().default(false),
+    ),
+    // Pause between retrieval indexer runs in ms; 0 switches the loop off.
+    RETRIEVAL_INDEX_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .default(DEFAULT_RETRIEVAL_INDEX_INTERVAL_MS),
+    // Empty means no deployment embedding model; else `<provider>:<model>`, provider known to the
+    // model gateway.
+    RETRIEVAL_EMBEDDING_MODEL: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || splitEmbeddingModel(v) !== undefined, {
+        error:
+          'RETRIEVAL_EMBEDDING_MODEL must be empty or <provider>:<model> with a known provider',
+      }),
+    // Without it no embedding is ever requested.
+    MODEL_GATEWAY_URL: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().min(1).optional(),
+    ),
   })
   .refine(
     (c) => {
@@ -33,3 +82,25 @@ export const configSchema = z
 
 /** Parsed memory-engine configuration. */
 export type Config = z.output<typeof configSchema>;
+
+/** The retrieval settings of a parsed {@link Config}. */
+export interface RetrievalSettings {
+  readonly enabled: boolean;
+  readonly intervalMs: number;
+  readonly embeddingModel: { provider: string; model: string } | undefined;
+  readonly gatewayUrl: string | undefined;
+}
+
+/**
+ * The retrieval view of a parsed configuration.
+ * @param config - parsed memory-engine configuration.
+ * @returns the flag, the indexer pause, the deployment embedding model and the gateway URL.
+ */
+export function retrievalSettings(config: Config): RetrievalSettings {
+  return {
+    enabled: config.NATIVE_DEVELOPMENT,
+    intervalMs: config.RETRIEVAL_INDEX_INTERVAL_MS,
+    embeddingModel: splitEmbeddingModel(config.RETRIEVAL_EMBEDDING_MODEL),
+    gatewayUrl: config.MODEL_GATEWAY_URL,
+  };
+}

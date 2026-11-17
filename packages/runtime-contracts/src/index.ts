@@ -227,6 +227,8 @@ export interface RuntimeActivities extends SubAgentActivities {
     taskId?: string;
     /** The task has no user present (TaskWorkflowInput.unattended); optional for replay. */
     unattended?: boolean;
+    /** The task's text, used to rank memory by relevance; optional for replay. */
+    query?: string;
   }): Promise<{
     context: RunContext;
     instructions: string;

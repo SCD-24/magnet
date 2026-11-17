@@ -227,7 +227,7 @@ fn labels(tool_ref: &str, risk: RiskClass, args: &Value, mode: GateMode) -> Vec<
 #[test]
 fn labels_to_write_taints_each_outside_content_row_in_enforce() {
     let none = Value::Null;
-    let rows: [(&str, RiskClass, Value); 15] = [
+    let rows: [(&str, RiskClass, Value); 16] = [
         ("web_fetch@1:fetch", RiskClass::Read, none.clone()),
         ("web_search@1:search", RiskClass::Read, none.clone()),
         ("crm@1:lookup", RiskClass::Read, none.clone()),
@@ -256,6 +256,11 @@ fn labels_to_write_taints_each_outside_content_row_in_enforce() {
             "plan@1:map",
             RiskClass::WriteReversible,
             json!({"op": "read"}),
+        ),
+        (
+            "memory@1:search",
+            RiskClass::Read,
+            json!({"sources": ["memory", "history"]}),
         ),
         ("web_fetch@2:fetch", RiskClass::Read, none.clone()),
         ("computer@1:click", RiskClass::Read, none),
@@ -300,6 +305,11 @@ fn labels_to_write_leaves_everything_else_untainted() {
             json!({"op": "write"}),
         ),
         ("plan@1:create", RiskClass::WriteReversible, Value::Null),
+        (
+            "memory@1:search",
+            RiskClass::Read,
+            json!({"sources": ["memory"]}),
+        ),
     ];
     for (tool_ref, risk, args) in rows {
         let got = labels(tool_ref, risk, &args, GateMode::Enforce);

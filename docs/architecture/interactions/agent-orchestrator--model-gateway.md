@@ -2,7 +2,7 @@
 # Interaction: Agent Control → Model & Memory Services
 
 - **Participants:** `agent-orchestrator` → `model-gateway`
-- **Transport:** `gRPC (context build; relevance / planning)`
+- **Transport:** `gRPC (context build: recent turns plus the memory items most relevant to the task text, recency as the tie-break; the answer says whether retrieval is on, and the memory tool is offered only then)`
 <!-- generated:end edge:agent-orchestrator→model-gateway -->
 
 ## Contract

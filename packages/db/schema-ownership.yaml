@@ -221,6 +221,23 @@ schemas:
         reason: 'Memory Engine becomes the writer of memory items so users can list, add, edit and delete what an agent remembers (0047).'
         tables:
           memory_item: [INSERT, UPDATE, DELETE]
+          index_chunk: [INSERT, UPDATE, DELETE]
+          index_queue: [INSERT, UPDATE, DELETE]
+          index_state: [INSERT, UPDATE, DELETE]
+          retrieval_setting: [INSERT, UPDATE, DELETE]
+    securityDefiner:
+      'memory.list_index_users(integer)':
+        owner: memory_owner
+        execute: [memory_engine_writer, memory_owner]
+        reason: 'Enumerates across tenants the users with index work to do: a queued source, an unfinished backfill or a sweep that is due (0186).'
+      'memory.index_enqueue()':
+        owner: memory_owner
+        execute: [memory_owner]
+        reason: 'Trigger on memory items, turns and skills: queues the written source for a user who is indexed, whatever role wrote it (0187).'
+      'memory.index_forget()':
+        owner: memory_owner
+        execute: [memory_owner]
+        reason: "Trigger on memory items, turns and skills: removes a deleted source's chunks in the deleting transaction, whatever role deleted it (0187)."
   policy:
     owner: policy_owner
     writers:
@@ -511,6 +528,10 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
         reason: 'Platform API only reads the plan store; the user acknowledges a finding that was closed with a reason only here, and no agent role executes it (0184).'
+      'runtime.retrieval_task_scope(ulid)':
+        owner: runtime_owner
+        execute: [memory_engine_reader, runtime_owner]
+        reason: "The Memory & Context Engine cannot read tasks; it learns the agent of the caller's own task and whether a sub-agent runs it only here (0187)."
   scheduling:
     owner: scheduling_owner
     writers:

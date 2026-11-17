@@ -2,7 +2,7 @@
 # Interaction: Model & Memory Services → External Services
 
 - **Participants:** `model-gateway` → `connected-apps`
-- **Transport:** `HTTPS (authenticated LLM provider calls)`
+- **Transport:** `HTTPS (authenticated LLM provider calls; embedding calls for the retrieval index with the user's own provider connection, only for a user who turned search by meaning on)`
 <!-- generated:end edge:model-gateway→connected-apps -->
 
 ## Contract

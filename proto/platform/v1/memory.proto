@@ -14,6 +14,9 @@ message BuildContextRequest {
   string agent_id = 2;
   string thread_id = 3;
   int32 max_turns = 4;
+  // query is the task's text; empty ranks memory items by recency.
+  string query = 5;
+  string task_id = 6;
 }
 
 // ContextTurn is one past interaction turn.
@@ -47,6 +50,48 @@ message MemoryItem {
 message BuildContextResponse {
   repeated ContextTurn turns = 1;
   repeated MemoryItem memory_items = 2;
+  // retrieval_enabled false (or unset) means the caller must not offer the memory tool.
+  bool retrieval_enabled = 3;
+}
+
+// Retrieval is hosted by memory-engine; agent-worker and agent-runtime are the callers. The
+// agent is derived from task_id and is never sent.
+service Retrieval {
+  // Search returns the hits for a query across the requested sources.
+  rpc Search(SearchRequest) returns (SearchResponse);
+}
+
+// SearchRequest is one search on behalf of a task.
+message SearchRequest {
+  string user_id = 1;
+  string task_id = 2;
+  string thread_id = 3;
+  string query = 4;
+  repeated string sources = 5;
+  int32 limit = 6;
+  // only_refs holds the skill keys the caller may search: its step's own skill list, trusted
+  // state, never model input. A skills search returns nothing outside it and nothing at all
+  // when it is empty.
+  repeated string only_refs = 7;
+}
+
+// SearchHit is one search result.
+message SearchHit {
+  string source = 1;
+  string title = 2;
+  string snippet = 3;
+  string ref = 4;
+  // at is an RFC 3339 timestamp.
+  string at = 5;
+  repeated string taint = 6;
+  double score = 7;
+}
+
+// SearchResponse is the result of one search.
+message SearchResponse {
+  bool unavailable = 1;
+  repeated SearchHit hits = 2;
+  repeated string unavailable_sources = 3;
 }
 
 // MemoryAdmin is hosted by memory-engine; platform-api is the only caller. It lets a user

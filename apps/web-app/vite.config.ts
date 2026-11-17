@@ -32,6 +32,9 @@ const PLAN_ENTRY = fileURLToPath(
 const PLAN_VIEW_ENTRY = fileURLToPath(
   new URL('../../packages/api-contract/src/plan-view.ts', import.meta.url),
 );
+const RETRIEVAL_ENTRY = fileURLToPath(
+  new URL('../../packages/api-contract/src/retrieval.ts', import.meta.url),
+);
 /** The runtime contracts' dist/ is not built either; bundle their browser-safe source entry. */
 const RUNTIME_CONTRACTS_ENTRY = fileURLToPath(
   new URL('../../packages/runtime-contracts/src/index.ts', import.meta.url),
@@ -45,6 +48,7 @@ const aliases: Record<string, string> = {
   '@magnet/api-contract/setups': SETUPS_ENTRY,
   '@magnet/api-contract/plan-view': PLAN_VIEW_ENTRY,
   '@magnet/api-contract/plan': PLAN_ENTRY,
+  '@magnet/api-contract/retrieval': RETRIEVAL_ENTRY,
   '@magnet/api-contract': API_CONTRACT_ENTRY,
   '@magnet/runtime-contracts': RUNTIME_CONTRACTS_ENTRY,
 };

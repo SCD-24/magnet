@@ -110,6 +110,7 @@ describe('seeded first-party tool input schemas', () => {
     'plan.state': { plan: PLAN_ID, to: 'pause' },
     'plan.note': { plan: PLAN_ID, text: 'n' },
     'plan.decision': { plan: PLAN_ID, kind: 'scope', text: 'd' },
+    'memory.search': { query: 'trip notes', sources: ['memory', 'history'] },
   };
 
   it('accepts click with and without coordinates', () => {
@@ -255,6 +256,8 @@ describe('seeded first-party tool input schemas', () => {
     ['routines.pause', {}],
     ['routines.delete', {}],
     ['plan.create', { repo: '~/repo', request: 'r' }],
+    ['memory.search', { query: 'x' }],
+    ['memory.search', { sources: ['memory'] }],
   ] as const)('%s rejects missing required fields %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();
@@ -335,6 +338,11 @@ describe('seeded first-party tool input schemas', () => {
     ['routines.create', { name: 'n', cron: 'c', timezone: 'UTC', prompt: 'x'.repeat(16385) }],
     ['plan.task', { plan: PLAN_ID, op: 'start', ids: [] }],
     ['plan.verify', { plan: PLAN_ID, scope: 'plan', commit: 'a'.repeat(39), checks: [CHECK] }],
+    ['memory.search', { query: 'x', sources: [] }],
+    ['memory.search', { query: 'x', sources: ['other'] }],
+    ['memory.search', { query: 'x', sources: ['memory', 'memory'] }],
+    ['memory.search', { query: 'x'.repeat(501), sources: ['memory'] }],
+    ['memory.search', { query: 'x', sources: ['memory'], limit: 21 }],
   ] as const)('%s rejects out-of-range %j', (key, input) => {
     const [id, action] = key.split('.') as [string, string];
     expect(inputProblem(schemaOf(id, action), input)).toBeDefined();

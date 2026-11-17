@@ -7,6 +7,22 @@ import { CHANNEL, type Harness, startHarness } from './task-workflow-harness.js'
 
 const NO_CLIENT: ControlHolder = { holder: 'unknown', clientAbsent: true };
 
+type Scheduled = {
+  activityType?: { name?: string };
+  input?: { payloads?: { data?: Uint8Array }[] };
+};
+type History = { events?: { activityTaskScheduledEventAttributes?: Scheduled | null }[] };
+
+/** The decoded input of the first scheduled activity named `name` in a workflow history. */
+const activityInput = (history: unknown, name: string): unknown => {
+  const events = (history as History).events ?? [];
+  const found = events.find(
+    (e) => e.activityTaskScheduledEventAttributes?.activityType?.name === name,
+  );
+  const data = found?.activityTaskScheduledEventAttributes?.input?.payloads?.[0]?.data;
+  return data === undefined ? undefined : JSON.parse(new TextDecoder().decode(data));
+};
+
 describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
   let h: Harness;
   beforeAll(async () => {
@@ -273,8 +289,12 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
   it(
     'passes the pinned model to runAgentStep',
     async () => {
-      await h.run(false);
+      const handle = await h.start();
+      await handle.result();
       expect(h.step.inputs[0]?.model).toEqual({ provider: 'openai', id: 'gpt-x' });
+      // buildContext receives the task's text to rank memory by.
+      const built = activityInput(await handle.fetchHistory(), 'buildContext');
+      expect(built).toMatchObject({ query: 'hello' });
     },
     SERVER_TIMEOUT_MS,
   );

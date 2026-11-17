@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
+import type { ConnectRouter } from '@connectrpc/connect';
 import {
   createLogger,
   loadConfig,
@@ -14,10 +15,12 @@ import { createChatDecisionAdapter } from './decision/chat.js';
 import { createOpenrouterDecisionAdapter } from './decision/openrouter.js';
 import { createTypesafeDecisionAdapter } from './decision/typesafe.js';
 import type { Config, Provider } from './config.js';
+import { registerEmbeddings } from './embed.js';
 import { registerModelGateway } from './generate.js';
 import type { GenerateDeps } from './generate.js';
 import { createProviderCatalog } from './provider-catalog.js';
 import { anthropicClientOptions, createAnthropicAdapter } from './providers/anthropic.js';
+import { embedCompat } from './providers/embed-compat.js';
 import type { AnthropicClient, CacheTtls } from './providers/anthropic.js';
 import { createChatgptAdapter } from './providers/openai-chatgpt.js';
 import { createOpenAICompatAdapter } from './providers/openai-compat.js';
@@ -59,6 +62,7 @@ const trimSlash = (url: string): string => url.replace(/\/+$/, '');
 
 /**
  * Build the provider adapters; Anthropic and OpenAI honour `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`.
+ * The OpenAI and OpenRouter api-key adapters also embed, on the same base URL.
  * @param config - parsed service configuration.
  * @param logger - service logger.
  * @returns adapters keyed by provider.
@@ -69,10 +73,18 @@ export function buildAdapters(config: Config, logger: Logger) {
     stable: config.ANTHROPIC_CACHE_TTL_STABLE,
     conversation: config.ANTHROPIC_CACHE_TTL,
   };
+  const openaiBase = `${trimSlash(config.OPENAI_BASE_URL)}/v1`;
+  const openrouterBase = config.OPENROUTER_BASE_URL;
   return {
     anthropic: anthropicAdapter(ttls, trimSlash(config.ANTHROPIC_BASE_URL), idle),
-    openai: compatAdapter('openai', logger, idle, `${trimSlash(config.OPENAI_BASE_URL)}/v1`),
-    openrouter: compatAdapter('openrouter', logger, idle, config.OPENROUTER_BASE_URL, ttls),
+    openai: {
+      ...compatAdapter('openai', logger, idle, openaiBase),
+      embed: embedCompat(openaiBase, fetch),
+    },
+    openrouter: {
+      ...compatAdapter('openrouter', logger, idle, openrouterBase, ttls),
+      embed: embedCompat(openrouterBase, fetch),
+    },
     chatgpt: createChatgptAdapter({ baseUrl: config.CHATGPT_BASE_URL, logger }),
   };
 }
@@ -172,6 +184,12 @@ function closeThenThrow(health: HealthServer): (err: unknown) => Promise<never> 
   };
 }
 
+/** Register every gRPC service model-gateway serves. */
+function registerServices(router: ConnectRouter, deps: GenerateDeps): void {
+  registerModelGateway(router, deps);
+  registerEmbeddings(router, deps);
+}
+
 async function startRpc(
   config: Config,
   logger: Logger,
@@ -185,7 +203,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: (router) => registerModelGateway(router, deps),
+    routes: (router) => registerServices(router, deps),
     ...(tls === undefined ? {} : { tls }),
   }).catch(closeThenThrow(health));
   return {

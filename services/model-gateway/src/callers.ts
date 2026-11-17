@@ -20,4 +20,6 @@ export const MODEL_GATEWAY_CALLERS = {
   routeModel: [spiffeId('agent-runtime')],
   /** ListDecisionModels: platform-api only. */
   listDecisionModels: PLATFORM,
+  /** platform.v1.Embeddings.Embed: memory-engine only. */
+  embed: [spiffeId('memory-engine')],
 } as const satisfies Record<string, readonly string[]>;

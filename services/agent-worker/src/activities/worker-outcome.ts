@@ -5,6 +5,7 @@ import {
   CONTROL_STILL_HELD_TEXT,
 } from '@magnet/runtime-contracts';
 import type { ControlWaitResult, PendingToolUse, SpawnCall } from '@magnet/runtime-contracts';
+import { isMemoryTool, runMemoryCall } from '../memory/executor.js';
 import { isPlanTool, runPlanCall } from '../plan/executor.js';
 import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
@@ -122,13 +123,14 @@ function recordedResult(a: ComputerAllow, settled: Settled): ToolResultBlock | u
   return { ...block, content: REVIEW_REQUESTED_TEXT, isError: false };
 }
 
-/** Run an ALLOWed routines, skills, secrets, plan or rooms action in the worker. */
+/** Run an ALLOWed routines, skills, secrets, plan, memory or rooms action in the worker. */
 function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
   if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
   if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
   if (isSecretsTool(a.tool.toolRef))
     return runSecretsCall(ctx, { ...a.call, action: a.tool.action });
   if (isPlanTool(a.tool.toolRef)) return runPlanCall(ctx, { ...a.call, action: a.tool.action });
+  if (isMemoryTool(a.tool.toolRef)) return runMemoryCall(ctx, { ...a.call, action: a.tool.action });
   return runRooms(ctx, a);
 }
 

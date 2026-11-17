@@ -674,6 +674,12 @@ services:
       LOG_LEVEL: info
       # Brain job (shadow-only) pause between runs in ms; '0' keeps the loop off in deploy (opt-in).
       BRAIN_JOB_INTERVAL_MS: '0'
+      # Retrieval index: NATIVE_DEVELOPMENT turns it on (off by default); the indexer pauses
+      # RETRIEVAL_INDEX_INTERVAL_MS between runs ('0' keeps the loop off).
+      NATIVE_DEVELOPMENT: 'false'
+      RETRIEVAL_INDEX_INTERVAL_MS: '5000'
+      # '<provider>:<model>' offered to users as the embedding model; empty means no deployment model.
+      RETRIEVAL_EMBEDDING_MODEL: ''
     secretEnv:
       DATABASE_URL:
         path: magnet/memory-engine/db
@@ -685,8 +691,14 @@ services:
       GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
       GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
       GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
+      MODEL_GATEWAY_URL: https://model-gateway:4102
     compose:
       env:
+        # Same form as platform-api's: off by default.
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+        # Empty values are left out of the Compose file, so the .env value is passed through here.
+        RETRIEVAL_EMBEDDING_MODEL: '${RETRIEVAL_EMBEDDING_MODEL:-}'
+        MODEL_GATEWAY_URL: http://model-gateway:4102
         DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'

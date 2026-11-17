@@ -17,6 +17,8 @@ import { createComputerClient } from './computer/client.js';
 import type { ComputerClient } from './computer/client.js';
 import { createBrainClient } from './brain/client.js';
 import type { BrainClient } from './brain/client.js';
+import { createRetrievalClient } from './memory/client.js';
+import type { RetrievalClient } from './memory/client.js';
 import { createRoutinesClient } from './routines/client.js';
 import type { RoutinesClient } from './routines/client.js';
 import { createAgentGuardClients, createSpireAgentGuardClients } from './guard/client.js';
@@ -100,6 +102,18 @@ function brainClient(config: Config): { brainClient?: BrainClient } {
   return { brainClient: createBrainClient({ url, tls }) };
 }
 
+/** memory-engine clients: BrainLookup and Retrieval, on one address and mTLS material. */
+function memoryEngineClients(config: Config): {
+  brainClient?: BrainClient;
+  retrievalClient?: RetrievalClient;
+} {
+  const retrieval = createRetrievalClient(config);
+  return {
+    ...brainClient(config),
+    ...(retrieval === undefined ? {} : { retrievalClient: retrieval }),
+  };
+}
+
 /** platform-api routines client from ROUTINES_API_*; config guarantees all four or none. */
 function routinesClient(config: Config): { routinesClient?: RoutinesClient } {
   const { ROUTINES_API_URL: url, ROUTINES_API_TLS_CERT: cert } = config;
@@ -163,7 +177,7 @@ async function createWorker(
       ...stepLimits(config),
       ...computerClient(config),
       ...routinesClient(config),
-      ...brainClient(config),
+      ...memoryEngineClients(config),
       ...resultStore(config),
     }),
   });

@@ -56,7 +56,7 @@ After a dispatched or blocked tool call, the Guard appends a `tool.outcome` even
 
 ## Worker-executed tools
 
-The agent worker executes the routines, skills, rooms, secrets and plan tools itself after an ALLOW. For these the Guard decides and records, returns an empty result, mints no Execution Token and dispatches nothing. The plan tool is matched by its exact refs: the 14 `plan@1:<action>` actions (`create`, `show`, `update`, `task`, `verify`, `review`, `record_review`, `finding`, `map`, `checks`, `ship`, `state`, `note`, `decision`) on `internal:plan`. Another version, another action or another destination is `destination_invalid`. A read (`plan_read`) and a reversible write (`plan_write`) of an accepted plan action skip the judge.
+The agent worker executes the routines, skills, rooms, secrets, plan and memory tools itself after an ALLOW. For these the Guard decides and records, returns an empty result, mints no Execution Token and dispatches nothing. The plan tool is matched by its exact refs: the 14 `plan@1:<action>` actions (`create`, `show`, `update`, `task`, `verify`, `review`, `record_review`, `finding`, `map`, `checks`, `ship`, `state`, `note`, `decision`) on `internal:plan`. Another version, another action or another destination is `destination_invalid`. A read (`plan_read`) and a reversible write (`plan_write`) of an accepted plan action skip the judge.
 
 ## Taint in enforce
 
@@ -71,6 +71,7 @@ In enforce the Guard grows the task's taint itself. When it ALLOWs a tool call w
 | `files@1:read`, `grep`, `glob`, `edit` or `list` with a `/`-prefixed `path` or `prefix` | `web`         |
 | `rooms@1:read`                                                                          | `web`         |
 | `plan@1:show`, and `plan@1:map` with `op` `read`                                        | `web`         |
+| `memory@1:search` whose `sources` are not all `memory` or `skills`                      | `web`         |
 
 A bare relative files path, such as `notes/a.txt`, is the agent's own folder and writes nothing. The Guard decides the label before the call runs, so it labels every plan show and map read, as it does `rooms@1:read`. Agent-runtime copies the sender task's stored taint to the recipient, to delegated child tasks and to sub-agent tasks.
 

@@ -6,6 +6,7 @@
 
 use super::gate::DestinationFacts;
 use super::mcp::is_mcp_tool;
+use super::memory::{search_brings_outside_content, MEMORY_SEARCH_REF};
 use super::plan::plan_shows_content;
 use super::rooms::{ROOMS_POST_TOOL_REF, ROOMS_READ_TOOL_REF};
 use super::shared_root::reads_shared_root;
@@ -149,7 +150,8 @@ pub fn lift_approved_host(
 
 /// Whether a successful result of this call carries outside content, as the agent worker taints it.
 /// A `plan@1:show` and a `plan@1:map` read count: the Guard decides before the call runs, so it
-/// labels every one, as it does `rooms@1:read`.
+/// labels every one, as it does `rooms@1:read`. A `memory@1:search` counts unless its `sources`
+/// name only `memory` and `skills`.
 fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) -> bool {
     if is_mcp_tool(tool_ref) {
         return true;
@@ -169,13 +171,16 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
     if plan_shows_content(tool_ref, arguments) {
         return true;
     }
+    if tool_ref == MEMORY_SEARCH_REF {
+        return search_brings_outside_content(arguments);
+    }
     !is_runtime_executed(tool_ref) && !is_worker_executed(tool_ref) && risk == RiskClass::Read
 }
 
 /// The labels a call's result adds to its task's taint, which the Guard writes only once the gate
 /// enforces, except for an MCP tool of any risk class, written in every mode: `["web"]` for a web tool, a dispatched read connector, any computer action,
 /// `files@1:view`, `files@1:read`, `files@1:grep`, `files@1:glob`, `files@1:edit` or `files@1:list` of a '/'-prefixed
-/// or `~/`-prefixed (VM home) path or prefix, `rooms@1:read`, `plan@1:show` and `plan@1:map` with `op` `read`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
+/// or `~/`-prefixed (VM home) path or prefix, `rooms@1:read`, `plan@1:show`, `plan@1:map` with `op` `read` and `memory@1:search` whose `sources` are not all `memory` or `skills`; empty for everything else and, MCP tools aside, in every other mode. `arguments` are the
 /// canonical arguments of the action.
 #[must_use]
 pub fn labels_to_write(

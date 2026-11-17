@@ -53,6 +53,10 @@ When `MEMORY_ENGINE_URL` is set, the worker asks memory-engine's `BrainLookup` f
 
 Failures log as `brain.after_error_failed`, `brain.strong_keys_failed` and `brain.before_call_failed`; the call then runs as before.
 
+## Memory search
+
+After a Guard ALLOW the worker runs the `memory` tool's `search` action (`src/memory/`) against memory-engine's `Retrieval` service, on the same `MEMORY_ENGINE_URL` and `MEMORY_ENGINE_TLS_*` as the Brain lookups. The input is checked against `SearchInput`; the user, task and thread ids come from the step, and `only_refs` is the keys of the step's own skill list, never model input. Every answer reaches the model wrapped as untrusted tool output, each result with its own `tainted` flag; it carries the `web` taint unless its `sources` are all `memory` or `skills` and no hit is tainted. With no `MEMORY_ENGINE_URL`, an `unavailable` answer, a failure or no answer within 3 s, the model gets the fixed unavailable sentence and the step goes on (a failure logs `memory.search_failed`).
+
 ## Skills tool
 
 `skills@1` (destination `internal:skills`) is worker-executed like `routines@1`: the Guard only decides, and after an ALLOW the worker runs the action as `agent_worker_skills` inside `withUserContext` (`src/skills/executor.ts`), scoped to the calling agent and its user. Actions: `read` returns `{ instructions }` of a skill by `name`, or `{ error: 'unknown_skill' }`; `propose` files a pending skill proposal (`kind` `new` or `update`) for the user to review. `propose` is refused with `skills_unattended` in an unattended (routine) run, and by a pending-proposal cap and an instructions size cap.

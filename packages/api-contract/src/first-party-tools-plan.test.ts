@@ -50,13 +50,13 @@ describe('plan tool seed', () => {
 
   it('is a first-party tool but not a new-agent default', () => {
     expect(FIRST_PARTY_TOOL_IDS).toContain('plan');
-    expect(FIRST_PARTY_TOOL_IDS.at(-1)).toBe('plan');
-    expect(FIRST_PARTY_TOOL_SEEDS.at(-1)?.id).toBe('plan');
+    expect(FIRST_PARTY_TOOL_IDS.at(-2)).toBe('plan');
+    expect(FIRST_PARTY_TOOL_SEEDS.at(-2)?.id).toBe('plan');
     expect(DEFAULT_AGENT_TOOLS.map((t) => t.tool_id)).not.toContain('plan');
   });
 
   it('names only first-party tools no default grants as setup-only', () => {
-    expect(SETUP_ONLY_TOOL_IDS).toEqual(['plan']);
+    expect(SETUP_ONLY_TOOL_IDS).toEqual(['plan', 'memory']);
     const defaults = DEFAULT_AGENT_TOOLS.map((t) => t.tool_id);
     for (const id of SETUP_ONLY_TOOL_IDS) {
       expect(FIRST_PARTY_TOOL_IDS).toContain(id);

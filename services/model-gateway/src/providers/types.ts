@@ -134,9 +134,23 @@ export interface ProviderReply {
 export type ProviderAuth =
   { kind: 'api_key'; apiKey: string } | { kind: 'oauth'; accessToken: string; accountId?: string };
 
+/** Texts to embed with one model. */
+export interface EmbedRequest {
+  model: string;
+  inputs: readonly string[];
+}
+
+/** One vector per input, in input order, plus the input tokens the provider billed. */
+export interface EmbedReply {
+  vectors: number[][];
+  inputTokens: number;
+}
+
 /** A provider backend. Errors thrown keep the SDK `.status`. */
 export interface ProviderAdapter {
   generate(auth: ProviderAuth, req: ProviderRequest): Promise<ProviderReply>;
   /** Cheap auth check; rejects with an error carrying `.status` on auth failure. */
   verify(auth: ProviderAuth): Promise<void>;
+  /** Embed texts; absent when the provider has no embeddings endpoint for this credential. */
+  embed?(auth: ProviderAuth, req: EmbedRequest): Promise<EmbedReply>;
 }

@@ -38,9 +38,15 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       threadId: string;
       /** Turns to read; the engine's default applies when unset. */
       maxTurns?: number;
+      /** The task's text, used to rank memory by relevance. */
+      query?: string;
+      /** The task the context is built for. */
+      taskId?: string;
     }): Promise<{
       turns: TranscriptTurn[];
       memoryItems: { kind: string; content: string; scope: string }[];
+      /** Whether the engine ranks memory by relevance; unset on an engine that does not say. */
+      retrievalEnabled?: boolean;
     }>;
   };
   agents: {

@@ -23,6 +23,7 @@ import { endedResult, ENDINGS, settleDecided, type StartedCall } from './tool-en
 import { beforeCallResult, type BeforeCallScope } from '../brain/before-call.js';
 import type { BrainClient } from '../brain/client.js';
 import { withAfterError } from '../brain/lookup.js';
+import type { RetrievalClient } from '../memory/client.js';
 import type { GuardClient } from '../guard/client.js';
 import type { GateScope } from '../guard/gate-mode.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
@@ -93,6 +94,10 @@ export interface ToolContext extends WorkerScope, GateScope, RoutinesScope, Befo
   brainClient?: BrainClient;
   /** Brain ids already served in this attempt; grows with every lookup answer. */
   servedIds?: string[];
+  /** Retrieval client of the memory tool's search; absent = search is unavailable. */
+  retrievalClient?: RetrievalClient;
+  /** Keys of the step's own skill list (trusted step state); a search's `only_refs`. */
+  skillKeys?: string[];
   /** Receives `guard.unavailable` warnings; absent = silent. */
   logger?: { warn(obj: object, msg: string): void };
   /** Tells whether the workflow cancelled the step; absent = never cancelled. */

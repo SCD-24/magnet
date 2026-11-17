@@ -1,7 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withUserContext } from '@magnet/db';
+import type { Logger } from '@magnet/service-kit';
+import type pg from 'pg';
+import type { ContextDeps } from './context.js';
 import { startContextHarness, unique } from './context-harness.js';
 import type { ContextHarness } from './context-harness.js';
+import { asTenant, cleanup, MIGRATION_LOCK_KEY, seedChunk } from './retrieval/retrieval-harness.js';
 
 const BASE = Date.parse('2026-01-01T00:00:00Z');
 
@@ -139,5 +143,128 @@ describe.skipIf(!hasDb)('BuildContext (requires DATABASE_URL)', () => {
     const other = await client().buildContext({ userId: userB, agentId: agentA, threadId: thread });
     expect(other.turns.map((t) => t.text)).toEqual(['b-secret']);
     expect(other.memoryItems.map((i) => i.content)).toEqual(['team-b']);
+  });
+});
+
+interface Extra {
+  scope?: string;
+  agent?: string;
+  trust?: string;
+  chunk?: string;
+}
+
+// Skipped without DATABASE_URL: these tests need a migrated Postgres.
+describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE_URL)', () => {
+  const SETTINGS = { intervalMs: 0, embeddingModel: undefined, gatewayUrl: undefined };
+  const warn = vi.fn();
+  const logger = { warn, info: vi.fn(), error: vi.fn() } as unknown as Logger;
+  const on: ContextDeps = {
+    retrieval: { enabled: true, ...SETTINGS },
+    embedder: undefined,
+    logger,
+  };
+  const failing: ContextDeps = { ...on, rank: () => Promise.reject(new Error('rank down')) };
+  const off: ContextDeps = { ...on, retrieval: { enabled: false, ...SETTINGS } };
+  const harnesses: Record<'on' | 'failing' | 'off', ContextHarness> = {} as never;
+  const [user, agent, thread] = [unique(), unique(), unique()];
+  const recency = Array.from({ length: 20 }, (_, i) => `new${20 - i}`);
+
+  /** Commits `fn`'s writes as `user` in a transaction that takes the migration lock first. */
+  async function commitAs(fn: (c: pg.PoolClient) => Promise<void>): Promise<void> {
+    const c = await h.pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+      await asTenant(c, user);
+      await fn(c);
+      await c.query('COMMIT');
+    } catch (err) {
+      await c.query('ROLLBACK');
+      throw err;
+    } finally {
+      c.release();
+    }
+  }
+
+  /** An item of `user` with updated_at `at` seconds after BASE and, with `chunk`, its chunk. */
+  async function ranked(c: pg.PoolClient, name: string, at: number, extra: Extra = {}) {
+    const id = unique();
+    const [scope, owner, trust] = [
+      extra.scope ?? 'team',
+      extra.agent ?? null,
+      extra.trust ?? 'trusted',
+    ];
+    await c.query(
+      `INSERT INTO memory.memory_item (id, scope, agent_id, trust, content, user_id, kind, confidence, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'fact', 1, $7)`,
+      [id, scope, owner, trust, name, user, new Date(BASE + at * 1000)],
+    );
+    if (extra.chunk === undefined) return;
+    const seed = { sourceId: id, content: extra.chunk, scope, agent: owner, trust };
+    await seedChunk(c, user, { source: 'memory', ...seed });
+  }
+
+  const build = (which: keyof typeof harnesses, query = 'Where is the lighthouse?') =>
+    harnesses[which].client.buildContext({ userId: user, agentId: agent, threadId: thread, query });
+  const contents = (res: { memoryItems: { content: string }[] }): string[] =>
+    res.memoryItems.map((i) => i.content);
+  const stateRows = (): Promise<number> =>
+    withUserContext(h.pool, user, async (c) => {
+      const res = await c.query('SELECT 1 FROM memory.index_state WHERE user_id = $1', [user]);
+      return res.rows.length;
+    });
+
+  beforeAll(async () => {
+    harnesses.on = await startContextHarness(on);
+    harnesses.failing = await startContextHarness(failing);
+    harnesses.off = await startContextHarness(off);
+    await commitAs(async (c) => {
+      await ranked(c, 'old', 0, { chunk: 'the lighthouse keeper' });
+      for (let i = 1; i <= 20; i++) await ranked(c, `new${i}`, i, { chunk: `unrelated ${i}` });
+      await ranked(c, 'peer', 30, { scope: 'private', agent: unique(), chunk: 'lighthouse' });
+      await ranked(c, 'untrusted', 31, { trust: 'untrusted', chunk: 'lighthouse' });
+    });
+  });
+
+  afterAll(async () => {
+    try {
+      await cleanup(h.pool, user);
+    } finally {
+      for (const harness of Object.values(harnesses)) await harness.close();
+    }
+  });
+
+  it("flag off: today's recency list whatever the query, retrieval disabled, no state row", async () => {
+    const res = await build('off');
+    expect(contents(res)).toEqual(recency);
+    expect(res.retrievalEnabled).toBe(false);
+    expect(await stateRows()).toBe(0);
+  });
+
+  it('flag on: the first call creates the state row; an empty query keeps recency', async () => {
+    const res = await build('on', '');
+    expect(contents(res)).toEqual(recency);
+    expect(res.retrievalEnabled).toBe(true);
+    expect(await stateRows()).toBe(1);
+  });
+
+  it('flag on with a query: a matching older item comes first and the count stays 20', async () => {
+    const res = await build('on');
+    expect(contents(res)).toEqual(['old', ...recency.slice(0, 19)]);
+    expect(contents(res)).not.toContain('peer');
+    expect(contents(res)).not.toContain('untrusted');
+    expect(res.retrievalEnabled).toBe(true);
+  });
+
+  it('a failing ranker falls back to recency and is logged once', async () => {
+    warn.mockClear();
+    const res = await build('failing');
+    expect(contents(res)).toEqual(recency);
+    expect(res.retrievalEnabled).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toEqual({
+      event: 'memory.context.rank_failed',
+      error: 'Error',
+    });
   });
 });

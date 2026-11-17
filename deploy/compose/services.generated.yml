@@ -437,7 +437,11 @@ services:
       GRPC_PORT: '4103'
       LOG_LEVEL: 'info'
       MAGNET_INSECURE_DEV_AUTH: '1'
+      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
       PORT: '4080'
+      RETRIEVAL_EMBEDDING_MODEL: '${RETRIEVAL_EMBEDDING_MODEL:-}'
+      RETRIEVAL_INDEX_INTERVAL_MS: '5000'
     ports:
       - '4080:4080'
       - '4103:4103'

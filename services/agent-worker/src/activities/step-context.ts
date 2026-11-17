@@ -15,6 +15,14 @@ function grantedSkills(context: RunAgentStepInput['context']): { grantedSkills?:
 }
 
 /**
+ * The keys of the step's own skill list, which a memory search may find; on a sub-agent's turn
+ * the list is already its granted one. None without a list.
+ */
+function skillKeys(context: RunAgentStepInput['context']): string[] {
+  return (context.skills ?? []).map((s) => s.key);
+}
+
+/**
  * The tool executor's context for one step attempt.
  * @param deps - worker activity dependencies.
  * @param input - the step input.
@@ -37,9 +45,11 @@ export function toolContext(
     gateEnforced: () => gate(input.agentId, () => guardFor(input.agentId).getGateMode()),
     ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
     ...(deps.brainClient === undefined ? {} : { brainClient: deps.brainClient }),
+    ...(deps.retrievalClient === undefined ? {} : { retrievalClient: deps.retrievalClient }),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
     ...grantedSkills(input.context),
+    skillKeys: skillKeys(input.context),
     ...{ pool: deps.pool, routines: deps.routinesClient },
     ...(deps.logger === undefined ? {} : { logger: deps.logger }),
   };

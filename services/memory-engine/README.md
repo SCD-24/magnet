@@ -1,15 +1,19 @@
 # memory-engine
 
-`@magnet/memory-engine` is the Memory & Context Engine: a trusted service that builds the context for each model call (user profile plus top-k agent-private and team memories within a token budget), consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API; all queries are tenant-scoped (see the Memory & Context Engine section of `docs/architecture/overview.md`). It also hosts the brain: the offline brain job and the lesson lookup for agents. Serves `GET /healthz` on port 4080 and, when `DATABASE_URL` is set, gRPC `platform.v1.MemoryContext`, `platform.v1.MemoryAdmin`, `platform.v1.BrainAdmin` and `platform.v1.BrainLookup` (`src/main.ts`). Commands: `pnpm --filter @magnet/memory-engine dev | test | lint | typecheck | build | start`.
+`@magnet/memory-engine` is the Memory & Context Engine: a trusted service that builds the context for each model call (user profile plus top-k agent-private and team memories within a token budget), consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API; all queries are tenant-scoped (see the Memory & Context Engine section of `docs/architecture/overview.md`). It also hosts the brain: the offline brain job and the lesson lookup for agents. Serves `GET /healthz` on port 4080 and, when `DATABASE_URL` is set, gRPC `platform.v1.MemoryContext`, `platform.v1.MemoryAdmin`, `platform.v1.BrainAdmin`, `platform.v1.BrainLookup` and `platform.v1.Retrieval` (`src/main.ts`). Commands: `pnpm --filter @magnet/memory-engine dev | test | lint | typecheck | build | start`.
 
-## RPC: `MemoryContext.BuildContext`
+## RPC: `MemoryContext.BuildContext` (agent-runtime only)
 
-Request: `user_id`, `agent_id`, `thread_id` (all ULIDs, else `InvalidArgument`) and `max_turns` (default 20, capped at 50).
+The handler calls `requireCaller` and accepts only the `agent-runtime` SPIFFE id (`PermissionDenied` `caller_not_allowed` otherwise).
 
-Under one `withUserContext(user_id)` transaction (RLS applies) it runs two parameterised queries:
+Request: `user_id`, `agent_id`, `thread_id` (all ULIDs, else `InvalidArgument`), `max_turns` (default 20, capped at 50) and `query` (the task's text).
+
+Under one `withUserContext(user_id)` transaction (RLS applies) it reads:
 
 - the last `max_turns` turns of the thread, returned oldest-first (`role`, `text`, `created_at` as ISO-8601 string);
-- up to 20 `memory_item`s with `trust='trusted'` and scope `team`/`profile`, or `private` for the requesting `agent_id`, newest `updated_at` first (`kind`, `content`, `scope`).
+- up to 20 `memory_item`s with `trust='trusted'` and scope `team`/`profile`, or `private` for the requesting `agent_id` (`kind`, `content`, `scope`). With `NATIVE_DEVELOPMENT` off or an empty `query`, newest `updated_at` first. With the flag on and a `query` (cut to 2,000 characters, never logged or stored), the newest 500 such items are ranked by the fused keyword and vector rank of their index chunks for the query (`src/retrieval/context-rank.ts`); an item without a match scores 0, ties go to the newer `updated_at`, then the lower id. The query is embedded before the transaction, only when the user wants an embedding model. Any ranking failure falls back to the recency list and is logged once (`memory.context.rank_failed`).
+
+With the flag on it also inserts the user's `memory.index_state` row when missing, which starts indexing and the backfill for that user. `retrieval_enabled` in the response is the flag.
 
 ## RPC: `BrainLookup` (agent-worker only)
 
@@ -82,13 +86,32 @@ Each run enumerates users with any mode other than `off` (`brain.list_enabled_us
 
 A user that fails is logged (`brain.job.user_failed`) and rolled back, and the other users still run. The job is a rebuild from the event log: running it again over the same events changes nothing.
 
+## Retrieval
+
+`platform.v1.Retrieval` (`src/retrieval/`) searches a user's index for agent-worker and agent-runtime. The indexer cuts each user's memory items, turns and custom skills into chunks in `memory.index_chunk` (migrations `0186`-`0188`); a user is indexed once they have a `memory.index_state` row, which the first `BuildContext` with the flag on creates.
+
+The scope rule is written once (`src/retrieval/scope.ts`) and every search and the automatic context use it. A memory item is visible when it is trusted and its scope is `team` or `profile`, or `private` to the calling agent. RLS keeps every query inside one user, and no query runs outside `withUserContext`.
+
+Search is keyword-only until the user turns search by meaning on (`memory.retrieval_setting`; no row means off); then the query and the chunks are embedded with the user's model through the model gateway, and the keyword and vector ranks are fused.
+
+`NATIVE_DEVELOPMENT` is the flag: while it is off, `Search` answers `unavailable` and no indexer loop runs. While it is on, the loop (`src/retrieval/loop.ts`) runs every `RETRIEVAL_INDEX_INTERVAL_MS` after the gRPC server is up, never two runs at once, and stops first on shutdown; each run indexes every user with work and then runs the embed pass for that user.
+
 ## Config
 
-| Variable                                         | Default | Notes                                                                             |
-| ------------------------------------------------ | ------- | --------------------------------------------------------------------------------- |
-| `PORT`                                           | 4080    | HTTP health port                                                                  |
-| `GRPC_PORT`                                      | 4103    | gRPC port                                                                         |
-| `DATABASE_URL`                                   | unset   | Postgres URL (dev login role `magnet_memory_engine`); gRPC is disabled when unset |
-| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | unset   | mTLS; set all three or none                                                       |
-| `LOG_LEVEL`                                      | `info`  |                                                                                   |
-| `BRAIN_JOB_INTERVAL_MS`                          | 0       | Pause between brain job runs; `0` (the default) disables the loop                 |
+| Variable                                         | Default | Notes                                                                                                                                       |
+| ------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                           | 4080    | HTTP health port                                                                                                                            |
+| `GRPC_PORT`                                      | 4103    | gRPC port                                                                                                                                   |
+| `DATABASE_URL`                                   | unset   | Postgres URL (dev login role `magnet_memory_engine`); gRPC is disabled when unset                                                           |
+| `GRPC_TLS_CERT` / `GRPC_TLS_KEY` / `GRPC_TLS_CA` | unset   | mTLS; set all three or none                                                                                                                 |
+| `LOG_LEVEL`                                      | `info`  |                                                                                                                                             |
+| `BRAIN_JOB_INTERVAL_MS`                          | 0       | Pause between brain job runs; `0` (the default) disables the loop                                                                           |
+| `NATIVE_DEVELOPMENT`                             | off     | `true` or `1` turns the retrieval index on (same parsing as platform-api)                                                                   |
+| `RETRIEVAL_INDEX_INTERVAL_MS`                    | 5000    | Pause between indexer runs; `0` switches the loop off; ignored while the flag is off                                                        |
+| `RETRIEVAL_EMBEDDING_MODEL`                      | empty   | Empty means no deployment embedding model; else `<provider>:<model>` (anthropic, openai or openrouter); any other shape is refused at start |
+| `MODEL_GATEWAY_URL`                              | unset   | model-gateway address; without it no embedding is ever requested                                                                            |
+
+`NATIVE_DEVELOPMENT` gates the retrieval index. While it is off, memory-engine runs no indexer loop
+and requests no embeddings. While it is on, the indexer runs every `RETRIEVAL_INDEX_INTERVAL_MS`.
+A model set in `RETRIEVAL_EMBEDDING_MODEL` is only offered: each user's setting stays off until they
+turn it on.

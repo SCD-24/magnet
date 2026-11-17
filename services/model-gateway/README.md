@@ -1,6 +1,6 @@
 # model-gateway
 
-`@magnet/model-gateway` is the single internal gateway in front of all model providers (see the Model Gateway section of `docs/architecture/overview.md`). It serves `GET /healthz` (port 4090) and gRPC on port 4102: `platform.v1.ModelGateway` (Generate, ListModels, ResolveModel, RouteModel, ListDecisionModels) and `platform.v1.ProviderConnections`, backed by Anthropic, OpenAI and OpenRouter. Budgets and metering are not implemented yet.
+`@magnet/model-gateway` is the single internal gateway in front of all model providers (see the Model Gateway section of `docs/architecture/overview.md`). It serves `GET /healthz` (port 4090) and gRPC on port 4102: `platform.v1.ModelGateway` (Generate, ListModels, ResolveModel, RouteModel, ListDecisionModels), `platform.v1.Embeddings` (Embed) and `platform.v1.ProviderConnections`, backed by Anthropic, OpenAI and OpenRouter. Budgets and metering are not implemented yet.
 
 Commands: `pnpm --filter @magnet/model-gateway dev | test | lint | typecheck | build | start`.
 
@@ -123,6 +123,7 @@ Callers are authorized by the mTLS peer SPIFFE ID (`MODEL_GATEWAY_CALLERS` in `s
 | `ResolveModel`       | `platform-api`                               |
 | `RouteModel`         | `agent-runtime`                              |
 | `ListDecisionModels` | `platform-api`                               |
+| `Embeddings.Embed`   | `memory-engine`                              |
 
 Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSECURE_DEV_AUTH=1` is set (dev Compose and tests only); otherwise the server requires mTLS. agent-worker presents its client certificate via `MODEL_GATEWAY_TLS_CERT`/`KEY`/`CA`.
 
@@ -137,6 +138,18 @@ Without a peer identity (plaintext gRPC) the check is denied unless `MAGNET_INSE
 - Retries up to 2 times on 429/5xx with exponential backoff (500 ms base); overload, rate-limit and server errors reported mid-stream are retried the same way; a stream that sends nothing for `MODEL_STREAM_IDLE_TIMEOUT_MS` (default 2 min) is aborted, not retried, and fails over to the next model; 401 refreshes/refetches credentials and retries once. Exhausted 429 → `ResourceExhausted`; a provider 401 (after the one recovery) or 403 → `Unauthenticated` with a fixed message (`model provider rejected the credential`, no key material); other provider failures → `Unavailable`. The agent runtime records `Unauthenticated` as `task.failed` code `auth`.
 - Failover: with no explicit pair, when the first class-list candidate fails with `Unavailable` (after its retries) and the list has another connected, usable entry on a different provider, `Generate` tries that one (at most one failover, two candidates in total) and sets `fallback_from` to the failed `provider:model` (empty otherwise). A warn log `{provider, model, fallbackTo}` is written. No failover for rejected credentials (401/403), `ResourceExhausted`, `InvalidArgument`, `PermissionDenied`, or an explicit provider/model pair.
 - Logs carry ids, provider, model and token counts only, never system, context, messages or credentials.
+
+### platform.v1.Embeddings
+
+`Embed(EmbedRequest) -> EmbedResponse`, callable only by `memory-engine` (`MODEL_GATEWAY_CALLERS.embed`, same first-statement mTLS check as above).
+
+Embeddings use the user's own provider connection for the requested `provider` and `model`, are never failed over to another model (vectors of two models are not comparable), and their cost is not part of an agent's spend.
+
+- `user_id` must be a ULID, `provider` one of `anthropic`, `openai`, `openrouter`, `model` 1 to 200 characters, and `inputs` 1 to 64 texts of 1 to 8000 characters each; else `InvalidArgument`.
+- No connection for the provider → `FailedPrecondition` `no_credentials`. A subscription credential, or a provider without an embeddings endpoint (`anthropic`) → `FailedPrecondition` `embeddings_unsupported`. OpenAI and OpenRouter api keys embed via `POST <base>/embeddings` on the same base URL as `Generate`.
+- Response: one vector per input in input order, all of one length (`dimensions`), and `input_tokens`. An answer without exactly one vector per input, or with vectors of different lengths, fails `Unavailable`.
+- Retries and error mapping as for `Generate` (401 recovery once, 429/5xx backoff, `Unauthenticated`, `ResourceExhausted`, `Unavailable`).
+- Logs carry the user id, provider, model, input count, dimensions and input tokens only, never an input.
 
 ### guard.v1.IntentJudge
 

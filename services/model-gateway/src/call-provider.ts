@@ -8,7 +8,12 @@ import {
 } from './connected.js';
 import { adapterFor } from './deps.js';
 import type { GenerateDeps } from './deps.js';
-import type { ProviderAuth, ProviderReply, ProviderRequest } from './providers/types.js';
+import type {
+  ProviderAdapter,
+  ProviderAuth,
+  ProviderReply,
+  ProviderRequest,
+} from './providers/types.js';
 import { markNeedsReauth } from './subscription-oauth.js';
 import type { Credential } from './vault.js';
 
@@ -153,6 +158,39 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
 }
 
 /**
+ * Run `invoke` against the provider with the requesting user's own credential: refresh expired
+ * subscription tokens first, recover once from a 401, then retry 429/5xx with exponential
+ * backoff, mapping a terminal failure to a ConnectError. A ConnectError thrown by `invoke` is
+ * rethrown as it is, never retried or remapped. Once `signal` has fired no further attempt
+ * starts and its abort reason is thrown.
+ * @param deps - gateway dependencies.
+ * @param userId - owner of the credential (validated ULID).
+ * @param ref - resolved model.
+ * @param invoke - one attempt with the adapter for the selected credential and its auth.
+ * @param signal - optional abort signal.
+ * @returns what `invoke` returned.
+ */
+export async function withProviderCredential<T>(
+  deps: GenerateDeps,
+  userId: string,
+  ref: ModelRef,
+  invoke: (adapter: ProviderAdapter, auth: ProviderAuth) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const state: AttemptState = { retries: 0, reauthed: false };
+  for (;;) {
+    signal?.throwIfAborted();
+    let cred: Credential | undefined;
+    try {
+      cred = await usableCredential(deps, userId, ref);
+      return await invoke(adapterFor(deps.adapters, ref.provider, cred), toAuth(cred));
+    } catch (err) {
+      await handleFailure({ deps, userId, ref, cred, state }, err);
+    }
+  }
+}
+
+/**
  * Call the provider with the requesting user's own credential: refresh expired subscription
  * tokens first, recover once from a 401, then retry 429/5xx with exponential backoff. Once
  * `request.signal` has fired no further attempt starts and its abort reason is thrown.
@@ -168,15 +206,6 @@ export async function callProvider(
   ref: ModelRef,
   request: ProviderRequest,
 ): Promise<ProviderReply> {
-  const state: AttemptState = { retries: 0, reauthed: false };
-  for (;;) {
-    request.signal?.throwIfAborted();
-    let cred: Credential | undefined;
-    try {
-      cred = await usableCredential(deps, userId, ref);
-      return await adapterFor(deps.adapters, ref.provider, cred).generate(toAuth(cred), request);
-    } catch (err) {
-      await handleFailure({ deps, userId, ref, cred, state }, err);
-    }
-  }
+  const invoke = (adapter: ProviderAdapter, auth: ProviderAuth) => adapter.generate(auth, request);
+  return withProviderCredential(deps, userId, ref, invoke, request.signal);
 }

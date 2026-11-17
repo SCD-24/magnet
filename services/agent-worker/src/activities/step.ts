@@ -12,6 +12,7 @@ import type pg from 'pg';
 import type { ComputerClient } from '../computer/client.js';
 import { loadStrongKeys } from '../brain/before-call.js';
 import type { BrainClient } from '../brain/client.js';
+import type { RetrievalClient } from '../memory/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { createGateModeCache } from '../guard/gate-mode.js';
 import { createStepBudget, type StepBudget } from './budget.js';
@@ -111,6 +112,8 @@ export interface ActivityDeps {
   resultStore?: ResultStore;
   /** After-error lookup (memory-engine); absent = no lookup. */
   brainClient?: BrainClient;
+  /** The memory tool's search (memory-engine Retrieval); absent = search is unavailable. */
+  retrievalClient?: RetrievalClient;
   /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); absent = the default. */
   roomPostMaxPerTask?: number;
   /** Tool rounds per step (AGENT_MAX_TOOL_ROUNDS); absent = MAX_TOOL_ROUNDS. */

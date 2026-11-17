@@ -17,6 +17,12 @@ describe('environment tool lines', () => {
     ]);
   });
 
+  it('never tells an agent without the memory tool that memory is not available', () => {
+    for (const tools of [[], [tool('files', 'read')], [tool('plan', 'show')]]) {
+      expect(missingLines(tools).join('\n')).not.toMatch(/\bmemory\b/);
+    }
+  });
+
   it('lists the plan tool under the tools an agent has when it holds plan actions', () => {
     const lines = toolLines([tool('plan', 'create'), tool('plan', 'show')]);
     expect(lines).toEqual(['Tools you have:', '- plan: create, show']);

@@ -1,0 +1,13 @@
+[
+  { "name": "memory only", "sources": ["memory"], "outside": false },
+  { "name": "skills only", "sources": ["skills"], "outside": false },
+  { "name": "memory and skills", "sources": ["memory", "skills"], "outside": false },
+  { "name": "history", "sources": ["history"], "outside": true },
+  { "name": "files", "sources": ["files"], "outside": true },
+  { "name": "memory and history", "sources": ["memory", "history"], "outside": true },
+  { "name": "empty list", "sources": [], "outside": true },
+  { "name": "a string", "sources": "memory", "outside": true },
+  { "name": "null", "sources": null, "outside": true },
+  { "name": "missing key", "outside": true },
+  { "name": "unknown source", "sources": ["memory", "other"], "outside": true }
+]

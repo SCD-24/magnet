@@ -306,7 +306,7 @@ async function runStep(
   await waitForTurn({ userId, taskId });
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
   const built = await runtime.buildContext({
-    ...{ userId, agentId: ownerAgentId, threadId, taskId },
+    ...{ userId, agentId: ownerAgentId, threadId, taskId, query: input.userText },
     ...(input.unattended === true ? { unattended: true } : {}),
   });
   const step = toStepInput(input, built);

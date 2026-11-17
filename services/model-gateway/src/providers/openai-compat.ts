@@ -317,7 +317,13 @@ function withWriteTier(
   return { ...reply, usage: { ...reply.usage, cacheWrite1hTokens: reply.usage.cacheWriteTokens } };
 }
 
-function apiKeyOf(auth: ProviderAuth): string {
+/**
+ * The bearer api key of an api-key credential.
+ * @param auth - the credential presented to the provider.
+ * @returns the api key.
+ * @throws Error for an OAuth credential.
+ */
+export function apiKeyOf(auth: ProviderAuth): string {
   if (auth.kind !== 'api_key') throw new Error('oauth credentials are not supported here');
   return auth.apiKey;
 }

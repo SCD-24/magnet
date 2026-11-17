@@ -27,6 +27,7 @@ const MIN_QUOTED_LENGTH = 2;
  * OAUTH_CLIENT_SECRET_GITHUB are opt-in (empty disables GitHub sign-in in the oauth-broker).
  * EGRESS_VM_PRIVATE_HOST_ALLOWLIST, EGRESS_EXTRA_CA_CERTS_HOST_PATH and
  * COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH are opt-in (empty keeps the feature off).
+ * RETRIEVAL_EMBEDDING_MODEL may be empty (empty = no deployment embedding model).
  * MAGNET_GIT_SHA and MAGNET_BUILT_AT are only baked into images (empty shows no version).
  * MAGNET_RESTART_POLICY is only read by Compose (empty means `no`).
  * AGENT_MESSAGE_MAX_HOPS may be empty (empty means 6: the compose default; agent-runtime rejects
@@ -66,6 +67,7 @@ export const OPTIONAL_ENV_KEYS = Object.freeze([
   'EGRESS_VM_PRIVATE_HOST_ALLOWLIST',
   'EGRESS_EXTRA_CA_CERTS_HOST_PATH',
   'COMPUTER_VM_EXTRA_CA_CERTS_HOST_PATH',
+  'RETRIEVAL_EMBEDDING_MODEL',
 ]);
 
 /**

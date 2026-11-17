@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@connectrpc/connect": "^2.3.0",
+    "@magnet/api-contract": "workspace:^",
     "@magnet/db": "workspace:^",
     "@magnet/guard-proto": "workspace:^",
     "@magnet/service-kit": "workspace:*",

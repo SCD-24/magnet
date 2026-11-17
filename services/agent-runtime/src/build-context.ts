@@ -22,6 +22,10 @@ import { turnSetup } from './turn-setup.js';
 
 type Ids = { userId: string; agentId: string };
 type ThreadReq = Ids & { threadId: string };
+type TaskQuery = { taskId: string | undefined; query: string | undefined };
+
+/** The longest task text sent to memory-engine to rank memory by. */
+const MAX_QUERY_CHARS = 2000;
 
 /**
  * Return the values of every promise in order, or throw the failure of the first one in array
@@ -50,17 +54,32 @@ function pinnedModel(agent: { modelProvider?: string; modelId?: string }): {
     : {};
 }
 
+/** The task's text when it has any non-blank character; undefined otherwise. */
+function usableQuery(query: string | undefined): string | undefined {
+  return query === undefined || query.trim() === '' ? undefined : query;
+}
+
 /**
- * Recent turns and memory for a thread. A room is a thread: its woken tasks read the longer
- * transcript (see roomView for how its turns are marked).
+ * Recent turns and memory for a thread, and whether memory-engine ranks memory by relevance. A
+ * room is a thread: its woken tasks read the longer transcript (see roomView for how its turns
+ * are marked). The task's text (cut to MAX_QUERY_CHARS) and id are sent only when set.
  */
-async function readThread(deps: RuntimeActivityDeps, req: ThreadReq) {
-  const room = await loadRoom(deps, req.userId, req.threadId);
+async function readThread(deps: RuntimeActivityDeps, req: ThreadReq & TaskQuery) {
+  const { userId, agentId, threadId, taskId, query } = req;
+  const room = await loadRoom(deps, userId, threadId);
   const ctx = await deps.memory.buildContext({
-    ...req,
+    ...{ userId, agentId, threadId },
     ...(room === undefined ? {} : { maxTurns: ROOM_TRANSCRIPT_TURNS }),
+    ...(query === undefined ? {} : { query: query.slice(0, MAX_QUERY_CHARS) }),
+    ...(taskId === undefined ? {} : { taskId }),
   });
-  return { room, turns: ctx.turns.map(compactTurn), memoryItems: ctx.memoryItems };
+  const retrievalEnabled = ctx.retrievalEnabled === true;
+  return {
+    room,
+    turns: ctx.turns.map(compactTurn),
+    memoryItems: ctx.memoryItems,
+    retrievalEnabled,
+  };
 }
 
 /**
@@ -184,12 +203,12 @@ function subAgentField(deps: RuntimeActivityDeps, sub: SubAgentTurn | undefined)
 async function firstReads(
   deps: RuntimeActivityDeps,
   messagingOn: boolean,
-  req: ThreadReq & { taskId: string | undefined },
+  req: ThreadReq & TaskQuery,
 ) {
-  const { userId, agentId, threadId, taskId } = req;
+  const { userId, agentId, taskId } = req;
   const [[thread, loaded, page], place] = await allInOrder([
     Promise.all([
-      readThread(deps, { userId, agentId, threadId }),
+      readThread(deps, req),
       loadAgent(deps, { userId, agentId }, taskId),
       readRosterPage(deps, userId),
     ]),
@@ -241,7 +260,8 @@ async function laterReads(
   const ids = { userId: req.userId, agentId: req.agentId };
   const turn = { ...req, room: thread.room, canDelegateTo: agent.canDelegateTo };
   const open = await turnGates(deps, messagingOn, turn, place, sub !== undefined);
-  const gates = agent.spawnDisabled === true ? { ...open, spawn: false } : open;
+  const allowed = agent.spawnDisabled === true ? { ...open, spawn: false } : open;
+  const gates = { ...allowed, retrieval: thread.retrievalEnabled };
   const [setup, view] = await allInOrder([
     turnSetup(deps, req, agent, gates, sub),
     sub === undefined ? turnsView(deps, req, thread, { page, agent }) : { turns: [] },
@@ -267,10 +287,10 @@ export function buildContextActivity(
   deps: RuntimeActivityDeps,
   messagingOn: boolean,
 ): RuntimeActivities['buildContext'] {
-  return async ({ userId, agentId, threadId, taskId, unattended }) => {
+  return async ({ userId, agentId, threadId, taskId, unattended, query }) => {
     const turnDeps = perTurnDeps(deps);
     const req = { userId, agentId, threadId, taskId };
-    const first = await firstReads(turnDeps, messagingOn, req);
+    const first = await firstReads(turnDeps, messagingOn, { ...req, query: usableQuery(query) });
     const [thread, agent, page, , sub, routineId] = first;
     const later = await laterReads(turnDeps, messagingOn, { ...req, unattended }, first);
     const { offer, view, flags, rooms, environment } = later;

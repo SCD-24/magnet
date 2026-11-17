@@ -1,9 +1,20 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import type { ConnectRouter } from '@connectrpc/connect';
+import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import { isUserUlid, SYSTEM_USER_ID, withUserContext } from '@magnet/db';
 import { MemoryContext } from '@magnet/guard-proto';
+import { requireCaller, spiffeId } from '@magnet/service-kit';
+import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
+import type { RetrievalSettings } from './config.js';
+import { safeCut } from './retrieval/chunk.js';
+import { rankedItems } from './retrieval/context-rank.js';
+import type { QueryVector } from './retrieval/context-rank.js';
+import type { Embedder } from './retrieval/embed-client.js';
+import { embedQuery } from './retrieval/embed-pass.js';
+import { wantedModel } from './retrieval/embedding-model.js';
+import { ensureUser } from './retrieval/index-run.js';
+import { errorLabel } from './retrieval/index-write.js';
 
 /** Default number of turns returned when max_turns is unset. */
 export const DEFAULT_MAX_TURNS = 20;
@@ -11,6 +22,10 @@ export const DEFAULT_MAX_TURNS = 20;
 export const MAX_TURNS_CAP = 50;
 /** Maximum memory items returned. */
 export const MAX_MEMORY_ITEMS = 20;
+/** Longest task text the ranking uses, in UTF-16 code units. */
+export const MAX_QUERY_CHARS = 2000;
+/** agent-runtime is the only caller of MemoryContext. */
+export const CONTEXT_CALLERS = [spiffeId('agent-runtime')] as const;
 
 export const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const ulid = z.string().regex(ULID_PATTERN, 'must be a ULID');
@@ -46,7 +61,32 @@ interface Request {
   agentId: string;
   threadId: string;
   maxTurns: number;
+  query: string;
 }
+
+/** What ranking the memory items by the task's text needs; absent means the flag is off. */
+export interface ContextDeps {
+  /** The retrieval view of the configuration: the flag and the deployment's embedding model. */
+  readonly retrieval: RetrievalSettings;
+  /** The embedding client; undefined means the ranking is keyword-only. */
+  readonly embedder: Embedder | undefined;
+  readonly logger: Logger;
+  /** Replaces rankedItems of retrieval/context-rank.ts (tests). */
+  readonly rank?: typeof rankedItems;
+}
+
+/** One flagged build: the cut query, its vector, and whether a failure was logged already. */
+interface Ranking {
+  readonly deps: ContextDeps;
+  readonly userId: string;
+  readonly query: string;
+  vector: QueryVector | undefined;
+  failed: boolean;
+}
+
+const SAVEPOINT_SQL = 'SAVEPOINT context_rank';
+const RELEASE_SQL = 'RELEASE SAVEPOINT context_rank';
+const ROLLBACK_SQL = 'ROLLBACK TO SAVEPOINT context_rank';
 
 function parseRequest(req: Request): z.infer<typeof requestSchema> & { limit: number } {
   const parsed = requestSchema.safeParse(req);
@@ -80,18 +120,97 @@ async function selectItems(c: pg.PoolClient, agentId: string): Promise<ItemRow[]
   return res.rows;
 }
 
+/** Logs the first ranking failure of a build; the error's label only, never the query. */
+function noteFailure(ranking: Ranking, err: unknown): void {
+  if (ranking.failed) return;
+  ranking.failed = true;
+  const meta = { event: 'memory.context.rank_failed', error: errorLabel(err) };
+  ranking.deps.logger.warn(meta, 'context ranking failed; memory items by recency');
+}
+
+/** The query's vector with the user's wanted model; undefined without a model or embedder. */
+async function queryVector(pool: pg.Pool, ranking: Ranking): Promise<QueryVector | undefined> {
+  const { deps, userId, query } = ranking;
+  if (query === '' || deps.embedder === undefined) return undefined;
+  const model = await withUserContext(pool, userId, (c) => wantedModel(c, userId, deps.retrieval));
+  if (model === undefined) return undefined;
+  const vector = await embedQuery(userId, query, { embedder: deps.embedder, model });
+  return vector === undefined ? undefined : { model: model.name, vector };
+}
+
 /**
- * Build the MemoryContext RPC handlers (RLS-scoped per user).
+ * The ranking of a flagged build. The embedding call runs here, before the context transaction
+ * opens; a failure leaves the ranking keyword-only.
+ */
+async function startRanking(
+  pool: pg.Pool,
+  deps: ContextDeps,
+  userId: string,
+  raw: string,
+): Promise<Ranking> {
+  const query = raw.slice(0, safeCut(raw, MAX_QUERY_CHARS));
+  const ranking: Ranking = { deps, userId, query, vector: undefined, failed: false };
+  try {
+    ranking.vector = await queryVector(pool, ranking);
+  } catch (err) {
+    noteFailure(ranking, err);
+  }
+  return ranking;
+}
+
+/** Runs `fn` under a savepoint; a failure is rolled back to it, logged, and gives `fallback`. */
+async function guarded<T>(
+  c: pg.PoolClient,
+  ranking: Ranking,
+  fn: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  await c.query(SAVEPOINT_SQL);
+  try {
+    const value = await fn();
+    await c.query(RELEASE_SQL);
+    return value;
+  } catch (err) {
+    await c.query(ROLLBACK_SQL);
+    noteFailure(ranking, err);
+    return fallback;
+  }
+}
+
+/**
+ * The memory items: by recency with the flag off or without a query, else ranked by the query.
+ * With the flag on the user is made indexed first. Any ranking failure falls back to recency.
+ */
+async function memoryItems(
+  c: pg.PoolClient,
+  agentId: string,
+  ranking: Ranking | undefined,
+): Promise<ItemRow[]> {
+  if (ranking === undefined) return selectItems(c, agentId);
+  await guarded(c, ranking, () => ensureUser(c, ranking.userId), undefined);
+  if (ranking.query === '') return selectItems(c, agentId);
+  const rank = ranking.deps.rank ?? rankedItems;
+  const run = (): Promise<ItemRow[]> => rank(c, agentId, ranking.query, ranking.vector);
+  return (await guarded(c, ranking, run, undefined)) ?? selectItems(c, agentId);
+}
+
+/**
+ * Build the MemoryContext RPC handlers (RLS-scoped per user; agent-runtime only).
  * @param pool - pg pool used for all queries.
+ * @param deps - the retrieval settings, the embedding client and a logger; absent means the
+ *   flag is off.
  * @returns handler implementations for the MemoryContext service.
  */
-export function createContextHandlers(pool: pg.Pool) {
+export function createContextHandlers(pool: pg.Pool, deps?: ContextDeps) {
   return {
-    async buildContext(req: Request) {
+    async buildContext(req: Request, ctx: HandlerContext) {
+      requireCaller(ctx, CONTEXT_CALLERS);
       const { userId, agentId, threadId, limit } = parseRequest(req);
+      const flagged = deps?.retrieval.enabled === true ? deps : undefined;
+      const ranking = flagged && (await startRanking(pool, flagged, userId, req.query));
       const [turns, items] = await withUserContext(pool, userId, async (c) => {
         const t = await selectTurns(c, threadId, limit);
-        return [t, await selectItems(c, agentId)] as const;
+        return [t, await memoryItems(c, agentId, ranking)] as const;
       });
       return {
         turns: turns.map((t) => ({
@@ -102,6 +221,7 @@ export function createContextHandlers(pool: pg.Pool) {
           origin: storedOrigin.parse(t.origin),
         })),
         memoryItems: items.map((i) => ({ kind: i.kind, content: i.content ?? '', scope: i.scope })),
+        retrievalEnabled: flagged !== undefined,
       };
     },
   };
@@ -111,7 +231,8 @@ export function createContextHandlers(pool: pg.Pool) {
  * Register the MemoryContext service on a Connect router.
  * @param router - router to register on.
  * @param pool - pg pool backing the handlers.
+ * @param deps - the retrieval deps; absent means the flag is off.
  */
-export function registerContext(router: ConnectRouter, pool: pg.Pool): void {
-  router.service(MemoryContext, createContextHandlers(pool));
+export function registerContext(router: ConnectRouter, pool: pg.Pool, deps?: ContextDeps): void {
+  router.service(MemoryContext, createContextHandlers(pool, deps));
 }

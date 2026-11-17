@@ -19,9 +19,16 @@ import { createBrainLookupHandlers } from './brain-lookup.js';
 import { runBrainJob } from './brain/job.js';
 import { startBrainLoop } from './brain/loop.js';
 import type { BrainLoop } from './brain/loop.js';
-import { configSchema } from './config.js';
+import { configSchema, retrievalSettings } from './config.js';
 import type { Config } from './config.js';
 import { registerContext } from './context.js';
+import { createEmbedder } from './retrieval/embed-client.js';
+import { embedPending } from './retrieval/embed-pass.js';
+import { runIndexer } from './retrieval/index-run.js';
+import type { IndexRunResult } from './retrieval/index-run.js';
+import { startIndexLoop } from './retrieval/loop.js';
+import { registerRetrieval } from './retrieval/service.js';
+import type { RetrievalDeps } from './retrieval/service.js';
 
 const SERVICE_NAME = 'memory-engine';
 
@@ -34,9 +41,14 @@ export interface Running {
   close(): Promise<void>;
 }
 
-function registerRoutes(pool: pg.Pool, logger: Logger): (router: ConnectRouter) => void {
+function registerRoutes(
+  pool: pg.Pool,
+  logger: Logger,
+  deps: RetrievalDeps,
+): (router: ConnectRouter) => void {
   return (router) => {
-    registerContext(router, pool);
+    registerContext(router, pool, { ...deps, logger });
+    registerRetrieval(router, pool, deps);
     registerAdmin(router, pool);
     registerBrainAdmin(router, pool, logger);
     router.service(BrainLookup, {
@@ -57,6 +69,42 @@ function startBrain(config: Config, logger: Logger, pool: pg.Pool): BrainLoop {
   return startBrainLoop({ intervalMs: config.BRAIN_JOB_INTERVAL_MS, logger, run });
 }
 
+/**
+ * One indexer run: the indexer, with the embed pass of each user through its afterUser hook.
+ * @param pool - pg pool of the service.
+ * @param logger - service logger.
+ * @param deps - the retrieval settings and the embedding client.
+ * @returns the run the index loop calls.
+ */
+export function indexRun(
+  pool: pg.Pool,
+  logger: Logger,
+  deps: RetrievalDeps,
+): () => Promise<IndexRunResult> {
+  const pass = { retrieval: deps.retrieval, embedder: deps.embedder, logger };
+  const afterUser = async (userId: string): Promise<void> => {
+    await embedPending(pool, userId, pass);
+  };
+  return () => runIndexer(pool, { logger, afterUser });
+}
+
+/** The retrieval deps, built once: the config view and the embedder (none without a gateway). */
+function retrievalDeps(config: Config): RetrievalDeps {
+  return { retrieval: retrievalSettings(config), embedder: createEmbedder(config) };
+}
+
+/** Starts the index and brain loops; returns their stops, the index loop's first. */
+function startLoops(
+  config: Config,
+  logger: Logger,
+  pool: pg.Pool,
+  deps: RetrievalDeps,
+): (() => Promise<void>)[] {
+  const index = startIndexLoop(deps.retrieval, logger, indexRun(pool, logger, deps));
+  const brain = startBrain(config, logger, pool);
+  return [() => index.stop(), () => brain.stop()];
+}
+
 async function startRpc(
   config: Config,
   logger: ReturnType<typeof createLogger>,
@@ -64,27 +112,24 @@ async function startRpc(
   pool: pg.Pool,
 ): Promise<Running> {
   const tls = readGrpcTls(config);
+  const deps = retrievalDeps(config);
   const grpc = await startGrpcServer({
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: registerRoutes(pool, logger),
+    routes: registerRoutes(pool, logger, deps),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
-  const brain = startBrain(config, logger, pool);
-  // The loop stops first so no run is left holding a pool client when the pool ends.
-  const close = inOrder([
-    () => brain.stop(),
-    () => grpc.close(),
-    () => health.close(),
-    () => pool.end(),
-  ]);
+  const loops = startLoops(config, logger, pool, deps);
+  // The loops stop first so no run is left holding a pool client when the pool ends.
+  const close = inOrder([...loops, () => grpc.close(), () => health.close(), () => pool.end()]);
   return { port: health.port, grpcPort: grpc.port, close };
 }
 
 /**
- * Start memory-engine: health server, plus gRPC MemoryContext and the brain job loop (after the
- * RPC server is up; BRAIN_JOB_INTERVAL_MS=0 disables it) when DATABASE_URL is set.
+ * Start memory-engine: health server, plus gRPC MemoryContext and Retrieval, the index loop
+ * (NATIVE_DEVELOPMENT off or RETRIEVAL_INDEX_INTERVAL_MS=0 disables it) and the brain job loop
+ * (BRAIN_JOB_INTERVAL_MS=0 disables it), both after the RPC server is up, when DATABASE_URL is set.
  * @param config - parsed service configuration.
  * @returns the running servers handle.
  */

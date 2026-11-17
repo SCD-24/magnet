@@ -117,6 +117,21 @@ describe('turnSetup plan reviews', () => {
   });
 });
 
+describe('turnSetup memory retrieval', () => {
+  const MEMORY: ToolRef = { toolId: 'memory', version: 1, actions: ['search'] };
+  const memoryNames = (retrieval?: boolean) =>
+    names(deps(undefined), undefined, { ...GATES, retrieval }, [MEMORY, ...REFS]);
+
+  it('offers the memory tool only when retrieval is enabled, leaving other tools alone', async () => {
+    expect(await memoryNames(true)).toContain('memory_search');
+    for (const off of [false, undefined]) {
+      const got = await memoryNames(off);
+      expect(got).not.toContain('memory_search');
+      expect(got).toEqual(expect.arrayContaining(['docs_read', 'docs_write', 'mail_send']));
+    }
+  });
+});
+
 describe('applyCeiling', () => {
   it('keeps only shared tools and actions', () => {
     expect(applyCeiling(REFS, [{ tool_id: 'docs', actions: ['read', 'delete'] }])).toEqual([

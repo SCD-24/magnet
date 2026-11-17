@@ -28,3 +28,19 @@ describe('toolContext skill ceiling', () => {
     expect('grantedSkills' in ctx).toBe(false);
   });
 });
+
+describe('toolContext skill keys', () => {
+  it('lists the keys of an ordinary turn', () => {
+    const input = withContext({ skills: [skill('a'), skill('b')] });
+    expect(toolContext(deps, input, gate).skillKeys).toEqual(['a', 'b']);
+  });
+
+  it("lists a sub-agent turn's limited keys", () => {
+    const input = withContext({ subAgent, skills: [skill('c')] });
+    expect(toolContext(deps, input, gate).skillKeys).toEqual(['c']);
+  });
+
+  it('lists none on a turn without skills', () => {
+    expect(toolContext(deps, base, gate).skillKeys).toEqual([]);
+  });
+});

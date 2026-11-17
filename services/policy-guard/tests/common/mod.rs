@@ -247,6 +247,8 @@ impl FakeRisk {
                 "internal:routines".into()
             } else if tool_id == "plan" {
                 "internal:plan".into()
+            } else if tool_id == "memory" {
+                "internal:memory".into()
             } else if tool_id == "computer" && self.computer_internal.load(Ordering::SeqCst) {
                 "internal:computer".into()
             } else if tool_id == "web_search" {

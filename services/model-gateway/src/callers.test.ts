@@ -1,10 +1,11 @@
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
-import { MessageRole, ModelGateway, TaskClass } from '@magnet/guard-proto';
+import { Embeddings, MessageRole, ModelGateway, TaskClass } from '@magnet/guard-proto';
 import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MODEL_GATEWAY_CALLERS } from './callers.js';
 import type { GenerateDeps } from './deps.js';
+import { registerEmbeddings } from './embed.js';
 import { registerModelGateway } from './generate.js';
 import type { ApiKeyCredential } from './vault-document.js';
 
@@ -42,7 +43,8 @@ function setup(over: Partial<GenerateDeps> = {}) {
     stopReason: 'end_turn',
     usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
   }));
-  const adapter = { generate, verify: vi.fn() };
+  const embed = vi.fn(async () => ({ vectors: [[0.1, 0.2]], inputTokens: 2 }));
+  const adapter = { generate, verify: vi.fn(), embed };
   const deps = {
     store,
     adapters: { anthropic: adapter, openai: adapter, openrouter: adapter, chatgpt: adapter },
@@ -54,15 +56,18 @@ function setup(over: Partial<GenerateDeps> = {}) {
     logger: { info: vi.fn(), warn: vi.fn() },
     ...over,
   } as unknown as GenerateDeps;
-  let impl: Impl | undefined;
+  const services = new Map<string, Record<string, Handler>>();
   const router = {
     service: (svc: { typeName: string }, i: unknown) => {
-      if (svc.typeName === ModelGateway.typeName) impl = i as Impl;
+      services.set(svc.typeName, i as Record<string, Handler>);
     },
   } as unknown as ConnectRouter;
   registerModelGateway(router, deps);
-  if (impl === undefined) throw new Error('ModelGateway not registered');
-  return { h: impl, store, generate };
+  registerEmbeddings(router, deps);
+  const impl = services.get(ModelGateway.typeName) as Impl | undefined;
+  const embedder = services.get(Embeddings.typeName);
+  if (impl === undefined || embedder?.embed === undefined) throw new Error('not registered');
+  return { h: impl, store, generate, embed, embedRpc: embedder.embed, services };
 }
 
 const genReq = (over: object = {}) => ({
@@ -76,6 +81,7 @@ const genReq = (over: object = {}) => ({
   ...over,
 });
 const listReq = { userId: ID };
+const embedReq = { userId: ID, provider: 'anthropic', model: 'embed-small', inputs: ['hi'] };
 const resolveReq = { userId: ID, taskClass: TaskClass.COORDINATOR, provider: '', model: '' };
 const routeReq = {
   userId: ID,
@@ -105,6 +111,7 @@ describe('MODEL_GATEWAY_CALLERS', () => {
     expect(MODEL_GATEWAY_CALLERS.userSecrets).toEqual([spiffeId('platform-api')]);
     expect(MODEL_GATEWAY_CALLERS.routeModel).toEqual([spiffeId('agent-runtime')]);
     expect(MODEL_GATEWAY_CALLERS.listDecisionModels).toEqual([spiffeId('platform-api')]);
+    expect(MODEL_GATEWAY_CALLERS.embed).toEqual([spiffeId('memory-engine')]);
   });
 });
 
@@ -147,6 +154,35 @@ describe('ModelGateway caller allowlist', () => {
       const res = h.listDecisionModels(listReq, ctxFor(peer));
       expect(await codeOf(res)).toBe(Code.PermissionDenied);
     }
+  });
+
+  it('Embed is allowed for memory-engine only', async () => {
+    const { embedRpc, embed, store } = setup();
+    const res = (await embedRpc(embedReq, ctxFor('memory-engine'))) as { dimensions: number };
+    expect(res.dimensions).toBe(2);
+    expect(embed).toHaveBeenCalledTimes(1);
+    store.getConnection.mockClear();
+    for (const peer of ['agent-worker', 'platform-api']) {
+      expect(await codeOf(embedRpc(embedReq, ctxFor(peer)))).toBe(Code.PermissionDenied);
+    }
+    expect(store.getConnection).not.toHaveBeenCalled();
+    expect(embed).toHaveBeenCalledTimes(1);
+  });
+
+  it('memory-engine is denied on every RPC but Embed', async () => {
+    const { services, store, generate } = setup();
+    const others = [...services].flatMap(([svc, methods]) =>
+      Object.entries(methods).filter(
+        ([name]) => !(svc === Embeddings.typeName && name === 'embed'),
+      ),
+    );
+    expect(others.length).toBeGreaterThan(5);
+    for (const [, handler] of others) {
+      const req = { ...genReq(), ...routeReq, provider: '' };
+      expect(await codeOf(handler(req, ctxFor('memory-engine')))).toBe(Code.PermissionDenied);
+    }
+    expect(store.getConnection).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it('a denied caller never reaches Vault or a provider', async () => {
