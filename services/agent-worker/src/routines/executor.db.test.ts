@@ -50,6 +50,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('routine reads (integration)', () 
           {
             ...{ id: s.mine.id, name: 'Digest', cron: '0 9 * * *', timezone: 'UTC' },
             ...{ enabled: true, next_fire_at: expect.any(String) as unknown, prompt: 'summarise' },
+            delivery: 'chat',
           },
         ],
       },

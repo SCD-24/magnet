@@ -283,7 +283,9 @@ async function insertTask(world: World, seeded: SeededAgent, status: string, run
 }
 
 /**
- * A fresh user with an agent in the registry and one task.
+ * A fresh, approved user with an agent in the registry and one task. The user is created through
+ * the 8-argument `registry.ensure_user` with a verified admin e-mail, the product's own path to an
+ * approved account.
  * @param world - the world.
  * @param task - the task's status and whether it belongs to a run.
  * @param task.status - runtime.task status.
@@ -295,12 +297,16 @@ export async function seedAgent(
   task: { status: string; inRun: boolean } = { status: 'running', inRun: true },
 ): Promise<SeededAgent> {
   const subject = `egress-gate-${ulid().toLowerCase()}`;
-  const found = await world.registryPool.query<{ id: string }>(
-    'SELECT id FROM registry.ensure_user($1, $2, $3, $4)',
-    [ulid(), ISSUER, subject, subject.slice(-20)],
+  const found = await world.registryPool.query<{ id: string; status: string }>(
+    'SELECT id, status FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8)',
+    [ulid(), ISSUER, subject, subject.slice(-20), `${subject}@egress-gate.test`, true, null, true],
   );
   const userId = found.rows[0]?.id;
   if (userId === undefined) throw new Error('ensure_user returned no row');
+  const status = found.rows[0]?.status;
+  if (status !== 'approved') {
+    throw new Error(`ensure_user left the e2e user ${status ?? 'without a status'}, not approved`);
+  }
   const seeded = { userId, agentId: ulid(), subject, taskId: ulid() };
   await withUserContext(world.registryPool, userId, (client) =>
     client.query('INSERT INTO registry.agent (id, owner_id) VALUES ($1, $2)', [

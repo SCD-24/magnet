@@ -29,6 +29,7 @@ import { registerAdmin } from '../../../../services/agent-registry/src/admin.js'
 import { registerAgents } from '../../../../services/agent-registry/src/agents.js';
 import { registerUsers } from '../../../../services/agent-registry/src/users.js';
 import { registerModelGateway } from '../../../../services/model-gateway/src/generate.js';
+import { CACHE_TTL_MS } from '../../../../services/model-gateway/src/vault.js';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
 import { AuthError } from '@magnet/service-kit';
@@ -112,6 +113,13 @@ export interface E2E {
   assertNoOutbound(): void;
   /** Reset stub vault/provider state, recorded sleeps and logs (users and secrets are kept). */
   reset(): void;
+  /**
+   * Move the credential store's cache clock forward by `ms` (API-key credentials and misses);
+   * the catalogue cache, budgets, usage and subscription expiry (connected.ts) keep the real
+   * clock. Never moves back and is not reset by {@link reset}: entries carry the moved clock.
+   * @throws Error when ms is negative or the total would reach CACHE_TTL_MS.
+   */
+  advanceStoreClock(ms: number): void;
   /** Sign a fresh ULID user in through the real `/v1/me` path (creates user + first agent). */
   signIn(subject?: string): Promise<E2EUser>;
   /** Call a platform-api route as a user. */
@@ -198,7 +206,15 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
       registerAdmin(r, registryPool);
     },
   });
-  const gwDeps = gatewayDeps(vault, provider, opts, sleeps, logger);
+  const storeClock = { offset: 0 };
+  const gwDeps = gatewayDeps(
+    vault,
+    provider,
+    opts,
+    sleeps,
+    logger,
+    () => Date.now() + storeClock.offset,
+  );
   const gateway = await startGrpcServer({
     service: 'model-gateway-e2e',
     port: 0,
@@ -244,6 +260,7 @@ export async function startE2E(opts: E2EOptions = {}): Promise<E2E & { stop(): P
     sleeps,
     logs,
     guard,
+    storeClock,
     loginPool,
     registryPool,
     workerPool,
@@ -268,6 +285,7 @@ interface Parts {
   sleeps: number[];
   logs: LogCapture;
   guard: OutboundGuard;
+  storeClock: { offset: number };
   loginPool: pg.Pool;
   registryPool: pg.Pool;
   workerPool: pg.Pool;
@@ -289,7 +307,7 @@ function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  const { loginPool, ...exposed } = p;
+  const { loginPool, storeClock, ...exposed } = p;
   const e2e: E2E & { stop(): Promise<void> } = {
     ...exposed,
     asRole: (role, userId, fn) =>
@@ -305,6 +323,12 @@ function buildE2E(p: Parts): E2E & { stop(): Promise<void> } {
       p.provider.reset();
       p.sleeps.length = 0;
       p.logs.clear();
+    },
+    advanceStoreClock: (ms) => {
+      // Past CACHE_TTL_MS every cached credential of the file would expire under later tests.
+      if (ms < 0 || storeClock.offset + ms >= CACHE_TTL_MS)
+        throw new Error(`bad store clock move ${String(ms)}`);
+      storeClock.offset += ms;
     },
     api,
     signIn: async (subject = ulid()) => {

@@ -4,7 +4,7 @@ name: CI
 # see vitest.shared.ts). The TypeScript and Rust jobs run the unit suites without
 # services; the path-filtered Integration jobs run `pnpm test:integration` in two halves in
 # parallel: Integration (INTEGRATION_PART=vitest) starts Postgres, MinIO and Temporal for the
-# Vitest suites, Integration (Rust) (INTEGRATION_PART=rust) starts Postgres only for the
+# Vitest suites (and sets up Rust for the egress gate e2e suite), Integration (Rust) (INTEGRATION_PART=rust) starts Postgres only for the
 # policy-guard and computer-runtime Rust targets. crates/guard-proto vendors protoc, so Rust jobs do not install it.
 
 on:
@@ -190,6 +190,13 @@ jobs:
 
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-node-pnpm
+
+      # The egress gate e2e suite (packages/integration-tests/src/egress-gate) builds
+      # egress-proxy and policy-guard with cargo.
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Bootstrap roles and databases
         run: |

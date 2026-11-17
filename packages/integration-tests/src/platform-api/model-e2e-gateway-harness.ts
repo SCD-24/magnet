@@ -109,6 +109,7 @@ export function stubAdapters(provider: StubProvider, logger: Logger): GenerateDe
  * @param opts - default lists, allowlist and catalogue TTL.
  * @param sleeps - receives every backoff delay the gateway asks for (no real waiting).
  * @param logger - gateway logger.
+ * @param storeNow - clock of the credential store's cache only (the catalogue keeps Date.now).
  * @returns dependencies for `registerModelGateway`.
  */
 export function gatewayDeps(
@@ -117,8 +118,9 @@ export function gatewayDeps(
   opts: GatewayOptions,
   sleeps: number[],
   logger: Logger,
+  storeNow: () => number,
 ): GenerateDeps {
-  const store = createCredentialStore({ addr: vault.url, token: vault.token });
+  const store = createCredentialStore({ addr: vault.url, token: vault.token, now: storeNow });
   const cfg = Object.fromEntries(OAUTH_KEYS.map((k) => [k, provider.url])) as never;
   const frontier = refs(opts.frontier ?? DEFAULT_FRONTIER);
   const cheap = refs(opts.cheap ?? DEFAULT_CHEAP);

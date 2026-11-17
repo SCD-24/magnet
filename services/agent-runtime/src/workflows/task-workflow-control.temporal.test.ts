@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationFailure } from '@temporalio/workflow';
 import { CONTROL_WAIT_MS, CONTROL_WAIT_TOTAL_MS } from '@magnet/runtime-contracts';
 import type { ControlHolder } from './control-wait.js';
@@ -50,9 +50,9 @@ describe.skipIf(!temporalEnabled)('taskWorkflow control wait', () => {
     'waits for the controlReleased signal when the user holds the computer, then resumes',
     async () => {
       h.step.impl = controlThenReply;
-      const held = h.statusSeen('awaiting_control');
+      h.control.answers = [USER];
       const handle = await h.start();
-      await held;
+      await vi.waitFor(() => expect(h.control.reads).toBe(1));
       await handle.signal('controlReleased', { agentId: 'A' });
       expect(await handle.result()).toEqual({ replyEventId: 'R' });
       expect(h.step.inputs[1]?.resume).toEqual({ ...STATE, controlWait: 'released' });
@@ -128,7 +128,8 @@ describe.skipIf(!temporalEnabled)('taskWorkflow control wait', () => {
     'does not count control suspensions toward the step round limit',
     async () => {
       const parks = MAX_STEP_ROUNDS + 3;
-      h.control.answers = [AGENT];
+      // Each park reads USER on entry, waits one slice, then reads AGENT.
+      h.control.answers = Array.from({ length: parks }, () => [USER, AGENT]).flat();
       h.step.impl = () =>
         Promise.resolve(
           h.step.inputs.length <= parks
@@ -137,6 +138,20 @@ describe.skipIf(!temporalEnabled)('taskWorkflow control wait', () => {
         );
       expect(await h.run(false)).toEqual({ replyEventId: 'R' });
       expect(h.step.inputs).toHaveLength(parks + 1);
+    },
+    SERVER_TIMEOUT_MS,
+  );
+
+  it(
+    'bounds a stale lock that ends every wait at the entry read by the step round cap',
+    async () => {
+      h.control.answers = [AGENT];
+      h.step.impl = () => Promise.resolve({ kind: 'awaiting_control', state: STATE });
+      const failure = await h.run(false).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as { cause?: { message?: string } }).cause?.message).toBe(
+        'too_many_step_rounds',
+      );
     },
     SERVER_TIMEOUT_MS,
   );

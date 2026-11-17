@@ -11,8 +11,8 @@ import type {
   ProviderRequest,
 } from '../../../../services/model-gateway/src/providers/types.js';
 import { stubAdapters } from './model-e2e-gateway-harness.js';
-import { startStubProvider } from './model-e2e-stub-harness.js';
-import type { ProviderName, StubProvider } from './model-e2e-stub-harness.js';
+import { startStubProvider, startStubVault } from './model-e2e-stub-harness.js';
+import type { ProviderName, StubProvider, StubVault } from './model-e2e-stub-harness.js';
 
 const API_KEY = 'sk-stub-test';
 const auth: ProviderAuth = { kind: 'api_key', apiKey: API_KEY };
@@ -111,3 +111,46 @@ describe.each(CASES)(
     });
   },
 );
+
+describe('stub vault check-and-set (KV v2)', () => {
+  let vault: StubVault;
+  beforeAll(async () => {
+    vault = await startStubVault();
+  });
+  afterAll(async () => {
+    await vault.close();
+  });
+
+  const kv = (path: string, method: string, body?: object): Promise<Response> =>
+    fetch(`${vault.url}/v1/secret/data/${path}`, {
+      method,
+      headers: { 'x-vault-token': vault.token },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const versionOf = async (path: string): Promise<unknown> =>
+    ((await (await kv(path, 'GET')).json()) as { data: { metadata: { version: unknown } } }).data
+      .metadata.version;
+
+  it('reads version 2 after two writes', async () => {
+    expect((await kv('cas/two', 'POST', { data: { n: 1 } })).status).toBe(200);
+    const second = await kv('cas/two', 'POST', { options: { cas: 1 }, data: { n: 2 } });
+    expect(await second.json()).toEqual({ data: { version: 2 } });
+    expect(await versionOf('cas/two')).toBe(2);
+  });
+
+  it('answers 400 and stores nothing when cas does not match', async () => {
+    await kv('cas/stale', 'POST', { data: { n: 1 } });
+    const res = await kv('cas/stale', 'POST', { options: { cas: 0 }, data: { n: 2 } });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { errors: unknown[] }).errors.length).toBeGreaterThan(0);
+    expect(vault.secrets.get('cas/stale')).toEqual({ n: 1 });
+    expect(await versionOf('cas/stale')).toBe(1);
+  });
+
+  it('accepts cas 0 for a path with no secret', async () => {
+    const res = await kv('cas/new', 'POST', { options: { cas: 0 }, data: { n: 1 } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { version: 1 } });
+    expect(vault.secrets.get('cas/new')).toEqual({ n: 1 });
+  });
+});

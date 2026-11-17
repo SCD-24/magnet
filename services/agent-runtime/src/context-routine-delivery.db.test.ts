@@ -1,6 +1,6 @@
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { createRuntimeActivities } from './activities.js';
 import { routineDelivery } from './context-routine-delivery.js';
@@ -23,30 +23,46 @@ describe.skipIf(!DATABASE_URL)('routine delivery at task start (postgres)', () =
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const userId = ulid();
   const agentId = ulid();
+  const otherAgentId = ulid();
   const ids = { userId, agentId };
   const fresh = ulid();
   const deps = { pool: runtime, newId: () => fresh };
 
+  const asUser = (sql: string, params: unknown[] = []): Promise<pg.QueryResult> =>
+    withUserContext(admin, userId, (c) => c.query(sql, params));
+
+  beforeAll(async () => {
+    await asUser('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+      userId,
+      `rd-${userId}`,
+    ]);
+    const sql = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
+    await asUser(sql, [agentId, userId]);
+    await asUser(sql, [otherAgentId, userId]);
+  }, TIMEOUT_MS);
+
   const routine = async (delivery: string, roomId: string | null = null): Promise<string> => {
     const id = ulid();
-    await admin.query(INSERT_ROUTINE, [id, userId, agentId, delivery, roomId]);
+    await asUser(INSERT_ROUTINE, [id, userId, agentId, delivery, roomId]);
     return id;
   };
   const room = async (member: boolean): Promise<string> => {
     const id = ulid();
-    await admin.query(`INSERT INTO runtime.room (id, user_id, title) VALUES ($1, $2, 'R')`, [
+    await asUser(`INSERT INTO runtime.room (id, user_id, title) VALUES ($1, $2, 'R')`, [
       ...[id, userId],
     ]);
     const sql = 'INSERT INTO runtime.room_member (room_id, user_id, agent_id) VALUES ($1, $2, $3)';
-    await admin.query(sql, [id, userId, ulid()]);
-    if (member) await admin.query(sql, [id, userId, agentId]);
+    await asUser(sql, [id, userId, otherAgentId]);
+    if (member) await asUser(sql, [id, userId, agentId]);
     return id;
   };
 
   afterAll(async () => {
-    await admin.query('DELETE FROM runtime.task WHERE user_id = $1', [userId]);
-    await admin.query('DELETE FROM runtime.room WHERE user_id = $1', [userId]);
-    await admin.query('DELETE FROM scheduling.routine WHERE user_id = $1', [userId]);
+    await asUser('DELETE FROM runtime.task WHERE user_id = $1', [userId]);
+    await asUser('DELETE FROM runtime.room WHERE user_id = $1', [userId]);
+    await asUser('DELETE FROM scheduling.routine WHERE user_id = $1', [userId]);
+    await asUser('DELETE FROM registry.agent WHERE owner_id = $1', [userId]);
+    await asUser('DELETE FROM registry."user" WHERE id = $1', [userId]);
     await admin.end();
     await runtime.end();
   });
@@ -74,7 +90,7 @@ describe.skipIf(!DATABASE_URL)('routine delivery at task start (postgres)', () =
         mentions: [],
         targetAgentId: agentId,
       });
-      await admin.query(INSERT_EVENT, [ulid(), payload, userId]);
+      await asUser(INSERT_EVENT, [ulid(), payload, userId]);
       const taskId = ulid();
       await withUserContext(runtime, userId, (c) =>
         c.query(INSERT_TASK, [taskId, agentId, userId, routineId, `task-${taskId}`]),
@@ -101,7 +117,7 @@ describe.skipIf(!DATABASE_URL)('routine delivery at task start (postgres)', () =
       const left = await room(false);
       expect(await routineDelivery(deps, ids, await routine('room', left))).toEqual({});
       const archived = await room(true);
-      await admin.query('UPDATE runtime.room SET archived_at = now() WHERE id = $1', [archived]);
+      await asUser('UPDATE runtime.room SET archived_at = now() WHERE id = $1', [archived]);
       expect(await routineDelivery(deps, ids, await routine('room', archived))).toEqual({});
     },
     TIMEOUT_MS,

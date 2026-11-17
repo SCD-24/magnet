@@ -104,6 +104,14 @@ describe('ci.yml integration split', () => {
     expect(ci.jobs['integration']?.env).toHaveProperty('TEMPORAL_TEST_SERVER');
   });
 
+  it('sets up Rust in the Vitest half before the egress gate e2e suite runs', () => {
+    const steps = ci.jobs['integration']?.steps ?? [];
+    const rustAt = steps.findIndex((s) => s.uses === './.github/actions/setup-rust');
+    const testsAt = steps.findIndex((s) => s.run === 'pnpm test:integration');
+    expect(rustAt).toBeGreaterThanOrEqual(0);
+    expect(rustAt).toBeLessThan(testsAt);
+  });
+
   it('is path-filtered by the changes job, not workflow-level paths', () => {
     expect(ci.on.pull_request ?? {}).not.toHaveProperty('paths');
   });

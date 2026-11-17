@@ -87,6 +87,8 @@ export async function startStubVault(): Promise<StubVault> {
   const vault = { token: 'e2e-vault-token', mode: 'normal' as VaultMode } as StubVault;
   vault.secrets = new Map();
   vault.requests = [];
+  // KV v2 version per path (0 = no secret); reset() keeps it, as it keeps the secrets.
+  const versions = new Map<string, number>();
   vault.reset = () => {
     vault.mode = 'normal';
     vault.requests.length = 0;
@@ -101,22 +103,36 @@ export async function startStubVault(): Promise<StubVault> {
     const m = VAULT_PATH.exec(url.pathname);
     if (token !== vault.token || m === null) return sendJson(res, 403, { errors: ['denied'] });
     const [, kind = '', path = ''] = m;
+    // A secret seeded straight into `secrets` (no write) is at version 1.
+    const version = versions.get(path) ?? (vault.secrets.has(path) ? 1 : 0);
     if (kind === 'data' && method === 'GET') {
       if (!vault.secrets.has(path)) return sendJson(res, 404, { errors: [] });
-      return sendJson(res, 200, { data: { data: vault.secrets.get(path), metadata: {} } });
+      return sendJson(res, 200, { data: { data: vault.secrets.get(path), metadata: { version } } });
     }
     if (kind === 'data' && method === 'POST') {
-      vault.secrets.set(path, (JSON.parse(raw) as { data: unknown }).data);
-      return sendJson(res, 200, { data: { version: 1 } });
+      const body = JSON.parse(raw) as { data: unknown; options?: { cas?: number } };
+      const cas = body.options?.cas;
+      if (cas !== undefined && cas !== version) {
+        return sendJson(res, 400, {
+          errors: ['check-and-set parameter did not match the current version'],
+        });
+      }
+      vault.secrets.set(path, body.data);
+      versions.set(path, version + 1);
+      return sendJson(res, 200, { data: { version: version + 1 } });
     }
     if (kind === 'metadata' && method === 'GET') {
       if (!vault.secrets.has(path)) return sendJson(res, 404, { errors: [] });
       return sendJson(res, 200, {
-        data: { current_version: 1, versions: { '1': { deletion_time: '', destroyed: false } } },
+        data: {
+          current_version: version,
+          versions: { [String(version)]: { deletion_time: '', destroyed: false } },
+        },
       });
     }
     if (kind === 'metadata' && method === 'DELETE') {
       vault.secrets.delete(path);
+      versions.delete(path);
       return sendJson(res, 204);
     }
     sendJson(res, 405, { errors: ['method not allowed'] });
