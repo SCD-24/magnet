@@ -25,11 +25,13 @@ vi.mock('@magnet/db', async (original) => ({
     Promise.resolve().then(() => fn(pool.client)),
   skillsForAgent: mocks.skills,
 }));
-/** A stand-in for the built-in review skill, whose text and requirements are not shipped yet. */
+/** The real review skill ships; the mock replaces its requirements so each test sets them. */
 vi.mock('@magnet/api-contract/skills', async (original) => {
   const real = await original<typeof import('@magnet/api-contract/skills')>();
-  const standIn = { ...real.BUILTIN_SKILLS[0], key: 'dev-review', requires: mocks.requires };
-  return { ...real, BUILTIN_SKILLS: [...real.BUILTIN_SKILLS, standIn] };
+  const BUILTIN_SKILLS = real.BUILTIN_SKILLS.map((s) =>
+    s.key === 'dev-review' ? { ...s, requires: mocks.requires } : s,
+  );
+  return { ...real, BUILTIN_SKILLS };
 });
 vi.mock('./room-routing.js', () => ({ loadRoom: mocks.room }));
 vi.mock('./agent-wake.js', () => ({ createDelegatedTask: mocks.created }));

@@ -11,14 +11,11 @@ import {
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { SETTING_MIGRATION_SQL, restoreSkillOptouts } from './__fixtures__/skill-optouts.js';
 
 const PG_CHECK_VIOLATION = '23514';
 const MIGRATION_SQL = readFileSync(
   new URL('../../../db/migrations/0129_builtin_skills_report_check.sql', import.meta.url),
-  'utf8',
-);
-const SETTING_MIGRATION_SQL = readFileSync(
-  new URL('../../../db/migrations/0175_skill_setting_and_builtin_keys.sql', import.meta.url),
   'utf8',
 );
 const BUILTIN_KEYS = [
@@ -65,6 +62,7 @@ const TABLES = [
 /** The pre-0175 state: the dev-* keys were valid custom keys, so the constraint is absent. */
 async function beforeReservedKeys(c: pg.Client): Promise<void> {
   await lockMigrationDdl(c);
+  await restoreSkillOptouts(c);
   await c.query('ALTER TABLE runtime.user_skills DROP CONSTRAINT user_skills_builtin_keys');
   await asTenant(c, A);
 }
@@ -104,6 +102,7 @@ describe.skipIf(!dbUrl)('runtime.user_skills built-in key check (0129, integrati
       const key = 'check-before-done';
       // The pre-0129 state: the new keys were valid custom keys, so the constraint is absent.
       await lockMigrationDdl(c);
+      await restoreSkillOptouts(c);
       await c.query('ALTER TABLE runtime.user_skills DROP CONSTRAINT user_skills_builtin_keys');
       await asTenant(c, A);
       await c.query(CUSTOM_SQL, [A, key]);

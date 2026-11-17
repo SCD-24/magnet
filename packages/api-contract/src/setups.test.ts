@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { AGENT_TOOLS_MAX_ACTIONS } from './agent-tools.js';
+import { FIRST_PARTY_TOOL_SEEDS } from './first-party-tools.js';
+import { PLAN_ACTION_NAMES, PLAN_LEAD_ONLY_ACTIONS, PLAN_TOOL_ID } from './plan.js';
 import {
   AgentSetupState,
   BUILTIN_SETUPS,
@@ -6,10 +9,14 @@ import {
   GENERAL_SETUP_KEY,
   PutAgentSetup,
   SETUP_KEY_PATTERN,
+  SETUP_ONLY_TOOL_IDS,
+  SETUP_SKILLS_MAX,
   SETUP_TITLE_MAX,
+  SETUP_TOOLS_MAX,
   SaveSetupBody,
   builtinSetup,
 } from './setups.js';
+import { BUILTIN_SKILLS, builtinSkill, skillRequirementKey } from './skills.js';
 
 const ULID = '01HZY3V6Q8M2N4P5R7S9T0VWXY';
 const SAVE: SaveSetupBody = { title: 'Mine', description: '', fromAgent: ULID };
@@ -17,19 +24,77 @@ const PUT: PutAgentSetup = { key: GENERAL_SETUP_KEY, expected_version: 1 };
 const LONG_TITLE = 'x'.repeat(SETUP_TITLE_MAX + 1);
 
 describe('BUILTIN_SETUPS', () => {
-  it('holds only General, listed always, with the user defaults and sub-agents on', () => {
-    expect(BUILTIN_SETUPS.map((s) => s.key)).toEqual([GENERAL_SETUP_KEY]);
+  it('holds General, Developer and QA; the two dev setups listed under the flag', () => {
+    expect(BUILTIN_SETUPS.map((s) => s.key)).toEqual([GENERAL_SETUP_KEY, 'developer', 'qa']);
     expect(builtinSetup(GENERAL_SETUP_KEY)).toMatchObject({
       listed: 'always',
       tools: 'user-defaults',
       skills: [],
       settings: { subAgents: true },
     });
-    expect(builtinSetup('developer')).toBeUndefined();
+    for (const key of ['developer', 'qa']) {
+      expect(builtinSetup(key)).toMatchObject({ listed: 'flag', settings: { subAgents: true } });
+    }
   });
 
   it('gives every built-in a key of a valid shape', () => {
     for (const setup of BUILTIN_SETUPS) expect(setup.key).toMatch(SETUP_KEY_PATTERN);
+  });
+});
+
+/** The built-in setups with a grant list, with that list. */
+const GRANTING = BUILTIN_SETUPS.flatMap((s) =>
+  s.tools === 'user-defaults' ? [] : [{ ...s, grants: s.tools }],
+);
+/** The actions a built-in setup grants of one tool. */
+const grantedOf = (key: string, toolId: string) =>
+  GRANTING.find((s) => s.key === key)?.grants.find((g) => g.tool_id === toolId)?.actions ?? [];
+
+describe.each(GRANTING)('built-in setup $key', ({ grants, skills }) => {
+  it('grants only seeded first-party tools and actions, none repeated', () => {
+    const ids = grants.map((g) => g.tool_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const grant of grants) {
+      const seed = FIRST_PARTY_TOOL_SEEDS.find((t) => t.id === grant.tool_id);
+      const actions = Object.keys((seed?.schema['actions'] ?? {}) as Record<string, unknown>);
+      expect(seed, grant.tool_id).toBeDefined();
+      for (const action of grant.actions) expect(actions, grant.tool_id).toContain(action);
+      expect(new Set(grant.actions).size).toBe(grant.actions.length);
+      expect(grant.actions.length).toBeLessThanOrEqual(AGENT_TOOLS_MAX_ACTIONS);
+    }
+    expect(grants.length).toBeLessThanOrEqual(SETUP_TOOLS_MAX);
+  });
+
+  it('lists built-in skills whose every requirement it grants itself', () => {
+    const keys = BUILTIN_SKILLS.map((s) => s.key as string);
+    const held = new Set(
+      grants.flatMap((g) => g.actions.map((a) => skillRequirementKey(g.tool_id, a))),
+    );
+    expect(skills.length).toBeLessThanOrEqual(SETUP_SKILLS_MAX);
+    expect(new Set(skills).size).toBe(skills.length);
+    for (const key of skills) {
+      expect(keys).toContain(key);
+      for (const need of builtinSkill(key)?.requires ?? []) expect(held, key).toContain(need);
+    }
+  });
+
+  it('grants each setup-only tool its skills need explicitly', () => {
+    const ids = grants.map((g) => g.tool_id);
+    const needed = skills
+      .flatMap((k) => builtinSkill(k)?.requires ?? [])
+      .map((r) => r.split(':')[0]);
+    for (const id of SETUP_ONLY_TOOL_IDS.filter((t) => needed.includes(t)))
+      expect(ids).toContain(id);
+  });
+});
+
+describe('the plan grants of the dev setups', () => {
+  it('give Developer every plan action and QA no lead-only action and no record_review', () => {
+    expect([...grantedOf('developer', PLAN_TOOL_ID)].sort()).toEqual([...PLAN_ACTION_NAMES].sort());
+    const qa = grantedOf('qa', PLAN_TOOL_ID);
+    expect(qa.length).toBeGreaterThan(0);
+    for (const action of [...PLAN_LEAD_ONLY_ACTIONS, 'record_review'])
+      expect(qa).not.toContain(action);
   });
 });
 

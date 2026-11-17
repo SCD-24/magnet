@@ -183,13 +183,14 @@ export async function agentSkills(
  * @param client - client scoped to the user (see {@link userSkills}).
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.
- * @param granted - see {@link agentSkills}.
+ * @param granted - the requirement keys the agent's grants hold; a skill with a requirement not in
+ *   it is left out, so an empty set hides every skill with requirements.
  */
 export async function skillsForAgent(
   client: pg.PoolClient,
   userId: string,
   agentId: string,
-  granted?: ReadonlySet<string>,
+  granted: ReadonlySet<string>,
 ): Promise<AgentSkillSummary[]> {
   const skills = await resolveForAgent(client, userId, agentId, granted);
   return skills.filter(usable).map(({ agent: { key, name, description } }) => {
@@ -203,7 +204,8 @@ export async function skillsForAgent(
  * @param userId - tenant ULID.
  * @param agentId - the agent's ULID.
  * @param key - the skill key.
- * @param granted - see {@link agentSkills}.
+ * @param granted - the requirement keys the agent's grants hold; a skill with a requirement not in
+ *   it gives null, so an empty set hides every skill with requirements.
  * @returns the instructions, or null when the key is unknown, scoped to another agent, not
  *   enabled for this agent, or missing a requirement.
  */
@@ -212,7 +214,7 @@ export async function skillInstructions(
   userId: string,
   agentId: string,
   key: string,
-  granted?: ReadonlySet<string>,
+  granted: ReadonlySet<string>,
 ): Promise<string | null> {
   const skills = await resolveForAgent(client, userId, agentId, granted);
   const found = skills.find((s) => s.agent.key === key);

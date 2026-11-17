@@ -41,7 +41,7 @@ describe('executeSkills', () => {
       'u1',
       'a1',
       'web-research',
-      undefined,
+      new Set(),
     );
   });
 
@@ -128,7 +128,7 @@ describe('executeSkills on a sub-agent turn', () => {
       'u1',
       'a1',
       'a',
-      undefined,
+      new Set(),
     );
   });
 

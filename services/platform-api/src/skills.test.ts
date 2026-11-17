@@ -3,6 +3,7 @@ import {
   AgentSkillList,
   BUILTIN_SKILLS,
   BUILTIN_SKILL_KEYS,
+  DEV_SKILL_KEYS,
   MAX_CUSTOM_SKILLS,
   Skill,
   SkillList,
@@ -28,6 +29,10 @@ const USER = ulid();
 const TEXTS = { name: 'Code review', description: 'Review a diff.', instructions: 'Review it.' };
 const OVERRIDE = { name: 'research', description: 'Look it up.', instructions: 'Cite sources.' };
 const NONE = { rows: [], rowCount: 0 };
+/** The built-in keys listed while NATIVE_DEVELOPMENT is off: no development-workflow key. */
+const VISIBLE_KEYS = BUILTIN_SKILL_KEYS.filter(
+  (key) => !(DEV_SKILL_KEYS as readonly string[]).includes(key),
+);
 
 /** A built-in as the list route returns it, before any override or default of the user. */
 const listedBuiltin = (i: number): Skill => {
@@ -187,7 +192,7 @@ beforeEach(() => {
 describe('skill routes', () => {
   it('lists the built-in skills with their defaults', async () => {
     const skills = await list();
-    expect(skills.map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS]);
+    expect(skills.map((s) => s.key)).toEqual(VISIBLE_KEYS);
     expect(skills[0]).toEqual(listedBuiltin(0));
   });
 
@@ -208,7 +213,7 @@ describe('skill routes', () => {
     expect(made).toEqual({ key: 'code-review', builtin: false, customized: false, ...TEXTS });
     const edited = { ...TEXTS, instructions: 'Review it strictly.' };
     expect(await (await call('PUT', me('/code-review'), edited)).json()).toMatchObject(edited);
-    expect((await list()).map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS, 'code-review']);
+    expect((await list()).map((s) => s.key)).toEqual([...VISIBLE_KEYS, 'code-review']);
     expect((await call('DELETE', me('/code-review'))).status).toBe(HTTP_NO_CONTENT);
     expect((await call('DELETE', me('/code-review'))).status).toBe(HTTP_NOT_FOUND);
     expect((await call('PUT', me('/code-review'), TEXTS)).status).toBe(HTTP_NOT_FOUND);
@@ -277,7 +282,7 @@ describe('agent skill routes', () => {
       source: 'user',
     });
     await addCustom();
-    const all = [...BUILTIN_SKILL_KEYS, 'code-review'];
+    const all = [...VISIBLE_KEYS, 'code-review'];
     expect((await agentList()).map((s) => [s.key, s.enabled])).toEqual(all.map((k) => [k, true]));
     const off = await call('PUT', ofAgent('/web-research'), { enabled: false });
     expect(off.status).toBe(HTTP_OK);

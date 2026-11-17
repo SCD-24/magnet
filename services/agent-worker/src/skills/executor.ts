@@ -89,11 +89,9 @@ export function isSkillsTool(toolRef: string): boolean {
   return toolRef.startsWith(SKILLS_TOOL_PREFIX);
 }
 
-/** The requirement keys of the step's offered tool actions; undefined when the step has none. */
-function grantedActions(call: SkillsCall): ReadonlySet<string> | undefined {
-  return call.tools === undefined
-    ? undefined
-    : new Set(call.tools.map((t) => skillRequirementKey(t.toolId, t.action)));
+/** The requirement keys of the step's offered tool actions; an empty set when the step has none. */
+function grantedActions(call: SkillsCall): ReadonlySet<string> {
+  return new Set((call.tools ?? []).map((t) => skillRequirementKey(t.toolId, t.action)));
 }
 
 /**

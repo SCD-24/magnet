@@ -136,13 +136,13 @@ function builtinsThenCapped(skills: SkillList): SkillList {
 
 /**
  * The agent's usable skills: every built-in, then the custom ones capped at {@link SKILLS_CAP}.
- * With `granted`, a skill whose requirements are not all in it is left out. A failed read is
+ * A skill whose requirements are not all in `granted` is left out. A failed read is
  * logged and leaves the list unset, so the task still runs without it.
  */
 async function agentSkills(
   deps: EnvironmentDeps,
   ids: { userId: string; agentId: string },
-  granted: ReadonlySet<string> | undefined,
+  granted: ReadonlySet<string>,
 ): Promise<RunContext['skills']> {
   try {
     const skills = await withUserContext(deps.pool, ids.userId, (c) =>
@@ -174,7 +174,7 @@ async function preloadedTexts(
   c: pg.PoolClient,
   ids: { userId: string; agentId: string },
   listed: SkillList,
-  granted: ReadonlySet<string> | undefined,
+  granted: ReadonlySet<string>,
 ): Promise<SkillList> {
   const out = [...listed];
   let total = 0;
@@ -196,7 +196,7 @@ async function withInstructions(
   deps: EnvironmentDeps,
   ids: { userId: string; agentId: string },
   listed: SkillList,
-  granted: ReadonlySet<string> | undefined,
+  granted: ReadonlySet<string>,
 ): Promise<SkillList> {
   try {
     return await withUserContext(deps.pool, ids.userId, (c) =>
@@ -232,7 +232,8 @@ interface EnvironmentRequest {
  * @param req - the task's user and agent; `computerGuidance` when a computer tool is offered
  *   (the only case that reads the placement); `unattended` for a task with no user present;
  *   `skillsGranted` when a skills tool is granted (the only case that reads the skills);
- *   `granted`, the requirement keys of the tool actions offered, to leave out skills needing others;
+ *   `granted`, the requirement keys of the tool actions offered, to leave out skills needing others
+ *   (unset is the empty set);
  *   `preloadSkills` to add the texts of the listed skills (see {@link withInstructions}).
  * @returns fields to spread into the run context; `computer`, `unattended` and `skills` only when
  *   they apply.
@@ -242,15 +243,16 @@ export async function environmentFacts(
   req: EnvironmentRequest,
 ): Promise<EnvironmentFacts> {
   const { userId, agentId } = req;
+  const granted = req.granted ?? new Set<string>();
   const [computer, guidance, skills] = await Promise.all([
     req.computerGuidance === true ? computerPlacement(deps, { userId, agentId }) : undefined,
     userGuidance(deps, userId),
-    req.skillsGranted === true ? agentSkills(deps, { userId, agentId }, req.granted) : undefined,
+    req.skillsGranted === true ? agentSkills(deps, { userId, agentId }, granted) : undefined,
   ]);
   const keyed = onlyKeys(skills, req.skillKeys);
   const listed =
     req.preloadSkills === true && keyed !== undefined && keyed.length > 0
-      ? await withInstructions(deps, { userId, agentId }, keyed, req.granted)
+      ? await withInstructions(deps, { userId, agentId }, keyed, granted)
       : keyed;
   return {
     ...(computer === undefined ? {} : { computer }),

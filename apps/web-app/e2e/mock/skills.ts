@@ -1,5 +1,6 @@
 import {
   BUILTIN_SKILLS,
+  DEV_SKILL_KEYS,
   MAX_CUSTOM_SKILLS,
   PutAgentSkill,
   PutSkillDefault,
@@ -31,6 +32,16 @@ const DEFAULT_PATH = /^\/v1\/me\/skills\/([^/:]+)\/default$/;
 const WIDEN_PATH = /^\/v1\/me\/skills\/([^/:]+)\/widen$/;
 const AGENT_SKILLS_PATH = /^\/v1\/agents\/([^/:]+)\/skills$/;
 const AGENT_SKILL_PATH = /^\/v1\/agents\/([^/:]+)\/skills\/([^/]+)$/;
+
+/** Whether a key is a development-workflow key, hidden while NATIVE_DEVELOPMENT is off. */
+function isDevKey(key: string): boolean {
+  return (DEV_SKILL_KEYS as readonly string[]).includes(key);
+}
+
+/** The built-in skill with a key, or undefined for a development-workflow key or any other. */
+function visibleBuiltin(key: string): ReturnType<typeof builtinSkill> {
+  return isDevKey(key) ? undefined : builtinSkill(key);
+}
 
 /** The user's overrides of built-in skills, by key. */
 let overrides = new Map<string, SkillBody>();
@@ -73,9 +84,12 @@ function withDefault(skill: Skill): Skill {
   return { ...skill, defaultEnabled: defaults.get(skill.key) ?? true };
 }
 
-/** Every skill as GET lists it: built-ins with overrides applied, then custom ones. */
+/**
+ * Every skill as GET lists it: built-ins with overrides applied, then custom ones.
+ * The mock stands for a deployment with NATIVE_DEVELOPMENT off, so no development-workflow key.
+ */
 function listed(): Skill[] {
-  const builtins = BUILTIN_SKILLS.map((s) => {
+  const builtins = BUILTIN_SKILLS.filter((s) => !isDevKey(s.key)).map((s) => {
     const override = overrides.get(s.key);
     return { ...s, ...override, builtin: true, customized: override !== undefined };
   });
@@ -113,7 +127,7 @@ async function create(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
 /** Makes `body` the current texts of the skill `key`. */
 function apply(key: string, body: SkillBody): void {
-  if (builtinSkill(key)) overrides.set(key, body);
+  if (visibleBuiltin(key)) overrides.set(key, body);
   else custom = custom.map((s) => (s.key === key ? { ...s, ...body } : s));
 }
 
@@ -215,7 +229,7 @@ function handleOne(req: IncomingMessage, res: ServerResponse, key: string): bool
   } else if (req.method === 'PUT') {
     void update(req, res, key);
   } else {
-    const def = builtinSkill(key);
+    const def = visibleBuiltin(key);
     if (def) record(key, def, 'reset');
     if (def) overrides.delete(key);
     else custom = custom.filter((s) => s.key !== key);
@@ -285,7 +299,7 @@ export function handleSkills(req: IncomingMessage, res: ServerResponse, pathname
     return true;
   }
   if (pathname === RESET_PATH && req.method === 'POST') {
-    for (const key of overrides.keys()) record(key, builtinSkill(key) as SkillBody, 'reset');
+    for (const key of overrides.keys()) record(key, visibleBuiltin(key) as SkillBody, 'reset');
     overrides = new Map();
     res.writeHead(STATUS_NO_CONTENT).end();
     return true;

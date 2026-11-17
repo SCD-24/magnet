@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
@@ -14,15 +13,15 @@ import {
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import {
+  SETTING_MIGRATION_SQL as MIGRATION_SQL,
+  restoreSkillOptouts,
+} from './__fixtures__/skill-optouts.js';
 
 const PG_CHECK_VIOLATION = '23514';
 const WRITER = 'platform_api_skills';
 const READERS = ['agent_worker_skills', 'runtime_service'] as const;
 const KEY = 'triage-inbox';
-const MIGRATION_SQL = readFileSync(
-  new URL('../../../db/migrations/0175_skill_setting_and_builtin_keys.sql', import.meta.url),
-  'utf8',
-);
 const SETTING_SQL = `INSERT INTO runtime.skill_setting (user_id, agent_id, skill_key, enabled, source)
   VALUES ($1, $2, $3, $4, $5)`;
 const OPTOUT_SQL =
@@ -42,6 +41,7 @@ const asRole = (c: pg.Client, role: string): Promise<unknown> => c.query(`SET LO
 function lockedTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
+    await restoreSkillOptouts(c);
     await fn(c);
   });
 }

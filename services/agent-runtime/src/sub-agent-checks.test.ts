@@ -56,6 +56,8 @@ type SetupOpts = {
   roomTasks?: string[];
   subParent?: boolean;
   spawnDisabled?: boolean;
+  /** The sub-agent parent's ceiling in place of SUB_PARENT's. */
+  ceiling?: unknown[];
 };
 
 /**
@@ -72,7 +74,7 @@ function setup(opts: SetupOpts = {}) {
     } else if (text.includes("e.type = 'task.created'")) {
       rows = (opts.roomTasks ?? []).includes(String(params[0])) ? [{ room_id: ROOM }] : [];
     } else if (text.includes('FROM runtime.sub_agent WHERE child_task_id') && opts.subParent) {
-      rows = [SUB_PARENT];
+      rows = [{ ...SUB_PARENT, tools_ceiling: opts.ceiling ?? SUB_PARENT.tools_ceiling }];
     }
     return Promise.resolve({ rows, rowCount: rows.length });
   });
@@ -179,5 +181,35 @@ describe('an agent with sub-agents switched off', () => {
       expect(await checks(s.deps, request())).toMatchObject({ call: granted });
       expect(s.getAgent).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe("the parent agent's skills read", () => {
+  /** The granted set the skills read was called with. */
+  const grantedOf = (): unknown => (mocks.skills.mock.calls[0] as unknown[])[3];
+
+  it("passes the requirement keys of the parent agent's tools, reading once per spawn", async () => {
+    expect(await checks(setup().deps, request())).toMatchObject({ call: granted });
+    expect(mocks.skills).toHaveBeenCalledTimes(1);
+    const keys = new Set(['web:read', 'skills:read']);
+    expect(mocks.skills).toHaveBeenCalledWith(expect.anything(), USER, AGENT, keys);
+  });
+
+  it('passes only what the ceiling of a sub-agent parent allows', async () => {
+    const ceiling = [
+      { tool_id: 'skills', actions: ['read', 'propose'] },
+      { tool_id: 'mail', actions: ['send'] },
+    ];
+    await checks(setup({ subParent: true, ceiling }).deps, request({ ...good, tools: [] }));
+    expect(mocks.skills).toHaveBeenCalledTimes(1);
+    expect(grantedOf()).toEqual(new Set(['skills:read']));
+  });
+
+  it('reads no skills for a spawn refused by its placement or the spawn switch', async () => {
+    mocks.room.mockResolvedValue({ id: THREAD });
+    await checks(setup().deps, request());
+    mocks.room.mockResolvedValue(undefined);
+    await checks(setup({ spawnDisabled: true }).deps, request());
+    expect(mocks.skills).not.toHaveBeenCalled();
   });
 });

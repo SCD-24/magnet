@@ -15,7 +15,7 @@ vi.mock('@magnet/db', async (original) => ({
   ...(await original<object>()),
   skillsForAgent: mocks.skills,
 }));
-/** A stand-in for a built-in that needs a tool action: the shipped built-ins need none. */
+/** A stand-in for a built-in that needs a tool action, so the test does not depend on the shipped ones. */
 vi.mock('@magnet/api-contract/skills', async (original) => {
   const real = await original<typeof import('@magnet/api-contract/skills')>();
   const standIn = (s: (typeof real.BUILTIN_SKILLS)[number]) =>
@@ -234,5 +234,25 @@ describe('prepareSubAgent: a built-in skill needs its tool actions granted', () 
     const res = await w.prepare(request(spawn([SEARCH], [BUILTIN.key, SKILL.key])));
     expect(res).toMatchObject({ status: 'started', subAgentId: SUB_AGENT });
     expect(JSON.parse(w.stored().skills)).toEqual(expect.arrayContaining([BUILTIN.key, SKILL.key]));
+  });
+});
+
+describe("prepareSubAgent: the parent agent's skills are read within its grants", () => {
+  it("passes the requirement keys of the parent agent's tools, reading once per spawn", async () => {
+    const w = world();
+    await w.prepare(request(spawn([SEARCH], [SKILL.key])));
+    expect(mocks.skills).toHaveBeenCalledTimes(1);
+    const keys = new Set(['web_search:search', 'skills:read']);
+    expect(mocks.skills).toHaveBeenCalledWith(expect.anything(), USER, AGENT, keys);
+  });
+
+  it('passes only what its ceiling allows for a parent that is itself a sub-agent', async () => {
+    const w = world();
+    await w.prepare(request(spawn([SEARCH], [])));
+    mocks.skills.mockClear();
+    await w.prepare({ ...request(spawn([], [])), taskId: CHILD, requestId: SUB_AGENT });
+    expect(mocks.skills).toHaveBeenCalledTimes(1);
+    const keys = new Set(['web_search:search']);
+    expect(mocks.skills).toHaveBeenCalledWith(expect.anything(), USER, AGENT, keys);
   });
 });

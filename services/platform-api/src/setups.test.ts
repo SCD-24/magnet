@@ -184,7 +184,7 @@ describe('GET /v1/me/setups', () => {
 
   it('shows the flag setup while the flag is on, with what it adds over the defaults', async () => {
     deps = { ...base, nativeDevelopment: true };
-    const dev = (await list())[1];
+    const dev = (await list()).find((s) => s.key === 'dev');
     expect(dev).toMatchObject({
       key: 'dev',
       builtin: true,

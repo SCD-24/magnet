@@ -129,6 +129,15 @@ describe('environmentFacts skills', () => {
     expect(skillsForAgent).toHaveBeenCalledWith(expect.anything(), USER, AGENT, granted);
   });
 
+  it('reads with an empty granted set when the request has none, and preloads with the same set', async () => {
+    vi.mocked(skillsForAgent).mockClear().mockResolvedValueOnce([SKILL]);
+    vi.mocked(skillInstructions).mockReset().mockResolvedValue(null);
+    await facts(setup().deps, { skillsGranted: true, preloadSkills: true });
+    const read = vi.mocked(skillsForAgent).mock.calls[0]?.[3];
+    expect(read).toEqual(new Set());
+    expect(vi.mocked(skillInstructions).mock.calls[0]?.[4]).toBe(read);
+  });
+
   it('is absent and skips the read when no skills tool is granted', async () => {
     vi.mocked(skillsForAgent).mockClear();
     const out = await facts(setup().deps, {});

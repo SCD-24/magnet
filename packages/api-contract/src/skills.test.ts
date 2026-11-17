@@ -10,8 +10,10 @@ import {
   isReservedSkillKey,
   skillRequirementKey,
 } from './skills.js';
+import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
 
-const BUILTIN_COUNT = 5;
+const BUILTIN_COUNT = 11;
+const GENERAL_COUNT = 5;
 
 describe('BUILTIN_SKILLS', () => {
   it('lists every built-in skill', () => {
@@ -36,10 +38,20 @@ describe('BUILTIN_SKILLS', () => {
     expect(BUILTIN_SKILLS.map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS]);
   });
 
-  it('keeps every existing built-in on by default with no requirements', () => {
-    for (const skill of BUILTIN_SKILLS) {
+  it('keeps the first five built-ins on by default with no requirements', () => {
+    for (const skill of BUILTIN_SKILLS.slice(0, GENERAL_COUNT)) {
       expect(skill.optIn).toBe(false);
       expect(skill.requires).toEqual([]);
+    }
+  });
+
+  it('makes every development-workflow built-in opt-in with requirements', () => {
+    const devKeys: readonly string[] = DEV_SKILL_KEYS;
+    const dev = BUILTIN_SKILLS.filter((s) => devKeys.includes(s.key));
+    expect(dev).toHaveLength(BUILTIN_COUNT - GENERAL_COUNT);
+    for (const skill of dev) {
+      expect(skill.optIn).toBe(true);
+      expect(skill.requires.length).toBeGreaterThan(0);
     }
   });
 });
@@ -71,9 +83,17 @@ describe('RESERVED_SKILL_KEYS', () => {
     for (const key of RESERVED_SKILL_KEYS) expect(key).toMatch(SKILL_KEY_PATTERN);
   });
 
-  it('keeps the dev keys out of the built-ins that have texts', () => {
+  it('makes exactly the dev keys with a text built-ins', () => {
     const builtins: readonly string[] = BUILTIN_SKILL_KEYS;
-    for (const key of DEV_SKILL_KEYS) expect(builtins).not.toContain(key);
+    const withText: readonly string[] = DEV_TEXT_KEYS;
+    expect(DEV_SKILL_KEYS.filter((key) => builtins.includes(key))).toEqual([...withText]);
+    expect(DEV_SKILL_KEYS.filter((key) => !builtins.includes(key))).toEqual([
+      'dev-after-pr',
+      'dev-tests',
+      'dev-debug',
+      'dev-standards',
+      'dev-test-health',
+    ]);
   });
 
   it('tells reserved keys from custom ones', () => {

@@ -165,7 +165,7 @@ describe('skill visibility per agent', () => {
 
   it('lists a scoped skill only in the environment of its own agent', async () => {
     const block = async (agentId: string) => {
-      const skills = await skillsForAgent({ query: answer } as never, 'u1', agentId);
+      const skills = await skillsForAgent({ query: answer } as never, 'u1', agentId, new Set());
       return environmentBlock({ tools: [], context: { skills } as RunContext });
     };
     expect(await block(AGENT)).not.toContain('b-only');

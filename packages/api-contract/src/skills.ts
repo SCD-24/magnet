@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import { DEV_BUILTIN_SKILLS } from './builtin-skills/index.js';
+import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
+
 /** Shortest skill name. */
 export const SKILL_NAME_MIN = 1;
 /** Longest skill name; also the longest skill key. */
@@ -17,17 +20,23 @@ export const MAX_CUSTOM_SKILLS = 100;
 /** Shape of a skill key (the `key` CHECK of migration 0081). */
 export const SKILL_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-/** Keys of the built-in skills, in list order. */
-export const BUILTIN_SKILL_KEYS = [
+/** Keys of the built-in skills that are not development-workflow skills, in list order. */
+const GENERAL_SKILL_KEYS = [
   'install-non-debian-app',
   'share-screenshot-or-file',
   'web-research',
   'report-from-files',
   'check-before-done',
 ] as const;
+
+/** Keys of the built-in skills, in list order. */
+export const BUILTIN_SKILL_KEYS = [...GENERAL_SKILL_KEYS, ...DEV_TEXT_KEYS] as const;
 export type BuiltinSkillKey = (typeof BUILTIN_SKILL_KEYS)[number];
 
-/** Keys of the development-workflow skills; reserved, though their texts are not shipped yet. */
+/**
+ * Every development-workflow key. Six have a text and are built-in skills; five are reserved for
+ * texts that do not exist yet.
+ */
 export const DEV_SKILL_KEYS = [
   'dev-workflow',
   'dev-after-pr',
@@ -46,7 +55,7 @@ export const DEV_SKILL_KEYS = [
  * Every key reserved for a built-in skill: the keys of the `user_skills_builtin_keys` CHECK of
  * migration 0175, in its order. A custom skill can never take one of them.
  */
-export const RESERVED_SKILL_KEYS = [...BUILTIN_SKILL_KEYS, ...DEV_SKILL_KEYS] as const;
+export const RESERVED_SKILL_KEYS = [...GENERAL_SKILL_KEYS, ...DEV_SKILL_KEYS] as const;
 export type ReservedSkillKey = (typeof RESERVED_SKILL_KEYS)[number];
 
 /**
@@ -68,7 +77,10 @@ export function skillRequirementKey(toolId: string, action: string): string {
   return `${toolId}:${action}`;
 }
 
-/** One built-in skill: an instruction pack every agent of the user gets unless switched off. */
+/**
+ * One built-in skill: an instruction pack for every agent of the user. It is on unless switched
+ * off; an opt-in skill is off until switched on.
+ */
 export interface BuiltinSkill {
   readonly key: BuiltinSkillKey;
   readonly name: string;
@@ -173,6 +185,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     optIn: false,
     requires: [],
   },
+  ...DEV_BUILTIN_SKILLS,
 ];
 
 /**

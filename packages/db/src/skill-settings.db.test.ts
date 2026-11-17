@@ -76,9 +76,11 @@ describe.skipIf(!dbUrl)('skill settings (integration)', () => {
       const [plain, own] = [randomUlid(), randomUlid()];
       await setAgentSkillSetting(db, A, own, BUILTIN, true);
       await setUserSkillDefault(db, A, BUILTIN, false);
-      expect((await skillsForAgent(db, A, plain)).map((s) => s.key)).not.toContain(BUILTIN);
-      expect(await skillInstructions(db, A, plain, BUILTIN)).toBeNull();
-      expect((await skillsForAgent(db, A, own)).map((s) => s.key)).toContain(BUILTIN);
+      expect((await skillsForAgent(db, A, plain, new Set())).map((s) => s.key)).not.toContain(
+        BUILTIN,
+      );
+      expect(await skillInstructions(db, A, plain, BUILTIN, new Set())).toBeNull();
+      expect((await skillsForAgent(db, A, own, new Set())).map((s) => s.key)).toContain(BUILTIN);
     });
   });
 
@@ -132,8 +134,8 @@ describe.skipIf(!dbUrl)('skill settings (integration)', () => {
     await asWriter(async (db) => {
       const [off, on] = [randomUlid(), randomUlid()];
       await setAgentSkillSetting(db, A, off, BUILTIN, false);
-      expect(await skillInstructions(db, A, off, BUILTIN)).toBeNull();
-      expect(await skillInstructions(db, A, on, BUILTIN)).not.toBeNull();
+      expect(await skillInstructions(db, A, off, BUILTIN, new Set())).toBeNull();
+      expect(await skillInstructions(db, A, on, BUILTIN, new Set())).not.toBeNull();
     });
   });
 

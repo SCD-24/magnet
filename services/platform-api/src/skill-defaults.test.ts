@@ -10,15 +10,13 @@ import { isHiddenSkill } from './skill-defaults.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
 /**
- * Stand-ins: the shipped built-ins need no tool action and no development-workflow skill has a
- * text yet, so web-research needs `web_search:search` here and `dev-workflow` is listed.
+ * Stand-in: the shipped web-research needs no tool action, so it needs `web_search:search` here.
  */
 vi.mock('@magnet/api-contract/skills', async (original) => {
   const real = await original<typeof import('@magnet/api-contract/skills')>();
   const standIn = (s: (typeof real.BUILTIN_SKILLS)[number]) =>
     s.key === 'web-research' ? { ...s, requires: ['web_search:search'] } : s;
-  const dev = { key: 'dev-workflow', name: 'dev-workflow', description: 'd', instructions: 'i' };
-  const skills = [...real.BUILTIN_SKILLS.map(standIn), { ...dev, optIn: false, requires: [] }];
+  const skills = real.BUILTIN_SKILLS.map(standIn);
   const builtinSkill = (key: string) => skills.find((s) => s.key === key);
   return { ...real, BUILTIN_SKILLS: skills, builtinSkill };
 });

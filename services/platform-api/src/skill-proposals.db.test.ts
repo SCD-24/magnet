@@ -93,8 +93,8 @@ describe.skipIf(databaseUrl === undefined)('skill proposals (requires DATABASE_U
     const accepted = await as(userA, (c) => acceptProposal(c, userA, id, {}));
     expect(accepted).toMatchObject({ id, status: 'accepted' });
     expect(accepted.decidedAt).toBeInstanceOf(Date);
-    const own = await as(userA, (c) => skillsForAgent(c, userA, agent));
-    const other = await as(userA, (c) => skillsForAgent(c, userA, otherAgent));
+    const own = await as(userA, (c) => skillsForAgent(c, userA, agent, new Set()));
+    const other = await as(userA, (c) => skillsForAgent(c, userA, otherAgent, new Set()));
     expect(own.map((s) => s.key)).toContain('triage-inbox');
     expect(other.map((s) => s.key)).not.toContain('triage-inbox');
     const [v1] = await as(userA, (c) => listVersions(c, 'triage-inbox'));
@@ -140,7 +140,7 @@ describe.skipIf(databaseUrl === undefined)('skill proposals (requires DATABASE_U
 
   it('widens a scoped skill to every agent; an unknown key is not widened', async () => {
     expect(await as(userA, (c) => widenSkill(c, userA, 'triage-inbox'))).toBe(true);
-    const other = await as(userA, (c) => skillsForAgent(c, userA, otherAgent));
+    const other = await as(userA, (c) => skillsForAgent(c, userA, otherAgent, new Set()));
     expect(other.map((s) => s.key)).toContain('triage-inbox');
     expect(await as(userA, (c) => widenSkill(c, userA, 'ghost'))).toBe(false);
     expect(await as(userB, (c) => widenSkill(c, userB, 'triage-inbox'))).toBe(false);

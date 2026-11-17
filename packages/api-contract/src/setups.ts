@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { AGENT_TOOLS_MAX_TOOLS, AGENT_TOOLS_MAX_VERSION, AgentToolGrant } from './agent-tools.js';
 import { Zod3Int } from './errors.js';
+import { PLAN_ACTION_NAMES, PLAN_TOOL_ID, PLAN_TOOL_VERSION } from './plan.js';
 
 /** Key of the General setup: the caller's new-agent tool defaults. */
 export const GENERAL_SETUP_KEY = 'general';
@@ -50,7 +51,10 @@ export interface BuiltinSetup {
   readonly key: string;
   readonly title: string;
   readonly description: string;
-  /** The tool grants it sets; 'user-defaults' means the caller's new-agent tool defaults. */
+  /**
+   * The tool grants it sets; 'user-defaults' means the caller's new-agent tool defaults. A grant
+   * list adds the listed actions an agent lacks.
+   */
   readonly tools: 'user-defaults' | readonly AgentToolGrant[];
   /** Keys of the skills it enables. */
   readonly skills: readonly string[];
@@ -69,6 +73,50 @@ export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
     skills: [],
     settings: { subAgents: true },
     listed: 'always',
+  },
+  {
+    key: 'developer',
+    title: 'Developer',
+    description: 'Plans, builds, reviews and ships code changes in a repository.',
+    tools: [
+      {
+        tool_id: 'computer',
+        version: 1,
+        actions: ['exec', 'run_job', 'list_programs', 'program_logs', 'wake_when'],
+      },
+      {
+        tool_id: 'files',
+        version: 1,
+        actions: ['read', 'view', 'write', 'list', 'delete', 'grep', 'glob', 'edit'],
+      },
+      { tool_id: 'skills', version: 1, actions: ['read'] },
+      { tool_id: PLAN_TOOL_ID, version: PLAN_TOOL_VERSION, actions: [...PLAN_ACTION_NAMES] },
+    ],
+    skills: ['dev-workflow', 'dev-setup', 'dev-map', 'dev-plan', 'dev-implement', 'dev-review'],
+    settings: { subAgents: true },
+    listed: 'flag',
+  },
+  {
+    key: 'qa',
+    title: 'QA',
+    description: 'Sets up a repository, maps it and runs its checks.',
+    tools: [
+      {
+        tool_id: 'computer',
+        version: 1,
+        actions: ['exec', 'run_job', 'list_programs', 'program_logs', 'wake_when'],
+      },
+      { tool_id: 'files', version: 1, actions: ['read', 'list', 'grep', 'glob', 'write', 'edit'] },
+      { tool_id: 'skills', version: 1, actions: ['read'] },
+      {
+        tool_id: PLAN_TOOL_ID,
+        version: PLAN_TOOL_VERSION,
+        actions: ['show', 'note', 'decision', 'map'],
+      },
+    ],
+    skills: ['dev-setup', 'dev-map'],
+    settings: { subAgents: true },
+    listed: 'flag',
   },
 ];
 

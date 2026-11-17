@@ -78,8 +78,8 @@ describe.skipIf(!dbUrl)('skill scope and proposals (integration)', () => {
         await addSkill('scoped-skill', AGENT);
         await addSkill('shared-skill', null);
 
-        const own = await skillsForAgent(db(), A, AGENT);
-        const other = await skillsForAgent(db(), A, OTHER_AGENT);
+        const own = await skillsForAgent(db(), A, AGENT, new Set());
+        const other = await skillsForAgent(db(), A, OTHER_AGENT, new Set());
         const ownKeys = own.map((s) => s.key);
         const otherKeys = other.map((s) => s.key);
         expect(ownKeys).toContain('scoped-skill');
@@ -87,11 +87,11 @@ describe.skipIf(!dbUrl)('skill scope and proposals (integration)', () => {
         expect(otherKeys).not.toContain('scoped-skill');
         expect(otherKeys).toContain('shared-skill');
 
-        expect(await skillInstructions(db(), A, AGENT, 'scoped-skill')).toBe(
+        expect(await skillInstructions(db(), A, AGENT, 'scoped-skill', new Set())).toBe(
           'instructions of scoped-skill',
         );
-        expect(await skillInstructions(db(), A, OTHER_AGENT, 'scoped-skill')).toBeNull();
-        expect(await skillInstructions(db(), A, OTHER_AGENT, 'shared-skill')).toBe(
+        expect(await skillInstructions(db(), A, OTHER_AGENT, 'scoped-skill', new Set())).toBeNull();
+        expect(await skillInstructions(db(), A, OTHER_AGENT, 'shared-skill', new Set())).toBe(
           'instructions of shared-skill',
         );
       });

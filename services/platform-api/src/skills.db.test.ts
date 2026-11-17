@@ -135,7 +135,9 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
 
   it.each([0, 1])('lets reader %i read an agent effective skills, not write', async (i) => {
     const pool = readers[i] as pg.Pool;
-    const skills = await withUserContext(pool, userA, (c) => skillsForAgent(c, userA, agentA));
+    const skills = await withUserContext(pool, userA, (c) =>
+      skillsForAgent(c, userA, agentA, new Set()),
+    );
     expect(skills.map((s) => s.key)).toEqual([
       'install-non-debian-app',
       'web-research',
@@ -145,7 +147,7 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
     ]);
     expect(skills[1]).toMatchObject({ name: OVERRIDE.name, description: OVERRIDE.description });
     const read = (agent: string, key: string) =>
-      withUserContext(pool, userA, (c) => skillInstructions(c, userA, agent, key));
+      withUserContext(pool, userA, (c) => skillInstructions(c, userA, agent, key, new Set()));
     expect(await read(agentA, 'web-research')).toBe(OVERRIDE.instructions);
     expect(await read(agentA, 'mine-only')).toBe(TEXTS.instructions);
     expect(await read(agentA, 'share-screenshot-or-file')).toBeNull();
@@ -158,7 +160,9 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
 
   it('reset restores the built-ins and keeps custom skills and skill settings', async () => {
     await withUserContext(api, userA, (c) => resetBuiltins(c, userA));
-    const skills = await withUserContext(api, userA, (c) => skillsForAgent(c, userA, agentA));
+    const skills = await withUserContext(api, userA, (c) =>
+      skillsForAgent(c, userA, agentA, new Set()),
+    );
     expect(skills.map((s) => s.key)).toEqual([
       'install-non-debian-app',
       'web-research',

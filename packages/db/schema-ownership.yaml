@@ -400,9 +400,8 @@ schemas:
         tables:
           user_setup: [INSERT, UPDATE, DELETE]
       platform_api_skills:
-        reason: "Platform API writes the user's skill overrides, custom skills and per-agent opt-outs (0081), appends skill versions that nothing can update or delete (0126), accepts or rejects skill proposals by status and decided_at only (0127), and writes the per-agent and default skill settings (0175)."
+        reason: "Platform API writes the user's skill overrides and custom skills (0081), appends skill versions that nothing can update or delete (0126), accepts or rejects skill proposals by status and decided_at only (0127), and writes the per-agent and default skill settings (0175); 0185 removed the old opt-out table."
         tables:
-          agent_skill_optouts: [INSERT, UPDATE, DELETE]
           skill_setting: [INSERT, UPDATE, DELETE]
           skill_version: [INSERT]
           user_skills: [INSERT, UPDATE, DELETE]
