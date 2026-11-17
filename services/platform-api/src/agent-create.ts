@@ -232,10 +232,13 @@ async function onAlreadyExists(
     return registryFailure(c.res, err);
   }
   if (agentId === undefined) return taken(c);
-  await readBack(c, agentId, HTTP_OK);
+  await readBack(c, agentId, HTTP_OK, await skillWarning(c, spec, agentId));
 }
 
-/** After a create with a setup: write its skill rows; the body's warning when they failed. */
+/**
+ * After a create or a replayed create with a setup: write its skill rows (replacing the agent's
+ * setup rows from the active definition); the body's warning when they failed.
+ */
 async function skillWarning(c: Ctx, spec: CreateSpec, agentId: string): Promise<object> {
   if (spec.setup === undefined) return {};
   const deps = { ...c.deps, agentAdmin: c.admin };
@@ -276,7 +279,9 @@ async function startedSpec(c: Ctx, req: Parsed): Promise<CreateSpec | null> {
  * the codes of PUT /v1/agents/:id/tools when they are not valid, 503 `tool_registry_unavailable`
  * without a tool registry; nothing is created) and records `spec.setup`; its skill rows are
  * written after the create, retried once, and a second failure answers 201 with
- * `warning: 'setup_skills_failed'`. A failed setup read answers 503 `setups_unavailable`.
+ * `warning: 'setup_skills_failed'`. A create replayed under the same Idempotency-Key writes the
+ * rows again before it answers 200, with the same warning when they fail. A failed setup read
+ * answers 503 `setups_unavailable`.
  * @param deps - registry, gateway and tool registry clients, pool, flag and logger.
  * @param userId - authenticated caller (always the owner; the body cannot name one).
  * @param req - request.

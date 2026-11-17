@@ -6,8 +6,8 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
-import { AgentSkillList, SkillList } from '@magnet/api-contract/skills';
-import { AgentSetupState, SetupList, SetupPreview } from '@magnet/api-contract/setups';
+import { AgentSkillList, Skill, SkillList } from '@magnet/api-contract/skills';
+import { AgentSetupState, SetupItem, SetupList, SetupPreview } from '@magnet/api-contract/setups';
 import { z, type ZodType } from 'zod';
 // A relative path: the web app's jest and vite configs do not map this contract entry.
 import { SecretSummary } from '../../../../packages/api-contract/src/secrets';
@@ -64,6 +64,25 @@ function write(method: string, path: string, body: unknown, defaultAgentId?: str
     );
   });
 }
+
+/** Sends a JSON write to any handler; resolves with the recorded status and raw body text. */
+function send(handle: Handle, method: string, path: string, body?: unknown) {
+  return new Promise<{ status: number; body: unknown }>((resolve) => {
+    let status = 0;
+    const res = {
+      writeHead: (code: number) => {
+        status = code;
+        return res;
+      },
+      end: (chunk?: string) => resolve({ status, body: chunk ? JSON.parse(chunk) : undefined }),
+    };
+    const req = Object.assign([Buffer.from(JSON.stringify(body ?? {}))], { method });
+    const url = new URL(`${ORIGIN}${path}`);
+    handle(req as unknown as IncomingMessage, res as unknown as ServerResponse, url);
+  });
+}
+
+const skillsHandle: Handle = (req, res, url) => handleSkills(req, res, url.pathname);
 
 function expectValid(handle: Handle, path: string, schema: ZodType): void {
   const { status, body } = get(handle, path);
@@ -157,10 +176,55 @@ describe('e2e mock server matches the web app schemas', () => {
     expect(SetupList.parse(get(handleSetups, '/v1/me/setups').body).setups).toHaveLength(1);
   });
 
+  it('POST and DELETE /v1/me/setups[/:key] answer SetupItem and are reflected by GET', async () => {
+    const created = await send(handleSetups, 'POST', '/v1/me/setups', {
+      title: 'Mine',
+      description: 'd',
+      fromAgent: AGENT_A_ID,
+    });
+    expect(created.status).toBe(201);
+    const item = SetupItem.parse(created.body);
+    const listedKeys = () =>
+      SetupList.parse(get(handleSetups, '/v1/me/setups').body).setups.map((s) => s.key);
+    expect(listedKeys()).toContain(item.key);
+    const removed = await send(handleSetups, 'DELETE', `/v1/me/setups/${item.key}`);
+    expect(removed).toEqual({ status: 204, body: undefined });
+    expect(listedKeys()).not.toContain(item.key);
+  });
+
+  it('PUT and DELETE /v1/agents/:id/setup answer AgentSetupState with the new key', async () => {
+    const path = `/v1/agents/${AGENT_A_ID}/setup`;
+    const made = await send(handleSetups, 'POST', '/v1/me/setups', {
+      title: 'Mine',
+      description: 'd',
+      fromAgent: AGENT_A_ID,
+    });
+    const { key } = SetupItem.parse(made.body);
+    const applied = await send(handleSetups, 'PUT', path, { key, expected_version: 1 });
+    expect(applied.status).toBe(200);
+    expect(AgentSetupState.parse(applied.body)).toMatchObject({ key, definitionVersion: 2 });
+    const cleared = await send(handleSetups, 'DELETE', `${path}?expected_version=2`);
+    expect(cleared.status).toBe(200);
+    expect(AgentSetupState.parse(cleared.body)).toMatchObject({ key: null, definitionVersion: 3 });
+    expect(AgentSetupState.parse(get(handleSetups, path).body).key).toBeNull();
+  });
+
   it('GET /v1/me/skills and /v1/agents/:id/skills match SkillList and AgentSkillList', () => {
     const handle: Handle = (req, res, url) => handleSkills(req, res, url.pathname);
     expectValid(handle, '/v1/me/skills', SkillList);
     expectValid(handle, `/v1/agents/${AGENT_A_ID}/skills`, AgentSkillList);
+  });
+
+  it('PUT and DELETE /v1/me/skills/:key/default answer Skill and show in the list', async () => {
+    const list = () => SkillList.parse(get(skillsHandle, '/v1/me/skills').body).skills;
+    const { key } = list()[0] as Skill;
+    const path = `/v1/me/skills/${key}/default`;
+    const put = await send(skillsHandle, 'PUT', path, { enabled: false });
+    expect(put.status).toBe(200);
+    expect(Skill.parse(put.body)).toMatchObject({ key, defaultEnabled: false });
+    expect(list().find((s) => s.key === key)?.defaultEnabled).toBe(false);
+    expect(await send(skillsHandle, 'DELETE', path)).toEqual({ status: 204, body: undefined });
+    expect(list().find((s) => s.key === key)?.defaultEnabled).toBe(true);
   });
 
   it('GET /v1/secrets answers a bare list of SecretSummary, filtered by status', () => {

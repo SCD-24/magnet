@@ -4,6 +4,7 @@ import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { createAgentTx, getAgentTx } from './agents.js';
+import { setAgentSetupTx } from './agent-setup.js';
 import { setAgentToolsTx } from './agent-tools.js';
 import { getDefinitionTx } from './definitions.js';
 import { codeOf, handleName, unique } from './test-support.js';
@@ -155,5 +156,38 @@ describe.skipIf(!hasDb)('setAgentToolsTx (requires DATABASE_URL)', () => {
     const err = await errOf(setTools(id, [grant('t3', ['a'])], { acknowledge: true }, other));
     expect(err.code).toBe(Code.NotFound);
     await expectUntouched(id);
+  });
+
+  it('forgets a setup-added action the user removes, so a later grant survives setup removal', async () => {
+    const id = await mkAgent();
+    const withWrite = [grant('t1', ['read', 'send', 'write']), grant('t2', ['go'])];
+    const setup = {
+      key: 'research',
+      subAgents: true,
+      added: [{ toolId: 't1', actions: ['write'] }],
+    };
+    const applySetup = (
+      tools: object[],
+      extra: object,
+      expectedVersion: number,
+    ): Promise<unknown> =>
+      run(user, (c) =>
+        setAgentSetupTx(c, { userId: user, agentId: id, tools, expectedVersion, ...extra }),
+      );
+    await applySetup(withWrite, { setup }, 1);
+    expect((await specOf(id, 2)).setup).toMatchObject({
+      added: [{ tool_id: 't1', actions: ['write'] }],
+    });
+    const removed = await setTools(id, [grant('t1', ['read', 'send']), grant('t2', ['go'])], {
+      expectedVersion: 2,
+    });
+    expect(removed.changed).toBe(true);
+    expect((await specOf(id, 3)).setup).toEqual({ key: 'research', sub_agents: true, added: [] });
+    expect((await setTools(id, withWrite, { expectedVersion: 3 })).changed).toBe(true);
+    expect((await specOf(id, 4)).setup).toEqual({ key: 'research', sub_agents: true, added: [] });
+    await applySetup(withWrite, {}, 4);
+    const after = await specOf(id, 5);
+    expect(after.setup).toBeUndefined();
+    expect(after.tools).toEqual((await specOf(id, 4)).tools);
   });
 });

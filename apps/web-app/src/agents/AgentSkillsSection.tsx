@@ -95,7 +95,7 @@ function SkillRow({
         <Switch
           checked={skill.enabled}
           label={`Use ${skill.name}`}
-          disabled={missing.length > 0}
+          disabled={!skill.enabled && missing.length > 0}
           onChange={onToggle}
         />
         <span aria-hidden="true">{skill.name}</span>
@@ -108,7 +108,8 @@ function SkillRow({
 }
 
 /**
- * Why a skill's switch is off limits: the tool actions it needs that the agent's grants lack.
+ * Why a skill cannot work: the tool actions it needs that the agent's grants lack. Its switch is
+ * disabled only while the skill is off; an on skill can always be switched off.
  * Runtime availability, such as the computer being off, is not reflected.
  */
 function missingText(missing: string[]): string {

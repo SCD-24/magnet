@@ -47,12 +47,16 @@ function serverMessage(body: unknown): string {
   return typeof message === 'string' ? message : '';
 }
 
-/** What a failed apply or remove shows, and whether the setup is read again. */
-function failureOf(error: unknown): { text: string; reload: boolean } {
-  if (!(error instanceof ApiError)) return { text: CHANGE_FAILED, reload: false };
-  if (error.status === HTTP_CONFLICT) return { text: SETUP_CHANGED, reload: true };
-  if (!RELOAD_CODES.has(error.reason)) return { text: CHANGE_FAILED, reload: false };
-  return { text: serverMessage(error.body) || CHANGE_FAILED, reload: true };
+/**
+ * What a failed apply or remove shows, whether the setup is read again, and whether the sections
+ * beside it are told the agent changed (the setup was saved even though the change failed).
+ */
+function failureOf(error: unknown): { text: string; reload: boolean; changed: boolean } {
+  if (!(error instanceof ApiError)) return { text: CHANGE_FAILED, reload: false, changed: false };
+  if (error.status === HTTP_CONFLICT) return { text: SETUP_CHANGED, reload: true, changed: false };
+  if (!RELOAD_CODES.has(error.reason))
+    return { text: CHANGE_FAILED, reload: false, changed: false };
+  return { text: serverMessage(error.body) || CHANGE_FAILED, reload: true, changed: true };
 }
 
 /** Reads the agent's setup once; a result after `live` went false is dropped. */
@@ -136,6 +140,7 @@ function changeFailed(error: unknown, props: UseSetupProps, notify: Notify, relo
   const failure = failureOf(error);
   notify({ text: failure.text, failed: true });
   if (failure.reload) reload();
+  if (failure.changed) props.onChanged();
   return failure.reload;
 }
 

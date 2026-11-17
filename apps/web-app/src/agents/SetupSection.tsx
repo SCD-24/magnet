@@ -36,6 +36,25 @@ function Current({ section, state }: { section: SetupSectionState; state: AgentS
   );
 }
 
+/** Skills a former setup left on, offered for removal when no setup is recorded. */
+function Stale({ section, state }: { section: SetupSectionState; state: AgentSetupState }) {
+  const skills = state.staleSkills ?? [];
+  if (state.key !== null || skills.length === 0) return null;
+  return (
+    <div>
+      <p className="settings-help">{`A former setup left these skills on: ${skills.join(', ')}.`}</p>
+      <button
+        type="button"
+        className="button button-sm"
+        disabled={section.busy}
+        onClick={section.remove}
+      >
+        Remove them
+      </button>
+    </div>
+  );
+}
+
 function Pending({ section, state }: { section: SetupSectionState; state: AgentSetupState }) {
   if (state.pendingSkills.length === 0) return null;
   return (
@@ -211,6 +230,7 @@ function Body({ section, state }: { section: SetupSectionState; state: AgentSetu
   return (
     <>
       <Current section={section} state={state} />
+      <Stale section={section} state={state} />
       <Pending section={section} state={state} />
       {section.setups && <Picker section={section} setups={section.setups} />}
       <Preview section={section} />

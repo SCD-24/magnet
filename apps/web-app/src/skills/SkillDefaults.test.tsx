@@ -21,7 +21,7 @@ const NOTES: SkillItem = {
   defaultEnabled: true,
 };
 const ATLAS: Agent = { id: 'A1', handle: '@atlas', status: 'active' };
-const LABEL = 'On for new agents';
+const LABEL = 'On by default';
 const RESET = "Use the skill's own default";
 
 function makeApi(skills: SkillItem[]) {
@@ -61,7 +61,7 @@ describe('SkillsPage defaults', () => {
     expect(within(research).queryByRole('switch', { name: LABEL })).toBeNull();
   });
 
-  it('switches a built-in skill off for new agents and offers its own default back', async () => {
+  it('switches a built-in skill off by default and offers its own default back', async () => {
     const api = makeApi([RESEARCH, NOTES]);
     api.setDefault.mockResolvedValue({ ...RESEARCH, defaultEnabled: false });
     renderPage(api);
@@ -73,10 +73,7 @@ describe('SkillsPage defaults', () => {
     expect(api.setDefault).toHaveBeenCalledWith('web-research', false);
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(within(research).getByRole('button', { name: RESET })).toBeVisible();
-    expect(screen.getByText('web-research is off for new agents.')).toHaveAttribute(
-      'role',
-      'status',
-    );
+    expect(screen.getByText('web-research is off by default.')).toHaveAttribute('role', 'status');
   });
 
   it('clears the default of a custom skill and reloads the list', async () => {

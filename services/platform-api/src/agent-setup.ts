@@ -22,7 +22,12 @@ import { failRegistry } from './agent-model.js';
 import { grantsValid } from './agent-tools.js';
 import { switchSetup } from './setup-apply.js';
 import type { SetupSwitch } from './setup-apply.js';
-import { pendingSetupSkills, readActiveSetup, writeSetupSkillRows } from './setup-skill-rows.js';
+import {
+  pendingSetupSkills,
+  readActiveSetup,
+  staleSetupSkills,
+  writeSetupSkillRows,
+} from './setup-skill-rows.js';
 import type { ActiveSetup, SetupDeps } from './setup-skill-rows.js';
 import { resolveSetup } from './setups-store.js';
 import type { ResolvedSetup } from './setups-store.js';
@@ -146,20 +151,27 @@ async function ownedActive(c: Ctx): Promise<ActiveSetup | undefined> {
   }
 }
 
-/** The agent's setup: its recorded key and additions, the setup's title and its pending skills. */
+/**
+ * The agent's setup: its recorded key and additions, the setup's title, its pending skills and
+ * the stale skill rows an earlier setup left.
+ */
 async function stateOf(c: Ctx, active: ActiveSetup): Promise<AgentSetupState> {
   const { setup, version: definitionVersion } = active;
   const builtins = allSetups(c.deps);
-  if (setup === undefined) {
-    const title = builtins.find((s) => s.key === GENERAL_SETUP_KEY)?.title ?? GENERAL_TITLE;
-    return { key: null, title, subAgents: true, added: [], pendingSkills: [], definitionVersion };
-  }
-  const { key, sub_agents: subAgents, added } = setup;
-  return withUserContext(c.deps.pool, c.userId, async (client) => {
-    const known = await resolveSetup(client, key, builtins);
+  const { userId, agentId } = c;
+  return withUserContext(c.deps.pool, userId, async (client) => {
+    const known = setup && (await resolveSetup(client, setup.key, builtins));
     const skills = known?.skills ?? [];
-    const pendingSkills = await pendingSetupSkills(client, c.userId, c.agentId, skills);
-    return { key, title: known?.title ?? key, subAgents, added, pendingSkills, definitionVersion };
+    const staleSkills = await staleSetupSkills(client, userId, agentId, skills);
+    if (setup === undefined) {
+      const title = builtins.find((s) => s.key === GENERAL_SETUP_KEY)?.title ?? GENERAL_TITLE;
+      const general = { key: null, title, subAgents: true, added: [], pendingSkills: [] };
+      return { ...general, staleSkills, definitionVersion };
+    }
+    const { key, sub_agents: subAgents, added } = setup;
+    const pendingSkills = await pendingSetupSkills(client, userId, agentId, skills);
+    const title = known?.title ?? key;
+    return { key, title, subAgents, added, pendingSkills, staleSkills, definitionVersion };
   });
 }
 
@@ -178,6 +190,23 @@ function targetOf(setup: ResolvedSetup): { tools: readonly AgentToolGrant[] } | 
   return setup.tools === 'user-defaults' ? undefined : { tools: setup.tools };
 }
 
+/**
+ * The setup skills a switch turns on (the target's, less those the user set on the agent) and
+ * off (the agent's setup rows the target does not list).
+ */
+function skillChanges(
+  rows: Awaited<ReturnType<typeof skillSettingRows>>,
+  skills: readonly string[],
+): Pick<SetupPreview, 'skillsOn' | 'skillsOff'> {
+  const agentRows = rows.filter((r) => r.agentId !== null);
+  const userSet = new Set(agentRows.filter((r) => r.source === 'user').map((r) => r.key));
+  const fromSetup = agentRows.filter((r) => r.source === 'setup').map((r) => r.key);
+  return {
+    skillsOn: skills.filter((k) => !userSet.has(k)),
+    skillsOff: fromSetup.filter((k) => !skills.includes(k)),
+  };
+}
+
 async function previewSetup(c: Ctx): Promise<void> {
   const key = queryParam(c.req, 'key');
   if (key === null || !SETUP_KEY_PATTERN.test(key)) {
@@ -191,13 +220,11 @@ async function previewSetup(c: Ctx): Promise<void> {
   }));
   if (target === undefined) return unknownSetup(c.res);
   const next = switchSetup(active.tools, active.setup, targetOf(target));
-  const fromSetup = rows.filter((r) => r.agentId !== null && r.source === 'setup');
   const body: SetupPreview = {
     key,
     adds: next.added,
     removes: next.removed,
-    skillsOn: [...target.skills],
-    skillsOff: fromSetup.map((r) => r.key).filter((k) => !target.skills.includes(k)),
+    ...skillChanges(rows, target.skills),
     subAgents: target.subAgents,
     definitionVersion: active.version,
   };
@@ -255,6 +282,12 @@ async function registrySaved(c: Ctx, change: Change, next: SetupSwitch): Promise
   }
 }
 
+/** The new allowlist's grants of the tools the switch adds; none when it adds nothing. */
+function addedGrants(next: SetupSwitch): AgentToolGrant[] {
+  const ids = new Set(next.added.map((a) => a.tool_id));
+  return next.tools.filter((t) => ids.has(t.tool_id));
+}
+
 /**
  * Switch the agent's setup: one registry write of the new tools and setup, then the skill rows,
  * then the new state.
@@ -265,7 +298,7 @@ async function applyChange(c: Ctx, change: Change): Promise<void> {
   const active = await ownedActive(c);
   if (active === undefined) return;
   const next = switchSetup(active.tools, active.setup, target && targetOf(target));
-  if (validateWith && !(await grantsValid(validateWith, userId, next.tools, res))) return;
+  if (validateWith && !(await grantsValid(validateWith, userId, addedGrants(next), res))) return;
   if (!(await registrySaved(c, change, next)) || !(await skillRowsWritten(c))) return;
   try {
     const saved = await readActiveSetup(c.agentAdmin, userId, agentId);
@@ -306,9 +339,11 @@ async function deleteSetup(c: Ctx): Promise<void> {
 /**
  * Handle the agent setup routes. `GET /v1/agents/:id/setup` answers the setup recorded in the
  * active definition (`key` null for General) with the setup's skills that have no agent row
- * (`pendingSkills`). `GET /v1/agents/:id/setup/preview?key=` answers what applying a setup would
+ * (`pendingSkills`) and the agent's setup skill rows that setup does not list (`staleSkills`,
+ * which DELETE clears). `GET /v1/agents/:id/setup/preview?key=` answers what applying a setup would
  * change. `PUT /v1/agents/:id/setup` applies a setup: the current setup's recorded additions are
- * subtracted, the target's grants added and validated like `PUT /v1/agents/:id/tools` (422),
+ * subtracted, the target's grants added, the grants of the tools it adds validated like
+ * `PUT /v1/agents/:id/tools` (422),
  * the tools and setup saved in one registry write (409 `version_conflict`), then the setup's
  * skill rows written (502 `setup_skills_failed` when that fails after the registry write).
  * `DELETE /v1/agents/:id/setup?expected_version=N` removes the setup the same way. 400 for a bad

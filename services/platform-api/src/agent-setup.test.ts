@@ -192,6 +192,7 @@ describe('GET /v1/agents/:id/setup', () => {
       subAgents: true,
       added: [],
       pendingSkills: [],
+      staleSkills: [],
       definitionVersion: START_VERSION,
     });
     expect((await call('GET', '', undefined, ulid()))[0]).toBe(404);
@@ -251,6 +252,7 @@ describe('PUT /v1/agents/:id/setup', () => {
       subAgents: true,
       added: DEV_ADDED,
       pendingSkills: [],
+      staleSkills: [],
       definitionVersion: START_VERSION + 1,
     });
     expect(setAgentSetup).toHaveBeenCalledTimes(1);

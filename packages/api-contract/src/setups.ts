@@ -123,7 +123,8 @@ export type PutAgentSetup = z.infer<typeof PutAgentSetup>;
 /**
  * An agent's setup. `key` null means General (no setup recorded). `pendingSkills` lists skills of
  * the active setup that have no agent row yet: the skill-row write after a create or apply did
- * not land, and the agent page offers Re-apply.
+ * not land, and the agent page offers Re-apply. `staleSkills` lists skills switched on by a setup
+ * that is no longer the agent's; removing the setup clears them (optional so older mocks parse).
  */
 export const AgentSetupState = z.object({
   key: z.string().nullable(),
@@ -131,6 +132,7 @@ export const AgentSetupState = z.object({
   subAgents: z.boolean(),
   added: z.array(SetupAddition),
   pendingSkills: z.array(z.string()),
+  staleSkills: z.array(z.string()).optional(),
   definitionVersion: z.number().int().min(1),
 });
 /** Inferred type of {@link AgentSetupState}. */

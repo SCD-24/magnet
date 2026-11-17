@@ -27,7 +27,7 @@ export interface SkillsPageProps {
   /**
    * The skills client; with the history calls too, each skill gets a History button, and with
    * the widen call each scoped skill gets a reach button, and with the default calls each skill
-   * gets an 'On for new agents' switch.
+   * gets an 'On by default' switch.
    */
   api: SkillsApi & Partial<SkillHistoryApi & SkillReachApi & SkillDefaultsApi>;
   /** Reads each agent's tools, to tell whether any agent can load skills at all. */

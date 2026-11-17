@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AgentSetupState,
   BUILTIN_SETUPS,
   CustomSetupKey,
   GENERAL_SETUP_KEY,
@@ -49,6 +50,24 @@ describe('setup request bodies', () => {
 
   it('rejects expected_version 0', () => {
     expect(PutAgentSetup.safeParse({ ...PUT, expected_version: 0 }).success).toBe(false);
+  });
+});
+
+describe('AgentSetupState', () => {
+  const STATE = {
+    key: null,
+    title: 'General',
+    subAgents: true,
+    added: [],
+    pendingSkills: [],
+    definitionVersion: 1,
+  };
+
+  it('parses staleSkills and accepts a state without it', () => {
+    const stale = AgentSetupState.parse({ ...STATE, staleSkills: ['a'] });
+    expect(stale.staleSkills).toEqual(['a']);
+    expect(AgentSetupState.parse(STATE).staleSkills).toBeUndefined();
+    expect(AgentSetupState.safeParse({ ...STATE, staleSkills: [1] }).success).toBe(false);
   });
 });
 

@@ -5,14 +5,17 @@ import { Switch } from '../routines/Switch';
 import { SkillReach, type SkillReachContext } from './SkillReach';
 import type { SkillItem } from './skillsApi';
 
-/** Label of the switch that sets whether a skill is on for new agents. */
-const DEFAULT_LABEL = 'On for new agents';
+/** Label of the switch that sets whether a skill is on by default. */
+const DEFAULT_LABEL = 'On by default';
 /** Label of the button that drops the user's default of a skill. */
 const RESET_DEFAULT_LABEL = "Use the skill's own default";
+/** Help under the default switch: who the default reaches. */
+const DEFAULT_HELP =
+  'Applies to every agent that has no setting of its own for this skill, existing agents included.';
 
-/** What a skill's 'On for new agents' switch needs from the page. */
+/** What a skill's 'On by default' switch needs from the page. */
 export interface SkillDefaultContext {
-  /** Saves whether the skill is on for new agents. */
+  /** Saves whether the skill is on by default. */
   setDefault: (key: string, enabled: boolean) => Promise<void>;
   /** Drops the user's default, so the skill's own default applies again. */
   clearDefault: (key: string) => Promise<void>;
@@ -32,7 +35,7 @@ export interface SkillCardProps {
   history?: ReactNode;
   /** Makes a scoped skill available to all agents; without it the scope badge has no button. */
   reach?: SkillReachContext;
-  /** The default calls; without them the card has no 'On for new agents' switch. */
+  /** The default calls; without them the card has no 'On by default' switch. */
   defaults?: SkillDefaultContext;
 }
 
@@ -81,7 +84,7 @@ async function changeDefault(
 }
 
 /**
- * The 'On for new agents' switch and, when the user's default differs from the skill's own, the
+ * The 'On by default' switch and, when the user's default differs from the skill's own, the
  * button that drops it. A saved default equal to the skill's own shows no such button, since the
  * answer does not tell it apart from no saved default.
  */
@@ -90,15 +93,18 @@ function DefaultSwitch({ skill, defaults }: { skill: SkillItem; defaults: SkillD
   const on = skill.defaultEnabled ?? natural;
   const { toggle, reset } = useDefaultChanges(skill, defaults);
   return (
-    <div className="app-actions">
-      <Switch checked={on} label={DEFAULT_LABEL} onChange={(next) => void toggle(next)} />
-      <span aria-hidden="true">{DEFAULT_LABEL}</span>
-      {on !== natural && (
-        <button type="button" className="button button-sm" onClick={() => void reset()}>
-          {RESET_DEFAULT_LABEL}
-        </button>
-      )}
-    </div>
+    <>
+      <div className="app-actions">
+        <Switch checked={on} label={DEFAULT_LABEL} onChange={(next) => void toggle(next)} />
+        <span aria-hidden="true">{DEFAULT_LABEL}</span>
+        {on !== natural && (
+          <button type="button" className="button button-sm" onClick={() => void reset()}>
+            {RESET_DEFAULT_LABEL}
+          </button>
+        )}
+      </div>
+      <p className="settings-help">{DEFAULT_HELP}</p>
+    </>
   );
 }
 
@@ -114,7 +120,7 @@ function useDefaultChanges(skill: SkillItem, defaults: SkillDefaultContext) {
   const toggle = (next: boolean): Promise<void> =>
     run(
       () => defaults.setDefault(skill.key, next),
-      `${skill.name} is ${next ? 'on' : 'off'} for new agents.`,
+      `${skill.name} is ${next ? 'on' : 'off'} by default.`,
     );
   const reset = (): Promise<void> =>
     run(() => defaults.clearDefault(skill.key), `${skill.name} is back to its own default.`);

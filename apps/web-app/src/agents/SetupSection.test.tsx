@@ -174,11 +174,12 @@ describe('SetupSection', () => {
     [502, 'setup_skills_failed', 'the setup was saved but its skills were not; apply it again'],
     [422, 'tool_not_approved', 'the tool files is not approved'],
   ])('reloads the setup and shows the message on a %i %s', async (status, code, message) => {
-    const { api } = await renderSection();
+    const { api, onChanged } = await renderSection();
     api.applySetup.mockRejectedValue(new ApiError(status, 'unknown', code, { code, message }));
     await pickWriter();
     await click('Apply');
     expect(api.getAgentSetup).toHaveBeenCalledTimes(2);
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(within(section()).getByRole('alert')).toHaveTextContent(message);
   });
 
@@ -188,6 +189,21 @@ describe('SetupSection', () => {
     expect(section()).toHaveTextContent('These skills are not switched on yet: release-notes.');
     await click('Re-apply');
     expect(api.applySetup).toHaveBeenCalledWith('A1', WRITER, 4);
+  });
+
+  it('offers to remove skills a former setup left on when no setup is recorded', async () => {
+    const stale = { ...GENERAL_STATE, staleSkills: ['release-notes'] };
+    const { api, onChanged } = await renderSection({ state: stale });
+    expect(section()).toHaveTextContent('A former setup left these skills on: release-notes.');
+    await click('Remove them');
+    expect(api.removeSetup).toHaveBeenCalledWith('A1', 3);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no stale-skills line without staleSkills', async () => {
+    await renderSection();
+    expect(section()).not.toHaveTextContent('A former setup left');
+    expect(within(section()).queryByRole('button', { name: 'Remove them' })).toBeNull();
   });
 
   it('renders nothing when the agent setup cannot be read', async () => {

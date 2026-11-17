@@ -73,8 +73,12 @@ function checkAdded(spec: AgentSpec): void {
   }
 }
 
-/** Key-order independent form of a setup (jsonb reorders object keys). */
-function setupKey(setup: AgentSetupSpec | undefined): string {
+/**
+ * Key-order independent form of a setup (jsonb reorders object keys).
+ * @param setup - the setup, or undefined for none.
+ * @returns a string equal for two setups with the same key, sub_agents and added (stored order).
+ */
+export function setupKey(setup: AgentSetupSpec | undefined): string {
   if (setup === undefined) return '';
   const added = setup.added.map((a) => [a.tool_id, a.actions]);
   return JSON.stringify([setup.key, setup.sub_agents, added]);

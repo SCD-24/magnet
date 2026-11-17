@@ -110,7 +110,7 @@ describe('AgentSkillsSection', () => {
     expect(within(section()).queryByText('from setup')).toBeNull();
   });
 
-  it('disables the switch of a skill that needs tool actions the agent is not granted', async () => {
+  it('disables the switch of an off skill that needs tool actions the agent is not granted', async () => {
     const { api } = renderSection([
       { ...NOTES, missing: ['files:write', 'web_fetch:fetch'] },
       RESEARCH,
@@ -125,6 +125,16 @@ describe('AgentSkillsSection', () => {
     ).toBeVisible();
     fireEvent.click(notes);
     expect(api.setAgentSkill).not.toHaveBeenCalled();
+  });
+
+  it('lets a skill that is on but misses tool actions be switched off', async () => {
+    const { api } = renderSection([{ ...RESEARCH, missing: ['files:write'] }]);
+    const research = await screen.findByRole('switch', { name: 'Use web-research' });
+    expect(research).toBeEnabled();
+    api.setAgentSkill.mockResolvedValue({ ...RESEARCH, enabled: false });
+    await act(async () => fireEvent.click(research));
+    expect(api.setAgentSkill).toHaveBeenCalledWith('A1', 'web-research', false);
+    expect(research).toHaveAttribute('aria-checked', 'false');
   });
 
   it('shows an error with retry when loading fails', async () => {

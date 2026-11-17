@@ -121,3 +121,24 @@ export async function pendingSetupSkills(
   const held = new Set(rows.filter((r) => r.agentId !== null).map((r) => r.key));
   return skills.filter((k) => !held.has(k));
 }
+
+/**
+ * The agent's skill rows a setup wrote (source 'setup') that the active setup does not list: rows
+ * a setup that is no longer the agent's left behind. Removing the setup clears them.
+ * @param client - a client running under the user's RLS context.
+ * @param userId - tenant ULID.
+ * @param agentId - the agent's ULID.
+ * @param skills - the active setup's skill keys ([] when no setup is recorded).
+ * @returns the stale keys in row order; [] when there are none.
+ */
+export async function staleSetupSkills(
+  client: pg.PoolClient,
+  userId: string,
+  agentId: string,
+  skills: readonly string[],
+): Promise<string[]> {
+  const rows = await skillSettingRows(client, userId, agentId);
+  return rows
+    .filter((r) => r.agentId !== null && r.source === 'setup' && !skills.includes(r.key))
+    .map((r) => r.key);
+}

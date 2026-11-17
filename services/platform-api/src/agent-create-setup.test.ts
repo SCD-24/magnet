@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'node:http';
+import { Code } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { CreateAgentRequest, DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
 import type { AgentToolGrant } from '@magnet/api-contract';
@@ -15,7 +16,10 @@ import {
   getDefinition,
   installHarness,
   post,
+  reject,
+  resolveHandle,
   sentSpec,
+  start,
   USER,
 } from './agent-create-harness.js';
 
@@ -41,6 +45,7 @@ let setupKey: string;
 let lockFailures = 0;
 let writtenSkills: string[] = [];
 let writeEnabled = true;
+let setupReadFails = false;
 
 const rows = (r: object[]) => Promise.resolve({ rows: r, rowCount: r.length });
 const templateRow = () => ({
@@ -62,6 +67,7 @@ function query(sql: string, p: unknown[] = []) {
     return rows(p[0] === TEMPLATE ? [templateRow()] : []);
   }
   if (sql.includes('FROM runtime.user_setup')) {
+    if (setupReadFails) return reject(Code.Unavailable);
     return rows(p[0] === SAVED ? [{ ...setupRow, skills: [SKILL], sub_agents: false }] : []);
   }
   if (sql.includes("'agent-setup:'") && lockFailures > 0) {
@@ -103,6 +109,7 @@ beforeEach(() => {
   lockFailures = 0;
   writtenSkills = [];
   writeEnabled = true;
+  setupReadFails = false;
   getTool.mockClear();
   warn.mockClear();
   const created = () => createAgent.mock.calls[0]?.[0] as { specJson: Uint8Array };
@@ -163,6 +170,58 @@ describe('POST /v1/agents from a template with a setup', () => {
     expect(res.status).toBe(422);
     expect(((await res.json()) as { code: string }).code).toBe('connection_write_not_enabled');
     expect(createAgent).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 setups_unavailable when the setup read fails', async () => {
+    setupReadFails = true;
+    const res = await create();
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { code: string }).code).toBe('setups_unavailable');
+    expect(createAgent).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 tool_registry_unavailable when the setup adds grants without a tool registry', async () => {
+    const bare = await start(true, true, { pool, nativeDevelopment: false, logger });
+    try {
+      const res = await post(
+        { handle: 'alice-mail', title: 'Alice', template: TEMPLATE },
+        {},
+        `http://127.0.0.1:${bare.port}`,
+      );
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { code: string }).code).toBe('tool_registry_unavailable');
+      expect(createAgent).not.toHaveBeenCalled();
+    } finally {
+      await bare.close();
+    }
+  });
+});
+
+describe('a create replayed under the same Idempotency-Key with a setup', () => {
+  const replay = () => {
+    createAgent.mockImplementation(() => reject(Code.AlreadyExists));
+    resolveHandle.mockResolvedValue({ agentId: AGENT, redirected: false });
+    return post(
+      { handle: 'alice-mail', title: 'Alice', template: TEMPLATE },
+      { 'idempotency-key': 'k1' },
+    );
+  };
+
+  it('writes the setup skill rows and answers 200 without a warning', async () => {
+    const res = await replay();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toMatchObject({ id: AGENT });
+    expect(json).not.toHaveProperty('warning');
+    expect(writtenSkills).toEqual([SKILL]);
+  });
+
+  it('answers 200 with a warning when the row write fails', async () => {
+    lockFailures = 2;
+    const res = await replay();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: AGENT, warning: 'setup_skills_failed' });
+    expect(writtenSkills).toEqual([]);
   });
 });
 
