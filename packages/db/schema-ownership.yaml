@@ -474,7 +474,31 @@ schemas:
       'runtime.plan_show(ulid,jsonb)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
-        reason: 'The agent worker has no table access to the plan store; it reads a plan only here, where SQL decides what a sub-agent may read and reports the taint of every result (0181).'
+        reason: 'The agent worker has no table access to the plan store; it reads a plan only here, where SQL decides what a sub-agent and a reviewer may read and reports the taint of every result (0181, 0183).'
+      'runtime.plan_request_review(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; only the lead requests a review of an open plan, and only here, with the range and its taint derived in SQL (0182).'
+      'runtime.plan_record_review(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: "The agent worker has no table access to the plan store; a reviewer records the verdict and findings of its own running review only here, the review derived from the reviewer's task in SQL (0182)."
+      'runtime.plan_finding_set(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store; only the lead closes an open finding of its open plan, by a reason or a fix task, only here, with the taint derived in SQL (0183).'
+      'runtime.plan_review_started(ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: 'runtime_service only reads plan_review; it marks a requested review running under the reviewer it started only here (0182).'
+      'runtime.plan_review_refused(ulid,ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "runtime_service only reads plan_review; it fails a requested review of the parent task's agent whose reviewer it did not start only here (0182)."
+      'runtime.plan_review_ended(ulid)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: 'runtime_service only reads plan_review; it fails the review still running under a reviewer that ended only here (0182).'
   scheduling:
     owner: scheduling_owner
     writers:

@@ -67,6 +67,44 @@ describe('collectSubAgentResult', () => {
   });
 });
 
+describe('collectSubAgentResult of a reviewer', () => {
+  const NOT_RECORDED = ' The review was not recorded.';
+  const reply = { taskId: 'c1', threadId: 'th1', agentId: 'a1', text: 'looks fine' };
+  /** A pool whose plan_review_ended answers `ended`; the child replied when `payload` is set. */
+  function reviewerSetup(ended: boolean, payload?: unknown) {
+    const query = vi.fn<Query>((text) => {
+      if (text.includes('plan_review_ended')) return Promise.resolve({ rows: [{ ended }] });
+      const replied = text.includes('agent.reply') && payload !== undefined;
+      return Promise.resolve({ rows: replied ? [{ payload }] : [] });
+    });
+    return { query, pool: { client: { query } } as never };
+  }
+
+  it('ends the review of the child task in the same transaction as the row', async () => {
+    const { query, pool } = reviewerSetup(false, reply);
+    const out = await collectSubAgentResult({ pool })(base);
+    const texts = query.mock.calls.map(([text]) => text);
+    const at = (part: string) => texts.findIndex((t) => t.includes(part));
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('plan_review_ended($1)'), ['c1']);
+    expect(at('UPDATE runtime.sub_agent')).toBeLessThan(at('plan_review_ended'));
+    expect(at('plan_review_ended')).toBeLessThan(at('sub_agent_desktop_hold'));
+    expect(out.content).not.toContain(NOT_RECORDED);
+  });
+
+  it('tells the lead when a completed reviewer never recorded its review', async () => {
+    const { pool } = reviewerSetup(true, reply);
+    const out = await collectSubAgentResult({ pool })(base);
+    expect(out.isError).toBe(false);
+    expect(out.content.endsWith(`</untrusted_agent_message>${NOT_RECORDED}`)).toBe(true);
+  });
+
+  it('keeps the fixed error text of a reviewer that did not complete', async () => {
+    const { pool } = reviewerSetup(true);
+    const out = await collectSubAgentResult({ pool })({ ...base, outcome: 'timed_out' });
+    expect(out.content).not.toContain(NOT_RECORDED);
+  });
+});
+
 describe('collectSubAgentResult child task', () => {
   const CLOSE_TASK = 'UPDATE runtime.task';
   const closes = (query: ReturnType<typeof setup>['query']) =>

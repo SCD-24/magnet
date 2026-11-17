@@ -46,4 +46,14 @@ describe('spawn Guard arguments', () => {
         '{"actions":["read","search"],"tool_id":"web"}]}',
     );
   });
+
+  it('carry the review of a review spawn, and leave any other spawn byte for byte as before', () => {
+    const reviewId = '01HZY3N8V6Q2W4E5R7T9Y0ABCD';
+    const without = new TextDecoder().decode(guardArguments(call));
+    const review = new TextDecoder().decode(guardArguments(call, { reviewId }));
+    expect(review).toContain(`"name_sha256":"${sha256('scout')}","review_id":"${reviewId}",`);
+    expect(review).toBe(new TextDecoder().decode(canonicalize(JSON.parse(review))));
+    expect(without).not.toContain('review_id');
+    expect(review.replace(`"review_id":"${reviewId}",`, '')).toBe(without);
+  });
 });

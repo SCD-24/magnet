@@ -8,6 +8,7 @@ import { originField } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { createDelegatedTask } from './agent-wake.js';
+import type { ReviewFacts } from './sub-agent-review.js';
 import {
   ISOLATION_UNAVAILABLE,
   SUB_AGENT_DEFAULTS,
@@ -30,7 +31,7 @@ const TOTAL_REACHED =
 
 const LOCK_ROOT = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
-const SELECT_EXISTING = `SELECT s.id, s.child_task_id, s.name, s.brief
+const SELECT_EXISTING = `SELECT s.id, s.child_task_id, s.name, s.brief, s.review_id
   FROM runtime.sub_agent s JOIN runtime.task t ON t.id = s.child_task_id
   WHERE t.source_event_id = $1 AND t.owner_agent_id = $2`;
 
@@ -43,13 +44,18 @@ const COUNT_TOTAL = 'SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root
 const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
   (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, depth, name, brief, tools_ceiling, skills, isolation, workspace_path,
    model_tier, model_provider, model_id, model_source, complexity_hint, decision_ms, decision_confidence,
-   plan_id, plan_task_id, status)
+   plan_id, plan_task_id, preload_skills, review_id, status)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
-   $22, $23, 'running')`;
+   $22, $23, $24, $25, 'running')`;
+
+const REVIEW_STARTED = 'SELECT runtime.plan_review_started($1)';
+
+/** The taint label of a reviewer whose header was built from tainted plan rows. */
+const TAINTED_ROWS_LABEL = 'web';
 
 /**
  * What the insert needs: the prepare input, the parsed call, the parent, the pinned version and
- * the model the sub-agent runs on.
+ * the model the sub-agent runs on; for a plan review also the facts of its review.
  */
 export interface InsertCtx {
   input: PrepareSubAgentInput;
@@ -57,6 +63,7 @@ export interface InsertCtx {
   parent: Parent;
   version: number | null;
   model: SubAgentModel;
+  review?: ReviewFacts;
 }
 
 /**
@@ -152,19 +159,19 @@ async function existingResult(
     child_task_id: string;
     name: string;
     brief: string;
+    review_id?: string | null;
   }>(SELECT_EXISTING, [input.requestId, input.parentAgentId]);
   const found = existing.rows[0];
   if (found === undefined) return undefined;
+  // The stored row decides, never the input: a reviewer's brief is the runtime's own header.
+  const reviewer = typeof found.review_id === 'string';
+  const userText = reviewer ? found.brief : framedBrief(input, parent.task, found.brief);
   return {
     status: 'started',
     subAgentId: found.id,
     childTaskId: found.child_task_id,
     name: found.name,
-    childInput: childInputOf(
-      input,
-      found.child_task_id,
-      framedBrief(input, parent.task, found.brief),
-    ),
+    childInput: childInputOf(input, found.child_task_id, userText),
   };
 }
 
@@ -175,12 +182,15 @@ function createChild(
 ): Promise<string | undefined> {
   const { input, parent, version } = ctx;
   const threadId = childThreadOf(input);
+  const own = input.taint ?? [];
+  // A header built from tainted rows makes the reviewer tainted.
+  const taint = ctx.review?.tainted === true ? [...new Set([...own, TAINTED_ROWS_LABEL])] : own;
   return createDelegatedTask(c, deps, {
     ...{ row: { id: input.requestId, user_id: input.userId, payload: {} } },
     ...{ recipientAgentId: input.parentAgentId, senderAgentId: input.parentAgentId },
     ...{ parentTaskId: input.taskId, delegationDepth: parent.task.delegationDepth + 1 },
     ...{ hop: parent.task.hop, correlationId: parent.task.correlationId ?? input.taskId },
-    ...{ threadId, definitionVersion: version, taint: input.taint ?? [] },
+    ...{ threadId, definitionVersion: version, taint },
   });
 }
 
@@ -190,7 +200,9 @@ function insertRow(
   ids: { subAgentId: string; rootTaskId: string; childTaskId: string },
   workspacePath: string | undefined,
 ): Promise<unknown> {
-  const { input, call, parent, model: m } = ctx;
+  const { input, call, parent, model: m, review } = ctx;
+  // A reviewer's row names the plan of its review and no plan task.
+  const planId = review === undefined ? call.plan_task?.plan : review.planId;
   const depth = (parent.sub?.depth ?? 0) + 1;
   return c.query(INSERT_SUB_AGENT, [
     ...[ids.subAgentId, input.userId, input.parentAgentId, input.taskId],
@@ -199,26 +211,42 @@ function insertRow(
     ...[JSON.stringify(canonicalTools(call.tools)), JSON.stringify([...call.skills].sort())],
     ...[call.isolation ?? 'none', workspacePath ?? null],
     ...[m.tier, m.provider, m.model, m.source, m.complexityHint, m.decisionMs, m.confidence],
-    ...[call.plan_task?.plan ?? null, call.plan_task?.task ?? null],
+    ...[planId ?? null, review === undefined ? (call.plan_task?.task ?? null) : null],
+    ...[call.preload_skills === true, review?.reviewId ?? null],
   ]);
 }
 
-/** Create the child task and the sub-agent row, with its own folder when isolated. */
+/**
+ * The child's first user text. An ordinary brief is model text and is framed as untrusted data; a
+ * review's brief is the header the runtime built itself (its rules must bind), so it is not
+ * framed: the model text in it stays inside the header's own data block.
+ */
+function firstText(ctx: InsertCtx, workspacePath: string | undefined): string {
+  const { input, call, parent, review } = ctx;
+  const brief = review === undefined ? framedBrief(input, parent.task, call.brief) : call.brief;
+  return briefWith(brief, workspacePath);
+}
+
+/**
+ * Create the child task and the sub-agent row, with its own folder when isolated. A reviewer's
+ * review is marked running under the new row in the same transaction; a review that is not
+ * requested any more ends the transaction (`plan_review_state`).
+ */
 async function startChild(
   c: pg.PoolClient,
   deps: SubAgentDeps,
   ctx: InsertCtx,
   rootTaskId: string,
 ): Promise<PrepareSubAgentResult> {
-  const { input, call, parent } = ctx;
+  const { input, call } = ctx;
   const childTaskId = await createChild(c, deps, ctx);
   if (childTaskId === undefined) return rejected('sub-agent could not be started');
   const subAgentId = deps.newId();
   const workspace = await workspaceFor(deps, input, call, subAgentId);
   if (workspace === undefined) return rejected(ISOLATION_UNAVAILABLE);
   await insertRow(c, ctx, { subAgentId, rootTaskId, childTaskId }, workspace.path);
-  const brief = briefWith(framedBrief(input, parent.task, call.brief), workspace.path);
-  const childInput = childInputOf(input, childTaskId, brief);
+  if (ctx.review !== undefined) await c.query(REVIEW_STARTED, [childTaskId]);
+  const childInput = childInputOf(input, childTaskId, firstText(ctx, workspace.path));
   return { status: 'started', subAgentId, childTaskId, name: call.name, childInput };
 }
 

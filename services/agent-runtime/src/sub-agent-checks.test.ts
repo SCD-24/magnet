@@ -1,7 +1,7 @@
 import type { PrepareSubAgentInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { checks } from './sub-agent-checks.js';
+import { SPAWN_DISABLED_TEXT, checks } from './sub-agent-checks.js';
 import type { SubAgentDeps } from './sub-agent-types.js';
 
 const mocks = vi.hoisted(() => ({ skills: vi.fn(), room: vi.fn() }));
@@ -42,8 +42,27 @@ const TOOLS = [
 /** `good` as it is granted: its skills imply the skills read. */
 const granted = { ...good, tools: [...good.tools, { tool_id: 'skills', actions: ['read'] }] };
 
-/** The pool reads of `checks`: the parent task row, its parent link and each task's room. */
-function setup(opts: { parentTask?: string; roomTasks?: string[] } = {}) {
+/** A parent that is itself a sub-agent, one level deep, holding `good` as its ceiling. */
+const SUB_PARENT = {
+  id: '01ARZ3NDEKTSV4RRFFQ69G5FB8',
+  root_task_id: ROOM_PARENT,
+  depth: 1,
+  tools_ceiling: granted.tools,
+  skills: good.skills,
+};
+
+type SetupOpts = {
+  parentTask?: string;
+  roomTasks?: string[];
+  subParent?: boolean;
+  spawnDisabled?: boolean;
+};
+
+/**
+ * The pool reads of `checks`: the parent task row, its sub-agent row when `subParent`, its
+ * parent link and each task's room; and the parent agent, with `spawnDisabled` when set.
+ */
+function setup(opts: SetupOpts = {}) {
   const query = vi.fn((text: string, params: unknown[] = []) => {
     let rows: unknown[] = [];
     if (text.includes('t.delegation_depth')) {
@@ -52,17 +71,20 @@ function setup(opts: { parentTask?: string; roomTasks?: string[] } = {}) {
       rows = [{ parent: opts.parentTask ?? null }];
     } else if (text.includes("e.type = 'task.created'")) {
       rows = (opts.roomTasks ?? []).includes(String(params[0])) ? [{ room_id: ROOM }] : [];
+    } else if (text.includes('FROM runtime.sub_agent WHERE child_task_id') && opts.subParent) {
+      rows = [SUB_PARENT];
     }
     return Promise.resolve({ rows, rowCount: rows.length });
   });
+  const spawnDisabled =
+    opts.spawnDisabled === undefined ? {} : { spawnDisabled: opts.spawnDisabled };
+  const getAgent = vi.fn(() => Promise.resolve({ tools: TOOLS, ...spawnDisabled }));
   const deps = {
     pool: { client: { query } } as unknown as pg.Pool,
-    agents: {
-      getAgent: () => Promise.resolve({ tools: TOOLS }),
-    },
+    agents: { getAgent },
     limits: { maxConcurrent: 20, maxDepth: 2, maxTotal: 50 },
   } as unknown as SubAgentDeps;
-  return { deps, query };
+  return { deps, query, getAgent };
 }
 
 const request = (input: unknown = good): PrepareSubAgentInput => ({
@@ -137,5 +159,25 @@ describe('refusals that echo model-written keys', () => {
     expect(await errorOf({ ...good, tools: [{ tool_id: 'mail', actions: ['send'] }] })).toBe(
       'you cannot grant mail.send: it is not one of your own current tools',
     );
+  });
+});
+
+describe('an agent with sub-agents switched off', () => {
+  const DISABLED = { status: 'rejected', error: SPAWN_DISABLED_TEXT };
+
+  it("refuses a lead's spawn and a sub-agent parent's spawn, reading the agent once", async () => {
+    for (const subParent of [false, true]) {
+      const s = setup({ subParent, spawnDisabled: true });
+      expect(await checks(s.deps, request())).toEqual(DISABLED);
+      expect(s.getAgent).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('allows the same spawns when sub-agents are on or not set, reading the agent once', async () => {
+    for (const opts of [{ spawnDisabled: false }, {}, { subParent: true, spawnDisabled: false }]) {
+      const s = setup(opts);
+      expect(await checks(s.deps, request())).toMatchObject({ call: granted });
+      expect(s.getAgent).toHaveBeenCalledTimes(1);
+    }
   });
 });

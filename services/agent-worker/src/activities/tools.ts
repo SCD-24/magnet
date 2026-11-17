@@ -1,4 +1,4 @@
-import { Outcome, type ActionOutcome } from '@magnet/guard-proto';
+import { Outcome } from '@magnet/guard-proto';
 import { AGENT_MESSAGE_TOOL_NAME } from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
@@ -17,7 +17,7 @@ import { isRoutinesTool, unattendedRefusal } from '../routines/executor.js';
 import type { RoutinesScope } from '../routines/executor.js';
 import { isWorkerExecutedTool, type WorkerScope } from './worker-tools.js';
 import { controlWaitResult, errorResult, recordedWorkerCall, settle } from './worker-outcome.js';
-import type { Settled } from './worker-outcome.js';
+import type { Answered, Settled } from './worker-outcome.js';
 import { recordToolEnded, resumeAtSafePoint, startOrStop } from './tool-outcome.js';
 import { endedResult, ENDINGS, settleDecided, type StartedCall } from './tool-ended.js';
 import { beforeCallResult, type BeforeCallScope } from '../brain/before-call.js';
@@ -26,8 +26,8 @@ import { withAfterError } from '../brain/lookup.js';
 import type { GuardClient } from '../guard/client.js';
 import type { GateScope } from '../guard/gate-mode.js';
 import { GUARD_UNAVAILABLE, withGuardOrUnavailable } from './guard-availability.js';
-import { computerRequestId, connectorRequestId } from './request-id.js';
-import { destinationOf, markConnectorResult, normaliseInput, originJson } from './taint.js';
+import { proposeToGuard, requestIdFor } from './tool-propose.js';
+import { markConnectorResult, normaliseInput } from './taint.js';
 import { inputError } from './arguments.js';
 import { collectBuiltinCall, isJsonObject } from './builtin-calls.js';
 import {
@@ -121,37 +121,9 @@ export { toModelBlocks, type ResponseBlock } from './model-blocks.js';
  * model gets an error instead of an empty result. An absent `replayed` (older Guard) is false.
  * That earlier dispatch appended the request's tool.outcome, so none is written here.
  */
-function connectorSettle({ call, requestId, out, resumed }: ComputerAllow): Settled {
+function connectorSettle({ call, requestId, out, resumed }: ComputerAllow): Answered {
   if (out.replayed === true) return { result: errorResult(call.toolUseId, ALREADY_EXECUTED_TEXT) };
   return settle(call, requestId, out, resumed);
-}
-
-/** Fields of every Guard proposal that come from the step, not the tool use. */
-function proposalBase(ctx: ToolContext) {
-  return {
-    ...{ taskId: ctx.taskId, agentId: ctx.agentId, definitionVersion: ctx.definitionVersion },
-    ...{ justification: '', unattended: ctx.unattended === true },
-  };
-}
-
-function proposeToGuard(
-  ctx: ToolContext,
-  guard: GuardClient,
-  call: Call,
-  tool: AgentTool,
-  requestId: string,
-): Promise<ActionOutcome> {
-  const destination = destinationOf(tool, call.input as { [key: string]: unknown }) ?? '';
-  return guard.proposeAction({
-    ...proposalBase(ctx),
-    requestId,
-    toolRef: tool.toolRef,
-    arguments: call.input,
-    destination,
-    credentialHandle: tool.credentialHandle,
-    taint: ctx.taint ?? [],
-    originJson: originJson(ctx.origin),
-  });
 }
 
 function unknownToolText(call: Call): string {
@@ -273,7 +245,8 @@ async function executeComputer(ctx: ToolContext, a: ComputerAllow): Promise<Sett
       return { result: computerResult(a.call, res.result, res.contentType) };
     }
     if (files && a.tool.action === VIEW_ACTION) return await settleView(ctx, a, res);
-    return await taintFiles(settleRuntime(a, res.result), a, res, ctx);
+    const settled = settleRuntime(a, res.result);
+    return 'spawn' in settled ? settled : await taintFiles(settled, a, res, ctx);
   } catch (err) {
     return executeFailed(ctx, a, err, files);
   }
@@ -300,28 +273,6 @@ async function executeFailed(
     return { result: errorResult(a.call.toolUseId, RESULT_TOO_LARGE_TEXT) };
   }
   throw err;
-}
-
-/**
- * Request id of a tool use: deterministic per task, round, ordinal and action for computer, files
- * and connector tools, so a retried step re-derives the id the Guard already recorded. Fresh for
- * unknown tools and non-object input. Connector ids hash the destination the Guard hashes.
- */
-function requestIdFor(ctx: ToolContext, call: Call, ordinal: number): string {
-  const tool = ctx.tools.find((t) => t.modelName === call.modelName);
-  if (tool === undefined || !isJsonObject(call.input)) return ctx.newRequestId();
-  const runtimeTool = isComputerTool(tool.toolRef) || isFilesTool(tool.toolRef);
-  const input = runtimeTool ? call.input : normaliseInput(tool, call.input);
-  const parts = {
-    taskId: ctx.taskId,
-    round: ctx.round ?? 0,
-    ordinal,
-    toolRef: tool.toolRef,
-    arguments: input,
-    destination: runtimeTool ? tool.destination : (destinationOf(tool, input) ?? ''),
-    credentialHandle: tool.credentialHandle,
-  };
-  return runtimeTool ? computerRequestId(parts) : connectorRequestId(parts);
 }
 
 /** A settled result, with the Brain's after-error text when it is a failure worth a lookup. */
@@ -363,6 +314,7 @@ export async function runToolUses(
 
 async function addSettled(ctx: ToolContext, call: Call, s: Settled, batch: ToolBatch) {
   if ('result' in s) batch.results.push(await withBrain(ctx, call, s.result));
+  else if ('spawn' in s) batch.spawnCalls.push(s.spawn);
   else {
     batch.pending.push(s.pending);
     if (s.approvalId !== '') batch.approvalIds.push(s.approvalId);
@@ -375,6 +327,7 @@ async function addSettled(ctx: ToolContext, call: Call, s: Settled, batch: ToolB
  * @param pending - entries from the suspended step state.
  * @param controlWait - how the workflow's control wait ended; absent means released.
  * @param parked - receives approved calls that parked for control (the step suspends on them).
+ * @param spawns - receives the spawn an approved call settled into (the step suspends on them).
  * @returns one result per entry that settled.
  */
 export async function resumePending(
@@ -382,6 +335,7 @@ export async function resumePending(
   pending: PendingToolUse[],
   controlWait?: Parameters<typeof controlWaitResult>[1],
   parked: PendingToolUse[] = [],
+  spawns: SpawnCall[] = [],
 ): Promise<ToolResultBlock[]> {
   const results: ToolResultBlock[] = [];
   for (const [ordinal, p] of pending.entries()) {
@@ -393,6 +347,7 @@ export async function resumePending(
     const run = () => propose(ctx, p, p.requestId, true, true);
     const s = await resumeAtSafePoint(ctx, pending.slice(ordinal), run);
     if ('result' in s) results.push(s.result);
+    else if ('spawn' in s) spawns.push(s.spawn);
     else parked.push(s.pending);
   }
   return results;

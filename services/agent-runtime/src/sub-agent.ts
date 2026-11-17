@@ -17,6 +17,7 @@ import { activeVersionOf } from './routing.js';
 import { checks } from './sub-agent-checks.js';
 import type pg from 'pg';
 import { insertSubAgent, subAgentExists } from './sub-agent-insert.js';
+import { reviewStartRefusal } from './sub-agent-review.js';
 import { canonicalTools, rejected, sha256 } from './sub-agent-types.js';
 import type {
   ModelRouter,
@@ -36,9 +37,10 @@ export type { CeilingTool, ModelRouter, SubAgentDeps, SubAgentLimits } from './s
  * for byte; a granted tool is an object, so its keys are ordered by the canonicalizer and not by
  * hand. The brief never leaves.
  * @param call - the validated spawn input.
+ * @param review - the plan review the spawn starts the reviewer of, when it is one.
  * @returns the bytes proposed to the Guard.
  */
-export function guardArguments(call: SpawnToolInput): Uint8Array {
+export function guardArguments(call: SpawnToolInput, review?: { reviewId: string }): Uint8Array {
   const args = {
     brief_sha256: sha256(call.brief),
     isolation: call.isolation ?? null,
@@ -49,6 +51,8 @@ export function guardArguments(call: SpawnToolInput): Uint8Array {
     ...(call.plan_task === undefined
       ? {}
       : { plan_task: { plan: call.plan_task.plan, task: call.plan_task.task } }),
+    // Only a review spawn carries its review, so any other hashes as before.
+    ...(review === undefined ? {} : { review_id: review.reviewId }),
   };
   return canonicalize(args);
 }
@@ -78,7 +82,7 @@ async function askGuard(
       // The generated stubs may not carry SPAWN_SUBAGENT yet; the wire value is 8.
       kind: SPAWN_SUBAGENT_ACTION_KIND as ActionKind,
       toolRef: SPAWN_SUBAGENT_TOOL_REF,
-      arguments: guardArguments(call),
+      arguments: guardArguments(call, input.review),
       destination: `agent:${input.parentAgentId}`,
       credentialHandle: '',
       taint: input.taint ?? [],
@@ -323,6 +327,42 @@ async function chooseModel(
   return routed(deps, router, { input, call: checked.call }, { row: state.routing, parent, hint });
 }
 
+const REVIEW_REFUSED = 'SELECT runtime.plan_review_refused($1, $2)';
+
+/**
+ * Mark the review of a refused review spawn failed, in a user transaction of its own. A failure
+ * is logged and never changes the prepare result.
+ */
+async function markReviewRefused(
+  deps: SubAgentDeps,
+  input: PrepareSubAgentInput,
+  reviewId: string,
+): Promise<void> {
+  await withUserContext(deps.pool, input.userId, (c) =>
+    c.query(REVIEW_REFUSED, [input.taskId, reviewId]),
+  ).catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    deps.logger?.warn({ event: 'review.refuse_mark_failed', reason }, 'review not marked refused');
+  });
+}
+
+/** One prepare: the checks, the Guard, the model choice and the insert transaction. */
+async function prepared(
+  deps: SubAgentDeps,
+  input: PrepareSubAgentInput,
+): Promise<PrepareSubAgentResult> {
+  const checked = await checks(deps, input);
+  if ('status' in checked) return checked;
+  const refused = await askGuard(deps, input, checked.call);
+  if (refused !== undefined) return refused;
+  const version = await activeVersionOf(deps, input.userId, input.parentAgentId);
+  const model = await chooseModel(deps, input, checked);
+  const inserted = withUserContext(deps.pool, input.userId, (c) =>
+    insertSubAgent(c, deps, { ...checked, input, version, model }),
+  );
+  return checked.review === undefined ? inserted : inserted.catch(reviewStartRefusal);
+}
+
 /**
  * Build the prepareSubAgent activity: validate the model input, refuse isolation (not available
  * yet), an unknown task, a room, a spawn past the depth limit and tools or skills outside the
@@ -331,22 +371,18 @@ async function chooseModel(
  * advisory lock re-check the root task's total and running counts (refusing, never queueing, at
  * either limit) and insert the child task and the sub-agent row with its model. Retries with the
  * same request id return the same sub-agent, whatever the counts. The child workflow is started
- * by the parent's workflow.
+ * by the parent's workflow. A plan review (`input.review`) is prepared from the review row and
+ * never from the model input; a rejected one marks its review failed (plan_review_refused).
  * @param deps - pool, registry, Guard client, id generator, limits and model gateway.
  */
 export function prepareSubAgent(
   deps: SubAgentDeps,
 ): (input: PrepareSubAgentInput) => Promise<PrepareSubAgentResult> {
   return async (input) => {
-    const checked = await checks(deps, input);
-    if ('status' in checked) return checked;
-    const refused = await askGuard(deps, input, checked.call);
-    if (refused !== undefined) return refused;
-    const version = await activeVersionOf(deps, input.userId, input.parentAgentId);
-    const model = await chooseModel(deps, input, checked);
-    const { call, parent } = checked;
-    return withUserContext(deps.pool, input.userId, (c) =>
-      insertSubAgent(c, deps, { input, call, parent, version, model }),
-    );
+    const result = await prepared(deps, input);
+    if (input.review !== undefined && result.status === 'rejected') {
+      await markReviewRefused(deps, input, input.review.reviewId);
+    }
+    return result;
   };
 }

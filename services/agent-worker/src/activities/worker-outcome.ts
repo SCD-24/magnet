@@ -4,7 +4,7 @@ import {
   CONTROL_RETURNED_TEXT,
   CONTROL_STILL_HELD_TEXT,
 } from '@magnet/runtime-contracts';
-import type { ControlWaitResult, PendingToolUse } from '@magnet/runtime-contracts';
+import type { ControlWaitResult, PendingToolUse, SpawnCall } from '@magnet/runtime-contracts';
 import { isPlanTool, runPlanCall } from '../plan/executor.js';
 import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
@@ -31,8 +31,19 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
     'another sub-agent is using the mouse and keyboard; wait for it or use exec',
 };
 
-/** A settled tool use: its result, or the pending approval it waits on. */
-export type Settled = { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
+/** What a tool.outcome records for a call that settled into a spawn; never given to the model. */
+const REVIEW_REQUESTED_TEXT = 'review requested; the reviewer is being started';
+
+/** A tool use settled without a sub-agent: its result, or the pending approval it waits on. */
+export type Answered =
+  { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string };
+
+/**
+ * A settled tool use: its result, or the pending approval it waits on, or the spawn of a
+ * worker-executed call the runtime finishes by running a sub-agent (its tool result arrives
+ * through the delegation).
+ */
+export type Settled = Answered | { spawn: SpawnCall };
 
 /** A tool_result block that tells the model the call failed. */
 export function errorResult(id: string, content: string): ToolResultBlock {
@@ -40,7 +51,7 @@ export function errorResult(id: string, content: string): ToolResultBlock {
 }
 
 /** The wrapped tool result of an ALLOWed call, cut at `max` characters. */
-function allowedResult(call: Call, result: Uint8Array, max: number): Settled {
+function allowedResult(call: Call, result: Uint8Array, max: number): Answered {
   const text = wrapUntrusted(call.modelName, new TextDecoder().decode(result), max);
   return {
     result: { type: 'tool_result', toolUseId: call.toolUseId, content: text, isError: false },
@@ -58,7 +69,7 @@ export function settle(
   resumed: boolean,
   result: Uint8Array = out.result,
   max = MAX_TOOL_RESULT_CHARS,
-): Settled {
+): Answered {
   const id = call.toolUseId;
   if (out.outcome === Outcome.ALLOW) return allowedResult(call, result, max);
   if (out.outcome === Outcome.ASK) {
@@ -89,14 +100,26 @@ export function controlWaitResult(
   return errorResult(id, wait === 'held' ? CONTROL_STILL_HELD_TEXT : CONTROL_RETURNED_TEXT);
 }
 
-/** Run an ALLOWed worker-executed tool, then append its tool.outcome; the result is unchanged. */
+/**
+ * Run an ALLOWed worker-executed tool, then append its tool.outcome; the result is unchanged. A
+ * call that settled into a spawn records a fixed text, so the call does not look as if it never ended.
+ */
 export async function recordedWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
   const started = performance.now();
   const settled = await runWorkerCall(ctx, a);
-  if ('result' in settled) {
-    await recordOutcome(ctx, a, settled.result, Math.round(performance.now() - started));
+  const recorded = recordedResult(a, settled);
+  if (recorded !== undefined) {
+    await recordOutcome(ctx, a, recorded, Math.round(performance.now() - started));
   }
   return settled;
+}
+
+/** The result a settled worker call records as its tool.outcome; none while it waits. */
+function recordedResult(a: ComputerAllow, settled: Settled): ToolResultBlock | undefined {
+  if ('result' in settled) return settled.result;
+  if (!('spawn' in settled)) return undefined;
+  const block = { type: 'tool_result' as const, toolUseId: a.call.toolUseId };
+  return { ...block, content: REVIEW_REQUESTED_TEXT, isError: false };
 }
 
 /** Run an ALLOWed routines, skills, secrets, plan or rooms action in the worker. */

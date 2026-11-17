@@ -20,6 +20,30 @@ export const MAX_SUB_AGENT_BRIEF_LENGTH = 8000;
 export const MAX_SUB_AGENT_KEY_LENGTH = 200;
 /** Max entries of the tools and skills lists. */
 export const MAX_SUB_AGENT_LIST_ITEMS = 100;
+/** Max total characters of skill text put into a sub-agent's first prompt by `preload_skills`. */
+export const PRELOAD_SKILLS_MAX_CHARS = 48_000;
+
+/** Name of the reviewer sub-agent the runtime starts for a plan review. */
+export const REVIEWER_NAME = 'reviewer';
+/**
+ * The built-in skill a reviewer gets when the agent has it. The key is reserved since set B-1
+ * and its text arrives in set B-4.
+ */
+export const REVIEW_SKILL_KEY = 'dev-review';
+/**
+ * The tools and actions a reviewer sub-agent is granted. Mirrors `REVIEWER_REFS` of
+ * `services/policy-guard/src/eval/reviewer.rs`; the Guard, not this list, is what limits a
+ * reviewer.
+ */
+export const REVIEWER_TOOL_ACTIONS: readonly {
+  readonly tool_id: string;
+  readonly actions: readonly string[];
+}[] = [
+  { tool_id: 'files', actions: ['read', 'list', 'grep', 'glob'] },
+  { tool_id: 'computer', actions: ['exec'] },
+  { tool_id: 'skills', actions: ['read'] },
+  { tool_id: 'plan', actions: ['show', 'record_review'] },
+];
 
 /** The allowed form of a sub-agent name, as told to the model on a refused name. */
 export const SUB_AGENT_NAME_RULE =
@@ -107,6 +131,7 @@ export const spawnToolInputSchema = z
       })
       .strict()
       .optional(),
+    preload_skills: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     const seen = new Set<string>();
@@ -176,6 +201,11 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
       description:
         'Only when the sub-agent builds one task of your plan: the plan id and the task id. It can then read that task, mark it started or blocked and write notes on the plan.',
     },
+    preload_skills: {
+      type: 'boolean',
+      description:
+        "Set true to put the full text of the skills you grant into the sub-agent's first prompt, so it does not spend rounds loading them. At most 48,000 characters in total; skills beyond that are listed and loaded as usual.",
+    },
   },
   required: ['name', 'brief', 'tools', 'skills'],
   additionalProperties: false,
@@ -190,6 +220,12 @@ export interface SpawnCall {
   input: { [key: string]: JsonValue };
   taint?: string[];
   origin?: OriginEntry[];
+  /**
+   * Set only by the worker's plan executor after the store accepted a review request; never read
+   * from model input. The runtime then builds the name, brief, tools and skills itself and
+   * ignores `input`.
+   */
+  review?: { reviewId: string };
 }
 
 /** Input of the prepareSubAgent activity. */
@@ -206,6 +242,12 @@ export interface PrepareSubAgentInput {
   threadId?: string;
   /** True when the parent task runs with no user present; the sub-agent then does too. */
   unattended?: boolean;
+  /**
+   * Set only by the worker's plan executor after the store accepted a review request; never read
+   * from model input. The runtime then builds the name, brief, tools and skills itself and
+   * ignores `input`.
+   */
+  review?: { reviewId: string };
 }
 
 /** How a sub-agent ended, as seen by its parent workflow. */

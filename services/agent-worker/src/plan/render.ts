@@ -34,6 +34,13 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
   plan_not_ready: 'not every task is done yet; finish and verify the open tasks first',
   plan_finding_open: 'a blocking finding is still open; resolve or acknowledge it first',
   plan_map_read_only: 'a sub-agent may only read the repository map; ask the lead to change it',
+  plan_reviewer_only: 'only the reviewer that was started for this review can record it',
+  plan_review_state: 'this review is not running or was already recorded; nothing was stored',
+  plan_review_running: 'a review of this plan is still running; wait for its result',
+  plan_review_range:
+    'a review needs the plan base (set base_sha with update) and a commit that differs from it',
+  plan_finding_state:
+    'a finding named here is not open; show the findings view and name only open ones',
 };
 
 /** Advice on a verify that escalated. */
@@ -47,6 +54,16 @@ export const SHIP_NEXT: Readonly<Record<PlanShipMode, string>> = {
   'push-only':
     'no pull-request tool is offered on this step, so this plan ships push-only: push the branch, call ship again with result.pushed_sha, and tell the user the branch name so they can open the pull request themselves',
   local: 'this repository has no remote: commit the work and call ship again with an empty result',
+};
+/** Advice on a recorded review: the reviewer's last step. */
+export const RECORD_REVIEW_NEXT =
+  'recorded; now answer with a short summary of the verdict and the blocking findings, and call nothing else';
+/** Advice on a finding call, per op. */
+export const FINDING_NEXT: Readonly<Record<'fix_task' | 'resolve', string>> = {
+  fix_task:
+    'the fix task was added; start it like any task, then verify and ask for a new review of the new commit',
+  resolve:
+    'a blocking finding closed with a reason needs the user to acknowledge it before the plan can ship; tell the user',
 };
 
 /** Text fields never shortened: ids, statuses and the view name. */
@@ -129,12 +146,27 @@ function shipMode(result: Record<string, unknown>): PlanShipMode | undefined {
 }
 
 /**
+ * The advice of a finding call. The result names no severity, so a resolve gets the advice on a
+ * blocking finding whenever it lists a finding.
+ */
+function findingNext(
+  input: Record<string, unknown>,
+  result: Record<string, unknown>,
+): string | undefined {
+  if (input['op'] === 'fix_task') return FINDING_NEXT.fix_task;
+  const listed = Array.isArray(result['findings']) && result['findings'].length > 0;
+  return input['op'] === 'resolve' && listed ? FINDING_NEXT.resolve : undefined;
+}
+
+/**
  * The result the model sees for one plan call: the store's result plus what to do next.
  * @param action - the plan action.
  * @param input - the validated model input.
  * @param result - the plan function's result.
  * @returns verify with escalate gets `next`; a create that found an open plan gets `note`; a ship
- *   without `result` that returned a mode gets `next` for that mode; show is cut to the budget.
+ *   without `result` that returned a mode gets `next` for that mode; record_review gets `next`;
+ *   a finding with op fix_task, or op resolve that lists a finding, gets `next`; show is cut to
+ *   the budget.
  */
 export function renderResult(
   action: string,
@@ -147,5 +179,8 @@ export function renderResult(
   }
   const mode = action === 'ship' && !Object.hasOwn(input, 'result') ? shipMode(result) : undefined;
   if (mode !== undefined) return { ...result, next: SHIP_NEXT[mode] };
+  if (action === 'record_review') return { ...result, next: RECORD_REVIEW_NEXT };
+  const next = action === 'finding' ? findingNext(input, result) : undefined;
+  if (next !== undefined) return { ...result, next };
   return action === 'show' ? fitShow(result) : result;
 }

@@ -7,6 +7,7 @@ import {
   MAX_SUB_AGENT_NAME_LENGTH,
   NEVER_GRANTABLE_TO_SUB_AGENTS,
   neverGrantableToSubAgents,
+  REVIEWER_TOOL_ACTIONS,
   SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
   SUB_AGENT_NAME_RULE,
   spawnToolInputSchema,
@@ -78,6 +79,7 @@ describe('spawnToolInputSchema', () => {
       'skills',
       'complexity',
       'plan_task',
+      'preload_skills',
     ]);
     expect(properties.complexity.enum).toEqual(['low', 'medium', 'high']);
     expect(properties.name.description).toContain('one line of letters, digits, spaces');
@@ -115,6 +117,23 @@ describe('spawnToolInputSchema', () => {
     for (const plan_task of refused) {
       expect(spawnToolInputSchema.safeParse({ ...ok, plan_task }).success).toBe(false);
     }
+  });
+  it('keeps preload_skills true or false, leaves an absent one absent and refuses a non-boolean', () => {
+    expect(spawnToolInputSchema.parse({ ...ok, preload_skills: true })).toEqual({
+      ...ok,
+      preload_skills: true,
+    });
+    expect(spawnToolInputSchema.parse({ ...ok, preload_skills: false })).toEqual({
+      ...ok,
+      preload_skills: false,
+    });
+    expect('preload_skills' in spawnToolInputSchema.parse(ok)).toBe(false);
+    expect(spawnToolInputSchema.safeParse({ ...ok, preload_skills: 'true' }).success).toBe(false);
+  });
+  it('drops a review key written in the model input', () => {
+    const r = spawnToolInputSchema.parse({ ...ok, review: { reviewId: 'r1' } });
+    expect(r).toEqual(ok);
+    expect('review' in r).toBe(false);
   });
 });
 
@@ -161,5 +180,35 @@ describe('NEVER_GRANTABLE_TO_SUB_AGENTS', () => {
     const guard = guardNeverGrantable();
     expect(guard.length).toBeGreaterThan(0);
     expect([...NEVER_GRANTABLE_TO_SUB_AGENTS].sort()).toEqual([...guard].sort());
+  });
+});
+
+/** The Guard's reviewer refs, read from its source: string literals, and constants by name. */
+function guardReviewerRefs(): string[] {
+  const file = new URL('../../../services/policy-guard/src/eval/reviewer.rs', import.meta.url);
+  const src = readFileSync(file, 'utf8');
+  const list = /REVIEWER_REFS: &\[&str\] = &\[([^\]]*)\]/.exec(src)?.[1] ?? '';
+  const entries = list
+    .split(',')
+    .map((e) => e.trim())
+    .filter((e) => e !== '');
+  return entries.map((e) => /^"(.*)"$/.exec(e)?.[1] ?? requiredConstant(src, e));
+}
+
+/** The value of a Rust `const NAME: &str = "…";` (pub or not); throws when there is none. */
+function requiredConstant(src: string, name: string): string {
+  const value = new RegExp(`(?:pub )?const ${name}: &str = "([^"]*)";`).exec(src)?.[1];
+  if (value === undefined) {
+    throw new Error(`REVIEWER_REFS entry ${name} has no const ${name}: &str line in reviewer.rs`);
+  }
+  return value;
+}
+
+describe('REVIEWER_TOOL_ACTIONS', () => {
+  it('lists exactly the refs the Guard lets a reviewer call (eval/reviewer.rs)', () => {
+    const guard = guardReviewerRefs();
+    expect(guard).toHaveLength(8);
+    const ours = REVIEWER_TOOL_ACTIONS.flatMap((t) => t.actions.map((a) => `${t.tool_id}@1:${a}`));
+    expect([...ours].sort()).toEqual([...guard].sort());
   });
 });

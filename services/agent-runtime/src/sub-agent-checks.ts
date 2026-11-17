@@ -11,6 +11,8 @@ import type { ZodError } from 'zod';
 import { parentInRoomOf } from './room-delegation.js';
 import { loadRoom } from './room-routing.js';
 import { planTaskRefusal } from './sub-agent-plan-task.js';
+import { reviewCall } from './sub-agent-review.js';
+import type { ReviewFacts } from './sub-agent-review.js';
 import {
   ISOLATION_UNAVAILABLE,
   SKILLS_READ_ACTION,
@@ -31,6 +33,9 @@ const INVALID_INPUT = 'invalid spawn_subagent input';
 
 const NOT_IN_ROOMS = 'spawn_subagent is not available in rooms';
 
+/** The refusal of every spawn whose parent agent has sub-agents switched off. */
+export const SPAWN_DISABLED_TEXT = 'sub-agents are switched off for this agent';
+
 const SKILLS_NOT_READABLE =
   'you cannot grant skills: reading skills is not one of your own current tools; pass an empty skills list';
 
@@ -42,8 +47,12 @@ const SELECT_PARENT = `SELECT t.hop, t.correlation_id, t.delegation_depth,
 const SELECT_PARENT_SUB_AGENT = `SELECT id, root_task_id, depth, tools_ceiling, skills, plan_id, plan_task_id
   FROM runtime.sub_agent WHERE child_task_id = $1`;
 
-/** The parsed call and the spawning parent, or why the call is refused. */
-export type Checked = { call: SpawnToolInput; parent: Parent } | PrepareSubAgentResult;
+/**
+ * The call and the spawning parent, or why the call is refused. A review carries its facts (the
+ * review id, the plan id and whether its rows are tainted) on to the insert.
+ */
+export type Checked =
+  { call: SpawnToolInput; parent: Parent; review?: ReviewFacts } | PrepareSubAgentResult;
 
 async function loadTask(
   c: pg.PoolClient,
@@ -188,6 +197,32 @@ async function placementRefusal(
   return room === undefined ? undefined : NOT_IN_ROOMS;
 }
 
+/** The parent agent as the checks read it: its tools and whether it may spawn. */
+type ParentAgent = { tools?: ToolRef[]; spawnDisabled?: boolean };
+
+/** The spawning parent, the skill keys of its agent, and the agent itself. */
+type Spawner = { parent: Parent; skills: Set<string>; agent: ParentAgent };
+
+/**
+ * The parent and its agent, read once, or why the spawn is refused: an unknown task, its
+ * placement, or an agent with sub-agents switched off.
+ */
+async function readSpawner(
+  deps: SubAgentDeps,
+  input: PrepareSubAgentInput,
+): Promise<Spawner | PrepareSubAgentResult> {
+  const loaded = await readParent(deps, input);
+  if (loaded === undefined) return rejected('unknown task');
+  const placement = await placementRefusal(deps, input, loaded.parent);
+  if (placement !== undefined) return rejected(placement);
+  const agent: ParentAgent = await deps.agents.getAgent({
+    userId: input.userId,
+    agentId: input.parentAgentId,
+  });
+  if (agent.spawnDisabled === true) return rejected(SPAWN_DISABLED_TEXT);
+  return { ...loaded, agent };
+}
+
 /**
  * The call with the skills read grant its skills need: a sub-agent reads a skill through the
  * skills tool, so skills granted without that action could never be read. An entry the model
@@ -205,15 +240,12 @@ function withSkillsRead(call: SpawnToolInput): SpawnToolInput {
  * the skills read action, added here so the subset check, the Guard and the stored ceiling all
  * see the same grant; a parent that cannot read skills itself cannot grant any.
  */
-async function grantedCall(
-  deps: SubAgentDeps,
-  input: PrepareSubAgentInput,
+function grantedCall(
   call: SpawnToolInput,
-  loaded: { parent: Parent; skills: Set<string> },
-): Promise<SpawnToolInput | PrepareSubAgentResult> {
+  loaded: Spawner,
+  grants: Map<string, Set<string>>,
+): SpawnToolInput | PrepareSubAgentResult {
   const { parent, skills } = loaded;
-  const agent = await deps.agents.getAgent({ userId: input.userId, agentId: input.parentAgentId });
-  const grants = effectiveGrants(agent.tools ?? [], parent.sub);
   const allowedSkills = parent.sub === undefined ? skills : intersect(skills, parent.sub.skills);
   const reads = grants.get(SKILLS_TOOL_ID)?.has(SKILLS_READ_ACTION) === true;
   const granted = call.skills.length > 0 && reads ? withSkillsRead(call) : call;
@@ -261,23 +293,50 @@ function invalidInput(error: ZodError): string {
   return `${INVALID_INPUT}: ${where === '' ? '' : `${where}: `}${issue.message}`;
 }
 
-/** Every check before the Guard: the parsed call and the parent, or why it is refused. */
+/** The parent's grants, computed once from the agent that was read once. */
+const grantsOf = (spawner: Spawner): Map<string, Set<string>> =>
+  effectiveGrants(spawner.agent.tools ?? [], spawner.parent.sub);
+
+/**
+ * The checks of a plan review, in a fixed order: the parent, its placement and the spawn switch,
+ * then the call the runtime builds for the review (the model input is never parsed), then the
+ * grant and skill checks of any spawn.
+ */
+async function reviewChecks(deps: SubAgentDeps, input: PrepareSubAgentInput): Promise<Checked> {
+  const spawner = await readSpawner(deps, input);
+  if ('status' in spawner) return spawner;
+  const { parent, skills } = spawner;
+  const grants = grantsOf(spawner);
+  const built = await withUserContext(deps.pool, input.userId, (c) =>
+    reviewCall(c, deps, input, { parent, skills, grants }),
+  );
+  if (typeof built === 'string') return rejected(built);
+  const granted = grantedCall(built.call, spawner, grants);
+  if ('status' in granted) return granted;
+  const unmet = skillRequirementRefusal(granted);
+  if (unmet !== undefined) return rejected(unmet);
+  return { call: granted, parent, review: built.review };
+}
+
+/**
+ * Every check before the Guard: the parsed call and the parent, or why it is refused. A plan
+ * review (`input.review`) takes its own path, see reviewChecks.
+ */
 export async function checks(deps: SubAgentDeps, input: PrepareSubAgentInput): Promise<Checked> {
+  if (input.review !== undefined) return reviewChecks(deps, input);
   const parsed = spawnToolInputSchema.safeParse(input.input);
   if (!parsed.success) return rejected(invalidInput(parsed.error));
   const call = parsed.data;
   if (call.isolation !== undefined && deps.workspaces === undefined) {
     return rejected(ISOLATION_UNAVAILABLE);
   }
-  const loaded = await readParent(deps, input);
-  if (loaded === undefined) return rejected('unknown task');
-  const placement = await placementRefusal(deps, input, loaded.parent);
-  if (placement !== undefined) return rejected(placement);
-  const plan = await planRefusal(deps, input, call, loaded.parent);
+  const spawner = await readSpawner(deps, input);
+  if ('status' in spawner) return spawner;
+  const plan = await planRefusal(deps, input, call, spawner.parent);
   if (plan !== undefined) return rejected(plan);
-  const granted = await grantedCall(deps, input, call, loaded);
+  const granted = grantedCall(call, spawner, grantsOf(spawner));
   if ('status' in granted) return granted;
   const unmet = skillRequirementRefusal(granted);
   if (unmet !== undefined) return rejected(unmet);
-  return { call: granted, parent: loaded.parent };
+  return { call: granted, parent: spawner.parent };
 }

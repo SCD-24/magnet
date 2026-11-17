@@ -83,14 +83,13 @@ interface ChildRun {
 /** A spawn's collected tool result, or the error that stopped its collection (a cancellation). */
 type Collected = { block: ToolResultModelBlock } | { error: unknown };
 
-function prepareOne(
+/** The prepare fields a delegation and a spawn share. */
+function sharedFields(
   input: TaskWorkflowInput,
   base: RunAgentStepInput,
-  entry: AnyCall,
-  acts: DelegationActivities,
-): Promise<PrepareResult> {
-  const { call } = entry;
-  const common = {
+  call: DelegateCall | SpawnCall,
+) {
+  return {
     userId: input.userId,
     taskId: input.taskId,
     threadId: input.threadId,
@@ -100,12 +99,23 @@ function prepareOne(
     ...(call.taint === undefined ? {} : { taint: call.taint }),
     ...(call.origin === undefined ? {} : { origin: call.origin }),
   };
+}
+
+function prepareOne(
+  input: TaskWorkflowInput,
+  base: RunAgentStepInput,
+  entry: AnyCall,
+  acts: DelegationActivities,
+): Promise<PrepareResult> {
+  const common = sharedFields(input, base, entry.call);
   if (entry.kind === 'delegate') {
     return acts.prepareDelegation({ ...common, senderAgentId: input.ownerAgentId });
   }
   return acts.prepareSubAgent({
     ...{ ...common, parentAgentId: input.ownerAgentId },
     ...(input.unattended === true ? { unattended: true } : {}),
+    // Only a plan review carries it: the runtime then builds the reviewer's call itself.
+    ...(entry.call.review === undefined ? {} : { review: entry.call.review }),
   });
 }
 

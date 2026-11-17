@@ -50,13 +50,8 @@ describe('PLAN_ACTIONS', () => {
     ]);
   });
 
-  it('has exactly four actions off', () => {
-    expect(PLAN_ACTIONS.filter((a) => !a.on).map((a) => a.name)).toEqual([
-      'review',
-      'record_review',
-      'finding',
-      'checks',
-    ]);
+  it('has exactly one action off', () => {
+    expect(PLAN_ACTIONS.filter((a) => !a.on).map((a) => a.name)).toEqual(['checks']);
     expect(planAction('record_review')).toMatchObject({ lead: false, subAgent: 'reviewer' });
     expect(planAction('nope')).toBeUndefined();
   });
@@ -66,6 +61,21 @@ describe('PLAN_ERROR_CODES', () => {
   it('are unique plan_ codes', () => {
     for (const code of PLAN_ERROR_CODES) expect(code).toMatch(/^plan_[a-z_]+$/);
     expect(new Set(PLAN_ERROR_CODES).size).toBe(PLAN_ERROR_CODES.length);
+  });
+
+  it('include the five review codes', () => {
+    const review = [
+      'plan_reviewer_only',
+      'plan_review_state',
+      'plan_review_running',
+      'plan_review_range',
+      'plan_finding_state',
+    ];
+    expect(new Set(review).size).toBe(review.length);
+    for (const code of review) {
+      expect(code).toMatch(/^plan_[a-z_]+$/);
+      expect(PLAN_ERROR_CODES).toContain(code);
+    }
   });
 });
 

@@ -38,6 +38,7 @@ import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation
 import { toolContext } from './step-context.js';
 import { wrapUpReply } from './step-wrapup.js';
 import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
+import { resumeSpawns, spawnSuspension, type ResumeSpawns } from './step-resume.js';
 import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.js';
 import type { OutOfTime, Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
@@ -134,14 +135,14 @@ async function startMessages(
   ctx: ToolContext,
   input: RunAgentStepInput,
   routines: RoutinesSnapshot | undefined,
-  parked: PendingToolUse[],
+  { parked, spawns }: Parked & ResumeSpawns,
 ): Promise<ModelMessage[]> {
   if (input.resume === undefined) return taskMessages(input, routines);
   const messages = [...input.resume.messages];
   ctx.round = messages.length;
   Object.assign(ctx, await roundProvenance(messages, ctx, input));
   const results = [
-    ...(await resumePending(ctx, input.resume.pending, input.resume.controlWait, parked)),
+    ...(await resumePending(ctx, input.resume.pending, input.resume.controlWait, parked, spawns)),
     ...(input.resume.completed ?? []),
   ];
   const last = messages[messages.length - 1];
@@ -196,9 +197,9 @@ async function startState(
   input: RunAgentStepInput,
   checkpoint: StepProgress | undefined,
   routines: RoutinesSnapshot | undefined,
-): Promise<RoundState & Parked> {
-  const parked: PendingToolUse[] = [];
-  const messages = await startMessages(ctx, input, routines, parked);
+): Promise<RoundState & Parked & ResumeSpawns> {
+  const held = { parked: [] as PendingToolUse[], ...resumeSpawns() };
+  const messages = await startMessages(ctx, input, routines, held);
   const startExecuted = ctx.executed === true;
   const saved = await restoreWithReminders(checkpoint, messages, toolRoundCap(deps));
   const total = fromStepUsage(input.resume?.usage);
@@ -208,7 +209,7 @@ async function startState(
       ? {}
       : { progress: { checkpoint, carried: saved?.usage, startExecuted } };
   return {
-    ...{ messages, total, own: emptyUsage(), unsaved: emptyUsage(), parked },
+    ...{ messages, total, own: emptyUsage(), unsaved: emptyUsage(), ...held },
     ...{ budget: createStepBudget(deps, input), firstRound: saved?.rounds.length ?? 0 },
     ...progress,
   };
@@ -295,8 +296,13 @@ function suspendedLoop(waiting: Suspended, total: RoundState['total']): Loop {
 /** Approved calls a resume parked for control; the step suspends on them before any round. */
 type Parked = { parked: PendingToolUse[] };
 
-/** The awaiting_control suspension of a resume whose approved calls parked; undefined if none did. */
-function parkedLoop(s: RoundState & Parked): Loop | undefined {
+/**
+ * The suspension of a resume before any round: 'delegations' when an approved call settled into a
+ * spawn, else awaiting_control when approved calls parked; undefined if neither did.
+ */
+function parkedLoop(s: RoundState & Parked & ResumeSpawns): Loop | undefined {
+  const spawning = spawnSuspension(s);
+  if (spawning !== undefined) return suspendedLoop(spawning, s.total);
   if (s.parked.length === 0) return undefined;
   const state = { messages: s.messages, pending: s.parked };
   return suspendedLoop({ kind: 'awaiting_control', state }, s.total);

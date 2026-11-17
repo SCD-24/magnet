@@ -145,6 +145,11 @@ fn parse_request(args: &Value) -> Option<(ToolEntries, Vec<String>)> {
 }
 
 /// Hard rules of a spawn; `Some` is terminal.
+///
+/// In order: room work, depth, total, running count, unparsable arguments, a review spawn
+/// (arguments with a `review_id`) outside the reviewer's limits
+/// ([`super::reviewer::review_spawn_check`]), never-grantable or ungranted tools, then skills
+/// outside the parent's ceiling.
 #[must_use]
 pub fn check_spawn(args: &Value, f: &SpawnFacts<'_>) -> Option<Decision> {
     let block = |r: &str| Some(Decision::block(STAGE_HARD, r));
@@ -165,6 +170,9 @@ pub fn check_spawn(args: &Value, f: &SpawnFacts<'_>) -> Option<Decision> {
     let Some((tools, skills)) = parse_request(args) else {
         return block("spawn_arguments_invalid");
     };
+    if let Some(d) = super::reviewer::review_spawn_check(args, f.parent_depth > 0) {
+        return Some(d);
+    }
     for (tool, actions) in &tools {
         for action in actions {
             if never_grantable(tool, action) {

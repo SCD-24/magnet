@@ -22,6 +22,12 @@ const step = (extra: Partial<PlanStep> = {}): PlanStep => ({
 const use = (action: string, input: Record<string, unknown> = { plan: PLAN }) => ({
   ...{ toolUseId: 'tu1', modelName: `plan__${action}`, action, input },
 });
+/** Run a plan use that must end in a tool result, not in a spawn. */
+async function planResult(...args: Parameters<typeof runPlanCall>) {
+  const out = await runPlanCall(...args);
+  if (!('result' in out)) throw new Error('expected a tool result');
+  return out;
+}
 /** A pg-style error with a SQLSTATE. */
 const pgError = (message: string, code?: string) => Object.assign(new Error(message), { code });
 /** The query mock answers the role statement, then the function result. */
@@ -34,6 +40,8 @@ const ON_CALLS: [string, Record<string, unknown>, string][] = [
   ['update', { plan: PLAN, goal: 'g' }, 'plan_update'],
   ['task', { plan: PLAN, op: 'start', ids: ['x'] }, 'plan_task_set'],
   ['verify', { plan: PLAN, scope: 'plan' }, 'plan_record_checks'],
+  ['record_review', { verdict: 'pass', summary: 's', findings: [] }, 'plan_record_review'],
+  ['finding', { plan: PLAN, op: 'resolve', ids: ['f1'], reason: 'r' }, 'plan_finding_set'],
   ['map', { plan: PLAN, op: 'read' }, 'plan_map'],
   ['ship', { plan: PLAN }, 'plan_ship'],
   ['state', { plan: PLAN, to: 'pause' }, 'plan_state'],
@@ -52,7 +60,7 @@ describe('runPlanCall', () => {
 
   it.each(ON_CALLS)('runs %s as %s after the role statement', async (action, input, fn) => {
     answer({ ok: 1 });
-    const { result } = await runPlanCall(step({ taint: ['web'] }), use(action, input));
+    const { result } = await planResult(step({ taint: ['web'] }), use(action, input));
     expect(result.isError).toBe(false);
     expect(mocks.query).toHaveBeenNthCalledWith(1, PLAN_ROLE_SQL);
     const [sql, params] = mocks.query.mock.calls[1] as [string, unknown[]];
@@ -65,21 +73,25 @@ describe('runPlanCall', () => {
 
   it('passes taint false when the round carries no taint label', async () => {
     answer({ ok: 1 });
-    await runPlanCall(step(), use('note', { plan: PLAN, text: 'n' }));
+    await planResult(step(), use('note', { plan: PLAN, text: 'n' }));
     expect((mocks.query.mock.calls[1] as [string, unknown[]])[1][2]).toBe(false);
   });
 
-  it.each(['review', 'record_review', 'finding', 'checks'])(
-    'answers %s as unavailable without a query',
-    async (action) => {
-      const { result } = await runPlanCall(step(), use(action));
-      expect(result).toMatchObject({ content: PLAN_UNAVAILABLE_TEXT, isError: true });
-      expect(mocks.query).not.toHaveBeenCalled();
-    },
-  );
+  it('passes the record_review input as the args, adding no review id', async () => {
+    answer({ review_id: 'r1', verdict: 'pass', findings: 0 });
+    const input = { verdict: 'pass', summary: 's', findings: [] };
+    await planResult(step(), use('record_review', input));
+    expect(JSON.parse((mocks.query.mock.calls[1] as [string, string[]])[1][1])).toEqual(input);
+  });
+
+  it('answers checks, the only action off, as unavailable without a query', async () => {
+    const { result } = await planResult(step(), use('checks'));
+    expect(result).toMatchObject({ content: PLAN_UNAVAILABLE_TEXT, isError: true });
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
 
   it('rejects an unknown action without a query', async () => {
-    const { result } = await runPlanCall(step(), use('drop'));
+    const { result } = await planResult(step(), use('drop'));
     expect(result).toMatchObject({ content: 'invalid: unknown plan action', isError: true });
     expect(mocks.query).not.toHaveBeenCalled();
   });
@@ -87,7 +99,7 @@ describe('runPlanCall', () => {
   it('answers a plan refusal with its code', async () => {
     mocks.query.mockResolvedValueOnce({ rows: [] });
     mocks.query.mockRejectedValueOnce(pgError('plan_not_yours', 'P0001'));
-    const { result } = await runPlanCall(step(), use('state', { plan: PLAN, to: 'pause' }));
+    const { result } = await planResult(step(), use('state', { plan: PLAN, to: 'pause' }));
     expect(result).toMatchObject({
       content:
         'plan_refused: plan_not_yours (this plan belongs to another agent or task; work only on the plan you were given)',
@@ -95,12 +107,26 @@ describe('runPlanCall', () => {
     });
   });
 
+  it('answers a record_review by another caller than the reviewer with its refusal', async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+    mocks.query.mockRejectedValueOnce(pgError('plan_reviewer_only', 'P0001'));
+    const input = { verdict: 'pass', summary: 's', findings: [] };
+    const s = step();
+    const { result } = await planResult(s, use('record_review', input));
+    expect(result).toMatchObject({
+      content:
+        'plan_refused: plan_reviewer_only (only the reviewer that was started for this review can record it)',
+      isError: true,
+    });
+    expect(s.executed).toBeUndefined();
+  });
+
   it.each(['22P02', '22001', '23514'])(
     'answers a %s error as plan_invalid, not as a failure',
     async (code) => {
       const warn = vi.fn();
       mocks.query.mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(pgError('x', code));
-      const { result } = await runPlanCall(step({ logger: { warn } }), use('note'));
+      const { result } = await planResult(step({ logger: { warn } }), use('note'));
       expect(result).toMatchObject({
         content:
           'plan_refused: plan_invalid (an argument is not valid for this plan; check the ids and values and try again)',
@@ -118,7 +144,7 @@ describe('runPlanCall', () => {
     const warn = vi.fn();
     mocks.query.mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(err);
     const input = { plan: PLAN, text: SECRET };
-    const { result } = await runPlanCall(step({ logger: { warn } }), use('note', input));
+    const { result } = await planResult(step({ logger: { warn } }), use('note', input));
     expect(result).toMatchObject({ content: PLAN_FAILED_TEXT, isError: true });
     expect(warn).toHaveBeenCalledOnce();
     const [fields, msg] = warn.mock.calls[0] as [Record<string, unknown>, string];
@@ -129,36 +155,36 @@ describe('runPlanCall', () => {
 
   it('carries the web taint for a tainted show result only, and wraps the result', async () => {
     answer({ view: 'summary', tainted: true });
-    const tainted = await runPlanCall(step(), use('show'));
+    const tainted = await planResult(step(), use('show'));
     expect(tainted.result).toMatchObject({ isError: false, taint: ['web'] });
     expect(tainted.result.content).toContain('{"view":"summary","tainted":true}');
     expect(tainted.result.content).not.toBe('{"view":"summary","tainted":true}');
     answer({ view: 'summary', tainted: false });
-    const clean = await runPlanCall(step(), use('show'));
+    const clean = await planResult(step(), use('show'));
     expect(clean.result).not.toHaveProperty('taint');
   });
 
   it('carries the web taint for a write result whose plan summary is tainted', async () => {
     const input = { plan: PLAN, to: 'resume' };
     answer({ plan: { id: PLAN, tainted: true } });
-    const tainted = await runPlanCall(step(), use('state', input));
+    const tainted = await planResult(step(), use('state', input));
     expect(tainted.result).toMatchObject({ isError: false, taint: ['web'] });
     answer({ plan: { id: PLAN, tainted: false } });
-    const clean = await runPlanCall(step(), use('state', input));
+    const clean = await planResult(step(), use('state', input));
     expect(clean.result).toMatchObject({ isError: false });
     expect(clean.result).not.toHaveProperty('taint');
     answer({ plan: null, tainted: true });
-    const read = await runPlanCall(step(), use('map', { plan: PLAN, op: 'read' }));
+    const read = await planResult(step(), use('map', { plan: PLAN, op: 'read' }));
     expect(read.result).toMatchObject({ isError: false, taint: ['web'] });
   });
 
   it('marks the step executed after create and not after show', async () => {
     const s = step();
     answer({ view: 'summary', tainted: false });
-    await runPlanCall(s, use('show'));
+    await planResult(s, use('show'));
     expect(s.executed).toBeUndefined();
     answer({ plan: {}, created: true });
-    await runPlanCall(s, use('create', { repo: '~/app', request: 'r', goal: 'g' }));
+    await planResult(s, use('create', { repo: '~/app', request: 'r', goal: 'g' }));
     expect(s.executed).toBe(true);
   });
 });

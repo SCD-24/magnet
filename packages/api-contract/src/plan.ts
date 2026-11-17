@@ -41,9 +41,9 @@ export const PLAN_ACTIONS: readonly PlanAction[] = [
   { name: 'update', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
   { name: 'task', risk: 'write-reversible', lead: true, subAgent: 'own_task', on: true },
   { name: 'verify', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
-  { name: 'review', risk: 'write-reversible', lead: true, subAgent: 'no', on: false },
-  { name: 'record_review', risk: 'write-reversible', lead: false, subAgent: 'reviewer', on: false },
-  { name: 'finding', risk: 'write-reversible', lead: true, subAgent: 'no', on: false },
+  { name: 'review', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
+  { name: 'record_review', risk: 'write-reversible', lead: false, subAgent: 'reviewer', on: true },
+  { name: 'finding', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
   { name: 'map', risk: 'write-reversible', lead: true, subAgent: 'read_only', on: true },
   { name: 'checks', risk: 'write-reversible', lead: true, subAgent: 'no', on: false },
   { name: 'ship', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
@@ -90,6 +90,10 @@ export const PLAN_MAX_CHECKS_PER_VERIFY = 50;
 export const PLAN_MAX_IDS = 40;
 /** Longest free text field (a note, a finding, a decision). */
 export const PLAN_TEXT_MAX = 4000;
+/** Most reviews one plan may hold, counting failed ones. */
+export const PLAN_MAX_REVIEWS = 20;
+/** Longest summary a reviewer records; equals PLAN_TEXT_MAX. */
+export const PLAN_REVIEW_SUMMARY_MAX = 4000;
 /** Longest task brief. */
 export const PLAN_BRIEF_MAX = 8000;
 /** Longest plan or task title. */
@@ -195,6 +199,11 @@ export const PLAN_ERROR_CODES = [
   'plan_not_ready',
   'plan_finding_open',
   'plan_map_read_only',
+  'plan_reviewer_only',
+  'plan_review_state',
+  'plan_review_running',
+  'plan_review_range',
+  'plan_finding_state',
 ] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 

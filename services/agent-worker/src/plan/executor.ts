@@ -6,7 +6,6 @@
  */
 import { PLAN_ACTIONS, PLAN_UNAVAILABLE_TEXT } from '@magnet/api-contract/plan';
 import { withUserContext } from '@magnet/db';
-import type { ModelBlock } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { VM_OUTPUT_TAINT, wrapUntrusted } from '../activities/untrusted-output.js';
 import { planArgs } from './args.js';
@@ -14,6 +13,8 @@ import type { PlanArgsScope } from './args.js';
 import { callPlan, PLAN_FUNCTIONS, PLAN_ROLE_SQL, refusalOf } from './queries.js';
 import type { PlanFunction } from './queries.js';
 import { refusalText, renderResult } from './render.js';
+import { requestReview, REVIEW_ACTION } from './review.js';
+import type { ReviewOutcome, ReviewStep } from './review.js';
 
 /** Tool ref prefix of the first-party `plan` tool. */
 export const PLAN_TOOL_PREFIX = 'plan@';
@@ -110,17 +111,21 @@ function isTainted(result: Record<string, unknown>): boolean {
 /**
  * Run an ALLOWed plan tool use and shape its tool result. Plan text comes from repositories and
  * other agents, so every result is wrapped as untrusted; a result that is `tainted`, or whose
- * `plan` summary is, carries the `web` taint. A committed write marks the step executed.
- * @param step - pool, user, agent, task, tools, taint and logger of the step.
+ * `plan` summary is, carries the `web` taint. A committed write marks the step executed. A
+ * `review` use files the request and ends as the spawn call of its reviewer instead.
+ * @param step - pool, user, agent, task, tools, taint, logger, spawn refusal and origin of the step.
  * @param use - the tool use id, model name, validated input and the tool's action.
- * @returns a tool_result block: the wrapped result as JSON, or an error.
+ * @returns a tool_result block: the wrapped result as JSON, or an error; for `review`, the spawn call.
  */
 export async function runPlanCall(
-  step: PlanStep,
+  step: ReviewStep,
   use: { toolUseId: string; modelName: string; input: unknown; action: string },
-): Promise<{ result: Extract<ModelBlock, { type: 'tool_result' }> }> {
+): Promise<ReviewOutcome> {
   const raw = typeof use.input === 'object' && use.input !== null ? use.input : {};
   const input = raw as Record<string, unknown>;
+  if (use.action === REVIEW_ACTION) {
+    return requestReview(step, { toolUseId: use.toolUseId, input }, executePlan);
+  }
   const res = await executePlan({ step, action: use.action, input });
   const block = { type: 'tool_result' as const, toolUseId: use.toolUseId };
   if (!res.ok) return { result: { ...block, content: res.text, isError: true } };

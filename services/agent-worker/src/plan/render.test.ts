@@ -5,7 +5,9 @@ import { MAX_TOOL_RESULT_CHARS } from '../activities/untrusted-output.js';
 import {
   ESCALATE_NEXT,
   EXISTING_PLAN_NOTE,
+  FINDING_NEXT,
   PLAN_REFUSAL_HINTS,
+  RECORD_REVIEW_NEXT,
   refusalText,
   renderResult,
   SHIP_NEXT,
@@ -53,6 +55,33 @@ describe('renderResult', () => {
   it('adds no next to a ship that carried its result', () => {
     const done = { mode: 'local', plan: { status: 'shipped' } };
     expect(renderResult('ship', { plan: PLAN, result: {} }, done)).toEqual(done);
+  });
+
+  it('tells the reviewer to answer and call nothing else after a recorded review', () => {
+    const input = { verdict: 'changes_requested', summary: 's', findings: [] };
+    const recorded = { review_id: PLAN, verdict: 'changes_requested', findings: 1 };
+    expect(renderResult('record_review', input, recorded)).toEqual({
+      ...recorded,
+      next: RECORD_REVIEW_NEXT,
+    });
+    expect(RECORD_REVIEW_NEXT).toContain('call nothing else');
+  });
+
+  it('tells the lead how to go on after a finding call', () => {
+    const findings = [{ id: 'f1', status: 'fix_task' }];
+    const fixed = renderResult(
+      'finding',
+      { plan: PLAN, op: 'fix_task', ids: ['f1'] },
+      { findings },
+    );
+    expect(fixed).toEqual({ findings, next: FINDING_NEXT.fix_task });
+    expect(FINDING_NEXT.fix_task).toContain('ask for a new review');
+    const input = { plan: PLAN, op: 'resolve', ids: ['f1'], reason: 'r' };
+    const resolved = [{ id: 'f1', status: 'resolved' }];
+    const out = renderResult('finding', input, { findings: resolved });
+    expect(out).toEqual({ findings: resolved, next: FINDING_NEXT.resolve });
+    expect(FINDING_NEXT.resolve).toContain('tell the user');
+    expect(renderResult('finding', input, { findings: null })).toEqual({ findings: null });
   });
 
   it('cuts a show over the budget by its text, keeping every task id and status', () => {

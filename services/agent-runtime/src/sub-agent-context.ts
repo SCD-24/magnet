@@ -15,7 +15,7 @@ const TOOL_DESCRIPTION =
   'part needs, chosen from your own.';
 
 const SUB_AGENT_SQL =
-  'SELECT depth, tools_ceiling, skills, model_provider, model_id, review_id ' +
+  'SELECT depth, tools_ceiling, skills, model_provider, model_id, review_id, preload_skills ' +
   'FROM runtime.sub_agent WHERE child_task_id = $1';
 
 /** What a sub-agent turn is bounded by. */
@@ -27,6 +27,8 @@ export interface SubAgentTurn {
   reviewer: boolean;
   /** The model routed for this sub-agent at spawn; absent when none was stored. */
   model?: { provider: string; id: string };
+  /** True when the sub-agent was spawned with preload_skills; absent otherwise. */
+  preloadSkills?: boolean;
 }
 
 /** The built-in spawn_subagent tool. */
@@ -58,6 +60,7 @@ export async function subAgentTurnOf(
     model_provider: string | null;
     model_id: string | null;
     review_id?: string | null;
+    preload_skills?: boolean;
   };
   const res = await c.query<Row>(SUB_AGENT_SQL, [taskId]);
   const row = res.rows[0];
@@ -70,6 +73,8 @@ export async function subAgentTurnOf(
     // A row without the column (undefined) is not a reviewer's either.
     reviewer: typeof row.review_id === 'string',
     ...(model === undefined ? {} : { model }),
+    // A row without the column (undefined) is not preloaded either.
+    ...(row.preload_skills === true ? { preloadSkills: true } : {}),
   };
 }
 

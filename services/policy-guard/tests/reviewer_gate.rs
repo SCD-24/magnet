@@ -25,6 +25,8 @@ const TOOL_NOT_ALLOWED: &str = "reviewer_tool_not_allowed";
 const EXEC_NOT_SAFE: &str = "reviewer_exec_not_safe";
 /// Stage and reason of a spawn no hard rule, user rule or taint stops.
 const SPAWN_ALLOW: (&str, &str) = ("grant", "spawn_allow");
+/// Refusal: a review spawn asking for a tool action outside the reviewer's set.
+const SPAWN_TOOLS: &str = "reviewer_spawn_tools";
 
 /// A harness whose agents hold allow grants for `files`, `computer` and `plan`, with the
 /// computer's internal destination, and a user's (top-level) task.
@@ -183,5 +185,50 @@ async fn an_ordinary_sub_agent_with_the_same_ceiling_still_writes_and_spawns() {
     let out = propose(&h, spawn(&worker.task)).await;
     let (stage, reason) = SPAWN_ALLOW;
     assert_eq!(verdict(&out), (Outcome::Allow, stage, reason));
+    cleanup(&top).await;
+}
+
+/// The tool entries of the reviewer's eight actions, plus `extra`.
+fn reviewer_tools(extra: &[String]) -> String {
+    let mut entries = vec![
+        tool_entry("computer", &["exec"]),
+        tool_entry("files", &["glob", "grep", "list", "read"]),
+        tool_entry("plan", &["record_review", "show"]),
+        tool_entry("skills", &["read"]),
+    ];
+    entries.extend_from_slice(extra);
+    tool_list(&entries)
+}
+
+/// A `SPAWN_SUBAGENT` of `seed`'s task asking for `tools`, marked as a review spawn when
+/// `review` is set.
+fn review_spawn(seed: &Seed, tools: &str, review: bool) -> ActionRequest {
+    let mut req = spawn_request(seed, tools);
+    if review {
+        let mut args: Value = serde_json::from_slice(&req.arguments).unwrap();
+        args["review_id"] = json!(new_id());
+        req.arguments = serde_json::to_vec(&args).unwrap();
+    }
+    req
+}
+
+#[tokio::test]
+async fn a_review_spawn_from_a_lead_asks_only_for_the_reviewers_tools() {
+    let Some((h, top)) = setup().await else {
+        return;
+    };
+    let skills = ("skills".to_string(), GrantMode::Allow);
+    h.principals.extra_grants.lock().unwrap().push(skills);
+    let tools = reviewer_tools(&[]);
+    let plain = propose(&h, review_spawn(&top, &tools, false)).await;
+    let review = propose(&h, review_spawn(&top, &tools, true)).await;
+    assert_ne!(review.outcome(), Outcome::Block, "{}", review.reason);
+    assert_eq!(verdict(&review), verdict(&plain));
+    let tools = reviewer_tools(&[tool_entry("files", &["write"])]);
+    let out = propose(&h, review_spawn(&top, &tools, true)).await;
+    assert_eq!(verdict(&out), blocked(SPAWN_TOOLS));
+    let write = tool_list(&[tool_entry("files", &["write"])]);
+    let out = propose(&h, review_spawn(&top, &write, false)).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
     cleanup(&top).await;
 }

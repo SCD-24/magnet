@@ -142,11 +142,13 @@ function turnEnvironment(
   flags: ReturnType<typeof contextFlags>,
   tools: AgentTool[],
   unattended: boolean | undefined,
-  skillKeys?: string[],
+  sub?: SubAgentTurn,
 ) {
+  const skillKeys = sub?.skills;
   return environmentFacts(deps, {
     ...ids,
     ...(skillKeys === undefined ? {} : { skillKeys }),
+    ...(sub?.preloadSkills === true ? { preloadSkills: true } : {}),
     computerGuidance: flags.computerGuidance === true,
     skillsGranted: hasSkillsTool(tools),
     granted: grantedRequirements(tools),
@@ -247,7 +249,7 @@ async function laterReads(
   const { found, flags } = setup;
   const [rooms, environment] = await allInOrder([
     memberRooms(deps, ids, found.tools, gates.solo),
-    turnEnvironment(deps, ids, flags, found.tools, req.unattended, sub?.skills),
+    turnEnvironment(deps, ids, flags, found.tools, req.unattended, sub),
   ]);
   return { offer: setup.offer, view, flags, rooms, environment };
 }

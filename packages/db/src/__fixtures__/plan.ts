@@ -13,7 +13,17 @@ export const PLAN_REFUSAL_STATE = 'P0001';
 
 /** A plan function, named without its `runtime.plan_` prefix. */
 export type PlanFn =
-  'create' | 'update' | 'task_set' | 'state' | 'note' | 'record_checks' | 'ship' | 'map';
+  | 'create'
+  | 'update'
+  | 'task_set'
+  | 'state'
+  | 'note'
+  | 'record_checks'
+  | 'ship'
+  | 'map'
+  | 'request_review'
+  | 'record_review'
+  | 'finding_set';
 
 export type PlanArgs = Record<string, unknown>;
 type Row = Record<string, unknown>;

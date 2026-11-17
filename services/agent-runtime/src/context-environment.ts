@@ -1,6 +1,7 @@
 import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
-import { effectiveGuidance, skillsForAgent, withUserContext } from '@magnet/db';
+import { effectiveGuidance, skillInstructions, skillsForAgent, withUserContext } from '@magnet/db';
+import { PRELOAD_SKILLS_MAX_CHARS } from '@magnet/runtime-contracts';
 import type { RunContext } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import type { CapLogger } from './agent-message-dropped.js';
@@ -164,6 +165,52 @@ function onlyKeys(skills: RunContext['skills'], keys: string[] | undefined) {
     : skills.filter((s) => keys.includes(s.key));
 }
 
+/**
+ * The list with each skill's text added in list order while the running total of characters stays
+ * within {@link PRELOAD_SKILLS_MAX_CHARS}. The first text that does not fit ends preloading, so the
+ * preloaded skills are always a prefix; a null text leaves that skill list-only and goes on.
+ */
+async function preloadedTexts(
+  c: pg.PoolClient,
+  ids: { userId: string; agentId: string },
+  listed: SkillList,
+  granted: ReadonlySet<string> | undefined,
+): Promise<SkillList> {
+  const out = [...listed];
+  let total = 0;
+  for (const [i, skill] of listed.entries()) {
+    const text = await skillInstructions(c, ids.userId, ids.agentId, skill.key, granted);
+    if (text === null) continue;
+    total += text.length;
+    if (total > PRELOAD_SKILLS_MAX_CHARS) break;
+    out[i] = { ...skill, instructions: text };
+  }
+  return out;
+}
+
+/**
+ * A sub-agent's listed skills with their texts preloaded (the user's own approved text, so no
+ * taint). A failed read is logged and returns the plain list: the skills tool still loads them.
+ */
+async function withInstructions(
+  deps: EnvironmentDeps,
+  ids: { userId: string; agentId: string },
+  listed: SkillList,
+  granted: ReadonlySet<string> | undefined,
+): Promise<SkillList> {
+  try {
+    return await withUserContext(deps.pool, ids.userId, (c) =>
+      preloadedTexts(c, ids, listed, granted),
+    );
+  } catch (err) {
+    deps.logger?.warn(
+      { event: 'skills.preload_unreadable', agentId: ids.agentId, error: errorMessage(err) },
+      'skill texts unreadable; the sub-agent loads its skills with the skills tool',
+    );
+    return listed;
+  }
+}
+
 /** What the environment facts of one task are read for. */
 interface EnvironmentRequest {
   userId: string;
@@ -175,6 +222,8 @@ interface EnvironmentRequest {
   skillKeys?: string[];
   /** The requirement keys of the tool actions offered; skills needing others are left out. */
   granted?: ReadonlySet<string>;
+  /** A sub-agent spawned with preload_skills: the listed skills carry their texts. */
+  preloadSkills?: boolean;
 }
 
 /**
@@ -183,7 +232,8 @@ interface EnvironmentRequest {
  * @param req - the task's user and agent; `computerGuidance` when a computer tool is offered
  *   (the only case that reads the placement); `unattended` for a task with no user present;
  *   `skillsGranted` when a skills tool is granted (the only case that reads the skills);
- *   `granted`, the requirement keys of the tool actions offered, to leave out skills needing others.
+ *   `granted`, the requirement keys of the tool actions offered, to leave out skills needing others;
+ *   `preloadSkills` to add the texts of the listed skills (see {@link withInstructions}).
  * @returns fields to spread into the run context; `computer`, `unattended` and `skills` only when
  *   they apply.
  */
@@ -197,7 +247,11 @@ export async function environmentFacts(
     userGuidance(deps, userId),
     req.skillsGranted === true ? agentSkills(deps, { userId, agentId }, req.granted) : undefined,
   ]);
-  const listed = onlyKeys(skills, req.skillKeys);
+  const keyed = onlyKeys(skills, req.skillKeys);
+  const listed =
+    req.preloadSkills === true && keyed !== undefined && keyed.length > 0
+      ? await withInstructions(deps, { userId, agentId }, keyed, req.granted)
+      : keyed;
   return {
     ...(computer === undefined ? {} : { computer }),
     ...(req.unattended === true ? { unattended: true } : {}),

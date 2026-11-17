@@ -63,7 +63,16 @@ export interface RunContext {
    * switched off for the agent), capped at 100. Set only when a skills tool is granted; unset when
    * the list could not be read. Optional for replay.
    */
-  skills?: { key: string; name: string; description: string }[];
+  skills?: {
+    key: string;
+    name: string;
+    description: string;
+    /**
+     * The skill's full text; present only for a sub-agent spawned with preload_skills and only
+     * while the total stays within PRELOAD_SKILLS_MAX_CHARS.
+     */
+    instructions?: string;
+  }[];
   /**
    * Routine runs only: where the run's result is delivered (the user's chat thread, or a room's
    * thread and id) and which routine it is. Unset for runs-only delivery and outside routines.

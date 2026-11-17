@@ -49,6 +49,12 @@ const SELECT_TREE_WORKSPACES = `WITH RECURSIVE tree AS (
 
 const SET_WORKSPACE_CHANGED = 'UPDATE runtime.sub_agent SET workspace_changed = $2 WHERE id = $1';
 
+// True when the ended child was a reviewer whose review was still running (never recorded).
+const REVIEW_ENDED = 'SELECT runtime.plan_review_ended($1) AS ended';
+
+/** Told to the lead when a reviewer completed without recording its review. */
+const NOT_RECORDED_TEXT = ' The review was not recorded.';
+
 const RELEASE_HOLD = 'DELETE FROM runtime.sub_agent_desktop_hold WHERE sub_agent_id = $1';
 
 // The task's sub-agents and, recursively, theirs (a sub-agent's own child task spawns more). Every
@@ -85,18 +91,21 @@ function childTaskStatus(outcome: CollectSubAgentResultInput['outcome']): string
 }
 
 /**
- * Mark one sub-agent ended with its outcome, close its child task when it did not complete, and
- * release its desktop hold, in one transaction.
+ * Mark one sub-agent ended with its outcome, close its child task when it did not complete,
+ * fail a reviewer's review that is still running and release its desktop hold, in one
+ * transaction. Returns true when a review was failed here: its reviewer never recorded it.
  */
 async function endOne(
   deps: SubAgentLifecycleDeps,
   input: CollectSubAgentResultInput,
-): Promise<void> {
+): Promise<boolean> {
   const taskStatus = childTaskStatus(input.outcome);
-  await withUserContext(deps.pool, input.userId, async (c) => {
+  return withUserContext(deps.pool, input.userId, async (c) => {
     await c.query(END_ONE, [input.subAgentId, input.outcome]);
     if (taskStatus !== undefined) await c.query(END_CHILD_TASK, [input.subAgentId, taskStatus]);
+    const ended = await c.query<{ ended: boolean }>(REVIEW_ENDED, [input.childTaskId]);
     await c.query(RELEASE_HOLD, [input.subAgentId]);
+    return ended.rows[0]?.ended === true;
   });
 }
 
@@ -154,7 +163,8 @@ async function loadReply(deps: SubAgentLifecycleDeps, input: CollectSubAgentResu
 /**
  * Build the collectSubAgentResult activity: record the child's outcome on its sub_agent row
  * (releasing any desktop hold), and return its final answer framed as untrusted data carrying
- * the reply's taint. A child that did not complete returns a fixed error text.
+ * the reply's taint. A child that did not complete returns a fixed error text. A reviewer that
+ * completed without recording its review has that said after its answer.
  */
 export function collectSubAgentResult(
   deps: SubAgentLifecycleDeps,
@@ -162,7 +172,7 @@ export function collectSubAgentResult(
   return async (input) => {
     const reply = input.outcome === 'completed' ? await loadReply(deps, input) : undefined;
     const outcome = input.outcome === 'completed' && reply === undefined ? 'failed' : input.outcome;
-    await endOne(deps, { ...input, outcome });
+    const unrecorded = await endOne(deps, { ...input, outcome });
     const ws = await finishOne(deps, input);
     const note = ws === undefined ? '' : ` ${workspaceNote(ws)}`;
     if (outcome === 'timed_out') {
@@ -170,10 +180,12 @@ export function collectSubAgentResult(
     }
     if (reply === undefined) return { content: `${FAILED_TEXT(input.name)}${note}`, isError: true };
     const text = `${clipped(reply.text)}${note === '' ? '' : `\n\n${note.trim()}`}`;
-    const content = frameAgentMessage({
+    const framed = frameAgentMessage({
       ...{ senderAgentId: input.parentAgentId, senderHandle: input.name, hop: 0 },
       ...{ text, kind: 'delegation_result' },
     });
+    // Written by the runtime, so it follows the framed answer, outside its untrusted envelope.
+    const content = unrecorded ? `${framed}${NOT_RECORDED_TEXT}` : framed;
     return { content, isError: false, taint: reply.taint ?? [], ...originField(reply.origin) };
   };
 }

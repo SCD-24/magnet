@@ -111,8 +111,11 @@ describe('prepareSubAgent plan task columns', () => {
     return inserts[0] ?? [];
   };
 
-  it('end with the plan id and task id when the spawn names them, else two nulls', async () => {
-    expect((await run({ plan: PLAN, task: 'n1-build' })).slice(-2)).toEqual([PLAN, 'n1-build']);
-    expect((await run()).slice(-2)).toEqual([null, null]);
+  // $22 and $23 of the insert (indexes 21 and 22): the plan id and the task id.
+  const planColumns = (params: unknown[]) => params.slice(21, 23);
+
+  it('carry the plan id and task id when the spawn names them, else two nulls', async () => {
+    expect(planColumns(await run({ plan: PLAN, task: 'n1-build' }))).toEqual([PLAN, 'n1-build']);
+    expect(planColumns(await run())).toEqual([null, null]);
   });
 });

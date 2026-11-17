@@ -1,6 +1,6 @@
 import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
-import { skillsForAgent } from '@magnet/db';
+import { skillInstructions, skillsForAgent } from '@magnet/db';
 import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { environmentFacts } from './context-environment.js';
@@ -9,6 +9,7 @@ import type { EnvironmentDeps } from './context-environment.js';
 vi.mock('@magnet/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@magnet/db')>()),
   skillsForAgent: vi.fn(),
+  skillInstructions: vi.fn(),
 }));
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -38,6 +39,8 @@ const facts = (
     unattended?: boolean;
     skillsGranted?: boolean;
     granted?: ReadonlySet<string>;
+    skillKeys?: string[];
+    preloadSkills?: boolean;
   },
 ) => environmentFacts(deps, { userId: USER, agentId: AGENT, ...extra });
 
@@ -157,5 +160,69 @@ describe('environmentFacts skills', () => {
       expect.objectContaining({ event: 'skills.unreadable', agentId: AGENT }),
       expect.any(String),
     );
+  });
+});
+
+describe('environmentFacts preloaded skill texts', () => {
+  const A = { key: 'a', name: 'A', description: 'First.' };
+  const B = { key: 'b', name: 'B', description: 'Second.' };
+  const C = { key: 'c', name: 'C', description: 'Third.' };
+  const granted = new Set(['web:fetch']);
+
+  /** The skills [A, B, C] listed, and each key's text as `texts` gives it (a rejection throws). */
+  const preload = (texts: Record<string, string | null> | Error, extra = {}) => {
+    vi.mocked(skillsForAgent).mockResolvedValueOnce([A, B, C]);
+    vi.mocked(skillInstructions).mockReset();
+    vi.mocked(skillInstructions).mockImplementation((_c, _u, _a, key) =>
+      texts instanceof Error ? Promise.reject(texts) : Promise.resolve(texts[key] ?? null),
+    );
+    const { deps, warn } = setup();
+    const out = facts(deps, { skillsGranted: true, granted, preloadSkills: true, ...extra });
+    return { out, warn };
+  };
+
+  it('reads no text without preloadSkills', async () => {
+    vi.mocked(skillsForAgent).mockResolvedValueOnce([A, B]);
+    vi.mocked(skillInstructions).mockReset();
+    const out = await facts(setup().deps, { skillsGranted: true });
+    expect(out.skills).toEqual([A, B]);
+    expect(skillInstructions).not.toHaveBeenCalled();
+  });
+
+  it('adds the texts that fit, in list order, and passes a null text by', async () => {
+    const { out } = preload({ a: 'do a', c: 'do c' });
+    expect((await out).skills).toEqual([
+      { ...A, instructions: 'do a' },
+      B,
+      { ...C, instructions: 'do c' },
+    ]);
+    expect(skillInstructions).toHaveBeenCalledWith(expect.anything(), USER, AGENT, 'a', granted);
+  });
+
+  it('leaves every skill list-only when the first text is over the cap', async () => {
+    const { out } = preload({ a: 'x'.repeat(48_001), b: 'do b' });
+    expect((await out).skills).toEqual([A, B, C]);
+    expect(skillInstructions).toHaveBeenCalledTimes(1);
+  });
+
+  it('preloads only the prefix that fits: the first text that does not fit ends it', async () => {
+    const { out } = preload({ a: 'x'.repeat(40_000), b: 'y'.repeat(9_000), c: 'do c' });
+    expect((await out).skills).toEqual([{ ...A, instructions: 'x'.repeat(40_000) }, B, C]);
+  });
+
+  it('returns the plain list and logs once when a text read fails', async () => {
+    const { out, warn } = preload(new Error('permission denied'));
+    expect((await out).skills).toEqual([A, B, C]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'skills.preload_unreadable', agentId: AGENT }),
+      expect.any(String),
+    );
+  });
+
+  it('filters by the snapshot keys before reading any text', async () => {
+    const { out } = preload({ a: 'do a', b: 'do b' }, { skillKeys: ['b'] });
+    expect((await out).skills).toEqual([{ ...B, instructions: 'do b' }]);
+    expect(skillInstructions).toHaveBeenCalledTimes(1);
   });
 });

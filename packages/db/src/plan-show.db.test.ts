@@ -274,13 +274,16 @@ describe.skipIf(!dbUrl)('plan functions: show (0181, integration)', () => {
         [unlinked, { repo_key: KEY }, 'plan_not_linked'],
         [unlinked, { plan: plan.id }, 'plan_not_linked'],
         [taskless, { plan: plan.id, view: 'brief' }, 'plan_task_not_yours'],
-        [reviewer, { plan: plan.id, view: 'brief' }, 'plan_task_not_yours'],
-        [reviewer, { plan: plan.id, view: 'brief', ids: ['t1'] }, 'plan_task_not_yours'],
-        [reviewer, { plan: plan.id, view: 'findings' }, 'plan_lead_only'],
       ];
       for (const [taskId, args, code] of calls)
         await expectShowRefused(c, U, { taskId, args }, code);
       expect(await show(c, reviewer, plan)).toMatchObject({ view: 'summary' });
+      const first = await show(c, reviewer, plan, { view: 'brief' });
+      expect(first).toMatchObject({ view: 'brief', tasks: [{ id: 't1' }, { id: 't2' }] });
+      const own = await show(c, reviewer, plan, { view: 'brief', ids: ['t1'] });
+      expect(own['tasks']).toEqual([expect.objectContaining({ id: 't1' })]);
+      const findings = await show(c, reviewer, plan, { view: 'findings' });
+      expect(findings).toEqual({ view: 'findings', findings: [], reviews: [], tainted: false });
       expect(await show(c, taskless, plan)).toMatchObject({ view: 'summary' });
     });
   });
