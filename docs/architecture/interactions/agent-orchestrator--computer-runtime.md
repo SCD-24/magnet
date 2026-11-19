@@ -2,7 +2,7 @@
 # Interaction: Agent Control → Agent VMs
 
 - **Participants:** `agent-orchestrator` → `computer-runtime`
-- **Transport:** `gRPC mTLS (GetComputerSettings: agent placement for the run context)`
+- **Transport:** `gRPC mTLS (GetComputerSettings: agent placement for the run context; PrepareSubAgentWorkspace, FinishSubAgentWorkspace: a sub-agent's own working folder in the agent's VM, a git worktree on its own branch or a plain folder, made after the Guard allowed the spawn and removed when it ends unchanged)`
 <!-- generated:end edge:agent-orchestrator→computer-runtime -->
 
 ## Contract

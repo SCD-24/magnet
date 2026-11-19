@@ -27,6 +27,7 @@ import type {
   TaskWorkflowInput,
   ToolResultModelBlock,
 } from '@magnet/runtime-contracts';
+import { readyChild } from './delegation-workspace.js';
 
 /** Tool result text of a call whose approval was not granted before the wait ran out. */
 export const APPROVAL_NOT_GRANTED_TEXT =
@@ -119,6 +120,18 @@ function prepareOne(
   });
 }
 
+/** Prepare one call; a started spawn whose folder is pending has it made first (readyChild). */
+async function prepareReady(
+  input: TaskWorkflowInput,
+  base: RunAgentStepInput,
+  entry: AnyCall,
+  acts: DelegationActivities,
+): Promise<PrepareResult> {
+  const res = await prepareOne(input, base, entry, acts);
+  if (entry.kind !== 'spawn' || res.status !== 'started') return res;
+  return readyChild(input, entry.call, res, acts);
+}
+
 function refusal(call: { toolUseId: string }, res: PrepareResult): ToolResultModelBlock {
   const content = res.status === 'rejected' ? res.error : APPROVAL_NOT_GRANTED_TEXT;
   return { type: 'tool_result', toolUseId: call.toolUseId, content, isError: true };
@@ -164,12 +177,12 @@ async function prepareAll(
   const entries = callsOf(step);
   if (entries.some((e) => e.kind === 'spawn')) deps.onSpawn?.();
   for (const entry of entries) {
-    const res = await prepareOne(input, base, entry, deps.acts);
+    const res = await prepareReady(input, base, entry, deps.acts);
     if (res.status === 'awaiting_approval') asked.push({ entry, approvalId: res.approvalId });
     else settle(entry, res);
   }
   if (asked.length > 0) await deps.waitApprovals(asked.map((a) => a.approvalId));
-  for (const { entry } of asked) settle(entry, await prepareOne(input, base, entry, deps.acts));
+  for (const { entry } of asked) settle(entry, await prepareReady(input, base, entry, deps.acts));
   return started;
 }
 

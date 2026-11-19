@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::{
-    FinishWorkspaceRequest, FinishWorkspaceResponse, PrepareWorkspaceRequest,
-    PrepareWorkspaceResponse,
+    self as pb, FinishWorkspaceRequest, FinishWorkspaceResponse, MergeWorkspacesRequest,
+    MergeWorkspacesResponse, PrepareWorkspaceRequest, PrepareWorkspaceResponse,
 };
 
 use super::{deadline, GrpcDesktopDriver};
@@ -20,6 +20,9 @@ pub const PREPARE_WORKSPACE_DEADLINE_S: u64 = 150;
 /// How long finishing a workspace may take, dial included: the daemon bounds its own git commands
 /// at 120 s, and the rest is left for its answer to travel back.
 pub const FINISH_WORKSPACE_DEADLINE_S: u64 = 150;
+/// How long merging workspaces may take, dial included: the daemon starts no merge step after
+/// 300 s and answers within 480 s, and the rest is left for its answer to travel back.
+pub const MERGE_WORKSPACES_DEADLINE_S: u64 = 540;
 
 /// The driver error of a workspace call that passed its deadline.
 const WORKSPACE_DEADLINE: &str = "vm-daemon: workspace deadline exceeded";
@@ -61,6 +64,83 @@ pub struct FinishedWorkspace {
     pub head_sha: String,
 }
 
+/// One sub-agent's branch to merge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeBranch {
+    /// The sub-agent whose branch `sub/<sub_agent_id>` is merged (ULID).
+    pub sub_agent_id: String,
+    /// The commit stored when its workspace ended, or empty; with it a branch an earlier call
+    /// already merged and removed answers [`MergeOutcome::Merged`].
+    pub head_sha: String,
+}
+
+/// What the daemon must merge into a repository's branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeRequest {
+    /// The agent whose home holds the repository and the workspaces (ULID).
+    pub agent_id: String,
+    /// A `~/` path of a git repository in the agent's home.
+    pub repo_path: String,
+    /// The branch merged into: a branch name, not a full ref.
+    pub target_branch: String,
+    /// The branches to merge, in merge order.
+    pub branches: Vec<MergeBranch>,
+    /// Idempotency key.
+    pub request_id: String,
+}
+
+/// What a merge did to the target branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MergeTarget {
+    /// The branch moved to the answered head.
+    Updated,
+    /// Nothing was merged.
+    Unchanged,
+    /// The branch is checked out with changes in the way; nothing was merged.
+    Busy,
+}
+
+/// What a merge did with one branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MergeOutcome {
+    /// Its commit is in the target.
+    Merged,
+    /// It conflicts with the target.
+    Conflict,
+    /// Its folder holds uncommitted changes, or its HEAD is not on its own branch.
+    Uncommitted,
+    /// No such branch.
+    Missing,
+    /// Git refused the merge for another reason.
+    Failed,
+    /// Not tried, or undone because the target could not be moved.
+    Skipped,
+}
+
+/// The outcome of one branch of a merge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergedWorkspace {
+    /// The sub-agent whose branch this is.
+    pub sub_agent_id: String,
+    /// What happened to its branch.
+    pub outcome: MergeOutcome,
+    /// The conflicting paths when the outcome is [`MergeOutcome::Conflict`].
+    pub conflict_files: Vec<String>,
+    /// Whether `conflict_files` was cut short.
+    pub truncated: bool,
+}
+
+/// What a merge did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergedWorkspaces {
+    /// What happened to the target branch.
+    pub target: MergeTarget,
+    /// The target branch's commit after the call.
+    pub head_sha: String,
+    /// One result per requested branch, in request order.
+    pub results: Vec<MergedWorkspace>,
+}
+
 /// Makes and ends sub-agents' workspaces.
 #[async_trait]
 pub trait WorkspaceDriver: Send + Sync {
@@ -82,6 +162,14 @@ pub trait WorkspaceDriver: Send + Sync {
         repo_path: Option<&str>,
         base_sha: &str,
     ) -> Result<FinishedWorkspace, DriverError>;
+    /// Merges the branches `req` names into its target branch on `vm` within
+    /// [`MERGE_WORKSPACES_DEADLINE_S`]. Idempotent on `req.request_id`; nothing unmerged is
+    /// removed.
+    async fn merge_workspaces(
+        &self,
+        vm: &VmSpec,
+        req: &MergeRequest,
+    ) -> Result<MergedWorkspaces, DriverError>;
 }
 
 /// The driver error of a call the daemon refused with `s`, or that failed with it: its code and
@@ -127,6 +215,67 @@ fn finished_of(r: FinishWorkspaceResponse) -> FinishedWorkspace {
     }
 }
 
+fn merge_request(req: &MergeRequest) -> MergeWorkspacesRequest {
+    let branch = |b: &MergeBranch| pb::MergeBranch {
+        sub_agent_id: b.sub_agent_id.clone(),
+        head_sha: b.head_sha.clone(),
+    };
+    MergeWorkspacesRequest {
+        agent_id: req.agent_id.clone(),
+        repo_path: req.repo_path.clone(),
+        target_branch: req.target_branch.clone(),
+        branches: req.branches.iter().map(branch).collect(),
+        request_id: req.request_id.clone(),
+    }
+}
+
+/// The target of the wire value `value`; an unspecified or unknown one is an error.
+fn target_of(value: i32) -> Result<MergeTarget, DriverError> {
+    match pb::MergeTarget::try_from(value) {
+        Ok(pb::MergeTarget::Updated) => Ok(MergeTarget::Updated),
+        Ok(pb::MergeTarget::Unchanged) => Ok(MergeTarget::Unchanged),
+        Ok(pb::MergeTarget::Busy) => Ok(MergeTarget::Busy),
+        Ok(pb::MergeTarget::Unspecified) | Err(_) => Err(DriverError::new(format!(
+            "vm-daemon: unknown merge target {value}"
+        ))),
+    }
+}
+
+/// The outcome of the wire value `value`; an unspecified or unknown one is an error.
+fn outcome_of(value: i32) -> Result<MergeOutcome, DriverError> {
+    match pb::MergeOutcome::try_from(value) {
+        Ok(pb::MergeOutcome::Merged) => Ok(MergeOutcome::Merged),
+        Ok(pb::MergeOutcome::Conflict) => Ok(MergeOutcome::Conflict),
+        Ok(pb::MergeOutcome::Uncommitted) => Ok(MergeOutcome::Uncommitted),
+        Ok(pb::MergeOutcome::Missing) => Ok(MergeOutcome::Missing),
+        Ok(pb::MergeOutcome::Failed) => Ok(MergeOutcome::Failed),
+        Ok(pb::MergeOutcome::Skipped) => Ok(MergeOutcome::Skipped),
+        Ok(pb::MergeOutcome::Unspecified) | Err(_) => Err(DriverError::new(format!(
+            "vm-daemon: unknown merge outcome {value}"
+        ))),
+    }
+}
+
+fn merged_of(r: MergeWorkspacesResponse) -> Result<MergedWorkspaces, DriverError> {
+    let result = |m: pb::MergeResult| {
+        Ok(MergedWorkspace {
+            outcome: outcome_of(m.outcome)?,
+            sub_agent_id: m.sub_agent_id,
+            conflict_files: m.conflict_files,
+            truncated: m.conflict_files_truncated,
+        })
+    };
+    Ok(MergedWorkspaces {
+        target: target_of(r.target)?,
+        head_sha: r.head_sha,
+        results: r
+            .results
+            .into_iter()
+            .map(result)
+            .collect::<Result<_, _>>()?,
+    })
+}
+
 #[async_trait]
 impl WorkspaceDriver for GrpcDesktopDriver {
     async fn prepare_workspace(
@@ -164,5 +313,19 @@ impl WorkspaceDriver for GrpcDesktopDriver {
         };
         let answer = bounded(FINISH_WORKSPACE_DEADLINE_S, WORKSPACE_DEADLINE, call).await?;
         Ok(finished_of(answer.into_inner()))
+    }
+
+    async fn merge_workspaces(
+        &self,
+        vm: &VmSpec,
+        req: &MergeRequest,
+    ) -> Result<MergedWorkspaces, DriverError> {
+        let call = async {
+            let mut client = self.client(vm).await?;
+            let answer = client.merge_workspaces(merge_request(req)).await;
+            answer.map_err(|s| daemon_refusal(&s))
+        };
+        let answer = bounded(MERGE_WORKSPACES_DEADLINE_S, WORKSPACE_DEADLINE, call).await?;
+        merged_of(answer.into_inner())
     }
 }

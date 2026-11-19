@@ -11,6 +11,9 @@ use crate::store::{shared_access, DesktopRow, DesktopState, VmKey, VmRow, VmStor
 
 use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS};
 
+#[path = "workspace.rs"]
+mod workspace;
+
 /// Pushes lock changes to the VM daemon that hosts the agent's desktop.
 pub(super) struct DaemonGate {
     pub(super) store: Arc<dyn VmStore>,

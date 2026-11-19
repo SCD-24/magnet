@@ -51,8 +51,9 @@ pub use verify::{
     VERIFY_CALL_DEADLINE_S,
 };
 pub use workspace::{
-    FinishedWorkspace, PreparedWorkspace, WorkspaceDriver, WorkspaceRequest,
-    FINISH_WORKSPACE_DEADLINE_S, PREPARE_WORKSPACE_DEADLINE_S,
+    FinishedWorkspace, MergeBranch, MergeOutcome, MergeRequest, MergeTarget, MergedWorkspace,
+    MergedWorkspaces, PreparedWorkspace, WorkspaceDriver, WorkspaceRequest,
+    FINISH_WORKSPACE_DEADLINE_S, MERGE_WORKSPACES_DEADLINE_S, PREPARE_WORKSPACE_DEADLINE_S,
 };
 
 /// Chunks buffered in each direction of a desktop stream.

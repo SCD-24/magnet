@@ -26,6 +26,16 @@ const INSERT_LINKED_SUB_AGENT: &str = "INSERT INTO runtime.sub_agent \
      VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8, 'n', 'b', \
      $9::jsonb, '[]'::jsonb, 'none', NULL, 'running', $10::text, $11, $12::text)";
 
+/// The runtime's insert of a sub-agent with a working folder of its own: [`INSERT_SUB_AGENT`] with
+/// isolation `workspace`, the folder (NULL while it is not recorded) and its state (the columns of
+/// migration 0190).
+const INSERT_WORKSPACE_SUB_AGENT: &str = "INSERT INTO runtime.sub_agent \
+     (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, \
+     depth, name, brief, tools_ceiling, skills, isolation, workspace_path, status, \
+     workspace_state) \
+     VALUES ($1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8, 'n', 'b', \
+     $9::jsonb, '[]'::jsonb, 'workspace', $10, 'running', $11)";
+
 /// The runtime's end of a sub-agent (`END_ONE` of `sub-agent-lifecycle.ts`).
 const END_SUB_AGENT: &str = "UPDATE runtime.sub_agent SET status = $2, ended_at = now() \
      WHERE id = $1::text AND status = 'running'";
@@ -124,6 +134,34 @@ impl SubAgent {
         tx.commit().await.unwrap();
     }
 
+    /// Writes the running sub-agent row as [`Self::insert`] does, with isolation `workspace`: its
+    /// folder `workspace_path` (`None` while it is not recorded) and `workspace_state` (`ready`,
+    /// or `pending` for a row without a path).
+    pub async fn insert_workspace(
+        &self,
+        ceiling: &str,
+        workspace_path: Option<&str>,
+        workspace_state: &str,
+    ) {
+        let mut tx = self.task.tx().await;
+        sqlx::query(INSERT_WORKSPACE_SUB_AGENT)
+            .bind(&self.id)
+            .bind(&self.task.user)
+            .bind(&self.task.agent)
+            .bind(&self.parent_task)
+            .bind(&self.root)
+            .bind(&self.task.task)
+            .bind(&self.parent_sub)
+            .bind(self.depth)
+            .bind(ceiling)
+            .bind(workspace_path)
+            .bind(workspace_state)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
     /// Ends the running sub-agent with `status` (`completed`, `failed`, `timed_out`, `cancelled`).
     pub async fn end(&self, status: &str) {
         let mut tx = self.task.tx().await;
@@ -169,5 +207,17 @@ pub fn spawn_request(seed: &Seed, tools: &str) -> ActionRequest {
         destination: format!("agent:{}", seed.agent),
         credential_handle: String::new(),
         ..seed.request()
+    }
+}
+
+/// [`spawn_request`] with `repo` in the arguments, the keys kept in canonical order (`repo` is a
+/// plain path: it is written as it is, without JSON escaping).
+pub fn spawn_request_with_repo(seed: &Seed, tools: &str, repo: &str) -> ActionRequest {
+    let arguments = format!(
+        r#"{{"brief_sha256":"{MESSAGE_TEXT_SHA256}","isolation":null,"name_sha256":"{MESSAGE_TEXT_SHA256}","repo":"{repo}","skills":[],"tools":{tools}}}"#
+    );
+    ActionRequest {
+        arguments: arguments.into_bytes(),
+        ..spawn_request(seed, tools)
     }
 }

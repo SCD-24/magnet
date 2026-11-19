@@ -4,17 +4,12 @@ import type {
   SpawnToolInput,
   TaskWorkflowInput,
 } from '@magnet/runtime-contracts';
-import { originField } from '@magnet/runtime-contracts';
+import { effectiveIsolation, originField } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { createDelegatedTask } from './agent-wake.js';
 import type { ReviewFacts } from './sub-agent-review.js';
-import {
-  ISOLATION_UNAVAILABLE,
-  SUB_AGENT_DEFAULTS,
-  canonicalTools,
-  rejected,
-} from './sub-agent-types.js';
+import { SUB_AGENT_DEFAULTS, canonicalTools, rejected } from './sub-agent-types.js';
 import type {
   Parent,
   ParentTask,
@@ -31,7 +26,7 @@ const TOTAL_REACHED =
 
 const LOCK_ROOT = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
-const SELECT_EXISTING = `SELECT s.id, s.child_task_id, s.name, s.brief, s.review_id
+const SELECT_EXISTING = `SELECT s.id, s.child_task_id, s.name, s.brief, s.review_id, s.workspace_state
   FROM runtime.sub_agent s JOIN runtime.task t ON t.id = s.child_task_id
   WHERE t.source_event_id = $1 AND t.owner_agent_id = $2`;
 
@@ -44,9 +39,22 @@ const COUNT_TOTAL = 'SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root
 const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
   (id, user_id, agent_id, parent_task_id, root_task_id, child_task_id, parent_sub_agent_id, depth, name, brief, tools_ceiling, skills, isolation, workspace_path,
    model_tier, model_provider, model_id, model_source, complexity_hint, decision_ms, decision_confidence,
-   plan_id, plan_task_id, preload_skills, review_id, status)
+   plan_id, plan_task_id, preload_skills, review_id, workspace_repo, workspace_state, status)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
-   $22, $23, $24, $25, 'running')`;
+   $22, $23, $24, $25, $26, $27, 'running')`;
+
+/** The workspace_state of a folder not made yet; the result of its spawn says the same. */
+const PENDING = 'pending' as const;
+
+const FOLDER_FAILED = 'workspace: the working folder could not be made';
+
+// Another running sub-agent of the root that shares the parent's files in the same repository.
+const SHARED_REPO_RUNNING = `SELECT 1 FROM runtime.sub_agent
+  WHERE root_task_id = $1 AND status = 'running' AND workspace_repo = $2 AND isolation = 'none'
+  LIMIT 1`;
+
+const SHARED_REPO_BUSY =
+  'repo: another sub-agent already works in this repository without a folder of its own; give this one isolation "workspace" or wait for it';
 
 const REVIEW_STARTED = 'SELECT runtime.plan_review_started($1)';
 
@@ -96,44 +104,6 @@ function childInputOf(
   };
 }
 
-/** Ask the VM for the sub-agent's own folder; undefined when it cannot provide one. */
-async function prepareWorkspace(
-  deps: SubAgentDeps,
-  input: PrepareSubAgentInput,
-  subAgentId: string,
-): Promise<string | undefined> {
-  if (deps.workspaces === undefined) return undefined;
-  try {
-    const made = await deps.workspaces.prepare({
-      ...{ userId: input.userId, agentId: input.parentAgentId, subAgentId },
-    });
-    return made.path;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The workspace of the call: a folder when isolated, none otherwise; undefined when refused. */
-async function workspaceFor(
-  deps: SubAgentDeps,
-  input: PrepareSubAgentInput,
-  call: SpawnToolInput,
-  subAgentId: string,
-): Promise<{ path: string | undefined } | undefined> {
-  if (call.isolation !== 'workspace') return { path: undefined };
-  const path = await prepareWorkspace(deps, input, subAgentId);
-  return path === undefined ? undefined : { path };
-}
-
-/**
- * The brief the child starts with, naming its own folder when it has one. The folder line is
- * written by the runtime, so it follows the framed brief, outside its untrusted envelope.
- */
-function briefWith(brief: string, workspacePath: string | undefined): string {
-  if (workspacePath === undefined) return brief;
-  return `${brief}\n\nYour own working folder is ${workspacePath}. Do your file work inside it.`;
-}
-
 /**
  * True when a sub-agent was already created for this request, so a retry makes no new model
  * decision (insertSubAgent then returns that sub-agent).
@@ -148,6 +118,19 @@ export async function subAgentExists(
   return res.rows.length > 0;
 }
 
+/**
+ * A retried spawn as its stored folder state answers it: no folder returns the child as is, a
+ * failed folder refuses, any other state returns it pending (prepareSubAgentWorkspace is
+ * idempotent and answers failed for a sub-agent that already ended).
+ */
+function withFolderState(
+  started: Extract<PrepareSubAgentResult, { status: 'started' }>,
+  state: string | null | undefined,
+): PrepareSubAgentResult {
+  if (state === null || state === undefined) return started;
+  return state === 'failed' ? rejected(FOLDER_FAILED) : { ...started, workspace: PENDING };
+}
+
 /** A sub-agent already created for this request, so a retry returns the same one. */
 async function existingResult(
   c: pg.PoolClient,
@@ -160,19 +143,19 @@ async function existingResult(
     name: string;
     brief: string;
     review_id?: string | null;
+    workspace_state?: string | null;
   }>(SELECT_EXISTING, [input.requestId, input.parentAgentId]);
   const found = existing.rows[0];
   if (found === undefined) return undefined;
   // The stored row decides, never the input: a reviewer's brief is the runtime's own header.
   const reviewer = typeof found.review_id === 'string';
   const userText = reviewer ? found.brief : framedBrief(input, parent.task, found.brief);
-  return {
-    status: 'started',
-    subAgentId: found.id,
-    childTaskId: found.child_task_id,
-    name: found.name,
-    childInput: childInputOf(input, found.child_task_id, userText),
-  };
+  const childInput = childInputOf(input, found.child_task_id, userText);
+  const { id: subAgentId, child_task_id: childTaskId, name } = found;
+  return withFolderState(
+    { status: 'started', subAgentId, childTaskId, name, childInput },
+    found.workspace_state,
+  );
 }
 
 function createChild(
@@ -198,21 +181,23 @@ function insertRow(
   c: pg.PoolClient,
   ctx: InsertCtx,
   ids: { subAgentId: string; rootTaskId: string; childTaskId: string },
-  workspacePath: string | undefined,
 ): Promise<unknown> {
   const { input, call, parent, model: m, review } = ctx;
   // A reviewer's row names the plan of its review and no plan task.
   const planId = review === undefined ? call.plan_task?.plan : review.planId;
   const depth = (parent.sub?.depth ?? 0) + 1;
+  const isolation = effectiveIsolation(call);
+  // The folder path is recorded once it is made (prepareSubAgentWorkspace).
   return c.query(INSERT_SUB_AGENT, [
     ...[ids.subAgentId, input.userId, input.parentAgentId, input.taskId],
     ...[ids.rootTaskId, ids.childTaskId],
     ...[parent.sub?.id ?? null, depth, call.name, call.brief],
     ...[JSON.stringify(canonicalTools(call.tools)), JSON.stringify([...call.skills].sort())],
-    ...[call.isolation ?? 'none', workspacePath ?? null],
+    ...[isolation, null],
     ...[m.tier, m.provider, m.model, m.source, m.complexityHint, m.decisionMs, m.confidence],
     ...[planId ?? null, review === undefined ? (call.plan_task?.task ?? null) : null],
     ...[call.preload_skills === true, review?.reviewId ?? null],
+    ...[call.repo ?? null, isolation === 'workspace' ? PENDING : null],
   ]);
 }
 
@@ -221,16 +206,17 @@ function insertRow(
  * review's brief is the header the runtime built itself (its rules must bind), so it is not
  * framed: the model text in it stays inside the header's own data block.
  */
-function firstText(ctx: InsertCtx, workspacePath: string | undefined): string {
+function firstText(ctx: InsertCtx): string {
   const { input, call, parent, review } = ctx;
-  const brief = review === undefined ? framedBrief(input, parent.task, call.brief) : call.brief;
-  return briefWith(brief, workspacePath);
+  return review === undefined ? framedBrief(input, parent.task, call.brief) : call.brief;
 }
 
 /**
- * Create the child task and the sub-agent row, with its own folder when isolated. A reviewer's
- * review is marked running under the new row in the same transaction; a review that is not
- * requested any more ends the transaction (`plan_review_state`).
+ * Create the child task and the sub-agent row. A sub-agent with a folder of its own is written
+ * 'pending' and its result says so: the parent's workflow has the folder made (activity
+ * prepareSubAgentWorkspace) before it starts the child; no VM call happens in this transaction.
+ * A reviewer's review is marked running under the new row in the same transaction; a review that
+ * is not requested any more ends the transaction (`plan_review_state`).
  */
 async function startChild(
   c: pg.PoolClient,
@@ -242,12 +228,11 @@ async function startChild(
   const childTaskId = await createChild(c, deps, ctx);
   if (childTaskId === undefined) return rejected('sub-agent could not be started');
   const subAgentId = deps.newId();
-  const workspace = await workspaceFor(deps, input, call, subAgentId);
-  if (workspace === undefined) return rejected(ISOLATION_UNAVAILABLE);
-  await insertRow(c, ctx, { subAgentId, rootTaskId, childTaskId }, workspace.path);
+  await insertRow(c, ctx, { subAgentId, rootTaskId, childTaskId });
   if (ctx.review !== undefined) await c.query(REVIEW_STARTED, [childTaskId]);
-  const childInput = childInputOf(input, childTaskId, firstText(ctx, workspace.path));
-  return { status: 'started', subAgentId, childTaskId, name: call.name, childInput };
+  const childInput = childInputOf(input, childTaskId, firstText(ctx));
+  const pending = effectiveIsolation(call) === 'workspace' ? { workspace: PENDING } : {};
+  return { status: 'started', subAgentId, childTaskId, name: call.name, childInput, ...pending };
 }
 
 /**
@@ -265,9 +250,21 @@ async function limitRefusal(
   return (running.rows[0]?.n ?? 0) >= limits.maxConcurrent ? LIMIT_REACHED : undefined;
 }
 
+/** True when a spawn shares the parent's files in a repo another running sub-agent shares too. */
+async function sharedRepoBusy(
+  c: pg.PoolClient,
+  call: SpawnToolInput,
+  rootTaskId: string,
+): Promise<boolean> {
+  if (call.repo === undefined || effectiveIsolation(call) !== 'none') return false;
+  const res = await c.query(SHARED_REPO_RUNNING, [rootTaskId, call.repo]);
+  return res.rows.length > 0;
+}
+
 /**
- * Lock the root, re-check the total and running counts and insert the task and sub-agent rows.
- * A sub-agent already created for the request is returned before the counts are read.
+ * Lock the root, refuse a second sub-agent sharing the parent's files in the same repo, re-check
+ * the total and running counts and insert the task and sub-agent rows. A sub-agent already
+ * created for the request is returned before anything else is read.
  */
 export async function insertSubAgent(
   c: pg.PoolClient,
@@ -280,6 +277,7 @@ export async function insertSubAgent(
   await c.query(LOCK_ROOT, [rootTaskId]);
   const existing = await existingResult(c, input, parent);
   if (existing !== undefined) return existing;
+  if (await sharedRepoBusy(c, ctx.call, rootTaskId)) return rejected(SHARED_REPO_BUSY);
   const refusal = await limitRefusal(c, rootTaskId, limits);
   if (refusal !== undefined) return rejected(refusal);
   return startChild(c, deps, ctx, rootTaskId);

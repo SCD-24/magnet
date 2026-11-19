@@ -11,23 +11,27 @@ use serde_json::{json, Value};
 
 use super::super::session::{DesktopConfig, DesktopManager};
 use super::super::session_tests::{AGENT, USER};
+use super::filters::GUARD_PROBE;
 use super::{FinishedWorkspace, PreparedWorkspace, WorkspaceError, DEVFLOW, WRITE_MARKER_SCRIPT};
 use crate::error::DesktopError;
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, LimitedReply, Limits, Output};
 
 pub(super) const ID: &str = "01arz3ndektsv4rrffq69g5faw";
 pub(super) const SUB: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
-const SUB_LOWER: &str = "01bx5zzkbkactav9wevgemmvrz";
+pub(super) const SUB_LOWER: &str = "01bx5zzkbkactav9wevgemmvrz";
 const PATH: &str = "~/.sub-agents/01bx5zzkbkactav9wevgemmvrz";
 pub(super) const BRANCH: &str = "sub/01bx5zzkbkactav9wevgemmvrz";
+pub(super) const BRANCH_REF: &str = "refs/heads/sub/01bx5zzkbkactav9wevgemmvrz";
+/// What goes before a guarded subcommand when the repository names no filter.
+pub(super) const NO_FILTERS: &str = "-c merge.renormalize=false";
 pub(super) const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 pub(super) const OTHER_SHA: &str = "89abcdef0123456789abcdef0123456789abcdef";
 
 type Made = Result<PreparedWorkspace, WorkspaceError>;
-type Ended = Result<FinishedWorkspace, WorkspaceError>;
+pub(super) type Ended = Result<FinishedWorkspace, WorkspaceError>;
 
 const REFUSED: Made = Err(WorkspaceError::Refused);
-const GONE: Ended = Ok(FinishedWorkspace {
+pub(super) const GONE: Ended = Ok(FinishedWorkspace {
     kept: false,
     head_sha: String::new(),
 });
@@ -75,18 +79,24 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) fn new() -> Self {
+        Self::over(|host| host)
+    }
+
+    /// [`Self::new`] with the manager on the host `wrap` makes of this one.
+    pub(super) fn over(wrap: impl FnOnce(Arc<dyn Host>) -> Arc<dyn Host>) -> Self {
         let root = tempfile::tempdir().unwrap();
         let home_root = root.path().to_str().unwrap().to_string();
         let home = format!("{home_root}/{USER}");
         fs::create_dir_all(format!("{home}/repo")).unwrap();
         let host = Arc::new(FakeHost::new());
         let cfg = DesktopConfig {
+            run_root: format!("{home_root}/.run"),
             home_root,
             ..DesktopConfig::default()
         };
         let (fake, inert) = (host.clone(), AtomicBool::new(false));
         let acting = Arc::new(ActingHost { fake, inert });
-        let m = DesktopManager::new(acting.clone(), cfg);
+        let m = DesktopManager::new(wrap(acting.clone()), cfg);
         let fixture = Self {
             host,
             acting,
@@ -115,7 +125,7 @@ impl Fixture {
     }
 
     /// Scripts the `n`th workspace unit of this manager: its exit and stdout, or (`None`) a hang.
-    fn script(&self, n: u32, exit: Option<i32>, stdout: &str) {
+    pub(super) fn script(&self, n: u32, exit: Option<i32>, stdout: &str) {
         let reply = LimitedReply {
             status: exit.unwrap_or(0),
             stdout: stdout.into(),
@@ -143,7 +153,7 @@ impl Fixture {
         made.await
     }
 
-    async fn finish(&self, repo_path: &str) -> Ended {
+    pub(super) async fn finish(&self, repo_path: &str) -> Ended {
         self.m.finish_workspace(AGENT, SUB, SHA, repo_path).await
     }
 }
@@ -152,7 +162,12 @@ pub(super) fn git(repo: &str, args: &str) -> String {
     format!("{DEVFLOW} --repo {repo} git -- {args}")
 }
 
-fn kept(head_sha: &str) -> FinishedWorkspace {
+/// The probe of the config of `folder`, as a unit runs it (`$` escaped for systemd).
+pub(super) fn probe(folder: &str) -> String {
+    git(folder, &GUARD_PROBE.join(" ").replace('$', "$$"))
+}
+
+pub(super) fn kept(head_sha: &str) -> FinishedWorkspace {
     let (kept, head_sha) = (true, head_sha.to_string());
     FinishedWorkspace { kept, head_sha }
 }
@@ -187,12 +202,13 @@ async fn prepare_adds_a_worktree_on_a_new_branch_and_writes_the_marker() {
     let expected = [
         format!("/bin/cat -- {requests}/req-1"),
         git(&repo, "rev-parse --verify main^{commit}"),
-        git(&repo, &add),
+        probe(&repo),
+        git(&repo, &format!("{NO_FILTERS} {add}")),
     ];
-    assert_eq!((&ran[..3], ran.len()), (&expected[..], 4));
+    assert_eq!((&ran[..4], ran.len()), (&expected[..], 5));
     let script = WRITE_MARKER_SCRIPT.replace('$', "$$");
     let write = format!("/bin/sh -c {script} sh {requests} {requests}/req-1 ");
-    let written = ran[3].strip_prefix(&write).expect(&ran[3]);
+    let written = ran[4].strip_prefix(&write).expect(&ran[4]);
     let written: Value = serde_json::from_str(written).unwrap();
     assert_eq!(written, marker_json(SHA));
 }
@@ -203,7 +219,8 @@ async fn every_command_runs_as_the_agent_in_a_sandboxed_unit_with_no_network() {
     f.reply(2, 0, &format!("{SHA}\n"));
     f.prepare("~/repo", "a$b").await.unwrap();
     let lines = f.host.lines();
-    let own = "--property PrivateNetwork=yes --property RuntimeMaxSec=125 -- /";
+    let own = "--property PrivateNetwork=yes --property RuntimeMaxSec=125 --property \
+               Environment=PATH=/usr/local/bin:/usr/bin:/bin -- /";
     for (n, line) in lines.iter().enumerate() {
         let (n, home) = (n + 1, &f.home);
         let head = format!(
@@ -216,10 +233,10 @@ async fn every_command_runs_as_the_agent_in_a_sandboxed_unit_with_no_network() {
         }
         assert!(line.contains(own), "{line}");
     }
-    assert_eq!(lines.len(), 4);
+    assert_eq!(lines.len(), 5);
     assert!(lines[1].ends_with(" a$$b^{commit}"), "`$` is escaped");
     let timeouts = f.host.limits().into_iter().map(|l| l.timeout.as_secs());
-    assert!(timeouts.eq([120; 4]));
+    assert!(timeouts.eq([120; 5]));
 }
 
 #[tokio::test]
@@ -235,7 +252,7 @@ async fn a_malformed_request_is_refused_before_anything_runs() {
         let made = m.prepare_workspace(AGENT, SUB, "", "", request);
         assert!(is_invalid(&made.await), "{request:?}");
     }
-    let repos = "repo|/repo|~/|~/.|~//repo|~/a/../repo|~/a b|~/a\\b|~/a:b|~/a,b|~/a\0b|~/a\tb";
+    let repos = "repo|/repo|~/|~/.|~//repo|~/repo/|~/a//b|~/./repo|~/repo/.|~/a/../repo|~/a b|~/a\\b|~/a:b|~/a,b|~/a\0b|~/a\tb";
     for repo in repos.split('|').chain([format!("~/{long}").as_str()]) {
         assert!(is_invalid(&f.prepare(repo, "main").await), "{repo:?}");
         assert!(is_invalid(&f.finish(repo).await), "{repo:?}");
@@ -329,38 +346,20 @@ async fn a_workspace_that_is_not_the_agent_s_own_folder_is_refused() {
 }
 
 #[tokio::test]
-async fn finish_keeps_a_changed_worktree_and_removes_an_unchanged_one_with_its_branch() {
-    let (dirty, moved) = (Ok(kept(SHA)), Ok(kept(OTHER_SHA)));
-    for (status, head, ended) in [
-        (" M f\n", SHA, dirty),
-        ("", OTHER_SHA, moved),
-        ("", SHA, GONE),
-    ] {
-        let f = Fixture::with_workspace();
-        f.reply(1, 0, status);
-        f.reply(2, 0, &format!("{head}\n"));
-        let ran = if ended == GONE { 4 } else { 2 };
-        assert_eq!(f.finish("~/repo").await, ended);
-        let (dir, repo) = (f.dir(), f.repo());
-        let expected = [
-            git(&dir, "status --porcelain"),
-            git(&dir, "rev-parse HEAD"),
-            git(&repo, &format!("worktree remove {dir}")),
-            git(&repo, &format!("branch -D {BRANCH}")),
-        ];
-        assert_eq!(f.ran(), expected[..ran], "a kept worktree is not touched");
-    }
-}
-
-#[tokio::test]
-async fn finish_of_a_workspace_that_does_not_exist_runs_nothing() {
+async fn finish_of_a_workspace_that_does_not_exist_removes_nothing() {
     let f = Fixture::new();
+    // The one command asks for the branch, which is not there either (unit 1 fails).
     assert_eq!(f.finish("~/repo").await, GONE);
+    let asked = git(
+        &f.repo(),
+        &format!("rev-parse --verify {BRANCH_REF}^{{commit}}"),
+    );
+    assert_eq!(f.ran(), std::slice::from_ref(&asked));
     assert_eq!(f.finish("").await, GONE);
     fs::remove_dir_all(&f.home).unwrap();
     assert_eq!(f.finish("").await, GONE);
     assert!(is_invalid(&f.prepare("", "").await), "no home");
-    assert_eq!(f.host.lines(), [""; 0]);
+    assert_eq!(f.ran(), [asked], "nothing more ran");
 }
 
 #[tokio::test]

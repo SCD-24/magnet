@@ -2,6 +2,7 @@ import {
   SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
   SPAWN_SUBAGENT_TOOL_NAME,
   SPAWN_SUBAGENT_TOOL_REF,
+  SPAWN_SUBAGENT_WORKSPACE_INPUT_SCHEMA,
 } from '@magnet/runtime-contracts';
 import type { AgentTool } from '@magnet/runtime-contracts';
 import type pg from 'pg';
@@ -15,8 +16,8 @@ const TOOL_DESCRIPTION =
   'part needs, chosen from your own.';
 
 const SUB_AGENT_SQL =
-  'SELECT depth, tools_ceiling, skills, model_provider, model_id, review_id, preload_skills ' +
-  'FROM runtime.sub_agent WHERE child_task_id = $1';
+  'SELECT depth, tools_ceiling, skills, model_provider, model_id, review_id, preload_skills, ' +
+  'workspace_path, workspace_branch FROM runtime.sub_agent WHERE child_task_id = $1';
 
 /** What a sub-agent turn is bounded by. */
 export interface SubAgentTurn {
@@ -29,10 +30,16 @@ export interface SubAgentTurn {
   model?: { provider: string; id: string };
   /** True when the sub-agent was spawned with preload_skills; absent otherwise. */
   preloadSkills?: boolean;
+  /** The sub-agent's own working folder and its branch; absent when it has none. */
+  workspace?: { path: string; branch?: string };
 }
 
-/** The built-in spawn_subagent tool. */
-export function spawnTool(): AgentTool {
+/**
+ * The built-in spawn_subagent tool; its schema offers `repo` and `isolation` only when the runtime
+ * can make working folders.
+ * @param workspaces - whether working folders can be made.
+ */
+export function spawnTool(workspaces = false): AgentTool {
   return {
     modelName: SPAWN_SUBAGENT_TOOL_NAME,
     toolRef: SPAWN_SUBAGENT_TOOL_REF,
@@ -40,10 +47,29 @@ export function spawnTool(): AgentTool {
     version: 0,
     action: SPAWN_SUBAGENT_TOOL_NAME,
     description: TOOL_DESCRIPTION,
-    inputSchema: SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
+    inputSchema: workspaces
+      ? SPAWN_SUBAGENT_WORKSPACE_INPUT_SCHEMA
+      : SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
     destination: '',
     credentialHandle: '',
   };
+}
+
+/** A runtime.sub_agent row as SUB_AGENT_SQL reads it. */
+type SubAgentRow = { depth: number; tools_ceiling: CeilingTool[]; skills: string[] } & {
+  model_provider: string | null;
+  model_id: string | null;
+  review_id?: string | null;
+  preload_skills?: boolean;
+  workspace_path?: string | null;
+  workspace_branch?: string | null;
+};
+
+/** The `workspace` field of a row; a row without the column (undefined) has no folder either. */
+function workspaceOf(row: SubAgentRow): { workspace?: { path: string; branch?: string } } {
+  const { workspace_path: path, workspace_branch: branch } = row;
+  if (typeof path !== 'string') return {};
+  return { workspace: { path, ...(typeof branch === 'string' ? { branch } : {}) } };
 }
 
 /**
@@ -56,13 +82,7 @@ export async function subAgentTurnOf(
   c: pg.PoolClient,
   taskId: string,
 ): Promise<SubAgentTurn | undefined> {
-  type Row = { depth: number; tools_ceiling: CeilingTool[]; skills: string[] } & {
-    model_provider: string | null;
-    model_id: string | null;
-    review_id?: string | null;
-    preload_skills?: boolean;
-  };
-  const res = await c.query<Row>(SUB_AGENT_SQL, [taskId]);
+  const res = await c.query<SubAgentRow>(SUB_AGENT_SQL, [taskId]);
   const row = res.rows[0];
   if (row === undefined) return undefined;
   const { model_provider: provider, model_id: id } = row;
@@ -75,6 +95,7 @@ export async function subAgentTurnOf(
     ...(model === undefined ? {} : { model }),
     // A row without the column (undefined) is not preloaded either.
     ...(row.preload_skills === true ? { preloadSkills: true } : {}),
+    ...workspaceOf(row),
   };
 }
 

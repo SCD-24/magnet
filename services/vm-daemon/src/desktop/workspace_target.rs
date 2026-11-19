@@ -23,6 +23,12 @@ impl Target {
         format!("{}/{}", self.home, self.rel)
     }
 
+    /// The full name of the worktree's branch, `refs/heads/sub/<id>`: what git is asked about, so
+    /// that a tag or another ref with the short name is never taken for it.
+    pub(super) fn branch_ref(&self) -> String {
+        format!("refs/heads/{}", self.branch)
+    }
+
     /// The answer for the workspace made as a worktree at `base_sha`, or as a folder (`None`).
     pub(super) fn answer(&self, base_sha: Option<String>) -> PreparedWorkspace {
         let kind = ["folder", "worktree"][usize::from(base_sha.is_some())];
@@ -45,7 +51,9 @@ impl Target {
         }
     }
 
-    /// The absolute path of the agent's repository `rel`, which must be its own directory.
+    /// The absolute path of the agent's repository `rel`, which must be its own directory. It is
+    /// the one canonical path of that repository: no link is followed and, by [`repo_rel`], no
+    /// segment is redundant.
     pub(super) fn repo(&self, rel: &str) -> Ws<String> {
         match safe_fs::open_read(Path::new(&self.home), rel) {
             // Exactly the path that was checked, never a re-derived one.
@@ -84,17 +92,18 @@ pub(super) fn commit_of(stdout: &[u8]) -> Ws<String> {
     }
 }
 
-/// The repository of `repo_path` relative to the home; `None` when the request names none.
+/// The repository of `repo_path` relative to the home; `None` when the request names none. After
+/// `~/` come one or more segments joined by single `/`, none of them empty, `.` or `..`: one
+/// repository has one spelling.
 pub(super) fn repo_rel(repo_path: &str) -> Ws<Option<&str>> {
     if repo_path.is_empty() {
         return Ok(None);
     }
     let bad = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '\\' | ':' | ',');
-    let named = |rel: &str| rel.split('/').any(|s| !matches!(s, "" | "."));
+    let plain = |rel: &str| !rel.split('/').any(|s| matches!(s, "" | "." | ".."));
     repo_path
         .strip_prefix("~/")
-        .filter(|rel| rel.len() <= 1024 && !rel.starts_with('/') && !rel.contains(bad))
-        .filter(|rel| named(rel) && !rel.split('/').any(|s| s == ".."))
+        .filter(|rel| rel.len() <= 1024 && !rel.contains(bad) && plain(rel))
         .map(Some)
         .ok_or_else(|| invalid("repo_path must be a ~/ path of a folder in the home"))
 }

@@ -220,6 +220,7 @@ services:
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
       PORT: '4030'
       REGISTRY_MTLS_URL: 'http://agent-registry:4101'
       REGISTRY_URL: 'http://agent-registry:4101'

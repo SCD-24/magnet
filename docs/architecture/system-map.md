@@ -18,7 +18,7 @@ graph TD
     secrets-vault["Secrets Vault <br/> <small>(STORAGE)</small>"]
     web-app["Web App <br/> <small>(FRONTEND)</small>"]
     agent-orchestrator -->|Task dispatch| agent-worker
-    agent-orchestrator -->|gRPC mTLS (GetComputerSettings: agent placement for the run context)| computer-runtime
+    agent-orchestrator -->|gRPC mTLS (GetComputerSettings: agent placement for the run context; PrepareSubAgentWorkspace, FinishSubAgentWorkspace: a sub-agent's own working folder in the agent's VM, a git worktree on its own branch or a plain folder, made after the Guard allowed the spawn and removed when it ends unchanged)| computer-runtime
     agent-orchestrator -->|HTTPS mTLS (replies, approval prompts, notification digests)| event-ingestion
     agent-orchestrator -->|Temporal SDK (workflows, child workflows, timers); SPIRE Entry API (per-agent entries, optional)| identity-provider
     agent-orchestrator -->|gRPC (context build: recent turns plus the memory items most relevant to the task text, recency as the tie-break; the answer says whether retrieval is on, and the memory tool is offered only then)| model-gateway
@@ -85,7 +85,7 @@ graph TD
 ## Interactions
 
 - [agent-orchestrator → agent-worker](interactions/agent-orchestrator--agent-worker.md) via `Task dispatch`
-- [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (GetComputerSettings: agent placement for the run context)`
+- [agent-orchestrator → computer-runtime](interactions/agent-orchestrator--computer-runtime.md) via `gRPC mTLS (GetComputerSettings: agent placement for the run context; PrepareSubAgentWorkspace, FinishSubAgentWorkspace: a sub-agent's own working folder in the agent's VM, a git worktree on its own branch or a plain folder, made after the Guard allowed the spawn and removed when it ends unchanged)`
 - [agent-orchestrator → event-ingestion](interactions/agent-orchestrator--event-ingestion.md) via `HTTPS mTLS (replies, approval prompts, notification digests)`
 - [agent-orchestrator → identity-provider](interactions/agent-orchestrator--identity-provider.md) via `Temporal SDK (workflows, child workflows, timers); SPIRE Entry API (per-agent entries, optional)`
 - [agent-orchestrator → model-gateway](interactions/agent-orchestrator--model-gateway.md) via `gRPC (context build: recent turns plus the memory items most relevant to the task text, recency as the tie-break; the answer says whether retrieval is on, and the memory tool is offered only then)`

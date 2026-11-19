@@ -3,12 +3,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
+  effectiveIsolation,
+  isSpawnRepo,
   MAX_SUB_AGENT_BRIEF_LENGTH,
   MAX_SUB_AGENT_NAME_LENGTH,
   NEVER_GRANTABLE_TO_SUB_AGENTS,
   neverGrantableToSubAgents,
   REVIEWER_TOOL_ACTIONS,
   SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
+  SPAWN_SUBAGENT_WORKSPACE_INPUT_SCHEMA,
   SUB_AGENT_NAME_RULE,
   spawnToolInputSchema,
 } from './sub-agent.js';
@@ -85,6 +88,15 @@ describe('spawnToolInputSchema', () => {
     expect(properties.name.description).toContain('one line of letters, digits, spaces');
     expect(properties.name.description).toContain(String(MAX_SUB_AGENT_NAME_LENGTH));
   });
+  it('offers repo and isolation only in the workspace schema, which requires the same', () => {
+    const base = Object.keys(SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA.properties);
+    const { properties, required } = SPAWN_SUBAGENT_WORKSPACE_INPUT_SCHEMA;
+    expect(Object.keys(properties)).toEqual([...base, 'repo', 'isolation']);
+    expect(required).toEqual(SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA.required);
+    expect(properties.isolation.enum).toEqual(['workspace', 'none']);
+    expect(properties.repo.description).not.toMatch(/\d/);
+    expect(properties.isolation.description).not.toMatch(/\d/);
+  });
   it('tells the model a sub-agent can read the skills it is given without the skills tool', () => {
     const { description } = SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA.properties.skills;
     expect(description).toContain('It can read every skill you give it');
@@ -99,10 +111,47 @@ describe('spawnToolInputSchema', () => {
     expect(spawnToolInputSchema.safeParse({ ...ok, complexity: 'high' }).success).toBe(true);
     expect(spawnToolInputSchema.safeParse({ ...ok, complexity: 'extreme' }).success).toBe(false);
   });
-  it('accepts isolation only as workspace', () => {
+  it('accepts isolation as workspace or none and refuses any other string', () => {
     expect(spawnToolInputSchema.safeParse({ ...ok, isolation: 'workspace' }).success).toBe(true);
-    expect(spawnToolInputSchema.safeParse({ ...ok, isolation: 'none' }).success).toBe(false);
+    expect(spawnToolInputSchema.safeParse({ ...ok, isolation: 'none' }).success).toBe(true);
+    expect(spawnToolInputSchema.safeParse({ ...ok, isolation: 'shared' }).success).toBe(false);
   });
+  it('keeps a good repo', () => {
+    expect(spawnToolInputSchema.parse({ ...ok, repo: '~/code/app' })).toEqual({
+      ...ok,
+      repo: '~/code/app',
+    });
+  });
+  it.each([
+    '/abs',
+    '~/a/../b',
+    '~/a b',
+    '~/a:b',
+    '~',
+    '~/',
+    '~/a/',
+    '~/a//b',
+    '~/./a',
+    '~/a/.',
+    `~/${'x'.repeat(1023)}`,
+  ])('refuses the repo %s', (repo) => {
+    expect(isSpawnRepo(repo)).toBe(false);
+    const res = spawnToolInputSchema.safeParse({ ...ok, repo });
+    expect(res.error?.issues[0]?.path).toEqual(['repo']);
+  });
+  it('states the repo rule on a refused repo, never the value', () => {
+    const repo = '~/secret project';
+    const { message } = spawnToolInputSchema.safeParse({ ...ok, repo }).error?.issues[0] ?? {};
+    expect(message).toContain('repo must start with ~/');
+    expect(message).not.toContain('secret');
+  });
+  it.each(['~/a', '~/a/b.c', '~/.config/x', `~/${'x'.repeat(1022)}`])(
+    'accepts the repo %s',
+    (repo) => {
+      expect(isSpawnRepo(repo)).toBe(true);
+      expect(spawnToolInputSchema.safeParse({ ...ok, repo }).success).toBe(true);
+    },
+  );
   it('keeps a valid plan_task and refuses a bad plan id, a bad task id or an extra key', () => {
     const planTask = { plan: '01HZY3N8V6Q2W4E5R7T9Y0ABCD', task: 'n1-build' };
     expect(spawnToolInputSchema.parse({ ...ok, plan_task: planTask })).toEqual({
@@ -134,6 +183,15 @@ describe('spawnToolInputSchema', () => {
     const r = spawnToolInputSchema.parse({ ...ok, review: { reviewId: 'r1' } });
     expect(r).toEqual(ok);
     expect('review' in r).toBe(false);
+  });
+});
+
+describe('effectiveIsolation', () => {
+  it('takes isolation when given, else workspace with a repo, else none', () => {
+    expect(effectiveIsolation({})).toBe('none');
+    expect(effectiveIsolation({ repo: '~/a' })).toBe('workspace');
+    expect(effectiveIsolation({ isolation: 'workspace' })).toBe('workspace');
+    expect(effectiveIsolation({ repo: '~/a', isolation: 'none' })).toBe('none');
   });
 });
 

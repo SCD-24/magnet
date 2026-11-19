@@ -192,7 +192,8 @@ function taskPlace(
 function subAgentField(deps: RuntimeActivityDeps, sub: SubAgentTurn | undefined) {
   if (sub === undefined) return {};
   const maxDepth = deps.subAgentLimits?.maxDepth ?? sub.depth;
-  return { subAgent: { depth: sub.depth, maxDepth, tools: sub.ceiling } };
+  const workspace = sub.workspace === undefined ? {} : { workspace: sub.workspace };
+  return { subAgent: { depth: sub.depth, maxDepth, tools: sub.ceiling, ...workspace } };
 }
 
 /**
@@ -233,7 +234,8 @@ async function turnGates(
   const delegates = messagingOn && !isSubAgent;
   const delegateTo = delegates ? await delegationTargets(deps, turn, place) : [];
   const messaging = messagingOn && solo;
-  return { messaging, solo, delegateTo, spawn: messaging && place?.parentInRoom !== true };
+  const spawn = messaging && place?.parentInRoom !== true;
+  return { messaging, solo, delegateTo, spawn, workspaces: deps.workspaces !== undefined };
 }
 
 /** The deps of one buildContext: the computer settings are read at most once per agent. */

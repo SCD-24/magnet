@@ -56,4 +56,21 @@ describe('spawn Guard arguments', () => {
     expect(without).not.toContain('review_id');
     expect(review.replace(`"review_id":"${reviewId}",`, '')).toBe(without);
   });
+
+  it('carry a named repo, and leave a call without one byte for byte as before', () => {
+    const without = new TextDecoder().decode(guardArguments(call));
+    const named = new TextDecoder().decode(
+      guardArguments({ ...call, repo: '~/code/app', isolation: 'workspace' }),
+    );
+    expect(named).toContain(
+      `"isolation":"workspace","name_sha256":"${sha256('scout')}","repo":"~/code/app","skills":`,
+    );
+    expect(named).toBe(new TextDecoder().decode(canonicalize(JSON.parse(named))));
+    expect(without).not.toContain('repo');
+    expect(
+      named
+        .replace('"repo":"~/code/app",', '')
+        .replace('"isolation":"workspace"', '"isolation":null'),
+    ).toBe(without);
+  });
 });

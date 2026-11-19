@@ -4,6 +4,7 @@
 #![allow(clippy::result_large_err)]
 
 mod auth;
+mod control;
 mod delete;
 mod execute;
 pub(crate) mod packages;
@@ -13,6 +14,7 @@ mod shared_computer;
 mod status;
 mod stream;
 mod wakes;
+mod workspace;
 
 use std::sync::Arc;
 
@@ -23,14 +25,15 @@ use guard_proto::computer::v1::{
     ControlResponse, DeleteOwnComputerRequest, DeleteOwnComputerResponse, DeleteSharedFileRequest,
     DeleteSharedFileResponse, EnsureRunningRequest, EnsureRunningResponse,
     ExecuteComputerActionRequest, ExecuteComputerActionResponse, ExecuteFileActionRequest,
-    ExecuteFileActionResponse, ForgetPackageRequest, ForgetPackageResponse,
-    GetComputerSettingsRequest, GetControlRequest, GetSharedComputerRequest,
-    GetSharedComputerResponse, GetStatusRequest, GetStatusResponse, ListPackagesRequest,
-    ListPackagesResponse, ListSharedChangesRequest, ListSharedChangesResponse,
-    ListSharedPackagesRequest, ListWakesRequest, ListWakesResponse, MoveSharedFileRequest,
-    OpenStreamRequest, OpenStreamResponse, PutSharedFileRequest, PutSharedFileResponse,
-    ReleaseControlRequest, RequestControlRequest, ResetRequest, ResetResponse,
-    RestartSharedComputerRequest, RestartToApplyRequest, RestartToApplyResponse,
+    ExecuteFileActionResponse, FinishSubAgentWorkspaceRequest, FinishSubAgentWorkspaceResponse,
+    ForgetPackageRequest, ForgetPackageResponse, GetComputerSettingsRequest, GetControlRequest,
+    GetSharedComputerRequest, GetSharedComputerResponse, GetStatusRequest, GetStatusResponse,
+    ListPackagesRequest, ListPackagesResponse, ListSharedChangesRequest, ListSharedChangesResponse,
+    ListSharedPackagesRequest, ListWakesRequest, ListWakesResponse, MergeSubAgentWorkspacesRequest,
+    MergeSubAgentWorkspacesResponse, MoveSharedFileRequest, OpenStreamRequest, OpenStreamResponse,
+    PrepareSubAgentWorkspaceRequest, PrepareSubAgentWorkspaceResponse, PutSharedFileRequest,
+    PutSharedFileResponse, ReleaseControlRequest, RequestControlRequest, ResetRequest,
+    ResetResponse, RestartSharedComputerRequest, RestartToApplyRequest, RestartToApplyResponse,
     SetPackageSettingsRequest, SetPackageSettingsResponse, SharedFileResponse, SleepRequest,
     SleepResponse, UpdateComputerSettingsRequest,
 };
@@ -39,15 +42,15 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::config::DEFAULT_PAUSE_AFTER_SECS;
-use crate::control::{Action, LockRow};
 use crate::files::FileActions;
 use crate::lifecycle::Lifecycle;
 use crate::shared::SharedFiles;
 
 use auth::{authorize, ids};
-pub use auth::{check_caller, check_executor, check_platform_api, check_vm_caller};
+pub use auth::{
+    check_agent_runtime, check_caller, check_executor, check_platform_api, check_vm_caller,
+};
 pub use status::{eta_seconds, lock_of};
-use stream::relay;
 
 /// The `Computer` service.
 pub struct ComputerService {
@@ -101,20 +104,6 @@ impl ComputerService {
     }
 }
 
-fn control_response(row: &LockRow) -> ControlResponse {
-    ControlResponse {
-        agent_id: row.agent_id.clone(),
-        lock: lock_of(row.state) as i32,
-        lock_version: row.version,
-        expires_at: row.expires_at.unwrap_or(0),
-    }
-}
-
-/// A request's `expected_version` as the optional version check (0 or less: no check).
-fn expected(v: i32) -> Option<i32> {
-    (v > 0).then_some(v)
-}
-
 #[tonic::async_trait]
 impl Computer for ComputerService {
     async fn ensure_running(
@@ -161,87 +150,35 @@ impl Computer for ComputerService {
         &self,
         request: Request<Streaming<OpenStreamRequest>>,
     ) -> Result<Response<Self::OpenStreamStream>, Status> {
-        authorize(&request)?;
-        let mut inbound = request.into_inner();
-        let first = inbound
-            .message()
-            .await?
-            .ok_or_else(|| Status::invalid_argument("first message must name the desktop"))?;
-        ids(&first.user_id, &first.agent_id)?;
-        let (user_id, agent_id) = (first.user_id, first.agent_id);
-        let place = self.lifecycle.place(&user_id, &agent_id).await?;
-        let stream = self.lifecycle.open_stream(&place.key, &agent_id).await?;
-        let control = self.lifecycle.control.clone();
-        let viewer = control.open_viewer(&user_id, &agent_id).await;
-        Ok(Response::new(relay(
-            stream, inbound, control, user_id, agent_id, viewer,
-        )))
+        self.open_stream_of(request).await
     }
 
     async fn get_control(
         &self,
         request: Request<GetControlRequest>,
     ) -> Result<Response<ControlResponse>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let row = self.lifecycle.control.get(&r.user_id, &r.agent_id).await?;
-        Ok(Response::new(control_response(&row)))
+        self.get_control_of(request).await
     }
 
     async fn acquire_control(
         &self,
         request: Request<AcquireControlRequest>,
     ) -> Result<Response<ControlResponse>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let row = self
-            .lifecycle
-            .control
-            .apply(
-                &r.user_id,
-                &r.agent_id,
-                Action::TakeOver,
-                expected(r.expected_version),
-            )
-            .await?;
-        Ok(Response::new(control_response(&row)))
+        self.acquire_control_of(request).await
     }
 
     async fn release_control(
         &self,
         request: Request<ReleaseControlRequest>,
     ) -> Result<Response<ControlResponse>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let row = self
-            .lifecycle
-            .control
-            .apply(
-                &r.user_id,
-                &r.agent_id,
-                Action::HandBack,
-                expected(r.expected_version),
-            )
-            .await?;
-        Ok(Response::new(control_response(&row)))
+        self.release_control_of(request).await
     }
 
     async fn request_control(
         &self,
         request: Request<RequestControlRequest>,
     ) -> Result<Response<ControlResponse>, Status> {
-        authorize(&request)?;
-        let r = request.into_inner();
-        ids(&r.user_id, &r.agent_id)?;
-        let row = self
-            .lifecycle
-            .control
-            .apply(&r.user_id, &r.agent_id, Action::Request, None)
-            .await?;
-        Ok(Response::new(control_response(&row)))
+        self.request_control_of(request).await
     }
 
     async fn sleep(
@@ -389,5 +326,26 @@ impl Computer for ComputerService {
         request: Request<CancelWakeRequest>,
     ) -> Result<Response<CancelWakeResponse>, Status> {
         self.cancel_wake_of(request).await
+    }
+
+    async fn prepare_sub_agent_workspace(
+        &self,
+        request: Request<PrepareSubAgentWorkspaceRequest>,
+    ) -> Result<Response<PrepareSubAgentWorkspaceResponse>, Status> {
+        self.prepare_sub_agent_workspace_of(request).await
+    }
+
+    async fn finish_sub_agent_workspace(
+        &self,
+        request: Request<FinishSubAgentWorkspaceRequest>,
+    ) -> Result<Response<FinishSubAgentWorkspaceResponse>, Status> {
+        self.finish_sub_agent_workspace_of(request).await
+    }
+
+    async fn merge_sub_agent_workspaces(
+        &self,
+        request: Request<MergeSubAgentWorkspacesRequest>,
+    ) -> Result<Response<MergeSubAgentWorkspacesResponse>, Status> {
+        self.merge_sub_agent_workspaces_of(request).await
     }
 }

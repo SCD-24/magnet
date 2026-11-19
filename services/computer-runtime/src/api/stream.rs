@@ -5,10 +5,35 @@ use std::sync::Arc;
 use guard_proto::computer::v1::{OpenStreamRequest, OpenStreamResponse};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use tonic::{Status, Streaming};
+use tonic::{Request, Response, Status, Streaming};
 
+use super::{authorize, ids, ComputerService};
 use crate::control::{Control, ViewerGuard};
 use crate::desktop::{DesktopStream, ToDesktop, STREAM_BUFFER};
+
+impl ComputerService {
+    /// Handles `OpenStream`.
+    pub(super) async fn open_stream_of(
+        &self,
+        request: Request<Streaming<OpenStreamRequest>>,
+    ) -> Result<Response<ReceiverStream<Result<OpenStreamResponse, Status>>>, Status> {
+        authorize(&request)?;
+        let mut inbound = request.into_inner();
+        let first = inbound
+            .message()
+            .await?
+            .ok_or_else(|| Status::invalid_argument("first message must name the desktop"))?;
+        ids(&first.user_id, &first.agent_id)?;
+        let (user_id, agent_id) = (first.user_id, first.agent_id);
+        let place = self.lifecycle.place(&user_id, &agent_id).await?;
+        let stream = self.lifecycle.open_stream(&place.key, &agent_id).await?;
+        let control = self.lifecycle.control.clone();
+        let viewer = control.open_viewer(&user_id, &agent_id).await;
+        Ok(Response::new(relay(
+            stream, inbound, control, user_id, agent_id, viewer,
+        )))
+    }
+}
 
 /// Pumps bytes between the gRPC streams and the desktop until either side ends. A message's
 /// control token goes to the desktop before its bytes; only the bytes count as activity.

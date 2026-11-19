@@ -84,6 +84,7 @@ struct StubDesktop {
 enum WorkRequest {
     Prepare(pb::PrepareWorkspaceRequest),
     Finish(pb::FinishWorkspaceRequest),
+    Merge(pb::MergeWorkspacesRequest),
     Start(pb::StartVerifyRequest),
     Get(pb::GetVerifyRequest),
     Stop(pb::StopVerifyRequest),
@@ -94,6 +95,8 @@ enum WorkRequest {
 struct StubWork {
     prepared: pb::PrepareWorkspaceResponse,
     finished: pb::FinishWorkspaceResponse,
+    /// What a merge answers; unimplemented while unset.
+    merged: Option<pb::MergeWorkspacesResponse>,
     started: pb::StartVerifyResponse,
     status: pb::GetVerifyResponse,
     /// Refuses every call with this code and message, while set.
@@ -237,6 +240,18 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::FinishWorkspaceResponse>, Status> {
         let request = WorkRequest::Finish(request.into_inner());
         self.work(request, |w| w.finished.clone()).await
+    }
+    async fn merge_workspaces(
+        &self,
+        request: Request<pb::MergeWorkspacesRequest>,
+    ) -> Result<Response<pb::MergeWorkspacesResponse>, Status> {
+        let request = WorkRequest::Merge(request.into_inner());
+        let merged = self.work(request, |w| w.merged.clone()).await?;
+        let unimplemented = || Status::unimplemented("merge_workspaces");
+        merged
+            .into_inner()
+            .map(Response::new)
+            .ok_or_else(unimplemented)
     }
     async fn start_verify(
         &self,
@@ -551,5 +566,7 @@ async fn sync_filesystems_is_answered_by_the_daemon() {
 
 #[path = "dial_conn_tests.rs"]
 mod conn;
+#[path = "dial_merge_tests.rs"]
+mod merge;
 #[path = "dial_workspace_tests.rs"]
 mod workspace;

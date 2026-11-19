@@ -254,6 +254,13 @@ impl Desktop for StubDaemon {
         Err(Status::unimplemented("stub"))
     }
 
+    async fn merge_workspaces(
+        &self,
+        _: Request<guard_proto::vmdaemon::v1::MergeWorkspacesRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::MergeWorkspacesResponse>, Status> {
+        Err(Status::unimplemented("merge_workspaces"))
+    }
+
     async fn start_verify(
         &self,
         _: Request<guard_proto::vmdaemon::v1::StartVerifyRequest>,

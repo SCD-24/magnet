@@ -152,6 +152,12 @@ impl Desktop for Stub {
     ) -> Result<Response<pb::FinishWorkspaceResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
+    async fn merge_workspaces(
+        &self,
+        _: Request<pb::MergeWorkspacesRequest>,
+    ) -> Result<Response<pb::MergeWorkspacesResponse>, Status> {
+        Err(Status::unimplemented("merge_workspaces"))
+    }
     async fn start_verify(
         &self,
         _: Request<pb::StartVerifyRequest>,

@@ -24,14 +24,27 @@ pub(super) async fn home_owners(home_root: &str) -> Result<HashSet<u32>, Desktop
 
 type WalkError = (PathBuf, io::Error);
 
+/// The folder of the verify runs' caches and run trees, directly under the home root. The walk
+/// does not enter it: everything in it belongs to root or to the fixed system user of verify
+/// runs, a uid below `MIN_AGENT_UID..=MAX_AGENT_UID` that can never be given to an agent.
+const VERIFY_DIR: &str = ".magnet-verify";
+
+/// The folder of the safe runs' scratch, directly under the home root. The walk reads it only
+/// [`SCRATCH_LEVELS`] deep: its per-agent folders and every entry in them (the per-key folders
+/// and overlay layers, each owned by its agent) are counted, nothing inside them is read.
+const SCRATCH_DIR: &str = ".magnet-scratch";
+
+/// How many levels of [`SCRATCH_DIR`] the walk reads: the folder itself and each per-agent one.
+const SCRATCH_LEVELS: u32 = 2;
+
 fn walk(root: &Path) -> Result<HashSet<u32>, WalkError> {
     let mut owners = HashSet::new();
     let Some(top) = stat(root)? else {
         return Ok(owners);
     };
     let device = top.dev();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
+    let mut stack = vec![(root.to_path_buf(), None)];
+    while let Some((dir, left)) = stack.pop() {
         let Some(entries) = read_dir(&dir)? else {
             continue;
         };
@@ -39,13 +52,28 @@ fn walk(root: &Path) -> Result<HashSet<u32>, WalkError> {
             let path = entry.map_err(|e| (dir.clone(), e))?.path();
             let Some(meta) = stat(&path)? else { continue };
             owners.extend([meta.uid(), meta.gid()]);
-            if meta.is_dir() && meta.dev() == device {
-                stack.push(path);
+            let levels = levels_below(root, &dir, &path, left);
+            if meta.is_dir() && meta.dev() == device && levels != Some(0) {
+                stack.push((path, levels));
             }
         }
     }
     owners.extend([top.uid(), top.gid()]);
     Ok(owners)
+}
+
+/// How many levels below the directory `path`, found in `dir`, the walk reads, given the `left`
+/// levels of `dir`: `Some(0)` does not enter it, `None` has no limit. Only the direct children
+/// [`VERIFY_DIR`] and [`SCRATCH_DIR`] of `root` are limited, never a same-named folder deeper.
+fn levels_below(root: &Path, dir: &Path, path: &Path, left: Option<u32>) -> Option<u32> {
+    if dir != root {
+        return left.map(|n| n.saturating_sub(1));
+    }
+    match path.file_name() {
+        Some(name) if name == VERIFY_DIR => Some(0),
+        Some(name) if name == SCRATCH_DIR => Some(SCRATCH_LEVELS),
+        _ => None,
+    }
 }
 
 /// `symlink_metadata` of `path`; `None` when it does not exist.
@@ -135,6 +163,54 @@ mod tests {
         if readable {
             return; // root ignores the mode, so there is no error to provoke
         }
+        assert!(result.is_err());
+    }
+
+    /// Walks `root` with `locked` at mode 000; `None` when the mode does not stop a read (root).
+    async fn walk_with_locked(
+        root: &Path,
+        locked: &Path,
+    ) -> Option<Result<HashSet<u32>, DesktopError>> {
+        fs::create_dir_all(locked).unwrap();
+        fs::set_permissions(locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = fs::read_dir(locked).is_ok();
+        let result = home_owners(root.to_str().unwrap()).await;
+        fs::set_permissions(locked, fs::Permissions::from_mode(0o700)).unwrap();
+        (!readable).then_some(result)
+    }
+
+    #[tokio::test]
+    async fn the_scratch_folder_is_read_two_levels_deep() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join(".magnet-scratch/a/k");
+        let Some(result) = walk_with_locked(dir.path(), &key.join("x")).await else {
+            eprintln!("skipped: root ignores the mode, so a read past the key folder cannot fail");
+            return;
+        };
+        let owners = result.unwrap();
+        let (uid, gid) = me(&key);
+        assert!(owners.contains(&uid) && owners.contains(&gid), "{owners:?}");
+    }
+
+    #[tokio::test]
+    async fn the_verify_folder_is_not_entered() {
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join(".magnet-verify/a");
+        let Some(result) = walk_with_locked(dir.path(), &locked).await else {
+            eprintln!("skipped: root ignores the mode, so a read in the verify folder cannot fail");
+            return;
+        };
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn a_scratch_named_folder_in_a_home_is_walked_in_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("agent-a/.magnet-scratch/a/k/x");
+        let Some(result) = walk_with_locked(dir.path(), &locked).await else {
+            eprintln!("skipped: root ignores the mode, so there is no error to provoke");
+            return;
+        };
         assert!(result.is_err());
     }
 }

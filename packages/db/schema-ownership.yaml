@@ -290,7 +290,7 @@ schemas:
       'policy.task_sub_agent(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
-        reason: "The Guard looks up a child task's sub-agent ceiling, and the plan task and review a sub-agent works on; it has no read on runtime.sub_agent (0147, 0177)."
+        reason: "The Guard looks up a child task's sub-agent ceiling, the plan task and review a sub-agent works on, and its isolation and working folder; it has no read on runtime.sub_agent (0147, 0177, 0190)."
       'policy.task_principal(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]

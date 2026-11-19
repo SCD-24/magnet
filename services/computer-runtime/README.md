@@ -458,6 +458,34 @@ call them (`PERMISSION_DENIED` for every other caller):
 | `ListSharedPackages`    | `ListPackages` for the shared VM.                                                                                                                                                                                                                                                                                        |
 | `AnswerSharedOffer`     | `AnswerOffer` for an offer of the shared VM; an offer of any other VM answers `NOT_FOUND` (`offer_not_found`).                                                                                                                                                                                                           |
 
+## Sub-agent workspaces
+
+`PrepareSubAgentWorkspace`, `FinishSubAgentWorkspace` and `MergeSubAgentWorkspaces` make, end and
+merge the workspaces of an agent's sub-agents: a git worktree at `~/.sub-agents/<sub_agent_id>` on
+branch `sub/<sub_agent_id>`, or a plain folder when no repository is named. They carry no action
+token, so only the Agent Runtime may call them (`PERMISSION_DENIED` `caller_not_allowed` for every
+other caller, the Platform API included), and the agent must be the user's (`PERMISSION_DENIED`
+`agent_not_owned`). A malformed field answers `INVALID_ARGUMENT` naming it; the VM daemon validates
+again. Prepare and merge are idempotent on `request_id`. Nothing unmerged is ever deleted.
+
+- **Wake.** Prepare and merge wake the agent's VM as an action does. A wake that took longer than
+  5 seconds answers `UNAVAILABLE` (`vm_not_ready`) without calling the daemon: the wake goes on by
+  itself, and the caller's next try finds the VM running with the whole deadline left. Finish never
+  wakes a VM: one that is not RUNNING answers `FAILED_PRECONDITION` (`vm_not_running`) and the caller
+  asks again later.
+- **Outdated image.** A VM off the target image, or one whose daemon does not know the RPC, answers
+  `FAILED_PRECONDITION` (`vm_image_outdated`).
+- **Activity.** Each call records activity on the VM, and a VM held by a driver call answers
+  `UNAVAILABLE` (`vm_busy`). A running merge records activity again every tenth of
+  `IDLE_PAUSE_AFTER_SECS` (at least every second), so the idle loop never pauses the VM under it.
+- **Deadlines.** The daemon call of a prepare or a finish is bounded at 150 seconds and that of a
+  merge at 540 seconds; past it the call answers `DEADLINE_EXCEEDED` (`workspace_timed_out`).
+  Callers allow 160 and 560 seconds, which covers the wake too.
+- **Refusals.** The daemon's `workspace_git_failed`, `workspace_refused`, `workspace_no_git` and
+  `workspace_target_missing` are passed on as `FAILED_PRECONDITION`. A daemon `INVALID_ARGUMENT`
+  answers the fixed `workspace_invalid_argument`, never the daemon's text. Any other driver failure
+  is `UNAVAILABLE` (`driver_failed`). No call logs a repository path, a branch or a conflict path.
+
 ## Shutdown
 
 On SIGTERM or SIGINT the service, in this order:

@@ -89,6 +89,11 @@ service Desktop {
   // anything else is removed. Like PrepareWorkspace takes no Guard token; only the Computer Runtime
   // may call it. Idempotent: a workspace already gone answers kept=false.
   rpc FinishWorkspace(FinishWorkspaceRequest) returns (FinishWorkspaceResponse);
+  // Merges sub-agents' branches sub/<sub_agent_id> into target_branch of repo_path, in the order
+  // given, and removes each merged workspace. Nothing is ever removed unmerged. Like
+  // PrepareWorkspace takes no Guard token; only the Computer Runtime may call it. Idempotent on
+  // request_id.
+  rpc MergeWorkspaces(MergeWorkspacesRequest) returns (MergeWorkspacesResponse);
   // Starts a verify run: builds a tree of repo_path at commit_sha, runs setup, then each check in
   // order, and keeps the results for GetVerify. Like PrepareWorkspace takes no Guard token; only
   // the Computer Runtime may call it. Idempotent on run_id: a known run answers its current state.
@@ -140,6 +145,79 @@ message FinishWorkspaceResponse {
   bool kept = 1;
   // The workspace's HEAD when kept; empty otherwise.
   string head_sha = 2;
+}
+
+message MergeWorkspacesRequest {
+  // The agent whose home holds the repository and the workspaces.
+  string agent_id = 1;
+  // A `~/` path of a git repository in the agent's home; never empty.
+  string repo_path = 2;
+  // The branch merged into: a branch name, not a full ref.
+  string target_branch = 3;
+  // The branches to merge, in merge order.
+  repeated MergeBranch branches = 4;
+  // Idempotency key.
+  string request_id = 5;
+}
+
+// One sub-agent's branch to merge.
+message MergeBranch {
+  // The sub-agent whose branch sub/<sub_agent_id> is merged.
+  string sub_agent_id = 1;
+  // The commit the caller stored when the workspace ended, or empty. With it the daemon answers
+  // MERGE_OUTCOME_MERGED for a branch an earlier call already merged and removed, when that commit
+  // is in the target.
+  string head_sha = 2;
+}
+
+message MergeWorkspacesResponse {
+  // What happened to the target branch.
+  MergeTarget target = 1;
+  // The target branch's commit after the call.
+  string head_sha = 2;
+  // One result per sub_agent_id, in request order.
+  repeated MergeResult results = 3;
+}
+
+// The outcome of one branch of a MergeWorkspaces call.
+message MergeResult {
+  // The sub-agent whose branch this is.
+  string sub_agent_id = 1;
+  // What happened to its branch.
+  MergeOutcome outcome = 2;
+  // The conflicting paths when outcome is MERGE_OUTCOME_CONFLICT: at most 50 paths of at most 300
+  // bytes each.
+  repeated string conflict_files = 3;
+  // True when conflict_files was cut short.
+  bool conflict_files_truncated = 4;
+}
+
+// What a MergeWorkspaces call did to the target branch.
+enum MergeTarget {
+  MERGE_TARGET_UNSPECIFIED = 0;
+  // The branch moved to head_sha.
+  MERGE_TARGET_UPDATED = 1;
+  // Nothing was merged.
+  MERGE_TARGET_UNCHANGED = 2;
+  // The branch is checked out with changes in the way; nothing was merged.
+  MERGE_TARGET_BUSY = 3;
+}
+
+// What a MergeWorkspaces call did with one branch.
+enum MergeOutcome {
+  MERGE_OUTCOME_UNSPECIFIED = 0;
+  // Its commit is in the target; its folder and branch are removed unless they changed meanwhile.
+  MERGE_OUTCOME_MERGED = 1;
+  // It conflicts with the target; conflict_files names the paths.
+  MERGE_OUTCOME_CONFLICT = 2;
+  // Its folder holds uncommitted changes, or its HEAD is detached or not on its own branch.
+  MERGE_OUTCOME_UNCOMMITTED = 3;
+  // No such branch.
+  MERGE_OUTCOME_MISSING = 4;
+  // Git refused the merge for another reason.
+  MERGE_OUTCOME_FAILED = 5;
+  // Not tried, or undone because the target could not be moved.
+  MERGE_OUTCOME_SKIPPED = 6;
 }
 
 // The state of a verify run.

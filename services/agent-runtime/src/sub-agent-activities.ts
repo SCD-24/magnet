@@ -2,18 +2,31 @@ import type { RuntimeActivities } from '@magnet/runtime-contracts';
 import type { RuntimeActivityDeps } from './activities.js';
 import type { AgentMessageDeps } from './agent-message.js';
 import { collectSubAgentResult, endSubAgents } from './sub-agent-lifecycle.js';
+import { prepareSubAgentWorkspace } from './sub-agent-workspace-prepare.js';
+import type { WorkspacePrepareDeps } from './sub-agent-workspace-prepare.js';
 import { prepareSubAgent } from './sub-agent.js';
 
 type Activities = Pick<
   RuntimeActivities,
-  'prepareSubAgent' | 'collectSubAgentResult' | 'endSubAgents'
+  'prepareSubAgent' | 'collectSubAgentResult' | 'endSubAgents' | 'prepareSubAgentWorkspace'
 >;
 
 /** The prepareSubAgent stand-in when sub-agents are not configured. */
 const unavailable: NonNullable<Activities['prepareSubAgent']> = () =>
   Promise.resolve({ status: 'rejected', error: 'sub-agents are not available' });
 
-/** The sub-agent activities; prepare refuses unless the Guard and the limits are configured. */
+/** The prepareSubAgentWorkspace activity; it answers failed without a workspace client. */
+function folderActivity(
+  lifecycle: WorkspacePrepareDeps,
+  logger: WorkspacePrepareDeps['logger'],
+): NonNullable<Activities['prepareSubAgentWorkspace']> {
+  return prepareSubAgentWorkspace(logger === undefined ? lifecycle : { ...lifecycle, logger });
+}
+
+/**
+ * The sub-agent activities; prepare refuses unless the Guard and the limits are configured, and
+ * prepareSubAgentWorkspace answers failed without a workspace client.
+ */
 export function subAgentActivities(
   deps: RuntimeActivityDeps,
   messaging: AgentMessageDeps | undefined,
@@ -23,6 +36,7 @@ export function subAgentActivities(
   const common = {
     collectSubAgentResult: collectSubAgentResult(lifecycle),
     endSubAgents: endSubAgents(lifecycle),
+    prepareSubAgentWorkspace: folderActivity(lifecycle, logger),
   };
   if (limits === undefined || guard === undefined || messaging === undefined) {
     return { ...common, prepareSubAgent: unavailable };

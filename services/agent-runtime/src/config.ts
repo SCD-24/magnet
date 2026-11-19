@@ -87,6 +87,11 @@ export const configSchema = z
       (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
       z.boolean().default(false),
     ),
+    /** 'true' or '1' turns the native development features on; off by default (unset, empty or anything else is off). */
+    NATIVE_DEVELOPMENT: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().optional(),
+    ),
     /** Channel gateway POST /internal/notify URL; delivery is disabled when unset. */
     CHANNEL_GATEWAY_NOTIFY_URL: z.string().min(1).optional(),
     /** Registry URL for mTLS ChannelLinks calls (notification routes). */
@@ -246,6 +251,14 @@ export function subAgentLimits(config: Config): SubAgentLimits {
     maxDepth: config.SUB_AGENT_MAX_DEPTH,
     maxTotal: config.SUB_AGENT_MAX_TOTAL,
   };
+}
+
+/**
+ * Whether the native development features are on (NATIVE_DEVELOPMENT is 'true' or '1').
+ * @param config - parsed configuration.
+ */
+export function nativeDevelopment(config: Config): boolean {
+  return config.NATIVE_DEVELOPMENT === true;
 }
 
 /**

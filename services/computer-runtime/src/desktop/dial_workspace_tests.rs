@@ -25,7 +25,7 @@ const SUB_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const RUN: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
 
 /// Dials the stub daemon over an in-memory pipe, one per call.
-struct PipeDialer(StubDesktop);
+pub(super) struct PipeDialer(StubDesktop);
 
 #[async_trait::async_trait]
 impl DaemonDialer for PipeDialer {
@@ -49,7 +49,7 @@ impl DaemonDialer for PipeDialer {
 }
 
 /// A driver reaching `stub`, and `stub` to set answers on and read requests from.
-fn piped(stub: StubDesktop) -> (GrpcDesktopDriver, StubDesktop) {
+pub(super) fn piped(stub: StubDesktop) -> (GrpcDesktopDriver, StubDesktop) {
     let dialer = Arc::new(PipeDialer(stub.clone()));
     (
         GrpcDesktopDriver::with_dialer(dialer, Arc::new(KeyState::new())),

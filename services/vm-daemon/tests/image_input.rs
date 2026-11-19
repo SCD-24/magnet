@@ -15,6 +15,10 @@ mod jobs;
 mod keys;
 #[path = "image_input/programs.rs"]
 mod programs;
+#[path = "image_input/workspaces.rs"]
+mod workspaces;
+#[path = "image_input/workspaces_safety.rs"]
+mod workspaces_safety;
 
 use guard_proto::vmdaemon::v1::{AgentInputRequest, SetControlRequest};
 use image_common::*;

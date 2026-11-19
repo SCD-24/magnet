@@ -9,7 +9,7 @@ use super::decide::Prefetched;
 use super::Deps;
 use crate::eval::{
     action_hash, canonical_arguments, is_runtime_executed, plan_check, reviewer_check,
-    skills_propose_check, Decision, HashInput, Outcome, PlanCaller,
+    skills_propose_check, workspace_check, Confined, Decision, HashInput, Outcome, PlanCaller,
 };
 use crate::store::{DecisionRow, SubAgentRow, TaskPrincipal};
 
@@ -81,6 +81,21 @@ fn reviewer_gate(call: &Call<'_>) -> Option<Decision> {
         return None;
     }
     reviewer_check(is_spawn, &call.req.tool_ref, &call.args)
+}
+
+/// The working-folder rule: for a sub-agent whose row has isolation `workspace`, a tool call or a
+/// spawn is checked against its folder (none while `workspace_path` is not recorded). `Some` is a
+/// BLOCK; `None` for every other caller and action kind.
+fn workspace_gate(call: &Call<'_>) -> Option<Decision> {
+    let sub = call.sub.as_ref().filter(|s| s.isolation == "workspace")?;
+    let is_spawn = call.req.kind == ActionKind::SpawnSubagent as i32;
+    if !is_spawn && call.req.kind != ActionKind::ToolCall as i32 {
+        return None;
+    }
+    let confined = Confined {
+        folder: sub.workspace_path.as_deref(),
+    };
+    workspace_check(Some(confined), is_spawn, &call.req.tool_ref, &call.args)
 }
 
 /// The request's taint labels, de-duplicated in request order, followed by any label the task
@@ -165,7 +180,10 @@ pub(super) async fn process(
     if let Some(blocked) = task_checks(tp, req) {
         return call.record_block(&blocked).await;
     }
-    if let Some(blocked) = plan_gate(&call).or_else(|| reviewer_gate(&call)) {
+    let gated = plan_gate(&call)
+        .or_else(|| reviewer_gate(&call))
+        .or_else(|| workspace_gate(&call));
+    if let Some(blocked) = gated {
         return call.record_block(&blocked).await;
     }
     let prior = d.store.latest_decision(&tp.user_id, &req.request_id).await;

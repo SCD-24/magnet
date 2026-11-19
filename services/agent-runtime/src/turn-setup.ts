@@ -134,13 +134,17 @@ function turnFlags(
   );
 }
 
-/** What a turn may offer (see turnSetup); `retrieval` unset counts as off. */
+/**
+ * What a turn may offer (see turnSetup); `retrieval` unset counts as off, and so does
+ * `workspaces` (whether working folders can be made for a spawned sub-agent).
+ */
 type TurnGates = {
   messaging: boolean;
   solo: boolean;
   delegateTo: string[];
   spawn: boolean;
   retrieval?: boolean;
+  workspaces?: boolean;
 };
 
 /**
@@ -172,6 +176,7 @@ export async function turnSetup(
     sub?.reviewer !== true &&
     limits !== undefined &&
     (sub?.depth ?? 0) < limits.maxDepth;
-  const offer = spawn ? { ...base, tools: [...base.tools, spawnTool()] } : base;
+  const spawned = spawn ? [...base.tools, spawnTool(gates.workspaces === true)] : undefined;
+  const offer = spawned === undefined ? base : { ...base, tools: spawned };
   return { found, offer, flags: turnFlags(deps, turnMessaging, found, offer.handles) };
 }

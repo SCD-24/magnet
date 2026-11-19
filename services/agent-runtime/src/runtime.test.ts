@@ -169,3 +169,32 @@ describe('startRuntime sub-agent limits', () => {
     await runtime.close();
   });
 });
+
+describe('startRuntime sub-agent working folders', () => {
+  const workspacesPassed = () => vi.mocked(createRuntimeActivities).mock.calls[0]?.[0]?.workspaces;
+  const withComputer = (flag: string) =>
+    configSchema.parse({
+      DATABASE_URL: 'postgres://db',
+      REGISTRY_URL: 'http://registry:4001',
+      MEMORY_ENGINE_URL: 'http://memory-engine:4002',
+      COMPUTER_URL: 'http://computer-runtime:4010',
+      NATIVE_DEVELOPMENT: flag,
+    }) as RuntimeConfig;
+
+  it('passes no workspaces client while NATIVE_DEVELOPMENT is off', async () => {
+    const runtime = await startRuntime(withComputer('false'), logger);
+
+    expect(workspacesPassed()).toBeUndefined();
+    await runtime.close();
+  });
+
+  it('passes a workspaces client with NATIVE_DEVELOPMENT on and COMPUTER_URL set', async () => {
+    const runtime = await startRuntime(withComputer('true'), logger);
+
+    expect(workspacesPassed()).toMatchObject({
+      prepare: expect.any(Function),
+      finish: expect.any(Function),
+    });
+    await runtime.close();
+  });
+});

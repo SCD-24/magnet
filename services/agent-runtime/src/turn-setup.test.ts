@@ -1,4 +1,7 @@
-import { SPAWN_SUBAGENT_TOOL_NAME } from '@magnet/runtime-contracts';
+import {
+  SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
+  SPAWN_SUBAGENT_TOOL_NAME,
+} from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import type { RuntimeActivityDeps } from './activities.js';
 import { applyCeiling } from './sub-agent-context.js';
@@ -137,5 +140,21 @@ describe('applyCeiling', () => {
     expect(applyCeiling(REFS, [{ tool_id: 'docs', actions: ['read', 'delete'] }])).toEqual([
       { toolId: 'docs', version: 1, actions: ['read'] },
     ]);
+  });
+});
+
+describe('turnSetup working folders', () => {
+  const spawnSchema = async (workspaces?: boolean) => {
+    const setup = await turnSetup(deps(2), REQ, { tools: REFS }, { ...GATES, workspaces });
+    return setup.offer.tools.find((t) => t.modelName === SPAWN_SUBAGENT_TOOL_NAME)?.inputSchema;
+  };
+
+  it('offers repo and isolation only when working folders can be made', async () => {
+    const schema = (await spawnSchema(true)) as { properties: Record<string, unknown> };
+    expect(schema.properties).toHaveProperty('repo');
+    expect(schema.properties).toHaveProperty('isolation');
+    for (const off of [false, undefined]) {
+      expect(await spawnSchema(off)).toBe(SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA);
+    }
   });
 });

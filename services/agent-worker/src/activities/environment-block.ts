@@ -239,7 +239,19 @@ function choosingLines(tools: readonly AgentTool[]): string[] {
   return [`To choose: use ${clauses.join('; ')}.`];
 }
 
-/** A sub-agent's ceiling (the tools it was granted) and that it has no memory. */
+/** The sub-agent's own working folder and the rule that calls start inside it; none without one. */
+function workspaceLines(workspace: { path: string; branch?: string } | undefined): string[] {
+  if (workspace === undefined) return [];
+  const branch =
+    workspace.branch === undefined
+      ? ''
+      : `, a git worktree on branch ${escapeField(workspace.branch)}`;
+  return [
+    `Your own working folder is ${escapeField(workspace.path)}${branch}. Run every command with cwd inside it and write files only inside it: calls that start elsewhere are refused. Starting programs, installing packages and desktop input are not available here, and a sub-agent you spawn needs a folder of its own.`,
+  ];
+}
+
+/** A sub-agent's ceiling (the tools it was granted), its working folder, and that it has no memory. */
 function subAgentLines(context: RunContext): string[] {
   const sub = context.subAgent;
   if (sub === undefined) return [];
@@ -249,6 +261,7 @@ function subAgentLines(context: RunContext): string[] {
   return [
     'You are a sub-agent. You can use only the tools you were granted; you cannot grant more than you have.',
     ...(grants.length === 0 ? ['You were granted no tools.'] : ['Your granted tools:', ...grants]),
+    ...workspaceLines(sub.workspace),
     'You have no memory: you start with only your brief and your skills.',
   ];
 }

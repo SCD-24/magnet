@@ -54,7 +54,8 @@ fn write_script(path: &Path, marker: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(EXECUTABLE)).expect("chmod");
 }
 
-/// Sets a hooks path and an fsmonitor in .git/config whose scripts leave markers.
+/// Sets a hooks path and an fsmonitor in .git/config whose scripts leave markers. Signing is
+/// armed apart ([`arm_hostile_signing`]): a plain git commit fails once it is on.
 fn arm_hostile_config(repo: &Path, marks: &Path) {
     let hooks = marks.join("hooks");
     fs::create_dir(&hooks).expect("hooks dir");
@@ -68,6 +69,25 @@ fn arm_hostile_config(repo: &Path, marks: &Path) {
     git(repo, &["config", "core.fsmonitor", &fsmonitor]);
 }
 
+/// Turns commit signing on in .git/config, with a signing program that leaves a marker.
+fn arm_hostile_signing(repo: &Path, marks: &Path) {
+    write_script(&marks.join("gpg.sh"), &marks.join("gpg-ran"));
+    let program = marks.join("gpg.sh").display().to_string();
+    git(repo, &["config", "gpg.program", &program]);
+    git(repo, &["config", "commit.gpgSign", "true"]);
+}
+
+/// A plain git commit that may fail: the signing program signs nothing.
+fn plain_commit_attempt(repo: &Path) {
+    Command::new("git")
+        .args(["commit", "-q", "--allow-empty", "-m", "signed"])
+        .current_dir(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("git runs");
+}
+
 #[test]
 fn wrapper_ignores_hostile_repo_config() {
     let (repo, home) = repo();
@@ -78,6 +98,14 @@ fn wrapper_ignores_hostile_repo_config() {
         repo.path(),
         &["commit", "-q", "--allow-empty", "-m", "plain"],
     );
+    // Signing is armed only now: with it, the plain commit above would fail.
+    arm_hostile_signing(repo.path(), marks.path());
+    plain_commit_attempt(repo.path());
+    assert!(
+        marks.path().join("gpg-ran").exists(),
+        "plain git runs the signing program"
+    );
+    fs::remove_file(marks.path().join("gpg-ran")).expect("reset");
     assert!(
         marks.path().join("hook-ran").exists(),
         "plain git runs the hook"
@@ -105,6 +133,10 @@ fn wrapper_ignores_hostile_repo_config() {
     assert!(
         !marks.path().join("fsmonitor-ran").exists(),
         "fsmonitor ran through devflow"
+    );
+    assert!(
+        !marks.path().join("gpg-ran").exists(),
+        "the signing program ran through devflow"
     );
 }
 

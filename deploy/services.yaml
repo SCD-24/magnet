@@ -357,6 +357,8 @@ services:
       WEB_APP_URL: http://localhost:5173
       # Agent-message hop limit (code default 3; direct messages, reply returns, room cap min(max(this, agents), 8)).
       AGENT_MESSAGE_MAX_HOPS: '6'
+      # Native development features; 'true' or '1' turns them on (off by default).
+      NATIVE_DEVELOPMENT: 'false'
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-runtime/db
@@ -394,6 +396,8 @@ services:
         # offered (no dependsOn: chat starts while computer-runtime is down).
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
+        # Native development features; off by default (same switch as platform-api's).
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
         AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
       tls:
         prefix: RUNTIME

@@ -111,7 +111,7 @@ function world(opts: Opts = {}) {
       return Promise.reject(Object.assign(new Error('plan_review_state'), opts.startError));
     } else if (sql.includes('INSERT INTO runtime.sub_agent')) {
       const [id, , , , , child, , , name, brief] = params as string[];
-      stored.push({ id, child_task_id: child, name, brief, review_id: params.at(-1) } as never);
+      stored.push({ id, child_task_id: child, name, brief, review_id: params[24] } as never);
     }
     return Promise.resolve({ rows, rowCount: rows.length });
   });
@@ -296,7 +296,7 @@ describe('prepareSubAgent: a started reviewer', () => {
     await w.prepare({ ...INPUT, taint: ['mail'] });
     const params = w.ran('INSERT INTO runtime.sub_agent')[0] ?? [];
     const PLAN_ID_PARAM = 21;
-    expect(params.slice(PLAN_ID_PARAM)).toEqual([PLAN, null, false, REVIEW]);
+    expect(params.slice(PLAN_ID_PARAM, PLAN_ID_PARAM + 4)).toEqual([PLAN, null, false, REVIEW]);
     const sent = new TextDecoder().decode(w.proposals[0]?.arguments);
     expect(sent).toContain(`"review_id":"${REVIEW}"`);
     expect(mocks.created.mock.calls[0]?.[2]).toMatchObject({ taint: ['mail', 'web'] });
@@ -310,7 +310,7 @@ describe('prepareSubAgent: a started reviewer', () => {
     expect(userText(res)).toContain(AGENT_MESSAGE_TAG);
     expect(userText(res).startsWith(REVIEW_RULES)).toBe(false);
     expect(w.ran('plan_review')).toEqual([]);
-    expect(w.ran('INSERT INTO runtime.sub_agent')[0]?.at(-1)).toBeNull();
+    expect(w.ran('INSERT INTO runtime.sub_agent')[0]?.[24]).toBeNull();
     expect(new TextDecoder().decode(w.proposals[0]?.arguments)).not.toContain('review_id');
   });
 });

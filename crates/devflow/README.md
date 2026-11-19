@@ -25,7 +25,7 @@ folder. `--json` prints one JSON object (`head`, `items`, `total`, `omitted`,
 | `impact`      | Lists the files that use what a file defines.                                                                   | `devflow impact src/util.py`                                         |
 | `outline`     | Lists the declarations in a file.                                                                               | `devflow outline src/util.py`                                        |
 | `symbol`      | Shows where a symbol is declared.                                                                               | `devflow symbol widgetMake --scope src`                              |
-| `git`         | Runs git after `--`; hardened, no network subcommands.                                                          | `devflow git -- status --short`                                      |
+| `git`         | Runs git after `--`; hardened (no hooks, no fsmonitor, no commit signing), no network subcommands.              | `devflow git -- status --short`                                      |
 | `worktrees`   | Lists worktrees with branch, clean or dirty, merged or not; `--prune` removes the ones that are safe to remove. | `devflow worktrees --prune`                                          |
 | `secrets`     | Scans the lines added in a git range; prints rule names and places, never the value.                            | `devflow secrets HEAD~1..HEAD`                                       |
 | `standards`   | Checks files against limits given as JSON: `maxFileLines`, `maxFunctionLines`, `maxNesting`.                    | `devflow standards check src/app.py --rules '{"maxFileLines": 300}'` |

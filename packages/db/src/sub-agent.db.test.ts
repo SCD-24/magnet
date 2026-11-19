@@ -116,6 +116,8 @@ describe.skipIf(!dbUrl)('runtime.sub_agent and its policy lookups (0147, integra
           plan_id: null,
           plan_task_id: null,
           review_id: null,
+          isolation: 'none',
+          workspace_path: null,
         },
       ]);
       await asTenant(c, OTHER);

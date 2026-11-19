@@ -5,6 +5,10 @@ import { DELEGATE_TOOL_REF } from './delegation.js';
 import type { TaskWorkflowInput } from './index.js';
 import type { OriginEntry } from './provenance.js';
 import type { JsonValue } from './step-state.js';
+import type {
+  PrepareSubAgentWorkspaceInput,
+  PrepareSubAgentWorkspaceResult,
+} from './sub-agent-workspace.js';
 
 /** Tool ref of the built-in spawn_subagent tool (the Guard rule scope and `tool_ref`). */
 export const SPAWN_SUBAGENT_TOOL_REF = 'magnet.spawn_subagent';
@@ -102,6 +106,44 @@ export function neverGrantableToSubAgents(toolId: string, action: string): boole
   });
 }
 
+/** Max length of a spawn's `repo`, the leading `~/` included. */
+const MAX_SPAWN_REPO_LENGTH = 1024;
+const SPAWN_REPO_PREFIX = '~/';
+// A backslash, any whitespace, a control character, ":" or ",".
+const SPAWN_REPO_FORBIDDEN = /[\\\s\p{Cc}:,]/u;
+
+/** The allowed form of a spawn's `repo`, as told to the model on a refused one. */
+const SPAWN_REPO_RULE = `repo must start with ~/ and name folders joined by single "/", none of them empty, "." or "..", with no backslash, whitespace, control character, ":" or ",", at most ${MAX_SPAWN_REPO_LENGTH} characters`;
+
+/**
+ * Whether `value` is a valid spawn `repo`: `~/` then one or more segments joined by single `/`,
+ * none empty, `.` or `..`, no backslash, whitespace, control character, `:` or `,`, at most 1024
+ * characters in all. Same rule as the Guard's spawn_repo_ok and the VM daemon's repo_rel
+ * (`services/vm-daemon/src/desktop/workspace_target.rs`).
+ * @param value - the model-written repo path.
+ * @returns true when the path follows the rule.
+ */
+export function isSpawnRepo(value: string): boolean {
+  if (!value.startsWith(SPAWN_REPO_PREFIX) || value.length > MAX_SPAWN_REPO_LENGTH) return false;
+  if (SPAWN_REPO_FORBIDDEN.test(value)) return false;
+  const segments = value.slice(SPAWN_REPO_PREFIX.length).split('/');
+  return segments.every((s) => s !== '' && s !== '.' && s !== '..');
+}
+
+/**
+ * The isolation a spawn gets: `isolation` when given, else `workspace` when `repo` is given,
+ * else `none`.
+ * @param call - the spawn's `repo` and `isolation`.
+ * @returns the effective isolation.
+ */
+export function effectiveIsolation(call: {
+  repo?: string;
+  isolation?: 'workspace' | 'none';
+}): 'workspace' | 'none' {
+  if (call.isolation !== undefined) return call.isolation;
+  return call.repo !== undefined ? 'workspace' : 'none';
+}
+
 const keySchema = z.string().trim().min(1).max(MAX_SUB_AGENT_KEY_LENGTH);
 
 /** One tool the parent grants a sub-agent, with the actions allowed. */
@@ -122,7 +164,7 @@ export const spawnToolInputSchema = z
     brief: z.string().trim().min(1).max(MAX_SUB_AGENT_BRIEF_LENGTH),
     tools: z.array(spawnToolGrantSchema).max(MAX_SUB_AGENT_LIST_ITEMS),
     skills: z.array(keySchema).max(MAX_SUB_AGENT_LIST_ITEMS),
-    isolation: z.literal('workspace').optional(),
+    isolation: z.enum(['workspace', 'none']).optional(),
     complexity: z.enum(['low', 'medium', 'high']).optional(),
     plan_task: z
       .object({
@@ -132,6 +174,7 @@ export const spawnToolInputSchema = z
       .strict()
       .optional(),
     preload_skills: z.boolean().optional(),
+    repo: z.string().refine(isSpawnRepo, SPAWN_REPO_RULE).optional(),
   })
   .superRefine((v, ctx) => {
     const seen = new Set<string>();
@@ -211,6 +254,28 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/**
+ * JSON Schema of the spawn_subagent tool input when working folders are available: the schema
+ * above plus `repo` and `isolation`.
+ */
+export const SPAWN_SUBAGENT_WORKSPACE_INPUT_SCHEMA = {
+  ...SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
+  properties: {
+    ...SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA.properties,
+    repo: {
+      type: 'string',
+      description:
+        'Only when the sub-agent changes files of a git repository in your home: its path, starting with ~/. The sub-agent then works in a git worktree of its own on its own branch, so sub-agents that run side by side never write the same files.',
+    },
+    isolation: {
+      type: 'string',
+      enum: ['workspace', 'none'],
+      description:
+        'workspace gives the sub-agent a folder of its own (the default when repo is given). none makes it share your files: use it only for one sub-agent at a time.',
+    },
+  },
+} as const;
+
 /** A spawn_subagent call the worker hands to the task workflow. */
 export interface SpawnCall {
   toolUseId: string;
@@ -288,6 +353,11 @@ export type PrepareSubAgentResult =
       childTaskId: string;
       name: string;
       childInput: TaskWorkflowInput;
+      /**
+       * Set when the sub-agent gets a folder of its own that is not made yet: the workflow then
+       * calls prepareSubAgentWorkspace before it starts the child.
+       */
+      workspace?: 'pending';
     }
   | { status: 'awaiting_approval'; approvalId: string }
   | { status: 'rejected'; error: string };
@@ -300,4 +370,8 @@ export interface SubAgentActivities {
   collectSubAgentResult?(input: CollectSubAgentResultInput): Promise<CollectSubAgentResultResult>;
   /** Ends a task's running sub-agents. */
   endSubAgents?(input: EndSubAgentsInput): Promise<void>;
+  /** Makes a sub-agent's own working folder before its child starts. */
+  prepareSubAgentWorkspace?(
+    input: PrepareSubAgentWorkspaceInput,
+  ): Promise<PrepareSubAgentWorkspaceResult>;
 }

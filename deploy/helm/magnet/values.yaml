@@ -254,6 +254,7 @@ services:
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'https://memory-engine:4103'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      NATIVE_DEVELOPMENT: 'false'
       REGISTRY_MTLS_URL: 'https://agent-registry:4101'
       REGISTRY_URL: 'https://agent-registry:4101'
       RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'

@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vmdaemon/v1/desktop.proto.
  */
 export const file_vmdaemon_v1_desktop: GenFile = /*@__PURE__*/
-  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkiMwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDSI9CgtWZXJpZnlDaGVjaxIKCgJpZBgBIAEoCRIPCgdjb21tYW5kGAIgASgJEhEKCXRpbWVvdXRfcxgDIAEoDSLFAQoSU3RhcnRWZXJpZnlSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRIRCglyZXBvX3BhdGgYAyABKAkSEgoKY29tbWl0X3NoYRgEIAEoCRIpCgVzZXR1cBgFIAEoCzIaLnZtZGFlbW9uLnYxLlZlcmlmeUNvbW1hbmQSKAoGY2hlY2tzGAYgAygLMhgudm1kYWVtb24udjEuVmVyaWZ5Q2hlY2sSEQoJY2FjaGVfa2V5GAcgASgJIj4KE1N0YXJ0VmVyaWZ5UmVzcG9uc2USJwoFc3RhdGUYASABKA4yGC52bWRhZW1vbi52MS5WZXJpZnlTdGF0ZSIiChBHZXRWZXJpZnlSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJ8ChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCCK8AQoRR2V0VmVyaWZ5UmVzcG9uc2USJwoFc3RhdGUYASABKA4yGC52bWRhZW1vbi52MS5WZXJpZnlTdGF0ZRItCgVzZXR1cBgCIAEoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Ei8KB3Jlc3VsdHMYAyADKAsyHi52bWRhZW1vbi52MS5WZXJpZnlDaGVja1Jlc3VsdBIPCgdzdG9wcGVkGAQgASgIEg0KBWVycm9yGAUgASgJIiMKEVN0b3BWZXJpZnlSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSIUChJTdG9wVmVyaWZ5UmVzcG9uc2UiWgoZU3RhcnRBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIrCghwcm9ncmFtcxgCIAMoCzIZLnZtZGFlbW9uLnYxLlByb2dyYW1TdGFydCIcCgxQcm9ncmFtU3RhcnQSDAoEYXJncxgBIAMoCSJOChpTdGFydEFnZW50UHJvZ3JhbXNSZXNwb25zZRIwCgdyZXN1bHRzGAEgAygLMh8udm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0UmVzdWx0Ij0KElByb2dyYW1TdGFydFJlc3VsdBIMCgRuYW1lGAEgASgJEgoKAm9rGAIgASgIEg0KBWVycm9yGAMgASgJIiwKGFN0b3BBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIbChlTdG9wQWdlbnRQcm9ncmFtc1Jlc3BvbnNlIiwKGExpc3RBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSJvChlMaXN0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEg8KB3J1bm5pbmcYASABKAgSFQoNcnVubmluZ19uYW1lcxgCIAMoCRIqCgZleGl0ZWQYAyADKAsyGi52bWRhZW1vbi52MS5FeGl0ZWRQcm9ncmFtIkIKDUV4aXRlZFByb2dyYW0SDAoEbmFtZRgBIAEoCRITCgtleGl0X3N0YXR1cxgCIAEoBRIOCgZyZXN1bHQYAyABKAkiKQoSRmx1c2hTaGFyZWRSZXF1ZXN0EhMKC2RlYWRsaW5lX21zGAEgASgEIogBChNGbHVzaFNoYXJlZFJlc3BvbnNlEhQKDHN5bmNfZW5hYmxlZBgBIAEoCBIQCgh1cGxvYWRlZBgCIAEoDRIPCgdwZW5kaW5nGAMgASgNEg8KB3JlZnVzZWQYBCABKA0SFgoOdW5hdHRyaWJ1dGFibGUYBSABKA0SDwoHZHJvcHBlZBgGIAEoDSIoChRDaGVja1BhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJnChVDaGVja1BhY2thZ2VzUmVzcG9uc2USDwoHcHJlc2VudBgBIAMoCRIPCgdtaXNzaW5nGAIgAygJEiwKB2ludmFsaWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSIsChhSZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QSEAoIcGFja2FnZXMYASADKAkibAoZUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRIRCglpbnN0YWxsZWQYASADKAkSDwoHcHJlc2VudBgCIAMoCRIrCgZmYWlsZWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSJRCg9Mb2NhbERlYlJlcXVlc3QSDwoHcGFja2FnZRgBIAEoCRIMCgRwYXRoGAIgASgJEg4KBnNoYTI1NhgDIAEoCRIPCgd2ZXJzaW9uGAQgASgJIkcKGVJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QSKgoEZGVicxgBIAMoCzIcLnZtZGFlbW9uLnYxLkxvY2FsRGViUmVxdWVzdCIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJ0ChRFbnN1cmVEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIhCgRraW5kGAIgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEhYKDnNoYXJlZF9lbmFibGVkGAMgASgIEg8KB2Rpc3BsYXkYBCABKAUiSgoVRW5zdXJlRGVza3RvcFJlc3BvbnNlEgwKBHVzZXIYASABKAkSDwoHZGlzcGxheRgCIAEoBRISCgp2bmNfc29ja2V0GAMgASgJIiYKElN0b3BEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIVChNTdG9wRGVza3RvcFJlc3BvbnNlIk0KFFN0cmVhbURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRhdGEYAiABKAwSFQoNY29udHJvbF90b2tlbhgDIAEoCSIlChVTdHJlYW1EZXNrdG9wUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI7ChFTZXRDb250cm9sUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxoZWxkX2J5X3VzZXIYAiABKAgiFAoSU2V0Q29udHJvbFJlc3BvbnNlIsABChFBZ2VudElucHV0UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEgwKBGtpbmQYAyABKAkSDAoEYXJncxgEIAMoCRIXCg9leGVjdXRpb25fdG9rZW4YBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJIm0KEkFnZW50SW5wdXRSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJEjEKDmluc3RhbGxlZF9kZWJzGAMgAygLMhkudm1kYWVtb24udjEuSW5zdGFsbGVkRGViIk4KDEluc3RhbGxlZERlYhIPCgdwYWNrYWdlGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDAoEcGF0aBgDIAEoCRIOCgZzaGEyNTYYBCABKAkiJQoPU2V0Q2xvY2tSZXF1ZXN0EhIKCnVuaXhfbmFub3MYASABKAMiQAoQU2V0Q2xvY2tSZXNwb25zZRIbChNwcmV2aW91c191bml4X25hbm9zGAEgASgDEg8KB2FwcGxpZWQYAiABKAgiGAoWU3luY0ZpbGVzeXN0ZW1zUmVxdWVzdCIZChdTeW5jRmlsZXN5c3RlbXNSZXNwb25zZSqmAQoLVmVyaWZ5U3RhdGUSHAoYVkVSSUZZX1NUQVRFX1VOU1BFQ0lGSUVEEAASFwoTVkVSSUZZX1NUQVRFX1FVRVVFRBABEhgKFFZFUklGWV9TVEFURV9SVU5OSU5HEAISFQoRVkVSSUZZX1NUQVRFX0RPTkUQAxIVChFWRVJJRllfU1RBVEVfTE9TVBAEEhgKFFZFUklGWV9TVEFURV9VTktOT1dOEAUyow0KB0Rlc2t0b3ASVgoNRW5zdXJlRGVza3RvcBIhLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlc3BvbnNlElAKC1N0b3BEZXNrdG9wEh8udm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RvcERlc2t0b3BSZXNwb25zZRJaCg1TdHJlYW1EZXNrdG9wEiEudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVzcG9uc2UoATABEk0KClNldENvbnRyb2wSHi52bWRhZW1vbi52MS5TZXRDb250cm9sUmVxdWVzdBofLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXNwb25zZRJNCgpBZ2VudElucHV0Eh4udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlcXVlc3QaHy52bWRhZW1vbi52MS5BZ2VudElucHV0UmVzcG9uc2USVgoNQ2hlY2tQYWNrYWdlcxIhLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXF1ZXN0GiIudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1Jlc3BvbnNlEmIKEVJlaW5zdGFsbFBhY2thZ2VzEiUudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXF1ZXN0GiYudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRJkChJSZWluc3RhbGxMb2NhbERlYnMSJi52bWRhZW1vbi52MS5SZWluc3RhbGxMb2NhbERlYnNSZXF1ZXN0GiYudm1kYWVtb24udjEuUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRJiChFTdG9wQWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLlN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2USYgoRTGlzdEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5MaXN0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlElAKC0ZsdXNoU2hhcmVkEh8udm1kYWVtb24udjEuRmx1c2hTaGFyZWRSZXF1ZXN0GiAudm1kYWVtb24udjEuRmx1c2hTaGFyZWRSZXNwb25zZRJHCghTZXRDbG9jaxIcLnZtZGFlbW9uLnYxLlNldENsb2NrUmVxdWVzdBodLnZtZGFlbW9uLnYxLlNldENsb2NrUmVzcG9uc2USXAoPU3luY0ZpbGVzeXN0ZW1zEiMudm1kYWVtb24udjEuU3luY0ZpbGVzeXN0ZW1zUmVxdWVzdBokLnZtZGFlbW9uLnYxLlN5bmNGaWxlc3lzdGVtc1Jlc3BvbnNlEmUKElN0YXJ0QWdlbnRQcm9ncmFtcxImLnZtZGFlbW9uLnYxLlN0YXJ0QWdlbnRQcm9ncmFtc1JlcXVlc3QaJy52bWRhZW1vbi52MS5TdGFydEFnZW50UHJvZ3JhbXNSZXNwb25zZRJfChBQcmVwYXJlV29ya3NwYWNlEiQudm1kYWVtb24udjEuUHJlcGFyZVdvcmtzcGFjZVJlcXVlc3QaJS52bWRhZW1vbi52MS5QcmVwYXJlV29ya3NwYWNlUmVzcG9uc2USXAoPRmluaXNoV29ya3NwYWNlEiMudm1kYWVtb24udjEuRmluaXNoV29ya3NwYWNlUmVxdWVzdBokLnZtZGFlbW9uLnYxLkZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlElAKC1N0YXJ0VmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglHZXRWZXJpZnkSHS52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXF1ZXN0Gh4udm1kYWVtb24udjEuR2V0VmVyaWZ5UmVzcG9uc2USTQoKU3RvcFZlcmlmeRIeLnZtZGFlbW9uLnYxLlN0b3BWZXJpZnlSZXF1ZXN0Gh8udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlc3BvbnNlYgZwcm90bzM", [file_computer_v1_computer]);
+  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkilAEKFk1lcmdlV29ya3NwYWNlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSEQoJcmVwb19wYXRoGAIgASgJEhUKDXRhcmdldF9icmFuY2gYAyABKAkSKgoIYnJhbmNoZXMYBCADKAsyGC52bWRhZW1vbi52MS5NZXJnZUJyYW5jaBISCgpyZXF1ZXN0X2lkGAUgASgJIjUKC01lcmdlQnJhbmNoEhQKDHN1Yl9hZ2VudF9pZBgBIAEoCRIQCghoZWFkX3NoYRgCIAEoCSKAAQoXTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USKAoGdGFyZ2V0GAEgASgOMhgudm1kYWVtb24udjEuTWVyZ2VUYXJnZXQSEAoIaGVhZF9zaGEYAiABKAkSKQoHcmVzdWx0cxgDIAMoCzIYLnZtZGFlbW9uLnYxLk1lcmdlUmVzdWx0IokBCgtNZXJnZVJlc3VsdBIUCgxzdWJfYWdlbnRfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoDjIZLnZtZGFlbW9uLnYxLk1lcmdlT3V0Y29tZRIWCg5jb25mbGljdF9maWxlcxgDIAMoCRIgChhjb25mbGljdF9maWxlc190cnVuY2F0ZWQYBCABKAgiMwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDSI9CgtWZXJpZnlDaGVjaxIKCgJpZBgBIAEoCRIPCgdjb21tYW5kGAIgASgJEhEKCXRpbWVvdXRfcxgDIAEoDSLFAQoSU3RhcnRWZXJpZnlSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRIRCglyZXBvX3BhdGgYAyABKAkSEgoKY29tbWl0X3NoYRgEIAEoCRIpCgVzZXR1cBgFIAEoCzIaLnZtZGFlbW9uLnYxLlZlcmlmeUNvbW1hbmQSKAoGY2hlY2tzGAYgAygLMhgudm1kYWVtb24udjEuVmVyaWZ5Q2hlY2sSEQoJY2FjaGVfa2V5GAcgASgJIj4KE1N0YXJ0VmVyaWZ5UmVzcG9uc2USJwoFc3RhdGUYASABKA4yGC52bWRhZW1vbi52MS5WZXJpZnlTdGF0ZSIiChBHZXRWZXJpZnlSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJ8ChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCCK8AQoRR2V0VmVyaWZ5UmVzcG9uc2USJwoFc3RhdGUYASABKA4yGC52bWRhZW1vbi52MS5WZXJpZnlTdGF0ZRItCgVzZXR1cBgCIAEoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Ei8KB3Jlc3VsdHMYAyADKAsyHi52bWRhZW1vbi52MS5WZXJpZnlDaGVja1Jlc3VsdBIPCgdzdG9wcGVkGAQgASgIEg0KBWVycm9yGAUgASgJIiMKEVN0b3BWZXJpZnlSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSIUChJTdG9wVmVyaWZ5UmVzcG9uc2UiWgoZU3RhcnRBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIrCghwcm9ncmFtcxgCIAMoCzIZLnZtZGFlbW9uLnYxLlByb2dyYW1TdGFydCIcCgxQcm9ncmFtU3RhcnQSDAoEYXJncxgBIAMoCSJOChpTdGFydEFnZW50UHJvZ3JhbXNSZXNwb25zZRIwCgdyZXN1bHRzGAEgAygLMh8udm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0UmVzdWx0Ij0KElByb2dyYW1TdGFydFJlc3VsdBIMCgRuYW1lGAEgASgJEgoKAm9rGAIgASgIEg0KBWVycm9yGAMgASgJIiwKGFN0b3BBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIbChlTdG9wQWdlbnRQcm9ncmFtc1Jlc3BvbnNlIiwKGExpc3RBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSJvChlMaXN0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEg8KB3J1bm5pbmcYASABKAgSFQoNcnVubmluZ19uYW1lcxgCIAMoCRIqCgZleGl0ZWQYAyADKAsyGi52bWRhZW1vbi52MS5FeGl0ZWRQcm9ncmFtIkIKDUV4aXRlZFByb2dyYW0SDAoEbmFtZRgBIAEoCRITCgtleGl0X3N0YXR1cxgCIAEoBRIOCgZyZXN1bHQYAyABKAkiKQoSRmx1c2hTaGFyZWRSZXF1ZXN0EhMKC2RlYWRsaW5lX21zGAEgASgEIogBChNGbHVzaFNoYXJlZFJlc3BvbnNlEhQKDHN5bmNfZW5hYmxlZBgBIAEoCBIQCgh1cGxvYWRlZBgCIAEoDRIPCgdwZW5kaW5nGAMgASgNEg8KB3JlZnVzZWQYBCABKA0SFgoOdW5hdHRyaWJ1dGFibGUYBSABKA0SDwoHZHJvcHBlZBgGIAEoDSIoChRDaGVja1BhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJnChVDaGVja1BhY2thZ2VzUmVzcG9uc2USDwoHcHJlc2VudBgBIAMoCRIPCgdtaXNzaW5nGAIgAygJEiwKB2ludmFsaWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSIsChhSZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QSEAoIcGFja2FnZXMYASADKAkibAoZUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRIRCglpbnN0YWxsZWQYASADKAkSDwoHcHJlc2VudBgCIAMoCRIrCgZmYWlsZWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSJRCg9Mb2NhbERlYlJlcXVlc3QSDwoHcGFja2FnZRgBIAEoCRIMCgRwYXRoGAIgASgJEg4KBnNoYTI1NhgDIAEoCRIPCgd2ZXJzaW9uGAQgASgJIkcKGVJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QSKgoEZGVicxgBIAMoCzIcLnZtZGFlbW9uLnYxLkxvY2FsRGViUmVxdWVzdCIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJ0ChRFbnN1cmVEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIhCgRraW5kGAIgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEhYKDnNoYXJlZF9lbmFibGVkGAMgASgIEg8KB2Rpc3BsYXkYBCABKAUiSgoVRW5zdXJlRGVza3RvcFJlc3BvbnNlEgwKBHVzZXIYASABKAkSDwoHZGlzcGxheRgCIAEoBRISCgp2bmNfc29ja2V0GAMgASgJIiYKElN0b3BEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIVChNTdG9wRGVza3RvcFJlc3BvbnNlIk0KFFN0cmVhbURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRhdGEYAiABKAwSFQoNY29udHJvbF90b2tlbhgDIAEoCSIlChVTdHJlYW1EZXNrdG9wUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI7ChFTZXRDb250cm9sUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxoZWxkX2J5X3VzZXIYAiABKAgiFAoSU2V0Q29udHJvbFJlc3BvbnNlIsABChFBZ2VudElucHV0UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEgwKBGtpbmQYAyABKAkSDAoEYXJncxgEIAMoCRIXCg9leGVjdXRpb25fdG9rZW4YBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJIm0KEkFnZW50SW5wdXRSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJEjEKDmluc3RhbGxlZF9kZWJzGAMgAygLMhkudm1kYWVtb24udjEuSW5zdGFsbGVkRGViIk4KDEluc3RhbGxlZERlYhIPCgdwYWNrYWdlGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDAoEcGF0aBgDIAEoCRIOCgZzaGEyNTYYBCABKAkiJQoPU2V0Q2xvY2tSZXF1ZXN0EhIKCnVuaXhfbmFub3MYASABKAMiQAoQU2V0Q2xvY2tSZXNwb25zZRIbChNwcmV2aW91c191bml4X25hbm9zGAEgASgDEg8KB2FwcGxpZWQYAiABKAgiGAoWU3luY0ZpbGVzeXN0ZW1zUmVxdWVzdCIZChdTeW5jRmlsZXN5c3RlbXNSZXNwb25zZSp4CgtNZXJnZVRhcmdldBIcChhNRVJHRV9UQVJHRVRfVU5TUEVDSUZJRUQQABIYChRNRVJHRV9UQVJHRVRfVVBEQVRFRBABEhoKFk1FUkdFX1RBUkdFVF9VTkNIQU5HRUQQAhIVChFNRVJHRV9UQVJHRVRfQlVTWRADKtIBCgxNZXJnZU91dGNvbWUSHQoZTUVSR0VfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhgKFE1FUkdFX09VVENPTUVfTUVSR0VEEAESGgoWTUVSR0VfT1VUQ09NRV9DT05GTElDVBACEh0KGU1FUkdFX09VVENPTUVfVU5DT01NSVRURUQQAxIZChVNRVJHRV9PVVRDT01FX01JU1NJTkcQBBIYChRNRVJHRV9PVVRDT01FX0ZBSUxFRBAFEhkKFU1FUkdFX09VVENPTUVfU0tJUFBFRBAGKqYBCgtWZXJpZnlTdGF0ZRIcChhWRVJJRllfU1RBVEVfVU5TUEVDSUZJRUQQABIXChNWRVJJRllfU1RBVEVfUVVFVUVEEAESGAoUVkVSSUZZX1NUQVRFX1JVTk5JTkcQAhIVChFWRVJJRllfU1RBVEVfRE9ORRADEhUKEVZFUklGWV9TVEFURV9MT1NUEAQSGAoUVkVSSUZZX1NUQVRFX1VOS05PV04QBTKBDgoHRGVza3RvcBJWCg1FbnN1cmVEZXNrdG9wEiEudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVzcG9uc2USUAoLU3RvcERlc2t0b3ASHy52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlcXVlc3QaIC52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlc3BvbnNlEloKDVN0cmVhbURlc2t0b3ASIS52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXNwb25zZSgBMAESTQoKU2V0Q29udHJvbBIeLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXF1ZXN0Gh8udm1kYWVtb24udjEuU2V0Q29udHJvbFJlc3BvbnNlEk0KCkFnZW50SW5wdXQSHi52bWRhZW1vbi52MS5BZ2VudElucHV0UmVxdWVzdBofLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXNwb25zZRJWCg1DaGVja1BhY2thZ2VzEiEudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1JlcXVlc3QaIi52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVzcG9uc2USYgoRUmVpbnN0YWxsUGFja2FnZXMSJS52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmQKElJlaW5zdGFsbExvY2FsRGVicxImLnZtZGFlbW9uLnYxLlJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmIKEVN0b3BBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZRJiChFMaXN0QWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USUAoLRmx1c2hTaGFyZWQSHy52bWRhZW1vbi52MS5GbHVzaFNoYXJlZFJlcXVlc3QaIC52bWRhZW1vbi52MS5GbHVzaFNoYXJlZFJlc3BvbnNlEkcKCFNldENsb2NrEhwudm1kYWVtb24udjEuU2V0Q2xvY2tSZXF1ZXN0Gh0udm1kYWVtb24udjEuU2V0Q2xvY2tSZXNwb25zZRJcCg9TeW5jRmlsZXN5c3RlbXMSIy52bWRhZW1vbi52MS5TeW5jRmlsZXN5c3RlbXNSZXF1ZXN0GiQudm1kYWVtb24udjEuU3luY0ZpbGVzeXN0ZW1zUmVzcG9uc2USZQoSU3RhcnRBZ2VudFByb2dyYW1zEiYudm1kYWVtb24udjEuU3RhcnRBZ2VudFByb2dyYW1zUmVxdWVzdBonLnZtZGFlbW9uLnYxLlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEl8KEFByZXBhcmVXb3Jrc3BhY2USJC52bWRhZW1vbi52MS5QcmVwYXJlV29ya3NwYWNlUmVxdWVzdBolLnZtZGFlbW9uLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXNwb25zZRJcCg9GaW5pc2hXb3Jrc3BhY2USIy52bWRhZW1vbi52MS5GaW5pc2hXb3Jrc3BhY2VSZXF1ZXN0GiQudm1kYWVtb24udjEuRmluaXNoV29ya3NwYWNlUmVzcG9uc2USXAoPTWVyZ2VXb3Jrc3BhY2VzEiMudm1kYWVtb24udjEuTWVyZ2VXb3Jrc3BhY2VzUmVxdWVzdBokLnZtZGFlbW9uLnYxLk1lcmdlV29ya3NwYWNlc1Jlc3BvbnNlElAKC1N0YXJ0VmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglHZXRWZXJpZnkSHS52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXF1ZXN0Gh4udm1kYWVtb24udjEuR2V0VmVyaWZ5UmVzcG9uc2USTQoKU3RvcFZlcmlmeRIeLnZtZGFlbW9uLnYxLlN0b3BWZXJpZnlSZXF1ZXN0Gh8udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlc3BvbnNlYgZwcm90bzM", [file_computer_v1_computer]);
 
 /**
  * @generated from message vmdaemon.v1.PrepareWorkspaceRequest
@@ -161,6 +161,159 @@ export const FinishWorkspaceResponseSchema: GenMessage<FinishWorkspaceResponse> 
   messageDesc(file_vmdaemon_v1_desktop, 3);
 
 /**
+ * @generated from message vmdaemon.v1.MergeWorkspacesRequest
+ */
+export type MergeWorkspacesRequest = Message<"vmdaemon.v1.MergeWorkspacesRequest"> & {
+  /**
+   * The agent whose home holds the repository and the workspaces.
+   *
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * A `~/` path of a git repository in the agent's home; never empty.
+   *
+   * @generated from field: string repo_path = 2;
+   */
+  repoPath: string;
+
+  /**
+   * The branch merged into: a branch name, not a full ref.
+   *
+   * @generated from field: string target_branch = 3;
+   */
+  targetBranch: string;
+
+  /**
+   * The branches to merge, in merge order.
+   *
+   * @generated from field: repeated vmdaemon.v1.MergeBranch branches = 4;
+   */
+  branches: MergeBranch[];
+
+  /**
+   * Idempotency key.
+   *
+   * @generated from field: string request_id = 5;
+   */
+  requestId: string;
+};
+
+/**
+ * Describes the message vmdaemon.v1.MergeWorkspacesRequest.
+ * Use `create(MergeWorkspacesRequestSchema)` to create a new message.
+ */
+export const MergeWorkspacesRequestSchema: GenMessage<MergeWorkspacesRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 4);
+
+/**
+ * One sub-agent's branch to merge.
+ *
+ * @generated from message vmdaemon.v1.MergeBranch
+ */
+export type MergeBranch = Message<"vmdaemon.v1.MergeBranch"> & {
+  /**
+   * The sub-agent whose branch sub/<sub_agent_id> is merged.
+   *
+   * @generated from field: string sub_agent_id = 1;
+   */
+  subAgentId: string;
+
+  /**
+   * The commit the caller stored when the workspace ended, or empty. With it the daemon answers
+   * MERGE_OUTCOME_MERGED for a branch an earlier call already merged and removed, when that commit
+   * is in the target.
+   *
+   * @generated from field: string head_sha = 2;
+   */
+  headSha: string;
+};
+
+/**
+ * Describes the message vmdaemon.v1.MergeBranch.
+ * Use `create(MergeBranchSchema)` to create a new message.
+ */
+export const MergeBranchSchema: GenMessage<MergeBranch> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 5);
+
+/**
+ * @generated from message vmdaemon.v1.MergeWorkspacesResponse
+ */
+export type MergeWorkspacesResponse = Message<"vmdaemon.v1.MergeWorkspacesResponse"> & {
+  /**
+   * What happened to the target branch.
+   *
+   * @generated from field: vmdaemon.v1.MergeTarget target = 1;
+   */
+  target: MergeTarget;
+
+  /**
+   * The target branch's commit after the call.
+   *
+   * @generated from field: string head_sha = 2;
+   */
+  headSha: string;
+
+  /**
+   * One result per sub_agent_id, in request order.
+   *
+   * @generated from field: repeated vmdaemon.v1.MergeResult results = 3;
+   */
+  results: MergeResult[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.MergeWorkspacesResponse.
+ * Use `create(MergeWorkspacesResponseSchema)` to create a new message.
+ */
+export const MergeWorkspacesResponseSchema: GenMessage<MergeWorkspacesResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 6);
+
+/**
+ * The outcome of one branch of a MergeWorkspaces call.
+ *
+ * @generated from message vmdaemon.v1.MergeResult
+ */
+export type MergeResult = Message<"vmdaemon.v1.MergeResult"> & {
+  /**
+   * The sub-agent whose branch this is.
+   *
+   * @generated from field: string sub_agent_id = 1;
+   */
+  subAgentId: string;
+
+  /**
+   * What happened to its branch.
+   *
+   * @generated from field: vmdaemon.v1.MergeOutcome outcome = 2;
+   */
+  outcome: MergeOutcome;
+
+  /**
+   * The conflicting paths when outcome is MERGE_OUTCOME_CONFLICT: at most 50 paths of at most 300
+   * bytes each.
+   *
+   * @generated from field: repeated string conflict_files = 3;
+   */
+  conflictFiles: string[];
+
+  /**
+   * True when conflict_files was cut short.
+   *
+   * @generated from field: bool conflict_files_truncated = 4;
+   */
+  conflictFilesTruncated: boolean;
+};
+
+/**
+ * Describes the message vmdaemon.v1.MergeResult.
+ * Use `create(MergeResultSchema)` to create a new message.
+ */
+export const MergeResultSchema: GenMessage<MergeResult> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 7);
+
+/**
  * A command a verify run runs, with its time limit in seconds.
  *
  * @generated from message vmdaemon.v1.VerifyCommand
@@ -182,7 +335,7 @@ export type VerifyCommand = Message<"vmdaemon.v1.VerifyCommand"> & {
  * Use `create(VerifyCommandSchema)` to create a new message.
  */
 export const VerifyCommandSchema: GenMessage<VerifyCommand> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 4);
+  messageDesc(file_vmdaemon_v1_desktop, 8);
 
 /**
  * One check of a verify run.
@@ -211,7 +364,7 @@ export type VerifyCheck = Message<"vmdaemon.v1.VerifyCheck"> & {
  * Use `create(VerifyCheckSchema)` to create a new message.
  */
 export const VerifyCheckSchema: GenMessage<VerifyCheck> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 5);
+  messageDesc(file_vmdaemon_v1_desktop, 9);
 
 /**
  * @generated from message vmdaemon.v1.StartVerifyRequest
@@ -264,7 +417,7 @@ export type StartVerifyRequest = Message<"vmdaemon.v1.StartVerifyRequest"> & {
  * Use `create(StartVerifyRequestSchema)` to create a new message.
  */
 export const StartVerifyRequestSchema: GenMessage<StartVerifyRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 6);
+  messageDesc(file_vmdaemon_v1_desktop, 10);
 
 /**
  * @generated from message vmdaemon.v1.StartVerifyResponse
@@ -281,7 +434,7 @@ export type StartVerifyResponse = Message<"vmdaemon.v1.StartVerifyResponse"> & {
  * Use `create(StartVerifyResponseSchema)` to create a new message.
  */
 export const StartVerifyResponseSchema: GenMessage<StartVerifyResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 7);
+  messageDesc(file_vmdaemon_v1_desktop, 11);
 
 /**
  * @generated from message vmdaemon.v1.GetVerifyRequest
@@ -298,7 +451,7 @@ export type GetVerifyRequest = Message<"vmdaemon.v1.GetVerifyRequest"> & {
  * Use `create(GetVerifyRequestSchema)` to create a new message.
  */
 export const GetVerifyRequestSchema: GenMessage<GetVerifyRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 8);
+  messageDesc(file_vmdaemon_v1_desktop, 12);
 
 /**
  * How one command of a verify run ended.
@@ -346,7 +499,7 @@ export type VerifyCheckResult = Message<"vmdaemon.v1.VerifyCheckResult"> & {
  * Use `create(VerifyCheckResultSchema)` to create a new message.
  */
 export const VerifyCheckResultSchema: GenMessage<VerifyCheckResult> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 9);
+  messageDesc(file_vmdaemon_v1_desktop, 13);
 
 /**
  * @generated from message vmdaemon.v1.GetVerifyResponse
@@ -389,7 +542,7 @@ export type GetVerifyResponse = Message<"vmdaemon.v1.GetVerifyResponse"> & {
  * Use `create(GetVerifyResponseSchema)` to create a new message.
  */
 export const GetVerifyResponseSchema: GenMessage<GetVerifyResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 10);
+  messageDesc(file_vmdaemon_v1_desktop, 14);
 
 /**
  * @generated from message vmdaemon.v1.StopVerifyRequest
@@ -406,7 +559,7 @@ export type StopVerifyRequest = Message<"vmdaemon.v1.StopVerifyRequest"> & {
  * Use `create(StopVerifyRequestSchema)` to create a new message.
  */
 export const StopVerifyRequestSchema: GenMessage<StopVerifyRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 11);
+  messageDesc(file_vmdaemon_v1_desktop, 15);
 
 /**
  * @generated from message vmdaemon.v1.StopVerifyResponse
@@ -419,7 +572,7 @@ export type StopVerifyResponse = Message<"vmdaemon.v1.StopVerifyResponse"> & {
  * Use `create(StopVerifyResponseSchema)` to create a new message.
  */
 export const StopVerifyResponseSchema: GenMessage<StopVerifyResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 12);
+  messageDesc(file_vmdaemon_v1_desktop, 16);
 
 /**
  * @generated from message vmdaemon.v1.StartAgentProgramsRequest
@@ -441,7 +594,7 @@ export type StartAgentProgramsRequest = Message<"vmdaemon.v1.StartAgentProgramsR
  * Use `create(StartAgentProgramsRequestSchema)` to create a new message.
  */
 export const StartAgentProgramsRequestSchema: GenMessage<StartAgentProgramsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 13);
+  messageDesc(file_vmdaemon_v1_desktop, 17);
 
 /**
  * One program to start: the start_program input arguments exactly as AgentInput takes them
@@ -461,7 +614,7 @@ export type ProgramStart = Message<"vmdaemon.v1.ProgramStart"> & {
  * Use `create(ProgramStartSchema)` to create a new message.
  */
 export const ProgramStartSchema: GenMessage<ProgramStart> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 14);
+  messageDesc(file_vmdaemon_v1_desktop, 18);
 
 /**
  * @generated from message vmdaemon.v1.StartAgentProgramsResponse
@@ -480,7 +633,7 @@ export type StartAgentProgramsResponse = Message<"vmdaemon.v1.StartAgentPrograms
  * Use `create(StartAgentProgramsResponseSchema)` to create a new message.
  */
 export const StartAgentProgramsResponseSchema: GenMessage<StartAgentProgramsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 15);
+  messageDesc(file_vmdaemon_v1_desktop, 19);
 
 /**
  * @generated from message vmdaemon.v1.ProgramStartResult
@@ -513,7 +666,7 @@ export type ProgramStartResult = Message<"vmdaemon.v1.ProgramStartResult"> & {
  * Use `create(ProgramStartResultSchema)` to create a new message.
  */
 export const ProgramStartResultSchema: GenMessage<ProgramStartResult> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 16);
+  messageDesc(file_vmdaemon_v1_desktop, 20);
 
 /**
  * @generated from message vmdaemon.v1.StopAgentProgramsRequest
@@ -530,7 +683,7 @@ export type StopAgentProgramsRequest = Message<"vmdaemon.v1.StopAgentProgramsReq
  * Use `create(StopAgentProgramsRequestSchema)` to create a new message.
  */
 export const StopAgentProgramsRequestSchema: GenMessage<StopAgentProgramsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 17);
+  messageDesc(file_vmdaemon_v1_desktop, 21);
 
 /**
  * @generated from message vmdaemon.v1.StopAgentProgramsResponse
@@ -543,7 +696,7 @@ export type StopAgentProgramsResponse = Message<"vmdaemon.v1.StopAgentProgramsRe
  * Use `create(StopAgentProgramsResponseSchema)` to create a new message.
  */
 export const StopAgentProgramsResponseSchema: GenMessage<StopAgentProgramsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 18);
+  messageDesc(file_vmdaemon_v1_desktop, 22);
 
 /**
  * @generated from message vmdaemon.v1.ListAgentProgramsRequest
@@ -560,7 +713,7 @@ export type ListAgentProgramsRequest = Message<"vmdaemon.v1.ListAgentProgramsReq
  * Use `create(ListAgentProgramsRequestSchema)` to create a new message.
  */
 export const ListAgentProgramsRequestSchema: GenMessage<ListAgentProgramsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 19);
+  messageDesc(file_vmdaemon_v1_desktop, 23);
 
 /**
  * @generated from message vmdaemon.v1.ListAgentProgramsResponse
@@ -594,7 +747,7 @@ export type ListAgentProgramsResponse = Message<"vmdaemon.v1.ListAgentProgramsRe
  * Use `create(ListAgentProgramsResponseSchema)` to create a new message.
  */
 export const ListAgentProgramsResponseSchema: GenMessage<ListAgentProgramsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 20);
+  messageDesc(file_vmdaemon_v1_desktop, 24);
 
 /**
  * An agent's program that ended.
@@ -627,7 +780,7 @@ export type ExitedProgram = Message<"vmdaemon.v1.ExitedProgram"> & {
  * Use `create(ExitedProgramSchema)` to create a new message.
  */
 export const ExitedProgramSchema: GenMessage<ExitedProgram> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 21);
+  messageDesc(file_vmdaemon_v1_desktop, 25);
 
 /**
  * @generated from message vmdaemon.v1.FlushSharedRequest
@@ -646,7 +799,7 @@ export type FlushSharedRequest = Message<"vmdaemon.v1.FlushSharedRequest"> & {
  * Use `create(FlushSharedRequestSchema)` to create a new message.
  */
 export const FlushSharedRequestSchema: GenMessage<FlushSharedRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 22);
+  messageDesc(file_vmdaemon_v1_desktop, 26);
 
 /**
  * Counts of /shared files by what happened to them. A file counted in a local-only field is still
@@ -703,7 +856,7 @@ export type FlushSharedResponse = Message<"vmdaemon.v1.FlushSharedResponse"> & {
  * Use `create(FlushSharedResponseSchema)` to create a new message.
  */
 export const FlushSharedResponseSchema: GenMessage<FlushSharedResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 23);
+  messageDesc(file_vmdaemon_v1_desktop, 27);
 
 /**
  * @generated from message vmdaemon.v1.CheckPackagesRequest
@@ -722,7 +875,7 @@ export type CheckPackagesRequest = Message<"vmdaemon.v1.CheckPackagesRequest"> &
  * Use `create(CheckPackagesRequestSchema)` to create a new message.
  */
 export const CheckPackagesRequestSchema: GenMessage<CheckPackagesRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 24);
+  messageDesc(file_vmdaemon_v1_desktop, 28);
 
 /**
  * @generated from message vmdaemon.v1.CheckPackagesResponse
@@ -755,7 +908,7 @@ export type CheckPackagesResponse = Message<"vmdaemon.v1.CheckPackagesResponse">
  * Use `create(CheckPackagesResponseSchema)` to create a new message.
  */
 export const CheckPackagesResponseSchema: GenMessage<CheckPackagesResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 25);
+  messageDesc(file_vmdaemon_v1_desktop, 29);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallPackagesRequest
@@ -774,7 +927,7 @@ export type ReinstallPackagesRequest = Message<"vmdaemon.v1.ReinstallPackagesReq
  * Use `create(ReinstallPackagesRequestSchema)` to create a new message.
  */
 export const ReinstallPackagesRequestSchema: GenMessage<ReinstallPackagesRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 26);
+  messageDesc(file_vmdaemon_v1_desktop, 30);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallPackagesResponse
@@ -807,7 +960,7 @@ export type ReinstallPackagesResponse = Message<"vmdaemon.v1.ReinstallPackagesRe
  * Use `create(ReinstallPackagesResponseSchema)` to create a new message.
  */
 export const ReinstallPackagesResponseSchema: GenMessage<ReinstallPackagesResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 27);
+  messageDesc(file_vmdaemon_v1_desktop, 31);
 
 /**
  * One local .deb to reinstall, as an exec_root reported it in InstalledDeb.
@@ -841,7 +994,7 @@ export type LocalDebRequest = Message<"vmdaemon.v1.LocalDebRequest"> & {
  * Use `create(LocalDebRequestSchema)` to create a new message.
  */
 export const LocalDebRequestSchema: GenMessage<LocalDebRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 28);
+  messageDesc(file_vmdaemon_v1_desktop, 32);
 
 /**
  * @generated from message vmdaemon.v1.ReinstallLocalDebsRequest
@@ -858,7 +1011,7 @@ export type ReinstallLocalDebsRequest = Message<"vmdaemon.v1.ReinstallLocalDebsR
  * Use `create(ReinstallLocalDebsRequestSchema)` to create a new message.
  */
 export const ReinstallLocalDebsRequestSchema: GenMessage<ReinstallLocalDebsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 29);
+  messageDesc(file_vmdaemon_v1_desktop, 33);
 
 /**
  * A package name and why it was not checked or installed.
@@ -882,7 +1035,7 @@ export type PackageFailure = Message<"vmdaemon.v1.PackageFailure"> & {
  * Use `create(PackageFailureSchema)` to create a new message.
  */
 export const PackageFailureSchema: GenMessage<PackageFailure> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 30);
+  messageDesc(file_vmdaemon_v1_desktop, 34);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopRequest
@@ -922,7 +1075,7 @@ export type EnsureDesktopRequest = Message<"vmdaemon.v1.EnsureDesktopRequest"> &
  * Use `create(EnsureDesktopRequestSchema)` to create a new message.
  */
 export const EnsureDesktopRequestSchema: GenMessage<EnsureDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 31);
+  messageDesc(file_vmdaemon_v1_desktop, 35);
 
 /**
  * @generated from message vmdaemon.v1.EnsureDesktopResponse
@@ -953,7 +1106,7 @@ export type EnsureDesktopResponse = Message<"vmdaemon.v1.EnsureDesktopResponse">
  * Use `create(EnsureDesktopResponseSchema)` to create a new message.
  */
 export const EnsureDesktopResponseSchema: GenMessage<EnsureDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 32);
+  messageDesc(file_vmdaemon_v1_desktop, 36);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopRequest
@@ -970,7 +1123,7 @@ export type StopDesktopRequest = Message<"vmdaemon.v1.StopDesktopRequest"> & {
  * Use `create(StopDesktopRequestSchema)` to create a new message.
  */
 export const StopDesktopRequestSchema: GenMessage<StopDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 33);
+  messageDesc(file_vmdaemon_v1_desktop, 37);
 
 /**
  * @generated from message vmdaemon.v1.StopDesktopResponse
@@ -983,7 +1136,7 @@ export type StopDesktopResponse = Message<"vmdaemon.v1.StopDesktopResponse"> & {
  * Use `create(StopDesktopResponseSchema)` to create a new message.
  */
 export const StopDesktopResponseSchema: GenMessage<StopDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 34);
+  messageDesc(file_vmdaemon_v1_desktop, 38);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopRequest
@@ -1017,7 +1170,7 @@ export type StreamDesktopRequest = Message<"vmdaemon.v1.StreamDesktopRequest"> &
  * Use `create(StreamDesktopRequestSchema)` to create a new message.
  */
 export const StreamDesktopRequestSchema: GenMessage<StreamDesktopRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 35);
+  messageDesc(file_vmdaemon_v1_desktop, 39);
 
 /**
  * @generated from message vmdaemon.v1.StreamDesktopResponse
@@ -1034,7 +1187,7 @@ export type StreamDesktopResponse = Message<"vmdaemon.v1.StreamDesktopResponse">
  * Use `create(StreamDesktopResponseSchema)` to create a new message.
  */
 export const StreamDesktopResponseSchema: GenMessage<StreamDesktopResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 36);
+  messageDesc(file_vmdaemon_v1_desktop, 40);
 
 /**
  * @generated from message vmdaemon.v1.SetControlRequest
@@ -1058,7 +1211,7 @@ export type SetControlRequest = Message<"vmdaemon.v1.SetControlRequest"> & {
  * Use `create(SetControlRequestSchema)` to create a new message.
  */
 export const SetControlRequestSchema: GenMessage<SetControlRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 37);
+  messageDesc(file_vmdaemon_v1_desktop, 41);
 
 /**
  * @generated from message vmdaemon.v1.SetControlResponse
@@ -1071,7 +1224,7 @@ export type SetControlResponse = Message<"vmdaemon.v1.SetControlResponse"> & {
  * Use `create(SetControlResponseSchema)` to create a new message.
  */
 export const SetControlResponseSchema: GenMessage<SetControlResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 38);
+  messageDesc(file_vmdaemon_v1_desktop, 42);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputRequest
@@ -1146,7 +1299,7 @@ export type AgentInputRequest = Message<"vmdaemon.v1.AgentInputRequest"> & {
  * Use `create(AgentInputRequestSchema)` to create a new message.
  */
 export const AgentInputRequestSchema: GenMessage<AgentInputRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 39);
+  messageDesc(file_vmdaemon_v1_desktop, 43);
 
 /**
  * @generated from message vmdaemon.v1.AgentInputResponse
@@ -1183,7 +1336,7 @@ export type AgentInputResponse = Message<"vmdaemon.v1.AgentInputResponse"> & {
  * Use `create(AgentInputResponseSchema)` to create a new message.
  */
 export const AgentInputResponseSchema: GenMessage<AgentInputResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 40);
+  messageDesc(file_vmdaemon_v1_desktop, 44);
 
 /**
  * A local .deb an exec_root installed: its package and version as dpkg-deb read them, the path
@@ -1219,7 +1372,7 @@ export type InstalledDeb = Message<"vmdaemon.v1.InstalledDeb"> & {
  * Use `create(InstalledDebSchema)` to create a new message.
  */
 export const InstalledDebSchema: GenMessage<InstalledDeb> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 41);
+  messageDesc(file_vmdaemon_v1_desktop, 45);
 
 /**
  * @generated from message vmdaemon.v1.SetClockRequest
@@ -1238,7 +1391,7 @@ export type SetClockRequest = Message<"vmdaemon.v1.SetClockRequest"> & {
  * Use `create(SetClockRequestSchema)` to create a new message.
  */
 export const SetClockRequestSchema: GenMessage<SetClockRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 42);
+  messageDesc(file_vmdaemon_v1_desktop, 46);
 
 /**
  * @generated from message vmdaemon.v1.SetClockResponse
@@ -1264,7 +1417,7 @@ export type SetClockResponse = Message<"vmdaemon.v1.SetClockResponse"> & {
  * Use `create(SetClockResponseSchema)` to create a new message.
  */
 export const SetClockResponseSchema: GenMessage<SetClockResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 43);
+  messageDesc(file_vmdaemon_v1_desktop, 47);
 
 /**
  * @generated from message vmdaemon.v1.SyncFilesystemsRequest
@@ -1277,7 +1430,7 @@ export type SyncFilesystemsRequest = Message<"vmdaemon.v1.SyncFilesystemsRequest
  * Use `create(SyncFilesystemsRequestSchema)` to create a new message.
  */
 export const SyncFilesystemsRequestSchema: GenMessage<SyncFilesystemsRequest> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 44);
+  messageDesc(file_vmdaemon_v1_desktop, 48);
 
 /**
  * @generated from message vmdaemon.v1.SyncFilesystemsResponse
@@ -1290,7 +1443,106 @@ export type SyncFilesystemsResponse = Message<"vmdaemon.v1.SyncFilesystemsRespon
  * Use `create(SyncFilesystemsResponseSchema)` to create a new message.
  */
 export const SyncFilesystemsResponseSchema: GenMessage<SyncFilesystemsResponse> = /*@__PURE__*/
-  messageDesc(file_vmdaemon_v1_desktop, 45);
+  messageDesc(file_vmdaemon_v1_desktop, 49);
+
+/**
+ * What a MergeWorkspaces call did to the target branch.
+ *
+ * @generated from enum vmdaemon.v1.MergeTarget
+ */
+export enum MergeTarget {
+  /**
+   * @generated from enum value: MERGE_TARGET_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The branch moved to head_sha.
+   *
+   * @generated from enum value: MERGE_TARGET_UPDATED = 1;
+   */
+  UPDATED = 1,
+
+  /**
+   * Nothing was merged.
+   *
+   * @generated from enum value: MERGE_TARGET_UNCHANGED = 2;
+   */
+  UNCHANGED = 2,
+
+  /**
+   * The branch is checked out with changes in the way; nothing was merged.
+   *
+   * @generated from enum value: MERGE_TARGET_BUSY = 3;
+   */
+  BUSY = 3,
+}
+
+/**
+ * Describes the enum vmdaemon.v1.MergeTarget.
+ */
+export const MergeTargetSchema: GenEnum<MergeTarget> = /*@__PURE__*/
+  enumDesc(file_vmdaemon_v1_desktop, 0);
+
+/**
+ * What a MergeWorkspaces call did with one branch.
+ *
+ * @generated from enum vmdaemon.v1.MergeOutcome
+ */
+export enum MergeOutcome {
+  /**
+   * @generated from enum value: MERGE_OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Its commit is in the target; its folder and branch are removed unless they changed meanwhile.
+   *
+   * @generated from enum value: MERGE_OUTCOME_MERGED = 1;
+   */
+  MERGED = 1,
+
+  /**
+   * It conflicts with the target; conflict_files names the paths.
+   *
+   * @generated from enum value: MERGE_OUTCOME_CONFLICT = 2;
+   */
+  CONFLICT = 2,
+
+  /**
+   * Its folder holds uncommitted changes, or its HEAD is detached or not on its own branch.
+   *
+   * @generated from enum value: MERGE_OUTCOME_UNCOMMITTED = 3;
+   */
+  UNCOMMITTED = 3,
+
+  /**
+   * No such branch.
+   *
+   * @generated from enum value: MERGE_OUTCOME_MISSING = 4;
+   */
+  MISSING = 4,
+
+  /**
+   * Git refused the merge for another reason.
+   *
+   * @generated from enum value: MERGE_OUTCOME_FAILED = 5;
+   */
+  FAILED = 5,
+
+  /**
+   * Not tried, or undone because the target could not be moved.
+   *
+   * @generated from enum value: MERGE_OUTCOME_SKIPPED = 6;
+   */
+  SKIPPED = 6,
+}
+
+/**
+ * Describes the enum vmdaemon.v1.MergeOutcome.
+ */
+export const MergeOutcomeSchema: GenEnum<MergeOutcome> = /*@__PURE__*/
+  enumDesc(file_vmdaemon_v1_desktop, 1);
 
 /**
  * The state of a verify run.
@@ -1343,7 +1595,7 @@ export enum VerifyState {
  * Describes the enum vmdaemon.v1.VerifyState.
  */
 export const VerifyStateSchema: GenEnum<VerifyState> = /*@__PURE__*/
-  enumDesc(file_vmdaemon_v1_desktop, 0);
+  enumDesc(file_vmdaemon_v1_desktop, 2);
 
 /**
  * Desktop is the in-VM control surface of the VM daemon for per-agent virtual desktops. Only the
@@ -1561,6 +1813,19 @@ export const Desktop: GenService<{
     methodKind: "unary";
     input: typeof FinishWorkspaceRequestSchema;
     output: typeof FinishWorkspaceResponseSchema;
+  },
+  /**
+   * Merges sub-agents' branches sub/<sub_agent_id> into target_branch of repo_path, in the order
+   * given, and removes each merged workspace. Nothing is ever removed unmerged. Like
+   * PrepareWorkspace takes no Guard token; only the Computer Runtime may call it. Idempotent on
+   * request_id.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.MergeWorkspaces
+   */
+  mergeWorkspaces: {
+    methodKind: "unary";
+    input: typeof MergeWorkspacesRequestSchema;
+    output: typeof MergeWorkspacesResponseSchema;
   },
   /**
    * Starts a verify run: builds a tree of repo_path at commit_sha, runs setup, then each check in

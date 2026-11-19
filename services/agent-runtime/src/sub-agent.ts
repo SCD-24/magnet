@@ -53,6 +53,8 @@ export function guardArguments(call: SpawnToolInput, review?: { reviewId: string
       : { plan_task: { plan: call.plan_task.plan, task: call.plan_task.task } }),
     // Only a review spawn carries its review, so any other hashes as before.
     ...(review === undefined ? {} : { review_id: review.reviewId }),
+    // Only a call that names a repo carries it, so any other hashes as before.
+    ...(call.repo === undefined ? {} : { repo: call.repo }),
   };
   return canonicalize(args);
 }
@@ -364,14 +366,18 @@ async function prepared(
 }
 
 /**
- * Build the prepareSubAgent activity: validate the model input, refuse isolation (not available
- * yet), an unknown task, a room, a spawn past the depth limit and tools or skills outside the
- * parent's current grants; ask the Guard (SPAWN_SUBAGENT, hashes only) under the stable request
- * id; choose the sub-agent's model (see chooseModel); then in one transaction under a per-root
- * advisory lock re-check the root task's total and running counts (refusing, never queueing, at
- * either limit) and insert the child task and the sub-agent row with its model. Retries with the
- * same request id return the same sub-agent, whatever the counts. The child workflow is started
- * by the parent's workflow. A plan review (`input.review`) is prepared from the review row and
+ * Build the prepareSubAgent activity: validate the model input, refuse a folder of its own when
+ * no workspace client is configured, an unknown task, a room, a spawn past the depth limit, tools
+ * or skills outside the parent's current grants and a plan task whose plan has no usable branch
+ * for its worktree; ask the Guard (SPAWN_SUBAGENT, hashes only) under the stable request id;
+ * choose the sub-agent's model (see chooseModel); then in one transaction under a per-root
+ * advisory lock refuse a second sub-agent sharing the parent's files in one repo, re-check the
+ * root task's total and running counts (refusing, never queueing, at either limit) and insert the
+ * child task and the sub-agent row with its model. No VM call happens here: a sub-agent with a
+ * folder of its own is stored 'pending' and its result carries `workspace: 'pending'`, so the
+ * parent's workflow has the folder made (prepareSubAgentWorkspace) before it starts the child.
+ * Retries with the same request id return the same sub-agent, whatever the counts. The child
+ * workflow is started by the parent's workflow. A plan review (`input.review`) is prepared from the review row and
  * never from the model input; a rejected one marks its review failed (plan_review_refused).
  * @param deps - pool, registry, Guard client, id generator, limits and model gateway.
  */

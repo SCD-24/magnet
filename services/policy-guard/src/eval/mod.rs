@@ -47,6 +47,7 @@ mod types;
 mod vm_home;
 #[cfg(test)]
 mod vm_home_tests;
+mod workspace;
 
 use crate::config::GateMode;
 
@@ -84,6 +85,7 @@ pub use types::{
     AgentMode, Decision, EvalCtx, Grant, GrantMode, JudgeResult, Outcome, RiskClass, Rule,
     RuleMode, Scope, Stage,
 };
+pub use workspace::{spawn_repo_ok, workspace_check, Confined, WORKSPACE_REFS};
 
 /// Stage name: always-ask rules.
 pub const STAGE_ALWAYS_ASK: &str = "always_ask";

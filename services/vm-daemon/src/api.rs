@@ -11,13 +11,14 @@ use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
     EnsureDesktopRequest, EnsureDesktopResponse, FinishWorkspaceRequest, FinishWorkspaceResponse,
     FlushSharedRequest, FlushSharedResponse, GetVerifyRequest, GetVerifyResponse,
-    ListAgentProgramsRequest, ListAgentProgramsResponse, PrepareWorkspaceRequest,
-    PrepareWorkspaceResponse, ProgramStartResult, ReinstallLocalDebsRequest,
-    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
-    SetControlRequest, SetControlResponse, StartAgentProgramsRequest, StartAgentProgramsResponse,
-    StartVerifyRequest, StartVerifyResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
-    StopDesktopRequest, StopDesktopResponse, StopVerifyRequest, StopVerifyResponse,
-    StreamDesktopRequest, SyncFilesystemsRequest, SyncFilesystemsResponse,
+    ListAgentProgramsRequest, ListAgentProgramsResponse, MergeWorkspacesRequest,
+    MergeWorkspacesResponse, PrepareWorkspaceRequest, PrepareWorkspaceResponse, ProgramStartResult,
+    ReinstallLocalDebsRequest, ReinstallPackagesRequest, ReinstallPackagesResponse,
+    SetClockRequest, SetClockResponse, SetControlRequest, SetControlResponse,
+    StartAgentProgramsRequest, StartAgentProgramsResponse, StartVerifyRequest, StartVerifyResponse,
+    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
+    StopVerifyRequest, StopVerifyResponse, StreamDesktopRequest, SyncFilesystemsRequest,
+    SyncFilesystemsResponse,
 };
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
@@ -296,6 +297,15 @@ impl Desktop for DesktopService {
     ) -> Result<Response<FinishWorkspaceResponse>, Status> {
         authorize(&request)?;
         api_workspace::finish_workspace(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token, like PrepareWorkspace. Only the Computer Runtime may call it.
+    async fn merge_workspaces(
+        &self,
+        request: Request<MergeWorkspacesRequest>,
+    ) -> Result<Response<MergeWorkspacesResponse>, Status> {
+        authorize(&request)?;
+        api_workspace::merge_workspaces(&self.manager, request.into_inner()).await
     }
 
     // Takes no Guard token: the runtime starts a verify run itself. Only the Computer Runtime may.

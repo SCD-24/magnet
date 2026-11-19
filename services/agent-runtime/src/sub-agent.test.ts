@@ -230,36 +230,15 @@ describe('prepareSubAgent', () => {
     expect(s.proposals).toEqual([]);
   });
 
-  it('starts an isolated sub-agent with its workspace path recorded', async () => {
-    const workspaces = {
-      prepare: vi.fn(() =>
-        Promise.resolve({
-          path: '/r/.git/.sub-agent-workspaces/sub-1',
-          kind: 'git_worktree' as const,
-        }),
-      ),
-      finish: vi.fn(),
-    };
+  it('starts an isolated sub-agent pending: no folder made yet, no path recorded', async () => {
+    const workspaces = { prepare: vi.fn(), finish: vi.fn() };
     const s = setup({ workspaces });
     const res = await s.prepare(request('r1', { ...good, isolation: 'workspace' }));
-    expect(res).toMatchObject({ status: 'started' });
-    expect(workspaces.prepare).toHaveBeenCalledWith({
-      userId: USER,
-      agentId: AGENT,
-      subAgentId: 'sub-1',
-    });
+    expect(res).toMatchObject({ status: 'started', workspace: 'pending' });
+    expect(workspaces.prepare).not.toHaveBeenCalled();
     const insert = s.queries.find((q) => q[0].includes('INSERT INTO runtime.sub_agent'));
-    expect(insert?.[1].slice(12, 14)).toEqual(['workspace', '/r/.git/.sub-agent-workspaces/sub-1']);
-  });
-
-  it('refuses isolation cleanly when the VM cannot make the workspace', async () => {
-    const workspaces = { prepare: vi.fn(() => Promise.reject(new Error('no'))), finish: vi.fn() };
-    const s = setup({ workspaces });
-    expect(await s.prepare(request('r1', { ...good, isolation: 'workspace' }))).toMatchObject({
-      status: 'rejected',
-      error: expect.stringContaining('isolation') as unknown,
-    });
-    expect(s.rows).toEqual([]);
+    expect(insert?.[1].slice(12, 14)).toEqual(['workspace', null]);
+    expect(insert?.[1].slice(25)).toEqual([null, 'pending']);
   });
 
   it('a Guard BLOCK is rejected and an ASK awaits approval, writing nothing', async () => {
@@ -352,17 +331,6 @@ describe('prepareSubAgent child input', () => {
     expect(s.rows[0]?.brief).toBe(brief);
     const again = childInput(await s.prepare(request(REQUEST, { ...good, brief })));
     expect(again.userText).toBe(first.userText);
-  });
-
-  it('keeps the runtime-written folder line after the envelope, outside the untrusted brief', async () => {
-    const path = '/r/.git/.sub-agent-workspaces/sub-1';
-    const made = { path, kind: 'git_worktree' as const };
-    const workspaces = { prepare: vi.fn(() => Promise.resolve(made)), finish: vi.fn() };
-    const s = setup({ workspaces });
-    const res = await s.prepare(request(REQUEST, { ...good, isolation: 'workspace' }));
-    expect(childInput(res).userText).toMatch(
-      /<\/untrusted_agent_message>\n\nYour own working folder is \S+\. Do your file work inside it\.$/,
-    );
   });
 
   it.each([

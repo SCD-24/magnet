@@ -1,10 +1,14 @@
 //! The fake daemon's sub-agent workspace seam.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use async_trait::async_trait;
 
-use super::super::{FinishedWorkspace, PreparedWorkspace, WorkspaceDriver, WorkspaceRequest};
+use super::super::{
+    FinishedWorkspace, MergeBranch, MergeOutcome, MergeRequest, MergeTarget, MergedWorkspace,
+    MergedWorkspaces, PreparedWorkspace, WorkspaceDriver, WorkspaceRequest,
+};
 use super::FakeDesktopDriver;
 use crate::driver::{DriverError, VmSpec};
 
@@ -31,6 +35,13 @@ pub enum WorkspaceCall {
         /// The commit the workspace started at.
         base_sha: String,
     },
+    /// A `merge_workspaces`.
+    Merge {
+        /// The VM the call was for.
+        vm_id: String,
+        /// What it asked for.
+        request: MergeRequest,
+    },
 }
 
 /// What the fake workspace seam answers and what it saw.
@@ -40,6 +51,10 @@ pub(super) struct FakeWorkspaces {
     prepared: HashMap<String, PreparedWorkspace>,
     /// What every later finish answers; not kept when unset.
     finish: FinishedWorkspace,
+    /// What every later merge answers; every branch merged when unset.
+    merged: Option<MergedWorkspaces>,
+    /// How long every later merge waits after it is recorded.
+    merge_delay: Duration,
     /// The error every later call fails with, while set.
     failure: Option<String>,
     /// Every call, in order.
@@ -48,6 +63,24 @@ pub(super) struct FakeWorkspaces {
 
 /// The base commit the fake reports for a worktree.
 pub const FAKE_BASE_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// The target head the fake reports for a merge nobody set an answer for.
+pub const FAKE_MERGED_SHA: &str = "89abcdef0123456789abcdef0123456789abcdef";
+
+/// A merge of every branch of `req` into its target, moved to [`FAKE_MERGED_SHA`].
+fn all_merged(req: &MergeRequest) -> MergedWorkspaces {
+    let merged = |b: &MergeBranch| MergedWorkspace {
+        sub_agent_id: b.sub_agent_id.clone(),
+        outcome: MergeOutcome::Merged,
+        conflict_files: Vec::new(),
+        truncated: false,
+    };
+    MergedWorkspaces {
+        target: MergeTarget::Updated,
+        head_sha: FAKE_MERGED_SHA.into(),
+        results: req.branches.iter().map(merged).collect(),
+    }
+}
 
 /// The workspace the fake daemon makes for `req`, as the daemon names it.
 fn workspace_for(req: &WorkspaceRequest) -> PreparedWorkspace {
@@ -82,6 +115,16 @@ impl FakeDesktopDriver {
     /// Makes every later `finish_workspace` answer `finished`.
     pub fn set_finish_workspace(&self, finished: FinishedWorkspace) {
         self.workspaces.lock().unwrap().finish = finished;
+    }
+
+    /// Makes every later `merge_workspaces` answer `merged`, or, with `None`, merge every branch.
+    pub fn set_merge_workspaces(&self, merged: Option<MergedWorkspaces>) {
+        self.workspaces.lock().unwrap().merged = merged;
+    }
+
+    /// Makes every later `merge_workspaces` take `delay` before it answers (after it is recorded).
+    pub fn set_merge_delay(&self, delay: Duration) {
+        self.workspaces.lock().unwrap().merge_delay = delay;
     }
 
     /// Makes every later workspace call fail with `error` (after it is recorded), or, with
@@ -134,6 +177,28 @@ impl WorkspaceDriver for FakeDesktopDriver {
             base_sha: base_sha.to_string(),
         })?;
         Ok(state.finish.clone())
+    }
+
+    /// Answers what [`FakeDesktopDriver::set_merge_workspaces`] set, else every branch merged
+    /// into an updated target at [`FAKE_MERGED_SHA`], after the
+    /// [`FakeDesktopDriver::set_merge_delay`].
+    async fn merge_workspaces(
+        &self,
+        vm: &VmSpec,
+        req: &MergeRequest,
+    ) -> Result<MergedWorkspaces, DriverError> {
+        let (recorded, delay) = {
+            let mut state = self.workspaces.lock().unwrap();
+            let recorded = state.record(WorkspaceCall::Merge {
+                vm_id: vm.id.clone(),
+                request: req.clone(),
+            });
+            (recorded, state.merge_delay)
+        };
+        tokio::time::sleep(delay).await;
+        recorded?;
+        let state = self.workspaces.lock().unwrap();
+        Ok(state.merged.clone().unwrap_or_else(|| all_merged(req)))
     }
 }
 
@@ -229,5 +294,55 @@ mod tests {
         assert_eq!(calls[1], finish);
         fake.fail_workspaces(None);
         assert!(fake.prepare_workspace(&vm(), &req).await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn merge_merges_every_branch_until_set_waits_its_delay_and_fails_with_the_rest() {
+        let fake = FakeDesktopDriver::new();
+        let branch = |id: &str| MergeBranch {
+            sub_agent_id: id.into(),
+            head_sha: String::new(),
+        };
+        let req = MergeRequest {
+            agent_id: "a".into(),
+            repo_path: "~/repo".into(),
+            target_branch: "main".into(),
+            branches: vec![branch("s1"), branch("s2")],
+            request_id: "r1".into(),
+        };
+        let all = fake.merge_workspaces(&vm(), &req).await.unwrap();
+        let outcome = |r: &MergedWorkspace| (r.sub_agent_id.clone(), r.outcome);
+        let outcomes: Vec<_> = all.results.iter().map(outcome).collect();
+        assert_eq!(
+            outcomes,
+            [
+                ("s1".to_string(), MergeOutcome::Merged),
+                ("s2".to_string(), MergeOutcome::Merged)
+            ]
+        );
+        assert_eq!(
+            (all.target, &*all.head_sha),
+            (MergeTarget::Updated, FAKE_MERGED_SHA)
+        );
+
+        let busy = MergedWorkspaces {
+            target: MergeTarget::Busy,
+            head_sha: "abc".into(),
+            results: Vec::new(),
+        };
+        fake.set_merge_workspaces(Some(busy.clone()));
+        fake.set_merge_delay(Duration::from_secs(30));
+        let begun = tokio::time::Instant::now();
+        assert_eq!(fake.merge_workspaces(&vm(), &req).await.unwrap(), busy);
+        assert_eq!(begun.elapsed(), Duration::from_secs(30));
+
+        fake.fail_workspaces(Some("workspace_refused"));
+        let err = fake.merge_workspaces(&vm(), &req).await.unwrap_err();
+        assert_eq!(err.message(), "workspace_refused");
+        let merge = WorkspaceCall::Merge {
+            vm_id: vm().id,
+            request: req,
+        };
+        assert_eq!(fake.workspace_calls(), vec![merge; 3]);
     }
 }

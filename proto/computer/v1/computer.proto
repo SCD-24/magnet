@@ -207,6 +207,25 @@ service Computer {
   // Cancels the user's pending wake wake_id; a cancelled wake appends no event. NOT_FOUND
   // ("wake_not_found") when the user has no such pending wake.
   rpc CancelWake(CancelWakeRequest) returns (CancelWakeResponse);
+
+  // Sub-agent workspaces: a sub-agent runs as its parent agent, in a workspace under
+  // ~/.sub-agents in the agent's home. Only the Agent Runtime may call these; they take no action
+  // token. Each wakes the agent's computer when it sleeps and is served by the vm-daemon RPC of the
+  // same purpose. FAILED_PRECONDITION "vm_image_outdated" when the VM runs an image whose daemon
+  // lacks that RPC; FAILED_PRECONDITION "workspace_git_failed", "workspace_refused",
+  // "workspace_no_git" or "workspace_target_missing", or DEADLINE_EXCEEDED "workspace_timed_out",
+  // as the daemon refuses.
+  //
+  // Makes the sub-agent's workspace: a git worktree of repo_path on a new branch
+  // sub/<sub_agent_id> from base_ref, or a plain folder when repo_path is empty. Idempotent on
+  // request_id.
+  rpc PrepareSubAgentWorkspace(PrepareSubAgentWorkspaceRequest) returns (PrepareSubAgentWorkspaceResponse);
+  // Ends the sub-agent's workspace: one that holds changes since base_sha is kept, anything else is
+  // removed. Idempotent: a workspace already gone answers kept=false.
+  rpc FinishSubAgentWorkspace(FinishSubAgentWorkspaceRequest) returns (FinishSubAgentWorkspaceResponse);
+  // Merges sub-agents' branches into target_branch of repo_path, in the order given, and removes
+  // each merged workspace. Nothing is ever removed unmerged. Idempotent on request_id.
+  rpc MergeSubAgentWorkspaces(MergeSubAgentWorkspacesRequest) returns (MergeSubAgentWorkspacesResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -822,3 +841,118 @@ message CancelWakeRequest {
 }
 
 message CancelWakeResponse {}
+
+message PrepareSubAgentWorkspaceRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string sub_agent_id = 3;
+  // A `~/` path of a git repository in the agent's home; empty = no repository, a plain folder
+  // is made.
+  string repo_path = 4;
+  // The ref the worktree's branch starts from.
+  string base_ref = 5;
+  // Idempotency key.
+  string request_id = 6;
+}
+
+message PrepareSubAgentWorkspaceResponse {
+  // `~/.sub-agents/<sub_agent_id>`.
+  string path = 1;
+  // "worktree" or "folder".
+  string kind = 2;
+  // `sub/<sub_agent_id>`; empty for a folder.
+  string branch = 3;
+  // The commit the branch starts at; empty for a folder.
+  string base_sha = 4;
+}
+
+message FinishSubAgentWorkspaceRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string sub_agent_id = 3;
+  // The commit the workspace started at (PrepareSubAgentWorkspaceResponse.base_sha).
+  string base_sha = 4;
+  // The repository the worktree was made from; empty for a folder.
+  string repo_path = 5;
+}
+
+message FinishSubAgentWorkspaceResponse {
+  // True when the workspace holds changes and was left in place.
+  bool kept = 1;
+  // The workspace's HEAD when kept; empty otherwise.
+  string head_sha = 2;
+}
+
+message MergeSubAgentWorkspacesRequest {
+  string user_id = 1;
+  // The agent whose home holds the repository and the workspaces.
+  string agent_id = 2;
+  // A `~/` path of a git repository in the agent's home; never empty.
+  string repo_path = 3;
+  // The branch merged into: a branch name, not a full ref.
+  string target_branch = 4;
+  // The branches to merge, in merge order.
+  repeated SubAgentMergeBranch branches = 5;
+  // Idempotency key.
+  string request_id = 6;
+}
+
+// One sub-agent's branch to merge.
+message SubAgentMergeBranch {
+  // The sub-agent whose branch sub/<sub_agent_id> is merged.
+  string sub_agent_id = 1;
+  // The commit stored when the workspace ended (FinishSubAgentWorkspaceResponse.head_sha), or
+  // empty. With it a branch an earlier call already merged and removed answers
+  // SUB_AGENT_MERGE_OUTCOME_MERGED, when that commit is in the target.
+  string head_sha = 2;
+}
+
+message MergeSubAgentWorkspacesResponse {
+  // What happened to the target branch.
+  SubAgentMergeTarget target = 1;
+  // The target branch's commit after the call.
+  string head_sha = 2;
+  // One result per sub_agent_id, in request order.
+  repeated SubAgentMergeResult results = 3;
+}
+
+// The outcome of one branch of a MergeSubAgentWorkspaces call.
+message SubAgentMergeResult {
+  // The sub-agent whose branch this is.
+  string sub_agent_id = 1;
+  // What happened to its branch.
+  SubAgentMergeOutcome outcome = 2;
+  // The conflicting paths when outcome is SUB_AGENT_MERGE_OUTCOME_CONFLICT: at most 50 paths of
+  // at most 300 bytes each.
+  repeated string conflict_files = 3;
+  // True when conflict_files was cut short.
+  bool conflict_files_truncated = 4;
+}
+
+// What a MergeSubAgentWorkspaces call did to the target branch.
+enum SubAgentMergeTarget {
+  SUB_AGENT_MERGE_TARGET_UNSPECIFIED = 0;
+  // The branch moved to head_sha.
+  SUB_AGENT_MERGE_TARGET_UPDATED = 1;
+  // Nothing was merged.
+  SUB_AGENT_MERGE_TARGET_UNCHANGED = 2;
+  // The branch is checked out with changes in the way; nothing was merged.
+  SUB_AGENT_MERGE_TARGET_BUSY = 3;
+}
+
+// What a MergeSubAgentWorkspaces call did with one branch.
+enum SubAgentMergeOutcome {
+  SUB_AGENT_MERGE_OUTCOME_UNSPECIFIED = 0;
+  // Its commit is in the target; its folder and branch are removed unless they changed meanwhile.
+  SUB_AGENT_MERGE_OUTCOME_MERGED = 1;
+  // It conflicts with the target; conflict_files names the paths.
+  SUB_AGENT_MERGE_OUTCOME_CONFLICT = 2;
+  // Its folder holds uncommitted changes, or its HEAD is detached or not on its own branch.
+  SUB_AGENT_MERGE_OUTCOME_UNCOMMITTED = 3;
+  // No such branch.
+  SUB_AGENT_MERGE_OUTCOME_MISSING = 4;
+  // Git refused the merge for another reason.
+  SUB_AGENT_MERGE_OUTCOME_FAILED = 5;
+  // Not tried, or undone because the target could not be moved.
+  SUB_AGENT_MERGE_OUTCOME_SKIPPED = 6;
+}

@@ -4,7 +4,8 @@ use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Status};
 
 use crate::config::{
-    AGENT_WORKER_WORKLOAD, ALLOWED_CALLERS, PLATFORM_API_WORKLOAD, VM_WORKLOAD_PREFIX,
+    AGENT_RUNTIME_WORKLOAD, AGENT_WORKER_WORKLOAD, ALLOWED_CALLERS, PLATFORM_API_WORKLOAD,
+    VM_WORKLOAD_PREFIX,
 };
 
 /// The system user id: server-side context only; it must never come from a request.
@@ -31,6 +32,16 @@ pub fn check_executor(peer: &SpiffeId) -> Result<(), Status> {
 /// Refuses every workload except the Platform API, the only caller of `DeleteOwnComputer`.
 pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == PLATFORM_API_WORKLOAD {
+        Ok(())
+    } else {
+        Err(Status::permission_denied("caller_not_allowed"))
+    }
+}
+
+/// Refuses every workload except the Agent Runtime, the only caller of the sub-agent workspace
+/// RPCs.
+pub fn check_agent_runtime(peer: &SpiffeId) -> Result<(), Status> {
+    if peer.workload() == AGENT_RUNTIME_WORKLOAD {
         Ok(())
     } else {
         Err(Status::permission_denied("caller_not_allowed"))
@@ -129,6 +140,24 @@ mod tests {
             "spiffe://magnet.local/agent-worker",
         ] {
             let err = check_platform_api(&id(uri)).unwrap_err();
+            assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
+            assert_eq!(err.message(), "caller_not_allowed");
+        }
+    }
+
+    #[test]
+    fn only_the_agent_runtime_may_call_the_sub_agent_workspace_rpcs() {
+        let id = |uri: &str| SpiffeId::parse(uri).unwrap();
+        assert!(check_agent_runtime(&id("spiffe://magnet.local/agent-runtime")).is_ok());
+        for uri in [
+            "spiffe://magnet.local/platform-api",
+            "spiffe://magnet.local/agent-worker",
+            "spiffe://magnet.local/policy-guard",
+            "spiffe://magnet.local/agent-runtime/x",
+            "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAX",
+            "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        ] {
+            let err = check_agent_runtime(&id(uri)).unwrap_err();
             assert_eq!(err.code(), tonic::Code::PermissionDenied, "{uri}");
             assert_eq!(err.message(), "caller_not_allowed");
         }

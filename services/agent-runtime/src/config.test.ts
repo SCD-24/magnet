@@ -1,6 +1,12 @@
 import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { agentMessageLimits, configSchema, partialRuntimeTls, subAgentLimits } from './config.js';
+import {
+  agentMessageLimits,
+  configSchema,
+  nativeDevelopment,
+  partialRuntimeTls,
+  subAgentLimits,
+} from './config.js';
 
 const TLS = {
   TOOL_REGISTRY_URL: 'https://tools',
@@ -24,6 +30,16 @@ describe('configSchema', () => {
       true,
     );
     expect(configSchema.parse({ COMPUTER_VMS_AVAILABLE: '1' }).COMPUTER_VMS_AVAILABLE).toBe(true);
+  });
+
+  it('turns native development on only for NATIVE_DEVELOPMENT true or 1', () => {
+    expect(nativeDevelopment(configSchema.parse({}))).toBe(false);
+    for (const on of ['true', '1']) {
+      expect(nativeDevelopment(configSchema.parse({ NATIVE_DEVELOPMENT: on }))).toBe(true);
+    }
+    for (const off of ['false', '', 'yes']) {
+      expect(nativeDevelopment(configSchema.parse({ NATIVE_DEVELOPMENT: off }))).toBe(false);
+    }
   });
 
   it('accepts the full URL + TLS set', () => {

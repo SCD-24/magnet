@@ -11,6 +11,7 @@ import { createRuntimeActivities } from './activities.js';
 import {
   agentMessageLimits,
   missingDeliveryKeys,
+  nativeDevelopment,
   subAgentLimits,
   wakeRetryLimits,
 } from './config.js';
@@ -42,6 +43,7 @@ import { createTaskCancelSubscriber } from './task-cancel-subscriber.js';
 import { warnWebSearchUnreachable } from './web-search-warning.js';
 import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
+import { computerWorkspaces } from './workspace-client.js';
 
 export { providerConnectionsClient };
 export type { RuntimeConfig, RuntimeOverrides };
@@ -161,6 +163,13 @@ function pollerProbe(temporal: Client, namespace: string): PollerProbe {
   };
 }
 
+/** Sub-agent working folders: only with a Computer Runtime client and NATIVE_DEVELOPMENT on. */
+function workspaceDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeConfig) {
+  const { computer } = clients;
+  if (computer === undefined || !nativeDevelopment(config)) return {};
+  return { workspaces: computerWorkspaces(computer) };
+}
+
 /** Runtime activities; the tool catalog and guard are passed only when configured. */
 function runtimeActivities(
   clients: ReturnType<typeof grpcClients>,
@@ -184,6 +193,7 @@ function runtimeActivities(
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
     ...(clients.computer ? { computerRuntime: clients.computer } : {}),
+    ...workspaceDeps(clients, config),
   });
 }
 

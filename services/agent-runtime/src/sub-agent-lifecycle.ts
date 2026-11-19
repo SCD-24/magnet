@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { clipped } from './agent-reply-return.js';
 import { replySchema } from './room-reply-subscriber.js';
-import { workspaceKind, workspaceNote } from './sub-agent-workspace.js';
+import { workspaceNote } from './sub-agent-workspace.js';
 import { UNFINISHED_LIST } from './thread-turn.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 
@@ -36,18 +36,29 @@ const END_CHILD_TASK = `UPDATE runtime.task t SET status = $2
   FROM runtime.sub_agent s
   WHERE s.id = $1 AND t.id = s.child_task_id AND t.status IN (${UNFINISHED_LIST})`;
 
-const SELECT_WORKSPACE = `SELECT id, agent_id, workspace_path FROM runtime.sub_agent
-  WHERE id = $1 AND isolation = 'workspace' AND workspace_path IS NOT NULL AND workspace_changed IS NULL`;
+const SELECT_WORKSPACE = `SELECT id, agent_id, workspace_path, workspace_repo, workspace_branch,
+    workspace_base_sha
+  FROM runtime.sub_agent
+  WHERE id = $1 AND isolation = 'workspace' AND workspace_state = 'ready'`;
 
 const SELECT_TREE_WORKSPACES = `WITH RECURSIVE tree AS (
     SELECT id, child_task_id FROM runtime.sub_agent WHERE parent_task_id = $1
     UNION
     SELECT s.id, s.child_task_id FROM runtime.sub_agent s JOIN tree t ON s.parent_task_id = t.child_task_id
   )
-  SELECT s.id, s.agent_id, s.workspace_path FROM runtime.sub_agent s JOIN tree ON s.id = tree.id
-  WHERE s.isolation = 'workspace' AND s.workspace_path IS NOT NULL AND s.workspace_changed IS NULL`;
+  SELECT s.id, s.agent_id, s.workspace_path, s.workspace_repo, s.workspace_branch,
+    s.workspace_base_sha
+  FROM runtime.sub_agent s JOIN tree ON s.id = tree.id
+  WHERE s.isolation = 'workspace' AND s.workspace_state = 'ready'`;
 
-const SET_WORKSPACE_CHANGED = 'UPDATE runtime.sub_agent SET workspace_changed = $2 WHERE id = $1';
+const SET_WORKSPACE_FINISHED = `UPDATE runtime.sub_agent
+  SET workspace_changed = $2, workspace_state = $3, workspace_head_sha = $4
+  WHERE id = $1 AND workspace_state = 'ready'`;
+
+// A folder still 'pending' when its sub-agent ends was never recorded; if the VM made it, it is an
+// unchanged worktree the agent can remove with `devflow worktrees --prune`.
+const FAIL_PENDING_WORKSPACE = `UPDATE runtime.sub_agent SET workspace_state = 'failed'
+  WHERE id = $1 AND workspace_state = 'pending'`;
 
 // True when the ended child was a reviewer whose review was still running (never recorded).
 const REVIEW_ENDED = 'SELECT runtime.plan_review_ended($1) AS ended';
@@ -67,7 +78,15 @@ const END_TREE = `WITH RECURSIVE tree AS (
   ), ended AS (
     UPDATE runtime.sub_agent s SET status = 'cancelled', ended_at = now()
     FROM tree WHERE s.id = tree.id AND s.status = 'running'
+      AND s.workspace_state IS DISTINCT FROM 'pending'
     RETURNING s.id
+  ), abandoned AS (
+    -- A pending folder ends as 'failed' (see FAIL_PENDING_WORKSPACE). Its row is ended here, not in
+    -- ended: one statement must not update the same row twice.
+    UPDATE runtime.sub_agent s SET workspace_state = 'failed',
+      status = CASE WHEN s.status = 'running' THEN 'cancelled' ELSE s.status END,
+      ended_at = CASE WHEN s.status = 'running' THEN now() ELSE s.ended_at END
+    FROM tree WHERE s.id = tree.id AND s.workspace_state = 'pending'
   ), closed AS (
     UPDATE runtime.task t SET status = 'cancelled'
     FROM tree WHERE t.id = tree.child_task_id AND t.status IN (${UNFINISHED_LIST})
@@ -91,9 +110,10 @@ function childTaskStatus(outcome: CollectSubAgentResultInput['outcome']): string
 }
 
 /**
- * Mark one sub-agent ended with its outcome, close its child task when it did not complete,
- * fail a reviewer's review that is still running and release its desktop hold, in one
- * transaction. Returns true when a review was failed here: its reviewer never recorded it.
+ * Mark one sub-agent ended with its outcome, fail its folder if still pending, close its child
+ * task when it did not complete, fail a reviewer's review that is still running and release its
+ * desktop hold, in one transaction. Returns true when a review was failed here: its reviewer never
+ * recorded it.
  */
 async function endOne(
   deps: SubAgentLifecycleDeps,
@@ -102,6 +122,7 @@ async function endOne(
   const taskStatus = childTaskStatus(input.outcome);
   return withUserContext(deps.pool, input.userId, async (c) => {
     await c.query(END_ONE, [input.subAgentId, input.outcome]);
+    await c.query(FAIL_PENDING_WORKSPACE, [input.subAgentId]);
     if (taskStatus !== undefined) await c.query(END_CHILD_TASK, [input.subAgentId, taskStatus]);
     const ended = await c.query<{ ended: boolean }>(REVIEW_ENDED, [input.childTaskId]);
     await c.query(RELEASE_HOLD, [input.subAgentId]);
@@ -113,27 +134,44 @@ interface WorkspaceRow {
   id: string;
   agent_id: string;
   workspace_path: string;
+  workspace_repo: string | null;
+  workspace_branch: string | null;
+  workspace_base_sha: string | null;
 }
 
-/** Ask the VM whether the folder changed (it removes an unchanged one) and store the answer. */
+interface FinishedWorkspace {
+  path: string;
+  branch?: string;
+  kept: boolean;
+}
+
+/** The VM's finish request for one row: a folder has no repository and an empty base commit. */
+function finishRequest(userId: string, r: WorkspaceRow): Parameters<WorkspaceClient['finish']>[0] {
+  return {
+    ...{ userId, agentId: r.agent_id, subAgentId: r.id, baseSha: r.workspace_base_sha ?? '' },
+    ...(r.workspace_repo === null ? {} : { repoPath: r.workspace_repo }),
+  };
+}
+
+/** Ask the VM to end each folder (it removes an unchanged one) and store the answer. */
 async function finishWorkspaces(
   deps: SubAgentLifecycleDeps,
   userId: string,
   rows: WorkspaceRow[],
-): Promise<Map<string, { path: string; changed: boolean; removed: boolean }>> {
-  const done = new Map<string, { path: string; changed: boolean; removed: boolean }>();
+): Promise<Map<string, FinishedWorkspace>> {
+  const done = new Map<string, FinishedWorkspace>();
   const { workspaces } = deps;
   if (workspaces === undefined) return done;
   for (const r of rows) {
     try {
-      const kind = workspaceKind(r.workspace_path);
-      const res = await workspaces.finish({
-        ...{ userId, agentId: r.agent_id, path: r.workspace_path, kind },
-      });
+      const { kept, headSha } = await workspaces.finish(finishRequest(userId, r));
+      const state = kept ? 'kept' : 'removed';
+      const head = headSha === '' ? null : headSha;
       await withUserContext(deps.pool, userId, (c) =>
-        c.query(SET_WORKSPACE_CHANGED, [r.id, res.changed]),
+        c.query(SET_WORKSPACE_FINISHED, [r.id, kept, state, head]),
       );
-      done.set(r.id, { path: r.workspace_path, ...res });
+      const branch = r.workspace_branch === null ? {} : { branch: r.workspace_branch };
+      done.set(r.id, { path: r.workspace_path, ...branch, kept });
     } catch {
       // The folder stays; the next end of the task asks again.
     }

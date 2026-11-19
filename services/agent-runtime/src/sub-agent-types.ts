@@ -93,7 +93,7 @@ export interface SubAgentDeps {
   newId: () => string;
   limits?: SubAgentLimits;
   alerts?: AlertRecorder;
-  /** The VM's workspace operations; without them isolation is refused. */
+  /** The VM's workspace operations; without them a spawn needing a folder of its own is refused. */
   workspaces?: WorkspaceClient;
   /** Model gateway RouteModel; without it every sub-agent runs on its parent's model. */
   modelGateway?: ModelRouter;

@@ -1,6 +1,6 @@
 import { BUILTIN_SKILLS, skillRequirementKey } from '@magnet/api-contract/skills';
 import { missingRequirements, withUserContext } from '@magnet/db';
-import { spawnToolInputSchema } from '@magnet/runtime-contracts';
+import { effectiveIsolation, spawnToolInputSchema } from '@magnet/runtime-contracts';
 import type {
   PrepareSubAgentInput,
   PrepareSubAgentResult,
@@ -15,6 +15,7 @@ import { reviewCall } from './sub-agent-review.js';
 import type { ReviewFacts } from './sub-agent-review.js';
 import { ISOLATION_UNAVAILABLE, SUB_AGENT_DEFAULTS, rejected } from './sub-agent-types.js';
 import type { Parent, ParentSubAgent, SubAgentDeps } from './sub-agent-types.js';
+import { workspaceBase } from './sub-agent-workspace-prepare.js';
 import type { ToolRef } from './tool-describe.js';
 
 const INVALID_INPUT = 'invalid spawn_subagent input';
@@ -120,7 +121,10 @@ function skillRequirementRefusal(call: SpawnToolInput): string | undefined {
   return undefined;
 }
 
-/** Why the call's plan task is refused; read in its own user transaction, only when named. */
+/**
+ * Why the call's plan task is refused, or the plan's branch cannot be the base of its worktree;
+ * read in its own user transaction, only when named.
+ */
 function planRefusal(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -128,7 +132,12 @@ function planRefusal(
   parent: Parent,
 ): Promise<string | undefined> {
   if (call.plan_task === undefined) return Promise.resolve(undefined);
-  return withUserContext(deps.pool, input.userId, (c) => planTaskRefusal(c, input, call, parent));
+  return withUserContext(deps.pool, input.userId, async (c) => {
+    const refused = await planTaskRefusal(c, input, call, parent);
+    if (refused !== undefined) return refused;
+    const base = await workspaceBase(c, call);
+    return typeof base === 'string' ? base : undefined;
+  });
 }
 
 /** The refusal of an input that fails validation, naming the first field and what is wrong. */
@@ -169,7 +178,7 @@ export async function checks(deps: SubAgentDeps, input: PrepareSubAgentInput): P
   const parsed = spawnToolInputSchema.safeParse(input.input);
   if (!parsed.success) return rejected(invalidInput(parsed.error));
   const call = parsed.data;
-  if (call.isolation !== undefined && deps.workspaces === undefined) {
+  if (effectiveIsolation(call) === 'workspace' && deps.workspaces === undefined) {
     return rejected(ISOLATION_UNAVAILABLE);
   }
   const spawner = await readSpawner(deps, input);

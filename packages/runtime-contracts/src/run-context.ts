@@ -80,7 +80,13 @@ export interface RunContext {
    */
   routineDelivery?: RoutineDeliveryContext;
   /** Set only on a sub-agent's turn: its depth and the tools it was granted. Optional for replay. */
-  subAgent?: { depth: number; maxDepth: number; tools: { tool_id: string; actions: string[] }[] };
+  subAgent?: {
+    depth: number;
+    maxDepth: number;
+    tools: { tool_id: string; actions: string[] }[];
+    /** The sub-agent's own working folder, when it has one. Optional for replay. */
+    workspace?: { path: string; branch?: string };
+  };
 }
 
 /** One turn of a run's conversation context. */

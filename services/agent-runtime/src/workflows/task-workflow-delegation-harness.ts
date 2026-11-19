@@ -14,6 +14,8 @@ import type {
   PrepareDelegationResult,
   PrepareSubAgentInput,
   PrepareSubAgentResult,
+  PrepareSubAgentWorkspaceInput,
+  PrepareSubAgentWorkspaceResult,
   RunAgentStepInput,
   RuntimeActivities,
 } from '@magnet/runtime-contracts';
@@ -47,6 +49,8 @@ export interface DelegationHarness {
   collectSub: Stub<CollectSubAgentResultInput, CollectSubAgentResultResult>;
   /** endSubAgents; `inputs` holds every call, in order. */
   endSub: Stub<EndSubAgentsInput, void>;
+  /** prepareSubAgentWorkspace; a failed folder until a test replaces `impl`. */
+  prepareWorkspace: Stub<PrepareSubAgentWorkspaceInput, PrepareSubAgentWorkspaceResult>;
   /** `<taskId>:status:<status>` per setTaskStatus call, in order. */
   statuses: string[];
   /** Resolves once the task records the status (now or later). */
@@ -100,7 +104,7 @@ function statusTracker(): Pick<DelegationHarness, 'statuses' | 'statusReached'> 
 
 type ActivityStubs = Pick<
   DelegationHarness,
-  'prepare' | 'collect' | 'prepareSub' | 'collectSub' | 'endSub'
+  'prepare' | 'collect' | 'prepareSub' | 'collectSub' | 'endSub' | 'prepareWorkspace'
 >;
 
 /** The activity stubs with their defaults: delegation unset, sub-agents refused, cleanup a no-op. */
@@ -112,6 +116,7 @@ function activityStubs(): ActivityStubs {
     prepareSub: stub(() => Promise.resolve({ status: 'rejected', error: 'not stubbed' })),
     collectSub: stub(() => Promise.resolve({ content: 'not stubbed', isError: true })),
     endSub: stub(() => Promise.resolve()),
+    prepareWorkspace: stub(() => Promise.resolve({ status: 'failed', error: 'not stubbed' })),
   };
 }
 
@@ -126,6 +131,7 @@ function runtimeActivities(
     prepareSubAgent: recorded(h.prepareSub),
     collectSubAgentResult: recorded(h.collectSub),
     endSubAgents: recorded(h.endSub),
+    prepareSubAgentWorkspace: recorded(h.prepareWorkspace),
     setTaskStatus: (i) => {
       record(`${i.taskId}:status:${i.status}`);
       return Promise.resolve();

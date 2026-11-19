@@ -83,4 +83,4 @@ pub use programs_unit::{program_unit_name, Screen};
 pub use session::{
     DesktopConfig, DesktopInfo, DesktopManager, DesktopRequest, MAX_AGENT_UID, MIN_AGENT_UID,
 };
-pub use workspace::WorkspaceError;
+pub use workspace::{BranchOutcome, BranchResult, MergedWorkspaces, TargetOutcome, WorkspaceError};

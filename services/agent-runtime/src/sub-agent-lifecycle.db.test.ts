@@ -1,11 +1,16 @@
 import { withUserContext } from '@magnet/db';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ulid } from 'ulid';
 import { collectSubAgentResult, endSubAgents } from './sub-agent-lifecycle.js';
+import type { WorkspaceClient } from './sub-agent-workspace.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
+// Every transaction this file opens takes the migration lock first, so it never runs beside one.
+const MIGRATION_LOCK_KEY = 7_421_001;
+const BASE_SHA = 'a'.repeat(40);
+const HEAD_SHA = 'b'.repeat(40);
 
 /** One sub-agent to seed: its child task's status, its own status and the task that spawned it. */
 interface Seed {
@@ -24,8 +29,15 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
   const agentId = ulid();
   const deps = { pool: runtime };
 
+  /** Run `fn` as the user in a committed transaction that takes the migration lock first. */
+  const tx = <T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
+    withUserContext(pool, userId, async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+      return fn(c);
+    });
+
   beforeAll(async () => {
-    await withUserContext(admin, userId, async (c) => {
+    await tx(admin, async (c) => {
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
         userId,
         `subagent-${userId}`,
@@ -57,14 +69,14 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
 
   const newTask = async (status: string): Promise<string> => {
     const id = ulid();
-    await withUserContext(runtime, userId, (c) => insertTask(c, id, status, null));
+    await tx(runtime, (c) => insertTask(c, id, status, null));
     return id;
   };
 
   /** Seed a child task and its sub_agent row in one transaction, as prepareSubAgent does. */
   const spawn = async (seed: Seed): Promise<{ subAgentId: string; childTaskId: string }> => {
     const ids = { subAgentId: ulid(), childTaskId: ulid() };
-    await withUserContext(runtime, userId, async (c) => {
+    await tx(runtime, async (c) => {
       await insertTask(c, ids.childTaskId, seed.taskStatus, seed.parentTaskId);
       await c.query(
         `INSERT INTO runtime.sub_agent
@@ -83,7 +95,7 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
 
   /** Give the sub-agent the desktop of its root task (the Guard's policy.claim_desktop writes it). */
   const hold = (rootTaskId: string, subAgentId: string) =>
-    withUserContext(admin, userId, (c) =>
+    tx(admin, (c) =>
       c.query(
         'INSERT INTO runtime.sub_agent_desktop_hold (root_task_id, sub_agent_id, user_id) VALUES ($1, $2, $3)',
         [rootTaskId, subAgentId, userId],
@@ -91,7 +103,7 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
     );
 
   const read = <T extends pg.QueryResultRow>(sql: string, params: unknown[]): Promise<T[]> =>
-    withUserContext(runtime, userId, async (c) => (await c.query<T>(sql, params)).rows);
+    tx(runtime, async (c) => (await c.query<T>(sql, params)).rows);
 
   const taskStatus = async (id: string): Promise<string | undefined> =>
     (await read<{ status: string }>('SELECT status FROM runtime.task WHERE id = $1', [id]))[0]
@@ -112,6 +124,28 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
         [rootTaskId],
       )
     ).map((r) => r.sub_agent_id);
+
+  /** Give a sub-agent its own folder in `state`, as a spawn records one (a pending one has no path). */
+  const isolate = (subAgentId: string, state: 'pending' | 'ready') =>
+    tx(runtime, (c) =>
+      c.query(
+        `UPDATE runtime.sub_agent SET isolation = 'workspace', workspace_state = $2,
+           workspace_repo = '~/repo', workspace_kind = 'worktree', workspace_base_sha = $3,
+           workspace_path = CASE WHEN $2 = 'ready' THEN '/home/agent/.sub-agent-workspaces/' || id END,
+           workspace_branch = CASE WHEN $2 = 'ready' THEN 'sub-agent/' || id END
+         WHERE id = $1`,
+        [subAgentId, state, BASE_SHA],
+      ),
+    );
+
+  const workspace = async (id: string) =>
+    (
+      await read<{ state: string; head: string | null; changed: boolean | null }>(
+        `SELECT workspace_state AS state, workspace_head_sha AS head, workspace_changed AS changed
+         FROM runtime.sub_agent WHERE id = $1`,
+        [id],
+      )
+    )[0];
 
   const collectInput = (
     parent: string,
@@ -216,7 +250,7 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
     'leaves the agent without an unfinished task once a failed spawn step ended its tree',
     async () => {
       const lonelyAgent = ulid();
-      await withUserContext(admin, userId, (c) =>
+      await tx(admin, (c) =>
         c.query(`INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`, [
           lonelyAgent,
           userId,
@@ -224,7 +258,7 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       );
       const root = ulid();
       const child = ulid();
-      await withUserContext(runtime, userId, async (c) => {
+      await tx(runtime, async (c) => {
         const row = `INSERT INTO runtime.task
           (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth,
            source_event_id, requested_by, hop, parent_task_id)
@@ -242,7 +276,7 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       });
       // The fact that keeps the agent's VM awake; it reads the tenant's tasks (app.user_id).
       const unfinished = (): Promise<boolean> =>
-        withUserContext(admin, userId, async (c) => {
+        tx(admin, async (c) => {
           const res = await c.query<{ busy: boolean }>(
             'SELECT computer.agent_has_unfinished_task($1) AS busy',
             [lonelyAgent],
@@ -252,6 +286,58 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       expect(await unfinished()).toBe(true);
       await endSubAgents(deps)({ userId, taskId: root });
       expect(await unfinished()).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+  it(
+    'stores the end of a ready workspace and fails pending ones when their sub-agent ends',
+    async () => {
+      const root = await newTask('running');
+      const of = () =>
+        spawn({
+          taskStatus: 'running',
+          subStatus: 'running',
+          parentTaskId: root,
+          rootTaskId: root,
+        });
+      const ready = await of();
+      const alone = await of();
+      const inTree = await of();
+      await isolate(ready.subAgentId, 'ready');
+      await isolate(alone.subAgentId, 'pending');
+      await isolate(inTree.subAgentId, 'pending');
+      const finish = vi.fn<WorkspaceClient['finish']>(() =>
+        Promise.resolve({ kept: true, headSha: HEAD_SHA }),
+      );
+      const workspaces = { prepare: vi.fn<WorkspaceClient['prepare']>(), finish };
+      const withWorkspaces = { pool: runtime, workspaces };
+
+      const out = await collectSubAgentResult(withWorkspaces)(
+        collectInput(root, ready, 'timed_out'),
+      );
+      expect(finish).toHaveBeenCalledWith({
+        ...{ userId, agentId, subAgentId: ready.subAgentId, repoPath: '~/repo', baseSha: BASE_SHA },
+      });
+      expect(out.content).toContain(`kept on branch sub-agent/${ready.subAgentId}.`);
+      expect(await workspace(ready.subAgentId)).toEqual({
+        ...{ state: 'kept', head: HEAD_SHA, changed: true },
+      });
+
+      await collectSubAgentResult(withWorkspaces)(collectInput(root, alone, 'failed'));
+      expect(await workspace(alone.subAgentId)).toEqual({
+        state: 'failed',
+        head: null,
+        changed: null,
+      });
+
+      await endSubAgents(withWorkspaces)({ userId, taskId: root });
+      expect(await workspace(inTree.subAgentId)).toEqual({
+        ...{ state: 'failed', head: null, changed: null },
+      });
+      expect(await subAgent(inTree.subAgentId)).toEqual({ status: 'cancelled', ended: true });
+      expect(await taskStatus(inTree.childTaskId)).toBe('cancelled');
+      // Only the ready folder was ever asked about, once.
+      expect(finish).toHaveBeenCalledTimes(1);
     },
     TIMEOUT_MS,
   );

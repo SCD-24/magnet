@@ -21,7 +21,8 @@ pub const NETWORK_REFUSED: &str = "use plain git for network operations";
 pub const REFUSED: &[&str] = &["clone", "fetch", "pull", "push", "remote", "submodule"];
 
 /// Config every run carries: no hooks, no fsmonitor, no pager or editor,
-/// file protocol only when asked, no submodule recursion.
+/// file protocol only when asked, no submodule recursion, no commit signing
+/// (so the repository's `gpg.program` never runs).
 const HARDENING: &[&str] = &[
     "-c",
     "core.hooksPath=/dev/null",
@@ -35,6 +36,8 @@ const HARDENING: &[&str] = &[
     "protocol.file.allow=user",
     "-c",
     "submodule.recurse=false",
+    "-c",
+    "commit.gpgSign=false",
 ];
 
 /// Git global options that take their value as the next argument.

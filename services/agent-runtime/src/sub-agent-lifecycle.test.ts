@@ -135,14 +135,22 @@ describe('collectSubAgentResult child task', () => {
 });
 
 describe('isolated workspaces', () => {
-  const row = { id: 's1', agent_id: 'a1', workspace_path: '/r/.git/.sub-agent-workspaces/s1' };
+  const BASE = 'a'.repeat(40);
+  const HEAD = 'b'.repeat(40);
+  const row = {
+    ...{ id: 's1', agent_id: 'a1', workspace_path: '/home/agent/.sub-agent-workspaces/s1' },
+    ...{ workspace_repo: '~/repo', workspace_branch: 'sub-agent/s1', workspace_base_sha: BASE },
+  };
   const reply = { taskId: 'c1', threadId: 'th1', agentId: 'a1', text: 'done' };
+  const READY = "workspace_state = 'ready'";
+  const FINISHED = 'SET workspace_changed';
 
-  function wsSetup(finish: Mock<WorkspaceClient['finish']>) {
-    const query = vi.fn((text: string) => {
+  /** A pool whose workspace queries find `rows` (only when they ask for 'ready' rows). */
+  function wsSetup(finish: Mock<WorkspaceClient['finish']>, rows: unknown[] = [row]) {
+    const query = vi.fn<Query>((text) => {
       if (text.includes('agent.reply')) return Promise.resolve({ rows: [{ payload: reply }] });
-      if (text.includes('workspace_path IS NOT NULL')) return Promise.resolve({ rows: [row] });
-      return Promise.resolve({ rows: [] });
+      const select = text.includes(READY) && !text.trimStart().startsWith('UPDATE');
+      return Promise.resolve({ rows: select ? rows : [] });
     });
     return {
       query,
@@ -150,38 +158,79 @@ describe('isolated workspaces', () => {
       workspaces: { prepare: vi.fn<WorkspaceClient['prepare']>(), finish },
     };
   }
+  const stores = (query: ReturnType<typeof wsSetup>['query']) =>
+    query.mock.calls.filter(([text]) => text.includes(FINISHED));
 
-  it('returns the path and changed flag in the result and stores workspace_changed', async () => {
-    const finish = vi.fn(() => Promise.resolve({ changed: true, removed: false }));
+  it('keeps a changed workspace, stores its head and names its path and branch', async () => {
+    const finish = vi.fn(() => Promise.resolve({ kept: true, headSha: HEAD }));
     const { query, pool, workspaces } = wsSetup(finish);
     const out = await collectSubAgentResult({ pool, workspaces })(base);
     expect(finish).toHaveBeenCalledWith({
-      ...{ userId: 'u1', agentId: 'a1', path: row.workspace_path, kind: 'git_worktree' },
+      ...{ userId: 'u1', agentId: 'a1', subAgentId: 's1', repoPath: '~/repo', baseSha: BASE },
     });
-    expect(out.content).toContain(row.workspace_path);
-    expect(out.content).toContain('changed');
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('SET workspace_changed'), [
-      's1',
-      true,
-    ]);
+    expect(out.content).toContain(
+      `Workspace ${row.workspace_path}: changed; kept on branch sub-agent/s1.`,
+    );
+    const [[text, params] = []] = stores(query);
+    expect(text).toContain(READY);
+    expect(params).toEqual(['s1', true, 'kept', HEAD]);
   });
 
-  it('reports an unchanged workspace as removed', async () => {
-    const finish = vi.fn(() => Promise.resolve({ changed: false, removed: true }));
-    const { pool, workspaces } = wsSetup(finish);
+  it('asks about a folder without repository or base commit and stores it removed', async () => {
+    const folder = {
+      ...row,
+      workspace_repo: null,
+      workspace_branch: null,
+      workspace_base_sha: null,
+    };
+    const finish = vi.fn(() => Promise.resolve({ kept: false, headSha: '' }));
+    const { query, pool, workspaces } = wsSetup(finish, [folder]);
     const out = await collectSubAgentResult({ pool, workspaces })(base);
-    expect(out.content).toContain('unchanged, removed');
+    expect(finish).toHaveBeenCalledWith({
+      userId: 'u1',
+      agentId: 'a1',
+      subAgentId: 's1',
+      baseSha: '',
+    });
+    expect(out.content).toContain(`Workspace ${row.workspace_path}: unchanged, removed.`);
+    expect(stores(query).map(([, params]) => params)).toEqual([['s1', false, 'removed', null]]);
+  });
+
+  it('stores nothing when the VM call fails and still ends the sub-agent', async () => {
+    const finish = vi.fn(() => Promise.reject(new Error('unreachable')));
+    const { query, pool, workspaces } = wsSetup(finish);
+    const out = await collectSubAgentResult({ pool, workspaces })(base);
+    expect(stores(query)).toEqual([]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('SET status'), ['s1', 'completed']);
+    expect(out.content).not.toContain('Workspace');
   });
 
   it('finishes the workspaces of the whole tree when the task ends', async () => {
-    const finish = vi.fn(() => Promise.resolve({ changed: false, removed: true }));
+    const finish = vi.fn(() => Promise.resolve({ kept: false, headSha: BASE }));
     const { query, pool, workspaces } = wsSetup(finish);
     await endSubAgents({ pool, workspaces })({ userId: 'u1', taskId: 't1' });
     expect(finish).toHaveBeenCalledTimes(1);
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('SET workspace_changed'), [
-      's1',
-      false,
-    ]);
+    expect(stores(query).map(([, params]) => params)).toEqual([['s1', false, 'removed', BASE]]);
+  });
+
+  it('asks only about ready workspaces, alone and in the tree', async () => {
+    const finish = vi.fn(() => Promise.resolve({ kept: true, headSha: HEAD }));
+    const { query, pool, workspaces } = wsSetup(finish, []);
+    await collectSubAgentResult({ pool, workspaces })(base);
+    await endSubAgents({ pool, workspaces })({ userId: 'u1', taskId: 't1' });
+    const selects = query.mock.calls.filter(([text]) => text.includes('workspace_base_sha'));
+    expect(selects).toHaveLength(2);
+    for (const [text] of selects) expect(text).toContain(READY);
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it('fails a pending workspace in the transaction that ends its sub-agent', async () => {
+    const { query, pool } = setup();
+    await collectSubAgentResult({ pool })({ ...base, outcome: 'failed' });
+    await endSubAgents({ pool })({ userId: 'u1', taskId: 't1' });
+    const failing = query.mock.calls.filter(([t]) => t.includes("workspace_state = 'failed'"));
+    expect(failing.map(([, params]) => params)).toEqual([['s1'], ['t1']]);
+    for (const [text] of failing) expect(text).toContain("workspace_state = 'pending'");
   });
 });
 
