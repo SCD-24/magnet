@@ -11,7 +11,17 @@ export const RECIPIENT = '@second-bot';
 export const ROOT_TEXT =
   'Please review the failing checkout test and report back with a short summary of what broke, ' +
   'which commit introduced it, and whether a hotfix is needed before the release window closes ' +
-  'this afternoon. Include the failing job link and any flaky retries you noticed.';
+  'this afternoon. Include the failing job link and any flaky retries you noticed. Start with the ' +
+  'most recent run on the main branch and compare it against the last run that passed, so we can ' +
+  'see exactly which change moved the result. If the failure only appears on one browser or one ' +
+  'operating system, say so plainly, and note whether the same step also fails when it is run on ' +
+  'its own. Please also check whether the payment sandbox was slow or unavailable during those ' +
+  'runs, because a timeout there would look very similar to a real regression in the checkout ' +
+  'flow. If you find a likely cause, describe the smallest fix you would make and who should ' +
+  'review it. If you cannot find one, list what you tried and what you would try next, so the ' +
+  'next person does not repeat the same steps. Keep the summary free of jargon where you can, ' +
+  'since the release manager will read it before the meeting and needs a clear answer about ' +
+  'whether the release should go ahead as planned or wait for a fix.';
 export const HANDOFF_TEXT = 'Forwarding the release checklist to you.';
 
 const BASE_TIME = Date.parse('2026-03-04T09:00:00.000Z');

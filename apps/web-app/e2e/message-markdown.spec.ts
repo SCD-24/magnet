@@ -89,6 +89,20 @@ function renderingTests(): void {
     await expect(mine.locator('strong')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+
+  test('code block uses the bundled mono font', async ({ page }) => {
+    const { errors } = await setUp(page, CODE_REPLY);
+    const code = page.locator(`${AGENT_BUBBLE} pre.turn-code code`);
+    await expect(code).toBeVisible();
+    const style = await code.evaluate((node) => {
+      const computed = getComputedStyle(node);
+      return { family: computed.fontFamily, size: computed.fontSize };
+    });
+    expect(style.family).toMatch(/^"?JetBrains Mono"?/);
+    expect(style.size).toBe('13px');
+    expect(await page.evaluate(() => document.fonts.check('500 13px "JetBrains Mono"'))).toBe(true);
+    expect(errors).toEqual([]);
+  });
 }
 
 function copyTests(): void {

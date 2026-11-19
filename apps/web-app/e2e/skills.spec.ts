@@ -14,16 +14,19 @@ const RESET_TEXT =
 const WIDE_VIEWPORT = { width: 1600, height: 900 };
 /** 48rem at the default 16px root size: the width the pages used to be clamped to. */
 const CLAMPED_WIDTH_PX = 768;
-/** The widest the list-width content column may be (--settings-view-width-list). */
-const COLUMN_MAX_PX = 1040;
-/** The column's left and right gaps may differ by this much (sub-pixel rounding). */
-const CENTRE_TOLERANCE_PX = 2;
+/** The widest the settings content column may be (src/settingsPage.css). */
+const COLUMN_MAX_PX = 720;
+/** Measured edges may differ by this much (sub-pixel rounding). */
+const EDGE_TOLERANCE_PX = 2;
 
 const region = (page: Page, name: RegExp) => page.getByRole('region', { name });
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 
-/** Asserts the scroll container spans the window, and its content column is capped and centred in it. */
-async function expectCenteredColumn(page: Page): Promise<void> {
+/**
+ * Asserts the scroll container spans the window, and its content column is capped and left-aligned
+ * against the view's gutter. Returns the h1's left edge so callers can compare it across pages.
+ */
+async function expectLeftAlignedColumn(page: Page): Promise<number> {
   const layout = await page.locator('.system-view').evaluate((view: HTMLElement) => {
     const column = view.querySelector<HTMLElement>(':scope > .system-column');
     const left = view.getBoundingClientRect().left + view.clientLeft;
@@ -32,15 +35,19 @@ async function expectCenteredColumn(page: Page): Promise<void> {
     return {
       viewWidth: view.clientWidth,
       parentWidth: view.parentElement?.clientWidth ?? 0,
+      paddingLeft: Number.parseFloat(getComputedStyle(view).paddingLeft),
       columnWidth: box?.width ?? 0,
       leftGap: (box?.left ?? 0) - left,
       rightGap: right - (box?.right ?? 0),
+      headingLeft: view.querySelector('h1')?.getBoundingClientRect().left ?? Number.NaN,
     };
   });
   expect(layout.viewWidth).toBeGreaterThan(CLAMPED_WIDTH_PX);
-  expect(Math.abs(layout.viewWidth - layout.parentWidth)).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
+  expect(Math.abs(layout.viewWidth - layout.parentWidth)).toBeLessThanOrEqual(EDGE_TOLERANCE_PX);
   expect(layout.columnWidth).toBeLessThanOrEqual(COLUMN_MAX_PX);
-  expect(Math.abs(layout.leftGap - layout.rightGap)).toBeLessThanOrEqual(CENTRE_TOLERANCE_PX);
+  expect(Math.abs(layout.leftGap - layout.paddingLeft)).toBeLessThanOrEqual(EDGE_TOLERANCE_PX);
+  expect(layout.rightGap).toBeGreaterThan(layout.leftGap);
+  return layout.headingLeft;
 }
 
 /** The mock grants agent A the Skills tool by default; takes it away so the page shows the no-tool note. */
@@ -108,14 +115,18 @@ test.describe('skills page', () => {
     expect(errors).toEqual([]);
   });
 
-  test('spans the window with a centred column on Skills and Tools', async ({ page, request }) => {
+  test('spans the window with a left-aligned column on Skills and Tools', async ({
+    page,
+    request,
+  }) => {
     await withoutSkillsTool(request);
     await page.setViewportSize(WIDE_VIEWPORT);
     await openSkillsPage(page);
-    await expectCenteredColumn(page);
+    const firstHeadingLeft = await expectLeftAlignedColumn(page);
     await page.getByRole('link', { name: 'Open Tools' }).click();
     await expect(page.getByRole('heading', { name: 'Tools', level: 1 })).toBeFocused();
-    await expectCenteredColumn(page);
+    const secondHeadingLeft = await expectLeftAlignedColumn(page);
+    expect(Math.abs(secondHeadingLeft - firstHeadingLeft)).toBeLessThanOrEqual(EDGE_TOLERANCE_PX);
   });
 
   test('links to the Tools page when no agent has the Skills tool', async ({ page, request }) => {

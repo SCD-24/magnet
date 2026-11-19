@@ -416,6 +416,10 @@
   gap: var(--space-1);
 }
 
+.placement-size .placement-option-help {
+  grid-column: auto;
+}
+
 .placement-size-presets {
   display: flex;
   flex-wrap: wrap;

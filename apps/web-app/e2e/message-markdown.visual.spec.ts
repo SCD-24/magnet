@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { openReplyApp, sendAndReply, CODE_REPLY } from './support/markdown';
 import { expectRegion, useFixedClock } from './support/visual';
 
@@ -27,7 +27,11 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 test.describe('markdown reply snapshots', () => {
   test('formatted reply (headings, lists, table, quote)', async ({ page }) => {
     await sendAndReply(page, await openReplyApp(page), FORMATTED);
-    await expectRegion(page, page.locator(AGENT_TURN), 'markdown-formatted-reply');
+    const turn = page.locator(AGENT_TURN);
+    // The renderer chunk loads lazily; until it lands the reply shows as raw markdown text.
+    await expect(turn.getByRole('heading', { name: 'Release plan' })).toBeVisible();
+    await expect(turn.getByRole('region', { name: 'Table' })).toBeVisible();
+    await expectRegion(page, turn, 'markdown-formatted-reply');
   });
 
   test('code block with Copy and Copied', async ({ page }) => {
@@ -40,6 +44,7 @@ test.describe('markdown reply snapshots', () => {
 
   test('reply actions row', async ({ page }) => {
     await sendAndReply(page, await openReplyApp(page), 'All done, nothing else to add.');
+    await expect(page.locator(AGENT_TURN).locator('.md')).toBeVisible();
     await expectRegion(page, page.locator(AGENT_TURN), 'markdown-reply-actions');
   });
 });

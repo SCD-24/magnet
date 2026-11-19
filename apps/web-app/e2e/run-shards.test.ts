@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import {
   main,
@@ -12,6 +12,7 @@ import {
   prepareMergeOutput,
   summarise,
 } from './run-shards.js';
+import { dockerPlan, playwrightImage } from './run-visual-docker.js';
 
 jest.mock('node:child_process', () => ({ spawn: jest.fn() }));
 
@@ -353,5 +354,44 @@ describe('prepareMergeOutput', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('run-visual-docker', () => {
+  const VISUAL = ['desktop-light', 'desktop-dark', 'mobile-light', 'mobile-dark'].map(
+    (p) => `--project=visual-${p}`,
+  );
+  const base = { version: '1.2.3', repoRoot: '/repo', uid: 1000, gid: 1001 };
+
+  it('tags the official noble image with the version', () => {
+    expect(playwrightImage('1.2.3')).toBe('mcr.microsoft.com/playwright:v1.2.3-noble');
+  });
+
+  it('mounts the repo, runs the four visual projects as the user and appends user args', () => {
+    const argv = dockerPlan({ ...base, args: ['e2e/a.visual.spec.ts', '-p', 'x', '--grep', 'g'] });
+    const line = argv.join(' ');
+    expect(line).toMatch(/^run --rm --ipc=host --security-opt label=disable --user 1000:1001 /);
+    expect(line).toContain(' -e PATH=/work/apps/web-app/node_modules/.bin:');
+    expect(line).toContain(' -e E2E_REUSE_SERVER=0 ');
+    expect(line).toContain(
+      ' -v /repo:/work -w /work/apps/web-app mcr.microsoft.com/playwright:v1.2.3-noble node_modules/.bin/playwright test -c e2e/playwright.config.ts ',
+    );
+    expect(argv.slice(-7)).toEqual([...VISUAL, 'e2e/a.visual.spec.ts', '--grep', 'g']);
+    expect(argv.filter((a) => a.startsWith('-p') || a.startsWith('--p'))).toEqual(VISUAL);
+    expect(argv).not.toContain('x');
+  });
+
+  it('maps the user with --userns=keep-id under podman', () => {
+    const argv = dockerPlan({ ...base, runtime: 'podman' });
+    expect(argv).toContain('--userns=keep-id');
+    expect(argv).not.toContain('--user');
+    expect(argv.slice(-4)).toEqual(VISUAL);
+  });
+
+  it('pins the CI workflow to the image of the installed @playwright/test', () => {
+    const pkg = readFileSync(require.resolve('@playwright/test/package.json'), 'utf8');
+    const workflow = resolve(__dirname, '../../../.github/workflows/web-e2e.yml');
+    const image = playwrightImage((JSON.parse(pkg) as { version: string }).version);
+    expect(readFileSync(workflow, 'utf8')).toContain(`image: ${image}\n`);
   });
 });

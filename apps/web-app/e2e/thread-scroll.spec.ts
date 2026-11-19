@@ -8,9 +8,14 @@ import {
   scrollTo,
   threadRegion,
 } from './support/long-thread';
+import { MOCK_URL } from './support/visual';
 
 /** Debounce before the count is announced (ANNOUNCE_DEBOUNCE_MS in src/chat/useThreadScroll.ts). */
 const ANNOUNCE_DEBOUNCE_MS = 1000;
+
+test.afterEach(async ({ request }) => {
+  await request.post(`${MOCK_URL}/__mock/reset`);
+});
 
 test.describe('thread scroll position', () => {
   test('opens at the latest message', async ({ page, request }) => {

@@ -1,10 +1,12 @@
 # Playwright E2E for apps/web-app. Kept separate from ci.yml so it can be
-# tuned (browser cache, artifacts, 30-minute budget) without touching the main
+# tuned (container image, artifacts, 30-minute budget) without touching the main
 # pipeline. Playwright's webServer config starts the fixture-backed mock
 # API/OIDC stub and the Vite dev server; nothing else needs to run.
-# The visual-* projects compare screenshots with the Linux baselines committed under
-# apps/web-app/e2e/visual.spec.ts-snapshots (see apps/web-app/e2e/README.md); the
-# `--with-deps` install below provides the fonts those baselines were rendered with.
+# The job runs inside the official Playwright image whose tag matches the installed
+# @playwright/test; it ships Chromium and the system libraries and fonts. The visual-*
+# projects compare screenshots with baselines rendered in that same image by
+# `pnpm --filter @magnet/web-app test:e2e:visual:docker` (see apps/web-app/e2e/README.md).
+# e2e/run-shards.test.ts fails when this tag drifts from the installed version.
 name: Web E2E
 
 on:
@@ -23,14 +25,12 @@ jobs:
   playwright:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+      options: --user 1001 --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-node-pnpm
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @magnet/web-app exec playwright install --with-deps chromium
       # Behavioural specs run in parallel shards on isolated ports; the visual-* projects
       # then run alone and the blob reports are merged into one playwright-report.
       - run: pnpm --filter @magnet/web-app test:e2e:shards

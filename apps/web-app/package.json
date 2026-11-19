@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/web-app.tsbuildinfo && tsc --noEmit -p e2e --incremental --tsBuildInfoFile node_modules/.cache/tsc/web-app-e2e.tsbuildinfo",
     "test": "jest",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
-    "test:e2e:shards": "node e2e/run-shards.js"
+    "test:e2e:shards": "node e2e/run-shards.js",
+    "test:e2e:visual:docker": "node e2e/run-visual-docker.js"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

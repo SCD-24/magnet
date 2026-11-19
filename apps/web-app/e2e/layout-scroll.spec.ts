@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openLongThread, pushReply, threadRegion } from './support/long-thread';
-import { AGENT_HANDLE } from './support/visual';
+import { AGENT_HANDLE, MOCK_URL } from './support/visual';
+
+test.afterEach(async ({ request }) => {
+  await request.post(`${MOCK_URL}/__mock/reset`);
+});
 
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 };

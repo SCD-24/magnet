@@ -164,6 +164,44 @@ test('is operable with the keyboard alone', async ({ page, request }) => {
   ]);
 });
 
+async function boxOf(target: Locator): Promise<{ x: number; y: number; w: number; h: number }> {
+  const box = await target.boundingBox();
+  expect(box).not.toBeNull();
+  return { x: box?.x ?? 0, y: box?.y ?? 0, w: box?.width ?? 0, h: box?.height ?? 0 };
+}
+
+/** The size block is one column: presets on one row, then each field's label, input and help stacked. */
+async function expectSizeOneColumn(page: Page, computer: Locator): Promise<void> {
+  const panel = await boxOf(page.locator('.agent-panel-body'));
+  const size = computer.getByRole('group', { name: 'Computer size' });
+  const presets = await Promise.all(
+    ['Standard', 'Dev'].map((name) => boxOf(size.getByRole('button', { name }))),
+  );
+  expect(Math.abs((presets[0]?.y ?? 0) - (presets[1]?.y ?? -100))).toBeLessThanOrEqual(1);
+  for (const preset of presets) expect(preset.h).toBeLessThanOrEqual(40);
+  const fields = size.locator('.placement-size-field');
+  expect(await fields.count()).toBe(3);
+  for (const field of await fields.all()) {
+    const label = await boxOf(field.locator('.placement-size-label'));
+    const input = await boxOf(field.locator('input'));
+    const help = await boxOf(field.locator('.placement-option-help'));
+    expect(input.w).toBeGreaterThanOrEqual(120);
+    expect(input.x).toBeGreaterThanOrEqual(panel.x);
+    expect(input.x + input.w).toBeLessThanOrEqual(panel.x + panel.w);
+    expect(input.y).toBeGreaterThan(label.y);
+    expect(help.y).toBeGreaterThan(input.y);
+  }
+}
+
+test('lays the computer size fields out in one column on desktop and phone', async ({ page }) => {
+  for (const viewport of [{ width: 1280, height: 800 }, PHONE]) {
+    await page.setViewportSize(viewport);
+    const computer = await openComputer(page);
+    await computer.getByRole('radio', { name: OWN }).check();
+    await expectSizeOneColumn(page, computer);
+  }
+});
+
 test('Cancel restores the saved choice and hides Save', async ({ page }) => {
   const computer = await openComputer(page);
   await computer.getByRole('radio', { name: OWN }).check();

@@ -530,6 +530,13 @@ img.agent-avatar {
   overflow-wrap: anywhere;
 }
 
+code,
+kbd,
+samp {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
 .turn-code-inline,
 .turn-code {
   background: var(--color-surface-2);
@@ -770,7 +777,15 @@ img.agent-avatar {
 .composer {
   position: relative;
   width: 100%;
-  max-width: calc(760px + 2 * var(--space-5));
+  /* The thread column's 90% is of .thread's content box (minus its gutters); ours is of .conversation. */
+  max-width: calc(
+    clamp(
+        var(--thread-min),
+        calc((100% - 2 * var(--thread-gutter)) * var(--thread-fraction)),
+        var(--thread-cap)
+      ) +
+      2 * var(--space-5)
+  );
   margin: 0 auto;
 }
 

@@ -55,6 +55,21 @@ interface Screen {
   region?: (page: Page) => Locator;
   /** Leaves the pointer where `show` put it instead of parking it in the corner. */
   keepPointer?: boolean;
+  /**
+   * The region sits in the agent panel's scrolling body and can be taller than it; an element
+   * screenshot leaves everything below the viewport's fold blank, so the viewport grows to fit.
+   */
+  inPanelScroll?: boolean;
+}
+
+/** Grows the viewport by however much the agent panel's body overflows, so none of it is cut. */
+async function fitPanelBody(page: Page): Promise<void> {
+  const overflow = await page
+    .locator('.agent-panel-body')
+    .evaluate((el) => el.scrollHeight - el.clientHeight);
+  const size = page.viewportSize();
+  if (!size || overflow <= 0) return;
+  await page.setViewportSize({ width: size.width, height: size.height + overflow });
 }
 
 function isDrawerLayout(page: Page): boolean {
@@ -332,12 +347,19 @@ const SCREENS: Screen[] = [
     name: 'computer-placement',
     before: stubComputerStream,
     region: computerSection,
+    inPanelScroll: true,
     show: showComputerPlacement,
   },
   { name: 'model-picker', show: showModelPicker },
-  { name: 'routines-list', region: routinesSection, show: showRoutines },
+  { name: 'routines-list', region: routinesSection, inPanelScroll: true, show: showRoutines },
   { name: 'routines-empty', desktopOnly: true, region: routinesSection, show: showRoutinesEmpty },
-  { name: 'routines-mobile', mobileOnly: true, region: routinesSection, show: showRoutines },
+  {
+    name: 'routines-mobile',
+    mobileOnly: true,
+    region: routinesSection,
+    inPanelScroll: true,
+    show: showRoutines,
+  },
   { name: 'context-menu', desktopOnly: true, show: showContextMenu },
   { name: 'drawer-open', mobileOnly: true, show: showDrawer },
   { name: 'header-badge-hover', desktopOnly: true, keepPointer: true, show: showBadgeHover },
@@ -360,6 +382,7 @@ test.describe('visual snapshots', () => {
       await screen.before?.(page);
       const push = await openApp(page, request, screen.open);
       await screen.show(page, { page, request, push });
+      if (screen.inPanelScroll) await fitPanelBody(page);
       if (screen.region) await expectRegion(page, screen.region(page), screen.name);
       else await expectScreen(page, screen.name, { keepPointer: screen.keepPointer });
     });

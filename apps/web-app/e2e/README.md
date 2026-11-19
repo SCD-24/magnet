@@ -36,6 +36,25 @@ as file filters; when filters are given, the visual run is skipped unless one co
 step uses `pnpm --filter @magnet/web-app test:e2e:shards`. Plain `test:e2e` behaves as before when
 none of these variables are set.
 
+## Running the visual projects in a container
+
+```sh
+pnpm --filter @magnet/web-app test:e2e:visual:docker
+pnpm --filter @magnet/web-app test:e2e:visual:docker e2e/button-input-states.visual.spec.ts
+```
+
+`e2e/run-visual-docker.js` runs the four `visual-*` projects inside
+`mcr.microsoft.com/playwright:v<version>-noble`, where `<version>` is read from the installed
+`@playwright/test`. The `playwright` job in `.github/workflows/web-e2e.yml` runs in the same image,
+and `e2e/run-shards.test.ts` fails when the workflow's tag differs from the installed version. The
+repository root is mounted at `/work`, the run starts in `/work/apps/web-app` as your user (docker:
+`--user <uid>:<gid>`; podman: `--userns=keep-id`), and `node_modules/.bin` is on `PATH`, so it uses
+the host's installed dependencies. The mock and Vite servers run inside the container and no port is
+published. Output goes to `test-results/visual-docker/` and the Vite cache to
+`node_modules/.vite-e2e/visual-docker/`; server reuse is off. Extra arguments go to Playwright;
+`--project` is owned by the runner and any you pass is ignored with a warning. The exit code is
+Playwright's. Docker is the default runtime; set `E2E_CONTAINER_RUNTIME=podman` to use podman.
+
 ## Visual snapshots
 
 `visual.spec.ts` captures the core screens with `toHaveScreenshot`: main, thread (pending
@@ -117,20 +136,19 @@ mobile projects. `hidden-agents.spec.ts` asserts the group never overflows the r
 
 ### Updating baselines
 
-Baselines must come from Linux Chromium at the Playwright version pinned in `pnpm-lock.yaml`, the
-same one the `playwright` job in `.github/workflows/web-e2e.yml` installs:
+Baselines come only from the Playwright image the container runner uses (see "Running the visual
+projects in a container"); screenshots rendered on the host are not baselines. Update them with:
 
 ```sh
-pnpm --filter @magnet/web-app exec playwright install --with-deps chromium
-pnpm --filter @magnet/web-app exec playwright test -c e2e/playwright.config.ts \
-  --project=visual-desktop-light --project=visual-desktop-dark \
-  --project=visual-mobile-light --project=visual-mobile-dark --update-snapshots
+pnpm --filter @magnet/web-app test:e2e:visual:docker --update-snapshots
+pnpm --filter @magnet/web-app test:e2e:visual:docker
 ```
 
-Then run the same command without `--update-snapshots`, review the changed PNGs in the diff and
-commit them. If a port is held by a stale server, `reuseExistingServer` will reuse it and you may
-see old UI; stop it or use a fresh server on other ports by setting `E2E_MOCK_PORT` (default 4800)
-and `E2E_WEB_PORT` (default 4173), for example
+The second run must pass. Then review every changed PNG in the diff before committing it.
+
+Plain `test:e2e` on the host reuses a server already listening on its ports, so a stale server can
+show old UI; stop it or use other ports by setting `E2E_MOCK_PORT` (default 4800) and
+`E2E_WEB_PORT` (default 4173), for example
 `E2E_MOCK_PORT=4710 E2E_WEB_PORT=4873 pnpm --filter @magnet/web-app test:e2e`.
 
 The mock default (`DEFAULT_PORT` in `e2e/mock/http.ts`) is 4800, not 4010: 4010 is event-ingestion's
