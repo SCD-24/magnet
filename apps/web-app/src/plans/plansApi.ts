@@ -1,14 +1,18 @@
 import {
   ApprovePlanBody,
   ClearPlanRiskBody,
+  DecideChecksBody,
+  PlanChecksView,
   PlanDetail,
   PlanList,
   type PlanListItem,
+  SetCheckBody,
+  SetRepoChecksBody,
 } from '@magnet/api-contract/plan-view';
 import type { PlanRiskFlag } from '@magnet/api-contract/plan';
 import { send, withQuery, type ApiConfig } from '../api';
 
-export type { PlanDetail, PlanListItem, PlanRiskFlag };
+export type { PlanChecksView, PlanDetail, PlanListItem, PlanRiskFlag };
 
 /**
  * Calls of the Plan view API (`/v1/agents/:id/plans` and `/v1/plans/:id`). Failures reject with
@@ -25,6 +29,33 @@ export interface PlansApi {
   clearPlanRisk(planId: string, flags: PlanRiskFlag[], version: string): Promise<PlanDetail>;
   /** Acknowledges a finding of the plan. */
   acknowledgeFinding(planId: string, findingId: string): Promise<PlanDetail>;
+  /** Approves and rejects pending check proposals by hash; answers the fresh checks. */
+  decideChecks(planId: string, body: DecideChecksBody): Promise<PlanChecksView>;
+  /** Changes `enabled` or `paths` of an approved check; 404 `check_unknown` for an unknown id. */
+  setCheck(planId: string, checkId: string, body: SetCheckBody): Promise<PlanChecksView>;
+  /** Removes an approved check; 404 `check_unknown` for an unknown id. */
+  removeCheck(planId: string, checkId: string): Promise<PlanChecksView>;
+  /** Says whether the plan's repository has no checks. */
+  setRepoChecks(planId: string, body: SetRepoChecksBody): Promise<PlanChecksView>;
+}
+
+type ChecksApi = Pick<PlansApi, 'decideChecks' | 'setCheck' | 'removeCheck' | 'setRepoChecks'>;
+
+/** The four check calls; `plan` gives the URL of a plan. */
+function checksApi(config: ApiConfig, plan: (planId: string) => string): ChecksApi {
+  const checks = async (url: string, body: unknown, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE') =>
+    PlanChecksView.parse(await send(config, url, body, method));
+  const one = (planId: string, checkId: string): string =>
+    `${plan(planId)}/checks/${encodeURIComponent(checkId)}`;
+  return {
+    decideChecks: (planId, body) =>
+      checks(`${plan(planId)}/checks/decision`, DecideChecksBody.parse(body), 'POST'),
+    setCheck: (planId, checkId, body) =>
+      checks(one(planId, checkId), SetCheckBody.parse(body), 'PATCH'),
+    removeCheck: (planId, checkId) => checks(one(planId, checkId), undefined, 'DELETE'),
+    setRepoChecks: (planId, body) =>
+      checks(`${plan(planId)}/checks/setting`, SetRepoChecksBody.parse(body), 'PUT'),
+  };
 }
 
 /**
@@ -49,5 +80,6 @@ export function plansApi(config: ApiConfig): PlansApi {
       detail(`${plan(planId)}/risk/clear`, ClearPlanRiskBody.parse({ flags, version })),
     acknowledgeFinding: (planId, findingId) =>
       detail(`${plan(planId)}/findings/${encodeURIComponent(findingId)}/acknowledge`, {}),
+    ...checksApi(config, plan),
   };
 }

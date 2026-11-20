@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHECK_PATHS_MAX,
+  CHECK_PROPOSALS_MAX,
+  CHECKS_MAX_OTHER,
+  CHECKS_MAX_SETUP,
+} from './plan-checks.js';
+import {
+  CHECK_USER_ERROR_CODES,
+  CheckProposalView,
   ClearPlanRiskBody,
+  DecideChecksBody,
   httpsUrl,
   PLAN_LIST_MAX,
   PLAN_URL_MAX,
   PlanDetail,
   PlanList,
+  PlanNeeds,
+  RepoCheckView,
+  SetCheckBody,
+  SetRepoChecksBody,
 } from './plan-view.js';
 
 const PLAN = '01J0000000000000000000000A';
@@ -123,4 +136,128 @@ describe('ClearPlanRiskBody', () => {
       expect(ClearPlanRiskBody.safeParse({ flags, version: '7' }).success).toBe(false);
     },
   );
+});
+
+const HASH = 'c'.repeat(64);
+const EMPTY_SHA = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+
+const APPROVED = {
+  ...{ id: 'unit', tier: 'fast', command: 'pnpm test', script_text: 'vitest run' },
+  ...{ script_sha256: HASH, approval_hash: HASH, paths: ['src'], affected_command: null },
+  ...{ report_path: null, timeout_s: 600, enabled: true, approved_at: AT, script_bound: true },
+};
+
+const PROPOSAL = {
+  ...{ check_id: 'unit', approval_hash: HASH, tier: 'fast', command: 'pnpm test' },
+  ...{ script_text: 'vitest run', paths: [], affected_command: null, report_path: null },
+  ...{ timeout_s: 600, source: 'proposed', replaces: false, previous: null },
+  ...{ script_bound: true, proposed_at: AT },
+};
+
+const RESULT = {
+  ...{ check_id: 'unit', attempt: 1, tier: 'fast', command: 'pnpm test', exit_code: 0 },
+  ...{ duration_ms: 12, timed_out: false, ran: true, flaky: false, script_changed: false },
+  output_tail: 'ok',
+};
+
+const RUN = {
+  ...{ id: PLAN, kind: 'verify', scope: 'wave', wave: 1, commit_sha: SHA, state: 'passed' },
+  ...{ error: null, created_at: AT, finished_at: AT, results: [RESULT] },
+};
+
+const CHECK_SETUP = {
+  repo_key: 'example.org/Team/App',
+  no_checks: false,
+  approved: [APPROVED],
+  pending: [PROPOSAL],
+  runs: [RUN],
+};
+
+describe('PlanDetail check_setup', () => {
+  it('parses with and without check_setup', () => {
+    expect(PlanDetail.parse(DETAIL)).toEqual(DETAIL);
+    const withSetup = { ...DETAIL, check_setup: CHECK_SETUP };
+    expect(PlanDetail.parse(withSetup)).toEqual(withSetup);
+  });
+
+  it('takes needs checks', () => {
+    expect(PlanNeeds.parse('checks')).toBe('checks');
+  });
+
+  it('refuses a 17th approved check and a 33rd proposal', () => {
+    const approved = Array.from(
+      { length: CHECKS_MAX_SETUP + CHECKS_MAX_OTHER + 1 },
+      () => APPROVED,
+    );
+    const pending = Array.from({ length: CHECK_PROPOSALS_MAX + 1 }, () => PROPOSAL);
+    const detail = (setup: object) => ({ ...DETAIL, check_setup: { ...CHECK_SETUP, ...setup } });
+    expect(PlanDetail.safeParse(detail({ approved })).success).toBe(false);
+    expect(PlanDetail.safeParse(detail({ pending })).success).toBe(false);
+  });
+
+  it('refuses an 11th run', () => {
+    const runs = Array.from({ length: 11 }, () => RUN);
+    expect(PlanDetail.safeParse({ ...DETAIL, check_setup: { ...CHECK_SETUP, runs } }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('RepoCheckView and CheckProposalView', () => {
+  it('parse an unbound check and proposal', () => {
+    const check = { ...APPROVED, script_text: '', script_sha256: EMPTY_SHA, script_bound: false };
+    expect(RepoCheckView.parse(check)).toEqual(check);
+    const proposal = { ...PROPOSAL, script_text: '', script_bound: false };
+    expect(CheckProposalView.parse(proposal)).toEqual(proposal);
+  });
+
+  it('parses a proposal with previous and refuses replaces without it', () => {
+    const previous = { tier: 'fast', command: 'pnpm lint', script_text: 'eslint .' };
+    const bound = { ...previous, script_bound: true };
+    const replacing = { ...PROPOSAL, source: 'changed', replaces: true, previous: bound };
+    expect(CheckProposalView.parse(replacing)).toEqual(replacing);
+    expect(CheckProposalView.safeParse({ ...replacing, previous: null }).success).toBe(false);
+    expect(CheckProposalView.safeParse({ ...PROPOSAL, previous: bound }).success).toBe(false);
+  });
+
+  it('refuses a timeout of 0 and too many paths', () => {
+    expect(RepoCheckView.safeParse({ ...APPROVED, timeout_s: 0 }).success).toBe(false);
+    const paths = Array.from({ length: CHECK_PATHS_MAX + 1 }, () => 'src');
+    expect(RepoCheckView.safeParse({ ...APPROVED, paths }).success).toBe(false);
+  });
+});
+
+describe('check bodies', () => {
+  it('DecideChecksBody takes distinct hashes', () => {
+    const body = { approve: [HASH], reject: ['d'.repeat(64)] };
+    expect(DecideChecksBody.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    [{ approve: [], reject: [] }],
+    [{ approve: ['abc'], reject: [] }],
+    [{ approve: [HASH], reject: [HASH] }],
+  ])('DecideChecksBody refuses %j', (body) => {
+    expect(DecideChecksBody.safeParse(body).success).toBe(false);
+  });
+
+  it('SetCheckBody takes one key and refuses an empty object', () => {
+    expect(SetCheckBody.parse({ enabled: false })).toEqual({ enabled: false });
+    expect(SetCheckBody.parse({ paths: ['src'] })).toEqual({ paths: ['src'] });
+    expect(SetCheckBody.safeParse({}).success).toBe(false);
+  });
+
+  it('SetRepoChecksBody needs no_checks', () => {
+    expect(SetRepoChecksBody.parse({ no_checks: true })).toEqual({ no_checks: true });
+    expect(SetRepoChecksBody.safeParse({}).success).toBe(false);
+  });
+
+  it('lists the refusal codes', () => {
+    expect(CHECK_USER_ERROR_CODES).toEqual([
+      'plan_not_found',
+      'check_unknown',
+      'check_invalid',
+      'check_cap',
+    ]);
+  });
 });

@@ -192,6 +192,15 @@ describe('configSchema', () => {
     }
   });
 
+  it('defaults the plan-run budget to 120 minutes, reads 5 to 150, rejects bad values', () => {
+    expect(configSchema.parse({}).PLAN_RUN_MAX_MINUTES).toBe(120);
+    expect(configSchema.parse({ PLAN_RUN_MAX_MINUTES: '5' }).PLAN_RUN_MAX_MINUTES).toBe(5);
+    expect(configSchema.parse({ PLAN_RUN_MAX_MINUTES: '150' }).PLAN_RUN_MAX_MINUTES).toBe(150);
+    for (const bad of ['4', '151', '', 'x', '7.5', '-1']) {
+      expect(configSchema.safeParse({ PLAN_RUN_MAX_MINUTES: bad }).success).toBe(false);
+    }
+  });
+
   it('hands the activities the sub-agent limits the Guard also defaults to', () => {
     const defaults = { maxConcurrent: 20, maxDepth: 2, maxTotal: 50, waveWidth: 2 };
     expect(subAgentLimits(configSchema.parse({}))).toEqual(defaults);

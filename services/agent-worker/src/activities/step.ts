@@ -114,6 +114,8 @@ export interface ActivityDeps {
   brainClient?: BrainClient;
   /** The memory tool's search (memory-engine Retrieval); absent = search is unavailable. */
   retrievalClient?: RetrievalClient;
+  /** NATIVE_DEVELOPMENT: on, the plan tool's `verify` and `checks` ask the runtime to run; absent = off. */
+  nativeDevelopment?: boolean;
   /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); absent = the default. */
   roomPostMaxPerTask?: number;
   /** Tool rounds per step (AGENT_MAX_TOOL_ROUNDS); absent = MAX_TOOL_ROUNDS. */

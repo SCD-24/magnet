@@ -38,9 +38,28 @@ test('approving the plan and acknowledging the finding clears what it needs', as
   await plan.getByRole('button', { name: 'Acknowledge finding 1' }).click();
   await expect(plan.getByRole('button', { name: /^Acknowledge/ })).toHaveCount(0);
   await expect(plan.getByText('Acknowledged')).toBeVisible();
+  await plan.getByRole('button', { name: 'Approve selected' }).click();
+  await expect(plan.getByRole('region', { name: 'Checks to approve' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close agent panel' }).click();
   panel = await openPanel(page);
   await expect(tabs(panel).getByRole('tab', { name: 'Plans', exact: true })).toBeVisible();
   await expect(tabs(panel).getByRole('tab', { name: 'Plans needs you' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('approving the proposed checks removes the card and lists the checks', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await signIn(page);
+  const panel = await openPanel(page);
+  await tabs(panel).getByRole('tab', { name: 'Plans needs you' }).click();
+  const plan = panel.getByRole('article', { name: 'Plan' });
+  const card = plan.getByRole('region', { name: 'Checks to approve' });
+  await expect(card.getByRole('group', { name: 'Approved now: unit' })).toBeVisible();
+  await expect(card.getByRole('group', { name: 'Proposed: unit' })).toBeVisible();
+  await card.getByRole('button', { name: 'Approve selected' }).click();
+  await expect(card).toHaveCount(0);
+  const table = plan.getByRole('table', { name: 'Approved checks' });
+  await expect(table.getByRole('row', { name: /unit/ })).toBeVisible();
+  await expect(table.getByRole('row', { name: /types/ })).toBeVisible();
   expect(errors).toEqual([]);
 });

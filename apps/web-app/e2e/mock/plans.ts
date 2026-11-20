@@ -17,6 +17,7 @@ import {
   sendJson,
   type Handler,
 } from './http.js';
+import { checkFixture, handlePlanChecks } from './planChecks.js';
 
 const AGENT_PLANS_PATH = /^\/v1\/agents\/([^/]+)\/plans$/;
 const PLAN_PATH = /^\/v1\/plans\/([^/]+)$/;
@@ -190,6 +191,7 @@ function openPlan(): PlanDetail {
     tasks,
     ...review(),
     ...records(),
+    check_setup: checkFixture(),
   };
 }
 
@@ -216,6 +218,7 @@ export function seedPlans(): void {
 function needsOf(plan: PlanDetail): PlanNeeds | null {
   if (plan.status === 'needs_user') return 'answer';
   if (plan.approval_required && plan.approved_at === null) return 'approval';
+  if (plan.check_setup?.pending.length && !closed(plan)) return 'checks';
   if (plan.findings.some((f) => f.ack_required && f.acked_at === null)) return 'acknowledgement';
   return null;
 }
@@ -337,12 +340,15 @@ function handleAction(req: IncomingMessage, res: ServerResponse, pathname: strin
   return false;
 }
 
+const checkRoutes = handlePlanChecks((planId) => plans.get(planId));
+
 /**
  * Serves the Plan view like platform-api: GET /v1/agents/:id/plans[?thread=] (PlanList), GET
  * /v1/plans/:id and POST /v1/plans/:id/approve {version}, .../risk/clear {flags, version} and
  * .../findings/:fid/acknowledge {} (each 200 PlanDetail; 404 plan_not_found or
  * plan_finding_unknown; 409 plan_not_open, plan_not_waiting or plan_changed for a stale version;
- * 422 invalid_body). No plan exists until seedPlans runs.
+ * 422 invalid_body), and the four checks routes of planChecks.ts. No plan exists until seedPlans
+ * runs.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -350,6 +356,7 @@ function handleAction(req: IncomingMessage, res: ServerResponse, pathname: strin
  */
 export const handlePlans: Handler = (req, res, url) => {
   const { pathname } = url;
+  if (checkRoutes(req, res, url)) return true;
   const agent = AGENT_PLANS_PATH.exec(pathname);
   if (agent && req.method === 'GET') {
     const agentId = decodeURIComponent(agent[1] as string);

@@ -4,6 +4,7 @@ import { AGENT_RUNTIME_QUEUE, AGENT_WORKER_QUEUE } from '@magnet/runtime-contrac
 import type { NotifyItem, RuntimeActivities } from '@magnet/runtime-contracts';
 import { checkPeerUrls, createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
+import { Context } from '@temporalio/activity';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import pg from 'pg';
@@ -43,6 +44,7 @@ import { createTaskCancelSubscriber } from './task-cancel-subscriber.js';
 import { warnWebSearchUnreachable } from './web-search-warning.js';
 import { createWakeFiredSubscriber } from './wake-fired-subscriber.js';
 import { workflowBundlerOptions, workflowsPath } from './workflow-bundle.js';
+import { createPlanRunClient } from './plan-run-client.js';
 import { computerWorkspaces } from './workspace-client.js';
 
 export { providerConnectionsClient };
@@ -170,6 +172,26 @@ function workspaceDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeC
   return { workspaces: computerWorkspaces(computer) };
 }
 
+/**
+ * The plan-run client, its budget and the running activity's context (heartbeats and
+ * cancellation; read only inside the activity): only with a Computer Runtime client and
+ * NATIVE_DEVELOPMENT on.
+ */
+function planRunDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeConfig) {
+  const { computer } = clients;
+  if (computer === undefined || !nativeDevelopment(config)) return {};
+  return {
+    planRuns: createPlanRunClient(computer),
+    planRunMaxMinutes: config.PLAN_RUN_MAX_MINUTES,
+    activityContext: () => Context.current(),
+  };
+}
+
+/** The dependencies that exist only while NATIVE_DEVELOPMENT is on. */
+function nativeDevelopmentDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeConfig) {
+  return { ...workspaceDeps(clients, config), ...planRunDeps(clients, config) };
+}
+
 /** Runtime activities; the tool catalog and guard are passed only when configured. */
 function runtimeActivities(
   clients: ReturnType<typeof grpcClients>,
@@ -193,7 +215,7 @@ function runtimeActivities(
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
     ...(clients.computer ? { computerRuntime: clients.computer } : {}),
-    ...{ retrieval: clients.retrieval, ...workspaceDeps(clients, config) },
+    ...{ retrieval: clients.retrieval, ...nativeDevelopmentDeps(clients, config) },
   });
 }
 

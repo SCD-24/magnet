@@ -14,6 +14,13 @@ const cases = [
   { skill: DEV_MAP, requires: ['computer:exec', 'plan:map'] },
 ];
 
+describe('dev-setup checks pointer', () => {
+  it('leaves proposing checks to the lead and names no plan action for it', () => {
+    expect(DEV_SETUP.instructions).toContain('dev-workflow');
+    expect(DEV_SETUP.instructions).not.toContain('plan__checks');
+  });
+});
+
 describe.each(cases)('$skill.key', ({ skill, requires }) => {
   it('agrees with what exists', () => {
     expect(skillProblems(skill, facts)).toEqual([]);

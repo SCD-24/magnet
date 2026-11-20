@@ -1,8 +1,15 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { ApiError, type ThreadItem } from '../api';
 import type { StreamFactory, StreamHandlers } from '../stream';
-import type { PlanDetail, PlanListItem, PlansApi } from './plansApi';
-import { PLAN_CHANGED_TEXT, usePlan, usePlans } from './usePlans';
+import type { PlanChecksView, PlanDetail, PlanListItem, PlansApi } from './plansApi';
+import {
+  CHECK_CAP_TEXT,
+  CHECK_UNKNOWN_TEXT,
+  PLAN_CHANGED_TEXT,
+  usePlan,
+  usePlanChecks,
+  usePlans,
+} from './usePlans';
 
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const PLAN = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -157,5 +164,90 @@ describe('usePlan', () => {
     await waitFor(() => expect(result.current.plan).toEqual(APPROVED));
     expect(api.getPlan).toHaveBeenCalledTimes(2);
     expect(result.current.error).toBe(PLAN_CHANGED_TEXT);
+  });
+});
+
+const HASH = 'a'.repeat(64);
+const CHECKS: PlanChecksView = {
+  repo_key: 'repo-web',
+  no_checks: false,
+  approved: [],
+  pending: [],
+  runs: [],
+};
+
+function checksApi(overrides: Partial<Record<keyof PlansApi, jest.Mock>> = {}) {
+  return {
+    decideChecks: jest.fn().mockResolvedValue(CHECKS),
+    setCheck: jest.fn().mockResolvedValue(CHECKS),
+    removeCheck: jest.fn().mockResolvedValue(CHECKS),
+    setRepoChecks: jest.fn().mockResolvedValue(CHECKS),
+    ...overrides,
+  };
+}
+
+describe('usePlanChecks', () => {
+  it('sends each action and hands the answer to onChecks', async () => {
+    const api = checksApi();
+    const onChecks = jest.fn();
+    const { result } = renderHook(() =>
+      usePlanChecks({ api, planId: PLAN, onChecks, onUnauthorized: jest.fn() }),
+    );
+    await act(() => result.current.decide([HASH], []));
+    expect(api.decideChecks).toHaveBeenCalledWith(PLAN, { approve: [HASH], reject: [] });
+    await act(() => result.current.setEnabled('unit', false));
+    expect(api.setCheck).toHaveBeenCalledWith(PLAN, 'unit', { enabled: false });
+    await act(() => result.current.setPaths('unit', ['src']));
+    expect(api.setCheck).toHaveBeenCalledWith(PLAN, 'unit', { paths: ['src'] });
+    await act(() => result.current.remove('unit'));
+    expect(api.removeCheck).toHaveBeenCalledWith(PLAN, 'unit');
+    await act(() => result.current.setNoChecks(true));
+    expect(api.setRepoChecks).toHaveBeenCalledWith(PLAN, { no_checks: true });
+    expect(onChecks).toHaveBeenCalledTimes(5);
+    expect(onChecks).toHaveBeenLastCalledWith(CHECKS);
+    expect(result.current).toMatchObject({ busy: false, error: null });
+  });
+
+  it('says what a check_unknown and a check_cap failure mean, and does not update', async () => {
+    const unknown = new ApiError(404, 'not_found', 'check_unknown');
+    const cap = new ApiError(409, 'conflict', 'check_cap');
+    const api = checksApi({
+      removeCheck: jest.fn().mockRejectedValue(unknown),
+      decideChecks: jest.fn().mockRejectedValue(cap),
+    });
+    const onChecks = jest.fn();
+    const { result } = renderHook(() =>
+      usePlanChecks({ api, planId: PLAN, onChecks, onUnauthorized: jest.fn() }),
+    );
+    await act(() => result.current.remove('unit'));
+    expect(result.current.error).toBe(CHECK_UNKNOWN_TEXT);
+    expect(CHECK_UNKNOWN_TEXT).toBe('These checks changed. Reload the plan.');
+    await act(() => result.current.decide([HASH], []));
+    expect(result.current.error).toBe(CHECK_CAP_TEXT);
+    expect(CHECK_CAP_TEXT).toBe('This repository already has the most checks it can have.');
+    expect(onChecks).not.toHaveBeenCalled();
+  });
+
+  it('calls onUnauthorized and shows no text for an unauthorized failure', async () => {
+    const api = checksApi({
+      setRepoChecks: jest.fn().mockRejectedValue(new ApiError(401, 'unauthorized')),
+    });
+    const onUnauthorized = jest.fn();
+    const { result } = renderHook(() =>
+      usePlanChecks({ api, planId: PLAN, onChecks: jest.fn(), onUnauthorized }),
+    );
+    await act(() => result.current.setNoChecks(true));
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeNull();
+  });
+});
+
+describe('usePlan setChecks', () => {
+  it('replaces check_setup in the shown plan without a second fetch', async () => {
+    const api = planApi();
+    const { result } = await renderPlan(api);
+    act(() => result.current.setChecks(CHECKS));
+    expect(result.current.plan).toEqual({ ...DETAIL, check_setup: CHECKS });
+    expect(api.getPlan).toHaveBeenCalledTimes(1);
   });
 });

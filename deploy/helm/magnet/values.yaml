@@ -300,6 +300,7 @@ services:
       MODEL_GATEWAY_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       MODEL_GATEWAY_TLS_KEY: '/var/run/magnet/tls/tls.key'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      NATIVE_DEVELOPMENT: 'false'
       ROUTINES_API_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       ROUTINES_API_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       ROUTINES_API_TLS_KEY: '/var/run/magnet/tls/tls.key'

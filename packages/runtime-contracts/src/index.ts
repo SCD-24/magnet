@@ -19,6 +19,7 @@ export * from './control.js';
 export * from './delegation.js';
 export * from './keep-awake.js';
 export * from './markup.js';
+export * from './plan-run.js';
 export * from './provenance.js';
 export * from './room-events.js';
 export * from './run-context.js';

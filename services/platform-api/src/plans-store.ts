@@ -13,6 +13,7 @@ import type {
   PlanCheckView,
   PlanFindingView,
   PlanNoteView,
+  PlanChecksView,
   PlanReviewView,
   PlanTaskView,
   PlanUsage,
@@ -25,6 +26,7 @@ import {
 } from '@magnet/api-contract/plan';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
+import { loadPlanChecks, pendingCheckPlans } from './plan-checks-store.js';
 
 /**
  * The runtime task statuses of a task that is not finished. The same five as UNFINISHED_STATUSES
@@ -158,6 +160,8 @@ interface PlanNeedsFields {
   approved_at: When | null;
   updated_at: When;
   ack_pending: boolean;
+  /** The plan's repository has a pending check proposal; false while the checks are not read. */
+  checks_pending: boolean;
   thread_ids: string[];
 }
 
@@ -203,11 +207,14 @@ export interface StoredPlan {
   notes: PlanNoteView[];
   map: { text: string; updated_at: string; tainted: boolean } | null;
   usage: PlanUsage;
+  /** The repository's checks; absent while the checks are not read (NATIVE_DEVELOPMENT off). */
+  check_setup?: PlanChecksView;
   /** Linked tasks that are not finished. */
   live_tasks: number;
 }
 
 type Row = Record<string, unknown>;
+type ListedRow = Omit<PlanListRow, 'live_tasks' | 'checks_pending'>;
 
 /**
  * A timestamp as an ISO string. Pure.
@@ -246,21 +253,25 @@ export async function liveTaskCount(
  * @param userId - authenticated caller.
  * @param agentId - agent ULID.
  * @param threadId - when set, only plans with a lead or continuation task in that thread.
+ * @param withChecks - whether to read which plans have a pending check proposal (one query).
  */
 export function listPlans(
   pool: pg.Pool,
   userId: string,
   agentId: string,
   threadId?: string,
+  withChecks = false,
 ): Promise<PlanListRow[]> {
   return withUserContext(pool, userId, async (c) => {
     const params = [agentId, PLAN_LIST_MAX, threadId ?? null];
-    const rows = (await c.query<Omit<PlanListRow, 'live_tasks'>>(LIST_SQL, params)).rows;
-    const live = await liveTaskCount(
-      c,
-      rows.map((r) => r.id),
-    );
-    return rows.map((r) => ({ ...r, live_tasks: live.get(r.id) ?? 0 }));
+    const rows = (await c.query<ListedRow>(LIST_SQL, params)).rows;
+    const ids = rows.map((r) => r.id);
+    const live = await liveTaskCount(c, ids);
+    const pending = withChecks ? await pendingCheckPlans(c, ids) : new Set<string>();
+    return rows.map((r) => ({
+      ...{ ...r, checks_pending: pending.has(r.id) },
+      live_tasks: live.get(r.id) ?? 0,
+    }));
   });
 }
 
@@ -319,7 +330,13 @@ function toMap(r: Row | undefined): StoredPlan['map'] {
 }
 
 /** Read the items of the plan `plan` on a client inside the caller's user context. */
-async function loadItems(c: pg.ClientBase, plan: PlanDetailRow): Promise<StoredPlan> {
+async function loadItems(
+  c: pg.ClientBase,
+  row: Omit<PlanDetailRow, 'checks_pending'>,
+  withChecks: boolean,
+): Promise<StoredPlan> {
+  const check_setup = withChecks ? await loadPlanChecks(c, row) : undefined;
+  const plan = { ...row, checks_pending: (check_setup?.pending.length ?? 0) > 0 };
   const rows = async (sql: string, params: unknown[] = [plan.id]): Promise<Row[]> =>
     (await c.query<Row>(sql, params)).rows;
   const tasks = (await rows(TASKS_SQL)).map(toTask);
@@ -330,25 +347,28 @@ async function loadItems(c: pg.ClientBase, plan: PlanDetailRow): Promise<StoredP
   const map = toMap((await rows(MAP_SQL, [plan.agent_id, plan.repo_key]))[0]);
   const usage = toUsage((await rows(USAGE_SQL))[0]);
   const live = (await liveTaskCount(c, [plan.id])).get(plan.id) ?? 0;
-  return { plan, tasks, checks, reviews, findings, notes, map, usage, live_tasks: live };
+  const stored = { plan, tasks, checks, reviews, findings, notes, map, usage, live_tasks: live };
+  return check_setup === undefined ? stored : { ...stored, check_setup };
 }
 
 /**
  * One plan in full: the plan row with its version, its tasks by wave and position, the last
  * checks, the reviews newest first, the findings, the last notes, the repository map, the usage
- * and the number of live linked tasks.
+ * and the number of live linked tasks; with `withChecks` also the repository's checks.
  * @param pool - main pool.
  * @param userId - authenticated caller.
  * @param planId - plan ULID.
+ * @param withChecks - whether to read the repository's checks (`check_setup`, `checks_pending`).
  * @returns the plan, or undefined for an unknown plan or another user's.
  */
 export function loadPlan(
   pool: pg.Pool,
   userId: string,
   planId: string,
+  withChecks = false,
 ): Promise<StoredPlan | undefined> {
   return withUserContext(pool, userId, async (c) => {
-    const plan = (await c.query<PlanDetailRow>(PLAN_SQL, [planId])).rows[0];
-    return plan === undefined ? undefined : loadItems(c, plan);
+    const plan = (await c.query<Omit<PlanDetailRow, 'checks_pending'>>(PLAN_SQL, [planId])).rows[0];
+    return plan === undefined ? undefined : loadItems(c, plan, withChecks);
   });
 }

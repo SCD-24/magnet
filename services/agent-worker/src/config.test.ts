@@ -18,6 +18,13 @@ describe('configSchema', () => {
     for (const bad of ['3', '101', '12.5', 'many']) expect(rounds(bad).success).toBe(false);
   });
 
+  it('reads NATIVE_DEVELOPMENT as on only for true or 1, trimmed, any case; off by default', () => {
+    const flag = (v: string) => configSchema.parse({ NATIVE_DEVELOPMENT: v }).NATIVE_DEVELOPMENT;
+    for (const on of ['true', '1', ' TRUE ', 'True']) expect(flag(on)).toBe(true);
+    for (const off of ['false', '0', '', 'yes', 'on']) expect(flag(off)).toBe(false);
+    expect(configSchema.parse({}).NATIVE_DEVELOPMENT).toBeUndefined();
+  });
+
   it('reads ROOM_POST_MAX_PER_TASK and rejects a cap below one', () => {
     expect(configSchema.parse({ ROOM_POST_MAX_PER_TASK: '5' }).ROOM_POST_MAX_PER_TASK).toBe(5);
     expect(configSchema.safeParse({ ROOM_POST_MAX_PER_TASK: '0' }).success).toBe(false);

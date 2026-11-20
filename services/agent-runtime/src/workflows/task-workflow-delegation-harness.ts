@@ -10,6 +10,7 @@ import type {
   CollectSubAgentResultInput,
   CollectSubAgentResultResult,
   EndSubAgentsInput,
+  FailPlanRunInput,
   MergeSubAgentWorkspacesInput,
   MergeSubAgentWorkspacesResult,
   PrepareDelegationInput,
@@ -19,8 +20,11 @@ import type {
   PrepareSubAgentWorkspaceInput,
   PrepareSubAgentWorkspaceResult,
   RunAgentStepInput,
+  RunPlanRunInput,
+  RunPlanRunResult,
   RuntimeActivities,
 } from '@magnet/runtime-contracts';
+import type { PlanRunActivities } from '../activities.js';
 import type { TaskCancelActivities } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
@@ -55,6 +59,10 @@ export interface DelegationHarness {
   prepareWorkspace: Stub<PrepareSubAgentWorkspaceInput, PrepareSubAgentWorkspaceResult>;
   /** mergeSubAgentWorkspaces; no lines until a test replaces `impl`. */
   mergeWorkspaces: Stub<MergeSubAgentWorkspacesInput, MergeSubAgentWorkspacesResult>;
+  /** runPlanRun; `inputs` counts every attempt. Fails until a test replaces `impl`. */
+  planRun: Stub<RunPlanRunInput, RunPlanRunResult>;
+  /** failPlanRun; `inputs` holds every call, in order. */
+  failPlan: Stub<FailPlanRunInput, void>;
   /** `<taskId>:status:<status>` per setTaskStatus call, in order. */
   statuses: string[];
   /** Resolves once the task records the status (now or later). */
@@ -115,6 +123,8 @@ type ActivityStubs = Pick<
   | 'endSub'
   | 'prepareWorkspace'
   | 'mergeWorkspaces'
+  | 'planRun'
+  | 'failPlan'
 >;
 
 /** The activity stubs with their defaults: delegation unset, sub-agents refused, cleanup a no-op. */
@@ -128,13 +138,15 @@ function activityStubs(): ActivityStubs {
     endSub: stub(() => Promise.resolve()),
     prepareWorkspace: stub(() => Promise.resolve({ status: 'failed', error: 'not stubbed' })),
     mergeWorkspaces: stub(() => Promise.resolve({ notes: [], extra: '' })),
+    planRun: stub(rejected),
+    failPlan: stub(() => Promise.resolve()),
   };
 }
 
 function runtimeActivities(
   h: ActivityStubs,
   record: (key: string) => void,
-): Required<RuntimeActivities> & ThreadTurnActivities & TaskCancelActivities {
+): Required<RuntimeActivities> & ThreadTurnActivities & TaskCancelActivities & PlanRunActivities {
   return {
     sendAgentMessage: () => Promise.resolve({ status: 'sent', messageId: 'M', duplicate: false }),
     prepareDelegation: recorded(h.prepare),
@@ -144,6 +156,8 @@ function runtimeActivities(
     endSubAgents: recorded(h.endSub),
     prepareSubAgentWorkspace: recorded(h.prepareWorkspace),
     mergeSubAgentWorkspaces: recorded(h.mergeWorkspaces),
+    runPlanRun: recorded(h.planRun),
+    failPlanRun: recorded(h.failPlan),
     setTaskStatus: (i) => {
       record(`${i.taskId}:status:${i.status}`);
       return Promise.resolve();

@@ -1,4 +1,4 @@
-import type { PlanDetail, PlanListItem } from '@magnet/api-contract/plan-view';
+import type { PlanChecksView, PlanDetail, PlanListItem } from '@magnet/api-contract/plan-view';
 import { ApiError } from '../api';
 import { plansApi } from './plansApi';
 
@@ -85,6 +85,15 @@ const DETAIL: PlanDetail = {
   },
 };
 
+const HASH = 'a'.repeat(64);
+const CHECKS: PlanChecksView = {
+  repo_key: 'repo-web',
+  no_checks: false,
+  approved: [],
+  pending: [],
+  runs: [],
+};
+
 beforeEach(() => {
   fetchMock.mockReset();
   (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
@@ -138,5 +147,47 @@ describe('plansApi', () => {
     await expect(api.getPlan(PLAN)).rejects.toThrow();
     reply(409, { code: 'plan_changed' });
     await expect(api.approvePlan(PLAN, 'v1')).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('sends the four check calls and returns the parsed checks', async () => {
+    reply(200, CHECKS);
+    await expect(api.decideChecks(PLAN, { approve: [HASH], reject: [] })).resolves.toEqual(CHECKS);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/checks/decision`,
+      method: 'POST',
+      body: JSON.stringify({ approve: [HASH], reject: [] }),
+    });
+
+    reply(200, CHECKS);
+    await expect(api.setCheck(PLAN, 'unit', { enabled: false })).resolves.toEqual(CHECKS);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/checks/unit`,
+      method: 'PATCH',
+      body: JSON.stringify({ enabled: false }),
+    });
+
+    reply(200, CHECKS);
+    await expect(api.removeCheck(PLAN, 'unit')).resolves.toEqual(CHECKS);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/checks/unit`,
+      method: 'DELETE',
+      body: undefined,
+    });
+
+    reply(200, CHECKS);
+    await expect(api.setRepoChecks(PLAN, { no_checks: true })).resolves.toEqual(CHECKS);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/checks/setting`,
+      method: 'PUT',
+      body: JSON.stringify({ no_checks: true }),
+    });
+  });
+
+  it('refuses a bad check body and a bad reply, and surfaces check_unknown as an ApiError', async () => {
+    expect(() => api.decideChecks(PLAN, { approve: [HASH], reject: [HASH] })).toThrow();
+    reply(200, { ...CHECKS, approved: [{ id: 'x' }] });
+    await expect(api.removeCheck(PLAN, 'unit')).rejects.toThrow();
+    reply(404, { code: 'check_unknown' });
+    await expect(api.removeCheck(PLAN, 'unit')).rejects.toBeInstanceOf(ApiError);
   });
 });

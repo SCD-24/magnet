@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { withUserContext } from '@magnet/db';
-import { runPlanCall } from './executor.js';
+import { runPlanCall, SELF_RUN_NEEDS_RESULTS_TEXT } from './executor.js';
 import { EXISTING_PLAN_NOTE, FINDING_NEXT, RECORD_REVIEW_NEXT, refusalText } from './render.js';
 import type { PlanStep } from './executor.js';
 
@@ -21,7 +21,10 @@ const WORKSPACE_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, par
     'workspace', '~/proj/app', 'worktree', $7, $8, $9)`;
 /** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
+const CHECK_SQL = `INSERT INTO runtime.repo_check (user_id, repo_key, id, tier, command,
+    script_sha256, approval_hash, timeout_s) VALUES ($1, $2, 'unit', 'fast', 'pnpm test', $3, $3, 600)`;
 const SHA = 'b'.repeat(40);
+const SHA256 = 'a'.repeat(64);
 const BASE_SHA = 'a'.repeat(40);
 const TASK = {
   ...{ id: 't1', wave: 1, title: 'Parse empty input', brief: 'Accept empty input.' },
@@ -51,10 +54,29 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     await Promise.all([worker.end(), admin.end()]);
   });
 
+  /** Run `fn` as `user` in a committed transaction that takes the migration lock first. */
+  const tx = <T>(user: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
+    withUserContext(admin, user, async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+      return fn(c);
+    });
+
+  /** Run `fn` (a worker call this file does not open the transaction of) under the migration lock. */
+  const locked = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const lock = await admin.connect();
+    await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
+    try {
+      return await fn();
+    } finally {
+      await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
+      lock.release();
+    }
+  };
+
   /** A fresh tenant with one agent and one runtime task, and a helper running plan actions. */
   async function seed() {
     const [userId, agentId, taskId] = [ulid(), ulid(), ulid()] as const;
-    await withUserContext(admin, userId, async (c) => {
+    await tx(userId, async (c) => {
       await c.query(USER_SQL, [userId, `pl-${userId}`]);
       await c.query(AGENT_SQL, [agentId, userId]);
       await c.query(TASK_SQL, [taskId, agentId, userId]);
@@ -65,9 +87,11 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
 
   /** Run one plan use of `step` that must end in a tool result. */
   async function call(step: PlanStep, action: string, input: Json) {
-    const out = await runPlanCall(step, {
-      ...{ toolUseId: ulid(), modelName: `plan__${action}`, action, input },
-    });
+    const out = await locked(() =>
+      runPlanCall(step, {
+        ...{ toolUseId: ulid(), modelName: `plan__${action}`, action, input },
+      }),
+    );
     if (!('result' in out)) throw new Error('expected a tool result');
     return out.result;
   }
@@ -91,7 +115,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
   async function startReviewer(lead: PlanStep, planId: string, reviewId: string) {
     const { userId, agentId } = lead;
     const taskId = ulid();
-    await withUserContext(admin, userId, async (c) => {
+    await tx(userId, async (c) => {
       await c.query(TASK_SQL, [taskId, agentId, userId]);
       await c.query(REVIEWER_SQL, [ulid(), userId, agentId, lead.taskId, taskId, planId, reviewId]);
       await c.query('SET LOCAL ROLE runtime_service');
@@ -109,9 +133,11 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     const checks = [{ command: 'pnpm test', exit_code: 0 }];
     await s.run('verify', { plan: id, scope: 'plan', commit: SHA, checks });
     const input = { plan: id, commit: SHA };
-    const out = await runPlanCall(s.step, {
-      ...{ toolUseId: ulid(), modelName: 'plan__review', action: 'review', input },
-    });
+    const out = await locked(() =>
+      runPlanCall(s.step, {
+        ...{ toolUseId: ulid(), modelName: 'plan__review', action: 'review', input },
+      }),
+    );
     if (!('spawn' in out)) throw new Error(`expected a spawn: ${String(out.result.content)}`);
     expect(out.spawn.input).toEqual({});
     return { ...s, id, reviewId: out.spawn.review!.reviewId };
@@ -147,15 +173,59 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     expect(shipped).toMatchObject({ mode: 'local', plan: { status: 'shipped' } });
   });
 
+  it('keeps the self-run flow with NATIVE_DEVELOPMENT on while the repository has no check', async () => {
+    const s = await seed();
+    const step: PlanStep = { ...s.step, nativeDevelopment: true };
+    const { id } = (await s.run('create', CREATE))['plan'] as Summary;
+    await s.run('task', { plan: id, op: 'start', ids: ['t1'] });
+    const bare = await refused(step, 'verify', { plan: id, scope: 'plan' });
+    expect(bare).toBe(SELF_RUN_NEEDS_RESULTS_TEXT);
+    const checks = [{ command: 'pnpm test', exit_code: 0 }];
+    const verified = await runOk(step, 'verify', { plan: id, scope: 'plan', commit: SHA, checks });
+    expect(verified).toMatchObject({ passed: true, done: ['t1'] });
+  });
+
+  it('hands a verify to the runtime when the repository has an approved fast check', async () => {
+    const s = await seed();
+    const step: PlanStep = { ...s.step, nativeDevelopment: true };
+    const { id } = (await s.run('create', CREATE))['plan'] as Summary;
+    await s.run('update', { plan: id, branch: 'feature/parser' });
+    await s.run('task', { plan: id, op: 'start', ids: ['t1'] });
+    const repoKey = `local:${s.step.agentId}:~/proj/app`;
+    await tx(s.step.userId, async (c) => {
+      await c.query('RESET ROLE');
+      await c.query('SET LOCAL ROLE runtime_owner');
+      await c.query(CHECK_SQL, [s.step.userId, repoKey, SHA256]);
+    });
+    try {
+      const input = { plan: id, scope: 'plan', repo_path: '~/proj/app' };
+      const out = await locked(() =>
+        runPlanCall(step, {
+          ...{ toolUseId: ulid(), modelName: 'plan__verify', action: 'verify', input },
+        }),
+      );
+      if (!('spawn' in out)) throw new Error(`expected a spawn: ${String(out.result.content)}`);
+      expect(out.spawn.input).toEqual({});
+      expect(out.spawn.planRun).toEqual({ runId: out.spawn.requestId });
+      expect(out.spawn).not.toHaveProperty('review');
+    } finally {
+      await tx(s.step.userId, async (c) => {
+        await c.query('RESET ROLE');
+        await c.query('SET LOCAL ROLE runtime_owner');
+        await c.query('DELETE FROM runtime.verify_run WHERE user_id = $1', [s.step.userId]);
+        await c.query('DELETE FROM runtime.repo_check WHERE user_id = $1', [s.step.userId]);
+      });
+    }
+  });
+
   /**
    * Add one sub-agent row of the lead with a workspace. The transaction takes the migration lock
-   * first; the rows belong to a fresh tenant and are left in place, as the tenant is.
+   * first (tx); the rows belong to a fresh tenant and are left in place, as the tenant is.
    */
   async function addWorkspace(lead: PlanStep, planId: string, state: string, branch: string) {
     const { userId, agentId } = lead;
     const taskId = ulid();
-    await withUserContext(admin, userId, async (c) => {
-      await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+    await tx(userId, async (c) => {
       await c.query(TASK_SQL, [taskId, agentId, userId]);
       const params = [ulid(), userId, agentId, lead.taskId, taskId, planId];
       await c.query(WORKSPACE_SQL, [...params, branch, `~/.sub-agents/${branch}`, state]);

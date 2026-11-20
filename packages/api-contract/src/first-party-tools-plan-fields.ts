@@ -3,6 +3,11 @@
  * plan contract.
  */
 import {
+  CHECK_COMMAND_MAX,
+  CHECK_ID_PATTERN,
+  CHECK_PATHS_MAX,
+  CHECK_PATH_MAX,
+  CHECK_TIMEOUT_MAX_S,
   PLAN_BRIEF_MAX,
   PLAN_CHECK_TIERS,
   PLAN_COMMAND_MAX,
@@ -17,6 +22,7 @@ import {
   PLAN_TASK_ID_PATTERN,
   PLAN_TEXT_MAX,
   PLAN_TITLE_MAX,
+  REPO_PATH_MAX,
 } from './plan.js';
 
 /**
@@ -137,14 +143,59 @@ export const FINDING_ITEM: Record<string, unknown> = {
   additionalProperties: false,
 };
 
+/** The `~/` path of the repository folder, for the actions magnet runs the checks of. */
+export const REPO_PATH: Record<string, unknown> = {
+  type: 'string',
+  maxLength: REPO_PATH_MAX,
+  description: 'the `~/` path of the repository folder in your computer',
+};
+
+/** Longest check id. */
+const CHECK_ID_MAX = 32;
+
 /** One proposed check. */
 export const CHECK_PROPOSAL: Record<string, unknown> = {
   type: 'object',
   properties: {
+    id: {
+      type: 'string',
+      pattern: CHECK_ID_PATTERN.source,
+      maxLength: CHECK_ID_MAX,
+      description: 'Short id of the check, unique in the repository.',
+    },
     tier: { type: 'string', enum: [...PLAN_CHECK_TIERS], description: 'When the check runs.' },
-    command: text(PLAN_COMMAND_MAX, 'The command to run.'),
-    paths: paths('Paths whose change makes the check run; none means always.'),
+    command: {
+      type: 'string',
+      minLength: 1,
+      maxLength: CHECK_COMMAND_MAX,
+      description:
+        'One simple command of plain words: a package script (`<runner> run <name>`, `<runner> test`), a make target, a just recipe or a script file in the repository - its script is what the user approves - or a known build or test tool, approved by its text only. No &&, ;, |, quotes, redirects or NAME=value: put several steps in a script file.',
+    },
+    paths: {
+      type: 'array',
+      maxItems: CHECK_PATHS_MAX,
+      items: { type: 'string', minLength: 1, maxLength: CHECK_PATH_MAX },
+      description: 'Paths whose change makes the check run; none means always.',
+    },
+    affected_command: {
+      type: 'string',
+      minLength: 1,
+      maxLength: CHECK_COMMAND_MAX,
+      description: 'A narrower command that runs only what the changed paths affect.',
+    },
+    report_path: {
+      type: 'string',
+      minLength: 1,
+      maxLength: CHECK_PATH_MAX,
+      description: 'Relative path of the test report the check writes in the tree.',
+    },
+    timeout_s: {
+      type: 'integer',
+      minimum: 1,
+      maximum: CHECK_TIMEOUT_MAX_S,
+      description: 'Seconds before the check is stopped.',
+    },
   },
-  required: ['tier', 'command'],
+  required: ['id', 'tier', 'command'],
   additionalProperties: false,
 };

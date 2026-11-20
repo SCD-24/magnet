@@ -82,6 +82,7 @@ const INSTALL: readonly string[] = [
     'move, clear or commit them.',
   '8. Check again. Run `devflow doctor` the same way as in step 2. Its list shows what is still ' +
     'missing.',
+  '9. The lead proposes the checks that prove the repository works, as dev-workflow describes.',
   'End with a short statement (a sub-agent: in its result): what is installed and ready, what ' +
     'is still missing, and what you need from the user to finish.',
 ];

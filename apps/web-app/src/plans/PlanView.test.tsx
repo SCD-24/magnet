@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '../api';
 import type { PlanDetail } from './plansApi';
 import { PlanView, SHIPPED_TEXT } from './PlanView';
@@ -84,6 +84,10 @@ function plansApi(plan: PlanDetail = DETAIL) {
     approvePlan: jest.fn().mockResolvedValue(APPROVED),
     clearPlanRisk: jest.fn().mockResolvedValue(DETAIL),
     acknowledgeFinding: jest.fn().mockResolvedValue(DETAIL),
+    decideChecks: jest.fn(),
+    setCheck: jest.fn(),
+    removeCheck: jest.fn(),
+    setRepoChecks: jest.fn(),
   };
 }
 
@@ -201,5 +205,38 @@ describe('PlanView', () => {
     expect(screen.getByText('failed verification 2 times')).toBeInTheDocument();
     expect(screen.getByText('self-run')).toBeInTheDocument();
     expect(screen.getByText('runtime-run')).toBeInTheDocument();
+  });
+
+  it('mounts the checks card only with check_setup and drops approved proposals from it', async () => {
+    await renderView(plansApi());
+    expect(screen.queryByRole('region', { name: 'Checks to approve' })).toBeNull();
+    const hash = 'd'.repeat(64);
+    const pending = {
+      check_id: 'unit',
+      approval_hash: hash,
+      tier: 'fast' as const,
+      command: 'pnpm test',
+      script_text: 'vitest run',
+      paths: [],
+      affected_command: null,
+      report_path: null,
+      timeout_s: 600,
+      source: 'proposed' as const,
+      replaces: false,
+      previous: null,
+      script_bound: true,
+      proposed_at: DETAIL.updated_at,
+    };
+    const empty = { repo_key: 'repo-web', no_checks: false, approved: [], pending: [], runs: [] };
+    const api = plansApi({ ...DETAIL, check_setup: { ...empty, pending: [pending] } });
+    api.decideChecks.mockResolvedValue({ ...empty, no_checks: true });
+    cleanup();
+    await renderView(api);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve selected' }));
+    expect(api.decideChecks).toHaveBeenCalledWith(PLAN, { approve: [hash], reject: [] });
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Checks to approve' })).toBeNull(),
+    );
+    expect(screen.getByRole('switch', { name: 'This repository has no checks' })).toBeChecked();
   });
 });

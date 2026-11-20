@@ -86,6 +86,7 @@ interface Rows {
   live?: unknown[];
   plan?: unknown[];
   reviews?: unknown[];
+  pendingPlans?: unknown[];
 }
 
 /** A pool whose queries answer by the table they read. */
@@ -93,6 +94,7 @@ function pool(rows: Rows) {
   return fakePool({
     handler: (sql) => {
       if (sql.includes('tasks_total')) return rows.list ?? [];
+      if (sql.includes('FROM runtime.plan p WHERE p.id = ANY')) return rows.pendingPlans ?? [];
       if (sql.includes('AS n FROM')) return rows.live ?? [];
       if (sql.includes('runtime.plan_version')) return rows.plan ?? [];
       if (sql.includes('verify_failures')) return [task];
@@ -111,6 +113,11 @@ function deps(p: ReturnType<typeof fakePool>, listWakes?: ListWakes) {
   const computer = { listWakes: calls } as unknown as Client<typeof Computer>;
   const d: PlansDeps = { pool: p.pool, ...(listWakes === undefined ? {} : { computer }) };
   return { d, calls };
+}
+
+/** Deps with the NATIVE_DEVELOPMENT flag on. */
+function flagged(p: ReturnType<typeof fakePool>, on = true): PlansDeps {
+  return { pool: p.pool, nativeDevelopment: on };
 }
 
 async function call(d: PlansDeps, url: string) {
@@ -145,13 +152,52 @@ describe('Plan view routes', () => {
     expect(list?.params).toEqual([AGENT, 50, THREAD]);
   });
 
-  it('answers what the plan needs: answer, then approval, then acknowledgement', () => {
-    const base = { status: 'open', approval_required: true, approved_at: null, ack_pending: true };
+  it('answers what the plan needs: answer, approval, checks, then acknowledgement', () => {
+    const base = {
+      ...{ status: 'open', approval_required: true, approved_at: null, ack_pending: true },
+      checks_pending: true,
+    };
     expect(needsOf({ ...base, status: 'needs_user' })).toBe('answer');
     expect(needsOf(base)).toBe('approval');
-    expect(needsOf({ ...base, approved_at: AT })).toBe('acknowledgement');
-    expect(needsOf({ ...base, approval_required: false, ack_pending: false })).toBeNull();
+    expect(needsOf({ ...base, approved_at: AT })).toBe('checks');
+    expect(needsOf({ ...base, approved_at: AT, status: 'paused' })).toBe('checks');
+    expect(needsOf({ ...base, approved_at: AT, status: 'shipped' })).toBe('acknowledgement');
+    expect(needsOf({ ...base, approved_at: AT, checks_pending: false })).toBe('acknowledgement');
+    expect(needsOf({ ...base, approval_required: false, ack_pending: false })).toBe('checks');
+    expect(needsOf({ ...base, approval_required: false, checks_pending: false })).toBe(
+      'acknowledgement',
+    );
+    const none = { ...base, approval_required: false, ack_pending: false, checks_pending: false };
+    expect(needsOf(none)).toBeNull();
   });
+
+  it('answers needs checks for every listed plan of a repository with a proposal, in one query', async () => {
+    const other = ulid();
+    const p = pool({ list: [listRow(), listRow({ id: other })], pendingPlans: [{ id: PLAN }] });
+    const { body } = await call(flagged(p), LIST_URL);
+    expect(PlanList.parse(body).plans.map((x) => [x.id, x.needs])).toEqual([
+      [PLAN, 'checks'],
+      [other, null],
+    ]);
+    const queries = p.calls.filter((c) => c.sql.includes('FROM runtime.plan p WHERE p.id = ANY'));
+    expect(queries).toHaveLength(1);
+    expect(queries[0]?.params).toEqual([[PLAN, other]]);
+  });
+
+  it.each([false, undefined])(
+    'never answers checks, and reads no check table, with the flag %s',
+    async (on) => {
+      const p = pool({ list: [listRow()], pendingPlans: [{ id: PLAN }], plan: [planRow()] });
+      const d = { pool: p.pool, nativeDevelopment: on };
+      const list = await call(d, LIST_URL);
+      expect(PlanList.parse(list.body).plans[0]?.needs).toBeNull();
+      const detail = PlanDetail.parse((await call(d, PLAN_URL)).body);
+      expect([detail.needs, detail.check_setup]).toEqual([null, undefined]);
+      expect(p.calls.some((c) => /repo_check|repo_setting|runtime\.verify_/.test(c.sql))).toBe(
+        false,
+      );
+    },
+  );
 
   it.each([
     ['no pending wake', noWakes, true],

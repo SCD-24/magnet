@@ -52,10 +52,10 @@ describe('skillFacts', () => {
   it('keeps every DEV_TEXT_KEYS entry one of DEV_SKILL_KEYS', () => {
     for (const key of DEV_TEXT_KEYS) expect(DEV_SKILL_KEYS).toContain(key);
   });
-  it('reserves the dev keys without a text and turns off only plan checks', () => {
+  it('reserves the dev keys without a text and has no plan action off', () => {
     expect(facts.reservedKeys).not.toContain('dev-plan');
     expect(facts.reservedKeys).toContain('dev-tests');
-    expect(facts.planActionsOff).toEqual(['checks']);
+    expect(facts.planActionsOff).toEqual([]);
     expect(facts.outsideNameHashes).toBe(OUTSIDE_NAME_HASHES);
   });
   it('has no two seeds sharing both name and action', () => {
@@ -100,8 +100,10 @@ describe('skillProblems', () => {
     ]);
   });
   it('reports a plan action that is not on', () => {
-    const p = problems({ instructions: 'Run plan__checks.', requires: ['plan:checks'] });
-    expect(p).toEqual(["Plan action 'checks' is named but is not on."]);
+    const off = { ...facts, planActionsOff: ['checks'] };
+    const skill = { ...ok, instructions: 'Run plan__checks.', requires: ['plan:checks'] };
+    expect(skillProblems(skill, off)).toEqual(["Plan action 'checks' is named but is not on."]);
+    expect(skillProblems(skill, facts)).toEqual([]);
   });
   it('reports an unknown devflow command', () => {
     expect(problems({ instructions: 'Run files__read and devflow mapp.' })).toEqual([

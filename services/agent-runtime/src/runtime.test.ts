@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { ChannelLinks } from '@magnet/guard-proto';
 import { createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
+import { Context } from '@temporalio/activity';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createRuntimeActivities } from './activities.js';
 import { createAgentDeletedSubscriber } from './agent-deleted-subscriber.js';
@@ -22,7 +23,8 @@ const fakes = vi.hoisted(() => {
   const connection = { close: vi.fn(async () => {}) };
   const worker = { run: vi.fn(async () => {}), shutdown: vi.fn() };
   const pool = { end: vi.fn(async () => {}) };
-  return { subscriber, spire, connection, worker, pool };
+  const activityContext = { heartbeat: vi.fn(), cancellationSignal: new AbortController().signal };
+  return { subscriber, spire, connection, worker, pool, activityContext };
 });
 
 vi.mock('@magnet/service-kit', async (importOriginal) => {
@@ -33,6 +35,9 @@ vi.mock('@magnet/db', () => ({ createPool: vi.fn(() => fakes.pool) }));
 vi.mock('@temporalio/client', () => ({
   Client: class {},
   Connection: { connect: vi.fn(async () => fakes.connection) },
+}));
+vi.mock('@temporalio/activity', () => ({
+  Context: { current: vi.fn(() => fakes.activityContext) },
 }));
 vi.mock('@temporalio/worker', () => ({
   NativeConnection: { connect: vi.fn(async () => fakes.connection) },
@@ -199,6 +204,50 @@ describe('startRuntime sub-agent working folders', () => {
       prepare: expect.any(Function),
       finish: expect.any(Function),
     });
+    await runtime.close();
+  });
+
+  const planRunsPassed = () =>
+    (vi.mocked(createRuntimeActivities).mock.calls[0]?.[0] as { planRuns?: object } | undefined)
+      ?.planRuns;
+
+  it('passes no plan-run client while NATIVE_DEVELOPMENT is off', async () => {
+    const runtime = await startRuntime(withComputer('false'), logger);
+
+    expect(planRunsPassed()).toBeUndefined();
+    await runtime.close();
+  });
+
+  it('passes a plan-run client with NATIVE_DEVELOPMENT on and COMPUTER_URL set', async () => {
+    const runtime = await startRuntime(withComputer('true'), logger);
+
+    expect(planRunsPassed()).toMatchObject({
+      repoFacts: expect.any(Function),
+      start: expect.any(Function),
+    });
+    await runtime.close();
+  });
+
+  const planRunDepsPassed = () =>
+    vi.mocked(createRuntimeActivities).mock.calls[0]?.[0] as
+      { planRunMaxMinutes?: number; activityContext?: () => unknown } | undefined;
+
+  it('passes no plan-run budget or activity context while NATIVE_DEVELOPMENT is off', async () => {
+    const runtime = await startRuntime(withComputer('false'), logger);
+
+    expect(planRunDepsPassed()?.planRunMaxMinutes).toBeUndefined();
+    expect(planRunDepsPassed()?.activityContext).toBeUndefined();
+    await runtime.close();
+  });
+
+  it('passes PLAN_RUN_MAX_MINUTES and the activity context only when it is called', async () => {
+    const config = { ...withComputer('true'), PLAN_RUN_MAX_MINUTES: 45 };
+    const runtime = await startRuntime(config, logger);
+    const passed = planRunDepsPassed();
+
+    expect(passed?.planRunMaxMinutes).toBe(45);
+    expect(Context.current).not.toHaveBeenCalled();
+    expect(passed?.activityContext?.()).toBe(fakes.activityContext);
     await runtime.close();
   });
 });

@@ -19,6 +19,7 @@ describe('needsText', () => {
   it('says what the plan waits for', () => {
     expect(needsText('answer')).toBe('waits for your answer');
     expect(needsText('approval')).toBe('waits for your approval');
+    expect(needsText('checks')).toBe('Checks to approve');
     expect(needsText('acknowledgement')).toBe('has a finding for you to acknowledge');
   });
 });
@@ -27,6 +28,7 @@ describe('needsCount', () => {
   it('counts the plans that wait on the user', () => {
     expect(needsCount([])).toBe(0);
     expect(needsCount([{ needs: 'answer' }, { needs: null }, { needs: 'approval' }])).toBe(2);
+    expect(needsCount([{ needs: 'checks' }, { needs: null }])).toBe(1);
   });
 });
 

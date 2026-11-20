@@ -15,6 +15,7 @@ import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import type { ComputerWakesDeps } from './computer-wakes.js';
 import { ULID } from './paging.js';
 import { dispatchPlanActions, isPlanActionRoute } from './plan-actions.js';
+import { dispatchPlanChecks, isPlanCheckRoute } from './plan-checks.js';
 import { iso, listPlans, loadPlan } from './plans-store.js';
 import type { PlanListRow, StoredPlan } from './plans-store.js';
 
@@ -23,8 +24,14 @@ export const PLANS_AGENT_PATH = /^\/v1\/agents\/([^/]+)\/plans$/;
 /** Path of one plan; capture 1 is the plan id. */
 export const PLAN_PATH = /^\/v1\/plans\/([^/]+)$/;
 
-/** Dependencies of the Plan view routes. */
-export type PlansDeps = { pool: pg.Pool } & ComputerWakesDeps;
+/**
+ * Dependencies of the Plan view routes. `nativeDevelopment` is the deployment flag: only while it
+ * is true do the check routes answer, the detail carry `check_setup` and `needs` answer 'checks'.
+ */
+export type PlansDeps = {
+  pool: pg.Pool;
+  nativeDevelopment?: boolean | undefined;
+} & ComputerWakesDeps;
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -32,6 +39,8 @@ const HTTP_NOT_FOUND = 404;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 /** The only plan status that can be stalled. */
 const OPEN_STATUS: PlanStatus = 'open';
+/** The plan statuses whose pending check proposals the user is asked about. */
+const CHECKS_STATUSES: readonly string[] = ['open', 'paused', 'needs_user'];
 
 /** The plan fields {@link needsOf} reads. */
 export interface NeedsFields {
@@ -40,17 +49,22 @@ export interface NeedsFields {
   approved_at: unknown;
   /** A finding with ack_required and no acked_at exists. */
   ack_pending: boolean;
+  /** The plan's repository has a pending check proposal. */
+  checks_pending: boolean;
 }
 
 /**
  * What the plan waits on from the user. Pure.
- * @param plan - the plan's status, approval fields and whether a finding waits for an ack.
+ * @param plan - the plan's status, approval fields, whether a check proposal waits and whether a
+ *   finding waits for an ack.
  * @returns 'answer' for a plan in needs_user, else 'approval' when it needs an approval it does
- *   not have, else 'acknowledgement' when a finding waits for one, else null.
+ *   not have, else 'checks' for an open or paused plan whose repository has a pending proposal,
+ *   else 'acknowledgement' when a finding waits for one, else null.
  */
 export function needsOf(plan: NeedsFields): PlanNeeds | null {
   if (plan.status === 'needs_user') return 'answer';
   if (plan.approval_required && plan.approved_at === null) return 'approval';
+  if (plan.checks_pending && CHECKS_STATUSES.includes(plan.status)) return 'checks';
   if (plan.ack_pending) return 'acknowledgement';
   return null;
 }
@@ -142,7 +156,8 @@ async function listRoute(
   if (!ULID.test(agentId) || (thread !== null && !ULID.test(thread))) {
     return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid id');
   }
-  const rows = await listPlans(deps.pool, userId, agentId, thread ?? undefined);
+  const withChecks = deps.nativeDevelopment === true;
+  const rows = await listPlans(deps.pool, userId, agentId, thread ?? undefined, withChecks);
   const anyCandidate = rows.some((r) => isStallCandidate(r.status, needsOf(r), r.live_tasks));
   const pendingWake = await wakeLookup(deps, userId, agentId, anyCandidate);
   const body = PlanList.parse({ plans: rows.map((r) => toListItem(r, pendingWake)) });
@@ -174,6 +189,7 @@ function toDetail(s: StoredPlan, needs: PlanNeeds | null, stalled: boolean | nul
     updated_at: iso(updated_at),
     ...{ tasks: s.tasks, checks: s.checks, reviews: s.reviews, findings: s.findings },
     ...{ notes: s.notes, map: s.map, usage: s.usage },
+    ...(s.check_setup === undefined ? {} : { check_setup: s.check_setup }),
   };
 }
 
@@ -185,7 +201,7 @@ async function detailRoute(
   res: ServerResponse,
 ): Promise<void> {
   if (!ULID.test(planId)) return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid id');
-  const stored = await loadPlan(deps.pool, userId, planId);
+  const stored = await loadPlan(deps.pool, userId, planId, deps.nativeDevelopment === true);
   if (stored === undefined) {
     return sendError(res, HTTP_NOT_FOUND, 'plan_not_found', 'plan not found');
   }
@@ -197,14 +213,14 @@ async function detailRoute(
 }
 
 /**
- * Whether a request is one of the Plan view routes: GET on the two read paths, or POST on one of
- * the three plan action paths.
+ * Whether a request is one of the Plan view routes: GET on the two read paths, POST on one of
+ * the three plan action paths, or one of the four plan check routes.
  * @param method - HTTP method.
  * @param path - request path.
  */
 export function isPlansRoute(method: string | undefined, path: string): boolean {
   const read = method === 'GET' && (PLANS_AGENT_PATH.test(path) || PLAN_PATH.test(path));
-  return read || isPlanActionRoute(method, path);
+  return read || isPlanActionRoute(method, path) || isPlanCheckRoute(method, path);
 }
 
 /**
@@ -227,6 +243,8 @@ export function dispatchPlans(
   const sendDetail = (planId: string): Promise<void> => detailRoute(deps, userId, planId, res);
   const action = dispatchPlanActions(deps, userId, req, path, res, sendDetail);
   if (action !== null) return action;
+  const checks = dispatchPlanChecks(deps, userId, req, path, res);
+  if (checks !== null) return checks;
   const agent = PLANS_AGENT_PATH.exec(path);
   if (agent !== null) return listRoute(deps, userId, agent[1] ?? '', req, res);
   return detailRoute(deps, userId, PLAN_PATH.exec(path)?.[1] ?? '', res);

@@ -9,7 +9,7 @@ import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
 import { AgentPin, AgentPins, RetrievalStatus } from '@magnet/api-contract/retrieval';
 import { AgentSkillList, Skill, SkillList } from '@magnet/api-contract/skills';
 import { AgentSetupState, SetupItem, SetupList, SetupPreview } from '@magnet/api-contract/setups';
-import { PlanDetail, PlanList } from '@magnet/api-contract/plan-view';
+import { PlanChecksView, PlanDetail, PlanList } from '@magnet/api-contract/plan-view';
 import { z, type ZodType } from 'zod';
 // A relative path: the web app's jest and vite configs do not map this contract entry.
 import { SecretSummary } from '../../../../packages/api-contract/src/secrets';
@@ -17,7 +17,7 @@ import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID, fixtureId } from '../../e2e/mock/id
 import { handleAgentTemplates, resetAgentTemplates } from '../../e2e/mock/agentTemplates.js';
 import { ORIGIN } from '../../e2e/mock/http.js';
 import { handleRooms, resetRooms } from '../../e2e/mock/rooms.js';
-import { handlePlans, resetPlans, seedPlans } from '../../e2e/mock/plans.js';
+import { OPEN_PLAN_ID, handlePlans, resetPlans, seedPlans } from '../../e2e/mock/plans.js';
 import { handleSecrets, resetSecrets, seedPendingSecret } from '../../e2e/mock/secrets.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
 import { handleSetups, resetSetups } from '../../e2e/mock/setups.js';
@@ -248,6 +248,56 @@ describe('e2e mock server matches the web app schemas', () => {
     const { plans } = PlanList.parse(get(handlePlans, listPath).body);
     expect(plans).toHaveLength(2);
     for (const { id } of plans) expectValid(handlePlans, `/v1/plans/${id}`, PlanDetail);
+  });
+
+  it('the seeded open plan carries checks with a replacing, an unbound and an empty-script proposal', () => {
+    seedPlans();
+    const { check_setup } = PlanDetail.parse(get(handlePlans, `/v1/plans/${OPEN_PLAN_ID}`).body);
+    const checks = PlanChecksView.parse(check_setup);
+    expect(checks.approved).toHaveLength(1);
+    expect(checks.runs[0]?.results.some((r) => r.flaky)).toBe(true);
+    const [replacing, unbound] = checks.pending;
+    expect(replacing).toMatchObject({ replaces: true, source: 'changed' });
+    expect(replacing?.previous).not.toBeNull();
+    expect(unbound).toMatchObject({ script_bound: false, script_text: '', previous: null });
+    const { needs } = PlanDetail.parse(get(handlePlans, `/v1/plans/${OPEN_PLAN_ID}`).body);
+    expect(needs).toBe('approval');
+  });
+
+  it('the four checks routes answer a PlanChecksView and refuse an unknown hash or check', async () => {
+    seedPlans();
+    const base = `/v1/plans/${OPEN_PLAN_ID}/checks`;
+    const detail = PlanDetail.parse(get(handlePlans, `/v1/plans/${OPEN_PLAN_ID}`).body);
+    const [first, second] = PlanChecksView.parse(detail.check_setup).pending;
+    const hash = first?.approval_hash ?? '';
+    const decided = await send(handlePlans, 'POST', `${base}/decision`, {
+      approve: [hash],
+      reject: [second?.approval_hash],
+    });
+    expect(decided.status).toBe(200);
+    const view = PlanChecksView.parse(decided.body);
+    expect(view.pending).toEqual([]);
+    expect(view.approved.map((c) => c.script_text)).toEqual(['vitest run --coverage']);
+    const again = await send(handlePlans, 'POST', `${base}/decision`, {
+      approve: [hash],
+      reject: [],
+    });
+    expect(again).toEqual({ status: 404, body: { code: 'check_unknown' } });
+    const off = await send(handlePlans, 'PATCH', `${base}/unit`, {
+      enabled: false,
+      paths: ['src'],
+    });
+    expect(PlanChecksView.parse(off.body).approved[0]).toMatchObject({
+      enabled: false,
+      paths: ['src'],
+    });
+    const none = await send(handlePlans, 'PUT', `${base}/setting`, { no_checks: true });
+    expect(PlanChecksView.parse(none.body).no_checks).toBe(true);
+    const gone = await send(handlePlans, 'DELETE', `${base}/unit`);
+    expect(PlanChecksView.parse(gone.body).approved).toEqual([]);
+    expect(await send(handlePlans, 'DELETE', `${base}/unit`)).toMatchObject({ status: 404 });
+    const bad = await send(handlePlans, 'POST', `${base}/decision`, { approve: [], reject: [] });
+    expect(bad).toEqual({ status: 422, body: { code: 'invalid_body' } });
   });
 
   it('GET /v1/agents/:id/plans lists no plan until they are seeded', () => {

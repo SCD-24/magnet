@@ -4,10 +4,15 @@
  * facts only the worker knows (the note kind, whether a pull-request tool is offered) are added.
  */
 import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
-import { repoKey } from '@magnet/api-contract/plan';
+import { isRepoPath, repoKey } from '@magnet/api-contract/plan';
 
 /** Tool error of a repo or remote that is neither a remote URL nor a `~/` path. */
 export const BAD_REPO_TEXT = 'invalid: repo must be a remote URL or a path under ~/';
+/** Tool error of a repo_path that is not a `~/` path. */
+export const BAD_REPO_PATH_TEXT =
+  'invalid: repo_path must be a `~/` path of a folder in your computer';
+/** The actions whose `repo_path`, when present, names a folder in the agent's computer. */
+const REPO_PATH_ACTIONS: ReadonlySet<string> = new Set(['verify', 'checks', 'ship']);
 /** The action a connector tool offers to open a pull request. */
 const PR_ACTION = 'create_pull_request';
 const FIRST_PARTY: ReadonlySet<string> = new Set(FIRST_PARTY_TOOL_IDS);
@@ -67,13 +72,17 @@ function withStepFacts(
  * @param action - the plan action.
  * @param input - the model input, already validated against the action schema.
  * @param scope - the calling agent and the step's tools.
- * @returns the args, or the tool error of a repo that is not a remote URL or a `~/` path.
+ * @returns the args, or the tool error of a repo that is not a remote URL or a `~/` path, or of
+ *   a repo_path that is not a `~/` path.
  */
 export function planArgs(
   action: string,
   input: Record<string, unknown>,
   scope: PlanArgsScope,
 ): PlanArgs {
+  if (REPO_PATH_ACTIONS.has(action) && Object.hasOwn(input, 'repo_path')) {
+    if (!isRepoPath(input['repo_path'])) return { ok: false, text: BAD_REPO_PATH_TEXT };
+  }
   const keyed = withRepoKey(action, input, scope.agentId);
   if (!keyed.ok) return keyed;
   return { ok: true, args: withStepFacts(action, keyed.args, scope) };

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { REPO_PATH_MAX } from './plan-checks.js';
 import {
   DEFAULT_AGENT_TOOLS,
   FIRST_PARTY_TOOL_IDS,
@@ -46,6 +47,43 @@ describe('plan tool seed', () => {
     const objects = objectSchemas(actions);
     expect(objects.length).toBeGreaterThan(PLAN_ACTIONS.length);
     for (const schema of objects) expect(schema).toMatchObject({ additionalProperties: false });
+  });
+
+  it('lets a verify name only the plan and the scope, and keeps the checks list bounded', () => {
+    const verify = actions['verify']!.input_schema as {
+      required: string[];
+      properties: Record<string, { maxLength?: number }>;
+    };
+    expect(verify.required).toEqual(['plan', 'scope']);
+    expect(Object.keys(verify.properties)).toEqual([
+      'plan',
+      'scope',
+      'wave',
+      'repo_path',
+      'commit',
+      'checks',
+    ]);
+    expect(verify.properties['repo_path']?.maxLength).toBe(REPO_PATH_MAX);
+    expect(actions['ship']!.input_schema.properties).toHaveProperty('repo_path');
+  });
+
+  it('requires an id on a proposed check and takes 16 proposals at most', () => {
+    const checks = actions['checks']!.input_schema as {
+      required: string[];
+      properties: { checks: { maxItems: number; items: Record<string, unknown> } };
+    };
+    expect(checks.required).toEqual(['plan', 'repo_path', 'checks']);
+    expect(checks.properties.checks.maxItems).toBe(16);
+    expect(checks.properties.checks.items.required).toEqual(['id', 'tier', 'command']);
+    expect(Object.keys(checks.properties.checks.items.properties as object)).toEqual([
+      'id',
+      'tier',
+      'command',
+      'paths',
+      'affected_command',
+      'report_path',
+      'timeout_s',
+    ]);
   });
 
   it('is a first-party tool but not a new-agent default', () => {

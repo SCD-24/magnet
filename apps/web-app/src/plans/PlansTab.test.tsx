@@ -67,6 +67,10 @@ function renderTab(plans: PlanListItem[], onOpenThread = jest.fn()) {
     approvePlan: jest.fn(),
     clearPlanRisk: jest.fn(),
     acknowledgeFinding: jest.fn(),
+    decideChecks: jest.fn(),
+    setCheck: jest.fn(),
+    removeCheck: jest.fn(),
+    setRepoChecks: jest.fn(),
   };
   render(
     <PlansTab

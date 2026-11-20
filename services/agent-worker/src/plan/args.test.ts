@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BAD_REPO_TEXT, planArgs } from './args.js';
+import { BAD_REPO_PATH_TEXT, BAD_REPO_TEXT, planArgs } from './args.js';
 
 const AGENT = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const scope = { agentId: AGENT };
@@ -65,5 +65,24 @@ describe('planArgs', () => {
       ok: true,
       args: { plan: 'p', text: 't', kind: 'decision', decision_kind: 'design' },
     });
+  });
+
+  it.each(['verify', 'checks', 'ship'])('passes a ~/ repo_path of %s on as given', (action) => {
+    const input = { plan: 'p', repo_path: '~/src/app' };
+    const out = planArgs(action, input, scope);
+    expect(out).toMatchObject({ ok: true, args: { repo_path: '~/src/app' } });
+  });
+
+  it.each(['verify', 'checks', 'ship'])('refuses a repo_path of %s that is no ~/ path', (a) => {
+    for (const repo_path of ['/etc/app', '~/../x', 'https://git.example.org/a.git', 5]) {
+      expect(planArgs(a, { plan: 'p', repo_path }, scope)).toEqual({
+        ok: false,
+        text: BAD_REPO_PATH_TEXT,
+      });
+    }
+  });
+
+  it('does not check a repo_path of another action', () => {
+    expect(planArgs('note', { plan: 'p', repo_path: '/x' }, scope)).toMatchObject({ ok: true });
   });
 });

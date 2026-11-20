@@ -1,4 +1,7 @@
-import { DEFAULT_AGENT_MESSAGE_LIMITS } from '@magnet/runtime-contracts';
+import {
+  DEFAULT_AGENT_MESSAGE_LIMITS,
+  PLAN_RUN_MAX_MINUTES_LIMIT,
+} from '@magnet/runtime-contracts';
 import type { AgentMessageLimits } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import {
@@ -24,6 +27,11 @@ export const DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE = 3;
 export const DEFAULT_WAKE_RETRY_MAX_ATTEMPTS = 20;
 /** Default max age, ms, of a wake event's first failed Guard attempt before it is given up on. */
 export const DEFAULT_WAKE_RETRY_MAX_AGE_MS = 900_000;
+
+/** Default budget, in minutes, of one plan run (PLAN_RUN_MAX_MINUTES). */
+export const DEFAULT_PLAN_RUN_MAX_MINUTES = 120;
+/** Smallest PLAN_RUN_MAX_MINUTES. */
+export const MIN_PLAN_RUN_MAX_MINUTES = 5;
 
 /** How long a wake subscriber keeps retrying one event whose Guard call fails. */
 export interface WakeRetryLimits {
@@ -146,6 +154,16 @@ export const configSchema = z
       .min(1, 'SUB_AGENT_WAVE_WIDTH must be an integer >= 1')
       .max(MAX_SUB_AGENT_WAVE_WIDTH, 'SUB_AGENT_WAVE_WIDTH must be <= 16')
       .default(DEFAULT_SUB_AGENT_WAVE_WIDTH),
+    /** Budget, in minutes, of one plan run in the VM, retries and the rerun included. */
+    PLAN_RUN_MAX_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(MIN_PLAN_RUN_MAX_MINUTES, 'PLAN_RUN_MAX_MINUTES must be an integer >= 5')
+      .max(
+        PLAN_RUN_MAX_MINUTES_LIMIT,
+        `PLAN_RUN_MAX_MINUTES must be <= ${PLAN_RUN_MAX_MINUTES_LIMIT}`,
+      )
+      .default(DEFAULT_PLAN_RUN_MAX_MINUTES),
     /** Max room members woken by one message posted to a room. */
     ROOM_MAX_WAKES_PER_MESSAGE: z.coerce
       .number()

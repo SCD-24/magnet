@@ -10,17 +10,30 @@ import type pg from 'pg';
 import { VM_OUTPUT_TAINT, wrapUntrusted } from '../activities/untrusted-output.js';
 import { planArgs } from './args.js';
 import type { PlanArgsScope } from './args.js';
-import { callPlan, callPlanLeft, PLAN_FUNCTIONS, PLAN_ROLE_SQL, refusalOf } from './queries.js';
+import {
+  callPlan,
+  callPlanLeft,
+  failureText,
+  PLAN_FUNCTIONS,
+  PLAN_ROLE_SQL,
+  RUN_FUNCTIONS,
+} from './queries.js';
 import type { PlanFunction } from './queries.js';
-import { refusalText, renderResult } from './render.js';
+import { renderResult } from './render.js';
 import { requestReview, REVIEW_ACTION } from './review.js';
 import type { ReviewOutcome, ReviewStep } from './review.js';
+import { requestRun } from './runs.js';
 
 /** Tool ref prefix of the first-party `plan` tool. */
 export const PLAN_TOOL_PREFIX = 'plan@';
-/** Tool error when the plan store failed; nothing was changed. */
-export const PLAN_FAILED_TEXT = 'plan_failed: the plan store is unavailable; try again later';
+export { PLAN_FAILED_TEXT } from './queries.js';
 const UNKNOWN_ACTION_TEXT = 'invalid: unknown plan action';
+/** Tool error of a verify the store left to the agent when it gave no commit and no checks. */
+export const SELF_RUN_NEEDS_RESULTS_TEXT =
+  'verify: this repository has no approved checks yet. Propose them with plan checks, or report your own results with commit and checks (recorded as self-run)';
+/** Tool error of a verify without commit and checks while NATIVE_DEVELOPMENT is off. */
+export const SELF_RUN_ONLY_NEEDS_RESULTS_TEXT =
+  'verify: report your own results with commit and checks (recorded as self-run)';
 
 /** True for a tool ref of the `plan` tool. */
 export function isPlanTool(toolRef: string): boolean {
@@ -37,6 +50,8 @@ export interface PlanStep extends PlanArgsScope {
   /** Guard taint labels of the round; any marks what the call writes as from outside content. */
   taint?: readonly string[] | undefined;
   logger?: { warn(obj: object, msg: string): void } | undefined;
+  /** The deployment flag NATIVE_DEVELOPMENT: off, `checks` is unavailable and verify records the lead's own results. */
+  nativeDevelopment?: boolean | undefined;
   /** Set once a plan write is committed: the step must not re-run the model and write again. */
   executed?: boolean;
 }
@@ -61,13 +76,7 @@ function functionOf(action: string): PlanFunction | undefined {
 
 /** The tool error of a failed call: a store refusal, else the store is unavailable (logged). */
 function failed(call: PlanCall, err: unknown): PlanOutcome {
-  const code = refusalOf(err);
-  if (code !== undefined) return { ok: false, text: refusalText(code) };
-  const reason = err instanceof Error ? err.name : typeof err;
-  const pgCode = (err as { code?: unknown } | null)?.code;
-  const { agentId, logger } = call.step;
-  logger?.warn({ action: call.action, agentId, reason, pgCode }, 'plan.failed');
-  return { ok: false, text: PLAN_FAILED_TEXT };
+  return { ok: false, text: failureText(call.step, call.action, err) };
 }
 
 /** True for the calls that end a plan's sub-agent work: an abandon, and a ship that carried a result. */
@@ -128,14 +137,78 @@ function isTainted(result: Record<string, unknown>): boolean {
   return result['tainted'] === true || nested === true;
 }
 
+/** The tool result block of a use, as a successful or failed result. */
+function block(toolUseId: string) {
+  return { type: 'tool_result' as const, toolUseId };
+}
+
+/** The tool result of a plan result: wrapped as untrusted, tainted when the result is. */
+function shaped(
+  use: { toolUseId: string; modelName: string; action: string },
+  input: Record<string, unknown>,
+  result: Record<string, unknown>,
+): ReviewOutcome {
+  const content = wrapUntrusted(
+    use.modelName,
+    JSON.stringify(renderResult(use.action, input, result)),
+  );
+  const taint = isTainted(result) ? { taint: [VM_OUTPUT_TAINT] } : {};
+  return { result: { ...block(use.toolUseId), content, isError: false, ...taint } };
+}
+
+/** True when a verify input carries the agent's own results: a commit and checks. */
+function hasOwnResults(input: Record<string, unknown>): boolean {
+  return Object.hasOwn(input, 'commit') && Object.hasOwn(input, 'checks');
+}
+
+/** Run one use through its own plan function and shape its result. */
+async function plainCall(
+  step: ReviewStep,
+  use: { toolUseId: string; modelName: string; action: string },
+  input: Record<string, unknown>,
+): Promise<ReviewOutcome> {
+  const res = await executePlan({ step, action: use.action, input });
+  if (!res.ok) return { result: { ...block(use.toolUseId), content: res.text, isError: true } };
+  if (!isRead(use.action, input)) step.executed = true;
+  return shaped(use, input, res.result);
+}
+
+/**
+ * Run a verify or checks use by asking the runtime. A filed run ends as its spawn call; a verify
+ * the store left to the agent (no approved check of any tier) records the agent's own results
+ * when it gave both a commit and checks, and is a tool error otherwise.
+ */
+async function runRequested(
+  step: ReviewStep,
+  use: { toolUseId: string; modelName: string; action: string },
+  input: Record<string, unknown>,
+): Promise<ReviewOutcome> {
+  const fn = RUN_FUNCTIONS[use.action as keyof typeof RUN_FUNCTIONS];
+  const out = await requestRun(step, { toolUseId: use.toolUseId, action: use.action, input }, fn);
+  if ('spawn' in out) return out;
+  if ('error' in out)
+    return { result: { ...block(use.toolUseId), content: out.error, isError: true } };
+  if (use.action !== 'verify' || out.answer['mode'] !== 'self')
+    return shaped(use, input, out.answer);
+  if (hasOwnResults(input)) {
+    return plainCall(step, use, input);
+  }
+  const content = SELF_RUN_NEEDS_RESULTS_TEXT;
+  return { result: { ...block(use.toolUseId), content, isError: true } };
+}
+
 /**
  * Run an ALLOWed plan tool use and shape its tool result. Plan text comes from repositories and
  * other agents, so every result is wrapped as untrusted; a result that is `tainted`, or whose
  * `plan` summary is, carries the `web` taint. A committed write marks the step executed. A
- * `review` use files the request and ends as the spawn call of its reviewer instead.
+ * `review` use files the request and ends as the spawn call of its reviewer instead. With the
+ * step's `nativeDevelopment` on, a `verify` or `checks` use asks the runtime to run and ends as a
+ * spawn call too; with it off, `checks` is unavailable and `verify` records the agent's results, or says to
+ * report them when it gave no commit and checks (no query).
  * @param step - pool, user, agent, task, tools, taint, logger, spawn refusal and origin of the step.
  * @param use - the tool use id, model name, validated input and the tool's action.
- * @returns a tool_result block: the wrapped result as JSON, or an error; for `review`, the spawn call.
+ * @returns a tool_result block: the wrapped result as JSON, or an error; for `review`, `verify`
+ *   and `checks`, possibly the spawn call.
  */
 export async function runPlanCall(
   step: ReviewStep,
@@ -146,14 +219,12 @@ export async function runPlanCall(
   if (use.action === REVIEW_ACTION) {
     return requestReview(step, { toolUseId: use.toolUseId, input }, executePlan);
   }
-  const res = await executePlan({ step, action: use.action, input });
-  const block = { type: 'tool_result' as const, toolUseId: use.toolUseId };
-  if (!res.ok) return { result: { ...block, content: res.text, isError: true } };
-  if (!isRead(use.action, input)) step.executed = true;
-  const content = wrapUntrusted(
-    use.modelName,
-    JSON.stringify(renderResult(use.action, input, res.result)),
-  );
-  const taint = isTainted(res.result) ? { taint: [VM_OUTPUT_TAINT] } : {};
-  return { result: { ...block, content, isError: false, ...taint } };
+  if (step.nativeDevelopment === true && Object.hasOwn(RUN_FUNCTIONS, use.action)) {
+    return runRequested(step, use, input);
+  }
+  if (use.action === 'verify' && !hasOwnResults(input)) {
+    const content = SELF_RUN_ONLY_NEEDS_RESULTS_TEXT;
+    return { result: { ...block(use.toolUseId), content, isError: true } };
+  }
+  return plainCall(step, use, input);
 }

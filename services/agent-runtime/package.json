@@ -20,6 +20,7 @@
     "@magnet/guard-proto": "workspace:^",
     "@magnet/runtime-contracts": "workspace:^",
     "@magnet/service-kit": "workspace:*",
+    "@temporalio/activity": "1.25.0",
     "@temporalio/client": "1.25.0",
     "@temporalio/worker": "1.25.0",
     "@temporalio/workflow": "1.25.0",

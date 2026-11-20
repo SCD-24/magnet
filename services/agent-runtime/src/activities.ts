@@ -1,5 +1,11 @@
 import { withUserContext } from '@magnet/db';
-import type { AgentMessageLimits, RuntimeActivities } from '@magnet/runtime-contracts';
+import type {
+  AgentMessageLimits,
+  FailPlanRunInput,
+  RunPlanRunInput,
+  RunPlanRunResult,
+  RuntimeActivities,
+} from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { createSendAgentMessage } from './agent-message.js';
@@ -10,6 +16,10 @@ import type { ComputerSettingsClient } from './context-environment.js';
 import type { SkillSearchClient } from './context-relevant-skills.js';
 import { readControlHolderActivity } from './control-holder.js';
 import { delegationActivities } from './delegation-context.js';
+import { DEFAULT_PLAN_RUN_MAX_MINUTES } from './config.js';
+import { createFailPlanRun, createRunPlanRun } from './plan-run.js';
+import type { PlanRunActivityContext } from './plan-run.js';
+import type { PlanRunClient } from './plan-run-client.js';
 import type { AlertRecorder } from './guard-error.js';
 import type { TranscriptTurn } from './room-transcript.js';
 import type { SpireEntries } from './spire-entries.js';
@@ -112,6 +122,33 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   workspaces?: WorkspaceClient;
   /** Model gateway RouteModel for sub-agent models; unset runs sub-agents on the parent model. */
   modelGateway?: ModelRouter;
+  /** The VM's plan-run operations; unset (NATIVE_DEVELOPMENT off) fails every plan run. */
+  planRuns?: PlanRunClient;
+  /** PLAN_RUN_MAX_MINUTES; DEFAULT_PLAN_RUN_MAX_MINUTES when unset. */
+  planRunMaxMinutes?: number;
+  /** The running activity's context, for the plan run's heartbeat and cancellation. */
+  activityContext?: () => PlanRunActivityContext | undefined;
+}
+
+/** The plan-run activities. */
+export interface PlanRunActivities {
+  runPlanRun(input: RunPlanRunInput): Promise<RunPlanRunResult>;
+  failPlanRun(input: FailPlanRunInput): Promise<void>;
+}
+
+/** The runPlanRun and failPlanRun activities. */
+function planRunActivities(deps: RuntimeActivityDeps): PlanRunActivities {
+  const { pool, planRuns, logger, activityContext } = deps;
+  const maxMinutes = deps.planRunMaxMinutes ?? DEFAULT_PLAN_RUN_MAX_MINUTES;
+  return {
+    runPlanRun: createRunPlanRun({
+      ...{ pool, maxMinutes },
+      ...(planRuns === undefined ? {} : { planRuns }),
+      ...(logger === undefined ? {} : { logger }),
+      ...(activityContext === undefined ? {} : { activity: activityContext }),
+    }),
+    failPlanRun: createFailPlanRun({ pool, ...(planRuns === undefined ? {} : { planRuns }) }),
+  };
 }
 
 /** Agent messaging is on only when both the Guard and the handle resolver are wired. */
@@ -237,7 +274,7 @@ function setTaskStatusActivity(deps: RuntimeActivityDeps): RuntimeActivities['se
  */
 export function createRuntimeActivities(
   deps: RuntimeActivityDeps,
-): RuntimeActivities & ThreadTurnActivities & TaskCancelActivities {
+): RuntimeActivities & ThreadTurnActivities & TaskCancelActivities & PlanRunActivities {
   const messaging = messagingDeps(deps, deps.newId ?? ulid);
   warnDisabledTools(deps);
   return {
@@ -245,6 +282,7 @@ export function createRuntimeActivities(
     ...threadTurnActivities(deps),
     ...taskCancelActivities(deps),
     ...subAgentActivities(deps, messaging),
+    ...planRunActivities(deps),
     sendAgentMessage:
       messaging === undefined
         ? () => Promise.resolve({ status: 'rejected', error: 'agent messaging is not available' })

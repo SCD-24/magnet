@@ -27,6 +27,7 @@ import type {
   TaskWorkflowInput,
   ToolResultModelBlock,
 } from '@magnet/runtime-contracts';
+import { runPlanRuns, splitPlanRuns } from './delegation-plan-run.js';
 import { mergeRound, readyChild } from './delegation-workspace.js';
 
 /** Tool result text of a call whose approval was not granted before the wait ran out. */
@@ -353,8 +354,8 @@ async function fanIn(
 
 /**
  * Run a delegations step: its agent messages and approvals first (as agent_messages), then every
- * delegate_task and spawn_subagent call as a child task workflow; all results come back in one
- * resume.
+ * delegate_task and spawn_subagent call as a child task workflow, while plan-run calls run the
+ * plan-run activity beside them (runPlanRuns); all results come back in one resume.
  * @param input - the coordinator's task input.
  * @param base - the coordinator's step input.
  * @param step - the suspended delegations step.
@@ -374,8 +375,14 @@ export async function runDelegations(
     approvalIds,
     state: stepState,
   });
+  const { planRuns, spawns } = splitPlanRuns(step.spawnCalls ?? []);
   const completed = [...(state.completed ?? [])];
-  const started = await prepareAll(input, base, step, deps, completed);
-  if (started.length > 0) completed.push(...(await fanIn(input, started, deps)));
+  const spawnStep = { ...step, spawnCalls: spawns };
+  const started = await prepareAll(input, base, spawnStep, deps, completed);
+  const [fanned, ran] = await Promise.all([
+    started.length > 0 ? fanIn(input, started, deps) : [],
+    runPlanRuns(input, planRuns),
+  ]);
+  completed.push(...fanned, ...ran);
   return { ...state, completed };
 }

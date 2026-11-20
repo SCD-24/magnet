@@ -100,18 +100,31 @@ describe('seeded first-party tool input schemas', () => {
     'plan.show': { repo: '~/repo' },
     'plan.update': { plan: PLAN_ID },
     'plan.task': { plan: PLAN_ID, op: 'start', ids: ['t1'] },
-    'plan.verify': { plan: PLAN_ID, scope: 'plan', commit: SHA, checks: [CHECK] },
+    'plan.verify': { plan: PLAN_ID, scope: 'plan', repo_path: '~/repo' },
     'plan.review': { plan: PLAN_ID, commit: SHA },
     'plan.record_review': { verdict: 'pass', summary: 's', findings: [] },
     'plan.finding': { plan: PLAN_ID, op: 'resolve', ids: [PLAN_ID] },
     'plan.map': { op: 'read', repo: '~/repo' },
-    'plan.checks': { plan: PLAN_ID, checks: [{ tier: 'fast', command: 'make test' }] },
+    'plan.checks': {
+      plan: PLAN_ID,
+      repo_path: '~/repo',
+      checks: [{ id: 'unit', tier: 'fast', command: 'make test' }],
+    },
     'plan.ship': { plan: PLAN_ID },
     'plan.state': { plan: PLAN_ID, to: 'pause' },
     'plan.note': { plan: PLAN_ID, text: 'n' },
     'plan.decision': { plan: PLAN_ID, kind: 'scope', text: 'd' },
     'memory.search': { query: 'trip notes', sources: ['memory', 'history'] },
   };
+
+  it('accepts a runtime-run and a self-run plan.verify, and rejects no scope', () => {
+    const verify = schemaOf('plan', 'verify');
+    const runtimeRun = { plan: PLAN_ID, scope: 'wave', wave: 1, repo_path: '~/repo' };
+    expect(inputProblem(verify, runtimeRun)).toBeUndefined();
+    const selfRun = { plan: PLAN_ID, scope: 'plan', commit: SHA, checks: [CHECK] };
+    expect(inputProblem(verify, selfRun)).toBeUndefined();
+    expect(inputProblem(verify, { plan: PLAN_ID, repo_path: '~/repo' })).toBeDefined();
+  });
 
   it('accepts click with and without coordinates', () => {
     const click = schemaOf('computer', 'click');
@@ -338,6 +351,10 @@ describe('seeded first-party tool input schemas', () => {
     ['routines.create', { name: 'n', cron: 'c', timezone: 'UTC', prompt: 'x'.repeat(16385) }],
     ['plan.task', { plan: PLAN_ID, op: 'start', ids: [] }],
     ['plan.verify', { plan: PLAN_ID, scope: 'plan', commit: 'a'.repeat(39), checks: [CHECK] }],
+    [
+      'plan.checks',
+      { plan: PLAN_ID, repo_path: '~/repo', checks: [{ tier: 'fast', command: 'x' }] },
+    ],
     ['memory.search', { query: 'x', sources: [] }],
     ['memory.search', { query: 'x', sources: ['other'] }],
     ['memory.search', { query: 'x', sources: ['memory', 'memory'] }],

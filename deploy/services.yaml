@@ -465,6 +465,8 @@ services:
       SHARED_FILES_S3_BUCKET: magnet-shared
       # Tool rounds per task step (4-100); reminders show as the limit nears, then a wrap-up answer.
       AGENT_MAX_TOOL_ROUNDS: '40'
+      # Native development features; 'true' or '1' turns them on (off by default).
+      NATIVE_DEVELOPMENT: 'false'
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-worker/db
@@ -505,6 +507,8 @@ services:
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
         AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-40}'
+        # Native development features; off by default (same switch as platform-api's).
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
         # ExecuteComputerAction on computer-runtime over mTLS; tls-init issues the client cert
         # (SPIFFE id spiffe://magnet.local/agent-worker). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241

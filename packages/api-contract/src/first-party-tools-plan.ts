@@ -7,6 +7,7 @@ import {
   FINDING_IDS,
   FINDING_ITEM,
   PLAN_ID,
+  REPO_PATH,
   RISK_FLAGS,
   TASK_CHANGE,
   TASK_ITEM,
@@ -14,6 +15,8 @@ import {
   text,
 } from './first-party-tools-plan-fields.js';
 import {
+  CHECKS_MAX_OTHER,
+  CHECKS_MAX_SETUP,
   PLAN_ACTIONS,
   PLAN_CONTEXT_MAX,
   PLAN_DECISION_KINDS,
@@ -31,6 +34,9 @@ import {
   PLAN_TASK_OPS,
   PLAN_TEXT_MAX,
 } from './plan.js';
+
+/** Most checks one proposal carries: the setup check and every other tier. */
+const CHECK_PROPOSALS_PER_CALL = CHECKS_MAX_SETUP + CHECKS_MAX_OTHER;
 
 const REPO = {
   type: 'string',
@@ -121,11 +127,12 @@ const ACTIONS: Record<string, Record<string, unknown>> = {
     ['plan', 'op', 'ids'],
   ),
   verify: action(
-    'Record the checks you ran on a commit for one wave or the whole plan. Returns whether the wave or plan passed and what comes next.',
+    'Verify the started tasks of a wave or of the whole plan. When the repository has approved checks, magnet runs them itself on the head commit of the plan branch in a clean copy: give repo_path. Only when it has none, report your own results with commit and checks; they are recorded as self-run.',
     {
       plan: PLAN_ID,
       scope: enumOf(['wave', 'plan'], 'One wave or the whole plan.'),
       wave: { type: 'integer', minimum: 1, description: 'The wave, for scope wave.' },
+      repo_path: REPO_PATH,
       commit: COMMIT,
       checks: {
         type: 'array',
@@ -134,7 +141,7 @@ const ACTIONS: Record<string, Record<string, unknown>> = {
         items: CHECK_RESULT,
       },
     },
-    ['plan', 'scope', 'commit', 'checks'],
+    ['plan', 'scope'],
   ),
   review: action(
     'Ask for an independent review of a commit once the plan is verified. Returns the review to wait for.',
@@ -176,17 +183,24 @@ const ACTIONS: Record<string, Record<string, unknown>> = {
     ['op'],
   ),
   checks: action(
-    'Propose the checks a plan runs, each with its tier and the paths that trigger it. Returns the checks the plan now holds.',
+    'Propose the commands that prove this repository works: one setup command that installs dependencies, fast checks for every wave, slow checks for the end. The user approves them once, with the script each one runs.',
     {
       plan: PLAN_ID,
-      checks: { type: 'array', minItems: 1, items: CHECK_PROPOSAL },
+      repo_path: REPO_PATH,
+      checks: {
+        type: 'array',
+        minItems: 1,
+        maxItems: CHECK_PROPOSALS_PER_CALL,
+        items: CHECK_PROPOSAL,
+      },
     },
-    ['plan', 'checks'],
+    ['plan', 'repo_path', 'checks'],
   ),
   ship: action(
     'Mark a verified plan shipped, with the pull request or the pushed commit. Returns the shipped plan.',
     {
       plan: PLAN_ID,
+      repo_path: { ...REPO_PATH, description: 'needed when magnet computes the ship gate' },
       result: {
         type: 'object',
         properties: {

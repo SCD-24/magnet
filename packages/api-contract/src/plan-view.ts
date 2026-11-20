@@ -22,7 +22,9 @@ import {
   PlanTaskView,
   PlanUsage,
 } from './plan-view-items.js';
+import { PlanChecksView } from './plan-view-checks.js';
 
+export * from './plan-view-checks.js';
 export * from './plan-view-items.js';
 
 /** Most plans one list answer holds. */
@@ -57,7 +59,7 @@ export function httpsUrl(value: unknown): string | null {
 }
 
 /** What a plan waits for from the user. */
-export const PlanNeeds = z.enum(['answer', 'approval', 'acknowledgement']);
+export const PlanNeeds = z.enum(['answer', 'approval', 'acknowledgement', 'checks']);
 /** Inferred type of {@link PlanNeeds}. */
 export type PlanNeeds = z.infer<typeof PlanNeeds>;
 
@@ -135,6 +137,7 @@ export const PlanDetail = z.object({
   notes: z.array(PlanNoteView).max(PLAN_MAX_NOTES),
   map: PlanMapView.nullable(),
   usage: PlanUsage,
+  check_setup: PlanChecksView.optional(),
 });
 /** Inferred type of {@link PlanDetail}. */
 export type PlanDetail = z.infer<typeof PlanDetail>;

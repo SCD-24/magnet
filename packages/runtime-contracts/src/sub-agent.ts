@@ -297,6 +297,11 @@ export interface SpawnCall {
    * ignores `input`.
    */
   review?: { reviewId: string };
+  /**
+   * A worker-executed plan action the runtime finishes by running a check run or a gate; never a
+   * sub-agent. Set only by the worker's plan executor; a call never carries both marks.
+   */
+  planRun?: { runId: string };
 }
 
 /** Input of the prepareSubAgent activity. */

@@ -8,7 +8,13 @@ vi.mock('@magnet/db', () => ({
     fn({ query: mocks.query }),
 }));
 
-import { isPlanTool, PLAN_FAILED_TEXT, runPlanCall } from './executor.js';
+import {
+  isPlanTool,
+  PLAN_FAILED_TEXT,
+  runPlanCall,
+  SELF_RUN_ONLY_NEEDS_RESULTS_TEXT,
+  SELF_RUN_NEEDS_RESULTS_TEXT,
+} from './executor.js';
 import type { PlanStep } from './executor.js';
 import { PLAN_ROLE_SQL } from './queries.js';
 
@@ -43,7 +49,11 @@ const ON_CALLS: [string, Record<string, unknown>, string][] = [
   ['create', { repo: '~/app', request: 'r', goal: 'g' }, 'plan_create'],
   ['update', { plan: PLAN, goal: 'g' }, 'plan_update'],
   ['task', { plan: PLAN, op: 'start', ids: ['x'] }, 'plan_task_set'],
-  ['verify', { plan: PLAN, scope: 'plan' }, 'plan_record_checks'],
+  [
+    'verify',
+    { plan: PLAN, scope: 'plan', commit: 'a'.repeat(40), checks: [] },
+    'plan_record_checks',
+  ],
   ['record_review', { verdict: 'pass', summary: 's', findings: [] }, 'plan_record_review'],
   ['finding', { plan: PLAN, op: 'resolve', ids: ['f1'], reason: 'r' }, 'plan_finding_set'],
   ['map', { plan: PLAN, op: 'read' }, 'plan_map'],
@@ -137,9 +147,31 @@ describe('runPlanCall', () => {
     expect(s.executed).toBeUndefined();
   });
 
-  it('answers checks, the only action off, as unavailable without a query', async () => {
+  it('answers checks as unavailable without a query while NATIVE_DEVELOPMENT is off', async () => {
     const { result } = await planResult(step(), use('checks'));
     expect(result).toMatchObject({ content: PLAN_UNAVAILABLE_TEXT, isError: true });
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it('records the own results of a verify with the one plan_record_checks query when off', async () => {
+    answer({ passed: true });
+    const input = { plan: PLAN, scope: 'plan', commit: 'a'.repeat(40), checks: [] };
+    const { result } = await planResult(step({ nativeDevelopment: false }), use('verify', input));
+    expect(result.isError).toBe(false);
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+    const [sql] = mocks.query.mock.calls[1] as [string];
+    expect(sql).toContain('runtime.plan_record_checks(');
+    expect(sql).not.toContain('_request(');
+  });
+
+  it.each([
+    ['neither', {}],
+    ['no checks', { commit: 'a'.repeat(40) }],
+    ['no commit', { checks: [] }],
+  ])('answers a verify with %s without a query when off', async (_, extra) => {
+    const input = { plan: PLAN, scope: 'plan', ...extra };
+    const { result } = await planResult(step({ nativeDevelopment: false }), use('verify', input));
+    expect(result).toMatchObject({ content: SELF_RUN_ONLY_NEEDS_RESULTS_TEXT, isError: true });
     expect(mocks.query).not.toHaveBeenCalled();
   });
 
@@ -239,5 +271,75 @@ describe('runPlanCall', () => {
     answer({ plan: {}, created: true });
     await planResult(s, use('create', { repo: '~/app', request: 'r', goal: 'g' }));
     expect(s.executed).toBe(true);
+  });
+
+  describe('with NATIVE_DEVELOPMENT on', () => {
+    const on = (extra: Partial<PlanStep> = {}) => step({ nativeDevelopment: true, ...extra });
+    const RUN = '01J0000000000000000000000B';
+    const own = { plan: PLAN, scope: 'plan', commit: 'a'.repeat(40), checks: [] };
+    const fnOf = (n: number) => (mocks.query.mock.calls[n] as [string])[0];
+
+    it('hands a runtime verify to the runtime as a spawn call', async () => {
+      answer({ mode: 'runtime', run_id: RUN });
+      const out = await runPlanCall(on(), use('verify', { plan: PLAN, scope: 'plan' }));
+      expect(out).toMatchObject({ spawn: { requestId: RUN, input: {}, planRun: { runId: RUN } } });
+      expect(fnOf(1)).toContain('runtime.plan_verify_request(');
+      expect(mocks.query).toHaveBeenCalledTimes(2);
+    });
+
+    it('hands checks to the runtime as a spawn call', async () => {
+      answer({ run_id: RUN });
+      const out = await runPlanCall(on(), use('checks', { plan: PLAN }));
+      expect(out).toMatchObject({ spawn: { requestId: RUN, planRun: { runId: RUN } } });
+      expect(fnOf(1)).toContain('runtime.plan_checks_request(');
+    });
+
+    it('records the own results of a self verify with plan_record_checks second', async () => {
+      answer({ mode: 'self' });
+      answer({ passed: true });
+      const s = on();
+      const { result } = await planResult(s, use('verify', own));
+      expect(result.isError).toBe(false);
+      expect(mocks.query).toHaveBeenCalledTimes(4);
+      expect(fnOf(1)).toContain('runtime.plan_verify_request(');
+      expect(fnOf(3)).toContain('runtime.plan_record_checks(');
+      expect(s.executed).toBe(true);
+    });
+
+    it('makes no second query for a self verify without commit and checks', async () => {
+      for (const input of [{ plan: PLAN }, { plan: PLAN, commit: 'a'.repeat(40) }]) {
+        mocks.query.mockClear();
+        answer({ mode: 'self' });
+        const s = on();
+        const { result } = await planResult(s, use('verify', input));
+        expect(result).toMatchObject({ content: SELF_RUN_NEEDS_RESULTS_TEXT, isError: true });
+        expect(mocks.query).toHaveBeenCalledTimes(2);
+        expect(s.executed).toBeUndefined();
+      }
+    });
+
+    it('answers a refused request with its refusal text', async () => {
+      mocks.query.mockResolvedValueOnce({ rows: [] });
+      mocks.query.mockRejectedValueOnce(pgError('plan_checks_pending', 'P0001'));
+      const { result } = await planResult(on(), use('verify', { plan: PLAN }));
+      expect(result).toMatchObject({ isError: true });
+      expect(result.content).toMatch(/^plan_refused: plan_checks_pending \(/);
+    });
+
+    it('answers plan_checks_approved with its own hint, not the generic text', async () => {
+      mocks.query.mockResolvedValueOnce({ rows: [{ mode: 'self' }] });
+      mocks.query.mockRejectedValueOnce(pgError('plan_checks_approved', 'P0001'));
+      const input = { plan: PLAN, commit: 'a'.repeat(40), checks: [] };
+      const { result } = await planResult(on(), use('verify', input));
+      expect(result).toMatchObject({ isError: true });
+      expect(result.content).toMatch(/^plan_refused: plan_checks_approved \(.*repo_path/);
+    });
+
+    it('refuses a repo_path that is no ~/ path before any query', async () => {
+      const input = { plan: PLAN, repo_path: '/tmp/x' };
+      const { result } = await planResult(on(), use('checks', input));
+      expect(result).toMatchObject({ isError: true });
+      expect(mocks.query).not.toHaveBeenCalled();
+    });
   });
 });

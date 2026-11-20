@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
 import { describe, expect, it } from 'vitest';
-import { dbUrl, inTx } from './__fixtures__/db.js';
+import { dbUrl, inTx, reapplyMigrationSql } from './__fixtures__/db.js';
+import { planTx } from './__fixtures__/plan.js';
+import { migrationsDir } from './migrate.js';
 
 // The registry's risk lookup (services/tool-mcp-registry/src/tool-risk.ts, allowedDomains) hands the
 // Guard the seeded schema's top-level `allowed_domains`, and the Guard treats a plan call as internal
@@ -63,4 +67,24 @@ describe.skipIf(!dbUrl)('plan tool seed: allowed domain and risk classes (integr
       expect(row.risk_classes).toEqual(seed?.riskClasses);
     });
   });
+
+  it('keeps the seeded row equal to the seed after 0197 is applied twice', () =>
+    planTx(async (c) => {
+      const sql = readFileSync(resolve(migrationsDir, '0197_plan_tool_check_runs.sql'), 'utf8');
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
+      const res = await c.query<PlanVersionRow>(
+        `SELECT t.kind, t.owner_id, v.user_id, v.status, v.schema, v.risk_classes
+           FROM tools.tool t JOIN tools.tool_version v ON v.tool_id = t.id
+          WHERE t.name = 'plan' AND v.version = 1`,
+      );
+      expect(res.rows).toHaveLength(1);
+      const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'plan');
+      expect(res.rows[0]!.schema).toEqual(seed?.schema);
+      expect(res.rows[0]!.risk_classes).toEqual(seed?.riskClasses);
+      const verify = res.rows[0]!.schema.actions?.['verify'] as {
+        input_schema: { required: string[] };
+      };
+      expect(verify.input_schema.required).toEqual(['plan', 'scope']);
+    }));
 });

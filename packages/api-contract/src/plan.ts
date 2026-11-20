@@ -47,7 +47,7 @@ export const PLAN_ACTIONS: readonly PlanAction[] = [
   { name: 'record_review', risk: 'write-reversible', lead: false, subAgent: 'reviewer', on: true },
   { name: 'finding', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
   { name: 'map', risk: 'write-reversible', lead: true, subAgent: 'read_only', on: true },
-  { name: 'checks', risk: 'write-reversible', lead: true, subAgent: 'no', on: false },
+  { name: 'checks', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
   { name: 'ship', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
   { name: 'state', risk: 'write-reversible', lead: true, subAgent: 'no', on: true },
   { name: 'note', risk: 'write-reversible', lead: true, subAgent: 'own_plan', on: true },
@@ -213,6 +213,7 @@ export const PLAN_ERROR_CODES = [
   'plan_run_active',
   'plan_repo_path',
   'plan_no_branch',
+  'plan_checks_approved',
 ] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 

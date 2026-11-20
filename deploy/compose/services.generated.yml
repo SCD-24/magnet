@@ -283,6 +283,7 @@ services:
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'http://memory-engine:4103'
       MODEL_GATEWAY_URL: 'http://model-gateway:4102'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
       PORT: '4040'
       ROUTINES_API_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       ROUTINES_API_TLS_CERT: '/var/run/magnet/tls/tls.crt'

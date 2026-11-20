@@ -52,6 +52,8 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
   plan_run_active: 'a check run or gate of this plan is still in progress; wait for its result',
   plan_repo_path: 'give repo_path: the `~/` path of the repository folder in your computer',
   plan_no_branch: 'record the plan branch with plan update first',
+  plan_checks_approved:
+    'this repository has approved checks, so your own results are not accepted: call plan verify with repo_path (the `~/` path of the repository folder) so magnet runs them',
 };
 
 /** Advice on a verify that escalated. */

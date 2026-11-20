@@ -109,6 +109,11 @@ export const configSchema = z
       .min(MIN_AGENT_MAX_TOOL_ROUNDS)
       .max(MAX_AGENT_MAX_TOOL_ROUNDS)
       .default(DEFAULT_AGENT_MAX_TOOL_ROUNDS),
+    /** 'true' or '1' turns the native development features on; off by default (unset, empty or anything else is off). */
+    NATIVE_DEVELOPMENT: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().optional(),
+    ),
     SHARED_FILES_S3_ENDPOINT: z.string().min(1).optional(),
     SHARED_FILES_S3_ACCESS_KEY: z.string().min(1).optional(),
     SHARED_FILES_S3_SECRET_KEY: z.string().min(1).optional(),

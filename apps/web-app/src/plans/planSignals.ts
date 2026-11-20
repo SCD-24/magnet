@@ -23,6 +23,7 @@ type StreamEvent = {
 const NEEDS_TEXT: Record<PlanNeeds, string> = {
   answer: 'waits for your answer',
   approval: 'waits for your approval',
+  checks: 'Checks to approve',
   acknowledgement: 'has a finding for you to acknowledge',
 };
 

@@ -6,6 +6,7 @@
 import { PLAN_ERROR_CODES } from '@magnet/api-contract/plan';
 import type { PlanErrorCode } from '@magnet/api-contract/plan';
 import type pg from 'pg';
+import { refusalText } from './render.js';
 
 /** The only role granted to run the plan functions for the worker; transaction-local. */
 export const PLAN_ROLE_SQL = 'SET LOCAL ROLE agent_worker_plan';
@@ -27,8 +28,22 @@ export const PLAN_FUNCTIONS = {
   show: 'plan_show',
 } as const;
 
+/**
+ * The request function of each action that asks the runtime to run (verify and checks, with the
+ * worker's NATIVE_DEVELOPMENT on): it files a run row, and the runtime does the run.
+ */
+export const RUN_FUNCTIONS = {
+  verify: 'plan_verify_request',
+  checks: 'plan_checks_request',
+} as const;
+
 /** One plan function name. */
-export type PlanFunction = (typeof PLAN_FUNCTIONS)[keyof typeof PLAN_FUNCTIONS];
+export type PlanFunction =
+  | (typeof PLAN_FUNCTIONS)[keyof typeof PLAN_FUNCTIONS]
+  | (typeof RUN_FUNCTIONS)[keyof typeof RUN_FUNCTIONS];
+
+/** Tool error when the plan store failed; nothing was changed. */
+export const PLAN_FAILED_TEXT = 'plan_failed: the plan store is unavailable; try again later';
 
 /** SQLSTATE of a RAISE EXCEPTION without an ERRCODE: the plan functions' refusals. */
 const RAISE_SQLSTATE = 'P0001';
@@ -108,4 +123,25 @@ export function refusalOf(err: unknown): PlanErrorCode | undefined {
       : undefined;
   }
   return INVALID_CLASSES.some((cls) => code.startsWith(cls)) ? 'plan_invalid' : undefined;
+}
+
+/**
+ * The tool error text of a failed plan call: the refusal of the store, else PLAN_FAILED_TEXT with
+ * the failure logged (action, agent, error name and SQLSTATE; never an argument value).
+ * @param scope - the agent and the logger of the step.
+ * @param action - the plan action that failed.
+ * @param err - what the call threw.
+ * @returns the text the model sees.
+ */
+export function failureText(
+  scope: { agentId: string; logger?: { warn(obj: object, msg: string): void } | undefined },
+  action: string,
+  err: unknown,
+): string {
+  const code = refusalOf(err);
+  if (code !== undefined) return refusalText(code);
+  const reason = err instanceof Error ? err.name : typeof err;
+  const pgCode = (err as { code?: unknown } | null)?.code;
+  scope.logger?.warn({ action, agentId: scope.agentId, reason, pgCode }, 'plan.failed');
+  return PLAN_FAILED_TEXT;
 }

@@ -37,6 +37,12 @@ const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, rep
 const PLAN_TASK_SQL = `INSERT INTO runtime.plan_task (plan_id, id, user_id, wave, position, title,
     brief, complexity, done_when)
   VALUES ($1, $2, $3, 1, $4, 'A task', 'Change the parser.', 'low', 'The test passes.')`;
+/** A pending check proposal of the repository `$2`, with a valid script hash and approval hash. */
+const PROPOSAL_SQL = `INSERT INTO runtime.repo_check_proposal (user_id, repo_key, approval_hash,
+    check_id, tier, command, script_sha256, timeout_s, agent_id)
+  SELECT $1, $2, runtime.repo_check_hash('fast', 'pnpm test', h.sha, NULL, NULL, 600), 'unit',
+    'fast', 'pnpm test', h.sha, 600, $3
+  FROM (SELECT encode(sha256(''::bytea), 'hex') AS sha) h`;
 const LINK_SQL = `INSERT INTO runtime.plan_link (plan_id, task_id, user_id, role)
   VALUES ($1, $2, $3, $4)`;
 /** A link made after the ones of the same transaction (their created_at is the transaction's). */
@@ -146,6 +152,28 @@ describe.skipIf(databaseUrl === undefined)('Plan view reads (requires DATABASE_U
       expect((await listPlans(pool, userB, agent)).map((p) => p.id)).toEqual([theirs.id]);
       expect(await loadPlan(pool, userB, mine.id)).toBeUndefined();
       expect((await loadPlan(pool, userA, mine.id))?.plan.id).toBe(mine.id);
+    }));
+
+  it('answers checks as the need of the plans of a repository with a pending proposal', () =>
+    planTx(async (c, pool) => {
+      const seed = seeder(c, userA, agent);
+      const [repoKey, otherKey] = [`git.example.org/${ulid()}`, `git.example.org/${ulid()}`];
+      const [waiting, quiet] = [
+        await seed.plan(ulid(), repoKey),
+        await seed.plan(ulid(), otherKey),
+      ];
+      await asOwner(c, userA, PROPOSAL_SQL, [userA, repoKey, agent]);
+      await asOwner(c, userB, PROPOSAL_SQL, [userB, otherKey, agent]);
+      const listed = await listPlans(pool, userA, agent, undefined, true);
+      const pending = new Map(listed.map((p) => [p.id, p.checks_pending]));
+      expect([pending.get(waiting.id), pending.get(quiet.id)]).toEqual([true, false]);
+      const detail = await loadPlan(pool, userA, waiting.id, true);
+      expect(detail?.plan.checks_pending).toBe(true);
+      expect(detail?.check_setup?.pending.map((p) => p.check_id)).toEqual(['unit']);
+      expect(detail?.check_setup?.pending[0]).toMatchObject({ replaces: false, previous: null });
+      const off = await loadPlan(pool, userA, waiting.id);
+      expect([off?.plan.checks_pending, off?.check_setup]).toEqual([false, undefined]);
+      expect((await listPlans(pool, userA, agent)).every((p) => !p.checks_pending)).toBe(true);
     }));
 
   it('lists the plans of a thread with their thread ids', () =>

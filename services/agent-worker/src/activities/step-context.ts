@@ -1,6 +1,7 @@
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
 import type { GateCache } from '../guard/gate-mode.js';
+import type { PlanStep } from '../plan/executor.js';
 import { guardNotConfigured } from './guard-availability.js';
 import type { ActivityDeps } from './step.js';
 import type { ToolContext } from './tools.js';
@@ -24,6 +25,19 @@ function skillKeys(context: RunAgentStepInput['context']): string[] {
   return [...new Set(skills.map((s) => s.key))];
 }
 
+/** The dependencies the context carries only when they are set: the clients and the flag. */
+function optionalDeps(deps: ActivityDeps): Partial<StepToolContext> {
+  return {
+    ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
+    ...(deps.brainClient === undefined ? {} : { brainClient: deps.brainClient }),
+    ...(deps.retrievalClient === undefined ? {} : { retrievalClient: deps.retrievalClient }),
+    ...(deps.nativeDevelopment === undefined ? {} : { nativeDevelopment: deps.nativeDevelopment }),
+  };
+}
+
+/** The tool executor's context, with the deployment flag the plan tool reads. */
+export type StepToolContext = ToolContext & Pick<PlanStep, 'nativeDevelopment'>;
+
 /**
  * The tool executor's context for one step attempt.
  * @param deps - worker activity dependencies.
@@ -35,7 +49,7 @@ export function toolContext(
   deps: ActivityDeps,
   input: RunAgentStepInput,
   gate: GateCache,
-): ToolContext {
+): StepToolContext {
   const guardFor = deps.guardClientFor ?? guardNotConfigured;
   return {
     ...{ taskId: input.taskId, userId: input.userId, agentId: input.agentId },
@@ -45,9 +59,7 @@ export function toolContext(
     tools: input.tools,
     guardFor,
     gateEnforced: () => gate(input.agentId, () => guardFor(input.agentId).getGateMode()),
-    ...(deps.computerClient === undefined ? {} : { computer: deps.computerClient }),
-    ...(deps.brainClient === undefined ? {} : { brainClient: deps.brainClient }),
-    ...(deps.retrievalClient === undefined ? {} : { retrievalClient: deps.retrievalClient }),
+    ...optionalDeps(deps),
     newRequestId: deps.newRequestId ?? ulid,
     unattended: input.unattended === true,
     ...grantedSkills(input.context),

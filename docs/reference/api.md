@@ -166,6 +166,10 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/plans/:id/approve` | The user approves a plan marked risky, for the version they were shown |
 | **POST** | `/v1/plans/:id/risk/clear` | The user says a declared risk flag does not apply; with no flag left the plan needs no approval |
 | **POST** | `/v1/plans/:id/findings/:fid/acknowledge` | The user acknowledges a blocking review finding the lead closed with a reason, so the plan may ship |
+| **POST** | `/v1/plans/:id/checks/decision` |  |
+| **PUT** | `/v1/plans/:id/checks/setting` |  |
+| **PATCH** | `/v1/plans/:id/checks/:checkId` |  |
+| **DELETE** | `/v1/plans/:id/checks/:checkId` |  |
 | **GET** | `/v1/me/retrieval` | The user's retrieval status: embedding choice, the deployment's and the effective embedding model, indexed counts per source, pending and embedded (404 while NATIVE_DEVELOPMENT is off) |
 | **PUT** | `/v1/me/retrieval` | Set the user's embedding choice under a version check: off (the default), the deployment's model, or an own provider and model; keyword search needs no model |
 | **GET** | `/v1/agents/:id/pins` | The documents pinned to the agent, with the characters used and the cap |

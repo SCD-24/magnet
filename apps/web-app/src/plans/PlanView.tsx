@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { httpsUrl } from '@magnet/api-contract/plan-view';
 import { PLAN_RISK_FLAGS, type PlanShipMode } from '@magnet/api-contract/plan';
 import type { StreamFactory } from '../stream';
 import { needsText } from './planSignals';
 import type { PlanDetail, PlanRiskFlag, PlansApi } from './plansApi';
+import { PlanChecks } from './PlanChecks';
 import { PlanFindings } from './PlanFindings';
 import { PlanRecord } from './PlanRecord';
 import { PlanTasks } from './PlanTasks';
@@ -158,8 +160,9 @@ function Shipping({ plan }: { plan: PlanDetail }) {
   );
 }
 
-/** The shown plan: its text, the needs box, shipping, tasks, findings and record. */
-function PlanBody({ plan, view }: { plan: PlanDetail; view: PlanState }) {
+/** The shown plan: its text, the needs box, shipping, the checks card, tasks, findings and record. */
+function PlanBody(props: { plan: PlanDetail; view: PlanState; checks: ReactNode }) {
+  const { plan, view, checks } = props;
   return (
     <>
       <h3 className="plan-title">{plan.repo_label}</h3>
@@ -167,6 +170,7 @@ function PlanBody({ plan, view }: { plan: PlanDetail; view: PlanState }) {
       <NeedsBox plan={plan} view={view} />
       <PlanText plan={plan} />
       <Shipping plan={plan} />
+      {checks}
       <PlanTasks tasks={plan.tasks} checks={plan.checks} />
       <PlanFindings
         reviews={plan.reviews}
@@ -187,6 +191,16 @@ function PlanBody({ plan, view }: { plan: PlanDetail; view: PlanState }) {
  */
 export function PlanView(props: PlanViewProps) {
   const view = usePlan(props);
+  const setup = view.plan?.check_setup;
+  const checks = setup && (
+    <PlanChecks
+      api={props.api}
+      planId={props.planId}
+      checks={setup}
+      onChecks={view.setChecks}
+      onUnauthorized={props.onUnauthorized}
+    />
+  );
   return (
     <article className="plan-view" aria-label="Plan">
       {view.error && (
@@ -194,7 +208,7 @@ export function PlanView(props: PlanViewProps) {
           {view.error}
         </p>
       )}
-      {view.plan && <PlanBody plan={view.plan} view={view} />}
+      {view.plan && <PlanBody plan={view.plan} view={view} checks={checks} />}
     </article>
   );
 }

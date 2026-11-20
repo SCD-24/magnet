@@ -2,11 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, describeApiError, isUnauthorized } from '../api';
 import type { StreamFactory } from '../stream';
 import { isPlanEvent, needsCount } from './planSignals';
-import type { PlanDetail, PlanListItem, PlanRiskFlag, PlansApi } from './plansApi';
+import type { PlanChecksView, PlanDetail, PlanListItem, PlanRiskFlag, PlansApi } from './plansApi';
 
 const HTTP_CONFLICT = 409;
 /** Shown when an action met a newer version of the plan; the plan is read again. */
 export const PLAN_CHANGED_TEXT = 'The plan changed. Read it again before you answer.';
+/** Shown when a check action named a check or proposal that is no longer there. */
+export const CHECK_UNKNOWN_TEXT = 'These checks changed. Reload the plan.';
+/** Shown when approving would pass the most checks a repository can have. */
+export const CHECK_CAP_TEXT = 'This repository already has the most checks it can have.';
+const CHECK_TEXTS: Record<string, string> = {
+  check_unknown: CHECK_UNKNOWN_TEXT,
+  check_cap: CHECK_CAP_TEXT,
+};
 
 /** Inputs of {@link usePlans}. */
 export interface UsePlansDeps {
@@ -25,6 +33,15 @@ export interface UsePlanDeps {
   planId: string;
   /** Live stream; the plan is read again on a plan event of its agent. */
   stream?: StreamFactory;
+  onUnauthorized: () => void;
+}
+
+/** Inputs of {@link usePlanChecks}. */
+export interface UsePlanChecksDeps {
+  api: Pick<PlansApi, 'decideChecks' | 'setCheck' | 'removeCheck' | 'setRepoChecks'>;
+  planId: string;
+  /** Receives the fresh checks of every successful action. */
+  onChecks: (checks: PlanChecksView) => void;
   onUnauthorized: () => void;
 }
 
@@ -189,6 +206,69 @@ export function usePlan(deps: UsePlanDeps) {
     clearRisk: (flag: PlanRiskFlag) =>
       run((plan) => api.clearPlanRisk(planId, [flag], plan.version)),
     acknowledge: (findingId: string) => run(() => api.acknowledgeFinding(planId, findingId)),
+    setChecks: (checks: PlanChecksView): void => {
+      detail.live.current += 1;
+      detail.setPlan((shown) => (shown ? { ...shown, check_setup: checks } : shown));
+    },
     reload,
+  };
+}
+
+/** The message a failed check action shows, or null for an unauthorized one. */
+function checkFailure(error: unknown, onUnauthorized: () => void): string | null {
+  if (isUnauthorized(error)) {
+    onUnauthorized();
+    return null;
+  }
+  const reason = error instanceof ApiError ? error.reason : '';
+  return CHECK_TEXTS[reason] ?? describeApiError(error);
+}
+
+/** Runs one check action at a time; its answer goes to `onChecks`, a failure sets the error. */
+function useCheckRunner(deps: UsePlanChecksDeps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
+  const latest = useRef(deps);
+  latest.current = deps;
+  const run = async (call: () => Promise<PlanChecksView>): Promise<void> => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      latest.current.onChecks(await call());
+    } catch (failure) {
+      setError(checkFailure(failure, latest.current.onUnauthorized));
+    }
+    running.current = false;
+    setBusy(false);
+  };
+  return { busy, error, run };
+}
+
+/**
+ * The user's decisions on a plan's repository checks: approve or reject proposals, enable or
+ * disable a check, set its paths, remove it and say the repository has no checks. One action
+ * runs at a time; each success passes the answer to `onChecks`, which replaces the plan's checks
+ * with no second read. A failure shows its text; check_unknown and check_cap have their own.
+ * @param deps - the plans client, the plan id and the callbacks.
+ * @returns the actions, whether one runs and the failure text.
+ */
+export function usePlanChecks(deps: UsePlanChecksDeps) {
+  const { api, planId } = deps;
+  const { busy, error, run } = useCheckRunner(deps);
+  return {
+    busy,
+    error,
+    decide: (approve: string[], reject: string[]) =>
+      run(() => api.decideChecks(planId, { approve, reject })),
+    setEnabled: (checkId: string, enabled: boolean) =>
+      run(() => api.setCheck(planId, checkId, { enabled })),
+    setPaths: (checkId: string, paths: string[]) =>
+      run(() => api.setCheck(planId, checkId, { paths })),
+    remove: (checkId: string) => run(() => api.removeCheck(planId, checkId)),
+    setNoChecks: (noChecks: boolean) =>
+      run(() => api.setRepoChecks(planId, { no_checks: noChecks })),
   };
 }

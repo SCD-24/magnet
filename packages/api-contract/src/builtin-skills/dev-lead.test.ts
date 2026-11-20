@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { skillFacts, skillProblems } from './consistency.js';
+import { SKILL_TEXT_MAX, skillFacts, skillProblems } from './consistency.js';
 import { DEV_PLAN } from './dev-plan.js';
 import type { DevSkill } from './dev-skill.js';
 import { DEV_WORKFLOW } from './dev-workflow.js';
@@ -19,6 +19,7 @@ const cases: { skill: DevSkill; requires: string[] }[] = [
       'plan:ship',
       'plan:state',
       'plan:note',
+      'plan:checks',
       'computer:exec',
       'skills:read',
     ],
@@ -28,6 +29,37 @@ const cases: { skill: DevSkill; requires: string[] }[] = [
     requires: ['plan:create', 'plan:update', 'plan:show', 'plan:decision', 'computer:exec'],
   },
 ];
+
+describe('verify wording', () => {
+  it("dev-workflow verifies with repo_path and reads the result as magnet's", () => {
+    for (const word of ['repo_path', 'self-run', 'flaky', 'script changed', 'plan__note']) {
+      expect(DEV_WORKFLOW.instructions).toContain(word);
+    }
+    expect(DEV_WORKFLOW.instructions).toContain('needs_user');
+  });
+  it('dev-workflow says how checks are proposed and what a check may not need', () => {
+    for (const word of [
+      'plan__checks',
+      '`devflow script --',
+      '`setup`',
+      '`fast`',
+      '`slow`',
+      'report_path',
+      'NO network',
+      'no secrets',
+      'approves',
+      'never weaken',
+    ]) {
+      expect(DEV_WORKFLOW.instructions).toContain(word);
+    }
+  });
+  it('dev-workflow no longer tells the lead to run the checks itself on every repository', () => {
+    expect(DEV_WORKFLOW.instructions).not.toContain('The checks are self-run');
+  });
+  it('dev-workflow stays under the size cap', () => {
+    expect(DEV_WORKFLOW.instructions.length).toBeLessThanOrEqual(SKILL_TEXT_MAX);
+  });
+});
 
 describe('parallel-work wording', () => {
   it('dev-workflow names the spawn inputs, the verify refusal and the worktree list', () => {

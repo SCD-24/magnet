@@ -80,24 +80,51 @@ const PARALLEL: readonly string[] = [
     'as uncommitted work.',
   "- When the line says the repository's git config names a merge driver or a filter that " +
     'magnet does not run, merge those branches yourself.',
-  "- Then run the wave's checks yourself on the plan's branch in the repository's folder " +
-    "and report them with plan__verify. The refusal plan_branch_unmerged means a task's " +
-    'branch is still not merged: handle it as above.',
+  '- Then verify the wave with plan__verify (step 7). The refusal plan_branch_unmerged means a ' +
+    "task's branch is still not merged: handle it as above.",
+];
+
+/** Proposing the commands that prove the repository works. */
+const CHECKS: readonly string[] = [
+  '   Proposing checks: once the repository builds, find the commands that prove it works (the ' +
+    'repo map and `devflow map` list the declared ones) and propose them once with ' +
+    'plan__checks: one `setup` command that installs dependencies from the lockfile (the only ' +
+    'one that gets network, and only to the package registries), `fast` checks that finish in ' +
+    'minutes (lint, type check, unit tests) and `slow` checks (integration, end to end). A ' +
+    'check id is short and stable, for example `unit` or `lint`. Give report_path when the ' +
+    'test runner can write an XML test report.',
+  '   A command must work in a CLEAN copy of the commit with NO network and no secrets. A check ' +
+    'that needs a service is not one magnet can run: say so to the user.',
+  '   A command is ONE simple command of plain words: a package script (`<runner> run <name>`, ' +
+    '`<runner> test`), a make target, a just recipe or a script file in the repository. Prefer ' +
+    'one whose script magnet can read: the user then approves what runs. A known build or ' +
+    'test tool or an install command binds nothing and is approved by its text only. No &&, ' +
+    ';, |, quotes, redirects or NAME=value: put several steps in a script file and name it.',
+  '   Before you propose, run `devflow script -- <command>` with computer__exec: it shows what ' +
+    'magnet will bind, UNBOUND, or why it refuses. A command magnet cannot resolve is not ' +
+    'proposed: plan__checks names it; fix it and propose again.',
+  '   The user approves the commands and the script each one runs. A changed script asks the ' +
+    'user again, and a changed setup script stops the whole run until they approve it. Never ' +
+    'propose a command that only echoes or always exits 0, and never weaken a script to make ' +
+    'it pass.',
 ];
 
 /** Checking, review, findings and shipping. */
 const FINISH: readonly string[] = [
-  '7. Check. Run the checks of the plan yourself with computer__exec, with safe: true and ' +
-    'cwd set to the working folder, on the commit you will record. Use the build, test and ' +
-    'lint commands the map names. Read the commit with `devflow git -- rev-parse HEAD`.',
-  '   Record them with plan__verify: scope wave with the wave number after each wave, then, ' +
-    'when every wave is done, scope plan on the final commit. A task becomes done only by a ' +
-    'passing verify.',
-  '   Each check you record is the command you ran, its exit code and a short summary of ' +
-    'what the output said. Record only checks you ran on that commit, with the exit code you ' +
-    'saw; never a check you skipped or one run on another commit.',
-  '   A safe run has no network. When a check needs dependencies, install them first with ' +
-    "computer__exec and net: 'registries' (no stored secret reaches it), as dev-setup says.",
+  '7. Verify. Commit the work first: uncommitted work is not verified. Call plan__verify with ' +
+    'repo_path (the repository folder, a path starting with ~/): scope wave with the wave ' +
+    'number after each wave, then, when every wave is done, scope plan. A task becomes done ' +
+    'only by a passing verify.',
+  '   When the repository has approved checks, magnet runs them on the head commit of the ' +
+    "plan's branch. The result is magnet's, not yours. A flaky pass is a pass: note it with " +
+    'plan__note. "not run: its script changed" means the user must approve again: tell them ' +
+    'and wait. A task whose sub-agent branch is not in the verified commit is not marked done: ' +
+    'merge it, commit, verify again.',
+  '   When no checks are approved yet, propose them (below) and tell the user a card waits on ' +
+    'the Plans tab. Only a repository with no approved checks accepts your own results, ' +
+    'recorded as self-run. In an unattended run, when the checks wait for the user, call ' +
+    'plan__state with to: needs_user and the question, and stop.',
+  ...CHECKS,
   '   On a failed verify, fix the cause and verify again. When the result says escalate, ' +
     'stop: tell the user what failed three times and what you tried.',
   '8. Review. Ask for it with plan__review on the final commit: its full 40-character sha, ' +
@@ -152,9 +179,9 @@ const RULES: readonly string[] = [
     '$HOME/.devflow/<repo-key>/logs) with another safe computer__exec in the same cwd. A ' +
     'safe run has its own scratch home, so only a safe run with the same cwd sees that log.',
   'Never paste, print or store a secret: not in a command, a note, a context or a reply.',
-  'Say what the tools prove and what they do not. The checks are self-run: the plan labels ' +
-    'them so for the user, and they cover only what those commands test on that commit. A ' +
-    'review is one reader, not proof that the change is right.',
+  'Say what the tools prove and what they do not. Checks cover only what those commands test ' +
+    'on that commit; a self-run result is labelled so for the user. A review is one reader, ' +
+    'not proof that the change is right.',
 ];
 
 /** dev-workflow: the lead's loop for a code change, for the agent the user talks to. */
@@ -175,6 +202,7 @@ export const DEV_WORKFLOW: DevSkill = {
     'plan:ship',
     'plan:state',
     'plan:note',
+    'plan:checks',
     'computer:exec',
     'skills:read',
   ],

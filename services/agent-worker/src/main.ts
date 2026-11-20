@@ -67,11 +67,26 @@ function guardResolver(config: Config, logger: Logger): GuardResolver {
   };
 }
 
-/** Per-task and per-step limits from ROOM_POST_MAX_PER_TASK and AGENT_MAX_TOOL_ROUNDS. */
-function stepLimits(config: Config): { roomPostMaxPerTask: number; maxToolRounds: number } {
+/** The native development flag from NATIVE_DEVELOPMENT; absent when it is unset. */
+function nativeDevelopment(config: Config): { nativeDevelopment?: boolean } {
+  return config.NATIVE_DEVELOPMENT === undefined
+    ? {}
+    : { nativeDevelopment: config.NATIVE_DEVELOPMENT };
+}
+
+/**
+ * Per-task and per-step settings from ROOM_POST_MAX_PER_TASK, AGENT_MAX_TOOL_ROUNDS and
+ * NATIVE_DEVELOPMENT.
+ */
+function stepLimits(config: Config): {
+  roomPostMaxPerTask: number;
+  maxToolRounds: number;
+  nativeDevelopment?: boolean;
+} {
   return {
     roomPostMaxPerTask: config.ROOM_POST_MAX_PER_TASK,
     maxToolRounds: config.AGENT_MAX_TOOL_ROUNDS,
+    ...nativeDevelopment(config),
   };
 }
 

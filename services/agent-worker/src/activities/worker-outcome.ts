@@ -34,6 +34,8 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
 
 /** What a tool.outcome records for a call that settled into a spawn; never given to the model. */
 const REVIEW_REQUESTED_TEXT = 'review requested; the reviewer is being started';
+/** What a tool.outcome records for a plan run settled into a spawn; never given to the model. */
+const RUN_REQUESTED_TEXT = 'run requested; magnet is running it';
 
 /** A tool use settled without a sub-agent: its result, or the pending approval it waits on. */
 export type Answered =
@@ -120,7 +122,8 @@ function recordedResult(a: ComputerAllow, settled: Settled): ToolResultBlock | u
   if ('result' in settled) return settled.result;
   if (!('spawn' in settled)) return undefined;
   const block = { type: 'tool_result' as const, toolUseId: a.call.toolUseId };
-  return { ...block, content: REVIEW_REQUESTED_TEXT, isError: false };
+  const content = settled.spawn.planRun === undefined ? REVIEW_REQUESTED_TEXT : RUN_REQUESTED_TEXT;
+  return { ...block, content, isError: false };
 }
 
 /** Run an ALLOWed routines, skills, secrets, plan, memory or rooms action in the worker. */

@@ -50,8 +50,9 @@ describe('PLAN_ACTIONS', () => {
     ]);
   });
 
-  it('has exactly one action off', () => {
-    expect(PLAN_ACTIONS.filter((a) => !a.on).map((a) => a.name)).toEqual(['checks']);
+  it('has no action off', () => {
+    expect(PLAN_ACTIONS.filter((a) => !a.on)).toEqual([]);
+    expect(planAction('checks')).toMatchObject({ on: true });
     expect(planAction('record_review')).toMatchObject({ lead: false, subAgent: 'reviewer' });
     expect(planAction('nope')).toBeUndefined();
   });
@@ -82,13 +83,14 @@ describe('PLAN_ERROR_CODES', () => {
     const code = 'plan_waits_for_user';
     expect(code).toMatch(/^plan_[a-z_]+$/);
     expect(PLAN_ERROR_CODES.filter((c) => c === code)).toHaveLength(1);
-    expect(PLAN_ERROR_CODES.slice(-6)).toEqual([
+    expect(PLAN_ERROR_CODES.slice(-7)).toEqual([
       'plan_files_overlap',
       'plan_branch_unmerged',
       'plan_checks_pending',
       'plan_run_active',
       'plan_repo_path',
       'plan_no_branch',
+      'plan_checks_approved',
     ]);
   });
 });
