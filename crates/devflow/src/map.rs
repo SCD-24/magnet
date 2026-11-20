@@ -29,7 +29,7 @@ const NO_COMMIT: &str = "none";
 const VENDORED: &[&str] = &["node_modules", "vendor", "third_party"];
 
 /// File names that count as manifests.
-const MANIFESTS: &[&str] = &[
+pub(crate) const MANIFESTS: &[&str] = &[
     "package.json",
     "Cargo.toml",
     "Makefile",
@@ -308,7 +308,7 @@ fn extension_is(file: &str, wanted: &str) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case(wanted))
 }
 
-fn is_ci_file(file: &str) -> bool {
+pub(crate) fn is_ci_file(file: &str) -> bool {
     let workflow = file.strip_prefix(".github/workflows/").is_some_and(|rest| {
         !rest.contains('/') && (extension_is(rest, "yml") || extension_is(rest, "yaml"))
     });

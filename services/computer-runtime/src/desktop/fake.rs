@@ -17,10 +17,12 @@ use crate::driver::{DriverError, VmSpec};
 use crate::packages::FailedPackage;
 mod controls;
 mod flush;
+mod repo_facts;
 mod seams;
 mod verify;
 mod workspace;
 
+pub use repo_facts::RepoFactsCall;
 pub use verify::VerifyCall;
 pub use workspace::{WorkspaceCall, FAKE_BASE_SHA};
 
@@ -87,6 +89,7 @@ pub struct FakeDesktopDriver {
     flush: Mutex<flush::FakeFlush>,
     workspaces: Mutex<workspace::FakeWorkspaces>,
     verify: Mutex<verify::FakeVerify>,
+    repo_facts: Mutex<repo_facts::FakeRepoFacts>,
     forgotten: Mutex<Vec<String>>,
     clock: Mutex<FakeClock>,
 }

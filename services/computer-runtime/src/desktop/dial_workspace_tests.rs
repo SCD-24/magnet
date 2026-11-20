@@ -145,6 +145,7 @@ fn verify_spec(setup: Option<(String, u32)>) -> VerifySpec {
         id: id.into(),
         command: command.into(),
         timeout_s,
+        ..Default::default()
     };
     VerifySpec {
         agent_id: AGENT.into(),
@@ -157,6 +158,7 @@ fn verify_spec(setup: Option<(String, u32)>) -> VerifySpec {
             check("test", "cargo test", 600),
         ],
         cache_key: "cache-1".into(),
+        ..Default::default()
     }
 }
 
@@ -165,6 +167,7 @@ fn wire_start(setup: Option<pb::VerifyCommand>) -> WorkRequest {
         id: id.into(),
         command: command.into(),
         timeout_s,
+        ..Default::default()
     };
     WorkRequest::Start(pb::StartVerifyRequest {
         agent_id: AGENT.into(),
@@ -177,6 +180,7 @@ fn wire_start(setup: Option<pb::VerifyCommand>) -> WorkRequest {
             check("test", "cargo test", 600),
         ],
         cache_key: "cache-1".into(),
+        ..Default::default()
     })
 }
 
@@ -196,6 +200,7 @@ async fn start_verify_sends_each_field_and_an_absent_setup_unset() {
     let setup = pb::VerifyCommand {
         command: "make deps".into(),
         timeout_s: 120,
+        ..Default::default()
     };
     assert_eq!(requests(&stub), [wire_start(Some(setup)), wire_start(None)]);
 }
@@ -229,6 +234,7 @@ fn wire_result(id: &str, exit_code: i32, ran: bool) -> pb::VerifyCheckResult {
         output_tail: format!("{id} output"),
         timed_out: !ran,
         ran,
+        ..Default::default()
     }
 }
 
@@ -240,6 +246,7 @@ fn result(id: &str, exit_code: i32, ran: bool) -> VerifyResult {
         output_tail: format!("{id} output"),
         timed_out: !ran,
         ran,
+        ..Default::default()
     }
 }
 

@@ -132,6 +132,18 @@ pub fn render(report: &Report, page: Page, json: bool, spill: &Spill) -> String 
     over_budget(report, json, note, spill)
 }
 
+/// The `--machine` form: one object with the whole `data`, no page, no spill, no cap.
+#[must_use]
+pub fn render_machine(report: &Report) -> String {
+    json!({
+        "head": report.head,
+        "data": report.data,
+        "exit": report.exit().code(),
+    })
+    .to_string()
+        + "\n"
+}
+
 fn paged(items: &[String], page: Page) -> &[String] {
     let start = page.offset.min(items.len());
     let end = page.limit.map_or(items.len(), |limit| {

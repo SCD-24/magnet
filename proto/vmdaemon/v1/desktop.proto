@@ -106,6 +106,18 @@ service Desktop {
   // takes no Guard token; only the Computer Runtime may call it. Idempotent: a finished or unknown
   // run is left alone.
   rpc StopVerify(StopVerifyRequest) returns (StopVerifyResponse);
+  // Like StartVerify, and the ONLY RPC that honours expected_script_sha256, resolve_only and
+  // report_path; StartVerify ignores them. An image whose daemon does not know this RPC answers
+  // UNIMPLEMENTED, which is how the Computer Runtime tells that a VM cannot verify scripts. Like
+  // StartVerify takes no Guard token; only the Computer Runtime may call it. Declared, not served
+  // yet. Idempotent on run_id.
+  rpc StartCheckedVerify(StartVerifyRequest) returns (StartVerifyResponse);
+  // Reads facts about a git repository in the agent's home: head_sha, remote_base_sha and
+  // origin_url come from the agent's repository, read with no network through the hardened git
+  // wrapper; everything else is computed by the verify user on a trusted stage. Read-only. Like
+  // StartVerify takes no Guard token; only the Computer Runtime may call it. Declared, not served
+  // yet.
+  rpc RepoFacts(RepoFactsRequest) returns (RepoFactsResponse);
 }
 
 message PrepareWorkspaceRequest {
@@ -239,6 +251,11 @@ enum VerifyState {
 message VerifyCommand {
   string command = 1;
   uint32 timeout_s = 2;
+  // Only StartCheckedVerify honours it. When non-empty and the resolved script of the setup
+  // command in the tree has another sha256, nothing runs and the run's error is
+  // `setup_script_changed`. A setup whose script cannot be resolved also runs nothing: the
+  // error is `setup_script_changed` with an expected hash and `setup_script_unresolved` without.
+  string expected_script_sha256 = 3;
 }
 
 // One check of a verify run.
@@ -246,6 +263,12 @@ message VerifyCheck {
   string id = 1;
   string command = 2;
   uint32 timeout_s = 3;
+  // Only StartCheckedVerify honours it. When non-empty the check runs only if the resolved script
+  // of its command in the tree has this sha256.
+  string expected_script_sha256 = 4;
+  // Only StartCheckedVerify honours it. When non-empty, a regular file at this relative path
+  // inside the tree is returned after the check, as VerifyCheckResult.report.
+  string report_path = 5;
 }
 
 message StartVerifyRequest {
@@ -259,6 +282,9 @@ message StartVerifyRequest {
   VerifyCommand setup = 5;
   repeated VerifyCheck checks = 6;
   string cache_key = 7;
+  // Only StartCheckedVerify honours it. Builds the tree and resolves every check's script, and
+  // runs nothing.
+  bool resolve_only = 8;
 }
 
 message StartVerifyResponse {
@@ -279,6 +305,19 @@ message VerifyCheckResult {
   bool timed_out = 5;
   // Whether the command ran at all.
   bool ran = 6;
+  // The text of the script the command resolved to in the tree, at most 16384 bytes. Set by
+  // StartCheckedVerify only.
+  string script_text = 7;
+  // The sha256 of the resolved script, in hex. Empty when the command resolves to no script.
+  string script_sha256 = 8;
+  // Whether the resolved script differed from the request's expected_script_sha256, so the
+  // command did not run.
+  bool script_changed = 9;
+  // The report file the check's report_path named: at most 131072 bytes per check and 1048576
+  // bytes per run.
+  bytes report = 10;
+  // Whether the report was cut by one of those limits.
+  bool report_truncated = 11;
 }
 
 message GetVerifyResponse {
@@ -529,3 +568,50 @@ message SetClockResponse {
 message SyncFilesystemsRequest {}
 
 message SyncFilesystemsResponse {}
+
+// Which facts RepoFacts reads about a repository, against which commits.
+message RepoFactsRequest {
+  string agent_id = 1;
+  // A `~/` path of a git repository in the agent's home.
+  string repo_path = 2;
+  // The branch whose head is read.
+  string branch = 3;
+  // The commit the other facts are about.
+  string base_sha = 4;
+  // The ref the remote base is read from.
+  string base_ref = 5;
+  // Whether to compute changes_json.
+  bool want_changes = 6;
+  // Whether to compute secrets_json.
+  bool want_secrets = 7;
+  // Commits to test for being ancestors of the head; at most 64.
+  repeated string ancestor_shas = 8;
+}
+
+// The facts RepoFacts read. head_sha, remote_base_sha and origin_url come from the agent's
+// repository, read with no network through the hardened git wrapper; the rest is computed by the
+// verify user on a trusted stage.
+message RepoFactsResponse {
+  // The head of the branch, from the agent's repository.
+  string head_sha = 1;
+  // Whether base_sha is an ancestor of the head.
+  bool base_is_ancestor = 2;
+  // The commit the remote base ref points at, from the agent's repository, as last fetched.
+  string remote_base_sha = 3;
+  // Whether base_sha is an ancestor of remote_base_sha.
+  bool base_on_remote_base = 4;
+  // The commit the changes were computed against.
+  string changes_base_sha = 5;
+  // The changes of the branch, as JSON, at most 262144 bytes. Empty unless want_changes.
+  string changes_json = 6;
+  // The exit code of the changes computation.
+  int32 changes_exit = 7;
+  // The secret scan of the changes, as JSON, at most 262144 bytes. Empty unless want_secrets.
+  string secrets_json = 8;
+  // The exit code of the secret scan.
+  int32 secrets_exit = 9;
+  // The URL of the origin remote, from the agent's repository, at most 2048 bytes.
+  string origin_url = 10;
+  // One per ancestor_sha, in the same order: whether it is an ancestor of the head.
+  repeated bool ancestors = 11;
+}

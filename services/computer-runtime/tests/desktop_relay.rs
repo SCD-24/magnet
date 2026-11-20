@@ -107,6 +107,20 @@ impl KeyDistribution for StubDaemon {
 impl Desktop for StubDaemon {
     type StreamDesktopStream = ReceiverStream<Result<StreamDesktopResponse, Status>>;
 
+    async fn start_checked_verify(
+        &self,
+        _request: Request<guard_proto::vmdaemon::v1::StartVerifyRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::StartVerifyResponse>, Status> {
+        Err(Status::unimplemented("start_checked_verify"))
+    }
+
+    async fn repo_facts(
+        &self,
+        _request: Request<guard_proto::vmdaemon::v1::RepoFactsRequest>,
+    ) -> Result<Response<guard_proto::vmdaemon::v1::RepoFactsResponse>, Status> {
+        Err(Status::unimplemented("repo_facts"))
+    }
+
     async fn ensure_desktop(
         &self,
         request: Request<EnsureDesktopRequest>,

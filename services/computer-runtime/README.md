@@ -486,6 +486,37 @@ again. Prepare and merge are idempotent on `request_id`. Nothing unmerged is eve
   answers the fixed `workspace_invalid_argument`, never the daemon's text. Any other driver failure
   is `UNAVAILABLE` (`driver_failed`). No call logs a repository path, a branch or a conflict path.
 
+## Verify runs and repository facts
+
+`StartVerifyRun`, `GetVerifyRun`, `StopVerifyRun` and `GetRepoFacts` start a verify run of an
+agent's repository at a commit (a setup, then each check), read or stop it, and read facts about the
+repository. They run commands in the user's VM without an action token, so only the Agent Runtime
+may call them (`PERMISSION_DENIED` `caller_not_allowed` for every other caller, the Platform API and
+the Agent Worker included), and the agent must be the user's (`PERMISSION_DENIED`
+`agent_not_owned`), checked before the agent's VM is looked up. A malformed field answers
+`INVALID_ARGUMENT` naming it; the VM daemon validates again. Start is idempotent on `run_id`.
+
+- **Wake.** Start and repo facts wake the agent's VM as a sub-agent workspace prepare does: a wake
+  that took longer than 5 seconds answers `UNAVAILABLE` (`vm_not_ready`) without calling the daemon.
+  Get and stop never wake a VM: on one that is not RUNNING, get answers `VERIFY_RUN_STATE_LOST` and
+  stop answers OK.
+- **Activity.** Each call on a RUNNING VM records activity on it, so the Agent Runtime polling a run
+  every few seconds keeps the VM from idling out. A VM held by a driver call answers `UNAVAILABLE`
+  (`vm_busy`).
+- **Cache key.** The daemon's build cache key is the first 32 hex characters of
+  `sha256(cache_seed + "\n" + target image version)`, so a new image never reuses an old cache.
+- **Outdated image.** Start and repo facts on a VM off the target image answer `FAILED_PRECONDITION`
+  (`vm_image_outdated`) before the daemon is called. Start only ever calls the daemon's checked start,
+  which honours the expected script hashes, `resolve_only` and report paths; a daemon without it
+  answers `UNIMPLEMENTED`, which is `vm_image_outdated` too, and nothing was started. The image
+  check is only the cheaper first refusal; the daemon's answer is the proof.
+- **Refusals.** The daemon's `repo_refused`, `repo_no_git`, `repo_git_failed`, `repo_grafts`,
+  `repo_too_large`, `verify_setup_needs_vsock` and `verify_refused` are passed on as
+  `FAILED_PRECONDITION`, its `verify_queue_full` and `repo_facts_busy` as `RESOURCE_EXHAUSTED`. A daemon `INVALID_ARGUMENT` answers the fixed
+  `verify_invalid_argument`, never the daemon's text. A passed deadline is `DEADLINE_EXCEEDED`
+  (`verify_timed_out`); any other driver failure is `UNAVAILABLE` (`driver_failed`). No call logs a
+  command, a path, a script, an output or a report.
+
 ## Shutdown
 
 On SIGTERM or SIGINT the service, in this order:

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use regex::Regex;
 use serde_json::json;
 
+use crate::changes;
 use crate::cli::Ctx;
-use crate::git;
 use crate::out::{Fail, Report};
 
 /// Bits per character at or above which a 32+ character assigned string is flagged.
@@ -47,10 +47,13 @@ const RULES: &[(&str, &str)] = &[
 ];
 
 /// One added line of the diff.
-struct Added {
-    path: String,
-    line: usize,
-    text: String,
+pub(crate) struct Added {
+    /// Path of the file in the new tree.
+    pub(crate) path: String,
+    /// Line number in the new file.
+    pub(crate) line: usize,
+    /// The line without its leading `+`.
+    pub(crate) text: String,
 }
 
 /// Where the diff reader is: the current file, line number and hunk lines still due.
@@ -70,6 +73,7 @@ pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     if range.starts_with('-') {
         return Err(Fail::usage(format!("not a range: {range}")));
     }
+    changes::refuse_unsafe(&ctx.repo.root)?;
     let diff = diff_text(ctx, range)?;
     let rules = compiled_rules();
     let entropy = Regex::new(ENTROPY_ASSIGNMENT).expect("entropy pattern is valid");
@@ -106,13 +110,14 @@ fn diff_text(ctx: &Ctx, range: &str) -> Result<String, Fail> {
         "--unified=0",
         "--no-color",
         "--no-ext-diff",
+        "--no-textconv",
         "--no-renames",
         "--src-prefix=a/",
         "--dst-prefix=b/",
         range,
         "--",
     ];
-    let output = git::run(&ctx.repo.root, &args)?;
+    let output = changes::strict_git(&ctx.repo.root, &args)?;
     if output.success() {
         Ok(output.stdout)
     } else {
@@ -168,7 +173,7 @@ fn as_f64(count: usize) -> f64 {
 }
 
 /// Every added line of a `--unified=0` diff with its file and new line number.
-fn added_lines(diff: &str) -> Vec<Added> {
+pub(crate) fn added_lines(diff: &str) -> Vec<Added> {
     let hunk = Regex::new(HUNK).expect("hunk pattern is valid");
     let mut reader = Reader::default();
     let mut added = Vec::new();
@@ -206,7 +211,7 @@ impl Reader {
     /// Outside a hunk: reads the new file path or the next hunk header.
     fn header(&mut self, line: &str, hunk: &Regex) {
         if let Some(name) = line.strip_prefix("+++ ") {
-            let name = name.trim_end_matches('\t');
+            let name = unquote(name.trim_end_matches('\t'));
             self.path = name.strip_prefix("b/").map(str::to_owned);
         } else if let Some(caps) = hunk.captures(line) {
             let count = |index: usize| {
@@ -218,4 +223,45 @@ impl Reader {
             self.new_left = count(3);
         }
     }
+}
+
+/// A path as git prints it: C-quoted (`"b/a\"b"`) when it holds a quote, a
+/// backslash or a control character, else as is.
+fn unquote(name: &str) -> String {
+    let Some(inner) = name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) else {
+        return name.to_owned();
+    };
+    let mut bytes = Vec::new();
+    let mut rest = inner.bytes();
+    while let Some(byte) = rest.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        let Some(escaped) = rest.next() else { break };
+        bytes.push(match escaped {
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            b'0'..=b'7' => octal(escaped, &mut rest),
+            other => other,
+        });
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The byte of a three-digit octal escape whose first digit is `first`.
+fn octal(first: u8, rest: &mut impl Iterator<Item = u8>) -> u8 {
+    let digits = [
+        first,
+        rest.next().unwrap_or(b'0'),
+        rest.next().unwrap_or(b'0'),
+    ];
+    digits.iter().fold(0u8, |acc, digit| {
+        acc.wrapping_mul(8).wrapping_add(digit.wrapping_sub(b'0'))
+    })
 }

@@ -13,6 +13,7 @@ mod shared;
 mod shared_computer;
 mod status;
 mod stream;
+mod verify;
 mod wakes;
 mod workspace;
 
@@ -36,6 +37,10 @@ use guard_proto::computer::v1::{
     ResetResponse, RestartSharedComputerRequest, RestartToApplyRequest, RestartToApplyResponse,
     SetPackageSettingsRequest, SetPackageSettingsResponse, SharedFileResponse, SleepRequest,
     SleepResponse, UpdateComputerSettingsRequest,
+};
+use guard_proto::computer::v1::{
+    GetRepoFactsRequest, GetRepoFactsResponse, GetVerifyRunRequest, GetVerifyRunResponse,
+    StartVerifyRunRequest, StartVerifyRunResponse, StopVerifyRunRequest, StopVerifyRunResponse,
 };
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::ReceiverStream;
@@ -347,5 +352,33 @@ impl Computer for ComputerService {
         request: Request<MergeSubAgentWorkspacesRequest>,
     ) -> Result<Response<MergeSubAgentWorkspacesResponse>, Status> {
         self.merge_sub_agent_workspaces_of(request).await
+    }
+
+    async fn start_verify_run(
+        &self,
+        request: Request<StartVerifyRunRequest>,
+    ) -> Result<Response<StartVerifyRunResponse>, Status> {
+        self.start_verify_run_of(request).await
+    }
+
+    async fn get_verify_run(
+        &self,
+        request: Request<GetVerifyRunRequest>,
+    ) -> Result<Response<GetVerifyRunResponse>, Status> {
+        self.get_verify_run_of(request).await
+    }
+
+    async fn stop_verify_run(
+        &self,
+        request: Request<StopVerifyRunRequest>,
+    ) -> Result<Response<StopVerifyRunResponse>, Status> {
+        self.stop_verify_run_of(request).await
+    }
+
+    async fn get_repo_facts(
+        &self,
+        request: Request<GetRepoFactsRequest>,
+    ) -> Result<Response<GetRepoFactsResponse>, Status> {
+        self.get_repo_facts_of(request).await
     }
 }

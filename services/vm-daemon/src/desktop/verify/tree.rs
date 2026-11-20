@@ -5,101 +5,28 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use guard_proto::vmdaemon::v1::{VerifyCheckResult, VerifyState};
+use guard_proto::vmdaemon::v1::{VerifyCheck, VerifyCheckResult, VerifyCommand, VerifyState};
 use tokio::time::Instant;
 
 use super::super::session::DesktopConfig;
+use super::caches::{stale_commits, Places};
+use super::script::Resolved;
+use super::stage::{checkout_unit, fetch_unit, init_unit, TREE_STEP_TIMEOUT_S};
 use super::units::{
-    check_unit, setup_unit, unit, unit_name, Places, VerifySpec, COMMAND_GRACE_S,
-    OUTPUT_TAIL_MAX_BYTES, VERIFY_SLICE, VERIFY_USER,
+    check_unit, setup_unit, unit_name, VerifySpec, COMMAND_GRACE_S, OUTPUT_TAIL_MAX_BYTES,
+    SETUP_STEP, VERIFY_SLICE, VERIFY_USER,
 };
-use super::Shared;
+use super::{Shared, Status};
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host, Limited, Limits};
 use crate::shared::run_ok;
 
-/// Time limit of each of the three tree steps, in seconds.
-pub const TREE_STEP_TIMEOUT_S: u64 = 120;
 /// `error` of a run whose tree could not be built.
 pub const TREE_FAILED: &str = "verify_tree_failed";
 /// `error` of a run whose slice or folders could not be made.
 pub const START_FAILED: &str = "verify_start_failed";
-/// The one capability of the fetch step: the agent's files are made with umask 0077, so the
-/// verify user reads them only with it.
-const FETCH_CAPABILITY: &str = "CAP_DAC_READ_SEARCH";
-/// What the fetch step must not read even with [`FETCH_CAPABILITY`].
-const FETCH_HIDDEN: &str = "InaccessiblePaths=-/etc/magnet -/var/lib/magnet -/etc/shadow";
-/// The serving side of the fetch. The configuration must be given here: `-c` on the outer git
-/// does not reach this child, which would refuse the agent's repository as dubiously owned.
-const UPLOAD_PACK: &str =
-    "--upload-pack=git -c safe.directory=* -c uploadpack.allowAnySHA1InWant=true upload-pack";
 /// Bytes of a unit's own stderr that are read; a command's output comes on stdout.
 const STDERR_MAX_BYTES: usize = 4 * 1024;
-
-/// What every tree step has: no network, and the run's folder as its only writable place.
-fn tree_props(places: &Places) -> Vec<String> {
-    vec![
-        "PrivateNetwork=yes".to_string(),
-        format!("BindPaths={}", places.run),
-        format!("ReadWritePaths={}", places.run),
-    ]
-}
-
-/// Step 1: an empty bare repository.
-#[must_use]
-pub fn init_unit(run: &str, places: &Places) -> Cmd {
-    let argv = ["git", "init", "--bare", &places.stage()];
-    unit(
-        run,
-        "init",
-        TREE_STEP_TIMEOUT_S,
-        None,
-        tree_props(places),
-        &argv,
-    )
-}
-
-/// Step 2: fetches `commit` from the agent's repository `repo` (absolute, checked by the
-/// caller), bound read-only. The only step with a capability.
-#[must_use]
-pub fn fetch_unit(run: &str, places: &Places, repo: &str, commit: &str) -> Cmd {
-    let mut props = tree_props(places);
-    props.extend([
-        format!("BindReadOnlyPaths={repo}"),
-        format!("AmbientCapabilities={FETCH_CAPABILITY}"),
-        format!("CapabilityBoundingSet={FETCH_CAPABILITY}"),
-        FETCH_HIDDEN.to_string(),
-    ]);
-    let (stage, url) = (places.stage(), format!("file://{repo}"));
-    let argv = [
-        "git",
-        "-C",
-        &stage,
-        "-c",
-        "safe.directory=*",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "fetch",
-        "--no-tags",
-        "--depth=1",
-        UPLOAD_PACK,
-        &url,
-        commit,
-    ];
-    unit(run, "fetch", TREE_STEP_TIMEOUT_S, None, props, &argv)
-}
-
-/// Step 3: checks `commit` out of the bare repository into the tree.
-#[must_use]
-pub fn checkout_unit(run: &str, places: &Places, commit: &str) -> Cmd {
-    let git_dir = format!("--git-dir={}", places.stage());
-    let work_tree = format!("--work-tree={}", places.tree());
-    let argv = [
-        "git", &git_dir, &work_tree, "checkout", "-f", commit, "--", ".",
-    ];
-    let props = tree_props(places);
-    unit(run, "checkout", TREE_STEP_TIMEOUT_S, None, props, &argv)
-}
 
 /// Caps the slice of the verify units; it does not outlive a boot, so it runs before each run.
 #[must_use]
@@ -116,22 +43,23 @@ pub fn slice_limits(cfg: &DesktopConfig) -> Cmd {
     Cmd::new("systemctl", args)
 }
 
-/// Makes the run's folders: root's two (`0711`), then the verify user's four (`0700`). None of
-/// them is in a place an agent can write.
+/// Makes the run's folders: root's (`0711`), then the verify user's (`0700`): the commit's
+/// caches, the shared stores, the bare repository, the tree and the run's home and temp
+/// folder. None of them is in a place an agent can write.
 #[must_use]
 pub fn make_dirs(places: &Places) -> [Cmd; 2] {
-    let install = |mode: &str, owner: &str, dirs: &[&str]| {
-        let head = ["-d", "-m", mode, "-o", owner, "-g", owner, "--"];
-        Cmd::new("install", head.iter().chain(dirs).copied())
+    let install = |mode: &str, owner: &str, dirs: Vec<String>| {
+        let head = ["-d", "-m", mode, "-o", owner, "-g", owner, "--"].map(String::from);
+        Cmd::new("install", head.into_iter().chain(dirs))
     };
-    let (stage, tree) = (places.stage(), places.tree());
+    let p = places;
+    let root = [&p.base, &p.agent_dir, &p.key_dir, &p.commit_dir, &p.store];
+    let mut own = vec![p.deps.clone(), p.build.clone()];
+    own.extend(p.stores());
+    own.extend([p.stage(), p.tree(), p.home(), p.tmp()]);
     [
-        install("0711", "root", &[&places.base, &places.agent_dir]),
-        install(
-            "0700",
-            VERIFY_USER,
-            &[&places.deps, &places.build, &stage, &tree],
-        ),
+        install("0711", "root", root.map(String::clone).to_vec()),
+        install("0700", VERIFY_USER, own),
     ]
 }
 
@@ -157,7 +85,8 @@ pub(super) struct Job {
 impl Job {
     /// The run `spec` on the checked repository `repo`, with its places under `home_root`.
     pub(super) fn new(home_root: &str, spec: VerifySpec, repo: String, net: Vec<String>) -> Self {
-        let places = Places::new(home_root, &spec.agent, &spec.cache_key, &spec.run);
+        let (agent, key) = (&spec.agent, &spec.cache_key);
+        let places = Places::new(home_root, agent, key, &spec.commit, &spec.run);
         let setup_net = net;
         Self {
             spec,
@@ -175,29 +104,34 @@ pub(super) struct Worker {
     /// The limits of the verify slice.
     cfg: DesktopConfig,
     /// The runs and their queue.
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
     /// Where the status folders live.
-    root: PathBuf,
+    pub(super) root: PathBuf,
+    /// The uid that owns the daemon's own folders: root's, 0.
+    owner: u32,
 }
 
 /// Whether a command ran, exited 0 and was not killed at its time limit.
-fn passed(result: &VerifyCheckResult) -> bool {
+pub(super) fn passed(result: &VerifyCheckResult) -> bool {
     result.ran && result.exit_code == 0 && !result.timed_out
 }
 
 impl Worker {
-    /// A worker that runs units through `host` and keeps the statuses under `root`.
+    /// A worker that runs units through `host` and keeps the statuses under `root`; `owner`
+    /// owns the folders it may remove.
     pub(super) fn new(
         host: Arc<dyn Host>,
         cfg: DesktopConfig,
         shared: Arc<Shared>,
         root: PathBuf,
+        owner: u32,
     ) -> Self {
         Self {
             host,
             cfg,
             shared,
             root,
+            owner,
         }
     }
 
@@ -217,7 +151,7 @@ impl Worker {
     }
 
     /// Whether the run is neither stopped nor finished.
-    fn live(&self, job: &Job) -> bool {
+    pub(super) fn live(&self, job: &Job) -> bool {
         self.shared.live(&job.spec.run)
     }
 
@@ -247,46 +181,71 @@ impl Worker {
                 return Err(TREE_FAILED);
             }
         }
-        self.commands(job).await;
-        Ok(())
+        self.commands(job).await
     }
 
-    /// Caps the slice and makes the run's folders.
+    /// Caps the slice, makes the run's folders and removes the agent's stale commit folders.
     async fn prepare(&self, places: &Places) -> Result<(), DesktopError> {
         run_ok(self.host.as_ref(), &slice_limits(&self.cfg)).await?;
         for cmd in make_dirs(places) {
             run_ok(self.host.as_ref(), &cmd).await?;
         }
+        for stale in stale_commits(places, self.owner) {
+            self.run_logged(&remove_run(&stale)).await;
+        }
         Ok(())
     }
 
     /// Runs the setup, then every check in order whatever the earlier ones did; no check runs
-    /// after a setup that failed, and nothing more once the run was stopped.
-    async fn commands(&self, job: &Job) {
-        let (spec, places) = (&job.spec, &job.places);
-        let run = spec.run.as_str();
-        if let Some(setup) = spec.setup.as_ref().filter(|_| self.live(job)) {
-            let cmd = setup_unit(run, places, setup, &job.setup_net);
-            let limit = (setup.timeout_s.into(), COMMAND_GRACE_S);
-            let result = self.timed(&cmd, run, "setup", limit).await;
-            let ok = passed(&result);
-            let set = |status: &mut super::Status| status.setup = Some(result);
-            if !self.shared.update(&self.root, run, set) || !ok {
-                return;
+    /// after a setup that failed, and nothing more once the run was stopped. A checked run goes
+    /// through [`Self::checked_commands`].
+    async fn commands(&self, job: &Job) -> Result<(), &'static str> {
+        if job.spec.checked {
+            return self.checked_commands(job).await;
+        }
+        if let Some(setup) = job.spec.setup.as_ref().filter(|_| self.live(job)) {
+            if !self.run_setup(job, setup, None).await {
+                return Ok(());
             }
         }
-        for (i, check) in spec.checks.iter().enumerate() {
+        for (i, check) in job.spec.checks.iter().enumerate() {
             if !self.live(job) {
-                return;
+                return Ok(());
             }
-            let step = format!("check-{}", check.id);
-            let cmd = check_unit(run, places, check);
-            let limit = (check.timeout_s.into(), COMMAND_GRACE_S);
-            let mut result = self.timed(&cmd, run, &step, limit).await;
-            result.id.clone_from(&check.id);
-            let set = |status: &mut super::Status| status.results[i] = result;
-            self.shared.update(&self.root, run, set);
+            let result = self.run_check(job, check).await;
+            let set = |status: &mut Status| status.results[i] = result;
+            self.shared.update(&self.root, &job.spec.run, set);
         }
+        Ok(())
+    }
+
+    /// Runs the setup and records its result with the `script` it resolved to; whether the
+    /// checks may follow.
+    pub(super) async fn run_setup(
+        &self,
+        job: &Job,
+        setup: &VerifyCommand,
+        script: Option<&Resolved>,
+    ) -> bool {
+        let run = job.spec.run.as_str();
+        let cmd = setup_unit(run, &job.places, setup, &job.setup_net);
+        let limit = (setup.timeout_s.into(), COMMAND_GRACE_S);
+        let mut result = self.timed(&cmd, run, SETUP_STEP, limit).await;
+        script.inspect(|s| s.fill(&mut result));
+        let ok = passed(&result);
+        let set = |status: &mut Status| status.setup = Some(result);
+        self.shared.update(&self.root, run, set) && ok
+    }
+
+    /// Runs `check` and answers how it ended, under its id.
+    pub(super) async fn run_check(&self, job: &Job, check: &VerifyCheck) -> VerifyCheckResult {
+        let run = job.spec.run.as_str();
+        let step = format!("check-{}", check.id);
+        let cmd = check_unit(run, &job.places, check);
+        let limit = (check.timeout_s.into(), COMMAND_GRACE_S);
+        let mut result = self.timed(&cmd, run, &step, limit).await;
+        result.id.clone_from(&check.id);
+        result
     }
 
     /// Runs the unit of `step` and reports how it ended. `limit` is the step's time limit and
@@ -294,7 +253,7 @@ impl Worker {
     /// to kill it or when it took the limit or longer by the daemon's own clock, which nothing
     /// in the unit can change. `ran` is false when the unit could not be started, or the run was
     /// stopped under it.
-    async fn timed(
+    pub(super) async fn timed(
         &self,
         cmd: &Cmd,
         run: &str,
@@ -304,7 +263,8 @@ impl Worker {
         let (timeout, grace) = (Duration::from_secs(limit.0), Duration::from_secs(limit.1));
         let id = step.to_string();
         let started = Instant::now();
-        let Some(out) = self.run_unit(cmd, run, step, timeout + grace).await else {
+        let max = OUTPUT_TAIL_MAX_BYTES;
+        let Some(out) = self.run_unit(cmd, run, step, timeout + grace, max).await else {
             return VerifyCheckResult {
                 id,
                 ..Default::default()
@@ -318,23 +278,26 @@ impl Worker {
             output_tail: String::from_utf8_lossy(&out.stdout).into_owned(),
             timed_out: out.timed_out || elapsed >= timeout,
             ran: true,
+            ..Default::default()
         }
     }
 
-    /// Runs the unit of `step` until it ends, `deadline` passes or the run is stopped. A unit
+    /// Runs the unit of `step` until it ends, `deadline` passes or the run is stopped, keeping
+    /// at most `max_stdout` bytes of its stdout. A unit
     /// that did not end by itself is stopped by its exact name, so a stop cannot miss a unit
     /// that was just being started. `None` when the unit could not be started or the run was
     /// stopped.
-    async fn run_unit(
+    pub(super) async fn run_unit(
         &self,
         cmd: &Cmd,
         run: &str,
         step: &str,
         deadline: Duration,
+        max_stdout: usize,
     ) -> Option<Limited> {
         let limits = Limits {
             timeout: deadline,
-            max_stdout: OUTPUT_TAIL_MAX_BYTES,
+            max_stdout,
             max_stderr: STDERR_MAX_BYTES,
         };
         let out = tokio::select! {

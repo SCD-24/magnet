@@ -23,7 +23,7 @@ use super::super::{driver_status, vm_not_ready, Lifecycle};
 /// caller's next try starts with its whole bound left.
 const WORKSPACE_WAKE_BUDGET: Duration = Duration::from_secs(5);
 /// Error of a workspace call on a VM off the target image, or whose daemon lacks the RPC.
-const VM_IMAGE_OUTDATED: &str = "vm_image_outdated";
+pub(super) const VM_IMAGE_OUTDATED: &str = "vm_image_outdated";
 /// Error of a workspace call that passed the driver's or the daemon's deadline.
 const WORKSPACE_TIMED_OUT: &str = "workspace_timed_out";
 /// Error of a workspace call the daemon refused as invalid; the daemon's own text is not passed on.
@@ -41,7 +41,7 @@ const DAEMON_REFUSALS: [&str; 4] = [
 ];
 
 /// The daemon's message in the driver error text `text`, when the daemon answered `code`.
-fn refusal_of(text: &str, code: Code) -> Option<&str> {
+pub(super) fn refusal_of(text: &str, code: Code) -> Option<&str> {
     let answer = text.strip_prefix(DAEMON_PREFIX)?;
     answer.strip_prefix(&format!("{code}: "))
 }
@@ -144,7 +144,7 @@ impl Lifecycle {
     /// Wakes the VM for `key` and waits until it runs, as an action does; `UNAVAILABLE`
     /// (`vm_not_ready`) when that took longer than [`WORKSPACE_WAKE_BUDGET`]. The wake runs on
     /// its own task, so the caller's next try finds the VM running.
-    async fn wake_for_workspace(self: &Arc<Self>, key: &VmKey) -> Result<(), Status> {
+    pub(super) async fn wake_for_workspace(self: &Arc<Self>, key: &VmKey) -> Result<(), Status> {
         let begun = Instant::now();
         self.wait_running(key).await?;
         within_wake_budget(begun.elapsed())
@@ -153,7 +153,7 @@ impl Lifecycle {
     /// The RUNNING VM for `key`, on the target image and with activity recorded on it:
     /// `FAILED_PRECONDITION` (`vm_not_running`, `vm_image_outdated`) or `UNAVAILABLE` (`vm_busy`)
     /// otherwise.
-    async fn workspace_vm(&self, key: &VmKey, agent_id: &str) -> Result<VmRow, Status> {
+    pub(super) async fn workspace_vm(&self, key: &VmKey, agent_id: &str) -> Result<VmRow, Status> {
         let vm = self.running_vm(key, agent_id).await?;
         if self.off_target(&vm).await {
             return Err(Status::failed_precondition(VM_IMAGE_OUTDATED));

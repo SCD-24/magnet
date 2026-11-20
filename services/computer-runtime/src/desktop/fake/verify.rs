@@ -18,6 +18,13 @@ pub enum VerifyCall {
         /// The run it asked for.
         spec: VerifySpec,
     },
+    /// A `start_checked_verify`.
+    StartChecked {
+        /// The VM the call was for.
+        vm_id: String,
+        /// The run it asked for.
+        spec: VerifySpec,
+    },
     /// A `get_verify`.
     Get {
         /// The VM the call was for.
@@ -64,6 +71,14 @@ impl FakeVerify {
             .clone()
             .map_or(Ok(()), |e| Err(DriverError::new(e)))
     }
+
+    /// Records the start `call`, then makes `run_id` a known run, [`VerifyState::Queued`], or
+    /// answers the state of the known one.
+    fn start(&mut self, call: VerifyCall, run_id: &str) -> Result<VerifyState, DriverError> {
+        self.record(call)?;
+        let run = self.runs.entry(run_id.to_string());
+        Ok(run.or_insert_with(|| bare(VerifyState::Queued)).state)
+    }
 }
 
 impl FakeDesktopDriver {
@@ -94,13 +109,25 @@ impl VerifyDriver for FakeDesktopDriver {
         vm: &VmSpec,
         spec: &VerifySpec,
     ) -> Result<VerifyState, DriverError> {
-        let mut state = self.verify.lock().unwrap();
-        state.record(VerifyCall::Start {
+        let call = VerifyCall::Start {
             vm_id: vm.id.clone(),
             spec: spec.clone(),
-        })?;
-        let run = state.runs.entry(spec.run_id.clone());
-        Ok(run.or_insert_with(|| bare(VerifyState::Queued)).state)
+        };
+        self.verify.lock().unwrap().start(call, &spec.run_id)
+    }
+
+    /// As [`Self::start_verify`], recorded as [`VerifyCall::StartChecked`]. The spec's new fields
+    /// are kept in the record; the fake runs nothing, so it resolves nothing either.
+    async fn start_checked_verify(
+        &self,
+        vm: &VmSpec,
+        spec: &VerifySpec,
+    ) -> Result<VerifyState, DriverError> {
+        let call = VerifyCall::StartChecked {
+            vm_id: vm.id.clone(),
+            spec: spec.clone(),
+        };
+        self.verify.lock().unwrap().start(call, &spec.run_id)
     }
 
     /// What the run reports; a run the fake does not know is [`VerifyState::Unknown`].
@@ -154,9 +181,7 @@ mod tests {
             run_id: run_id.into(),
             repo_path: "~/repo".into(),
             commit_sha: "abc".into(),
-            setup: None,
-            checks: Vec::new(),
-            cache_key: String::new(),
+            ..Default::default()
         }
     }
 
@@ -175,6 +200,9 @@ mod tests {
             output_tail: "failed".into(),
             timed_out: false,
             ran: true,
+            script_sha256: "ab12".into(),
+            report: b"ok".to_vec(),
+            ..Default::default()
         };
         let status = VerifyStatus {
             results: vec![result],

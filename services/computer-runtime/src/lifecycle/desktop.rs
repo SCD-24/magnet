@@ -11,6 +11,8 @@ use crate::store::{shared_access, DesktopRow, DesktopState, VmKey, VmRow, VmStor
 
 use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS};
 
+#[path = "verify.rs"]
+mod verify;
 #[path = "workspace.rs"]
 mod workspace;
 

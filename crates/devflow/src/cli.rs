@@ -4,7 +4,10 @@ use std::path::PathBuf;
 
 use crate::out::{self, Fail, Page, Spill};
 use crate::repo::Repo;
-use crate::{ci_lint, doctor, git, map, outline, search, secrets, standards, test_dups, worktrees};
+use crate::{
+    changes, ci_lint, doctor, git, map, outline, script, search, secrets, standards, test_dups,
+    worktrees,
+};
 
 /// Every command of the contract, one per line.
 pub const COMMANDS: &[&str] = &[
@@ -21,7 +24,15 @@ pub const COMMANDS: &[&str] = &[
     "standards",
     "ci-lint",
     "test-dups",
+    "script",
+    "changes",
 ];
+
+/// Commands that accept `--machine`.
+const MACHINE_COMMANDS: &[&str] = &["script", "changes", "secrets"];
+
+/// Commands that also run on a bare repository named by `--repo`.
+const BARE_COMMANDS: &[&str] = &["changes", "secrets"];
 
 /// What every command receives besides its own arguments.
 #[derive(Debug)]
@@ -30,6 +41,8 @@ pub struct Ctx {
     pub repo: Repo,
     /// `--json` was given.
     pub json: bool,
+    /// `--machine` was given: one object with the whole `data`, no cap.
+    pub machine: bool,
     /// `--limit` and `--offset`.
     pub page: Page,
 }
@@ -40,6 +53,7 @@ struct Parsed {
     command: Option<String>,
     repo: Option<PathBuf>,
     json: bool,
+    machine: bool,
     help: bool,
     page: Page,
     rest: Vec<String>,
@@ -67,16 +81,33 @@ fn execute(args: &[String]) -> Result<i32, Fail> {
     if !COMMANDS.contains(&name.as_str()) {
         return Err(Fail::usage(format!("unknown command: {name}\n{}", help())));
     }
+    let explicit = parsed.repo.is_some();
     let start = match parsed.repo {
         Some(path) => path,
         None => std::env::current_dir().map_err(|err| Fail::usage(err.to_string()))?,
     };
+    if parsed.machine && !MACHINE_COMMANDS.contains(&name.as_str()) {
+        return Err(Fail::usage(format!("--machine is not accepted by {name}")));
+    }
+    let repo = if explicit && BARE_COMMANDS.contains(&name.as_str()) {
+        Repo::bare(&start).or_else(|_| Repo::discover(&start))?
+    } else {
+        match Repo::discover(&start) {
+            Err(_) if name == "script" && explicit => Repo::plain(&start)?,
+            found => found?,
+        }
+    };
     let ctx = Ctx {
-        repo: Repo::discover(&start)?,
+        repo,
         json: parsed.json,
+        machine: parsed.machine,
         page: parsed.page,
     };
     let report = dispatch(&name, &ctx, &parsed.rest)?;
+    if ctx.machine {
+        print!("{}", out::render_machine(&report));
+        return Ok(report.exit().code());
+    }
     let logs = ctx.repo.logs_dir();
     let dir = match &logs {
         Ok(path) => Ok(path.as_path()),
@@ -112,6 +143,8 @@ fn dispatch(name: &str, ctx: &Ctx, args: &[String]) -> Result<out::Report, Fail>
         "standards" => standards::run(ctx, args),
         "ci-lint" => ci_lint::run(ctx, args),
         "test-dups" => test_dups::run(ctx, args),
+        "script" => script::run(ctx, args),
+        "changes" => changes::run(ctx, args),
         other => Err(Fail::usage(format!("unknown command: {other}"))),
     }
 }
@@ -128,6 +161,7 @@ fn parse(args: &[String]) -> Result<Parsed, Fail> {
                 parsed.rest.extend(rest.by_ref().cloned());
             }
             "--json" => parsed.json = true,
+            "--machine" => parsed.machine = true,
             "--help" | "-h" => parsed.help = true,
             "--repo" => parsed.repo = Some(value(&mut rest, arg)?.into()),
             "--limit" => parsed.page.limit = Some(number(&mut rest, arg)?),
@@ -154,7 +188,7 @@ fn number<'a>(rest: &mut impl Iterator<Item = &'a String>, flag: &str) -> Result
 
 fn help() -> String {
     let mut text = String::from(
-        "usage: devflow <command> [--repo <path>] [--json] [--limit <n>] [--offset <n>] [args...]\n\
+        "usage: devflow <command> [--repo <path>] [--json] [--machine] [--limit <n>] [--offset <n>] [args...]\n\
          commands:\n",
     );
     for command in COMMANDS {

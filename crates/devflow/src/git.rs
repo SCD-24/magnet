@@ -71,7 +71,17 @@ impl GitOutput {
 
 /// Runs git in `repo` with global and system config ignored and the hardening config.
 pub fn run<S: AsRef<OsStr>>(repo: &Path, args: &[S]) -> Result<GitOutput, Fail> {
+    run_env(repo, &[], args)
+}
+
+/// [`run`] with extra environment variables set for this one git run.
+pub fn run_env<S: AsRef<OsStr>>(
+    repo: &Path,
+    env: &[(&str, &str)],
+    args: &[S],
+) -> Result<GitOutput, Fail> {
     let output = Command::new("git")
+        .envs(env.iter().copied())
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env_remove("GIT_DIR")

@@ -28,6 +28,10 @@ mod end;
 mod filters;
 #[path = "workspace_merge.rs"]
 mod merge;
+#[path = "repo_facts.rs"]
+mod repo_facts;
+#[path = "repo_facts_stage.rs"]
+mod repo_facts_stage;
 #[path = "workspace_target.rs"]
 mod target;
 
@@ -70,6 +74,8 @@ pub enum WorkspaceError {
     TimedOut,
     /// The branch to merge into is not a branch of the repository.
     TargetMissing,
+    /// Refused by a limit, with its code: `repo_grafts`, `repo_too_large` or `repo_facts_busy`.
+    Limit(&'static str),
     /// Any other failure of the host or of a command.
     Desktop(DesktopError),
 }

@@ -88,6 +88,8 @@ enum WorkRequest {
     Start(pb::StartVerifyRequest),
     Get(pb::GetVerifyRequest),
     Stop(pb::StopVerifyRequest),
+    StartChecked(pb::StartVerifyRequest),
+    RepoFacts(pb::RepoFactsRequest),
 }
 
 /// How the stub daemon answers workspace and verify calls, and what it got.
@@ -99,6 +101,7 @@ struct StubWork {
     merged: Option<pb::MergeWorkspacesResponse>,
     started: pb::StartVerifyResponse,
     status: pb::GetVerifyResponse,
+    facts: pb::RepoFactsResponse,
     /// Refuses every call with this code and message, while set.
     refusal: Option<(Code, String)>,
     /// Never answers, while set.
@@ -137,6 +140,20 @@ const OBSERVED_TYPE: &str = "application/json";
 #[async_trait::async_trait]
 impl Desktop for StubDesktop {
     type StreamDesktopStream = tokio_stream::Empty<Result<pb::StreamDesktopResponse, Status>>;
+
+    async fn start_checked_verify(
+        &self,
+        request: Request<pb::StartVerifyRequest>,
+    ) -> Result<Response<pb::StartVerifyResponse>, Status> {
+        self.checked_start(request).await
+    }
+
+    async fn repo_facts(
+        &self,
+        request: Request<pb::RepoFactsRequest>,
+    ) -> Result<Response<pb::RepoFactsResponse>, Status> {
+        self.facts_of(request).await
+    }
 
     async fn agent_input(
         &self,
@@ -568,5 +585,7 @@ async fn sync_filesystems_is_answered_by_the_daemon() {
 mod conn;
 #[path = "dial_merge_tests.rs"]
 mod merge;
+#[path = "dial_verify_tests.rs"]
+mod verify_checked;
 #[path = "dial_workspace_tests.rs"]
 mod workspace;

@@ -6,6 +6,7 @@
 
 pub mod api;
 mod api_flush;
+mod api_repo_facts;
 mod api_util;
 mod api_verify;
 mod api_workspace;

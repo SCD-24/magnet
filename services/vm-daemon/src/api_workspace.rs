@@ -127,6 +127,7 @@ fn status_of(e: &WorkspaceError) -> Status {
         WorkspaceError::NoGit => Status::failed_precondition("workspace_no_git"),
         WorkspaceError::TimedOut => Status::deadline_exceeded("workspace_timed_out"),
         WorkspaceError::TargetMissing => Status::failed_precondition("workspace_target_missing"),
+        WorkspaceError::Limit(code) => Status::failed_precondition(*code),
         WorkspaceError::Desktop(e) => api_util::status_of(e),
     }
 }
@@ -230,6 +231,11 @@ mod tests {
                 WorkspaceError::TargetMissing,
                 Code::FailedPrecondition,
                 "workspace_target_missing",
+            ),
+            (
+                WorkspaceError::Limit("repo_grafts"),
+                Code::FailedPrecondition,
+                "repo_grafts",
             ),
             (
                 WorkspaceError::Desktop(DesktopError::Policy("x".into())),

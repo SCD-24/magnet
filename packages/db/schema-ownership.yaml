@@ -532,6 +532,46 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
         reason: 'Platform API only reads the plan store; the user acknowledges a finding that was closed with a reason only here, and no agent role executes it (0184).'
+      'runtime.plan_verify_request(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no privilege on verify runs; only the lead asks for a verify of its open plan, and only here, where SQL decides between a runtime run and a self-run and files the requested run (0193).'
+      'runtime.plan_checks_request(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no privilege on verify runs or check proposals; only the lead proposes checks for the repository of its open plan, and only here, as a requested resolve run, never with script text (0193).'
+      'runtime.plan_run_start(ulid,text)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "runtime_service only reads verify runs; agent-runtime marks a requested run of the caller's user running at a commit only here, and a second start answers the stored commit (0194)."
+      'runtime.plan_run_fail(ulid,text,text)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "runtime_service only reads verify runs; agent-runtime fails or loses a live run of the caller's user only here, and no task or attempt changes (0194)."
+      'runtime.plan_checks_finish(ulid,jsonb)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: 'runtime_service has no write on check proposals; agent-runtime finishes a running resolve run with the scripts it resolved only here, where SQL checks every sha256 and files tainted pending proposals, at most 32 per repository (0194).'
+      'runtime.plan_verify_finish(ulid,jsonb,jsonb)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: "runtime_service has no write on the plan store; agent-runtime finishes a running verify run only here, the one writer of plan_check rows with source 'runtime', where SQL decides which started tasks are done or get a verify_failed attempt and files a changed script as a pending proposal (0195)."
+      'runtime.repo_check_decide(text,text[],text[])':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the checks store; the user approves or rejects the pending check proposals they were shown, by approval hash, only here, where SQL checks the script against its hash and the caps, and no agent role executes it (0196).'
+      'runtime.repo_check_set(text,text,boolean,jsonb)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the checks store; the user switches an approved check on or off and sets its paths only here, and no agent role executes it (0196).'
+      'runtime.repo_check_remove(text,text)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the checks store; the user removes an approved check only here, and no agent role executes it (0196).'
+      'runtime.repo_setting_set(text,boolean)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the checks store; the user says whether a repository has no checks only here, and no agent role executes it (0196).'
       'runtime.retrieval_task_scope(ulid)':
         owner: runtime_owner
         execute: [memory_engine_reader, runtime_owner]

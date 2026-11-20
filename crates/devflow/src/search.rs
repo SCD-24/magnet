@@ -263,7 +263,7 @@ fn walk(root: &Path, files: &[String], names: &[String]) -> Result<Vec<Vec<Strin
     Ok(found)
 }
 
-fn is_test_path(path: &str) -> bool {
+pub(crate) fn is_test_path(path: &str) -> bool {
     let in_dir = Path::new(path).components().any(|part| {
         let part = part.as_os_str().to_string_lossy();
         TEST_DIRS.contains(&part.as_ref())

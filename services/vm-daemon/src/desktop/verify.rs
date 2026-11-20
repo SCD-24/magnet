@@ -3,8 +3,14 @@
 //! One run at a time per VM, on a background task; the others wait in order. A run's status is
 //! kept in memory until it is final and written to its status folder at every change.
 
-mod tree;
-mod units;
+pub(super) mod caches;
+mod report;
+pub(super) mod sandbox;
+mod script;
+pub(super) mod stage;
+mod status;
+pub(super) mod tree;
+pub(super) mod units;
 
 #[cfg(test)]
 #[path = "verify_tests.rs"]
@@ -15,20 +21,19 @@ mod units_tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use guard_proto::vmdaemon::v1::{
     GetVerifyResponse, StartVerifyRequest, VerifyCheckResult, VerifyState,
 };
-use serde_json::{json, Value};
 use tokio::sync::Notify;
 
+use self::report::fill_reports;
+use self::status::{is_done, prune, status_of, status_path, write_status};
 use self::tree::{remove_run, Job, Worker};
 use self::units::{leftover_runs, setup_net_props, unit_name, validate_run, VerifySpec};
-use super::input::{bad_input, is_ulid, user_name};
+use super::input::{bad_input, user_name};
 use super::session::DesktopManager;
 use crate::error::DesktopError;
 use crate::host::Cmd;
@@ -39,12 +44,8 @@ use crate::trust;
 
 /// Where the status folders of the runs live: root's, `0700`.
 const STATUS_ROOT: &str = "/var/lib/magnet/verify";
-/// Name of the status file in a run's status folder.
-const STATUS_FILE: &str = "status.json";
 /// Most runs that wait for the running one.
 const MAX_WAITING: usize = 8;
-/// How many status folders a daemon start keeps: the newest by run id.
-const KEPT_STATUS_FOLDERS: usize = 200;
 
 /// The status of a run, in the form `GetVerify` answers.
 type Status = GetVerifyResponse;
@@ -169,96 +170,17 @@ impl Shared {
     }
 }
 
-fn is_done(status: &Status) -> bool {
-    status.state() == VerifyState::Done
-}
-
-fn result_json(r: &VerifyCheckResult) -> Value {
-    json!({
-        "id": r.id,
-        "exit_code": r.exit_code,
-        "duration_ms": r.duration_ms,
-        "output_tail": r.output_tail,
-        "timed_out": r.timed_out,
-        "ran": r.ran,
-    })
-}
-
-fn result_of(v: &Value) -> Option<VerifyCheckResult> {
-    Some(VerifyCheckResult {
-        id: v.get("id")?.as_str()?.to_string(),
-        exit_code: i32::try_from(v.get("exit_code")?.as_i64()?).ok()?,
-        duration_ms: v.get("duration_ms")?.as_i64()?,
-        output_tail: v.get("output_tail")?.as_str()?.to_string(),
-        timed_out: v.get("timed_out")?.as_bool()?,
-        ran: v.get("ran")?.as_bool()?,
-    })
-}
-
-/// The status a status file holds. Only a final one is taken as it is: a file that says
-/// `QUEUED` or `RUNNING` is of a run a daemon restart lost.
-fn status_of(text: &str) -> Option<Status> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let state = match VerifyState::from_str_name(v.get("state")?.as_str()?)? {
-        VerifyState::Done => VerifyState::Done,
-        _ => VerifyState::Lost,
-    };
-    let setup = match v.get("setup")? {
-        Value::Null => None,
-        setup => Some(result_of(setup)?),
-    };
-    let results = v.get("results")?.as_array()?.iter().map(result_of);
-    Some(Status {
-        state: state.into(),
-        setup,
-        results: results.collect::<Option<_>>()?,
-        stopped: v.get("stopped")?.as_bool()?,
-        error: v.get("error")?.as_str()?.to_string(),
-    })
-}
-
-fn status_path(root: &Path, run: &str) -> PathBuf {
-    root.join(run).join(STATUS_FILE)
-}
-
-/// Writes the status file of `run`, whole or not at all, making its `0700` folders.
-fn write_status(root: &Path, run: &str, status: &Status) -> io::Result<()> {
-    let text = json!({
-        "state": status.state().as_str_name(),
-        "setup": status.setup.as_ref().map(result_json),
-        "results": status.results.iter().map(result_json).collect::<Vec<_>>(),
-        "stopped": status.stopped,
-        "error": status.error,
-    });
-    let mut dirs = fs::DirBuilder::new();
-    dirs.recursive(true).mode(0o700).create(root.join(run))?;
-    let tmp = root.join(run).join(format!("{STATUS_FILE}.tmp"));
-    fs::write(&tmp, text.to_string())?;
-    fs::rename(tmp, status_path(root, run))
-}
-
-/// Deletes all but the [`KEPT_STATUS_FOLDERS`] newest status folders. Run ids are ULIDs, so
-/// their order is their age.
-fn prune(root: &Path) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    let names = entries
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok());
-    let mut runs: Vec<String> = names.filter(|n| is_ulid(&n.to_ascii_uppercase())).collect();
-    runs.sort_unstable_by(|a, b| b.cmp(a));
-    for old in runs.iter().skip(KEPT_STATUS_FOLDERS) {
-        if let Err(e) = fs::remove_dir_all(root.join(old)) {
-            tracing::warn!(run = %old, error = %e, "cannot remove an old verify status");
-        }
-    }
-}
-
 impl DesktopManager {
-    /// Checks every value of a `StartVerify`; the repository is checked by [`Self::start_verify`].
+    /// Checks every value of a `StartVerify`, which may not set the fields of
+    /// `StartCheckedVerify`; the repository is checked by [`Self::start_verify`].
     pub(crate) fn verify_spec(req: StartVerifyRequest) -> Result<VerifySpec, DesktopError> {
-        VerifySpec::parse(req)
+        VerifySpec::parse(req, false)
+    }
+
+    /// Checks every value of a `StartCheckedVerify`: like [`Self::verify_spec`], with the
+    /// expected hashes, report paths and `resolve_only` honoured.
+    pub(crate) fn verify_checked_spec(req: StartVerifyRequest) -> Result<VerifySpec, DesktopError> {
+        VerifySpec::parse(req, true)
     }
 
     /// Whether a run may have a setup: only the vsock transport has the registries namespace.
@@ -322,7 +244,8 @@ impl DesktopManager {
         let job = Job::new(&self.cfg.home_root, spec, repo, net);
         if idle {
             state.active = Some(run);
-            let worker = Worker::new(self.host.clone(), self.cfg.clone(), shared.clone(), root);
+            let (host, cfg, owner) = (self.host.clone(), self.cfg.clone(), self.verify.owner);
+            let worker = Worker::new(host, cfg, shared.clone(), root, owner);
             tokio::spawn(worker.work(job));
         } else {
             state.queue.push_back(job);
@@ -340,15 +263,18 @@ impl DesktopManager {
         status_of(&tokio::fs::read_to_string(path).await.ok()?)
     }
 
-    /// The state and results of a run: `UNKNOWN` for one the daemon does not know, `LOST` for
-    /// one a daemon restart ended.
+    /// The state and results of a run, with the reports its checks kept: `UNKNOWN` for one the
+    /// daemon does not know, `LOST` for one a daemon restart ended.
     pub(crate) async fn get_verify(&self, run_id: &str) -> Result<Status, DesktopError> {
         let run = validate_run(run_id)?;
-        let unknown = || Status {
-            state: VerifyState::Unknown.into(),
-            ..Status::default()
+        let Some(mut status) = self.known_verify(&run).await else {
+            return Ok(Status {
+                state: VerifyState::Unknown.into(),
+                ..Status::default()
+            });
         };
-        Ok(self.known_verify(&run).await.unwrap_or_else(unknown))
+        fill_reports(&self.verify.root(), &run, &mut status);
+        Ok(status)
     }
 
     /// Stops a run: it is `DONE` and `stopped` at once, its units are stopped (the worker also

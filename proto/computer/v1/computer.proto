@@ -20,6 +20,8 @@ package computer.v1;
 // The control RPCs (GetControl, AcquireControl, ReleaseControl, RequestControl) move the
 // per-agent input lock between the agent and the user; OpenStream only relays the desktop's RFB
 // bytes.
+// The verify RPCs (StartVerifyRun, GetVerifyRun, StopVerifyRun, GetRepoFacts) are callable by the
+// Agent Runtime's workload only, and take no action token.
 service Computer {
   // Creates the VM if there is none, or resumes/restores it from PAUSED or HIBERNATED.
   // Concurrent calls for one VM start only one VM. Idempotent while STARTING or RUNNING.
@@ -226,6 +228,26 @@ service Computer {
   // Merges sub-agents' branches into target_branch of repo_path, in the order given, and removes
   // each merged workspace. Nothing is ever removed unmerged. Idempotent on request_id.
   rpc MergeSubAgentWorkspaces(MergeSubAgentWorkspacesRequest) returns (MergeSubAgentWorkspacesResponse);
+
+  // Verify runs and repository facts: only the Agent Runtime's workload may call these; they take
+  // no action token. Each wakes the agent's computer when it sleeps. Refusals: FAILED_PRECONDITION
+  // with one of "vm_image_outdated" (the VM runs an image whose daemon lacks the RPC),
+  // "verify_refused", "repo_refused", "repo_no_git", "repo_grafts" or "repo_too_large" (the
+  // facts stage reached its cap); RESOURCE_EXHAUSTED "verify_queue_full" or "repo_facts_busy"
+  // (another repo-facts call runs on the VM); DEADLINE_EXCEEDED "verify_timed_out". Served to
+  // the Agent Runtime's workload only; they take no action token.
+  //
+  // Starts a verify run of repo_path at commit_sha in the agent's VM: setup, then each check in
+  // order. Idempotent on run_id: a known run answers its current state.
+  rpc StartVerifyRun(StartVerifyRunRequest) returns (StartVerifyRunResponse);
+  // Reports a verify run's state and the results so far. Read-only. A run the VM does not know
+  // answers VERIFY_RUN_STATE_UNKNOWN.
+  rpc GetVerifyRun(GetVerifyRunRequest) returns (GetVerifyRunResponse);
+  // Stops a verify run: the running check is killed and no later check runs. Idempotent.
+  rpc StopVerifyRun(StopVerifyRunRequest) returns (StopVerifyRunResponse);
+  // Reads facts about the agent's git repository at repo_path: heads, ancestry, changes and a
+  // secret scan. Read-only.
+  rpc GetRepoFacts(GetRepoFactsRequest) returns (GetRepoFactsResponse);
 }
 
 // Who holds the desktop's input lock: the agent drives it, or the user took over.
@@ -955,4 +977,158 @@ enum SubAgentMergeOutcome {
   SUB_AGENT_MERGE_OUTCOME_FAILED = 5;
   // Not tried, or undone because the target could not be moved.
   SUB_AGENT_MERGE_OUTCOME_SKIPPED = 6;
+}
+
+// The state of a verify run.
+enum VerifyRunState {
+  VERIFY_RUN_STATE_UNSPECIFIED = 0;
+  // Accepted, not started yet.
+  VERIFY_RUN_STATE_QUEUED = 1;
+  // Building its tree or running setup or a check.
+  VERIFY_RUN_STATE_RUNNING = 2;
+  // Finished, stopped or failed to start; the results are final.
+  VERIFY_RUN_STATE_DONE = 3;
+  // The VM knew the run but lost it (restart) before it finished.
+  VERIFY_RUN_STATE_LOST = 4;
+  // The VM does not know the run.
+  VERIFY_RUN_STATE_UNKNOWN = 5;
+}
+
+// The setup command of a verify run, with its time limit in seconds.
+message VerifyRunSetup {
+  string command = 1;
+  uint32 timeout_s = 2;
+  // When non-empty and the setup script in the tree has another sha256, nothing runs and the
+  // run's error is `setup_script_changed`. A setup whose script cannot be resolved also runs
+  // nothing: the error is `setup_script_changed` with an expected hash and
+  // `setup_script_unresolved` without.
+  string expected_script_sha256 = 3;
+}
+
+// One check of a verify run.
+message VerifyRunCheck {
+  string id = 1;
+  string command = 2;
+  uint32 timeout_s = 3;
+  // When non-empty the check runs only if the resolved script of its command in the tree has
+  // this sha256.
+  string expected_script_sha256 = 4;
+  // When non-empty, the regular file at this relative path inside the tree is returned after the
+  // check.
+  string report_path = 5;
+}
+
+message StartVerifyRunRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // ULID; idempotency key.
+  string run_id = 3;
+  // A `~/` path of a git repository in the agent's home.
+  string repo_path = 4;
+  string commit_sha = 5;
+  // Optional: runs before the checks.
+  VerifyRunSetup setup = 6;
+  repeated VerifyRunCheck checks = 7;
+  // Names the dependency cache the run may reuse.
+  string cache_seed = 8;
+  // Builds the tree and resolves every check's script, and runs nothing.
+  bool resolve_only = 9;
+}
+
+message StartVerifyRunResponse {
+  VerifyRunState state = 1;
+}
+
+message GetVerifyRunRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string run_id = 3;
+}
+
+// How one command of a verify run ended.
+message VerifyRunResult {
+  string id = 1;
+  int32 exit_code = 2;
+  int64 duration_ms = 3;
+  // The last 200 lines of output, at most 64 KiB.
+  string output_tail = 4;
+  bool timed_out = 5;
+  // Whether the command ran at all.
+  bool ran = 6;
+  // The text of the script the command resolved to in the tree, at most 16384 bytes.
+  string script_text = 7;
+  // The sha256 of the resolved script, in hex.
+  string script_sha256 = 8;
+  // Whether the resolved script differed from expected_script_sha256, so the command did not run.
+  bool script_changed = 9;
+  // The report file the check's report_path named: at most 131072 bytes per check and 1048576
+  // bytes per run.
+  bytes report = 10;
+  // Whether the report was cut by one of those limits.
+  bool report_truncated = 11;
+}
+
+message GetVerifyRunResponse {
+  VerifyRunState state = 1;
+  // Unset when the run has no setup.
+  VerifyRunResult setup = 2;
+  // One per check, in request order.
+  repeated VerifyRunResult results = 3;
+  bool stopped = 4;
+  // A fixed code when the run could not build its tree or start; empty otherwise.
+  string error = 5;
+}
+
+message StopVerifyRunRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string run_id = 3;
+}
+
+message StopVerifyRunResponse {}
+
+message GetRepoFactsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  // A `~/` path of a git repository in the agent's home.
+  string repo_path = 3;
+  // The branch whose head is read.
+  string branch = 4;
+  // The commit the other facts are about.
+  string base_sha = 5;
+  // The ref the remote base is read from.
+  string base_ref = 6;
+  // Whether to compute changes_json.
+  bool want_changes = 7;
+  // Whether to compute secrets_json.
+  bool want_secrets = 8;
+  // Commits to test for being ancestors of the head; at most 64.
+  repeated string ancestor_shas = 9;
+}
+
+// The VM daemon's facts about the repository. head_sha, remote_base_sha and origin_url come from
+// the agent's repository; the rest is computed by the verify user on a trusted stage.
+message GetRepoFactsResponse {
+  // The head of the branch, from the agent's repository.
+  string head_sha = 1;
+  // Whether base_sha is an ancestor of the head.
+  bool base_is_ancestor = 2;
+  // The commit the remote base ref points at, from the agent's repository, as last fetched.
+  string remote_base_sha = 3;
+  // Whether base_sha is an ancestor of remote_base_sha.
+  bool base_on_remote_base = 4;
+  // The commit the changes were computed against.
+  string changes_base_sha = 5;
+  // The changes of the branch, as JSON, at most 262144 bytes. Empty unless want_changes.
+  string changes_json = 6;
+  // The exit code of the changes computation.
+  int32 changes_exit = 7;
+  // The secret scan of the changes, as JSON, at most 262144 bytes. Empty unless want_secrets.
+  string secrets_json = 8;
+  // The exit code of the secret scan.
+  int32 secrets_exit = 9;
+  // The URL of the origin remote, from the agent's repository, at most 2048 bytes.
+  string origin_url = 10;
+  // One per ancestor_sha, in the same order: whether it is an ancestor of the head.
+  repeated bool ancestors = 11;
 }

@@ -25,6 +25,14 @@ describe('refusal hints', () => {
     expect(refusalText(code)).toBe(`plan_refused: ${code} (${hint})`);
   });
 
+  it.each(['plan_checks_pending', 'plan_run_active', 'plan_repo_path', 'plan_no_branch'] as const)(
+    '%s is a known code with its own hint',
+    (code) => {
+      expect(PLAN_ERROR_CODES).toContain(code);
+      expect(PLAN_REFUSAL_HINTS[code].length).toBeGreaterThan(10);
+    },
+  );
+
   it('tells a caller on a plan that waits for the user to tell the user and stop', () => {
     const text = refusalText('plan_waits_for_user');
     expect(text).toContain('plan_waits_for_user');

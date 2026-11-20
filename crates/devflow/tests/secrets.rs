@@ -140,6 +140,53 @@ fn removed_secrets_and_clean_diffs_exit_zero() {
 }
 
 #[test]
+fn scans_a_bare_repository() {
+    let added = format!("key = {}\n", aws_key());
+    let (repo, home) = repo_with(&[("a.txt", "x\n")], &[("k.txt", &added)]);
+    let outer = TempDir::new().expect("outer");
+    let source = repo.path().display().to_string();
+    git(
+        outer.path(),
+        &["clone", "-q", "--bare", &source, "bare.git"],
+    );
+    let bare = outer.path().join("bare.git").display().to_string();
+    let out = devflow(
+        home.path(),
+        home.path(),
+        &["--repo", &bare, "secrets", RANGE],
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("k.txt:1 aws-access-key-id"), "{text}");
+}
+
+#[test]
+fn a_grafts_file_is_refused() {
+    let (repo, home) = repo_with(&[("a.txt", "x\n")], &[("b.txt", "y\n")]);
+    fs::create_dir_all(repo.path().join(".git/info")).expect("info");
+    fs::write(repo.path().join(".git/info/grafts"), "x\n").expect("grafts");
+    let out = devflow(repo.path(), home.path(), &["secrets", RANGE]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert_eq!(err.trim(), "refused: grafts or a shallow repository");
+}
+
+#[test]
+fn machine_prints_every_finding_past_the_output_cap() {
+    let lines = format!("k = {}\n", aws_key()).repeat(400);
+    let (repo, home) = repo_with(&[("a.txt", "x\n")], &[("k.txt", &lines)]);
+    let out = devflow(repo.path(), home.path(), &["secrets", "--machine", RANGE]);
+    assert_eq!(out.status.code(), Some(1));
+    let all: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(
+        all["data"]["findings"].as_array().expect("findings").len(),
+        400
+    );
+    assert_eq!(all["exit"], 1);
+    assert!(!String::from_utf8_lossy(&out.stdout).contains(&aws_key()));
+}
+
+#[test]
 fn a_bad_range_or_no_range_is_a_usage_error() {
     let (repo, home) = repo_with(&[("a.txt", "x\n")], &[("b.txt", "y\n")]);
     for args in [

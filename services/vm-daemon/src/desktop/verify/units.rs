@@ -9,6 +9,8 @@ use std::path::Path;
 use guard_proto::vmdaemon::v1::{StartVerifyRequest, VerifyCheck, VerifyCommand};
 
 use super::super::input::{bad_input, is_ulid, validate_agent};
+use super::caches::{Places, VERIFY_DIR};
+use super::sandbox::{families, GIT_ENV, HIDDEN, NPM_QUIET_ENV, SANDBOX};
 use crate::error::DesktopError;
 use crate::host::Cmd;
 
@@ -16,8 +18,6 @@ use crate::host::Cmd;
 pub const VERIFY_USER: &str = "magnet-verify";
 /// The slice of every verify unit. A dash in a slice name means nesting, so it has none.
 pub const VERIFY_SLICE: &str = "magnet_verify.slice";
-/// Folder under the home root that holds the caches and trees of the verify runs.
-const VERIFY_DIR: &str = ".magnet-verify";
 /// Seconds a unit's `RuntimeMaxSec` allows beyond the daemon's own timeout: a backstop in case
 /// the daemon dies before it stops the unit.
 const UNIT_GRACE_S: u64 = 5;
@@ -33,23 +33,11 @@ const MAX_CHECKS: usize = 16;
 const MAX_COMMAND_CHARS: usize = 4096;
 /// Longest time limit of a command, in seconds.
 const MAX_TIMEOUT_S: u32 = 7200;
-/// The sandbox of every verify unit: the agent sandbox list, a private `/tmp` and no home at all
-/// (the run's folders are bound per unit).
-const SANDBOX: [&str; 9] = [
-    "NoNewPrivileges=yes",
-    "PrivateDevices=yes",
-    "ProtectSystem=strict",
-    "ProtectKernelTunables=yes",
-    "ProtectControlGroups=yes",
-    "RestrictSUIDSGID=yes",
-    "UMask=0077",
-    "PrivateTmp=yes",
-    "ProtectHome=tmpfs",
-];
-/// Keeps git from the system configuration and from any user one.
-const GIT_ENV: &str = "Environment=GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null";
-/// Keeps npm from the audit and funding requests, which the registries path does not allow.
-const NPM_QUIET_ENV: &str = "Environment=npm_config_audit=false npm_config_fund=false";
+/// Longest `report_path`, in bytes.
+const MAX_REPORT_PATH_BYTES: usize = 300;
+/// The step of the setup unit: the one verify unit that may open IP sockets. No other step can
+/// be named so, as a check's steps carry a prefix.
+pub(crate) const SETUP_STEP: &str = "setup";
 /// Runs the command `$1` for at most `$2` seconds and prints only the end of its combined
 /// output: the last 200 lines, at most [`OUTPUT_TAIL_MAX_BYTES`] bytes. `timeout` ends the
 /// command's process group at the limit, so the output ends and its tail is printed while the
@@ -81,11 +69,17 @@ pub(crate) struct VerifySpec {
     pub(super) checks: Vec<VerifyCheck>,
     /// Names the caches the run uses.
     pub(super) cache_key: String,
+    /// Whether the run came through `StartCheckedVerify`: the scripts are resolved and bound to
+    /// their expected hashes, the tree is restored before each check and reports are read.
+    pub(super) checked: bool,
+    /// Builds the tree and resolves the scripts, and runs nothing; such a run has no setup.
+    pub(super) resolve_only: bool,
 }
 
 impl VerifySpec {
-    /// Checks every value of `req`; the repository itself is checked when the run starts.
-    pub(super) fn parse(req: StartVerifyRequest) -> Result<Self, DesktopError> {
+    /// Checks every value of `req`; the repository itself is checked when the run starts. Only
+    /// a `checked` request may set an expected hash, a report path or `resolve_only`.
+    pub(super) fn parse(req: StartVerifyRequest, checked: bool) -> Result<Self, DesktopError> {
         let agent = validate_agent(&req.agent_id)?;
         let run = validate_run(&req.run_id)?;
         let repo_rel = repo_rel(&req.repo_path).ok_or_else(|| bad_input("malformed repo_path"))?;
@@ -95,21 +89,18 @@ impl VerifySpec {
         if !is_cache_key(&req.cache_key) {
             return Err(bad_input("malformed cache_key"));
         }
-        let setup_ok = |s: &VerifyCommand| command_ok(&s.command, s.timeout_s);
-        if !req.setup.as_ref().is_none_or(setup_ok) {
-            return Err(bad_input("malformed setup"));
-        }
-        if !checks_ok(&req.checks) {
-            return Err(bad_input("malformed checks"));
-        }
+        validate_commands(&req, checked)?;
+        let setup = req.setup.filter(|_| !req.resolve_only);
         Ok(Self {
             agent,
             run,
             repo_rel,
             commit: req.commit_sha,
-            setup: req.setup,
+            setup,
             checks: req.checks,
             cache_key: req.cache_key,
+            checked,
+            resolve_only: req.resolve_only,
         })
     }
 
@@ -170,65 +161,66 @@ fn command_ok(command: &str, timeout_s: u32) -> bool {
         && (1..=MAX_TIMEOUT_S).contains(&timeout_s)
 }
 
+/// Empty, or 64 lowercase hex digits.
+fn is_hash_or_empty(hash: &str) -> bool {
+    hash.is_empty() || (hash.len() == 64 && is_commit(hash))
+}
+
+/// Empty, or a path relative to the tree of at most [`MAX_REPORT_PATH_BYTES`] bytes with no
+/// `..` segment, no leading `/`, and no NUL, backslash or other control character.
+fn is_report_path(path: &str) -> bool {
+    let unfit = |c: char| c.is_control() || c == '\\';
+    path.is_empty()
+        || (path.len() <= MAX_REPORT_PATH_BYTES
+            && !path.starts_with('/')
+            && !path.chars().any(unfit)
+            && !path.split('/').any(|s| s == ".."))
+}
+
+/// A well-formed check: its id, command, limit, expected hash and report path.
+fn check_ok(c: &VerifyCheck) -> bool {
+    is_check_id(&c.id)
+        && command_ok(&c.command, c.timeout_s)
+        && is_hash_or_empty(&c.expected_script_sha256)
+        && is_report_path(&c.report_path)
+}
+
 /// 1 to [`MAX_CHECKS`] well-formed checks with distinct ids.
 fn checks_ok(checks: &[VerifyCheck]) -> bool {
     let mut seen = HashSet::new();
-    let ok = |c: &VerifyCheck| is_check_id(&c.id) && command_ok(&c.command, c.timeout_s);
     (1..=MAX_CHECKS).contains(&checks.len())
-        && checks.iter().all(|c| ok(c) && seen.insert(c.id.as_str()))
+        && checks
+            .iter()
+            .all(|c| check_ok(c) && seen.insert(c.id.as_str()))
 }
 
-/// Where a run keeps its files, all under `<home root>/.magnet-verify/<agent>`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Places {
-    /// `<home root>/.magnet-verify`: root's, `0711`.
-    pub base: String,
-    /// The agent's folder in it: root's, `0711`.
-    pub agent_dir: String,
-    /// The dependency cache of the run's cache key; the checks only read it.
-    pub deps: String,
-    /// The build cache of the run's cache key.
-    pub build: String,
-    /// The run's own folder, deleted when the run ends.
-    pub run: String,
+/// Whether `req` sets a field only `StartCheckedVerify` honours.
+fn sets_checked_fields(req: &StartVerifyRequest) -> bool {
+    let setup = req.setup.as_ref();
+    let check = |c: &VerifyCheck| !c.expected_script_sha256.is_empty() || !c.report_path.is_empty();
+    req.resolve_only
+        || setup.is_some_and(|s| !s.expected_script_sha256.is_empty())
+        || req.checks.iter().any(check)
 }
 
-impl Places {
-    /// The places of the run `run` of `agent` (both lowercase) with the caches of `cache_key`.
-    #[must_use]
-    pub fn new(home_root: &str, agent: &str, cache_key: &str, run: &str) -> Self {
-        let base = format!("{home_root}/{VERIFY_DIR}");
-        let agent_dir = format!("{base}/{agent}");
-        Self {
-            deps: format!("{agent_dir}/{cache_key}/deps"),
-            build: format!("{agent_dir}/{cache_key}/build"),
-            run: format!("{agent_dir}/runs/{run}"),
-            base,
-            agent_dir,
-        }
+/// Checks the setup and the checks of `req`; a request that is not `checked` must leave the
+/// fields of `StartCheckedVerify` unset.
+fn validate_commands(req: &StartVerifyRequest, checked: bool) -> Result<(), DesktopError> {
+    if !checked && sets_checked_fields(req) {
+        return Err(bad_input(
+            "expected_script_sha256, report_path and resolve_only need StartCheckedVerify",
+        ));
     }
-
-    /// The bare repository the commit is fetched into.
-    #[must_use]
-    pub fn stage(&self) -> String {
-        format!("{}/stage.git", self.run)
+    let setup_ok = |s: &VerifyCommand| {
+        command_ok(&s.command, s.timeout_s) && is_hash_or_empty(&s.expected_script_sha256)
+    };
+    if !req.setup.as_ref().is_none_or(setup_ok) {
+        return Err(bad_input("malformed setup"));
     }
-
-    /// The clean tree of the commit, where setup and checks run.
-    #[must_use]
-    pub fn tree(&self) -> String {
-        format!("{}/tree", self.run)
+    if !checks_ok(&req.checks) {
+        return Err(bad_input("malformed checks"));
     }
-
-    /// Points the tools' homes and caches into the two cache folders.
-    fn cache_env(&self) -> String {
-        let (deps, build) = (&self.deps, &self.build);
-        format!(
-            "Environment=HOME={build}/home TMPDIR=/tmp CARGO_HOME={deps}/cargo \
-             npm_config_cache={deps}/npm PIP_CACHE_DIR={deps}/pip GOMODCACHE={deps}/gomod \
-             CARGO_TARGET_DIR={build}/target GOCACHE={build}/gocache XDG_CACHE_HOME={build}/cache"
-        )
-    }
+    Ok(())
 }
 
 /// The unit (no `.service`) of the step `step` of the run `run`.
@@ -238,7 +230,8 @@ pub fn unit_name(run: &str, step: &str) -> String {
 }
 
 /// The `systemd-run` invocation of one verify unit: `argv` as [`VERIFY_USER`] in
-/// [`VERIFY_SLICE`] with [`SANDBOX`] and `props`, waited for with its output piped back.
+/// [`VERIFY_SLICE`] with [`SANDBOX`], the address families of its step (IP only for
+/// [`SETUP_STEP`]), the [`HIDDEN`] paths and `props`, waited for with its output piped back.
 #[must_use]
 pub fn unit(
     run: &str,
@@ -256,7 +249,8 @@ pub fn unit(
     ];
     line.extend(["--collect", "--quiet", "--wait", "--pipe"].map(String::from));
     line.extend(cwd.map(|dir| format!("--working-directory={dir}")));
-    let fixed = SANDBOX.into_iter().chain([GIT_ENV]).map(String::from);
+    let own = [families(step == SETUP_STEP), HIDDEN, GIT_ENV];
+    let fixed = SANDBOX.into_iter().chain(own).map(String::from);
     let runtime = format!("RuntimeMaxSec={}", timeout_s + UNIT_GRACE_S);
     for prop in fixed.chain([runtime]).chain(props) {
         line.extend(["--property".to_string(), prop]);
@@ -300,36 +294,53 @@ fn command_unit(
     unit(run, step, runtime_s, Some(&places.tree()), props, &argv)
 }
 
-/// The unit of a run's setup: in the tree, with the network of `net` (see
-/// [`setup_net_props`]) and both caches and the tree writable.
-#[must_use]
-pub fn setup_unit(run: &str, places: &Places, setup: &VerifyCommand, net: &[String]) -> Cmd {
-    let tree = places.tree();
-    let writable = format!("{} {} {tree}", places.deps, places.build);
-    let mut props = net.to_vec();
+/// Binds `writable` and `read_only` (when any) into a unit, with the tools' environment.
+fn cache_props(places: &Places, writable: &[String], read_only: &[String]) -> Vec<String> {
+    let writable = writable.join(" ");
+    let read_only =
+        (!read_only.is_empty()).then(|| format!("BindReadOnlyPaths={}", read_only.join(" ")));
+    let mut props: Vec<String> = read_only.into_iter().collect();
     props.extend([
         format!("BindPaths={writable}"),
         format!("ReadWritePaths={writable}"),
         places.cache_env(),
     ]);
-    command_unit(run, "setup", places, props, setup)
+    props
 }
 
-/// The unit of one check: in the tree, with no network, the dependency cache read-only and the
-/// build cache and the tree writable.
+/// The unit of a run's setup: in the tree, with the network of `net` (see
+/// [`setup_net_props`]), and the commit's caches, the shared stores, the run's home and temp
+/// folder and the tree writable.
+#[must_use]
+pub fn setup_unit(run: &str, places: &Places, setup: &VerifyCommand, net: &[String]) -> Cmd {
+    let mut writable = vec![places.deps.clone(), places.build.clone()];
+    writable.extend(places.stores());
+    writable.extend([places.home(), places.tmp(), places.tree()]);
+    let mut props = net.to_vec();
+    props.extend(cache_props(places, &writable, &[]));
+    command_unit(run, SETUP_STEP, places, props, setup)
+}
+
+/// The unit of one check: in the tree, with no network, the dependency cache and the shared
+/// stores read-only, and the build cache, the run's home and temp folder and the tree writable.
 #[must_use]
 pub fn check_unit(run: &str, places: &Places, check: &VerifyCheck) -> Cmd {
-    let tree = places.tree();
-    let writable = format!("{} {tree}", places.build);
-    let props = vec![
-        "PrivateNetwork=yes".to_string(),
-        format!("BindReadOnlyPaths={}", places.deps),
-        format!("BindPaths={writable}"),
-        format!("ReadWritePaths={writable}"),
-        places.cache_env(),
+    let mut read_only = vec![places.deps.clone()];
+    read_only.extend(places.stores());
+    let writable = [
+        places.build.clone(),
+        places.home(),
+        places.tmp(),
+        places.tree(),
     ];
+    let mut props = vec!["PrivateNetwork=yes".to_string()];
+    props.extend(cache_props(places, &writable, &read_only));
     let (command, timeout_s) = (check.command.clone(), check.timeout_s);
-    let command = VerifyCommand { command, timeout_s };
+    let command = VerifyCommand {
+        command,
+        timeout_s,
+        expected_script_sha256: String::new(),
+    };
     command_unit(run, &format!("check-{}", check.id), places, props, &command)
 }
 

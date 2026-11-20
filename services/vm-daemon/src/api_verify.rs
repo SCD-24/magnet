@@ -1,5 +1,5 @@
-//! The `StartVerify`, `GetVerify` and `StopVerify` handlers: verify runs of an agent's repository
-//! at a commit, their checks and results.
+//! The `StartVerify`, `StartCheckedVerify`, `GetVerify` and `StopVerify` handlers: verify runs
+//! of an agent's repository at a commit, their checks and results.
 
 // `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
@@ -15,12 +15,28 @@ use crate::desktop::DesktopManager;
 
 /// Starts the verify run `req` names and answers its state; a run that is already known answers
 /// its current state and nothing starts. `verify_setup_needs_vsock` for a setup on the tcp
-/// transport, `verify_queue_full` when too many runs wait.
+/// transport, `verify_queue_full` when too many runs wait. A request that sets an expected hash,
+/// a report path or `resolve_only` is refused: only [`start_checked_verify`] honours them.
 pub(crate) async fn start_verify(
     manager: &DesktopManager,
     req: StartVerifyRequest,
 ) -> Result<Response<StartVerifyResponse>, Status> {
-    let spec = DesktopManager::verify_spec(req).map_err(|e| status_of(&e))?;
+    start(manager, req, false).await
+}
+
+/// Checks `req` (as a `StartCheckedVerify` when `checked`) and starts its run; see
+/// [`start_verify`].
+async fn start(
+    manager: &DesktopManager,
+    req: StartVerifyRequest,
+    checked: bool,
+) -> Result<Response<StartVerifyResponse>, Status> {
+    let spec = if checked {
+        DesktopManager::verify_checked_spec(req)
+    } else {
+        DesktopManager::verify_spec(req)
+    };
+    let spec = spec.map_err(|e| status_of(&e))?;
     if spec.has_setup() && !manager.verify_setup_allowed() {
         return Err(Status::failed_precondition("verify_setup_needs_vsock"));
     }
@@ -51,4 +67,15 @@ pub(crate) async fn stop_verify(
     let stopped = manager.stop_verify(&req.run_id).await;
     stopped.map_err(|e| status_of(&e))?;
     Ok(Response::new(StopVerifyResponse {}))
+}
+
+/// Starts a checked verify run: like [`start_verify`], and the only start that honours
+/// `expected_script_sha256`, `resolve_only` and `report_path`. Each command runs only when the
+/// script it resolves to in the tree has its expected hash; a `resolve_only` run has no setup
+/// and runs nothing.
+pub(crate) async fn start_checked_verify(
+    manager: &DesktopManager,
+    req: StartVerifyRequest,
+) -> Result<Response<StartVerifyResponse>, Status> {
+    start(manager, req, true).await
 }

@@ -16,4 +16,6 @@ export const DEVFLOW_COMMANDS = [
   'standards',
   'ci-lint',
   'test-dups',
+  'script',
+  'changes',
 ] as const;

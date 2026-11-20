@@ -20,10 +20,12 @@ use guard_proto::vmdaemon::v1::{
     StopVerifyRequest, StopVerifyResponse, StreamDesktopRequest, SyncFilesystemsRequest,
     SyncFilesystemsResponse,
 };
+use guard_proto::vmdaemon::v1::{RepoFactsRequest, RepoFactsResponse};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::api_flush;
+use crate::api_repo_facts;
 use crate::api_util::{authorize, exited_of, status_of, sync_all, vm_kind};
 use crate::api_verify;
 use crate::api_workspace;
@@ -333,6 +335,24 @@ impl Desktop for DesktopService {
     ) -> Result<Response<StopVerifyResponse>, Status> {
         authorize(&request)?;
         api_verify::stop_verify(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
+    async fn start_checked_verify(
+        &self,
+        request: Request<StartVerifyRequest>,
+    ) -> Result<Response<StartVerifyResponse>, Status> {
+        authorize(&request)?;
+        api_verify::start_checked_verify(&self.manager, request.into_inner()).await
+    }
+
+    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
+    async fn repo_facts(
+        &self,
+        request: Request<RepoFactsRequest>,
+    ) -> Result<Response<RepoFactsResponse>, Status> {
+        authorize(&request)?;
+        api_repo_facts::repo_facts(&self.manager, request.into_inner()).await
     }
 
     type StreamDesktopStream = stream::Outbound;

@@ -15,6 +15,10 @@ mod jobs;
 mod keys;
 #[path = "image_input/programs.rs"]
 mod programs;
+#[path = "image_input/verify_repo_facts.rs"]
+mod verify_repo_facts;
+#[path = "image_input/verify_scripts.rs"]
+mod verify_scripts;
 #[path = "image_input/workspaces.rs"]
 mod workspaces;
 #[path = "image_input/workspaces_safety.rs"]

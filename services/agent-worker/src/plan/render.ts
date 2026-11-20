@@ -47,6 +47,11 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
     'two tasks of one wave name the same file; give each file to one task per wave (shared_files count too) or move a task to another wave',
   plan_branch_unmerged:
     'a task in scope has a sub-agent branch that is not merged into the plan branch; spawn that task again, or block it and start it to take it over and merge it yourself',
+  plan_checks_pending:
+    'the checks you proposed wait for the user: tell the user to open the Plans tab and approve them, then verify again',
+  plan_run_active: 'a check run or gate of this plan is still in progress; wait for its result',
+  plan_repo_path: 'give repo_path: the `~/` path of the repository folder in your computer',
+  plan_no_branch: 'record the plan branch with plan update first',
 };
 
 /** Advice on a verify that escalated. */

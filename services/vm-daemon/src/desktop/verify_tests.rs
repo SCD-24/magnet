@@ -12,7 +12,7 @@ use guard_proto::vmdaemon::v1::{StartVerifyRequest, VerifyCheck, VerifyCommand, 
 
 use super::super::session::{DesktopConfig, DesktopManager};
 use super::super::session_tests::{strings, AGENT};
-use super::units::Places;
+use super::caches::Places;
 use super::{write_status, Status};
 use crate::error::DesktopError;
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, LimitedReply, Limits, Output};
@@ -25,7 +25,7 @@ const NETNS: &str = "NetworkNamespacePath=/run/netns/magnet-reg-01arz3ndektsv4rr
 pub(super) const NO_LINES: [&str; 0] = [];
 
 /// The `n`th run id, as a request carries it.
-fn run_id(n: usize) -> String {
+pub(super) fn run_id(n: usize) -> String {
     format!("01BX5ZZKBKACTAV9WEVGEMMV{n:02}")
 }
 
@@ -35,6 +35,7 @@ pub(super) fn check(id: &str, command: &str, timeout_s: u32) -> VerifyCheck {
         id,
         command,
         timeout_s,
+        ..Default::default()
     }
 }
 
@@ -50,12 +51,17 @@ pub(super) fn request(n: usize) -> StartVerifyRequest {
             check("test", "echo $HOME", 90),
         ],
         cache_key: "k1".into(),
+        ..Default::default()
     }
 }
 
 pub(super) fn with_setup(n: usize) -> StartVerifyRequest {
     let (command, timeout_s) = ("npm ci".to_string(), 300);
-    let setup = Some(VerifyCommand { command, timeout_s });
+    let setup = Some(VerifyCommand {
+        command,
+        timeout_s,
+        ..Default::default()
+    });
     StartVerifyRequest {
         setup,
         ..request(n)
@@ -67,13 +73,12 @@ pub(super) fn invalid(message: &str) -> DesktopError {
 }
 
 /// The command line of the unit of `step` of the first run, up to its name.
-fn unit_line(step: &str) -> String {
+pub(super) fn unit_line(step: &str) -> String {
     format!("systemd-run --unit=magnet-verify-{RUN}-{step}")
 }
 
-fn reply(status: i32, stdout: &str, hangs: bool) -> LimitedReply {
-    let stdout = stdout.as_bytes().to_vec();
-    let stderr = Vec::new();
+pub(super) fn reply(status: i32, stdout: &str, hangs: bool) -> LimitedReply {
+    let (stdout, stderr) = (stdout.as_bytes().to_vec(), Vec::new());
     LimitedReply {
         status,
         stdout,
@@ -124,6 +129,15 @@ pub(super) fn fixture(transport: Transport) -> Fixture {
 
 /// A fixture where the unit of `step` takes `delay`.
 fn slow_fixture(transport: Transport, step: &str, delay: Duration) -> Fixture {
+    let slow = unit_line(step);
+    host_fixture(transport, |fake| Arc::new(SlowHost { fake, slow, delay }))
+}
+
+/// A fixture whose manager runs its commands on the host `wrap` makes of the fake one.
+pub(super) fn host_fixture(
+    transport: Transport,
+    wrap: impl FnOnce(Arc<FakeHost>) -> Arc<dyn Host>,
+) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     let home_root = root.path().join("home").to_str().unwrap().to_string();
     let cfg = DesktopConfig {
@@ -131,9 +145,8 @@ fn slow_fixture(transport: Transport, step: &str, delay: Duration) -> Fixture {
         transport,
         ..DesktopConfig::default()
     };
-    let (host, slow) = (Arc::new(FakeHost::new()), unit_line(step));
-    let fake = host.clone();
-    let mut manager = DesktopManager::new(Arc::new(SlowHost { fake, slow, delay }), cfg);
+    let host = Arc::new(FakeHost::new());
+    let mut manager = DesktopManager::new(wrap(host.clone()), cfg);
     manager.verify.status_root = Some(root.path().join("status"));
     let home = manager.home(&format!("agent-{ID}"));
     fs::create_dir_all(format!("{home}/proj")).unwrap();
@@ -156,18 +169,18 @@ impl Fixture {
     }
 
     /// Lets the worker finish every accepted run that waits for nothing.
-    async fn settle(&self) {
+    pub(super) async fn settle(&self) {
         while self.manager.verify.shared.lock().active.is_some() {
             tokio::task::yield_now().await;
         }
     }
 
-    async fn get(&self, n: usize) -> Status {
+    pub(super) async fn get(&self, n: usize) -> Status {
         self.manager.get_verify(&run_id(n)).await.unwrap()
     }
 
     /// The step of every verify unit started so far, in order.
-    fn steps(&self) -> Vec<String> {
+    pub(super) fn steps(&self) -> Vec<String> {
         let prefix = format!("--unit=magnet-verify-{RUN}-");
         let calls = self.host.calls().into_iter();
         let units = calls.filter(|c| c.program == "systemd-run");
@@ -190,16 +203,16 @@ async fn a_run_builds_the_tree_then_runs_the_setup_and_every_check_once() {
     );
     f.settle().await;
 
-    let p = Places::new(&f.manager.cfg.home_root, ID, "k1", RUN);
+    let p = Places::new(&f.manager.cfg.home_root, ID, "k1", SHA, RUN);
     let lines = f.host.lines();
-    let owned = format!("{} {} {} {}", p.deps, p.build, p.stage(), p.tree());
+    let (stage, tree, stores) = (p.stage(), p.tree(), p.stores().join(" "));
+    let (d, b, home, tmp) = (&p.deps, &p.build, p.home(), p.tmp());
+    let owned = format!("{d} {b} {stores} {stage} {tree} {home} {tmp}");
+    let roots = [&p.base, &p.agent_dir, &p.key_dir, &p.commit_dir, &p.store].map(String::as_str);
     let caps = "MemoryMax=2G MemorySwapMax=0 TasksMax=512 CPUQuota=200%";
     let first = strings(&[
         &format!("systemctl set-property --runtime magnet_verify.slice {caps}"),
-        &format!(
-            "install -d -m 0711 -o root -g root -- {} {}",
-            p.base, p.agent_dir
-        ),
+        &format!("install -d -m 0711 -o root -g root -- {}", roots.join(" ")),
         &format!("install -d -m 0700 -o magnet-verify -g magnet-verify -- {owned}"),
     ]);
     assert_eq!(lines[..3], first[..]);

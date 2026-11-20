@@ -51,6 +51,20 @@ struct Stub {
 impl Desktop for Stub {
     type StreamDesktopStream = tokio_stream::Empty<Result<pb::StreamDesktopResponse, Status>>;
 
+    async fn start_checked_verify(
+        &self,
+        _request: Request<pb::StartVerifyRequest>,
+    ) -> Result<Response<pb::StartVerifyResponse>, Status> {
+        Err(Status::unimplemented("start_checked_verify"))
+    }
+
+    async fn repo_facts(
+        &self,
+        _request: Request<pb::RepoFactsRequest>,
+    ) -> Result<Response<pb::RepoFactsResponse>, Status> {
+        Err(Status::unimplemented("repo_facts"))
+    }
+
     async fn flush_shared(
         &self,
         request: Request<FlushSharedRequest>,

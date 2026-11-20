@@ -5,6 +5,8 @@
  * schemas and the Plan view's response schemas are built on these elsewhere.
  */
 
+export * from './plan-checks.js';
+
 /** Tool id of the plan tool. */
 export const PLAN_TOOL_ID = 'plan';
 /** Version of the plan tool's action set. */
@@ -207,6 +209,10 @@ export const PLAN_ERROR_CODES = [
   'plan_waits_for_user',
   'plan_files_overlap',
   'plan_branch_unmerged',
+  'plan_checks_pending',
+  'plan_run_active',
+  'plan_repo_path',
+  'plan_no_branch',
 ] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 

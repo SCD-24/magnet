@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file vmdaemon/v1/desktop.proto.
  */
 export const file_vmdaemon_v1_desktop: GenFile = /*@__PURE__*/
-  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkilAEKFk1lcmdlV29ya3NwYWNlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSEQoJcmVwb19wYXRoGAIgASgJEhUKDXRhcmdldF9icmFuY2gYAyABKAkSKgoIYnJhbmNoZXMYBCADKAsyGC52bWRhZW1vbi52MS5NZXJnZUJyYW5jaBISCgpyZXF1ZXN0X2lkGAUgASgJIjUKC01lcmdlQnJhbmNoEhQKDHN1Yl9hZ2VudF9pZBgBIAEoCRIQCghoZWFkX3NoYRgCIAEoCSKAAQoXTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USKAoGdGFyZ2V0GAEgASgOMhgudm1kYWVtb24udjEuTWVyZ2VUYXJnZXQSEAoIaGVhZF9zaGEYAiABKAkSKQoHcmVzdWx0cxgDIAMoCzIYLnZtZGFlbW9uLnYxLk1lcmdlUmVzdWx0IokBCgtNZXJnZVJlc3VsdBIUCgxzdWJfYWdlbnRfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoDjIZLnZtZGFlbW9uLnYxLk1lcmdlT3V0Y29tZRIWCg5jb25mbGljdF9maWxlcxgDIAMoCRIgChhjb25mbGljdF9maWxlc190cnVuY2F0ZWQYBCABKAgiMwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDSI9CgtWZXJpZnlDaGVjaxIKCgJpZBgBIAEoCRIPCgdjb21tYW5kGAIgASgJEhEKCXRpbWVvdXRfcxgDIAEoDSLFAQoSU3RhcnRWZXJpZnlSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRIRCglyZXBvX3BhdGgYAyABKAkSEgoKY29tbWl0X3NoYRgEIAEoCRIpCgVzZXR1cBgFIAEoCzIaLnZtZGFlbW9uLnYxLlZlcmlmeUNvbW1hbmQSKAoGY2hlY2tzGAYgAygLMhgudm1kYWVtb24udjEuVmVyaWZ5Q2hlY2sSEQoJY2FjaGVfa2V5GAcgASgJIj4KE1N0YXJ0VmVyaWZ5UmVzcG9uc2USJwoFc3RhdGUYASABKA4yGC52bWRhZW1vbi52MS5WZXJpZnlTdGF0ZSIiChBHZXRWZXJpZnlSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSJ8ChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCCK8AQoRR2V0VmVyaWZ5UmVzcG9uc2USJwoFc3RhdGUYASABKA4yGC52bWRhZW1vbi52MS5WZXJpZnlTdGF0ZRItCgVzZXR1cBgCIAEoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Ei8KB3Jlc3VsdHMYAyADKAsyHi52bWRhZW1vbi52MS5WZXJpZnlDaGVja1Jlc3VsdBIPCgdzdG9wcGVkGAQgASgIEg0KBWVycm9yGAUgASgJIiMKEVN0b3BWZXJpZnlSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSIUChJTdG9wVmVyaWZ5UmVzcG9uc2UiWgoZU3RhcnRBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIrCghwcm9ncmFtcxgCIAMoCzIZLnZtZGFlbW9uLnYxLlByb2dyYW1TdGFydCIcCgxQcm9ncmFtU3RhcnQSDAoEYXJncxgBIAMoCSJOChpTdGFydEFnZW50UHJvZ3JhbXNSZXNwb25zZRIwCgdyZXN1bHRzGAEgAygLMh8udm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0UmVzdWx0Ij0KElByb2dyYW1TdGFydFJlc3VsdBIMCgRuYW1lGAEgASgJEgoKAm9rGAIgASgIEg0KBWVycm9yGAMgASgJIiwKGFN0b3BBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIbChlTdG9wQWdlbnRQcm9ncmFtc1Jlc3BvbnNlIiwKGExpc3RBZ2VudFByb2dyYW1zUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSJvChlMaXN0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEg8KB3J1bm5pbmcYASABKAgSFQoNcnVubmluZ19uYW1lcxgCIAMoCRIqCgZleGl0ZWQYAyADKAsyGi52bWRhZW1vbi52MS5FeGl0ZWRQcm9ncmFtIkIKDUV4aXRlZFByb2dyYW0SDAoEbmFtZRgBIAEoCRITCgtleGl0X3N0YXR1cxgCIAEoBRIOCgZyZXN1bHQYAyABKAkiKQoSRmx1c2hTaGFyZWRSZXF1ZXN0EhMKC2RlYWRsaW5lX21zGAEgASgEIogBChNGbHVzaFNoYXJlZFJlc3BvbnNlEhQKDHN5bmNfZW5hYmxlZBgBIAEoCBIQCgh1cGxvYWRlZBgCIAEoDRIPCgdwZW5kaW5nGAMgASgNEg8KB3JlZnVzZWQYBCABKA0SFgoOdW5hdHRyaWJ1dGFibGUYBSABKA0SDwoHZHJvcHBlZBgGIAEoDSIoChRDaGVja1BhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJnChVDaGVja1BhY2thZ2VzUmVzcG9uc2USDwoHcHJlc2VudBgBIAMoCRIPCgdtaXNzaW5nGAIgAygJEiwKB2ludmFsaWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSIsChhSZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QSEAoIcGFja2FnZXMYASADKAkibAoZUmVpbnN0YWxsUGFja2FnZXNSZXNwb25zZRIRCglpbnN0YWxsZWQYASADKAkSDwoHcHJlc2VudBgCIAMoCRIrCgZmYWlsZWQYAyADKAsyGy52bWRhZW1vbi52MS5QYWNrYWdlRmFpbHVyZSJRCg9Mb2NhbERlYlJlcXVlc3QSDwoHcGFja2FnZRgBIAEoCRIMCgRwYXRoGAIgASgJEg4KBnNoYTI1NhgDIAEoCRIPCgd2ZXJzaW9uGAQgASgJIkcKGVJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QSKgoEZGVicxgBIAMoCzIcLnZtZGFlbW9uLnYxLkxvY2FsRGViUmVxdWVzdCIxCg5QYWNrYWdlRmFpbHVyZRIPCgdwYWNrYWdlGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJ0ChRFbnN1cmVEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIhCgRraW5kGAIgASgOMhMuY29tcHV0ZXIudjEuVm1LaW5kEhYKDnNoYXJlZF9lbmFibGVkGAMgASgIEg8KB2Rpc3BsYXkYBCABKAUiSgoVRW5zdXJlRGVza3RvcFJlc3BvbnNlEgwKBHVzZXIYASABKAkSDwoHZGlzcGxheRgCIAEoBRISCgp2bmNfc29ja2V0GAMgASgJIiYKElN0b3BEZXNrdG9wUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCSIVChNTdG9wRGVza3RvcFJlc3BvbnNlIk0KFFN0cmVhbURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEgwKBGRhdGEYAiABKAwSFQoNY29udHJvbF90b2tlbhgDIAEoCSIlChVTdHJlYW1EZXNrdG9wUmVzcG9uc2USDAoEZGF0YRgBIAEoDCI7ChFTZXRDb250cm9sUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxoZWxkX2J5X3VzZXIYAiABKAgiFAoSU2V0Q29udHJvbFJlc3BvbnNlIsABChFBZ2VudElucHV0UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEgwKBGtpbmQYAyABKAkSDAoEYXJncxgEIAMoCRIXCg9leGVjdXRpb25fdG9rZW4YBSABKAkSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJIm0KEkFnZW50SW5wdXRSZXNwb25zZRIOCgZyZXN1bHQYASABKAwSFAoMY29udGVudF90eXBlGAIgASgJEjEKDmluc3RhbGxlZF9kZWJzGAMgAygLMhkudm1kYWVtb24udjEuSW5zdGFsbGVkRGViIk4KDEluc3RhbGxlZERlYhIPCgdwYWNrYWdlGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDAoEcGF0aBgDIAEoCRIOCgZzaGEyNTYYBCABKAkiJQoPU2V0Q2xvY2tSZXF1ZXN0EhIKCnVuaXhfbmFub3MYASABKAMiQAoQU2V0Q2xvY2tSZXNwb25zZRIbChNwcmV2aW91c191bml4X25hbm9zGAEgASgDEg8KB2FwcGxpZWQYAiABKAgiGAoWU3luY0ZpbGVzeXN0ZW1zUmVxdWVzdCIZChdTeW5jRmlsZXN5c3RlbXNSZXNwb25zZSp4CgtNZXJnZVRhcmdldBIcChhNRVJHRV9UQVJHRVRfVU5TUEVDSUZJRUQQABIYChRNRVJHRV9UQVJHRVRfVVBEQVRFRBABEhoKFk1FUkdFX1RBUkdFVF9VTkNIQU5HRUQQAhIVChFNRVJHRV9UQVJHRVRfQlVTWRADKtIBCgxNZXJnZU91dGNvbWUSHQoZTUVSR0VfT1VUQ09NRV9VTlNQRUNJRklFRBAAEhgKFE1FUkdFX09VVENPTUVfTUVSR0VEEAESGgoWTUVSR0VfT1VUQ09NRV9DT05GTElDVBACEh0KGU1FUkdFX09VVENPTUVfVU5DT01NSVRURUQQAxIZChVNRVJHRV9PVVRDT01FX01JU1NJTkcQBBIYChRNRVJHRV9PVVRDT01FX0ZBSUxFRBAFEhkKFU1FUkdFX09VVENPTUVfU0tJUFBFRBAGKqYBCgtWZXJpZnlTdGF0ZRIcChhWRVJJRllfU1RBVEVfVU5TUEVDSUZJRUQQABIXChNWRVJJRllfU1RBVEVfUVVFVUVEEAESGAoUVkVSSUZZX1NUQVRFX1JVTk5JTkcQAhIVChFWRVJJRllfU1RBVEVfRE9ORRADEhUKEVZFUklGWV9TVEFURV9MT1NUEAQSGAoUVkVSSUZZX1NUQVRFX1VOS05PV04QBTKBDgoHRGVza3RvcBJWCg1FbnN1cmVEZXNrdG9wEiEudm1kYWVtb24udjEuRW5zdXJlRGVza3RvcFJlcXVlc3QaIi52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVzcG9uc2USUAoLU3RvcERlc2t0b3ASHy52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlcXVlc3QaIC52bWRhZW1vbi52MS5TdG9wRGVza3RvcFJlc3BvbnNlEloKDVN0cmVhbURlc2t0b3ASIS52bWRhZW1vbi52MS5TdHJlYW1EZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXNwb25zZSgBMAESTQoKU2V0Q29udHJvbBIeLnZtZGFlbW9uLnYxLlNldENvbnRyb2xSZXF1ZXN0Gh8udm1kYWVtb24udjEuU2V0Q29udHJvbFJlc3BvbnNlEk0KCkFnZW50SW5wdXQSHi52bWRhZW1vbi52MS5BZ2VudElucHV0UmVxdWVzdBofLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXNwb25zZRJWCg1DaGVja1BhY2thZ2VzEiEudm1kYWVtb24udjEuQ2hlY2tQYWNrYWdlc1JlcXVlc3QaIi52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVzcG9uc2USYgoRUmVpbnN0YWxsUGFja2FnZXMSJS52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmQKElJlaW5zdGFsbExvY2FsRGVicxImLnZtZGFlbW9uLnYxLlJlaW5zdGFsbExvY2FsRGVic1JlcXVlc3QaJi52bWRhZW1vbi52MS5SZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEmIKEVN0b3BBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuU3RvcEFnZW50UHJvZ3JhbXNSZXNwb25zZRJiChFMaXN0QWdlbnRQcm9ncmFtcxIlLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVxdWVzdBomLnZtZGFlbW9uLnYxLkxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USUAoLRmx1c2hTaGFyZWQSHy52bWRhZW1vbi52MS5GbHVzaFNoYXJlZFJlcXVlc3QaIC52bWRhZW1vbi52MS5GbHVzaFNoYXJlZFJlc3BvbnNlEkcKCFNldENsb2NrEhwudm1kYWVtb24udjEuU2V0Q2xvY2tSZXF1ZXN0Gh0udm1kYWVtb24udjEuU2V0Q2xvY2tSZXNwb25zZRJcCg9TeW5jRmlsZXN5c3RlbXMSIy52bWRhZW1vbi52MS5TeW5jRmlsZXN5c3RlbXNSZXF1ZXN0GiQudm1kYWVtb24udjEuU3luY0ZpbGVzeXN0ZW1zUmVzcG9uc2USZQoSU3RhcnRBZ2VudFByb2dyYW1zEiYudm1kYWVtb24udjEuU3RhcnRBZ2VudFByb2dyYW1zUmVxdWVzdBonLnZtZGFlbW9uLnYxLlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEl8KEFByZXBhcmVXb3Jrc3BhY2USJC52bWRhZW1vbi52MS5QcmVwYXJlV29ya3NwYWNlUmVxdWVzdBolLnZtZGFlbW9uLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXNwb25zZRJcCg9GaW5pc2hXb3Jrc3BhY2USIy52bWRhZW1vbi52MS5GaW5pc2hXb3Jrc3BhY2VSZXF1ZXN0GiQudm1kYWVtb24udjEuRmluaXNoV29ya3NwYWNlUmVzcG9uc2USXAoPTWVyZ2VXb3Jrc3BhY2VzEiMudm1kYWVtb24udjEuTWVyZ2VXb3Jrc3BhY2VzUmVxdWVzdBokLnZtZGFlbW9uLnYxLk1lcmdlV29ya3NwYWNlc1Jlc3BvbnNlElAKC1N0YXJ0VmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglHZXRWZXJpZnkSHS52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXF1ZXN0Gh4udm1kYWVtb24udjEuR2V0VmVyaWZ5UmVzcG9uc2USTQoKU3RvcFZlcmlmeRIeLnZtZGFlbW9uLnYxLlN0b3BWZXJpZnlSZXF1ZXN0Gh8udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlc3BvbnNlYgZwcm90bzM", [file_computer_v1_computer]);
+  fileDesc("Chl2bWRhZW1vbi92MS9kZXNrdG9wLnByb3RvEgt2bWRhZW1vbi52MSJ6ChdQcmVwYXJlV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhAKCGJhc2VfcmVmGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkiWAoYUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDAoEa2luZBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkiZQoWRmluaXNoV29ya3NwYWNlUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIUCgxzdWJfYWdlbnRfaWQYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEQoJcmVwb19wYXRoGAQgASgJIjkKF0ZpbmlzaFdvcmtzcGFjZVJlc3BvbnNlEgwKBGtlcHQYASABKAgSEAoIaGVhZF9zaGEYAiABKAkilAEKFk1lcmdlV29ya3NwYWNlc1JlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSEQoJcmVwb19wYXRoGAIgASgJEhUKDXRhcmdldF9icmFuY2gYAyABKAkSKgoIYnJhbmNoZXMYBCADKAsyGC52bWRhZW1vbi52MS5NZXJnZUJyYW5jaBISCgpyZXF1ZXN0X2lkGAUgASgJIjUKC01lcmdlQnJhbmNoEhQKDHN1Yl9hZ2VudF9pZBgBIAEoCRIQCghoZWFkX3NoYRgCIAEoCSKAAQoXTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USKAoGdGFyZ2V0GAEgASgOMhgudm1kYWVtb24udjEuTWVyZ2VUYXJnZXQSEAoIaGVhZF9zaGEYAiABKAkSKQoHcmVzdWx0cxgDIAMoCzIYLnZtZGFlbW9uLnYxLk1lcmdlUmVzdWx0IokBCgtNZXJnZVJlc3VsdBIUCgxzdWJfYWdlbnRfaWQYASABKAkSKgoHb3V0Y29tZRgCIAEoDjIZLnZtZGFlbW9uLnYxLk1lcmdlT3V0Y29tZRIWCg5jb25mbGljdF9maWxlcxgDIAMoCRIgChhjb25mbGljdF9maWxlc190cnVuY2F0ZWQYBCABKAgiUwoNVmVyaWZ5Q29tbWFuZBIPCgdjb21tYW5kGAEgASgJEhEKCXRpbWVvdXRfcxgCIAEoDRIeChZleHBlY3RlZF9zY3JpcHRfc2hhMjU2GAMgASgJInIKC1ZlcmlmeUNoZWNrEgoKAmlkGAEgASgJEg8KB2NvbW1hbmQYAiABKAkSEQoJdGltZW91dF9zGAMgASgNEh4KFmV4cGVjdGVkX3NjcmlwdF9zaGEyNTYYBCABKAkSEwoLcmVwb3J0X3BhdGgYBSABKAki2wEKElN0YXJ0VmVyaWZ5UmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSEQoJcmVwb19wYXRoGAMgASgJEhIKCmNvbW1pdF9zaGEYBCABKAkSKQoFc2V0dXAYBSABKAsyGi52bWRhZW1vbi52MS5WZXJpZnlDb21tYW5kEigKBmNoZWNrcxgGIAMoCzIYLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrEhEKCWNhY2hlX2tleRgHIAEoCRIUCgxyZXNvbHZlX29ubHkYCCABKAgiPgoTU3RhcnRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlIiIKEEdldFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIuoBChFWZXJpZnlDaGVja1Jlc3VsdBIKCgJpZBgBIAEoCRIRCglleGl0X2NvZGUYAiABKAUSEwoLZHVyYXRpb25fbXMYAyABKAMSEwoLb3V0cHV0X3RhaWwYBCABKAkSEQoJdGltZWRfb3V0GAUgASgIEgsKA3JhbhgGIAEoCBITCgtzY3JpcHRfdGV4dBgHIAEoCRIVCg1zY3JpcHRfc2hhMjU2GAggASgJEhYKDnNjcmlwdF9jaGFuZ2VkGAkgASgIEg4KBnJlcG9ydBgKIAEoDBIYChByZXBvcnRfdHJ1bmNhdGVkGAsgASgIIrwBChFHZXRWZXJpZnlSZXNwb25zZRInCgVzdGF0ZRgBIAEoDjIYLnZtZGFlbW9uLnYxLlZlcmlmeVN0YXRlEi0KBXNldHVwGAIgASgLMh4udm1kYWVtb24udjEuVmVyaWZ5Q2hlY2tSZXN1bHQSLwoHcmVzdWx0cxgDIAMoCzIeLnZtZGFlbW9uLnYxLlZlcmlmeUNoZWNrUmVzdWx0Eg8KB3N0b3BwZWQYBCABKAgSDQoFZXJyb3IYBSABKAkiIwoRU3RvcFZlcmlmeVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIhQKElN0b3BWZXJpZnlSZXNwb25zZSJaChlTdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEisKCHByb2dyYW1zGAIgAygLMhkudm1kYWVtb24udjEuUHJvZ3JhbVN0YXJ0IhwKDFByb2dyYW1TdGFydBIMCgRhcmdzGAEgAygJIk4KGlN0YXJ0QWdlbnRQcm9ncmFtc1Jlc3BvbnNlEjAKB3Jlc3VsdHMYASADKAsyHy52bWRhZW1vbi52MS5Qcm9ncmFtU3RhcnRSZXN1bHQiPQoSUHJvZ3JhbVN0YXJ0UmVzdWx0EgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDQoFZXJyb3IYAyABKAkiLAoYU3RvcEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhsKGVN0b3BBZ2VudFByb2dyYW1zUmVzcG9uc2UiLAoYTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIm8KGUxpc3RBZ2VudFByb2dyYW1zUmVzcG9uc2USDwoHcnVubmluZxgBIAEoCBIVCg1ydW5uaW5nX25hbWVzGAIgAygJEioKBmV4aXRlZBgDIAMoCzIaLnZtZGFlbW9uLnYxLkV4aXRlZFByb2dyYW0iQgoNRXhpdGVkUHJvZ3JhbRIMCgRuYW1lGAEgASgJEhMKC2V4aXRfc3RhdHVzGAIgASgFEg4KBnJlc3VsdBgDIAEoCSIpChJGbHVzaFNoYXJlZFJlcXVlc3QSEwoLZGVhZGxpbmVfbXMYASABKAQiiAEKE0ZsdXNoU2hhcmVkUmVzcG9uc2USFAoMc3luY19lbmFibGVkGAEgASgIEhAKCHVwbG9hZGVkGAIgASgNEg8KB3BlbmRpbmcYAyABKA0SDwoHcmVmdXNlZBgEIAEoDRIWCg51bmF0dHJpYnV0YWJsZRgFIAEoDRIPCgdkcm9wcGVkGAYgASgNIigKFENoZWNrUGFja2FnZXNSZXF1ZXN0EhAKCHBhY2thZ2VzGAEgAygJImcKFUNoZWNrUGFja2FnZXNSZXNwb25zZRIPCgdwcmVzZW50GAEgAygJEg8KB21pc3NpbmcYAiADKAkSLAoHaW52YWxpZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIiwKGFJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBIQCghwYWNrYWdlcxgBIAMoCSJsChlSZWluc3RhbGxQYWNrYWdlc1Jlc3BvbnNlEhEKCWluc3RhbGxlZBgBIAMoCRIPCgdwcmVzZW50GAIgAygJEisKBmZhaWxlZBgDIAMoCzIbLnZtZGFlbW9uLnYxLlBhY2thZ2VGYWlsdXJlIlEKD0xvY2FsRGViUmVxdWVzdBIPCgdwYWNrYWdlGAEgASgJEgwKBHBhdGgYAiABKAkSDgoGc2hhMjU2GAMgASgJEg8KB3ZlcnNpb24YBCABKAkiRwoZUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBIqCgRkZWJzGAEgAygLMhwudm1kYWVtb24udjEuTG9jYWxEZWJSZXF1ZXN0IjEKDlBhY2thZ2VGYWlsdXJlEg8KB3BhY2thZ2UYASABKAkSDgoGcmVhc29uGAIgASgJInQKFEVuc3VyZURlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEiEKBGtpbmQYAiABKA4yEy5jb21wdXRlci52MS5WbUtpbmQSFgoOc2hhcmVkX2VuYWJsZWQYAyABKAgSDwoHZGlzcGxheRgEIAEoBSJKChVFbnN1cmVEZXNrdG9wUmVzcG9uc2USDAoEdXNlchgBIAEoCRIPCgdkaXNwbGF5GAIgASgFEhIKCnZuY19zb2NrZXQYAyABKAkiJgoSU3RvcERlc2t0b3BSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIhUKE1N0b3BEZXNrdG9wUmVzcG9uc2UiTQoUU3RyZWFtRGVza3RvcFJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkSDAoEZGF0YRgCIAEoDBIVCg1jb250cm9sX3Rva2VuGAMgASgJIiUKFVN0cmVhbURlc2t0b3BSZXNwb25zZRIMCgRkYXRhGAEgASgMIjsKEVNldENvbnRyb2xSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhQKDGhlbGRfYnlfdXNlchgCIAEoCCIUChJTZXRDb250cm9sUmVzcG9uc2UiwAEKEUFnZW50SW5wdXRSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEg8KB2Rpc3BsYXkYAiABKAUSDAoEa2luZBgDIAEoCRIMCgRhcmdzGAQgAygJEhcKD2V4ZWN1dGlvbl90b2tlbhgFIAEoCRIQCgh0b29sX3JlZhgGIAEoCRIRCglhcmd1bWVudHMYByABKAwSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkibQoSQWdlbnRJbnB1dFJlc3BvbnNlEg4KBnJlc3VsdBgBIAEoDBIUCgxjb250ZW50X3R5cGUYAiABKAkSMQoOaW5zdGFsbGVkX2RlYnMYAyADKAsyGS52bWRhZW1vbi52MS5JbnN0YWxsZWREZWIiTgoMSW5zdGFsbGVkRGViEg8KB3BhY2thZ2UYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnNoYTI1NhgEIAEoCSIlCg9TZXRDbG9ja1JlcXVlc3QSEgoKdW5peF9uYW5vcxgBIAEoAyJAChBTZXRDbG9ja1Jlc3BvbnNlEhsKE3ByZXZpb3VzX3VuaXhfbmFub3MYASABKAMSDwoHYXBwbGllZBgCIAEoCCIYChZTeW5jRmlsZXN5c3RlbXNSZXF1ZXN0IhkKF1N5bmNGaWxlc3lzdGVtc1Jlc3BvbnNlIq4BChBSZXBvRmFjdHNSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJEhEKCXJlcG9fcGF0aBgCIAEoCRIOCgZicmFuY2gYAyABKAkSEAoIYmFzZV9zaGEYBCABKAkSEAoIYmFzZV9yZWYYBSABKAkSFAoMd2FudF9jaGFuZ2VzGAYgASgIEhQKDHdhbnRfc2VjcmV0cxgHIAEoCBIVCg1hbmNlc3Rvcl9zaGFzGAggAygJIo4CChFSZXBvRmFjdHNSZXNwb25zZRIQCghoZWFkX3NoYRgBIAEoCRIYChBiYXNlX2lzX2FuY2VzdG9yGAIgASgIEhcKD3JlbW90ZV9iYXNlX3NoYRgDIAEoCRIbChNiYXNlX29uX3JlbW90ZV9iYXNlGAQgASgIEhgKEGNoYW5nZXNfYmFzZV9zaGEYBSABKAkSFAoMY2hhbmdlc19qc29uGAYgASgJEhQKDGNoYW5nZXNfZXhpdBgHIAEoBRIUCgxzZWNyZXRzX2pzb24YCCABKAkSFAoMc2VjcmV0c19leGl0GAkgASgFEhIKCm9yaWdpbl91cmwYCiABKAkSEQoJYW5jZXN0b3JzGAsgAygIKngKC01lcmdlVGFyZ2V0EhwKGE1FUkdFX1RBUkdFVF9VTlNQRUNJRklFRBAAEhgKFE1FUkdFX1RBUkdFVF9VUERBVEVEEAESGgoWTUVSR0VfVEFSR0VUX1VOQ0hBTkdFRBACEhUKEU1FUkdFX1RBUkdFVF9CVVNZEAMq0gEKDE1lcmdlT3V0Y29tZRIdChlNRVJHRV9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGAoUTUVSR0VfT1VUQ09NRV9NRVJHRUQQARIaChZNRVJHRV9PVVRDT01FX0NPTkZMSUNUEAISHQoZTUVSR0VfT1VUQ09NRV9VTkNPTU1JVFRFRBADEhkKFU1FUkdFX09VVENPTUVfTUlTU0lORxAEEhgKFE1FUkdFX09VVENPTUVfRkFJTEVEEAUSGQoVTUVSR0VfT1VUQ09NRV9TS0lQUEVEEAYqpgEKC1ZlcmlmeVN0YXRlEhwKGFZFUklGWV9TVEFURV9VTlNQRUNJRklFRBAAEhcKE1ZFUklGWV9TVEFURV9RVUVVRUQQARIYChRWRVJJRllfU1RBVEVfUlVOTklORxACEhUKEVZFUklGWV9TVEFURV9ET05FEAMSFQoRVkVSSUZZX1NUQVRFX0xPU1QQBBIYChRWRVJJRllfU1RBVEVfVU5LTk9XThAFMqYPCgdEZXNrdG9wElYKDUVuc3VyZURlc2t0b3ASIS52bWRhZW1vbi52MS5FbnN1cmVEZXNrdG9wUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkVuc3VyZURlc2t0b3BSZXNwb25zZRJQCgtTdG9wRGVza3RvcBIfLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVxdWVzdBogLnZtZGFlbW9uLnYxLlN0b3BEZXNrdG9wUmVzcG9uc2USWgoNU3RyZWFtRGVza3RvcBIhLnZtZGFlbW9uLnYxLlN0cmVhbURlc2t0b3BSZXF1ZXN0GiIudm1kYWVtb24udjEuU3RyZWFtRGVza3RvcFJlc3BvbnNlKAEwARJNCgpTZXRDb250cm9sEh4udm1kYWVtb24udjEuU2V0Q29udHJvbFJlcXVlc3QaHy52bWRhZW1vbi52MS5TZXRDb250cm9sUmVzcG9uc2USTQoKQWdlbnRJbnB1dBIeLnZtZGFlbW9uLnYxLkFnZW50SW5wdXRSZXF1ZXN0Gh8udm1kYWVtb24udjEuQWdlbnRJbnB1dFJlc3BvbnNlElYKDUNoZWNrUGFja2FnZXMSIS52bWRhZW1vbi52MS5DaGVja1BhY2thZ2VzUmVxdWVzdBoiLnZtZGFlbW9uLnYxLkNoZWNrUGFja2FnZXNSZXNwb25zZRJiChFSZWluc3RhbGxQYWNrYWdlcxIlLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USZAoSUmVpbnN0YWxsTG9jYWxEZWJzEiYudm1kYWVtb24udjEuUmVpbnN0YWxsTG9jYWxEZWJzUmVxdWVzdBomLnZtZGFlbW9uLnYxLlJlaW5zdGFsbFBhY2thZ2VzUmVzcG9uc2USYgoRU3RvcEFnZW50UHJvZ3JhbXMSJS52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1JlcXVlc3QaJi52bWRhZW1vbi52MS5TdG9wQWdlbnRQcm9ncmFtc1Jlc3BvbnNlEmIKEUxpc3RBZ2VudFByb2dyYW1zEiUudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXF1ZXN0GiYudm1kYWVtb24udjEuTGlzdEFnZW50UHJvZ3JhbXNSZXNwb25zZRJQCgtGbHVzaFNoYXJlZBIfLnZtZGFlbW9uLnYxLkZsdXNoU2hhcmVkUmVxdWVzdBogLnZtZGFlbW9uLnYxLkZsdXNoU2hhcmVkUmVzcG9uc2USRwoIU2V0Q2xvY2sSHC52bWRhZW1vbi52MS5TZXRDbG9ja1JlcXVlc3QaHS52bWRhZW1vbi52MS5TZXRDbG9ja1Jlc3BvbnNlElwKD1N5bmNGaWxlc3lzdGVtcxIjLnZtZGFlbW9uLnYxLlN5bmNGaWxlc3lzdGVtc1JlcXVlc3QaJC52bWRhZW1vbi52MS5TeW5jRmlsZXN5c3RlbXNSZXNwb25zZRJlChJTdGFydEFnZW50UHJvZ3JhbXMSJi52bWRhZW1vbi52MS5TdGFydEFnZW50UHJvZ3JhbXNSZXF1ZXN0Gicudm1kYWVtb24udjEuU3RhcnRBZ2VudFByb2dyYW1zUmVzcG9uc2USXwoQUHJlcGFyZVdvcmtzcGFjZRIkLnZtZGFlbW9uLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0GiUudm1kYWVtb24udjEuUHJlcGFyZVdvcmtzcGFjZVJlc3BvbnNlElwKD0ZpbmlzaFdvcmtzcGFjZRIjLnZtZGFlbW9uLnYxLkZpbmlzaFdvcmtzcGFjZVJlcXVlc3QaJC52bWRhZW1vbi52MS5GaW5pc2hXb3Jrc3BhY2VSZXNwb25zZRJcCg9NZXJnZVdvcmtzcGFjZXMSIy52bWRhZW1vbi52MS5NZXJnZVdvcmtzcGFjZXNSZXF1ZXN0GiQudm1kYWVtb24udjEuTWVyZ2VXb3Jrc3BhY2VzUmVzcG9uc2USUAoLU3RhcnRWZXJpZnkSHy52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlcXVlc3QaIC52bWRhZW1vbi52MS5TdGFydFZlcmlmeVJlc3BvbnNlEkoKCUdldFZlcmlmeRIdLnZtZGFlbW9uLnYxLkdldFZlcmlmeVJlcXVlc3QaHi52bWRhZW1vbi52MS5HZXRWZXJpZnlSZXNwb25zZRJNCgpTdG9wVmVyaWZ5Eh4udm1kYWVtb24udjEuU3RvcFZlcmlmeVJlcXVlc3QaHy52bWRhZW1vbi52MS5TdG9wVmVyaWZ5UmVzcG9uc2USVwoSU3RhcnRDaGVja2VkVmVyaWZ5Eh8udm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXF1ZXN0GiAudm1kYWVtb24udjEuU3RhcnRWZXJpZnlSZXNwb25zZRJKCglSZXBvRmFjdHMSHS52bWRhZW1vbi52MS5SZXBvRmFjdHNSZXF1ZXN0Gh4udm1kYWVtb24udjEuUmVwb0ZhY3RzUmVzcG9uc2ViBnByb3RvMw", [file_computer_v1_computer]);
 
 /**
  * @generated from message vmdaemon.v1.PrepareWorkspaceRequest
@@ -328,6 +328,16 @@ export type VerifyCommand = Message<"vmdaemon.v1.VerifyCommand"> & {
    * @generated from field: uint32 timeout_s = 2;
    */
   timeoutS: number;
+
+  /**
+   * Only StartCheckedVerify honours it. When non-empty and the resolved script of the setup
+   * command in the tree has another sha256, nothing runs and the run's error is
+   * `setup_script_changed`. A setup whose script cannot be resolved also runs nothing: the
+   * error is `setup_script_changed` with an expected hash and `setup_script_unresolved` without.
+   *
+   * @generated from field: string expected_script_sha256 = 3;
+   */
+  expectedScriptSha256: string;
 };
 
 /**
@@ -357,6 +367,22 @@ export type VerifyCheck = Message<"vmdaemon.v1.VerifyCheck"> & {
    * @generated from field: uint32 timeout_s = 3;
    */
   timeoutS: number;
+
+  /**
+   * Only StartCheckedVerify honours it. When non-empty the check runs only if the resolved script
+   * of its command in the tree has this sha256.
+   *
+   * @generated from field: string expected_script_sha256 = 4;
+   */
+  expectedScriptSha256: string;
+
+  /**
+   * Only StartCheckedVerify honours it. When non-empty, a regular file at this relative path
+   * inside the tree is returned after the check, as VerifyCheckResult.report.
+   *
+   * @generated from field: string report_path = 5;
+   */
+  reportPath: string;
 };
 
 /**
@@ -410,6 +436,14 @@ export type StartVerifyRequest = Message<"vmdaemon.v1.StartVerifyRequest"> & {
    * @generated from field: string cache_key = 7;
    */
   cacheKey: string;
+
+  /**
+   * Only StartCheckedVerify honours it. Builds the tree and resolves every check's script, and
+   * runs nothing.
+   *
+   * @generated from field: bool resolve_only = 8;
+   */
+  resolveOnly: boolean;
 };
 
 /**
@@ -492,6 +526,44 @@ export type VerifyCheckResult = Message<"vmdaemon.v1.VerifyCheckResult"> & {
    * @generated from field: bool ran = 6;
    */
   ran: boolean;
+
+  /**
+   * The text of the script the command resolved to in the tree, at most 16384 bytes. Set by
+   * StartCheckedVerify only.
+   *
+   * @generated from field: string script_text = 7;
+   */
+  scriptText: string;
+
+  /**
+   * The sha256 of the resolved script, in hex. Empty when the command resolves to no script.
+   *
+   * @generated from field: string script_sha256 = 8;
+   */
+  scriptSha256: string;
+
+  /**
+   * Whether the resolved script differed from the request's expected_script_sha256, so the
+   * command did not run.
+   *
+   * @generated from field: bool script_changed = 9;
+   */
+  scriptChanged: boolean;
+
+  /**
+   * The report file the check's report_path named: at most 131072 bytes per check and 1048576
+   * bytes per run.
+   *
+   * @generated from field: bytes report = 10;
+   */
+  report: Uint8Array;
+
+  /**
+   * Whether the report was cut by one of those limits.
+   *
+   * @generated from field: bool report_truncated = 11;
+   */
+  reportTruncated: boolean;
 };
 
 /**
@@ -1446,6 +1518,167 @@ export const SyncFilesystemsResponseSchema: GenMessage<SyncFilesystemsResponse> 
   messageDesc(file_vmdaemon_v1_desktop, 49);
 
 /**
+ * Which facts RepoFacts reads about a repository, against which commits.
+ *
+ * @generated from message vmdaemon.v1.RepoFactsRequest
+ */
+export type RepoFactsRequest = Message<"vmdaemon.v1.RepoFactsRequest"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * A `~/` path of a git repository in the agent's home.
+   *
+   * @generated from field: string repo_path = 2;
+   */
+  repoPath: string;
+
+  /**
+   * The branch whose head is read.
+   *
+   * @generated from field: string branch = 3;
+   */
+  branch: string;
+
+  /**
+   * The commit the other facts are about.
+   *
+   * @generated from field: string base_sha = 4;
+   */
+  baseSha: string;
+
+  /**
+   * The ref the remote base is read from.
+   *
+   * @generated from field: string base_ref = 5;
+   */
+  baseRef: string;
+
+  /**
+   * Whether to compute changes_json.
+   *
+   * @generated from field: bool want_changes = 6;
+   */
+  wantChanges: boolean;
+
+  /**
+   * Whether to compute secrets_json.
+   *
+   * @generated from field: bool want_secrets = 7;
+   */
+  wantSecrets: boolean;
+
+  /**
+   * Commits to test for being ancestors of the head; at most 64.
+   *
+   * @generated from field: repeated string ancestor_shas = 8;
+   */
+  ancestorShas: string[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.RepoFactsRequest.
+ * Use `create(RepoFactsRequestSchema)` to create a new message.
+ */
+export const RepoFactsRequestSchema: GenMessage<RepoFactsRequest> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 50);
+
+/**
+ * The facts RepoFacts read. head_sha, remote_base_sha and origin_url come from the agent's
+ * repository, read with no network through the hardened git wrapper; the rest is computed by the
+ * verify user on a trusted stage.
+ *
+ * @generated from message vmdaemon.v1.RepoFactsResponse
+ */
+export type RepoFactsResponse = Message<"vmdaemon.v1.RepoFactsResponse"> & {
+  /**
+   * The head of the branch, from the agent's repository.
+   *
+   * @generated from field: string head_sha = 1;
+   */
+  headSha: string;
+
+  /**
+   * Whether base_sha is an ancestor of the head.
+   *
+   * @generated from field: bool base_is_ancestor = 2;
+   */
+  baseIsAncestor: boolean;
+
+  /**
+   * The commit the remote base ref points at, from the agent's repository, as last fetched.
+   *
+   * @generated from field: string remote_base_sha = 3;
+   */
+  remoteBaseSha: string;
+
+  /**
+   * Whether base_sha is an ancestor of remote_base_sha.
+   *
+   * @generated from field: bool base_on_remote_base = 4;
+   */
+  baseOnRemoteBase: boolean;
+
+  /**
+   * The commit the changes were computed against.
+   *
+   * @generated from field: string changes_base_sha = 5;
+   */
+  changesBaseSha: string;
+
+  /**
+   * The changes of the branch, as JSON, at most 262144 bytes. Empty unless want_changes.
+   *
+   * @generated from field: string changes_json = 6;
+   */
+  changesJson: string;
+
+  /**
+   * The exit code of the changes computation.
+   *
+   * @generated from field: int32 changes_exit = 7;
+   */
+  changesExit: number;
+
+  /**
+   * The secret scan of the changes, as JSON, at most 262144 bytes. Empty unless want_secrets.
+   *
+   * @generated from field: string secrets_json = 8;
+   */
+  secretsJson: string;
+
+  /**
+   * The exit code of the secret scan.
+   *
+   * @generated from field: int32 secrets_exit = 9;
+   */
+  secretsExit: number;
+
+  /**
+   * The URL of the origin remote, from the agent's repository, at most 2048 bytes.
+   *
+   * @generated from field: string origin_url = 10;
+   */
+  originUrl: string;
+
+  /**
+   * One per ancestor_sha, in the same order: whether it is an ancestor of the head.
+   *
+   * @generated from field: repeated bool ancestors = 11;
+   */
+  ancestors: boolean[];
+};
+
+/**
+ * Describes the message vmdaemon.v1.RepoFactsResponse.
+ * Use `create(RepoFactsResponseSchema)` to create a new message.
+ */
+export const RepoFactsResponseSchema: GenMessage<RepoFactsResponse> = /*@__PURE__*/
+  messageDesc(file_vmdaemon_v1_desktop, 51);
+
+/**
  * What a MergeWorkspaces call did to the target branch.
  *
  * @generated from enum vmdaemon.v1.MergeTarget
@@ -1862,6 +2095,34 @@ export const Desktop: GenService<{
     methodKind: "unary";
     input: typeof StopVerifyRequestSchema;
     output: typeof StopVerifyResponseSchema;
+  },
+  /**
+   * Like StartVerify, and the ONLY RPC that honours expected_script_sha256, resolve_only and
+   * report_path; StartVerify ignores them. An image whose daemon does not know this RPC answers
+   * UNIMPLEMENTED, which is how the Computer Runtime tells that a VM cannot verify scripts. Like
+   * StartVerify takes no Guard token; only the Computer Runtime may call it. Declared, not served
+   * yet. Idempotent on run_id.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.StartCheckedVerify
+   */
+  startCheckedVerify: {
+    methodKind: "unary";
+    input: typeof StartVerifyRequestSchema;
+    output: typeof StartVerifyResponseSchema;
+  },
+  /**
+   * Reads facts about a git repository in the agent's home: head_sha, remote_base_sha and
+   * origin_url come from the agent's repository, read with no network through the hardened git
+   * wrapper; everything else is computed by the verify user on a trusted stage. Read-only. Like
+   * StartVerify takes no Guard token; only the Computer Runtime may call it. Declared, not served
+   * yet.
+   *
+   * @generated from rpc vmdaemon.v1.Desktop.RepoFacts
+   */
+  repoFacts: {
+    methodKind: "unary";
+    input: typeof RepoFactsRequestSchema;
+    output: typeof RepoFactsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_vmdaemon_v1_desktop, 0);
