@@ -5,7 +5,16 @@ import type pg from 'pg';
 import type { ContextDeps } from './context.js';
 import { startContextHarness, unique } from './context-harness.js';
 import type { ContextHarness } from './context-harness.js';
-import { asTenant, cleanup, MIGRATION_LOCK_KEY, seedChunk } from './retrieval/retrieval-harness.js';
+import { setPinTrusted } from './retrieval/pins-service.js';
+import { createPin } from './retrieval/pins.js';
+import {
+  asTenant,
+  cleanup,
+  MIGRATION_LOCK_KEY,
+  seedChunk,
+  seedTurn,
+  withGuard,
+} from './retrieval/retrieval-harness.js';
 
 const BASE = Date.parse('2026-01-01T00:00:00Z');
 
@@ -165,8 +174,11 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
   };
   const failing: ContextDeps = { ...on, rank: () => Promise.reject(new Error('rank down')) };
   const off: ContextDeps = { ...on, retrieval: { enabled: false, ...SETTINGS } };
-  const harnesses: Record<'on' | 'failing' | 'off', ContextHarness> = {} as never;
+  const pinsDown: ContextDeps = { ...on, pinned: () => Promise.reject(new Error('pins down')) };
+  const harnesses: Record<'on' | 'failing' | 'off' | 'pinsDown', ContextHarness> = {} as never;
   const [user, agent, thread] = [unique(), unique(), unique()];
+  const [stranger, peerAgent] = [unique(), unique()];
+  const longText = 'p'.repeat(24_000);
   const recency = Array.from({ length: 20 }, (_, i) => `new${20 - i}`);
 
   /** Commits `fn`'s writes as `user` in a transaction that takes the migration lock first. */
@@ -214,11 +226,26 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
       return res.rows.length;
     });
 
+  const pinsOf = (res: { pinned: { title: string; text: string; tainted: boolean }[] }) =>
+    res.pinned.map(({ title, text, tainted }) => ({ title, text, tainted }));
+  const typed = (u: string, a: string, title: string, text: string) =>
+    createPin(h.pool, undefined, u, a, { title, text });
+
   beforeAll(async () => {
     harnesses.on = await startContextHarness(on);
     harnesses.failing = await startContextHarness(failing);
     harnesses.off = await startContextHarness(off);
+    harnesses.pinsDown = await startContextHarness(pinsDown);
+    // The pins commit through the pool; the guard holds the migration lock meanwhile.
+    await withGuard(h.pool, [], async () => {
+      const first = await typed(user, agent, 'first', 'trusted text');
+      await setPinTrusted(h.pool, user, agent, first.id, true);
+      await typed(user, agent, 'second', longText);
+      await typed(user, peerAgent, 'peer', 'another agent');
+      await typed(stranger, agent, 'stranger', 'another user');
+    });
     await commitAs(async (c) => {
+      await seedTurn(c, user, { thread, agent, content: 'hello' });
       await ranked(c, 'old', 0, { chunk: 'the lighthouse keeper' });
       for (let i = 1; i <= 20; i++) await ranked(c, `new${i}`, i, { chunk: `unrelated ${i}` });
       await ranked(c, 'peer', 30, { scope: 'private', agent: unique(), chunk: 'lighthouse' });
@@ -228,6 +255,13 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
 
   afterAll(async () => {
     try {
+      await withGuard(h.pool, [], async () => {
+        for (const u of [user, stranger]) {
+          await withUserContext(h.pool, u, (c) =>
+            c.query('DELETE FROM memory.agent_pin WHERE user_id = $1', [u]),
+          );
+        }
+      });
       await cleanup(h.pool, user);
     } finally {
       for (const harness of Object.values(harnesses)) await harness.close();
@@ -238,6 +272,7 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
     const res = await build('off');
     expect(contents(res)).toEqual(recency);
     expect(res.retrievalEnabled).toBe(false);
+    expect(res.pinned).toEqual([]);
     expect(await stateRows()).toBe(0);
   });
 
@@ -264,6 +299,43 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toEqual({
       event: 'memory.context.rank_failed',
+      error: 'Error',
+    });
+  });
+
+  it("flag on: the agent's pins whole in creation order, an untrusted one tainted", async () => {
+    const res = await build('on', '');
+    expect(pinsOf(res)).toEqual([
+      { title: 'first', text: 'trusted text', tainted: false },
+      { title: 'second', text: longText, tainted: true },
+    ]);
+  });
+
+  it("never another agent's or another user's pins", async () => {
+    const theirs = await harnesses.on.client.buildContext({
+      userId: stranger,
+      agentId: agent,
+      threadId: thread,
+    });
+    expect(pinsOf(theirs)).toEqual([{ title: 'stranger', text: 'another user', tainted: true }]);
+    const peer = await harnesses.on.client.buildContext({
+      userId: user,
+      agentId: peerAgent,
+      threadId: thread,
+    });
+    expect(pinsOf(peer)).toEqual([{ title: 'peer', text: 'another agent', tainted: true }]);
+  });
+
+  it('a pins read that throws still returns the turns and memory items, logged once', async () => {
+    warn.mockClear();
+    const res = await build('pinsDown', '');
+    expect(res.turns.map((t) => t.text)).toEqual(['hello']);
+    expect(contents(res)).toEqual(recency);
+    expect(res.pinned).toEqual([]);
+    expect(res.retrievalEnabled).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toEqual({
+      event: 'memory.context.pins_failed',
       error: 'Error',
     });
   });

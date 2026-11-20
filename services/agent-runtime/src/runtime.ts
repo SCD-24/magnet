@@ -193,7 +193,7 @@ function runtimeActivities(
     ...(tools ? { tools } : {}),
     ...(guard ? { guard } : {}),
     ...(clients.computer ? { computerRuntime: clients.computer } : {}),
-    ...workspaceDeps(clients, config),
+    ...{ retrieval: clients.retrieval, ...workspaceDeps(clients, config) },
   });
 }
 

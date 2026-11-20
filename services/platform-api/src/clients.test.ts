@@ -131,6 +131,15 @@ describe('buildClients', () => {
     expect(optsFor('MemoryAdmin')).toEqual({ baseUrl: 'http://me' });
   });
 
+  it('builds knowledgeAdmin only with a URL, with tls only for https', () => {
+    expect(buildClients({ registry: 'http://r', tls }).knowledgeAdmin).toBeUndefined();
+    buildClients({ registry: 'http://r', memoryEngineUrl: 'https://me', tls });
+    expect(optsFor('KnowledgeAdmin')?.tls?.cert?.toString()).toBe('CERT');
+    spy.mockClear();
+    buildClients({ registry: 'http://r', memoryEngineUrl: 'http://me', tls });
+    expect(optsFor('KnowledgeAdmin')).toEqual({ baseUrl: 'http://me' });
+  });
+
   it('builds connectionCredentials only with a URL, with tls only for https', () => {
     expect(buildClients({ registry: 'http://r', tls }).connectionCredentials).toBeUndefined();
     buildClients({ registry: 'http://r', oauthBrokerUrl: 'https://ob', tls });

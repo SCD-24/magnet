@@ -28,8 +28,18 @@ const PROVIDERS = {
   webSearch: { available: true, connected: false, keyHint: null },
 };
 
+const RETRIEVAL = {
+  embedding: { embeddings: 'off', version: 0 },
+  deploymentModel: null,
+  effectiveModel: null,
+  indexed: { memory: 0, history: 0, files: 0, skills: 0 },
+  pending: 0,
+  embedded: 0,
+};
+
 function makeApi() {
   return baseAppApi({
+    getRetrieval: jest.fn().mockResolvedValue(RETRIEVAL),
     getMe: jest.fn().mockResolvedValue(ME),
     listAgents: jest.fn().mockResolvedValue({ agents: [ATLAS], nextPageToken: null }),
     listModelProviders: jest.fn().mockResolvedValue(PROVIDERS),

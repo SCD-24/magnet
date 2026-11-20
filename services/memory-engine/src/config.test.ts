@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configSchema, retrievalSettings } from './config.js';
+import { configSchema, filesSettings, retrievalSettings } from './config.js';
 
 describe('configSchema', () => {
   it('keeps the brain job off by default, as deploy does', () => {
@@ -49,5 +49,26 @@ describe('configSchema', () => {
     for (const bad of ['text-embedding-3-small', 'openai:', ':model', 'nope:model', 'openai: ']) {
       expect(configSchema.safeParse({ RETRIEVAL_EMBEDDING_MODEL: bad }).success).toBe(false);
     }
+  });
+
+  it('takes the object store settings all or none, the bucket falling back to magnet-shared', () => {
+    const store = {
+      SHARED_FILES_S3_ENDPOINT: 'http://object-store:9000',
+      SHARED_FILES_S3_ACCESS_KEY: 'magnet-memory-engine',
+      SHARED_FILES_S3_SECRET_KEY: 'secret-key',
+    };
+    expect(filesSettings(configSchema.parse({}))).toBeUndefined();
+    expect(filesSettings(configSchema.parse({ ...store, SHARED_FILES_S3_BUCKET: '' }))).toEqual({
+      endpoint: 'http://object-store:9000',
+      accessKey: 'magnet-memory-engine',
+      secretKey: 'secret-key',
+      bucket: 'magnet-shared',
+    });
+    const named = configSchema.parse({ ...store, SHARED_FILES_S3_BUCKET: 'other' });
+    expect(filesSettings(named)?.bucket).toBe('other');
+    for (const key of Object.keys(store)) {
+      expect(configSchema.safeParse({ ...store, [key]: '' }).success).toBe(false);
+    }
+    expect(configSchema.safeParse({ SHARED_FILES_S3_BUCKET: 'other' }).success).toBe(true);
   });
 });

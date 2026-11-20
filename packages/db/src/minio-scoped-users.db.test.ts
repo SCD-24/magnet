@@ -1,7 +1,8 @@
 /**
  * Per-service MinIO users created by `infra/minio/bootstrap-buckets.sh`, against a real MinIO:
  * agent-worker (the untrusted tier) reaches only its checkpoint prefix, platform-api and
- * computer-runtime keep the access their real flows need, and re-running the script keeps data.
+ * computer-runtime keep the access their real flows need, memory-engine only reads user files,
+ * and re-running the script keeps data.
  *
  * Needs MinIO started with root credentials and the script run once (see the CI step): the
  * variables in REQUIRED_ENV, plus `MINIO_MC_IMAGE`, an image with `mc` that the test runs the
@@ -21,6 +22,7 @@ const REQUIRED_ENV = [
   'MINIO_PLATFORM_API_PASSWORD',
   'MINIO_AGENT_WORKER_PASSWORD',
   'MINIO_COMPUTER_RUNTIME_PASSWORD',
+  'MINIO_MEMORY_ENGINE_PASSWORD',
   'MINIO_MC_IMAGE',
 ];
 const missing = REQUIRED_ENV.filter((name) => !process.env[name]);
@@ -56,6 +58,7 @@ const service = (user: string, passwordVar: string): Creds => ({
 const worker = () => service('magnet-agent-worker', 'MINIO_AGENT_WORKER_PASSWORD');
 const platform = () => service('magnet-platform-api', 'MINIO_PLATFORM_API_PASSWORD');
 const runtime = () => service('magnet-computer-runtime', 'MINIO_COMPUTER_RUNTIME_PASSWORD');
+const memory = () => service('magnet-memory-engine', 'MINIO_MEMORY_ENGINE_PASSWORD');
 
 const storeOf = (creds: Creds, bucket = SHARED_BUCKET) =>
   createS3Store({ endpoint: env('SHARED_FILES_S3_ENDPOINT'), bucket, ...creds });
@@ -189,6 +192,26 @@ describe.skipIf(missing.length > 0)('scoped MinIO users (real MinIO)', () => {
     await seed(`step-checkpoints/${id}-rt`);
     await expectDenied(runtime(), 'GET', objectPath(`step-checkpoints/${id}-rt`));
     await expectDenied(runtime(), 'PUT', `/runtime-made-${id}`);
+  });
+
+  it('lets memory-engine read every user file, but write, delete and list nothing and never reach checkpoints', async () => {
+    const upload = `${id}/01MEMUPLOAD`;
+    const agentFile = `shared/${id}/agent/${'c'.repeat(64)}`;
+    await seed(upload, 'upload');
+    await seed(agentFile, 'agent-file');
+    expect(await read(upload, memory())).toBe('upload');
+    expect(await read(agentFile, memory())).toBe('agent-file');
+    for (const key of [upload, agentFile]) {
+      await expectDenied(memory(), 'PUT', objectPath(key), 'x');
+      await expectDenied(memory(), 'DELETE', objectPath(key));
+    }
+    expect(await read(upload)).toBe('upload');
+    expect(await read(agentFile)).toBe('agent-file');
+    await expectDenied(memory(), 'GET', `/${SHARED_BUCKET}`);
+    await seed(`step-checkpoints/${id}-mem`);
+    await expectDenied(memory(), 'GET', objectPath(`step-checkpoints/${id}-mem`));
+    await expectDenied(memory(), 'PUT', objectPath(`step-checkpoints/${id}-mem2`), 'x');
+    await expectDenied(memory(), 'DELETE', objectPath(`step-checkpoints/${id}-mem`));
   });
 
   describe('re-running the script on a live stack', () => {

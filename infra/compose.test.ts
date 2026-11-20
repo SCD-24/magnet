@@ -504,7 +504,7 @@ describe('docker-compose.yml', () => {
   it('gives minio-init one required password per service and runs no service as MinIO root', () => {
     const init = services['minio-init'] as
       (Service & { environment?: Record<string, string> }) | undefined;
-    for (const name of ['PLATFORM_API', 'AGENT_WORKER', 'COMPUTER_RUNTIME']) {
+    for (const name of ['PLATFORM_API', 'AGENT_WORKER', 'COMPUTER_RUNTIME', 'MEMORY_ENGINE']) {
       expect(init?.environment?.[`MINIO_${name}_PASSWORD`]).toBe(
         '${' + `MINIO_${name}_PASSWORD:?set in .env}`,
       );
@@ -513,12 +513,15 @@ describe('docker-compose.yml', () => {
     const runtime = Object.fromEntries(envEntries(generated['computer-runtime'] as Service));
     expect(runtime.SHARED_FILES_S3_ACCESS_KEY).toBe('magnet-computer-runtime');
     expect(runtime.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_COMPUTER_RUNTIME_PASSWORD:?');
+    const memory = Object.fromEntries(envEntries(generated['memory-engine'] as Service));
+    expect(memory.SHARED_FILES_S3_ACCESS_KEY).toBe('magnet-memory-engine');
+    expect(memory.SHARED_FILES_S3_SECRET_KEY).toContain('${MINIO_MEMORY_ENGINE_PASSWORD:?');
     expect(generatedText).not.toMatch(/MINIO_ROOT_(USER|PASSWORD)/);
   });
 
   it('creates one scoped user and policy per service without echoing secrets or failing silently', () => {
     const script = read('../infra/minio/bootstrap-buckets.sh');
-    for (const name of ['PLATFORM_API', 'AGENT_WORKER', 'COMPUTER_RUNTIME']) {
+    for (const name of ['PLATFORM_API', 'AGENT_WORKER', 'COMPUTER_RUNTIME', 'MEMORY_ENGINE']) {
       expect(script).toContain(
         `: "\${MINIO_${name}_PASSWORD:?MINIO_${name}_PASSWORD is required}"`,
       );

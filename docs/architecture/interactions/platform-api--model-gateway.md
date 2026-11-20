@@ -2,7 +2,7 @@
 # Interaction: Platform API → Model & Memory Services
 
 - **Participants:** `platform-api` → `model-gateway`
-- **Transport:** `gRPC (ListModels, ProviderConnections; memory list/correct/delete, BrainAdmin; platform-api peer only)`
+- **Transport:** `gRPC (ListModels, ProviderConnections; memory list/correct/delete, BrainAdmin; KnowledgeAdmin: an agent's pinned documents, the user's embedding setting and index status; platform-api peer only)`
 <!-- generated:end edge:platform-api→model-gateway -->
 
 ## Contract

@@ -8,6 +8,7 @@ import type { RetrievalSource } from '@magnet/api-contract/retrieval';
 import { fuse, orTerms, snippet } from './rank.js';
 import type { Fused } from './rank.js';
 import { bind, INDEX_SOURCE, scopeSql } from './scope.js';
+import type { AttachmentRef } from './scope.js';
 import type { Db } from './sources.js';
 
 /** Most hits one source item contributes to a result. */
@@ -22,6 +23,10 @@ export interface SearchQuery {
   readonly limit: number;
   /** The skill keys the caller may search; empty means no skill. */
   readonly onlyRefs: readonly string[];
+  /** Whether the files tool lets the caller's agent address the shared root. */
+  readonly sharedAllowed: boolean;
+  /** The attachments the files tool accepts for the calling task. */
+  readonly attachments: readonly AttachmentRef[];
   /** Name of the user's wanted embedding model; the vector leg reads only its vectors. */
   readonly embeddingModel?: string | undefined;
 }
@@ -46,11 +51,12 @@ interface Row {
   content: string;
   taint: string[];
   source_at: Date;
+  source_path: string | null;
 }
 
 type Candidate = Row & { at: string };
 
-const COLUMNS = 'id, source, source_id, thread_id, title, content, taint, source_at';
+const COLUMNS = 'id, source, source_id, thread_id, title, content, taint, source_at, source_path';
 const OWN = `user_id = current_setting('app.user_id', true)`;
 
 /** The keyword leg: any of the terms, best cover-density rank first. */
@@ -70,9 +76,10 @@ const vectorSql = (scope: string): string => `SELECT ${COLUMNS} FROM memory.inde
 
 /** The public name of each index source. */
 const PUBLIC_SOURCE = new Map<string, RetrievalSource>(
-  (Object.entries(INDEX_SOURCE) as [RetrievalSource, string | undefined][]).flatMap(
-    ([name, index]) => (index === undefined ? [] : [[index, name] as const]),
-  ),
+  (Object.entries(INDEX_SOURCE) as [RetrievalSource, string][]).map(([name, index]) => [
+    index,
+    name,
+  ]),
 );
 
 /** Runs one leg and returns its rows, best first. */
@@ -97,9 +104,13 @@ function topRows(rows: Fused<Candidate>[], limit: number): Fused<Candidate>[] {
   return kept;
 }
 
-/** A turn is referred to as `<thread id>/<turn id>`; a memory item by its id, a skill by its key. */
+/**
+ * A turn is referred to as `<thread id>/<turn id>`, a file by its full path; a memory item by its
+ * id, a skill by its key.
+ */
 function refOf(row: Candidate): string {
-  return row.source === 'turn' ? `${row.thread_id ?? ''}/${row.source_id}` : row.source_id;
+  if (row.source === 'turn') return `${row.thread_id ?? ''}/${row.source_id}`;
+  return row.source === 'file' ? (row.source_path ?? row.source_id) : row.source_id;
 }
 
 /** The hit of one fused row. */
@@ -130,6 +141,9 @@ export async function search(c: Db, req: SearchQuery, queryVector?: number[]): P
     agent: req.agentId,
     thread: req.threadId,
     only_refs: [...req.onlyRefs],
+    shared_allowed: req.sharedAllowed,
+    att_paths: req.attachments.map((a) => a.path),
+    att_shas: req.attachments.map((a) => a.sha256),
     terms,
     candidates: CANDIDATES_PER_LEG,
     model: req.embeddingModel,

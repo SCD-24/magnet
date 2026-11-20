@@ -10,6 +10,8 @@ import type { GateScope } from '../guard/gate-mode.js';
 import { VM_OUTPUT_TAINT } from './untrusted-output.js';
 
 const WEB_TOOL_IDS = new Set(['web_fetch', 'web_search']);
+/** The taint of an untrusted pin: outside content, as a fetched page is. */
+const PIN_TAINT = 'web';
 /** Tool id prefix of an MCP tool: its server is a remote, untrusted party. */
 const MCP_TOOL_PREFIX = 'mcp_';
 /** The catalog risk class of an action that only reads. */
@@ -136,9 +138,10 @@ function resultOrigins(messages: readonly { blocks: readonly ModelBlock[] }[]): 
 
 /**
  * The provenance of a round: {@link mergedTaint}, plus the taint of the turns the task read when the
- * Guard's gate is in enforce only, so a reload cannot launder a message; and the origin of the task
+ * Guard's gate is in enforce only, so a reload cannot launder a message, and under the same check
+ * `web` when an untrusted pin of the agent is loaded in the prompt; and the origin of the task
  * input, the read turns and the results, in every mode (origin is display data and adds no hand-off
- * card). The mode is only asked for when a read turn carries taint.
+ * card). The mode is only asked for when a read turn or a pin carries taint.
  * @param messages - the conversation so far.
  * @param ctx - tools offered to the step, and the gate mode.
  * @param input - the step's inherited taint and origin and its context turns.
@@ -149,9 +152,11 @@ export async function roundProvenance(
   ctx: GateScope & { tools: readonly AgentTool[] },
   input: Pick<RunAgentStepInput, 'taint' | 'origin' | 'context'>,
 ): Promise<Provenance> {
-  const { turns } = input.context;
+  const { turns, pinned } = input.context;
   const turnTaint = turns.flatMap((t) => t.taint ?? []);
-  const read = turnTaint.length > 0 && (await ctx.gateEnforced()) ? turnTaint : [];
+  const pinTaint = (pinned ?? []).some((p) => p.tainted) ? [PIN_TAINT] : [];
+  const readTaint = [...turnTaint, ...pinTaint];
+  const read = readTaint.length > 0 && (await ctx.gateEnforced()) ? readTaint : [];
   return {
     taint: [...new Set([...mergedTaint(messages, ctx.tools, input.taint), ...read])],
     origin: mergeOrigins(input.origin, ...turns.map((t) => t.origin), ...resultOrigins(messages)),

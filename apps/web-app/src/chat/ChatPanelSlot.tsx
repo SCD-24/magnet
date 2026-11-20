@@ -11,6 +11,7 @@ import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
 import { AgentSkipAllSection } from '../gate/AgentSkipAllSection';
 import { ReachOutsideSection } from '../gate/ReachOutsideSection';
+import { PinsSection } from '../knowledge/PinsSection';
 import { PlansTab } from '../plans/PlansTab';
 import { usePlans } from '../plans/usePlans';
 import { RoutinesSection } from '../routines/RoutinesSection';
@@ -161,6 +162,13 @@ function SetupAndSkills(props: ChatPanelProps) {
   );
 }
 
+/** Pinned knowledge of the agent; keyed so it cannot share a key with its sibling sections. */
+function AgentPinned({ agent, api, onUnauthorized }: ChatPanelProps) {
+  return (
+    <PinsSection key={`pins:${agent.id}`} api={api} agent={agent} onUnauthorized={onUnauthorized} />
+  );
+}
+
 /** Make default agent (or the default note), when the session can change agents. */
 function AgentDefault({ agent, lifecycle }: ChatPanelProps) {
   if (!lifecycle) return null;
@@ -225,7 +233,7 @@ function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Setup, Skills, Connections and Danger zone. */
+/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Setup, Skills, Connections, Pinned knowledge and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
   return (
@@ -244,6 +252,7 @@ function OverviewTab(props: ChatPanelProps) {
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
       <SetupAndSkills {...props} />
+      <AgentPinned {...props} />
       <AgentDefault {...props} />
       <AgentDangerZone {...props} />
     </>

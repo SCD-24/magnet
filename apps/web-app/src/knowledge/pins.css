@@ -1,0 +1,88 @@
+/* Pinned knowledge on the agent panel: the pinned documents, the size meter and the add forms. */
+
+.pins-section p {
+  margin: 0 0 var(--space-2);
+}
+
+.pin-meter {
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+.pin-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.pin-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.pin-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pin-title {
+  font-weight: var(--weight-semibold);
+}
+
+.pin-meta,
+.pin-help {
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}
+
+.pin-changed {
+  color: var(--color-warning);
+  font-weight: var(--weight-medium);
+}
+
+.pin-trust {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.pin-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: var(--space-3);
+}
+
+.pin-form .field {
+  align-self: stretch;
+}
+
+.pin-form .field textarea {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  resize: vertical;
+}
+
+.pin-form .field textarea:focus {
+  border-color: var(--color-accent);
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: 0;
+}

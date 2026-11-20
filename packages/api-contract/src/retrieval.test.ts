@@ -1,9 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import * as entry from '@magnet/api-contract/retrieval';
+import * as pins from './retrieval-pins.js';
 import {
+  CreatePin,
   EMBEDDINGS_DEFAULT,
   EmbeddingSetting,
+  PIN_MAX_CHARS_EACH,
+  PIN_MAX_CHARS_TOTAL,
+  PIN_MAX_DOCS,
+  PIN_PATH_MAX,
+  PIN_TITLE_MAX,
   PutEmbeddingSetting,
+  PutRetrieval,
+  RetrievalStatus,
   SEARCH_LIMIT_DEFAULT,
   SEARCH_QUERY_MAX,
   SearchInput,
@@ -58,5 +68,61 @@ describe('embedding setting', () => {
 
   it("defaults to 'off'", () => {
     expect(EMBEDDINGS_DEFAULT).toBe('off');
+  });
+});
+
+describe('pins', () => {
+  it('accepts either a path or a title with text', () => {
+    expect(CreatePin.safeParse({ path: 'notes/a.md' }).success).toBe(true);
+    expect(CreatePin.safeParse({ title: 'Style', text: 'Be brief.' }).success).toBe(true);
+  });
+
+  it.each([
+    ['both forms at once', { path: 'notes/a.md', title: 'Style', text: 'Be brief.' }],
+    ['neither form', {}],
+  ])('refuses %s', (_name, input) => {
+    expect(CreatePin.safeParse(input).success).toBe(false);
+  });
+
+  it('has positive limits, one pin within the total', () => {
+    for (const n of [
+      PIN_MAX_DOCS,
+      PIN_MAX_CHARS_EACH,
+      PIN_MAX_CHARS_TOTAL,
+      PIN_TITLE_MAX,
+      PIN_PATH_MAX,
+    ]) {
+      expect(n).toBeGreaterThan(0);
+    }
+    expect(PIN_MAX_CHARS_EACH).toBeLessThanOrEqual(PIN_MAX_CHARS_TOTAL);
+  });
+
+  it("reaches every name through '@magnet/api-contract/retrieval'", () => {
+    for (const [name, value] of Object.entries(pins)) {
+      expect(entry).toHaveProperty(name, value);
+    }
+  });
+});
+
+describe('retrieval status', () => {
+  it('parses a keyword-only status', () => {
+    const status = {
+      embedding: { embeddings: 'off', version: 0 },
+      deploymentModel: null,
+      effectiveModel: null,
+      indexed: { memory: 3, history: 0, files: 2, skills: 1 },
+      pending: 0,
+      embedded: 0,
+    };
+    expect(RetrievalStatus.parse(status)).toEqual(status);
+  });
+
+  it('refuses a custom setting without a model and a body without a version', () => {
+    const custom = { embeddings: 'custom', provider: 'p' };
+    expect(PutRetrieval.safeParse({ setting: custom, version: 0 }).success).toBe(false);
+    expect(PutRetrieval.safeParse({ setting: { embeddings: 'off' } }).success).toBe(false);
+    expect(PutRetrieval.safeParse({ setting: { embeddings: 'off' }, version: 0 }).success).toBe(
+      true,
+    );
   });
 });

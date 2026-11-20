@@ -6,6 +6,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
+import { AgentPin, AgentPins, RetrievalStatus } from '@magnet/api-contract/retrieval';
 import { AgentSkillList, Skill, SkillList } from '@magnet/api-contract/skills';
 import { AgentSetupState, SetupItem, SetupList, SetupPreview } from '@magnet/api-contract/setups';
 import { PlanDetail, PlanList } from '@magnet/api-contract/plan-view';
@@ -20,6 +21,7 @@ import { handlePlans, resetPlans, seedPlans } from '../../e2e/mock/plans.js';
 import { handleSecrets, resetSecrets, seedPendingSecret } from '../../e2e/mock/secrets.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
 import { handleSetups, resetSetups } from '../../e2e/mock/setups.js';
+import { handleKnowledge, resetKnowledge, setKnowledge } from '../../e2e/mock/knowledge.js';
 import { handleSkills, resetSkills } from '../../e2e/mock/skills.js';
 import { RoomDetail, RoomsPage } from '../roomsApi';
 import { RoutineRunsPage, RoutinesPage } from '../routinesApi';
@@ -100,6 +102,7 @@ beforeEach(() => {
   resetSetups();
   resetSecrets();
   resetPlans();
+  resetKnowledge();
 });
 
 describe('e2e mock server matches the web app schemas', () => {
@@ -249,6 +252,85 @@ describe('e2e mock server matches the web app schemas', () => {
 
   it('GET /v1/agents/:id/plans lists no plan until they are seeded', () => {
     expect(get(handlePlans, `/v1/agents/${AGENT_A_ID}/plans`).body).toEqual({ plans: [] });
+  });
+
+  describe('knowledge routes (retrieval and pins)', () => {
+    const pins = `/v1/agents/${AGENT_A_ID}/pins`;
+
+    /** Pins a typed text to the fixture agent; resolves with the pin's id. */
+    async function pinText(): Promise<string> {
+      const made = await send(handleKnowledge, 'POST', pins, { title: 'Notes', text: 'Short.' });
+      return AgentPin.parse(made.body).id;
+    }
+
+    it('answers 404 not_found on every knowledge route while the feature is off', async () => {
+      const pin = `${pins}/pin-1`;
+      const routes: [string, string, unknown?][] = [
+        ['GET', '/v1/me/retrieval'],
+        ['PUT', '/v1/me/retrieval', { setting: { embeddings: 'off' }, version: 0 }],
+        ['GET', pins],
+        ['POST', pins, { title: 'Notes', text: 'Short.' }],
+        ['PATCH', pin, { trusted: true }],
+        ['POST', `${pin}/refresh`],
+        ['DELETE', pin],
+      ];
+      for (const [method, path, body] of routes) {
+        expect(await send(handleKnowledge, method, path, body)).toEqual({
+          status: 404,
+          body: { code: 'not_found' },
+        });
+      }
+    });
+
+    describe('with the feature on', () => {
+      beforeEach(() => setKnowledge(true));
+
+      it('GET /v1/me/retrieval matches RetrievalStatus', () => {
+        expectValid(handleKnowledge, '/v1/me/retrieval', RetrievalStatus);
+      });
+
+      it('PUT /v1/me/retrieval answers the status with the setting at the next version', async () => {
+        const put = await send(handleKnowledge, 'PUT', '/v1/me/retrieval', {
+          setting: { embeddings: 'default' },
+          version: 0,
+        });
+        expect(put.status).toBe(200);
+        const { embedding } = RetrievalStatus.parse(put.body);
+        expect(embedding).toEqual({ embeddings: 'default', version: 1 });
+      });
+
+      it('GET /v1/agents/:id/pins matches AgentPins', async () => {
+        await pinText();
+        expectValid(handleKnowledge, pins, AgentPins);
+      });
+
+      it('POST /v1/agents/:id/pins answers 201 with an AgentPin', async () => {
+        const made = await send(handleKnowledge, 'POST', pins, { title: 'Notes', text: 'Short.' });
+        expect(made.status).toBe(201);
+        expect(AgentPin.parse(made.body)).toMatchObject({ title: 'Notes', trusted: false });
+      });
+
+      it('PATCH /v1/agents/:id/pins/:pinId answers 200 with an AgentPin', async () => {
+        const id = await pinText();
+        const patched = await send(handleKnowledge, 'PATCH', `${pins}/${id}`, { trusted: true });
+        expect(patched.status).toBe(200);
+        expect(AgentPin.parse(patched.body)).toMatchObject({ id, trusted: true });
+      });
+
+      it('POST .../pins/:pinId/refresh answers 200 with an AgentPin', async () => {
+        const id = await pinText();
+        const refreshed = await send(handleKnowledge, 'POST', `${pins}/${id}/refresh`);
+        expect(refreshed.status).toBe(200);
+        expect(AgentPin.parse(refreshed.body).id).toBe(id);
+      });
+
+      it('DELETE .../pins/:pinId answers 204 and the pin leaves the list', async () => {
+        const id = await pinText();
+        const removed = await send(handleKnowledge, 'DELETE', `${pins}/${id}`);
+        expect(removed).toEqual({ status: 204, body: undefined });
+        expect(AgentPins.parse(get(handleKnowledge, pins).body).pins).toEqual([]);
+      });
+    });
   });
 
   it('GET /v1/routines/:id/runs matches RoutineRunsPage', () => {

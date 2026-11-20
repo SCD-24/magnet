@@ -86,6 +86,8 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
     sources: ['memory', 'history', 'skills'],
     limit: 20,
     onlyRefs: ALL_KEYS,
+    sharedAllowed: true,
+    attachments: [],
     ...over,
   });
 
@@ -213,9 +215,10 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
 
   it("gives a sub-agent its parent's memory and history and only its frozen skill list", async () => {
     await world(async (c, w) => {
-      expect(await callerScope(c, w.task)).toEqual({ agentId: w.agent, subAgent: false });
+      const files = { sharedAllowed: true, attachments: [] };
+      expect(await callerScope(c, w.task)).toEqual({ agentId: w.agent, subAgent: false, ...files });
       const sub = await callerScope(c, w.subTask);
-      expect(sub).toEqual({ agentId: w.agent, subAgent: true });
+      expect(sub).toEqual({ agentId: w.agent, subAgent: true, ...files });
       const hits = await search(c, query(w, { agentId: sub.agentId, onlyRefs: ['own-skill'] }));
       expect(names(hits)).toEqual([...MEMORY, ...TURNS, 'ownSkill'].sort());
       for (const task of [w.otherTask, unique()]) {

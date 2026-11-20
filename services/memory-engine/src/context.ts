@@ -15,6 +15,8 @@ import { embedQuery } from './retrieval/embed-pass.js';
 import { wantedModel } from './retrieval/embedding-model.js';
 import { ensureUser } from './retrieval/index-run.js';
 import { errorLabel } from './retrieval/index-write.js';
+import { pinnedFor } from './retrieval/pins.js';
+import type { PinnedDocMsg } from './retrieval/pins.js';
 
 /** Default number of turns returned when max_turns is unset. */
 export const DEFAULT_MAX_TURNS = 20;
@@ -73,6 +75,8 @@ export interface ContextDeps {
   readonly logger: Logger;
   /** Replaces rankedItems of retrieval/context-rank.ts (tests). */
   readonly rank?: typeof rankedItems;
+  /** Replaces pinnedFor of retrieval/pins.ts (tests). */
+  readonly pinned?: typeof pinnedFor;
 }
 
 /** One flagged build: the cut query, its vector, and whether a failure was logged already. */
@@ -195,10 +199,54 @@ async function memoryItems(
 }
 
 /**
+ * The agent's pinned documents, read in their own transaction after the context one so that a
+ * failed read never aborts the turns and memory items. A failure is logged by its label only,
+ * never with pin text, and gives no pins: a context build never fails because of them.
+ */
+async function readPins(
+  pool: pg.Pool,
+  deps: ContextDeps,
+  userId: string,
+  agentId: string,
+): Promise<PinnedDocMsg[]> {
+  const pinned = deps.pinned ?? pinnedFor;
+  try {
+    return await withUserContext(pool, userId, (c) => pinned(c, agentId));
+  } catch (err) {
+    const meta = { event: 'memory.context.pins_failed', error: errorLabel(err) };
+    deps.logger.warn(meta, 'pinned documents unreadable; none sent');
+    return [];
+  }
+}
+
+/**
+ * The BuildContextResponse fields of a build; `pinned` is undefined exactly when the flag is off.
+ * It is then left out, which the client reads as an empty list.
+ */
+function toResponse(
+  turns: readonly TurnRow[],
+  items: readonly ItemRow[],
+  pinned: PinnedDocMsg[] | undefined,
+) {
+  return {
+    turns: turns.map((t) => ({
+      role: t.role,
+      text: t.content,
+      createdAt: t.created_at.toISOString(),
+      taint: t.taint,
+      origin: storedOrigin.parse(t.origin),
+    })),
+    memoryItems: items.map((i) => ({ kind: i.kind, content: i.content ?? '', scope: i.scope })),
+    retrievalEnabled: pinned !== undefined,
+    ...(pinned === undefined ? {} : { pinned }),
+  };
+}
+
+/**
  * Build the MemoryContext RPC handlers (RLS-scoped per user; agent-runtime only).
  * @param pool - pg pool used for all queries.
  * @param deps - the retrieval settings, the embedding client and a logger; absent means the
- *   flag is off.
+ *   flag is off. With the flag on the agent's pinned documents come back with their taint.
  * @returns handler implementations for the MemoryContext service.
  */
 export function createContextHandlers(pool: pg.Pool, deps?: ContextDeps) {
@@ -212,17 +260,8 @@ export function createContextHandlers(pool: pg.Pool, deps?: ContextDeps) {
         const t = await selectTurns(c, threadId, limit);
         return [t, await memoryItems(c, agentId, ranking)] as const;
       });
-      return {
-        turns: turns.map((t) => ({
-          role: t.role,
-          text: t.content,
-          createdAt: t.created_at.toISOString(),
-          taint: t.taint,
-          origin: storedOrigin.parse(t.origin),
-        })),
-        memoryItems: items.map((i) => ({ kind: i.kind, content: i.content ?? '', scope: i.scope })),
-        retrievalEnabled: flagged !== undefined,
-      };
+      const pinned = flagged && (await readPins(pool, flagged, userId, agentId));
+      return toResponse(turns, items, pinned);
     },
   };
 }

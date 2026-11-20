@@ -1,10 +1,18 @@
 import { BUILTIN_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
-import { effectiveGuidance, skillInstructions, skillsForAgent, withUserContext } from '@magnet/db';
+import {
+  alwaysOnSkillKeys,
+  effectiveGuidance,
+  skillInstructions,
+  skillsForAgent,
+  withUserContext,
+} from '@magnet/db';
 import { PRELOAD_SKILLS_MAX_CHARS } from '@magnet/runtime-contracts';
 import type { RunContext } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import type { CapLogger } from './agent-message-dropped.js';
+import { relevantSkills, splitSkills, wantsRelevant } from './context-relevant-skills.js';
+import type { RelevantDeps, RelevantRequest } from './context-relevant-skills.js';
 
 /** Upper bound on the settings lookup, so a slow computer-runtime cannot stall a task's start. */
 export const COMPUTER_SETTINGS_TIMEOUT_MS = 5000;
@@ -65,10 +73,15 @@ export interface EnvironmentDeps {
   /** computer-runtime client; unset when COMPUTER_URL or the RUNTIME_TLS_* trio is not configured. */
   computerRuntime?: ComputerSettingsClient;
   logger?: CapLogger;
+  /** memory-engine Retrieval client for the skill search; unset lists the skills as before. */
+  retrieval?: RelevantDeps['retrieval'];
 }
 
 /** The environment-derived fields of a run context. */
-export type EnvironmentFacts = Pick<RunContext, 'computer' | 'unattended' | 'guidance' | 'skills'>;
+export type EnvironmentFacts = Pick<
+  RunContext,
+  'computer' | 'unattended' | 'guidance' | 'skills' | 'relevantSkills' | 'skillsMore'
+>;
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -134,27 +147,59 @@ function builtinsThenCapped(skills: SkillList): SkillList {
   return [...builtins, ...custom.slice(0, SKILLS_CAP)];
 }
 
+type SkillFields = Pick<RunContext, 'skills' | 'relevantSkills' | 'skillsMore'>;
+
+/**
+ * The skill fields of a turn that searched: the task-independent list, how many custom skills it
+ * leaves out and the ones chosen for the task. The list is today's one when the search gave
+ * nothing (unavailable, failed or too slow).
+ */
+async function searchedSkills(
+  deps: EnvironmentDeps,
+  ids: { userId: string; agentId: string },
+  req: RelevantRequest,
+  read: { skills: SkillList; alwaysOn: ReadonlySet<string> },
+): Promise<SkillFields> {
+  const { stable, leftOut } = splitSkills(read.skills, read.alwaysOn, SKILLS_CAP);
+  const chosen = await relevantSkills(deps, ids, req, leftOut);
+  if (chosen === undefined) return { skills: builtinsThenCapped(read.skills) };
+  return {
+    skills: stable,
+    skillsMore: leftOut.length,
+    ...(chosen.length === 0 ? {} : { relevantSkills: chosen }),
+  };
+}
+
 /**
  * The agent's usable skills: every built-in, then the custom ones capped at {@link SKILLS_CAP}.
- * A skill whose requirements are not all in `granted` is left out. A failed read is
+ * A skill whose requirements are not all in `granted` is left out. With more custom skills than the
+ * cap and retrieval on, the list is the built-ins and the always-on skills, and the skills chosen
+ * for the task come beside it (see {@link searchedSkills}). A failed read is
  * logged and leaves the list unset, so the task still runs without it.
  */
 async function agentSkills(
   deps: EnvironmentDeps,
   ids: { userId: string; agentId: string },
   granted: ReadonlySet<string>,
-): Promise<RunContext['skills']> {
+  req: RelevantRequest,
+): Promise<SkillFields> {
   try {
-    const skills = await withUserContext(deps.pool, ids.userId, (c) =>
-      skillsForAgent(c, ids.userId, ids.agentId, granted),
-    );
-    return builtinsThenCapped(skills);
+    const read = await withUserContext(deps.pool, ids.userId, async (c) => {
+      const skills = await skillsForAgent(c, ids.userId, ids.agentId, granted);
+      const wants = wantsRelevant(deps, req, skills, SKILLS_CAP);
+      return {
+        skills,
+        alwaysOn: wants ? await alwaysOnSkillKeys(c, ids.userId, ids.agentId) : undefined,
+      };
+    });
+    if (read.alwaysOn === undefined) return { skills: builtinsThenCapped(read.skills) };
+    return await searchedSkills(deps, ids, req, { skills: read.skills, alwaysOn: read.alwaysOn });
   } catch (err) {
     deps.logger?.warn(
       { event: 'skills.unreadable', agentId: ids.agentId, error: errorMessage(err) },
       'agent skills unreadable; the agent is told no skills are listed',
     );
-    return undefined;
+    return {};
   }
 }
 
@@ -211,6 +256,19 @@ async function withInstructions(
   }
 }
 
+/** The listed skills: the sub-agent's snapshot keys only, with texts preloaded when asked. */
+async function listedSkills(
+  deps: EnvironmentDeps,
+  ids: { userId: string; agentId: string },
+  req: { skillKeys?: string[]; preloadSkills?: boolean },
+  read: { skills: RunContext['skills']; granted: ReadonlySet<string> },
+): Promise<RunContext['skills']> {
+  const keyed = onlyKeys(read.skills, req.skillKeys);
+  return req.preloadSkills === true && keyed !== undefined && keyed.length > 0
+    ? withInstructions(deps, ids, keyed, read.granted)
+    : keyed;
+}
+
 /** What the environment facts of one task are read for. */
 interface EnvironmentRequest {
   userId: string;
@@ -224,6 +282,11 @@ interface EnvironmentRequest {
   granted?: ReadonlySet<string>;
   /** A sub-agent spawned with preload_skills: the listed skills carry their texts. */
   preloadSkills?: boolean;
+  /** The task's text, its id and thread, and whether memory-engine said retrieval is on. */
+  query?: string;
+  taskId?: string;
+  threadId?: string;
+  retrievalEnabled?: boolean;
 }
 
 /**
@@ -234,9 +297,11 @@ interface EnvironmentRequest {
  *   `skillsGranted` when a skills tool is granted (the only case that reads the skills);
  *   `granted`, the requirement keys of the tool actions offered, to leave out skills needing others
  *   (unset is the empty set);
- *   `preloadSkills` to add the texts of the listed skills (see {@link withInstructions}).
- * @returns fields to spread into the run context; `computer`, `unattended` and `skills` only when
- *   they apply.
+ *   `preloadSkills` to add the texts of the listed skills (see {@link withInstructions});
+ *   `query`, `taskId`, `threadId` and `retrievalEnabled` for the skill search (see
+ *   {@link agentSkills}).
+ * @returns fields to spread into the run context; `computer`, `unattended`, `skills`,
+ *   `relevantSkills` and `skillsMore` only when they apply.
  */
 export async function environmentFacts(
   deps: EnvironmentDeps,
@@ -244,20 +309,21 @@ export async function environmentFacts(
 ): Promise<EnvironmentFacts> {
   const { userId, agentId } = req;
   const granted = req.granted ?? new Set<string>();
-  const [computer, guidance, skills] = await Promise.all([
+  const [computer, guidance, found] = await Promise.all([
     req.computerGuidance === true ? computerPlacement(deps, { userId, agentId }) : undefined,
     userGuidance(deps, userId),
-    req.skillsGranted === true ? agentSkills(deps, { userId, agentId }, granted) : undefined,
+    req.skillsGranted === true ? agentSkills(deps, { userId, agentId }, granted, req) : undefined,
   ]);
-  const keyed = onlyKeys(skills, req.skillKeys);
-  const listed =
-    req.preloadSkills === true && keyed !== undefined && keyed.length > 0
-      ? await withInstructions(deps, { userId, agentId }, keyed, granted)
-      : keyed;
+  const listed = await listedSkills(deps, { userId, agentId }, req, {
+    skills: found?.skills,
+    granted,
+  });
   return {
     ...(computer === undefined ? {} : { computer }),
     ...(req.unattended === true ? { unattended: true } : {}),
     ...(listed === undefined ? {} : { skills: listed }),
+    ...(found?.relevantSkills === undefined ? {} : { relevantSkills: found.relevantSkills }),
+    ...(found?.skillsMore === undefined ? {} : { skillsMore: found.skillsMore }),
     guidance,
   };
 }

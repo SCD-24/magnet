@@ -24,11 +24,15 @@
  * run that lists the user, at the latest the hourly sweep.
  */
 import { withUserContext } from '@magnet/db';
+import type { SharedFilesStore } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { backfillStep } from './backfill.js';
+import { batchLoader, FILE_ROWS, prepareFiles } from './file-source.js';
+import type { FileExtractors, Prepared } from './file-source.js';
 import { errorLabel, indexOne, MAX_ATTEMPTS } from './index-write.js';
 import type { IndexOutcome } from './index-write.js';
+import { SOURCE_ROWS } from './sources.js';
 import type { Db } from './sources.js';
 import { sweep, sweepOrphans } from './sweep.js';
 
@@ -44,6 +48,10 @@ export interface IndexRunDeps {
   logger: Logger;
   /** Runs for a user after that user's transactions have ended, outside all transactions. */
   afterUser?: (userId: string) => Promise<void>;
+  /** The shared-files object store; without it files are not indexed and their rows are cleared. */
+  store?: SharedFilesStore;
+  /** Replaces the text and PDF extractors of the files source (tests). */
+  extract?: FileExtractors;
 }
 
 /** Result of one run: the users listed, those that failed and those another replica held. */
@@ -98,21 +106,47 @@ async function lockUser(c: Db, userId: string): Promise<boolean> {
   return res.rows[0]?.held === true;
 }
 
+/** The parameters of PICK_SQL: the next DRAIN_BATCH_ITEMS items of the user after `after`. */
+function pickParams(userId: string, after: Picked | null): unknown[] {
+  const cursor = [after?.queued_at ?? null, after?.source ?? null, after?.source_id ?? null];
+  return [userId, MAX_ATTEMPTS, ...cursor, DRAIN_BATCH_ITEMS];
+}
+
+/**
+ * Prepares the `file` items of the next drain batch, null without a store. The items are peeked
+ * with PICK_SQL in a short transaction that takes no lock and is closed before the files are
+ * read and fetched (prepareFiles), so no fetch runs while a transaction or a lock is held.
+ */
+async function prepareNext(
+  pool: pg.Pool,
+  userId: string,
+  after: Picked | null,
+  deps: IndexRunDeps,
+): Promise<Map<string, Prepared> | null> {
+  if (deps.store === undefined) return null;
+  const peeked = await withUserContext(pool, userId, async (c) => {
+    await c.query(LOCK_TIMEOUT_SQL);
+    return (await c.query<Picked>(PICK_SQL, pickParams(userId, after))).rows;
+  });
+  const files = peeked.filter((row) => row.source === 'file').map((row) => row.source_id);
+  return prepareFiles(pool, deps.store, userId, files, deps);
+}
+
 /** One drain transaction: the next DRAIN_BATCH_ITEMS items after `after`, oldest first. */
 async function drainBatch(
   c: Db,
   userId: string,
   after: Picked | null,
   deps: IndexRunDeps,
+  prepared: Map<string, Prepared> | null,
 ): Promise<Batch | null> {
   if (!(await lockUser(c, userId))) return null;
-  const cursor = [after?.queued_at ?? null, after?.source ?? null, after?.source_id ?? null];
-  const params = [userId, MAX_ATTEMPTS, ...cursor, DRAIN_BATCH_ITEMS];
-  const picked = (await c.query<Picked>(PICK_SQL, params)).rows;
+  const picked = (await c.query<Picked>(PICK_SQL, pickParams(userId, after))).rows;
   const counts: Counts = { indexed: 0, skipped: 0, failed: 0 };
+  const index = { logger: deps.logger, load: batchLoader(prepared) };
   for (const row of picked) {
     const item = { source: row.source, sourceId: row.source_id };
-    counts[await indexOne(c, userId, item, { logger: deps.logger })] += 1;
+    counts[await indexOne(c, userId, item, index)] += 1;
   }
   return { picked: picked.length, last: picked.at(-1) ?? after, counts };
 }
@@ -123,7 +157,8 @@ async function drain(pool: pg.Pool, userId: string, deps: IndexRunDeps): Promise
   let after: Picked | null = null;
   for (let items = 0; items < DRAIN_MAX_ITEMS; items += DRAIN_BATCH_ITEMS) {
     const from: Picked | null = after;
-    const step = (c: Db): Promise<Batch | null> => drainBatch(c, userId, from, deps);
+    const prepared = await prepareNext(pool, userId, from, deps);
+    const step = (c: Db): Promise<Batch | null> => drainBatch(c, userId, from, deps, prepared);
     const batch: Batch | null = await withUserContext(pool, userId, step);
     if (batch === null) return null;
     total.indexed += batch.counts.indexed;
@@ -135,12 +170,21 @@ async function drain(pool: pg.Pool, userId: string, deps: IndexRunDeps): Promise
   return total;
 }
 
+/** The sources a run backfills and sweeps: files too, only when a store is configured. */
+function sourceRows(deps: IndexRunDeps): typeof SOURCE_ROWS {
+  return deps.store === undefined ? SOURCE_ROWS : [...SOURCE_ROWS, FILE_ROWS];
+}
+
 /** The ENQUEUE transaction: one backfill step, then the sweep; null: lock not held. */
-function enqueue(pool: pg.Pool, userId: string): Promise<Record<string, unknown> | null> {
+function enqueue(
+  pool: pg.Pool,
+  userId: string,
+  deps: IndexRunDeps,
+): Promise<Record<string, unknown> | null> {
   return withUserContext(pool, userId, async (c) => {
     if (!(await lockUser(c, userId))) return null;
-    const backfilled = await backfillStep(c, userId);
-    return { backfilled, sweep: await sweep(c, userId) };
+    const backfilled = await backfillStep(c, userId, sourceRows(deps));
+    return { backfilled, sweep: await sweep(c, userId, sourceRows(deps)) };
   });
 }
 
@@ -148,11 +192,15 @@ function enqueue(pool: pg.Pool, userId: string): Promise<Record<string, unknown>
  * The FIRST HOUR transaction: the orphan sweep, only for a user whose state row is less than one
  * hour old (0 otherwise); null: lock not held.
  */
-function firstHourOrphans(pool: pg.Pool, userId: string): Promise<number | null> {
+function firstHourOrphans(
+  pool: pg.Pool,
+  userId: string,
+  deps: IndexRunDeps,
+): Promise<number | null> {
   return withUserContext(pool, userId, async (c) => {
     if (!(await lockUser(c, userId))) return null;
     const young = await c.query(YOUNG_SQL, [userId]);
-    return young.rows.length === 0 ? 0 : sweepOrphans(c, userId);
+    return young.rows.length === 0 ? 0 : sweepOrphans(c, userId, sourceRows(deps));
   });
 }
 
@@ -164,8 +212,8 @@ async function runUser(
 ): Promise<'done' | 'skipped' | 'failed'> {
   try {
     const drained = await drain(pool, userId, deps);
-    const queued = drained && (await enqueue(pool, userId));
-    const orphans = queued && (await firstHourOrphans(pool, userId));
+    const queued = drained && (await enqueue(pool, userId, deps));
+    const orphans = queued && (await firstHourOrphans(pool, userId, deps));
     if (!drained || !queued || orphans === null) return 'skipped';
     const done = { ...drained, ...queued, firstHourOrphans: orphans };
     const summary = { event: 'retrieval.index.user_done', userId, ...done };
@@ -199,12 +247,15 @@ async function afterUser(userId: string, deps: IndexRunDeps): Promise<boolean> {
  * in transactions of at most DRAIN_BATCH_ITEMS items, up to DRAIN_MAX_ITEMS, oldest first; then
  * one ENQUEUE transaction (a backfill step, then the sweep); then one FIRST HOUR transaction
  * (the orphan sweep, only while the user's state row is less than one hour old); then, outside
- * all transactions, the optional `afterUser` hook. Every transaction sets lock_timeout and takes the user's advisory
- * try-lock: when another replica holds it the user is skipped without an error and without the
- * hook. One user's failure, or a hook that throws, is logged and the run goes on. Logs carry
+ * all transactions, the optional `afterUser` hook. Every transaction sets lock_timeout; each
+ * DRAIN, ENQUEUE and FIRST HOUR transaction takes the user's advisory try-lock: when another
+ * replica holds it the user is skipped without an error and without the hook. With a store, the
+ * `file` items of each drain batch are prepared before its transaction (prepareNext), in short
+ * transactions that take no lock, and files are backfilled and swept too. One user's failure, or
+ * a hook that throws, is logged and the run goes on. Logs carry
  * counts and ids, never content.
  * @param pool - connection pool of the service.
- * @param deps - the logger and the optional per-user hook.
+ * @param deps - the logger, the optional per-user hook and the optional object store.
  * @returns how many users were listed, failed and were skipped.
  */
 export async function runIndexer(pool: pg.Pool, deps: IndexRunDeps): Promise<IndexRunResult> {

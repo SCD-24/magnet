@@ -6,6 +6,7 @@ import type {
   Agents,
   ChannelLinks,
   Computer,
+  KnowledgeAdmin,
   MemoryAdmin,
   ModelGateway,
   PolicyGuard,
@@ -46,6 +47,8 @@ export interface RoutesDeps extends SecretsDeps {
   computer?: Client<typeof Computer> | undefined;
   /** memory-engine MemoryAdmin client; absent when MEMORY_ENGINE_URL is unset, memory routes then answer 503. */
   memoryAdmin?: Client<typeof MemoryAdmin> | undefined;
+  /** memory-engine KnowledgeAdmin client; absent when MEMORY_ENGINE_URL is unset, the retrieval routes then answer 503. */
+  knowledgeAdmin?: Client<typeof KnowledgeAdmin> | undefined;
   /** Tool registry ToolAdmin client; absent when TOOL_REGISTRY_URL is unset, the agent tools routes then answer 503. */
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
   /** HMAC key of computer view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */

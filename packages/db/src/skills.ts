@@ -198,6 +198,28 @@ export async function skillsForAgent(
   });
 }
 
+const SCOPED_KEYS_SQL = `SELECT key FROM runtime.user_skills
+  WHERE user_id = $1 AND NOT builtin AND scope_agent_id = $2::public.ulid`;
+
+/**
+ * The keys of the custom skills an agent always lists: the ones an agent setup switched on for it
+ * (a setting row with source 'setup') and the ones scoped to it. A skill the user switched on by
+ * hand, one scoped to another agent and another user's skill are not among them.
+ * @param client - client scoped to the user (see {@link userSkills}).
+ * @param userId - tenant ULID.
+ * @param agentId - the agent's ULID.
+ */
+export async function alwaysOnSkillKeys(
+  client: pg.PoolClient,
+  userId: string,
+  agentId: string,
+): Promise<Set<string>> {
+  const rows = await skillSettingRows(client, userId, agentId);
+  const setup = rows.filter((r) => r.agentId === agentId && r.source === 'setup');
+  const scoped = await client.query<{ key: string }>(SCOPED_KEYS_SQL, [userId, agentId]);
+  return new Set([...setup.map((r) => r.key), ...scoped.rows.map((r) => r.key)]);
+}
+
 /**
  * The full instructions of one skill for an agent.
  * @param client - client scoped to the user (see {@link userSkills}).

@@ -5,7 +5,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent; preview, apply, remove and save setups (bundles of tool actions, skills and a sub-agent setting) on any agent and point templates at one. It also shows the shared task board, approval cards with the exact action, per-agent memory (view, edit, delete), the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view. An account Settings modal (tabs: Account, Appearance, Notifications, About) holds model providers, channel linking and linked identities, theme information and per-agent notification preferences; each settings row has a stable id and /settings#<id> deep-links to it. Settings can delete the record of a revoked secret, and the window is wider. Account-menu pages: Lessons (/brain: lessons grouped by tool or program; pin, edit, delete, pause a group; per-agent brain modes; thresholds with locks; stats), Connections (listed apps with OAuth sign-in and a write switch, pasted-key connections, custom MCP connectors with a review step, a list of changed tools to approve, reconnect notices; /oauth/callback finishes a sign-in), Skills (history and rollback, reach badge, per-agent skill settings (on, off or from a setup, and the tool actions a skill is missing), per-user defaults for new agents, and a per-agent switch for proposing skills, on by default) and Review (skill proposals the agent filed, with a diff to accept, edit, reject or widen; the pending count shows in the account menu). Replies on finished tasks carry a thumbs up and down, and a note when a lesson was served. A Plans tab on the panel of an agent that has development plans shows each plan (tasks by wave, self-run checks, reviews with their commit range, findings, notes and decisions, the repo map, model rounds and tokens); there the user approves a plan marked risky, clears a risk flag and acknowledges a blocking finding closed with a reason, and the conversation a waiting plan belongs to says so."
+              "text": "The user's browser console for their team of agents: chat with any agent by @handle (or the default coordinator), create and edit agent definitions in a form or YAML editor with versioned deploys and rollback, attach tools and register MCP servers, and grant them per agent; preview, apply, remove and save setups (bundles of tool actions, skills and a sub-agent setting) on any agent and point templates at one. It also shows the shared task board, approval cards with the exact action, the readable audit timeline, per-agent dashboards (tasks, approval rate, guard blocks, token and VM spend, errors), and the live VM take-over view. An account Settings modal (tabs: Account, Appearance, Notifications, About) holds model providers, channel linking and linked identities, theme information and per-agent notification preferences; each settings row has a stable id and /settings#<id> deep-links to it. Settings can delete the record of a revoked secret, and the window is wider. Account-menu pages: Lessons (/brain: lessons grouped by tool or program; pin, edit, delete, pause a group; per-agent brain modes; thresholds with locks; stats), Connections (listed apps with OAuth sign-in and a write switch, pasted-key connections, custom MCP connectors with a review step, a list of changed tools to approve, reconnect notices; /oauth/callback finishes a sign-in), Skills (history and rollback, reach badge, per-agent skill settings (on, off or from a setup, and the tool actions a skill is missing), per-user defaults for new agents, and a per-agent switch for proposing skills, on by default) and Review (skill proposals the agent filed, with a diff to accept, edit, reject or widen; the pending count shows in the account menu). Replies on finished tasks carry a thumbs up and down, and a note when a lesson was served. A Plans tab on the panel of an agent that has development plans shows each plan (tasks by wave, self-run checks, reviews with their commit range, findings, notes and decisions, the repo map, model rounds and tokens); there the user approves a plan marked risky, clears a risk flag and acknowledges a blocking finding closed with a reason, and the conversation a waiting plan belongs to says so. Settings has a 'Search and memory' section where the user chooses whether agents also search by meaning (off until they turn it on; then the deployment's embedding model or an own one) and sees what is indexed; the agent panel has 'Pinned knowledge', a small set of documents given to that agent whole in every task, each untrusted until the user vouches for it. Both appear only when the deployment has retrieval on."
             },
             "h": 180,
             "id": "widget-1791968689689-0",
@@ -2719,6 +2719,41 @@
                   "desc": "The user acknowledges a blocking review finding the lead closed with a reason, so the plan may ship",
                   "method": "POST",
                   "path": "/v1/plans/:id/findings/:fid/acknowledge"
+                },
+                {
+                  "desc": "The user's retrieval status: embedding choice, the deployment's and the effective embedding model, indexed counts per source, pending and embedded (404 while NATIVE_DEVELOPMENT is off)",
+                  "method": "GET",
+                  "path": "/v1/me/retrieval"
+                },
+                {
+                  "desc": "Set the user's embedding choice under a version check: off (the default), the deployment's model, or an own provider and model; keyword search needs no model",
+                  "method": "PUT",
+                  "path": "/v1/me/retrieval"
+                },
+                {
+                  "desc": "The documents pinned to the agent, with the characters used and the cap",
+                  "method": "GET",
+                  "path": "/v1/agents/:id/pins"
+                },
+                {
+                  "desc": "Pin a shared file (text or PDF text) or typed text as a snapshot; untrusted until the user says otherwise",
+                  "method": "POST",
+                  "path": "/v1/agents/:id/pins"
+                },
+                {
+                  "desc": "Mark a pin trusted or untrusted",
+                  "method": "PATCH",
+                  "path": "/v1/agents/:id/pins/:pinId"
+                },
+                {
+                  "desc": "Take a new snapshot of a file pin; a changed text is untrusted again",
+                  "method": "POST",
+                  "path": "/v1/agents/:id/pins/:pinId/refresh"
+                },
+                {
+                  "desc": "Remove a pin",
+                  "method": "DELETE",
+                  "path": "/v1/agents/:id/pins/:pinId"
                 }
               ]
             },
@@ -2947,7 +2982,7 @@
     },
     {
       "from": "agent-orchestrator",
-      "protocol": "gRPC (context build: recent turns plus the memory items most relevant to the task text, recency as the tie-break; the answer says whether retrieval is on, and the memory tool is offered only then)",
+      "protocol": "gRPC (context build: recent turns, the memory items most relevant to the task text with recency as the tie-break, the agent's pinned documents, and whether retrieval is on - the memory tool is offered only then; Retrieval.Search to pick the skills that fit a task when an agent has more than the list holds)",
       "to": "model-gateway"
     },
     {
@@ -2977,7 +3012,7 @@
     },
     {
       "from": "platform-api",
-      "protocol": "gRPC (ListModels, ProviderConnections; memory list/correct/delete, BrainAdmin; platform-api peer only)",
+      "protocol": "gRPC (ListModels, ProviderConnections; memory list/correct/delete, BrainAdmin; KnowledgeAdmin: an agent's pinned documents, the user's embedding setting and index status; platform-api peer only)",
       "to": "model-gateway"
     },
     {
@@ -3002,7 +3037,7 @@
     },
     {
       "from": "model-gateway",
-      "protocol": "SQL (brain schema; memory items; the per-user retrieval index in schema memory - chunks, queue, state and the embedding setting - written only by the Memory & Context Engine; reads history turns and custom skills to index them; runtime.retrieval_task_scope to learn which agent a search is for) · event_log: read outcomes / feedback, append brain.lesson_served (role-restricted)",
+      "protocol": "SQL (brain schema; memory items; the per-user retrieval index in schema memory - chunks, queue, state and the embedding setting - and an agent's pinned documents, written only by the Memory & Context Engine; reads history turns, custom skills and, in schema computer, shared-file rows, agent computer settings and a task's attachments to index and scope them; runtime.retrieval_task_scope to learn which agent a search is for) · event_log: read outcomes / feedback, append brain.lesson_served (role-restricted)",
       "to": "operational-store"
     },
     {
@@ -3054,6 +3089,11 @@
       "from": "agent-orchestrator",
       "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules; reads runtime.plan and runtime.plan_task to check the plan task a sub-agent is spawned for, reads runtime.plan_review to build a reviewer's fixed header and marks a review started, refused or ended only through the runtime.plan_review_started / _refused / _ended functions, and removes a deleted agent's plans through runtime.purge_agent_plans) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; subscribe computer.programs_restored, which starts the agent's unattended restart-continuation task (requested_by computer-runtime:restart); RLS-restricted)",
       "to": "operational-store"
+    },
+    {
+      "from": "model-gateway",
+      "protocol": "HTTPS (S3 API, SigV4; read-only GetObject of shared-file objects to index them, by a dedicated read-only user; never the checkpoint prefix)",
+      "to": "artifact-store"
     }
   ],
   "definitions": [

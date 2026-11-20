@@ -23,6 +23,9 @@ import { turnSetup } from './turn-setup.js';
 type Ids = { userId: string; agentId: string };
 type ThreadReq = Ids & { threadId: string };
 type TaskQuery = { taskId: string | undefined; query: string | undefined };
+type PinnedDocs = NonNullable<
+  Awaited<ReturnType<RuntimeActivityDeps['memory']['buildContext']>>['pinned']
+>;
 
 /** The longest task text sent to memory-engine to rank memory by. */
 const MAX_QUERY_CHARS = 2000;
@@ -79,7 +82,13 @@ async function readThread(deps: RuntimeActivityDeps, req: ThreadReq & TaskQuery)
     turns: ctx.turns.map(compactTurn),
     memoryItems: ctx.memoryItems,
     retrievalEnabled,
+    pinned: (ctx.pinned ?? []).map(({ title, text, tainted }) => ({ title, text, tainted })),
   };
+}
+
+/** The `pinned` context field: the agent's own turn only (a sub-agent gets none), and only when set. */
+function pinnedField(own: boolean, thread: { pinned: PinnedDocs }) {
+  return own && thread.pinned.length > 0 ? { pinned: thread.pinned } : {};
 }
 
 /**
@@ -150,6 +159,10 @@ function grantedRequirements(tools: AgentTool[]): Set<string> {
   return new Set(tools.map((t) => skillRequirementKey(t.toolId, t.action)));
 }
 
+/** What a turn's environment facts are asked with: unattended, and what the skill search needs. */
+type EnvironmentAsk = ThreadReq &
+  TaskQuery & { unattended: boolean | undefined; retrievalEnabled: boolean };
+
 /**
  * The environment facts of a turn; `unattended` is set only for a task with no user present.
  * Skills are bounded by the tool actions offered this turn (a sub-agent's already within its
@@ -160,9 +173,10 @@ function turnEnvironment(
   ids: Ids,
   flags: ReturnType<typeof contextFlags>,
   tools: AgentTool[],
-  unattended: boolean | undefined,
+  asked: EnvironmentAsk,
   sub?: SubAgentTurn,
 ) {
+  const { unattended, query, taskId, threadId, retrievalEnabled } = asked;
   const skillKeys = sub?.skills;
   return environmentFacts(deps, {
     ...ids,
@@ -172,6 +186,7 @@ function turnEnvironment(
     skillsGranted: hasSkillsTool(tools),
     granted: grantedRequirements(tools),
     ...(unattended === true ? { unattended } : {}),
+    ...(sub === undefined ? { query, taskId, threadId, retrievalEnabled } : {}),
   });
 }
 
@@ -255,7 +270,7 @@ type First = Awaited<ReturnType<typeof firstReads>>;
 async function laterReads(
   deps: RuntimeActivityDeps,
   messagingOn: boolean,
-  req: ThreadReq & { taskId: string | undefined; unattended: boolean | undefined },
+  req: ThreadReq & TaskQuery & { unattended: boolean | undefined },
   first: First,
 ) {
   const [thread, agent, page, place, sub] = first;
@@ -269,9 +284,10 @@ async function laterReads(
     sub === undefined ? turnsView(deps, req, thread, { page, agent }) : { turns: [] },
   ]);
   const { found, flags } = setup;
+  const asked = { ...req, retrievalEnabled: thread.retrievalEnabled };
   const [rooms, environment] = await allInOrder([
     memberRooms(deps, ids, found.tools, gates.solo),
-    turnEnvironment(deps, ids, flags, found.tools, req.unattended, sub),
+    turnEnvironment(deps, ids, flags, found.tools, asked, sub),
   ]);
   return { offer: setup.offer, view, flags, rooms, environment };
 }
@@ -291,8 +307,8 @@ export function buildContextActivity(
 ): RuntimeActivities['buildContext'] {
   return async ({ userId, agentId, threadId, taskId, unattended, query }) => {
     const turnDeps = perTurnDeps(deps);
-    const req = { userId, agentId, threadId, taskId };
-    const first = await firstReads(turnDeps, messagingOn, { ...req, query: usableQuery(query) });
+    const req = { userId, agentId, threadId, taskId, query: usableQuery(query) };
+    const first = await firstReads(turnDeps, messagingOn, req);
     const [thread, agent, page, , sub, routineId] = first;
     const later = await laterReads(turnDeps, messagingOn, { ...req, unattended }, first);
     const { offer, view, flags, rooms, environment } = later;
@@ -305,6 +321,7 @@ export function buildContextActivity(
       context: {
         ...{ memoryItems: own ? thread.memoryItems : [], ...view, ...roster },
         ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub), ...delivery },
+        ...pinnedField(own, thread),
       },
       ...agentFields(agent, offer.tools, sub),
     };

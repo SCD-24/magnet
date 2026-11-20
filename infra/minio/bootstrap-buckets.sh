@@ -4,7 +4,8 @@
 # Usage: bootstrap-buckets.sh <bucket>...   (the compose `minio-init` service passes magnet-shared)
 # The service policies name SHARED_FILES_S3_BUCKET (default magnet-shared), as the services do.
 # Needs MINIO_ROOT_USER, MINIO_ROOT_PASSWORD and one password per service user:
-# MINIO_PLATFORM_API_PASSWORD, MINIO_AGENT_WORKER_PASSWORD, MINIO_COMPUTER_RUNTIME_PASSWORD
+# MINIO_PLATFORM_API_PASSWORD, MINIO_AGENT_WORKER_PASSWORD, MINIO_COMPUTER_RUNTIME_PASSWORD,
+# MINIO_MEMORY_ENGINE_PASSWORD
 # (at least 8 characters each). MINIO_ENDPOINT defaults to http://minio:9000.
 # Safe to re-run: existing buckets and objects are untouched; users get the current password and
 # policies the current document.
@@ -15,6 +16,7 @@ set -eu
 : "${MINIO_PLATFORM_API_PASSWORD:?MINIO_PLATFORM_API_PASSWORD is required}"
 : "${MINIO_AGENT_WORKER_PASSWORD:?MINIO_AGENT_WORKER_PASSWORD is required}"
 : "${MINIO_COMPUTER_RUNTIME_PASSWORD:?MINIO_COMPUTER_RUNTIME_PASSWORD is required}"
+: "${MINIO_MEMORY_ENGINE_PASSWORD:?MINIO_MEMORY_ENGINE_PASSWORD is required}"
 endpoint="${MINIO_ENDPOINT:-http://minio:9000}"
 
 SHARED_BUCKET="${SHARED_FILES_S3_BUCKET:-magnet-shared}"
@@ -86,6 +88,18 @@ runtime_policy() {
 EOF
 }
 
+# memory-engine reads every shared-file object (uploads <user>/<ulid> and shared/...) to index it,
+# never the worker's checkpoints. It writes, deletes and lists nothing, so a missing object reads
+# as AccessDenied, not 404.
+memory_policy() {
+  cat <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$SHARED_BUCKET/*"]},
+ {"Effect":"Deny","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
+  "Resource":["arn:aws:s3:::$SHARED_BUCKET/$CHECKPOINT_PREFIX/*"]}]}
+EOF
+}
+
 # Create or update the user (a new password replaces the old one), its policy, and attach it
 # once. `mc admin policy attach` errors when the policy is already attached, so check first and
 # let any other failure stop the script.
@@ -105,6 +119,7 @@ provision_user() {
 require_length MINIO_PLATFORM_API_PASSWORD "$MINIO_PLATFORM_API_PASSWORD"
 require_length MINIO_AGENT_WORKER_PASSWORD "$MINIO_AGENT_WORKER_PASSWORD"
 require_length MINIO_COMPUTER_RUNTIME_PASSWORD "$MINIO_COMPUTER_RUNTIME_PASSWORD"
+require_length MINIO_MEMORY_ENGINE_PASSWORD "$MINIO_MEMORY_ENGINE_PASSWORD"
 wait_for_minio
 
 for bucket in "$@"; do
@@ -116,3 +131,4 @@ done
 provision_user magnet-platform-api "$MINIO_PLATFORM_API_PASSWORD" platform
 provision_user magnet-agent-worker "$MINIO_AGENT_WORKER_PASSWORD" worker
 provision_user magnet-computer-runtime "$MINIO_COMPUTER_RUNTIME_PASSWORD" runtime
+provision_user magnet-memory-engine "$MINIO_MEMORY_ENGINE_PASSWORD" memory

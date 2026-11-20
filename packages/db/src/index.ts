@@ -82,6 +82,7 @@ export {
 } from './system-guidance.js';
 export {
   agentSkills,
+  alwaysOnSkillKeys,
   mergeSkills,
   missingRequirements,
   skillInstructions,

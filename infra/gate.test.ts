@@ -45,6 +45,7 @@ describe('preflight', () => {
       'MINIO_PLATFORM_API_PASSWORD',
       'MINIO_AGENT_WORKER_PASSWORD',
       'MINIO_COMPUTER_RUNTIME_PASSWORD',
+      'MINIO_MEMORY_ENGINE_PASSWORD',
       'MINIO_MC_IMAGE',
       'TEMPORAL_TEST_SERVER',
       'cargo',

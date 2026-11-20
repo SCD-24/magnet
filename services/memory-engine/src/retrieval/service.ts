@@ -7,6 +7,7 @@ import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import { SearchInput } from '@magnet/api-contract/retrieval';
 import type { RetrievalSource } from '@magnet/api-contract/retrieval';
 import { isUserUlid, withUserContext } from '@magnet/db';
+import type { SharedFilesStore } from '@magnet/db';
 import { Retrieval } from '@magnet/guard-proto';
 import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -16,7 +17,7 @@ import type { Embedder } from './embed-client.js';
 import { embedQuery } from './embed-pass.js';
 import { wantedModel } from './embedding-model.js';
 import type { WantedModel } from './embedding-model.js';
-import { callerScope, INDEX_SOURCE } from './scope.js';
+import { callerScope } from './scope.js';
 import type { CallerScope } from './scope.js';
 import { search } from './search.js';
 import type { Hit } from './search.js';
@@ -30,6 +31,8 @@ export interface RetrievalDeps {
   readonly retrieval: RetrievalSettings;
   /** The embedding client; undefined means every search is keyword-only. */
   readonly embedder: Embedder | undefined;
+  /** The shared-files object store; undefined when it is not configured. */
+  readonly store?: SharedFilesStore;
   /** Replaces callerScope of scope.ts (tests). */
   readonly callerScope?: typeof callerScope;
   /** Replaces search of search.ts (tests). */
@@ -70,10 +73,13 @@ function parse(req: SearchReq): SearchInput {
   throw invalidArgument(`invalid search input: ${fields.join(', ')}`);
 }
 
-/** The requested sources this service can search, and those it cannot. */
-function split(sources: readonly RetrievalSource[]): [RetrievalSource[], RetrievalSource[]] {
-  const searchable = sources.filter((s) => INDEX_SOURCE[s] !== undefined);
-  return [searchable, sources.filter((s) => INDEX_SOURCE[s] === undefined)];
+/** The requested sources this service can search, and those it cannot: `files` needs the store. */
+function split(
+  sources: readonly RetrievalSource[],
+  deps: RetrievalDeps,
+): [RetrievalSource[], RetrievalSource[]] {
+  const can = (s: RetrievalSource): boolean => s !== 'files' || deps.store !== undefined;
+  return [sources.filter(can), sources.filter((s) => !can(s))];
 }
 
 /** Who asks and the user's wanted embedding model, read in one short transaction. */
@@ -93,7 +99,7 @@ async function runSearch(pool: pg.Pool, deps: RetrievalDeps, req: SearchReq): Pr
   if (!deps.retrieval.enabled) return { unavailable: true, hits: [], unavailableSources: [] };
   const input = parse(req);
   const [caller, model] = await readCaller(pool, deps, req);
-  const [sources, unavailableSources] = split(input.sources);
+  const [sources, unavailableSources] = split(input.sources, deps);
   if (sources.length === 0) return { unavailable: false, hits: [], unavailableSources };
   // The embedding call runs before the search transaction opens, never inside it.
   const vector = await embedQuery(req.userId, input.query, { embedder: deps.embedder, model });
@@ -105,6 +111,8 @@ async function runSearch(pool: pg.Pool, deps: RetrievalDeps, req: SearchReq): Pr
     sources: input.sources,
     limit: input.limit,
     onlyRefs: req.onlyRefs,
+    sharedAllowed: caller.sharedAllowed,
+    attachments: caller.attachments,
     embeddingModel: model?.name,
   };
   const run = deps.search ?? search;

@@ -31,6 +31,7 @@ import './chat/markdown.css';
 import './chat/attachments.css';
 import './gate.css';
 import './plans.css';
+import './knowledge/pins.css';
 import './version/version.css';
 import { App } from './App';
 import {

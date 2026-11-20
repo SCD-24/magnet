@@ -40,6 +40,14 @@ describe('toolContext skill keys', () => {
     expect(toolContext(deps, input, gate).skillKeys).toEqual(['c']);
   });
 
+  it('adds the skills that fit the task, once each', () => {
+    const input = withContext({
+      skills: [skill('a'), skill('b')],
+      relevantSkills: [skill('b'), skill('x')],
+    });
+    expect(toolContext(deps, input, gate).skillKeys).toEqual(['a', 'b', 'x']);
+  });
+
   it('lists none on a turn without skills', () => {
     expect(toolContext(deps, base, gate).skillKeys).toEqual([]);
   });

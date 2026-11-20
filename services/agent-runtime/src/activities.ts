@@ -7,6 +7,7 @@ import type { CapLogger } from './agent-message-dropped.js';
 import type { AgentMessageDeps } from './agent-message.js';
 import { buildContextActivity } from './build-context.js';
 import type { ComputerSettingsClient } from './context-environment.js';
+import type { SkillSearchClient } from './context-relevant-skills.js';
 import { readControlHolderActivity } from './control-holder.js';
 import { delegationActivities } from './delegation-context.js';
 import type { AlertRecorder } from './guard-error.js';
@@ -47,6 +48,8 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       memoryItems: { kind: string; content: string; scope: string }[];
       /** Whether the engine ranks memory by relevance; unset on an engine that does not say. */
       retrievalEnabled?: boolean;
+      /** The agent's pinned documents, loaded whole; unset on an engine that sends none. */
+      pinned?: { title: string; text: string; tainted: boolean }[];
     }>;
   };
   agents: {
@@ -101,6 +104,8 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
   filesConfigured?: boolean;
   /** computer-runtime client for the agent's placement; unset reports the placement as unknown. */
   computerRuntime?: ComputerSettingsClient;
+  /** memory-engine Retrieval client for the skill search; unset lists the skills as before. */
+  retrieval?: SkillSearchClient;
   /** Sub-agent guardrails; unset disables the spawn_subagent tool. */
   subAgentLimits?: SubAgentLimits;
   /** The VM's workspace operations for isolated sub-agents; absent when the computer lacks them. */

@@ -9,6 +9,7 @@ import { AGENT_PERMANENT_PATH, deleteAgentPermanently } from './agent-delete.js'
 import { AGENT_MODEL_PATH, putAgentModel } from './agent-model.js';
 import { getAgentRoute, listAgents } from './agent-read.js';
 import { dispatchAgentMemory } from './agent-memory.js';
+import { dispatchAgentPins } from './agent-pins.js';
 import { dispatchAgentToolPermissions } from './agent-tool-permissions.js';
 import { dispatchAgentDelegates } from './agent-delegates.js';
 import { dispatchSubAgents } from './sub-agents.js';
@@ -259,6 +260,7 @@ function dispatchRouted(
     dispatchAgentDelegates(deps, c.userId, req, path, res) ??
     dispatchSubAgents(deps, c.userId, req, path, res) ??
     dispatchPlans(deps, c.userId, req, path, res) ??
+    dispatchAgentPins(deps, c.userId, req, path, res) ??
     dispatchDefaultAgent(deps, c.userId, req, path, res) ??
     dispatchFeature(deps, c, req, path, q, res)
   );

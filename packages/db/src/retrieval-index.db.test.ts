@@ -35,6 +35,8 @@ const QUEUE_SQL = `INSERT INTO memory.index_queue (user_id, source, source_id)
   VALUES ($1, 'memory', $2)`;
 const STATE_SQL = `INSERT INTO memory.index_state (user_id, backfill, swept_at)
   VALUES ($1, $2::jsonb, $3)`;
+const AGED_STATE_SQL = `INSERT INTO memory.index_state (user_id, backfill, swept_at, enabled_at)
+  VALUES ($1, $2::jsonb, $3, now() - interval '61 minutes')`;
 const SETTING_SQL = 'INSERT INTO memory.retrieval_setting (user_id) VALUES ($1)';
 const SETTING_VALUE_SQL =
   'INSERT INTO memory.retrieval_setting (user_id, embeddings) VALUES ($1, $2)';
@@ -271,7 +273,7 @@ describe.skipIf(!dbUrl)('0186_retrieval_index (integration)', () => {
       await asRole(c, WRITER, queued!);
       await c.query(QUEUE_SQL, [queued, randomUlid()]);
       await asRole(c, WRITER, done!);
-      await c.query(STATE_SQL, [done, allDone, new Date()]);
+      await c.query(AGED_STATE_SQL, [done, allDone, new Date()]);
       await asRole(c, WRITER, fresh!);
       await c.query(STATE_SQL, [fresh, '{}', new Date()]);
       await asRole(c, WRITER, partial!);
@@ -304,7 +306,7 @@ describe.skipIf(!dbUrl)('0186_retrieval_index (integration)', () => {
       ];
       for (const [user, attempts] of seeded) {
         await asRole(c, WRITER, user!);
-        await c.query(STATE_SQL, [user, allDone, new Date()]);
+        await c.query(AGED_STATE_SQL, [user, allDone, new Date()]);
         await c.query(
           `INSERT INTO memory.index_queue (user_id, source, source_id, attempts)
            VALUES ($1, 'memory', $2, $3)`,

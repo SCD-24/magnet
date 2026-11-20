@@ -326,6 +326,23 @@ describe('ChatView agent panel (narrow)', () => {
   });
 });
 
+describe('ChatView agent panel pinned knowledge', () => {
+  beforeEach(() => stubMatchMedia(false));
+
+  it('shows the Pinned knowledge section on the Overview when the agent has pins', async () => {
+    const api = await renderChat();
+    Object.assign(api, {
+      listPins: jest.fn().mockResolvedValue({ pins: [], usedChars: 0, maxChars: 48_000 }),
+    });
+    await act(async () => {
+      fireEvent.click(header().toggle);
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Pinned knowledge for @atlas' }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('ChatView agent panel routines', () => {
   beforeEach(() => stubMatchMedia(false));
 

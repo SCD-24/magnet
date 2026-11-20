@@ -108,5 +108,12 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     approvePlan: jest.fn(),
     clearPlanRisk: jest.fn(),
     acknowledgeFinding: jest.fn(),
+    getRetrieval: jest.fn().mockResolvedValue(null),
+    putRetrieval: jest.fn(),
+    listPins: jest.fn().mockResolvedValue(null),
+    createPin: jest.fn(),
+    setPinTrusted: jest.fn(),
+    refreshPin: jest.fn(),
+    deletePin: jest.fn(),
   };
 }

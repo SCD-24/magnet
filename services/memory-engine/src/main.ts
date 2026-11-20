@@ -1,6 +1,6 @@
 import type { ConnectRouter } from '@connectrpc/connect';
-import { createPool } from '@magnet/db';
-import { BrainLookup } from '@magnet/guard-proto';
+import { createPool, createS3Store } from '@magnet/db';
+import { BrainLookup, KnowledgeAdmin } from '@magnet/guard-proto';
 import {
   cleanupThenThrow,
   createLogger,
@@ -19,16 +19,18 @@ import { createBrainLookupHandlers } from './brain-lookup.js';
 import { runBrainJob } from './brain/job.js';
 import { startBrainLoop } from './brain/loop.js';
 import type { BrainLoop } from './brain/loop.js';
-import { configSchema, retrievalSettings } from './config.js';
+import { configSchema, filesSettings, retrievalSettings } from './config.js';
 import type { Config } from './config.js';
 import { registerContext } from './context.js';
 import { createEmbedder } from './retrieval/embed-client.js';
 import { embedPending } from './retrieval/embed-pass.js';
 import { runIndexer } from './retrieval/index-run.js';
+import { pinsHandlers } from './retrieval/pins-service.js';
 import type { IndexRunResult } from './retrieval/index-run.js';
 import { startIndexLoop } from './retrieval/loop.js';
 import { registerRetrieval } from './retrieval/service.js';
 import type { RetrievalDeps } from './retrieval/service.js';
+import { settingsHandlers } from './retrieval/settings.js';
 
 const SERVICE_NAME = 'memory-engine';
 
@@ -41,7 +43,26 @@ export interface Running {
   close(): Promise<void>;
 }
 
-function registerRoutes(
+/**
+ * Register KnowledgeAdmin (pins and the embedding setting; platform-api only). Without the store,
+ * a pin from a path answers pin_unreadable; a typed-in pin still works.
+ */
+function registerKnowledgeAdmin(router: ConnectRouter, pool: pg.Pool, deps: RetrievalDeps): void {
+  router.service(KnowledgeAdmin, {
+    ...pinsHandlers(pool, deps.retrieval, { store: deps.store }),
+    ...settingsHandlers(pool, deps.retrieval),
+  });
+}
+
+/**
+ * The gRPC routes of memory-engine: MemoryContext, Retrieval, KnowledgeAdmin, MemoryAdmin,
+ * BrainAdmin and BrainLookup.
+ * @param pool - pg pool of the service.
+ * @param logger - service logger.
+ * @param deps - the retrieval settings, the embedding client and the shared-files store.
+ * @returns the routes callback of the gRPC server.
+ */
+export function registerRoutes(
   pool: pg.Pool,
   logger: Logger,
   deps: RetrievalDeps,
@@ -49,6 +70,7 @@ function registerRoutes(
   return (router) => {
     registerContext(router, pool, { ...deps, logger });
     registerRetrieval(router, pool, deps);
+    registerKnowledgeAdmin(router, pool, deps);
     registerAdmin(router, pool);
     registerBrainAdmin(router, pool, logger);
     router.service(BrainLookup, {
@@ -73,7 +95,7 @@ function startBrain(config: Config, logger: Logger, pool: pg.Pool): BrainLoop {
  * One indexer run: the indexer, with the embed pass of each user through its afterUser hook.
  * @param pool - pg pool of the service.
  * @param logger - service logger.
- * @param deps - the retrieval settings and the embedding client.
+ * @param deps - the retrieval settings, the embedding client and the shared-files store.
  * @returns the run the index loop calls.
  */
 export function indexRun(
@@ -85,12 +107,17 @@ export function indexRun(
   const afterUser = async (userId: string): Promise<void> => {
     await embedPending(pool, userId, pass);
   };
-  return () => runIndexer(pool, { logger, afterUser });
+  return () => runIndexer(pool, { logger, afterUser, store: deps.store });
 }
 
-/** The retrieval deps, built once: the config view and the embedder (none without a gateway). */
+/**
+ * The retrieval deps, built once: the config view, the embedder (none without a gateway) and the
+ * shared-files store (none without its settings).
+ */
 function retrievalDeps(config: Config): RetrievalDeps {
-  return { retrieval: retrievalSettings(config), embedder: createEmbedder(config) };
+  const files = filesSettings(config);
+  const store = files === undefined ? undefined : createS3Store(files);
+  return { retrieval: retrievalSettings(config), embedder: createEmbedder(config), store };
 }
 
 /** Starts the index and brain loops; returns their stops, the index loop's first. */

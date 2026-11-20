@@ -15,8 +15,12 @@ const SKILL_CLOSE = '</preloaded_skill>';
 /** A `</preloaded_skill>` tag, any case, with stray whitespace. */
 const SKILL_CLOSE_TAG = /<\s*\/\s*preloaded_skill\s*>/gi;
 
-/** One skill: `key: name - description`, escaped so stored text cannot close the block. */
-function skillLine(s: { key: string; name: string; description: string }): string {
+/**
+ * One skill: `key: name - description`, escaped so stored text cannot close the block.
+ * @param s - the skill.
+ * @returns the line.
+ */
+export function skillLine(s: { key: string; name: string; description: string }): string {
   return `- ${escapeField(s.key)}: ${escapeField(s.name)} - ${escapeField(s.description)}`;
 }
 
@@ -39,6 +43,15 @@ function isPreloaded(s: Skill): s is Skill & { instructions: string } {
 }
 
 /**
+ * The sentence after the list when the agent has skills the list leaves out. It names only their
+ * count, which changes when skills are added or removed, so the cached context stays the same.
+ */
+function moreSkillsLine(more: number | undefined): string[] {
+  if (more === undefined || more <= 0) return [];
+  return [`You have ${more} more skills; the ones that fit a task are listed with the task.`];
+}
+
+/**
  * The agent's skills with how to load one; nothing when it has none. Skills that carry their full
  * text follow the list in blocks, and the load sentence stays only while a listed skill has none.
  * @param context - the run context; only `skills` is read.
@@ -51,6 +64,7 @@ export function skillLines(context: RunContext): string[] {
   return [
     'Your skills:',
     ...skills.map(skillLine),
+    ...moreSkillsLine(context.skillsMore),
     ...(preloaded.length === 0
       ? []
       : [

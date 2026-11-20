@@ -55,9 +55,10 @@ async function perSource(
   c: Db,
   userId: string,
   sql: (source: string, id: string, from: string) => string,
+  sources: typeof SOURCE_ROWS,
 ): Promise<number> {
   let rows = 0;
-  for (const [source, id, from] of SOURCE_ROWS) {
+  for (const [source, id, from] of sources) {
     if (rows >= SWEEP_MAX_ROWS) break;
     const res = await c.query(sql(source, id, from), [userId, SWEEP_MAX_ROWS - rows]);
     rows += res.rowCount ?? 0;
@@ -71,10 +72,15 @@ async function perSource(
  * rows it deletes.
  * @param c - a client inside the user's transaction (app.user_id set, advisory lock held).
  * @param userId - the user of that transaction; no other user's row is read or deleted.
+ * @param rows - the sources to sweep (default: SOURCE_ROWS).
  * @returns how many chunk rows it deleted.
  */
-export function sweepOrphans(c: Db, userId: string): Promise<number> {
-  return perSource(c, userId, orphanSql);
+export function sweepOrphans(
+  c: Db,
+  userId: string,
+  rows: typeof SOURCE_ROWS = SOURCE_ROWS,
+): Promise<number> {
+  return perSource(c, userId, orphanSql, rows);
 }
 
 /**
@@ -86,13 +92,18 @@ export function sweepOrphans(c: Db, userId: string): Promise<number> {
  * could not see).
  * @param c - a client inside the user's transaction (app.user_id set, advisory lock held).
  * @param userId - the user of that transaction.
+ * @param rows - the sources to sweep (default: SOURCE_ROWS).
  * @returns what the sweep did; `ran` is false when the user was swept within the hour.
  */
-export async function sweep(c: Db, userId: string): Promise<SweepResult> {
+export async function sweep(
+  c: Db,
+  userId: string,
+  rows: typeof SOURCE_ROWS = SOURCE_ROWS,
+): Promise<SweepResult> {
   const claimed = await c.query(CLAIM_SQL, [userId]);
   if ((claimed.rowCount ?? 0) === 0) return { ran: false, queued: 0, retried: 0, orphans: 0 };
-  const queued = await perSource(c, userId, missingSql);
+  const queued = await perSource(c, userId, missingSql, rows);
   const retried = (await c.query(RETRY_SQL, [userId, MAX_ATTEMPTS])).rowCount ?? 0;
-  const orphans = await sweepOrphans(c, userId);
+  const orphans = await sweepOrphans(c, userId, rows);
   return { ran: true, queued, retried, orphans };
 }

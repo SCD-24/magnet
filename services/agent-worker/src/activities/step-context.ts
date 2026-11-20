@@ -15,11 +15,13 @@ function grantedSkills(context: RunAgentStepInput['context']): { grantedSkills?:
 }
 
 /**
- * The keys of the step's own skill list, which a memory search may find; on a sub-agent's turn
- * the list is already its granted one. None without a list.
+ * The keys of the step's own skill list and of the skills listed as fitting this task, once each,
+ * which a memory search may find; on a sub-agent's turn the list is already its granted one and no
+ * skill is listed as fitting. None without a list.
  */
 function skillKeys(context: RunAgentStepInput['context']): string[] {
-  return (context.skills ?? []).map((s) => s.key);
+  const skills = [...(context.skills ?? []), ...(context.relevantSkills ?? [])];
+  return [...new Set(skills.map((s) => s.key))];
 }
 
 /**

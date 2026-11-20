@@ -5,6 +5,7 @@ import { bind, scopeSql } from './scope.js';
 const MEMORY = `(source = 'memory' AND trust = 'trusted' AND (scope IN ('team', 'profile') OR (scope = 'private' AND agent_id = $agent::text)))`;
 const TURN = `(source = 'turn' AND (thread_id = $thread::text OR agent_id = $agent::text))`;
 const SKILL = `(source = 'skill' AND source_id = ANY($only_refs::text[]) AND (scope = 'all_agents' OR agent_id = $agent::text))`;
+const FILE = `(source = 'file' AND ((scope = 'agent_folder' AND agent_id = $agent::text) OR (scope = 'shared' AND $shared_allowed::boolean AND NOT starts_with(source_path, 'uploads/')) OR (scope = 'upload' AND (source_path, file_sha256) IN (SELECT * FROM unnest($att_paths::text[], $att_shas::text[])))))`;
 const CLAMP = `trust = 'trusted' AND taint = '{}' AND `;
 
 describe('scopeSql', () => {
@@ -15,9 +16,14 @@ describe('scopeSql', () => {
     [['history'], true, `(${TURN})`],
     [['memory', 'history'], true, `(${MEMORY} OR ${TURN})`],
     [['history', 'skills'], true, `(${TURN} OR ${SKILL})`],
-    [['memory', 'history', 'skills', 'files'], true, `(${MEMORY} OR ${TURN} OR ${SKILL})`],
-    [['files'], true, 'false'],
-    [['memory', 'files'], true, `(${MEMORY})`],
+    [
+      ['memory', 'history', 'skills', 'files'],
+      true,
+      `(${MEMORY} OR ${TURN} OR ${SKILL} OR ${FILE})`,
+    ],
+    [['files'], true, `(${FILE})`],
+    [['memory', 'files'], true, `(${MEMORY} OR ${FILE})`],
+    [['skills', 'files'], false, `(false OR ${FILE})`],
   ];
 
   it.each(cases)('writes one arm per requested source: %j', (sources, hasOnlyRefs, fragment) => {
@@ -48,6 +54,14 @@ describe('bind', () => {
       text: `((source = 'turn' AND (thread_id = $1::text OR agent_id = $2::text)) OR (source = 'skill' AND source_id = ANY($3::text[]) AND (scope = 'all_agents' OR agent_id = $2::text)))`,
       values: ['T', 'A', ['k']],
     });
+  });
+
+  it('binds the file arm to the shared-root gate and the attachment paths and hashes', () => {
+    const named = { agent: 'A', shared_allowed: true, att_paths: ['p'], att_shas: ['s'] };
+    const { text, values } = bind(scopeSql(['files'], true), named);
+    expect(values).toEqual(['A', true, ['p'], ['s']]);
+    expect(text).toContain('unnest($3::text[], $4::text[])');
+    expect(text).not.toMatch(/title|source_version/);
   });
 
   it('refuses a parameter without a value', () => {

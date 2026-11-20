@@ -2,7 +2,7 @@
 # Interaction: Agent Control → Model & Memory Services
 
 - **Participants:** `agent-orchestrator` → `model-gateway`
-- **Transport:** `gRPC (context build: recent turns plus the memory items most relevant to the task text, recency as the tie-break; the answer says whether retrieval is on, and the memory tool is offered only then)`
+- **Transport:** `gRPC (context build: recent turns, the memory items most relevant to the task text with recency as the tie-break, the agent's pinned documents, and whether retrieval is on - the memory tool is offered only then; Retrieval.Search to pick the skills that fit a task when an agent has more than the list holds)`
 <!-- generated:end edge:agent-orchestrator→model-gateway -->
 
 ## Contract

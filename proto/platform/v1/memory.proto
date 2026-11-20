@@ -52,6 +52,16 @@ message BuildContextResponse {
   repeated MemoryItem memory_items = 2;
   // retrieval_enabled false (or unset) means the caller must not offer the memory tool.
   bool retrieval_enabled = 3;
+  // pinned holds the agent's pinned documents, loaded whole into the prompt.
+  repeated PinnedDoc pinned = 4;
+}
+
+// PinnedDoc is one pinned document as it goes into the prompt.
+message PinnedDoc {
+  string title = 1;
+  string text = 2;
+  // tainted is true for an untrusted pin: its text counts as outside content.
+  bool tainted = 3;
 }
 
 // Retrieval is hosted by memory-engine; agent-worker and agent-runtime are the callers. The
@@ -170,3 +180,151 @@ message DeleteMemoryRequest {
 
 // DeleteMemoryResponse is empty.
 message DeleteMemoryResponse {}
+
+// KnowledgeAdmin is hosted by memory-engine; platform-api is the only caller. It manages the
+// documents a user pins to an agent and the user's embedding setting and index status.
+service KnowledgeAdmin {
+  // ListPins returns an agent's pins with the characters they use and the most they may use.
+  rpc ListPins(ListPinsRequest) returns (Pins);
+  // CreatePin pins a shared file by its path, or a typed-in text with its title.
+  rpc CreatePin(CreatePinRequest) returns (Pin);
+  // SetPinTrusted changes whether a pin is trusted.
+  rpc SetPinTrusted(SetPinTrustedRequest) returns (Pin);
+  // RefreshPin replaces a file pin's snapshot with the file's current text.
+  rpc RefreshPin(RefreshPinRequest) returns (Pin);
+  // DeletePin removes one pin.
+  rpc DeletePin(DeletePinRequest) returns (DeletePinResponse);
+  // DeleteAgentPins removes every pin of an agent.
+  rpc DeleteAgentPins(DeleteAgentPinsRequest) returns (DeleteAgentPinsResponse);
+  // GetRetrieval returns the user's embedding setting and index status.
+  rpc GetRetrieval(GetRetrievalRequest) returns (RetrievalInfo);
+  // PutEmbeddingSetting replaces the user's embedding setting under an optimistic version check.
+  rpc PutEmbeddingSetting(PutEmbeddingSettingRequest) returns (RetrievalInfo);
+}
+
+// Pin is one document pinned to an agent.
+message Pin {
+  string id = 1;
+  string title = 2;
+  // source_path is the shared file the pin was taken from; empty for a typed-in text.
+  string source_path = 3;
+  int32 chars = 4;
+  bool trusted = 5;
+  // changed is true when the source file differs from the snapshot.
+  bool changed = 6;
+  // pinned_at is an RFC 3339 timestamp.
+  string pinned_at = 7;
+}
+
+// Pins is an agent's pins with the characters they use and the most they may use.
+message Pins {
+  repeated Pin pins = 1;
+  int32 used_chars = 2;
+  int32 max_chars = 3;
+}
+
+// ListPinsRequest selects one agent's pins.
+message ListPinsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+// PinText is a typed-in text with its title.
+message PinText {
+  string title = 1;
+  string text = 2;
+}
+
+// CreatePinRequest pins a shared file or a typed-in text to an agent; never both.
+message CreatePinRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  oneof source {
+    // path is the shared file to pin.
+    string path = 3;
+    // text is a typed-in text to pin.
+    PinText text = 4;
+  }
+}
+
+// SetPinTrustedRequest changes whether a pin is trusted.
+message SetPinTrustedRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string pin_id = 3;
+  bool trusted = 4;
+}
+
+// RefreshPinRequest selects the pin to refresh.
+message RefreshPinRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string pin_id = 3;
+}
+
+// DeletePinRequest selects the pin to remove.
+message DeletePinRequest {
+  string user_id = 1;
+  string agent_id = 2;
+  string pin_id = 3;
+}
+
+// DeletePinResponse is empty.
+message DeletePinResponse {}
+
+// DeleteAgentPinsRequest selects the agent whose pins are removed.
+message DeleteAgentPinsRequest {
+  string user_id = 1;
+  string agent_id = 2;
+}
+
+// DeleteAgentPinsResponse is empty.
+message DeleteAgentPinsResponse {}
+
+// GetRetrievalRequest selects the user.
+message GetRetrievalRequest {
+  string user_id = 1;
+}
+
+// EmbeddingSetting is the user's stored embedding setting.
+message EmbeddingSetting {
+  // embeddings is "default", "off" or "custom".
+  string embeddings = 1;
+  // provider and model are set exactly when embeddings is "custom".
+  string provider = 2;
+  string model = 3;
+  // version is the stored row's version; 0 when nothing is stored.
+  int32 version = 4;
+}
+
+// IndexCounts is the number of items indexed per source.
+message IndexCounts {
+  int32 memory = 1;
+  int32 history = 2;
+  int32 files = 3;
+  int32 skills = 4;
+}
+
+// RetrievalInfo is the user's embedding setting and index status.
+message RetrievalInfo {
+  // enabled false means retrieval is switched off in this deployment.
+  bool enabled = 1;
+  EmbeddingSetting setting = 2;
+  // deployment_model is the deployment's embedding model; empty when none.
+  string deployment_model = 3;
+  // effective_model is the model in use for this user; empty when none.
+  string effective_model = 4;
+  IndexCounts indexed = 5;
+  // pending is the chunks waiting for an embedding.
+  int32 pending = 6;
+  // embedded is the chunks holding an embedding.
+  int32 embedded = 7;
+}
+
+// PutEmbeddingSettingRequest replaces the user's embedding setting.
+message PutEmbeddingSettingRequest {
+  string user_id = 1;
+  EmbeddingSetting setting = 2;
+  // expected_version is the stored version being replaced (Aborted version_conflict otherwise).
+  int32 expected_version = 3;
+}

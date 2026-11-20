@@ -32,10 +32,16 @@ export interface SourceDocument {
   at: Date;
   /** Full path of a file source; unset for memory items, turns and skills. */
   sourcePath?: string;
+  /** The sha256 of a file source's bytes; unset for memory items, turns and skills. */
+  fileSha256?: string;
 }
 
-/** A source document, or `gone` when the source row does not exist or is never indexed. */
-export type LoadedSource = SourceDocument | 'gone';
+/**
+ * A source document; `gone` when the source row does not exist or is never indexed; `stale` when
+ * the source changed after its document was prepared (it stays queued); `retry` when its document
+ * could not be prepared (the attempt is counted).
+ */
+export type LoadedSource = SourceDocument | 'gone' | 'stale' | 'retry';
 
 /** Reads the document of one source row. */
 export type SourceLoader = (c: Db, source: string, sourceId: string) => Promise<LoadedSource>;

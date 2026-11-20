@@ -1,6 +1,6 @@
 # memory-engine
 
-`@magnet/memory-engine` is the Memory & Context Engine: a trusted service that builds the context for each model call (user profile plus top-k agent-private and team memories within a token budget), consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API; all queries are tenant-scoped (see the Memory & Context Engine section of `docs/architecture/overview.md`). It also hosts the brain: the offline brain job and the lesson lookup for agents. Serves `GET /healthz` on port 4080 and, when `DATABASE_URL` is set, gRPC `platform.v1.MemoryContext`, `platform.v1.MemoryAdmin`, `platform.v1.BrainAdmin`, `platform.v1.BrainLookup` and `platform.v1.Retrieval` (`src/main.ts`). Commands: `pnpm --filter @magnet/memory-engine dev | test | lint | typecheck | build | start`.
+`@magnet/memory-engine` is the Memory & Context Engine: a trusted service that builds the context for each model call (user profile plus top-k agent-private and team memories within a token budget), consolidates new facts after sessions, and is the sole writer of memory, serving list, correct and delete requests from the Platform API; all queries are tenant-scoped (see the Memory & Context Engine section of `docs/architecture/overview.md`). It also hosts the brain: the offline brain job and the lesson lookup for agents. Serves `GET /healthz` on port 4080 and, when `DATABASE_URL` is set, gRPC `platform.v1.MemoryContext`, `platform.v1.MemoryAdmin`, `platform.v1.BrainAdmin`, `platform.v1.BrainLookup`, `platform.v1.Retrieval` and `platform.v1.KnowledgeAdmin` (`src/main.ts`). Commands: `pnpm --filter @magnet/memory-engine dev | test | lint | typecheck | build | start`.
 
 ## RPC: `MemoryContext.BuildContext` (agent-runtime only)
 
@@ -14,6 +14,8 @@ Under one `withUserContext(user_id)` transaction (RLS applies) it reads:
 - up to 20 `memory_item`s with `trust='trusted'` and scope `team`/`profile`, or `private` for the requesting `agent_id` (`kind`, `content`, `scope`). With `NATIVE_DEVELOPMENT` off or an empty `query`, newest `updated_at` first. With the flag on and a `query` (cut to 2,000 characters, never logged or stored), the newest 500 such items are ranked by the fused keyword and vector rank of their index chunks for the query (`src/retrieval/context-rank.ts`); an item without a match scores 0, ties go to the newer `updated_at`, then the lower id. The query is embedded before the transaction, only when the user wants an embedding model. Any ranking failure falls back to the recency list and is logged once (`memory.context.rank_failed`).
 
 With the flag on it also inserts the user's `memory.index_state` row when missing, which starts indexing and the backfill for that user. `retrieval_enabled` in the response is the flag.
+
+With the flag on, `pinned` holds the agent's pinned documents, whole and oldest first (`title`, `text`, `tainted`; `tainted` is true for a pin the user has not marked trusted). They are read in their own `withUserContext` transaction after the one above; a failed read is logged (`memory.context.pins_failed`, the error's label only, never pin text) and gives no pins, so the build never fails because of them. With the flag off `pinned` is empty. The caller decides which tasks get them.
 
 ## RPC: `BrainLookup` (agent-worker only)
 
@@ -94,6 +96,12 @@ The scope rule is written once (`src/retrieval/scope.ts`) and every search and t
 
 Search is keyword-only until the user turns search by meaning on (`memory.retrieval_setting`; no row means off); then the query and the chunks are embedded with the user's model through the model gateway, and the keyword and vector ranks are fused.
 
+With the shared-files object store configured, the user's shared files (`computer.shared_file`) are indexed too, as the `files` source: their text, or a PDF's text, is read outside any transaction (`src/retrieval/file-source.ts`).
+
+Pinned knowledge (`src/retrieval/pins.ts`): a user pins up to 5 documents per agent, from a shared file or typed in, at most 24,000 characters each and 48,000 in all. A pin is a snapshot stored whole in `memory.agent_pin`, changed only by the user, and not indexed; it is untrusted until the user marks it trusted, and untrusted again when a refresh changes its text. `BuildContext` returns the agent's pins.
+
+`platform.v1.KnowledgeAdmin` (platform-api only) serves the pins (`ListPins`, `CreatePin`, `SetPinTrusted`, `RefreshPin`, `DeletePin`, `DeleteAgentPins`; `src/retrieval/pins-service.ts`) and the user's embedding setting with the index status (`GetRetrieval`, `PutEmbeddingSetting`; `src/retrieval/settings.ts`). While the flag is off every call answers `FailedPrecondition` `retrieval_off`, except `DeleteAgentPins`, so that removing an agent removes its pins. Without the object store, a pin from a path answers `pin_unreadable`; a typed-in pin still works.
+
 `NATIVE_DEVELOPMENT` is the flag: while it is off, `Search` answers `unavailable` and no indexer loop runs. While it is on, the loop (`src/retrieval/loop.ts`) runs every `RETRIEVAL_INDEX_INTERVAL_MS` after the gRPC server is up, never two runs at once, and stops first on shutdown; each run indexes every user with work and then runs the embed pass for that user.
 
 ## Config
@@ -110,8 +118,38 @@ Search is keyword-only until the user turns search by meaning on (`memory.retrie
 | `RETRIEVAL_INDEX_INTERVAL_MS`                    | 5000    | Pause between indexer runs; `0` switches the loop off; ignored while the flag is off                                                        |
 | `RETRIEVAL_EMBEDDING_MODEL`                      | empty   | Empty means no deployment embedding model; else `<provider>:<model>` (anthropic, openai or openrouter); any other shape is refused at start |
 | `MODEL_GATEWAY_URL`                              | unset   | model-gateway address; without it no embedding is ever requested                                                                            |
+| `SHARED_FILES_S3_ENDPOINT`                       | unset   | Object store holding the shared-file bytes; set with both keys or none                                                                      |
+| `SHARED_FILES_S3_ACCESS_KEY`                     | unset   | Access key of memory-engine's read-only object-store user (see Object-store access)                                                         |
+| `SHARED_FILES_S3_SECRET_KEY`                     | unset   | Secret key of that user; as sensitive as platform-api's                                                                                     |
+| `SHARED_FILES_S3_BUCKET`                         | unset   | Shared-files bucket; empty or unset means `magnet-shared`                                                                                   |
 
 `NATIVE_DEVELOPMENT` gates the retrieval index. While it is off, memory-engine runs no indexer loop
 and requests no embeddings. While it is on, the indexer runs every `RETRIEVAL_INDEX_INTERVAL_MS`.
 A model set in `RETRIEVAL_EMBEDDING_MODEL` is only offered: each user's setting stays off until they
 turn it on.
+
+## Object-store access
+
+memory-engine reads shared-file bytes to index them, with its own object-store user. This user can read every user's shared files and uploads (keys `<user id>/<ulid>` and `shared/<user id>/...`), so its key is as sensitive as platform-api's. The per-user boundary is in memory-engine's code, not in the store.
+
+The user must have no write, delete or list right and no access to the checkpoint prefix (`step-checkpoints/`). Without the list right a missing object reads as `AccessDenied`, not 404. The policy, for the bucket `magnet-shared`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": ["arn:aws:s3:::magnet-shared/*"]
+    },
+    {
+      "Effect": "Deny",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": ["arn:aws:s3:::magnet-shared/step-checkpoints/*"]
+    }
+  ]
+}
+```
+
+In dev, `infra/minio/bootstrap-buckets.sh` creates the user `magnet-memory-engine` with this policy and the password `MINIO_MEMORY_ENGINE_PASSWORD`. In production the operator creates this user with exactly this policy in their own object store and supplies its keys as the Helm secret values (`SHARED_FILES_S3_ACCESS_KEY` and `SHARED_FILES_S3_SECRET_KEY`, path `magnet/memory-engine/s3`); nothing in the chart or the migrations creates it.

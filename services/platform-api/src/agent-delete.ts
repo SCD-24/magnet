@@ -3,7 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { DeleteOwnComputerReason } from '@magnet/guard-proto';
-import type { Computer, MemoryAdmin } from '@magnet/guard-proto';
+import type { Computer, KnowledgeAdmin, MemoryAdmin } from '@magnet/guard-proto';
 import { sendError } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -30,6 +30,8 @@ export interface AgentDeleteDeps extends AgentModelDeps {
   pool: pg.Pool;
   /** memory-engine client; when absent the agent's memories are not cleared (dev only). */
   memoryAdmin?: Client<typeof MemoryAdmin> | undefined;
+  /** memory-engine KnowledgeAdmin client; when absent the agent's pins are not removed (dev only). */
+  knowledgeAdmin?: Client<typeof KnowledgeAdmin> | undefined;
   /** Computer Runtime client; when absent no VM is deleted (dev only). */
   computer?: Pick<Client<typeof Computer>, 'deleteOwnComputer'> | undefined;
 }
@@ -59,6 +61,33 @@ async function clearMemories(
       await admin.deleteMemory({ userId, agentId, memoryId: item.id });
     }
   }
+}
+
+/**
+ * Remove every pin of the agent, whatever the pins flag says. A memory-engine without the
+ * KnowledgeAdmin service answers Unimplemented and can hold no pin, so that is "no pins".
+ */
+async function clearPins(
+  admin: Client<typeof KnowledgeAdmin>,
+  userId: string,
+  agentId: string,
+): Promise<void> {
+  try {
+    await admin.deleteAgentPins({ userId, agentId });
+  } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.Unimplemented) return;
+    throw err;
+  }
+}
+
+/** Clear the agent's memories, then its pins; a missing client is skipped. */
+async function clearKnowledge(
+  deps: AgentDeleteDeps,
+  userId: string,
+  agentId: string,
+): Promise<void> {
+  if (deps.memoryAdmin !== undefined) await clearMemories(deps.memoryAdmin, userId, agentId);
+  if (deps.knowledgeAdmin !== undefined) await clearPins(deps.knowledgeAdmin, userId, agentId);
 }
 
 /**
@@ -168,7 +197,7 @@ export async function deleteAgentPermanently(
   if (!(await isArchived(deps, admin, ids, res))) return;
   if (!(await deleteComputer(deps, ids, res))) return;
   try {
-    if (deps.memoryAdmin !== undefined) await clearMemories(deps.memoryAdmin, userId, agentId);
+    await clearKnowledge(deps, userId, agentId);
     await clearOwnedRows(deps.pool, userId, agentId);
   } catch (err) {
     return sendUpstreamError(res, err, 'agent_cleanup_failed');

@@ -1,10 +1,11 @@
 import { createClient } from '@connectrpc/connect';
+import type { ConnectRouter } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import { Retrieval } from '@magnet/guard-proto';
 import { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { indexRun, start } from './main.js';
+import { indexRun, registerRoutes, start } from './main.js';
 import { embedPending } from './retrieval/embed-pass.js';
 import { runIndexer } from './retrieval/index-run.js';
 import type { IndexRunDeps } from './retrieval/index-run.js';
@@ -81,5 +82,30 @@ describe('indexRun', () => {
       embedder: undefined,
       logger,
     });
+  });
+});
+
+describe('registerRoutes', () => {
+  it('registers KnowledgeAdmin next to the five other services', () => {
+    const names: string[] = [];
+    const router = {
+      service: (desc: { typeName: string }) => names.push(desc.typeName),
+    } as unknown as ConnectRouter;
+    const logger = createLogger('memory-engine-test', 'silent');
+    const retrieval = {
+      enabled: false,
+      intervalMs: 0,
+      embeddingModel: undefined,
+      gatewayUrl: undefined,
+    };
+    registerRoutes({} as pg.Pool, logger, { retrieval, embedder: undefined })(router);
+    expect(names.sort()).toEqual([
+      'platform.v1.BrainAdmin',
+      'platform.v1.BrainLookup',
+      'platform.v1.KnowledgeAdmin',
+      'platform.v1.MemoryAdmin',
+      'platform.v1.MemoryContext',
+      'platform.v1.Retrieval',
+    ]);
   });
 });

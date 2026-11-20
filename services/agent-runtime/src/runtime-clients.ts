@@ -7,6 +7,7 @@ import {
   ModelGateway,
   PolicyGuard,
   ProviderConnections,
+  Retrieval,
   ToolCatalog,
 } from '@magnet/guard-proto';
 import { createGrpcClient } from '@magnet/service-kit';
@@ -171,6 +172,7 @@ function agentsClient(config: RuntimeConfig): Client<typeof Agents> {
 export interface GrpcClients {
   agents: ReturnType<typeof agentsClient>;
   memory: ReturnType<typeof createGrpcClient<typeof MemoryContext>>;
+  retrieval: ReturnType<typeof createGrpcClient<typeof Retrieval>>;
   tools: ReturnType<typeof toolCatalogClient>;
   providerConnections: ReturnType<typeof providerConnectionsClient>;
   modelGateway: ReturnType<typeof modelGatewayClient>;
@@ -194,6 +196,10 @@ export function grpcClients(
   return {
     agents: agentsClient(config),
     memory: createGrpcClient(MemoryContext, {
+      baseUrl: config.MEMORY_ENGINE_URL,
+      ...peerTls(config, config.MEMORY_ENGINE_URL),
+    }),
+    retrieval: createGrpcClient(Retrieval, {
       baseUrl: config.MEMORY_ENGINE_URL,
       ...peerTls(config, config.MEMORY_ENGINE_URL),
     }),

@@ -19,6 +19,7 @@
     "@magnet/service-kit": "workspace:*",
     "pg": "^8.13.1",
     "ulid": "^3.0.2",
+    "unpdf": "2.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

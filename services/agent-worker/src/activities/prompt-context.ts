@@ -8,6 +8,7 @@ import {
   unattendedBlock,
 } from './environment-block.js';
 import type { RoutinesSnapshot } from './environment-block.js';
+import { pinnedBlock, relevantSkillLines } from './prompt-knowledge.js';
 import { routineDeliveryBlock } from './routine-delivery-block.js';
 
 /** A handle with exactly one leading @, whether or not the stored value already has one. */
@@ -252,7 +253,7 @@ function joinBlocks(blocks: string[]): string {
  * definition, grants or the deployment change. The computer notice when this deployment has no
  * agent computers, then the <your_environment> block when the offered tools are given, then the
  * web search notice when the user has no key, then the tool-round budget notice when tools are
- * offered. Nothing here depends on the task, thread, room, memory, time or round, so a provider can
+ * offered, then, last, the agent's pinned documents (prompt-knowledge.ts). Nothing here depends on the task, thread, room, memory, time or round, so a provider can
  * reuse it from cache across tasks.
  * @param context - the run context built by agent-runtime.
  * @param env - the tools offered this turn; absent = no environment block and no budget notice.
@@ -264,11 +265,13 @@ export function stableContext(context: RunContext, env?: PromptEnv): string {
     env === undefined ? '' : environmentBlock({ tools: env.tools, context }),
     webSearchKeyBlock(context),
     toolRoundBudgetBlock(env),
+    pinnedBlock(context.pinned),
   ]);
 }
 
 /**
- * The task's own context, sent in the task's user message: known facts, then the room members
+ * The task's own context, sent in the task's user message: known facts, then the skills that fit
+ * this task when the environment list leaves some out, then the room members
  * block (room turns only), then the <your_rooms> block, then the attachments block of the message
  * being answered, then the teammates block when the run context has an identity or roster, then
  * the delegation targets block when the agent can delegate, then the routines block, the
@@ -283,6 +286,7 @@ export function volatileContext(context: RunContext, env?: PromptEnv): string {
   const facts = context.memoryItems.map((m) => `- ${neutralisePlatformMark(m.content)}`).join('\n');
   return joinBlocks([
     facts === '' ? '' : `Known facts:\n${facts}`,
+    relevantSkillLines(context.relevantSkills, context.skillsMore),
     roomMembersBlock(context, env?.alsoNamed),
     roomsBlock(context, env?.tools),
     attachmentsBlock(env?.attachments, env?.tools),

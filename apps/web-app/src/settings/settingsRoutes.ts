@@ -32,6 +32,7 @@ export const SETTINGS_ROWS: Record<string, SettingsPageId> = {
   'openai-auth-mode': 'account',
   'web-search': 'account',
   decisions: 'account',
+  'search-memory': 'account',
   'link-channel': 'account',
   'linked-channels': 'account',
   'appearance-theme': 'appearance',

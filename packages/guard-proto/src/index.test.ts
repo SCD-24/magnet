@@ -17,6 +17,7 @@ import {
   DescribeToolsRequestSchema,
   GenerateRequestSchema,
   GenerateResponseSchema,
+  KnowledgeAdmin,
   ListModelsResponseSchema,
   ModelGateway,
   Outcome,
@@ -154,6 +155,7 @@ describe('platform.v1 tool use', () => {
     expect(ModelGateway.method.listModels).toBeDefined();
     expect(Retrieval.method.search).toBeDefined();
     expect(Embeddings.method.embed).toBeDefined();
+    expect(KnowledgeAdmin.method.createPin).toBeDefined();
     const res = create(ListModelsResponseSchema, {
       models: [
         {

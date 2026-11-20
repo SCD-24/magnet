@@ -178,6 +178,7 @@ jobs:
       MINIO_PLATFORM_API_PASSWORD: ci-only-password-api
       MINIO_AGENT_WORKER_PASSWORD: ci-only-password-worker
       MINIO_COMPUTER_RUNTIME_PASSWORD: ci-only-password-runtime
+      MINIO_MEMORY_ENGINE_PASSWORD: ci-only-password-memory
       MINIO_MC_IMAGE: magnet/minio-dev:ci
       SHARED_FILES_S3_ENDPOINT: http://127.0.0.1:9000
       SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
@@ -233,7 +234,7 @@ jobs:
           docker run --rm --network host \
             -e MINIO_ENDPOINT=http://127.0.0.1:9000 -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
             -e MINIO_PLATFORM_API_PASSWORD -e MINIO_AGENT_WORKER_PASSWORD \
-            -e MINIO_COMPUTER_RUNTIME_PASSWORD \
+            -e MINIO_COMPUTER_RUNTIME_PASSWORD -e MINIO_MEMORY_ENGINE_PASSWORD \
             -v "$PWD/infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro" \
             --entrypoint /bin/sh magnet/minio-dev:ci /bootstrap-buckets.sh magnet-shared
 

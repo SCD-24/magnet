@@ -149,8 +149,8 @@ schemas:
         reason: 'Whether the task that registered a wake was cancelled (a Stop); computer_service gets no read of tasks (0155).'
       'computer.task_source_attachments(text,text)':
         owner: computer_owner
-        execute: [computer_owner, computer_service]
-        reason: 'The runtime reads an attachment only when its reference is on a human message this agent was woken by (0090).'
+        execute: [computer_owner, computer_service, memory_engine_reader]
+        reason: 'The runtime reads an attachment only when its reference is on a human message this agent was woken by (0090); the Memory & Context Engine reads it to decide which uploads a task may search (0189).'
   event_log:
     owner: event_log_owner
     writers:
@@ -225,11 +225,12 @@ schemas:
           index_queue: [INSERT, UPDATE, DELETE]
           index_state: [INSERT, UPDATE, DELETE]
           retrieval_setting: [INSERT, UPDATE, DELETE]
+          agent_pin: [INSERT, UPDATE, DELETE]
     securityDefiner:
       'memory.list_index_users(integer)':
         owner: memory_owner
         execute: [memory_engine_writer, memory_owner]
-        reason: 'Enumerates across tenants the users with index work to do: a queued source, an unfinished backfill or a sweep that is due (0186).'
+        reason: 'Enumerates across tenants the users with index work to do: a queued source, an unfinished backfill or a sweep that is due (0186), or a state row less than one hour old (0189).'
       'memory.index_enqueue()':
         owner: memory_owner
         execute: [memory_owner]

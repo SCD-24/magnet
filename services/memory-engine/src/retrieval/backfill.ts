@@ -40,15 +40,20 @@ export type BackfillCounts = Record<string, number>;
  * memory.index_state row is not indexed and nothing is queued.
  * @param c - a client inside the user's transaction (app.user_id set, advisory lock held).
  * @param userId - the user of that transaction.
+ * @param rows - the sources to backfill (default: SOURCE_ROWS).
  * @returns the source rows looked at per source; empty when nothing was left to do.
  */
-export async function backfillStep(c: Db, userId: string): Promise<BackfillCounts> {
+export async function backfillStep(
+  c: Db,
+  userId: string,
+  rows: typeof SOURCE_ROWS = SOURCE_ROWS,
+): Promise<BackfillCounts> {
   const state = await c.query<{ backfill: Record<string, string> }>(STATE_SQL, [userId]);
   const backfill = state.rows[0]?.backfill;
   const counts: BackfillCounts = {};
   if (!backfill) return counts;
   const next: Record<string, string> = {};
-  for (const [source, id, from] of SOURCE_ROWS) {
+  for (const [source, id, from] of rows) {
     const after = backfill[source] ?? '';
     if (after === BACKFILL_DONE) continue;
     const params = [userId, BACKFILL_STEP_ROWS, after];
@@ -56,9 +61,9 @@ export async function backfillStep(c: Db, userId: string): Promise<BackfillCount
       stepSql(source, id, from),
       params,
     );
-    const { rows, last } = res.rows[0]!;
-    counts[source] = rows;
-    next[source] = rows < BACKFILL_STEP_ROWS || last === null ? BACKFILL_DONE : last;
+    const { rows: seen, last } = res.rows[0]!;
+    counts[source] = seen;
+    next[source] = seen < BACKFILL_STEP_ROWS || last === null ? BACKFILL_DONE : last;
   }
   if (Object.keys(next).length > 0) await c.query(SAVE_SQL, [userId, JSON.stringify(next)]);
   return counts;

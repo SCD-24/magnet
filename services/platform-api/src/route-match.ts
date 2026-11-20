@@ -6,6 +6,7 @@ import type { BrainDeps } from './brain.js';
 import { isAgentBudgetRoute } from './agent-budget.js';
 import { isAgentDelegatesRoute } from './agent-delegates.js';
 import { isAgentMemoryRoute } from './agent-memory.js';
+import { isAgentPinsRoute } from './agent-pins.js';
 import { isAgentToolPermissionsRoute } from './agent-tool-permissions.js';
 import { isAgentToolsRoute } from './agent-tools.js';
 import { isChannelRoute } from './channels.js';
@@ -45,6 +46,8 @@ import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
 import type { TaskFeedbackDeps } from './task-feedback.js';
 import { dispatchModelRouting, isModelRoutingRoute } from './model-routing.js';
 import type { ModelRoutingDeps } from './model-routing.js';
+import { dispatchRetrieval, isRetrievalRoute } from './retrieval-settings.js';
+import type { RetrievalDeps } from './retrieval-settings.js';
 import { dispatchUserPreferences, isUserPreferencesRoute } from './user-preferences.js';
 import type { UserPreferencesDeps } from './user-preferences.js';
 
@@ -59,6 +62,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isSharedFilesRoute(method, path) ||
     isAgentBudgetRoute(method, path) ||
     isAgentMemoryRoute(method, path) ||
+    isAgentPinsRoute(method, path) ||
     isAgentToolPermissionsRoute(method, path) ||
     isAgentToolsRoute(method, path) ||
     isAgentConnectionsRoute(method, path) ||
@@ -83,7 +87,7 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
  * Whether a request is a `/v1/me` settings route, a skill route (including its versions and the
  * review of agent proposals), a setup route, a secret route, a connector route
  * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
- * change review) the task feedback route, the preferences route, a shared computer route
+ * change review) the task feedback route, the preferences route, the retrieval route, a shared computer route
  * (`/v1/computer...`) or a wake route (`/v1/computer/wakes...`).
  * @param method - request method.
  * @param path - request path.
@@ -102,6 +106,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isTaskFeedbackRoute(method, path) ||
     isUserPreferencesRoute(method, path) ||
     isModelRoutingRoute(method, path) ||
+    isRetrievalRoute(method, path) ||
     isSharedComputerRoute(method, path) ||
     isComputerWakesRoute(method, path)
   );
@@ -119,6 +124,7 @@ type UserSettingsDeps = SkillsDeps &
   TaskFeedbackDeps &
   UserPreferencesDeps &
   ModelRoutingDeps &
+  RetrievalDeps &
   SharedComputerDeps;
 
 /** The `/v1/me` settings and skill routes (with versions and proposals), then the setup routes. */
@@ -164,6 +170,7 @@ export function dispatchUserSettings(
     dispatchTaskFeedback(deps, userId, req, path, res) ??
     dispatchUserPreferences(deps, userId, req, path, res) ??
     dispatchModelRouting(deps, userId, req, path, res) ??
+    dispatchRetrieval(deps, userId, req, path, res) ??
     dispatchSharedComputer(deps, userId, req, path, res) ??
     dispatchComputerWakes(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)

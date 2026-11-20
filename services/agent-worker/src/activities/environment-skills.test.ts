@@ -73,6 +73,19 @@ describe('skillLines', () => {
     expect(lines).toContain(`<preloaded_skill key="a">\n${text}\n</preloaded_skill>`);
   });
 
+  it('says how many skills the list leaves out only when it leaves some out', () => {
+    const skills = [{ key: 'a', name: 'A', description: 'x' }];
+    const more = 'You have 7 more skills; the ones that fit a task are listed with the task.';
+    expect(skillLines({ skills, skillsMore: 7 } as RunContext)).toEqual([
+      'Your skills:',
+      '- a: A - x',
+      more,
+      LOAD,
+    ]);
+    expect(skillLines({ skills, skillsMore: 0 } as RunContext)).toEqual(linesFor(skills));
+    expect(linesFor(skills).join('\n')).not.toContain('more skills');
+  });
+
   it('escapes markup in the key of the block line', () => {
     const lines = linesFor([
       { key: '<b>"x"</b>', name: 'A', description: 'x', instructions: 'Do it.' },

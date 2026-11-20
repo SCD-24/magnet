@@ -165,7 +165,8 @@
     "16cb8ff8",
     "0087b20c",
     "02f4f6e6:00e09a51",
-    "1097d95e:945536d3"
+    "1097d95e:945536d3",
+    "7a8b34e6"
   ],
   "dismissals": [],
   "decisions": [
@@ -1949,6 +1950,17 @@
         "via": "chat",
         "at": "2026-11-14T11:38:41.574Z",
         "verified": false
+      }
+    },
+    {
+      "id": "7a8b34e6",
+      "title": "memory-engine reads shared-file objects from the object store, an edge the architecture does not declare",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-11-20T06:23:07.417Z",
+        "verified": true
       }
     }
   ],
@@ -3879,6 +3891,23 @@
           "from": "agent-orchestrator",
           "to": "operational-store",
           "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; subscribe computer.programs_restored, which starts the agent's unattended restart-continuation task (requested_by computer-runtime:restart); RLS-restricted)"
+        }
+      }
+    },
+    {
+      "id": "7a8b34e6",
+      "title": "memory-engine reads shared-file objects from the object store, an edge the architecture does not declare",
+      "target": {
+        "type": "connection",
+        "from": "model-gateway",
+        "to": "artifact-store"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "model-gateway",
+          "to": "artifact-store",
+          "protocol": "HTTPS (S3 API, SigV4; read-only GetObject of shared-file objects to index them, by a dedicated read-only user; never the checkpoint prefix)"
         }
       }
     }

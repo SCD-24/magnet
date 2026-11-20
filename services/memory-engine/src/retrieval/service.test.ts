@@ -5,6 +5,7 @@ import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import type { RetrievalSettings } from '../config.js';
+import { recordingStore } from './files-harness.js';
 import type { callerScope as callerScopeFn } from './scope.js';
 import type { search as searchFn } from './search.js';
 import { createRetrievalHandlers, RETRIEVAL_CALLERS } from './service.js';
@@ -15,6 +16,8 @@ const TASK = '01HYYYYYYYYYYYYYYYYYYYYYYY';
 const THREAD = '01HXXXXXXXXXXXXXXXXXXXXXXX';
 const PARENT_AGENT = '01HWWWWWWWWWWWWWWWWWWWWWWW';
 const SECRET_QUERY = 'where is the harbour key';
+const ATTACHMENTS = [{ path: `uploads/${THREAD}/a.txt`, sha256: 'a'.repeat(64) }];
+const FILES = { sharedAllowed: true, attachments: ATTACHMENTS };
 
 /** A pool whose client answers every statement with no rows (no retrieval_setting row). */
 function fakePool(): { pool: pg.Pool; statements: string[] } {
@@ -54,7 +57,7 @@ const request = (over: Partial<SearchReq> = {}): SearchReq => ({
 function setup(over: Partial<RetrievalDeps> = {}) {
   const { pool, statements } = fakePool();
   const callerScope = vi.fn<typeof callerScopeFn>(() =>
-    Promise.resolve({ agentId: PARENT_AGENT, subAgent: false }),
+    Promise.resolve({ agentId: PARENT_AGENT, subAgent: false, ...FILES }),
   );
   const search = vi.fn<typeof searchFn>(() => Promise.resolve([]));
   const embed = vi.fn();
@@ -108,7 +111,14 @@ describe('Retrieval.Search', () => {
   });
 
   it("searches a sub-agent's task as its parent's agent, with its own only_refs", async () => {
-    const callerScope = vi.fn(() => Promise.resolve({ agentId: PARENT_AGENT, subAgent: true }));
+    const callerScope = vi.fn(() =>
+      Promise.resolve({
+        agentId: PARENT_AGENT,
+        subAgent: true,
+        sharedAllowed: false,
+        attachments: [],
+      }),
+    );
     const { handlers, search } = setup({ callerScope });
     const res = await handlers.search(request({ onlyRefs: ['frozen-skill'], limit: 3 }), worker);
     expect(res).toEqual({ unavailable: false, hits: [], unavailableSources: [] });
@@ -122,6 +132,8 @@ describe('Retrieval.Search', () => {
         sources: ['memory', 'skills'],
         limit: 3,
         onlyRefs: ['frozen-skill'],
+        sharedAllowed: false,
+        attachments: [],
         embeddingModel: undefined,
       },
       undefined,
@@ -134,7 +146,7 @@ describe('Retrieval.Search', () => {
     expect(search.mock.calls[0]?.[1]).toMatchObject({ onlyRefs: [], limit: SEARCH_LIMIT_DEFAULT });
   });
 
-  it('lists files as unavailable and searches the other sources', async () => {
+  it('lists files as unavailable without a store and searches the other sources', async () => {
     const { handlers, search } = setup();
     const both = await handlers.search(request({ sources: ['memory', 'files'] }), worker);
     expect(both.unavailableSources).toEqual(['files']);
@@ -142,6 +154,13 @@ describe('Retrieval.Search', () => {
     const only = await handlers.search(request({ sources: ['files'] }), worker);
     expect(only).toEqual({ unavailable: false, hits: [], unavailableSources: ['files'] });
     expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it("searches files with a store, within the caller's files scope", async () => {
+    const { handlers, search } = setup({ store: recordingStore() });
+    const res = await handlers.search(request({ sources: ['files'] }), worker);
+    expect(res).toEqual({ unavailable: false, hits: [], unavailableSources: [] });
+    expect(search.mock.calls[0]?.[1]).toMatchObject({ sources: ['files'], ...FILES });
   });
 
   it('refuses bad ids and bad input without echoing the query', async () => {

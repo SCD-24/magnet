@@ -40,6 +40,8 @@ function setup(
     computerDelete?: () => Promise<unknown>;
     computerVmsAvailable?: boolean;
     noComputer?: boolean;
+    noKnowledge?: boolean;
+    pins?: () => Promise<unknown>;
   } = {},
 ) {
   const sql: string[] = [];
@@ -73,6 +75,15 @@ function setup(
         return (over.purge ?? (() => Promise.resolve({})))();
       }),
     },
+    knowledgeAdmin:
+      over.noKnowledge === true
+        ? undefined
+        : {
+            deleteAgentPins: vi.fn(() => {
+              calls.push('deleteAgentPins');
+              return (over.pins ?? (() => Promise.resolve({})))();
+            }),
+          },
     memoryAdmin: {
       listMemories: vi.fn(() => {
         const ids = pages.shift() ?? [];
@@ -89,7 +100,7 @@ function setup(
 
 describe('deleteAgentPermanently', () => {
   it('clears memories, routines and room links, then purges and answers 204', async () => {
-    const t = setup({ memories: [['m1', 'm2'], ['m3']] });
+    const t = setup({ memories: [['m1', 'm2'], ['m3']], noKnowledge: true });
     const { res, sent } = fakeRes();
     await deleteAgentPermanently(t.deps, USER, AGENT, res);
     expect(sent.status).toBe(204);
@@ -219,5 +230,42 @@ describe('deleteAgentPermanently', () => {
     expect(sent.status).toBe(204);
     expect(t.calls).not.toContain('deleteOwnComputer');
     expect(t.calls).toContain('purgeAgent');
+  });
+});
+
+describe('deleteAgentPermanently pins', () => {
+  it('removes the pins after the memories and before the purge', async () => {
+    const t = setup({ memories: [['m1']] });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(204);
+    expect(t.calls).toEqual([
+      'getAgent',
+      'deleteOwnComputer',
+      'deleteMemory',
+      'deleteAgentPins',
+      'purgeAgent',
+    ]);
+    expect(t.mocks.knowledgeAdmin?.deleteAgentPins).toHaveBeenCalledWith({
+      userId: USER,
+      agentId: AGENT,
+    });
+  });
+
+  it('completes when memory-engine has no pins service (Unimplemented)', async () => {
+    const t = setup({ pins: () => Promise.reject(new ConnectError('x', Code.Unimplemented)) });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(204);
+    expect(t.calls).toContain('purgeAgent');
+  });
+
+  it('stops with agent_cleanup_failed and purges nothing when removing the pins fails', async () => {
+    const t = setup({ pins: () => Promise.reject(new ConnectError('x', Code.Unavailable)) });
+    const { res, sent } = fakeRes();
+    await deleteAgentPermanently(t.deps, USER, AGENT, res);
+    expect(sent.status).toBe(503);
+    expect(sent.body).toContain('agent_cleanup_failed');
+    expect(t.calls).not.toContain('purgeAgent');
   });
 });

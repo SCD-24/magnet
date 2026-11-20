@@ -26,6 +26,7 @@ import { handleSecrets } from './secrets.js';
 import { handleTools } from './tools.js';
 import { handleAgentTemplates } from './agentTemplates.js';
 import { handlePlans, resetPlans } from './plans.js';
+import { handleKnowledge, handleKnowledgeControl, resetKnowledge } from './knowledge.js';
 import { handleSetups, resetSetups } from './setups.js';
 import { handleSkills } from './skills.js';
 import { handleSharedFiles } from './sharedFiles.js';
@@ -47,13 +48,14 @@ let chosenDefaultId: string | undefined;
 
 /**
  * Forgets a default agent chosen through PUT /v1/me/default-agent and the theme saved through
- * PUT /v1/me/preferences, and the setups saved or applied through the setups routes (all are
- * /v1/me or per-agent state, reset together by POST /__mock/reset).
+ * PUT /v1/me/preferences, the setups saved or applied through the setups routes, and the knowledge
+ * setting and pins (all are /v1/me or per-agent state, reset together by POST /__mock/reset).
  */
 export function resetDefaultAgent(): void {
   chosenDefaultId = undefined;
   resetPreferences();
   resetSetups();
+  resetKnowledge();
   resetPlans();
 }
 
@@ -188,15 +190,20 @@ function handleRead(req: IncomingMessage, res: ServerResponse, url: URL): boolea
 /** The rooms routes, which lead a new 2+ agent room with the current default agent. */
 const handleRoomsOfMe: Handler = (req, res, url) => handleRooms(req, res, url, currentDefaultId());
 
+/** The setups and the computer routes, which the dispatch chain tries as one step. */
+const handleSetupsAndComputer: Handler = (req, res, url) =>
+  handleSetups(req, res, url) || handleComputer(req, res, url);
+
 /**
- * Serves the platform API fixtures; every route requires the stub bearer token.
+ * Serves the platform API fixtures; every route requires the stub bearer token. The test-only
+ * POST /__mock/knowledge switch sits outside /v1/ and needs no token.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
  * @returns true when the route belongs to the API.
  */
 export const handleApi: Handler = (req, res, url) => {
-  if (!url.pathname.startsWith('/v1/')) return false;
+  if (!url.pathname.startsWith('/v1/')) return handleKnowledgeControl(req, res, url);
   if (req.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) {
     sendJson(res, STATUS_UNAUTHORIZED, { code: 'unauthorized' });
     return true;
@@ -208,7 +215,7 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleAgentTemplates(req, res, url.pathname) || handleSkills(req, res, url.pathname)) {
     return true;
   }
-  if (handleSetups(req, res, url) || handleComputer(req, res, url)) return true;
+  if (handleSetupsAndComputer(req, res, url) || handleKnowledge(req, res, url)) return true;
   if (handleWebSearch(req, res, url) || handleAuthMode(req, res, url)) return true;
   if (handleSecrets(req, res, url) || handlePlans(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;

@@ -128,3 +128,42 @@ export const PutEmbeddingSetting = z
   .refine(customNamesModel, { message: CUSTOM_MESSAGE });
 /** Inferred type of {@link PutEmbeddingSetting}. */
 export type PutEmbeddingSetting = z.infer<typeof PutEmbeddingSetting>;
+
+export * from './retrieval-pins.js';
+
+/** Largest file the files source indexes, in bytes. */
+export const FILE_INDEX_MAX_BYTES = 1_048_576;
+/** Largest PDF the files source indexes, in bytes. */
+export const PDF_INDEX_MAX_BYTES = 15_728_640;
+/** Most relevant skills offered to one prompt. */
+export const RELEVANT_SKILLS_MAX = 12;
+
+const indexedCount = z.number().int().min(0);
+
+/**
+ * The user's retrieval status: their embedding setting, the deployment's model, the model in use
+ * (null when none), the items indexed per source, and the counts waiting for and holding an
+ * embedding.
+ */
+export const RetrievalStatus = z.object({
+  embedding: EmbeddingSetting,
+  deploymentModel: z.string().nullable(),
+  effectiveModel: z.string().nullable(),
+  indexed: z.object({
+    memory: indexedCount,
+    history: indexedCount,
+    files: indexedCount,
+    skills: indexedCount,
+  }),
+  pending: indexedCount,
+  embedded: indexedCount,
+});
+/** Inferred type of {@link RetrievalStatus}. */
+export type RetrievalStatus = z.infer<typeof RetrievalStatus>;
+
+/** Body of PUT /v1/me/retrieval: the new setting and the stored version it replaces. */
+export const PutRetrieval = z
+  .object({ setting: PutEmbeddingSetting, version: z.number().int().min(0) })
+  .strict();
+/** Inferred type of {@link PutRetrieval}. */
+export type PutRetrieval = z.infer<typeof PutRetrieval>;

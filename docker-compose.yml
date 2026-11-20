@@ -308,6 +308,7 @@ services:
       MINIO_PLATFORM_API_PASSWORD: ${MINIO_PLATFORM_API_PASSWORD:?set in .env}
       MINIO_AGENT_WORKER_PASSWORD: ${MINIO_AGENT_WORKER_PASSWORD:?set in .env}
       MINIO_COMPUTER_RUNTIME_PASSWORD: ${MINIO_COMPUTER_RUNTIME_PASSWORD:?set in .env}
+      MINIO_MEMORY_ENGINE_PASSWORD: ${MINIO_MEMORY_ENGINE_PASSWORD:?set in .env}
     volumes:
       - ./infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro
     depends_on:

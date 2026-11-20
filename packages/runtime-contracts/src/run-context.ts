@@ -74,6 +74,18 @@ export interface RunContext {
     instructions?: string;
   }[];
   /**
+   * The skills chosen for this task out of the ones `skills` leaves out; set only when the agent
+   * has more custom skills than the list holds. Optional for replay.
+   */
+  relevantSkills?: { key: string; name: string; description: string }[];
+  /** How many usable custom skills are not in `skills`. Optional for replay. */
+  skillsMore?: number;
+  /**
+   * The agent's pinned documents, loaded whole; `tainted` marks an untrusted pin (outside content).
+   * Set only on an agent's own turn, never a sub-agent's. Optional for replay.
+   */
+  pinned?: { title: string; text: string; tainted: boolean }[];
+  /**
    * Routine runs only: where the run's result is delivered (the user's chat thread, or a room's
    * thread and id) and which routine it is. Unset for runs-only delivery and outside routines.
    * Optional for replay.

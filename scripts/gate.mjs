@@ -43,6 +43,7 @@ const UNIT_ENV_CLEARED = {
   MINIO_PLATFORM_API_PASSWORD: undefined,
   MINIO_AGENT_WORKER_PASSWORD: undefined,
   MINIO_COMPUTER_RUNTIME_PASSWORD: undefined,
+  MINIO_MEMORY_ENGINE_PASSWORD: undefined,
   MINIO_MC_IMAGE: undefined,
   REQUIRE_INTEGRATION_SERVICES: undefined,
   VITEST_SUITE: 'unit',
@@ -72,6 +73,10 @@ export const REQUIRED_ENV = [
   [
     'MINIO_COMPUTER_RUNTIME_PASSWORD',
     'password of the magnet-computer-runtime MinIO user (from .env)',
+  ],
+  [
+    'MINIO_MEMORY_ENGINE_PASSWORD',
+    'password of the magnet-memory-engine object-store user (from .env)',
   ],
   [
     'MINIO_MC_IMAGE',

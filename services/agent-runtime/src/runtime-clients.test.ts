@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Agents, Computer, MemoryContext } from '@magnet/guard-proto';
+import { Agents, Computer, MemoryContext, Retrieval } from '@magnet/guard-proto';
 import { createGrpcClient } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,6 +50,15 @@ describe('grpcClients Agents and MemoryContext transport', () => {
     build('http://registry:4001', 'http://memory-engine:4002');
     expect(optionsFor(Agents)?.tls).toBeUndefined();
     expect(optionsFor(MemoryContext)?.tls).toBeUndefined();
+  });
+
+  it('builds the Retrieval client on the memory-engine address and its transport', () => {
+    build('https://registry:4001', 'https://memory-engine:4002');
+    expect(optionsFor(Retrieval)).toMatchObject({ baseUrl: 'https://memory-engine:4002' });
+    expect(optionsFor(Retrieval)?.tls).toMatchObject({ key: expect.any(Buffer) });
+    vi.mocked(createGrpcClient).mockClear();
+    build('http://registry:4001', 'http://memory-engine:4002');
+    expect(optionsFor(Retrieval)).toEqual({ baseUrl: 'http://memory-engine:4002' });
   });
 
   it('refuses an https URL when the TLS trio is unset', () => {

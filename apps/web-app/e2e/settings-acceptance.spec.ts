@@ -4,7 +4,7 @@ import { SETTINGS_PAGES } from '../src/settings/settingsRoutes';
 import { collectPageErrors, signIn } from './support/a11y';
 import { settingsLink, settingsNav } from './support/settings';
 import { configureWebSearch, resetWebSearchMock } from './support/webSearch';
-import { MENU_TRIGGER } from './support/visual';
+import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
 const PHONE = { width: 375, height: 812 };
 /** Sub-pixel slack when comparing layout positions. */
@@ -171,10 +171,13 @@ function providerWithBothCredentials(provider: string): Record<string, unknown> 
 
 /**
  * The mock lists no providers and no search provider by default, so the auth-mode switches and
- * the Web search row (which render only for such providers) would be absent. Gives both.
+ * the Web search row (which render only for such providers) would be absent. Gives both. The
+ * knowledge feature is off by default too, so its Search and memory row is switched on here.
  */
 async function provideRowsWithConditions(page: Page, request: APIRequestContext): Promise<void> {
   await configureWebSearch(request, { available: true });
+  const knowledge = await request.post(`${MOCK_URL}/__mock/knowledge`, { data: { on: true } });
+  expect(knowledge.ok()).toBe(true);
   await page.route('**/v1/model-providers', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();

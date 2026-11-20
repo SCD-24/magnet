@@ -226,7 +226,8 @@ describe.skipIf(!dbUrl)('0187_retrieval_sources (integration)', () => {
     await inTx(async (c) => {
       await reapplyMigrationSql(c, MIGRATION_SQL);
       const before = (await c.query(triggers)).rows;
-      expect(before).toHaveLength(SOURCES.length * 2);
+      // Two per source, plus index_enqueue/index_forget on computer.shared_file (0189).
+      expect(before).toHaveLength(SOURCES.length * 2 + 2);
       await reapplyMigrationSql(c, MIGRATION_SQL);
       expect((await c.query(triggers)).rows).toEqual(before);
     });

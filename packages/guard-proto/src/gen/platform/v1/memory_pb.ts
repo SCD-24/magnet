@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/memory.proto.
  */
 export const file_platform_v1_memory: GenFile = /*@__PURE__*/
-  fileDesc("ChhwbGF0Zm9ybS92MS9tZW1vcnkucHJvdG8SC3BsYXRmb3JtLnYxIn4KE0J1aWxkQ29udGV4dFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIRCgl0aHJlYWRfaWQYAyABKAkSEQoJbWF4X3R1cm5zGAQgASgFEg0KBXF1ZXJ5GAUgASgJEg8KB3Rhc2tfaWQYBiABKAkidQoLQ29udGV4dFR1cm4SDAoEcm9sZRgBIAEoCRIMCgR0ZXh0GAIgASgJEhIKCmNyZWF0ZWRfYXQYAyABKAkSDQoFdGFpbnQYBCADKAkSJwoGb3JpZ2luGAUgAygLMhcucGxhdGZvcm0udjEuVHVybk9yaWdpbiI7CgpUdXJuT3JpZ2luEgwKBGhvc3QYASABKAkSEgoKZmlyc3Rfc2VlbhgCIAEoCRILCgN2aWEYAyABKAkiOgoKTWVtb3J5SXRlbRIMCgRraW5kGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSDQoFc2NvcGUYAyABKAkiiQEKFEJ1aWxkQ29udGV4dFJlc3BvbnNlEicKBXR1cm5zGAEgAygLMhgucGxhdGZvcm0udjEuQ29udGV4dFR1cm4SLQoMbWVtb3J5X2l0ZW1zGAIgAygLMhcucGxhdGZvcm0udjEuTWVtb3J5SXRlbRIZChFyZXRyaWV2YWxfZW5hYmxlZBgDIAEoCCKGAQoNU2VhcmNoUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSEQoJdGhyZWFkX2lkGAMgASgJEg0KBXF1ZXJ5GAQgASgJEg8KB3NvdXJjZXMYBSADKAkSDQoFbGltaXQYBiABKAUSEQoJb25seV9yZWZzGAcgAygJInIKCVNlYXJjaEhpdBIOCgZzb3VyY2UYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHc25pcHBldBgDIAEoCRILCgNyZWYYBCABKAkSCgoCYXQYBSABKAkSDQoFdGFpbnQYBiADKAkSDQoFc2NvcmUYByABKAEiaAoOU2VhcmNoUmVzcG9uc2USEwoLdW5hdmFpbGFibGUYASABKAgSJAoEaGl0cxgCIAMoCzIWLnBsYXRmb3JtLnYxLlNlYXJjaEhpdBIbChN1bmF2YWlsYWJsZV9zb3VyY2VzGAMgAygJIrIBCgxNZW1vcnlSZWNvcmQSCgoCaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDQoFc2NvcGUYAyABKAkSDAoEa2luZBgEIAEoCRIPCgdjb250ZW50GAUgASgJEg0KBXRydXN0GAYgASgJEg4KBnNvdXJjZRgHIAEoCRIPCgd2ZXJzaW9uGAggASgFEhIKCmNyZWF0ZWRfYXQYCSABKAkSEgoKdXBkYXRlZF9hdBgKIAEoCSJfChNMaXN0TWVtb3JpZXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiWQoUTGlzdE1lbW9yaWVzUmVzcG9uc2USKAoFaXRlbXMYASADKAsyGS5wbGF0Zm9ybS52MS5NZW1vcnlSZWNvcmQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIlcKE0NyZWF0ZU1lbW9yeVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIMCgRraW5kGAMgASgJEg8KB2NvbnRlbnQYBCABKAkiowEKE1VwZGF0ZU1lbW9yeVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgltZW1vcnlfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBRIRCgRraW5kGAQgASgJSACIAQESFAoHY29udGVudBgFIAEoCUgBiAEBEhAKCGFnZW50X2lkGAYgASgJQgcKBV9raW5kQgoKCF9jb250ZW50IksKE0RlbGV0ZU1lbW9yeVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgltZW1vcnlfaWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkiFgoURGVsZXRlTWVtb3J5UmVzcG9uc2UyZAoNTWVtb3J5Q29udGV4dBJTCgxCdWlsZENvbnRleHQSIC5wbGF0Zm9ybS52MS5CdWlsZENvbnRleHRSZXF1ZXN0GiEucGxhdGZvcm0udjEuQnVpbGRDb250ZXh0UmVzcG9uc2UyTgoJUmV0cmlldmFsEkEKBlNlYXJjaBIaLnBsYXRmb3JtLnYxLlNlYXJjaFJlcXVlc3QaGy5wbGF0Zm9ybS52MS5TZWFyY2hSZXNwb25zZTLRAgoLTWVtb3J5QWRtaW4SUwoMTGlzdE1lbW9yaWVzEiAucGxhdGZvcm0udjEuTGlzdE1lbW9yaWVzUmVxdWVzdBohLnBsYXRmb3JtLnYxLkxpc3RNZW1vcmllc1Jlc3BvbnNlEksKDENyZWF0ZU1lbW9yeRIgLnBsYXRmb3JtLnYxLkNyZWF0ZU1lbW9yeVJlcXVlc3QaGS5wbGF0Zm9ybS52MS5NZW1vcnlSZWNvcmQSSwoMVXBkYXRlTWVtb3J5EiAucGxhdGZvcm0udjEuVXBkYXRlTWVtb3J5UmVxdWVzdBoZLnBsYXRmb3JtLnYxLk1lbW9yeVJlY29yZBJTCgxEZWxldGVNZW1vcnkSIC5wbGF0Zm9ybS52MS5EZWxldGVNZW1vcnlSZXF1ZXN0GiEucGxhdGZvcm0udjEuRGVsZXRlTWVtb3J5UmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChhwbGF0Zm9ybS92MS9tZW1vcnkucHJvdG8SC3BsYXRmb3JtLnYxIn4KE0J1aWxkQ29udGV4dFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIRCgl0aHJlYWRfaWQYAyABKAkSEQoJbWF4X3R1cm5zGAQgASgFEg0KBXF1ZXJ5GAUgASgJEg8KB3Rhc2tfaWQYBiABKAkidQoLQ29udGV4dFR1cm4SDAoEcm9sZRgBIAEoCRIMCgR0ZXh0GAIgASgJEhIKCmNyZWF0ZWRfYXQYAyABKAkSDQoFdGFpbnQYBCADKAkSJwoGb3JpZ2luGAUgAygLMhcucGxhdGZvcm0udjEuVHVybk9yaWdpbiI7CgpUdXJuT3JpZ2luEgwKBGhvc3QYASABKAkSEgoKZmlyc3Rfc2VlbhgCIAEoCRILCgN2aWEYAyABKAkiOgoKTWVtb3J5SXRlbRIMCgRraW5kGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSDQoFc2NvcGUYAyABKAkisQEKFEJ1aWxkQ29udGV4dFJlc3BvbnNlEicKBXR1cm5zGAEgAygLMhgucGxhdGZvcm0udjEuQ29udGV4dFR1cm4SLQoMbWVtb3J5X2l0ZW1zGAIgAygLMhcucGxhdGZvcm0udjEuTWVtb3J5SXRlbRIZChFyZXRyaWV2YWxfZW5hYmxlZBgDIAEoCBImCgZwaW5uZWQYBCADKAsyFi5wbGF0Zm9ybS52MS5QaW5uZWREb2MiOQoJUGlubmVkRG9jEg0KBXRpdGxlGAEgASgJEgwKBHRleHQYAiABKAkSDwoHdGFpbnRlZBgDIAEoCCKGAQoNU2VhcmNoUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSEQoJdGhyZWFkX2lkGAMgASgJEg0KBXF1ZXJ5GAQgASgJEg8KB3NvdXJjZXMYBSADKAkSDQoFbGltaXQYBiABKAUSEQoJb25seV9yZWZzGAcgAygJInIKCVNlYXJjaEhpdBIOCgZzb3VyY2UYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHc25pcHBldBgDIAEoCRILCgNyZWYYBCABKAkSCgoCYXQYBSABKAkSDQoFdGFpbnQYBiADKAkSDQoFc2NvcmUYByABKAEiaAoOU2VhcmNoUmVzcG9uc2USEwoLdW5hdmFpbGFibGUYASABKAgSJAoEaGl0cxgCIAMoCzIWLnBsYXRmb3JtLnYxLlNlYXJjaEhpdBIbChN1bmF2YWlsYWJsZV9zb3VyY2VzGAMgAygJIrIBCgxNZW1vcnlSZWNvcmQSCgoCaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDQoFc2NvcGUYAyABKAkSDAoEa2luZBgEIAEoCRIPCgdjb250ZW50GAUgASgJEg0KBXRydXN0GAYgASgJEg4KBnNvdXJjZRgHIAEoCRIPCgd2ZXJzaW9uGAggASgFEhIKCmNyZWF0ZWRfYXQYCSABKAkSEgoKdXBkYXRlZF9hdBgKIAEoCSJfChNMaXN0TWVtb3JpZXNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiWQoUTGlzdE1lbW9yaWVzUmVzcG9uc2USKAoFaXRlbXMYASADKAsyGS5wbGF0Zm9ybS52MS5NZW1vcnlSZWNvcmQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIlcKE0NyZWF0ZU1lbW9yeVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIMCgRraW5kGAMgASgJEg8KB2NvbnRlbnQYBCABKAkiowEKE1VwZGF0ZU1lbW9yeVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgltZW1vcnlfaWQYAiABKAkSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBRIRCgRraW5kGAQgASgJSACIAQESFAoHY29udGVudBgFIAEoCUgBiAEBEhAKCGFnZW50X2lkGAYgASgJQgcKBV9raW5kQgoKCF9jb250ZW50IksKE0RlbGV0ZU1lbW9yeVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgltZW1vcnlfaWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkiFgoURGVsZXRlTWVtb3J5UmVzcG9uc2UieQoDUGluEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEhMKC3NvdXJjZV9wYXRoGAMgASgJEg0KBWNoYXJzGAQgASgFEg8KB3RydXN0ZWQYBSABKAgSDwoHY2hhbmdlZBgGIAEoCBIRCglwaW5uZWRfYXQYByABKAkiTQoEUGlucxIeCgRwaW5zGAEgAygLMhAucGxhdGZvcm0udjEuUGluEhIKCnVzZWRfY2hhcnMYAiABKAUSEQoJbWF4X2NoYXJzGAMgASgFIjQKD0xpc3RQaW5zUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIiYKB1BpblRleHQSDQoFdGl0bGUYASABKAkSDAoEdGV4dBgCIAEoCSJ1ChBDcmVhdGVQaW5SZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDgoEcGF0aBgDIAEoCUgAEiQKBHRleHQYBCABKAsyFC5wbGF0Zm9ybS52MS5QaW5UZXh0SABCCAoGc291cmNlIloKFFNldFBpblRydXN0ZWRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDgoGcGluX2lkGAMgASgJEg8KB3RydXN0ZWQYBCABKAgiRgoRUmVmcmVzaFBpblJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIOCgZwaW5faWQYAyABKAkiRQoQRGVsZXRlUGluUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg4KBnBpbl9pZBgDIAEoCSITChFEZWxldGVQaW5SZXNwb25zZSI7ChZEZWxldGVBZ2VudFBpbnNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkiGQoXRGVsZXRlQWdlbnRQaW5zUmVzcG9uc2UiJgoTR2V0UmV0cmlldmFsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIlgKEEVtYmVkZGluZ1NldHRpbmcSEgoKZW1iZWRkaW5ncxgBIAEoCRIQCghwcm92aWRlchgCIAEoCRINCgVtb2RlbBgDIAEoCRIPCgd2ZXJzaW9uGAQgASgFIk0KC0luZGV4Q291bnRzEg4KBm1lbW9yeRgBIAEoBRIPCgdoaXN0b3J5GAIgASgFEg0KBWZpbGVzGAMgASgFEg4KBnNraWxscxgEIAEoBSLRAQoNUmV0cmlldmFsSW5mbxIPCgdlbmFibGVkGAEgASgIEi4KB3NldHRpbmcYAiABKAsyHS5wbGF0Zm9ybS52MS5FbWJlZGRpbmdTZXR0aW5nEhgKEGRlcGxveW1lbnRfbW9kZWwYAyABKAkSFwoPZWZmZWN0aXZlX21vZGVsGAQgASgJEikKB2luZGV4ZWQYBSABKAsyGC5wbGF0Zm9ybS52MS5JbmRleENvdW50cxIPCgdwZW5kaW5nGAYgASgFEhAKCGVtYmVkZGVkGAcgASgFIncKGlB1dEVtYmVkZGluZ1NldHRpbmdSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSLgoHc2V0dGluZxgCIAEoCzIdLnBsYXRmb3JtLnYxLkVtYmVkZGluZ1NldHRpbmcSGAoQZXhwZWN0ZWRfdmVyc2lvbhgDIAEoBTJkCg1NZW1vcnlDb250ZXh0ElMKDEJ1aWxkQ29udGV4dBIgLnBsYXRmb3JtLnYxLkJ1aWxkQ29udGV4dFJlcXVlc3QaIS5wbGF0Zm9ybS52MS5CdWlsZENvbnRleHRSZXNwb25zZTJOCglSZXRyaWV2YWwSQQoGU2VhcmNoEhoucGxhdGZvcm0udjEuU2VhcmNoUmVxdWVzdBobLnBsYXRmb3JtLnYxLlNlYXJjaFJlc3BvbnNlMtECCgtNZW1vcnlBZG1pbhJTCgxMaXN0TWVtb3JpZXMSIC5wbGF0Zm9ybS52MS5MaXN0TWVtb3JpZXNSZXF1ZXN0GiEucGxhdGZvcm0udjEuTGlzdE1lbW9yaWVzUmVzcG9uc2USSwoMQ3JlYXRlTWVtb3J5EiAucGxhdGZvcm0udjEuQ3JlYXRlTWVtb3J5UmVxdWVzdBoZLnBsYXRmb3JtLnYxLk1lbW9yeVJlY29yZBJLCgxVcGRhdGVNZW1vcnkSIC5wbGF0Zm9ybS52MS5VcGRhdGVNZW1vcnlSZXF1ZXN0GhkucGxhdGZvcm0udjEuTWVtb3J5UmVjb3JkElMKDERlbGV0ZU1lbW9yeRIgLnBsYXRmb3JtLnYxLkRlbGV0ZU1lbW9yeVJlcXVlc3QaIS5wbGF0Zm9ybS52MS5EZWxldGVNZW1vcnlSZXNwb25zZTLlBAoOS25vd2xlZGdlQWRtaW4SOwoITGlzdFBpbnMSHC5wbGF0Zm9ybS52MS5MaXN0UGluc1JlcXVlc3QaES5wbGF0Zm9ybS52MS5QaW5zEjwKCUNyZWF0ZVBpbhIdLnBsYXRmb3JtLnYxLkNyZWF0ZVBpblJlcXVlc3QaEC5wbGF0Zm9ybS52MS5QaW4SRAoNU2V0UGluVHJ1c3RlZBIhLnBsYXRmb3JtLnYxLlNldFBpblRydXN0ZWRSZXF1ZXN0GhAucGxhdGZvcm0udjEuUGluEj4KClJlZnJlc2hQaW4SHi5wbGF0Zm9ybS52MS5SZWZyZXNoUGluUmVxdWVzdBoQLnBsYXRmb3JtLnYxLlBpbhJKCglEZWxldGVQaW4SHS5wbGF0Zm9ybS52MS5EZWxldGVQaW5SZXF1ZXN0Gh4ucGxhdGZvcm0udjEuRGVsZXRlUGluUmVzcG9uc2USXAoPRGVsZXRlQWdlbnRQaW5zEiMucGxhdGZvcm0udjEuRGVsZXRlQWdlbnRQaW5zUmVxdWVzdBokLnBsYXRmb3JtLnYxLkRlbGV0ZUFnZW50UGluc1Jlc3BvbnNlEkwKDEdldFJldHJpZXZhbBIgLnBsYXRmb3JtLnYxLkdldFJldHJpZXZhbFJlcXVlc3QaGi5wbGF0Zm9ybS52MS5SZXRyaWV2YWxJbmZvEloKE1B1dEVtYmVkZGluZ1NldHRpbmcSJy5wbGF0Zm9ybS52MS5QdXRFbWJlZGRpbmdTZXR0aW5nUmVxdWVzdBoaLnBsYXRmb3JtLnYxLlJldHJpZXZhbEluZm9iBnByb3RvMw");
 
 /**
  * BuildContextRequest identifies the thread.
@@ -185,6 +185,13 @@ export type BuildContextResponse = Message<"platform.v1.BuildContextResponse"> &
    * @generated from field: bool retrieval_enabled = 3;
    */
   retrievalEnabled: boolean;
+
+  /**
+   * pinned holds the agent's pinned documents, loaded whole into the prompt.
+   *
+   * @generated from field: repeated platform.v1.PinnedDoc pinned = 4;
+   */
+  pinned: PinnedDoc[];
 };
 
 /**
@@ -193,6 +200,37 @@ export type BuildContextResponse = Message<"platform.v1.BuildContextResponse"> &
  */
 export const BuildContextResponseSchema: GenMessage<BuildContextResponse> = /*@__PURE__*/
   messageDesc(file_platform_v1_memory, 4);
+
+/**
+ * PinnedDoc is one pinned document as it goes into the prompt.
+ *
+ * @generated from message platform.v1.PinnedDoc
+ */
+export type PinnedDoc = Message<"platform.v1.PinnedDoc"> & {
+  /**
+   * @generated from field: string title = 1;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string text = 2;
+   */
+  text: string;
+
+  /**
+   * tainted is true for an untrusted pin: its text counts as outside content.
+   *
+   * @generated from field: bool tainted = 3;
+   */
+  tainted: boolean;
+};
+
+/**
+ * Describes the message platform.v1.PinnedDoc.
+ * Use `create(PinnedDocSchema)` to create a new message.
+ */
+export const PinnedDocSchema: GenMessage<PinnedDoc> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 5);
 
 /**
  * SearchRequest is one search on behalf of a task.
@@ -245,7 +283,7 @@ export type SearchRequest = Message<"platform.v1.SearchRequest"> & {
  * Use `create(SearchRequestSchema)` to create a new message.
  */
 export const SearchRequestSchema: GenMessage<SearchRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 5);
+  messageDesc(file_platform_v1_memory, 6);
 
 /**
  * SearchHit is one search result.
@@ -296,7 +334,7 @@ export type SearchHit = Message<"platform.v1.SearchHit"> & {
  * Use `create(SearchHitSchema)` to create a new message.
  */
 export const SearchHitSchema: GenMessage<SearchHit> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 6);
+  messageDesc(file_platform_v1_memory, 7);
 
 /**
  * SearchResponse is the result of one search.
@@ -325,7 +363,7 @@ export type SearchResponse = Message<"platform.v1.SearchResponse"> & {
  * Use `create(SearchResponseSchema)` to create a new message.
  */
 export const SearchResponseSchema: GenMessage<SearchResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 7);
+  messageDesc(file_platform_v1_memory, 8);
 
 /**
  * MemoryRecord is one stored memory item.
@@ -393,7 +431,7 @@ export type MemoryRecord = Message<"platform.v1.MemoryRecord"> & {
  * Use `create(MemoryRecordSchema)` to create a new message.
  */
 export const MemoryRecordSchema: GenMessage<MemoryRecord> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 8);
+  messageDesc(file_platform_v1_memory, 9);
 
 /**
  * ListMemoriesRequest selects one agent's private memories.
@@ -429,7 +467,7 @@ export type ListMemoriesRequest = Message<"platform.v1.ListMemoriesRequest"> & {
  * Use `create(ListMemoriesRequestSchema)` to create a new message.
  */
 export const ListMemoriesRequestSchema: GenMessage<ListMemoriesRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 9);
+  messageDesc(file_platform_v1_memory, 10);
 
 /**
  * ListMemoriesResponse is one page of memories.
@@ -455,7 +493,7 @@ export type ListMemoriesResponse = Message<"platform.v1.ListMemoriesResponse"> &
  * Use `create(ListMemoriesResponseSchema)` to create a new message.
  */
 export const ListMemoriesResponseSchema: GenMessage<ListMemoriesResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 10);
+  messageDesc(file_platform_v1_memory, 11);
 
 /**
  * CreateMemoryRequest adds a private memory to an agent.
@@ -489,7 +527,7 @@ export type CreateMemoryRequest = Message<"platform.v1.CreateMemoryRequest"> & {
  * Use `create(CreateMemoryRequestSchema)` to create a new message.
  */
 export const CreateMemoryRequestSchema: GenMessage<CreateMemoryRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 11);
+  messageDesc(file_platform_v1_memory, 12);
 
 /**
  * UpdateMemoryRequest edits kind and/or content of a memory.
@@ -536,7 +574,7 @@ export type UpdateMemoryRequest = Message<"platform.v1.UpdateMemoryRequest"> & {
  * Use `create(UpdateMemoryRequestSchema)` to create a new message.
  */
 export const UpdateMemoryRequestSchema: GenMessage<UpdateMemoryRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 12);
+  messageDesc(file_platform_v1_memory, 13);
 
 /**
  * DeleteMemoryRequest removes a memory.
@@ -567,7 +605,7 @@ export type DeleteMemoryRequest = Message<"platform.v1.DeleteMemoryRequest"> & {
  * Use `create(DeleteMemoryRequestSchema)` to create a new message.
  */
 export const DeleteMemoryRequestSchema: GenMessage<DeleteMemoryRequest> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 13);
+  messageDesc(file_platform_v1_memory, 14);
 
 /**
  * DeleteMemoryResponse is empty.
@@ -582,7 +620,513 @@ export type DeleteMemoryResponse = Message<"platform.v1.DeleteMemoryResponse"> &
  * Use `create(DeleteMemoryResponseSchema)` to create a new message.
  */
 export const DeleteMemoryResponseSchema: GenMessage<DeleteMemoryResponse> = /*@__PURE__*/
-  messageDesc(file_platform_v1_memory, 14);
+  messageDesc(file_platform_v1_memory, 15);
+
+/**
+ * Pin is one document pinned to an agent.
+ *
+ * @generated from message platform.v1.Pin
+ */
+export type Pin = Message<"platform.v1.Pin"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * source_path is the shared file the pin was taken from; empty for a typed-in text.
+   *
+   * @generated from field: string source_path = 3;
+   */
+  sourcePath: string;
+
+  /**
+   * @generated from field: int32 chars = 4;
+   */
+  chars: number;
+
+  /**
+   * @generated from field: bool trusted = 5;
+   */
+  trusted: boolean;
+
+  /**
+   * changed is true when the source file differs from the snapshot.
+   *
+   * @generated from field: bool changed = 6;
+   */
+  changed: boolean;
+
+  /**
+   * pinned_at is an RFC 3339 timestamp.
+   *
+   * @generated from field: string pinned_at = 7;
+   */
+  pinnedAt: string;
+};
+
+/**
+ * Describes the message platform.v1.Pin.
+ * Use `create(PinSchema)` to create a new message.
+ */
+export const PinSchema: GenMessage<Pin> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 16);
+
+/**
+ * Pins is an agent's pins with the characters they use and the most they may use.
+ *
+ * @generated from message platform.v1.Pins
+ */
+export type Pins = Message<"platform.v1.Pins"> & {
+  /**
+   * @generated from field: repeated platform.v1.Pin pins = 1;
+   */
+  pins: Pin[];
+
+  /**
+   * @generated from field: int32 used_chars = 2;
+   */
+  usedChars: number;
+
+  /**
+   * @generated from field: int32 max_chars = 3;
+   */
+  maxChars: number;
+};
+
+/**
+ * Describes the message platform.v1.Pins.
+ * Use `create(PinsSchema)` to create a new message.
+ */
+export const PinsSchema: GenMessage<Pins> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 17);
+
+/**
+ * ListPinsRequest selects one agent's pins.
+ *
+ * @generated from message platform.v1.ListPinsRequest
+ */
+export type ListPinsRequest = Message<"platform.v1.ListPinsRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message platform.v1.ListPinsRequest.
+ * Use `create(ListPinsRequestSchema)` to create a new message.
+ */
+export const ListPinsRequestSchema: GenMessage<ListPinsRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 18);
+
+/**
+ * PinText is a typed-in text with its title.
+ *
+ * @generated from message platform.v1.PinText
+ */
+export type PinText = Message<"platform.v1.PinText"> & {
+  /**
+   * @generated from field: string title = 1;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string text = 2;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message platform.v1.PinText.
+ * Use `create(PinTextSchema)` to create a new message.
+ */
+export const PinTextSchema: GenMessage<PinText> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 19);
+
+/**
+ * CreatePinRequest pins a shared file or a typed-in text to an agent; never both.
+ *
+ * @generated from message platform.v1.CreatePinRequest
+ */
+export type CreatePinRequest = Message<"platform.v1.CreatePinRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from oneof platform.v1.CreatePinRequest.source
+   */
+  source: {
+    /**
+     * path is the shared file to pin.
+     *
+     * @generated from field: string path = 3;
+     */
+    value: string;
+    case: "path";
+  } | {
+    /**
+     * text is a typed-in text to pin.
+     *
+     * @generated from field: platform.v1.PinText text = 4;
+     */
+    value: PinText;
+    case: "text";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message platform.v1.CreatePinRequest.
+ * Use `create(CreatePinRequestSchema)` to create a new message.
+ */
+export const CreatePinRequestSchema: GenMessage<CreatePinRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 20);
+
+/**
+ * SetPinTrustedRequest changes whether a pin is trusted.
+ *
+ * @generated from message platform.v1.SetPinTrustedRequest
+ */
+export type SetPinTrustedRequest = Message<"platform.v1.SetPinTrustedRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string pin_id = 3;
+   */
+  pinId: string;
+
+  /**
+   * @generated from field: bool trusted = 4;
+   */
+  trusted: boolean;
+};
+
+/**
+ * Describes the message platform.v1.SetPinTrustedRequest.
+ * Use `create(SetPinTrustedRequestSchema)` to create a new message.
+ */
+export const SetPinTrustedRequestSchema: GenMessage<SetPinTrustedRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 21);
+
+/**
+ * RefreshPinRequest selects the pin to refresh.
+ *
+ * @generated from message platform.v1.RefreshPinRequest
+ */
+export type RefreshPinRequest = Message<"platform.v1.RefreshPinRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string pin_id = 3;
+   */
+  pinId: string;
+};
+
+/**
+ * Describes the message platform.v1.RefreshPinRequest.
+ * Use `create(RefreshPinRequestSchema)` to create a new message.
+ */
+export const RefreshPinRequestSchema: GenMessage<RefreshPinRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 22);
+
+/**
+ * DeletePinRequest selects the pin to remove.
+ *
+ * @generated from message platform.v1.DeletePinRequest
+ */
+export type DeletePinRequest = Message<"platform.v1.DeletePinRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string pin_id = 3;
+   */
+  pinId: string;
+};
+
+/**
+ * Describes the message platform.v1.DeletePinRequest.
+ * Use `create(DeletePinRequestSchema)` to create a new message.
+ */
+export const DeletePinRequestSchema: GenMessage<DeletePinRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 23);
+
+/**
+ * DeletePinResponse is empty.
+ *
+ * @generated from message platform.v1.DeletePinResponse
+ */
+export type DeletePinResponse = Message<"platform.v1.DeletePinResponse"> & {
+};
+
+/**
+ * Describes the message platform.v1.DeletePinResponse.
+ * Use `create(DeletePinResponseSchema)` to create a new message.
+ */
+export const DeletePinResponseSchema: GenMessage<DeletePinResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 24);
+
+/**
+ * DeleteAgentPinsRequest selects the agent whose pins are removed.
+ *
+ * @generated from message platform.v1.DeleteAgentPinsRequest
+ */
+export type DeleteAgentPinsRequest = Message<"platform.v1.DeleteAgentPinsRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message platform.v1.DeleteAgentPinsRequest.
+ * Use `create(DeleteAgentPinsRequestSchema)` to create a new message.
+ */
+export const DeleteAgentPinsRequestSchema: GenMessage<DeleteAgentPinsRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 25);
+
+/**
+ * DeleteAgentPinsResponse is empty.
+ *
+ * @generated from message platform.v1.DeleteAgentPinsResponse
+ */
+export type DeleteAgentPinsResponse = Message<"platform.v1.DeleteAgentPinsResponse"> & {
+};
+
+/**
+ * Describes the message platform.v1.DeleteAgentPinsResponse.
+ * Use `create(DeleteAgentPinsResponseSchema)` to create a new message.
+ */
+export const DeleteAgentPinsResponseSchema: GenMessage<DeleteAgentPinsResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 26);
+
+/**
+ * GetRetrievalRequest selects the user.
+ *
+ * @generated from message platform.v1.GetRetrievalRequest
+ */
+export type GetRetrievalRequest = Message<"platform.v1.GetRetrievalRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+};
+
+/**
+ * Describes the message platform.v1.GetRetrievalRequest.
+ * Use `create(GetRetrievalRequestSchema)` to create a new message.
+ */
+export const GetRetrievalRequestSchema: GenMessage<GetRetrievalRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 27);
+
+/**
+ * EmbeddingSetting is the user's stored embedding setting.
+ *
+ * @generated from message platform.v1.EmbeddingSetting
+ */
+export type EmbeddingSetting = Message<"platform.v1.EmbeddingSetting"> & {
+  /**
+   * embeddings is "default", "off" or "custom".
+   *
+   * @generated from field: string embeddings = 1;
+   */
+  embeddings: string;
+
+  /**
+   * provider and model are set exactly when embeddings is "custom".
+   *
+   * @generated from field: string provider = 2;
+   */
+  provider: string;
+
+  /**
+   * @generated from field: string model = 3;
+   */
+  model: string;
+
+  /**
+   * version is the stored row's version; 0 when nothing is stored.
+   *
+   * @generated from field: int32 version = 4;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message platform.v1.EmbeddingSetting.
+ * Use `create(EmbeddingSettingSchema)` to create a new message.
+ */
+export const EmbeddingSettingSchema: GenMessage<EmbeddingSetting> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 28);
+
+/**
+ * IndexCounts is the number of items indexed per source.
+ *
+ * @generated from message platform.v1.IndexCounts
+ */
+export type IndexCounts = Message<"platform.v1.IndexCounts"> & {
+  /**
+   * @generated from field: int32 memory = 1;
+   */
+  memory: number;
+
+  /**
+   * @generated from field: int32 history = 2;
+   */
+  history: number;
+
+  /**
+   * @generated from field: int32 files = 3;
+   */
+  files: number;
+
+  /**
+   * @generated from field: int32 skills = 4;
+   */
+  skills: number;
+};
+
+/**
+ * Describes the message platform.v1.IndexCounts.
+ * Use `create(IndexCountsSchema)` to create a new message.
+ */
+export const IndexCountsSchema: GenMessage<IndexCounts> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 29);
+
+/**
+ * RetrievalInfo is the user's embedding setting and index status.
+ *
+ * @generated from message platform.v1.RetrievalInfo
+ */
+export type RetrievalInfo = Message<"platform.v1.RetrievalInfo"> & {
+  /**
+   * enabled false means retrieval is switched off in this deployment.
+   *
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * @generated from field: platform.v1.EmbeddingSetting setting = 2;
+   */
+  setting?: EmbeddingSetting | undefined;
+
+  /**
+   * deployment_model is the deployment's embedding model; empty when none.
+   *
+   * @generated from field: string deployment_model = 3;
+   */
+  deploymentModel: string;
+
+  /**
+   * effective_model is the model in use for this user; empty when none.
+   *
+   * @generated from field: string effective_model = 4;
+   */
+  effectiveModel: string;
+
+  /**
+   * @generated from field: platform.v1.IndexCounts indexed = 5;
+   */
+  indexed?: IndexCounts | undefined;
+
+  /**
+   * pending is the chunks waiting for an embedding.
+   *
+   * @generated from field: int32 pending = 6;
+   */
+  pending: number;
+
+  /**
+   * embedded is the chunks holding an embedding.
+   *
+   * @generated from field: int32 embedded = 7;
+   */
+  embedded: number;
+};
+
+/**
+ * Describes the message platform.v1.RetrievalInfo.
+ * Use `create(RetrievalInfoSchema)` to create a new message.
+ */
+export const RetrievalInfoSchema: GenMessage<RetrievalInfo> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 30);
+
+/**
+ * PutEmbeddingSettingRequest replaces the user's embedding setting.
+ *
+ * @generated from message platform.v1.PutEmbeddingSettingRequest
+ */
+export type PutEmbeddingSettingRequest = Message<"platform.v1.PutEmbeddingSettingRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: platform.v1.EmbeddingSetting setting = 2;
+   */
+  setting?: EmbeddingSetting | undefined;
+
+  /**
+   * expected_version is the stored version being replaced (Aborted version_conflict otherwise).
+   *
+   * @generated from field: int32 expected_version = 3;
+   */
+  expectedVersion: number;
+};
+
+/**
+ * Describes the message platform.v1.PutEmbeddingSettingRequest.
+ * Use `create(PutEmbeddingSettingRequestSchema)` to create a new message.
+ */
+export const PutEmbeddingSettingRequestSchema: GenMessage<PutEmbeddingSettingRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_memory, 31);
 
 /**
  * MemoryContext is hosted by memory-engine.
@@ -673,4 +1217,94 @@ export const MemoryAdmin: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_memory, 2);
+
+/**
+ * KnowledgeAdmin is hosted by memory-engine; platform-api is the only caller. It manages the
+ * documents a user pins to an agent and the user's embedding setting and index status.
+ *
+ * @generated from service platform.v1.KnowledgeAdmin
+ */
+export const KnowledgeAdmin: GenService<{
+  /**
+   * ListPins returns an agent's pins with the characters they use and the most they may use.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.ListPins
+   */
+  listPins: {
+    methodKind: "unary";
+    input: typeof ListPinsRequestSchema;
+    output: typeof PinsSchema;
+  },
+  /**
+   * CreatePin pins a shared file by its path, or a typed-in text with its title.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.CreatePin
+   */
+  createPin: {
+    methodKind: "unary";
+    input: typeof CreatePinRequestSchema;
+    output: typeof PinSchema;
+  },
+  /**
+   * SetPinTrusted changes whether a pin is trusted.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.SetPinTrusted
+   */
+  setPinTrusted: {
+    methodKind: "unary";
+    input: typeof SetPinTrustedRequestSchema;
+    output: typeof PinSchema;
+  },
+  /**
+   * RefreshPin replaces a file pin's snapshot with the file's current text.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.RefreshPin
+   */
+  refreshPin: {
+    methodKind: "unary";
+    input: typeof RefreshPinRequestSchema;
+    output: typeof PinSchema;
+  },
+  /**
+   * DeletePin removes one pin.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.DeletePin
+   */
+  deletePin: {
+    methodKind: "unary";
+    input: typeof DeletePinRequestSchema;
+    output: typeof DeletePinResponseSchema;
+  },
+  /**
+   * DeleteAgentPins removes every pin of an agent.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.DeleteAgentPins
+   */
+  deleteAgentPins: {
+    methodKind: "unary";
+    input: typeof DeleteAgentPinsRequestSchema;
+    output: typeof DeleteAgentPinsResponseSchema;
+  },
+  /**
+   * GetRetrieval returns the user's embedding setting and index status.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.GetRetrieval
+   */
+  getRetrieval: {
+    methodKind: "unary";
+    input: typeof GetRetrievalRequestSchema;
+    output: typeof RetrievalInfoSchema;
+  },
+  /**
+   * PutEmbeddingSetting replaces the user's embedding setting under an optimistic version check.
+   *
+   * @generated from rpc platform.v1.KnowledgeAdmin.PutEmbeddingSetting
+   */
+  putEmbeddingSetting: {
+    methodKind: "unary";
+    input: typeof PutEmbeddingSettingRequestSchema;
+    output: typeof RetrievalInfoSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_platform_v1_memory, 3);
 

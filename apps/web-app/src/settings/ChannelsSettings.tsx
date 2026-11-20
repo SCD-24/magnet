@@ -4,6 +4,7 @@ import type { StepUpState } from '../auth';
 import type { SettingsTarget } from '../settingsLink';
 import { Status } from '../AppNotices';
 import { GateSettings } from '../gate/GateSettings';
+import { RetrievalSection } from '../knowledge/RetrievalSection';
 import { AboutSection } from './AboutSection';
 import { AppearanceSection } from './AppearanceSection';
 import { DecisionsSection } from './DecisionsSection';
@@ -58,6 +59,7 @@ export function AccountSettings(props: AccountSettingsProps) {
     <SettingsPage title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
       <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
       <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
+      <RetrievalSection {...{ api, onUnauthorized }} />
       <SecretsSection {...{ api, onUnauthorized }} />
       <LinkSection
         {...{ api, stepUp, onUnauthorized }}
