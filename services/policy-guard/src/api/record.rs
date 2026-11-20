@@ -185,6 +185,9 @@ impl Call<'_> {
         if !self.is_dispatched() {
             return self.commit_allow_runtime(ev, approval_id).await;
         }
+        if let Some(stopped) = self.pr_head_stop(ev).await? {
+            return Ok(stopped);
+        }
         let (did, jti, now) = (new_ulid(), new_ulid(), token::unix_now());
         let (method, body) = self.wire(&did, ev);
         let wire = (method, body.as_deref());

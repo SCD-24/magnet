@@ -20,6 +20,7 @@ import type { AgentAdmin, ToolAdmin } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
 import { grantsValid } from './agent-tools.js';
+import { defaultDevGate } from './dev-gate-default.js';
 import { flaggedToolsAllowed } from './flagged-tools.js';
 import { switchSetup } from './setup-apply.js';
 import type { SetupSwitch } from './setup-apply.js';
@@ -302,6 +303,7 @@ async function applyChange(c: Ctx, change: Change): Promise<void> {
   if (!flaggedToolsAllowed(c.deps, active.tools, next.tools, res)) return;
   if (validateWith && !(await grantsValid(validateWith, userId, addedGrants(next), res))) return;
   if (!(await registrySaved(c, change, next)) || !(await skillRowsWritten(c))) return;
+  await defaultDevGate(c.deps, userId, agentId, target?.key);
   try {
     const saved = await readActiveSetup(c.agentAdmin, userId, agentId);
     sendJson(res, HTTP_OK, await stateOf(c, saved));

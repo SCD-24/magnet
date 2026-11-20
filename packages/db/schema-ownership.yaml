@@ -272,6 +272,10 @@ schemas:
         owner: policy_owner
         execute: [policy_owner]
         reason: 'User delete trigger: forced RLS filters this owner too, so the function scopes itself to the deleted user (0100).'
+      'policy.purge_user_pr_settings()':
+        owner: policy_owner
+        execute: [policy_owner]
+        reason: "User delete trigger: removes the deleted user's pull-request approval setting and block notices; forced RLS filters this owner too, so the function scopes itself to the deleted user (0198)."
       'policy.run_is_live(text)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -292,6 +296,18 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: "The Guard looks up a child task's sub-agent ceiling, the plan task and review a sub-agent works on, and its isolation and working folder; it has no read on runtime.sub_agent (0147, 0177, 0190)."
+      'policy.dev_agent_gate(text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard reads an agent's dev gate and force-with-lease setting; it has no read on runtime.dev_agent_setting (0201)."
+      'policy.dev_branch_gate(text,text,text,boolean)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: 'The Guard reads the newest non-abandoned plan of a repo key and branch, whether the gate is required and the gate it stored; it has no read on runtime.plan or runtime.plan_gate (0201).'
+      'policy.dev_any_gate()':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: 'The Guard asks whether any agent of the user requires the dev gate; it has no read on runtime.dev_agent_setting (0201).'
       'policy.task_principal(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -457,6 +473,10 @@ schemas:
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
         reason: "Removes a deleted agent's plans, with their children, and its repository maps in the current tenant; runtime_service holds no DELETE on the plan store (0177)."
+      'runtime.purge_user_dev_settings()':
+        owner: runtime_owner
+        execute: [runtime_owner]
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings and dev agent settings, which hold a user_id and do not cascade from the user (0198)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -573,6 +593,22 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
         reason: 'Platform API only reads the checks store; the user says whether a repository has no checks only here, and no agent role executes it (0196).'
+      'runtime.plan_gate_request(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no privilege on verify runs or the gate; only the lead asks for the ship gate of its open plan, and only here, as a requested gate run (0199).'
+      'runtime.plan_gate_finish(ulid,jsonb)':
+        owner: runtime_owner
+        execute: [runtime_owner, runtime_service]
+        reason: 'runtime_service only reads the gate and the plan store; agent-runtime finishes a running gate run only here, where SQL computes and stores the gate and decides whether the plan is ready to ship (0199).'
+      'runtime.plan_gate_ack(ulid,text)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the gate; the user acknowledges the check-defining files of exactly the commit they saw only here, and no agent role executes it (0200).'
+      'runtime.dev_agent_setting_set(ulid,boolean,boolean)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the dev agent settings; the user switches the gate requirement and force-with-lease of an agent only here, and no agent role executes it (0200).'
       'runtime.retrieval_task_scope(ulid)':
         owner: runtime_owner
         execute: [memory_engine_reader, runtime_owner]

@@ -9,6 +9,9 @@ service ToolRisk {
   rpc GetToolRisk(GetToolRiskRequest) returns (ToolRiskInfo);
   // GetToolRisks resolves many tool refs in one call; each ref succeeds or fails independently.
   rpc GetToolRisks(GetToolRisksRequest) returns (GetToolRisksResponse);
+  // ListCodeHosts lists the code hosts of the listed connector catalogue, deployment-wide.
+  // Empty while native development is off.
+  rpc ListCodeHosts(ListCodeHostsRequest) returns (ListCodeHostsResponse);
 }
 
 // RiskClass classifies the side effects of a tool action.
@@ -73,4 +76,47 @@ message ToolRiskInfo {
   string fixed_destination = 9;
   // Opaque credential handle, never a secret.
   string credential_handle = 10;
+  // Role of the tool in shipping code: 'open_pr' or 'merge_pr'; empty for any other tool.
+  string dev_role = 11;
+  // Maps the keys owner, repo, head, base, number to the tool's argument names.
+  map<string, string> dev_args = 12;
+  // Web host of the code host the tool's connection serves; empty when dev_role is empty.
+  string code_web_host = 13;
+  // Read of the head commit of the change the tool acts on.
+  HeadProbe head_probe = 14;
+  // Read of the base commit of the change the tool acts on.
+  HeadProbe base_probe = 15;
+  // True when owner and repository names are case-insensitive on the code host.
+  bool fold_repo_case = 16;
+}
+
+// HeadProbe describes a read tool call and where its answer carries the commit.
+message HeadProbe {
+  // Name of the read tool on the remote MCP server.
+  string mcp_tool = 1;
+  // JSON object of arguments; string values may be $owner, $repo, $head, $base, $number.
+  string args_json = 2;
+  // JSON pointer to the commit sha in the tool's JSON answer.
+  string sha_pointer = 3;
+  // JSON pointer to the head branch name; empty when not read.
+  string ref_pointer = 4;
+  // JSON pointer to the base branch name; empty when not read.
+  string base_ref_pointer = 5;
+}
+
+// ListCodeHostsRequest has no fields.
+message ListCodeHostsRequest {}
+
+// ListCodeHostsResponse holds every code host of the catalogue.
+message ListCodeHostsResponse {
+  repeated CodeHost hosts = 1;
+}
+
+// CodeHost is the set of host names of one code host.
+message CodeHost {
+  string web_host = 1;
+  repeated string git_hosts = 2;
+  repeated string api_hosts = 3;
+  // True when owner and repository names are case-insensitive on this host.
+  bool fold_case = 4;
 }

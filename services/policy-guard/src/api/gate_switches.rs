@@ -5,9 +5,11 @@
 use tonic::Status;
 
 use super::gate_facts::{gate_verdict, load_facts};
+use super::pr_stage::PrMark;
 use super::propose::Call;
 use super::Deps;
 use crate::config::GateMode;
+use crate::eval::pr::DevInfo;
 use crate::eval::switches::{self, mark_lifted, GateSwitches};
 use crate::eval::{self, Decision, EvalCtx, Stage};
 
@@ -39,11 +41,28 @@ pub async fn load_gate_switches(d: &Deps, user_id: &str, agent_id: &str) -> Gate
 }
 
 impl Call<'_> {
+    /// The tool call's decision from the stages on. A call with a role in shipping code also runs
+    /// the pull-request stage, and the stricter answer wins ([`Call::pr_staged`]); any other call
+    /// gets the [`Call::pipeline_decision`] alone.
+    pub(super) async fn staged_decision(
+        &self,
+        ctx: &EvalCtx<'_>,
+        dev: Option<&DevInfo>,
+    ) -> Result<(Decision, Option<PrMark>), Status> {
+        match dev {
+            Some(dev) => {
+                let (decision, mark) = self.pr_staged(ctx, dev).await?;
+                Ok((decision, Some(mark)))
+            }
+            None => Ok((self.pipeline_decision(ctx).await?, None)),
+        }
+    }
+
     /// The tool call's decision from the stages on: the rule stages, the gate, the judge and taint.
     /// An approved action has nothing left to lift, so it reads nothing. Under a skip-all the
     /// call counts approved ([`switches::skip_all_decision`]); else only the override lifts the
     /// gate.
-    pub(super) async fn staged_decision(&self, ctx: &EvalCtx<'_>) -> Result<Decision, Status> {
+    pub(super) async fn pipeline_decision(&self, ctx: &EvalCtx<'_>) -> Result<Decision, Status> {
         let switches = if ctx.approved {
             GateSwitches::default()
         } else {

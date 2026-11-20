@@ -3,7 +3,6 @@
  * Pure: no I/O. The repository the model names becomes the key the plan is filed under, and the
  * facts only the worker knows (the note kind, whether a pull-request tool is offered) are added.
  */
-import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
 import { isRepoPath, repoKey } from '@magnet/api-contract/plan';
 
 /** Tool error of a repo or remote that is neither a remote URL nor a `~/` path. */
@@ -13,9 +12,8 @@ export const BAD_REPO_PATH_TEXT =
   'invalid: repo_path must be a `~/` path of a folder in your computer';
 /** The actions whose `repo_path`, when present, names a folder in the agent's computer. */
 const REPO_PATH_ACTIONS: ReadonlySet<string> = new Set(['verify', 'checks', 'ship']);
-/** The action a connector tool offers to open a pull request. */
-const PR_ACTION = 'create_pull_request';
-const FIRST_PARTY: ReadonlySet<string> = new Set(FIRST_PARTY_TOOL_IDS);
+/** The role of a connector tool that opens a pull request. */
+const OPEN_PR_ROLE = 'open_pr';
 /** The input field that names the repository, per action. */
 const REPO_FIELD: Readonly<Record<string, string>> = {
   create: 'repo',
@@ -29,15 +27,15 @@ export interface PlanArgsScope {
   /** The calling agent: a `~/` path is keyed to it. */
   agentId: string;
   /** The tools offered on this step. */
-  tools?: readonly { toolId: string; action: string }[] | undefined;
+  tools?: readonly { toolId: string; action: string; devRole?: string | undefined }[] | undefined;
 }
 
 /** The p_args of a call, or the tool error that refuses it. */
 export type PlanArgs = { ok: true; args: Record<string, unknown> } | { ok: false; text: string };
 
-/** True when the step offers a pull-request action on a tool that is not first-party. */
+/** True when the step offers a tool whose role is to open a pull request. */
 function hasPrTool(scope: PlanArgsScope): boolean {
-  return (scope.tools ?? []).some((t) => t.action === PR_ACTION && !FIRST_PARTY.has(t.toolId));
+  return (scope.tools ?? []).some((t) => t.devRole === OPEN_PR_ROLE);
 }
 
 /** Replace the repository field by repo_key and repo_label; `remote` itself stays for update. */

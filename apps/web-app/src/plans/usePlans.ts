@@ -2,7 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, describeApiError, isUnauthorized } from '../api';
 import type { StreamFactory } from '../stream';
 import { isPlanEvent, needsCount } from './planSignals';
-import type { PlanChecksView, PlanDetail, PlanListItem, PlanRiskFlag, PlansApi } from './plansApi';
+import type {
+  DevGateView,
+  GateCalls,
+  PlanChecksView,
+  PlanDetail,
+  PlanListItem,
+  PlanRiskFlag,
+  PlansApi,
+  SetDevGateBody,
+} from './plansApi';
 
 const HTTP_CONFLICT = 409;
 /** Shown when an action met a newer version of the plan; the plan is read again. */
@@ -11,6 +20,11 @@ export const PLAN_CHANGED_TEXT = 'The plan changed. Read it again before you ans
 export const CHECK_UNKNOWN_TEXT = 'These checks changed. Reload the plan.';
 /** Shown when approving would pass the most checks a repository can have. */
 export const CHECK_CAP_TEXT = 'This repository already has the most checks it can have.';
+/** Shown when the gate answered that it no longer waits for, or changed under, the commit shown. */
+export const GATE_CHANGED_TEXT = 'The plan changed. Reload.';
+/** Shown when switching the gate off needs the user to confirm it is them. */
+export const GATE_STEP_UP_TEXT = "Confirm it's you to switch this off.";
+const GATE_CHANGED_REASONS = new Set(['gate_not_waiting', 'gate_changed']);
 const CHECK_TEXTS: Record<string, string> = {
   check_unknown: CHECK_UNKNOWN_TEXT,
   check_cap: CHECK_CAP_TEXT,
@@ -42,6 +56,17 @@ export interface UsePlanChecksDeps {
   planId: string;
   /** Receives the fresh checks of every successful action. */
   onChecks: (checks: PlanChecksView) => void;
+  onUnauthorized: () => void;
+}
+
+/** Inputs of {@link usePlanGate}. */
+export interface UsePlanGateDeps {
+  api: Pick<GateCalls, 'acknowledgeGate' | 'setDevGate'>;
+  planId: string;
+  /** The agent whose gate switches are set. */
+  agentId: string;
+  /** Reads the plan again, after an acknowledgement and when the gate changed. */
+  onReload: () => void;
   onUnauthorized: () => void;
 }
 
@@ -270,5 +295,73 @@ export function usePlanChecks(deps: UsePlanChecksDeps) {
     remove: (checkId: string) => run(() => api.removeCheck(planId, checkId)),
     setNoChecks: (noChecks: boolean) =>
       run(() => api.setRepoChecks(planId, { no_checks: noChecks })),
+  };
+}
+
+/** What a failed gate action sets: the message, and whether the user must confirm it is them. */
+function gateFailure(error: unknown, deps: UsePlanGateDeps): { text: string; stepUp: boolean } {
+  if (isUnauthorized(error)) {
+    deps.onUnauthorized();
+    return { text: '', stepUp: false };
+  }
+  if (error instanceof ApiError && error.code === 'step_up_required') {
+    return { text: GATE_STEP_UP_TEXT, stepUp: true };
+  }
+  if (error instanceof ApiError && GATE_CHANGED_REASONS.has(error.reason)) {
+    deps.onReload();
+    return { text: GATE_CHANGED_TEXT, stepUp: false };
+  }
+  return { text: describeApiError(error), stepUp: false };
+}
+
+/** Runs one gate action at a time; a failure sets the message and `needsStepUp`. */
+function useGateRunner(deps: UsePlanGateDeps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [needsStepUp, setNeedsStepUp] = useState(false);
+  const running = useRef(false);
+  const latest = useRef(deps);
+  latest.current = deps;
+  const run = async (call: () => Promise<void>): Promise<void> => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError(null);
+    setNeedsStepUp(false);
+    try {
+      await call();
+    } catch (failure) {
+      const failed = gateFailure(failure, latest.current);
+      setError(failed.text || null);
+      setNeedsStepUp(failed.stepUp);
+    }
+    running.current = false;
+    setBusy(false);
+  };
+  return { busy, error, needsStepUp, run, latest };
+}
+
+/**
+ * The user's actions on a plan's ship gate: acknowledge the commit shown and set the agent's gate
+ * switches. One action runs at a time. Switching `require_gate` off without a recent step-up
+ * answers 403 step_up_required, which sets `needsStepUp`; the answer of a switch replaces `devGate`.
+ * A 409 gate_not_waiting or gate_changed reads the plan again and says so.
+ * @param deps - the plans client, the plan, its agent and the callbacks.
+ * @returns the actions, whether one runs, the failure text, `needsStepUp` and the latest switches.
+ */
+export function usePlanGate(deps: UsePlanGateDeps) {
+  const { api, planId, agentId } = deps;
+  const [devGate, setDevGate] = useState<DevGateView | null>(null);
+  const { run, latest, ...state } = useGateRunner(deps);
+  return {
+    ...state,
+    devGate,
+    acknowledge: (commit: string) =>
+      run(async () => {
+        await api.acknowledgeGate(planId, commit);
+        latest.current.onReload();
+      }),
+    setSwitch: (body: SetDevGateBody) =>
+      run(async () => setDevGate(await api.setDevGate(agentId, body))),
   };
 }

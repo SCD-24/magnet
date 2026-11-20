@@ -203,6 +203,19 @@ describe('PlanDetail check_setup', () => {
   });
 });
 
+describe('PlanDetail gate', () => {
+  it('parses with a gate, dev_gate and pr_blocked', () => {
+    const gate = {
+      ...{ commit_sha: SHA, state: 'passed', required: true, remote_base_sha: BASE },
+      ...{ clauses: [{ id: 'tasks', ok: true, detail: 'done' }], check_files: [] },
+      ...{ computed_at: AT, acked_at: null },
+    };
+    const gated = { ...DETAIL, gate, dev_gate: { require_gate: true, force_with_lease: false } };
+    expect(PlanDetail.parse(gated)).toEqual(gated);
+    expect(PlanDetail.parse({ ...DETAIL, gate: null }).gate).toBeNull();
+  });
+});
+
 describe('RepoCheckView and CheckProposalView', () => {
   it('parse an unbound check and proposal', () => {
     const check = { ...APPROVED, script_text: '', script_sha256: EMPTY_SHA, script_bound: false };

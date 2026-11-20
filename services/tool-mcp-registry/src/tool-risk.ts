@@ -12,6 +12,8 @@ import type {
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type pg from 'pg';
 import { z } from 'zod';
+import { buildCodeHosts, devRoleFields } from './dev-role.js';
+import type { DevRoleContext } from './dev-role.js';
 
 /**
  * Row shape in tools.tool_version (db/migrations/0003_tools.sql):
@@ -132,9 +134,12 @@ function riskOf(row: VersionRow, action: string): RiskClass {
 }
 
 /** Connection fields for an mcp tool; fails closed unless its server is active and well-formed. */
-function mcpConnection(
-  row: VersionRow,
-): Pick<RiskInfo, 'mcpTool' | 'fixedDestination' | 'credentialHandle' | 'allowedDomains'> {
+function mcpConnection(row: VersionRow): Pick<
+  RiskInfo,
+  'mcpTool' | 'fixedDestination' | 'credentialHandle' | 'allowedDomains'
+> & {
+  serverUrl: string;
+} {
   const pinned = z.object({ mcp_tool: z.string().min(1) }).safeParse(row.schema);
   if (row.mcp_url === null || row.mcp_status !== 'active') {
     throw new ConnectError('unknown tool version', Code.NotFound);
@@ -147,6 +152,7 @@ function mcpConnection(
     fixedDestination: row.mcp_url,
     credentialHandle: row.mcp_credential_handle ?? '',
     allowedDomains: [new URL(row.mcp_url).hostname.toLowerCase()],
+    serverUrl: row.mcp_url,
   };
 }
 
@@ -166,11 +172,11 @@ function requireRunnable(row: VersionRow): void {
   }
 }
 
-function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
+function resolveInfo(row: VersionRow, ref: ParsedToolRef, dev?: DevRoleContext): RiskInfo {
   requireRunnable(row);
   const riskClass = riskOf(row, ref.action);
   const { destinationArg, maxRedirects } = destinationOf(row.schema, ref.action);
-  const connection =
+  const { serverUrl, ...connection } =
     row.kind === 'mcp'
       ? mcpConnection(row)
       : {
@@ -178,6 +184,7 @@ function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
           fixedDestination: '',
           credentialHandle: '',
           allowedDomains: allowedDomains(row.schema),
+          serverUrl: '',
         };
   return {
     ...ref,
@@ -186,6 +193,7 @@ function resolveInfo(row: VersionRow, ref: ParsedToolRef): RiskInfo {
     destinationArg,
     maxRedirects,
     ...connection,
+    ...devRoleFields(dev, serverUrl, connection.mcpTool),
   };
 }
 
@@ -220,10 +228,13 @@ function destinationOf(
  * A tool whose connection is needs_reconnect fails with FAILED_PRECONDITION 'connection_needs_reconnect'.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
+ * @param dev - catalogue and NATIVE_DEVELOPMENT flag; with the flag on, a tool of a catalogue endpoint
+ *   also answers its role in shipping code.
  */
 export function createGetToolRisk(
   pool: pg.Pool,
   logger: ToolRiskLogger,
+  dev?: DevRoleContext,
 ): (
   req: Pick<GetToolRiskRequest, 'userId' | 'toolRef'>,
 ) => Promise<Omit<ToolRiskInfo, '$typeName'>> {
@@ -233,7 +244,7 @@ export function createGetToolRisk(
     const ref = parseToolRef(parsedReq.data.toolRef);
     const row = await findVersion(pool, parsedReq.data.userId, ref);
     if (row === undefined) throw new ConnectError('unknown tool version', Code.NotFound);
-    const info = resolveInfo(row, ref);
+    const info = resolveInfo(row, ref, dev);
     logger.info(
       { toolId: ref.toolId, version: ref.version, action: ref.action, riskClass: info.riskClass },
       'tool risk served',
@@ -278,11 +289,12 @@ function lookupResult(
   toolRef: string,
   ref: ParsedToolRef | ConnectError,
   row: VersionRow | undefined,
+  dev?: DevRoleContext,
 ): ResultInit {
   try {
     if (ref instanceof ConnectError) throw ref;
     if (row === undefined) throw new ConnectError('unknown tool version', Code.NotFound);
-    return { toolRef, result: { case: 'info', value: resolveInfo(row, ref) } };
+    return { toolRef, result: { case: 'info', value: resolveInfo(row, ref, dev) } };
   } catch (e) {
     const err = ConnectError.from(e);
     return {
@@ -297,10 +309,12 @@ function lookupResult(
  * returns one result per ref, in request order; each ref succeeds or fails independently.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
+ * @param dev - catalogue and NATIVE_DEVELOPMENT flag, as for createGetToolRisk.
  */
 export function createGetToolRisks(
   pool: pg.Pool,
   logger: ToolRiskLogger,
+  dev?: DevRoleContext,
 ): (
   req: Pick<GetToolRisksRequest, 'userId' | 'toolRefs'>,
 ) => Promise<MessageInitShape<typeof GetToolRisksResponseSchema>> {
@@ -313,7 +327,7 @@ export function createGetToolRisks(
     const rows = await findVersions(pool, userId, refs);
     logger.info({ count: toolRefs.length }, 'tool risks served');
     return {
-      results: toolRefs.map((t, i) => lookupResult(t, refs[i] as ParsedToolRef, rows.get(i))),
+      results: toolRefs.map((t, i) => lookupResult(t, refs[i] as ParsedToolRef, rows.get(i), dev)),
     };
   };
 }
@@ -323,14 +337,18 @@ export function createGetToolRisks(
  * @param router - router from startGrpcServer.
  * @param pool - pg pool.
  * @param logger - structured logger.
+ * @param dev - catalogue and NATIVE_DEVELOPMENT flag; without them no tool has a role and
+ *   ListCodeHosts is empty.
  */
 export function registerToolRisk(
   router: ConnectRouter,
   pool: pg.Pool,
   logger: ToolRiskLogger,
+  dev?: DevRoleContext,
 ): void {
   router.service(ToolRisk, {
-    getToolRisk: createGetToolRisk(pool, logger),
-    getToolRisks: createGetToolRisks(pool, logger),
+    getToolRisk: createGetToolRisk(pool, logger, dev),
+    getToolRisks: createGetToolRisks(pool, logger, dev),
+    listCodeHosts: () => buildCodeHosts(dev?.connectors ?? [], dev?.enabled === true),
   });
 }

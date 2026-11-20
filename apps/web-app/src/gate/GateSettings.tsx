@@ -5,6 +5,7 @@ import type { AllowEntry, Bundle, GateApi } from '../gateApi';
 import { AllowlistSection } from './AllowlistSection';
 import { BundlesSection } from './BundlesSection';
 import { useGate } from './GateContext';
+import { PrApprovalSection } from './PrApprovalSection';
 import { SkipAllSection } from './SkipAllSection';
 
 /** Props of GateSettings. */
@@ -55,17 +56,23 @@ function Destinations({ api, gate, onUnauthorized }: GateSettingsProps & { gate:
 }
 
 /**
- * The gate's settings: nothing while off, the allowlist and bundles in shadow so a person can
+ * The gate's settings: no gate section while off, the allowlist and bundles in shadow so a person can
  * prepare before flipping, and skip-all too in enforce.
  * @param props - backend, step-up trigger and unauthorized handler.
+ * The pull-request approval choices show in every mode, while the deployment serves them.
  * @returns the sections for the current mode.
  */
 export function GateSettings(props: GateSettingsProps) {
   const { status, gate } = useGate();
-  if (status.mode === 'off' || !gate) return null;
+  if (!gate) return null;
+  const pullRequests = (
+    <PrApprovalSection gate={gate} stepUp={props.stepUp} onUnauthorized={props.onUnauthorized} />
+  );
+  if (status.mode === 'off') return pullRequests;
   return (
     <>
       <Destinations {...props} gate={gate} />
+      {pullRequests}
       {status.mode === 'enforce' && (
         <SkipAllSection
           stepUp={props.stepUp}

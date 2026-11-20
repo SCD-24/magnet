@@ -37,6 +37,22 @@ describe('settle', () => {
     );
   });
 
+  it.each([
+    'pr_needs_user',
+    'gate_no_plan',
+    'gate_not_passed',
+    'gate_head_mismatch',
+    'gate_base_stale',
+    'pr_approval_stale',
+    'gate_base_mismatch',
+    'gate_probe_failed',
+    'pr_args_unreadable',
+  ])('gives the Guard refusal %s a hint that names no product', (reason) => {
+    const text = settled(Outcome.BLOCK, reason) ?? '';
+    expect(text).toMatch(new RegExp(`^action not permitted \\(BLOCK\\): ${reason} \\(.+\\)$`));
+    expect(text).not.toMatch(/github|gitlab|bitbucket|jenkins/i);
+  });
+
   it('adds no hint to a reason without one', () => {
     expect(settled(Outcome.DENY, 'policy')).toBe('action not permitted (DENY): policy');
   });

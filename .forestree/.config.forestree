@@ -2951,11 +2951,6 @@
       "to": "policy-engine"
     },
     {
-      "from": "platform-api",
-      "protocol": "gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants)",
-      "to": "policy-engine"
-    },
-    {
       "from": "agent-worker",
       "protocol": "HTTPS mTLS (agent routine mutations; SPIFFE agent-worker only)",
       "to": "platform-api"
@@ -2963,11 +2958,6 @@
     {
       "from": "event-ingestion",
       "protocol": "event_log: SQL append",
-      "to": "operational-store"
-    },
-    {
-      "from": "platform-api",
-      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id); runtime.user_secret metadata via platform_api_secrets (select, insert, update; delete revoked rows only); runtime.user_skills, runtime.skill_setting, runtime.skill_version and runtime.skill_proposal via platform_api_skills; runtime.user_setup via platform_api_setups; development plans via platform_api_plans: SELECT on the runtime.plan* tables and runtime.repo_map, changed only through the runtime.plan_approve, runtime.plan_clear_risk and runtime.plan_ack_finding functions · event_log: SQL read / LISTEN (live stream, user-scoped; step.model_call rows for a plan's rounds and tokens); SQL append (shared_file.* audit events, room.pause_resumed, room.lead_changed and task.feedback only; role-restricted) · repository checks: SELECT of runtime.repo_check, repo_check_proposal, repo_setting, verify_run, verify_result, verify_test and the user's decisions through runtime.repo_check_decide, repo_check_set, repo_check_remove, repo_setting_set (platform_api_plans)",
       "to": "operational-store"
     },
     {
@@ -3027,7 +3017,7 @@
     },
     {
       "from": "policy-engine",
-      "protocol": "gRPC (authorized action + Execution Token to Connector Runner)",
+      "protocol": "gRPC (authorized action + Execution Token to Connector Runner) · before a pull request of a gated branch is opened or merged the Guard dispatches the catalogue's read probe with its own execution token and compares the head commit",
       "to": "agent-worker"
     },
     {
@@ -3047,7 +3037,7 @@
     },
     {
       "from": "policy-engine",
-      "protocol": "gRPC (grants & principals; tool risk classes; paused / reconnect-needed tools blocked)",
+      "protocol": "gRPC (grants & principals; tool risk classes; paused / reconnect-needed tools blocked) · ToolRiskInfo carries a listed connector tool's pull-request role, argument map, head probe and code web host; ListCodeHosts",
       "to": "agent-orchestrator"
     },
     {
@@ -3086,19 +3076,9 @@
       "to": "connected-apps"
     },
     {
-      "from": "agent-worker",
-      "protocol": "SQL (checkpoints; read runtime.task id/status under a per-task end lock before the final write; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and runtime.skill_setting and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; create, read and change development plans only through the runtime.plan_* functions via agent_worker_plan, which has no table access; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome, tool.started and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written) · plan verify and plan checks file a run through runtime.plan_verify_request and runtime.plan_checks_request (agent_worker_plan; no table access)",
-      "to": "operational-store"
-    },
-    {
       "from": "platform-api",
       "protocol": "gRPC mTLS (status, control, settings, EnsureRunning, OpenStream RFB relay; ListWakes, CancelWake for the user's pending wake_when wakes)",
       "to": "computer-runtime"
-    },
-    {
-      "from": "policy-engine",
-      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry; reads computer.vm_program, SELECT only and RLS-restricted, for the restart_continuation exception) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)",
-      "to": "operational-store"
     },
     {
       "from": "computer-runtime",
@@ -3107,13 +3087,33 @@
     },
     {
       "from": "agent-orchestrator",
-      "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules; reads runtime.plan and runtime.plan_task to check the plan task a sub-agent is spawned for, reads runtime.plan_review to build a reviewer's fixed header and marks a review started, refused or ended only through the runtime.plan_review_started / _refused / _ended functions, and removes a deleted agent's plans through runtime.purge_agent_plans) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; subscribe computer.programs_restored, which starts the agent's unattended restart-continuation task (requested_by computer-runtime:restart); RLS-restricted) · plan runs: reads runtime.verify_run and the approved checks, writes check results, proposals and run states only through runtime.plan_run_start, plan_verify_finish, plan_checks_finish and plan_run_fail (runtime_service)",
+      "protocol": "SQL (Agent & Tool Registry: registry and tools schemas, policy grants and registry-default per-action tool rules, tool risk classes; Agent Runtime & Scheduler: tasks, checkpoints, leases, insert-only agent_message, triggers, INSERT runtime.task on fire, with no write to approvals, grants or rules; reads runtime.plan and runtime.plan_task to check the plan task a sub-agent is spawned for, reads runtime.plan_review to build a reviewer's fixed header and marks a review started, refused or ended only through the runtime.plan_review_started / _refused / _ended functions, and removes a deleted agent's plans through runtime.purge_agent_plans) · event_log: subscribe / append (task.* system events, trigger.fired, untrusted agent.message; subscribe computer.wake_fired, which starts the agent's unattended woken task; subscribe computer.programs_restored, which starts the agent's unattended restart-continuation task (requested_by computer-runtime:restart); RLS-restricted) · plan runs: reads runtime.verify_run and the approved checks, writes check results, proposals and run states only through runtime.plan_run_start, plan_verify_finish, plan_checks_finish and plan_run_fail (runtime_service) · gate runs: runtime.plan_gate_finish computes and stores the ship gate from facts agent-runtime read in the VM (runtime_service)",
       "to": "operational-store"
     },
     {
       "from": "model-gateway",
       "protocol": "HTTPS (S3 API, SigV4; read-only GetObject of shared-file objects to index them, by a dedicated read-only user; never the checkpoint prefix)",
       "to": "artifact-store"
+    },
+    {
+      "from": "policy-engine",
+      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry; reads computer.vm_program, SELECT only and RLS-restricted, for the restart_continuation exception; reads runtime plan and gate facts only through the policy.dev_branch_gate, policy.dev_agent_gate and policy.dev_any_gate functions; reads and writes policy.pr_approval_setting and policy.pr_block_notice) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)",
+      "to": "operational-store"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "gRPC (approval decisions, policy rules; gate settings: mode, switches, allowlist, bundles, run grants; pull-request approval choices: GetPrApproval, SetPrApproval)",
+      "to": "policy-engine"
+    },
+    {
+      "from": "platform-api",
+      "protocol": "SQL read (task board; RLS by user_id); SQL read/write scheduling.routine (routines CRUD; RLS by user_id); SQL write runtime.room / runtime.room_member via platform_api_rooms (rooms; RLS by user_id); runtime.user_secret metadata via platform_api_secrets (select, insert, update; delete revoked rows only); runtime.user_skills, runtime.skill_setting, runtime.skill_version and runtime.skill_proposal via platform_api_skills; runtime.user_setup via platform_api_setups; development plans via platform_api_plans: SELECT on the runtime.plan* tables (including runtime.plan_gate), runtime.dev_agent_setting, runtime.repo_map and policy.pr_block_notice, changed only through the runtime.plan_approve, runtime.plan_clear_risk, runtime.plan_ack_finding, runtime.plan_gate_ack and runtime.dev_agent_setting_set functions · event_log: SQL read / LISTEN (live stream, user-scoped; step.model_call rows for a plan's rounds and tokens); SQL append (shared_file.* audit events, room.pause_resumed, room.lead_changed and task.feedback only; role-restricted) · repository checks: SELECT of runtime.repo_check, repo_check_proposal, repo_setting, verify_run, verify_result, verify_test and the user's decisions through runtime.repo_check_decide, repo_check_set, repo_check_remove, repo_setting_set (platform_api_plans)",
+      "to": "operational-store"
+    },
+    {
+      "from": "agent-worker",
+      "protocol": "SQL (checkpoints; read runtime.task id/status under a per-task end lock before the final write; read and insert runtime.user_secret pending requests via agent_worker_secrets, metadata only; read runtime.user_skills and runtime.skill_setting and file pending skill proposals only through the runtime.file_skill_proposal function (cap 3 per agent) via agent_worker_skills; create, read and change development plans only through the runtime.plan_* functions via agent_worker_plan, which has no table access; read runtime.room / runtime.room_member and execute registry.room_author_handles via agent_worker_rooms, read-only) · event_log: SQL append (step events, tool.outcome, tool.started and room posts as agent.reply; role-restricted); execute event_log.room_post_count (per-task post cap count) · Interaction History: SQL · NOTIFY task_alive (liveness ping {user_id, task_id} every 20 s while a step runs; no row written) · plan verify, plan checks and plan ship without a result file a run through runtime.plan_verify_request, runtime.plan_checks_request and runtime.plan_gate_request (agent_worker_plan; no table access)",
+      "to": "operational-store"
     }
   ],
   "definitions": [

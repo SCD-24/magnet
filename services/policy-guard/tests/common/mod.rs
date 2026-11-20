@@ -1,6 +1,7 @@
 //! Shared fakes and database seeding for the integration tests.
 #![allow(dead_code)]
 
+pub mod dev;
 pub mod gate;
 pub mod room;
 pub mod settings;
@@ -183,6 +184,8 @@ pub struct FakeRisk {
     pub mcp_unnamed: AtomicBool,
     pub single_calls: AtomicUsize,
     pub batch_calls: AtomicUsize,
+    /// Registry roles in shipping code of `mcp_` tools.
+    pub dev_roles: dev::DevRoles,
 }
 
 impl FakeRisk {
@@ -234,7 +237,7 @@ impl FakeRisk {
             };
         }
         let mcp = tool_ref.starts_with("mcp_");
-        ToolRiskInfo {
+        self.dev_roles.apply(ToolRiskInfo {
             tool_id: tool_id.into(),
             version: "1".into(),
             action: "send".into(),
@@ -273,7 +276,8 @@ impl FakeRisk {
             } else {
                 String::new()
             },
-        }
+            ..Default::default()
+        })
     }
 }
 

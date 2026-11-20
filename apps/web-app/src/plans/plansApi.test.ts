@@ -190,4 +190,46 @@ describe('plansApi', () => {
     reply(404, { code: 'check_unknown' });
     await expect(api.removeCheck(PLAN, 'unit')).rejects.toBeInstanceOf(ApiError);
   });
+
+  it('acknowledges a gate by commit and reads and sets the gate switches of an agent', async () => {
+    const commit = 'a'.repeat(40);
+    const acked = { state: 'passed', commit, acked_at: '2026-11-17T10:00:00Z' };
+    reply(200, acked);
+    await expect(api.acknowledgeGate?.(PLAN, commit)).resolves.toEqual(acked);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/gate/acknowledge`,
+      method: 'POST',
+      body: JSON.stringify({ commit }),
+    });
+
+    const gate = { require_gate: true, force_with_lease: false };
+    reply(200, gate);
+    await expect(api.getDevGate?.(AGENT)).resolves.toEqual(gate);
+    expect(lastCall()).toMatchObject({
+      url: `http://api/v1/agents/${AGENT}/dev-gate`,
+      method: 'GET',
+    });
+
+    reply(200, { ...gate, force_with_lease: true });
+    await api.setDevGate?.(AGENT, { force_with_lease: true });
+    expect(lastCall()).toEqual({
+      url: `http://api/v1/agents/${AGENT}/dev-gate`,
+      method: 'PUT',
+      body: JSON.stringify({ force_with_lease: true }),
+    });
+  });
+
+  it('refuses a bad gate body and surfaces step_up_required and gate_changed as ApiErrors', async () => {
+    await expect(api.acknowledgeGate?.(PLAN, 'short')).rejects.toThrow();
+    await expect(api.setDevGate?.(AGENT, {})).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    reply(403, { code: 'step_up_required' });
+    await expect(api.setDevGate?.(AGENT, { require_gate: false })).rejects.toMatchObject({
+      code: 'step_up_required',
+    });
+    reply(409, { code: 'gate_changed' });
+    await expect(api.acknowledgeGate?.(PLAN, 'a'.repeat(40))).rejects.toMatchObject({
+      reason: 'gate_changed',
+    });
+  });
 });

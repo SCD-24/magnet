@@ -6,6 +6,7 @@
  */
 
 export * from './plan-checks.js';
+export * from './plan-gate.js';
 
 /** Tool id of the plan tool. */
 export const PLAN_TOOL_ID = 'plan';
@@ -214,6 +215,7 @@ export const PLAN_ERROR_CODES = [
   'plan_repo_path',
   'plan_no_branch',
   'plan_checks_approved',
+  'plan_gate_not_passed',
 ] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 

@@ -11,8 +11,10 @@ const store = vi.hoisted(() => ({
   failRun: vi.fn(),
 }));
 const verify = vi.hoisted(() => ({ runVerify: vi.fn() }));
+const gate = vi.hoisted(() => ({ runGate: vi.fn() }));
 vi.mock('./plan-run-store.js', () => ({ planRunStore: vi.fn(() => store) }));
 vi.mock('./plan-run-verify.js', () => verify);
+vi.mock('./plan-run-gate.js', () => gate);
 
 const USER = '01HZZZZZZZZZZZZZZZZZZZZZZ1';
 const AGENT = '01HZZZZZZZZZZZZZZZZZZZZZZA';
@@ -47,6 +49,7 @@ beforeEach(() => {
   store.loadRun.mockReset().mockResolvedValue(row());
   store.failRun.mockReset().mockResolvedValue(undefined);
   verify.runVerify.mockReset().mockResolvedValue({ content: 'framed', taint: ['web'] });
+  gate.runGate.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -87,11 +90,26 @@ describe('runPlanRun', () => {
   });
 
   it('fails a run of a kind this runtime does not run', async () => {
-    store.loadRun.mockResolvedValue(row({ kind: 'gate' }));
+    store.loadRun.mockResolvedValue(row({ kind: 'deploy' }));
     const run = createRunPlanRun({ pool, planRuns: client(), maxMinutes: 120 });
     expect(await run(input)).toEqual(FAILED);
     expect(store.failRun).toHaveBeenCalledWith(RUN, 'failed', 'kind_unavailable');
     expect(verify.runVerify).not.toHaveBeenCalled();
+    expect(gate.runGate).not.toHaveBeenCalled();
+  });
+
+  it('runs a gate run through the gate and returns its result', async () => {
+    store.loadRun.mockResolvedValue(row({ kind: 'gate' }));
+    gate.runGate.mockResolvedValue({ content: 'gate', taint: ['web'] });
+    const planRuns = client();
+    const run = createRunPlanRun({ pool, planRuns, maxMinutes: 120 });
+    expect(await run(input)).toEqual({ content: 'gate', taint: ['web'] });
+    expect(gate.runGate).toHaveBeenCalledWith(
+      expect.objectContaining({ planRuns, userId: USER, maxMinutes: 120, store }),
+      row({ kind: 'gate' }),
+    );
+    expect(verify.runVerify).not.toHaveBeenCalled();
+    expect(store.failRun).not.toHaveBeenCalled();
   });
 
   it('logs an unexpected error by name only and rethrows it', async () => {

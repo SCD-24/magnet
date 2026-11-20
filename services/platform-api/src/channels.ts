@@ -10,6 +10,14 @@ import { safeParseZod3Refined } from './validation.js';
 /** ACR value that proves a recent step-up (WebAuthn) authentication. */
 export const STEP_UP_ACR = 'stepup';
 
+/**
+ * Whether an authentication context class reference proves a recent step-up. Pure.
+ * @param acr - the caller's `acr` claim.
+ */
+export function hasStepUp(acr: string | undefined): boolean {
+  return acr === STEP_UP_ACR;
+}
+
 /** Dependencies of the channel endpoints. */
 export interface ChannelsDeps {
   /** Registry ChannelLinks client; absent when REGISTRY_MTLS_URL is unset (routes answer 503). */
@@ -185,7 +193,7 @@ async function previewLink(ctx: Ctx): Promise<void> {
 }
 
 async function confirmLink(ctx: Ctx): Promise<void> {
-  if (ctx.caller.acr !== STEP_UP_ACR) {
+  if (!hasStepUp(ctx.caller.acr)) {
     return sendError(ctx.res, HTTP_UNAUTHORIZED, 'step_up_required', 'step-up required');
   }
   const raw = await body(ctx);

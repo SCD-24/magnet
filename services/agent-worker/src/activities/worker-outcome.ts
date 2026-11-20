@@ -30,6 +30,20 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
     'skills can only be proposed in a task the user gave you directly; continue without it',
   desktop_held_by_other_sub_agent:
     'another sub-agent is using the mouse and keyboard; wait for it or use exec',
+  pr_needs_user:
+    'opening or merging a pull request needs the user, and nobody is attending this run: leave the plan ready to ship, say so in your reply, and stop',
+  gate_no_plan:
+    'this branch belongs to no plan of yours: pull requests of a gated agent go through plan ship',
+  gate_not_passed:
+    'the ship gate has not passed for this branch: call plan ship and fix what it lists',
+  gate_head_mismatch:
+    'the branch on the code host is not the commit the gate passed on: push the plan branch; if you committed since, reopen the plan, then ship again',
+  gate_base_stale:
+    'the base branch moved since the gate ran: fetch it, reopen the plan, then ship again',
+  pr_approval_stale: 'the user approved another commit: propose the call again',
+  gate_base_mismatch: 'the pull request targets another base branch than the plan',
+  gate_probe_failed: 'the code host could not be asked for the branch head; try again',
+  pr_args_unreadable: 'give owner, repo and the head branch as plain names',
 };
 
 /** What a tool.outcome records for a call that settled into a spawn; never given to the model. */

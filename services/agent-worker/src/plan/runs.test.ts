@@ -27,10 +27,11 @@ const answer = (result: Record<string, unknown>) =>
   mocks.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ result }] });
 
 describe('RUN_FUNCTIONS', () => {
-  it('maps verify and checks to their request functions', () => {
+  it('maps verify, checks and ship to their request functions', () => {
     expect(RUN_FUNCTIONS).toEqual({
       verify: 'plan_verify_request',
       checks: 'plan_checks_request',
+      ship: 'plan_gate_request',
     });
   });
 });

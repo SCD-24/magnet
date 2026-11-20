@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
@@ -5,6 +6,7 @@ import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { newUlid } from './admin-common.js';
+import { listedConnectorSchema } from './listed-connectors.js';
 import { enc, logger, loose, runtime } from './test-support.js';
 import { MAX_ACTIONS_PER_REF, createDescribeTools } from './tool-catalog.js';
 import { createToolsAdmin } from './tools-admin.js';
@@ -265,6 +267,130 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     it('still describes the computer tool beside an oversized ref of another tool', async () => {
       const res = await describeTools({ userId: user, refs: [oversized, computer] }, runtime);
       expect(res.tools).toHaveLength(computer.actions.length);
+    });
+  });
+
+  describe('dev role', () => {
+    // Same key as MIGRATION_LOCK_KEY (packages/db/src/migrate.ts): the transaction takes the
+    // migration lock before it touches a table, as packages/db/src/__fixtures__/db.ts lockMigrationDdl.
+    const MIGRATION_LOCK_KEY = 7_421_001;
+    const ENDPOINT = 'https://mcp.example.org/mcp/';
+    const catalogue = [
+      listedConnectorSchema.parse({
+        id: 'example',
+        name: 'Example',
+        toolPrefix: 'example',
+        endpoint: ENDPOINT,
+        auth: {
+          type: 'oauth2',
+          authorizationUrl: 'https://git.example.org/login/authorize',
+          tokenUrl: 'https://git.example.org/login/token',
+          refresh: true,
+          readScopes: ['read'],
+          writeScopes: ['write'],
+        },
+        codeHost: {
+          webHost: 'git.example.org',
+          gitHosts: ['git.example.org'],
+          apiHosts: ['api.git.example.org'],
+        },
+        tools: [
+          { name: 'list_refs', toolset: 'repos', riskClass: 'read', description: 'R' },
+          {
+            name: 'plain_write',
+            toolset: 'repos',
+            riskClass: 'write-reversible',
+            description: 'W',
+          },
+          {
+            name: 'open_change',
+            toolset: 'changes',
+            riskClass: 'write-reversible',
+            description: 'Opens a change.',
+            devRole: 'open_pr',
+            devArgs: { owner: 'org', repo: 'project', head: 'from', base: 'into' },
+            headProbe: {
+              tool: 'list_refs',
+              args: { org: '$owner', project: '$repo', ref: '$head', limit: 1 },
+              shaPointer: '/0/sha',
+            },
+            baseProbe: {
+              tool: 'list_refs',
+              args: { org: '$owner', project: '$repo', ref: '$base', limit: 1 },
+              shaPointer: '/0/sha',
+            },
+          },
+        ],
+      }),
+    ];
+    const on = loose(createDescribeTools(pool, logger, { connectors: catalogue, enabled: true }));
+    const off = loose(createDescribeTools(pool, logger, { connectors: catalogue, enabled: false }));
+    const run = randomBytes(4).toString('hex');
+    const serverIds: string[] = [];
+
+    // Commits an active mcp server at `url` with one approved tool for the remote tool `mcpTool`.
+    async function seedDev(url: string, listedId: string | null, mcpTool: string): Promise<string> {
+      const n = serverIds.length;
+      const serverId = `srv-cat-${run}-${n}`;
+      const toolId = `t-cat-${run}-${n}`;
+      await withUserContext(pool, user, async (c) => {
+        await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+        await c.query(
+          'INSERT INTO tools.mcp_server (id, owner_id, url, status, prefix, credential_handle, listed_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [serverId, user, url, 'active', `c${run}${n}`, 'cred-dev', listedId],
+        );
+        await c.query(
+          'INSERT INTO tools.tool (id, owner_id, kind, name, mcp_server_id) VALUES ($1, $2, $3, $4, $5)',
+          [toolId, user, 'mcp', 'dev_tool', serverId],
+        );
+        await c.query(
+          'INSERT INTO tools.tool_version (tool_id, version, user_id, schema, risk_classes, lint_status, redteam_status, status) VALUES ($1, 1, $2, $3, $4, $5, $6, $7)',
+          [
+            toolId,
+            user,
+            { actions: ['call'], input_schema: { type: 'object' }, mcp_tool: mcpTool },
+            { call: 'write-reversible' },
+            'passed',
+            'passed',
+            'approved',
+          ],
+        );
+      });
+      serverIds.push(serverId);
+      return toolId;
+    }
+
+    // tools.tool_version rows cannot be deleted (migration 0011), so the seeded servers are revoked.
+    afterAll(async () => {
+      await withUserContext(pool, user, async (c) => {
+        await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+        await c.query("UPDATE tools.mcp_server SET status = 'revoked' WHERE id = ANY($1)", [
+          serverIds,
+        ]);
+      });
+    });
+
+    const roleOf = async (fn: typeof on, toolId: string): Promise<string | undefined> => {
+      const refs = [{ toolId, version: 1, actions: ['call'] }];
+      return (await fn({ userId: user, refs }, runtime)).tools?.[0]?.devRole;
+    };
+
+    it('answers the role for a listed tool and a hand-registered server on the endpoint', async () => {
+      expect(await roleOf(on, await seedDev(ENDPOINT, 'example', 'open_change'))).toBe('open_pr');
+      expect(await roleOf(on, await seedDev(ENDPOINT, null, 'open_change'))).toBe('open_pr');
+    });
+
+    it('answers no role for another URL, a role-less tool or an unlisted tool', async () => {
+      const other = 'https://mcp.example.net/mcp/';
+      expect(await roleOf(on, await seedDev(other, null, 'open_change'))).toBe('');
+      expect(await roleOf(on, await seedDev(ENDPOINT, 'example', 'plain_write'))).toBe('');
+      expect(await roleOf(on, await seedDev(ENDPOINT, 'example', 'unlisted_tool'))).toBe('');
+    });
+
+    it('answers no role while the flag is off or without a catalogue', async () => {
+      const toolId = await seedDev(ENDPOINT, 'example', 'open_change');
+      expect(await roleOf(off, toolId)).toBe('');
+      expect(await roleOf(loose(createDescribeTools(pool, logger)), toolId)).toBe('');
     });
   });
 });

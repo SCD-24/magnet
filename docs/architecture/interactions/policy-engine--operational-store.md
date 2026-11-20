@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Postgres
 
 - **Participants:** `policy-engine` → `operational-store`
-- **Transport:** `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry; reads computer.vm_program, SELECT only and RLS-restricted, for the restart_continuation exception) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)`
+- **Transport:** `SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry; reads computer.vm_program, SELECT only and RLS-restricted, for the restart_continuation exception; reads runtime plan and gate facts only through the policy.dev_branch_gate, policy.dev_agent_gate and policy.dev_any_gate functions; reads and writes policy.pr_approval_setting and policy.pr_block_notice) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)`
 <!-- generated:end edge:policy-engine→operational-store -->
 
 ## Contract

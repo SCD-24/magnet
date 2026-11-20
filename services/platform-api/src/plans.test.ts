@@ -87,6 +87,11 @@ interface Rows {
   plan?: unknown[];
   reviews?: unknown[];
   pendingPlans?: unknown[];
+  /** The gate row, the dev setting row, the newest block notice and the list-side gate needs. */
+  gate?: unknown[];
+  dev?: unknown[];
+  notice?: unknown[];
+  needs?: unknown[];
 }
 
 /** A pool whose queries answer by the table they read. */
@@ -94,6 +99,10 @@ function pool(rows: Rows) {
   return fakePool({
     handler: (sql) => {
       if (sql.includes('tasks_total')) return rows.list ?? [];
+      if (sql.includes('gate_waiting')) return rows.needs ?? [];
+      if (sql.includes('FROM runtime.plan_gate g')) return rows.gate ?? [];
+      if (sql.includes('FROM policy.pr_block_notice')) return rows.notice ?? [];
+      if (sql.includes('s.require_gate, s.force_with_lease')) return rows.dev ?? [];
       if (sql.includes('FROM runtime.plan p WHERE p.id = ANY')) return rows.pendingPlans ?? [];
       if (sql.includes('AS n FROM')) return rows.live ?? [];
       if (sql.includes('runtime.plan_version')) return rows.plan ?? [];
@@ -152,22 +161,26 @@ describe('Plan view routes', () => {
     expect(list?.params).toEqual([AGENT, 50, THREAD]);
   });
 
-  it('answers what the plan needs: answer, approval, checks, then acknowledgement', () => {
+  it('answers what the plan needs: answer, approval, checks, gate_ack, pr_blocked, then acknowledgement', () => {
     const base = {
       ...{ status: 'open', approval_required: true, approved_at: null, ack_pending: true },
-      checks_pending: true,
+      ...{ checks_pending: true, gate_waiting: true, pr_held: true },
     };
     expect(needsOf({ ...base, status: 'needs_user' })).toBe('answer');
     expect(needsOf(base)).toBe('approval');
     expect(needsOf({ ...base, approved_at: AT })).toBe('checks');
     expect(needsOf({ ...base, approved_at: AT, status: 'paused' })).toBe('checks');
-    expect(needsOf({ ...base, approved_at: AT, status: 'shipped' })).toBe('acknowledgement');
-    expect(needsOf({ ...base, approved_at: AT, checks_pending: false })).toBe('acknowledgement');
+    expect(needsOf({ ...base, approved_at: AT, status: 'shipped' })).toBe('gate_ack');
+    expect(needsOf({ ...base, approved_at: AT, checks_pending: false })).toBe('gate_ack');
+    const noGate = { ...base, approved_at: AT, checks_pending: false, gate_waiting: false };
+    expect(needsOf(noGate)).toBe('pr_blocked');
+    expect(needsOf({ ...noGate, pr_held: false })).toBe('acknowledgement');
     expect(needsOf({ ...base, approval_required: false, ack_pending: false })).toBe('checks');
-    expect(needsOf({ ...base, approval_required: false, checks_pending: false })).toBe(
-      'acknowledgement',
-    );
-    const none = { ...base, approval_required: false, ack_pending: false, checks_pending: false };
+    expect(needsOf({ ...base, approval_required: false, checks_pending: false })).toBe('gate_ack');
+    const quiet = { ...base, approval_required: false, ack_pending: false, checks_pending: false };
+    const none = { ...quiet, gate_waiting: false, pr_held: false };
+    expect(needsOf({ ...none, gate_waiting: true })).toBe('gate_ack');
+    expect(needsOf({ ...none, pr_held: true })).toBe('pr_blocked');
     expect(needsOf(none)).toBeNull();
   });
 
@@ -179,7 +192,7 @@ describe('Plan view routes', () => {
       [PLAN, 'checks'],
       [other, null],
     ]);
-    const queries = p.calls.filter((c) => c.sql.includes('FROM runtime.plan p WHERE p.id = ANY'));
+    const queries = p.calls.filter((c) => c.sql.includes('runtime.repo_check_proposal r'));
     expect(queries).toHaveLength(1);
     expect(queries[0]?.params).toEqual([[PLAN, other]]);
   });
@@ -193,9 +206,9 @@ describe('Plan view routes', () => {
       expect(PlanList.parse(list.body).plans[0]?.needs).toBeNull();
       const detail = PlanDetail.parse((await call(d, PLAN_URL)).body);
       expect([detail.needs, detail.check_setup]).toEqual([null, undefined]);
-      expect(p.calls.some((c) => /repo_check|repo_setting|runtime\.verify_/.test(c.sql))).toBe(
-        false,
-      );
+      const reads = /repo_check|repo_setting|runtime\.verify_|plan_gate|dev_agent|pr_block/;
+      expect(p.calls.some((c) => reads.test(c.sql))).toBe(false);
+      expect(detail.gate).toBeUndefined();
     },
   );
 
@@ -300,5 +313,84 @@ describe('Plan view routes', () => {
   it('answers 200 with an empty list for an agent with no plan of the caller', async () => {
     const { status, body } = await call(deps(pool({ list: [] })).d, LIST_URL);
     expect([status, body]).toEqual([200, { plans: [] }]);
+  });
+});
+
+const gateRow = (state: string) => ({
+  ...{ commit_sha: 'a'.repeat(40), state, required: true, remote_base_sha: 'b'.repeat(40) },
+  ...{ clauses: [{ id: 'check_files', ok: false, detail: 'package.json' }] },
+  ...{ check_files: ['package.json'], computed_at: AT, acked_at: null },
+});
+const noticeRow = { role: 'open_pr', reason: 'approval_pending', at: AT };
+
+describe('Plan view gate', () => {
+  it('shows the gate, the switches and the held pull-request step of a plan ready to ship', async () => {
+    const dev = [{ require_gate: true, force_with_lease: false }];
+    const rows = { plan: [planRow({ status: 'ready_to_ship' })], gate: [gateRow('passed')], dev };
+    const p = pool({ ...rows, notice: [noticeRow] });
+    const detail = PlanDetail.parse((await call(flagged(p), PLAN_URL)).body);
+    expect(detail.gate).toEqual({ ...gateRow('passed'), computed_at: AT.toISOString() });
+    expect(detail.dev_gate).toEqual({ require_gate: true, force_with_lease: false });
+    expect(detail.pr_blocked).toEqual({ ...noticeRow, at: AT.toISOString() });
+    expect(detail.needs).toBe('pr_blocked');
+  });
+
+  it.each([
+    ['open', 'stale'],
+    ['paused', 'stale'],
+    ['ready_to_ship', 'passed'],
+    ['shipped', 'passed'],
+  ])('shows a stored pass of a %s plan as %s', async (status, state) => {
+    const p = pool({ plan: [planRow({ status })], gate: [gateRow('passed')] });
+    expect(PlanDetail.parse((await call(flagged(p), PLAN_URL)).body).gate?.state).toBe(state);
+  });
+
+  it('shows no gate, both switches off and no notice for a plan without a gate row', async () => {
+    const p = pool({ plan: [planRow()], notice: [noticeRow] });
+    const detail = PlanDetail.parse((await call(flagged(p), PLAN_URL)).body);
+    expect([detail.gate, detail.pr_blocked]).toEqual([null, null]);
+    expect(detail.dev_gate).toEqual({ require_gate: false, force_with_lease: false });
+    expect(p.calls.some((c) => c.sql.includes('pr_block_notice'))).toBe(false);
+  });
+
+  it.each([
+    ['a gate that waits', 'open', 'needs_ack', undefined, 'gate_ack'],
+    ['a gate that waits and a notice', 'ready_to_ship', 'needs_ack', noticeRow, 'gate_ack'],
+    ['a notice of a plan ready to ship', 'ready_to_ship', 'passed', noticeRow, 'pr_blocked'],
+    ['a notice of a plan not ready to ship', 'open', 'passed', noticeRow, null],
+    ['a failed gate', 'open', 'failed', undefined, null],
+  ])(
+    'answers the same need in the list and the detail for %s',
+    async (_n, status, state, n, needs) => {
+      const waiting = state === 'needs_ack';
+      const held = status === 'ready_to_ship' && n !== undefined;
+      const list = {
+        list: [listRow({ status })],
+        needs: [{ id: PLAN, gate_waiting: waiting, pr_held: held }],
+      };
+      const detail = { plan: [planRow({ status })], gate: [gateRow(state)], notice: n ? [n] : [] };
+      const listed = PlanList.parse((await call(flagged(pool(list)), LIST_URL)).body);
+      const shown = PlanDetail.parse((await call(flagged(pool(detail)), PLAN_URL)).body);
+      expect([listed.plans[0]?.needs, shown.needs]).toEqual([needs, needs]);
+    },
+  );
+
+  it.each(['shipped', 'abandoned'])(
+    'shows no gate_ack need on the detail of a %s plan whose gate waits',
+    async (status) => {
+      const p = pool({ plan: [planRow({ status })], gate: [gateRow('needs_ack')] });
+      const shown = PlanDetail.parse((await call(flagged(p), PLAN_URL)).body);
+      expect([shown.gate?.state, shown.needs]).toEqual(['needs_ack', null]);
+    },
+  );
+
+  it('reads the gate needs of every listed plan in one query', async () => {
+    const other = ulid();
+    const needs = [{ id: other, gate_waiting: false, pr_held: true }];
+    const p = pool({ list: [listRow(), listRow({ id: other })], needs });
+    const { body } = await call(flagged(p), LIST_URL);
+    expect(PlanList.parse(body).plans.map((x) => x.needs)).toEqual([null, 'pr_blocked']);
+    const queries = p.calls.filter((c) => c.sql.includes('gate_waiting'));
+    expect(queries.map((c) => c.params)).toEqual([[[PLAN, other]]]);
   });
 });

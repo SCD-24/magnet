@@ -43,6 +43,13 @@ const PROPOSAL_SQL = `INSERT INTO runtime.repo_check_proposal (user_id, repo_key
   SELECT $1, $2, runtime.repo_check_hash('fast', 'pnpm test', h.sha, NULL, NULL, 600), 'unit',
     'fast', 'pnpm test', h.sha, 600, $3
   FROM (SELECT encode(sha256(''::bytea), 'hex') AS sha) h`;
+const GATE_SQL = `INSERT INTO runtime.plan_gate (plan_id, user_id, commit_sha, state, clauses)
+  VALUES ($1, $2, $3, $4, '[]')`;
+const SETTING_SQL = `INSERT INTO runtime.dev_agent_setting (user_id, agent_id, require_gate)
+  VALUES ($1, $2, true)`;
+/** A block notice of `$3` for the repository `$4` (NULL: any), made `$5` days ago. */
+const NOTICE_SQL = `INSERT INTO policy.pr_block_notice (id, user_id, agent_id, role, reason, repo_key, at)
+  VALUES ($1, $2, $3, 'open_pr', $6, $4, now() - make_interval(days => $5::int))`;
 const LINK_SQL = `INSERT INTO runtime.plan_link (plan_id, task_id, user_id, role)
   VALUES ($1, $2, $3, $4)`;
 /** A link made after the ones of the same transaction (their created_at is the transaction's). */
@@ -84,6 +91,14 @@ async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[
   await c.query(sql, params);
 }
 
+/** Runs `sql` as the owner of the policy tables under `user`. */
+async function asPolicyOwner(c: pg.Client, user: string, sql: string, params: unknown[]) {
+  await c.query('RESET ROLE');
+  await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
+  await c.query('SET LOCAL ROLE policy_owner');
+  await c.query(sql, params);
+}
+
 /** Seeds the rows of one tenant's agent. */
 function seeder(c: pg.Client, user: string, agent: string) {
   const task = async (): Promise<string> => {
@@ -105,7 +120,14 @@ function seeder(c: pg.Client, user: string, agent: string) {
     await event(lead, 'task.created', { taskId: lead, threadId: thread });
     return { id, lead };
   };
-  return { task, event, plan };
+  const status = (id: string, to: string) =>
+    asOwner(c, user, 'UPDATE runtime.plan SET status = $2 WHERE id = $1', [id, to]);
+  const gate = (id: string, state: string) =>
+    asOwner(c, user, GATE_SQL, [id, user, 'a'.repeat(40), state]);
+  const notice = (reason: string, repoKey: string | null, daysAgo = 0, owner = user) =>
+    asPolicyOwner(c, owner, NOTICE_SQL, [ulid(), owner, agent, repoKey, daysAgo, reason]);
+  const requireGate = () => asOwner(c, user, SETTING_SQL, [user, agent]);
+  return { task, event, plan, status, gate, notice, requireGate };
 }
 
 const calls = (inputTokens: number, outputTokens: number) => ({
@@ -220,5 +242,88 @@ describe.skipIf(databaseUrl === undefined)('Plan view reads (requires DATABASE_U
       expect((await loadPlan(pool, userA, id))?.plan.version).toBe(before);
       await asOwner(c, userA, PLAN_TASK_SQL, [id, 't2', userA, 2]);
       expect((await loadPlan(pool, userA, id))?.plan.version).not.toBe(before);
+    }));
+
+  it('reads the gate, the switches and the newest held step of the caller only', () =>
+    planTx(async (c, pool) => {
+      const seed = seeder(c, userA, agent);
+      const repoKey = `git.example.org/${ulid()}`;
+      const { id } = await seed.plan(ulid(), repoKey);
+      await seed.status(id, 'ready_to_ship');
+      await seed.gate(id, 'passed');
+      await seed.requireGate();
+      await seed.notice('too old', repoKey, 8);
+      await seed.notice('other repo', 'git.example.org/other', 0);
+      await seed.notice('other tenant', repoKey, 0, userB);
+      await seed.notice('any repo', null, 2);
+      await seed.notice('this repo', repoKey, 1);
+      const shown = (await loadPlan(pool, userA, id, true))?.gates;
+      expect(shown?.gate).toMatchObject({ state: 'passed', required: true, remote_base_sha: null });
+      expect(shown?.dev_gate).toEqual({ require_gate: true, force_with_lease: false });
+      expect(shown?.pr_blocked).toMatchObject({ role: 'open_pr', reason: 'this repo' });
+      expect((await loadPlan(pool, userA, id))?.gates).toBeUndefined();
+      expect((await loadPlan(pool, userB, id, true))?.gates).toBeUndefined();
+    }));
+
+  it('shows a stored pass as stale until the plan is ready to ship, and no notice before', () =>
+    planTx(async (c, pool) => {
+      const seed = seeder(c, userA, agent);
+      const { id } = await seed.plan(ulid());
+      await seed.gate(id, 'passed');
+      await seed.notice('held', null);
+      const gates = async () => (await loadPlan(pool, userA, id, true))?.gates;
+      expect(await gates()).toMatchObject({ gate: { state: 'stale' }, pr_blocked: null });
+      await seed.status(id, 'ready_to_ship');
+      expect(await gates()).toMatchObject({
+        gate: { state: 'passed' },
+        pr_blocked: { reason: 'held' },
+      });
+    }));
+
+  it('answers the gate needs of the list and of the detail alike', () =>
+    planTx(async (c, pool) => {
+      const seed = seeder(c, userA, agent);
+      const [waiting, held, quiet] = [
+        await seed.plan(ulid()),
+        await seed.plan(ulid()),
+        await seed.plan(ulid()),
+      ];
+      await seed.gate(waiting.id, 'needs_ack');
+      await seed.status(held.id, 'ready_to_ship');
+      await seed.notice('held', null);
+      const listed = await listPlans(pool, userA, agent, undefined, true);
+      const byId = new Map(listed.map((p) => [p.id, [p.gate_waiting, p.pr_held]]));
+      expect([waiting, held, quiet].map((p) => byId.get(p.id))).toEqual([
+        [true, false],
+        [false, true],
+        [false, false],
+      ]);
+      for (const p of [waiting, held, quiet]) {
+        const row = (await loadPlan(pool, userA, p.id, true))?.plan;
+        expect([row?.gate_waiting, row?.pr_held]).toEqual(byId.get(p.id));
+      }
+      const off = await listPlans(pool, userA, agent);
+      expect(off.every((p) => !p.gate_waiting && !p.pr_held)).toBe(true);
+    }));
+
+  it('gives no gate_ack need to a shipped or abandoned plan whose gate waits', () =>
+    planTx(async (c, pool) => {
+      const seed = seeder(c, userA, agent);
+      const [open, shipped, abandoned] = [
+        await seed.plan(ulid()),
+        await seed.plan(ulid()),
+        await seed.plan(ulid()),
+      ];
+      for (const p of [open, shipped, abandoned]) await seed.gate(p.id, 'needs_ack');
+      await seed.status(shipped.id, 'shipped');
+      await seed.status(abandoned.id, 'abandoned');
+      const listed = new Map(
+        (await listPlans(pool, userA, agent, undefined, true)).map((p) => [p.id, p.gate_waiting]),
+      );
+      expect([open, shipped, abandoned].map((p) => listed.get(p.id))).toEqual([true, false, false]);
+      for (const p of [open, shipped, abandoned]) {
+        const row = (await loadPlan(pool, userA, p.id, true))?.plan;
+        expect(row?.gate_waiting).toBe(listed.get(p.id));
+      }
     }));
 });

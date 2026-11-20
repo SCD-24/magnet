@@ -32,6 +32,7 @@ function toAgentTool(t: DescribedTool): AgentTool | undefined {
         ? {}
         : { destinationArg: t.destinationArg }),
       ...(t.risk === undefined || t.risk === '' ? {} : { risk: t.risk }),
+      ...(t.devRole === undefined || t.devRole === '' ? {} : { devRole: t.devRole }),
     };
   } catch {
     return undefined;

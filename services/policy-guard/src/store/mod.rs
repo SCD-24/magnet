@@ -6,6 +6,7 @@ mod approvals;
 mod control;
 mod decisions;
 mod destinations;
+mod dev;
 mod gate_switches;
 mod programs;
 mod room_chain;
@@ -32,6 +33,7 @@ pub use destinations::{
     delete_source_other_hosts_in, find_allow_in, insert_allow_in, insert_bundle_in,
     update_bundle_in, AllowRow, BundleDetail, BundleRow, NewRunGrant, RunGrantRow,
 };
+pub use dev::{AgentGate, ApprovalPr, PrApproval, PrBlockNotice};
 pub use gate_switches::{
     agent_override_in, agent_skip_all_in, clear_agent_run_grants, clear_user_run_grants,
     set_agent_override_in, set_agent_skip_all_in, set_skip_all_in, skip_all_in,

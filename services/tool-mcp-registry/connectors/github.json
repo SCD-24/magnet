@@ -11,6 +11,12 @@
     "readScopes": ["read:user", "repo"],
     "writeScopes": ["repo", "workflow"]
   },
+  "codeHost": {
+    "webHost": "github.com",
+    "gitHosts": ["github.com"],
+    "apiHosts": ["api.github.com", "uploads.github.com"],
+    "foldCase": true
+  },
   "tools": [
     {
       "name": "get_me",
@@ -43,6 +49,18 @@
       "description": "Lists pull requests in a repository, with optional filters for state and branch."
     },
     {
+      "name": "list_commits",
+      "toolset": "repos",
+      "riskClass": "read",
+      "description": "Lists the commits of a repository branch, tag or commit, newest first, each with its sha."
+    },
+    {
+      "name": "get_pull_request",
+      "toolset": "pull_requests",
+      "riskClass": "read",
+      "description": "Returns the details of one pull request, including its head and base branches and their commit shas."
+    },
+    {
       "name": "create_issue",
       "toolset": "issues",
       "riskClass": "write-reversible",
@@ -58,13 +76,39 @@
       "name": "create_pull_request",
       "toolset": "pull_requests",
       "riskClass": "write-reversible",
-      "description": "Opens a pull request from one branch to another in a repository, from a title and an optional body."
+      "description": "Opens a pull request from one branch to another in a repository, from a title and an optional body.",
+      "devRole": "open_pr",
+      "devArgs": { "owner": "owner", "repo": "repo", "head": "head", "base": "base" },
+      "headProbe": {
+        "tool": "list_commits",
+        "args": { "owner": "$owner", "repo": "$repo", "sha": "$head", "perPage": 1 },
+        "shaPointer": "/0/sha"
+      },
+      "baseProbe": {
+        "tool": "list_commits",
+        "args": { "owner": "$owner", "repo": "$repo", "sha": "$base", "perPage": 1 },
+        "shaPointer": "/0/sha"
+      }
     },
     {
       "name": "merge_pull_request",
       "toolset": "pull_requests",
       "riskClass": "write-irreversible",
-      "description": "Merges an open pull request into its base branch. The merge changes the target branch."
+      "description": "Merges an open pull request into its base branch. The merge changes the target branch.",
+      "devRole": "merge_pr",
+      "devArgs": { "owner": "owner", "repo": "repo", "number": "pullNumber" },
+      "headProbe": {
+        "tool": "get_pull_request",
+        "args": { "owner": "$owner", "repo": "$repo", "pullNumber": "$number" },
+        "shaPointer": "/head/sha",
+        "refPointer": "/head/ref",
+        "baseRefPointer": "/base/ref"
+      },
+      "baseProbe": {
+        "tool": "list_commits",
+        "args": { "owner": "$owner", "repo": "$repo", "sha": "$base", "perPage": 1 },
+        "shaPointer": "/0/sha"
+      }
     }
   ]
 }

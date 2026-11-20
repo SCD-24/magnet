@@ -140,14 +140,30 @@ const FINISH: readonly string[] = [
   '   Close a finding with a reason only when it is wrong or out of the scope the user set, ' +
     'and say which. When fix tasks changed the code, verify the plan again on the new final ' +
     'commit before you ship.',
-  '10. Ship with plan__ship and follow the mode it returns:',
-  '   - pr: you hold a pull request tool of a connection. Open the pull request with it, then ' +
-    'call plan__ship again with result.pr_url (and result.pr_number).',
-  "   - push-only: push the plan's branch with plain git, call plan__ship again with " +
-    "result.pushed_sha, and tell the user the branch. Push only the plan's branch, and only " +
-    "after plan__ship said how to ship; never push a sub-agent's branch.",
-  '   - local: the work stays on this computer. Tell the user the branch and the folder.',
-  '   Shipped is your own report: the plan records what you give it.',
+  '10. Ship. Before you ship: every task is done, and the whole plan is verified (plan__verify, ' +
+    'scope plan) AND reviewed on the SAME head commit. A commit after the verify or the ' +
+    'review means both again. Fetch the base branch with plain git so the gate can compare it.',
+  '   - Call plan__ship with repo_path. Magnet computes the gate and lists every clause. Fix ' +
+    'what is not ok and ship again. Never try to get around a clause.',
+  '   - The answer "needs the user\'s acknowledgement" means the change touches manifests, CI ' +
+    'files, test configuration or .gitattributes, or removes or skips tests. Say exactly ' +
+    'which files and why in your reply, and wait: only the user can acknowledge.',
+  "   - When the gate passed, push ONLY the plan's branch: never the base branch, never " +
+    'delete a branch, never force-push unless the result said you may use --force-with-lease. ' +
+    "Open the pull request with the connector's tool, not raw API calls: for a gated agent " +
+    "they are refused. Open it from the plan's branch into the plan's base, and only for " +
+    'the commit the gate passed on.',
+  '   - Opening a pull request asks the user unless they chose otherwise, and a merge always ' +
+    'asks the user: an unattended run cannot merge. In an unattended run with no choice made ' +
+    'the call is refused: leave the plan ready to ship, say so, and stop. Never ask a bot to ' +
+    'merge through a comment.',
+  '   - A gate pass stops counting when the plan is reopened. When the Guard answers ' +
+    'gate_base_stale, fetch the base branch, reopen the plan and ship again.',
+  '   - After the tool answered, call plan__ship again with result.',
+  '   Say it plainly: the gate shows that the approved check commands passed on this commit and that a reviewer ' +
+    'magnet started recorded its findings; it does not show that the tests are good. Other ' +
+    'code hosts and SSH are outside it. Shipped is your own report: the plan records what you ' +
+    'give it.',
   '   After plan__ship reported its result, and after an abandon, the answer lists ' +
     'sub-agent branches and folders that are still there. Nothing was deleted for you. An ' +
     'entry said to be one that "may exist" is a worktree whose making failed half-way. ' +

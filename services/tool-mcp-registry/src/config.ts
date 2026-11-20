@@ -30,6 +30,12 @@ export const configSchema = z
       .int()
       .min(0)
       .default(DEFAULT_MCP_REFRESH_INTERVAL_MS),
+    // 'true' or '1' turns on native development: the registry then answers the roles of the
+    // pull-request tools and the code hosts; off by default (unset, empty or anything else is off).
+    NATIVE_DEVELOPMENT: z.preprocess(
+      (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
+      z.boolean().optional(),
+    ),
     LOG_LEVEL: z.string().default('info'),
   })
   .refine(

@@ -9,6 +9,8 @@ import { PLAN_ACTION_NAMES, PLAN_TOOL_ID, PLAN_TOOL_VERSION } from './plan.js';
 
 /** Key of the General setup: the caller's new-agent tool defaults. */
 export const GENERAL_SETUP_KEY = 'general';
+/** Key of the Developer setup: an agent that plans, builds, reviews and ships code changes. */
+export const DEVELOPER_SETUP_KEY = 'developer';
 /** Shape of any setup key, built-in or custom. */
 export const SETUP_KEY_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 /** Most custom setups one user may keep. */
@@ -76,7 +78,7 @@ export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
     listed: 'always',
   },
   {
-    key: 'developer',
+    key: DEVELOPER_SETUP_KEY,
     title: 'Developer',
     description: 'Plans, builds, reviews and ships code changes in a repository.',
     tools: [

@@ -13,6 +13,7 @@ import { dispatchAgentPins } from './agent-pins.js';
 import { dispatchAgentToolPermissions } from './agent-tool-permissions.js';
 import { dispatchAgentDelegates } from './agent-delegates.js';
 import { dispatchSubAgents } from './sub-agents.js';
+import { dispatchPlanGate } from './plan-gate.js';
 import { dispatchPlans } from './plans.js';
 import { dispatchAgentTools } from './agent-tools.js';
 import { patchAgentProfile } from './agent-profile.js';
@@ -165,7 +166,7 @@ function dispatchMutation(
   const profile = req.method === 'PATCH' ? AGENT_PATH.exec(path) : null;
   if (profile !== null) return patchAgentProfile(deps, c.userId, profile[1] ?? '', req, res);
   const decision = DECISION_PATH.exec(path);
-  if (decision !== null) return decideApproval(deps, decision[1] ?? '', req, res);
+  if (decision !== null) return decideApproval(deps, c.userId, decision[1] ?? '', req, res);
   return null;
 }
 
@@ -259,6 +260,7 @@ function dispatchRouted(
     dispatchAgentTools(deps, c.userId, req, path, res) ??
     dispatchAgentDelegates(deps, c.userId, req, path, res) ??
     dispatchSubAgents(deps, c.userId, req, path, res) ??
+    dispatchPlanGate(deps, c, req, path, res) ??
     dispatchPlans(deps, c.userId, req, path, res) ??
     dispatchAgentPins(deps, c.userId, req, path, res) ??
     dispatchDefaultAgent(deps, c.userId, req, path, res) ??

@@ -197,13 +197,20 @@ async function runRequested(
   return { result: { ...block(use.toolUseId), content, isError: true } };
 }
 
+/** True for an action the runtime runs: verify, checks, and a ship that carries no result. */
+function asksRuntime(action: string, input: Record<string, unknown>): boolean {
+  return (
+    Object.hasOwn(RUN_FUNCTIONS, action) && (action !== 'ship' || !Object.hasOwn(input, 'result'))
+  );
+}
+
 /**
  * Run an ALLOWed plan tool use and shape its tool result. Plan text comes from repositories and
  * other agents, so every result is wrapped as untrusted; a result that is `tainted`, or whose
  * `plan` summary is, carries the `web` taint. A committed write marks the step executed. A
  * `review` use files the request and ends as the spawn call of its reviewer instead. With the
- * step's `nativeDevelopment` on, a `verify` or `checks` use asks the runtime to run and ends as a
- * spawn call too; with it off, `checks` is unavailable and `verify` records the agent's results, or says to
+ * step's `nativeDevelopment` on, a `verify`, `checks` or result-less `ship` use asks the runtime to run and ends
+ * as a spawn call too; with it off, `checks` is unavailable and `verify` records the agent's results, or says to
  * report them when it gave no commit and checks (no query).
  * @param step - pool, user, agent, task, tools, taint, logger, spawn refusal and origin of the step.
  * @param use - the tool use id, model name, validated input and the tool's action.
@@ -219,7 +226,7 @@ export async function runPlanCall(
   if (use.action === REVIEW_ACTION) {
     return requestReview(step, { toolUseId: use.toolUseId, input }, executePlan);
   }
-  if (step.nativeDevelopment === true && Object.hasOwn(RUN_FUNCTIONS, use.action)) {
+  if (step.nativeDevelopment === true && asksRuntime(use.action, input)) {
     return runRequested(step, use, input);
   }
   if (use.action === 'verify' && !hasOwnResults(input)) {

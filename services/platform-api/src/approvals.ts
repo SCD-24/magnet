@@ -15,6 +15,7 @@ import {
   toAgentApproval,
 } from './approval-fields.js';
 import { parseLimit } from './paging.js';
+import { storePrAnswer } from './pr-answer.js';
 
 /** Dependencies of the approvals endpoints. */
 export interface ApprovalsDeps {
@@ -22,6 +23,8 @@ export interface ApprovalsDeps {
   guard?: Client<typeof PolicyGuard> | undefined;
   /** Receives a warning for each failed guard call; absent logs nothing. */
   logger?: ReturnType<typeof createLogger> | undefined;
+  /** NATIVE_DEVELOPMENT; without it a decision's prAnswer is ignored. */
+  nativeDevelopment?: boolean | undefined;
 }
 
 /** Match for the decision path. */
@@ -60,6 +63,7 @@ const decisionBody = z.object({
   actionHash: z.string().min(1).max(MAX_ACTION_HASH_LEN),
   alwaysAllow: z.boolean().optional(),
   scope: z.enum(SCOPES).optional(),
+  prAnswer: z.enum(['ask', 'auto']).optional(),
 });
 
 interface ApprovalRow {
@@ -82,6 +86,9 @@ interface ApprovalRow {
   /** Absent reads as an ordinary approval. */
   sub_agent_id?: string | null | undefined;
   sub_agent_name?: string | null | undefined;
+  /** Absent reads as no pull-request step. */
+  pr_stage?: 'open_pr' | 'merge_pr' | null | undefined;
+  pr_ask_once?: boolean | undefined;
 }
 
 /**
@@ -93,7 +100,7 @@ interface ApprovalRow {
 const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS thread_id, a.action,
     a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at,
     a.convertible, a.not_convertible_reason, a.origin, a.destination_gate, t.run_id,
-    a.sub_agent_id, sa.name AS sub_agent_name
+    a.sub_agent_id, sa.name AS sub_agent_name, a.pr_stage, a.pr_ask_once
   FROM policy.approval a
   LEFT JOIN runtime.sub_agent sa ON sa.id = a.sub_agent_id
   LEFT JOIN runtime.task t ON t.id = a.task_id
@@ -141,6 +148,8 @@ export function toApproval(r: ApprovalRow): Record<string, unknown> {
     origin: normalizeOrigin(r.origin),
     destinationGate: r.destination_gate === true,
     runId: r.run_id,
+    prStage: r.pr_stage ?? null,
+    prAskOnce: r.pr_ask_once === true,
     sub_agent: r.sub_agent_id == null ? null : { id: r.sub_agent_id, name: r.sub_agent_name ?? '' },
     ...(r.convertible === null ? {} : { convertible: r.convertible }),
     ...(r.not_convertible_reason === null
@@ -355,12 +364,14 @@ async function decideAndConvert(
 /**
  * Record a user's decision on an approval via Policy Guard; optionally convert to a rule.
  * @param deps - guard client.
+ * @param userId - authenticated caller.
  * @param approvalId - approval id from the path.
  * @param req - request (bearer is forwarded to the guard unchanged).
  * @param res - response.
  */
 export async function decideApproval(
   deps: ApprovalsDeps,
+  userId: string,
   approvalId: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -371,6 +382,7 @@ export async function decideApproval(
   if (guard === undefined) return guardUnavailable(res);
   const userOidcToken = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
   try {
+    await storePrAnswer({ ...deps, guard }, userId, approvalId, body, userOidcToken);
     sendJson(res, HTTP_OK, await decideAndConvert(deps, guard, approvalId, body, userOidcToken));
   } catch (err) {
     logGuardFailure(deps.logger, 'decide', { approvalId }, err);

@@ -278,7 +278,7 @@ function ComputerTab(props: ChatPanelProps) {
 
 /** The Plans tab and whether a plan waits on the user; no tab while the agent has no plans. */
 function usePlansSlot(props: ChatPanelProps) {
-  const { api, agent, stream, selection, onUnauthorized } = props;
+  const { api, agent, stream, selection, onUnauthorized, stepUp } = props;
   const { plans, needs } = usePlans({ api, agentId: agent.id, stream, onUnauthorized });
   if (plans.length === 0) return { plans: undefined, plansNeedYou: false };
   const onOpenThread = (threadId: string): void =>
@@ -290,6 +290,7 @@ function usePlansSlot(props: ChatPanelProps) {
       plans={plans}
       stream={stream}
       onUnauthorized={onUnauthorized}
+      stepUp={stepUp}
       onOpenThread={onOpenThread}
     />
   );

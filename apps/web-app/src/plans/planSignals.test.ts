@@ -21,6 +21,8 @@ describe('needsText', () => {
     expect(needsText('approval')).toBe('waits for your approval');
     expect(needsText('checks')).toBe('Checks to approve');
     expect(needsText('acknowledgement')).toBe('has a finding for you to acknowledge');
+    expect(needsText('gate_ack')).toBe('Gate to acknowledge');
+    expect(needsText('pr_blocked')).toBe('Pull request waiting for you');
   });
 });
 
@@ -29,6 +31,7 @@ describe('needsCount', () => {
     expect(needsCount([])).toBe(0);
     expect(needsCount([{ needs: 'answer' }, { needs: null }, { needs: 'approval' }])).toBe(2);
     expect(needsCount([{ needs: 'checks' }, { needs: null }])).toBe(1);
+    expect(needsCount([{ needs: 'gate_ack' }, { needs: 'pr_blocked' }, { needs: null }])).toBe(2);
   });
 });
 

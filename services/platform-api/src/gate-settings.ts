@@ -7,6 +7,7 @@ import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/se
 import type pg from 'pg';
 import { z } from 'zod';
 import { listOutbound, type GateOutboundDeps } from './gate-outbound.js';
+import { dispatchPrApproval, isPrApprovalRoute } from './pr-approval.js';
 
 /** Dependencies of the gate settings routes. */
 export interface GateSettingsDeps extends GateOutboundDeps {
@@ -81,7 +82,7 @@ function say(res: ServerResponse, status: number, code: string): void {
 }
 
 /** The guard's reason is a fixed machine code, so it is safe to hand on as ours. */
-function failure(err: unknown): [number, string] {
+export function failure(err: unknown): [number, string] {
   if (!(err instanceof ConnectError)) return [HTTP_BAD_GATEWAY, 'guard_unavailable'];
   const reason = err.rawMessage;
   if (err.code === Code.Unauthenticated) return [HTTP_UNAUTHORIZED, 'unauthorized'];
@@ -327,7 +328,12 @@ const isTaskRun = (method: string | undefined, path: string): boolean =>
  * @param path - request path.
  */
 export function isGateRoute(method: string | undefined, path: string): boolean {
-  return isOutbound(method, path) || isTaskRun(method, path) || find(method, path) !== undefined;
+  return (
+    isOutbound(method, path) ||
+    isTaskRun(method, path) ||
+    isPrApprovalRoute(method, path) ||
+    find(method, path) !== undefined
+  );
 }
 
 /**
@@ -349,6 +355,7 @@ export function dispatchGate(
   path: string,
   res: ServerResponse,
 ): Promise<void> | null {
+  if (isPrApprovalRoute(req.method, path)) return dispatchPrApproval(deps, req, path, res);
   if (isOutbound(req.method, path)) return listOutbound(deps, userId, res);
   if (isTaskRun(req.method, path)) return getTaskRun(deps, userId, path, res);
   const found = find(req.method, path);

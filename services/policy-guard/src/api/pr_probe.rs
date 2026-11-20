@@ -1,0 +1,306 @@
+//! The last check before a pull-request call leaves: the Guard asks the code host for the head
+//! (and base) commit the call acts on and compares it with the dev gate.
+//!
+//! The probes call the catalogue's READ tools on the Guard's own authority, also when the user
+//! still sees that tool as paused for the agent; by design: the read is the Guard's own check,
+//! not an action of the agent. A probe goes to the allowed call's own destination with its own
+//! credential handle, under a token for its own body; like introspection it writes no
+//! execution-token row. Nothing from an answer is logged or stored except the commit.
+
+use std::collections::HashMap;
+
+use exec_token::{body_hash, Claims, AUDIENCE_EGRESS_PROXY, MAX_TOKEN_TTL_SECS};
+use guard_proto::guard::v1::{ActionOutcome, ExecuteRequest, HeadProbe, ToolRiskInfo};
+use serde_json::Value;
+use tonic::Status;
+
+use super::convert::{new_ulid, store_err};
+use super::decide::Evaluated;
+use super::pr_stage::PrMark;
+use super::propose::Call;
+use super::record::TOKEN_ISSUER;
+use crate::eval::mcp::mcp_envelope;
+use crate::eval::pr::{self, BranchGate, DevInfo, PrRole, ProbeSpec};
+use crate::eval::{parse_destination, Decision, Outcome, STAGE_HARD};
+use crate::token;
+use answer::{branch_of, probe_args, read_answer, refs_differ, Probe, ProbeError};
+
+mod answer;
+
+/// Reason: the branch's head is not the gate's commit.
+pub const REASON_GATE_HEAD_MISMATCH: &str = "gate_head_mismatch";
+/// Reason: a probe failed or its answer could not be read.
+pub const REASON_GATE_PROBE_FAILED: &str = "gate_probe_failed";
+/// Reason: the change's base branch is not the plan's base branch.
+pub const REASON_GATE_BASE_MISMATCH: &str = "gate_base_mismatch";
+/// Reason: the base branch moved since the gate was computed.
+pub const REASON_GATE_BASE_STALE: &str = "gate_base_stale";
+/// Method of every probe: an MCP `tools/call` POST.
+const METHOD: &str = "POST";
+
+/// What the check decided.
+enum Verdict {
+    /// The call may leave.
+    Go,
+    /// The call is blocked for this reason.
+    Block(&'static str),
+    /// The call allowed by `auto` asks instead.
+    Ask,
+}
+
+/// The dev facts of a registry entry, with its probes; `None` for a tool without a role.
+pub(super) fn dev_info(info: &ToolRiskInfo) -> Option<DevInfo> {
+    let (args, host) = (info.dev_args.clone(), info.code_web_host.clone());
+    let mut dev = DevInfo::new(&info.dev_role, args, host, info.fold_repo_case)?;
+    dev.head_probe = info.head_probe.as_ref().map(spec);
+    dev.base_probe = info.base_probe.as_ref().map(spec);
+    Some(dev)
+}
+
+fn spec(p: &HeadProbe) -> ProbeSpec {
+    ProbeSpec {
+        mcp_tool: p.mcp_tool.clone(),
+        args_json: p.args_json.clone(),
+        sha_pointer: p.sha_pointer.clone(),
+        ref_pointer: p.ref_pointer.clone(),
+        base_ref_pointer: p.base_ref_pointer.clone(),
+    }
+}
+
+/// `$owner`, `$repo`, `$head` and `$number` as the JSON values of the call's own arguments.
+fn call_values(dev: &DevInfo, args: &Value) -> HashMap<&'static str, Value> {
+    let keys = [("owner", "$owner"), ("repo", "$repo"), ("head", "$head")];
+    let keys = keys.into_iter().chain([("number", "$number")]);
+    let value = |key: &str| args.get(dev.dev_args.get(key)?.as_str()).cloned();
+    keys.filter_map(|(key, name)| Some((name, value(key)?)))
+        .collect()
+}
+
+/// The call's string argument for `key`.
+fn arg_str<'a>(dev: &DevInfo, args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(dev.dev_args.get(key)?.as_str())?.as_str()
+}
+
+impl Call<'_> {
+    /// Runs the last check on a dispatched ALLOW of a pull-request call. A BLOCK is recorded at
+    /// the hard-rules stage, an `auto` ALLOW the head does not confirm is recorded as the
+    /// stage's ASK; either is returned instead of the ALLOW and the real call never leaves.
+    pub(super) async fn pr_head_stop(
+        &self,
+        ev: &Evaluated,
+    ) -> Result<Option<ActionOutcome>, Status> {
+        let Some(mark) = ev
+            .pr
+            .as_ref()
+            .filter(|_| ev.decision.outcome == Outcome::Allow)
+        else {
+            return Ok(None);
+        };
+        let verdict = match mark.role {
+            PrRole::OpenPr => self.open_check(mark).await,
+            PrRole::MergePr => self.merge_check(mark).await?,
+        };
+        let decision = match verdict {
+            Verdict::Go => return Ok(None),
+            Verdict::Block(reason) => Decision::block(STAGE_HARD, reason),
+            Verdict::Ask => Decision::ask(pr::STAGE_PR, pr::REASON_PR_APPROVAL),
+        };
+        let stopped = Evaluated {
+            decision,
+            risk: ev.risk,
+            redirects: ev.redirects,
+            mcp_tool: ev.mcp_tool.clone(),
+            pr: ev.pr.clone(),
+        };
+        if stopped.decision.outcome == Outcome::Ask {
+            return self.record_ask(&stopped).await.map(Some);
+        }
+        let out = self.record_block(&stopped.decision).await?;
+        self.note_pr_block(&stopped).await;
+        Ok(Some(out))
+    }
+
+    /// The head probe of a merge recorded as an ASK, for a user with any gated agent: the
+    /// approval is valid only for this commit. `None` otherwise, or when the probe failed.
+    pub(super) async fn pr_ask_commit(&self, ev: &Evaluated) -> Result<Option<String>, Status> {
+        let Some(mark) = ev.pr.as_ref().filter(|m| m.role == PrRole::MergePr) else {
+            return Ok(None);
+        };
+        let any = self.d.store.dev_any_gate(&self.tp.user_id).await;
+        if !any.map_err(|e| store_err(&e))? {
+            return Ok(None);
+        }
+        let values = call_values(&mark.dev, &self.args);
+        let head = self.run_probe(mark.dev.head_probe.as_ref(), &values).await;
+        Ok(head.ok().map(|p| p.sha))
+    }
+
+    /// Opening: probed when the gate is required, or when `auto` let the call through.
+    async fn open_check(&self, mark: &PrMark) -> Verdict {
+        let facts = &mark.facts;
+        if !facts.required && !mark.auto_allowed {
+            return Verdict::Go;
+        }
+        let values = call_values(&mark.dev, &self.args);
+        let head = self.run_probe(mark.dev.head_probe.as_ref(), &values).await;
+        let gate_commit = facts.gate_commit.as_deref();
+        let equal = head
+            .as_ref()
+            .is_ok_and(|p| gate_commit == Some(p.sha.as_str()));
+        match (facts.required, head.is_ok(), equal) {
+            (false, _, true) => return Verdict::Go,
+            (false, _, false) => return Verdict::Ask,
+            (true, false, _) => return Verdict::Block(REASON_GATE_PROBE_FAILED),
+            (true, true, false) => return Verdict::Block(REASON_GATE_HEAD_MISMATCH),
+            (true, true, true) => {}
+        }
+        // The code host receives the argument as written, so it must be the plan's base exactly.
+        let base_arg = arg_str(&mark.dev, &self.args, "base");
+        if base_arg
+            .zip(facts.base_ref.as_deref())
+            .is_some_and(|(a, b)| a != b)
+        {
+            return Verdict::Block(REASON_GATE_BASE_MISMATCH);
+        }
+        let base = base_arg.or(facts.base_ref.as_deref());
+        self.base_check(&mark.dev, facts, base, values).await
+    }
+
+    /// Merging (always through an approval): probed only for a user with any gated agent. The
+    /// probed head must be the approval's commit, then the gate of the head's branch applies.
+    async fn merge_check(&self, mark: &PrMark) -> Result<Verdict, Status> {
+        let user = &self.tp.user_id;
+        let any = self.d.store.dev_any_gate(user).await;
+        if !any.map_err(|e| store_err(&e))? {
+            return Ok(Verdict::Go);
+        }
+        let values = call_values(&mark.dev, &self.args);
+        let probed = self.run_probe(mark.dev.head_probe.as_ref(), &values).await;
+        let Ok(head) = probed else {
+            return Ok(Verdict::Block(REASON_GATE_PROBE_FAILED));
+        };
+        let stored = self.d.store.approval_pr(user, &self.req.request_id).await;
+        let stored = stored
+            .map_err(|e| store_err(&e))?
+            .and_then(|a| a.gate_commit);
+        if stored.as_deref() != Some(head.sha.as_str()) {
+            return Ok(Verdict::Block(pr::REASON_PR_APPROVAL_STALE));
+        }
+        let (Some(key), Some(head_ref)) = (mark.repo_key.as_deref(), head.head_ref.as_deref())
+        else {
+            return Ok(Verdict::Block(REASON_GATE_PROBE_FAILED));
+        };
+        let fold = mark.dev.fold_repo_case;
+        let read = self
+            .d
+            .store
+            .dev_branch_gate(user, &self.req.agent_id, key, head_ref, fold);
+        let facts = read.await.map_err(|e| store_err(&e))?;
+        Ok(self.merge_gate(&mark.dev, &facts, &head, values).await)
+    }
+
+    /// The gate of a merged branch, with the probed head.
+    async fn merge_gate(
+        &self,
+        dev: &DevInfo,
+        facts: &BranchGate,
+        head: &Probe,
+        values: HashMap<&'static str, Value>,
+    ) -> Verdict {
+        let reason = if !facts.required {
+            return Verdict::Go;
+        } else if facts.plan_id.is_none() {
+            pr::REASON_GATE_NO_PLAN
+        } else if !facts.passed() {
+            pr::REASON_GATE_NOT_PASSED
+        } else if facts.gate_commit.as_deref() != Some(head.sha.as_str()) {
+            REASON_GATE_HEAD_MISMATCH
+        } else if refs_differ(head.base_ref.as_deref(), facts.base_ref.as_deref()) {
+            REASON_GATE_BASE_MISMATCH
+        } else {
+            return self
+                .base_check(dev, facts, head.base_ref.as_deref().map(branch_of), values)
+                .await;
+        };
+        Verdict::Block(reason)
+    }
+
+    /// The base probe of a passed gate: the base branch, sent as given, must still be the gate's
+    /// remote base.
+    async fn base_check(
+        &self,
+        dev: &DevInfo,
+        facts: &BranchGate,
+        base: Option<&str>,
+        mut values: HashMap<&'static str, Value>,
+    ) -> Verdict {
+        let Some(base) = base else {
+            return Verdict::Block(REASON_GATE_PROBE_FAILED);
+        };
+        values.insert("$base", Value::String(base.to_string()));
+        match self.run_probe(dev.base_probe.as_ref(), &values).await {
+            Err(ProbeError) => Verdict::Block(REASON_GATE_PROBE_FAILED),
+            Ok(p) if facts.gate_remote_base.as_deref() == Some(p.sha.as_str()) => Verdict::Go,
+            Ok(_) => Verdict::Block(REASON_GATE_BASE_STALE),
+        }
+    }
+
+    /// Sends one probe to the call's own destination and reads its answer.
+    async fn run_probe(
+        &self,
+        spec: Option<&ProbeSpec>,
+        values: &HashMap<&str, Value>,
+    ) -> Result<Probe, ProbeError> {
+        let spec = spec.filter(|s| !s.mcp_tool.is_empty()).ok_or(ProbeError)?;
+        let args = probe_args(&spec.args_json, values)?;
+        let id = new_ulid();
+        let body = mcp_envelope(&id, &spec.mcp_tool, &args);
+        let token = self.probe_token(&id, &body).ok_or(ProbeError)?;
+        let exec = ExecuteRequest {
+            decision_id: id,
+            request_id: new_ulid(),
+            task_id: self.req.task_id.clone(),
+            agent_id: self.req.agent_id.clone(),
+            user_id: self.tp.user_id.clone(),
+            tool_ref: self.req.tool_ref.clone(),
+            arguments: serde_json::to_vec(&args).map_err(|_| ProbeError)?,
+            destination: self.req.destination.clone(),
+            credential_handle: self.req.credential_handle.clone(),
+            execution_token: token,
+            method: METHOD.to_string(),
+            request_body: body,
+        };
+        let answer = self
+            .d
+            .executor
+            .execute(exec)
+            .await
+            .map_err(|_| ProbeError)?;
+        read_answer(&answer, spec)
+    }
+
+    /// A token for one probe body, bound to the call's destination, credential, task and agent.
+    fn probe_token(&self, jti: &str, body: &[u8]) -> Option<String> {
+        let now = token::unix_now();
+        let hash = body_hash(body);
+        let claims = Claims {
+            jti: jti.to_string(),
+            iss: TOKEN_ISSUER.to_string(),
+            aud: AUDIENCE_EGRESS_PROXY.to_string(),
+            sub: self.req.agent_id.clone(),
+            uid: self.tp.user_id.clone(),
+            tid: self.req.task_id.clone(),
+            ah: hash.clone(),
+            bh: Some(hash),
+            dst: parse_destination(&self.req.destination, METHOD)?,
+            cred: self.req.credential_handle.clone(),
+            iat: now,
+            exp: now + MAX_TOKEN_TTL_SECS,
+            n: 1,
+            rd: None,
+        };
+        token::mint(&self.d.keyring.current(), &claims, now)
+            .ok()
+            .map(|m| m.token)
+    }
+}

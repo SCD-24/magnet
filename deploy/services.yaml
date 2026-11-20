@@ -646,6 +646,8 @@ services:
       GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
       # Pause between sweeps that re-introspect due MCP servers in ms (default 1 h); '0' turns the loop off.
       MCP_REFRESH_INTERVAL_MS: '3600000'
+      # Native development features; 'true' or '1' turns them on (off by default).
+      NATIVE_DEVELOPMENT: 'false'
     secretEnv:
       DATABASE_URL:
         path: magnet/tool-mcp-registry/db
@@ -658,6 +660,9 @@ services:
         # Dev-only default so an existing .env without the variable still brings the stack up (#335);
         # `db-bootstrap` creates/updates the role with the same value. Helm and seed-vault.sh require it.
         DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}@postgres:5432/magnet'
+        # Native development features; off by default (same switch as platform-api's). Switch it on
+        # together with the egress proxy's NATIVE_DEVELOPMENT, never alone.
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
       dependsOn: [postgres]
     dependsOnMigrations: true
     deploy:

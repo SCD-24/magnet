@@ -40,6 +40,8 @@ test('approving the plan and acknowledging the finding clears what it needs', as
   await expect(plan.getByText('Acknowledged')).toBeVisible();
   await plan.getByRole('button', { name: 'Approve selected' }).click();
   await expect(plan.getByRole('region', { name: 'Checks to approve' })).toHaveCount(0);
+  await plan.getByRole('button', { name: 'I have looked at these changes' }).click();
+  await expect(plan.getByText('Gate: passed')).toBeVisible();
   await page.getByRole('button', { name: 'Close agent panel' }).click();
   panel = await openPanel(page);
   await expect(tabs(panel).getByRole('tab', { name: 'Plans', exact: true })).toBeVisible();

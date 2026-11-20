@@ -21,6 +21,7 @@ export interface DescribedTool {
   credentialHandle: string;
   destinationArg?: string; // input property carrying the destination; empty when unused
   risk?: string; // the action's risk class; empty when none is recorded
+  devRole?: string; // 'open_pr' or 'merge_pr'; empty when the tool has no role
 }
 
 /** The tool catalog client (tool-mcp-registry DescribeTools). */

@@ -158,3 +158,27 @@ describe('turnSetup working folders', () => {
     }
   });
 });
+
+describe('turnSetup dev role', () => {
+  it('maps a described devRole and omits the key when it is empty or absent', async () => {
+    const withRole = { devRole: 'open_pr' };
+    const d = {
+      pool: {},
+      agents: { getAgent: () => Promise.resolve({ handle: 'b' }) },
+      tools: {
+        describeTools: (r: { refs: ToolRef[] }) =>
+          Promise.resolve({
+            tools: described(r.refs).map((t) => {
+              if (t.action === 'read') return { ...t, ...withRole };
+              return t.action === 'write' ? { ...t, devRole: '' } : t;
+            }),
+          }),
+      },
+    } as unknown as RuntimeActivityDeps;
+    const { tools } = (await turnSetup(d, REQ, { tools: REFS }, GATES)).offer;
+    const byAction = (a: string) => tools.find((t) => t.action === a);
+    expect(byAction('read')?.devRole).toBe('open_pr');
+    expect(byAction('write')).not.toHaveProperty('devRole');
+    expect(byAction('send')).not.toHaveProperty('devRole');
+  });
+});

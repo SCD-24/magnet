@@ -170,7 +170,11 @@
     "17d20182",
     "72f1c320",
     "7cf8da83",
-    "7a8b34e6"
+    "7a8b34e6",
+    "1262d3fc",
+    "44c7575d",
+    "d8d06275",
+    "9c3651bf"
   ],
   "dismissals": [],
   "decisions": [
@@ -2008,6 +2012,50 @@
         "actor": "human",
         "via": "ide",
         "at": "2026-11-20T06:23:07.417Z",
+        "verified": true
+      }
+    },
+    {
+      "id": "1262d3fc",
+      "title": "Policy Guard now reads plan/gate facts and writes its pull-request settings and block notices in Postgres",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-11-20T10:24:34.145Z",
+        "verified": true
+      }
+    },
+    {
+      "id": "44c7575d",
+      "title": "Platform API calls new Guard RPCs GetPrApproval and SetPrApproval",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-11-20T10:24:36.130Z",
+        "verified": true
+      }
+    },
+    {
+      "id": "d8d06275",
+      "title": "Platform API acknowledges gates and sets dev switches through new runtime functions and reads policy.pr_block_notice",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-11-20T10:24:37.927Z",
+        "verified": true
+      }
+    },
+    {
+      "id": "9c3651bf",
+      "title": "Agent worker files a gate run through runtime.plan_gate_request",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-11-20T10:24:39.417Z",
         "verified": true
       }
     }
@@ -4021,6 +4069,58 @@
           "to": "artifact-store",
           "protocol": "HTTPS (S3 API, SigV4; read-only GetObject of shared-file objects to index them, by a dedicated read-only user; never the checkpoint prefix)"
         }
+      }
+    },
+    {
+      "id": "1262d3fc",
+      "title": "Policy Guard now reads plan/gate facts and writes its pull-request settings and block notices in Postgres",
+      "target": {
+        "type": "connection",
+        "from": "policy-engine",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "44c7575d",
+      "title": "Platform API calls new Guard RPCs GetPrApproval and SetPrApproval",
+      "target": {
+        "type": "connection",
+        "from": "platform-api",
+        "to": "policy-engine"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "d8d06275",
+      "title": "Platform API acknowledges gates and sets dev switches through new runtime functions and reads policy.pr_block_notice",
+      "target": {
+        "type": "connection",
+        "from": "platform-api",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
+      }
+    },
+    {
+      "id": "9c3651bf",
+      "title": "Agent worker files a gate run through runtime.plan_gate_request",
+      "target": {
+        "type": "connection",
+        "from": "agent-worker",
+        "to": "operational-store"
+      },
+      "suggestion": {
+        "action": "none",
+        "args": {}
       }
     }
   ]

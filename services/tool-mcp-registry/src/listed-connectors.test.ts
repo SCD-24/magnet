@@ -40,6 +40,116 @@ describe('release data', () => {
   });
 });
 
+type Tool = Record<string, unknown> & { name: string };
+type Raw = { codeHost?: unknown; tools: Tool[] };
+
+async function broken(edit: (c: Raw, tool: (name: string) => Tool) => void) {
+  const c = (await githubJson()) as unknown as Raw;
+  edit(c, (name) => c.tools.find((t) => t.name === name) as Tool);
+  return listedConnectorSchema.safeParse(c);
+}
+
+describe('code host and dev roles', () => {
+  it('parses the release catalogue with its roles, probes and code host', async () => {
+    const { connectors } = await loadListedConnectors();
+    const github = connectors.find((c) => c.id === 'github');
+    expect(github?.codeHost).toMatchObject({ webHost: 'github.com', foldCase: true });
+    const open = github?.tools.find((t) => t.name === 'create_pull_request');
+    const merge = github?.tools.find((t) => t.name === 'merge_pull_request');
+    expect([open?.devRole, merge?.devRole]).toEqual(['open_pr', 'merge_pr']);
+    expect(open?.baseProbe?.args).toMatchObject({ sha: '$base' });
+    expect(merge?.headProbe?.baseRefPointer).toBe('/base/ref');
+  });
+
+  it('still parses a catalogue without the new keys', async () => {
+    const result = await broken((c) => {
+      delete c.codeHost;
+      for (const t of c.tools) {
+        for (const k of ['devRole', 'devArgs', 'headProbe', 'baseProbe']) delete t[k];
+      }
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('refuses a devRole without codeHost', async () => {
+    expect((await broken((c) => delete c.codeHost)).success).toBe(false);
+  });
+
+  it.each([
+    ['owner', 'create_pull_request'],
+    ['repo', 'create_pull_request'],
+    ['head', 'create_pull_request'],
+    ['base', 'create_pull_request'],
+    ['owner', 'merge_pull_request'],
+    ['repo', 'merge_pull_request'],
+    ['number', 'merge_pull_request'],
+  ])('refuses devArgs without %s on %s', async (key, name) => {
+    const result = await broken((_c, tool) => {
+      delete (tool(name).devArgs as Record<string, string>)[key];
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('refuses a devRole without a headProbe', async () => {
+    expect((await broken((_c, tool) => delete tool('merge_pull_request').headProbe)).success).toBe(
+      false,
+    );
+  });
+
+  it('refuses a probe on a tool that is not a read tool of the catalogue', async () => {
+    const write = await broken((_c, tool) => {
+      (tool('create_pull_request').headProbe as { tool: string }).tool = 'create_issue';
+    });
+    const missing = await broken((_c, tool) => {
+      (tool('create_pull_request').headProbe as { tool: string }).tool = 'no_such_tool';
+    });
+    expect([write.success, missing.success]).toEqual([false, false]);
+  });
+
+  it('refuses $base in a headProbe but accepts it in a baseProbe', async () => {
+    const head = await broken((_c, tool) => {
+      const probe = tool('create_pull_request').headProbe as { args: Record<string, string> };
+      probe.args.sha = '$base';
+    });
+    expect(head.success).toBe(false);
+    const base = await broken((_c, tool) => {
+      const probe = tool('create_pull_request').baseProbe as { args: Record<string, string> };
+      expect(probe.args.sha).toBe('$base');
+    });
+    expect(base.success).toBe(true);
+  });
+
+  it('refuses an unknown $ variable, an unknown devArgs key and a bad host', async () => {
+    const variable = await broken((_c, tool) => {
+      (tool('create_pull_request').baseProbe as { args: Record<string, string> }).args.sha = '$x';
+    });
+    const key = await broken((_c, tool) => {
+      (tool('create_pull_request').devArgs as Record<string, string>).other = 'x';
+    });
+    const host = await broken((c) => {
+      (c.codeHost as { webHost: string }).webHost = 'https://github.com/';
+    });
+    expect([variable.success, key.success, host.success]).toEqual([false, false, false]);
+  });
+
+  it('bounds the git and API host lists', async () => {
+    const noGit = await broken((c) => {
+      (c.codeHost as { gitHosts: string[] }).gitHosts = [];
+    });
+    const manyApi = await broken((c) => {
+      (c.codeHost as { apiHosts: string[] }).apiHosts = ['a.x', 'b.x', 'c.x', 'd.x', 'e.x'];
+    });
+    expect([noGit.success, manyApi.success]).toEqual([false, false]);
+  });
+
+  it('parses foldCase as optional', async () => {
+    const result = await broken((c) => {
+      delete (c.codeHost as { foldCase?: boolean }).foldCase;
+    });
+    expect(result.success && result.data.codeHost?.foldCase).toBeUndefined();
+  });
+});
+
 describe('schema', () => {
   it('rejects an over-long description', async () => {
     const c = (await githubJson()) as { tools: { description: string }[] };

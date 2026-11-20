@@ -218,6 +218,30 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     }
   });
 
+  it('hands a ship without result to the runtime as a gate run when the flag is on', async () => {
+    const s = await seed();
+    const step: PlanStep = { ...s.step, nativeDevelopment: true };
+    const { id } = (await s.run('create', CREATE))['plan'] as Summary;
+    await s.run('update', { plan: id, branch: 'feature/parser' });
+    try {
+      const input = { plan: id, repo_path: '~/proj/app' };
+      const out = await locked(() =>
+        runPlanCall(step, {
+          ...{ toolUseId: ulid(), modelName: 'plan__ship', action: 'ship', input },
+        }),
+      );
+      if (!('spawn' in out)) throw new Error(`expected a spawn: ${String(out.result.content)}`);
+      expect(out.spawn.input).toEqual({});
+      expect(out.spawn.planRun).toEqual({ runId: out.spawn.requestId });
+    } finally {
+      await tx(s.step.userId, async (c) => {
+        await c.query('RESET ROLE');
+        await c.query('SET LOCAL ROLE runtime_owner');
+        await c.query('DELETE FROM runtime.verify_run WHERE user_id = $1', [s.step.userId]);
+      });
+    }
+  });
+
   /**
    * Add one sub-agent row of the lead with a workspace. The transaction takes the migration lock
    * first (tx); the rows belong to a fresh tenant and are left in place, as the tenant is.

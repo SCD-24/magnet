@@ -15,6 +15,9 @@ mod memory_tests;
 mod plan;
 #[cfg(test)]
 mod plan_tests;
+pub mod pr;
+#[cfg(test)]
+mod pr_tests;
 mod reviewer;
 #[cfg(test)]
 mod reviewer_tests;

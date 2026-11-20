@@ -16,6 +16,7 @@ import type { ComputerWakesDeps } from './computer-wakes.js';
 import { ULID } from './paging.js';
 import { dispatchPlanActions, isPlanActionRoute } from './plan-actions.js';
 import { dispatchPlanChecks, isPlanCheckRoute } from './plan-checks.js';
+import { isPlanGateRoute } from './plan-gate.js';
 import { iso, listPlans, loadPlan } from './plans-store.js';
 import type { PlanListRow, StoredPlan } from './plans-store.js';
 
@@ -51,20 +52,28 @@ export interface NeedsFields {
   ack_pending: boolean;
   /** The plan's repository has a pending check proposal. */
   checks_pending: boolean;
+  /** The plan's gate waits for the user's acknowledgement. */
+  gate_waiting: boolean;
+  /** A pull-request step of the plan, which is ready to ship, was held back lately. */
+  pr_held: boolean;
 }
 
 /**
  * What the plan waits on from the user. Pure.
- * @param plan - the plan's status, approval fields, whether a check proposal waits and whether a
- *   finding waits for an ack.
+ * @param plan - the plan's status, approval fields, whether a check proposal waits, whether its
+ *   gate waits for an ack, whether a pull-request step was held back and whether a finding waits
+ *   for an ack.
  * @returns 'answer' for a plan in needs_user, else 'approval' when it needs an approval it does
  *   not have, else 'checks' for an open or paused plan whose repository has a pending proposal,
- *   else 'acknowledgement' when a finding waits for one, else null.
+ *   else 'gate_ack' when its gate waits for the user, else 'pr_blocked' when a pull-request step
+ *   was held back, else 'acknowledgement' when a finding waits for one, else null.
  */
 export function needsOf(plan: NeedsFields): PlanNeeds | null {
   if (plan.status === 'needs_user') return 'answer';
   if (plan.approval_required && plan.approved_at === null) return 'approval';
   if (plan.checks_pending && CHECKS_STATUSES.includes(plan.status)) return 'checks';
+  if (plan.gate_waiting) return 'gate_ack';
+  if (plan.pr_held) return 'pr_blocked';
   if (plan.ack_pending) return 'acknowledgement';
   return null;
 }
@@ -190,6 +199,7 @@ function toDetail(s: StoredPlan, needs: PlanNeeds | null, stalled: boolean | nul
     ...{ tasks: s.tasks, checks: s.checks, reviews: s.reviews, findings: s.findings },
     ...{ notes: s.notes, map: s.map, usage: s.usage },
     ...(s.check_setup === undefined ? {} : { check_setup: s.check_setup }),
+    ...(s.gates === undefined ? {} : s.gates),
   };
 }
 
@@ -214,13 +224,15 @@ async function detailRoute(
 
 /**
  * Whether a request is one of the Plan view routes: GET on the two read paths, POST on one of
- * the three plan action paths, or one of the four plan check routes.
+ * the three plan action paths, one of the four plan check routes, or one of the gate routes
+ * (dispatched by dispatchPlanGate).
  * @param method - HTTP method.
  * @param path - request path.
  */
 export function isPlansRoute(method: string | undefined, path: string): boolean {
   const read = method === 'GET' && (PLANS_AGENT_PATH.test(path) || PLAN_PATH.test(path));
-  return read || isPlanActionRoute(method, path) || isPlanCheckRoute(method, path);
+  const other = isPlanActionRoute(method, path) || isPlanCheckRoute(method, path);
+  return read || other || isPlanGateRoute(method, path);
 }
 
 /**
@@ -240,6 +252,7 @@ export function dispatchPlans(
   res: ServerResponse,
 ): Promise<void> | null {
   if (!isPlansRoute(req.method, path)) return null;
+  if (isPlanGateRoute(req.method, path)) return null;
   const sendDetail = (planId: string): Promise<void> => detailRoute(deps, userId, planId, res);
   const action = dispatchPlanActions(deps, userId, req, path, res, sendDetail);
   if (action !== null) return action;

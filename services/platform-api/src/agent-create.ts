@@ -16,6 +16,7 @@ import {
   toAgentJson,
 } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
+import { defaultDevGate } from './dev-gate-default.js';
 import { builtinTexts, setupSkillsWritten, startingPoint } from './agent-create-start.js';
 import type { StartDeps, StartingTexts } from './agent-create-start.js';
 import type { SpecSetup } from './setup-skill-rows.js';
@@ -242,7 +243,9 @@ async function onAlreadyExists(
 async function skillWarning(c: Ctx, spec: CreateSpec, agentId: string): Promise<object> {
   if (spec.setup === undefined) return {};
   const deps = { ...c.deps, agentAdmin: c.admin };
-  return (await setupSkillsWritten(deps, c.userId, agentId)) ? {} : SKILLS_FAILED;
+  if (!(await setupSkillsWritten(deps, c.userId, agentId))) return SKILLS_FAILED;
+  await defaultDevGate(c.deps, c.userId, agentId, spec.setup.key);
+  return {};
 }
 
 async function create(c: Ctx, req: Parsed, spec: CreateSpec, key?: string): Promise<void> {

@@ -23,8 +23,10 @@ import {
   PlanUsage,
 } from './plan-view-items.js';
 import { PlanChecksView } from './plan-view-checks.js';
+import { DevGateView, PlanGateView, PrBlockedView } from './plan-view-gate.js';
 
 export * from './plan-view-checks.js';
+export * from './plan-view-gate.js';
 export * from './plan-view-items.js';
 
 /** Most plans one list answer holds. */
@@ -59,7 +61,14 @@ export function httpsUrl(value: unknown): string | null {
 }
 
 /** What a plan waits for from the user. */
-export const PlanNeeds = z.enum(['answer', 'approval', 'acknowledgement', 'checks']);
+export const PlanNeeds = z.enum([
+  'answer',
+  'approval',
+  'acknowledgement',
+  'checks',
+  'gate_ack',
+  'pr_blocked',
+]);
 /** Inferred type of {@link PlanNeeds}. */
 export type PlanNeeds = z.infer<typeof PlanNeeds>;
 
@@ -138,6 +147,9 @@ export const PlanDetail = z.object({
   map: PlanMapView.nullable(),
   usage: PlanUsage,
   check_setup: PlanChecksView.optional(),
+  gate: PlanGateView.nullable().optional(),
+  dev_gate: DevGateView.optional(),
+  pr_blocked: PrBlockedView.nullable().optional(),
 });
 /** Inferred type of {@link PlanDetail}. */
 export type PlanDetail = z.infer<typeof PlanDetail>;

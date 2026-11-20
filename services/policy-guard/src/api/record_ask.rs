@@ -13,6 +13,8 @@ use crate::store::{self, NewApproval, Tx};
 
 /// Event type of a new approval request.
 const EVENT_APPROVAL: &str = "approval.requested";
+/// Why an approval of the pull-request stage never becomes a standing rule.
+const PR_NOT_CONVERTIBLE: &str = "pr_approval";
 
 /// Lifetime of a new approval: unattended runs get the fixed 24 h, others the configured one.
 fn approval_ttl_secs(unattended: bool, configured: i64) -> i64 {
@@ -27,6 +29,7 @@ impl Call<'_> {
     pub(super) async fn record_ask(&self, ev: &Evaluated) -> Result<ActionOutcome, Status> {
         let (id, approval_id) = (new_ulid(), new_ulid());
         let d = &ev.decision;
+        let probed = self.pr_ask_commit(ev).await?;
         let mut tx = self
             .d
             .store
@@ -37,7 +40,7 @@ impl Call<'_> {
             drop(tx);
             return Box::pin(self.resume(prior)).await;
         }
-        self.persist_ask(&mut tx, &id, &approval_id, ev)
+        self.persist_ask(&mut tx, &id, &approval_id, ev, probed.as_deref())
             .await
             .map_err(|e| store_err(&e))?;
         tx.commit().await.map_err(|e| store_err(&e))?;
@@ -66,6 +69,7 @@ impl Call<'_> {
         id: &str,
         approval_id: &str,
         ev: &Evaluated,
+        probed: Option<&str>,
     ) -> Result<(), sqlx::Error> {
         self.persist_decision(tx, id, &ev.decision).await?;
         let kind = if self.req.kind == ActionKind::Message as i32 {
@@ -105,10 +109,17 @@ impl Call<'_> {
                 self.d.approval_ttl_secs,
             ),
             channel_code: &code,
-            not_convertible_reason: super::convertible::not_convertible_reason(&action),
+            not_convertible_reason: if ev.pr.is_some() {
+                Some(PR_NOT_CONVERTIBLE)
+            } else {
+                super::convertible::not_convertible_reason(&action)
+            },
             origin: origin.as_ref(),
             destination_gate: ev.decision.stage == STAGE_GATE,
             sub_agent_id: self.sub.as_ref().map(|s| s.id.as_str()),
+            pr_stage: ev.pr.as_ref().map(|m| m.role.as_str()),
+            pr_ask_once: ev.pr.as_ref().is_some_and(|m| m.ask_once),
+            pr_gate_commit: probed.or(ev.pr.as_ref().and_then(|m| m.gate_commit.as_deref())),
         };
         store::insert_approval(tx, &approval).await?;
         let payload = json!({"approval_id": approval_id, "decision_id": id, "request_id": self.req.request_id});

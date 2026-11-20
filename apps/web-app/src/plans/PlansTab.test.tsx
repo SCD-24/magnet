@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { Agent } from '../api';
+import { ApiError, type Agent } from '../api';
 import type { PlanDetail, PlanListItem } from './plansApi';
+import { REQUIRE_GATE_LABEL } from './PlanGateSettings';
 import { PlansTab, STALLED_TEXT } from './PlansTab';
 
 const AGENT: Agent = { id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', handle: 'builder', status: 'active' };
@@ -59,8 +60,13 @@ function detail(item: PlanListItem): PlanDetail {
   };
 }
 
-function renderTab(plans: PlanListItem[], onOpenThread = jest.fn()) {
-  const byId = new Map(plans.map((plan) => [plan.id, detail(plan)]));
+function renderTab(
+  plans: PlanListItem[],
+  onOpenThread = jest.fn(),
+  stepUp?: jest.Mock,
+  extra: Partial<PlanDetail> = {},
+) {
+  const byId = new Map(plans.map((plan) => [plan.id, { ...detail(plan), ...extra }]));
   const api = {
     listPlans: jest.fn().mockResolvedValue(plans),
     getPlan: jest.fn((id: string) => Promise.resolve(byId.get(id) as PlanDetail)),
@@ -71,6 +77,9 @@ function renderTab(plans: PlanListItem[], onOpenThread = jest.fn()) {
     setCheck: jest.fn(),
     removeCheck: jest.fn(),
     setRepoChecks: jest.fn(),
+    acknowledgeGate: jest.fn(),
+    getDevGate: jest.fn(),
+    setDevGate: jest.fn(),
   };
   render(
     <PlansTab
@@ -79,6 +88,7 @@ function renderTab(plans: PlanListItem[], onOpenThread = jest.fn()) {
       plans={plans}
       onUnauthorized={jest.fn()}
       onOpenThread={onOpenThread}
+      stepUp={stepUp}
     />,
   );
   return api;
@@ -117,5 +127,15 @@ describe('PlansTab', () => {
   it('says so when there are no plans', () => {
     renderTab([]);
     expect(screen.getByText('No plans yet.')).toBeInTheDocument();
+  });
+
+  it('passes stepUp to the gate switches: switching the gate off asks to verify and starts it', async () => {
+    const stepUp = jest.fn().mockResolvedValue(undefined);
+    const dev_gate = { require_gate: true, force_with_lease: false };
+    const api = renderTab([ITEM], jest.fn(), stepUp, { dev_gate });
+    api.setDevGate.mockRejectedValue(new ApiError(403, 'step_up_required', 'step_up_required'));
+    fireEvent.click(await screen.findByRole('switch', { name: REQUIRE_GATE_LABEL }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify and switch off' }));
+    expect(stepUp).toHaveBeenCalledWith({ approvalId: '', threadId: '', agentId: AGENT.id });
   });
 });

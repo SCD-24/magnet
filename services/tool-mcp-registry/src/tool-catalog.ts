@@ -13,6 +13,8 @@ import { invalidArgument, requireCaller, spiffeId } from '@magnet/service-kit';
 import type pg from 'pg';
 import { requireUserId } from './admin-common.js';
 import type { Req } from './admin-common.js';
+import { devRoleFields } from './dev-role.js';
+import type { DevRoleContext } from './dev-role.js';
 import type { ToolRiskLogger } from './tool-risk.js';
 
 /** Only agent-runtime may expand tool refs into model-facing descriptions. */
@@ -191,34 +193,57 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
-function describeAction(row: CatalogRow, action: string, def: Obj, used: Set<string>) {
+/** The role of an mcp row's tool in shipping code: its server URL and pinned remote tool name. */
+function devRoleOf(row: CatalogRow, dev: DevRoleContext | undefined): string {
+  if (row.kind !== 'mcp' || row.mcp_url === null) return '';
+  const mcpTool = isObj(row.schema) ? str(row.schema.mcp_tool) : '';
+  return devRoleFields(dev, row.mcp_url, mcpTool).devRole;
+}
+
+/** The action's input schema as JSON; a bare object schema when it declares none. */
+function inputJson(def: Obj): string {
+  return JSON.stringify(isObj(def.input_schema) ? def.input_schema : { type: 'object' });
+}
+
+function describeAction(
+  row: CatalogRow,
+  action: string,
+  def: Obj,
+  used: Set<string>,
+  role: string,
+) {
   const toolRef = `${row.tool_id}@${row.version}:${action}`;
   const slug = row.name ?? row.tool_id;
   const mcp = row.kind === 'mcp';
-  const input = isObj(def.input_schema) ? def.input_schema : { type: 'object' };
-  const out: ToolDescriptionInit = {
+  return {
     modelName: modelName(mcp ? slug : `${slug}__${action}`, toolRef, used),
     toolId: row.tool_id,
     version: row.version,
     action,
     toolRef,
     description: str(def.description),
-    inputSchemaJson: JSON.stringify(input),
+    inputSchemaJson: inputJson(def),
     destination: mcp ? str(row.mcp_url) : str(def.destination),
     destinationArg: str(def.destination_arg),
     credentialHandle: mcp ? str(row.mcp_credential_handle) : str(def.credential_handle),
     risk: isObj(row.risk_classes) ? str(row.risk_classes[action]) : '',
-  };
-  return out;
+    devRole: role,
+  } satisfies ToolDescriptionInit;
 }
 
-function describeRow(row: CatalogRow, want: Want, used: Set<string>): ToolDescriptionInit[] {
+function describeRow(
+  row: CatalogRow,
+  want: Want,
+  used: Set<string>,
+  dev: DevRoleContext | undefined,
+): ToolDescriptionInit[] {
   const schema = isObj(row.schema) ? row.schema : {};
   const out: ToolDescriptionInit[] = [];
+  const role = devRoleOf(row, dev);
   for (const action of want.actions) {
     if (BAD_ACTION.test(action) || action === '') continue;
     const def = actionDef(row, schema, action);
-    if (def !== undefined) out.push(describeAction(row, action, def, used));
+    if (def !== undefined) out.push(describeAction(row, action, def, used, role));
   }
   return out;
 }
@@ -243,9 +268,11 @@ function actionDef(row: CatalogRow, schema: Obj, action: string): Obj | undefine
  * Build the ToolCatalog.DescribeTools handler.
  * @param pool - pg pool; the query runs under RLS for the request's user_id.
  * @param logger - structured logger (counts only, never tool content).
+ * @param dev - catalogue and NATIVE_DEVELOPMENT flag; with the flag on, a tool of a catalogue
+ *   endpoint also answers its pull-request role (`devRole`); every other tool answers ''.
  * @returns handler returning one description per requested (tool, version, action) found.
  */
-export function createDescribeTools(pool: pg.Pool, logger: CatalogLogger) {
+export function createDescribeTools(pool: pg.Pool, logger: CatalogLogger, dev?: DevRoleContext) {
   return async (
     req: Req<DescribeToolsRequest>,
     ctx: HandlerContext,
@@ -257,7 +284,7 @@ export function createDescribeTools(pool: pg.Pool, logger: CatalogLogger) {
     const used = new Set<string>();
     const tools = rows.flatMap((r) => {
       const want = byKey.get(`${r.tool_id}@${r.req_version}`);
-      return want === undefined ? [] : describeRow(r, want, used);
+      return want === undefined ? [] : describeRow(r, want, used, dev);
     });
     const requested = req.refs.reduce((n: number, r: ToolRef) => n + r.actions.length, 0);
     logger.info(

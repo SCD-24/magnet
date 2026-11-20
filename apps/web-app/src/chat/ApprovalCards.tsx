@@ -40,7 +40,11 @@ function ApprovalCardOf({ approval, approvals, agents }: CardOfProps & { approva
       approval={approval}
       ui={approvals.state.ui[approval.id] ?? IDLE}
       handle={handleOf(approval.agentId, agents)}
-      onDecide={(approve, always) => approvals.decide(approval, approve, always)}
+      onDecide={(approve, always, answer) =>
+        answer
+          ? approvals.decide(approval, approve, always, undefined, answer)
+          : approvals.decide(approval, approve, always)
+      }
       onVerify={() => approvals.verify(approval)}
       onDismiss={() => approvals.dismiss(approval.id)}
     />

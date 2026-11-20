@@ -8,6 +8,7 @@ import { CancelledFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import type { PlanRunClient } from './plan-run-client.js';
 import { planChecksFinisher, runChecks } from './plan-run-checks.js';
+import { runGate } from './plan-run-gate.js';
 import { planRunStore } from './plan-run-store.js';
 import type { PlanRunRow, PlanRunStore } from './plan-run-store.js';
 import { runVerify } from './plan-run-verify.js';
@@ -16,6 +17,8 @@ const MS_PER_SECOND = 1000;
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const ERROR_PREFIX = /^[a-z_]{1,40}/;
 const LIVE: ReadonlySet<string> = new Set(['requested', 'running']);
+/** The run kinds this runtime runs. */
+const KINDS: ReadonlySet<string> = new Set(['verify', 'resolve', 'gate']);
 
 /** The part of the activity context a plan run uses. */
 export interface PlanRunActivityContext {
@@ -94,7 +97,10 @@ interface Running {
   run: PlanRunRow;
 }
 
-/** The run's work: a resolve run files proposals, a verify run runs the approved checks. */
+/**
+ * The run's work: a resolve run files proposals, a gate run computes the ship gate, a verify run
+ * runs the approved checks.
+ */
 function startWork(r: Running, ctx: PlanRunActivityContext | undefined) {
   const { deps, planRuns, store, userId, run } = r;
   const signal = ctx?.cancellationSignal;
@@ -104,6 +110,7 @@ function startWork(r: Running, ctx: PlanRunActivityContext | undefined) {
     const checks = { ...store, finishChecks: planChecksFinisher(deps.pool, userId) };
     return runChecks({ ...common, store: checks }, run);
   }
+  if (run.kind === 'gate') return runGate({ ...common, store, maxMinutes: deps.maxMinutes }, run);
   return runVerify({ ...common, store, maxMinutes: deps.maxMinutes }, run);
 }
 
@@ -141,7 +148,7 @@ async function dispatch(deps: PlanRunDeps, input: RunPlanRunInput, ctx?: PlanRun
     await store.failRun(run.id, 'failed', 'unavailable');
     return FAILED;
   }
-  if (run.kind !== 'verify' && run.kind !== 'resolve') {
+  if (!KINDS.has(run.kind)) {
     await store.failRun(run.id, 'failed', 'kind_unavailable');
     return FAILED;
   }

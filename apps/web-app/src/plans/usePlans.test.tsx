@@ -5,9 +5,12 @@ import type { PlanChecksView, PlanDetail, PlanListItem, PlansApi } from './plans
 import {
   CHECK_CAP_TEXT,
   CHECK_UNKNOWN_TEXT,
+  GATE_CHANGED_TEXT,
+  GATE_STEP_UP_TEXT,
   PLAN_CHANGED_TEXT,
   usePlan,
   usePlanChecks,
+  usePlanGate,
   usePlans,
 } from './usePlans';
 
@@ -249,5 +252,67 @@ describe('usePlan setChecks', () => {
     act(() => result.current.setChecks(CHECKS));
     expect(result.current.plan).toEqual({ ...DETAIL, check_setup: CHECKS });
     expect(api.getPlan).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('usePlanGate', () => {
+  const COMMIT = 'a'.repeat(40);
+  const SWITCHES = { require_gate: true, force_with_lease: false };
+
+  function gate(overrides: Partial<Record<'acknowledgeGate' | 'setDevGate', jest.Mock>> = {}) {
+    const api = {
+      acknowledgeGate: jest
+        .fn()
+        .mockResolvedValue({ state: 'passed', commit: COMMIT, acked_at: 'x' }),
+      setDevGate: jest.fn().mockResolvedValue(SWITCHES),
+      ...overrides,
+    };
+    const onReload = jest.fn();
+    const onUnauthorized = jest.fn();
+    const hook = renderHook(() =>
+      usePlanGate({ api, planId: PLAN, agentId: AGENT, onReload, onUnauthorized }),
+    );
+    return { ...hook, api, onReload, onUnauthorized };
+  }
+
+  it('acknowledges the commit and reads the plan again', async () => {
+    const { result, api, onReload } = gate();
+    await act(() => result.current.acknowledge(COMMIT));
+    expect(api.acknowledgeGate).toHaveBeenCalledWith(PLAN, COMMIT);
+    expect(onReload).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBeNull();
+  });
+
+  it.each(['gate_not_waiting', 'gate_changed'])('says the plan changed on %s', async (reason) => {
+    const rejected = jest.fn().mockRejectedValue(new ApiError(409, 'conflict', reason));
+    const { result, onReload } = gate({ acknowledgeGate: rejected });
+    await act(() => result.current.acknowledge(COMMIT));
+    expect(result.current.error).toBe(GATE_CHANGED_TEXT);
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the answer of a switch and sets needsStepUp on step_up_required until the next action', async () => {
+    const { result, api } = gate();
+    await act(() => result.current.setSwitch({ force_with_lease: true }));
+    expect(api.setDevGate).toHaveBeenCalledWith(AGENT, { force_with_lease: true });
+    expect(result.current.devGate).toEqual(SWITCHES);
+    api.setDevGate.mockRejectedValueOnce(new ApiError(403, 'step_up_required', 'step_up_required'));
+    await act(() => result.current.setSwitch({ require_gate: false }));
+    expect(result.current).toMatchObject({ error: GATE_STEP_UP_TEXT, needsStepUp: true });
+    await act(() => result.current.setSwitch({ require_gate: true }));
+    expect(result.current).toMatchObject({ error: null, needsStepUp: false });
+  });
+
+  it('shows the generic text of another failure and calls onUnauthorized for a 401', async () => {
+    const failing = jest.fn().mockRejectedValue(new ApiError(500, 'unknown'));
+    const { result } = gate({ setDevGate: failing });
+    await act(() => result.current.setSwitch({ force_with_lease: true }));
+    expect(result.current.error).toEqual(expect.any(String));
+    expect(result.current.needsStepUp).toBe(false);
+    const expired = jest.fn().mockRejectedValue(new ApiError(401, 'unauthorized'));
+    const other = gate({ acknowledgeGate: expired });
+    await act(() => other.result.current.acknowledge(COMMIT));
+    expect(other.onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(other.result.current.error).toBeNull();
   });
 });

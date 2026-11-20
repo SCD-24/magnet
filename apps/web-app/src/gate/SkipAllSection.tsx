@@ -6,6 +6,7 @@ import type { GateApi, OutboundAgent } from '../gateApi';
 import { useGate } from './GateContext';
 import { gateErrorText, isUnauthorized } from './gateErrors';
 import { OutboundToolList } from './OutboundToolList';
+import { PrQuestion, useDialogPrChoice, type DialogPrChoice } from './PrApprovalSection';
 
 /** What skip all lifts; the account switch and the per-agent switch lift the same set. */
 const SKIPPED = [
@@ -23,6 +24,8 @@ const BLOCKS = [
   'A judge block',
   'High-risk actions in unattended runs',
 ];
+/** Added to the list above while the pull-request question is shown. */
+const PR_LINE = 'Pull requests follow your choice above';
 const RISK =
   'A page could hide instructions that trick an agent. It will then act without asking you.';
 /** The acknowledgement both switches need before they turn on. */
@@ -79,10 +82,12 @@ function Unlocked({ agents, failed }: ReturnType<typeof useOutbound>) {
 
 /**
  * What a skip-all switch lifts, what still stops an agent, and the prompt-injection risk.
- * @param props - who the switch covers, in the sentence "These no longer ask for ...".
+ * @param props - who the switch covers, in the sentence "These no longer ask for ...", and whether
+ * the pull-request question sits above.
  * @returns the lists and the risk text.
  */
-export function SkipAllFacts({ who }: { who: string }) {
+export function SkipAllFacts({ who, pullRequests }: { who: string; pullRequests?: boolean }) {
+  const blocks = pullRequests ? [...BLOCKS, PR_LINE] : BLOCKS;
   return (
     <>
       <p className="settings-help">There are no approval cards. These no longer ask for {who}:</p>
@@ -93,7 +98,7 @@ export function SkipAllFacts({ who }: { who: string }) {
       </ul>
       <p className="settings-help">These still stop an agent:</p>
       <ul className="gate-bullets" aria-label="What still stops an agent">
-        {BLOCKS.map((item) => (
+        {blocks.map((item) => (
           <li key={item}>{item}</li>
         ))}
       </ul>
@@ -114,6 +119,8 @@ export function Acknowledge({ acked, onAck }: { acked: boolean; onAck: (acked: b
 
 interface QuestionProps {
   outbound: ReturnType<typeof useOutbound>;
+  /** Set while the pull-request question is open: nothing is saved yet. */
+  pr?: DialogPrChoice;
   note: string;
   needsStepUp: boolean;
   onTurnOn: () => void;
@@ -161,7 +168,8 @@ function Question(props: QuestionProps) {
         Turn on skip all approvals?
       </p>
       <Unlocked {...props.outbound} />
-      <SkipAllFacts who="all your agents" />
+      {props.pr && <PrQuestion {...props.pr} />}
+      <SkipAllFacts who="all your agents" pullRequests={props.pr !== undefined} />
       <Acknowledge acked={acked} onAck={setAcked} />
       <p className="settings-help">{props.note}</p>
       <QuestionButtons {...props} acked={acked} cancel={cancel} />
@@ -174,10 +182,13 @@ function useSkipAll(props: SkipAllSectionProps) {
   const [open, setOpen] = useState(props.resumed);
   const [note, setNote] = useState(props.resumed ? VERIFIED : '');
   const [needsStepUp, setNeedsStepUp] = useState(false);
+  const pr = useDialogPrChoice(gate, open && !status.skipAll);
   const change = (enabled: boolean): void => {
     if (!gate) return;
-    gate
-      .setSkipAll(enabled)
+    // The pull-request choice is saved first; skip-all turns on only when that succeeded.
+    const saved = enabled ? pr.save() : Promise.resolve();
+    saved
+      .then(() => gate.setSkipAll(enabled))
       .then(() => reload())
       .then(() => setOpen(false))
       .catch((error: unknown) => {
@@ -190,7 +201,7 @@ function useSkipAll(props: SkipAllSectionProps) {
   const verify = (): void => {
     void props.stepUp({ approvalId: '', threadId: '', returnTo: 'settings', skipAll: true });
   };
-  return { gate, on: status.skipAll, open, setOpen, note, needsStepUp, change, verify };
+  return { gate, on: status.skipAll, open, setOpen, note, needsStepUp, change, verify, pr: pr.ask };
 }
 
 function SwitchButton({ on, onOff, onAsk }: { on: boolean; onOff: () => void; onAsk: () => void }) {
@@ -208,7 +219,7 @@ function SwitchButton({ on, onOff, onAsk }: { on: boolean; onOff: () => void; on
  * @returns the section.
  */
 export function SkipAllSection(props: SkipAllSectionProps) {
-  const { gate, on, open, setOpen, note, needsStepUp, change, verify } = useSkipAll(props);
+  const { gate, on, open, setOpen, note, needsStepUp, change, verify, pr } = useSkipAll(props);
   const outbound = useOutbound(gate, open && !on);
   const asking = open && !on;
   return (
@@ -218,7 +229,7 @@ export function SkipAllSection(props: SkipAllSectionProps) {
       {!asking && <SwitchButton on={on} onOff={() => change(false)} onAsk={() => setOpen(true)} />}
       {asking && (
         <Question
-          {...{ outbound, note, needsStepUp, onVerify: verify }}
+          {...{ outbound, note, needsStepUp, pr, onVerify: verify }}
           onTurnOn={() => change(true)}
           onCancel={() => setOpen(false)}
         />

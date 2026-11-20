@@ -12,10 +12,13 @@ use tonic::Status;
 
 use super::convert::{client_err, is_ulid, store_err};
 use super::gate_switches::load_gate_switches;
+use super::pr_probe::dev_info;
+use super::pr_stage::PrMark;
 use super::propose::Call;
 use super::route::{route, Route};
 use crate::clients::ClientError;
 use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF, SPAWN_SUBAGENT_TOOL_REF};
+use crate::eval::pr::DevInfo;
 use crate::eval::spawn::{self, Ceiling, Limits, SpawnFacts};
 use crate::eval::switches::{lift_hand_off, GateSwitches};
 use crate::eval::{
@@ -57,6 +60,8 @@ pub(super) struct Evaluated {
     pub redirects: Option<u8>,
     /// Server-side name of an MCP tool, whose JSON-RPC body the guard builds; `None` otherwise.
     pub mcp_tool: Option<String>,
+    /// The pull-request marks of a call with a role in shipping code; `None` for any other call.
+    pub pr: Option<PrMark>,
 }
 
 enum Early {
@@ -81,6 +86,7 @@ struct Facts {
     max_redirects: u32,
     grant: Option<Grant>,
     mcp_tool: Option<String>,
+    dev: Option<DevInfo>,
 }
 
 fn dep<T>(r: Result<T, ClientError>, reason: &str) -> Result<T, Early> {
@@ -156,6 +162,7 @@ impl Call<'_> {
                         risk: Some(facts.risk),
                         redirects: None,
                         mcp_tool: None,
+                        pr: None,
                     });
                 }
                 self.run(facts, approved).await
@@ -251,6 +258,7 @@ impl Call<'_> {
                 risk: None,
                 redirects: None,
                 mcp_tool: None,
+                pr: None,
             }),
             Err(Early::Fail(status)) => Err(status),
         }
@@ -306,6 +314,7 @@ impl Call<'_> {
             risk: Some(RiskClass::WriteReversible),
             redirects: None,
             mcp_tool: None,
+            pr: None,
         }
     }
 
@@ -447,6 +456,7 @@ impl Call<'_> {
             info.fixed_destination.as_str(),
             info.credential_handle.as_str(),
         );
+        let dev = dev_info(&info);
         let mcp_tool =
             eval::mcp::bound_tool(&self.req.tool_ref, proposed, registered, &info.mcp_tool)
                 .map_err(Early::Done)?;
@@ -457,6 +467,7 @@ impl Call<'_> {
             max_redirects: info.max_redirects,
             grant: pick_grant(&grants, &self.req.tool_ref),
             mcp_tool,
+            dev,
         })
     }
 
@@ -499,7 +510,7 @@ impl Call<'_> {
                 now: i64::try_from(unix_now()).unwrap_or(i64::MAX),
             }),
         };
-        let decision = self.staged_decision(&ctx).await?;
+        let (decision, pr) = self.staged_decision(&ctx, facts.dev.as_ref()).await?;
         let decision = eval::lift_room_post(self.d.gate_mode, &ctx, decision);
         let wildcard = eval::has_wildcard(&facts.domains);
         let redirects = (wildcard && self.req.credential_handle.is_empty())
@@ -509,6 +520,7 @@ impl Call<'_> {
             risk: Some(facts.risk),
             redirects,
             mcp_tool: facts.mcp_tool,
+            pr,
         })
     }
 

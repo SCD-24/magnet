@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Agent Control
 
 - **Participants:** `policy-engine` → `agent-orchestrator`
-- **Transport:** `gRPC (grants & principals; tool risk classes; paused / reconnect-needed tools blocked)`
+- **Transport:** `gRPC (grants & principals; tool risk classes; paused / reconnect-needed tools blocked) · ToolRiskInfo carries a listed connector tool's pull-request role, argument map, head probe and code web host; ListCodeHosts`
 <!-- generated:end edge:policy-engine→agent-orchestrator -->
 
 ## Contract

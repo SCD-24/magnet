@@ -44,9 +44,11 @@ function registerRoutes(
   logger: ReturnType<typeof createLogger>,
   connectors: readonly ListedConnector[],
   introspect: McpIntrospector,
+  config: StartConfig,
 ): void {
-  registerToolRisk(router, pool, logger);
-  router.service(ToolCatalog, { describeTools: createDescribeTools(pool, logger) });
+  const dev = { connectors, enabled: config.NATIVE_DEVELOPMENT === true };
+  registerToolRisk(router, pool, logger, dev);
+  router.service(ToolCatalog, { describeTools: createDescribeTools(pool, logger, dev) });
   router.service(ToolAdmin, {
     ...createToolsAdmin(pool, logger),
     ...createMcpAdmin(pool, logger, introspect),
@@ -103,7 +105,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: grpcPort,
     logger,
-    routes: (router) => registerRoutes(router, pool, logger, connectors, introspect),
+    routes: (router) => registerRoutes(router, pool, logger, connectors, introspect, config),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   const refreshLoop = startLoop(config, pool, introspect, logger, connectors);

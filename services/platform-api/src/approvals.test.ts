@@ -287,6 +287,14 @@ describe('toApproval convertibility', () => {
     expect(toApproval({ ...row, origin: { host: 'x' } })).toMatchObject({ origin: null });
   });
 
+  it('lists the pull-request stage and ask-once flag, unmarked for older rows', () => {
+    expect(toApproval({ ...row, pr_stage: 'open_pr', pr_ask_once: true })).toMatchObject({
+      prStage: 'open_pr',
+      prAskOnce: true,
+    });
+    expect(toApproval(row)).toMatchObject({ prStage: null, prAskOnce: false });
+  });
+
   it('omits both for rows recorded before the guard stored them', () => {
     const out = toApproval(row);
     expect(out).not.toHaveProperty('convertible');

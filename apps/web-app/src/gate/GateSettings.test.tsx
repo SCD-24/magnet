@@ -56,6 +56,22 @@ describe('what settings show in each gate mode', () => {
   });
 });
 
+describe('the pull-request choices', () => {
+  it('are mounted when the settings can be read, in any gate mode', async () => {
+    const gate = fakeGate('off');
+    gate.getPrApproval.mockResolvedValue({ open_pr: null, merge_pr: null });
+    await open(gate);
+    expect(heading('Pull requests')).not.toBeNull();
+    expect(heading('Allowed sites')).toBeNull();
+  });
+
+  it('are absent when the read answers 404', async () => {
+    await open(fakeGate('enforce'));
+    expect(heading('Pull requests')).toBeNull();
+    expect(heading('Allowed sites')).not.toBeNull();
+  });
+});
+
 describe('the allowlist', () => {
   const DISCLOSURE =
     'Agents can send data to this site without asking, even if a page they read told them to.';

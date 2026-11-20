@@ -259,7 +259,9 @@ impl Call<'_> {
 
     async fn fresh(&self) -> Result<ActionOutcome, Status> {
         let ev = self.decide(false).await?;
-        self.record(&ev, None).await
+        let out = self.record(&ev, None).await?;
+        self.note_pr_block(&ev).await;
+        Ok(out)
     }
 }
 

@@ -105,6 +105,38 @@ export interface StartedRun {
   startedAt: Date;
 }
 
+/** The facts of a gate run, with exactly the keys runtime.plan_gate_finish accepts. */
+export interface GateFacts {
+  base_is_ancestor: boolean;
+  remote_base_sha: string;
+  changes_base_sha: string;
+  base_on_remote_base: boolean;
+  check_files: string[];
+  skip_markers: string[];
+  changes_truncated: boolean;
+  secrets_clean: boolean;
+  secrets_count: number;
+}
+
+/** One clause of a computed gate. */
+export interface GateClause {
+  id: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** A computed gate, as runtime.plan_gate_finish answers it and runtime.plan_gate keeps it. */
+export interface GateAnswer {
+  gate: { state: string; commit: string; clauses: GateClause[]; check_files: string[] };
+  required: boolean;
+  ready: boolean;
+  mode: string | null;
+  force_with_lease: boolean;
+}
+
+/** The answer of runtime.plan_gate_finish: the gate, or the refusal of a plan no longer open. */
+export type GateFinish = GateAnswer | { refused: string };
+
 /** Every read and write agent-runtime makes for one user's plan runs. */
 export interface PlanRunStore {
   loadRun(runId: string): Promise<PlanRunRow | undefined>;
@@ -113,12 +145,15 @@ export interface PlanRunStore {
   storedResults(runId: string): Promise<StoredResult[]>;
   taskStates(planId: string, taskIds: string[]): Promise<TaskState[]>;
   changedCards(repoKey: string, checkIds: string[]): Promise<Set<string>>;
+  /** The stored gate of a plan, with its ship mode as `mode` and `ready` false. */
+  storedGate(planId: string): Promise<GateAnswer | undefined>;
   startRun(runId: string, commit: string): Promise<StartedRun>;
   finishVerify(
     runId: string,
     results: VerifyResultIn[],
     facts: { unmerged_task_ids: string[] },
   ): Promise<VerifyAnswer>;
+  finishGate(runId: string, facts: GateFacts): Promise<GateFinish>;
   failRun(runId: string, state: 'failed' | 'lost', error: string): Promise<void>;
 }
 
@@ -165,6 +200,32 @@ const TASK_STATES = `SELECT id, status FROM runtime.plan_task
 const CHANGED_CARDS = `SELECT DISTINCT check_id FROM runtime.repo_check_proposal
   WHERE repo_key = $1 AND check_id = ANY ($2::text[]) AND state = 'pending'
     AND source = 'changed' AND user_id = current_setting('app.user_id', true)`;
+
+const STORED_GATE = `SELECT g.state, g.commit_sha, g.clauses, g.check_files, p.ship_mode,
+    coalesce(s.require_gate, false) AS required,
+    coalesce(s.force_with_lease, false) AS force_with_lease
+  FROM runtime.plan p
+  JOIN runtime.plan_gate g ON g.plan_id = p.id AND g.user_id = p.user_id
+  LEFT JOIN runtime.dev_agent_setting s ON s.user_id = p.user_id AND s.agent_id = p.agent_id
+  WHERE p.id = $1 AND p.user_id = current_setting('app.user_id', true)`;
+
+interface GateDbRow {
+  state: string;
+  commit_sha: string;
+  clauses: GateClause[];
+  check_files: string[];
+  ship_mode: string | null;
+  required: boolean;
+  force_with_lease: boolean;
+}
+
+function gateOf(r: GateDbRow): GateAnswer {
+  const gate = { state: r.state, commit: r.commit_sha, clauses: r.clauses };
+  return {
+    ...{ gate: { ...gate, check_files: r.check_files }, required: r.required, ready: false },
+    ...{ mode: r.ship_mode, force_with_lease: r.force_with_lease },
+  };
+}
 
 interface RunDbRow {
   id: string;
@@ -248,7 +309,7 @@ function resultOf(r: ResultDbRow): StoredResult {
 type Query = <R extends pg.QueryResultRow>(sql: string, params: unknown[]) => Promise<R[]>;
 
 /** The reads of one user's plan runs, each in its own user-scoped transaction. */
-function reads(query: Query): Omit<PlanRunStore, 'startRun' | 'finishVerify' | 'failRun'> {
+function reads(query: Query): Omit<PlanRunStore, Writes> {
   return {
     loadRun: async (runId) => (await query<RunDbRow>(LOAD_RUN, [runId])).map(runOf)[0],
     approvedChecks: async (key) => (await query<CheckDbRow>(APPROVED_CHECKS, [key])).map(checkOf),
@@ -263,11 +324,14 @@ function reads(query: Query): Omit<PlanRunStore, 'startRun' | 'finishVerify' | '
       const rows = await query<{ check_id: string }>(CHANGED_CARDS, [key, ids]);
       return new Set(rows.map((r) => r.check_id));
     },
+    storedGate: async (planId) => (await query<GateDbRow>(STORED_GATE, [planId])).map(gateOf)[0],
   };
 }
 
+type Writes = 'startRun' | 'finishVerify' | 'finishGate' | 'failRun';
+
 /** The writes of one user's plan runs, each through a function only runtime_service may call. */
-function writes(query: Query): Pick<PlanRunStore, 'startRun' | 'finishVerify' | 'failRun'> {
+function writes(query: Query): Pick<PlanRunStore, Writes> {
   return {
     startRun: async (runId, commit) => {
       const sql = 'SELECT runtime.plan_run_start($1, $2) AS r';
@@ -286,9 +350,20 @@ function writes(query: Query): Pick<PlanRunStore, 'startRun' | 'finishVerify' | 
       if (row === undefined) throw new Error('plan_verify_finish: no answer');
       return row.r;
     },
+    finishGate: gateFinisher(query),
     failRun: async (runId, state, error) => {
       await query('SELECT runtime.plan_run_fail($1, $2, $3)', [runId, state, error]);
     },
+  };
+}
+
+/** The finishGate of one user: runtime.plan_gate_finish, a function only runtime_service may call. */
+function gateFinisher(query: Query): PlanRunStore['finishGate'] {
+  return async (runId, facts) => {
+    const sql = 'SELECT runtime.plan_gate_finish($1, $2::jsonb) AS r';
+    const [row] = await query<{ r: GateFinish }>(sql, [runId, jsonbText(facts)]);
+    if (row === undefined) throw new Error('plan_gate_finish: no answer');
+    return row.r;
   };
 }
 

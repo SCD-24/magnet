@@ -22,6 +22,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   const promptTool = `t-prompt-${run}`;
   const builtinTool = `t-builtin-${run}`;
   let prefixSeq = 0;
+  const noRole = { devRole: '', devArgs: {}, codeWebHost: '', foldRepoCase: false };
   const classes = { fetch: 'read', send: 'spend' };
   const schema = { allowed_domains: ['example.com'] };
 
@@ -219,6 +220,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       mcpTool: '',
       fixedDestination: '',
       credentialHandle: '',
+      ...noRole,
     });
   });
 
@@ -235,6 +237,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       mcpTool: '',
       fixedDestination: '',
       credentialHandle: '',
+      ...noRole,
     });
   });
 
@@ -295,6 +298,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       mcpTool: 'Search-Docs',
       fixedDestination: 'https://mcp.example.com/rpc',
       credentialHandle: 'cred-1',
+      ...noRole,
     });
     const bare = await handler({ userId: owner, toolRef: `${noCredTool}@1:call` });
     expect(bare.credentialHandle).toBe('');

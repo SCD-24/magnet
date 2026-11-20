@@ -107,6 +107,8 @@ export interface AgentTool {
   destinationArg?: string;
   /** The action's risk class ('read', 'spend', ...) from the catalog; absent means not a read. */
   risk?: string;
+  /** 'open_pr' or 'merge_pr' from the listed connector catalogue; absent for every other tool. */
+  devRole?: string;
 }
 
 /** A send_agent_message call the worker hands to the task workflow (never proposed by the worker). */

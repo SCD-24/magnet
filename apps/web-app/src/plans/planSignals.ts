@@ -25,6 +25,8 @@ const NEEDS_TEXT: Record<PlanNeeds, string> = {
   approval: 'waits for your approval',
   checks: 'Checks to approve',
   acknowledgement: 'has a finding for you to acknowledge',
+  gate_ack: 'Gate to acknowledge',
+  pr_blocked: 'Pull request waiting for you',
 };
 
 /**

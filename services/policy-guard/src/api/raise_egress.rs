@@ -132,6 +132,9 @@ async fn insert_card_approval(
         origin: None,
         destination_gate: true,
         sub_agent_id: None,
+        pr_stage: None,
+        pr_ask_once: false,
+        pr_gate_commit: None,
     };
     store::insert_approval(tx, &approval).await
 }

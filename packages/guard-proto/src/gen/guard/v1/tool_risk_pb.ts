@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/tool_risk.proto.
  */
 export const file_guard_v1_tool_risk: GenFile = /*@__PURE__*/
-  fileDesc("ChhndWFyZC92MS90b29sX3Jpc2sucHJvdG8SCGd1YXJkLnYxIjcKEkdldFRvb2xSaXNrUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHRvb2xfcmVmGAIgASgJIjkKE0dldFRvb2xSaXNrc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgl0b29sX3JlZnMYAiADKAkiQQoUR2V0VG9vbFJpc2tzUmVzcG9uc2USKQoHcmVzdWx0cxgBIAMoCzIYLmd1YXJkLnYxLlRvb2xSaXNrUmVzdWx0InwKDlRvb2xSaXNrUmVzdWx0EhAKCHRvb2xfcmVmGAEgASgJEiYKBGluZm8YAiABKAsyFi5ndWFyZC52MS5Ub29sUmlza0luZm9IABImCgVlcnJvchgDIAEoCzIVLmd1YXJkLnYxLkxvb2t1cEVycm9ySABCCAoGcmVzdWx0IiwKC0xvb2t1cEVycm9yEgwKBGNvZGUYASABKAUSDwoHbWVzc2FnZRgCIAEoCSL6AQoMVG9vbFJpc2tJbmZvEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIOCgZhY3Rpb24YAyABKAkSJwoKcmlza19jbGFzcxgEIAEoDjITLmd1YXJkLnYxLlJpc2tDbGFzcxIXCg9hbGxvd2VkX2RvbWFpbnMYBSADKAkSFwoPZGVzdGluYXRpb25fYXJnGAYgASgJEhUKDW1heF9yZWRpcmVjdHMYByABKA0SEAoIbWNwX3Rvb2wYCCABKAkSGQoRZml4ZWRfZGVzdGluYXRpb24YCSABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCiABKAkqlgEKCVJpc2tDbGFzcxIaChZSSVNLX0NMQVNTX1VOU1BFQ0lGSUVEEAASEwoPUklTS19DTEFTU19SRUFEEAESHwobUklTS19DTEFTU19XUklURV9SRVZFUlNJQkxFEAISIQodUklTS19DTEFTU19XUklURV9JUlJFVkVSU0lCTEUQAxIUChBSSVNLX0NMQVNTX1NQRU5EEAQyngEKCFRvb2xSaXNrEkMKC0dldFRvb2xSaXNrEhwuZ3VhcmQudjEuR2V0VG9vbFJpc2tSZXF1ZXN0GhYuZ3VhcmQudjEuVG9vbFJpc2tJbmZvEk0KDEdldFRvb2xSaXNrcxIdLmd1YXJkLnYxLkdldFRvb2xSaXNrc1JlcXVlc3QaHi5ndWFyZC52MS5HZXRUb29sUmlza3NSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChhndWFyZC92MS90b29sX3Jpc2sucHJvdG8SCGd1YXJkLnYxIjcKEkdldFRvb2xSaXNrUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCHRvb2xfcmVmGAIgASgJIjkKE0dldFRvb2xSaXNrc1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCgl0b29sX3JlZnMYAiADKAkiQQoUR2V0VG9vbFJpc2tzUmVzcG9uc2USKQoHcmVzdWx0cxgBIAMoCzIYLmd1YXJkLnYxLlRvb2xSaXNrUmVzdWx0InwKDlRvb2xSaXNrUmVzdWx0EhAKCHRvb2xfcmVmGAEgASgJEiYKBGluZm8YAiABKAsyFi5ndWFyZC52MS5Ub29sUmlza0luZm9IABImCgVlcnJvchgDIAEoCzIVLmd1YXJkLnYxLkxvb2t1cEVycm9ySABCCAoGcmVzdWx0IiwKC0xvb2t1cEVycm9yEgwKBGNvZGUYASABKAUSDwoHbWVzc2FnZRgCIAEoCSL0AwoMVG9vbFJpc2tJbmZvEg8KB3Rvb2xfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRIOCgZhY3Rpb24YAyABKAkSJwoKcmlza19jbGFzcxgEIAEoDjITLmd1YXJkLnYxLlJpc2tDbGFzcxIXCg9hbGxvd2VkX2RvbWFpbnMYBSADKAkSFwoPZGVzdGluYXRpb25fYXJnGAYgASgJEhUKDW1heF9yZWRpcmVjdHMYByABKA0SEAoIbWNwX3Rvb2wYCCABKAkSGQoRZml4ZWRfZGVzdGluYXRpb24YCSABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCiABKAkSEAoIZGV2X3JvbGUYCyABKAkSNQoIZGV2X2FyZ3MYDCADKAsyIy5ndWFyZC52MS5Ub29sUmlza0luZm8uRGV2QXJnc0VudHJ5EhUKDWNvZGVfd2ViX2hvc3QYDSABKAkSJwoKaGVhZF9wcm9iZRgOIAEoCzITLmd1YXJkLnYxLkhlYWRQcm9iZRInCgpiYXNlX3Byb2JlGA8gASgLMhMuZ3VhcmQudjEuSGVhZFByb2JlEhYKDmZvbGRfcmVwb19jYXNlGBAgASgIGi4KDERldkFyZ3NFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBInQKCUhlYWRQcm9iZRIQCghtY3BfdG9vbBgBIAEoCRIRCglhcmdzX2pzb24YAiABKAkSEwoLc2hhX3BvaW50ZXIYAyABKAkSEwoLcmVmX3BvaW50ZXIYBCABKAkSGAoQYmFzZV9yZWZfcG9pbnRlchgFIAEoCSIWChRMaXN0Q29kZUhvc3RzUmVxdWVzdCI6ChVMaXN0Q29kZUhvc3RzUmVzcG9uc2USIQoFaG9zdHMYASADKAsyEi5ndWFyZC52MS5Db2RlSG9zdCJVCghDb2RlSG9zdBIQCgh3ZWJfaG9zdBgBIAEoCRIRCglnaXRfaG9zdHMYAiADKAkSEQoJYXBpX2hvc3RzGAMgAygJEhEKCWZvbGRfY2FzZRgEIAEoCCqWAQoJUmlza0NsYXNzEhoKFlJJU0tfQ0xBU1NfVU5TUEVDSUZJRUQQABITCg9SSVNLX0NMQVNTX1JFQUQQARIfChtSSVNLX0NMQVNTX1dSSVRFX1JFVkVSU0lCTEUQAhIhCh1SSVNLX0NMQVNTX1dSSVRFX0lSUkVWRVJTSUJMRRADEhQKEFJJU0tfQ0xBU1NfU1BFTkQQBDLwAQoIVG9vbFJpc2sSQwoLR2V0VG9vbFJpc2sSHC5ndWFyZC52MS5HZXRUb29sUmlza1JlcXVlc3QaFi5ndWFyZC52MS5Ub29sUmlza0luZm8STQoMR2V0VG9vbFJpc2tzEh0uZ3VhcmQudjEuR2V0VG9vbFJpc2tzUmVxdWVzdBoeLmd1YXJkLnYxLkdldFRvb2xSaXNrc1Jlc3BvbnNlElAKDUxpc3RDb2RlSG9zdHMSHi5ndWFyZC52MS5MaXN0Q29kZUhvc3RzUmVxdWVzdBofLmd1YXJkLnYxLkxpc3RDb2RlSG9zdHNSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * GetToolRiskRequest names the tool action.
@@ -212,6 +212,48 @@ export type ToolRiskInfo = Message<"guard.v1.ToolRiskInfo"> & {
    * @generated from field: string credential_handle = 10;
    */
   credentialHandle: string;
+
+  /**
+   * Role of the tool in shipping code: 'open_pr' or 'merge_pr'; empty for any other tool.
+   *
+   * @generated from field: string dev_role = 11;
+   */
+  devRole: string;
+
+  /**
+   * Maps the keys owner, repo, head, base, number to the tool's argument names.
+   *
+   * @generated from field: map<string, string> dev_args = 12;
+   */
+  devArgs: { [key: string]: string };
+
+  /**
+   * Web host of the code host the tool's connection serves; empty when dev_role is empty.
+   *
+   * @generated from field: string code_web_host = 13;
+   */
+  codeWebHost: string;
+
+  /**
+   * Read of the head commit of the change the tool acts on.
+   *
+   * @generated from field: guard.v1.HeadProbe head_probe = 14;
+   */
+  headProbe?: HeadProbe | undefined;
+
+  /**
+   * Read of the base commit of the change the tool acts on.
+   *
+   * @generated from field: guard.v1.HeadProbe base_probe = 15;
+   */
+  baseProbe?: HeadProbe | undefined;
+
+  /**
+   * True when owner and repository names are case-insensitive on the code host.
+   *
+   * @generated from field: bool fold_repo_case = 16;
+   */
+  foldRepoCase: boolean;
 };
 
 /**
@@ -220,6 +262,125 @@ export type ToolRiskInfo = Message<"guard.v1.ToolRiskInfo"> & {
  */
 export const ToolRiskInfoSchema: GenMessage<ToolRiskInfo> = /*@__PURE__*/
   messageDesc(file_guard_v1_tool_risk, 5);
+
+/**
+ * HeadProbe describes a read tool call and where its answer carries the commit.
+ *
+ * @generated from message guard.v1.HeadProbe
+ */
+export type HeadProbe = Message<"guard.v1.HeadProbe"> & {
+  /**
+   * Name of the read tool on the remote MCP server.
+   *
+   * @generated from field: string mcp_tool = 1;
+   */
+  mcpTool: string;
+
+  /**
+   * JSON object of arguments; string values may be $owner, $repo, $head, $base, $number.
+   *
+   * @generated from field: string args_json = 2;
+   */
+  argsJson: string;
+
+  /**
+   * JSON pointer to the commit sha in the tool's JSON answer.
+   *
+   * @generated from field: string sha_pointer = 3;
+   */
+  shaPointer: string;
+
+  /**
+   * JSON pointer to the head branch name; empty when not read.
+   *
+   * @generated from field: string ref_pointer = 4;
+   */
+  refPointer: string;
+
+  /**
+   * JSON pointer to the base branch name; empty when not read.
+   *
+   * @generated from field: string base_ref_pointer = 5;
+   */
+  baseRefPointer: string;
+};
+
+/**
+ * Describes the message guard.v1.HeadProbe.
+ * Use `create(HeadProbeSchema)` to create a new message.
+ */
+export const HeadProbeSchema: GenMessage<HeadProbe> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 6);
+
+/**
+ * ListCodeHostsRequest has no fields.
+ *
+ * @generated from message guard.v1.ListCodeHostsRequest
+ */
+export type ListCodeHostsRequest = Message<"guard.v1.ListCodeHostsRequest"> & {
+};
+
+/**
+ * Describes the message guard.v1.ListCodeHostsRequest.
+ * Use `create(ListCodeHostsRequestSchema)` to create a new message.
+ */
+export const ListCodeHostsRequestSchema: GenMessage<ListCodeHostsRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 7);
+
+/**
+ * ListCodeHostsResponse holds every code host of the catalogue.
+ *
+ * @generated from message guard.v1.ListCodeHostsResponse
+ */
+export type ListCodeHostsResponse = Message<"guard.v1.ListCodeHostsResponse"> & {
+  /**
+   * @generated from field: repeated guard.v1.CodeHost hosts = 1;
+   */
+  hosts: CodeHost[];
+};
+
+/**
+ * Describes the message guard.v1.ListCodeHostsResponse.
+ * Use `create(ListCodeHostsResponseSchema)` to create a new message.
+ */
+export const ListCodeHostsResponseSchema: GenMessage<ListCodeHostsResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 8);
+
+/**
+ * CodeHost is the set of host names of one code host.
+ *
+ * @generated from message guard.v1.CodeHost
+ */
+export type CodeHost = Message<"guard.v1.CodeHost"> & {
+  /**
+   * @generated from field: string web_host = 1;
+   */
+  webHost: string;
+
+  /**
+   * @generated from field: repeated string git_hosts = 2;
+   */
+  gitHosts: string[];
+
+  /**
+   * @generated from field: repeated string api_hosts = 3;
+   */
+  apiHosts: string[];
+
+  /**
+   * True when owner and repository names are case-insensitive on this host.
+   *
+   * @generated from field: bool fold_case = 4;
+   */
+  foldCase: boolean;
+};
+
+/**
+ * Describes the message guard.v1.CodeHost.
+ * Use `create(CodeHostSchema)` to create a new message.
+ */
+export const CodeHostSchema: GenMessage<CodeHost> = /*@__PURE__*/
+  messageDesc(file_guard_v1_tool_risk, 9);
 
 /**
  * RiskClass classifies the side effects of a tool action.
@@ -285,6 +446,17 @@ export const ToolRisk: GenService<{
     methodKind: "unary";
     input: typeof GetToolRisksRequestSchema;
     output: typeof GetToolRisksResponseSchema;
+  },
+  /**
+   * ListCodeHosts lists the code hosts of the listed connector catalogue, deployment-wide.
+   * Empty while native development is off.
+   *
+   * @generated from rpc guard.v1.ToolRisk.ListCodeHosts
+   */
+  listCodeHosts: {
+    methodKind: "unary";
+    input: typeof ListCodeHostsRequestSchema;
+    output: typeof ListCodeHostsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_guard_v1_tool_risk, 0);

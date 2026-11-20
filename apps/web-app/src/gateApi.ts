@@ -1,3 +1,4 @@
+import { PrApprovalSettings, type PutPrApprovalBody } from '@magnet/api-contract/plan-view';
 import { send, type ApiConfig } from './api';
 
 /** The Guard's destination gate mode. Unknown or unreadable counts as off. */
@@ -73,6 +74,22 @@ export interface GateApi {
   setBundleAllowed(id: string, allowed: boolean): Promise<Bundle>;
   taskRun(taskId: string): Promise<TaskRun>;
   grantRun(taskId: string, hosts: string[]): Promise<unknown>;
+  /** Rejects with a 404 ApiError while the deployment has not switched native development on. */
+  getPrApproval(): Promise<PrApprovalSettings>;
+  /** A 403 `step_up_required` ApiError answers setting `auto` without a fresh step-up. */
+  putPrApproval(body: PutPrApprovalBody): Promise<PrApprovalSettings>;
+}
+
+const id = (value: string): string => encodeURIComponent(value);
+
+function prApprovalCalls(
+  config: ApiConfig,
+  url: string,
+): Pick<GateApi, 'getPrApproval' | 'putPrApproval'> {
+  return {
+    getPrApproval: async () => PrApprovalSettings.parse(await send(config, url)),
+    putPrApproval: async (body) => PrApprovalSettings.parse(await send(config, url, body, 'PUT')),
+  };
 }
 
 /**
@@ -82,7 +99,6 @@ export interface GateApi {
  */
 export function gateApi(config: ApiConfig): GateApi {
   const base = `${config.apiUrl}/v1/gate`;
-  const id = (value: string): string => encodeURIComponent(value);
   return {
     status: () => send(config, `${base}/status`),
     outbound: () => send(config, `${base}/outbound`),
@@ -103,5 +119,6 @@ export function gateApi(config: ApiConfig): GateApi {
       send(config, `${base}/bundles/${id(bundle)}/allowed`, { allowed }, 'PUT'),
     taskRun: (taskId) => send(config, `${base}/tasks/${id(taskId)}/run`),
     grantRun: (taskId, hosts) => send(config, `${base}/run-grants`, { taskId, hosts }),
+    ...prApprovalCalls(config, `${base}/pr-approval`),
   };
 }

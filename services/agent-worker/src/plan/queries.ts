@@ -29,12 +29,13 @@ export const PLAN_FUNCTIONS = {
 } as const;
 
 /**
- * The request function of each action that asks the runtime to run (verify and checks, with the
- * worker's NATIVE_DEVELOPMENT on): it files a run row, and the runtime does the run.
+ * The request function of each action that asks the runtime to run (verify, checks and a ship without
+ * result, with the worker's NATIVE_DEVELOPMENT on): it files a run row, and the runtime does the run.
  */
 export const RUN_FUNCTIONS = {
   verify: 'plan_verify_request',
   checks: 'plan_checks_request',
+  ship: 'plan_gate_request',
 } as const;
 
 /** One plan function name. */

@@ -21,6 +21,10 @@ mod gate_switches;
 mod introspect;
 mod list_approvals;
 mod origin;
+mod pr_probe;
+mod pr_settings;
+mod pr_settings_audit;
+mod pr_stage;
 mod preflight;
 mod propose;
 mod raise_egress;
@@ -41,15 +45,16 @@ use guard_proto::guard::v1::{
     CheckEgressResponse, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
     DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
     DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
-    GetGateSwitchesRequest, GetGateSwitchesResponse, GrantRunDestinationsRequest,
-    GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
-    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
-    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
-    ListDestinationBundlesRequest, ListDestinationBundlesResponse, RaiseEgressApprovalRequest,
-    RaiseEgressApprovalResponse, RemoveDestinationAllowRequest, RemoveDestinationAllowResponse,
-    RemoveDestinationBundleRequest, RemoveDestinationBundleResponse, ReportEgressGateModeRequest,
-    ReportEgressGateModeResponse, SetAgentOverrideRequest, SetAgentOverrideResponse,
-    SetAgentSkipAllRequest, SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest,
+    GetGateSwitchesRequest, GetGateSwitchesResponse, GetPrApprovalRequest,
+    GrantRunDestinationsRequest, GrantRunDestinationsResponse, IntrospectMcpServerRequest,
+    IntrospectMcpServerResponse, IssueControlTokenRequest, IssueControlTokenResponse,
+    ListAgentApprovalsRequest, ListAgentApprovalsResponse, ListDestinationAllowRequest,
+    ListDestinationAllowResponse, ListDestinationBundlesRequest, ListDestinationBundlesResponse,
+    PrApproval, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
+    RemoveDestinationAllowRequest, RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
+    RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
+    SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
+    SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
     SetSkipAllRequest, SetSkipAllResponse,
 };
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
@@ -68,6 +73,7 @@ pub use control_token::handle as issue_control_token;
 pub use gate_facts::{apply_gate, GateInput};
 pub use gate_switches::{load_gate_switches, try_load_gate_switches};
 pub use list_approvals::handle as list_agent_approvals;
+pub use pr_settings::{get_pr_approval, set_pr_approval};
 pub use preflight::grant_run_destinations;
 pub use propose::handle as propose_action;
 pub use raise_egress::handle as raise_egress_approval;
@@ -320,6 +326,24 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<GetGateSwitchesResponse>, Status> {
         require_platform_api(&request)?;
         let out = set_switches::get_gate_switches(&self.deps, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn get_pr_approval(
+        &self,
+        request: Request<GetPrApprovalRequest>,
+    ) -> Result<Response<PrApproval>, Status> {
+        require_platform_api(&request)?;
+        let out = pr_settings::get_pr_approval(&self.deps, request.into_inner()).await?;
+        Ok(Response::new(out))
+    }
+
+    async fn set_pr_approval(
+        &self,
+        request: Request<SetPrApprovalRequest>,
+    ) -> Result<Response<PrApproval>, Status> {
+        require_platform_api(&request)?;
+        let out = pr_settings::set_pr_approval(&self.deps, request.into_inner()).await?;
         Ok(Response::new(out))
     }
 

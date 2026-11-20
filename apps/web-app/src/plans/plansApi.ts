@@ -1,18 +1,31 @@
+import { z } from 'zod';
 import {
+  AckGateBody,
   ApprovePlanBody,
   ClearPlanRiskBody,
   DecideChecksBody,
+  DevGateView,
   PlanChecksView,
   PlanDetail,
   PlanList,
   type PlanListItem,
   SetCheckBody,
+  SetDevGateBody,
   SetRepoChecksBody,
 } from '@magnet/api-contract/plan-view';
 import type { PlanRiskFlag } from '@magnet/api-contract/plan';
 import { send, withQuery, type ApiConfig } from '../api';
 
-export type { PlanChecksView, PlanDetail, PlanListItem, PlanRiskFlag };
+/** The answer of an acknowledged gate. */
+const AckGateResult = z.object({
+  state: z.string(),
+  commit: z.string(),
+  acked_at: z.string().nullable(),
+});
+/** Inferred type of the answer of {@link PlansApi.acknowledgeGate}. */
+export type AckGateResult = z.infer<typeof AckGateResult>;
+
+export type { DevGateView, PlanChecksView, PlanDetail, PlanListItem, PlanRiskFlag, SetDevGateBody };
 
 /**
  * Calls of the Plan view API (`/v1/agents/:id/plans` and `/v1/plans/:id`). Failures reject with
@@ -37,6 +50,35 @@ export interface PlansApi {
   removeCheck(planId: string, checkId: string): Promise<PlanChecksView>;
   /** Says whether the plan's repository has no checks. */
   setRepoChecks(planId: string, body: SetRepoChecksBody): Promise<PlanChecksView>;
+  /**
+   * Acknowledges the gate of `commit`; 409 `gate_not_waiting` or `gate_changed`, 404
+   * `plan_not_found`.
+   */
+  acknowledgeGate(planId: string, commit: string): Promise<AckGateResult>;
+  /** The gate switches of an agent. */
+  getDevGate(agentId: string): Promise<DevGateView>;
+  /**
+   * Changes gate switches of an agent; 403 `step_up_required` when switching `require_gate` off.
+   */
+  setDevGate(agentId: string, body: SetDevGateBody): Promise<DevGateView>;
+}
+
+/** The three gate calls of {@link PlansApi}. */
+export type GateCalls = Pick<PlansApi, 'acknowledgeGate' | 'getDevGate' | 'setDevGate'>;
+
+/** The three gate calls; `plan` gives the URL of a plan. */
+function gateCalls(config: ApiConfig, plan: (planId: string) => string): GateCalls {
+  const devGate = (agentId: string): string =>
+    `${config.apiUrl}/v1/agents/${encodeURIComponent(agentId)}/dev-gate`;
+  return {
+    acknowledgeGate: async (planId, commit) =>
+      AckGateResult.parse(
+        await send(config, `${plan(planId)}/gate/acknowledge`, AckGateBody.parse({ commit })),
+      ),
+    getDevGate: async (agentId) => DevGateView.parse(await send(config, devGate(agentId))),
+    setDevGate: async (agentId, body) =>
+      DevGateView.parse(await send(config, devGate(agentId), SetDevGateBody.parse(body), 'PUT')),
+  };
 }
 
 type ChecksApi = Pick<PlansApi, 'decideChecks' | 'setCheck' | 'removeCheck' | 'setRepoChecks'>;
@@ -81,5 +123,6 @@ export function plansApi(config: ApiConfig): PlansApi {
     acknowledgeFinding: (planId, findingId) =>
       detail(`${plan(planId)}/findings/${encodeURIComponent(findingId)}/acknowledge`, {}),
     ...checksApi(config, plan),
+    ...gateCalls(config, plan),
   };
 }

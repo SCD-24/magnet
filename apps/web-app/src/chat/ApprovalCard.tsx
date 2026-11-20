@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import type { Approval } from '../api';
+import type { PrAnswer } from '../approvalTypes';
 import { useGate } from '../gate/GateContext';
 import type { CardUi } from './approvals';
 import { OriginLine } from './OriginLine';
+import { approveWith, type Decide } from './prAnswer';
+import { PrApprovalNote } from './PrApprovalNote';
 import { formatRelative } from './relativeTime';
 
 /** Rows of arguments shown before the rest collapses. */
@@ -51,7 +54,7 @@ export interface ApprovalCardProps {
   ui: CardUi;
   /** Agent handle including the leading @. */
   handle: string;
-  onDecide: (approve: boolean, alwaysAllow: boolean) => void;
+  onDecide: Decide;
   onVerify: () => void;
   /** Removes the card; offered only when it stays because its always-allow rule failed to save. */
   onDismiss?: () => void;
@@ -216,10 +219,16 @@ interface DecideProps extends LabelIds {
 
 function DecideControls({ approval, busy, handle, onDecide, titleId, summaryId }: DecideProps) {
   const [always, setAlways] = useState(false);
+  const [answer, setAnswer] = useState<PrAnswer>('ask');
   const { convertible } = approval;
   return (
     <div className="approval-actions" role="group" aria-labelledby={titleId}>
-      <ApproveButton busy={busy} summaryId={summaryId} onClick={() => onDecide(true, always)} />
+      <PrApprovalNote approval={approval} value={answer} disabled={busy} onChange={setAnswer} />
+      <ApproveButton
+        busy={busy}
+        summaryId={summaryId}
+        onClick={() => approveWith(onDecide, approval, always, answer)}
+      />
       <DenyButton busy={busy} summaryId={summaryId} onClick={() => onDecide(false, false)} />
       {convertible === false ? (
         <p className="approval-always">{notConvertibleText(approval)}</p>

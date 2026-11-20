@@ -103,7 +103,12 @@ impl Call<'_> {
         let ev = self.decide(true).await?;
         match ev.decision.outcome {
             Outcome::Ask => Ok(ask_outcome(prior, ap)),
-            Outcome::Allow | Outcome::Block => self.record(&ev, Some(&ap.id)).await,
+            Outcome::Allow => self.record(&ev, Some(&ap.id)).await,
+            Outcome::Block => {
+                let out = self.record(&ev, Some(&ap.id)).await?;
+                self.note_pr_block(&ev).await;
+                Ok(out)
+            }
         }
     }
 }

@@ -1,0 +1,83 @@
+import { DEVELOPER_SETUP_KEY } from '@magnet/api-contract/setups';
+import { fakePool } from '@magnet/db/testing';
+import { ulid } from 'ulid';
+import { describe, expect, it, vi } from 'vitest';
+import { defaultDevGate } from './dev-gate-default.js';
+import type { DevGateDefaultDeps } from './dev-gate-default.js';
+
+const USER = ulid();
+const AGENT = ulid();
+
+/** A pool whose switch call fails when `failing`. */
+function pool(failing = false) {
+  return fakePool({
+    handler: (sql) =>
+      failing && sql.includes('dev_agent_setting_set') ? new Error('boom') : undefined,
+  });
+}
+
+const setCalls = (p: ReturnType<typeof fakePool>) =>
+  p.calls.filter((c) => c.sql.includes('dev_agent_setting_set'));
+
+describe('defaultDevGate', () => {
+  it('switches the requirement on for the Developer setup of an agent with no row', async () => {
+    const p = pool();
+    await defaultDevGate(
+      { pool: p.pool, nativeDevelopment: true },
+      USER,
+      AGENT,
+      DEVELOPER_SETUP_KEY,
+    );
+    expect(setCalls(p)).toHaveLength(1);
+    expect(setCalls(p)[0]?.sql).toContain('dev_agent_setting_set($1, true, NULL)');
+    expect(setCalls(p)[0]?.params).toEqual([AGENT]);
+    expect(p.calls.map((c) => c.sql)).toContain('SET LOCAL ROLE platform_api_plans');
+  });
+
+  it('only asks for the switch while no row exists, so an existing row is never overwritten', async () => {
+    const p = pool();
+    await defaultDevGate(
+      { pool: p.pool, nativeDevelopment: true },
+      USER,
+      AGENT,
+      DEVELOPER_SETUP_KEY,
+    );
+    expect(setCalls(p)[0]?.sql).toMatch(
+      /WHERE NOT EXISTS \(SELECT 1 FROM runtime\.dev_agent_setting/,
+    );
+  });
+
+  it.each([
+    ['another setup', 'qa'],
+    ['no setup (removed)', undefined],
+  ])('does nothing for %s', async (_name, key) => {
+    const p = pool();
+    await defaultDevGate({ pool: p.pool, nativeDevelopment: true }, USER, AGENT, key);
+    expect(p.calls).toHaveLength(0);
+  });
+
+  it.each([false, undefined])('does nothing with the flag %s', async (flag) => {
+    const p = pool();
+    await defaultDevGate(
+      { pool: p.pool, nativeDevelopment: flag },
+      USER,
+      AGENT,
+      DEVELOPER_SETUP_KEY,
+    );
+    expect(p.calls).toHaveLength(0);
+  });
+
+  it.each([
+    ['the write fails', (p: ReturnType<typeof fakePool>): DevGateDefaultDeps => ({ pool: p.pool })],
+    ['there is no pool', (): DevGateDefaultDeps => ({})],
+  ])('logs and does not throw when %s', async (_name, make) => {
+    const warn = vi.fn();
+    const logger = { warn } as unknown as DevGateDefaultDeps['logger'];
+    const d = { ...make(pool(true)), nativeDevelopment: true, logger };
+    await expect(defaultDevGate(d, USER, AGENT, DEVELOPER_SETUP_KEY)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: AGENT }),
+      'developer gate default not set',
+    );
+  });
+});

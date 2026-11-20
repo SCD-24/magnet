@@ -41,15 +41,17 @@ describe('planArgs', () => {
     expect(planArgs('show', { plan: 'p' }, scope)).toEqual({ ok: true, args: { plan: 'p' } });
   });
 
-  it('reports a pull-request tool only on a tool that is not first-party', () => {
-    const connector = [{ toolId: 'code_host', action: 'create_pull_request' }];
+  it('reports a pull-request tool only on a tool whose role is open_pr', () => {
+    const role = [{ toolId: 'code_host', action: 'open', devRole: 'open_pr' }];
+    const named = [{ toolId: 'code_host', action: 'create_pull_request' }];
+    const merge = [{ toolId: 'code_host', action: 'merge', devRole: 'merge_pr' }];
     const firstParty = [{ toolId: 'files', action: 'create_pull_request' }];
-    const other = [{ toolId: 'code_host', action: 'list_issues' }];
-    const ship = (tools: { toolId: string; action: string }[]) =>
+    const ship = (tools: { toolId: string; action: string; devRole?: string }[]) =>
       planArgs('ship', { plan: 'p' }, { agentId: AGENT, tools });
-    expect(ship(connector)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: true } });
+    expect(ship(role)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: true } });
+    expect(ship(named)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: false } });
+    expect(ship(merge)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: false } });
     expect(ship(firstParty)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: false } });
-    expect(ship(other)).toEqual({ ok: true, args: { plan: 'p', has_pr_tool: false } });
     expect(planArgs('ship', { plan: 'p' }, scope)).toEqual({
       ok: true,
       args: { plan: 'p', has_pr_tool: false },

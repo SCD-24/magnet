@@ -4,10 +4,19 @@ import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
 import { spiffeId } from '@magnet/service-kit';
 import pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
+import { listedConnectorSchema } from './listed-connectors.js';
 import { newUlid } from './admin-common.js';
 import { codeOf, ctxOf, logger, loose, runtime } from './test-support.js';
 import type { RefInit } from './test-support.js';
 import { MAX_ACTIONS_PER_REF, MAX_REFS, createDescribeTools, modelName } from './tool-catalog.js';
+
+// The catalog query runs on a stub client that answers `catalogRows`.
+const catalogRows: unknown[] = [];
+vi.mock('@magnet/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@magnet/db')>()),
+  withUserContext: (_pool: unknown, _user: string, fn: (c: unknown) => unknown) =>
+    fn({ query: () => Promise.resolve({ rows: catalogRows }) }),
+}));
 
 describe('modelName', () => {
   it('sanitises, truncates and de-duplicates', () => {
@@ -126,5 +135,77 @@ describe('DescribeTools validation (no DB)', () => {
   it('returns nothing without querying when all refs are malformed', async () => {
     const refs = [{ toolId: 'a@b', version: 1, actions: ['x'] }];
     expect(await describeTools({ userId: user, refs }, runtime)).toEqual({ tools: [] });
+  });
+});
+
+describe('DescribeTools dev role (stubbed query)', () => {
+  const ENDPOINT = 'https://mcp.example.org/mcp/';
+  const catalogue = [
+    listedConnectorSchema.parse({
+      id: 'example',
+      name: 'Example',
+      toolPrefix: 'example',
+      endpoint: ENDPOINT,
+      auth: {
+        type: 'oauth2',
+        authorizationUrl: 'https://git.example.org/login/authorize',
+        tokenUrl: 'https://git.example.org/login/token',
+        refresh: true,
+        readScopes: ['read'],
+        writeScopes: ['write'],
+      },
+      codeHost: {
+        webHost: 'git.example.org',
+        gitHosts: ['git.example.org'],
+        apiHosts: ['api.git.example.org'],
+      },
+      tools: [
+        { name: 'list_refs', toolset: 'repos', riskClass: 'read', description: 'R' },
+        { name: 'plain_write', toolset: 'repos', riskClass: 'write-reversible', description: 'W' },
+        {
+          name: 'open_change',
+          toolset: 'changes',
+          riskClass: 'write-reversible',
+          description: 'Opens a change.',
+          devRole: 'open_pr',
+          devArgs: { owner: 'org', repo: 'project', head: 'from', base: 'into' },
+          headProbe: {
+            tool: 'list_refs',
+            args: { org: '$owner', project: '$repo', ref: '$head', limit: 1 },
+            shaPointer: '/0/sha',
+          },
+          baseProbe: {
+            tool: 'list_refs',
+            args: { org: '$owner', project: '$repo', ref: '$base', limit: 1 },
+            shaPointer: '/0/sha',
+          },
+        },
+      ],
+    }),
+  ];
+  const user = newUlid();
+  const row = (kind: string, url: string | null, mcpTool: string) => ({
+    ...{ tool_id: 't1', version: 1, req_version: 1, name: 'srv_tool', description: 'd' },
+    ...{ schema: { actions: ['call'], mcp_tool: mcpTool }, risk_classes: { call: 'write' } },
+    ...{ kind, mcp_url: url, mcp_credential_handle: 'h' },
+  });
+  const refs = [{ toolId: 't1', version: 1, actions: ['call'] }];
+  const roleOf = async (r: object, enabled: boolean | undefined): Promise<string | undefined> => {
+    catalogRows.splice(0, catalogRows.length, r);
+    const dev = enabled === undefined ? undefined : { connectors: catalogue, enabled };
+    const fn = loose(createDescribeTools(undefined as unknown as pg.Pool, logger, dev));
+    return (await fn({ userId: user, refs }, runtime)).tools?.[0]?.devRole;
+  };
+
+  it('gives the role only to the catalogue tool on the catalogue endpoint', async () => {
+    expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), true)).toBe('open_pr');
+    expect(await roleOf(row('mcp', 'https://mcp.example.net/mcp/', 'open_change'), true)).toBe('');
+    expect(await roleOf(row('mcp', ENDPOINT, 'plain_write'), true)).toBe('');
+    expect(await roleOf(row('http', null, 'open_change'), true)).toBe('');
+  });
+
+  it('gives no role while the flag is off or without a catalogue', async () => {
+    expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), false)).toBe('');
+    expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), undefined)).toBe('');
   });
 });

@@ -1,11 +1,12 @@
-import type { ReactNode } from 'react';
 import { httpsUrl } from '@magnet/api-contract/plan-view';
 import { PLAN_RISK_FLAGS, type PlanShipMode } from '@magnet/api-contract/plan';
+import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { needsText } from './planSignals';
 import type { PlanDetail, PlanRiskFlag, PlansApi } from './plansApi';
 import { PlanChecks } from './PlanChecks';
 import { PlanFindings } from './PlanFindings';
+import { PlanGate } from './PlanGate';
 import { PlanRecord } from './PlanRecord';
 import { PlanTasks } from './PlanTasks';
 import { usePlan } from './usePlans';
@@ -42,6 +43,8 @@ export interface PlanViewProps {
   /** Live stream; the plan is read again on a plan event of its agent. */
   stream?: StreamFactory;
   onUnauthorized: () => void;
+  /** Starts the step-up redirect, for switching the gate off. */
+  stepUp?: (state: StepUpState) => Promise<void>;
 }
 
 type PlanState = ReturnType<typeof usePlan>;
@@ -160,9 +163,34 @@ function Shipping({ plan }: { plan: PlanDetail }) {
   );
 }
 
-/** The shown plan: its text, the needs box, shipping, the checks card, tasks, findings and record. */
-function PlanBody(props: { plan: PlanDetail; view: PlanState; checks: ReactNode }) {
-  const { plan, view, checks } = props;
+/** The checks card, when the plan has check setup, and the gate, when it has a gate or settings. */
+function ShipCards({
+  config,
+  plan,
+  view,
+}: {
+  config: PlanViewProps;
+  plan: PlanDetail;
+  view: PlanState;
+}) {
+  const { api, planId, onUnauthorized, stepUp } = config;
+  const setup = plan.check_setup;
+  const gated = plan.gate || plan.dev_gate;
+  return (
+    <>
+      {setup && (
+        <PlanChecks {...{ api, planId, onUnauthorized }} checks={setup} onChecks={view.setChecks} />
+      )}
+      {gated && (
+        <PlanGate {...{ api, plan, onUnauthorized }} onReload={view.reload} stepUp={stepUp} />
+      )}
+    </>
+  );
+}
+
+/** The shown plan: its text, the needs box, shipping, the checks card, the gate, tasks, findings and record. */
+function PlanBody(props: { plan: PlanDetail; view: PlanState; viewProps: PlanViewProps }) {
+  const { plan, view, viewProps } = props;
   return (
     <>
       <h3 className="plan-title">{plan.repo_label}</h3>
@@ -170,7 +198,7 @@ function PlanBody(props: { plan: PlanDetail; view: PlanState; checks: ReactNode 
       <NeedsBox plan={plan} view={view} />
       <PlanText plan={plan} />
       <Shipping plan={plan} />
-      {checks}
+      <ShipCards config={viewProps} plan={plan} view={view} />
       <PlanTasks tasks={plan.tasks} checks={plan.checks} />
       <PlanFindings
         reviews={plan.reviews}
@@ -191,16 +219,7 @@ function PlanBody(props: { plan: PlanDetail; view: PlanState; checks: ReactNode 
  */
 export function PlanView(props: PlanViewProps) {
   const view = usePlan(props);
-  const setup = view.plan?.check_setup;
-  const checks = setup && (
-    <PlanChecks
-      api={props.api}
-      planId={props.planId}
-      checks={setup}
-      onChecks={view.setChecks}
-      onUnauthorized={props.onUnauthorized}
-    />
-  );
+  const { plan } = view;
   return (
     <article className="plan-view" aria-label="Plan">
       {view.error && (
@@ -208,7 +227,7 @@ export function PlanView(props: PlanViewProps) {
           {view.error}
         </p>
       )}
-      {view.plan && <PlanBody plan={view.plan} view={view} checks={checks} />}
+      {plan && <PlanBody plan={plan} view={view} viewProps={props} />}
     </article>
   );
 }

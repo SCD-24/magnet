@@ -2,7 +2,12 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { codeOf, logger, ulid } from './test-support.js';
-import { createGetToolRisk, createGetToolRisks, parseToolRef } from './tool-risk.js';
+import {
+  createGetToolRisk,
+  createGetToolRisks,
+  parseToolRef,
+  registerToolRisk,
+} from './tool-risk.js';
 
 describe('parseToolRef (no DB)', () => {
   it.each(['', 'a', 'a@1', 'a@1:', 'a@x:read', 'a@0:read', ':read', 'a@1:r:w', 'a b@1:read'])(
@@ -40,5 +45,22 @@ describe('createGetToolRisks (no DB)', () => {
     expect(await codeOf(batch({ userId: ulid(), toolRefs: [] }))).toBe(Code.InvalidArgument);
     const res = await batch({ userId: ulid(), toolRefs: ['bad'] });
     expect(res.results?.[0]?.result?.case).toBe('error');
+  });
+});
+
+describe('registerToolRisk (no DB)', () => {
+  it('answers an empty ListCodeHosts without a catalogue', () => {
+    let impl: { listCodeHosts: () => unknown } | undefined;
+    const router = {
+      service: (_s: unknown, i: { listCodeHosts: () => unknown }) => {
+        impl = i;
+      },
+    };
+    registerToolRisk(
+      router as unknown as Parameters<typeof registerToolRisk>[0],
+      undefined as unknown as pg.Pool,
+      logger,
+    );
+    expect(impl?.listCodeHosts()).toEqual({ hosts: [] });
   });
 });

@@ -88,6 +88,9 @@ function plansApi(plan: PlanDetail = DETAIL) {
     setCheck: jest.fn(),
     removeCheck: jest.fn(),
     setRepoChecks: jest.fn(),
+    acknowledgeGate: jest.fn().mockResolvedValue({ state: 'passed', commit: SHA, acked_at: 'x' }),
+    getDevGate: jest.fn(),
+    setDevGate: jest.fn(),
   };
 }
 
@@ -238,5 +241,37 @@ describe('PlanView', () => {
       expect(screen.queryByRole('region', { name: 'Checks to approve' })).toBeNull(),
     );
     expect(screen.getByRole('switch', { name: 'This repository has no checks' })).toBeChecked();
+  });
+
+  it('mounts the gate after the checks only with a gate or gate settings', async () => {
+    await renderView(plansApi());
+    expect(screen.queryByRole('region', { name: 'Ship gate' })).toBeNull();
+    cleanup();
+    const gate = {
+      commit_sha: SHA,
+      state: 'needs_ack' as const,
+      required: true,
+      remote_base_sha: null,
+      clauses: [],
+      check_files: ['package.json'],
+      computed_at: DETAIL.updated_at,
+      acked_at: null,
+    };
+    const api = plansApi({ ...DETAIL, gate });
+    await renderView(api);
+    expect(screen.getByRole('region', { name: 'Ship gate' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'I have looked at these changes' }));
+    expect(api.acknowledgeGate).toHaveBeenCalledWith(PLAN, SHA);
+    await waitFor(() => expect(api.getPlan).toHaveBeenCalledTimes(2));
+  });
+
+  it('mounts the gate for gate settings alone, with both switches', async () => {
+    const dev_gate = { require_gate: false, force_with_lease: true };
+    await renderView(plansApi({ ...DETAIL, dev_gate }));
+    expect(
+      screen.getByRole('switch', { name: 'Allow --force-with-lease on the plan branch' }),
+    ).toBeChecked();
+    expect(screen.queryByText(/Gate:/)).toBeNull();
   });
 });

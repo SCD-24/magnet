@@ -56,6 +56,14 @@ service PolicyGuard {
   // GetGateSwitches reads the calling user's switches. Platform API only; the user is taken from
   // the relayed OIDC token.
   rpc GetGateSwitches(GetGateSwitchesRequest) returns (GetGateSwitchesResponse);
+  // GetPrApproval reads the calling user's pull-request approval choices. Platform API only; the
+  // user is taken from the relayed OIDC token. A choice never set is PR_CHOICE_UNSPECIFIED.
+  rpc GetPrApproval(GetPrApprovalRequest) returns (PrApproval);
+  // SetPrApproval sets or clears the calling user's pull-request approval choices and answers the
+  // stored choices. Platform API only; the user is taken from the relayed OIDC token. Choosing
+  // PR_CHOICE_AUTO to open needs a step-up (it removes a question); asking and clearing need none.
+  // A merge always asks, so PR_CHOICE_AUTO for the merge is refused (`pr_merge_auto_unavailable`).
+  rpc SetPrApproval(SetPrApprovalRequest) returns (PrApproval);
   // GetGateMode reads the Guard's destination gate mode, which the worker's new taint sources
   // follow. Agent SVIDs only (the identity the worker holds); no arguments and no user data.
   rpc GetGateMode(GetGateModeRequest) returns (GetGateModeResponse);
@@ -468,6 +476,47 @@ message GetGateSwitchesResponse {
   string gate_mode = 3;
   // ULIDs of the user's agents whose skip-all switch is on.
   repeated string skip_all_agent_ids = 4;
+}
+
+// PrChoice is what the user chose for a pull-request step.
+enum PrChoice {
+  // Not set: the step asks, as with ASK.
+  PR_CHOICE_UNSPECIFIED = 0;
+  // Ask every time.
+  PR_CHOICE_ASK = 1;
+  // Do not ask when the dev gate passed and the head is unchanged (opening only).
+  PR_CHOICE_AUTO = 2;
+}
+
+// PrApproval carries the user's pull-request approval choices.
+message PrApproval {
+  // The choice for opening a pull request; PR_CHOICE_UNSPECIFIED when unset.
+  PrChoice open_pr = 1;
+  // The choice for merging a pull request; PR_CHOICE_UNSPECIFIED when unset, never AUTO.
+  PrChoice merge_pr = 2;
+}
+
+// GetPrApprovalRequest names the user by token.
+message GetPrApprovalRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+}
+
+// SetPrApprovalRequest sets or clears the user's pull-request approval choices. It names no user
+// and carries no step-up flag: the user and the step-up come from the token the guard checks.
+message SetPrApprovalRequest {
+  // User OIDC token, validated by the guard itself.
+  string user_oidc_token = 1;
+  // Sets the choice for opening a pull request; absent leaves it as it is. PR_CHOICE_UNSPECIFIED
+  // is refused: use clear_open_pr. PR_CHOICE_AUTO needs a step-up.
+  optional PrChoice open_pr = 2;
+  // Sets the choice for merging a pull request; absent leaves it as it is. Only PR_CHOICE_ASK is
+  // accepted; PR_CHOICE_AUTO is refused (`pr_merge_auto_unavailable`).
+  optional PrChoice merge_pr = 3;
+  // True to unset the choice for opening; not with open_pr.
+  bool clear_open_pr = 4;
+  // True to unset the choice for merging; not with merge_pr.
+  bool clear_merge_pr = 5;
 }
 
 // GetGateModeRequest takes no arguments: the mode is the Guard's own, not any user's.

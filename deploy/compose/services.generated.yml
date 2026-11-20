@@ -404,6 +404,7 @@ services:
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       MCP_REFRESH_INTERVAL_MS: '3600000'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
       PORT: '4070'
     ports:
       - '4070:4070'

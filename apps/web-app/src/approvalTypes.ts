@@ -35,7 +35,17 @@ export interface Approval {
   destinationGate?: boolean;
   /** The sub-agent that raised the approval; absent or null for an ordinary approval. */
   sub_agent?: { id: string; name: string } | null;
+  /** The pull-request step the approval is for; absent or null for any other approval. */
+  prStage?: PrStage | null;
+  /** Whether the user may answer once to stop being asked; absent reads as false. */
+  prAskOnce?: boolean;
 }
+
+/** The pull-request steps that always ask the user. */
+export type PrStage = 'open_pr' | 'merge_pr';
+
+/** What the user chose for the next pull request: ask every time, or not when checks passed. */
+export type PrAnswer = 'ask' | 'auto';
 
 /** One source of content behind an approval, as reported by the worker. */
 export interface ApprovalOrigin {
@@ -65,6 +75,8 @@ export interface DecisionInput {
   alwaysAllow?: boolean;
   /** How far an approval reaches; sent by destination-gate cards only. */
   scope?: DecisionScope;
+  /** The ask-once choice; sent only with an approval of an ask-once open_pr approval. */
+  prAnswer?: PrAnswer;
 }
 
 /** How far an approval reaches: this action only, or the rest of the run. */

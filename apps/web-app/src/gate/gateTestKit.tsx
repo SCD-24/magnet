@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ApiError } from '../api';
 import type { Bundle, GateApi, GateMode, OutboundAgent } from '../gateApi';
 import { GateProvider } from './GateContext';
 
@@ -33,6 +34,16 @@ export const BUNDLE: Bundle = {
   allowed: false,
 };
 
+const HTTP_NOT_FOUND = 404;
+
+/** Native development is off unless a test says otherwise: the GET answers 404. */
+function prApprovalFakes() {
+  return {
+    getPrApproval: jest.fn().mockRejectedValue(new ApiError(HTTP_NOT_FOUND, 'not_found')),
+    putPrApproval: jest.fn().mockResolvedValue({ open_pr: 'ask', merge_pr: null }),
+  };
+}
+
 /** A GateApi fake in `mode`, every call a jest mock. */
 export function fakeGate(
   mode: GateMode,
@@ -56,6 +67,7 @@ export function fakeGate(
     setBundleAllowed: jest.fn().mockResolvedValue(BUNDLE),
     taskRun: jest.fn().mockResolvedValue({ runId: RUN, agentId: AGENT, open: true }),
     grantRun: jest.fn().mockResolvedValue({ agentId: AGENT, runId: RUN, hosts: [] }),
+    ...prApprovalFakes(),
   } satisfies GateApi;
 }
 

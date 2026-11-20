@@ -12,16 +12,17 @@ use guard_proto::guard::v1::{
     ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
     DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
     EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
-    GetGateSwitchesResponse, GrantRunDestinationsRequest, GrantRunDestinationsResponse,
-    IntrospectMcpServerRequest, IntrospectMcpServerResponse, IssueControlTokenRequest,
-    IssueControlTokenResponse, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
-    ListDestinationAllowRequest, ListDestinationAllowResponse, ListDestinationBundlesRequest,
-    ListDestinationBundlesResponse, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
-    RemoveDestinationAllowRequest, RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
+    GetGateSwitchesResponse, GetPrApprovalRequest, GrantRunDestinationsRequest,
+    GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
+    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
+    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
+    ListDestinationBundlesRequest, ListDestinationBundlesResponse, PrApproval,
+    RaiseEgressApprovalRequest, RaiseEgressApprovalResponse, RemoveDestinationAllowRequest,
+    RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
     RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
     SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
-    SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetSkipAllRequest,
-    SetSkipAllResponse,
+    SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
+    SetSkipAllRequest, SetSkipAllResponse,
 };
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint, Server};
@@ -121,6 +122,20 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<GetGateSwitchesRequest>,
     ) -> Result<Response<GetGateSwitchesResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn get_pr_approval(
+        &self,
+        _: Request<GetPrApprovalRequest>,
+    ) -> Result<Response<PrApproval>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn set_pr_approval(
+        &self,
+        _: Request<SetPrApprovalRequest>,
+    ) -> Result<Response<PrApproval>, Status> {
         Err(Status::unimplemented("x"))
     }
 

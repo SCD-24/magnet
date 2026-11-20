@@ -181,6 +181,16 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).
 
+### Ship gate (`/v1/plans/:id/gate/acknowledge`, `/v1/agents/:id/dev-gate`)
+
+All three routes exist only while `NATIVE_DEVELOPMENT` is on (off: `404 not_found`) and act for the signed-in user only.
+
+- `POST /v1/plans/:id/gate/acknowledge` body `{commit}` (a 40-character lowercase hex commit): the user acknowledges the check-defining files of the commit they saw. Answers `200 {state, commit, acked_at}`; the gate passes but the plan's status does not change. Errors: `400 invalid_id`, `422 invalid_body`, `404 plan_not_found` (unknown plan or another user's), `409 gate_not_waiting` (the gate does not wait for an acknowledgement, or the plan is shipped or abandoned), `409 gate_changed` (the gate is not the one of `commit`).
+- `GET /v1/agents/:id/dev-gate`: the agent's switches `{require_gate, force_with_lease}`, both false without a row. `404 not_found` for an agent that is not the caller's.
+- `PUT /v1/agents/:id/dev-gate` body `{require_gate?, force_with_lease?}` (at least one key, no other): changes the named switches and answers the new `{require_gate, force_with_lease}`. Switching `require_gate` off while it is on needs a recent step-up: without it `403 step_up_required` and nothing changes. Switching it on and `force_with_lease` need none. Errors: `400 invalid_id`, `422 invalid_body`, `404 not_found` (the agent is not the caller's).
+
+`GET /v1/plans/:id` (while `NATIVE_DEVELOPMENT` is on) also carries `gate` (`commit_sha`, `state` of `passed`, `failed`, `needs_ack` or `stale`, `required`, `remote_base_sha`, `clauses`, `check_files`, `computed_at`, `acked_at`; null without a gate; a stored pass of a plan that is not ready to ship or shipped is `stale`), `dev_gate` (the agent's two switches) and `pr_blocked` (`{role, reason, at}` of the newest pull-request step the agent could not take in the last 7 days, for no repository or the plan's; only for a plan that is ready to ship, else null). `needs` answers `gate_ack` while the gate waits for the user and `pr_blocked` while `pr_blocked` is set; the plan list answers both with one query for all listed plans. Applying the Developer setup to an agent that has no switch row yet (on create or by `PUT /v1/agents/:id/setup`) switches `require_gate` on once; an existing row is never changed and removing the setup changes nothing.
+
 ### Computer wakes (`/v1/computer/wakes`)
 
 Both routes act for the signed-in user only; no user id is read from the request. Neither wakes the VM.

@@ -61,6 +61,32 @@ describe('verify wording', () => {
   });
 });
 
+describe('ship wording', () => {
+  it('dev-workflow ships with repo_path and says what the gate asks of the lead', () => {
+    const text = DEV_WORKFLOW.instructions;
+    expect(text).toMatch(/plan__ship with repo_path/);
+    expect(text).toContain('acknowledge');
+    expect(text).toContain('never force-push');
+    expect(text).toContain('--force-with-lease');
+    expect(text).toContain('connector');
+    expect(text).toContain('gate_base_stale');
+    expect(text).toMatch(/a merge always asks the user/);
+    expect(text).toMatch(/unattended run cannot merge/);
+  });
+  it('dev-workflow states what the gate shows and what it does not', () => {
+    const text = DEV_WORKFLOW.instructions;
+    expect(text).toContain(
+      'the gate shows that the approved check commands passed on this commit and that a ' +
+        'reviewer magnet started recorded its findings; it does not show that the tests are good',
+    );
+    expect(text).not.toContain('approved script');
+  });
+  it('dev-workflow with the ship section stays under the cap and is consistent', () => {
+    expect(DEV_WORKFLOW.instructions.length).toBeLessThanOrEqual(SKILL_TEXT_MAX);
+    expect(skillProblems(DEV_WORKFLOW, facts)).toEqual([]);
+  });
+});
+
 describe('parallel-work wording', () => {
   it('dev-workflow names the spawn inputs, the verify refusal and the worktree list', () => {
     for (const word of ['`plan_task`', '`repo`', 'plan_branch_unmerged', '`devflow worktrees`']) {

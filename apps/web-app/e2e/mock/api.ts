@@ -19,6 +19,7 @@ import { E2E_APP_BUILT_AT, E2E_APP_VERSION } from './build.js';
 import { getAgent, getAgents, getCatalog, handlePatchProfile, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
+import { handlePrApproval, resetPrApproval } from './prApproval.js';
 import { handlePreferences, resetPreferences } from './preferences.js';
 import { handleRooms } from './rooms.js';
 import { handleRoutines } from './routines.js';
@@ -49,7 +50,8 @@ let chosenDefaultId: string | undefined;
 /**
  * Forgets a default agent chosen through PUT /v1/me/default-agent and the theme saved through
  * PUT /v1/me/preferences, the setups saved or applied through the setups routes, and the knowledge
- * setting and pins (all are /v1/me or per-agent state, reset together by POST /__mock/reset).
+ * setting and pins, and the pull-request approval choice (all are /v1/me or per-agent state,
+ * reset together by POST /__mock/reset).
  */
 export function resetDefaultAgent(): void {
   chosenDefaultId = undefined;
@@ -57,6 +59,7 @@ export function resetDefaultAgent(): void {
   resetSetups();
   resetKnowledge();
   resetPlans();
+  resetPrApproval();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -210,7 +213,7 @@ export const handleApi: Handler = (req, res, url) => {
   }
   recordWrite(req.method, url.pathname);
   if (handlePrefs(req, res, url.pathname) || handleSharedFiles(req, res, url)) return true;
-  if (handlePreferences(req, res, url.pathname)) return true;
+  if (handlePreferences(req, res, url.pathname) || handlePrApproval(req, res, url)) return true;
   if (handleRoutines(req, res, url) || handleTools(req, res, url.pathname)) return true;
   if (handleAgentTemplates(req, res, url.pathname) || handleSkills(req, res, url.pathname)) {
     return true;

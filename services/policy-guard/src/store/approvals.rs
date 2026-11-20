@@ -36,6 +36,12 @@ pub struct NewApproval<'a> {
     pub destination_gate: bool,
     /// The sub-agent that asked, when the task is a sub-agent's.
     pub sub_agent_id: Option<&'a str>,
+    /// The role of the pull-request stage that raised it; `None` for any other approval.
+    pub pr_stage: Option<&'a str>,
+    /// Whether the pull-request stage asks once.
+    pub pr_ask_once: bool,
+    /// The gate commit a pull-request approval is given on.
+    pub pr_gate_commit: Option<&'a str>,
 }
 
 /// An approval's channel code, for matching.
@@ -211,9 +217,10 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     sqlx::query(
         "INSERT INTO policy.approval (id, task_id, agent_id, action, status, expires_at, \
          user_id, action_hash, risk_class, request_id, channel_code, convertible, \
-         not_convertible_reason, origin, destination_gate, sub_agent_id) VALUES ($1::text, $2::text, $3::text, $4, 'pending', \
+         not_convertible_reason, origin, destination_gate, sub_agent_id, pr_stage, pr_ask_once, \
+         pr_gate_commit) VALUES ($1::text, $2::text, $3::text, $4, 'pending', \
          now() + make_interval(secs => $5::bigint), $6::text, $7, $8, $9::text, $10, $11, $12, \
-         $13, $14, $15::text)",
+         $13, $14, $15::text, $16, $17, $18)",
     )
     .bind(a.id)
     .bind(a.task_id)
@@ -230,6 +237,9 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     .bind(a.origin)
     .bind(a.destination_gate)
     .bind(a.sub_agent_id)
+    .bind(a.pr_stage)
+    .bind(a.pr_ask_once)
+    .bind(a.pr_gate_commit)
     .execute(&mut **tx)
     .await?;
     Ok(())

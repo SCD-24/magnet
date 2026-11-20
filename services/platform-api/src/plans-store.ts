@@ -27,6 +27,8 @@ import {
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { loadPlanChecks, pendingCheckPlans } from './plan-checks-store.js';
+import { NO_GATE_NEEDS, gateNeedsOf, loadPlanGate, pendingGatePlans } from './plan-gate-store.js';
+import type { GateNeeds, PlanGates } from './plan-gate-store.js';
 
 /**
  * The runtime task statuses of a task that is not finished. The same five as UNFINISHED_STATUSES
@@ -151,7 +153,7 @@ const USAGE_SQL = `SELECT count(DISTINCT e.id)::int AS rounds,
 type When = Date | string;
 
 /** The fields of a plan row that `needs` reads. */
-interface PlanNeedsFields {
+interface PlanNeedsFields extends GateNeeds {
   id: string;
   agent_id: string;
   status: string;
@@ -209,12 +211,15 @@ export interface StoredPlan {
   usage: PlanUsage;
   /** The repository's checks; absent while the checks are not read (NATIVE_DEVELOPMENT off). */
   check_setup?: PlanChecksView;
+  /** The gate parts; absent while they are not read (NATIVE_DEVELOPMENT off). */
+  gates?: PlanGates;
   /** Linked tasks that are not finished. */
   live_tasks: number;
 }
 
 type Row = Record<string, unknown>;
-type ListedRow = Omit<PlanListRow, 'live_tasks' | 'checks_pending'>;
+type Unread = 'checks_pending' | keyof GateNeeds;
+type ListedRow = Omit<PlanListRow, 'live_tasks' | Unread>;
 
 /**
  * A timestamp as an ISO string. Pure.
@@ -268,8 +273,9 @@ export function listPlans(
     const ids = rows.map((r) => r.id);
     const live = await liveTaskCount(c, ids);
     const pending = withChecks ? await pendingCheckPlans(c, ids) : new Set<string>();
+    const gates = withChecks ? await pendingGatePlans(c, ids) : new Map<string, GateNeeds>();
     return rows.map((r) => ({
-      ...{ ...r, checks_pending: pending.has(r.id) },
+      ...{ ...r, checks_pending: pending.has(r.id), ...(gates.get(r.id) ?? NO_GATE_NEEDS) },
       live_tasks: live.get(r.id) ?? 0,
     }));
   });
@@ -329,14 +335,24 @@ function toMap(r: Row | undefined): StoredPlan['map'] {
   };
 }
 
+/** The stored plan's parts that are absent while they are not read. */
+function readParts(check_setup?: PlanChecksView, gates?: PlanGates) {
+  return {
+    ...(check_setup === undefined ? {} : { check_setup }),
+    ...(gates === undefined ? {} : { gates }),
+  };
+}
+
 /** Read the items of the plan `plan` on a client inside the caller's user context. */
 async function loadItems(
   c: pg.ClientBase,
-  row: Omit<PlanDetailRow, 'checks_pending'>,
+  row: Omit<PlanDetailRow, Unread>,
   withChecks: boolean,
 ): Promise<StoredPlan> {
   const check_setup = withChecks ? await loadPlanChecks(c, row) : undefined;
-  const plan = { ...row, checks_pending: (check_setup?.pending.length ?? 0) > 0 };
+  const gates = withChecks ? await loadPlanGate(c, row) : undefined;
+  const checks_pending = (check_setup?.pending.length ?? 0) > 0;
+  const plan = { ...row, checks_pending, ...gateNeedsOf(gates, row.status) };
   const rows = async (sql: string, params: unknown[] = [plan.id]): Promise<Row[]> =>
     (await c.query<Row>(sql, params)).rows;
   const tasks = (await rows(TASKS_SQL)).map(toTask);
@@ -348,7 +364,7 @@ async function loadItems(
   const usage = toUsage((await rows(USAGE_SQL))[0]);
   const live = (await liveTaskCount(c, [plan.id])).get(plan.id) ?? 0;
   const stored = { plan, tasks, checks, reviews, findings, notes, map, usage, live_tasks: live };
-  return check_setup === undefined ? stored : { ...stored, check_setup };
+  return { ...stored, ...readParts(check_setup, gates) };
 }
 
 /**
@@ -358,7 +374,8 @@ async function loadItems(
  * @param pool - main pool.
  * @param userId - authenticated caller.
  * @param planId - plan ULID.
- * @param withChecks - whether to read the repository's checks (`check_setup`, `checks_pending`).
+ * @param withChecks - whether to read the repository's checks and the gate (`check_setup`,
+ *   `checks_pending`, `gates`, `gate_waiting`, `pr_held`).
  * @returns the plan, or undefined for an unknown plan or another user's.
  */
 export function loadPlan(
@@ -368,7 +385,7 @@ export function loadPlan(
   withChecks = false,
 ): Promise<StoredPlan | undefined> {
   return withUserContext(pool, userId, async (c) => {
-    const plan = (await c.query<Omit<PlanDetailRow, 'checks_pending'>>(PLAN_SQL, [planId])).rows[0];
+    const plan = (await c.query<Omit<PlanDetailRow, Unread>>(PLAN_SQL, [planId])).rows[0];
     return plan === undefined ? undefined : loadItems(c, plan, withChecks);
   });
 }

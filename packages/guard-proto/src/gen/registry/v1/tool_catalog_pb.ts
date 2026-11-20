@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file registry/v1/tool_catalog.proto.
  */
 export const file_registry_v1_tool_catalog: GenFile = /*@__PURE__*/
-  fileDesc("Ch5yZWdpc3RyeS92MS90b29sX2NhdGFsb2cucHJvdG8SC3JlZ2lzdHJ5LnYxIksKFERlc2NyaWJlVG9vbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSIgoEcmVmcxgCIAMoCzIULnJlZ2lzdHJ5LnYxLlRvb2xSZWYiPAoHVG9vbFJlZhIPCgd0b29sX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSDwoHYWN0aW9ucxgDIAMoCSJEChVEZXNjcmliZVRvb2xzUmVzcG9uc2USKwoFdG9vbHMYASADKAsyHC5yZWdpc3RyeS52MS5Ub29sRGVzY3JpcHRpb24i8AEKD1Rvb2xEZXNjcmlwdGlvbhISCgptb2RlbF9uYW1lGAEgASgJEg8KB3Rvb2xfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoBRIOCgZhY3Rpb24YBCABKAkSEAoIdG9vbF9yZWYYBSABKAkSEwoLZGVzY3JpcHRpb24YBiABKAkSGQoRaW5wdXRfc2NoZW1hX2pzb24YByABKAkSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkSFwoPZGVzdGluYXRpb25fYXJnGAogASgJEgwKBHJpc2sYCyABKAkyZQoLVG9vbENhdGFsb2cSVgoNRGVzY3JpYmVUb29scxIhLnJlZ2lzdHJ5LnYxLkRlc2NyaWJlVG9vbHNSZXF1ZXN0GiIucmVnaXN0cnkudjEuRGVzY3JpYmVUb29sc1Jlc3BvbnNlYgZwcm90bzM");
+  fileDesc("Ch5yZWdpc3RyeS92MS90b29sX2NhdGFsb2cucHJvdG8SC3JlZ2lzdHJ5LnYxIksKFERlc2NyaWJlVG9vbHNSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSIgoEcmVmcxgCIAMoCzIULnJlZ2lzdHJ5LnYxLlRvb2xSZWYiPAoHVG9vbFJlZhIPCgd0b29sX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSDwoHYWN0aW9ucxgDIAMoCSJEChVEZXNjcmliZVRvb2xzUmVzcG9uc2USKwoFdG9vbHMYASADKAsyHC5yZWdpc3RyeS52MS5Ub29sRGVzY3JpcHRpb24iggIKD1Rvb2xEZXNjcmlwdGlvbhISCgptb2RlbF9uYW1lGAEgASgJEg8KB3Rvb2xfaWQYAiABKAkSDwoHdmVyc2lvbhgDIAEoBRIOCgZhY3Rpb24YBCABKAkSEAoIdG9vbF9yZWYYBSABKAkSEwoLZGVzY3JpcHRpb24YBiABKAkSGQoRaW5wdXRfc2NoZW1hX2pzb24YByABKAkSEwoLZGVzdGluYXRpb24YCCABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYCSABKAkSFwoPZGVzdGluYXRpb25fYXJnGAogASgJEgwKBHJpc2sYCyABKAkSEAoIZGV2X3JvbGUYDCABKAkyZQoLVG9vbENhdGFsb2cSVgoNRGVzY3JpYmVUb29scxIhLnJlZ2lzdHJ5LnYxLkRlc2NyaWJlVG9vbHNSZXF1ZXN0GiIucmVnaXN0cnkudjEuRGVzY3JpYmVUb29sc1Jlc3BvbnNlYgZwcm90bzM");
 
 /**
  * DescribeToolsRequest lists the tool refs to describe for a user.
@@ -160,6 +160,14 @@ export type ToolDescription = Message<"registry.v1.ToolDescription"> & {
    * @generated from field: string risk = 11;
    */
   risk: string;
+
+  /**
+   * Role of the tool in shipping code ('open_pr' or 'merge_pr') from the listed connector catalogue;
+   * empty for every tool without one.
+   *
+   * @generated from field: string dev_role = 12;
+   */
+  devRole: string;
 };
 
 /**

@@ -2,7 +2,7 @@
 # Interaction: Policy Guard → Agent Execution
 
 - **Participants:** `policy-engine` → `agent-worker`
-- **Transport:** `gRPC (authorized action + Execution Token to Connector Runner)`
+- **Transport:** `gRPC (authorized action + Execution Token to Connector Runner) · before a pull request of a gated branch is opened or merged the Guard dispatches the catalogue's read probe with its own execution token and compares the head commit`
 <!-- generated:end edge:policy-engine→agent-worker -->
 
 ## Contract

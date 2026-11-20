@@ -48,4 +48,7 @@ message ToolDescription {
   string destination_arg = 10;
   // Risk class of the action ('read', 'write-reversible', ...); empty when none is recorded.
   string risk = 11;
+  // Role of the tool in shipping code ('open_pr' or 'merge_pr') from the listed connector catalogue;
+  // empty for every tool without one.
+  string dev_role = 12;
 }

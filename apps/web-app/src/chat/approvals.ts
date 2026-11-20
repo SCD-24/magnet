@@ -8,8 +8,10 @@ import {
   type DecisionInput,
   type DecisionScope,
 } from '../api';
+import type { PrAnswer } from '../approvalTypes';
 import type { StepUpState } from '../auth';
 import { approvalDomId } from './ApprovalCard';
+import { withPrAnswer } from './prAnswer';
 import { isEgressApproval } from './runScope';
 
 /** Stream event types that mean the approval list changed. */
@@ -206,6 +208,7 @@ export interface Approvals {
     approve: boolean,
     alwaysAllow: boolean,
     scope?: DecisionScope,
+    prAnswer?: PrAnswer,
   ) => void;
   /** Starts the step-up redirect for an approval. */
   verify: (approval: Approval) => void;
@@ -266,8 +269,8 @@ function useApprovalDecide(
   refresh: () => void,
 ): Approvals['decide'] {
   return useCallback(
-    (approval: Approval, approve: boolean, alwaysAllow: boolean, scope?: DecisionScope) => {
-      const input = decisionInput(approval, approve, alwaysAllow, scope);
+    (...[approval, approve, alwaysAllow, scope, prAnswer]: Parameters<Approvals['decide']>) => {
+      const input = withPrAnswer(decisionInput(approval, approve, alwaysAllow, scope), prAnswer);
       card(approval.id, { phase: 'submitting' });
       api
         .decideApproval(approval.id, input)

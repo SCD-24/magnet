@@ -137,3 +137,91 @@ describe('turning skip-all off', () => {
     expect(stepUp).not.toHaveBeenCalled();
   });
 });
+
+describe('the pull-request question in the dialog', () => {
+  const QUESTION = 'One thing is never skipped: pull requests';
+  const ASK_ALWAYS = 'Ask me every time';
+  const AUTO_OPTION =
+    'Do not ask when the checks and the review passed and the branch on the code host is that commit';
+  const unset = () => {
+    const gate = fakeGate('enforce');
+    gate.getPrApproval.mockResolvedValue({ open_pr: null, merge_pr: null });
+    return gate;
+  };
+  const turnOn = async () => {
+    acknowledge();
+    fireEvent.click(screen.getByRole('button', { name: TURN_ON }));
+    await act(async () => undefined);
+  };
+
+  it('asks while unset, preselected, and saves the choice before skip-all turns on', async () => {
+    const gate = unset();
+    const order: string[] = [];
+    gate.putPrApproval.mockImplementation(() => {
+      order.push('put');
+      return Promise.resolve({ open_pr: 'ask', merge_pr: null });
+    });
+    gate.setSkipAll.mockImplementation(() => {
+      order.push('skip');
+      return Promise.resolve({ enabled: true });
+    });
+    await open(gate);
+    await ask();
+    expect(screen.getByRole('heading', { name: QUESTION })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: ASK_ALWAYS })).toBeChecked();
+    expect(screen.getByText('Pull requests follow your choice above')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: AUTO_OPTION }));
+    await turnOn();
+    expect(gate.putPrApproval).toHaveBeenCalledWith({ open_pr: 'auto' });
+    expect(order).toEqual(['put', 'skip']);
+  });
+
+  it('leaves skip-all off and shows the error when the PUT fails', async () => {
+    const gate = unset();
+    gate.putPrApproval.mockRejectedValue(new ApiError(400, 'validation', 'invalid_body'));
+    await open(gate);
+    await ask();
+    await turnOn();
+    expect(gate.setSkipAll).not.toHaveBeenCalled();
+    expect(screen.getByText(/was not accepted/i)).toBeInTheDocument();
+  });
+
+  it('follows the step-up path when the PUT asks for it', async () => {
+    const gate = unset();
+    gate.putPrApproval.mockRejectedValue(new ApiError(403, 'step_up_required'));
+    const stepUp = await open(gate);
+    await ask();
+    await turnOn();
+    expect(gate.setSkipAll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify and turn on' }));
+    expect(stepUp).toHaveBeenCalledWith({
+      approvalId: '',
+      threadId: '',
+      returnTo: 'settings',
+      skipAll: true,
+    });
+  });
+
+  it('shows no question when the choice is already set', async () => {
+    const gate = fakeGate('enforce');
+    gate.getPrApproval.mockResolvedValue({ open_pr: 'auto', merge_pr: null });
+    await open(gate);
+    await ask();
+    expect(screen.queryByRole('heading', { name: QUESTION })).toBeNull();
+    expect(screen.queryByText('Pull requests follow your choice above')).toBeNull();
+    await turnOn();
+    expect(gate.putPrApproval).not.toHaveBeenCalled();
+    expect(gate.setSkipAll).toHaveBeenCalledWith(true);
+  });
+
+  it('is exactly as before when the read answers 404', async () => {
+    const gate = fakeGate('enforce');
+    await open(gate);
+    await ask();
+    expect(screen.queryByRole('heading', { name: QUESTION })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await turnOn();
+    expect(gate.putPrApproval).not.toHaveBeenCalled();
+    expect(gate.setSkipAll).toHaveBeenCalledWith(true);
+  });
+});

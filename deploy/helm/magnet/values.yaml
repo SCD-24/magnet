@@ -398,6 +398,7 @@ services:
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       MCP_REFRESH_INTERVAL_MS: '3600000'
+      NATIVE_DEVELOPMENT: 'false'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/tool-mcp-registry/db'

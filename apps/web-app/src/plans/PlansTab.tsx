@@ -1,5 +1,6 @@
 import type { PlanStatus } from '@magnet/api-contract/plan';
 import type { Agent } from '../api';
+import type { StepUpState } from '../auth';
 import type { StreamFactory } from '../stream';
 import { needsText } from './planSignals';
 import type { PlanListItem, PlansApi } from './plansApi';
@@ -26,6 +27,8 @@ export interface PlansTabProps {
   /** Live stream; the opened plan is read again on a plan event. */
   stream?: StreamFactory;
   onUnauthorized: () => void;
+  /** Starts the step-up redirect, for switching the gate off. */
+  stepUp?: (state: StepUpState) => Promise<void>;
   /** Opens the conversation of a thread. */
   onOpenThread: (threadId: string) => void;
 }
@@ -84,7 +87,7 @@ function PlanList(props: { plans: PlanListItem[]; onOpenThread: (threadId: strin
  * @returns the plans tab.
  */
 export function PlansTab(props: PlansTabProps) {
-  const { api, agent, plans, stream, onUnauthorized, onOpenThread } = props;
+  const { api, agent, plans, stream, onUnauthorized, stepUp, onOpenThread } = props;
   const opened = openedPlan(plans);
   return (
     <section className="plan-tab" aria-label={`Plans of ${agent.handle}`}>
@@ -97,6 +100,7 @@ export function PlansTab(props: PlansTabProps) {
           planId={opened.id}
           stream={stream}
           onUnauthorized={onUnauthorized}
+          stepUp={stepUp}
         />
       )}
     </section>
