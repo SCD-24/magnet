@@ -102,7 +102,7 @@ function pool(rows: Rows) {
       if (sql.includes('gate_waiting')) return rows.needs ?? [];
       if (sql.includes('FROM runtime.plan_gate g')) return rows.gate ?? [];
       if (sql.includes('FROM policy.pr_block_notice')) return rows.notice ?? [];
-      if (sql.includes('s.require_gate, s.force_with_lease')) return rows.dev ?? [];
+      if (sql.startsWith('SELECT runtime.dev_settings_for')) return rows.dev ?? [];
       if (sql.includes('FROM runtime.plan p WHERE p.id = ANY')) return rows.pendingPlans ?? [];
       if (sql.includes('AS n FROM')) return rows.live ?? [];
       if (sql.includes('runtime.plan_version')) return rows.plan ?? [];
@@ -206,7 +206,7 @@ describe('Plan view routes', () => {
       expect(PlanList.parse(list.body).plans[0]?.needs).toBeNull();
       const detail = PlanDetail.parse((await call(d, PLAN_URL)).body);
       expect([detail.needs, detail.check_setup]).toEqual([null, undefined]);
-      const reads = /repo_check|repo_setting|runtime\.verify_|plan_gate|dev_agent|pr_block/;
+      const reads = /repo_check|repo_setting|runtime\.verify_|plan_gate|dev_settings|pr_block/;
       expect(p.calls.some((c) => reads.test(c.sql))).toBe(false);
       expect(detail.gate).toBeUndefined();
     },
@@ -325,7 +325,7 @@ const noticeRow = { role: 'open_pr', reason: 'approval_pending', at: AT };
 
 describe('Plan view gate', () => {
   it('shows the gate, the switches and the held pull-request step of a plan ready to ship', async () => {
-    const dev = [{ require_gate: true, force_with_lease: false }];
+    const dev = [{ r: { require_gate: { value: true, source: 'agent' } } }];
     const rows = { plan: [planRow({ status: 'ready_to_ship' })], gate: [gateRow('passed')], dev };
     const p = pool({ ...rows, notice: [noticeRow] });
     const detail = PlanDetail.parse((await call(flagged(p), PLAN_URL)).body);

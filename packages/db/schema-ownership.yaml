@@ -484,7 +484,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings, dev agent settings and dev user setting, which hold a user_id and do not cascade from the user (0198, 0203)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings, dev agent settings, dev user setting and dev settings store, which hold a user_id and do not cascade from the user (0198, 0203, 0207)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -625,6 +625,30 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
         reason: 'Platform API only reads the dev user setting; the user switches the pull request follow-up and its days only here, and no agent role executes it (0205).'
+      'runtime.dev_settings_for(ulid,text)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner, runtime_service]
+        reason: "Answers every development setting of the caller's user, agent and repository with its value and source, a bad value as the default; the user is app.user_id, never an argument, and no agent role executes it (0207)."
+      'runtime.dev_setting_put(text,text,jsonb,jsonb)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: "Platform API only reads runtime.dev_setting; the user sets and clears development settings of one scope only here, under the scope's key lock and the 64-row cap, and no agent role executes it (0208)."
+      'runtime.dev_setting_mirror_out()':
+        owner: runtime_owner
+        execute: [runtime_owner]
+        reason: 'Trigger on runtime.dev_setting for one release: copies require_gate, force_with_lease, no_checks, follow_up and follow_up_days into the settings tables previous-release pods read (0207).'
+      'runtime.dev_agent_setting_mirror_in()':
+        owner: runtime_owner
+        execute: [runtime_owner]
+        reason: "Trigger on runtime.dev_agent_setting for one release: copies a previous-release pod's write of an agent's gate requirement and force-with-lease into runtime.dev_setting (0207)."
+      'runtime.repo_setting_mirror_in()':
+        owner: runtime_owner
+        execute: [runtime_owner]
+        reason: "Trigger on runtime.repo_setting for one release: copies a previous-release pod's write of a repository's no_checks into runtime.dev_setting (0207)."
+      'runtime.dev_user_setting_mirror_in()':
+        owner: runtime_owner
+        execute: [runtime_owner]
+        reason: "Trigger on runtime.dev_user_setting for one release: copies a previous-release pod's write of the follow-up switch and days into runtime.dev_setting (0207)."
       'runtime.retrieval_task_scope(ulid)':
         owner: runtime_owner
         execute: [memory_engine_reader, runtime_owner]

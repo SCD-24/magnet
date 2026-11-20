@@ -202,11 +202,11 @@ const CHANGED_CARDS = `SELECT DISTINCT check_id FROM runtime.repo_check_proposal
     AND source = 'changed' AND user_id = current_setting('app.user_id', true)`;
 
 const STORED_GATE = `SELECT g.state, g.commit_sha, g.clauses, g.check_files, p.ship_mode,
-    coalesce(s.require_gate, false) AS required,
-    coalesce(s.force_with_lease, false) AS force_with_lease
+    coalesce((d.v -> 'require_gate' ->> 'value')::boolean, false) AS required,
+    coalesce((d.v -> 'force_with_lease' ->> 'value')::boolean, false) AS force_with_lease
   FROM runtime.plan p
   JOIN runtime.plan_gate g ON g.plan_id = p.id AND g.user_id = p.user_id
-  LEFT JOIN runtime.dev_agent_setting s ON s.user_id = p.user_id AND s.agent_id = p.agent_id
+  CROSS JOIN LATERAL (SELECT runtime.dev_settings_for(p.agent_id, NULL) AS v) d
   WHERE p.id = $1 AND p.user_id = current_setting('app.user_id', true)`;
 
 interface GateDbRow {

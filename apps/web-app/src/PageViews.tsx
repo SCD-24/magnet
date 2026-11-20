@@ -3,6 +3,7 @@ import type { NewAgentControl } from './agents/useNewAgent';
 import type { Agent, Api } from './api';
 import type { AuthClient, StepUpState } from './auth';
 import type { BrainApi } from './brain/brainApi';
+import type { DevelopmentApi } from './development/developmentApi';
 import type { ComputerAccess } from './computerApi';
 import type { ConnectionsApi } from './connections/connectionsApi';
 import { OAuthCallback, type OAuthCallbackRoute } from './connections/OAuthCallback';
@@ -49,6 +50,9 @@ export interface PageViewsProps {
   tools?: ToolsApi;
   connections?: ConnectionsApi;
   review?: ReviewApi;
+  development?: DevelopmentApi;
+  /** True when the deployment has the development feature on. */
+  developmentOn?: boolean;
   toolRequestUrl?: string;
   sharedRoute: SharedRoute;
   settingsRoute: SettingsRoute;

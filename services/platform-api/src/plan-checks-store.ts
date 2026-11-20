@@ -14,6 +14,7 @@ import type {
 } from '@magnet/api-contract/plan-view';
 import { CHECK_PROPOSALS_MAX } from '@magnet/api-contract/plan';
 import type pg from 'pg';
+import { readDevSettings } from './development-store.js';
 
 /** The plan fields {@link loadPlanChecks} reads. */
 export interface PlanChecksKey {
@@ -38,8 +39,6 @@ const PENDING_SQL = `SELECT r.check_id, r.approval_hash, r.tier, r.command, r.sc
     ON k.user_id = r.user_id AND k.repo_key = r.repo_key AND k.id = r.check_id
   WHERE r.repo_key = $1 AND r.state = 'pending'
   ORDER BY r.proposed_at, r.approval_hash LIMIT ${String(CHECK_PROPOSALS_MAX)}`;
-
-const SETTING_SQL = 'SELECT s.no_checks FROM runtime.repo_setting s WHERE s.repo_key = $1';
 
 const RUNS_SQL = `SELECT v.id, v.kind, v.scope, v.wave, v.commit_sha, v.state, v.error,
     v.created_at, v.finished_at
@@ -122,13 +121,13 @@ export async function loadPlanChecks(
     (await c.query<Row>(sql, params)).rows;
   const approved = (await rows(APPROVED_SQL, [plan.repo_key])).map(toApproved);
   const pending = (await rows(PENDING_SQL, [plan.repo_key])).map(toProposal);
-  const setting = (await rows(SETTING_SQL, [plan.repo_key]))[0];
+  const { values } = await readDevSettings(c, null, plan.repo_key);
   const runs = await rows(RUNS_SQL, [plan.id]);
   const ids = runs.map((r) => r['id']);
   const results = ids.length === 0 ? [] : await rows(RESULTS_SQL, [ids, VERIFY_VIEW_OUTPUT_MAX]);
   return {
     repo_key: plan.repo_key,
-    no_checks: setting?.['no_checks'] === true,
+    no_checks: values.no_checks?.value === true,
     approved,
     pending,
     runs: runs.map((r) => toRun(r, results)),

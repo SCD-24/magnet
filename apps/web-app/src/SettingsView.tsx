@@ -3,6 +3,7 @@ import { AdminPage } from './admin/AdminPage';
 import { AgentsPage } from './agentsPage/AgentsPage';
 import { BrainPage } from './brain/BrainPage';
 import { ConnectionsPage } from './connections/ConnectionsPage';
+import { DevelopmentPage } from './development/DevelopmentPage';
 import type { PageViewsProps } from './PageViews';
 import {
   AboutSettings,
@@ -36,6 +37,7 @@ export function availableSettingsPages(props: Props): SettingsPageId[] {
     ['tools', props.tools],
     ['connections', props.connections],
     ['lessons', props.brain],
+    ['development', props.developmentOn ? props.development : undefined],
     ['shared-computer', props.computer?.shared],
     ['agent-guidance', props.system],
     ['people', props.session.isAdmin ? props.admin : undefined],
@@ -157,6 +159,15 @@ const PAGES: Record<SettingsPageId, Render> = {
         api={props.brain}
         agents={props.session.agents}
         onUnauthorized={props.onUnauthorized}
+      />
+    ),
+  development: (props) =>
+    props.development && (
+      <DevelopmentPage
+        client={props.development}
+        stepUp={props.auth.stepUp}
+        onUnauthorized={props.onUnauthorized}
+        onOpenAccount={() => props.settingsRoute.show('account')}
       />
     ),
   'shared-computer': (props) => <ComputerView {...props} />,

@@ -34,6 +34,11 @@
       "development": "./src/plan.ts",
       "default": "./dist/plan.js"
     },
+    "./dev-settings": {
+      "types": "./src/dev-settings.ts",
+      "development": "./src/dev-settings.ts",
+      "default": "./dist/dev-settings.js"
+    },
     "./plan-view": {
       "types": "./src/plan-view.ts",
       "development": "./src/plan-view.ts",

@@ -1,14 +1,16 @@
 /**
- * The user's follow-up setting: `GET /v1/me/dev-settings` reads it (the defaults while the user
- * has no row) and `PUT /v1/me/dev-settings` changes it through `runtime.dev_user_setting_set`
- * (migration 0205) as platform_api_plans inside the user's transaction; the function takes the
- * user from app.user_id and a missing field is left as it is. The routes exist only while
- * NATIVE_DEVELOPMENT is on; with it off they answer 404 `not_found`.
+ * The user's follow-up setting: `GET /v1/me/dev-settings` reads it from the development settings
+ * store (the defaults while the user has no value) and `PUT /v1/me/dev-settings` changes it
+ * through `runtime.dev_user_setting_set` (migration 0205) as platform_api_plans inside the user's
+ * transaction; the function takes the user from app.user_id and a missing field is left as it is.
+ * The routes exist only while NATIVE_DEVELOPMENT is on; with it off they answer 404 `not_found`.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { DevSettingsView } from '@magnet/api-contract/dev-settings';
 import { DevUserSettings, PutDevUserSettingsBody } from '@magnet/api-contract/plan-view';
 import { withUserContext } from '@magnet/db';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import { loadDevSettings } from './development-store.js';
 import type { SetupDeps } from './setup-skill-rows.js';
 
 /** Path of the user's follow-up setting. */
@@ -26,7 +28,6 @@ const REFUSAL_STATE = 'P0001';
 const REFUSAL_INVALID = 'plan_invalid';
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_plans';
 const SET_SQL = 'SELECT runtime.dev_user_setting_set($1, $2) AS r';
-const READ_SQL = 'SELECT follow_up, follow_up_days FROM runtime.dev_user_setting';
 /** What a user without a row has: the column defaults of runtime.dev_user_setting. */
 const DEFAULT_SETTINGS: DevUserSettings = { follow_up: true, follow_up_days: 7 };
 
@@ -53,12 +54,18 @@ function toSettings(row: Record<string, unknown> | undefined): DevUserSettings {
   });
 }
 
+/** The user's values of the store as the view has them, the defaults for a key without one. */
+function fromView(view: DevSettingsView): DevUserSettings {
+  return DevUserSettings.parse({
+    follow_up: view.values.follow_up?.value ?? DEFAULT_SETTINGS.follow_up,
+    follow_up_days: view.values.follow_up_days?.value ?? DEFAULT_SETTINGS.follow_up_days,
+  });
+}
+
 /** Handle `GET /v1/me/dev-settings`. */
 async function read(deps: DevSettingsDeps, userId: string, res: ServerResponse): Promise<void> {
-  const rows = await withUserContext(deps.pool, userId, async (c) => {
-    return (await c.query<Record<string, unknown>>(READ_SQL)).rows;
-  });
-  sendJson(res, HTTP_OK, toSettings(rows[0]));
+  const view = await loadDevSettings(deps.pool, userId, null, null);
+  sendJson(res, HTTP_OK, fromView(view));
 }
 
 /** Handle `PUT /v1/me/dev-settings`. */

@@ -1,5 +1,12 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { SETTINGS_PAGES } from '../../src/settings/settingsRoutes';
 import { MENU_TRIGGER } from './visual';
+
+/**
+ * The settings pages the mock deployment offers. The mock is a flag-off deployment: its probe says
+ * the development feature is off, so the Development page is not in the sidebar.
+ */
+export const MOCK_SETTINGS_PAGES = SETTINGS_PAGES.filter((page) => page.id !== 'development');
 
 /** The settings sidebar. */
 export const settingsNav = (page: Page): Locator =>

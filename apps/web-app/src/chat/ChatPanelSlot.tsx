@@ -9,6 +9,7 @@ import { ProfileSection } from '../agents/ProfileSection';
 import { SetupSection } from '../agents/SetupSection';
 import { WebSearchNotice } from '../agents/WebSearchNotice';
 import { ComputerSection } from '../computer/ComputerSection';
+import { AgentDevelopmentSection } from '../development/AgentDevelopmentSection';
 import { AgentSkipAllSection } from '../gate/AgentSkipAllSection';
 import { ReachOutsideSection } from '../gate/ReachOutsideSection';
 import { PinsSection } from '../knowledge/PinsSection';
@@ -233,6 +234,19 @@ function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   );
 }
 
+/** The Development section of one agent, remounted when the agent changes. */
+function AgentDevelopment(props: ChatPanelProps) {
+  const { agent, stepUp, onUnauthorized } = props;
+  return (
+    <AgentDevelopmentSection
+      key={`development:${agent.id}`}
+      agentId={agent.id}
+      stepUp={stepUp}
+      onUnauthorized={onUnauthorized}
+    />
+  );
+}
+
 /** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, Notifications, Setup, Skills, Connections, Pinned knowledge and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, stream, onUnauthorized, onAgentChanged } = props;
@@ -252,6 +266,7 @@ function OverviewTab(props: ChatPanelProps) {
       <AgentUsageSection api={api} agent={agent} stream={stream} onUnauthorized={onUnauthorized} />
       <NotificationsSection api={api} agent={agent} onUnauthorized={onUnauthorized} />
       <SetupAndSkills {...props} />
+      <AgentDevelopment {...props} />
       <AgentPinned {...props} />
       <AgentDefault {...props} />
       <AgentDangerZone {...props} />

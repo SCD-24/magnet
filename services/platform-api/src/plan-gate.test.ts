@@ -26,21 +26,33 @@ interface Switches {
   force_with_lease: boolean;
 }
 
-/** A pool that keeps the agent's switches like the table does; `ack` answers the ack function. */
+/**
+ * A pool that keeps the agent's own switches like the store does and answers their effective
+ * values; without an own require_gate that is `userGate`, the user's value. `ack` answers the ack
+ * function.
+ */
 function pool(
   start: Partial<Switches> = {},
   ack: () => unknown = () => [{ r: { state: 'passed' } }],
+  userGate = false,
 ) {
   const state: Switches = { require_gate: false, force_with_lease: false, ...start };
+  let own = start.require_gate !== undefined;
   const p = fakePool({
     handler: (sql, params) => {
       if (sql.includes('plan_gate_ack')) return ack();
       if (sql.startsWith('SELECT runtime.dev_agent_setting_set')) {
+        own ||= params[1] !== null;
         state.require_gate = (params[1] as boolean | null) ?? state.require_gate;
         state.force_with_lease = (params[2] as boolean | null) ?? state.force_with_lease;
         return [{}];
       }
-      return sql.includes('FROM runtime.dev_agent_setting') ? [state] : undefined;
+      if (!sql.includes('runtime.dev_settings_for')) return undefined;
+      const gate = own
+        ? { value: state.require_gate, source: 'agent' }
+        : { value: userGate, source: userGate ? 'user' : 'default' };
+      const lease = { value: state.force_with_lease, source: 'agent' };
+      return [{ r: { require_gate: gate, force_with_lease: lease } }];
     },
   });
   return { ...p, state };
@@ -161,13 +173,36 @@ describe('gate routes', () => {
     ]);
   });
 
+  it('locks the user scope then the agent scope before the read of a change, not of a GET', async () => {
+    const p = pool();
+    const d = deps(p);
+    await call(d, 'GET', GATE_URL);
+    expect(p.calls.some((c) => c.sql.includes('pg_advisory_xact_lock'))).toBe(false);
+    expect((await call(d, 'PUT', GATE_URL, { require_gate: true })).status).toBe(200);
+    const steps = p.calls.flatMap(({ sql, params }) => {
+      if (sql.includes('pg_advisory_xact_lock')) return [['lock', ...params]];
+      if (sql.includes('dev_settings_for')) return [['read']];
+      return ['BEGIN', 'COMMIT', SET_SQL].includes(sql) ? [[sql]] : [];
+    });
+    const put = steps.slice(steps.map(([s]) => s).lastIndexOf('BEGIN'));
+    expect(put).toEqual([
+      ['BEGIN'],
+      ['lock', 'user', ''],
+      ['lock', 'agent', AGENT],
+      ['read'],
+      [SET_SQL],
+      ['read'],
+      ['COMMIT'],
+    ]);
+  });
+
   it('answers 404 for an agent that is not the caller, reading and writing nothing', async () => {
     const p = pool();
     for (const [m, body] of [['GET'], ['PUT', { require_gate: true }]] as const) {
       const sent = await call(deps(p, false), m, GATE_URL, body);
       expect([sent.status, sent.body?.code]).toEqual([404, 'not_found']);
     }
-    expect(p.calls.some((c) => c.sql.includes('dev_agent_setting'))).toBe(false);
+    expect(p.calls.some((c) => /dev_agent_setting|dev_settings_for/.test(c.sql))).toBe(false);
   });
 
   it.each([{}, { require_gate: 'yes' }, { unknown: true }])(
@@ -197,6 +232,18 @@ describe('gate routes', () => {
       { require_gate: false, force_with_lease: false },
     ]);
     expect(writes(p)).toHaveLength(1);
+  });
+
+  it('needs a step-up to switch off an agent whose requirement comes from the user', async () => {
+    const p = pool({}, undefined, true);
+    const d = deps(p);
+    expect((await call(d, 'GET', GATE_URL)).body?.['require_gate']).toBe(true);
+    const sent = await call(d, 'PUT', GATE_URL, { require_gate: false });
+    expect([sent.status, sent.body?.code]).toEqual([403, 'step_up_required']);
+    expect(writes(p)).toHaveLength(0);
+    const up = await call(d, 'PUT', GATE_URL, { require_gate: false }, STEP_UP_ACR);
+    expect([up.status, up.body?.['require_gate']]).toEqual([200, false]);
+    expect(writes(p).map((c) => c.params)).toEqual([[AGENT, false, null]]);
   });
 
   it.each([

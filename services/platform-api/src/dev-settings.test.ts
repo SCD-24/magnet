@@ -25,7 +25,15 @@ function pool(start?: { follow_up: boolean; follow_up_days: number }) {
         };
         return [{ r: row }];
       }
-      return sql.includes('FROM runtime.dev_user_setting') ? (row ? [row] : []) : undefined;
+      if (!sql.includes('runtime.dev_settings_for')) return undefined;
+      const user = (value: unknown) => ({ value, source: 'user' });
+      return [
+        {
+          r: row
+            ? { follow_up: user(row.follow_up), follow_up_days: user(row.follow_up_days) }
+            : {},
+        },
+      ];
     },
   });
 }

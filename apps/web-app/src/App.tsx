@@ -25,6 +25,8 @@ import { useDeepLink, type DeepLink } from './deepLink';
 import type { ComputerAccess } from './computerApi';
 import type { SharedFilesApi } from './sharedFilesApi';
 import { GateProvider } from './gate/GateContext';
+import { DevelopmentProvider, useDevelopmentProbe } from './development/DevelopmentContext';
+import type { DevelopmentApi } from './development/developmentApi';
 import { WelcomePanel } from './onboarding/WelcomePanel';
 import { SignedOut } from './SignedOut';
 import { SettingsOpenerProvider, type OpenSettingsAt } from './settingsOpener';
@@ -61,6 +63,8 @@ export interface AppProps {
   review?: ReviewApi;
   /** Preferences client; without it the theme stays on the stored hint and is not saved. */
   preferences?: PreferencesApi;
+  /** Development settings client; without it the Development page is not offered. */
+  development?: DevelopmentApi;
   /** Where the Tools page's "Request a tool" link goes. */
   toolRequestUrl?: string;
   /** Computer client and stream for the Computer tab of the agent panel. */
@@ -76,6 +80,7 @@ export interface AppProps {
 type RoutedApp = AppProps & ViewRoutes;
 
 type BodyProps = RoutedApp & {
+  developmentOn: boolean;
   session: Session;
   onUnauthorized: () => void;
   onProvidersChanged: (ready?: boolean) => void;
@@ -283,6 +288,16 @@ function Body(props: BodyProps) {
   return <Ready {...props} />;
 }
 
+/** Reads the development probe once and shares it with the body. */
+function DevelopedBody(props: Omit<BodyProps, 'developmentOn'>) {
+  const probe = useDevelopmentProbe(props.development);
+  return (
+    <DevelopmentProvider client={props.development} probe={probe}>
+      <Body {...props} developmentOn={probe.on} />
+    </DevelopmentProvider>
+  );
+}
+
 /** The handlers that put an edited agent (model, profile) back into the session. */
 function agentEditProps(control: SessionControl) {
   return {
@@ -320,7 +335,7 @@ export function App(props: AppProps) {
   const deepLink = useDeepLink(props.api, ready, expire);
   return (
     <ThemedMain api={props.preferences} ready={ready}>
-      <Body
+      <DevelopedBody
         {...props}
         {...{ session, newAgent, deepLink }}
         onUnauthorized={expire}

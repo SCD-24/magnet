@@ -16,6 +16,23 @@ function pool(failing = false) {
   });
 }
 
+/**
+ * A pool that runs the one-statement default like the store would: the switch is written only
+ * while the agent's own require_gate is absent; `own` is that value, if any.
+ */
+function storePool(own?: boolean) {
+  let value = own;
+  const p = fakePool({
+    handler: (sql) => {
+      if (!sql.includes('dev_agent_setting_set')) return undefined;
+      if (value !== undefined || !/<> 'agent'/.test(sql)) return [];
+      value = true;
+      return [{}];
+    },
+  });
+  return { ...p, value: () => value };
+}
+
 const setCalls = (p: ReturnType<typeof fakePool>) =>
   p.calls.filter((c) => c.sql.includes('dev_agent_setting_set'));
 
@@ -34,7 +51,7 @@ describe('defaultDevGate', () => {
     expect(p.calls.map((c) => c.sql)).toContain('SET LOCAL ROLE platform_api_plans');
   });
 
-  it('only asks for the switch while no row exists, so an existing row is never overwritten', async () => {
+  it('only asks for the switch while the agent has no own value, read from the store', async () => {
     const p = pool();
     await defaultDevGate(
       { pool: p.pool, nativeDevelopment: true },
@@ -43,8 +60,41 @@ describe('defaultDevGate', () => {
       DEVELOPER_SETUP_KEY,
     );
     expect(setCalls(p)[0]?.sql).toMatch(
-      /WHERE NOT EXISTS \(SELECT 1 FROM runtime\.dev_agent_setting/,
+      /WHERE coalesce\(runtime\.dev_settings_for\(\$1, NULL\) -> 'require_gate' ->> 'source'/,
     );
+    expect(setCalls(p)[0]?.sql).not.toContain('FROM runtime.dev_agent_setting');
+  });
+
+  it('locks the user scope then the agent scope in its transaction before the read', async () => {
+    const p = pool();
+    await defaultDevGate(
+      { pool: p.pool, nativeDevelopment: true },
+      USER,
+      AGENT,
+      DEVELOPER_SETUP_KEY,
+    );
+    const steps = p.calls.flatMap(({ sql, params }) => {
+      if (sql.includes('pg_advisory_xact_lock')) return [['lock', ...params]];
+      if (sql.includes('dev_agent_setting_set')) return [['read and write']];
+      return ['BEGIN', 'COMMIT'].includes(sql) ? [[sql]] : [];
+    });
+    expect(steps).toEqual([
+      ['BEGIN'],
+      ['lock', 'user', ''],
+      ['lock', 'agent', AGENT],
+      ['read and write'],
+      ['COMMIT'],
+    ]);
+  });
+
+  it.each([
+    ['no own value', undefined, true],
+    ['an own value false', false, false],
+  ])('with %s the switch ends up %s', async (_name, own, ends) => {
+    const p = storePool(own);
+    const d = { pool: p.pool, nativeDevelopment: true };
+    await defaultDevGate(d, USER, AGENT, DEVELOPER_SETUP_KEY);
+    expect(p.value()).toBe(own === undefined ? ends : own);
   });
 
   it.each([

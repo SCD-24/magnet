@@ -1,9 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { SETTINGS_PAGES } from '../src/settings/settingsRoutes';
 import { signIn } from './support/a11y';
-import { settingsNav } from './support/settings';
+import { MOCK_SETTINGS_PAGES, settingsNav } from './support/settings';
 import { MENU_TRIGGER } from './support/visual';
 
 const WIDTHS = [1280, 375];
@@ -28,7 +27,7 @@ test('settings pages, full-page screenshots', async ({ page }) => {
   await signIn(page);
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: HEIGHT });
-    for (const { id, path } of SETTINGS_PAGES) {
+    for (const { id, path } of MOCK_SETTINGS_PAGES) {
       await open(page, path);
       await page.screenshot({ path: `${OUT_DIR}/${id}-${width}.png`, fullPage: true });
     }

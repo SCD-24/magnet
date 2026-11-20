@@ -30,6 +30,7 @@ import './computer.css';
 import './chat/markdown.css';
 import './chat/attachments.css';
 import './gate.css';
+import './development.css';
 import './plans.css';
 import './knowledge/pins.css';
 import './version/version.css';
@@ -55,6 +56,7 @@ import { toolsApi } from './tools/toolsApi';
 import { connectionsApi } from './connections/connectionsApi';
 import { preferencesApi } from './theme/preferencesApi';
 import { reviewApi } from './review/reviewApi';
+import { developmentApi } from './development/developmentApi';
 import { openStream, type StreamFactory } from './stream';
 
 const SIGN_IN_FAILED = 'Sign-in failed. Try again.';
@@ -103,6 +105,7 @@ function services(env: Env, auth: RenewableAuth) {
     connections: connectionsApi({ apiUrl, ingestionUrl, getToken }),
     review: reviewApi({ apiUrl, ingestionUrl, getToken }),
     preferences: preferencesApi({ apiUrl, ingestionUrl, getToken }),
+    development: developmentApi({ apiUrl, ingestionUrl, getToken }),
     computer: {
       api: computerApi({ apiUrl, ingestionUrl, getToken }),
       shared: sharedComputerApi({ apiUrl, ingestionUrl, getToken }),

@@ -10,6 +10,7 @@ export type SettingsPageId =
   | 'tools'
   | 'connections'
   | 'lessons'
+  | 'development'
   | 'shared-computer'
   | 'agent-guidance'
   | 'people'
@@ -65,6 +66,7 @@ export const SETTINGS_PAGES: ReadonlyArray<SettingsRoute> = [
   route('tools', 'Tools', 'agent'),
   route('connections', 'Connections', 'agent'),
   route('lessons', 'Lessons', 'agent'),
+  route('development', 'Development', 'agent'),
   route('shared-computer', 'Shared computer', 'workspace'),
   route('agent-guidance', 'Agent guidance', 'workspace'),
   route('people', 'People', 'admin'),

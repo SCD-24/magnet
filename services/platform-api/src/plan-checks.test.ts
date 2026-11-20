@@ -22,6 +22,11 @@ const ROLE_SQL = 'SET LOCAL ROLE platform_api_plans';
 /** A refusal as the pg driver raises it for RAISE EXCEPTION. */
 const refusal = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
 
+/** What `runtime.dev_settings_for` answers for a repository: its no_checks value, if any. */
+function repoValues(noChecks: unknown) {
+  return noChecks === undefined ? {} : { no_checks: { value: noChecks, source: 'repo' } };
+}
+
 /** A pool whose plan lookup answers `plan` and whose function call answers `fn`. */
 function pool(
   plan: unknown[] = [{ id: PLAN, repo_key: REPO_KEY }],
@@ -31,7 +36,7 @@ function pool(
     handler: (sql) => {
       if (sql.includes('FROM runtime.plan p WHERE p.id = $1')) return plan;
       if (/^SELECT runtime\.repo_(check|setting)_/.test(sql)) return fn();
-      if (sql.includes('FROM runtime.repo_setting')) return [{ no_checks: true }];
+      if (sql.startsWith('SELECT runtime.dev_settings_for')) return [{ r: repoValues(true) }];
       return undefined;
     },
   });
@@ -113,7 +118,7 @@ const planRow = {
 interface DetailRows {
   approved?: unknown[];
   pending?: unknown[];
-  setting?: unknown[];
+  setting?: boolean;
   runs?: unknown[];
   results?: unknown[];
 }
@@ -125,7 +130,8 @@ function detailPool(rows: DetailRows) {
       if (sql.includes('runtime.plan_version')) return [planRow];
       if (sql.includes('FROM runtime.repo_check c')) return rows.approved ?? [];
       if (sql.includes('FROM runtime.repo_check_proposal r')) return rows.pending ?? [];
-      if (sql.includes('FROM runtime.repo_setting')) return rows.setting ?? [];
+      if (sql.startsWith('SELECT runtime.dev_settings_for'))
+        return [{ r: repoValues(rows.setting) }];
       if (sql.includes('FROM runtime.verify_run')) return rows.runs ?? [];
       if (sql.includes('FROM runtime.verify_result')) return rows.results ?? [];
       return undefined;
@@ -324,7 +330,7 @@ describe('plan detail check_setup', () => {
         proposalRow(),
         proposalRow({ check_id: 'e2e', replaces: false, source: 'proposed' }),
       ],
-      setting: [{ no_checks: true }],
+      setting: true,
       runs: [runRow],
       results: [resultRow],
     });

@@ -2,8 +2,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, expectNoSeriousViolations, signIn } from './support/a11y';
 import { openLongThread, pushReply, scrollTo, threadRegion } from './support/long-thread';
 import { FORMATTED_REPLY, openReplyApp, sendAndReply } from './support/markdown';
+import { MOCK_SETTINGS_PAGES } from './support/settings';
 import { MENU_TRIGGER, MOCK_URL } from './support/visual';
-import { SETTINGS_PAGES, type SettingsRoute } from '../src/settings/settingsRoutes';
+import type { SettingsRoute } from '../src/settings/settingsRoutes';
 
 const PANEL_NAME = '@triage-bot details';
 const ACCOUNT_ROOT = '.account';
@@ -74,7 +75,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
     });
 
-    for (const route of SETTINGS_PAGES) test(`settings ${route.id} page`, settingsPageScan(route));
+    for (const route of MOCK_SETTINGS_PAGES)
+      test(`settings ${route.id} page`, settingsPageScan(route));
   });
 }
 

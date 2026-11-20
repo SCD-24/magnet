@@ -13,6 +13,7 @@ import { dispatchAgentPins } from './agent-pins.js';
 import { dispatchAgentToolPermissions } from './agent-tool-permissions.js';
 import { dispatchAgentDelegates } from './agent-delegates.js';
 import { dispatchSubAgents } from './sub-agents.js';
+import { dispatchDevelopment } from './development.js';
 import { dispatchPlanGate } from './plan-gate.js';
 import { dispatchPlans } from './plans.js';
 import { dispatchAgentTools } from './agent-tools.js';
@@ -261,6 +262,7 @@ function dispatchRouted(
     dispatchAgentDelegates(deps, c.userId, req, path, res) ??
     dispatchSubAgents(deps, c.userId, req, path, res) ??
     dispatchPlanGate(deps, c, req, path, res) ??
+    dispatchDevelopment(deps, c, req, path, res) ??
     dispatchPlans(deps, c.userId, req, path, res) ??
     dispatchAgentPins(deps, c.userId, req, path, res) ??
     dispatchDefaultAgent(deps, c.userId, req, path, res) ??

@@ -23,6 +23,7 @@ import { dispatchConnectorsListed, isConnectorsListedRoute } from './connectors-
 import type { ConnectorsListedDeps } from './connectors-listed.js';
 import { dispatchGate, isGateRoute, type GateSettingsDeps } from './gate-settings.js';
 import { isDecisionProvidersRoute } from './decision-providers.js';
+import { isDevelopmentRoute } from './development.js';
 import { isModelProviderRoute } from './model-providers.js';
 import { isPlansRoute } from './plans.js';
 import { isRoomPauseRoute } from './room-pauses.js';
@@ -80,8 +81,13 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
     isRoomPauseRoute(method, path) ||
     isSystemGuidanceRoute(method, path) ||
     isSubAgentsRoute(method, path) ||
-    isPlansRoute(method, path)
+    isPlanOrDevelopmentRoute(method, path)
   );
+}
+
+/** Whether a request is a Plan view route (with its gate) or a development settings route. */
+function isPlanOrDevelopmentRoute(method: string | undefined, path: string): boolean {
+  return isPlansRoute(method, path) || isDevelopmentRoute(method, path);
 }
 
 /**

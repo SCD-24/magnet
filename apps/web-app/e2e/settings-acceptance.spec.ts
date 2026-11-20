@@ -1,8 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { SETTINGS_ROWS } from '../src/settingsLink';
-import { SETTINGS_PAGES } from '../src/settings/settingsRoutes';
 import { collectPageErrors, signIn } from './support/a11y';
-import { settingsLink, settingsNav } from './support/settings';
+import { MOCK_SETTINGS_PAGES, settingsLink, settingsNav } from './support/settings';
 import { configureWebSearch, resetWebSearchMock } from './support/webSearch';
 import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
@@ -50,7 +49,7 @@ async function expectHeadingOrder(page: Page): Promise<void> {
 }
 
 test.describe('S1 heading sizes step down', () => {
-  for (const { path, label } of SETTINGS_PAGES) {
+  for (const { path, label } of MOCK_SETTINGS_PAGES) {
     test(`${label}: h1 > h2 > h3, in every tab`, async ({ page }) => {
       await open(page, path);
       const tabs = page.getByRole('tab');
@@ -65,10 +64,10 @@ test.describe('S1 heading sizes step down', () => {
 });
 
 test.describe('S2 sidebar reaches every page', () => {
-  for (const from of SETTINGS_PAGES) {
+  for (const from of MOCK_SETTINGS_PAGES) {
     test(`from ${from.label} one click reaches every other page`, async ({ page }) => {
       await open(page, from.path);
-      for (const to of SETTINGS_PAGES.filter((other) => other.id !== from.id)) {
+      for (const to of MOCK_SETTINGS_PAGES.filter((other) => other.id !== from.id)) {
         await expect(settingsLink(page, to.label)).toBeVisible();
         await settingsLink(page, to.label).click();
         await expect(page).toHaveURL(new RegExp(`${to.path}$`));
@@ -106,7 +105,7 @@ function rowsMixDangerAndPrimary(page: Page): Promise<boolean> {
 }
 
 test.describe('S4 destructive buttons keep apart from primary ones', () => {
-  for (const { path, label } of SETTINGS_PAGES) {
+  for (const { path, label } of MOCK_SETTINGS_PAGES) {
     test(`${label}: no row mixes danger and primary buttons`, async ({ page }) => {
       await open(page, path);
       const tabs = page.getByRole('tab');
@@ -128,7 +127,7 @@ async function linkTops(links: Locator): Promise<number[]> {
 
 test.describe('S5 phone layout', () => {
   test.use({ viewport: PHONE });
-  for (const { path, label } of SETTINGS_PAGES) {
+  for (const { path, label } of MOCK_SETTINGS_PAGES) {
     test(`${label}: sidebar links on one row, no horizontal scroll`, async ({ page }) => {
       await open(page, path);
       const tops = await linkTops(settingsNav(page).getByRole('link'));
@@ -143,7 +142,7 @@ test.describe('S5 phone layout', () => {
 
 /** Waits for the row to be on the right page, in view and highlighted. */
 async function expectRowShown(page: Page, pageId: string, row: string): Promise<void> {
-  const target = SETTINGS_PAGES.find((candidate) => candidate.id === pageId);
+  const target = MOCK_SETTINGS_PAGES.find((candidate) => candidate.id === pageId);
   if (!target) throw new Error(`no settings page ${pageId}`);
   await expect(page).toHaveURL(new RegExp(`${target.path}#${row}$`));
   await expect(settingsLink(page, target.label)).toHaveAttribute('aria-current', 'page');

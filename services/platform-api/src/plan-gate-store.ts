@@ -1,11 +1,12 @@
 /**
- * The reads of a plan's ship gate: the stored gate result, the agent's two gate switches and the
+ * The reads of a plan's ship gate: the stored gate result, the agent's two effective gate switches and the
  * pull-request step a plan could not take without the user. Every read runs on a client inside the
  * caller's user context (platform_api_plans for the runtime tables, platform_api_reader for
  * policy.pr_block_notice), so row-level security keeps it to the caller. Parameterised SQL only.
  */
 import type { DevGateView, PlanGateView, PrBlockedView } from '@magnet/api-contract/plan-view';
 import type pg from 'pg';
+import { readDevSettings } from './development-store.js';
 
 /** The plan fields {@link loadPlanGate} reads. */
 export interface PlanGateKey {
@@ -19,7 +20,7 @@ export interface PlanGateKey {
 export interface PlanGates {
   /** The stored gate, or null while the plan has none. */
   gate: PlanGateView | null;
-  /** The agent's gate switches; both false without a row. */
+  /** The agent's effective gate switches: its own value, else the user's, else false. */
   dev_gate: DevGateView;
   /** The newest pull-request step held back, only for a plan that is ready to ship. */
   pr_blocked: PrBlockedView | null;
@@ -48,12 +49,9 @@ const NOTICE_WINDOW_SQL = "interval '7 days'";
 /** $1 plan, $2 agent: the gate with whether the agent's switch requires it. */
 const GATE_SQL = `SELECT g.commit_sha, g.state, g.remote_base_sha, g.clauses, g.check_files,
     g.computed_at, g.acked_at,
-    coalesce((SELECT s.require_gate FROM runtime.dev_agent_setting s WHERE s.agent_id = $2),
+    coalesce(runtime.dev_settings_for($2, NULL) -> 'require_gate' -> 'value' = 'true'::jsonb,
       false) AS required
   FROM runtime.plan_gate g WHERE g.plan_id = $1`;
-
-const DEV_SQL = `SELECT s.require_gate, s.force_with_lease FROM runtime.dev_agent_setting s
-  WHERE s.agent_id = $1`;
 
 /** $1 agent, $2 repo key: the newest notice of the agent for no repository or this one. */
 const NOTICE_SQL = `SELECT n.role, n.reason, n.at FROM policy.pr_block_notice n
@@ -104,16 +102,16 @@ function toNotice(r: Row | undefined): PrBlockedView | null {
 }
 
 /**
- * The agent's gate switches.
+ * The agent's effective gate switches: the agent row, else the user row, else false.
  * @param c - a client inside the caller's user context.
  * @param agentId - the agent.
- * @returns both switches; false without a row.
+ * @returns both switches.
  */
 export async function loadDevGate(c: pg.ClientBase, agentId: string): Promise<DevGateView> {
-  const r = (await c.query<Row>(DEV_SQL, [agentId])).rows[0];
+  const { values } = await readDevSettings(c, agentId, null);
   return {
-    require_gate: r?.['require_gate'] === true,
-    force_with_lease: r?.['force_with_lease'] === true,
+    require_gate: values.require_gate?.value === true,
+    force_with_lease: values.force_with_lease?.value === true,
   };
 }
 

@@ -16,6 +16,7 @@ import type { z } from 'zod';
 import { ownedAgent } from './agent-setup.js';
 import type { SetupDeps } from './setup-skill-rows.js';
 import { hasStepUp } from './channels.js';
+import { lockDevSettings } from './development-store.js';
 import { ULID } from './paging.js';
 import { loadDevGate } from './plan-gate-store.js';
 
@@ -132,7 +133,10 @@ async function readSwitches(
 
 /**
  * Change the switches in one transaction; the view after the change, or undefined (nothing
- * changed) when switching the requirement off needs a step-up the caller does not have.
+ * changed) when switching the requirement off needs a step-up the caller does not have. Before the
+ * read it takes the advisory lock of the user scope and then of the agent scope, the order of the
+ * development settings routes: a write of either scope that commits meanwhile is waited for and
+ * read, never overwritten unjudged.
  */
 async function changeSwitches(
   deps: PlanGateDeps,
@@ -141,6 +145,8 @@ async function changeSwitches(
   body: SetDevGateBody,
 ): Promise<DevGateView | undefined> {
   return withUserContext(deps.pool, caller.userId, async (c) => {
+    await lockDevSettings(c, 'user', '');
+    await lockDevSettings(c, 'agent', agentId);
     const before = await loadDevGate(c, agentId);
     const off = body.require_gate === false && before.require_gate;
     if (off && !hasStepUp(caller.acr)) return undefined;
