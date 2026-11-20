@@ -42,6 +42,7 @@ import { dispatchSkillProposals, isSkillProposalsRoute } from './skill-proposals
 import { dispatchSkillVersions, isSkillVersionsRoute } from './skill-versions.js';
 import { isSubAgentsRoute } from './sub-agents.js';
 import { isSystemGuidanceRoute } from './system-guidance.js';
+import { dispatchDevSettings, isDevSettingsRoute } from './dev-settings.js';
 import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
 import type { TaskFeedbackDeps } from './task-feedback.js';
 import { dispatchModelRouting, isModelRoutingRoute } from './model-routing.js';
@@ -108,7 +109,8 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isModelRoutingRoute(method, path) ||
     isRetrievalRoute(method, path) ||
     isSharedComputerRoute(method, path) ||
-    isComputerWakesRoute(method, path)
+    isComputerWakesRoute(method, path) ||
+    isDevSettingsRoute(method, path)
   );
 }
 
@@ -173,6 +175,7 @@ export function dispatchUserSettings(
     dispatchRetrieval(deps, userId, req, path, res) ??
     dispatchSharedComputer(deps, userId, req, path, res) ??
     dispatchComputerWakes(deps, userId, req, path, res) ??
+    dispatchDevSettings(deps, userId, req, path, res) ??
     dispatchGate(deps, userId, req, path, res)
   );
 }

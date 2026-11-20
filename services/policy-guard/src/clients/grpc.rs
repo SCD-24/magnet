@@ -9,9 +9,9 @@ use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
 use guard_proto::guard::v1::principals_client::PrincipalsClient;
 use guard_proto::guard::v1::tool_risk_client::ToolRiskClient;
 use guard_proto::guard::v1::{
-    AgentPrincipal, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest,
+    AgentPrincipal, CodeHost, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest,
     GetToolRisksRequest, GetToolRisksResponse, JudgeRequest, JudgeVerdict, KeySet,
-    ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
+    ListCodeHostsRequest, ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
 };
 use guard_proto::platform::v1::user_directory_client::UserDirectoryClient;
 use guard_proto::platform::v1::ResolveUserRequest;
@@ -147,6 +147,13 @@ impl ToolRisk for GrpcClients {
         let mut c = ToolRiskClient::new(self.channel.clone());
         let res = c.get_tool_risks(req).await;
         res.map(tonic::Response::into_inner)
+            .map_err(|s| map_status(&s))
+    }
+
+    async fn list_code_hosts(&self) -> Result<Vec<CodeHost>, ClientError> {
+        let mut c = ToolRiskClient::new(self.channel.clone());
+        let res = c.list_code_hosts(ListCodeHostsRequest {}).await;
+        res.map(|r| r.into_inner().hosts)
             .map_err(|s| map_status(&s))
     }
 }

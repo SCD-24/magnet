@@ -6,10 +6,14 @@
 use sqlx::Row;
 
 use super::{Store, Tx};
-use crate::eval::pr::{BranchGate, PrChoice};
+use guard_proto::guard::v1::RefUpdate;
+
+use crate::eval::pr::{BranchGate, PrChoice, PushPlan};
 
 /// Days a pull-request block notice is kept.
 const NOTICE_KEEP_DAYS: i32 = 30;
+/// Days an observed push is kept.
+const PUSH_KEEP_DAYS: i32 = 90;
 
 /// The calling agent's dev settings (`policy.dev_agent_gate`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +66,18 @@ fn choice_text(choice: Option<PrChoice>) -> Option<&'static str> {
     choice.map(|c| match c {
         PrChoice::Ask => "ask",
         PrChoice::Auto => "auto",
+    })
+}
+
+/// One row of `policy.dev_push_plans`.
+fn push_plan(r: &sqlx::postgres::PgRow) -> Result<PushPlan, sqlx::Error> {
+    Ok(PushPlan {
+        repo_key: r.try_get("repo_key")?,
+        plan_agent_id: r.try_get("plan_agent_id")?,
+        branch: r.try_get("branch")?,
+        base_ref: r.try_get("base_ref")?,
+        status: r.try_get("status")?,
+        gate_commit: r.try_get("gate_commit")?,
     })
 }
 
@@ -225,5 +241,106 @@ impl Store {
         .execute(&mut *tx)
         .await?;
         tx.commit().await
+    }
+
+    /// Every plan of the user that is not abandoned on `host`, of any agent.
+    pub async fn dev_push_plans(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        host: &str,
+    ) -> Result<Vec<PushPlan>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let rows = sqlx::query(
+            "SELECT repo_key, plan_agent_id, branch, base_ref, status, gate_commit \
+             FROM policy.dev_push_plans($1::text, $2::text)",
+        )
+        .bind(agent_id)
+        .bind(host)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        rows.iter().map(push_plan).collect()
+    }
+
+    /// The hosts of every plan of the user that is not abandoned.
+    pub async fn dev_plan_hosts(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let rows = sqlx::query_scalar("SELECT policy.dev_plan_hosts($1::text)")
+            .bind(agent_id)
+            .fetch_all(&mut *tx)
+            .await?;
+        tx.rollback().await?;
+        Ok(rows)
+    }
+
+    /// Stores one observed push per ref update of `repo_key` and removes the user's observed pushes older than
+    /// 90 days, in one transaction.
+    pub async fn insert_observed_pushes(
+        &self,
+        user_id: &str,
+        agent_id: &str,
+        repo_key: &str,
+        refs: &[RefUpdate],
+    ) -> Result<(), sqlx::Error> {
+        let ids: Vec<String> = refs
+            .iter()
+            .map(|_| ulid::Ulid::generate().to_string())
+            .collect();
+        let column = |f: fn(&RefUpdate) -> &str| refs.iter().map(f).collect::<Vec<_>>();
+        let mut tx = self.begin(user_id).await?;
+        sqlx::query(
+            "INSERT INTO policy.observed_push (id, user_id, agent_id, repo_key, ref, old_sha, \
+             new_sha) SELECT i, $2::text, $3::text, $4, r, o, n \
+             FROM unnest($1::text[], $5::text[], $6::text[], $7::text[]) AS u(i, r, o, n)",
+        )
+        .bind(&ids)
+        .bind(user_id)
+        .bind(agent_id)
+        .bind(repo_key)
+        .bind(column(|r| &r.r#ref))
+        .bind(column(|r| &r.old_sha))
+        .bind(column(|r| &r.new_sha))
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM policy.observed_push WHERE user_id = $1::text \
+             AND at < now() - make_interval(days => $2)",
+        )
+        .bind(user_id)
+        .bind(PUSH_KEEP_DAYS)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+
+    /// Whether the user was seen pushing `sha` to `refs/heads/<branch>` of `repo_key`; the key
+    /// folds case when `fold_case`.
+    pub async fn pushed(
+        &self,
+        user_id: &str,
+        (repo_key, fold_case): (&str, bool),
+        branch: &str,
+        sha: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.begin(user_id).await?;
+        let found = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM policy.observed_push WHERE user_id = $1::text \
+             AND ref = 'refs/heads/' || $3 AND new_sha = $4 \
+             AND (repo_key = $2 OR ($5 AND lower(repo_key) = lower($2))))",
+        )
+        .bind(user_id)
+        .bind(repo_key)
+        .bind(branch)
+        .bind(sha)
+        .bind(fold_case)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        Ok(found)
     }
 }

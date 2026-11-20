@@ -624,6 +624,7 @@ services:
       GRPC_PORT: '4211'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
+      NATIVE_DEVELOPMENT: 'false'
       PORT: '4210'
       VAULT_ADDR: 'http://vault:8200'
       VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'

@@ -177,6 +177,8 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PATCH** | `/v1/agents/:id/pins/:pinId` | Mark a pin trusted or untrusted |
 | **POST** | `/v1/agents/:id/pins/:pinId/refresh` | Take a new snapshot of a file pin; a changed text is untrusted again |
 | **DELETE** | `/v1/agents/:id/pins/:pinId` | Remove a pin |
+| **GET** | `/v1/me/dev-settings` | Read the user's development follow-up setting (runtime.dev_user_setting) |
+| **PUT** | `/v1/me/dev-settings` | Update the user's development follow-up setting (runtime.dev_user_setting) |
 <!-- generated:end comp:platform-api -->
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::{stream, StreamExt};
 use http::{Response, StatusCode};
 use http_body_util::BodyExt;
 use hyper::body::{Body, Incoming};
@@ -93,6 +93,25 @@ pub(super) fn upload_body(body: Incoming, upload: Arc<Upload>) -> reqwest::Body 
     }
     let stream = body.into_data_stream().map(move |chunk| {
         let bytes = chunk.map_err(|e| Box::new(e) as BoxError)?;
+        upload.admit(bytes.len())?;
+        Ok::<Bytes, BoxError>(bytes)
+    });
+    reqwest::Body::wrap_stream(stream)
+}
+
+/// [`upload_body`] for a body whose first bytes, `prefix`, were already read:
+/// they go upstream first and are counted once, with the rest.
+pub(super) fn upload_body_after(
+    prefix: Bytes,
+    body: Incoming,
+    upload: Arc<Upload>,
+) -> reqwest::Body {
+    let head = stream::once(std::future::ready(Ok(prefix)));
+    let rest = body
+        .into_data_stream()
+        .map(|c| c.map_err(|e| Box::new(e) as BoxError));
+    let stream = head.chain(rest).map(move |chunk| {
+        let bytes = chunk?;
         upload.admit(bytes.len())?;
         Ok::<Bytes, BoxError>(bytes)
     });

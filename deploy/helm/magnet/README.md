@@ -106,6 +106,7 @@ refuses to start when the VM gate is `off` unless `EGRESS_VM_GATE_ALLOW_OFF` is 
 Both settings are off by default. Do not set the `*_CA_CERTS` variables by hand: the chart sets them when a CA file is supplied.
 
 - `services.egress-proxy.env.EGRESS_VM_PRIVATE_HOST_ALLOWLIST`: comma-separated exact lowercase `host:port` entries that the guest-VM listener may reach when they resolve to a private address. Empty means none. Matching is exact: no wildcard, and another port or the IP literal is not opened.
+- `services.egress-proxy.env.NATIVE_DEVELOPMENT`: `'true'` or `'1'` turns the development rules on (default `'false'`). The proxy then asks the Policy Guard about development hosts and pushes whatever `EGRESS_VM_GATE_MODE` is, and refuses to start without `GUARD_URL`. Set it together with the other services' `NATIVE_DEVELOPMENT`.
 - CA file for `services.egress-proxy` and `services.computer-runtime`: create a ConfigMap holding a PEM file of CA certificates, then set `optionalCaFile.configMap` to its name and `optionalCaFile.key` to the key that holds the file. The chart mounts it read-only at `/var/run/magnet/extra-ca/ca.pem` and sets `EGRESS_EXTRA_CA_CERTS` or `COMPUTER_VM_EXTRA_CA_CERTS` to that path. An empty `configMap` means off. The ConfigMap holds certificates only, never a private key.
 
 ```yaml

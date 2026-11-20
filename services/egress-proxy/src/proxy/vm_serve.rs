@@ -26,15 +26,18 @@ use super::vm_plain::plain;
 use super::vm_tunnel::{spawn_tunnel, Tunnel};
 use super::{cred_failure, vm_intercept, ProxyConfig, ProxyState, ACCEPT_BACKOFF};
 use crate::addr::{HostLookup, PublicResolver};
+use crate::credentials::CredError;
 use crate::decision::{
     ReasonCode, PORT_NOT_ALLOWED, TUNNEL_CAP, UPSTREAM_TIMEOUT, UPSTREAM_UNREACHABLE,
     VM_BYTE_BUDGET, VM_CONNECTION_CAP,
 };
 use crate::forward::{json_reason, Egress, ProxyBody};
+use crate::vm::dev_gate::DevMode;
 use crate::vm::gate::{enforce_at_listed, Who};
 use crate::vm::ports::check_connect;
 use crate::vm::preamble::{read_vm_head, PreambleError};
 use crate::vm::quota::{monotonic, VmQuota};
+use crate::vm::route_select::Route;
 use crate::vm::shadow::observe_request;
 use crate::vm::target::{
     dial, dial_reason, is_private_listed, resolve_listed_target, resolve_target,
@@ -250,15 +253,37 @@ async fn connect(
         Ok(t) => t,
         Err(reason) => return refuse(reason),
     };
+    // A development refusal comes after the destination gate and is never lifted by it.
+    let target = (tunnel.host.as_str(), tunnel.port);
+    let mode = match vm_intercept::connect_mode(vm, who, target).await {
+        Ok(mode) => mode,
+        Err(reason) => return refuse(reason),
+    };
     let checked = match vm.resolve(&tunnel.host, tunnel.port).await {
         Ok(addrs) => addrs,
         Err(reason) => return refuse(reason),
     };
-    match vm_intercept::routes_for(state, who, (&tunnel.host, tunnel.port)).await {
-        Ok(None) => open_tunnel(vm, req, tunnel, checked).await,
-        Ok(Some(routes)) => vm_intercept::begin(state, req, tunnel, (vm_id, who), routes),
-        Err(e) => cred_failure(e),
+    match (routes(state, who, (&tunnel.host, tunnel.port)).await, mode) {
+        (Ok(None), DevMode::None) => open_tunnel(vm, req, tunnel, checked).await,
+        (Ok(routes), mode) => {
+            let routes = routes.unwrap_or_default();
+            vm_intercept::begin(state, req, tunnel, (vm_id, who), routes, mode)
+        }
+        (Err(e), _) => cred_failure(e),
     }
+}
+
+/// The routes to intercept `host` with, as `routes_for` finds them; none for a
+/// system caller while the development rules are on.
+async fn routes(
+    state: &ProxyState,
+    who: Who<'_>,
+    target: (&str, u16),
+) -> Result<Option<Vec<Route>>, CredError> {
+    if who.system && state.vm.config.dev_rules {
+        return Ok(None);
+    }
+    vm_intercept::routes_for(state, who, target).await
 }
 
 async fn open_tunnel(

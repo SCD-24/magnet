@@ -965,6 +965,9 @@ services:
       # spiffe://magnet.local/egress-proxy, the only workload the Guard accepts). Read when
       # EGRESS_VM_GATE_MODE is shadow or enforce. That mode comes from vmGateMode.
       GUARD_URL: https://policy-guard:4201
+      # Native development rules; 'true' or '1' turns them on (off by default). On needs GUARD_URL:
+      # the proxy then asks the Guard about development hosts and pushes whatever the gate mode is.
+      NATIVE_DEVELOPMENT: 'false'
       # Package mirrors the agent VM's apt sources name (Debian trixie deb.debian.org, NodeSource
       # deb.nodesource.com); the only hosts system traffic reaches when the gate enforces. Does nothing
       # while the gate is off.

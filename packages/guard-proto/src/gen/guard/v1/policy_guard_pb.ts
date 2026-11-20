@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/policy_guard.proto.
  */
 export const file_guard_v1_policy_guard: GenFile = /*@__PURE__*/
-  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIusCCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkSEgoKdW5hdHRlbmRlZBgMIAEoCBIYCgtvcmlnaW5fanNvbhgNIAEoCUgAiAEBEhkKDHN1Yl9hZ2VudF9pZBgOIAEoCUgBiAEBQg4KDF9vcmlnaW5fanNvbkIPCg1fc3ViX2FnZW50X2lkIjcKC0FjdGlvbkJhdGNoEigKB2FjdGlvbnMYASADKAsyFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0Ij0KEkFjdGlvbkJhdGNoT3V0Y29tZRInCgdyZXN1bHRzGAEgAygLMhYuZ3VhcmQudjEuQWN0aW9uUmVzdWx0IoABCgxBY3Rpb25SZXN1bHQSEgoKcmVxdWVzdF9pZBgBIAEoCRIqCgdvdXRjb21lGAIgASgLMhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZUgAEiYKBWVycm9yGAMgASgLMhUuZ3VhcmQudjEuQWN0aW9uRXJyb3JIAEIICgZyZXN1bHQiLAoLQWN0aW9uRXJyb3ISDAoEY29kZRgBIAEoBRIPCgdtZXNzYWdlGAIgASgJIrcBCg1BY3Rpb25PdXRjb21lEhMKC2RlY2lzaW9uX2lkGAEgASgJEiIKB291dGNvbWUYAiABKA4yES5ndWFyZC52MS5PdXRjb21lEg0KBXN0YWdlGAMgASgJEg4KBnJlYXNvbhgEIAEoCRITCgthcHByb3ZhbF9pZBgFIAEoCRIOCgZyZXN1bHQYBiABKAwSFwoPZXhlY3V0aW9uX3Rva2VuGAcgASgJEhAKCHJlcGxheWVkGAggASgIIpMBChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkSJgoFc2NvcGUYBSABKA4yFy5ndWFyZC52MS5BcHByb3ZhbFNjb3BlIsEBChxEZWNpZGVDaGFubmVsQXBwcm92YWxSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSFAoMY2hhbm5lbF9raW5kGAIgASgJEhUKDWFwcHJvdmFsX2NvZGUYAyABKAkSDwoHYXBwcm92ZRgEIAEoCBIYCgthcHByb3ZhbF9pZBgFIAEoCUgAiAEBEhgKC2FjdGlvbl9oYXNoGAYgASgJSAGIAQFCDgoMX2FwcHJvdmFsX2lkQg4KDF9hY3Rpb25faGFzaCI/ChZEZWNpZGVBcHByb3ZhbFJlc3BvbnNlEhMKC2FwcHJvdmFsX2lkGAEgASgJEhAKCGFwcHJvdmVkGAIgASgIIkwKHENvbnZlcnRBcHByb3ZhbFRvUnVsZVJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSFwoPdXNlcl9vaWRjX3Rva2VuGAIgASgJIjAKHUNvbnZlcnRBcHByb3ZhbFRvUnVsZVJlc3BvbnNlEg8KB3J1bGVfaWQYASABKAkifQoZTGlzdEFnZW50QXBwcm92YWxzUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEgoKcGFnZV90b2tlbhgDIAEoCRIRCglwYWdlX3NpemUYBCABKAUSFwoPdXNlcl9vaWRjX3Rva2VuGAUgASgJIqMDCg1BZ2VudEFwcHJvdmFsEgoKAmlkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSEAoIdG9vbF9yZWYYBCABKAkSEwoLZGVzdGluYXRpb24YBSABKAkSFgoOYXJndW1lbnRzX2pzb24YBiABKAkSEgoKcmlza19jbGFzcxgHIAEoCRITCgthY3Rpb25faGFzaBgIIAEoCRIOCgZzdGF0dXMYCSABKAkSLgoKZXhwaXJlc19hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoKZGVjaWRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARITCgtjb252ZXJ0aWJsZRgMIAEoCBIeChZub3RfY29udmVydGlibGVfcmVhc29uGA0gASgJEhgKC29yaWdpbl9qc29uGA4gASgJSAGIAQESGAoQZGVzdGluYXRpb25fZ2F0ZRgPIAEoCEINCgtfZGVjaWRlZF9hdEIOCgxfb3JpZ2luX2pzb24iYQoaTGlzdEFnZW50QXBwcm92YWxzUmVzcG9uc2USKgoJYXBwcm92YWxzGAEgAygLMhcuZ3VhcmQudjEuQWdlbnRBcHByb3ZhbBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiRQoYSXNzdWVDb250cm9sVG9rZW5SZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJiChlJc3N1ZUNvbnRyb2xUb2tlblJlc3BvbnNlEhUKDWNvbnRyb2xfdG9rZW4YASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiUwoSQ2hlY2tFZ3Jlc3NSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEaG9zdBgDIAEoCRIMCgRwb3J0GAQgASgNIm4KE0NoZWNrRWdyZXNzUmVzcG9uc2USKgoIZGVjaXNpb24YASABKA4yGC5ndWFyZC52MS5FZ3Jlc3NEZWNpc2lvbhIrCgZyZWFzb24YAiABKA4yGy5ndWFyZC52MS5FZ3Jlc3NBbGxvd1JlYXNvbiJbChpSYWlzZUVncmVzc0FwcHJvdmFsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGhvc3QYAyABKAkSDAoEcG9ydBgEIAEoDSJiChtSYWlzZUVncmVzc0FwcHJvdmFsUmVzcG9uc2USLgoGcmVzdWx0GAEgASgOMh4uZ3VhcmQudjEuRWdyZXNzQXBwcm92YWxSZXN1bHQSEwoLYXBwcm92YWxfaWQYAiABKAkiMAobUmVwb3J0RWdyZXNzR2F0ZU1vZGVSZXF1ZXN0EhEKCWdhdGVfbW9kZRgBIAEoCSIeChxSZXBvcnRFZ3Jlc3NHYXRlTW9kZVJlc3BvbnNlIlUKF1NldEFnZW50T3ZlcnJpZGVSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIPCgdlbmFibGVkGAMgASgIIisKGFNldEFnZW50T3ZlcnJpZGVSZXNwb25zZRIPCgdlbmFibGVkGAEgASgIIj0KEVNldFNraXBBbGxSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIPCgdlbmFibGVkGAIgASgIIiUKElNldFNraXBBbGxSZXNwb25zZRIPCgdlbmFibGVkGAEgASgIIlQKFlNldEFnZW50U2tpcEFsbFJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2VuYWJsZWQYAyABKAgiKgoXU2V0QWdlbnRTa2lwQWxsUmVzcG9uc2USDwoHZW5hYmxlZBgBIAEoCCIxChZHZXRHYXRlU3dpdGNoZXNSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCSJ2ChdHZXRHYXRlU3dpdGNoZXNSZXNwb25zZRIQCghza2lwX2FsbBgBIAEoCBIaChJvdmVycmlkZV9hZ2VudF9pZHMYAiADKAkSEQoJZ2F0ZV9tb2RlGAMgASgJEhoKEnNraXBfYWxsX2FnZW50X2lkcxgEIAMoCSJXCgpQckFwcHJvdmFsEiMKB29wZW5fcHIYASABKA4yEi5ndWFyZC52MS5QckNob2ljZRIkCghtZXJnZV9wchgCIAEoDjISLmd1YXJkLnYxLlByQ2hvaWNlIi8KFEdldFByQXBwcm92YWxSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCSLMAQoUU2V0UHJBcHByb3ZhbFJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEigKB29wZW5fcHIYAiABKA4yEi5ndWFyZC52MS5QckNob2ljZUgAiAEBEikKCG1lcmdlX3ByGAMgASgOMhIuZ3VhcmQudjEuUHJDaG9pY2VIAYgBARIVCg1jbGVhcl9vcGVuX3ByGAQgASgIEhYKDmNsZWFyX21lcmdlX3ByGAUgASgIQgoKCF9vcGVuX3ByQgsKCV9tZXJnZV9wciIUChJHZXRHYXRlTW9kZVJlcXVlc3QiKAoTR2V0R2F0ZU1vZGVSZXNwb25zZRIRCglnYXRlX21vZGUYASABKAkiTgoQRGVzdGluYXRpb25BbGxvdxIKCgJpZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIMCgRob3N0GAMgASgJEg4KBnNvdXJjZRgEIAEoCSJNChFEZXN0aW5hdGlvbkJ1bmRsZRIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWhvc3RzGAMgAygJEg8KB2FsbG93ZWQYBCABKAgiNgobTGlzdERlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCSJLChxMaXN0RGVzdGluYXRpb25BbGxvd1Jlc3BvbnNlEisKB2VudHJpZXMYASADKAsyGi5ndWFyZC52MS5EZXN0aW5hdGlvbkFsbG93IlUKGkFkZERlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCRIMCgRob3N0GAMgASgJIkQKHVJlbW92ZURlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIKCgJpZBgCIAEoCSIgCh5SZW1vdmVEZXN0aW5hdGlvbkFsbG93UmVzcG9uc2UiOAodTGlzdERlc3RpbmF0aW9uQnVuZGxlc1JlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJIk4KHkxpc3REZXN0aW5hdGlvbkJ1bmRsZXNSZXNwb25zZRIsCgdidW5kbGVzGAEgAygLMhsuZ3VhcmQudjEuRGVzdGluYXRpb25CdW5kbGUiUwobQWRkRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIMCgRuYW1lGAIgASgJEg0KBWhvc3RzGAMgAygJImAKHEVkaXREZXN0aW5hdGlvbkJ1bmRsZVJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEgoKAmlkGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFaG9zdHMYBCADKAkiRQoeUmVtb3ZlRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIKCgJpZBgCIAEoCSIhCh9SZW1vdmVEZXN0aW5hdGlvbkJ1bmRsZVJlc3BvbnNlIloKIlNldERlc3RpbmF0aW9uQnVuZGxlQWxsb3dlZFJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEgoKAmlkGAIgASgJEg8KB2FsbG93ZWQYAyABKAgiVgobR3JhbnRSdW5EZXN0aW5hdGlvbnNSZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg0KBWhvc3RzGAMgAygJIk8KHEdyYW50UnVuRGVzdGluYXRpb25zUmVzcG9uc2USEAoIYWdlbnRfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEg0KBWhvc3RzGAMgAygJImUKGkludHJvc3BlY3RNY3BTZXJ2ZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSCwoDdXJsGAIgASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAMgASgJEg4KBmN1cnNvchgEIAEoCSJGChtJbnRyb3NwZWN0TWNwU2VydmVyUmVzcG9uc2USEgoKdG9vbHNfanNvbhgBIAEoCRITCgtuZXh0X2N1cnNvchgCIAEoCSqKAgoKQWN0aW9uS2luZBIbChdBQ1RJT05fS0lORF9VTlNQRUNJRklFRBAAEhkKFUFDVElPTl9LSU5EX1RPT0xfQ0FMTBABEhgKFEFDVElPTl9LSU5EX0RFTEVHQVRFEAISFwoTQUNUSU9OX0tJTkRfTUVTU0FHRRADEh4KGkFDVElPTl9LSU5EX1JFUVVFU1RfUkVWSUVXEAQSFwoTQUNUSU9OX0tJTkRfSEFORE9GRhAFEhkKFUFDVElPTl9LSU5EX0JST0FEQ0FTVBAGEh0KGUFDVElPTl9LSU5EX0FHRU5UX1JFUVVFU1QQBxIeChpBQ1RJT05fS0lORF9TUEFXTl9TVUJBR0VOVBAIKoABCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIRCg1PVVRDT01FX0FMTE9XEAESDwoLT1VUQ09NRV9BU0sQAhIRCg1PVVRDT01FX0JMT0NLEAMSEAoMT1VUQ09NRV9ERU5ZEAQSEwoPT1VUQ09NRV9FWFBJUkVEEAUqYAoNQXBwcm92YWxTY29wZRIeChpBUFBST1ZBTF9TQ09QRV9VTlNQRUNJRklFRBAAEhcKE0FQUFJPVkFMX1NDT1BFX09OQ0UQARIWChJBUFBST1ZBTF9TQ09QRV9SVU4QAipzCg5FZ3Jlc3NEZWNpc2lvbhIfChtFR1JFU1NfREVDSVNJT05fVU5TUEVDSUZJRUQQABIZChVFR1JFU1NfREVDSVNJT05fQUxMT1cQARIlCiFFR1JFU1NfREVDSVNJT05fQVBQUk9WQUxfUkVRVUlSRUQQAiqoAQoRRWdyZXNzQWxsb3dSZWFzb24SIwofRUdSRVNTX0FMTE9XX1JFQVNPTl9VTlNQRUNJRklFRBAAEiQKIEVHUkVTU19BTExPV19SRUFTT05fVVNFUl9DT05UUk9MEAESIAocRUdSRVNTX0FMTE9XX1JFQVNPTl9TS0lQX0FMTBACEiYKIkVHUkVTU19BTExPV19SRUFTT05fQUdFTlRfT1ZFUlJJREUQAyrIAgoURWdyZXNzQXBwcm92YWxSZXN1bHQSJgoiRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9VTlNQRUNJRklFRBAAEiEKHUVHUkVTU19BUFBST1ZBTF9SRVNVTFRfUkFJU0VEEAESKgomRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9BTFJFQURZX1BFTkRJTkcQAhIhCh1FR1JFU1NfQVBQUk9WQUxfUkVTVUxUX05PX1JVThADEiIKHkVHUkVTU19BUFBST1ZBTF9SRVNVTFRfQUxMT1dFRBAEEigKJEVHUkVTU19BUFBST1ZBTF9SRVNVTFRfTk9UX0VORk9SQ0lORxAFEiEKHUVHUkVTU19BUFBST1ZBTF9SRVNVTFRfREVOSUVEEAYSJQohRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9VTkFUVEVOREVEEAcqTAoIUHJDaG9pY2USGQoVUFJfQ0hPSUNFX1VOU1BFQ0lGSUVEEAASEQoNUFJfQ0hPSUNFX0FTSxABEhIKDlBSX0NIT0lDRV9BVVRPEAIythMKC1BvbGljeUd1YXJkEkEKDVByb3Bvc2VBY3Rpb24SFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0GhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZRJFCg5Qcm9wb3NlQWN0aW9ucxIVLmd1YXJkLnYxLkFjdGlvbkJhdGNoGhwuZ3VhcmQudjEuQWN0aW9uQmF0Y2hPdXRjb21lElMKDkRlY2lkZUFwcHJvdmFsEh8uZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJhChVEZWNpZGVDaGFubmVsQXBwcm92YWwSJi5ndWFyZC52MS5EZWNpZGVDaGFubmVsQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJoChVDb252ZXJ0QXBwcm92YWxUb1J1bGUSJi5ndWFyZC52MS5Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0GicuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USXwoSTGlzdEFnZW50QXBwcm92YWxzEiMuZ3VhcmQudjEuTGlzdEFnZW50QXBwcm92YWxzUmVxdWVzdBokLmd1YXJkLnYxLkxpc3RBZ2VudEFwcHJvdmFsc1Jlc3BvbnNlElwKEUlzc3VlQ29udHJvbFRva2VuEiIuZ3VhcmQudjEuSXNzdWVDb250cm9sVG9rZW5SZXF1ZXN0GiMuZ3VhcmQudjEuSXNzdWVDb250cm9sVG9rZW5SZXNwb25zZRJKCgtDaGVja0VncmVzcxIcLmd1YXJkLnYxLkNoZWNrRWdyZXNzUmVxdWVzdBodLmd1YXJkLnYxLkNoZWNrRWdyZXNzUmVzcG9uc2USYgoTUmFpc2VFZ3Jlc3NBcHByb3ZhbBIkLmd1YXJkLnYxLlJhaXNlRWdyZXNzQXBwcm92YWxSZXF1ZXN0GiUuZ3VhcmQudjEuUmFpc2VFZ3Jlc3NBcHByb3ZhbFJlc3BvbnNlEmUKFFJlcG9ydEVncmVzc0dhdGVNb2RlEiUuZ3VhcmQudjEuUmVwb3J0RWdyZXNzR2F0ZU1vZGVSZXF1ZXN0GiYuZ3VhcmQudjEuUmVwb3J0RWdyZXNzR2F0ZU1vZGVSZXNwb25zZRJZChBTZXRBZ2VudE92ZXJyaWRlEiEuZ3VhcmQudjEuU2V0QWdlbnRPdmVycmlkZVJlcXVlc3QaIi5ndWFyZC52MS5TZXRBZ2VudE92ZXJyaWRlUmVzcG9uc2USRwoKU2V0U2tpcEFsbBIbLmd1YXJkLnYxLlNldFNraXBBbGxSZXF1ZXN0GhwuZ3VhcmQudjEuU2V0U2tpcEFsbFJlc3BvbnNlElYKD1NldEFnZW50U2tpcEFsbBIgLmd1YXJkLnYxLlNldEFnZW50U2tpcEFsbFJlcXVlc3QaIS5ndWFyZC52MS5TZXRBZ2VudFNraXBBbGxSZXNwb25zZRJWCg9HZXRHYXRlU3dpdGNoZXMSIC5ndWFyZC52MS5HZXRHYXRlU3dpdGNoZXNSZXF1ZXN0GiEuZ3VhcmQudjEuR2V0R2F0ZVN3aXRjaGVzUmVzcG9uc2USRQoNR2V0UHJBcHByb3ZhbBIeLmd1YXJkLnYxLkdldFByQXBwcm92YWxSZXF1ZXN0GhQuZ3VhcmQudjEuUHJBcHByb3ZhbBJFCg1TZXRQckFwcHJvdmFsEh4uZ3VhcmQudjEuU2V0UHJBcHByb3ZhbFJlcXVlc3QaFC5ndWFyZC52MS5QckFwcHJvdmFsEkoKC0dldEdhdGVNb2RlEhwuZ3VhcmQudjEuR2V0R2F0ZU1vZGVSZXF1ZXN0Gh0uZ3VhcmQudjEuR2V0R2F0ZU1vZGVSZXNwb25zZRJlChRMaXN0RGVzdGluYXRpb25BbGxvdxIlLmd1YXJkLnYxLkxpc3REZXN0aW5hdGlvbkFsbG93UmVxdWVzdBomLmd1YXJkLnYxLkxpc3REZXN0aW5hdGlvbkFsbG93UmVzcG9uc2USVwoTQWRkRGVzdGluYXRpb25BbGxvdxIkLmd1YXJkLnYxLkFkZERlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0GhouZ3VhcmQudjEuRGVzdGluYXRpb25BbGxvdxJrChZSZW1vdmVEZXN0aW5hdGlvbkFsbG93EicuZ3VhcmQudjEuUmVtb3ZlRGVzdGluYXRpb25BbGxvd1JlcXVlc3QaKC5ndWFyZC52MS5SZW1vdmVEZXN0aW5hdGlvbkFsbG93UmVzcG9uc2USawoWTGlzdERlc3RpbmF0aW9uQnVuZGxlcxInLmd1YXJkLnYxLkxpc3REZXN0aW5hdGlvbkJ1bmRsZXNSZXF1ZXN0GiguZ3VhcmQudjEuTGlzdERlc3RpbmF0aW9uQnVuZGxlc1Jlc3BvbnNlEloKFEFkZERlc3RpbmF0aW9uQnVuZGxlEiUuZ3VhcmQudjEuQWRkRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0GhsuZ3VhcmQudjEuRGVzdGluYXRpb25CdW5kbGUSXAoVRWRpdERlc3RpbmF0aW9uQnVuZGxlEiYuZ3VhcmQudjEuRWRpdERlc3RpbmF0aW9uQnVuZGxlUmVxdWVzdBobLmd1YXJkLnYxLkRlc3RpbmF0aW9uQnVuZGxlEm4KF1JlbW92ZURlc3RpbmF0aW9uQnVuZGxlEiguZ3VhcmQudjEuUmVtb3ZlRGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0GikuZ3VhcmQudjEuUmVtb3ZlRGVzdGluYXRpb25CdW5kbGVSZXNwb25zZRJoChtTZXREZXN0aW5hdGlvbkJ1bmRsZUFsbG93ZWQSLC5ndWFyZC52MS5TZXREZXN0aW5hdGlvbkJ1bmRsZUFsbG93ZWRSZXF1ZXN0GhsuZ3VhcmQudjEuRGVzdGluYXRpb25CdW5kbGUSZQoUR3JhbnRSdW5EZXN0aW5hdGlvbnMSJS5ndWFyZC52MS5HcmFudFJ1bkRlc3RpbmF0aW9uc1JlcXVlc3QaJi5ndWFyZC52MS5HcmFudFJ1bkRlc3RpbmF0aW9uc1Jlc3BvbnNlEmIKE0ludHJvc3BlY3RNY3BTZXJ2ZXISJC5ndWFyZC52MS5JbnRyb3NwZWN0TWNwU2VydmVyUmVxdWVzdBolLmd1YXJkLnYxLkludHJvc3BlY3RNY3BTZXJ2ZXJSZXNwb25zZWIGcHJvdG8z", [file_google_protobuf_timestamp]);
+  fileDesc("ChtndWFyZC92MS9wb2xpY3lfZ3VhcmQucHJvdG8SCGd1YXJkLnYxIusCCg1BY3Rpb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIQCghhZ2VudF9pZBgDIAEoCRIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAkSIgoEa2luZBgFIAEoDjIULmd1YXJkLnYxLkFjdGlvbktpbmQSEAoIdG9vbF9yZWYYBiABKAkSEQoJYXJndW1lbnRzGAcgASgMEhMKC2Rlc3RpbmF0aW9uGAggASgJEhkKEWNyZWRlbnRpYWxfaGFuZGxlGAkgASgJEg0KBXRhaW50GAogAygJEhUKDWp1c3RpZmljYXRpb24YCyABKAkSEgoKdW5hdHRlbmRlZBgMIAEoCBIYCgtvcmlnaW5fanNvbhgNIAEoCUgAiAEBEhkKDHN1Yl9hZ2VudF9pZBgOIAEoCUgBiAEBQg4KDF9vcmlnaW5fanNvbkIPCg1fc3ViX2FnZW50X2lkIjcKC0FjdGlvbkJhdGNoEigKB2FjdGlvbnMYASADKAsyFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0Ij0KEkFjdGlvbkJhdGNoT3V0Y29tZRInCgdyZXN1bHRzGAEgAygLMhYuZ3VhcmQudjEuQWN0aW9uUmVzdWx0IoABCgxBY3Rpb25SZXN1bHQSEgoKcmVxdWVzdF9pZBgBIAEoCRIqCgdvdXRjb21lGAIgASgLMhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZUgAEiYKBWVycm9yGAMgASgLMhUuZ3VhcmQudjEuQWN0aW9uRXJyb3JIAEIICgZyZXN1bHQiLAoLQWN0aW9uRXJyb3ISDAoEY29kZRgBIAEoBRIPCgdtZXNzYWdlGAIgASgJIrcBCg1BY3Rpb25PdXRjb21lEhMKC2RlY2lzaW9uX2lkGAEgASgJEiIKB291dGNvbWUYAiABKA4yES5ndWFyZC52MS5PdXRjb21lEg0KBXN0YWdlGAMgASgJEg4KBnJlYXNvbhgEIAEoCRITCgthcHByb3ZhbF9pZBgFIAEoCRIOCgZyZXN1bHQYBiABKAwSFwoPZXhlY3V0aW9uX3Rva2VuGAcgASgJEhAKCHJlcGxheWVkGAggASgIIpMBChVEZWNpZGVBcHByb3ZhbFJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSDwoHYXBwcm92ZRgCIAEoCBITCgthY3Rpb25faGFzaBgDIAEoCRIXCg91c2VyX29pZGNfdG9rZW4YBCABKAkSJgoFc2NvcGUYBSABKA4yFy5ndWFyZC52MS5BcHByb3ZhbFNjb3BlIsEBChxEZWNpZGVDaGFubmVsQXBwcm92YWxSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSFAoMY2hhbm5lbF9raW5kGAIgASgJEhUKDWFwcHJvdmFsX2NvZGUYAyABKAkSDwoHYXBwcm92ZRgEIAEoCBIYCgthcHByb3ZhbF9pZBgFIAEoCUgAiAEBEhgKC2FjdGlvbl9oYXNoGAYgASgJSAGIAQFCDgoMX2FwcHJvdmFsX2lkQg4KDF9hY3Rpb25faGFzaCI/ChZEZWNpZGVBcHByb3ZhbFJlc3BvbnNlEhMKC2FwcHJvdmFsX2lkGAEgASgJEhAKCGFwcHJvdmVkGAIgASgIIkwKHENvbnZlcnRBcHByb3ZhbFRvUnVsZVJlcXVlc3QSEwoLYXBwcm92YWxfaWQYASABKAkSFwoPdXNlcl9vaWRjX3Rva2VuGAIgASgJIjAKHUNvbnZlcnRBcHByb3ZhbFRvUnVsZVJlc3BvbnNlEg8KB3J1bGVfaWQYASABKAkifQoZTGlzdEFnZW50QXBwcm92YWxzUmVxdWVzdBIQCghhZ2VudF9pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEgoKcGFnZV90b2tlbhgDIAEoCRIRCglwYWdlX3NpemUYBCABKAUSFwoPdXNlcl9vaWRjX3Rva2VuGAUgASgJIqMDCg1BZ2VudEFwcHJvdmFsEgoKAmlkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSEAoIYWdlbnRfaWQYAyABKAkSEAoIdG9vbF9yZWYYBCABKAkSEwoLZGVzdGluYXRpb24YBSABKAkSFgoOYXJndW1lbnRzX2pzb24YBiABKAkSEgoKcmlza19jbGFzcxgHIAEoCRITCgthY3Rpb25faGFzaBgIIAEoCRIOCgZzdGF0dXMYCSABKAkSLgoKZXhwaXJlc19hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMwoKZGVjaWRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARITCgtjb252ZXJ0aWJsZRgMIAEoCBIeChZub3RfY29udmVydGlibGVfcmVhc29uGA0gASgJEhgKC29yaWdpbl9qc29uGA4gASgJSAGIAQESGAoQZGVzdGluYXRpb25fZ2F0ZRgPIAEoCEINCgtfZGVjaWRlZF9hdEIOCgxfb3JpZ2luX2pzb24iYQoaTGlzdEFnZW50QXBwcm92YWxzUmVzcG9uc2USKgoJYXBwcm92YWxzGAEgAygLMhcuZ3VhcmQudjEuQWdlbnRBcHByb3ZhbBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiRQoYSXNzdWVDb250cm9sVG9rZW5SZXF1ZXN0EhcKD3VzZXJfb2lkY190b2tlbhgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJiChlJc3N1ZUNvbnRyb2xUb2tlblJlc3BvbnNlEhUKDWNvbnRyb2xfdG9rZW4YASABKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiUwoSQ2hlY2tFZ3Jlc3NSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEaG9zdBgDIAEoCRIMCgRwb3J0GAQgASgNIm4KE0NoZWNrRWdyZXNzUmVzcG9uc2USKgoIZGVjaXNpb24YASABKA4yGC5ndWFyZC52MS5FZ3Jlc3NEZWNpc2lvbhIrCgZyZWFzb24YAiABKA4yGy5ndWFyZC52MS5FZ3Jlc3NBbGxvd1JlYXNvbiJbChpSYWlzZUVncmVzc0FwcHJvdmFsUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGhvc3QYAyABKAkSDAoEcG9ydBgEIAEoDSJiChtSYWlzZUVncmVzc0FwcHJvdmFsUmVzcG9uc2USLgoGcmVzdWx0GAEgASgOMh4uZ3VhcmQudjEuRWdyZXNzQXBwcm92YWxSZXN1bHQSEwoLYXBwcm92YWxfaWQYAiABKAkiMAobUmVwb3J0RWdyZXNzR2F0ZU1vZGVSZXF1ZXN0EhEKCWdhdGVfbW9kZRgBIAEoCSIeChxSZXBvcnRFZ3Jlc3NHYXRlTW9kZVJlc3BvbnNlIkgKFUNoZWNrRGV2RWdyZXNzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGhvc3QYAyABKAkiPwoWQ2hlY2tEZXZFZ3Jlc3NSZXNwb25zZRIlCgRtb2RlGAEgASgOMhcuZ3VhcmQudjEuRGV2RWdyZXNzTW9kZSI6CglSZWZVcGRhdGUSCwoDcmVmGAEgASgJEg8KB29sZF9zaGEYAiABKAkSDwoHbmV3X3NoYRgDIAEoCSJ3ChBDaGVja1B1c2hSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDAoEaG9zdBgDIAEoCRIMCgRwYXRoGAQgASgJEiQKB3VwZGF0ZXMYBSADKAsyEy5ndWFyZC52MS5SZWZVcGRhdGUiNAoRQ2hlY2tQdXNoUmVzcG9uc2USDwoHYWxsb3dlZBgBIAEoCBIOCgZyZWFzb24YAiABKAkiVQoXU2V0QWdlbnRPdmVycmlkZVJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEg8KB2VuYWJsZWQYAyABKAgiKwoYU2V0QWdlbnRPdmVycmlkZVJlc3BvbnNlEg8KB2VuYWJsZWQYASABKAgiPQoRU2V0U2tpcEFsbFJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEg8KB2VuYWJsZWQYAiABKAgiJQoSU2V0U2tpcEFsbFJlc3BvbnNlEg8KB2VuYWJsZWQYASABKAgiVAoWU2V0QWdlbnRTa2lwQWxsUmVxdWVzdBIXCg91c2VyX29pZGNfdG9rZW4YASABKAkSEAoIYWdlbnRfaWQYAiABKAkSDwoHZW5hYmxlZBgDIAEoCCIqChdTZXRBZ2VudFNraXBBbGxSZXNwb25zZRIPCgdlbmFibGVkGAEgASgIIjEKFkdldEdhdGVTd2l0Y2hlc1JlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJInYKF0dldEdhdGVTd2l0Y2hlc1Jlc3BvbnNlEhAKCHNraXBfYWxsGAEgASgIEhoKEm92ZXJyaWRlX2FnZW50X2lkcxgCIAMoCRIRCglnYXRlX21vZGUYAyABKAkSGgoSc2tpcF9hbGxfYWdlbnRfaWRzGAQgAygJIlcKClByQXBwcm92YWwSIwoHb3Blbl9wchgBIAEoDjISLmd1YXJkLnYxLlByQ2hvaWNlEiQKCG1lcmdlX3ByGAIgASgOMhIuZ3VhcmQudjEuUHJDaG9pY2UiLwoUR2V0UHJBcHByb3ZhbFJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJIswBChRTZXRQckFwcHJvdmFsUmVxdWVzdBIXCg91c2VyX29pZGNfdG9rZW4YASABKAkSKAoHb3Blbl9wchgCIAEoDjISLmd1YXJkLnYxLlByQ2hvaWNlSACIAQESKQoIbWVyZ2VfcHIYAyABKA4yEi5ndWFyZC52MS5QckNob2ljZUgBiAEBEhUKDWNsZWFyX29wZW5fcHIYBCABKAgSFgoOY2xlYXJfbWVyZ2VfcHIYBSABKAhCCgoIX29wZW5fcHJCCwoJX21lcmdlX3ByIhQKEkdldEdhdGVNb2RlUmVxdWVzdCIoChNHZXRHYXRlTW9kZVJlc3BvbnNlEhEKCWdhdGVfbW9kZRgBIAEoCSJOChBEZXN0aW5hdGlvbkFsbG93EgoKAmlkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGhvc3QYAyABKAkSDgoGc291cmNlGAQgASgJIk0KEURlc3RpbmF0aW9uQnVuZGxlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFaG9zdHMYAyADKAkSDwoHYWxsb3dlZBgEIAEoCCI2ChtMaXN0RGVzdGluYXRpb25BbGxvd1JlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJIksKHExpc3REZXN0aW5hdGlvbkFsbG93UmVzcG9uc2USKwoHZW50cmllcxgBIAMoCzIaLmd1YXJkLnYxLkRlc3RpbmF0aW9uQWxsb3ciVQoaQWRkRGVzdGluYXRpb25BbGxvd1JlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEhAKCGFnZW50X2lkGAIgASgJEgwKBGhvc3QYAyABKAkiRAodUmVtb3ZlRGVzdGluYXRpb25BbGxvd1JlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEgoKAmlkGAIgASgJIiAKHlJlbW92ZURlc3RpbmF0aW9uQWxsb3dSZXNwb25zZSI4Ch1MaXN0RGVzdGluYXRpb25CdW5kbGVzUmVxdWVzdBIXCg91c2VyX29pZGNfdG9rZW4YASABKAkiTgoeTGlzdERlc3RpbmF0aW9uQnVuZGxlc1Jlc3BvbnNlEiwKB2J1bmRsZXMYASADKAsyGy5ndWFyZC52MS5EZXN0aW5hdGlvbkJ1bmRsZSJTChtBZGREZXN0aW5hdGlvbkJ1bmRsZVJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFaG9zdHMYAyADKAkiYAocRWRpdERlc3RpbmF0aW9uQnVuZGxlUmVxdWVzdBIXCg91c2VyX29pZGNfdG9rZW4YASABKAkSCgoCaWQYAiABKAkSDAoEbmFtZRgDIAEoCRINCgVob3N0cxgEIAMoCSJFCh5SZW1vdmVEZXN0aW5hdGlvbkJ1bmRsZVJlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEgoKAmlkGAIgASgJIiEKH1JlbW92ZURlc3RpbmF0aW9uQnVuZGxlUmVzcG9uc2UiWgoiU2V0RGVzdGluYXRpb25CdW5kbGVBbGxvd2VkUmVxdWVzdBIXCg91c2VyX29pZGNfdG9rZW4YASABKAkSCgoCaWQYAiABKAkSDwoHYWxsb3dlZBgDIAEoCCJWChtHcmFudFJ1bkRlc3RpbmF0aW9uc1JlcXVlc3QSFwoPdXNlcl9vaWRjX3Rva2VuGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSDQoFaG9zdHMYAyADKAkiTwocR3JhbnRSdW5EZXN0aW5hdGlvbnNSZXNwb25zZRIQCghhZ2VudF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSDQoFaG9zdHMYAyADKAkiZQoaSW50cm9zcGVjdE1jcFNlcnZlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRILCgN1cmwYAiABKAkSGQoRY3JlZGVudGlhbF9oYW5kbGUYAyABKAkSDgoGY3Vyc29yGAQgASgJIkYKG0ludHJvc3BlY3RNY3BTZXJ2ZXJSZXNwb25zZRISCgp0b29sc19qc29uGAEgASgJEhMKC25leHRfY3Vyc29yGAIgASgJKooCCgpBY3Rpb25LaW5kEhsKF0FDVElPTl9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVQUNUSU9OX0tJTkRfVE9PTF9DQUxMEAESGAoUQUNUSU9OX0tJTkRfREVMRUdBVEUQAhIXChNBQ1RJT05fS0lORF9NRVNTQUdFEAMSHgoaQUNUSU9OX0tJTkRfUkVRVUVTVF9SRVZJRVcQBBIXChNBQ1RJT05fS0lORF9IQU5ET0ZGEAUSGQoVQUNUSU9OX0tJTkRfQlJPQURDQVNUEAYSHQoZQUNUSU9OX0tJTkRfQUdFTlRfUkVRVUVTVBAHEh4KGkFDVElPTl9LSU5EX1NQQVdOX1NVQkFHRU5UEAgqgAEKB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhEKDU9VVENPTUVfQUxMT1cQARIPCgtPVVRDT01FX0FTSxACEhEKDU9VVENPTUVfQkxPQ0sQAxIQCgxPVVRDT01FX0RFTlkQBBITCg9PVVRDT01FX0VYUElSRUQQBSpgCg1BcHByb3ZhbFNjb3BlEh4KGkFQUFJPVkFMX1NDT1BFX1VOU1BFQ0lGSUVEEAASFwoTQVBQUk9WQUxfU0NPUEVfT05DRRABEhYKEkFQUFJPVkFMX1NDT1BFX1JVThACKnMKDkVncmVzc0RlY2lzaW9uEh8KG0VHUkVTU19ERUNJU0lPTl9VTlNQRUNJRklFRBAAEhkKFUVHUkVTU19ERUNJU0lPTl9BTExPVxABEiUKIUVHUkVTU19ERUNJU0lPTl9BUFBST1ZBTF9SRVFVSVJFRBACKqgBChFFZ3Jlc3NBbGxvd1JlYXNvbhIjCh9FR1JFU1NfQUxMT1dfUkVBU09OX1VOU1BFQ0lGSUVEEAASJAogRUdSRVNTX0FMTE9XX1JFQVNPTl9VU0VSX0NPTlRST0wQARIgChxFR1JFU1NfQUxMT1dfUkVBU09OX1NLSVBfQUxMEAISJgoiRUdSRVNTX0FMTE9XX1JFQVNPTl9BR0VOVF9PVkVSUklERRADKsgCChRFZ3Jlc3NBcHByb3ZhbFJlc3VsdBImCiJFR1JFU1NfQVBQUk9WQUxfUkVTVUxUX1VOU1BFQ0lGSUVEEAASIQodRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9SQUlTRUQQARIqCiZFR1JFU1NfQVBQUk9WQUxfUkVTVUxUX0FMUkVBRFlfUEVORElORxACEiEKHUVHUkVTU19BUFBST1ZBTF9SRVNVTFRfTk9fUlVOEAMSIgoeRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9BTExPV0VEEAQSKAokRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9OT1RfRU5GT1JDSU5HEAUSIQodRUdSRVNTX0FQUFJPVkFMX1JFU1VMVF9ERU5JRUQQBhIlCiFFR1JFU1NfQVBQUk9WQUxfUkVTVUxUX1VOQVRURU5ERUQQByqsAQoNRGV2RWdyZXNzTW9kZRIfChtERVZfRUdSRVNTX01PREVfVU5TUEVDSUZJRUQQABIYChRERVZfRUdSRVNTX01PREVfTk9ORRABEiEKHURFVl9FR1JFU1NfTU9ERV9BUElfUkVBRF9PTkxZEAISIQodREVWX0VHUkVTU19NT0RFX0dJVF9QVVNIX1JVTEUQAxIaChZERVZfRUdSRVNTX01PREVfUkVGVVNFEAQqTAoIUHJDaG9pY2USGQoVUFJfQ0hPSUNFX1VOU1BFQ0lGSUVEEAASEQoNUFJfQ0hPSUNFX0FTSxABEhIKDlBSX0NIT0lDRV9BVVRPEAIy0RQKC1BvbGljeUd1YXJkEkEKDVByb3Bvc2VBY3Rpb24SFy5ndWFyZC52MS5BY3Rpb25SZXF1ZXN0GhcuZ3VhcmQudjEuQWN0aW9uT3V0Y29tZRJFCg5Qcm9wb3NlQWN0aW9ucxIVLmd1YXJkLnYxLkFjdGlvbkJhdGNoGhwuZ3VhcmQudjEuQWN0aW9uQmF0Y2hPdXRjb21lElMKDkRlY2lkZUFwcHJvdmFsEh8uZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJhChVEZWNpZGVDaGFubmVsQXBwcm92YWwSJi5ndWFyZC52MS5EZWNpZGVDaGFubmVsQXBwcm92YWxSZXF1ZXN0GiAuZ3VhcmQudjEuRGVjaWRlQXBwcm92YWxSZXNwb25zZRJoChVDb252ZXJ0QXBwcm92YWxUb1J1bGUSJi5ndWFyZC52MS5Db252ZXJ0QXBwcm92YWxUb1J1bGVSZXF1ZXN0GicuZ3VhcmQudjEuQ29udmVydEFwcHJvdmFsVG9SdWxlUmVzcG9uc2USXwoSTGlzdEFnZW50QXBwcm92YWxzEiMuZ3VhcmQudjEuTGlzdEFnZW50QXBwcm92YWxzUmVxdWVzdBokLmd1YXJkLnYxLkxpc3RBZ2VudEFwcHJvdmFsc1Jlc3BvbnNlElwKEUlzc3VlQ29udHJvbFRva2VuEiIuZ3VhcmQudjEuSXNzdWVDb250cm9sVG9rZW5SZXF1ZXN0GiMuZ3VhcmQudjEuSXNzdWVDb250cm9sVG9rZW5SZXNwb25zZRJKCgtDaGVja0VncmVzcxIcLmd1YXJkLnYxLkNoZWNrRWdyZXNzUmVxdWVzdBodLmd1YXJkLnYxLkNoZWNrRWdyZXNzUmVzcG9uc2USYgoTUmFpc2VFZ3Jlc3NBcHByb3ZhbBIkLmd1YXJkLnYxLlJhaXNlRWdyZXNzQXBwcm92YWxSZXF1ZXN0GiUuZ3VhcmQudjEuUmFpc2VFZ3Jlc3NBcHByb3ZhbFJlc3BvbnNlEmUKFFJlcG9ydEVncmVzc0dhdGVNb2RlEiUuZ3VhcmQudjEuUmVwb3J0RWdyZXNzR2F0ZU1vZGVSZXF1ZXN0GiYuZ3VhcmQudjEuUmVwb3J0RWdyZXNzR2F0ZU1vZGVSZXNwb25zZRJTCg5DaGVja0RldkVncmVzcxIfLmd1YXJkLnYxLkNoZWNrRGV2RWdyZXNzUmVxdWVzdBogLmd1YXJkLnYxLkNoZWNrRGV2RWdyZXNzUmVzcG9uc2USRAoJQ2hlY2tQdXNoEhouZ3VhcmQudjEuQ2hlY2tQdXNoUmVxdWVzdBobLmd1YXJkLnYxLkNoZWNrUHVzaFJlc3BvbnNlElkKEFNldEFnZW50T3ZlcnJpZGUSIS5ndWFyZC52MS5TZXRBZ2VudE92ZXJyaWRlUmVxdWVzdBoiLmd1YXJkLnYxLlNldEFnZW50T3ZlcnJpZGVSZXNwb25zZRJHCgpTZXRTa2lwQWxsEhsuZ3VhcmQudjEuU2V0U2tpcEFsbFJlcXVlc3QaHC5ndWFyZC52MS5TZXRTa2lwQWxsUmVzcG9uc2USVgoPU2V0QWdlbnRTa2lwQWxsEiAuZ3VhcmQudjEuU2V0QWdlbnRTa2lwQWxsUmVxdWVzdBohLmd1YXJkLnYxLlNldEFnZW50U2tpcEFsbFJlc3BvbnNlElYKD0dldEdhdGVTd2l0Y2hlcxIgLmd1YXJkLnYxLkdldEdhdGVTd2l0Y2hlc1JlcXVlc3QaIS5ndWFyZC52MS5HZXRHYXRlU3dpdGNoZXNSZXNwb25zZRJFCg1HZXRQckFwcHJvdmFsEh4uZ3VhcmQudjEuR2V0UHJBcHByb3ZhbFJlcXVlc3QaFC5ndWFyZC52MS5QckFwcHJvdmFsEkUKDVNldFByQXBwcm92YWwSHi5ndWFyZC52MS5TZXRQckFwcHJvdmFsUmVxdWVzdBoULmd1YXJkLnYxLlByQXBwcm92YWwSSgoLR2V0R2F0ZU1vZGUSHC5ndWFyZC52MS5HZXRHYXRlTW9kZVJlcXVlc3QaHS5ndWFyZC52MS5HZXRHYXRlTW9kZVJlc3BvbnNlEmUKFExpc3REZXN0aW5hdGlvbkFsbG93EiUuZ3VhcmQudjEuTGlzdERlc3RpbmF0aW9uQWxsb3dSZXF1ZXN0GiYuZ3VhcmQudjEuTGlzdERlc3RpbmF0aW9uQWxsb3dSZXNwb25zZRJXChNBZGREZXN0aW5hdGlvbkFsbG93EiQuZ3VhcmQudjEuQWRkRGVzdGluYXRpb25BbGxvd1JlcXVlc3QaGi5ndWFyZC52MS5EZXN0aW5hdGlvbkFsbG93EmsKFlJlbW92ZURlc3RpbmF0aW9uQWxsb3cSJy5ndWFyZC52MS5SZW1vdmVEZXN0aW5hdGlvbkFsbG93UmVxdWVzdBooLmd1YXJkLnYxLlJlbW92ZURlc3RpbmF0aW9uQWxsb3dSZXNwb25zZRJrChZMaXN0RGVzdGluYXRpb25CdW5kbGVzEicuZ3VhcmQudjEuTGlzdERlc3RpbmF0aW9uQnVuZGxlc1JlcXVlc3QaKC5ndWFyZC52MS5MaXN0RGVzdGluYXRpb25CdW5kbGVzUmVzcG9uc2USWgoUQWRkRGVzdGluYXRpb25CdW5kbGUSJS5ndWFyZC52MS5BZGREZXN0aW5hdGlvbkJ1bmRsZVJlcXVlc3QaGy5ndWFyZC52MS5EZXN0aW5hdGlvbkJ1bmRsZRJcChVFZGl0RGVzdGluYXRpb25CdW5kbGUSJi5ndWFyZC52MS5FZGl0RGVzdGluYXRpb25CdW5kbGVSZXF1ZXN0GhsuZ3VhcmQudjEuRGVzdGluYXRpb25CdW5kbGUSbgoXUmVtb3ZlRGVzdGluYXRpb25CdW5kbGUSKC5ndWFyZC52MS5SZW1vdmVEZXN0aW5hdGlvbkJ1bmRsZVJlcXVlc3QaKS5ndWFyZC52MS5SZW1vdmVEZXN0aW5hdGlvbkJ1bmRsZVJlc3BvbnNlEmgKG1NldERlc3RpbmF0aW9uQnVuZGxlQWxsb3dlZBIsLmd1YXJkLnYxLlNldERlc3RpbmF0aW9uQnVuZGxlQWxsb3dlZFJlcXVlc3QaGy5ndWFyZC52MS5EZXN0aW5hdGlvbkJ1bmRsZRJlChRHcmFudFJ1bkRlc3RpbmF0aW9ucxIlLmd1YXJkLnYxLkdyYW50UnVuRGVzdGluYXRpb25zUmVxdWVzdBomLmd1YXJkLnYxLkdyYW50UnVuRGVzdGluYXRpb25zUmVzcG9uc2USYgoTSW50cm9zcGVjdE1jcFNlcnZlchIkLmd1YXJkLnYxLkludHJvc3BlY3RNY3BTZXJ2ZXJSZXF1ZXN0GiUuZ3VhcmQudjEuSW50cm9zcGVjdE1jcFNlcnZlclJlc3BvbnNlYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * ActionRequest is an agent-proposed action.
@@ -867,6 +867,176 @@ export const ReportEgressGateModeResponseSchema: GenMessage<ReportEgressGateMode
   messageDesc(file_guard_v1_policy_guard, 21);
 
 /**
+ * CheckDevEgressRequest names who connects to which host.
+ *
+ * @generated from message guard.v1.CheckDevEgressRequest
+ */
+export type CheckDevEgressRequest = Message<"guard.v1.CheckDevEgressRequest"> & {
+  /**
+   * ULID of the user.
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * ULID of the agent; must be owned by the user.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * Destination host; lowercased, stripped of one trailing dot and of any port before matching.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+};
+
+/**
+ * Describes the message guard.v1.CheckDevEgressRequest.
+ * Use `create(CheckDevEgressRequestSchema)` to create a new message.
+ */
+export const CheckDevEgressRequestSchema: GenMessage<CheckDevEgressRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 22);
+
+/**
+ * CheckDevEgressResponse carries the mode.
+ *
+ * @generated from message guard.v1.CheckDevEgressResponse
+ */
+export type CheckDevEgressResponse = Message<"guard.v1.CheckDevEgressResponse"> & {
+  /**
+   * The rule for the connection; never UNSPECIFIED.
+   *
+   * @generated from field: guard.v1.DevEgressMode mode = 1;
+   */
+  mode: DevEgressMode;
+};
+
+/**
+ * Describes the message guard.v1.CheckDevEgressResponse.
+ * Use `create(CheckDevEgressResponseSchema)` to create a new message.
+ */
+export const CheckDevEgressResponseSchema: GenMessage<CheckDevEgressResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 23);
+
+/**
+ * RefUpdate is one ref a push changes.
+ *
+ * @generated from message guard.v1.RefUpdate
+ */
+export type RefUpdate = Message<"guard.v1.RefUpdate"> & {
+  /**
+   * Full ref name, `refs/...`, 1 to 300 characters.
+   *
+   * @generated from field: string ref = 1;
+   */
+  ref: string;
+
+  /**
+   * Commit the ref pointed at before the push: 40 or 64 lowercase hex characters.
+   *
+   * @generated from field: string old_sha = 2;
+   */
+  oldSha: string;
+
+  /**
+   * Commit the push sets the ref to: 40 or 64 lowercase hex characters, all zeros for a delete.
+   *
+   * @generated from field: string new_sha = 3;
+   */
+  newSha: string;
+};
+
+/**
+ * Describes the message guard.v1.RefUpdate.
+ * Use `create(RefUpdateSchema)` to create a new message.
+ */
+export const RefUpdateSchema: GenMessage<RefUpdate> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 24);
+
+/**
+ * CheckPushRequest names one push.
+ *
+ * @generated from message guard.v1.CheckPushRequest
+ */
+export type CheckPushRequest = Message<"guard.v1.CheckPushRequest"> & {
+  /**
+   * ULID of the user.
+   *
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * ULID of the agent; must be owned by the user.
+   *
+   * @generated from field: string agent_id = 2;
+   */
+  agentId: string;
+
+  /**
+   * Pushed host; lowercased, stripped of one trailing dot and of any port.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+
+  /**
+   * Request path, at most 1024 characters. The repository key is the host and this path without
+   * a trailing `/git-receive-pack` and one trailing `.git`, leading slashes dropped.
+   *
+   * @generated from field: string path = 4;
+   */
+  path: string;
+
+  /**
+   * The ref updates of the push, 1 to 100.
+   *
+   * @generated from field: repeated guard.v1.RefUpdate updates = 5;
+   */
+  updates: RefUpdate[];
+};
+
+/**
+ * Describes the message guard.v1.CheckPushRequest.
+ * Use `create(CheckPushRequestSchema)` to create a new message.
+ */
+export const CheckPushRequestSchema: GenMessage<CheckPushRequest> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 25);
+
+/**
+ * CheckPushResponse carries the verdict.
+ *
+ * @generated from message guard.v1.CheckPushResponse
+ */
+export type CheckPushResponse = Message<"guard.v1.CheckPushResponse"> & {
+  /**
+   * Whether every ref update may be pushed.
+   *
+   * @generated from field: bool allowed = 1;
+   */
+  allowed: boolean;
+
+  /**
+   * Empty when allowed; else one of `push_no_plan`, `push_ref_not_allowed`, `push_base_branch`,
+   * `push_ref_delete`, `push_not_gate_commit`.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message guard.v1.CheckPushResponse.
+ * Use `create(CheckPushResponseSchema)` to create a new message.
+ */
+export const CheckPushResponseSchema: GenMessage<CheckPushResponse> = /*@__PURE__*/
+  messageDesc(file_guard_v1_policy_guard, 26);
+
+/**
  * SetAgentOverrideRequest turns one agent's switch on or off.
  *
  * @generated from message guard.v1.SetAgentOverrideRequest
@@ -899,7 +1069,7 @@ export type SetAgentOverrideRequest = Message<"guard.v1.SetAgentOverrideRequest"
  * Use `create(SetAgentOverrideRequestSchema)` to create a new message.
  */
 export const SetAgentOverrideRequestSchema: GenMessage<SetAgentOverrideRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 22);
+  messageDesc(file_guard_v1_policy_guard, 27);
 
 /**
  * SetAgentOverrideResponse carries the switch as stored.
@@ -918,7 +1088,7 @@ export type SetAgentOverrideResponse = Message<"guard.v1.SetAgentOverrideRespons
  * Use `create(SetAgentOverrideResponseSchema)` to create a new message.
  */
 export const SetAgentOverrideResponseSchema: GenMessage<SetAgentOverrideResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 23);
+  messageDesc(file_guard_v1_policy_guard, 28);
 
 /**
  * SetSkipAllRequest turns the user's skip-all switch on or off.
@@ -946,7 +1116,7 @@ export type SetSkipAllRequest = Message<"guard.v1.SetSkipAllRequest"> & {
  * Use `create(SetSkipAllRequestSchema)` to create a new message.
  */
 export const SetSkipAllRequestSchema: GenMessage<SetSkipAllRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 24);
+  messageDesc(file_guard_v1_policy_guard, 29);
 
 /**
  * SetSkipAllResponse carries the switch as stored.
@@ -965,7 +1135,7 @@ export type SetSkipAllResponse = Message<"guard.v1.SetSkipAllResponse"> & {
  * Use `create(SetSkipAllResponseSchema)` to create a new message.
  */
 export const SetSkipAllResponseSchema: GenMessage<SetSkipAllResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 25);
+  messageDesc(file_guard_v1_policy_guard, 30);
 
 /**
  * SetAgentSkipAllRequest turns one agent's skip-all switch on or off.
@@ -1000,7 +1170,7 @@ export type SetAgentSkipAllRequest = Message<"guard.v1.SetAgentSkipAllRequest"> 
  * Use `create(SetAgentSkipAllRequestSchema)` to create a new message.
  */
 export const SetAgentSkipAllRequestSchema: GenMessage<SetAgentSkipAllRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 26);
+  messageDesc(file_guard_v1_policy_guard, 31);
 
 /**
  * SetAgentSkipAllResponse carries the switch as stored.
@@ -1019,7 +1189,7 @@ export type SetAgentSkipAllResponse = Message<"guard.v1.SetAgentSkipAllResponse"
  * Use `create(SetAgentSkipAllResponseSchema)` to create a new message.
  */
 export const SetAgentSkipAllResponseSchema: GenMessage<SetAgentSkipAllResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 27);
+  messageDesc(file_guard_v1_policy_guard, 32);
 
 /**
  * GetGateSwitchesRequest names the user by token.
@@ -1040,7 +1210,7 @@ export type GetGateSwitchesRequest = Message<"guard.v1.GetGateSwitchesRequest"> 
  * Use `create(GetGateSwitchesRequestSchema)` to create a new message.
  */
 export const GetGateSwitchesRequestSchema: GenMessage<GetGateSwitchesRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 28);
+  messageDesc(file_guard_v1_policy_guard, 33);
 
 /**
  * GetGateSwitchesResponse carries the user's switches; an absent row is off.
@@ -1080,7 +1250,7 @@ export type GetGateSwitchesResponse = Message<"guard.v1.GetGateSwitchesResponse"
  * Use `create(GetGateSwitchesResponseSchema)` to create a new message.
  */
 export const GetGateSwitchesResponseSchema: GenMessage<GetGateSwitchesResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 29);
+  messageDesc(file_guard_v1_policy_guard, 34);
 
 /**
  * PrApproval carries the user's pull-request approval choices.
@@ -1108,7 +1278,7 @@ export type PrApproval = Message<"guard.v1.PrApproval"> & {
  * Use `create(PrApprovalSchema)` to create a new message.
  */
 export const PrApprovalSchema: GenMessage<PrApproval> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 30);
+  messageDesc(file_guard_v1_policy_guard, 35);
 
 /**
  * GetPrApprovalRequest names the user by token.
@@ -1129,7 +1299,7 @@ export type GetPrApprovalRequest = Message<"guard.v1.GetPrApprovalRequest"> & {
  * Use `create(GetPrApprovalRequestSchema)` to create a new message.
  */
 export const GetPrApprovalRequestSchema: GenMessage<GetPrApprovalRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 31);
+  messageDesc(file_guard_v1_policy_guard, 36);
 
 /**
  * SetPrApprovalRequest sets or clears the user's pull-request approval choices. It names no user
@@ -1181,7 +1351,7 @@ export type SetPrApprovalRequest = Message<"guard.v1.SetPrApprovalRequest"> & {
  * Use `create(SetPrApprovalRequestSchema)` to create a new message.
  */
 export const SetPrApprovalRequestSchema: GenMessage<SetPrApprovalRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 32);
+  messageDesc(file_guard_v1_policy_guard, 37);
 
 /**
  * GetGateModeRequest takes no arguments: the mode is the Guard's own, not any user's.
@@ -1196,7 +1366,7 @@ export type GetGateModeRequest = Message<"guard.v1.GetGateModeRequest"> & {
  * Use `create(GetGateModeRequestSchema)` to create a new message.
  */
 export const GetGateModeRequestSchema: GenMessage<GetGateModeRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 33);
+  messageDesc(file_guard_v1_policy_guard, 38);
 
 /**
  * GetGateModeResponse carries the Guard's destination gate mode.
@@ -1217,7 +1387,7 @@ export type GetGateModeResponse = Message<"guard.v1.GetGateModeResponse"> & {
  * Use `create(GetGateModeResponseSchema)` to create a new message.
  */
 export const GetGateModeResponseSchema: GenMessage<GetGateModeResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 34);
+  messageDesc(file_guard_v1_policy_guard, 39);
 
 /**
  * DestinationAllow is one allowlist entry.
@@ -1259,7 +1429,7 @@ export type DestinationAllow = Message<"guard.v1.DestinationAllow"> & {
  * Use `create(DestinationAllowSchema)` to create a new message.
  */
 export const DestinationAllowSchema: GenMessage<DestinationAllow> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 35);
+  messageDesc(file_guard_v1_policy_guard, 40);
 
 /**
  * DestinationBundle is a named list of exact hosts, owned by one user.
@@ -1301,7 +1471,7 @@ export type DestinationBundle = Message<"guard.v1.DestinationBundle"> & {
  * Use `create(DestinationBundleSchema)` to create a new message.
  */
 export const DestinationBundleSchema: GenMessage<DestinationBundle> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 36);
+  messageDesc(file_guard_v1_policy_guard, 41);
 
 /**
  * ListDestinationAllowRequest names the user by token.
@@ -1322,7 +1492,7 @@ export type ListDestinationAllowRequest = Message<"guard.v1.ListDestinationAllow
  * Use `create(ListDestinationAllowRequestSchema)` to create a new message.
  */
 export const ListDestinationAllowRequestSchema: GenMessage<ListDestinationAllowRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 37);
+  messageDesc(file_guard_v1_policy_guard, 42);
 
 /**
  * ListDestinationAllowResponse carries the user's allowlist, sorted by host.
@@ -1341,7 +1511,7 @@ export type ListDestinationAllowResponse = Message<"guard.v1.ListDestinationAllo
  * Use `create(ListDestinationAllowResponseSchema)` to create a new message.
  */
 export const ListDestinationAllowResponseSchema: GenMessage<ListDestinationAllowResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 38);
+  messageDesc(file_guard_v1_policy_guard, 43);
 
 /**
  * AddDestinationAllowRequest allows one host.
@@ -1376,7 +1546,7 @@ export type AddDestinationAllowRequest = Message<"guard.v1.AddDestinationAllowRe
  * Use `create(AddDestinationAllowRequestSchema)` to create a new message.
  */
 export const AddDestinationAllowRequestSchema: GenMessage<AddDestinationAllowRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 39);
+  messageDesc(file_guard_v1_policy_guard, 44);
 
 /**
  * RemoveDestinationAllowRequest revokes one entry.
@@ -1404,7 +1574,7 @@ export type RemoveDestinationAllowRequest = Message<"guard.v1.RemoveDestinationA
  * Use `create(RemoveDestinationAllowRequestSchema)` to create a new message.
  */
 export const RemoveDestinationAllowRequestSchema: GenMessage<RemoveDestinationAllowRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 40);
+  messageDesc(file_guard_v1_policy_guard, 45);
 
 /**
  * RemoveDestinationAllowResponse is empty: the entry is gone.
@@ -1419,7 +1589,7 @@ export type RemoveDestinationAllowResponse = Message<"guard.v1.RemoveDestination
  * Use `create(RemoveDestinationAllowResponseSchema)` to create a new message.
  */
 export const RemoveDestinationAllowResponseSchema: GenMessage<RemoveDestinationAllowResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 41);
+  messageDesc(file_guard_v1_policy_guard, 46);
 
 /**
  * ListDestinationBundlesRequest names the user by token.
@@ -1440,7 +1610,7 @@ export type ListDestinationBundlesRequest = Message<"guard.v1.ListDestinationBun
  * Use `create(ListDestinationBundlesRequestSchema)` to create a new message.
  */
 export const ListDestinationBundlesRequestSchema: GenMessage<ListDestinationBundlesRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 42);
+  messageDesc(file_guard_v1_policy_guard, 47);
 
 /**
  * ListDestinationBundlesResponse carries the user's bundles, sorted by name.
@@ -1459,7 +1629,7 @@ export type ListDestinationBundlesResponse = Message<"guard.v1.ListDestinationBu
  * Use `create(ListDestinationBundlesResponseSchema)` to create a new message.
  */
 export const ListDestinationBundlesResponseSchema: GenMessage<ListDestinationBundlesResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 43);
+  messageDesc(file_guard_v1_policy_guard, 48);
 
 /**
  * AddDestinationBundleRequest stores a new bundle.
@@ -1494,7 +1664,7 @@ export type AddDestinationBundleRequest = Message<"guard.v1.AddDestinationBundle
  * Use `create(AddDestinationBundleRequestSchema)` to create a new message.
  */
 export const AddDestinationBundleRequestSchema: GenMessage<AddDestinationBundleRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 44);
+  messageDesc(file_guard_v1_policy_guard, 49);
 
 /**
  * EditDestinationBundleRequest replaces a bundle's name and hosts.
@@ -1536,7 +1706,7 @@ export type EditDestinationBundleRequest = Message<"guard.v1.EditDestinationBund
  * Use `create(EditDestinationBundleRequestSchema)` to create a new message.
  */
 export const EditDestinationBundleRequestSchema: GenMessage<EditDestinationBundleRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 45);
+  messageDesc(file_guard_v1_policy_guard, 50);
 
 /**
  * RemoveDestinationBundleRequest removes one bundle.
@@ -1564,7 +1734,7 @@ export type RemoveDestinationBundleRequest = Message<"guard.v1.RemoveDestination
  * Use `create(RemoveDestinationBundleRequestSchema)` to create a new message.
  */
 export const RemoveDestinationBundleRequestSchema: GenMessage<RemoveDestinationBundleRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 46);
+  messageDesc(file_guard_v1_policy_guard, 51);
 
 /**
  * RemoveDestinationBundleResponse is empty: the bundle is gone.
@@ -1579,7 +1749,7 @@ export type RemoveDestinationBundleResponse = Message<"guard.v1.RemoveDestinatio
  * Use `create(RemoveDestinationBundleResponseSchema)` to create a new message.
  */
 export const RemoveDestinationBundleResponseSchema: GenMessage<RemoveDestinationBundleResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 47);
+  messageDesc(file_guard_v1_policy_guard, 52);
 
 /**
  * SetDestinationBundleAllowedRequest turns a bundle's allowlist rows on or off.
@@ -1614,7 +1784,7 @@ export type SetDestinationBundleAllowedRequest = Message<"guard.v1.SetDestinatio
  * Use `create(SetDestinationBundleAllowedRequestSchema)` to create a new message.
  */
 export const SetDestinationBundleAllowedRequestSchema: GenMessage<SetDestinationBundleAllowedRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 48);
+  messageDesc(file_guard_v1_policy_guard, 53);
 
 /**
  * GrantRunDestinationsRequest asks for run grants from the pre-flight.
@@ -1649,7 +1819,7 @@ export type GrantRunDestinationsRequest = Message<"guard.v1.GrantRunDestinations
  * Use `create(GrantRunDestinationsRequestSchema)` to create a new message.
  */
 export const GrantRunDestinationsRequestSchema: GenMessage<GrantRunDestinationsRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 49);
+  messageDesc(file_guard_v1_policy_guard, 54);
 
 /**
  * GrantRunDestinationsResponse says what was granted.
@@ -1684,7 +1854,7 @@ export type GrantRunDestinationsResponse = Message<"guard.v1.GrantRunDestination
  * Use `create(GrantRunDestinationsResponseSchema)` to create a new message.
  */
 export const GrantRunDestinationsResponseSchema: GenMessage<GrantRunDestinationsResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 50);
+  messageDesc(file_guard_v1_policy_guard, 55);
 
 /**
  * IntrospectMcpServerRequest names the MCP server to list.
@@ -1722,7 +1892,7 @@ export type IntrospectMcpServerRequest = Message<"guard.v1.IntrospectMcpServerRe
  * Use `create(IntrospectMcpServerRequestSchema)` to create a new message.
  */
 export const IntrospectMcpServerRequestSchema: GenMessage<IntrospectMcpServerRequest> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 51);
+  messageDesc(file_guard_v1_policy_guard, 56);
 
 /**
  * IntrospectMcpServerResponse carries one page of the server's tools/list result.
@@ -1750,7 +1920,7 @@ export type IntrospectMcpServerResponse = Message<"guard.v1.IntrospectMcpServerR
  * Use `create(IntrospectMcpServerResponseSchema)` to create a new message.
  */
 export const IntrospectMcpServerResponseSchema: GenMessage<IntrospectMcpServerResponse> = /*@__PURE__*/
-  messageDesc(file_guard_v1_policy_guard, 52);
+  messageDesc(file_guard_v1_policy_guard, 57);
 
 /**
  * ActionKind is the kind of action proposed.
@@ -2037,6 +2207,55 @@ export const EgressApprovalResultSchema: GenEnum<EgressApprovalResult> = /*@__PU
   enumDesc(file_guard_v1_policy_guard, 5);
 
 /**
+ * DevEgressMode is the development rule the egress proxy applies to one connection.
+ *
+ * @generated from enum guard.v1.DevEgressMode
+ */
+export enum DevEgressMode {
+  /**
+   * Never answered.
+   *
+   * @generated from enum value: DEV_EGRESS_MODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * No development rule: the agent is not gated, or the host is no code or plan host.
+   *
+   * @generated from enum value: DEV_EGRESS_MODE_NONE = 1;
+   */
+  NONE = 1,
+
+  /**
+   * The host is the API host of a listed code host: reads only.
+   *
+   * @generated from enum value: DEV_EGRESS_MODE_API_READ_ONLY = 2;
+   */
+  API_READ_ONLY = 2,
+
+  /**
+   * The host is a git host of a listed code host or the host of a plan of the user: every push is
+   * judged by CheckPush.
+   *
+   * @generated from enum value: DEV_EGRESS_MODE_GIT_PUSH_RULE = 3;
+   */
+  GIT_PUSH_RULE = 3,
+
+  /**
+   * The host is an IPv4 or IPv6 literal and the agent is gated: the connection is refused.
+   *
+   * @generated from enum value: DEV_EGRESS_MODE_REFUSE = 4;
+   */
+  REFUSE = 4,
+}
+
+/**
+ * Describes the enum guard.v1.DevEgressMode.
+ */
+export const DevEgressModeSchema: GenEnum<DevEgressMode> = /*@__PURE__*/
+  enumDesc(file_guard_v1_policy_guard, 6);
+
+/**
  * PrChoice is what the user chose for a pull-request step.
  *
  * @generated from enum guard.v1.PrChoice
@@ -2068,7 +2287,7 @@ export enum PrChoice {
  * Describes the enum guard.v1.PrChoice.
  */
 export const PrChoiceSchema: GenEnum<PrChoice> = /*@__PURE__*/
-  enumDesc(file_guard_v1_policy_guard, 6);
+  enumDesc(file_guard_v1_policy_guard, 7);
 
 /**
  * PolicyGuard is the single authority for agent actions and approvals.
@@ -2184,6 +2403,35 @@ export const PolicyGuard: GenService<{
     methodKind: "unary";
     input: typeof ReportEgressGateModeRequestSchema;
     output: typeof ReportEgressGateModeResponseSchema;
+  },
+  /**
+   * CheckDevEgress answers, per connection, which development rule the egress proxy applies to an
+   * agent's host. Egress proxy only. An agent whose require-gate setting is off gets NONE. For a
+   * gated agent an IP literal is REFUSE, a listed code host's API host API_READ_ONLY, its git host
+   * or the host of a plan of the user GIT_PUSH_RULE, any other host NONE. No switch, override,
+   * allowlist row or held input lock changes the answer. A fact that cannot be read is
+   * UNAVAILABLE, never NONE; an agent the user does not own is NOT_FOUND.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.CheckDevEgress
+   */
+  checkDevEgress: {
+    methodKind: "unary";
+    input: typeof CheckDevEgressRequestSchema;
+    output: typeof CheckDevEgressResponseSchema;
+  },
+  /**
+   * CheckPush judges one git push of a gated agent against the plans of the user on the pushed
+   * repository. Egress proxy only. An agent whose require-gate setting is off is allowed. Before an
+   * allow is answered, the Guard stores one observed push per ref update; the pull-request rule
+   * then needs an observed push of the gate's commit to the plan's branch. A refusal names its
+   * reason. Invalid input is INVALID_ARGUMENT, an unreadable fact UNAVAILABLE.
+   *
+   * @generated from rpc guard.v1.PolicyGuard.CheckPush
+   */
+  checkPush: {
+    methodKind: "unary";
+    input: typeof CheckPushRequestSchema;
+    output: typeof CheckPushResponseSchema;
   },
   /**
    * SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.

@@ -10,12 +10,14 @@ import {
   CheckProposalView,
   ClearPlanRiskBody,
   DecideChecksBody,
+  DevUserSettings,
   httpsUrl,
   PLAN_LIST_MAX,
   PLAN_URL_MAX,
   PlanDetail,
   PlanList,
   PlanNeeds,
+  PutDevUserSettingsBody,
   RepoCheckView,
   SetCheckBody,
   SetRepoChecksBody,
@@ -213,6 +215,48 @@ describe('PlanDetail gate', () => {
     const gated = { ...DETAIL, gate, dev_gate: { require_gate: true, force_with_lease: false } };
     expect(PlanDetail.parse(gated)).toEqual(gated);
     expect(PlanDetail.parse({ ...DETAIL, gate: null }).gate).toBeNull();
+  });
+});
+
+describe('PlanDetail pr', () => {
+  const PR_VIEW = {
+    ...{ state: 'open', ci_state: 'pending', head_sha: SHA, summary: 'waiting', checked_at: AT },
+    follow_up: { enabled: true, ends_at: AT },
+  };
+
+  it('parses with a pr block, a null pr and no pr', () => {
+    expect(PlanDetail.parse({ ...DETAIL, pr: PR_VIEW }).pr).toEqual(PR_VIEW);
+    expect(PlanDetail.parse({ ...DETAIL, pr: null }).pr).toBeNull();
+    expect(PlanDetail.parse(DETAIL).pr).toBeUndefined();
+  });
+
+  it('refuses an unknown state and a summary over 2000 characters', () => {
+    expect(PlanDetail.safeParse({ ...DETAIL, pr: { ...PR_VIEW, state: 'draft' } }).success).toBe(
+      false,
+    );
+    const summary = 'x'.repeat(2001);
+    expect(PlanDetail.safeParse({ ...DETAIL, pr: { ...PR_VIEW, summary } }).success).toBe(false);
+  });
+});
+
+describe('DevUserSettings and PutDevUserSettingsBody', () => {
+  it.each([0, 31, 1.5])('refuse follow_up_days %j', (days) => {
+    expect(DevUserSettings.safeParse({ follow_up: true, follow_up_days: days }).success).toBe(
+      false,
+    );
+    expect(PutDevUserSettingsBody.safeParse({ follow_up_days: days }).success).toBe(false);
+  });
+
+  it.each([1, 30])('take follow_up_days %j', (days) => {
+    expect(DevUserSettings.safeParse({ follow_up: false, follow_up_days: days }).success).toBe(
+      true,
+    );
+  });
+
+  it('needs at least one field in the body', () => {
+    expect(PutDevUserSettingsBody.safeParse({}).success).toBe(false);
+    expect(PutDevUserSettingsBody.safeParse({ follow_up: false }).success).toBe(true);
+    expect(PutDevUserSettingsBody.safeParse({ follow_up_days: 7 }).success).toBe(true);
   });
 });
 

@@ -17,7 +17,10 @@ import {
   PLAN_ID_PATTERN,
   PLAN_MAX_IDS,
   PLAN_MAX_WAVES,
+  PLAN_CI_STATES,
   PLAN_PATH_MAX,
+  PLAN_PR_STATES,
+  PLAN_PR_SUMMARY_MAX,
   PLAN_RISK_FLAGS,
   PLAN_TASK_ID_PATTERN,
   PLAN_TEXT_MAX,
@@ -141,6 +144,24 @@ export const FINDING_ITEM: Record<string, unknown> = {
   },
   required: ['severity', 'text'],
   additionalProperties: false,
+};
+
+/** What the connector shows of the pull request: its state and its checks. */
+export const PR_REPORT: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    state: { type: 'string', enum: [...PLAN_PR_STATES], description: 'State of the pull request.' },
+    checks: { type: 'string', enum: [...PLAN_CI_STATES], description: 'State of its checks.' },
+    head_sha: {
+      type: 'string',
+      pattern: '^([0-9a-f]{40}|[0-9a-f]{64})$',
+      description: 'Full sha of the head commit the connector shows.',
+    },
+    summary: text(PLAN_PR_SUMMARY_MAX, 'What the connector shows, in short.'),
+  },
+  required: ['state', 'checks'],
+  additionalProperties: false,
+  description: 'What the connector shows of the pull request.',
 };
 
 /** The `~/` path of the repository folder, for the actions magnet runs the checks of. */

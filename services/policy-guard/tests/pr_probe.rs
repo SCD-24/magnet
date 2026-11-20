@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use common::dev::{
     envelope, RecordingExec, BASE_PROBE, BRANCH, BRANCH_PROBE, CODE_HOST, COMMIT_A, COMMIT_B,
-    OWNER, PULL_PROBE, REPO,
+    OWNER, PULL_PROBE, REPO, REPO_KEY,
 };
 use common::gate::Fixture;
-use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome};
+use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome, RefUpdate};
 use policy_guard::clients::ClientError;
 use policy_guard::config::GateMode;
 use serde_json::json;
@@ -66,10 +66,24 @@ fn assert_ask(out: &ActionOutcome) {
 }
 
 /// The fixture agent requires the gate; a plan on the branch passed on `COMMIT_A` against
-/// `BASE_1`. Returns the plan id.
+/// `BASE_1`, and `COMMIT_A` was seen pushed to the branch. Returns the plan id.
 async fn gated_plan(f: &Fixture) -> String {
     f.seed.require_gate(true).await;
+    pushed(f, COMMIT_A).await;
     passed_plan(f).await
+}
+
+/// The Guard saw `commit` pushed to the plan's branch.
+async fn pushed(f: &Fixture, commit: &str) {
+    let update = RefUpdate {
+        r#ref: format!("refs/heads/{BRANCH}"),
+        old_sha: "0".repeat(40),
+        new_sha: commit.into(),
+    };
+    let (store, seed) = (&f.h.deps.store, &f.seed);
+    let updates = [update];
+    let insert = store.insert_observed_pushes(&seed.user, &seed.agent, REPO_KEY, &updates);
+    insert.await.unwrap();
 }
 
 async fn passed_plan(f: &Fixture) -> String {
@@ -311,6 +325,24 @@ async fn a_merge_of_a_gated_branch_on_the_gates_heads_is_sent() {
         rec.names(),
         [PULL_PROBE, PULL_PROBE, BASE_PROBE, MERGE_TOOL]
     );
+    f.seed.cleanup_dev().await;
+}
+
+#[tokio::test]
+async fn a_merge_of_a_gated_head_never_seen_pushed_is_blocked_until_it_was() {
+    let Some((f, rec)) = fixture().await else {
+        return;
+    };
+    f.seed.require_gate(true).await;
+    passed_plan(&f).await;
+    rec.pull(COMMIT_A, BRANCH, "main");
+    rec.commit(BASE_PROBE, BASE_1);
+    let out = approved(&f, &merge_call(&f)).await;
+    assert_block(&out, "gate_push_missing");
+    assert_eq!(rec.names(), [PULL_PROBE, PULL_PROBE]);
+    pushed(&f, COMMIT_A).await;
+    let out = approved(&f, &merge_call(&f)).await;
+    assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
     f.seed.cleanup_dev().await;
 }
 

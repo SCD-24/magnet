@@ -35,6 +35,19 @@ service PolicyGuard {
   rpc RaiseEgressApproval(RaiseEgressApprovalRequest) returns (RaiseEgressApprovalResponse);
   // ReportEgressGateMode reports the egress proxy's VM gate mode: `off`, `shadow` or `enforce`.
   rpc ReportEgressGateMode(ReportEgressGateModeRequest) returns (ReportEgressGateModeResponse);
+  // CheckDevEgress answers, per connection, which development rule the egress proxy applies to an
+  // agent's host. Egress proxy only. An agent whose require-gate setting is off gets NONE. For a
+  // gated agent an IP literal is REFUSE, a listed code host's API host API_READ_ONLY, its git host
+  // or the host of a plan of the user GIT_PUSH_RULE, any other host NONE. No switch, override,
+  // allowlist row or held input lock changes the answer. A fact that cannot be read is
+  // UNAVAILABLE, never NONE; an agent the user does not own is NOT_FOUND.
+  rpc CheckDevEgress(CheckDevEgressRequest) returns (CheckDevEgressResponse);
+  // CheckPush judges one git push of a gated agent against the plans of the user on the pushed
+  // repository. Egress proxy only. An agent whose require-gate setting is off is allowed. Before an
+  // allow is answered, the Guard stores one observed push per ref update; the pull-request rule
+  // then needs an observed push of the gate's commit to the plan's branch. A refusal names its
+  // reason. Invalid input is INVALID_ARGUMENT, an unreadable fact UNAVAILABLE.
+  rpc CheckPush(CheckPushRequest) returns (CheckPushResponse);
   // SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.
   // It lifts only the destination gate, for that agent, in enforce mode. Platform API only; the
   // user is taken from the relayed OIDC token and must own the agent. Turning it off clears that
@@ -417,6 +430,71 @@ message ReportEgressGateModeRequest {
 
 // ReportEgressGateModeResponse is empty.
 message ReportEgressGateModeResponse {}
+
+// DevEgressMode is the development rule the egress proxy applies to one connection.
+enum DevEgressMode {
+  // Never answered.
+  DEV_EGRESS_MODE_UNSPECIFIED = 0;
+  // No development rule: the agent is not gated, or the host is no code or plan host.
+  DEV_EGRESS_MODE_NONE = 1;
+  // The host is the API host of a listed code host: reads only.
+  DEV_EGRESS_MODE_API_READ_ONLY = 2;
+  // The host is a git host of a listed code host or the host of a plan of the user: every push is
+  // judged by CheckPush.
+  DEV_EGRESS_MODE_GIT_PUSH_RULE = 3;
+  // The host is an IPv4 or IPv6 literal and the agent is gated: the connection is refused.
+  DEV_EGRESS_MODE_REFUSE = 4;
+}
+
+// CheckDevEgressRequest names who connects to which host.
+message CheckDevEgressRequest {
+  // ULID of the user.
+  string user_id = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+  // Destination host; lowercased, stripped of one trailing dot and of any port before matching.
+  string host = 3;
+}
+
+// CheckDevEgressResponse carries the mode.
+message CheckDevEgressResponse {
+  // The rule for the connection; never UNSPECIFIED.
+  DevEgressMode mode = 1;
+}
+
+// RefUpdate is one ref a push changes.
+message RefUpdate {
+  // Full ref name, `refs/...`, 1 to 300 characters.
+  string ref = 1;
+  // Commit the ref pointed at before the push: 40 or 64 lowercase hex characters.
+  string old_sha = 2;
+  // Commit the push sets the ref to: 40 or 64 lowercase hex characters, all zeros for a delete.
+  string new_sha = 3;
+}
+
+// CheckPushRequest names one push.
+message CheckPushRequest {
+  // ULID of the user.
+  string user_id = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+  // Pushed host; lowercased, stripped of one trailing dot and of any port.
+  string host = 3;
+  // Request path, at most 1024 characters. The repository key is the host and this path without
+  // a trailing `/git-receive-pack` and one trailing `.git`, leading slashes dropped.
+  string path = 4;
+  // The ref updates of the push, 1 to 100.
+  repeated RefUpdate updates = 5;
+}
+
+// CheckPushResponse carries the verdict.
+message CheckPushResponse {
+  // Whether every ref update may be pushed.
+  bool allowed = 1;
+  // Empty when allowed; else one of `push_no_plan`, `push_ref_not_allowed`, `push_base_branch`,
+  // `push_ref_delete`, `push_not_gate_commit`.
+  string reason = 2;
+}
 
 // SetAgentOverrideRequest turns one agent's switch on or off.
 message SetAgentOverrideRequest {

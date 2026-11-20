@@ -7,13 +7,13 @@ mod common;
 use std::sync::Arc;
 
 use common::dev::{
-    envelope, RecordingExec, BASE_PROBE, BRANCH, BRANCH_PROBE, COMMIT_A, OWNER, REPO,
+    envelope, RecordingExec, BASE_PROBE, BRANCH, BRANCH_PROBE, COMMIT_A, OWNER, REPO, REPO_KEY,
 };
 use common::gate::{Fixture, STEP_UP_TOKEN, TOKEN};
 use common::{lazy_store, new_id, Harness, Seed};
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::{
-    ActionRequest, GetPrApprovalRequest, GrantMode, Outcome, PrApproval, PrChoice,
+    ActionRequest, GetPrApprovalRequest, GrantMode, Outcome, PrApproval, PrChoice, RefUpdate,
     SetPrApprovalRequest,
 };
 use policy_guard::api::{get_pr_approval, set_pr_approval, Guard};
@@ -255,8 +255,37 @@ async fn the_column_refuses_a_merge_other_than_ask_so_it_cannot_be_stored() {
     f.seed.cleanup_dev().await;
 }
 
-/// A fixture whose open tool has its role, whose gate passed on `COMMIT_A` against `BASE_1`, and
-/// whose probes answer both.
+/// The Guard saw `COMMIT_A` pushed to the plan's branch.
+async fn pushed(f: &Fixture) {
+    let update = RefUpdate {
+        r#ref: format!("refs/heads/{BRANCH}"),
+        old_sha: "0".repeat(40),
+        new_sha: COMMIT_A.into(),
+    };
+    let (store, seed) = (&f.h.deps.store, &f.seed);
+    let updates = [update];
+    let insert = store.insert_observed_pushes(&seed.user, &seed.agent, REPO_KEY, &updates);
+    insert.await.unwrap();
+}
+
+/// `cleanup_dev`, plus the user's observed pushes.
+async fn cleanup_gated(f: &Fixture) {
+    let mut tx = f.seed.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id', $1, true)")
+        .bind(&f.seed.user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM policy.observed_push")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f.seed.cleanup_dev().await;
+}
+
+/// A fixture whose open tool has its role, whose gate passed on `COMMIT_A` against `BASE_1`, whose
+/// branch has an observed push of `COMMIT_A`, and whose probes answer both.
 async fn gated() -> Option<(Fixture, Arc<RecordingExec>)> {
     let mut f = fixture().await?;
     f.h.risk.dev_roles.set(OPEN_TOOL, "open_pr");
@@ -270,6 +299,7 @@ async fn gated() -> Option<(Fixture, Arc<RecordingExec>)> {
     let plan = f.seed.add_plan("ready_to_ship").await;
     f.seed.set_gate(&plan, "passed", COMMIT_A, false).await;
     f.seed.set_gate_base(&plan, BASE_1).await;
+    pushed(&f).await;
     Some((f, rec))
 }
 
@@ -302,7 +332,7 @@ async fn an_open_asks_until_auto_is_set_then_dispatches_without_an_approval() {
     let again = f.propose(open_call(&f)).await;
     assert_eq!(again.outcome(), Outcome::Ask, "{again:?}");
     assert_eq!(rec.names().len(), 3);
-    f.seed.cleanup_dev().await;
+    cleanup_gated(&f).await;
 }
 
 /// Serves a lazy-store Guard over mTLS and calls both RPCs from the SVID `uri` with an invalid

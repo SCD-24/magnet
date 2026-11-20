@@ -1,4 +1,9 @@
-import { PrApprovalSettings, type PutPrApprovalBody } from '@magnet/api-contract/plan-view';
+import {
+  DevUserSettings,
+  PrApprovalSettings,
+  type PutDevUserSettingsBody,
+  type PutPrApprovalBody,
+} from '@magnet/api-contract/plan-view';
 import { send, type ApiConfig } from './api';
 
 /** The Guard's destination gate mode. Unknown or unreadable counts as off. */
@@ -78,9 +83,30 @@ export interface GateApi {
   getPrApproval(): Promise<PrApprovalSettings>;
   /** A 403 `step_up_required` ApiError answers setting `auto` without a fresh step-up. */
   putPrApproval(body: PutPrApprovalBody): Promise<PrApprovalSettings>;
+  /** Rejects with a 404 ApiError while the deployment has not switched native development on. */
+  getDevSettings(): Promise<DevUserSettings>;
+  /** A 422 ApiError answers days outside 1 to 30. */
+  putDevSettings(body: PutDevUserSettingsBody): Promise<DevUserSettings>;
 }
 
 const id = (value: string): string => encodeURIComponent(value);
+
+type BundleCalls = Pick<
+  GateApi,
+  'listBundles' | 'addBundle' | 'editBundle' | 'removeBundle' | 'setBundleAllowed'
+>;
+
+function bundleCalls(config: ApiConfig, url: string): BundleCalls {
+  return {
+    listBundles: () => send(config, url),
+    addBundle: (name, hosts) => send(config, url, { name, hosts }),
+    editBundle: (bundle, name, hosts) =>
+      send(config, `${url}/${id(bundle)}`, { name, hosts }, 'PUT'),
+    removeBundle: (bundle) => send(config, `${url}/${id(bundle)}`, undefined, 'DELETE'),
+    setBundleAllowed: (bundle, allowed) =>
+      send(config, `${url}/${id(bundle)}/allowed`, { allowed }, 'PUT'),
+  };
+}
 
 function prApprovalCalls(
   config: ApiConfig,
@@ -89,6 +115,16 @@ function prApprovalCalls(
   return {
     getPrApproval: async () => PrApprovalSettings.parse(await send(config, url)),
     putPrApproval: async (body) => PrApprovalSettings.parse(await send(config, url, body, 'PUT')),
+  };
+}
+
+function devSettingsCalls(
+  config: ApiConfig,
+  url: string,
+): Pick<GateApi, 'getDevSettings' | 'putDevSettings'> {
+  return {
+    getDevSettings: async () => DevUserSettings.parse(await send(config, url)),
+    putDevSettings: async (body) => DevUserSettings.parse(await send(config, url, body, 'PUT')),
   };
 }
 
@@ -110,15 +146,10 @@ export function gateApi(config: ApiConfig): GateApi {
     listAllow: () => send(config, `${base}/allowlist`),
     addAllow: (host, agentId) => send(config, `${base}/allowlist`, { host, agentId }),
     removeAllow: (entry) => send(config, `${base}/allowlist/${id(entry)}`, undefined, 'DELETE'),
-    listBundles: () => send(config, `${base}/bundles`),
-    addBundle: (name, hosts) => send(config, `${base}/bundles`, { name, hosts }),
-    editBundle: (bundle, name, hosts) =>
-      send(config, `${base}/bundles/${id(bundle)}`, { name, hosts }, 'PUT'),
-    removeBundle: (bundle) => send(config, `${base}/bundles/${id(bundle)}`, undefined, 'DELETE'),
-    setBundleAllowed: (bundle, allowed) =>
-      send(config, `${base}/bundles/${id(bundle)}/allowed`, { allowed }, 'PUT'),
+    ...bundleCalls(config, `${base}/bundles`),
     taskRun: (taskId) => send(config, `${base}/tasks/${id(taskId)}/run`),
     grantRun: (taskId, hosts) => send(config, `${base}/run-grants`, { taskId, hosts }),
     ...prApprovalCalls(config, `${base}/pr-approval`),
+    ...devSettingsCalls(config, `${config.apiUrl}/v1/me/dev-settings`),
   };
 }

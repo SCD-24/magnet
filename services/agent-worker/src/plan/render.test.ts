@@ -9,6 +9,7 @@ import {
   LEFT_NEXT_PREFIX,
   LEFT_NEXT_SUFFIX,
   PLAN_REFUSAL_HINTS,
+  PR_REPORT_NEXT,
   RECORD_REVIEW_NEXT,
   refusalText,
   renderResult,
@@ -34,6 +35,15 @@ describe('refusal hints', () => {
   ] as const)('%s is a known code with its own hint', (code) => {
     expect(PLAN_ERROR_CODES).toContain(code);
     expect(PLAN_REFUSAL_HINTS[code].length).toBeGreaterThan(10);
+  });
+
+  it.each([
+    ['plan_no_pr', 'plan ship with result {pr_url}'],
+    ['plan_branch_is_base', 'may not be the base branch'],
+    ['plan_branch_taken', 'another plan that is not finished'],
+    ['plan_branch_frozen', 'has a gate result cannot be changed'],
+  ] as const)('%s has the hint that names what to do', (code, part) => {
+    expect(PLAN_REFUSAL_HINTS[code]).toContain(part);
   });
 
   it('tells a caller with approved checks to verify with repo_path', () => {
@@ -125,6 +135,42 @@ describe('renderResult', () => {
     });
     expect(out['next']).toContain('nothing was deleted');
     expect(out['next']).toContain('`devflow worktrees` lists them');
+  });
+
+  describe('a ship that reports the pull request', () => {
+    const report = (state: string, checks: string) => ({
+      plan: { id: PLAN },
+      pr: { state, checks },
+      follow_up: 'on',
+    });
+    const render = (state: string, checks: string) =>
+      renderResult('ship', { plan: PLAN, pr: { state, checks } }, report(state, checks))['next'];
+
+    it.each([
+      ['open', 'failed', PR_REPORT_NEXT.failed],
+      ['open', 'passed', PR_REPORT_NEXT.idle],
+      ['open', 'pending', PR_REPORT_NEXT.idle],
+      ['open', 'none', PR_REPORT_NEXT.idle],
+      ['merged', 'passed', PR_REPORT_NEXT.finished],
+      ['closed', 'none', PR_REPORT_NEXT.finished],
+    ])('state %s with checks %s gets its next text', (state, checks, next) => {
+      expect(render(state, checks)).toBe(next);
+    });
+
+    it('says what to do on failed checks, and that a finished pull request stopped the follow-up', () => {
+      expect(PR_REPORT_NEXT.failed).toContain('plan state, to: reopen');
+      expect(PR_REPORT_NEXT.finished).toContain('the follow-up has stopped');
+    });
+
+    it('never gets the open-the-pull-request text, even when the result names a mode', () => {
+      const out = renderResult(
+        'ship',
+        { plan: PLAN, pr: {} },
+        { ...report('open', 'none'), mode: 'pr' },
+      );
+      expect(out['next']).not.toBe(SHIP_NEXT.pr);
+      expect(String(out['next'])).not.toContain('open the pull request');
+    });
   });
 
   it('adds nothing for an empty or absent left', () => {

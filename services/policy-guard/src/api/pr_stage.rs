@@ -61,7 +61,8 @@ impl Call<'_> {
             facts: facts.clone(),
             auto_allowed: false,
         };
-        if let Some(block) = pr::gate_rule(&call, &facts) {
+        let pushed = self.pr_gate_pushed(&call, dev, &facts).await?;
+        if let Some(block) = pr::gate_rule(&call, &facts, pushed) {
             return Ok((block, mark));
         }
         let Some(stage) = self.pr_approval_stage(ctx, call.role, &facts).await? else {
@@ -102,6 +103,29 @@ impl Call<'_> {
             }),
         };
         read.map_err(|e| store_err(&e))
+    }
+
+    /// Whether the gate's commit was seen pushed to the opened branch. Read only for a required,
+    /// passed gate, the one case the gate rule asks it; `false` otherwise.
+    async fn pr_gate_pushed(
+        &self,
+        call: &DevCall,
+        dev: &DevInfo,
+        facts: &BranchGate,
+    ) -> Result<bool, Status> {
+        let parts = (call.repo_key.as_deref(), call.branch.as_deref());
+        let (Some(key), Some(branch)) = parts else {
+            return Ok(false);
+        };
+        let Some(commit) = facts.gate_commit.as_deref() else {
+            return Ok(false);
+        };
+        if !facts.required || !facts.passed() {
+            return Ok(false);
+        }
+        let key = (key, dev.fold_repo_case);
+        let read = self.d.store.pushed(&self.tp.user_id, key, branch, commit);
+        read.await.map_err(|e| store_err(&e))
     }
 
     /// The `pr_approval` stage with the user's setting, the switches and the approval's commit.

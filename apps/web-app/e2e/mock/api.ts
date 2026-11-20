@@ -19,7 +19,12 @@ import { E2E_APP_BUILT_AT, E2E_APP_VERSION } from './build.js';
 import { getAgent, getAgents, getCatalog, handlePatchProfile, handlePutModel } from './model.js';
 import { ACCESS_TOKEN } from './oidc.js';
 import { handlePrefs } from './prefs.js';
-import { handlePrApproval, resetPrApproval } from './prApproval.js';
+import {
+  handleDevSettings,
+  handlePrApproval,
+  resetDevSettings,
+  resetPrApproval,
+} from './prApproval.js';
 import { handlePreferences, resetPreferences } from './preferences.js';
 import { handleRooms } from './rooms.js';
 import { handleRoutines } from './routines.js';
@@ -50,7 +55,7 @@ let chosenDefaultId: string | undefined;
 /**
  * Forgets a default agent chosen through PUT /v1/me/default-agent and the theme saved through
  * PUT /v1/me/preferences, the setups saved or applied through the setups routes, and the knowledge
- * setting and pins, and the pull-request approval choice (all are /v1/me or per-agent state,
+ * setting and pins, and the pull-request approval choice and the follow-up settings (all are /v1/me or per-agent state,
  * reset together by POST /__mock/reset).
  */
 export function resetDefaultAgent(): void {
@@ -60,6 +65,7 @@ export function resetDefaultAgent(): void {
   resetKnowledge();
   resetPlans();
   resetPrApproval();
+  resetDevSettings();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -222,7 +228,7 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleWebSearch(req, res, url) || handleAuthMode(req, res, url)) return true;
   if (handleSecrets(req, res, url) || handlePlans(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;
-  if (handleAgentWrite(req, res, url.pathname)) return true;
+  if (handleAgentWrite(req, res, url.pathname) || handleDevSettings(req, res, url)) return true;
   if (handleDefaultAgent(req, res, url.pathname)) return true;
   if (handleLifecycle(req, res, url, LIFECYCLE)) return true;
   if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {

@@ -5,6 +5,7 @@ use http::{Request, Response, StatusCode};
 use hyper::body::Incoming;
 use service_kit::host::normalize_host;
 
+use super::vm_intercept::dev_mode;
 use super::vm_serve::{refuse, VmState};
 use super::ProxyState;
 use crate::forward::{forward, json_reason, ProxyBody};
@@ -53,6 +54,9 @@ pub(super) async fn plain(
     };
     let listed = state.vm.listed(&host, port);
     if let Err(reason) = enforce_at_listed(&state.vm.config, who, &host, HTTPS_PORT, listed).await {
+        return refuse(reason);
+    }
+    if let Err(reason) = dev_mode(&state.vm, who, &host).await {
         return refuse(reason);
     }
     // GET/HEAD only: any request body is dropped, never forwarded.

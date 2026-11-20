@@ -48,6 +48,24 @@ pub const REGISTRY_NOT_ALLOWED: ReasonCode = ReasonCode("registry_not_allowed");
 pub const REGISTRY_UNAVAILABLE: ReasonCode = ReasonCode("registry_unavailable");
 /// A request on a `nocred` connection declared a body.
 pub const REGISTRY_BODY_NOT_ALLOWED: ReasonCode = ReasonCode("registry_body_not_allowed");
+/// A credential host is served by a connector; the stored credential is not for the VM.
+pub const USE_CONNECTOR: ReasonCode = ReasonCode("use_connector");
+/// A push to a repository for which the user has no plan.
+pub const PUSH_NO_PLAN: ReasonCode = ReasonCode("push_no_plan");
+/// A push to a ref the plan does not allow.
+pub const PUSH_REF_NOT_ALLOWED: ReasonCode = ReasonCode("push_ref_not_allowed");
+/// A push to the base branch of the plan.
+pub const PUSH_BASE_BRANCH: ReasonCode = ReasonCode("push_base_branch");
+/// A push that deletes a ref.
+pub const PUSH_REF_DELETE: ReasonCode = ReasonCode("push_ref_delete");
+/// A push the proxy cannot read exactly, or whose refusal reason it does not know.
+pub const PUSH_UNREADABLE: ReasonCode = ReasonCode("push_unreadable");
+/// The Guard gave no usable answer to a development rule question.
+pub const DEV_GATE_UNAVAILABLE: ReasonCode = ReasonCode("dev_gate_unavailable");
+/// The host is an IP literal and the agent is gated.
+pub const DEV_IP_LITERAL: ReasonCode = ReasonCode("dev_ip_literal");
+/// A push whose commit is not the gate's commit.
+pub const PUSH_NOT_GATE_COMMIT: ReasonCode = ReasonCode("push_not_gate_commit");
 
 /// Who sent the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

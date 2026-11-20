@@ -289,7 +289,7 @@ export interface TriggerFiredPayload {
 }
 
 /** Why a routine run was skipped. */
-export type RoutineRunSkipReason = 'overlap' | 'cap_routine' | 'cap_user';
+export type RoutineRunSkipReason = 'overlap' | 'cap_routine' | 'cap_user' | 'ended';
 
 /** Payload of routine.run.skipped (a routine fire dropped by its overlap policy). */
 export interface RoutineRunSkippedPayload {

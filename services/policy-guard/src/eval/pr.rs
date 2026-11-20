@@ -26,6 +26,9 @@ pub const REASON_PR_ARGS_UNREADABLE: &str = "pr_args_unreadable";
 pub const REASON_GATE_NO_PLAN: &str = "gate_no_plan";
 /// Reason of the BLOCK of a gated call whose plan's gate has not passed.
 pub const REASON_GATE_NOT_PASSED: &str = "gate_not_passed";
+/// Reason of the BLOCK of a gated call whose passed gate's commit was never seen pushed to the
+/// plan's branch.
+pub const REASON_GATE_PUSH_MISSING: &str = "gate_push_missing";
 /// Gate state that counts as passed; `stale` and every other state do not.
 const GATE_PASSED: &str = "passed";
 /// Longest owner, repository or branch name read from a call's arguments.
@@ -181,6 +184,23 @@ impl BranchGate {
     }
 }
 
+/// One plan of the user on a pushed host (`policy.dev_push_plans`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PushPlan {
+    /// The plan's repository key.
+    pub repo_key: String,
+    /// The plan's agent.
+    pub plan_agent_id: String,
+    /// The plan's branch, when set.
+    pub branch: Option<String>,
+    /// The plan's base ref, as stored.
+    pub base_ref: Option<String>,
+    /// The plan's status.
+    pub status: String,
+    /// The commit of a passed gate of a `ready_to_ship` plan; `None` otherwise.
+    pub gate_commit: Option<String>,
+}
+
 /// The facts the approval stage reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)] // six independent facts, each a yes or no.
@@ -256,9 +276,9 @@ pub fn dev_call(info: &DevInfo, arguments: &Value) -> DevCall {
 }
 
 /// The dev gate's rule on opening a pull request; `Some` is a BLOCK. A merge is decided at
-/// dispatch, not here.
+/// dispatch, not here. `pushed` says whether the gate's commit was seen pushed to the branch.
 #[must_use]
-pub fn gate_rule(call: &DevCall, facts: &BranchGate) -> Option<Decision> {
+pub fn gate_rule(call: &DevCall, facts: &BranchGate, pushed: bool) -> Option<Decision> {
     if call.role != PrRole::OpenPr || !facts.required {
         return None;
     }
@@ -268,6 +288,8 @@ pub fn gate_rule(call: &DevCall, facts: &BranchGate) -> Option<Decision> {
         REASON_GATE_NO_PLAN
     } else if !facts.passed() {
         REASON_GATE_NOT_PASSED
+    } else if !pushed {
+        REASON_GATE_PUSH_MISSING
     } else {
         return None;
     };

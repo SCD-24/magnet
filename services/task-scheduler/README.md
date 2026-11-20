@@ -30,6 +30,12 @@ carry `matchedEventId` so a replayed event is skipped once). Migration
 Routine tasks are stamped `definition_version` 0; agent-runtime pins each to the agent's active
 definition version at task start (`services/agent-runtime/src/routine-pin.ts`).
 
+A routine whose `ends_at` is set and not in the future is treated like a disabled one: the sync
+drops its trigger and creates none, and a fire that still reaches the gate creates no task and
+appends `routine.run.skipped` with `reason: 'ended'`. The scheduler only reads the row (it has
+no UPDATE on `scheduling.routine`): `enabled` and `ends_at` are never changed. A NULL `ends_at`
+means the routine never ends.
+
 ## Loops
 
 - **sync** (`TRIGGER_SYNC_INTERVAL_MS`): syncs routines (above), then pages `AgentAdmin.ListTriggerSources`, replaces an

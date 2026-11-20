@@ -8,9 +8,10 @@ use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
     ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, AddDestinationAllowRequest,
-    AddDestinationBundleRequest, CheckEgressRequest, CheckEgressResponse,
-    ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
-    DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
+    AddDestinationBundleRequest, CheckDevEgressRequest, CheckDevEgressResponse, CheckEgressRequest,
+    CheckEgressResponse, CheckPushRequest, CheckPushResponse, ConvertApprovalToRuleRequest,
+    ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
+    DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
     EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
     GetGateSwitchesResponse, GetPrApprovalRequest, GrantRunDestinationsRequest,
     GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
@@ -150,6 +151,20 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<ReportEgressGateModeRequest>,
     ) -> Result<Response<ReportEgressGateModeResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn check_dev_egress(
+        &self,
+        _: Request<CheckDevEgressRequest>,
+    ) -> Result<Response<CheckDevEgressResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn check_push(
+        &self,
+        _: Request<CheckPushRequest>,
+    ) -> Result<Response<CheckPushResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
 

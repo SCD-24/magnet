@@ -16,6 +16,7 @@ import {
   failureText,
   PLAN_FUNCTIONS,
   PLAN_ROLE_SQL,
+  PR_REPORT_FUNCTION,
   RUN_FUNCTIONS,
 } from './queries.js';
 import type { PlanFunction } from './queries.js';
@@ -74,6 +75,14 @@ function functionOf(action: string): PlanFunction | undefined {
     : undefined;
 }
 
+/** Tool error of a ship that carries both a result and a pull-request report. */
+export const SHIP_RESULT_AND_PR_TEXT = 'invalid: give result or pr, not both';
+
+/** True for a ship that reports the pull request: it has `pr` and no `result`. */
+function isPrReport(action: string, input: Record<string, unknown>): boolean {
+  return action === 'ship' && Object.hasOwn(input, 'pr') && !Object.hasOwn(input, 'result');
+}
+
 /** The tool error of a failed call: a store refusal, else the store is unavailable (logged). */
 function failed(call: PlanCall, err: unknown): PlanOutcome {
   return { ok: false, text: failureText(call.step, call.action, err) };
@@ -94,7 +103,9 @@ async function runInTransaction(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const { taskId, taint = [] } = call.step;
-  const result = await callPlan(c, fn, taskId, args, taint.length > 0);
+  // A pull-request report repeats outside text, so it is always tainted.
+  const tainted = fn === PR_REPORT_FUNCTION || taint.length > 0;
+  const result = await callPlan(c, fn, taskId, args, tainted);
   if (!listsLeft(call)) return result;
   return { ...result, left: await callPlanLeft(c, taskId, String(args['plan'])) };
 }
@@ -109,7 +120,7 @@ async function runInTransaction(
 export async function executePlan(call: PlanCall): Promise<PlanOutcome> {
   const row = PLAN_ACTIONS.find((a) => a.name === call.action);
   if (row === undefined) return { ok: false, text: UNKNOWN_ACTION_TEXT };
-  const fn = functionOf(call.action);
+  const fn = isPrReport(call.action, call.input) ? PR_REPORT_FUNCTION : functionOf(call.action);
   if (!row.on || fn === undefined) return { ok: false, text: PLAN_UNAVAILABLE_TEXT };
   const built = planArgs(call.action, call.input, call.step);
   if (!built.ok) return built;
@@ -197,10 +208,11 @@ async function runRequested(
   return { result: { ...block(use.toolUseId), content, isError: true } };
 }
 
-/** True for an action the runtime runs: verify, checks, and a ship that carries no result. */
+/** True for an action the runtime runs: verify, checks, and a ship that carries no result and no pr. */
 function asksRuntime(action: string, input: Record<string, unknown>): boolean {
   return (
-    Object.hasOwn(RUN_FUNCTIONS, action) && (action !== 'ship' || !Object.hasOwn(input, 'result'))
+    Object.hasOwn(RUN_FUNCTIONS, action) &&
+    (action !== 'ship' || !(Object.hasOwn(input, 'result') || Object.hasOwn(input, 'pr')))
   );
 }
 
@@ -225,6 +237,11 @@ export async function runPlanCall(
   const input = raw as Record<string, unknown>;
   if (use.action === REVIEW_ACTION) {
     return requestReview(step, { toolUseId: use.toolUseId, input }, executePlan);
+  }
+  if (use.action === 'ship' && Object.hasOwn(input, 'pr')) {
+    return Object.hasOwn(input, 'result')
+      ? { result: { ...block(use.toolUseId), content: SHIP_RESULT_AND_PR_TEXT, isError: true } }
+      : plainCall(step, use, input);
   }
   if (step.nativeDevelopment === true && asksRuntime(use.action, input)) {
     return runRequested(step, use, input);

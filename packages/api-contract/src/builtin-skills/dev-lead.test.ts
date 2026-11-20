@@ -18,6 +18,7 @@ const cases: { skill: DevSkill; requires: string[] }[] = [
       'plan:finding',
       'plan:ship',
       'plan:state',
+      'plan:update',
       'plan:note',
       'plan:checks',
       'computer:exec',
@@ -72,6 +73,38 @@ describe('ship wording', () => {
     expect(text).toContain('gate_base_stale');
     expect(text).toMatch(/a merge always asks the user/);
     expect(text).toMatch(/unattended run cannot merge/);
+  });
+  it('dev-workflow says what a refused push means and what the plan branch rules are', () => {
+    const text = DEV_WORKFLOW.instructions;
+    for (const word of [
+      'push_no_plan',
+      'push_ref_not_allowed',
+      'push_base_branch',
+      'push_ref_delete',
+      'push_not_gate_commit',
+      'push_unreadable',
+      'dev_ip_literal',
+      'dev_gate_unavailable',
+      'IP address',
+      'host name',
+      'plan_branch_is_base',
+      'plan_branch_taken',
+      'plan_branch_frozen',
+      'over HTTPS only',
+      '`use_connector`',
+      'use the connector',
+      'Never ask a bot to merge',
+    ]) {
+      expect(text).toContain(word);
+    }
+  });
+  it('dev-workflow says what to do after the pull request', () => {
+    const text = DEV_WORKFLOW.instructions;
+    expect(text).toContain('report with plan__ship and pr (state and checks)');
+    expect(text).toContain('merge the base branch in; never rewrite history');
+    expect(text).toContain('a question for the user, not a task');
+    expect(text).toContain('plan__update');
+    expect(text).toContain('report it and stop');
   });
   it('dev-workflow states what the gate shows and what it does not', () => {
     const text = DEV_WORKFLOW.instructions;

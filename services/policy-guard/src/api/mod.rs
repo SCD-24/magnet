@@ -15,6 +15,7 @@ mod control_token;
 mod convert;
 mod convertible;
 mod decide;
+mod dev_egress;
 mod egress_key;
 mod gate_facts;
 mod gate_switches;
@@ -41,8 +42,9 @@ use std::sync::Arc;
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
     ActionBatch, ActionBatchOutcome, ActionKind, ActionOutcome, ActionRequest,
-    AddDestinationAllowRequest, AddDestinationBundleRequest, CheckEgressRequest,
-    CheckEgressResponse, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
+    AddDestinationAllowRequest, AddDestinationBundleRequest, CheckDevEgressRequest,
+    CheckDevEgressResponse, CheckEgressRequest, CheckEgressResponse, CheckPushRequest,
+    CheckPushResponse, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
     DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
     DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
     GetGateSwitchesRequest, GetGateSwitchesResponse, GetPrApprovalRequest,
@@ -70,6 +72,7 @@ pub use bundles::{
 pub use channel_approval::{decide as decide_channel_approval, AttemptLimiter};
 pub use check_egress::{check_egress_proxy, handle as check_egress};
 pub use control_token::handle as issue_control_token;
+pub use dev_egress::{check_dev_egress, check_push};
 pub use gate_facts::{apply_gate, GateInput};
 pub use gate_switches::{load_gate_switches, try_load_gate_switches};
 pub use list_approvals::handle as list_agent_approvals;
@@ -291,6 +294,26 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<ReportEgressGateModeResponse>, Status> {
         check_egress_proxy(&peer_spiffe_id(&request)?)?;
         report_gate_mode::handle(&self.deps, request.get_ref()).map(Response::new)
+    }
+
+    async fn check_dev_egress(
+        &self,
+        request: Request<CheckDevEgressRequest>,
+    ) -> Result<Response<CheckDevEgressResponse>, Status> {
+        check_egress_proxy(&peer_spiffe_id(&request)?)?;
+        dev_egress::check_dev_egress(&self.deps, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn check_push(
+        &self,
+        request: Request<CheckPushRequest>,
+    ) -> Result<Response<CheckPushResponse>, Status> {
+        check_egress_proxy(&peer_spiffe_id(&request)?)?;
+        dev_egress::check_push(&self.deps, request.into_inner())
+            .await
+            .map(Response::new)
     }
 
     async fn set_agent_override(

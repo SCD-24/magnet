@@ -7,6 +7,7 @@ import type { PlanDetail, PlanRiskFlag, PlansApi } from './plansApi';
 import { PlanChecks } from './PlanChecks';
 import { PlanFindings } from './PlanFindings';
 import { PlanGate } from './PlanGate';
+import { PlanPr } from './PlanPr';
 import { PlanRecord } from './PlanRecord';
 import { PlanTasks } from './PlanTasks';
 import { usePlan } from './usePlans';
@@ -198,6 +199,7 @@ function PlanBody(props: { plan: PlanDetail; view: PlanState; viewProps: PlanVie
       <NeedsBox plan={plan} view={view} />
       <PlanText plan={plan} />
       <Shipping plan={plan} />
+      {plan.pr && <PlanPr pr={plan.pr} />}
       <ShipCards config={viewProps} plan={plan} view={view} />
       <PlanTasks tasks={plan.tasks} checks={plan.checks} />
       <PlanFindings

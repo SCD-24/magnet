@@ -17,6 +17,8 @@ mod plan;
 mod plan_tests;
 pub mod pr;
 #[cfg(test)]
+mod pr_push_tests;
+#[cfg(test)]
 mod pr_tests;
 mod reviewer;
 #[cfg(test)]

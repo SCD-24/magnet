@@ -5,6 +5,7 @@
  * schemas and the Plan view's response schemas are built on these elsewhere.
  */
 
+export * from './plan-after-pr.js';
 export * from './plan-checks.js';
 export * from './plan-gate.js';
 
@@ -216,6 +217,10 @@ export const PLAN_ERROR_CODES = [
   'plan_no_branch',
   'plan_checks_approved',
   'plan_gate_not_passed',
+  'plan_no_pr',
+  'plan_branch_is_base',
+  'plan_branch_taken',
+  'plan_branch_frozen',
 ] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 

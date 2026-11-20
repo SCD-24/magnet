@@ -10,6 +10,7 @@
  * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
  * cleanly without it.
  */
+import type { PlanPrView } from '@magnet/api-contract/plan-view';
 import { createPool, migrate } from '@magnet/db';
 import pg from 'pg';
 import { ulid } from 'ulid';
@@ -58,6 +59,16 @@ const LATER_LINK_SQL = `INSERT INTO runtime.plan_link (plan_id, task_id, user_id
 const SUB_AGENT_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, parent_task_id,
     root_task_id, child_task_id, depth, name, brief, tools_ceiling, status, plan_id)
   VALUES ($1, $2, $3, $4, $4, $5, 1, 'n', 'b', '[]', 'completed', $6)`;
+const PR_COLUMNS_SQL = `UPDATE runtime.plan SET pr_url = 'https://git.example.org/team/app/pull/7',
+    pr_number = 7, pr_state = 'open', ci_state = 'failed', pr_head_sha = $2,
+    pr_summary = 'Lint failed.', pr_checked_at = '2026-05-01T10:00:00Z' WHERE id = $1`;
+const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
+const REGISTRY_AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status)
+  VALUES ($1, $2, 'active')`;
+/** A follow-up routine of plan `$4`, switched off, ending at a fixed time. */
+const ROUTINE_SQL = `INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, prompt,
+    enabled, plan_id, ends_at)
+  VALUES ($1, $2, $3, 'r', 'schedule', '0 9 * * *', 'p', false, $4, '2026-05-08T10:00:00Z')`;
 const EVENT_SQL = `INSERT INTO event_log.event
     (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, 'agent-worker', 'untrusted')`;
@@ -325,5 +336,39 @@ describe.skipIf(databaseUrl === undefined)('Plan view reads (requires DATABASE_U
         const row = (await loadPlan(pool, userA, p.id, true))?.plan;
         expect(row?.gate_waiting).toBe(listed.get(p.id));
       }
+    }));
+
+  it('reads the pull request of a plan with its routine as stored, and null without a URL', () =>
+    planTx(async (c, pool) => {
+      const seed = seeder(c, userA, agent);
+      const [bare, open, followed] = [
+        await seed.plan(ulid()),
+        await seed.plan(ulid()),
+        await seed.plan(ulid()),
+      ];
+      const sha = 'a'.repeat(40);
+      for (const p of [open, followed]) await asOwner(c, userA, PR_COLUMNS_SQL, [p.id, sha]);
+      await c.query('RESET ROLE');
+      await c.query("SELECT set_config('app.user_id', $1, true)", [userA]);
+      await c.query(USER_SQL, [userA, `u-${userA}`]);
+      await c.query(REGISTRY_AGENT_SQL, [agent, userA]);
+      await c.query('SET LOCAL ROLE scheduling_owner');
+      await c.query(ROUTINE_SQL, [ulid(), userA, agent, followed.id]);
+      const pr = async (id: string, user = userA) =>
+        (await loadPlan(pool, user, id))?.plan as { pr?: PlanPrView | null } | undefined;
+      expect((await pr(bare.id))?.pr).toBeNull();
+      expect((await pr(open.id))?.pr).toEqual({
+        state: 'open',
+        ci_state: 'failed',
+        head_sha: sha,
+        summary: 'Lint failed.',
+        checked_at: '2026-05-01T10:00:00.000Z',
+        follow_up: null,
+      });
+      expect((await pr(followed.id))?.pr?.follow_up).toEqual({
+        enabled: false,
+        ends_at: '2026-05-08T10:00:00.000Z',
+      });
+      expect(await pr(followed.id, userB)).toBeUndefined();
     }));
 });

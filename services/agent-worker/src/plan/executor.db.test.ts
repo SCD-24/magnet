@@ -173,6 +173,45 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     expect(shipped).toMatchObject({ mode: 'local', plan: { status: 'shipped' } });
   });
 
+  /** A plan on a remote repository, verified and shipped with a pull request url. */
+  async function shipWithPr(withPr: boolean) {
+    const s = await seed();
+    const tools = [{ toolId: 'pr', action: 'open', devRole: 'open_pr' }];
+    const step: PlanStep = { ...s.step, tools };
+    const create = { ...CREATE, repo: 'https://example.org/org/app.git' };
+    const { id } = (await s.run('create', create))['plan'] as Summary;
+    await s.run('task', { plan: id, op: 'start', ids: ['t1'] });
+    const checks = [{ command: 'pnpm test', exit_code: 0 }];
+    await s.run('verify', { plan: id, scope: 'plan', commit: SHA, checks });
+    expect(await runOk(step, 'ship', { plan: id })).toMatchObject({ mode: 'pr' });
+    if (withPr) {
+      const result = { pr_url: 'https://example.org/org/app/pull/7', pr_number: 7 };
+      await runOk(step, 'ship', { plan: id, result });
+    }
+    return { step, id };
+  }
+
+  it('accepts a pull-request report on a shipped pr plan, and marks the plan tainted', async () => {
+    const { step, id } = await shipWithPr(true);
+    const pr = { state: 'open', checks: 'failed', head_sha: SHA, summary: 'one job failed' };
+    const out = await runOk(step, 'ship', { plan: id, pr });
+    expect(out).toMatchObject({ pr: { state: 'open', checks: 'failed' }, follow_up: 'on' });
+    expect(out['next']).toContain('reopen the plan');
+    expect((await runOk(step, 'show', { plan: id }))['tainted']).toBe(true);
+    const merged = await runOk(step, 'ship', {
+      plan: id,
+      pr: { state: 'merged', checks: 'passed' },
+    });
+    expect(merged).toMatchObject({ follow_up: 'stopped' });
+    expect(merged['next']).toContain('the follow-up has stopped');
+  });
+
+  it('answers a pr report on a plan without a pull request with the plan_no_pr hint', async () => {
+    const { step, id } = await shipWithPr(false);
+    const text = await refused(step, 'ship', { plan: id, pr: { state: 'open', checks: 'none' } });
+    expect(text).toBe(refusalText('plan_no_pr'));
+  });
+
   it('keeps the self-run flow with NATIVE_DEVELOPMENT on while the repository has no check', async () => {
     const s = await seed();
     const step: PlanStep = { ...s.step, nativeDevelopment: true };

@@ -7,6 +7,7 @@ import {
   DEFAULT_USER_ROUTINE_MAX_RUNS_PER_DAY,
 } from './config.js';
 import { INSERT_EVENT, LOCK } from './fire-sql.js';
+import { routineEnded } from './routine-ends.js';
 
 /** Rolling window over which routine run caps are counted (24h). */
 export const ROUTINE_CAP_WINDOW_MS = 86_400_000;
@@ -91,8 +92,9 @@ async function insertSkipped(
 }
 
 /**
- * Gate a routine fire: overlap policy 'skip' (previous task still queued or running) and the
- * rolling 24h per-routine / per-user run caps. A blocked fire appends routine.run.skipped.
+ * Gate a routine fire: a routine whose end time has passed (reason 'ended'), overlap policy
+ * 'skip' (previous task still queued or running) and the rolling 24h per-routine / per-user run
+ * caps. A blocked fire appends routine.run.skipped.
  * @returns true when the fire is blocked (a skip event was recorded; create no task).
  */
 export async function routineBlocked(
@@ -102,7 +104,11 @@ export async function routineBlocked(
   caps: CapOverrides,
   newId: () => string,
 ): Promise<boolean> {
-  const reason = (await routineBusy(c, g)) ? 'overlap' : await capReached(c, g, now, caps);
+  const reason = (await routineEnded(c, g.routineId, now))
+    ? 'ended'
+    : (await routineBusy(c, g))
+      ? 'overlap'
+      : await capReached(c, g, now, caps);
   if (reason === null) return false;
   await insertSkipped(c, g, newId, reason);
   return true;

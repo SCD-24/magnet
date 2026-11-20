@@ -23,11 +23,13 @@ import {
   PlanUsage,
 } from './plan-view-items.js';
 import { PlanChecksView } from './plan-view-checks.js';
+import { PlanPrView } from './plan-view-pr.js';
 import { DevGateView, PlanGateView, PrBlockedView } from './plan-view-gate.js';
 
 export * from './plan-view-checks.js';
 export * from './plan-view-gate.js';
 export * from './plan-view-items.js';
+export * from './plan-view-pr.js';
 
 /** Most plans one list answer holds. */
 export const PLAN_LIST_MAX = 50;
@@ -150,6 +152,7 @@ export const PlanDetail = z.object({
   gate: PlanGateView.nullable().optional(),
   dev_gate: DevGateView.optional(),
   pr_blocked: PrBlockedView.nullable().optional(),
+  pr: PlanPrView.nullable().optional(),
 });
 /** Inferred type of {@link PlanDetail}. */
 export type PlanDetail = z.infer<typeof PlanDetail>;

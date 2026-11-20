@@ -11,7 +11,7 @@ pub use temporal::{
 
 use async_trait::async_trait;
 use guard_proto::guard::v1::{
-    AgentPrincipal, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest,
+    AgentPrincipal, CodeHost, ExecuteRequest, GetAgentPrincipalRequest, GetToolRiskRequest,
     GetToolRisksRequest, GetToolRisksResponse, JudgeRequest, JudgeVerdict, KeySet,
     ListGrantsRequest, ListGrantsResponse, ToolRiskInfo,
 };
@@ -73,6 +73,10 @@ pub trait ToolRisk: Send + Sync {
         &self,
         req: GetToolRisksRequest,
     ) -> Result<GetToolRisksResponse, ClientError>;
+    /// Lists the code hosts of the listed connector catalogue. The default lists none.
+    async fn list_code_hosts(&self) -> Result<Vec<CodeHost>, ClientError> {
+        Ok(Vec::new())
+    }
 }
 
 /// Connector runner dispatch.

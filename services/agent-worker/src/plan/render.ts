@@ -56,6 +56,12 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
     'this repository has approved checks, so your own results are not accepted: call plan verify with repo_path (the `~/` path of the repository folder) so magnet runs them',
   plan_gate_not_passed:
     'the ship gate has not passed for this plan: call plan ship with repo_path and fix what it lists',
+  plan_no_pr: 'this plan has no pull request recorded: call plan ship with result {pr_url} first',
+  plan_branch_is_base:
+    'the plan branch may not be the base branch: record another branch with plan update',
+  plan_branch_taken:
+    'another plan that is not finished already uses this branch in this repository: choose another branch',
+  plan_branch_frozen: 'the branch of a plan that has a gate result cannot be changed',
 };
 
 /** Advice on a verify that escalated. */
@@ -70,6 +76,13 @@ export const SHIP_NEXT: Readonly<Record<PlanShipMode, string>> = {
     'no pull-request tool is offered on this step, so this plan ships push-only: push the branch, call ship again with result.pushed_sha, and tell the user the branch name so they can open the pull request themselves',
   local: 'this repository has no remote: commit the work and call ship again with an empty result',
 };
+/** Advice on a pull-request report, by what was reported. */
+export const PR_REPORT_NEXT = {
+  failed:
+    'reopen the plan (plan state, to: reopen), add fix tasks with plan update, then build, verify, review, ship and push as before',
+  finished: 'the pull request is finished; the follow-up has stopped',
+  idle: 'nothing to do now; the follow-up will look again',
+} as const;
 /** Advice on a recorded review: the reviewer's last step. */
 export const RECORD_REVIEW_NEXT =
   'recorded; now answer with a short summary of the verdict and the blocking findings, and call nothing else';
@@ -167,6 +180,13 @@ function shipMode(result: Record<string, unknown>): PlanShipMode | undefined {
     : undefined;
 }
 
+/** The advice of a ship that reported the pull request, from the state and checks stored. */
+function prReportNext(result: Record<string, unknown>): string {
+  const { state, checks } = (result['pr'] ?? {}) as Record<string, unknown>;
+  if (state === 'merged' || state === 'closed') return PR_REPORT_NEXT.finished;
+  return checks === 'failed' ? PR_REPORT_NEXT.failed : PR_REPORT_NEXT.idle;
+}
+
 /**
  * The advice of a finding call. The result names no severity, so a resolve gets the advice on a
  * blocking finding whenever it lists a finding.
@@ -201,7 +221,8 @@ function leftNext(result: Record<string, unknown>): string | undefined {
  * @param input - the validated model input.
  * @param result - the plan function's result.
  * @returns verify with escalate gets `next`; a create that found an open plan gets `note`; a ship
- *   without `result` that returned a mode gets `next` for that mode; record_review gets `next`;
+ *   without `result` that returned a mode gets `next` for that mode; a ship with `pr` and no
+ *   `result` gets `next` by the reported state and checks, never the open-the-pull-request text; record_review gets `next`;
  *   a finding with op fix_task, or op resolve that lists a finding, gets `next`; a result with a
  *   non-empty `left` gets `next` listing those sub-agent branches and folders; show is cut to
  *   the budget.
@@ -214,6 +235,9 @@ export function renderResult(
   if (action === 'verify' && result['escalate'] === true) return { ...result, next: ESCALATE_NEXT };
   if (action === 'create' && result['created'] === false) {
     return { ...result, note: EXISTING_PLAN_NOTE };
+  }
+  if (action === 'ship' && Object.hasOwn(input, 'pr') && !Object.hasOwn(input, 'result')) {
+    return { ...result, next: prReportNext(result) };
   }
   const mode = action === 'ship' && !Object.hasOwn(input, 'result') ? shipMode(result) : undefined;
   if (mode !== undefined) return { ...result, next: SHIP_NEXT[mode] };

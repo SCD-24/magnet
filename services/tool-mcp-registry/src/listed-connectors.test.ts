@@ -38,6 +38,21 @@ describe('release data', () => {
       expect(t.description.length).toBeLessThanOrEqual(MAX_PINNED_DESCRIPTION_LENGTH);
     }
   });
+
+  it('lists the check and review tools in pull_requests with their risk classes and no devRole', async () => {
+    const c = (await githubJson()) as { tools: { name: string; devRole?: string }[] };
+    const expected = [
+      ['list_check_runs', 'read'],
+      ['get_check_run_log', 'read'],
+      ['list_review_comments', 'read'],
+      ['reply_review_comment', 'write-reversible'],
+    ] as const;
+    for (const [name, riskClass] of expected) {
+      const t = c.tools.find((x) => x.name === name);
+      expect(t).toMatchObject({ toolset: 'pull_requests', riskClass });
+      expect(t?.devRole).toBeUndefined();
+    }
+  });
 });
 
 type Tool = Record<string, unknown> & { name: string };

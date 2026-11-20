@@ -3,6 +3,7 @@ import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import { isEnded } from './routine-ends.js';
 import { idFloor } from './routine-gate.js';
 import { parseTriggers, routineTrigger } from './triggers.js';
 import type { DesiredTrigger, RoutineLike } from './triggers.js';
@@ -153,7 +154,7 @@ export const ROUTINE_PAGE_SIZE = 500;
 /** Definition version stamped on routine trigger rows (they have no agent definition). */
 const ROUTINE_DEFINITION_VERSION = 0;
 const ROUTINE_LOCK_PREFIX = 'task-scheduler:sync:routine:';
-const SELECT_ROUTINES = `SELECT id, user_id, agent_id, kind, cron, timezone, event_filter, prompt
+const SELECT_ROUTINES = `SELECT id, user_id, agent_id, kind, cron, timezone, event_filter, prompt, ends_at
   FROM scheduling.routine WHERE enabled AND ($1::text IS NULL OR id > $1::text)
   ORDER BY id LIMIT $2`;
 const SELECT_ROUTINE_TRIGGER =
@@ -171,6 +172,7 @@ const DELETE_ROUTINE_TRIGGERS =
 interface RoutineRow extends RoutineLike {
   user_id: string;
   agent_id: string;
+  ends_at: Date | null;
 }
 
 interface RoutineTriggerRow {
@@ -267,6 +269,7 @@ async function syncRoutine(
   desired: Set<string>,
   result: SyncResult,
 ): Promise<void> {
+  if (isEnded(routine, (deps.now ?? (() => new Date()))())) return;
   const built = routineTrigger(routine);
   if (typeof built === 'string') {
     deps.logger.warn(

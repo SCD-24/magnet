@@ -196,15 +196,27 @@ impl Call<'_> {
             .store
             .dev_branch_gate(user, &self.req.agent_id, key, head_ref, fold);
         let facts = read.await.map_err(|e| store_err(&e))?;
-        Ok(self.merge_gate(&mark.dev, &facts, &head, values).await)
+        let pushed = if facts.required && facts.passed() {
+            let pushed = self
+                .d
+                .store
+                .pushed(user, (key, fold), branch_of(head_ref), &head.sha);
+            pushed.await.map_err(|e| store_err(&e))?
+        } else {
+            false
+        };
+        Ok(self
+            .merge_gate(&mark.dev, &facts, (&head, pushed), values)
+            .await)
     }
 
-    /// The gate of a merged branch, with the probed head.
+    /// The gate of a merged branch, with the probed head and whether that head was seen pushed to
+    /// the branch.
     async fn merge_gate(
         &self,
         dev: &DevInfo,
         facts: &BranchGate,
-        head: &Probe,
+        (head, pushed): (&Probe, bool),
         values: HashMap<&'static str, Value>,
     ) -> Verdict {
         let reason = if !facts.required {
@@ -215,6 +227,8 @@ impl Call<'_> {
             pr::REASON_GATE_NOT_PASSED
         } else if facts.gate_commit.as_deref() != Some(head.sha.as_str()) {
             REASON_GATE_HEAD_MISMATCH
+        } else if !pushed {
+            pr::REASON_GATE_PUSH_MISSING
         } else if refs_differ(head.base_ref.as_deref(), facts.base_ref.as_deref()) {
             REASON_GATE_BASE_MISMATCH
         } else {

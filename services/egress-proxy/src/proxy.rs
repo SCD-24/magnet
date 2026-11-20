@@ -38,11 +38,18 @@ use crate::vm::VmConfig;
 use token_verify::keys::KeyState;
 
 mod caller;
+mod git_push;
+#[cfg(test)]
+mod git_push_tests;
 #[cfg(test)]
 mod host_match_tests;
 mod vm_cred_cache;
 #[cfg(test)]
 mod vm_cred_cache_tests;
+#[cfg(test)]
+mod vm_dev_rules_push_tests;
+#[cfg(test)]
+mod vm_dev_rules_tests;
 #[cfg(test)]
 mod vm_gate_tests;
 mod vm_intercept;

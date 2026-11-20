@@ -42,6 +42,8 @@ export interface RoutineSeed {
   prompt?: string;
   enabled?: boolean;
   name?: string;
+  /** `ends_at`: when the routine stops firing (default NULL: never). */
+  endsAt?: Date | null;
 }
 
 function rolePool(url: string, role: string): pg.Pool {
@@ -126,6 +128,16 @@ export async function deleteAgent(seed: Seed, userId: string, agentId: string): 
   await execAs(seed.registryOwner, userId, 'DELETE FROM registry.agent WHERE id = $1', [agentId]);
 }
 
+function routineValues(id: string, r: RoutineSeed): unknown[] {
+  const kind = r.kind ?? 'schedule';
+  const cron = r.cron === undefined ? '0 9 * * *' : r.cron;
+  const filter = JSON.stringify(r.eventFilter ?? { type: 'ext.ping' });
+  const ids = [id, r.userId, r.agentId, r.name ?? 'r', kind];
+  const when = [kind === 'schedule' ? cron : null, r.timezone ?? 'UTC'];
+  const rest = [r.prompt ?? 'run the routine', r.enabled ?? true, r.endsAt ?? null];
+  return [...ids, ...when, kind === 'event' ? filter : null, ...rest];
+}
+
 /**
  * Insert a routine as `platform_api_routines`, registering its agent first.
  * @param seed - the pools.
@@ -134,26 +146,14 @@ export async function deleteAgent(seed: Seed, userId: string, agentId: string): 
  */
 export async function insertRoutine(seed: Seed, r: RoutineSeed): Promise<string> {
   const id = ulid();
-  const kind = r.kind ?? 'schedule';
   await registerAgent(seed, r.userId, r.agentId);
   await execAs(
     seed.routines,
     r.userId,
     `INSERT INTO scheduling.routine
-       (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [
-      id,
-      r.userId,
-      r.agentId,
-      r.name ?? 'r',
-      kind,
-      kind === 'schedule' ? (r.cron === undefined ? '0 9 * * *' : r.cron) : null,
-      r.timezone ?? 'UTC',
-      kind === 'event' ? JSON.stringify(r.eventFilter ?? { type: 'ext.ping' }) : null,
-      r.prompt ?? 'run the routine',
-      r.enabled ?? true,
-    ],
+       (id, user_id, agent_id, name, kind, cron, timezone, event_filter, prompt, enabled, ends_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    routineValues(id, r),
   );
   return id;
 }

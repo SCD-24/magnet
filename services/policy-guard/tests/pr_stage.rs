@@ -6,7 +6,7 @@ mod common;
 
 use common::dev::{pr_arguments, BRANCH, COMMIT_A, COMMIT_B, REPO_KEY};
 use common::gate::Fixture;
-use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome};
+use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome, RefUpdate};
 use policy_guard::config::GateMode;
 
 const OPEN_TOOL: &str = "mcp_code_open";
@@ -55,6 +55,35 @@ async fn passed_plan(f: &Fixture, commit: &str) -> String {
     let plan = f.seed.add_plan("ready_to_ship").await;
     f.seed.set_gate(&plan, "passed", commit, false).await;
     plan
+}
+
+/// The Guard saw `commit` pushed to `refs/heads/<branch>` of the fixture's repository.
+async fn pushed(f: &Fixture, branch: &str, commit: &str) {
+    let update = RefUpdate {
+        r#ref: format!("refs/heads/{branch}"),
+        old_sha: "0".repeat(40),
+        new_sha: commit.into(),
+    };
+    let (store, seed) = (&f.h.deps.store, &f.seed);
+    let updates = [update];
+    let insert = store.insert_observed_pushes(&seed.user, &seed.agent, REPO_KEY, &updates);
+    insert.await.unwrap();
+}
+
+/// `cleanup_dev`, plus the user's observed pushes.
+async fn cleanup(f: &Fixture) {
+    let mut tx = f.seed.pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.user_id', $1, true)")
+        .bind(&f.seed.user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM policy.observed_push")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    f.seed.cleanup_dev().await;
 }
 
 /// Proposes `req`, approves its ASK and returns the approval id.
@@ -178,6 +207,8 @@ async fn an_approval_on_one_gate_commit_is_stale_once_the_gate_moved_and_a_new_c
     };
     f.seed.require_gate(true).await;
     let plan = passed_plan(&f, COMMIT_A).await;
+    pushed(&f, BRANCH, COMMIT_A).await;
+    pushed(&f, BRANCH, COMMIT_B).await;
     let req = call(&f, OPEN_TOOL);
     let approval = asked_and_approved(&f, &req).await;
     let commit = |row: (Option<String>, bool, Option<String>, bool, Option<String>)| row.2;
@@ -200,7 +231,7 @@ async fn an_approval_on_one_gate_commit_is_stale_once_the_gate_moved_and_a_new_c
     assert_eq!(commit(row).as_deref(), Some(COMMIT_B));
     assert_eq!(f.seed.pr_notices().await.len(), 0);
     assert_eq!(f.h.dispatches(), 0);
-    f.seed.cleanup_dev().await;
+    cleanup(&f).await;
 }
 
 #[tokio::test]
@@ -242,6 +273,7 @@ async fn a_required_gate_blocks_an_open_with_its_reason_even_after_an_approval()
     );
     let no_plan = f.propose(call(&f, OPEN_TOOL)).await;
     assert_answer(&no_plan, Outcome::Block, "gate_no_plan");
+    pushed(&f, BRANCH, COMMIT_A).await;
     let cases = [
         ("failed", "ready_to_ship", "gate_not_passed"),
         ("needs_ack", "ready_to_ship", "gate_not_passed"),
@@ -258,7 +290,25 @@ async fn a_required_gate_blocks_an_open_with_its_reason_even_after_an_approval()
         f.seed.set_plan_status(&plan, "abandoned").await;
     }
     assert_eq!(f.h.dispatches(), 0);
-    f.seed.cleanup_dev().await;
+    cleanup(&f).await;
+}
+
+#[tokio::test]
+async fn a_passed_gate_opens_only_after_its_commit_was_seen_pushed_to_the_plans_branch() {
+    let Some(f) = fixture(GateMode::Off).await else {
+        return;
+    };
+    f.seed.require_gate(true).await;
+    passed_plan(&f, COMMIT_A).await;
+    let missing = |out: &ActionOutcome| assert_answer(out, Outcome::Block, "gate_push_missing");
+    missing(&f.propose(call(&f, OPEN_TOOL)).await);
+    pushed(&f, BRANCH, COMMIT_B).await;
+    pushed(&f, "other", COMMIT_A).await;
+    missing(&f.propose(call(&f, OPEN_TOOL)).await);
+    pushed(&f, BRANCH, COMMIT_A).await;
+    assert_pr_ask(&f.propose(call(&f, OPEN_TOOL)).await);
+    assert_eq!(f.h.dispatches(), 0);
+    cleanup(&f).await;
 }
 
 #[tokio::test]

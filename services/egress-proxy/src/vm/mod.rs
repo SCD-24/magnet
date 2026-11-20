@@ -2,6 +2,7 @@
 //! parsing and destination resolution. Pure pieces; serving is wired elsewhere.
 
 pub mod ca;
+pub mod dev_gate;
 pub mod gate;
 pub mod policy;
 pub mod ports;
@@ -14,6 +15,8 @@ pub mod target;
 
 #[cfg(test)]
 pub(crate) mod ca_tests;
+#[cfg(test)]
+mod dev_gate_tests;
 #[cfg(test)]
 pub(crate) mod gate_tests;
 #[cfg(test)]
@@ -37,10 +40,11 @@ use std::time::Duration;
 use crate::decision::ReasonCode;
 use crate::proxy::CONNECT_TIMEOUT_ENV;
 use ca::VmCa;
+use dev_gate::DevGate;
 use gate::EnforceGate;
 use policy::HostList;
 use ports::{PortPolicy, DEFAULT_MAX_CONNS_PER_VM_NON_WEB};
-use shadow::ShadowChecker;
+use shadow::{ShadowChecker, GUARD_URL_ENV};
 
 /// Env var with the VM listener port; unset disables the listener.
 pub const VM_PORT_ENV: &str = "EGRESS_VM_PROXY_PORT";
@@ -68,6 +72,8 @@ pub const VM_MAX_REQUEST_ENV: &str = "EGRESS_VM_MAX_REQUEST_BYTES";
 pub const VM_GATE_MODE_ENV: &str = "EGRESS_VM_GATE_MODE";
 /// Opt-out that lets `off` start when `NODE_ENV=production`.
 pub const VM_GATE_ALLOW_OFF_ENV: &str = "EGRESS_VM_GATE_ALLOW_OFF";
+/// Env var that turns the development rules on: `true` or `1` (any case, trimmed).
+pub const NATIVE_DEVELOPMENT_ENV: &str = "NATIVE_DEVELOPMENT";
 /// Production marker. An off gate refuses to start when this is `production`.
 const NODE_ENV: &str = "NODE_ENV";
 /// Env var with the only hosts root system traffic may reach while the gate enforces.
@@ -180,6 +186,11 @@ pub struct VmConfig {
     pub ports: PortPolicy,
     /// The only hosts a `nocred` connection may reach; empty allows nothing.
     pub registry_allowlist: HostList,
+    /// Development rules (`NATIVE_DEVELOPMENT`). While on, a system caller is meant to
+    /// get no stored credential on an intercepted host; the route lookup reads this.
+    pub dev_rules: bool,
+    /// The development gate; set by the binary only when `dev_rules` is on.
+    pub dev_gate: Option<Arc<dyn DevGate>>,
 }
 
 fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Result<u64, String> {
@@ -220,6 +231,18 @@ fn parse_registry_list(get: &dyn Fn(&str) -> Option<String>) -> Result<HostList,
         .map_err(|e| format!("{VM_REGISTRY_ALLOWLIST_ENV}: {e}"))
 }
 
+/// The development switch. On needs a Guard URL: the rules cannot fail open.
+fn parse_dev_rules(get: &dyn Fn(&str) -> Option<String>) -> Result<bool, String> {
+    let raw = get(NATIVE_DEVELOPMENT_ENV).unwrap_or_default();
+    let on = matches!(raw.trim().to_ascii_lowercase().as_str(), "true" | "1");
+    if on && get(GUARD_URL_ENV).is_none_or(|u| u.trim().is_empty()) {
+        return Err(format!(
+            "{NATIVE_DEVELOPMENT_ENV} is on but {GUARD_URL_ENV} is not set; the development rules need the Policy Guard"
+        ));
+    }
+    Ok(on)
+}
+
 impl VmConfig {
     /// Reads the configuration through `lookup`.
     ///
@@ -257,6 +280,8 @@ impl VmConfig {
             gate: None,
             ports,
             registry_allowlist: parse_registry_list(get)?,
+            dev_rules: parse_dev_rules(get)?,
+            dev_gate: None,
         })
     }
 

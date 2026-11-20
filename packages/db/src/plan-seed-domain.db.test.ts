@@ -68,23 +68,37 @@ describe.skipIf(!dbUrl)('plan tool seed: allowed domain and risk classes (integr
     });
   });
 
-  it('keeps the seeded row equal to the seed after 0197 is applied twice', () =>
+  // Each reseed migration rewrites the whole row, so an earlier one re-applied alone regresses it to
+  // its own schema. The row equals the seed only once the chain is replayed in order up to the last.
+  it('keeps the seeded row equal to the seed when the reseed migrations are replayed and 0206 is applied twice', () =>
     planTx(async (c) => {
-      const sql = readFileSync(resolve(migrationsDir, '0197_plan_tool_check_runs.sql'), 'utf8');
-      await reapplyMigrationSql(c, sql);
-      await reapplyMigrationSql(c, sql);
-      const res = await c.query<PlanVersionRow>(
-        `SELECT t.kind, t.owner_id, v.user_id, v.status, v.schema, v.risk_classes
+      const sql = (file: string): string => readFileSync(resolve(migrationsDir, file), 'utf8');
+      const readPlan = async (): Promise<PlanVersionRow> => {
+        const res = await c.query<PlanVersionRow>(
+          `SELECT t.kind, t.owner_id, v.user_id, v.status, v.schema, v.risk_classes
            FROM tools.tool t JOIN tools.tool_version v ON v.tool_id = t.id
           WHERE t.name = 'plan' AND v.version = 1`,
-      );
-      expect(res.rows).toHaveLength(1);
-      const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'plan');
-      expect(res.rows[0]!.schema).toEqual(seed?.schema);
-      expect(res.rows[0]!.risk_classes).toEqual(seed?.riskClasses);
-      const verify = res.rows[0]!.schema.actions?.['verify'] as {
-        input_schema: { required: string[] };
+        );
+        expect(res.rows).toHaveLength(1);
+        return res.rows[0]!;
       };
+      const seed = FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'plan');
+
+      await reapplyMigrationSql(c, sql('0197_plan_tool_check_runs.sql'));
+      await reapplyMigrationSql(c, sql('0197_plan_tool_check_runs.sql'));
+      const afterEarlier = await readPlan();
+      expect(afterEarlier.schema).not.toEqual(seed?.schema);
+
+      await reapplyMigrationSql(c, sql('0206_plan_tool_pr_report.sql'));
+      await reapplyMigrationSql(c, sql('0206_plan_tool_pr_report.sql'));
+      const row = await readPlan();
+      expect(row.schema).toEqual(seed?.schema);
+      expect(row.risk_classes).toEqual(seed?.riskClasses);
+      const verify = row.schema.actions?.['verify'] as { input_schema: { required: string[] } };
       expect(verify.input_schema.required).toEqual(['plan', 'scope']);
+      const ship = row.schema.actions?.['ship'] as {
+        input_schema: { properties: Record<string, unknown> };
+      };
+      expect(ship.input_schema.properties).toHaveProperty('pr');
     }));
 });

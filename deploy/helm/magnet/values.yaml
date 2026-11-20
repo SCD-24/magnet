@@ -595,6 +595,7 @@ services:
       EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org,deb.nodesource.com'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
+      NATIVE_DEVELOPMENT: 'false'
       VAULT_ADDR: 'http://vault:8200'
     secretEnv:
       VAULT_TOKEN:

@@ -22,6 +22,7 @@ export type PlanFn =
   | 'note'
   | 'record_checks'
   | 'ship'
+  | 'pr_report'
   | 'map'
   | 'request_review'
   | 'record_review'

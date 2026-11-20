@@ -12,6 +12,7 @@ import {
   isPlanTool,
   PLAN_FAILED_TEXT,
   runPlanCall,
+  SHIP_RESULT_AND_PR_TEXT,
   SELF_RUN_ONLY_NEEDS_RESULTS_TEXT,
   SELF_RUN_NEEDS_RESULTS_TEXT,
 } from './executor.js';
@@ -129,6 +130,52 @@ describe('runPlanCall', () => {
     answer({ plan: {} });
     await planResult(step(), use(action, input));
     expect(mocks.query).toHaveBeenCalledTimes(2);
+  });
+
+  describe('the three ship forms', () => {
+    const pr = { state: 'open', checks: 'pending' };
+    const sqlOf = () => (mocks.query.mock.calls[1] as [string])[0];
+
+    it.each([
+      ['without result', { plan: PLAN }, 'plan_gate_request', 'spawn'],
+      ['with result', { plan: PLAN, result: {} }, 'plan_ship', 'result'],
+      ['with pr', { plan: PLAN, pr }, 'plan_pr_report', 'result'],
+    ])('runs a ship %s as %s with NATIVE_DEVELOPMENT on', async (_, input, fn, kind) => {
+      if (kind === 'spawn') answer({ mode: 'runtime', run_id: 'r1' });
+      else answerLeft({ plan: {} }, []);
+      const out = await runPlanCall(step({ nativeDevelopment: true }), use('ship', input));
+      expect(kind in out).toBe(true);
+      expect(sqlOf()).toContain(`runtime.${fn}(`);
+    });
+
+    it('answers a ship with both result and pr as a tool error, without a query', async () => {
+      const input = { plan: PLAN, result: {}, pr };
+      const { result } = await planResult(step({ nativeDevelopment: true }), use('ship', input));
+      expect(result).toMatchObject({ content: SHIP_RESULT_AND_PR_TEXT, isError: true });
+      expect(SHIP_RESULT_AND_PR_TEXT).toBe('invalid: give result or pr, not both');
+      expect(mocks.query).not.toHaveBeenCalled();
+    });
+
+    it.each([[undefined], [['web']]])(
+      'always passes taint true for a pr ship (%j)',
+      async (taint) => {
+        answer({ plan: { tainted: false }, pr, follow_up: 'on' });
+        const s = step({ taint, nativeDevelopment: true });
+        const { result } = await planResult(s, use('ship', { plan: PLAN, pr }));
+        expect((mocks.query.mock.calls[1] as [string, unknown[]])[1][2]).toBe(true);
+        expect(result.isError).toBe(false);
+        expect(mocks.query).toHaveBeenCalledTimes(2);
+        expect(s.executed).toBe(true);
+      },
+    );
+
+    it('answers a pr ship on a plan without a pull request with the plan_no_pr hint', async () => {
+      mocks.query.mockResolvedValueOnce({ rows: [] });
+      mocks.query.mockRejectedValueOnce(pgError('plan_no_pr', 'P0001'));
+      const { result } = await planResult(step(), use('ship', { plan: PLAN, pr }));
+      expect(result).toMatchObject({ isError: true });
+      expect(result.content).toMatch(/^plan_refused: plan_no_pr \(/);
+    });
   });
 
   it('does not call plan_left after a refused abandon', async () => {

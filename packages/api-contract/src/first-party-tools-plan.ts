@@ -7,6 +7,7 @@ import {
   FINDING_IDS,
   FINDING_ITEM,
   PLAN_ID,
+  PR_REPORT,
   REPO_PATH,
   RISK_FLAGS,
   TASK_CHANGE,
@@ -197,7 +198,7 @@ const ACTIONS: Record<string, Record<string, unknown>> = {
     ['plan', 'repo_path', 'checks'],
   ),
   ship: action(
-    'Mark a verified plan shipped, with the pull request or the pushed commit. Returns the shipped plan.',
+    'Mark a verified plan shipped, with the pull request or the pushed commit. Returns the shipped plan. After the pull request exists, report what the connector shows with pr (state and checks); a call carries result or pr, not both.',
     {
       plan: PLAN_ID,
       repo_path: { ...REPO_PATH, description: 'needed when magnet computes the ship gate' },
@@ -215,6 +216,7 @@ const ACTIONS: Record<string, Record<string, unknown>> = {
         },
         additionalProperties: false,
       },
+      pr: PR_REPORT,
     },
     ['plan'],
   ),

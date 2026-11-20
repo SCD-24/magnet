@@ -67,6 +67,32 @@ describe('plan tool seed', () => {
     expect(actions['ship']!.input_schema.properties).toHaveProperty('repo_path');
   });
 
+  it('takes an optional pr report on ship with a closed state, checks and head sha', () => {
+    const ship = actions['ship']!;
+    const input = ship.input_schema as {
+      required: string[];
+      properties: Record<string, Record<string, unknown>>;
+    };
+    expect(input.required).toEqual(['plan']);
+    expect(ship).toMatchObject({ description: expect.stringContaining('pr (state and checks)') });
+    const pr = input.properties['pr'] as {
+      required: string[];
+      additionalProperties: boolean;
+      properties: Record<string, { enum?: string[]; pattern?: string; maxLength?: number }>;
+    };
+    expect(pr.required).toEqual(['state', 'checks']);
+    expect(pr.additionalProperties).toBe(false);
+    expect(pr.properties['state']?.enum).toEqual(['open', 'merged', 'closed']);
+    expect(pr.properties['checks']?.enum).toEqual(['pending', 'passed', 'failed', 'none']);
+    expect(pr.properties['summary']?.maxLength).toBe(2000);
+    const head = new RegExp(pr.properties['head_sha']?.pattern ?? '');
+    expect(head.test('a'.repeat(40))).toBe(true);
+    expect(head.test('0'.repeat(64))).toBe(true);
+    for (const bad of ['a'.repeat(41), 'a'.repeat(63), 'A'.repeat(40)]) {
+      expect(head.test(bad)).toBe(false);
+    }
+  });
+
   it('requires an id on a proposed check and takes 16 proposals at most', () => {
     const checks = actions['checks']!.input_schema as {
       required: string[];

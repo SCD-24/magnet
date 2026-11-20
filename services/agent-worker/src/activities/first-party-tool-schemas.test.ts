@@ -126,6 +126,21 @@ describe('seeded first-party tool input schemas', () => {
     expect(inputProblem(verify, { plan: PLAN_ID, repo_path: '~/repo' })).toBeDefined();
   });
 
+  it('accepts a plan.ship with a pr report and rejects an unknown state or a short head sha', () => {
+    const ship = schemaOf('plan', 'ship');
+    const pr = {
+      state: 'merged',
+      checks: 'passed',
+      head_sha: SHA,
+      summary: 'merged, checks green',
+    };
+    expect(inputProblem(ship, { plan: PLAN_ID, pr })).toBeUndefined();
+    expect(inputProblem(ship, { plan: PLAN_ID, pr: { ...pr, state: 'draft' } })).toBeDefined();
+    expect(
+      inputProblem(ship, { plan: PLAN_ID, pr: { ...pr, head_sha: 'a'.repeat(41) } }),
+    ).toBeDefined();
+  });
+
   it('accepts click with and without coordinates', () => {
     const click = schemaOf('computer', 'click');
     expect(inputProblem(click, { button: '1', x: 10, y: 20 })).toBeUndefined();

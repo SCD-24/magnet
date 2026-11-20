@@ -1,8 +1,13 @@
 import { useEffect, useId, useState, type Dispatch, type SetStateAction } from 'react';
-import type { PrApprovalSettings } from '@magnet/api-contract/plan-view';
+import type {
+  DevUserSettings,
+  PrApprovalSettings,
+  PutDevUserSettingsBody,
+} from '@magnet/api-contract/plan-view';
 import { ApiError, isUnauthorized } from '../api';
 import type { StepUpState } from '../auth';
 import type { GateApi } from '../gateApi';
+import { FollowUpGroup, useDevSettings, useFollowUpDraft } from './FollowUpGroup';
 import { gateErrorText } from './gateErrors';
 
 /** What the user chose for opening a pull request. */
@@ -147,16 +152,31 @@ export interface PrApprovalSectionProps {
   onUnauthorized: () => void;
 }
 
-function useSave(props: PrApprovalSectionProps, onSaved: (next: PrApprovalSettings) => void) {
+interface Saved {
+  approval: PrApprovalSettings;
+  dev: DevUserSettings | undefined;
+}
+
+function putBoth(
+  gate: GateApi,
+  open: OpenPrValue,
+  devBody: PutDevUserSettingsBody | undefined,
+): Promise<Saved> {
+  return gate.putPrApproval({ open_pr: open }).then(async (approval) => ({
+    approval,
+    dev: devBody ? await gate.putDevSettings(devBody) : undefined,
+  }));
+}
+
+function useSave(props: PrApprovalSectionProps, onSaved: (saved: Saved) => void) {
   const [note, setNote] = useState('');
   const [needsStepUp, setNeedsStepUp] = useState(false);
-  const save = (open: OpenPrValue): void => {
-    props.gate
-      .putPrApproval({ open_pr: open })
-      .then((next) => {
+  const save = (open: OpenPrValue, devBody: PutDevUserSettingsBody | undefined): void => {
+    putBoth(props.gate, open, devBody)
+      .then((saved) => {
         setNeedsStepUp(false);
         setNote(SAVED);
-        onSaved(next);
+        onSaved(saved);
       })
       .catch((error: unknown) => {
         if (isUnauthorized(error)) return props.onUnauthorized();
@@ -171,25 +191,38 @@ function useSave(props: PrApprovalSectionProps, onSaved: (next: PrApprovalSettin
   return { note, needsStepUp, save, verify };
 }
 
+function SaveButton(props: {
+  needsStepUp: boolean;
+  disabled: boolean;
+  save: () => void;
+  verify: () => void;
+}) {
+  const { needsStepUp, disabled, save, verify } = props;
+  return (
+    <div className="settings-actions">
+      <button
+        type="button"
+        className="button button-primary"
+        disabled={disabled}
+        onClick={needsStepUp ? verify : save}
+      >
+        {needsStepUp ? 'Verify and save' : 'Save'}
+      </button>
+    </div>
+  );
+}
+
 function SaveRow(props: {
   note: string;
   needsStepUp: boolean;
-  choice: OpenPrValue;
-  save: (open: OpenPrValue) => void;
+  disabled: boolean;
+  save: () => void;
   verify: () => void;
 }) {
-  const { note, needsStepUp, choice, save, verify } = props;
+  const { note, ...button } = props;
   return (
     <>
-      <div className="settings-actions">
-        <button
-          type="button"
-          className="button button-primary"
-          onClick={needsStepUp ? verify : () => save(choice)}
-        >
-          {needsStepUp ? 'Verify and save' : 'Save'}
-        </button>
-      </div>
+      <SaveButton {...button} />
       <p role="status" className="settings-help">
         {note}
       </p>
@@ -197,27 +230,46 @@ function SaveRow(props: {
   );
 }
 
+function PrCopy(props: {
+  choice: OpenPrValue;
+  onChange: (v: OpenPrValue) => void;
+  unset: boolean;
+}) {
+  return (
+    <>
+      <p className="settings-help">{READS_HOST}</p>
+      <OpenPrChoice
+        name="settings-open-pr"
+        value={props.choice}
+        onChange={props.onChange}
+        unset={props.unset}
+      />
+      <p className="settings-help">{MERGE_ASKS}</p>
+      <p className="settings-help">{NEVER_SKIPPED}</p>
+    </>
+  );
+}
+
 function Loaded(
   props: PrApprovalSectionProps & {
     settings: PrApprovalSettings;
-    onSaved: (next: PrApprovalSettings) => void;
+    dev: DevUserSettings | null;
+    onSaved: (saved: Saved) => void;
   },
 ) {
   const [choice, setChoice] = useState<OpenPrValue>(props.settings.open_pr ?? 'ask');
+  const draft = useFollowUpDraft(props.dev);
   const { note, needsStepUp, save, verify } = useSave(props, props.onSaved);
   return (
     <section id="pr-approval" className="settings-section" aria-labelledby="pr-approval-heading">
       <h3 id="pr-approval-heading">Pull requests</h3>
-      <p className="settings-help">{READS_HOST}</p>
-      <OpenPrChoice
-        name="settings-open-pr"
-        value={choice}
-        onChange={setChoice}
-        unset={props.settings.open_pr === null}
+      <PrCopy choice={choice} onChange={setChoice} unset={props.settings.open_pr === null} />
+      {props.dev && <FollowUpGroup draft={draft} />}
+      <SaveRow
+        {...{ note, needsStepUp, verify }}
+        disabled={draft.invalid}
+        save={() => save(choice, draft.body)}
       />
-      <p className="settings-help">{MERGE_ASKS}</p>
-      <p className="settings-help">{NEVER_SKIPPED}</p>
-      <SaveRow {...{ note, needsStepUp, save, verify }} choice={choice} />
     </section>
   );
 }
@@ -225,11 +277,17 @@ function Loaded(
 /**
  * The pull-request approval choices. Renders nothing unless the settings could be read: a 404
  * means the deployment has not switched native development on. Saving `auto` needs a step-up.
+ * The follow-up group shows when its settings could be read.
  * @param props - gate client, step-up trigger and unauthorized handler.
  * @returns the section, or nothing.
  */
 export function PrApprovalSection(props: PrApprovalSectionProps) {
   const [settings, setSettings] = usePrApprovalSettings(props.gate, true);
-  if (!settings) return null;
-  return <Loaded {...props} settings={settings} onSaved={setSettings} />;
+  const [dev, setDev] = useDevSettings(props.gate);
+  if (!settings || dev === undefined) return null;
+  const onSaved = (saved: Saved): void => {
+    setSettings(saved.approval);
+    if (saved.dev) setDev(saved.dev);
+  };
+  return <Loaded {...props} settings={settings} dev={dev} onSaved={onSaved} />;
 }

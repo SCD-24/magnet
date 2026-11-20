@@ -61,6 +61,30 @@
       "description": "Returns the details of one pull request, including its head and base branches and their commit shas."
     },
     {
+      "name": "list_check_runs",
+      "toolset": "pull_requests",
+      "riskClass": "read",
+      "description": "Lists the check runs of one commit sha in a repository, each with its id, name, status and conclusion."
+    },
+    {
+      "name": "get_check_run_log",
+      "toolset": "pull_requests",
+      "riskClass": "read",
+      "description": "Returns the log output of one check run, identified by its id."
+    },
+    {
+      "name": "list_review_comments",
+      "toolset": "pull_requests",
+      "riskClass": "read",
+      "description": "Lists the review comments on one pull request, each with its id, author, file path and body."
+    },
+    {
+      "name": "reply_review_comment",
+      "toolset": "pull_requests",
+      "riskClass": "write-reversible",
+      "description": "Adds a reply to an existing review comment on a pull request. The reply is attributed to the signed-in user."
+    },
+    {
       "name": "create_issue",
       "toolset": "issues",
       "riskClass": "write-reversible",

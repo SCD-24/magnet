@@ -29,6 +29,7 @@ import type pg from 'pg';
 import { loadPlanChecks, pendingCheckPlans } from './plan-checks-store.js';
 import { NO_GATE_NEEDS, gateNeedsOf, loadPlanGate, pendingGatePlans } from './plan-gate-store.js';
 import type { GateNeeds, PlanGates } from './plan-gate-store.js';
+import { loadPlanPr } from './plan-pr-store.js';
 
 /**
  * The runtime task statuses of a task that is not finished. The same five as UNFINISHED_STATUSES
@@ -352,7 +353,7 @@ async function loadItems(
   const check_setup = withChecks ? await loadPlanChecks(c, row) : undefined;
   const gates = withChecks ? await loadPlanGate(c, row) : undefined;
   const checks_pending = (check_setup?.pending.length ?? 0) > 0;
-  const plan = { ...row, checks_pending, ...gateNeedsOf(gates, row.status) };
+  const plan = await loadPlanPr(c, { ...row, checks_pending, ...gateNeedsOf(gates, row.status) });
   const rows = async (sql: string, params: unknown[] = [plan.id]): Promise<Row[]> =>
     (await c.query<Row>(sql, params)).rows;
   const tasks = (await rows(TASKS_SQL)).map(toTask);

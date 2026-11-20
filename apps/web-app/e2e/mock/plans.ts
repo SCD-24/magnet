@@ -40,6 +40,8 @@ const HEAD_SHA = '89abcdef0123456789abcdef0123456789abcdef';
 const REVIEW_ID = fixtureId('review', 1);
 const FINDING_ID = fixtureId('finding', 1);
 const PR_NUMBER = 12;
+/** Far enough ahead that the seeded follow-up never reads as ended. */
+const FOLLOW_UP_ENDS_AT = '2099-01-01T00:00:00Z';
 const USAGE = {
   rounds: 14,
   input_tokens: 182000,
@@ -207,6 +209,14 @@ function shippedPlan(): PlanDetail {
     pr_url: `https://git.example.org/team/web/pull/${PR_NUMBER}`,
     pr_number: PR_NUMBER,
     pushed_sha: HEAD_SHA,
+    pr: {
+      state: 'open',
+      ci_state: 'failed',
+      head_sha: HEAD_SHA,
+      summary: 'One check failed: the print stylesheet test. A reviewer asked for a rename.',
+      checked_at: FIXED_TIME,
+      follow_up: { enabled: true, ends_at: FOLLOW_UP_ENDS_AT },
+    },
     tasks: [{ ...task('print-css', 1, 'Add print styles') }],
   };
 }

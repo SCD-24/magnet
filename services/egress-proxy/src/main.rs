@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use egress_proxy::credentials::{CredentialStore, NoCredentials, VaultStore};
 use egress_proxy::proxy::{self, ProxyConfig, ProxyState, ALLOWLIST_ENV, DEFAULT_PROXY_PORT};
+use egress_proxy::vm::dev_gate::GuardDevGate;
 use egress_proxy::vm::gate::{warn_if_no_system_hosts, EnforceGate};
 use egress_proxy::vm::report::{self as gate_report, REPORT_EVERY};
 use egress_proxy::vm::shadow::{GuardCheck, ShadowChecker, GUARD_URL_ENV};
@@ -40,6 +41,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!(
             "VAULT_ADDR/VAULT_TOKEN unset: VM TLS interception is off, HTTPS is tunnelled"
         );
+    }
+    if config.vm.dev_rules && config.vm.ca.is_none() {
+        tracing::warn!("development rules on without interception: gated code hosts are refused");
     }
     log_private_allowlist(&config);
     log_vm_private_allowlist(&config);
@@ -95,17 +99,25 @@ async fn spawn_vm_listener(
 }
 
 /// The Guard client: a shadow checker or the enforcing gate, by mode. `off`
-/// builds no client and needs no Guard URL, so it never touches the Guard. The
-/// client is returned for the mode report.
+/// builds no client and needs no Guard URL, so it never touches the Guard, unless
+/// the development rules are on: they always build one. The client is returned
+/// for the mode report, which only the shadow and enforce modes send.
 fn wire_gate(
     vm: &mut VmConfig,
     tls: &MtlsConfig,
 ) -> Result<Option<Arc<GuardCheck>>, Box<dyn std::error::Error>> {
-    if !gate_report::reports_mode(vm.gate_mode) {
+    if !gate_report::reports_mode(vm.gate_mode) && !vm.dev_rules {
         return Ok(None);
     }
     let url = std::env::var(GUARD_URL_ENV).map_err(|_| format!("{GUARD_URL_ENV} must be set"))?;
     let backend = Arc::new(GuardCheck::connect(&url, tls)?);
+    if vm.dev_rules {
+        vm.dev_gate = Some(Arc::new(GuardDevGate::new(backend.clone())));
+        tracing::info!("egress.dev_rules");
+    }
+    if !gate_report::reports_mode(vm.gate_mode) {
+        return Ok(None);
+    }
     tracing::info!(mode = ?vm.gate_mode, "egress.vm_gate");
     if vm.gate_mode == GateMode::Enforce {
         vm.gate = Some(Arc::new(EnforceGate::new(backend.clone())));

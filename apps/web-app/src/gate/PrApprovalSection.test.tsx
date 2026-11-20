@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '../api';
 import { fakeGate } from './gateTestKit';
 import { PrApprovalSection } from './PrApprovalSection';
@@ -95,5 +95,86 @@ describe('PrApprovalSection', () => {
     radios[0]?.focus();
     expect(radios[0]).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  describe('the follow-up group', () => {
+    const SWITCH = 'Follow it up: read the checks and review comments and fix what they ask for';
+
+    async function openLoaded(dev = { follow_up: true, follow_up_days: 7 }) {
+      const gate = fakeGate('off');
+      gate.getPrApproval.mockResolvedValue({ open_pr: null, merge_pr: null });
+      gate.getDevSettings.mockResolvedValue(dev);
+      await open(gate);
+      return gate;
+    }
+
+    it('shows the group after the open-PR choice and the merge sentence, from the saved values', async () => {
+      await openLoaded({ follow_up: false, follow_up_days: 12 });
+      const group = screen.getByRole('group', { name: 'After a pull request is opened' });
+      expect(within(group).getByRole('switch', { name: SWITCH })).not.toBeChecked();
+      expect(within(group).getByRole('spinbutton', { name: 'for how many days' })).toHaveValue(12);
+      const opening = screen.getByRole('group', { name: 'Opening a pull request' });
+      const merge = screen.getByText(/Merging a pull request always asks you/);
+      expect(opening.compareDocumentPosition(group)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(merge.compareDocumentPosition(group)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('is not shown when the settings cannot be read, and the rest still is', async () => {
+      const gate = fakeGate('off');
+      gate.getPrApproval.mockResolvedValue({ open_pr: null, merge_pr: null });
+      gate.getDevSettings.mockRejectedValue(new ApiError(404, 'not_found'));
+      await open(gate);
+      expect(screen.queryByRole('group', { name: 'After a pull request is opened' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    });
+
+    it('saves the switch and the days as one body, after the approval', async () => {
+      const gate = await openLoaded();
+      fireEvent.click(screen.getByRole('switch', { name: SWITCH }));
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'for how many days' }), {
+        target: { value: '30' },
+      });
+      await save();
+      expect(gate.putPrApproval).toHaveBeenCalledWith({ open_pr: 'ask' });
+      expect(gate.putDevSettings).toHaveBeenCalledTimes(1);
+      expect(gate.putDevSettings).toHaveBeenCalledWith({ follow_up: false, follow_up_days: 30 });
+      expect(screen.getByRole('status')).toHaveTextContent('Saved.');
+    });
+
+    it('sends nothing for the follow-up when it did not change', async () => {
+      const gate = await openLoaded();
+      await save();
+      expect(gate.putDevSettings).not.toHaveBeenCalled();
+    });
+
+    it.each(['0', '31', '', '2.5'])('refuses %j in the field and disables Save', async (days) => {
+      const gate = await openLoaded();
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'for how many days' }), {
+        target: { value: days },
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('from 1 to 30');
+      expect(screen.getByRole('spinbutton', { name: 'for how many days' })).toBeInvalid();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(gate.putDevSettings).not.toHaveBeenCalled();
+    });
+
+    it('accepts 1 and 30', async () => {
+      await openLoaded();
+      for (const days of ['1', '30']) {
+        fireEvent.change(screen.getByRole('spinbutton', { name: 'for how many days' }), {
+          target: { value: days },
+        });
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      }
+    });
+
+    it('does not send the follow-up when saving the approval fails', async () => {
+      const gate = await openLoaded();
+      gate.putPrApproval.mockRejectedValue(new ApiError(403, 'step_up_required'));
+      fireEvent.click(screen.getByRole('switch', { name: SWITCH }));
+      await save();
+      expect(gate.putDevSettings).not.toHaveBeenCalled();
+    });
   });
 });

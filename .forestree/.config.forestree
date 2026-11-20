@@ -2774,6 +2774,16 @@
                   "desc": "Remove a pin",
                   "method": "DELETE",
                   "path": "/v1/agents/:id/pins/:pinId"
+                },
+                {
+                  "desc": "Read the user's development follow-up setting (runtime.dev_user_setting)",
+                  "method": "GET",
+                  "path": "/v1/me/dev-settings"
+                },
+                {
+                  "desc": "Update the user's development follow-up setting (runtime.dev_user_setting)",
+                  "method": "PUT",
+                  "path": "/v1/me/dev-settings"
                 }
               ]
             },
@@ -2937,7 +2947,7 @@
     },
     {
       "from": "egress-proxy",
-      "protocol": "gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)",
+      "protocol": "gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce) · CheckDevEgress and CheckPush for an agent with require gate on, only while NATIVE_DEVELOPMENT is on in the proxy: read-only code-host API hosts and checked git pushes; fail closed",
       "to": "policy-engine"
     },
     {
@@ -3037,7 +3047,7 @@
     },
     {
       "from": "policy-engine",
-      "protocol": "gRPC (grants & principals; tool risk classes; paused / reconnect-needed tools blocked) · ToolRiskInfo carries a listed connector tool's pull-request role, argument map, head probe and code web host; ListCodeHosts",
+      "protocol": "gRPC (grants & principals; tool risk classes; paused / reconnect-needed tools blocked) · ToolRiskInfo carries a listed connector tool's pull-request role, argument map, head probe and code web host; ListCodeHosts · ListCodeHosts answers the egress questions of a gated agent (cached five minutes)",
       "to": "agent-orchestrator"
     },
     {
@@ -3097,7 +3107,7 @@
     },
     {
       "from": "policy-engine",
-      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry; reads computer.vm_program, SELECT only and RLS-restricted, for the restart_continuation exception; reads runtime plan and gate facts only through the policy.dev_branch_gate, policy.dev_agent_gate and policy.dev_any_gate functions; reads and writes policy.pr_approval_setting and policy.pr_block_notice) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted)",
+      "protocol": "SQL (sole writer: approval, policy_decision, execution_token; writes policy_rule, except agent-scoped ask/deny tool rules owned by Agent Registry; reads computer.vm_program, SELECT only and RLS-restricted, for the restart_continuation exception; reads runtime plan and gate facts only through the policy.dev_branch_gate, policy.dev_agent_gate and policy.dev_any_gate functions; reads and writes policy.pr_approval_setting and policy.pr_block_notice) · event_log: SQL append (tool.outcome for dispatched or blocked tool calls; role-restricted) · owns policy.observed_push (one row per allowed ref update of a gated agent's push); reads the user's live plans through policy.dev_push_plans and dev_plan_hosts",
       "to": "operational-store"
     },
     {

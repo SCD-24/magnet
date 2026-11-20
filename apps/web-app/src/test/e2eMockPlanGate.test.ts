@@ -4,17 +4,25 @@
  * platform-api.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { DevGateView, PlanDetail } from '@magnet/api-contract/plan-view';
+import { DevGateView, DevUserSettings, PlanDetail } from '@magnet/api-contract/plan-view';
 import { AGENT_A_ID } from '../../e2e/mock/ids.js';
-import { ORIGIN } from '../../e2e/mock/http.js';
-import { OPEN_PLAN_ID, handlePlans, resetPlans, seedPlans } from '../../e2e/mock/plans.js';
+import { ORIGIN, type Handler } from '../../e2e/mock/http.js';
+import {
+  OPEN_PLAN_ID,
+  SHIPPED_PLAN_ID,
+  handlePlans,
+  resetPlans,
+  seedPlans,
+} from '../../e2e/mock/plans.js';
+import { handleDevSettings, resetDevSettings } from '../../e2e/mock/prApproval.js';
 
 const PLAN_PATH = `/v1/plans/${OPEN_PLAN_ID}`;
 const ACK_PATH = `${PLAN_PATH}/gate/acknowledge`;
 const GATE_PATH = `/v1/agents/${AGENT_A_ID}/dev-gate`;
+const SETTINGS_PATH = '/v1/me/dev-settings';
 
 /** Sends a request to the plans handler; resolves with the recorded status and JSON body. */
-function send(method: string, path: string, body?: unknown) {
+function send(method: string, path: string, body?: unknown, handler: Handler = handlePlans) {
   return new Promise<{ status: number; body: unknown }>((resolve) => {
     let status = 0;
     const res = {
@@ -26,7 +34,7 @@ function send(method: string, path: string, body?: unknown) {
     };
     const req = Object.assign([Buffer.from(JSON.stringify(body ?? {}))], { method });
     const url = new URL(`${ORIGIN}${path}`);
-    const handled = handlePlans(
+    const handled = handler(
       req as unknown as IncomingMessage,
       res as unknown as ServerResponse,
       url,
@@ -41,6 +49,7 @@ async function plan(): Promise<PlanDetail> {
 
 beforeEach(() => {
   resetPlans();
+  resetDevSettings();
   seedPlans();
 });
 
@@ -100,5 +109,38 @@ describe('GET and PUT /v1/agents/:id/dev-gate', () => {
       body: { code: 'invalid_body' },
     });
     expect((await send('PUT', GATE_PATH, { other: true })).status).toBe(422);
+  });
+});
+
+describe('the pull request of the seeded shipped plan', () => {
+  it('parses against the contract with a running follow-up', async () => {
+    const shipped = PlanDetail.parse((await send('GET', `/v1/plans/${SHIPPED_PLAN_ID}`)).body);
+    expect(shipped.pr).toMatchObject({ state: 'open', ci_state: 'failed' });
+    expect(shipped.pr?.follow_up?.enabled).toBe(true);
+    expect((await plan()).pr).toBeUndefined();
+  });
+});
+
+describe('GET and PUT /v1/me/dev-settings', () => {
+  const call = (method: string, body?: unknown) =>
+    send(method, SETTINGS_PATH, body, handleDevSettings);
+
+  it('reads the defaults and changes the named field', async () => {
+    expect(DevUserSettings.parse((await call('GET')).body)).toEqual({
+      follow_up: true,
+      follow_up_days: 7,
+    });
+    const put = await call('PUT', { follow_up_days: 14 });
+    expect(put.status).toBe(200);
+    expect(DevUserSettings.parse(put.body)).toEqual({ follow_up: true, follow_up_days: 14 });
+    expect(DevUserSettings.parse((await call('GET')).body).follow_up_days).toBe(14);
+  });
+
+  it('refuses days outside 1 to 30, an empty body and an unknown key', async () => {
+    const refused = { status: 422, body: { code: 'invalid_body' } };
+    expect(await call('PUT', { follow_up_days: 0 })).toEqual(refused);
+    expect(await call('PUT', { follow_up_days: 31 })).toEqual(refused);
+    expect(await call('PUT', {})).toEqual(refused);
+    expect(await call('PUT', { other: true })).toEqual(refused);
   });
 });

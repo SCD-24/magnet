@@ -250,14 +250,14 @@ fn the_gate_rule_blocks_an_open_only_while_the_gate_is_required() {
         (readable.clone(), gate(false, true, Some("failed")), None),
     ];
     for (call, facts, want) in cases {
-        assert_eq!(gate_rule(&call, &facts), want, "{call:?} {facts:?}");
+        assert_eq!(gate_rule(&call, &facts, true), want, "{call:?} {facts:?}");
     }
     let merge = DevCall {
         role: PrRole::MergePr,
         repo_key: None,
         branch: None,
     };
-    assert_eq!(gate_rule(&merge, &gate(true, false, None)), None);
+    assert_eq!(gate_rule(&merge, &gate(true, false, None), true), None);
 }
 
 #[test]

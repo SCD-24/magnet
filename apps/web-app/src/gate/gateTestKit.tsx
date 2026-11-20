@@ -41,6 +41,8 @@ function prApprovalFakes() {
   return {
     getPrApproval: jest.fn().mockRejectedValue(new ApiError(HTTP_NOT_FOUND, 'not_found')),
     putPrApproval: jest.fn().mockResolvedValue({ open_pr: 'ask', merge_pr: null }),
+    getDevSettings: jest.fn().mockResolvedValue({ follow_up: true, follow_up_days: 7 }),
+    putDevSettings: jest.fn().mockResolvedValue({ follow_up: true, follow_up_days: 7 }),
   };
 }
 

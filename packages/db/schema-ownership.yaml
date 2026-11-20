@@ -275,7 +275,7 @@ schemas:
       'policy.purge_user_pr_settings()':
         owner: policy_owner
         execute: [policy_owner]
-        reason: "User delete trigger: removes the deleted user's pull-request approval setting and block notices; forced RLS filters this owner too, so the function scopes itself to the deleted user (0198)."
+        reason: "User delete trigger: removes the deleted user's pull-request approval setting, block notices and observed pushes; forced RLS filters this owner too, so the function scopes itself to the deleted user (0198, 0203)."
       'policy.run_is_live(text)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -308,6 +308,14 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: 'The Guard asks whether any agent of the user requires the dev gate; it has no read on runtime.dev_agent_setting (0201).'
+      'policy.dev_push_plans(text,text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard reads the user's non-abandoned plans on a pushed host, with the commit of a passed gate of a plan ready to ship; it has no read on runtime.plan or runtime.plan_gate (0204)."
+      'policy.dev_plan_hosts(text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard reads the hosts of the user's non-abandoned plans; it has no read on runtime.plan (0204)."
       'policy.task_principal(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -476,7 +484,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings and dev agent settings, which hold a user_id and do not cascade from the user (0198)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings, dev agent settings and dev user setting, which hold a user_id and do not cascade from the user (0198, 0203)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -609,6 +617,14 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
         reason: 'Platform API only reads the dev agent settings; the user switches the gate requirement and force-with-lease of an agent only here, and no agent role executes it (0200).'
+      'runtime.plan_pr_report(ulid,jsonb,boolean)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: "The agent worker has no table access to the plan store; only the lead reports the state of its plan's pull request, only here, which taints the plan and stops the follow-up of a merged or closed pull request (0205)."
+      'runtime.dev_user_setting_set(boolean,integer)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: 'Platform API only reads the dev user setting; the user switches the pull request follow-up and its days only here, and no agent role executes it (0205).'
       'runtime.retrieval_task_scope(ulid)':
         owner: runtime_owner
         execute: [memory_engine_reader, runtime_owner]
@@ -625,6 +641,19 @@ schemas:
         reason: "tenant_isolation still governs trigger writes; the scheduler additionally scans all tenants' triggers (0016)."
         tables:
           trigger: [INSERT, UPDATE, DELETE]
+    securityDefiner:
+      'scheduling.plan_follow_up_ensure(ulid,ulid,text,integer)':
+        owner: scheduling_owner
+        execute: [runtime_owner, scheduling_owner]
+        reason: "runtime_owner has no write on scheduling.routine; a plan shipped with a pull request files or re-enables its one follow-up routine only here, under createRoutine's per-user lock and cap, never moving its end time (0205)."
+      'scheduling.plan_follow_up_stop(ulid)':
+        owner: scheduling_owner
+        execute: [runtime_owner, scheduling_owner]
+        reason: "runtime_owner has no write on scheduling.routine; a merged or closed pull request switches its plan's follow-up routine off only here (0205)."
+      'scheduling.plan_follow_up_state(ulid,ulid)':
+        owner: scheduling_owner
+        execute: [runtime_owner, scheduling_owner]
+        reason: "runtime_owner reads only the id and author of a routine; it learns whether a plan's follow-up routine is on, stopped or absent only here (0205)."
   tools:
     owner: tools_owner
     writers:

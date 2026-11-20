@@ -274,4 +274,37 @@ describe('PlanView', () => {
     ).toBeChecked();
     expect(screen.queryByText(/Gate:/)).toBeNull();
   });
+
+  describe('the pull request block', () => {
+    const pr = {
+      state: 'open' as const,
+      ci_state: 'failed' as const,
+      head_sha: SHA,
+      summary: '<b>x</b> one check failed',
+      checked_at: DETAIL.updated_at,
+      follow_up: null,
+    };
+
+    it('mounts after Shipping, with the link only in Shipping', async () => {
+      const url = 'https://example.org/pr/7';
+      await renderView(plansApi({ ...DETAIL, pr_url: url, pr_number: 7, pr }));
+      const shipping = screen.getByRole('region', { name: 'Shipping' });
+      const status = screen.getByRole('region', { name: 'Pull request status' });
+      expect(shipping.compareDocumentPosition(status)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+      expect(within(shipping).getByRole('link')).toHaveAttribute('href', url);
+      expect(within(status).getByText('<b>x</b> one check failed')).toBeInTheDocument();
+    });
+
+    it('renders no link for a javascript: pull request URL, and still shows the block', async () => {
+      await renderView(plansApi({ ...DETAIL, pr_url: 'javascript:alert(1)', pr_number: 1, pr }));
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(screen.getByRole('region', { name: 'Pull request status' })).toBeInTheDocument();
+    });
+
+    it.each([undefined, null])('shows nothing when pr is %s', async (absent) => {
+      await renderView(plansApi({ ...DETAIL, pr: absent }));
+      expect(screen.queryByRole('region', { name: 'Pull request status' })).toBeNull();
+    });
+  });
 });

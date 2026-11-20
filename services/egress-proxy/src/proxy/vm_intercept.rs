@@ -32,17 +32,20 @@ use crate::forward::{
     inject, json_reason, relay, strip_request_headers, upstream_error, BodyMeter, Egress, ProxyBody,
 };
 use crate::vm::ca::VmCa;
+use crate::vm::dev_gate::DevMode;
 use crate::vm::gate::Who;
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::quota::VmSlot;
 use crate::vm::route_select::{self, Selection};
 use routing::Auth;
-use upload::{over_budget, too_large, upload_body, wait_for_head, Upload};
+use upload::{over_budget, too_large, upload_body, upload_body_after, wait_for_head, Upload};
 
+mod dev_rules;
 mod registry;
 mod routing;
 mod upload;
 
+pub(super) use dev_rules::{connect_mode, dev_mode};
 pub(super) use registry::begin as begin_registry;
 pub(super) use routing::routes_for;
 
@@ -74,6 +77,8 @@ struct Session {
     host: String,
     slot: Arc<VmSlot>,
     creds: Arc<CredCache>,
+    /// The development rule each request is screened by.
+    mode: DevMode,
 }
 
 /// Mints the leaf, answers the CONNECT and serves the connection in the
@@ -84,6 +89,7 @@ pub(super) fn begin(
     tunnel: Tunnel,
     (vm_id, who): (&str, Who<'_>),
     routes: Vec<route_select::Route>,
+    mode: DevMode,
 ) -> Response<ProxyBody> {
     let (Some(interceptor), Some(uid)) = (&state.vm.intercept, who.user) else {
         return cred_failure(CredError::Unavailable);
@@ -102,6 +108,7 @@ pub(super) fn begin(
         host: tunnel.host,
         slot: Arc::new(tunnel.slot),
         creds: interceptor.creds.clone(),
+        mode,
     };
     let served = run(session, hyper::upgrade::on(req), tls, tunnel.permit);
     tokio::spawn(crate::vm::gate::until_cut(tunnel.watch, served));
@@ -204,6 +211,10 @@ async fn respond(
         Ok(url) => url,
         Err(refusal) => return *refusal,
     };
+    let req = match dev_rules::screen(session, req).await {
+        Ok(req) => req,
+        Err(reason) => return dev_rules::refusal(reason),
+    };
     match selection {
         Some(selection) => routing::with_route(session, url, req, selection).await,
         None => send(session, url, req, &Auth::Passthrough).await,
@@ -270,7 +281,8 @@ async fn send(
     auth: &Auth<'_>,
 ) -> Response<ProxyBody> {
     let vm = &session.state.vm;
-    let (parts, body) = req.into_parts();
+    let (mut parts, body) = req.into_parts();
+    let replay = parts.extensions.remove::<dev_rules::Replay>();
     let Ok(headers) = outbound_headers(parts.headers, auth) else {
         return cred_failure(CredError::Unavailable);
     };
@@ -279,7 +291,10 @@ async fn send(
     };
     let cap = vm.config.max_request_bytes;
     let upload = Arc::new(Upload::new(cap, session.slot.clone()));
-    let body = upload_body(body, upload.clone());
+    let body = match replay {
+        Some(replay) => upload_body_after(replay.0, body, upload.clone()),
+        None => upload_body(body, upload.clone()),
+    };
     let outbound = client
         .request(parts.method, url)
         .headers(headers)

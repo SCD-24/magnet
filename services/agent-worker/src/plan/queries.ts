@@ -28,6 +28,9 @@ export const PLAN_FUNCTIONS = {
   show: 'plan_show',
 } as const;
 
+/** The function of a ship that reports the pull request (input with `pr`, no `result`). */
+export const PR_REPORT_FUNCTION = 'plan_pr_report';
+
 /**
  * The request function of each action that asks the runtime to run (verify, checks and a ship without
  * result, with the worker's NATIVE_DEVELOPMENT on): it files a run row, and the runtime does the run.
@@ -41,6 +44,7 @@ export const RUN_FUNCTIONS = {
 /** One plan function name. */
 export type PlanFunction =
   | (typeof PLAN_FUNCTIONS)[keyof typeof PLAN_FUNCTIONS]
+  | typeof PR_REPORT_FUNCTION
   | (typeof RUN_FUNCTIONS)[keyof typeof RUN_FUNCTIONS];
 
 /** Tool error when the plan store failed; nothing was changed. */

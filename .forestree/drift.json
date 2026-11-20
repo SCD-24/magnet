@@ -174,7 +174,8 @@
     "1262d3fc",
     "44c7575d",
     "d8d06275",
-    "9c3651bf"
+    "9c3651bf",
+    "ed81ce66"
   ],
   "dismissals": [],
   "decisions": [
@@ -2056,6 +2057,17 @@
         "actor": "human",
         "via": "ide",
         "at": "2026-11-20T10:24:39.417Z",
+        "verified": true
+      }
+    },
+    {
+      "id": "ed81ce66",
+      "title": "platform-api serves GET and PUT /v1/me/dev-settings, which the endpoints list does not declare",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-11-20T15:47:37.122Z",
         "verified": true
       }
     }
@@ -4121,6 +4133,22 @@
       "suggestion": {
         "action": "none",
         "args": {}
+      }
+    },
+    {
+      "id": "ed81ce66",
+      "title": "platform-api serves GET and PUT /v1/me/dev-settings, which the endpoints list does not declare",
+      "target": {
+        "type": "component",
+        "id": "platform-api"
+      },
+      "suggestion": {
+        "action": "add_endpoint",
+        "args": {
+          "componentId": "platform-api",
+          "method": "GET",
+          "path": "/v1/me/dev-settings"
+        }
       }
     }
   ]

@@ -83,7 +83,7 @@ describe('PLAN_ERROR_CODES', () => {
     const code = 'plan_waits_for_user';
     expect(code).toMatch(/^plan_[a-z_]+$/);
     expect(PLAN_ERROR_CODES.filter((c) => c === code)).toHaveLength(1);
-    expect(PLAN_ERROR_CODES.slice(-8)).toEqual([
+    expect(PLAN_ERROR_CODES.slice(-12)).toEqual([
       'plan_files_overlap',
       'plan_branch_unmerged',
       'plan_checks_pending',
@@ -92,6 +92,10 @@ describe('PLAN_ERROR_CODES', () => {
       'plan_no_branch',
       'plan_checks_approved',
       'plan_gate_not_passed',
+      'plan_no_pr',
+      'plan_branch_is_base',
+      'plan_branch_taken',
+      'plan_branch_frozen',
     ]);
   });
 });

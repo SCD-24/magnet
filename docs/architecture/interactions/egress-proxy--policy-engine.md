@@ -2,7 +2,7 @@
 # Interaction: Credential Egress → Policy Guard
 
 - **Participants:** `egress-proxy` → `policy-engine`
-- **Transport:** `gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce)`
+- **Transport:** `gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce) · CheckDevEgress and CheckPush for an agent with require gate on, only while NATIVE_DEVELOPMENT is on in the proxy: read-only code-host API hosts and checked git pushes; fail closed`
 <!-- generated:end edge:egress-proxy→policy-engine -->
 
 ## Contract
