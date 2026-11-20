@@ -41,6 +41,16 @@ describe.each(cases)('$skill.key', ({ skill, requires }) => {
   });
 });
 
+describe('dev-implement', () => {
+  it('stays under the size limit and tells a sub-agent how to work in its own folder', () => {
+    const text = DEV_IMPLEMENT.instructions.replace(/\s+/g, ' ');
+    expect(text.length).toBeLessThanOrEqual(15_000);
+    expect(text).toContain('If you were given a working folder');
+    expect(text).toContain('commit on your own branch');
+    expect(text).toContain('Do not push.');
+  });
+});
+
 describe('dev-review', () => {
   it("rates findings in the words of the reviewer header's REVIEW_RULES", () => {
     const text = DEV_REVIEW.instructions.replace(/\s+/g, ' ');

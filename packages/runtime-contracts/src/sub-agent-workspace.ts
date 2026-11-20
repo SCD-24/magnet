@@ -14,3 +14,21 @@ export interface PrepareSubAgentWorkspaceInput {
 /** Result of the prepareSubAgentWorkspace activity: the child input to start, or why it failed. */
 export type PrepareSubAgentWorkspaceResult =
   { status: 'ready'; childInput: TaskWorkflowInput } | { status: 'failed'; error: string };
+
+/** Input of the mergeSubAgentWorkspaces activity: merges a round's sub-agent branches. */
+export interface MergeSubAgentWorkspacesInput {
+  userId: string;
+  /** The parent's task. */
+  taskId: string;
+  parentAgentId: string;
+  /** The sub-agents of this round that have a folder. */
+  subAgentIds: string[];
+  requestId: string;
+}
+
+/** Result of the mergeSubAgentWorkspaces activity: a note per sub-agent, and one extra line. */
+export interface MergeSubAgentWorkspacesResult {
+  notes: { subAgentId: string; note: string }[];
+  /** One line about branches of earlier rounds that were merged now, or ''. */
+  extra: string;
+}

@@ -14,6 +14,13 @@ const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, d
 const REVIEWER_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, parent_task_id,
     root_task_id, child_task_id, depth, name, brief, tools_ceiling, status, plan_id, review_id)
   VALUES ($1, $2, $3, $4, $4, $5, 1, 'reviewer', 'b', '[]', 'running', $6, $7)`;
+const WORKSPACE_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, parent_task_id,
+    root_task_id, child_task_id, depth, name, brief, tools_ceiling, status, plan_id, plan_task_id,
+    isolation, workspace_repo, workspace_kind, workspace_branch, workspace_path, workspace_state)
+  VALUES ($1, $2, $3, $4, $4, $5, 1, 'worker', 'b', '[]', 'running', $6, 't1',
+    'workspace', '~/proj/app', 'worktree', $7, $8, $9)`;
+/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
+const MIGRATION_LOCK_KEY = 7_421_001;
 const SHA = 'b'.repeat(40);
 const BASE_SHA = 'a'.repeat(40);
 const TASK = {
@@ -138,6 +145,40 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     expect(ready).toMatchObject({ mode: 'local', plan: { status: 'ready_to_ship' } });
     const shipped = await s.run('ship', { plan: id, result: {} });
     expect(shipped).toMatchObject({ mode: 'local', plan: { status: 'shipped' } });
+  });
+
+  /**
+   * Add one sub-agent row of the lead with a workspace. The transaction takes the migration lock
+   * first; the rows belong to a fresh tenant and are left in place, as the tenant is.
+   */
+  async function addWorkspace(lead: PlanStep, planId: string, state: string, branch: string) {
+    const { userId, agentId } = lead;
+    const taskId = ulid();
+    await withUserContext(admin, userId, async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+      await c.query(TASK_SQL, [taskId, agentId, userId]);
+      const params = [ulid(), userId, agentId, lead.taskId, taskId, planId];
+      await c.query(WORKSPACE_SQL, [...params, branch, `~/.sub-agents/${branch}`, state]);
+    });
+  }
+
+  it('lists the kept and the failed sub-agent folders at abandon, not the merged one', async () => {
+    const s = await seed();
+    const { id } = (await s.run('create', CREATE))['plan'] as Summary;
+    await addWorkspace(s.step, id, 'kept', 'sub/kept');
+    await addWorkspace(s.step, id, 'merged', 'sub/merged');
+    await addWorkspace(s.step, id, 'failed', 'sub/failed');
+    const out = await s.run('state', { plan: id, to: 'abandon' });
+    const left = out['left'] as { branch: string; state: string; task: string }[];
+    expect(left.map(({ state, task }) => ({ state, task }))).toEqual([
+      { state: 'kept', task: 't1' },
+      { state: 'failed', task: 't1' },
+    ]);
+    expect(left[0]).toMatchObject({ branch: 'sub/kept', path: '~/.sub-agents/sub/kept' });
+    expect(left[1]?.branch).toMatch(/^sub\/[0-9a-z]{26}$/);
+    expect(String(out['next'])).toContain('nothing was deleted');
+    expect(String(out['next'])).toContain('may exist');
+    expect(String(out['next'])).not.toContain('sub/merged');
   });
 
   it('records a review once, from its reviewer only, and fixes its blocking finding', async () => {

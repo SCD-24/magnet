@@ -112,6 +112,28 @@ const FINISH: readonly string[] = [
     'reason: the cause in one sentence. Then stop and report.',
   "14. Never mark your own task done. It becomes done only by the lead's passing verify of " +
     'checks the lead ran. Report what you did; the lead checks it.',
+  '15. If you were given a working folder. Your brief and your environment name it. These ' +
+    'lines replace the ones they contradict in steps 1, 2, 4 and 12. Without a working ' +
+    'folder, ignore this part: the steps above stay as they are.',
+  '   - It is a git worktree of the repository, on a branch of your own. Do all your work ' +
+    'there: every computer__exec with cwd inside it, every files__write and files__edit on a ' +
+    'path inside it. A call that starts elsewhere is refused. That is not an error to work ' +
+    'around.',
+  '   - Starting programs, installing packages and desktop input are not available in a ' +
+    'working folder. When the task needs one, say so in your final answer.',
+  '   - A sub-agent you spawn from a working folder gets a folder of its own (`repo`).',
+  '   - Read the task with plan__show, view: brief, and stay within its files.',
+  '   - Step 4: stay on the branch you were given. Do not switch to the plan branch or ' +
+    'create it. Step 2 still names the plan branch when the task is started: the lead merges ' +
+    'your own branch into it.',
+  '   - Step 12: commit on your own branch, with `devflow git -- commit`, before you finish. ' +
+    'Uncommitted work is not merged, and the lead gets the task back as unfinished.',
+  '   - Do not push. Do not switch or delete branches. Do not detach HEAD: work left off ' +
+    'your branch is not merged. Do not touch the main checkout or the folder of another ' +
+    'sub-agent. The merge into the plan branch is not your job.',
+  '   - In your final answer say what you committed (the commit id from `devflow git`), ' +
+    'which checks you ran and how they ended, and anything you could not finish. When you ' +
+    'are stuck, call plan__task with op: block and the reason, and say so.',
   'Rules:',
   '- Never paste, print or store a secret: not in a file, a command, a commit message, a ' +
     'reason or your result.',

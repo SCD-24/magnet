@@ -43,6 +43,10 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
     'a finding named here is not open; show the findings view and name only open ones',
   plan_waits_for_user:
     'this plan waits for the answer of the user; tell the user what you asked and stop. Only a new message from the user lets you resume it; you may abandon it instead',
+  plan_files_overlap:
+    'two tasks of one wave name the same file; give each file to one task per wave (shared_files count too) or move a task to another wave',
+  plan_branch_unmerged:
+    'a task in scope has a sub-agent branch that is not merged into the plan branch; spawn that task again, or block it and start it to take it over and merge it yourself',
 };
 
 /** Advice on a verify that escalated. */
@@ -67,6 +71,13 @@ export const FINDING_NEXT: Readonly<Record<'fix_task' | 'resolve', string>> = {
   resolve:
     'a blocking finding closed with a reason needs the user to acknowledge it before the plan can ship; tell the user',
 };
+
+/** How a result lists the sub-agent branches and folders that are left. */
+export const LEFT_NEXT_PREFIX =
+  'these sub-agent branches and folders are still there, nothing was deleted: ';
+/** Where to find and how to remove what is left. */
+export const LEFT_NEXT_SUFFIX =
+  '. `devflow worktrees` lists them; remove one by hand when you no longer need it.';
 
 /** Text fields never shortened: ids, statuses and the view name. */
 const KEPT_KEYS: ReadonlySet<string> = new Set(['id', 'status', 'view']);
@@ -160,6 +171,21 @@ function findingNext(
   return input['op'] === 'resolve' && listed ? FINDING_NEXT.resolve : undefined;
 }
 
+/** One entry of `left`, as text; a failed one only may exist. */
+function leftEntry(entry: unknown): string {
+  const { branch, path, state, task } = entry as Record<string, unknown>;
+  return state === 'failed'
+    ? `${String(branch)} in ${String(path)} may exist (its folder could not be made or recorded, task ${String(task)})`
+    : `${String(branch)} in ${String(path)} (${String(state)}, task ${String(task)})`;
+}
+
+/** The advice listing what is left; undefined when `left` is absent or empty. */
+function leftNext(result: Record<string, unknown>): string | undefined {
+  const left = result['left'];
+  if (!Array.isArray(left) || left.length === 0) return undefined;
+  return `${LEFT_NEXT_PREFIX}${left.map(leftEntry).join(', ')}${LEFT_NEXT_SUFFIX}`;
+}
+
 /**
  * The result the model sees for one plan call: the store's result plus what to do next.
  * @param action - the plan action.
@@ -167,7 +193,8 @@ function findingNext(
  * @param result - the plan function's result.
  * @returns verify with escalate gets `next`; a create that found an open plan gets `note`; a ship
  *   without `result` that returned a mode gets `next` for that mode; record_review gets `next`;
- *   a finding with op fix_task, or op resolve that lists a finding, gets `next`; show is cut to
+ *   a finding with op fix_task, or op resolve that lists a finding, gets `next`; a result with a
+ *   non-empty `left` gets `next` listing those sub-agent branches and folders; show is cut to
  *   the budget.
  */
 export function renderResult(
@@ -184,5 +211,7 @@ export function renderResult(
   if (action === 'record_review') return { ...result, next: RECORD_REVIEW_NEXT };
   const next = action === 'finding' ? findingNext(input, result) : undefined;
   if (next !== undefined) return { ...result, next };
+  const left = leftNext(result);
+  if (left !== undefined) return { ...result, next: left };
   return action === 'show' ? fitShow(result) : result;
 }

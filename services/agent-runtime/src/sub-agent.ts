@@ -19,6 +19,7 @@ import type pg from 'pg';
 import { insertSubAgent, subAgentExists } from './sub-agent-insert.js';
 import { reviewStartRefusal } from './sub-agent-review.js';
 import { canonicalTools, rejected, sha256 } from './sub-agent-types.js';
+import { insertWaveWidth } from './sub-agent-wave.js';
 import type {
   ModelRouter,
   ModelSourceName,
@@ -359,8 +360,9 @@ async function prepared(
   if (refused !== undefined) return refused;
   const version = await activeVersionOf(deps, input.userId, input.parentAgentId);
   const model = await chooseModel(deps, input, checked);
+  const wave = await insertWaveWidth(deps, input, checked);
   const inserted = withUserContext(deps.pool, input.userId, (c) =>
-    insertSubAgent(c, deps, { ...checked, input, version, model }),
+    insertSubAgent(c, deps, { ...checked, input, version, model, ...wave }),
   );
   return checked.review === undefined ? inserted : inserted.catch(reviewStartRefusal);
 }

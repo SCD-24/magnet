@@ -156,7 +156,9 @@ describe('startRuntime sub-agent limits', () => {
   it('passes the default limits to the activities, so spawn_subagent is offered', async () => {
     const runtime = await startRuntime(config, logger);
 
-    expect(limitsPassed()).toEqual({ maxConcurrent: 20, maxDepth: 2, maxTotal: 50 });
+    expect(limitsPassed()).toEqual({
+      ...{ maxConcurrent: 20, maxDepth: 2, maxTotal: 50, waveWidth: 2 },
+    });
     await runtime.close();
   });
 
@@ -165,7 +167,9 @@ describe('startRuntime sub-agent limits', () => {
     const set = { ...config, ...limits };
     const runtime = await startRuntime(set, logger);
 
-    expect(limitsPassed()).toEqual({ maxConcurrent: 5, maxDepth: 3, maxTotal: 7 });
+    expect(limitsPassed()).toEqual({
+      ...{ maxConcurrent: 5, maxDepth: 3, maxTotal: 7, waveWidth: 2 },
+    });
     await runtime.close();
   });
 });

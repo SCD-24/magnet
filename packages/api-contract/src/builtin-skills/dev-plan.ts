@@ -50,6 +50,12 @@ const SIZE: readonly string[] = [
   '   - Tasks of one wave share no file. A file several tasks need (a lockfile, a generated ' +
     'file, a registry) is a shared file: list it in shared_files, and one task of the wave ' +
     'owns it and is the only one that changes it.',
+  '   - The tasks of one wave must name different files. A file many tasks need goes into ' +
+    'shared_files of ONE task of the wave; the others go to a later wave or hand their ' +
+    'change to that task. A folder claim ends in /.',
+  "   - Write each path plainly, from the repository's root, without `.` or `..` segments: " +
+    'a path with `..` clashes with every task of its wave. The refusal plan_files_overlap ' +
+    'means two tasks of a wave clash: move one to another wave or re-cut them.',
   '   - Work that depends on another task goes in a later wave. A later wave starts only ' +
     'when every earlier wave is done. For example: wave 1 changes a type and its tests; wave ' +
     '2 has one task per caller of that type, each in its own files; wave 3 updates the ' +
@@ -79,7 +85,9 @@ const RECORD: readonly string[] = [
     'out_of_scope, assumptions, impact, base_ref, base_sha, branch, risk and tasks. Each task ' +
     'has id, wave, title, brief, files, shared_files when it has any, complexity and ' +
     'done_when.',
-  '   - branch is a new branch for this work, never the base ref itself.',
+  '   - branch is a new branch for this work, never the base ref itself. Record it with ' +
+    'plan__create or plan__update before the first task starts: sub-agents start from it ' +
+    'and magnet merges into it.',
   '   - impact names what else the change touches: the callers, data and contracts step 5 ' +
     'found, and what you could not rule out.',
   '   - Fill out_of_scope and assumptions even when short: the reviewer and the user read ' +

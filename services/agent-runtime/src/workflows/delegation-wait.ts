@@ -27,7 +27,7 @@ import type {
   TaskWorkflowInput,
   ToolResultModelBlock,
 } from '@magnet/runtime-contracts';
-import { readyChild } from './delegation-workspace.js';
+import { mergeRound, readyChild } from './delegation-workspace.js';
 
 /** Tool result text of a call whose approval was not granted before the wait ran out. */
 export const APPROVAL_NOT_GRANTED_TEXT =
@@ -328,7 +328,8 @@ async function earlyResult(collected: Promise<Collected>): Promise<ToolResultMod
 
 /**
  * Fan out: start every child, wait for all of them (bounded), one result per child in call
- * order. Each spawn is collected when its own run ends; delegations after the whole wait.
+ * order. Each spawn is collected when its own run ends; delegations after the whole wait. The
+ * round's sub-agent branches are then merged (mergeRound).
  */
 async function fanIn(
   input: TaskWorkflowInput,
@@ -340,13 +341,14 @@ async function fanIn(
   await deps.setTaskStatus('awaiting_delegations');
   const outcomes = await awaitRuns(runs, DEFAULT_DELEGATION_LIMITS.waitMs);
   await deps.setTaskStatus('running');
-  return Promise.all(
+  const blocks = await Promise.all(
     runs.map((run, i) => {
       const collected = early[i];
       if (collected !== undefined) return earlyResult(collected);
       return collect(input, run.prepared, outcomes[i] ?? 'failed', deps.acts);
     }),
   );
+  return mergeRound(input, prepared, blocks);
 }
 
 /**

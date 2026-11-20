@@ -81,7 +81,9 @@ type Spawner = { loaded: ParentSkills; grants: Map<string, Set<string>> };
 /**
  * The parent, its agent read once, its grants and its skill keys, or why the spawn is refused: an
  * unknown task, its placement, or an agent with sub-agents switched off. Every refusal is answered
- * before any skill is read; the skills are bounded by the grants, computed once here.
+ * before any skill is read; the skills are bounded by the grants, computed once here. A plan review
+ * (`input.review`, set by the runtime, never read from the model input) is not turned away by the
+ * switch here: reviewChecks lets it through only once reviewCall has accepted it.
  */
 async function readSpawner(
   deps: SubAgentDeps,
@@ -95,7 +97,9 @@ async function readSpawner(
     userId: input.userId,
     agentId: input.parentAgentId,
   });
-  if (agent.spawnDisabled === true) return rejected(SPAWN_DISABLED_TEXT);
+  if (agent.spawnDisabled === true && input.review === undefined) {
+    return rejected(SPAWN_DISABLED_TEXT);
+  }
   const grants = effectiveGrants(agent.tools ?? [], parent.sub);
   const skills = await parentSkillKeys(deps, input, grants);
   return { loaded: { parent, skills }, grants };
@@ -149,9 +153,10 @@ function invalidInput(error: ZodError): string {
 }
 
 /**
- * The checks of a plan review, in a fixed order: the parent, its placement and the spawn switch,
- * then the call the runtime builds for the review (the model input is never parsed), then the
- * grant and skill checks of any spawn.
+ * The checks of a plan review, in a fixed order: the parent and its placement, then the call the
+ * runtime builds for the review (the model input is never parsed), then the grant and skill checks
+ * of any spawn. The spawn switch does not apply to a review reviewCall accepted; a reviewCall
+ * refusal stands, and a review in a room is refused by its placement.
  */
 async function reviewChecks(deps: SubAgentDeps, input: PrepareSubAgentInput): Promise<Checked> {
   const spawner = await readSpawner(deps, input);

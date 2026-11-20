@@ -246,11 +246,20 @@ describe('prepareSubAgent: a refused review', () => {
     expect(refusedMarks(w)).toEqual([]);
   });
 
-  it('answers the switch text for an agent with sub-agents off, without reading the review', async () => {
+  it('starts the reviewer of an agent with sub-agents off, marking nothing refused', async () => {
     const w = world({ spawnDisabled: true });
-    expect(await w.prepare(INPUT)).toEqual(rejected(SPAWN_DISABLED_TEXT));
-    expect(w.ran('FROM runtime.plan_review r')).toEqual([]);
-    expect(refusedMarks(w)).toEqual([[TASK, REVIEW]]);
+    expect(await w.prepare(INPUT)).toMatchObject({ status: 'started', name: REVIEWER_NAME });
+    expect(w.ran('FROM runtime.plan_review r')).toHaveLength(1);
+    expect(w.ran('INSERT INTO runtime.sub_agent')[0]?.[24]).toBe(REVIEW);
+    expect(refusedMarks(w)).toEqual([]);
+  });
+
+  it('answers the switch text for a model-written review key with sub-agents off', async () => {
+    const w = world({ spawnDisabled: true });
+    const input = { name: 'scout', brief: 'find it', tools: [], skills: [], review: INPUT.review };
+    const res = await w.prepare({ ...INPUT, review: undefined, input } as PrepareSubAgentInput);
+    expect(res).toEqual(rejected(SPAWN_DISABLED_TEXT));
+    expect(w.ran('plan_review')).toEqual([]);
   });
 
   it('answers the placement text for a parent task in a room', async () => {
@@ -258,6 +267,13 @@ describe('prepareSubAgent: a refused review', () => {
     const w = world();
     expect(await w.prepare(INPUT)).toEqual(rejected(NOT_IN_ROOMS));
     expect(w.getAgent).not.toHaveBeenCalled();
+    expect(refusedMarks(w)).toEqual([[TASK, REVIEW]]);
+  });
+
+  it('still refuses a review in a room when sub-agents are off', async () => {
+    mocks.room.mockResolvedValue({ id: 'room' });
+    const w = world({ spawnDisabled: true });
+    expect(await w.prepare(INPUT)).toEqual(rejected(NOT_IN_ROOMS));
     expect(refusedMarks(w)).toEqual([[TASK, REVIEW]]);
   });
 

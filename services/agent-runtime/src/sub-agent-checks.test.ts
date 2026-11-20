@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SPAWN_DISABLED_TEXT, checks } from './sub-agent-checks.js';
 import type { SubAgentDeps } from './sub-agent-types.js';
 
-const mocks = vi.hoisted(() => ({ skills: vi.fn(), room: vi.fn() }));
+const mocks = vi.hoisted(() => ({ skills: vi.fn(), room: vi.fn(), review: vi.fn() }));
 
 vi.mock('@magnet/db', async (importOriginal) => ({
   missingRequirements: (await importOriginal<typeof import('@magnet/db')>()).missingRequirements,
@@ -13,6 +13,7 @@ vi.mock('@magnet/db', async (importOriginal) => ({
   skillsForAgent: mocks.skills,
 }));
 vi.mock('./room-routing.js', () => ({ loadRoom: mocks.room }));
+vi.mock('./sub-agent-review.js', () => ({ reviewCall: mocks.review }));
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -97,6 +98,7 @@ const request = (input: unknown = good): PrepareSubAgentInput => ({
 beforeEach(() => {
   mocks.skills.mockReset().mockResolvedValue([{ key: 's1' }]);
   mocks.room.mockReset().mockResolvedValue(undefined);
+  mocks.review.mockReset();
 });
 
 describe('spawn placement', () => {
@@ -173,6 +175,23 @@ describe('an agent with sub-agents switched off', () => {
       expect(await checks(s.deps, request())).toEqual(DISABLED);
       expect(s.getAgent).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('passes the switch for a review that reviewCall accepted, and keeps its refusal otherwise', async () => {
+    const review = { reviewId: REQUEST, planId: ROOM, tainted: false };
+    mocks.review.mockResolvedValueOnce({ call: { ...good, skills: [] }, review });
+    const s = setup({ spawnDisabled: true });
+    const res = await checks(s.deps, { ...request({}), review: { reviewId: REQUEST } });
+    expect(res).toMatchObject({ call: { name: 'n' }, review });
+    mocks.review.mockResolvedValueOnce('review: unknown review');
+    const refused = await checks(s.deps, { ...request({}), review: { reviewId: REQUEST } });
+    expect(refused).toEqual({ status: 'rejected', error: 'review: unknown review' });
+  });
+
+  it('refuses a spawn whose model input only carries a review key, without reading it', async () => {
+    const input = request({ ...good, review: { reviewId: REQUEST } });
+    expect(await checks(setup({ spawnDisabled: true }).deps, input)).toEqual(DISABLED);
+    expect(mocks.review).not.toHaveBeenCalled();
   });
 
   it('allows the same spawns when sub-agents are on or not set, reading the agent once', async () => {

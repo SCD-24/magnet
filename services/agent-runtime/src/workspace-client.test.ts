@@ -1,9 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { SubAgentMergeOutcome, SubAgentMergeTarget } from '@magnet/guard-proto';
 import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceRefused } from './sub-agent-workspace.js';
 import {
   computerWorkspaces,
   FINISH_WORKSPACE_TIMEOUT_MS,
+  MERGE_WORKSPACES_TIMEOUT_MS,
   PREPARE_WORKSPACE_TIMEOUT_MS,
 } from './workspace-client.js';
 import type { ComputerWorkspaceClient } from './workspace-client.js';
@@ -17,6 +19,18 @@ const prepared = {
   baseSha: 'abc123',
 };
 
+const merged = {
+  target: SubAgentMergeTarget.UPDATED,
+  headSha: 'f00d',
+  results: [
+    { subAgentId: 's1', outcome: SubAgentMergeOutcome.MERGED, conflictFiles: [] },
+    {
+      ...{ subAgentId: 's2', outcome: SubAgentMergeOutcome.CONFLICT },
+      ...{ conflictFiles: ['a.ts'], conflictFilesTruncated: true },
+    },
+  ].map((r) => ({ conflictFilesTruncated: false, ...r })),
+};
+
 type Rpc = (req: object, options: object) => Promise<unknown>;
 
 function fakeClient(over: Partial<Record<keyof ComputerWorkspaceClient, Rpc>> = {}) {
@@ -26,7 +40,8 @@ function fakeClient(over: Partial<Record<keyof ComputerWorkspaceClient, Rpc>> = 
   const finishSubAgentWorkspace = vi.fn<Rpc>(
     over.finishSubAgentWorkspace ?? (async () => ({ kept: true, headSha: 'def456' })),
   );
-  const client = { prepareSubAgentWorkspace, finishSubAgentWorkspace };
+  const mergeSubAgentWorkspaces = vi.fn<Rpc>(over.mergeSubAgentWorkspaces ?? (async () => merged));
+  const client = { prepareSubAgentWorkspace, finishSubAgentWorkspace, mergeSubAgentWorkspaces };
   return { client, workspaces: computerWorkspaces(client as unknown as ComputerWorkspaceClient) };
 }
 
@@ -83,9 +98,80 @@ describe('computerWorkspaces finish', () => {
   });
 });
 
+const mergeReq = {
+  ...{ userId: 'u1', agentId: 'a1', repoPath: '~/repo', targetBranch: 'feat/x' },
+  branches: [
+    { subAgentId: 's1', headSha: 'abc123' },
+    { subAgentId: 's2', headSha: '' },
+  ],
+  requestId: 'm-1',
+};
+
+const answerWith = (target: SubAgentMergeTarget, outcome: SubAgentMergeOutcome) =>
+  fakeClient({
+    mergeSubAgentWorkspaces: async () => ({
+      ...{ target, headSha: 'f00d' },
+      results: [{ subAgentId: 's1', outcome, conflictFiles: [], conflictFilesTruncated: false }],
+    }),
+  }).workspaces;
+
+describe('computerWorkspaces merge', () => {
+  it('sends every branch with its head sha and its timeout and maps the answer', async () => {
+    const { client, workspaces } = fakeClient();
+
+    await expect(workspaces.merge?.(mergeReq)).resolves.toEqual({
+      target: 'updated',
+      headSha: 'f00d',
+      results: [
+        { subAgentId: 's1', outcome: 'merged', conflictFiles: [], truncated: false },
+        { subAgentId: 's2', outcome: 'conflict', conflictFiles: ['a.ts'], truncated: true },
+      ],
+    });
+    expect(client.mergeSubAgentWorkspaces).toHaveBeenCalledWith(mergeReq, {
+      timeoutMs: MERGE_WORKSPACES_TIMEOUT_MS,
+    });
+    expect(MERGE_WORKSPACES_TIMEOUT_MS).toBe(560_000);
+  });
+
+  it.each([
+    [SubAgentMergeOutcome.MERGED, 'merged'],
+    [SubAgentMergeOutcome.CONFLICT, 'conflict'],
+    [SubAgentMergeOutcome.UNCOMMITTED, 'uncommitted'],
+    [SubAgentMergeOutcome.MISSING, 'missing'],
+    [SubAgentMergeOutcome.FAILED, 'failed'],
+    [SubAgentMergeOutcome.SKIPPED, 'skipped'],
+  ])('maps outcome %s to %s', async (outcome, name) => {
+    const res = await answerWith(SubAgentMergeTarget.UPDATED, outcome).merge?.(mergeReq);
+    expect(res?.results[0]?.outcome).toBe(name);
+  });
+
+  it.each([
+    [SubAgentMergeTarget.UPDATED, 'updated'],
+    [SubAgentMergeTarget.UNCHANGED, 'unchanged'],
+    [SubAgentMergeTarget.BUSY, 'busy'],
+  ])('maps target %s to %s', async (target, name) => {
+    const res = await answerWith(target, SubAgentMergeOutcome.SKIPPED).merge?.(mergeReq);
+    expect(res?.target).toBe(name);
+  });
+
+  it('throws an unspecified target or outcome as an error, not a refusal', async () => {
+    const noTarget = answerWith(SubAgentMergeTarget.UNSPECIFIED, SubAgentMergeOutcome.MERGED);
+    const noOutcome = answerWith(SubAgentMergeTarget.UPDATED, SubAgentMergeOutcome.UNSPECIFIED);
+
+    for (const w of [noTarget, noOutcome]) {
+      const thrown = await w.merge?.(mergeReq).catch((e: unknown) => e);
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(WorkspaceRefused);
+    }
+  });
+});
+
 const refusing = (error: unknown) => {
   const fail = async () => Promise.reject(error);
-  return fakeClient({ prepareSubAgentWorkspace: fail, finishSubAgentWorkspace: fail }).workspaces;
+  return fakeClient({
+    ...{ prepareSubAgentWorkspace: fail, finishSubAgentWorkspace: fail },
+    mergeSubAgentWorkspaces: fail,
+  }).workspaces;
 };
 
 async function refusalCode(error: unknown): Promise<string | undefined> {
@@ -131,6 +217,15 @@ describe('computerWorkspaces refusals', () => {
     });
   });
 
+  it('a merge refusal becomes WorkspaceRefused', async () => {
+    const error = new ConnectError('workspace_refused', Code.FailedPrecondition);
+
+    await expect(refusing(error).merge?.(mergeReq)).rejects.toMatchObject({
+      name: 'WorkspaceRefused',
+      code: 'workspace_refused',
+    });
+  });
+
   it.each([
     new ConnectError('vm_busy', Code.Unavailable),
     new ConnectError('workspace_timed_out', Code.DeadlineExceeded),
@@ -138,5 +233,6 @@ describe('computerWorkspaces refusals', () => {
   ])('rethrows %s as it is, so the activity retries', async (error) => {
     await expect(refusing(error).prepare(prepareReq)).rejects.toBe(error);
     await expect(refusing(error).finish({ ...ids, baseSha: '' })).rejects.toBe(error);
+    await expect(refusing(error).merge?.(mergeReq)).rejects.toBe(error);
   });
 });

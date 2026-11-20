@@ -78,11 +78,11 @@ describe('PLAN_ERROR_CODES', () => {
     }
   });
 
-  it('include plan_waits_for_user once, as the last code', () => {
+  it('include plan_waits_for_user once, and end with plan_files_overlap and plan_branch_unmerged', () => {
     const code = 'plan_waits_for_user';
     expect(code).toMatch(/^plan_[a-z_]+$/);
     expect(PLAN_ERROR_CODES.filter((c) => c === code)).toHaveLength(1);
-    expect(PLAN_ERROR_CODES.at(-1)).toBe(code);
+    expect(PLAN_ERROR_CODES.slice(-2)).toEqual(['plan_files_overlap', 'plan_branch_unmerged']);
   });
 });
 

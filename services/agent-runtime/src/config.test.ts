@@ -183,8 +183,17 @@ describe('configSchema', () => {
     }
   });
 
+  it('defaults the wave width to 2, reads it from the environment, rejects bad values', () => {
+    expect(configSchema.parse({}).SUB_AGENT_WAVE_WIDTH).toBe(2);
+    expect(configSchema.parse({ SUB_AGENT_WAVE_WIDTH: '1' }).SUB_AGENT_WAVE_WIDTH).toBe(1);
+    expect(configSchema.parse({ SUB_AGENT_WAVE_WIDTH: '16' }).SUB_AGENT_WAVE_WIDTH).toBe(16);
+    for (const bad of ['0', '', 'x', '1.5', '-1', '17']) {
+      expect(configSchema.safeParse({ SUB_AGENT_WAVE_WIDTH: bad }).success).toBe(false);
+    }
+  });
+
   it('hands the activities the sub-agent limits the Guard also defaults to', () => {
-    const defaults = { maxConcurrent: 20, maxDepth: 2, maxTotal: 50 };
+    const defaults = { maxConcurrent: 20, maxDepth: 2, maxTotal: 50, waveWidth: 2 };
     expect(subAgentLimits(configSchema.parse({}))).toEqual(defaults);
     const env = {
       SUB_AGENT_MAX_CONCURRENT: '5',
@@ -192,7 +201,9 @@ describe('configSchema', () => {
       SUB_AGENT_MAX_TOTAL: '7',
     };
     const set = configSchema.parse(env);
-    expect(subAgentLimits(set)).toEqual({ maxConcurrent: 5, maxDepth: 3, maxTotal: 7 });
+    expect(subAgentLimits(set)).toEqual({
+      ...{ maxConcurrent: 5, maxDepth: 3, maxTotal: 7, waveWidth: 2 },
+    });
   });
 
   it('accepts production with everything set', () => {

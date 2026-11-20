@@ -21,6 +21,8 @@ export interface SubAgentLimits {
   maxConcurrent: number;
   maxDepth: number;
   maxTotal: number;
+  /** Plan-task sub-agents of one plan running at once; absent means the default. */
+  waveWidth?: number;
 }
 
 /** One candidate tier of a RouteModel request. */
@@ -95,6 +97,18 @@ export interface SubAgentDeps {
   alerts?: AlertRecorder;
   /** The VM's workspace operations; without them a spawn needing a folder of its own is refused. */
   workspaces?: WorkspaceClient;
+  /** Reads the agent's VM memory for the wave width; without it the configured width applies. */
+  computerRuntime?: {
+    getComputerSettings(
+      req: { userId: string; agentId: string },
+      options: { timeoutMs: number },
+    ): Promise<{
+      isolated: boolean;
+      memMib?: number;
+      bootedMemMib?: number;
+      defaultMemMib?: number;
+    }>;
+  };
   /** Model gateway RouteModel; without it every sub-agent runs on its parent's model. */
   modelGateway?: ModelRouter;
   /** Receives `sub_agent.route_failed` warnings (never the brief). */

@@ -139,6 +139,18 @@ describe('spawnToolInputSchema', () => {
     const res = spawnToolInputSchema.safeParse({ ...ok, repo });
     expect(res.error?.issues[0]?.path).toEqual(['repo']);
   });
+  it('follows every case of the shared repo vectors', () => {
+    const vectors = JSON.parse(
+      readFileSync(new URL('./spawn-repo.vectors.json', import.meta.url), 'utf8'),
+    ) as { repo: string; ok: boolean; why: string }[];
+    expect(vectors.length).toBeGreaterThan(0);
+    for (const { repo, ok: valid, why } of vectors) {
+      expect(isSpawnRepo(repo), why).toBe(valid);
+      if (valid) continue;
+      const res = spawnToolInputSchema.safeParse({ ...ok, repo });
+      expect(res.error?.issues[0]?.path, why).toEqual(['repo']);
+    }
+  });
   it('states the repo rule on a refused repo, never the value', () => {
     const repo = '~/secret project';
     const { message } = spawnToolInputSchema.safeParse({ ...ok, repo }).error?.issues[0] ?? {};

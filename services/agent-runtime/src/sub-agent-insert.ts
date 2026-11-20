@@ -9,6 +9,7 @@ import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { createDelegatedTask } from './agent-wake.js';
 import type { ReviewFacts } from './sub-agent-review.js';
+import { DEFAULT_SUB_AGENT_WAVE_WIDTH } from './sub-agent-limits.js';
 import { SUB_AGENT_DEFAULTS, canonicalTools, rejected } from './sub-agent-types.js';
 import type {
   Parent,
@@ -17,6 +18,7 @@ import type {
   SubAgentLimits,
   SubAgentModel,
 } from './sub-agent-types.js';
+import { waveRefusal } from './sub-agent-wave.js';
 
 const LIMIT_REACHED =
   'the limit of running sub-agents is reached; wait for running sub-agents to finish instead of retrying';
@@ -72,6 +74,8 @@ export interface InsertCtx {
   version: number | null;
   model: SubAgentModel;
   review?: ReviewFacts;
+  /** The wave width, read before the transaction for a call that names a plan task. */
+  waveWidth?: number;
 }
 
 /**
@@ -263,7 +267,7 @@ async function sharedRepoBusy(
 
 /**
  * Lock the root, refuse a second sub-agent sharing the parent's files in the same repo, re-check
- * the total and running counts and insert the task and sub-agent rows. A sub-agent already
+ * the total and running counts, refuse a plan task the wave has no room or files for, and insert the task and sub-agent rows. A sub-agent already
  * created for the request is returned before anything else is read.
  */
 export async function insertSubAgent(
@@ -280,5 +284,9 @@ export async function insertSubAgent(
   if (await sharedRepoBusy(c, ctx.call, rootTaskId)) return rejected(SHARED_REPO_BUSY);
   const refusal = await limitRefusal(c, rootTaskId, limits);
   if (refusal !== undefined) return rejected(refusal);
+  const width = ctx.waveWidth ?? limits.waveWidth ?? DEFAULT_SUB_AGENT_WAVE_WIDTH;
+  const waveFull =
+    ctx.review === undefined ? await waveRefusal(c, ctx.call, width, parent) : undefined;
+  if (waveFull !== undefined) return rejected(waveFull);
   return startChild(c, deps, ctx, rootTaskId);
 }

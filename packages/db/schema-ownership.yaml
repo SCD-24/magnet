@@ -479,7 +479,11 @@ schemas:
       'runtime.plan_record_checks(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
-        reason: 'The agent worker has no table access to the plan store; only the lead records the checks it ran, which finish or fail the started tasks, and only here (0181).'
+        reason: 'The agent worker has no table access to the plan store; only the lead records the checks it ran, which finish or fail the started tasks, and only here, refused while a task in scope has a sub-agent worktree still to be merged (0181, 0191).'
+      'runtime.plan_left(ulid,jsonb)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: 'The agent worker has no table access to the plan store or to sub-agent rows; only the lead lists the sub-agent worktrees of its plan that are left, and only here (0191).'
       'runtime.plan_ship(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]

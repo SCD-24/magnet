@@ -205,6 +205,8 @@ export const PLAN_ERROR_CODES = [
   'plan_review_range',
   'plan_finding_state',
   'plan_waits_for_user',
+  'plan_files_overlap',
+  'plan_branch_unmerged',
 ] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 

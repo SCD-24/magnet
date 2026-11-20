@@ -34,6 +34,10 @@ const pgError = (message: string, code?: string) => Object.assign(new Error(mess
 const answer = (result: Record<string, unknown>) =>
   mocks.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ result }] });
 
+/** The query mock also answers plan_left, after the function. */
+const answerLeft = (result: Record<string, unknown>, left: unknown[]) =>
+  answer(result).mockResolvedValueOnce({ rows: [{ result: { left } }] });
+
 /** Each action that is on, its input and the function it calls. */
 const ON_CALLS: [string, Record<string, unknown>, string][] = [
   ['create', { repo: '~/app', request: 'r', goal: 'g' }, 'plan_create'],
@@ -82,6 +86,55 @@ describe('runPlanCall', () => {
     const input = { verdict: 'pass', summary: 's', findings: [] };
     await planResult(step(), use('record_review', input));
     expect(JSON.parse((mocks.query.mock.calls[1] as [string, string[]])[1][1])).toEqual(input);
+  });
+
+  it.each([
+    ['abandon', 'state', { plan: PLAN, to: 'abandon' }],
+    ['ship with a result', 'ship', { plan: PLAN, result: {} }],
+  ])('calls plan_left once after %s and carries its left', async (_, action, input) => {
+    const left = [{ task: 't1', branch: 'sub/a', path: '~/.sub-agents/a', state: 'kept' }];
+    answerLeft({ plan: { status: 'x' } }, left);
+    const { result } = await planResult(step(), use(action, input));
+    expect(result.isError).toBe(false);
+    expect(mocks.query).toHaveBeenCalledTimes(3);
+    const [sql, params] = mocks.query.mock.calls[2] as [string, string[]];
+    expect(sql).toContain('runtime.plan_left(');
+    expect(params).toEqual(['t1', JSON.stringify({ plan: PLAN })]);
+    expect(result.content).toContain('"left":[{"task":"t1"');
+    expect(result.content).toContain('nothing was deleted');
+  });
+
+  it('adds an empty left when plan_left finds none', async () => {
+    answerLeft({ plan: {} }, []);
+    const { result } = await planResult(step(), use('state', { plan: PLAN, to: 'abandon' }));
+    expect(result.content).toContain('"left":[]');
+    expect(result.content).not.toContain('nothing was deleted');
+  });
+
+  it.each([
+    ['pause', 'state', { plan: PLAN, to: 'pause' }],
+    ['resume', 'state', { plan: PLAN, to: 'resume' }],
+    ['the first ship call', 'ship', { plan: PLAN }],
+  ])('does not call plan_left after %s', async (_, action, input) => {
+    answer({ plan: {} });
+    await planResult(step(), use(action, input));
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not call plan_left after a refused abandon', async () => {
+    mocks.query.mockResolvedValueOnce({ rows: [] });
+    mocks.query.mockRejectedValueOnce(pgError('plan_not_yours', 'P0001'));
+    await planResult(step(), use('state', { plan: PLAN, to: 'abandon' }));
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails the whole action when plan_left fails', async () => {
+    answer({ plan: {} });
+    mocks.query.mockRejectedValueOnce(pgError('plan_not_yours', 'P0001'));
+    const s = step();
+    const { result } = await planResult(s, use('state', { plan: PLAN, to: 'abandon' }));
+    expect(result).toMatchObject({ isError: true });
+    expect(s.executed).toBeUndefined();
   });
 
   it('answers checks, the only action off, as unavailable without a query', async () => {

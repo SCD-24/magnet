@@ -66,6 +66,33 @@ export async function callPlan(
   return res.rows[0]?.result ?? {};
 }
 
+/** One sub-agent branch and folder the plan still has: what plan_left lists. */
+export interface PlanLeftEntry {
+  task: string;
+  branch: string;
+  path: string;
+  state: string;
+}
+
+/**
+ * List the sub-agent branches and folders of a plan that are still in place.
+ * @param c - the client of the user transaction, already in the plan role.
+ * @param taskId - the calling runtime task (the lead).
+ * @param planId - the plan.
+ * @returns plan_left's `left`; an empty array when it is absent.
+ */
+export async function callPlanLeft(
+  c: pg.PoolClient,
+  taskId: string,
+  planId: string,
+): Promise<PlanLeftEntry[]> {
+  const res = await c.query<{ result: { left?: PlanLeftEntry[] } }>(
+    'SELECT runtime.plan_left($1, $2::jsonb) AS result',
+    [taskId, JSON.stringify({ plan: planId })],
+  );
+  return res.rows[0]?.result.left ?? [];
+}
+
 /**
  * The plan error code a database error stands for, if any.
  * @param err - what the call threw.

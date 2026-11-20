@@ -5,9 +5,11 @@ import {
   DEFAULT_SUB_AGENT_MAX_CONCURRENT,
   DEFAULT_SUB_AGENT_MAX_DEPTH,
   DEFAULT_SUB_AGENT_MAX_TOTAL,
+  DEFAULT_SUB_AGENT_WAVE_WIDTH,
   MAX_SUB_AGENT_CONCURRENT,
   MAX_SUB_AGENT_DEPTH,
   MAX_SUB_AGENT_TOTAL,
+  MAX_SUB_AGENT_WAVE_WIDTH,
 } from './sub-agent-limits.js';
 import type { SubAgentLimits } from './sub-agent-types.js';
 
@@ -137,6 +139,13 @@ export const configSchema = z
       .min(1, 'SUB_AGENT_MAX_TOTAL must be an integer >= 1')
       .max(MAX_SUB_AGENT_TOTAL, 'SUB_AGENT_MAX_TOTAL must be <= 10000')
       .default(DEFAULT_SUB_AGENT_MAX_TOTAL),
+    /** Max plan-task sub-agents of one plan running at once. */
+    SUB_AGENT_WAVE_WIDTH: z.coerce
+      .number()
+      .int()
+      .min(1, 'SUB_AGENT_WAVE_WIDTH must be an integer >= 1')
+      .max(MAX_SUB_AGENT_WAVE_WIDTH, 'SUB_AGENT_WAVE_WIDTH must be <= 16')
+      .default(DEFAULT_SUB_AGENT_WAVE_WIDTH),
     /** Max room members woken by one message posted to a room. */
     ROOM_MAX_WAKES_PER_MESSAGE: z.coerce
       .number()
@@ -250,6 +259,7 @@ export function subAgentLimits(config: Config): SubAgentLimits {
     maxConcurrent: config.SUB_AGENT_MAX_CONCURRENT,
     maxDepth: config.SUB_AGENT_MAX_DEPTH,
     maxTotal: config.SUB_AGENT_MAX_TOTAL,
+    waveWidth: config.SUB_AGENT_WAVE_WIDTH,
   };
 }
 

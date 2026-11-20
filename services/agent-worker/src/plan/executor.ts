@@ -10,7 +10,7 @@ import type pg from 'pg';
 import { VM_OUTPUT_TAINT, wrapUntrusted } from '../activities/untrusted-output.js';
 import { planArgs } from './args.js';
 import type { PlanArgsScope } from './args.js';
-import { callPlan, PLAN_FUNCTIONS, PLAN_ROLE_SQL, refusalOf } from './queries.js';
+import { callPlan, callPlanLeft, PLAN_FUNCTIONS, PLAN_ROLE_SQL, refusalOf } from './queries.js';
 import type { PlanFunction } from './queries.js';
 import { refusalText, renderResult } from './render.js';
 import { requestReview, REVIEW_ACTION } from './review.js';
@@ -70,6 +70,26 @@ function failed(call: PlanCall, err: unknown): PlanOutcome {
   return { ok: false, text: PLAN_FAILED_TEXT };
 }
 
+/** True for the calls that end a plan's sub-agent work: an abandon, and a ship that carried a result. */
+function listsLeft(call: PlanCall): boolean {
+  return call.action === 'state'
+    ? call.input['to'] === 'abandon'
+    : call.action === 'ship' && Object.hasOwn(call.input, 'result');
+}
+
+/** The function's result, plus the sub-agent branches and folders left when the call ends the plan. */
+async function runInTransaction(
+  c: pg.PoolClient,
+  call: PlanCall,
+  fn: PlanFunction,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const { taskId, taint = [] } = call.step;
+  const result = await callPlan(c, fn, taskId, args, taint.length > 0);
+  if (!listsLeft(call)) return result;
+  return { ...result, left: await callPlanLeft(c, taskId, String(args['plan'])) };
+}
+
 /**
  * Run one ALLOWed plan action through its plan function. Never throws: a refusal of the store
  * comes back as `plan_refused: <code> (<hint>)`, any other failure (after rollback) as PLAN_FAILED_TEXT.
@@ -84,11 +104,11 @@ export async function executePlan(call: PlanCall): Promise<PlanOutcome> {
   if (!row.on || fn === undefined) return { ok: false, text: PLAN_UNAVAILABLE_TEXT };
   const built = planArgs(call.action, call.input, call.step);
   if (!built.ok) return built;
-  const { pool, userId, taskId, taint = [] } = call.step;
+  const { pool, userId } = call.step;
   try {
     const result = await withUserContext(pool, userId, async (c) => {
       await c.query(PLAN_ROLE_SQL);
-      return callPlan(c, fn, taskId, built.args, taint.length > 0);
+      return runInTransaction(c, call, fn, built.args);
     });
     return { ok: true, result };
   } catch (err) {

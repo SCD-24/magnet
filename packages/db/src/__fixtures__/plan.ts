@@ -165,6 +165,52 @@ export async function seedSubAgent(
   return child;
 }
 
+const WORKSPACE_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, parent_task_id,
+    root_task_id, child_task_id, parent_sub_agent_id, depth, name, brief, tools_ceiling, status,
+    plan_id, plan_task_id, review_id, isolation, workspace_path, workspace_repo, workspace_kind,
+    workspace_branch, workspace_state, created_at)
+  VALUES ($1, $2, $3, $4, $4, $5, $6, 1, 'n', 'b', '[]', 'completed', $7, $8, $9, 'workspace',
+    $10, $11, $12, $13, $14, $15)`;
+
+/** A plan-task sub-agent with a working folder of its own, as agent-runtime records it. */
+export interface WorkspaceRow {
+  planId: string;
+  planTaskId: string;
+  /** workspace_state; NULL for a sub-agent whose folder was never recorded. */
+  state: string | null;
+  /** When the row was created: inside one transaction now() does not move. */
+  createdAt: string;
+  /** workspace_repo; a folder workspace (kind 'folder') has none. */
+  repo?: string | null;
+  reviewId?: string;
+  parentId?: string;
+}
+
+/**
+ * Seeds a sub-agent row of `agent` with workspace columns. A row with a repository gets the
+ * branch and path the VM names a sub-agent's worktree by; a folder workspace gets only a path.
+ * @param c the client holding the transaction
+ * @param user the tenant
+ * @param agent the agent the sub-agent belongs to
+ * @param row the plan task, workspace state, creation time and links of the row
+ * @returns the sub-agent id
+ */
+export async function seedWorkspaceSubAgent(
+  c: pg.Client,
+  user: string,
+  agent: string,
+  row: WorkspaceRow,
+): Promise<string> {
+  const id = randomUlid();
+  const repo = row.repo === undefined ? '~/app' : row.repo;
+  const name = id.toLowerCase();
+  const values = [id, user, agent, randomUlid(), randomUlid(), row.parentId ?? null];
+  const links = [row.planId, row.planTaskId, row.reviewId ?? null, `~/.sub-agents/${name}`, repo];
+  const workspace = [repo ? 'worktree' : 'folder', repo ? `sub/${name}` : null, row.state];
+  await asOwner(c, user, WORKSPACE_SQL, [...values, ...links, ...workspace, row.createdAt]);
+  return id;
+}
+
 /**
  * Calls a plan function as the agent worker under `user`.
  * @param c the client holding the transaction
@@ -317,7 +363,7 @@ export function taskItem(id: string, extra: PlanArgs = {}): PlanArgs {
     wave: 1,
     title: `Task ${id}`,
     brief: 'Change the parser.',
-    files: ['src/parser.ts'],
+    files: [`src/${id}.ts`],
     complexity: 'low',
     done_when: 'The parser test passes.',
     ...extra,

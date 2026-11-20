@@ -10,6 +10,8 @@ import type {
   CollectSubAgentResultInput,
   CollectSubAgentResultResult,
   EndSubAgentsInput,
+  MergeSubAgentWorkspacesInput,
+  MergeSubAgentWorkspacesResult,
   PrepareDelegationInput,
   PrepareDelegationResult,
   PrepareSubAgentInput,
@@ -51,6 +53,8 @@ export interface DelegationHarness {
   endSub: Stub<EndSubAgentsInput, void>;
   /** prepareSubAgentWorkspace; a failed folder until a test replaces `impl`. */
   prepareWorkspace: Stub<PrepareSubAgentWorkspaceInput, PrepareSubAgentWorkspaceResult>;
+  /** mergeSubAgentWorkspaces; no lines until a test replaces `impl`. */
+  mergeWorkspaces: Stub<MergeSubAgentWorkspacesInput, MergeSubAgentWorkspacesResult>;
   /** `<taskId>:status:<status>` per setTaskStatus call, in order. */
   statuses: string[];
   /** Resolves once the task records the status (now or later). */
@@ -104,7 +108,13 @@ function statusTracker(): Pick<DelegationHarness, 'statuses' | 'statusReached'> 
 
 type ActivityStubs = Pick<
   DelegationHarness,
-  'prepare' | 'collect' | 'prepareSub' | 'collectSub' | 'endSub' | 'prepareWorkspace'
+  | 'prepare'
+  | 'collect'
+  | 'prepareSub'
+  | 'collectSub'
+  | 'endSub'
+  | 'prepareWorkspace'
+  | 'mergeWorkspaces'
 >;
 
 /** The activity stubs with their defaults: delegation unset, sub-agents refused, cleanup a no-op. */
@@ -117,6 +127,7 @@ function activityStubs(): ActivityStubs {
     collectSub: stub(() => Promise.resolve({ content: 'not stubbed', isError: true })),
     endSub: stub(() => Promise.resolve()),
     prepareWorkspace: stub(() => Promise.resolve({ status: 'failed', error: 'not stubbed' })),
+    mergeWorkspaces: stub(() => Promise.resolve({ notes: [], extra: '' })),
   };
 }
 
@@ -132,6 +143,7 @@ function runtimeActivities(
     collectSubAgentResult: recorded(h.collectSub),
     endSubAgents: recorded(h.endSub),
     prepareSubAgentWorkspace: recorded(h.prepareWorkspace),
+    mergeSubAgentWorkspaces: recorded(h.mergeWorkspaces),
     setTaskStatus: (i) => {
       record(`${i.taskId}:status:${i.status}`);
       return Promise.resolve();

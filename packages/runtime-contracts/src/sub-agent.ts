@@ -6,6 +6,8 @@ import type { TaskWorkflowInput } from './index.js';
 import type { OriginEntry } from './provenance.js';
 import type { JsonValue } from './step-state.js';
 import type {
+  MergeSubAgentWorkspacesInput,
+  MergeSubAgentWorkspacesResult,
   PrepareSubAgentWorkspaceInput,
   PrepareSubAgentWorkspaceResult,
 } from './sub-agent-workspace.js';
@@ -106,25 +108,29 @@ export function neverGrantableToSubAgents(toolId: string, action: string): boole
   });
 }
 
-/** Max length of a spawn's `repo`, the leading `~/` included. */
+/** Max length in UTF-8 bytes of a spawn's `repo`, the leading `~/` included. */
 const MAX_SPAWN_REPO_LENGTH = 1024;
 const SPAWN_REPO_PREFIX = '~/';
 // A backslash, any whitespace, a control character, ":" or ",".
 const SPAWN_REPO_FORBIDDEN = /[\\\s\p{Cc}:,]/u;
 
 /** The allowed form of a spawn's `repo`, as told to the model on a refused one. */
-const SPAWN_REPO_RULE = `repo must start with ~/ and name folders joined by single "/", none of them empty, "." or "..", with no backslash, whitespace, control character, ":" or ",", at most ${MAX_SPAWN_REPO_LENGTH} characters`;
+const SPAWN_REPO_RULE = `repo must start with ~/ and name folders joined by single "/", none of them empty, "." or "..", with no backslash, whitespace, control character, ":" or ",", at most ${MAX_SPAWN_REPO_LENGTH} bytes`;
 
 /**
  * Whether `value` is a valid spawn `repo`: `~/` then one or more segments joined by single `/`,
  * none empty, `.` or `..`, no backslash, whitespace, control character, `:` or `,`, at most 1024
- * characters in all. Same rule as the Guard's spawn_repo_ok and the VM daemon's repo_rel
+ * bytes (UTF-8) in all. Same rule as the Guard's spawn_repo_ok and the VM daemon's repo_rel
  * (`services/vm-daemon/src/desktop/workspace_target.rs`).
  * @param value - the model-written repo path.
  * @returns true when the path follows the rule.
  */
 export function isSpawnRepo(value: string): boolean {
-  if (!value.startsWith(SPAWN_REPO_PREFIX) || value.length > MAX_SPAWN_REPO_LENGTH) return false;
+  if (
+    !value.startsWith(SPAWN_REPO_PREFIX) ||
+    new TextEncoder().encode(value).length > MAX_SPAWN_REPO_LENGTH
+  )
+    return false;
   if (SPAWN_REPO_FORBIDDEN.test(value)) return false;
   const segments = value.slice(SPAWN_REPO_PREFIX.length).split('/');
   return segments.every((s) => s !== '' && s !== '.' && s !== '..');
@@ -374,4 +380,8 @@ export interface SubAgentActivities {
   prepareSubAgentWorkspace?(
     input: PrepareSubAgentWorkspaceInput,
   ): Promise<PrepareSubAgentWorkspaceResult>;
+  /** Merges the branches of a round's finished sub-agents into the plan's branch. */
+  mergeSubAgentWorkspaces?(
+    input: MergeSubAgentWorkspacesInput,
+  ): Promise<MergeSubAgentWorkspacesResult>;
 }

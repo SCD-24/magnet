@@ -29,6 +29,22 @@ const cases: { skill: DevSkill; requires: string[] }[] = [
   },
 ];
 
+describe('parallel-work wording', () => {
+  it('dev-workflow names the spawn inputs, the verify refusal and the worktree list', () => {
+    for (const word of ['`plan_task`', '`repo`', 'plan_branch_unmerged', '`devflow worktrees`']) {
+      expect(DEV_WORKFLOW.instructions).toContain(word);
+    }
+  });
+  it('dev-workflow keeps the review when sub-agents are switched off', () => {
+    expect(DEV_WORKFLOW.instructions).not.toContain('there is no review and no sub-agent');
+    expect(DEV_WORKFLOW.instructions).toContain('plan__review still starts the reviewer');
+  });
+  it('dev-plan names shared_files and the overlap refusal', () => {
+    expect(DEV_PLAN.instructions).toContain('shared_files');
+    expect(DEV_PLAN.instructions).toContain('plan_files_overlap');
+  });
+});
+
 describe.each(cases)('$skill.key', ({ skill, requires }) => {
   it('is consistent with what exists', () => {
     expect(skillProblems(skill, facts)).toEqual([]);

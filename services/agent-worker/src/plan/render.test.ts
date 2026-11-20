@@ -6,6 +6,8 @@ import {
   ESCALATE_NEXT,
   EXISTING_PLAN_NOTE,
   FINDING_NEXT,
+  LEFT_NEXT_PREFIX,
+  LEFT_NEXT_SUFFIX,
   PLAN_REFUSAL_HINTS,
   RECORD_REVIEW_NEXT,
   refusalText,
@@ -27,6 +29,11 @@ describe('refusal hints', () => {
     const text = refusalText('plan_waits_for_user');
     expect(text).toContain('plan_waits_for_user');
     expect(text).toContain('tell the user what you asked and stop');
+  });
+
+  it('tells a caller what to do on an overlap of files and on an unmerged branch', () => {
+    expect(refusalText('plan_files_overlap')).toContain('give each file to one task per wave');
+    expect(refusalText('plan_branch_unmerged')).toContain('not merged into the plan branch');
   });
 });
 
@@ -88,6 +95,25 @@ describe('renderResult', () => {
     expect(out).toEqual({ findings: resolved, next: FINDING_NEXT.resolve });
     expect(FINDING_NEXT.resolve).toContain('tell the user');
     expect(renderResult('finding', input, { findings: null })).toEqual({ findings: null });
+  });
+
+  it('lists the sub-agent branches and folders that are left, a failed one as may exist', () => {
+    const kept = { task: 't1', branch: 'sub/a', path: '~/.sub-agents/a', state: 'kept' };
+    const failed = { task: 't2', branch: 'sub/b', path: '~/.sub-agents/b', state: 'failed' };
+    const result = { plan: { status: 'abandoned' }, left: [kept, failed] };
+    const out = renderResult('state', { plan: PLAN, to: 'abandon' }, result);
+    expect(out).toEqual({
+      ...result,
+      next: `${LEFT_NEXT_PREFIX}sub/a in ~/.sub-agents/a (kept, task t1), sub/b in ~/.sub-agents/b may exist (its folder could not be made or recorded, task t2)${LEFT_NEXT_SUFFIX}`,
+    });
+    expect(out['next']).toContain('nothing was deleted');
+    expect(out['next']).toContain('`devflow worktrees` lists them');
+  });
+
+  it('adds nothing for an empty or absent left', () => {
+    const input = { plan: PLAN, result: {} };
+    expect(renderResult('ship', input, { left: [] })).toEqual({ left: [] });
+    expect(renderResult('state', input, { plan: {} })).toEqual({ plan: {} });
   });
 
   it('cuts a show over the budget by its text, keeping every task id and status', () => {

@@ -350,6 +350,24 @@ async fn no_command_names_the_short_branch_as_a_revision_or_forces_a_removal() {
     }
 }
 
+/// The shared cases of the one repo rule: each has `repo`, `ok`, `why` and, where the rule refuses
+/// and the daemon still accepts, `daemon_ok`.
+const SPAWN_REPO_VECTORS: &str =
+    include_str!("../../../../packages/runtime-contracts/src/spawn-repo.vectors.json");
+
+#[test]
+fn a_repository_follows_every_shared_vector() {
+    let cases: Vec<serde_json::Value> = serde_json::from_str(SPAWN_REPO_VECTORS).unwrap();
+    assert_ne!(cases.len(), 0);
+    for case in cases {
+        let repo = case["repo"].as_str().unwrap();
+        let ok = case["ok"].as_bool().unwrap();
+        let daemon_ok = case["daemon_ok"].as_bool().unwrap_or(false);
+        let accepted = repo_rel(repo).is_ok_and(|rel| rel.is_some());
+        assert_eq!(accepted, ok || daemon_ok, "{case}");
+    }
+}
+
 #[test]
 fn a_repository_has_one_spelling() {
     for rel in ["repo", "a/b", ".config/x", "a.b/..c", "...", "-x"] {

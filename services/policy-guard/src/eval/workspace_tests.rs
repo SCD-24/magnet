@@ -276,6 +276,20 @@ fn an_exec_needs_a_cwd_inside_the_folder() {
     assert_eq!(call("computer@1:exec", &json!({"cwd": F})), None);
 }
 
+/// The shared cases of the one repo rule: each has `repo`, `ok` and `why`.
+const SPAWN_REPO_VECTORS: &str =
+    include_str!("../../../../packages/runtime-contracts/src/spawn-repo.vectors.json");
+
+#[test]
+fn a_spawn_repo_follows_every_shared_vector() {
+    let cases: Vec<Value> = serde_json::from_str(SPAWN_REPO_VECTORS).unwrap();
+    assert_ne!(cases.len(), 0);
+    for case in cases {
+        let ok = case["ok"].as_bool().unwrap();
+        assert_eq!(spawn_repo_ok(&json!({"repo": case["repo"]})), ok, "{case}");
+    }
+}
+
 #[test]
 fn a_spawn_repo_follows_the_one_repo_rule() {
     let longest = format!("~/{}", "a".repeat(1022));

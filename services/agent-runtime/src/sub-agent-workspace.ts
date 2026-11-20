@@ -28,6 +28,36 @@ export interface WorkspaceClient {
     repoPath?: string;
     baseSha: string;
   }): Promise<{ kept: boolean; headSha: string }>;
+  /**
+   * Merge sub-agent branches into `targetBranch` of `repoPath`, in the order given; each branch
+   * carries the head commit stored when its folder ended, or ''. Idempotent on `requestId`. A
+   * merged branch and its folder are removed by the VM; every other branch stays. Throws
+   * WorkspaceRefused when the VM refuses.
+   */
+  merge?(req: {
+    userId: string;
+    agentId: string;
+    repoPath: string;
+    targetBranch: string;
+    branches: { subAgentId: string; headSha: string }[];
+    requestId: string;
+  }): Promise<WorkspaceMergeAnswer>;
+}
+
+/** What one merge call did with each branch. */
+export type WorkspaceMergeOutcome =
+  'merged' | 'conflict' | 'uncommitted' | 'missing' | 'failed' | 'skipped';
+
+/** The answer of a merge call: what happened to the target, and one result per branch. */
+export interface WorkspaceMergeAnswer {
+  target: 'updated' | 'unchanged' | 'busy';
+  headSha: string;
+  results: {
+    subAgentId: string;
+    outcome: WorkspaceMergeOutcome;
+    conflictFiles: string[];
+    truncated: boolean;
+  }[];
 }
 
 /** The VM refused to make a sub-agent's folder; `code` is the Computer RPC refusal code. */

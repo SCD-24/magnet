@@ -2,7 +2,7 @@
 # Interaction: Agent Control → Agent VMs
 
 - **Participants:** `agent-orchestrator` → `computer-runtime`
-- **Transport:** `gRPC mTLS (GetComputerSettings: agent placement for the run context; PrepareSubAgentWorkspace, FinishSubAgentWorkspace: a sub-agent's own working folder in the agent's VM, a git worktree on its own branch or a plain folder, made after the Guard allowed the spawn and removed when it ends unchanged)`
+- **Transport:** `gRPC mTLS (GetComputerSettings: agent placement for the run context and the VM's memory for the wave width; PrepareSubAgentWorkspace, FinishSubAgentWorkspace: a sub-agent's own working folder in the agent's VM, a git worktree on its own branch or a plain folder, made after the Guard allowed the spawn and removed when it ends unchanged; MergeSubAgentWorkspaces: merges the branches of a round's plan-task sub-agents into the plan's branch in task order and reports conflicts)`
 <!-- generated:end edge:agent-orchestrator→computer-runtime -->
 
 ## Contract

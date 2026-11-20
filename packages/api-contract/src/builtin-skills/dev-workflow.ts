@@ -37,19 +37,52 @@ const LOOP: readonly string[] = [
   '   - Start each task with plan__task (op: start) when you begin it. Mark it blocked (op: ' +
     'block) with the reason when it cannot go on.',
   '   - Do a task yourself with dev-implement, or give it to a sub-agent. Spawn the sub-agent ' +
-    'with plan_task naming the plan and the task, preload_skills: true, the skill ' +
+    'with plan_task naming the plan and the task, repo (the' +
+    "repository's folder, a path starting with ~/), preload_skills: true, the skill " +
     'dev-implement, and only the tool actions that skill requires. The spawn is refused when ' +
     'a required action is missing, and the refusal says which: add it and spawn again.',
-  '   - Give a sub-agent a complete brief: the goal, the working folder, the exact files, ' +
-    'what not to change, the check that shows it is done and what to return. It starts with ' +
-    'nothing but that brief and its skills. Read the task brief with plan__show (view: ' +
-    'brief) and build on it.',
+  '   - Give a sub-agent a complete brief: the goal, the exact files, what not to change, the ' +
+    'check that shows it is done and what to return. A sub-agent with a worktree gets its ' +
+    'folder from the runtime. It starts with nothing but that brief and its skills. Read the ' +
+    'task brief with plan__show (view: brief) and build on it.',
   "   - A sub-agent's question comes back in its result. Answer it from what you know, or " +
     'ask the user (see the stop rules). Its report is a claim: read the diff with ' +
     '`devflow git -- diff` before you rely on it.',
-  '   - Commit the work of each wave with `devflow git -- add` and `devflow git -- commit` ' +
-    'in a run without safe: a safe run discards what it writes in the folder, commits too.',
+  '   - Commit the work of each task you build yourself with `devflow git -- add` and ' +
+    '`devflow git -- commit` in a run without safe: a safe run discards what it writes in ' +
+    'the folder, commits too.',
   '   - Before the next wave, call plan__show (view: next) to see what the plan expects.',
+];
+
+/** Parallel work: one sub-agent per task, each in its own worktree. */
+const PARALLEL: readonly string[] = [
+  'Parallel work, when you have sub-agents:',
+  '- For each task plan__show (view: next) gives you, spawn one sub-agent with `plan_task` ' +
+    '(the plan and the task), `repo`, the implementing skill and only the tools it needs. ' +
+    'Spawn the tasks of one wave in one round.',
+  "- Each sub-agent gets its own git worktree on its own branch, started from the plan's " +
+    "branch. The plan's branch must be recorded on the plan first, as dev-plan describes.",
+  '- A sub-agent in a worktree cannot start programs, install packages or use the desktop, ' +
+    'and can only spawn sub-agents that get a folder of their own. Do what a task needs of ' +
+    'those yourself, before the wave.',
+  '- A spawn can be refused because the wave is full or because a running task names the ' +
+    'same files. Spawn the rest in your next round; do not retry at once.',
+  "- When the round ends, each sub-agent's result ends with a line magnet wrote. It says " +
+    "merged: the work is on the plan's branch, and the folder and branch are gone. Or it " +
+    'says not merged, with the reason: a conflict (with the files), uncommitted work, or ' +
+    'your own uncommitted changes in the repository.',
+  '- For a conflict or uncommitted work, spawn the task again (it starts from the current ' +
+    'plan branch and can read the old branch, which is kept). Or take the task over: ' +
+    'plan__task block with the reason, then plan__task start, then merge or redo it yourself ' +
+    'with computer__exec in the repository.',
+  '- For your own uncommitted changes, commit them: the branch is merged after your next ' +
+    'round. Or take the task over. A folder left off its own branch (a detached HEAD) counts ' +
+    'as uncommitted work.',
+  "- When the line says the repository's git config names a merge driver or a filter that " +
+    'magnet does not run, merge those branches yourself.',
+  "- Then run the wave's checks yourself on the plan's branch in the repository's folder " +
+    "and report them with plan__verify. The refusal plan_branch_unmerged means a task's " +
+    'branch is still not merged: handle it as above.',
 ];
 
 /** Checking, review, findings and shipping. */
@@ -83,10 +116,15 @@ const FINISH: readonly string[] = [
   '10. Ship with plan__ship and follow the mode it returns:',
   '   - pr: you hold a pull request tool of a connection. Open the pull request with it, then ' +
     'call plan__ship again with result.pr_url (and result.pr_number).',
-  '   - push-only: push the branch with plain git, call plan__ship again with ' +
-    'result.pushed_sha, and tell the user the branch.',
+  "   - push-only: push the plan's branch with plain git, call plan__ship again with " +
+    "result.pushed_sha, and tell the user the branch. Push only the plan's branch, and only " +
+    "after plan__ship said how to ship; never push a sub-agent's branch.",
   '   - local: the work stays on this computer. Tell the user the branch and the folder.',
   '   Shipped is your own report: the plan records what you give it.',
+  '   After plan__ship reported its result, and after an abandon, the answer lists ' +
+    'sub-agent branches and folders that are still there. Nothing was deleted for you. An ' +
+    'entry said to be one that "may exist" is a worktree whose making failed half-way. ' +
+    '`devflow worktrees` lists them: remove what you no longer need.',
 ];
 
 /** Stop rules, budgets and what the tools prove. */
@@ -103,9 +141,10 @@ const RULES: readonly string[] = [
     'plan__note, so whoever works on the plan next knows it.',
   'Approvals: a task fails at its ninth wait for an approval, so a normal change needs at ' +
     'most four. Batch what needs approval: one setup list, one message with every question.',
-  'In a room, or when your sub-agents are switched off, there is no review and no ' +
-    'sub-agent. Build the tasks yourself, one at a time, check and verify them as above, say ' +
-    'in your reply that no review ran, and let the user decide about shipping.',
+  'Without sub-agents (switched off for this agent, or in a room), build one task per step ' +
+    'yourself, in the repository, in wave order, and check and verify them as above. With ' +
+    'sub-agents switched off, plan__review still starts the reviewer. In a room it is ' +
+    'refused: say plainly that no review ran, and let the user decide about shipping.',
   'Git: `devflow git -- <args>` refuses clone, fetch, pull, push, remote and submodule. Run ' +
     'those six with plain git and every other git call through `devflow git --`.',
   "devflow's output is capped. Page a list with `--limit <n>` and `--offset <n>` written " +
@@ -125,7 +164,7 @@ export const DEV_WORKFLOW: DevSkill = {
   description:
     'Use when the user asks you to change code in a repository: the lead loop from plan to ' +
     'ship, with the stop rules that leave the user in charge.',
-  instructions: [...LOOP, ...FINISH, ...RULES].join('\n'),
+  instructions: [...LOOP, ...PARALLEL, ...FINISH, ...RULES].join('\n'),
   optIn: true,
   requires: [
     'plan:show',
