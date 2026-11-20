@@ -11,7 +11,23 @@ import {
   type DevSettingValue,
 } from './dev-settings.js';
 
-const ON_KEYS = ['require_gate', 'force_with_lease', 'no_checks', 'follow_up', 'follow_up_days'];
+const ON_KEYS = [
+  'require_gate',
+  'force_with_lease',
+  'no_checks',
+  'follow_up',
+  'follow_up_days',
+  'follow_up_minutes',
+  'plan_approval',
+  'plan_approval_tasks',
+  'review_mode',
+  'verify_attempts',
+  'gate_clauses_off',
+  'wave_width',
+  'rerun_failed',
+  'job_minutes_max',
+  'registry_hosts',
+];
 
 describe('the catalogue', () => {
   it('lists the 21 keys in order', () => {
@@ -19,7 +35,7 @@ describe('the catalogue', () => {
     expect(DEV_SETTING_KEYS).toHaveLength(21);
   });
 
-  it('is on for exactly the five shipped keys', () => {
+  it('is on for exactly the fifteen shipped keys', () => {
     expect(onDevSettingKeys()).toEqual(ON_KEYS);
   });
 
@@ -45,6 +61,7 @@ describe('the catalogue', () => {
 
   it('enforces the job limit in the guard and says so', () => {
     expect(DEV_SETTINGS.job_minutes_max.enforced).toBe('guard');
+    expect(DEV_SETTINGS.registry_hosts.enforced).toBe('guard');
     expect(DEV_SETTINGS.job_minutes_max.help).toContain('Policy Guard blocks');
     expect(DEV_SETTINGS.require_gate.help).toContain('step-up sign-in');
     expect(DEV_SETTINGS.registry_hosts.help).toContain('Added hosts get no credentials.');

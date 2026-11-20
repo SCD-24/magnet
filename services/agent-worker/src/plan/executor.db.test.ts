@@ -342,4 +342,20 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
       expect.objectContaining({ id: 't2', status: 'open' }),
     ]);
   });
+
+  it('shows the value the user set, and the default for a key the user left alone', async () => {
+    const s = await seed();
+    const { id } = (await s.run('create', CREATE))['plan'] as Summary;
+    const set = { verify_attempts: 5, review_mode: 'per_wave' };
+    await tx(s.step.userId, async (c) => {
+      await c.query('SET LOCAL ROLE platform_api_plans');
+      await c.query(`SELECT runtime.dev_setting_put('user', '', $1::jsonb, '[]'::jsonb)`, [
+        JSON.stringify(set),
+      ]);
+    });
+    const shown = await s.run('show', { plan: id });
+    expect(shown['settings']).toMatchObject({ ...set, job_minutes_max: expect.any(Number) });
+    const findings = await s.run('show', { plan: id, view: 'findings' });
+    expect(findings).not.toHaveProperty('settings');
+  });
 });

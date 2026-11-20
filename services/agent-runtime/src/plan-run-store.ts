@@ -76,6 +76,8 @@ export interface VerifyAnswer {
   escalate: boolean;
   run_passed: boolean;
   unmerged: string[];
+  /** The user's verify_attempts; absent from an older answer. */
+  attempt_limit?: number;
 }
 
 /** One stored runtime.verify_result row. */

@@ -84,6 +84,10 @@ impl DevGate for FakeDevGate {
         self.pushes.lock().unwrap().push(asked);
         *self.push.lock().unwrap()
     }
+
+    async fn check_registry_host(&self, _: &str, _: &Who<'_>, _: &str) -> bool {
+        false
+    }
 }
 
 /// The interception rig with the development rules `on` (or off) and `gate` set.

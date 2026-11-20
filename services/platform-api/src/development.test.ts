@@ -145,6 +145,16 @@ describe('development settings routes', () => {
       'no_checks',
       'follow_up',
       'follow_up_days',
+      'follow_up_minutes',
+      'plan_approval',
+      'plan_approval_tasks',
+      'review_mode',
+      'verify_attempts',
+      'gate_clauses_off',
+      'wave_width',
+      'rerun_failed',
+      'job_minutes_max',
+      'registry_hosts',
     ]);
     expect(values['follow_up_days']).toEqual({ value: 3, source: 'user' });
     expect(values['require_gate']).toEqual({ value: true, source: 'user' });
@@ -199,7 +209,7 @@ describe('development settings routes', () => {
     ['setting_unknown', 422, ME_URL, { set: { standards: 'x' } }],
     ['setting_unknown', 422, ME_URL, { clear: ['standards'] }],
     ['setting_unknown', 422, ME_URL, { set: { nope: 1 } }],
-    ['setting_unknown', 422, ME_URL, { set: { review_mode: 'off' } }],
+    ['setting_unknown', 422, ME_URL, { set: { test_first: true } }],
     ['setting_scope', 422, AGENT_URL, { set: { follow_up: false } }],
     ['setting_scope', 422, ME_URL, { set: { no_checks: true } }],
     ['setting_scope', 422, AGENT_URL, { clear: ['no_checks'] }],

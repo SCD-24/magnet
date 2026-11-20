@@ -311,7 +311,8 @@ pub(super) fn connect_ok() -> Response<ProxyBody> {
 
 /// Shadow-gate hook: the Guard is asked in the background and the request is
 /// never touched, refused or delayed by it. A `nocred` caller is never put to
-/// the Guard: the registry list is its whole policy.
+/// the destination gate or this observer; its registry step may ask the
+/// Guard's `CheckRegistryHost` for a host off the list.
 fn gate_observe(state: &ProxyState, caller: &Caller, req: &Request<Incoming>) {
     let Caller::Vm {
         user_id,

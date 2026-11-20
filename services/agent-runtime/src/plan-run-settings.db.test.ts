@@ -2,6 +2,7 @@ import { withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
+import { loadDevSettings } from './dev-settings.js';
 import { planRunStore } from './plan-run-store.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -81,6 +82,20 @@ describe.skipIf(!DATABASE_URL)('stored gate settings against postgres', () => {
     return { required: got?.required, forceWithLease: got?.force_with_lease };
   };
 
+  const setAgentRerun = (user: string, agent: string, value: boolean) =>
+    as(user, 'platform_api_plans', (c) =>
+      c.query(`SELECT runtime.dev_setting_put('agent', $1, $2::jsonb, '[]'::jsonb)`, [
+        agent,
+        JSON.stringify({ rerun_failed: value }),
+      ]),
+    );
+  const rerunFailed = (s: { user: string; agent: string }) =>
+    withUserContext(
+      runtime,
+      s.user,
+      async (c) => (await loadDevSettings(c, s.agent, null)).rerunFailed,
+    );
+
   afterAll(async () => {
     for (const { user, agent } of seeded) {
       await as(user, 'runtime_owner', async (c) => {
@@ -122,6 +137,19 @@ describe.skipIf(!DATABASE_URL)('stored gate settings against postgres', () => {
     'answers false for both when nothing is set',
     async () => {
       expect(await answer(await seed())).toEqual({ required: false, forceWithLease: false });
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'reads rerun_failed: the default on, the user value off, an agent row on winning over it',
+    async () => {
+      const s = await seed();
+      expect(await rerunFailed(s)).toBe(true);
+      await setUser(s.user, { rerun_failed: false });
+      expect(await rerunFailed(s)).toBe(false);
+      await setAgentRerun(s.user, s.agent, true);
+      expect(await rerunFailed(s)).toBe(true);
     },
     TIMEOUT_MS,
   );

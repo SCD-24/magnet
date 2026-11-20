@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod dev;
+pub mod dev_settings;
 pub mod gate;
 pub mod room;
 pub mod settings;

@@ -8,12 +8,15 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use guard_proto::guard::v1::{CheckDevEgressRequest, CheckPushRequest, DevEgressMode, RefUpdate};
+use guard_proto::guard::v1::{
+    CheckDevEgressRequest, CheckPushRequest, CheckRegistryHostRequest, DevEgressMode, RefUpdate,
+};
 use service_kit::host::normalize_host;
 use tokio::time::{timeout, Instant};
 use tonic::Status;
 
 use super::gate::Who;
+use super::registry_hosts::{RegistryAllows, RegistryAsks};
 use super::shadow::{GuardCheck, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES};
 use crate::decision::{
     ReasonCode, DEV_GATE_UNAVAILABLE, NO_AGENT_IDENTITY, PUSH_BASE_BRANCH, PUSH_NOT_GATE_COMMIT,
@@ -54,9 +57,16 @@ pub trait DevGate: Send + Sync + std::fmt::Debug {
         path: &str,
         updates: &[RefUpdate],
     ) -> Result<(), ReasonCode>;
+
+    /// Whether the Guard lets `who` in VM `vm_id` reach `host`, a registry host
+    /// off the fixed list: one the user added, while the agent's run is
+    /// attended. False for a refusal, an error, a timeout, a VM past its call
+    /// bound, or a caller without a user and agent or a system caller. Allows
+    /// and refusals are reused for at most 5 s; errors never.
+    async fn check_registry_host(&self, vm_id: &str, who: &Who<'_>, host: &str) -> bool;
 }
 
-/// The Guard's two development calls, abstracted so tests need no network.
+/// The Guard's development calls, abstracted so tests need no network.
 #[tonic::async_trait]
 pub trait DevBackend: Send + Sync {
     /// `CheckDevEgress` for `agent` of `user` on `host`.
@@ -75,6 +85,13 @@ pub trait DevBackend: Send + Sync {
         path: &str,
         updates: &[RefUpdate],
     ) -> Result<(bool, String), Status>;
+    /// `CheckRegistryHost` for `agent` of `user` on `host`: `allowed`.
+    async fn check_registry_host(
+        &self,
+        user: &str,
+        agent: &str,
+        host: &str,
+    ) -> Result<bool, Status>;
 }
 
 #[tonic::async_trait]
@@ -117,15 +134,33 @@ impl DevBackend for GuardCheck {
         let resp = self.client.clone().check_push(req).await?.into_inner();
         Ok((resp.allowed, resp.reason))
     }
+
+    async fn check_registry_host(
+        &self,
+        user: &str,
+        agent: &str,
+        host: &str,
+    ) -> Result<bool, Status> {
+        let req = CheckRegistryHostRequest {
+            user_id: user.to_owned(),
+            agent_id: agent.to_owned(),
+            host: host.to_owned(),
+        };
+        let resp = self.client.clone().check_registry_host(req).await?;
+        Ok(resp.into_inner().allowed)
+    }
 }
 
 /// Cache key: agent and normalised host.
 type Key = (String, String);
 
-/// [`DevGate`] over the Guard: mode answers kept 30 s, errors and pushes never.
+/// [`DevGate`] over the Guard: mode answers kept 30 s, registry allows and
+/// refusals 5 s, errors and pushes never; registry calls bounded per VM.
 pub struct GuardDevGate {
     backend: Arc<dyn DevBackend>,
     cache: Mutex<HashMap<Key, (DevMode, Instant)>>,
+    registry: RegistryAllows,
+    asks: RegistryAsks,
 }
 
 impl std::fmt::Debug for GuardDevGate {
@@ -141,6 +176,8 @@ impl GuardDevGate {
         Self {
             backend,
             cache: Mutex::new(HashMap::new()),
+            registry: RegistryAllows::default(),
+            asks: RegistryAsks::default(),
         }
     }
 
@@ -234,6 +271,36 @@ impl DevGate for GuardDevGate {
             Ok(())
         } else {
             Err(push_reason(&reason))
+        }
+    }
+
+    /// A cached refusal wins over a cached allow; a call is made only within
+    /// the VM's bound, and only a definite refusal is kept.
+    async fn check_registry_host(&self, vm_id: &str, who: &Who<'_>, host: &str) -> bool {
+        let Some((user, agent)) = ids(who) else {
+            return false;
+        };
+        let key = (user.to_owned(), agent.to_owned(), normalize_host(host));
+        if self.asks.refused(vm_id, &key.2) {
+            return false;
+        }
+        if self.registry.allowed(&key) {
+            return true;
+        }
+        if !self.asks.take(vm_id) {
+            return false;
+        }
+        let ask = self.backend.check_registry_host(user, agent, &key.2);
+        match timeout(CHECK_TIMEOUT, ask).await {
+            Ok(Ok(true)) => {
+                self.registry.store(key);
+                true
+            }
+            Ok(Ok(false)) => {
+                self.asks.store_refusal(vm_id, key.2);
+                false
+            }
+            _ => false,
         }
     }
 }

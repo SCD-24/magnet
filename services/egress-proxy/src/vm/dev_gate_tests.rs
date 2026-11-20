@@ -26,17 +26,22 @@ const WHO: Who<'static> = Who {
 };
 
 /// Answers as scripted and counts the calls it receives.
-struct FakeDev {
+pub(crate) struct FakeDev {
     mode: Mutex<Result<DevEgressMode, Code>>,
     push: Mutex<(bool, &'static str)>,
-    hang: Mutex<bool>,
+    /// Every call waits forever while set.
+    pub(crate) hang: Mutex<bool>,
     last_host: Mutex<String>,
     modes: AtomicUsize,
     pushes: AtomicUsize,
+    /// The `CheckRegistryHost` answer; starts refused.
+    registry: Mutex<Result<bool, Code>>,
+    /// User, agent and host of each `CheckRegistryHost` call.
+    registry_asked: Mutex<Vec<(String, String, String)>>,
 }
 
 impl FakeDev {
-    fn new(mode: Result<DevEgressMode, Code>) -> Arc<Self> {
+    pub(crate) fn new(mode: Result<DevEgressMode, Code>) -> Arc<Self> {
         Arc::new(Self {
             mode: Mutex::new(mode),
             push: Mutex::new((true, "")),
@@ -44,15 +49,27 @@ impl FakeDev {
             last_host: Mutex::new(String::new()),
             modes: AtomicUsize::new(0),
             pushes: AtomicUsize::new(0),
+            registry: Mutex::new(Ok(false)),
+            registry_asked: Mutex::default(),
         })
     }
 
-    fn gate(self: &Arc<Self>) -> GuardDevGate {
+    pub(crate) fn gate(self: &Arc<Self>) -> GuardDevGate {
         GuardDevGate::new(self.clone())
     }
 
     fn modes(&self) -> usize {
         self.modes.load(Ordering::SeqCst)
+    }
+
+    /// Sets the `CheckRegistryHost` answer.
+    pub(crate) fn answer_registry(&self, answer: Result<bool, Code>) {
+        *self.registry.lock().unwrap() = answer;
+    }
+
+    /// How many `CheckRegistryHost` calls were made.
+    pub(crate) fn registry_asks(&self) -> usize {
+        self.registry_asked.lock().unwrap().len()
     }
 }
 
@@ -79,6 +96,21 @@ impl DevBackend for FakeDev {
         self.pushes.fetch_add(1, Ordering::SeqCst);
         let (allowed, reason) = *self.push.lock().unwrap();
         Ok((allowed, reason.to_owned()))
+    }
+
+    async fn check_registry_host(
+        &self,
+        user: &str,
+        agent: &str,
+        host: &str,
+    ) -> Result<bool, Status> {
+        let asked = (user.to_owned(), agent.to_owned(), host.to_owned());
+        self.registry_asked.lock().unwrap().push(asked);
+        if *self.hang.lock().unwrap() {
+            std::future::pending::<()>().await;
+        }
+        let scripted = *self.registry.lock().unwrap();
+        scripted.map_err(|c| Status::new(c, "fake"))
     }
 }
 
@@ -253,6 +285,66 @@ async fn a_push_without_identity_is_refused_without_a_call() {
         .await;
     assert_eq!(got, Err(NO_AGENT_IDENTITY));
     assert_eq!(fake.pushes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn registry_host_asks_with_user_agent_and_normalised_host() {
+    let fake = FakeDev::new(Ok(DevEgressMode::None));
+    fake.answer_registry(Ok(true));
+    assert!(
+        fake.gate()
+            .check_registry_host("VM01", &WHO, "Pkg.Example.Org.")
+            .await
+    );
+    let asked = fake.registry_asked.lock().unwrap().clone();
+    let want = (
+        USER.to_owned(),
+        AGENT.to_owned(),
+        "pkg.example.org".to_owned(),
+    );
+    assert_eq!(asked, vec![want]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn registry_host_error_and_timeout_are_not_allowed() {
+    let fake = FakeDev::new(Ok(DevEgressMode::None));
+    fake.answer_registry(Err(Code::Unavailable));
+    let gate = fake.gate();
+    assert!(
+        !gate
+            .check_registry_host("VM01", &WHO, "pkg.example.org")
+            .await
+    );
+    fake.answer_registry(Ok(true));
+    *fake.hang.lock().unwrap() = true;
+    let ask = gate.check_registry_host("VM01", &WHO, "pkg.example.org");
+    tokio::pin!(ask);
+    tokio::time::advance(CHECK_TIMEOUT + Duration::from_millis(1)).await;
+    assert!(!ask.await);
+    assert_eq!(fake.registry_asks(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn registry_host_without_identity_is_not_allowed_without_a_call() {
+    let fake = FakeDev::new(Ok(DevEgressMode::None));
+    fake.answer_registry(Ok(true));
+    let gate = fake.gate();
+    let system = Who {
+        system: true,
+        ..WHO
+    };
+    for who in [
+        Who { agent: None, ..WHO },
+        Who { user: None, ..WHO },
+        system,
+    ] {
+        assert!(
+            !gate
+                .check_registry_host("VM01", &who, "pkg.example.org")
+                .await
+        );
+    }
+    assert_eq!(fake.registry_asks(), 0);
 }
 
 #[test]

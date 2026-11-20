@@ -111,7 +111,8 @@ function startWork(r: Running, ctx: PlanRunActivityContext | undefined) {
     return runChecks({ ...common, store: checks }, run);
   }
   if (run.kind === 'gate') return runGate({ ...common, store, maxMinutes: deps.maxMinutes }, run);
-  return runVerify({ ...common, store, maxMinutes: deps.maxMinutes }, run);
+  const { pool, logger } = deps;
+  return runVerify({ ...common, store, maxMinutes: deps.maxMinutes, pool, logger }, run);
 }
 
 /** The run's work, raced against cancellation: a cancelled run is stopped, failed lost, rethrown. */

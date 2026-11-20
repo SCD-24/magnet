@@ -7,6 +7,9 @@ mod delegate;
 mod dest;
 pub mod gate;
 mod hard;
+mod job;
+#[cfg(test)]
+mod job_tests;
 pub mod matcher;
 pub mod mcp;
 mod memory;
@@ -67,6 +70,7 @@ pub use hard::{
     program_call, RestartFacts, REASON_RESTART_CONTINUATION, RESTART_REQUESTER,
     START_PROGRAM_TOOL_REF,
 };
+pub use job::{job_minutes, job_over_cap, REASON_RUN_JOB_OVER_SETTING, RUN_JOB_MINUTES_DEFAULT};
 pub use memory::{
     is_memory_tool, MEMORY_DESTINATION as INTERNAL_MEMORY_DESTINATION, MEMORY_PREFIX,
 };
@@ -90,6 +94,7 @@ pub use types::{
     AgentMode, Decision, EvalCtx, Grant, GrantMode, JudgeResult, Outcome, RiskClass, Rule,
     RuleMode, Scope, Stage,
 };
+pub(crate) use workspace::RUN_JOB_TOOL_REF;
 pub use workspace::{spawn_repo_ok, workspace_check, Confined, WORKSPACE_REFS};
 
 /// Stage name: always-ask rules.

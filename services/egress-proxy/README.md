@@ -103,7 +103,9 @@ Dependency installs in the guest (exec and `run_job` with net `registries`) reac
 - `EGRESS_VM_DENYLIST` still applies. The per-VM quota, the tunnel cap and the public-address check still apply.
 - The connection is always TLS-intercepted. It is refused when no VM CA is configured.
 - Per request: GET and HEAD only, with no body (a `Content-Length` above 0 or any `Transfer-Encoding` is refused). `Authorization`, `Cookie` and `Proxy-Authorization` are stripped and nothing is injected. Redirects are never followed.
-- The Guard is not consulted, also for unattended runs.
+- Hosts the user added: a user adds registry hosts of their own (the Guard's `registry_hosts` setting). With `NATIVE_DEVELOPMENT` on, a host not in `EGRESS_VM_REGISTRY_ALLOWLIST` is put to the Guard's `CheckRegistryHost` for the calling agent (a user and an agent; never root system traffic). The Guard allows it only for a host that user added and only while that agent's run is attended; an unattended run reaches the fixed list only. A refusal, a Guard error or a timeout is `registry_not_allowed`; with `NATIVE_DEVELOPMENT` off the Guard is never asked. An allowed answer is reused for at most 5 s for the same user, agent and host; a refusal is reused for at most 5 s for the same VM and host (at most 256 per VM) and wins over a reused allow; an error or a timeout is never reused. One VM starts at most 32 `CheckRegistryHost` calls in any 5 s (so at most 32 in flight), errors and timeouts included; past that, or with 1024 other VMs live, the answer is `registry_not_allowed` without a call.
+- An added host gets exactly what a listed host gets: port 443 only, always TLS-intercepted, never a credential. `EGRESS_VM_DENYLIST` is checked before the Guard is asked, and the CA check, the per-VM quota, the tunnel cap and the public-address check still apply after it.
+- The destination gate (`CheckEgress`) is not consulted, also for unattended runs.
 - Reason codes: `registry_not_allowed`, `registry_unavailable`, `registry_body_not_allowed`.
 
 Known limits:

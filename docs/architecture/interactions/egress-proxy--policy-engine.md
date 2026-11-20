@@ -2,7 +2,7 @@
 # Interaction: Credential Egress → Policy Guard
 
 - **Participants:** `egress-proxy` → `policy-engine`
-- **Transport:** `gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce) · CheckDevEgress and CheckPush for an agent with require gate on, only while NATIVE_DEVELOPMENT is on in the proxy: read-only code-host API hosts and checked git pushes; fail closed`
+- **Transport:** `gRPC mTLS (CheckEgress, RaiseEgressApproval; read only when EGRESS_VM_GATE_MODE is shadow or enforce) · CheckDevEgress and CheckPush for an agent with require gate on, only while NATIVE_DEVELOPMENT is on in the proxy: read-only code-host API hosts and checked git pushes; fail closed · CheckRegistryHost for a `nocred` install connection to a host that is not on the fixed registry allowlist: allowed only for a host the user added (step-up) and only while the agent's run is attended - an unattended run keeps the fixed list; asked only while NATIVE_DEVELOPMENT is on in the proxy; an allow is kept at most 5 seconds per user, agent and host; fail closed`
 <!-- generated:end edge:egress-proxy→policy-engine -->
 
 ## Contract

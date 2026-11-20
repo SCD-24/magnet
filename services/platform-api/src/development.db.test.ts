@@ -17,6 +17,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import type { Client } from '@connectrpc/connect';
+import { DEV_SETTINGS, onDevSettingKeys } from '@magnet/api-contract/dev-settings';
 import { createPool, migrate } from '@magnet/db';
 import type { Agents } from '@magnet/guard-proto';
 import pg from 'pg';
@@ -120,13 +121,14 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
     planTx(async (pool) => {
       const sent = await call(pool, userA, 'GET', ME_URL);
       expect(sent.status).toBe(200);
-      expect(sent.body.values).toEqual({
-        require_gate: { value: false, source: 'default' },
-        force_with_lease: { value: false, source: 'default' },
-        no_checks: { value: false, source: 'default' },
-        follow_up: { value: true, source: 'default' },
-        follow_up_days: { value: 7, source: 'default' },
-      });
+      const expected = Object.fromEntries(
+        onDevSettingKeys().map((key) => [
+          key,
+          { value: DEV_SETTINGS[key].default, source: 'default' },
+        ]),
+      );
+      expect(Object.keys(expected)).toHaveLength(15);
+      expect(sent.body.values).toEqual(expected);
     }));
 
   it('round-trips the user level and the agent level with their sources', () =>

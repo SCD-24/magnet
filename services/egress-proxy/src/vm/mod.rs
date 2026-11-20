@@ -8,6 +8,7 @@ pub mod policy;
 pub mod ports;
 pub mod preamble;
 pub mod quota;
+pub mod registry_hosts;
 pub mod report;
 pub mod route_select;
 pub mod shadow;
@@ -16,7 +17,7 @@ pub mod target;
 #[cfg(test)]
 pub(crate) mod ca_tests;
 #[cfg(test)]
-mod dev_gate_tests;
+pub(crate) mod dev_gate_tests;
 #[cfg(test)]
 pub(crate) mod gate_tests;
 #[cfg(test)]
@@ -25,6 +26,8 @@ mod gate_watch_tests;
 pub(crate) mod ports_tests;
 #[cfg(test)]
 mod quota_tests;
+#[cfg(test)]
+mod registry_hosts_tests;
 #[cfg(test)]
 mod report_tests;
 #[cfg(test)]

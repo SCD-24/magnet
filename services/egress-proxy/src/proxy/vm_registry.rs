@@ -1,8 +1,10 @@
 //! The registries path of the VM listener, for a connection whose agent line
 //! ends in `nocred`: CONNECT to port 443 of a host in the registry list, always
-//! TLS-intercepted, never with a credential and never put to the Policy Guard.
-//! The list is the whole policy; `EGRESS_VM_ALLOWLIST`, the system allowlist
-//! and the VM private allowlist are not consulted.
+//! TLS-intercepted, never with a credential and never put to the destination
+//! gate. A host off the list is reached only when the development rules are on
+//! and the Guard's `CheckRegistryHost` allows it for the calling agent (a host
+//! the user added, in an attended run). `EGRESS_VM_ALLOWLIST`, the system
+//! allowlist and the VM private allowlist are not consulted.
 
 use std::sync::Arc;
 
@@ -18,13 +20,15 @@ use crate::decision::{
     TUNNEL_CAP,
 };
 use crate::forward::ProxyBody;
+use crate::vm::dev_gate::DevGate;
 use crate::vm::gate::Who;
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::target::resolve_target;
+use crate::vm::VmConfig;
 
-/// The normalized host of a request the registries path may serve: a CONNECT
-/// to port 443 of a listed host that is not denied, with a CA to intercept it.
-fn registry_host(vm: &VmState, req: &Request<Incoming>) -> Result<String, ReasonCode> {
+/// The normalized host of a CONNECT to port 443 that is not denied, and
+/// whether it is on the fixed registry list. Asks no one.
+fn registry_host(vm: &VmState, req: &Request<Incoming>) -> Result<(String, bool), ReasonCode> {
     if req.method() != Method::CONNECT {
         return Err(REGISTRY_NOT_ALLOWED);
     }
@@ -36,21 +40,42 @@ fn registry_host(vm: &VmState, req: &Request<Incoming>) -> Result<String, Reason
     if vm.config.denylist.matches(&host) {
         return Err(DESTINATION_DENIED);
     }
-    if !vm.config.registry_allowlist.matches(&host) {
-        return Err(REGISTRY_NOT_ALLOWED);
+    let listed = vm.config.registry_allowlist.matches(&host);
+    Ok((host, listed))
+}
+
+/// The development gate to ask about a host off the list: only while the
+/// development rules are on, and only for an agent caller (a user and an agent,
+/// not the system marker). The Guard alone judges whether the run is attended.
+fn added_host_gate<'a>(config: &'a VmConfig, who: &Who<'_>) -> Option<&'a Arc<dyn DevGate>> {
+    let (true, Some(gate)) = (config.dev_rules, &config.dev_gate) else {
+        return None;
+    };
+    let agent = !who.system && who.user.is_some() && who.agent.is_some();
+    agent.then_some(gate)
+}
+
+/// Checks the request (a host off the list is put to the Guard, within the
+/// VM's call bound), takes its per-VM slot and its global permit, then resolves
+/// the host with the public resolver only. No destination gate is asked, so the
+/// tunnel has no watch.
+async fn admit(
+    vm: &VmState,
+    vm_id: &str,
+    who: &Who<'_>,
+    req: &Request<Incoming>,
+) -> Result<Tunnel, ReasonCode> {
+    let (host, listed) = registry_host(vm, req)?;
+    if !listed {
+        let gate = added_host_gate(&vm.config, who).ok_or(REGISTRY_NOT_ALLOWED)?;
+        if !gate.check_registry_host(vm_id, who, &host).await {
+            return Err(REGISTRY_NOT_ALLOWED);
+        }
     }
     // Without a CA the connection could only be a blind tunnel: refused instead.
     if vm.intercept.is_none() {
         return Err(REGISTRY_UNAVAILABLE);
     }
-    Ok(host)
-}
-
-/// Checks the request, takes its per-VM slot and its global permit, then
-/// resolves the host with the public resolver only. No gate is asked, so the
-/// tunnel has no watch.
-async fn admit(vm: &VmState, vm_id: &str, req: &Request<Incoming>) -> Result<Tunnel, ReasonCode> {
-    let host = registry_host(vm, req)?;
     let slot = vm.quota.try_acquire(vm_id)?;
     let permit = vm.tunnels.clone().try_acquire_owned();
     let permit = permit.map_err(|_| TUNNEL_CAP)?;
@@ -73,7 +98,7 @@ pub(super) async fn handle_registry(
     who: Who<'_>,
     req: Request<Incoming>,
 ) -> Response<ProxyBody> {
-    match admit(&state.vm, vm_id, &req).await {
+    match admit(&state.vm, vm_id, &who, &req).await {
         Ok(tunnel) => vm_intercept::begin_registry(&state, req, tunnel, (vm_id, who)),
         Err(reason) => refuse(reason),
     }
@@ -82,3 +107,7 @@ pub(super) async fn handle_registry(
 #[cfg(test)]
 #[path = "vm_registry_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "vm_registry_added_tests.rs"]
+mod added_tests;

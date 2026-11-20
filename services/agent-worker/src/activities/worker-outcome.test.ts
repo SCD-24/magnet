@@ -47,10 +47,17 @@ describe('settle', () => {
     'gate_base_mismatch',
     'gate_probe_failed',
     'pr_args_unreadable',
+    'run_job_minutes_over_setting',
   ])('gives the Guard refusal %s a hint that names no product', (reason) => {
     const text = settled(Outcome.BLOCK, reason) ?? '';
     expect(text).toMatch(new RegExp(`^action not permitted \\(BLOCK\\): ${reason} \\(.+\\)$`));
     expect(text).not.toMatch(/github|gitlab|bitbucket|jenkins/i);
+  });
+
+  it('tells the model to ask for fewer minutes when the job cap of the user is exceeded', () => {
+    expect(settled(Outcome.BLOCK, 'run_job_minutes_over_setting')).toContain(
+      'ask for fewer minutes, or split the work',
+    );
   });
 
   it('adds no hint to a reason without one', () => {

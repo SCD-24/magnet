@@ -62,10 +62,20 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
   plan_branch_taken:
     'another plan that is not finished already uses this branch in this repository: choose another branch',
   plan_branch_frozen: 'the branch of a plan that has a gate result cannot be changed',
+  plan_wave_unreviewed:
+    'this user wants a review after every wave: call plan review on the commit you verified the last wave on, and start the next wave when that review passed',
 };
 
-/** Advice on a verify that escalated. */
-export const ESCALATE_NEXT = `this task failed verification ${PLAN_ATTEMPTS_BEFORE_ESCALATION} times: stop retrying, set the plan to needs_user with what you tried`;
+/**
+ * Advice on a verify that escalated.
+ * @param limit - the user's verify_attempts; the default when the store did not say.
+ * @returns the sentence naming that many attempts.
+ */
+export function escalateNext(limit: number = PLAN_ATTEMPTS_BEFORE_ESCALATION): string {
+  return `this task failed verification ${limit} times: stop retrying, set the plan to needs_user with what you tried`;
+}
+/** Advice on a verify that escalated, at the default number of attempts. */
+export const ESCALATE_NEXT = escalateNext();
 /** Note on a create that found an open plan. */
 export const EXISTING_PLAN_NOTE =
   'an open plan for this repository already exists; it is returned and nothing was changed';
@@ -232,7 +242,11 @@ export function renderResult(
   input: Record<string, unknown>,
   result: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (action === 'verify' && result['escalate'] === true) return { ...result, next: ESCALATE_NEXT };
+  if (action === 'verify' && result['escalate'] === true) {
+    const limit = result['attempt_limit'];
+    const known = typeof limit === 'number' && Number.isInteger(limit) && limit > 0;
+    return { ...result, next: known ? escalateNext(limit) : ESCALATE_NEXT };
+  }
   if (action === 'create' && result['created'] === false) {
     return { ...result, note: EXISTING_PLAN_NOTE };
   }

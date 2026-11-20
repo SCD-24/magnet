@@ -1,9 +1,18 @@
 import type { SpawnToolInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEV_SETTING_FALLBACK, loadDevSettings } from './dev-settings.js';
 import type { Parent } from './sub-agent-types.js';
 import { insertWaveWidth, waveRefusal, waveWidth } from './sub-agent-wave.js';
 import type { WaveWidthDeps } from './sub-agent-wave.js';
+
+vi.mock('@magnet/db', () => ({
+  withUserContext: (_pool: unknown, _user: string, fn: (c: unknown) => unknown) => fn({}),
+}));
+vi.mock('./dev-settings.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./dev-settings.js')>()),
+  loadDevSettings: vi.fn(),
+}));
 
 const IDS = { userId: 'user-1', agentId: 'agent-1' };
 const PLAN = '01JPLAN0000000000000000000';
@@ -27,12 +36,27 @@ type Settings = Awaited<
   ReturnType<NonNullable<WaveWidthDeps['computerRuntime']>['getComputerSettings']>
 >;
 
+/** What the user's wave_width reads as: a number, null for unset, or an Error for a failed read. */
+function setting(waveWidthSet: number | Error | null): void {
+  vi.mocked(loadDevSettings).mockImplementation(() =>
+    waveWidthSet instanceof Error
+      ? Promise.reject(waveWidthSet)
+      : Promise.resolve({ ...DEV_SETTING_FALLBACK, waveWidth: waveWidthSet }),
+  );
+}
+
+beforeEach(() => {
+  vi.mocked(loadDevSettings).mockReset();
+  setting(null);
+});
+
 function widthDeps(settings: Settings | Error, waveWidthLimit = 16) {
   const warn = vi.fn();
   const getComputerSettings = vi.fn(() =>
     settings instanceof Error ? Promise.reject(settings) : Promise.resolve(settings),
   );
   const deps: WaveWidthDeps = {
+    pool: {} as WaveWidthDeps['pool'],
     limits: { maxConcurrent: 20, maxDepth: 2, maxTotal: 50, waveWidth: waveWidthLimit },
     computerRuntime: { getComputerSettings },
     logger: { warn },
@@ -44,11 +68,42 @@ describe('waveWidth', () => {
   it('is the configured width alone without a client, and 2 when none is configured', async () => {
     expect(
       await waveWidth(
-        { limits: { maxConcurrent: 1, maxDepth: 1, maxTotal: 1, waveWidth: 5 } },
+        {
+          pool: {} as WaveWidthDeps['pool'],
+          limits: { maxConcurrent: 1, maxDepth: 1, maxTotal: 1, waveWidth: 5 },
+        },
         IDS,
       ),
     ).toBe(5);
-    expect(await waveWidth({}, IDS)).toBe(2);
+    expect(await waveWidth({ pool: {} as WaveWidthDeps['pool'] }, IDS)).toBe(2);
+  });
+
+  it('takes the width of the setting, even above the deployment value, capped by memory', async () => {
+    const big = { isolated: true, bootedMemMib: 16_384 };
+    setting(1);
+    expect(await waveWidth(widthDeps(big, 2).deps, IDS)).toBe(1);
+    setting(4);
+    expect(await waveWidth(widthDeps(big, 2).deps, IDS)).toBe(4);
+    expect(await waveWidth(widthDeps({ isolated: true, bootedMemMib: 4096 }, 2).deps, IDS)).toBe(2);
+    expect(loadDevSettings).toHaveBeenCalledWith(expect.anything(), IDS.agentId, null);
+  });
+
+  it('takes the deployment width when the setting is unset', async () => {
+    setting(null);
+    expect(await waveWidth(widthDeps({ isolated: true, bootedMemMib: 16_384 }, 2).deps, IDS)).toBe(
+      2,
+    );
+  });
+
+  it('takes the deployment width and logs once when the setting read fails', async () => {
+    setting(new Error('db down'));
+    const { deps, warn } = widthDeps({ isolated: true, bootedMemMib: 65_536 }, 2);
+    expect(await waveWidth(deps, IDS)).toBe(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'sub_agent.wave_setting_unreadable', reason: 'db down' }),
+      expect.any(String),
+    );
   });
 
   it('is lowered to one per 2048 MiB of memory and never below one', async () => {
@@ -110,6 +165,7 @@ describe('insertWaveWidth', () => {
     expect(await insertWaveWidth(deps, input, { call: plain })).toEqual({});
     expect(await insertWaveWidth(deps, input, { call: named, review: {} })).toEqual({});
     expect(getComputerSettings).toHaveBeenCalledTimes(1);
+    expect(loadDevSettings).toHaveBeenCalledTimes(1);
   });
 });
 

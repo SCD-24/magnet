@@ -8,8 +8,9 @@ use super::convert::{is_ulid, store_err, unrecorded_block};
 use super::decide::Prefetched;
 use super::Deps;
 use crate::eval::{
-    action_hash, canonical_arguments, is_runtime_executed, plan_check, reviewer_check,
-    skills_propose_check, workspace_check, Confined, Decision, HashInput, Outcome, PlanCaller,
+    action_hash, canonical_arguments, is_runtime_executed, job_over_cap, plan_check,
+    reviewer_check, skills_propose_check, workspace_check, Confined, Decision, HashInput, Outcome,
+    PlanCaller, REASON_RUN_JOB_OVER_SETTING, RUN_JOB_TOOL_REF, STAGE_HARD,
 };
 use crate::store::{DecisionRow, SubAgentRow, TaskPrincipal};
 
@@ -98,6 +99,20 @@ fn workspace_gate(call: &Call<'_>) -> Option<Decision> {
     workspace_check(Some(confined), is_spawn, &call.req.tool_ref, &call.args)
 }
 
+/// The user's cap on a job: a `computer` `run_job` whose minutes (30 when absent) exceed the
+/// `job_minutes_max` setting resolved for the task's agent is a BLOCK. `None` for every other
+/// action. A failed read of the cap fails the proposal; it never means "no cap".
+async fn job_gate(call: &Call<'_>) -> Result<Option<Decision>, Status> {
+    if call.req.kind != ActionKind::ToolCall as i32 || call.req.tool_ref != RUN_JOB_TOOL_REF {
+        return Ok(None);
+    }
+    let store = &call.d.store;
+    let cap = store.dev_job_minutes_max(&call.tp.user_id, &call.req.agent_id);
+    let cap = cap.await.map_err(|e| store_err(&e))?;
+    let over = job_over_cap(&call.args, cap);
+    Ok(over.then(|| Decision::block(STAGE_HARD, REASON_RUN_JOB_OVER_SETTING)))
+}
+
 /// The request's taint labels, de-duplicated in request order, followed by any label the task
 /// inherited that the request omitted. The Guard does not trust the worker to carry inherited taint.
 fn effective_taint(tp: &TaskPrincipal, req: &ActionRequest) -> Vec<String> {
@@ -183,6 +198,10 @@ pub(super) async fn process(
     let gated = plan_gate(&call)
         .or_else(|| reviewer_gate(&call))
         .or_else(|| workspace_gate(&call));
+    let gated = match gated {
+        Some(blocked) => Some(blocked),
+        None => job_gate(&call).await?,
+    };
     if let Some(blocked) = gated {
         return call.record_block(&blocked).await;
     }

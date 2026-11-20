@@ -48,6 +48,12 @@ service PolicyGuard {
   // then needs an observed push of the gate's commit to the plan's branch. A refusal names its
   // reason. Invalid input is INVALID_ARGUMENT, an unreadable fact UNAVAILABLE.
   rpc CheckPush(CheckPushRequest) returns (CheckPushResponse);
+  // CheckRegistryHost answers whether an agent's install traffic may reach a registry host that is
+  // not on the deployment's fixed list. Egress proxy only. It is allowed only for a host the user
+  // added (setting registry_hosts) while the agent runs attended: an open task with a run and no
+  // open unattended task. A fact that cannot be read is UNAVAILABLE, never allowed; an agent the
+  // user does not own is NOT_FOUND, a host that is not exact INVALID_ARGUMENT.
+  rpc CheckRegistryHost(CheckRegistryHostRequest) returns (CheckRegistryHostResponse);
   // SetAgentOverride turns one agent's "may act on web content without asking" switch on or off.
   // It lifts only the destination gate, for that agent, in enforce mode. Platform API only; the
   // user is taken from the relayed OIDC token and must own the agent. Turning it off clears that
@@ -494,6 +500,23 @@ message CheckPushResponse {
   // Empty when allowed; else one of `push_no_plan`, `push_ref_not_allowed`, `push_base_branch`,
   // `push_ref_delete`, `push_not_gate_commit`.
   string reason = 2;
+}
+
+// CheckRegistryHostRequest names who installs from which host.
+message CheckRegistryHostRequest {
+  // ULID of the user.
+  string user_id = 1;
+  // ULID of the agent; must be owned by the user.
+  string agent_id = 2;
+  // Registry host; lowercased and stripped of one trailing dot, then it must be exact.
+  string host = 3;
+}
+
+// CheckRegistryHostResponse carries the answer.
+message CheckRegistryHostResponse {
+  // Whether the agent's install traffic may reach the host: it is one the user added and the agent
+  // runs attended.
+  bool allowed = 1;
 }
 
 // SetAgentOverrideRequest turns one agent's switch on or off.

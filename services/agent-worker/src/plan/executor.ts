@@ -4,6 +4,8 @@
  * the store, as `agent_worker_plan` in the user's row-level-security context. The functions decide
  * who the caller is from the task id; the worker passes only the task, the args and the taint flag.
  */
+import { DEV_SETTINGS } from '@magnet/api-contract/dev-settings';
+import type { DevSettingKey } from '@magnet/api-contract/dev-settings';
 import { PLAN_ACTIONS, PLAN_UNAVAILABLE_TEXT } from '@magnet/api-contract/plan';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
@@ -14,6 +16,7 @@ import {
   callPlan,
   callPlanLeft,
   failureText,
+  planContext,
   PLAN_FUNCTIONS,
   PLAN_ROLE_SQL,
   PR_REPORT_FUNCTION,
@@ -95,6 +98,37 @@ function listsLeft(call: PlanCall): boolean {
     : call.action === 'ship' && Object.hasOwn(call.input, 'result');
 }
 
+/** The views of a show that carry the user's settings: the ones of one plan's progress. */
+const SETTINGS_VIEWS: ReadonlySet<unknown> = new Set(['summary', 'next', 'brief']);
+
+/** The settings that are on in the catalogue, each as its value only; undefined when none. */
+function onSettings(settings: Record<string, unknown>): Record<string, unknown> {
+  const on = Object.entries(settings).filter(([key]) => DEV_SETTINGS[key as DevSettingKey]?.on);
+  return Object.fromEntries(on);
+}
+
+/**
+ * The show result with the user's settings added. A failure of the settings read never fails the
+ * show: it is logged without arguments and the result comes back without `settings`.
+ */
+async function withSettings(
+  c: pg.PoolClient,
+  call: PlanCall,
+  args: Record<string, unknown>,
+  result: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (call.action !== 'show' || !SETTINGS_VIEWS.has(result['view'])) return result;
+  try {
+    return { ...result, settings: onSettings(await planContext(c, call.step.taskId, args)) };
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : typeof err;
+    const pgCode = (err as { code?: unknown } | null)?.code;
+    const { agentId, logger } = call.step;
+    logger?.warn({ action: call.action, agentId, reason, pgCode }, 'plan.context_failed');
+    return result;
+  }
+}
+
 /** The function's result, plus the sub-agent branches and folders left when the call ends the plan. */
 async function runInTransaction(
   c: pg.PoolClient,
@@ -106,6 +140,7 @@ async function runInTransaction(
   // A pull-request report repeats outside text, so it is always tainted.
   const tainted = fn === PR_REPORT_FUNCTION || taint.length > 0;
   const result = await callPlan(c, fn, taskId, args, tainted);
+  if (call.action === 'show') return withSettings(c, call, args, result);
   if (!listsLeft(call)) return result;
   return { ...result, left: await callPlanLeft(c, taskId, String(args['plan'])) };
 }

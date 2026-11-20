@@ -4,6 +4,7 @@ import { escapeMarkup } from '@magnet/runtime-contracts';
 import { MAX_TOOL_RESULT_CHARS } from '../activities/untrusted-output.js';
 import {
   ESCALATE_NEXT,
+  escalateNext,
   EXISTING_PLAN_NOTE,
   FINDING_NEXT,
   LEFT_NEXT_PREFIX,
@@ -65,6 +66,21 @@ describe('refusal hints', () => {
 });
 
 describe('renderResult', () => {
+  it.each([
+    [1, 'failed verification 1 times'],
+    [5, 'failed verification 5 times'],
+    [undefined, 'failed verification 3 times'],
+  ])('names the user attempt limit %s in the escalation advice', (limit, text) => {
+    const result = {
+      passed: false,
+      escalate: true,
+      ...(limit === undefined ? {} : { attempt_limit: limit }),
+    };
+    const out = renderResult('verify', {}, result);
+    expect(String(out['next'])).toContain(text);
+    expect(out['next']).toBe(limit === undefined ? ESCALATE_NEXT : escalateNext(limit));
+  });
+
   it('adds next advice to a verify that escalated, and nothing to one that did not', () => {
     const input = { plan: PLAN, scope: 'plan' };
     const escalated = renderResult('verify', input, { passed: false, escalate: true });

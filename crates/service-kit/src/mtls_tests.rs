@@ -9,17 +9,17 @@ use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer
 use guard_proto::guard::v1::{
     ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, AddDestinationAllowRequest,
     AddDestinationBundleRequest, CheckDevEgressRequest, CheckDevEgressResponse, CheckEgressRequest,
-    CheckEgressResponse, CheckPushRequest, CheckPushResponse, ConvertApprovalToRuleRequest,
-    ConvertApprovalToRuleResponse, DecideApprovalRequest, DecideApprovalResponse,
-    DecideChannelApprovalRequest, DestinationAllow, DestinationBundle,
-    EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse, GetGateSwitchesRequest,
-    GetGateSwitchesResponse, GetPrApprovalRequest, GrantRunDestinationsRequest,
-    GrantRunDestinationsResponse, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
-    IssueControlTokenRequest, IssueControlTokenResponse, ListAgentApprovalsRequest,
-    ListAgentApprovalsResponse, ListDestinationAllowRequest, ListDestinationAllowResponse,
-    ListDestinationBundlesRequest, ListDestinationBundlesResponse, PrApproval,
-    RaiseEgressApprovalRequest, RaiseEgressApprovalResponse, RemoveDestinationAllowRequest,
-    RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
+    CheckEgressResponse, CheckPushRequest, CheckPushResponse, CheckRegistryHostRequest,
+    CheckRegistryHostResponse, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
+    DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
+    DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
+    GetGateSwitchesRequest, GetGateSwitchesResponse, GetPrApprovalRequest,
+    GrantRunDestinationsRequest, GrantRunDestinationsResponse, IntrospectMcpServerRequest,
+    IntrospectMcpServerResponse, IssueControlTokenRequest, IssueControlTokenResponse,
+    ListAgentApprovalsRequest, ListAgentApprovalsResponse, ListDestinationAllowRequest,
+    ListDestinationAllowResponse, ListDestinationBundlesRequest, ListDestinationBundlesResponse,
+    PrApproval, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
+    RemoveDestinationAllowRequest, RemoveDestinationAllowResponse, RemoveDestinationBundleRequest,
     RemoveDestinationBundleResponse, ReportEgressGateModeRequest, ReportEgressGateModeResponse,
     SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
     SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
@@ -165,6 +165,13 @@ impl PolicyGuard for Probe {
         &self,
         _: Request<CheckPushRequest>,
     ) -> Result<Response<CheckPushResponse>, Status> {
+        Err(Status::unimplemented("x"))
+    }
+
+    async fn check_registry_host(
+        &self,
+        _: Request<CheckRegistryHostRequest>,
+    ) -> Result<Response<CheckRegistryHostResponse>, Status> {
         Err(Status::unimplemented("x"))
     }
 

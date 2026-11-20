@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { PLAN_ATTEMPTS_BEFORE_ESCALATION } from '@magnet/api-contract/plan';
+import { withUserContext } from '@magnet/db';
 import { PLAN_RUN_FAILED_TEXT, PLAN_RUN_UNTRUSTED_TAINT } from '@magnet/runtime-contracts';
 import type { RunPlanRunResult } from '@magnet/runtime-contracts';
+import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
+import { DEV_SETTING_FALLBACK, loadDevSettings } from './dev-settings.js';
 import type { PlanRunClient, PlanRunResult, PlanRunStatus } from './plan-run-client.js';
 import {
   bindRun,
@@ -31,7 +34,8 @@ const INT_MAX = 999_999_999;
 const SHORT_COMMIT = 12;
 const SHA256 = /^[0-9a-f]{64}$/;
 
-const ESCALATE_NEXT = `this task failed verification ${PLAN_ATTEMPTS_BEFORE_ESCALATION} times: stop retrying, set the plan to needs_user with what you tried`;
+const escalateNext = (limit: number) =>
+  `this task failed verification ${limit} times: stop retrying, set the plan to needs_user with what you tried`;
 const CHANGED = 'its script changed since the user approved it; a new approval card is waiting';
 const SETUP_CHANGED =
   'the setup script changed since the user approved it; a new approval card is waiting';
@@ -50,6 +54,10 @@ export interface VerifyDeps {
   maxMinutes: number;
   signal?: AbortSignal;
   heartbeat?: () => void;
+  /** Reads the user's rerun_failed setting; unset, the setting's default applies. */
+  pool?: pg.Pool;
+  /** Receives a failed settings read; never a command, script, output or report. */
+  logger?: { warn(obj: object, msg: string): void };
 }
 
 interface Session extends VerifyDeps {
@@ -172,7 +180,24 @@ async function rerun(s: Session, scope: Scope): Promise<PlanRunStatus | undefine
   }
 }
 
+/** The user's rerun_failed for the run's agent; its default without a pool or when the read fails. */
+async function rerunEnabled(s: Session): Promise<boolean> {
+  if (s.pool === undefined) return DEV_SETTING_FALLBACK.rerunFailed;
+  const { agentId } = s.run;
+  try {
+    const set = await withUserContext(s.pool, s.userId, (c) => loadDevSettings(c, agentId, null));
+    return set.rerunFailed;
+  } catch {
+    s.logger?.warn(
+      { event: 'plan_run.rerun_setting_unreadable', agentId },
+      'rerun setting unreadable; its default applies',
+    );
+    return DEV_SETTING_FALLBACK.rerunFailed;
+  }
+}
+
 async function runChecks(s: Session, scope: Scope): Promise<VerifyResultIn[]> {
+  const rerunOn = await rerunEnabled(s);
   const first = await daemonRun(s, s.run.id, scope);
   if (first.error === 'setup_script_changed') {
     if (scope.setup === undefined) throw new PlanRunStopped('verify_failed');
@@ -185,7 +210,7 @@ async function runChecks(s: Session, scope: Scope): Promise<VerifyResultIn[]> {
       c,
       first.results.find((r) => r.id === c.id),
     );
-  const failed = scope.checks.filter((c) => needsRerun(found(c)));
+  const failed = rerunOn ? scope.checks.filter((c) => needsRerun(found(c))) : [];
   if (failed.length === 0) return results;
   const again = { ...scope, checks: failed };
   const second = await rerun(s, again);
@@ -253,6 +278,7 @@ interface Outcome {
   done: string[];
   unmerged: string[];
   escalate: boolean;
+  attemptLimit?: number;
 }
 
 /** The result text: built from the store's answer and the results only, framed as untrusted. */
@@ -265,7 +291,7 @@ function render(run: PlanRunRow, commit: string, o: Outcome): RunPlanRunResult {
   lines.push(...checkLines(o.attempts, o.unresolved));
   if (o.done.length > 0) lines.push(`marked done: ${o.done.join(', ')}`);
   if (o.passed && o.unmerged.length > 0) lines.push(`${UNMERGED}${o.unmerged.join(', ')}`);
-  if (o.escalate) lines.push(ESCALATE_NEXT);
+  if (o.escalate) lines.push(escalateNext(o.attemptLimit ?? PLAN_ATTEMPTS_BEFORE_ESCALATION));
   const text = lines.join('\n');
   const content = frameAgentMessage({
     senderAgentId: run.agentId,
@@ -284,6 +310,12 @@ function attemptOf(r: VerifyResultIn): Attempt {
   };
 }
 
+/** The user's attempt limit from the store's answer; undefined unless a positive integer. */
+function attemptLimitOf(answer: VerifyAnswer): number | undefined {
+  const n = answer.attempt_limit;
+  return Number.isInteger(n) && n! > 0 ? n : undefined;
+}
+
 async function finish(s: Session, results: VerifyResultIn[], unmerged: string[]) {
   const facts = { unmerged_task_ids: unmerged };
   const answer: VerifyAnswer = await s.store.finishVerify(s.run.id, results, facts);
@@ -292,6 +324,7 @@ async function finish(s: Session, results: VerifyResultIn[], unmerged: string[])
     ...{ passed: answer.run_passed, attempts: results.map(attemptOf) },
     ...{ unresolved: new Set(unresolved.map((r) => r.check_id)), done: answer.done ?? [] },
     ...{ unmerged: answer.unmerged ?? [], escalate: answer.escalate === true },
+    attemptLimit: attemptLimitOf(answer),
   });
 }
 

@@ -7,6 +7,7 @@ mod control;
 mod decisions;
 mod destinations;
 mod dev;
+mod dev_settings;
 mod gate_switches;
 mod programs;
 mod room_chain;

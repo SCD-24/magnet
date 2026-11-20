@@ -1,9 +1,10 @@
+import { withUserContext } from '@magnet/db';
 import type { SpawnToolInput } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Parent } from './sub-agent-types.js';
-import { waveRefusal } from './sub-agent-wave.js';
+import { waveRefusal, waveWidth } from './sub-agent-wave.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 /** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
@@ -205,4 +206,54 @@ describe.skipIf(DATABASE_URL === undefined)('wave refusal against postgres', () 
       holder.release();
     }
   });
+});
+
+describe.skipIf(DATABASE_URL === undefined)('wave width setting against postgres', () => {
+  const admin = new pg.Pool({ connectionString: DATABASE_URL });
+  const service = new pg.Pool({ connectionString: DATABASE_URL });
+  service.on('connect', (c) => void c.query('SET ROLE runtime_service'));
+  const [user, agent] = [ulid(), ulid()];
+  const locked = <T>(role: string | undefined, fn: (c: pg.PoolClient) => Promise<T>) =>
+    withUserContext(admin, user, async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
+      if (role !== undefined) await c.query(`SET LOCAL ROLE ${role}`);
+      return fn(c);
+    });
+
+  afterAll(async () => {
+    await locked('runtime_owner', (c) =>
+      c.query('DELETE FROM runtime.dev_setting WHERE user_id = $1', [user]),
+    );
+    await locked(undefined, async (c) => {
+      await c.query('DELETE FROM registry.agent WHERE id = $1', [agent]);
+      await c.query('DELETE FROM registry."user" WHERE id = $1', [user]);
+    });
+    await service.end();
+    await admin.end();
+  });
+
+  it('takes the stored wave_width of the agent, and the deployment width without one', async () => {
+    await locked(undefined, async (c) => {
+      await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
+        user,
+        `m-${user}`,
+      ]);
+      await c.query(`INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`, [
+        agent,
+        user,
+      ]);
+    });
+    const deps = {
+      pool: service,
+      limits: { maxConcurrent: 20, maxDepth: 2, maxTotal: 50, waveWidth: 2 },
+    };
+    expect(await waveWidth(deps, { userId: user, agentId: agent })).toBe(2);
+    await locked('platform_api_plans', (c) =>
+      c.query(
+        `SELECT runtime.dev_setting_put('agent', $1, '{"wave_width": 5}'::jsonb, '[]'::jsonb)`,
+        [agent],
+      ),
+    );
+    expect(await waveWidth(deps, { userId: user, agentId: agent })).toBe(5);
+  }, 30_000);
 });

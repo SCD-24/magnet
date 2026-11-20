@@ -9,6 +9,7 @@ mod approval;
 mod approval_scope;
 mod batch;
 mod bundles;
+mod callers;
 mod channel_approval;
 mod check_egress;
 mod control_token;
@@ -16,6 +17,7 @@ mod convert;
 mod convertible;
 mod decide;
 mod dev_egress;
+mod dev_registry;
 mod egress_key;
 mod gate_facts;
 mod gate_switches;
@@ -41,10 +43,10 @@ use std::sync::Arc;
 
 use guard_proto::guard::v1::policy_guard_server::{PolicyGuard, PolicyGuardServer};
 use guard_proto::guard::v1::{
-    ActionBatch, ActionBatchOutcome, ActionKind, ActionOutcome, ActionRequest,
-    AddDestinationAllowRequest, AddDestinationBundleRequest, CheckDevEgressRequest,
-    CheckDevEgressResponse, CheckEgressRequest, CheckEgressResponse, CheckPushRequest,
-    CheckPushResponse, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
+    ActionBatch, ActionBatchOutcome, ActionOutcome, ActionRequest, AddDestinationAllowRequest,
+    AddDestinationBundleRequest, CheckDevEgressRequest, CheckDevEgressResponse, CheckEgressRequest,
+    CheckEgressResponse, CheckPushRequest, CheckPushResponse, CheckRegistryHostRequest,
+    CheckRegistryHostResponse, ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse,
     DecideApprovalRequest, DecideApprovalResponse, DecideChannelApprovalRequest, DestinationAllow,
     DestinationBundle, EditDestinationBundleRequest, GetGateModeRequest, GetGateModeResponse,
     GetGateSwitchesRequest, GetGateSwitchesResponse, GetPrApprovalRequest,
@@ -59,8 +61,12 @@ use guard_proto::guard::v1::{
     SetAgentSkipAllResponse, SetDestinationBundleAllowedRequest, SetPrApprovalRequest,
     SetSkipAllRequest, SetSkipAllResponse,
 };
-use service_kit::mtls::{peer_spiffe_id, SpiffeId};
+use service_kit::mtls::peer_spiffe_id;
 use tonic::{Request, Response, Status};
+#[cfg(test)]
+use {guard_proto::guard::v1::ActionKind, service_kit::mtls::SpiffeId};
+
+use callers::{caller_of, proposer_of, require_platform_api};
 
 pub use allowlist::{add_destination_allow, list_destination_allow, remove_destination_allow};
 pub use approval::{convert as convert_approval_to_rule, decide as decide_approval};
@@ -69,10 +75,12 @@ pub use bundles::{
     add_destination_bundle, edit_destination_bundle, list_destination_bundles,
     remove_destination_bundle, set_destination_bundle_allowed,
 };
+pub use callers::{check_channel_gateway, check_platform_api};
 pub use channel_approval::{decide as decide_channel_approval, AttemptLimiter};
 pub use check_egress::{check_egress_proxy, handle as check_egress};
 pub use control_token::handle as issue_control_token;
 pub use dev_egress::{check_dev_egress, check_push};
+pub use dev_registry::handle as check_registry_host;
 pub use gate_facts::{apply_gate, GateInput};
 pub use gate_switches::{load_gate_switches, try_load_gate_switches};
 pub use list_approvals::handle as list_agent_approvals;
@@ -84,9 +92,7 @@ pub use resignal::{resignal_once, run_resignal_loop};
 pub use set_switches::{get_gate_switches, set_agent_override, set_agent_skip_all, set_skip_all};
 
 use crate::clients::{Executor, IntentJudge, Principals, ToolRisk, UserDirectory, WorkflowSignals};
-use crate::config::{
-    GateMode, AGENT_RUNTIME_WORKLOAD, CHANNEL_GATEWAY_WORKLOAD, PLATFORM_API_WORKLOAD,
-};
+use crate::config::GateMode;
 use crate::oidc::{StepUp, TokenVerifier};
 use crate::store::Store;
 use crate::token::SharedKeyring;
@@ -152,57 +158,6 @@ impl Guard {
     pub fn into_server(self) -> PolicyGuardServer<Self> {
         PolicyGuardServer::new(self)
     }
-}
-
-/// The agent id of the calling SVID.
-fn caller_of<T>(request: &Request<T>) -> Result<String, Status> {
-    let peer = peer_spiffe_id(request)?;
-    let id = peer
-        .agent_id()
-        .map_err(|e| Status::permission_denied(e.to_string()))?;
-    Ok(id.to_string())
-}
-
-/// The agent a single proposal acts for: the agent runtime may only propose messages and
-/// delegations, on behalf of the request's agent; any other peer must be that agent itself.
-fn proposer_of(peer: &SpiffeId, req: &ActionRequest) -> Result<String, Status> {
-    let runtime_only = req.kind == ActionKind::Message as i32
-        || req.kind == ActionKind::Delegate as i32
-        || req.kind == ActionKind::SpawnSubagent as i32;
-    if peer.workload() == AGENT_RUNTIME_WORKLOAD {
-        if runtime_only {
-            return Ok(req.agent_id.clone());
-        }
-        return Err(Status::permission_denied("caller_not_allowed"));
-    }
-    if runtime_only {
-        return Err(Status::permission_denied("caller_not_allowed"));
-    }
-    peer.agent_id()
-        .map(str::to_string)
-        .map_err(|e| Status::permission_denied(e.to_string()))
-}
-
-/// Refuses every workload except the Platform API.
-pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == PLATFORM_API_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
-}
-
-/// Refuses every workload except the channel gateway.
-pub fn check_channel_gateway(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == CHANNEL_GATEWAY_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
-}
-
-fn require_platform_api<T>(request: &Request<T>) -> Result<(), Status> {
-    check_platform_api(&peer_spiffe_id(request)?)
 }
 
 #[tonic::async_trait]
@@ -312,6 +267,16 @@ impl PolicyGuard for Guard {
     ) -> Result<Response<CheckPushResponse>, Status> {
         check_egress_proxy(&peer_spiffe_id(&request)?)?;
         dev_egress::check_push(&self.deps, request.into_inner())
+            .await
+            .map(Response::new)
+    }
+
+    async fn check_registry_host(
+        &self,
+        request: Request<CheckRegistryHostRequest>,
+    ) -> Result<Response<CheckRegistryHostResponse>, Status> {
+        check_egress_proxy(&peer_spiffe_id(&request)?)?;
+        dev_registry::handle(&self.deps, request.into_inner())
             .await
             .map(Response::new)
     }

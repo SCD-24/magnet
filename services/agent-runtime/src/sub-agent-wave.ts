@@ -1,6 +1,8 @@
+import { withUserContext } from '@magnet/db';
 import type { SpawnToolInput } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { COMPUTER_SETTINGS_TIMEOUT_MS } from './context-environment.js';
+import { loadDevSettings } from './dev-settings.js';
 import { DEFAULT_SUB_AGENT_WAVE_WIDTH } from './sub-agent-limits.js';
 import type { Parent, SubAgentDeps } from './sub-agent-types.js';
 
@@ -38,22 +40,48 @@ const FIND_BUSY_TASK = `SELECT s.plan_task_id AS task, s.plan_task_id = $2 AS sa
   ORDER BY (s.plan_task_id = $2) DESC, s.plan_task_id
   LIMIT 1`;
 
-/** What waveWidth reads: the configured limits, the computer-runtime client and the logger. */
-export type WaveWidthDeps = Pick<SubAgentDeps, 'limits' | 'computerRuntime' | 'logger'>;
+/** What waveWidth reads: the pool, the configured limits, the computer-runtime client, the logger. */
+export type WaveWidthDeps = Pick<SubAgentDeps, 'pool' | 'limits' | 'computerRuntime' | 'logger'>;
 
 /**
- * How many plan-task sub-agents of one plan may run at once: the configured width, lowered to one
- * per 2048 MiB of the agent's VM memory (the booted size, else the stored size of an isolated VM,
- * else the default size) and never below one. A failed or empty memory read leaves the configured
- * width and is logged; it never blocks a spawn. A network read: never call it in a transaction.
- * @param deps - limits, the computer-runtime client and the logger.
+ * The width before the memory cap: the user's wave_width for this agent when it is a number, else
+ * the deployment's SUB_AGENT_WAVE_WIDTH. A failed settings read is logged and leaves the
+ * deployment value; it never blocks a spawn.
+ */
+async function baseWidth(
+  deps: WaveWidthDeps,
+  ids: { userId: string; agentId: string },
+): Promise<number> {
+  const deployment = deps.limits?.waveWidth ?? DEFAULT_SUB_AGENT_WAVE_WIDTH;
+  try {
+    const set = await withUserContext(deps.pool, ids.userId, (c) =>
+      loadDevSettings(c, ids.agentId, null),
+    );
+    return set.waveWidth ?? deployment;
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    deps.logger?.warn(
+      { event: 'sub_agent.wave_setting_unreadable', agentId: ids.agentId, reason },
+      'wave width setting unreadable; the deployment wave width applies',
+    );
+    return deployment;
+  }
+}
+
+/**
+ * How many plan-task sub-agents of one plan may run at once: the user's wave_width setting for the
+ * agent (else the deployment's SUB_AGENT_WAVE_WIDTH), lowered to one per 2048 MiB of the agent's
+ * VM memory (the booted size, else the stored size of an isolated VM, else the default size) and
+ * never below one. A failed or empty memory read leaves the width before the cap and is logged;
+ * it never blocks a spawn. A network read: never call it in a transaction.
+ * @param deps - pool, limits, the computer-runtime client and the logger.
  * @param ids - the spawning agent.
  */
 export async function waveWidth(
   deps: WaveWidthDeps,
   ids: { userId: string; agentId: string },
 ): Promise<number> {
-  const width = deps.limits?.waveWidth ?? DEFAULT_SUB_AGENT_WAVE_WIDTH;
+  const width = Math.max(1, await baseWidth(deps, ids));
   if (deps.computerRuntime === undefined) return width;
   try {
     const s = await deps.computerRuntime.getComputerSettings(ids, {
@@ -66,7 +94,7 @@ export async function waveWidth(
     const reason = err instanceof Error ? err.message : String(err);
     deps.logger?.warn(
       { event: 'sub_agent.wave_memory_unreadable', agentId: ids.agentId, reason },
-      'VM memory unreadable; the configured wave width applies',
+      'VM memory unreadable; the uncapped wave width applies',
     );
     return width;
   }
@@ -75,7 +103,7 @@ export async function waveWidth(
 /**
  * The wave width for the insert context: read only for a spawn that names a plan task and is not
  * a review; an empty object for any other spawn. Never call it inside a transaction.
- * @param deps - limits, the computer-runtime client and the logger.
+ * @param deps - pool, limits, the computer-runtime client and the logger.
  * @param input - the prepare input (the spawning agent).
  * @param checked - the parsed call and the review facts, if it is a review.
  */

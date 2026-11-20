@@ -70,7 +70,7 @@ describe('AgentDevelopmentSection', () => {
   it('says built-in default when no row holds the key', async () => {
     await show(fakeClient({ values: {} }));
     await open();
-    expect(screen.getAllByText('Now from: built-in default')).toHaveLength(2);
+    expect(screen.getAllByText('Now from: built-in default')).toHaveLength(10);
     expect(screen.queryByRole('button', { name: /Use my default/ })).not.toBeInTheDocument();
   });
 

@@ -24,6 +24,12 @@ export const GateClauseView = z.object({
   id: z.enum(GATE_CLAUSE_IDS),
   ok: z.boolean(),
   detail: z.string().max(GATE_CLAUSE_DETAIL_MAX),
+  /**
+   * True when a setting switched the clause off, so it was not evaluated. Checks, findings, base,
+   * check_files and review can be off; approval only for a risky plan of a user whose
+   * plan_approval is 'never'. Tasks and secrets are never off. Absent in a previous-release answer.
+   */
+  off: z.boolean().optional(),
 });
 /** Inferred type of {@link GateClauseView}. */
 export type GateClauseView = z.infer<typeof GateClauseView>;
@@ -38,6 +44,8 @@ export const PlanGateView = z.object({
   check_files: z.array(z.string().max(GATE_CHECK_FILE_MAX)).max(GATE_CHECK_FILES_MAX),
   computed_at: z.string(),
   acked_at: z.string().nullable(),
+  /** True when any clause is off; absent in a previous-release answer. */
+  reduced: z.boolean().optional(),
 });
 /** Inferred type of {@link PlanGateView}. */
 export type PlanGateView = z.infer<typeof PlanGateView>;

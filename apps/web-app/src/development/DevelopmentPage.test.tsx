@@ -14,7 +14,10 @@ const STEP_UP = new ApiError(403, 'step_up_required');
 const ALL_ON: Record<string, DevSettingSpec> = Object.fromEntries(
   Object.entries(DEV_SETTINGS).map(([key, spec]) => [key, { ...spec, on: true }]),
 );
-const WITH_HOSTS = { ...DEV_SETTINGS, registry_hosts: ALL_ON.registry_hosts };
+const WITHOUT_HOSTS = {
+  ...DEV_SETTINGS,
+  registry_hosts: { ...DEV_SETTINGS.registry_hosts, on: false },
+};
 
 function fakeClient(view: DevSettingsView = EMPTY) {
   return {
@@ -52,13 +55,20 @@ describe('DevelopmentPage content', () => {
   it('shows only the keys that are on and allow the user scope, by group', async () => {
     await renderPage();
     expect(screen.getByRole('heading', { level: 1, name: 'Development' })).toBeInTheDocument();
-    expect(headings(2)).toEqual(['Review', 'After the pull request']);
+    expect(headings(2)).toEqual([
+      'Planning',
+      'Review',
+      'Checks and the gate',
+      'Sub-agents',
+      'Jobs and network',
+      'After the pull request',
+    ]);
     expect(screen.getByRole('checkbox', { name: DEV_SETTINGS.require_gate.label })).toBeVisible();
     expect(
       screen.getByRole('checkbox', { name: DEV_SETTINGS.force_with_lease.label }),
     ).toBeVisible();
     // Off: absent. Repo-scoped: absent even though it is on.
-    expect(screen.queryByText(DEV_SETTINGS.review_mode.label)).not.toBeInTheDocument();
+    expect(screen.queryByText(DEV_SETTINGS.test_first.label)).not.toBeInTheDocument();
     expect(screen.queryByText(DEV_SETTINGS.no_checks.label)).not.toBeInTheDocument();
   });
 
@@ -81,7 +91,7 @@ describe('DevelopmentPage content', () => {
   });
 
   it('always shows the attended-runs line under the hosts control, and only there', async () => {
-    await renderPage(fakeClient(), WITH_HOSTS);
+    await renderPage();
     expect(
       screen.getByText(
         'Hosts you add are reached only while you attend the run. Unattended runs use the fixed list. Added hosts get no credentials.',
@@ -90,7 +100,7 @@ describe('DevelopmentPage content', () => {
   });
 
   it('has no hosts line when the hosts key is off', async () => {
-    await renderPage();
+    await renderPage(fakeClient(), WITHOUT_HOSTS);
     expect(screen.queryByText(/Hosts you add/)).not.toBeInTheDocument();
   });
 
@@ -191,7 +201,7 @@ describe('writing', () => {
 
   it('sends no host that fails validation', async () => {
     const client = fakeClient();
-    await renderPage(client, WITH_HOSTS);
+    await renderPage(client);
     fireEvent.change(screen.getByRole('textbox', { name: 'Add a host' }), {
       target: { value: '10.0.0.1:8080' },
     });

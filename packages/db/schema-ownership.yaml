@@ -316,6 +316,18 @@ schemas:
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
         reason: "The Guard reads the hosts of the user's non-abandoned plans; it has no read on runtime.plan (0204)."
+      'policy.dev_registry_hosts()':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard reads the user's registry hosts, the lower-case host names of the user-only registry_hosts setting, a malformed value as none; it has no read on runtime.dev_setting (0213)."
+      'policy.dev_job_minutes_max(text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: "The Guard reads the cap on a job's minutes for an agent (1 to 120, else 120); it has no read on runtime.dev_setting (0213)."
+      'policy.dev_agent_attended(text)':
+        owner: runtime_owner
+        execute: [policy_owner, runtime_owner]
+        reason: 'The Guard asks whether somebody attends an agent: one of its own open tasks has a run and no open task of the agent or its sub-agents is unattended; it has no read on runtime.task or runtime.sub_agent (0213).'
       'policy.task_principal(ulid)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -621,6 +633,10 @@ schemas:
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
         reason: "The agent worker has no table access to the plan store; only the lead reports the state of its plan's pull request, only here, which taints the plan and stops the follow-up of a merged or closed pull request (0205)."
+      'runtime.plan_context(ulid,jsonb)':
+        owner: runtime_owner
+        execute: [agent_worker_plan, runtime_owner]
+        reason: "The agent worker has no table access to the settings store; the settings the worker plans by, resolved for the calling task's user and agent, are read only here, and nothing is written (0213)."
       'runtime.dev_user_setting_set(boolean,integer)':
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
@@ -670,6 +686,10 @@ schemas:
         owner: scheduling_owner
         execute: [runtime_owner, scheduling_owner]
         reason: "runtime_owner has no write on scheduling.routine; a plan shipped with a pull request files or re-enables its one follow-up routine only here, under createRoutine's per-user lock and cap, never moving its end time (0205)."
+      'scheduling.plan_follow_up_ensure(ulid,ulid,text,integer,integer)':
+        owner: scheduling_owner
+        execute: [runtime_owner, scheduling_owner]
+        reason: "runtime_owner has no write on scheduling.routine; a plan shipped with a pull request files or re-enables its one follow-up routine at the user's cadence only here, under createRoutine's per-user lock and cap, never moving its end time (0212)."
       'scheduling.plan_follow_up_stop(ulid)':
         owner: scheduling_owner
         execute: [runtime_owner, scheduling_owner]

@@ -39,7 +39,7 @@ const FILES_WRITE_TOOL_REF: &str = "files@1:write";
 const FILES_EDIT_TOOL_REF: &str = "files@1:edit";
 const FILES_DELETE_TOOL_REF: &str = "files@1:delete";
 const EXEC_TOOL_REF: &str = "computer@1:exec";
-const RUN_JOB_TOOL_REF: &str = "computer@1:run_job";
+pub(crate) const RUN_JOB_TOOL_REF: &str = "computer@1:run_job";
 
 /// The refs whose `path`, when it is a home path, must be inside the folder.
 const PATH_CHECKED_REFS: &[&str] = &[

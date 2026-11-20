@@ -117,8 +117,7 @@ export const PLAN_REPO_MAX = 500;
 /** Most characters of a repo map. */
 export const PLAN_MAP_MAX_CHARS = 65536;
 /**
- * Failed attempts on one task before it escalates. A constant here; the program makes it a setting
- * in set E with the other development settings.
+ * Failed attempts on one task before it escalates. The default of the verify_attempts setting.
  */
 export const PLAN_ATTEMPTS_BEFORE_ESCALATION = 3;
 
@@ -221,6 +220,7 @@ export const PLAN_ERROR_CODES = [
   'plan_branch_is_base',
   'plan_branch_taken',
   'plan_branch_frozen',
+  'plan_wave_unreviewed',
 ] as const;
 export type PlanErrorCode = (typeof PLAN_ERROR_CODES)[number];
 

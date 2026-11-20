@@ -216,6 +216,22 @@ describe('PlanDetail gate', () => {
     expect(PlanDetail.parse(gated)).toEqual(gated);
     expect(PlanDetail.parse({ ...DETAIL, gate: null }).gate).toBeNull();
   });
+
+  it('parses a reduced gate with an off clause and one without the new fields', () => {
+    const clauses = [
+      { id: 'tasks', ok: true, detail: 'done' },
+      { id: 'checks', ok: true, detail: 'switched off', off: true },
+    ];
+    const gate = {
+      ...{ commit_sha: SHA, state: 'passed', required: true, remote_base_sha: BASE },
+      ...{ clauses, check_files: [], computed_at: AT, acked_at: null, reduced: true },
+    };
+    expect(PlanDetail.parse({ ...DETAIL, gate }).gate).toEqual(gate);
+    const plain = { ...gate, clauses: [clauses[0]], reduced: undefined };
+    const parsed = PlanDetail.parse({ ...DETAIL, gate: plain }).gate;
+    expect(parsed?.reduced).toBeUndefined();
+    expect(parsed?.clauses[0]?.off).toBeUndefined();
+  });
 });
 
 describe('PlanDetail pr', () => {
