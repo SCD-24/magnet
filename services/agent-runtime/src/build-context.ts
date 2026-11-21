@@ -236,7 +236,8 @@ async function firstReads(
 /**
  * What a turn may offer: send_agent_message outside rooms, the agents delegate_task may name
  * (none without the Guard, and none for a sub-agent: it only answers its parent), and whether
- * spawn_subagent may be offered: outside rooms, and never to a task delegated out of a room.
+ * spawn_subagent may be offered: wherever agent messaging is wired, rooms and tasks delegated out
+ * of a room included (the spawn switch, the reviewer, the depth and the Guard still apply).
  */
 async function turnGates(
   deps: RuntimeActivityDeps,
@@ -249,7 +250,7 @@ async function turnGates(
   const delegates = messagingOn && !isSubAgent;
   const delegateTo = delegates ? await delegationTargets(deps, turn, place) : [];
   const messaging = messagingOn && solo;
-  const spawn = messaging && place?.parentInRoom !== true;
+  const spawn = messagingOn;
   return { messaging, solo, delegateTo, spawn, workspaces: deps.workspaces !== undefined };
 }
 

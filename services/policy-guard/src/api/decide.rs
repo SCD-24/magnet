@@ -19,7 +19,7 @@ use super::route::{route, Route};
 use crate::clients::ClientError;
 use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF, SPAWN_SUBAGENT_TOOL_REF};
 use crate::eval::pr::DevInfo;
-use crate::eval::spawn::{self, Ceiling, Limits, SpawnFacts};
+use crate::eval::spawn::{self, Ceiling};
 use crate::eval::switches::{lift_hand_off, GateSwitches};
 use crate::eval::{
     self, parse_agent_destination, parse_destination, AgentMode, Decision, EvalCtx, Grant,
@@ -131,7 +131,7 @@ fn grant_of(g: &PbGrant) -> Grant {
     }
 }
 
-fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
+pub(super) fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
     let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
     let exact = grants.iter().find(|g| g.tool_id == tool_id);
     exact
@@ -200,48 +200,12 @@ impl Call<'_> {
     }
 
     /// Evaluates the creation of a sub-agent; only hashes of the brief and name reach the Guard.
-    /// Room work never spawns: neither a task that runs in a room nor one delegated out of a room.
+    /// Room work spawns too, under the room grant rule of [`spawn::check_spawn`]: a task that runs
+    /// in a room or one delegated out of a room never grants the rooms, delegate or message tool.
     async fn spawn_decision(&self, approved: bool) -> Result<Evaluated, Early> {
         let grants = self.principal_and_grants().await?;
-        // The room of the task itself, not of its chain: a room task need not be in a chain.
-        // A task delegated out of a room (its parent task is a room task) is room work too.
-        let found = self
-            .d
-            .store
-            .room_delegation(&self.tp.user_id, &self.req.task_id);
-        let found = found.await.map_err(|e| Early::Fail(store_err(&e)))?;
-        let in_room = found.room.is_some() || found.parent_in_room;
-        let (parent_depth, root) = self.sub.as_ref().map_or_else(
-            || (0, self.req.task_id.clone()),
-            |s| (s.depth, s.root_task_id.clone()),
-        );
-        let counted = self
-            .d
-            .store
-            .running_sub_agent_count(&self.tp.user_id, &root);
-        let running = counted.await.map_err(|e| Early::Fail(store_err(&e)))?;
-        let counted = self.d.store.total_sub_agent_count(&self.tp.user_id, &root);
-        let total = counted.await.map_err(|e| Early::Fail(store_err(&e)))?;
-        let ceiling = self
-            .sub
-            .as_ref()
-            .map(|s| Ceiling::from_json(&s.tools_ceiling, &s.skills));
-        let holds =
-            |tool: &str| pick_grant(&grants, tool).is_some_and(|g| g.mode != GrantMode::Deny);
-        let facts = SpawnFacts {
-            in_room,
-            parent_depth,
-            running,
-            total,
-            limits: Limits {
-                max_depth: self.d.sub_agent_max_depth,
-                max_concurrent: self.d.sub_agent_max_concurrent,
-                max_total: self.d.sub_agent_max_total,
-            },
-            holds: &holds,
-            parent_ceiling: ceiling.as_ref(),
-        };
-        let hard = spawn::check_spawn(&self.args, &facts);
+        let inputs = self.spawn_inputs().await.map_err(Early::Fail)?;
+        let hard = inputs.check(&self.args, &grants);
         let rules = self.load_rules().await?;
         let switches = self.hand_off_switches(approved).await;
         let ctx = self.agent_ctx(SPAWN_SUBAGENT_TOOL_REF, &rules, approved);

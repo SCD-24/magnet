@@ -73,7 +73,7 @@ describe('turnSetup sub-agent turns', () => {
     expect(await names(deps(2))).toContain(SPAWN_SUBAGENT_TOOL_NAME);
   });
 
-  it('offers a room lead delegate_task but never spawn_subagent', async () => {
+  it('offers a room lead delegate_task, and no spawn_subagent when its spawn gate is off', async () => {
     const roomLead = { messaging: false, solo: false, delegateTo: ['b'], spawn: false };
     const got = await names(deps(2), undefined, roomLead);
     expect(got).toContain('delegate_task');
@@ -81,8 +81,8 @@ describe('turnSetup sub-agent turns', () => {
     expect(got).not.toContain('send_agent_message');
   });
 
-  it('withholds only spawn_subagent from a task delegated out of a room', async () => {
-    // Such a task runs outside the room, so it still messages; delegationTargets gave it no targets.
+  it('withholds only spawn_subagent when its spawn gate is off for a task that still messages', async () => {
+    // This gate set has messaging on and spawn off: only spawn is withheld.
     const delegatedFromRoom = { messaging: true, solo: true, delegateTo: [], spawn: false };
     const got = await names(deps(2), undefined, delegatedFromRoom);
     expect(got).not.toContain(SPAWN_SUBAGENT_TOOL_NAME);

@@ -168,8 +168,8 @@ export const spawnToolInputSchema = z
       .max(MAX_SUB_AGENT_NAME_LENGTH)
       .regex(NAME_PATTERN, SUB_AGENT_NAME_RULE),
     brief: z.string().trim().min(1).max(MAX_SUB_AGENT_BRIEF_LENGTH),
-    tools: z.array(spawnToolGrantSchema).max(MAX_SUB_AGENT_LIST_ITEMS),
-    skills: z.array(keySchema).max(MAX_SUB_AGENT_LIST_ITEMS),
+    tools: z.array(spawnToolGrantSchema).max(MAX_SUB_AGENT_LIST_ITEMS).optional(),
+    skills: z.array(keySchema).max(MAX_SUB_AGENT_LIST_ITEMS).optional(),
     isolation: z.enum(['workspace', 'none']).optional(),
     complexity: z.enum(['low', 'medium', 'high']).optional(),
     plan_task: z
@@ -184,7 +184,7 @@ export const spawnToolInputSchema = z
   })
   .superRefine((v, ctx) => {
     const seen = new Set<string>();
-    v.tools.forEach((t, i) => {
+    (v.tools ?? []).forEach((t, i) => {
       if (seen.has(t.tool_id)) {
         ctx.addIssue({ code: 'custom', message: 'duplicate tool entry', path: ['tools', i] });
       }
@@ -199,8 +199,14 @@ export const spawnToolInputSchema = z
     });
   });
 
-/** Parsed spawn_subagent tool input. */
-export type SpawnToolInput = z.infer<typeof spawnToolInputSchema>;
+/** One tool grant: a tool id and the actions allowed on it. */
+export type SpawnToolGrant = z.infer<typeof spawnToolGrantSchema>;
+
+/** Parsed spawn_subagent tool input as the model wrote it: `tools` and `skills` may be absent. */
+export type SpawnToolRequest = z.infer<typeof spawnToolInputSchema>;
+
+/** The resolved spawn call agent-runtime works with: `tools` and `skills` always present. */
+export type SpawnToolInput = SpawnToolRequest & { tools: SpawnToolGrant[]; skills: string[] };
 
 /** JSON Schema of the spawn_subagent tool input, exposed to the model. */
 export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
@@ -217,7 +223,8 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
     },
     tools: {
       type: 'array',
-      description: 'Tools and actions the sub-agent may use; only ones you currently have.',
+      description:
+        'Optional. Tools and actions the sub-agent may use, only ones you currently have. Leave it out to give the sub-agent every tool of yours that a sub-agent may hold; list tools only to narrow that.',
       items: {
         type: 'object',
         properties: {
@@ -231,7 +238,7 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
     skills: {
       type: 'array',
       description:
-        'Keys of your enabled skills to give the sub-agent. It can read every skill you give it; you do not need to grant it the skills tool for that.',
+        'Optional. Keys of your enabled skills to give the sub-agent; leave it out to give it every skill of yours that its tools support. It can read every skill you give it; you do not need to grant it the skills tool for that.',
       items: { type: 'string' },
     },
     complexity: {
@@ -256,7 +263,7 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
         "Set true to put the full text of the skills you grant into the sub-agent's first prompt, so it does not spend rounds loading them. At most 48,000 characters in total; skills beyond that are listed and loaded as usual.",
     },
   },
-  required: ['name', 'brief', 'tools', 'skills'],
+  required: ['name', 'brief'],
   additionalProperties: false,
 } as const;
 

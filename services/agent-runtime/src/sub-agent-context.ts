@@ -12,8 +12,8 @@ import type { ToolRef } from './tool-describe.js';
 const TOOL_DESCRIPTION =
   'Create a sub-agent for one independent part of the current task and wait for its answer: the ' +
   'tool result is its final answer. Use several calls in the same turn for parts that can run ' +
-  'side by side; all results arrive before your next turn. Grant only the tools and skills that ' +
-  'part needs, chosen from your own.';
+  'side by side; all results arrive before your next turn. Leave out tools and skills to give the ' +
+  'sub-agent every tool and skill of yours that a sub-agent may hold; list them only to narrow that.';
 
 const SUB_AGENT_SQL =
   'SELECT depth, tools_ceiling, skills, model_provider, model_id, review_id, preload_skills, ' +

@@ -1,6 +1,7 @@
-//! Sub-agent spawn and rooms end to end (DB-gated on `DATABASE_URL`): no task that runs in a room
-//! may spawn, whether or not it is in a conversation chain, and neither may a task delegated out
-//! of a room; a task outside any room may, delegated or not.
+//! Sub-agent spawn and rooms end to end (DB-gated on `DATABASE_URL`): a task that runs in a room,
+//! whether or not it is in a conversation chain, and a task delegated out of a room may spawn, but
+//! never grant the rooms tool (`spawn_room_grant_refused`); a task outside any room may spawn,
+//! delegated or not.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -11,15 +12,17 @@ use policy_guard::api::propose_action;
 use policy_guard::config::SPAWN_SUBAGENT_TOOL_REF;
 use policy_guard::store::Store;
 
-const NOT_IN_ROOMS: &str = "spawn_not_in_rooms";
+const ROOM_GRANT_REFUSED: &str = "spawn_room_grant_refused";
+/// The `tools` of a spawn asking to read the room.
+const ROOMS_READ: &str = r#"[{"actions":["read"],"tool_id":"rooms"}]"#;
 /// Delegation depth of a task one delegation below a top-level task.
 const DELEGATED_DEPTH: i32 = 1;
 
-/// A `SPAWN_SUBAGENT` of `seed`'s agent asking for no tools, as agent-runtime proposes it: only
+/// A `SPAWN_SUBAGENT` of `seed`'s agent asking for `tools`, as agent-runtime proposes it: only
 /// the hashes of the brief and name, and the parent agent as destination.
-fn spawn_request(seed: &Seed) -> ActionRequest {
+fn spawn_request(seed: &Seed, tools: &str) -> ActionRequest {
     let arguments = format!(
-        r#"{{"brief_sha256":"{MESSAGE_TEXT_SHA256}","isolation":null,"name_sha256":"{MESSAGE_TEXT_SHA256}","skills":[],"tools":[]}}"#
+        r#"{{"brief_sha256":"{MESSAGE_TEXT_SHA256}","isolation":null,"name_sha256":"{MESSAGE_TEXT_SHA256}","skills":[],"tools":{tools}}}"#
     );
     ActionRequest {
         kind: ActionKind::SpawnSubagent as i32,
@@ -32,7 +35,11 @@ fn spawn_request(seed: &Seed) -> ActionRequest {
 }
 
 async fn spawn(h: &Harness, seed: &Seed) -> ActionOutcome {
-    let req = spawn_request(seed);
+    spawn_with(h, seed, "[]").await
+}
+
+async fn spawn_with(h: &Harness, seed: &Seed, tools: &str) -> ActionOutcome {
+    let req = spawn_request(seed, tools);
     propose_action(&h.deps, &seed.agent, req).await.unwrap()
 }
 
@@ -40,22 +47,29 @@ fn verdict(out: &ActionOutcome) -> (Outcome, &str) {
     (out.outcome(), out.reason.as_str())
 }
 
+/// Room work may spawn with no tools and is refused the rooms tool.
+async fn assert_room_spawns(h: &Harness, task: &Seed) {
+    let out = spawn(h, task).await;
+    assert_eq!(verdict(&out), (Outcome::Allow, "spawn_allow"));
+    let out = spawn_with(h, task, ROOMS_READ).await;
+    assert_eq!(verdict(&out), (Outcome::Block, ROOM_GRANT_REFUSED));
+}
+
 #[tokio::test]
-async fn a_room_task_cannot_spawn_with_or_without_a_chain() {
+async fn a_room_task_spawns_without_the_rooms_tool_with_or_without_a_chain() {
     let Some(pool) = connect().await else { return };
     let room = Room::new(pool.clone()).await;
     let h = Harness::new(Store::from_pool(pool));
     let chained = room.task(&room.agents[0], &new_id()).await;
     let unchained = room.unchained_task(&room.agents[0]).await;
     for task in [&chained, &unchained] {
-        let out = spawn(&h, task).await;
-        assert_eq!(verdict(&out), (Outcome::Block, NOT_IN_ROOMS));
+        assert_room_spawns(&h, task).await;
     }
     room.cleanup(&chained).await;
 }
 
 #[tokio::test]
-async fn a_task_delegated_out_of_a_room_cannot_spawn() {
+async fn a_task_delegated_out_of_a_room_spawns_without_the_rooms_tool() {
     let Some(pool) = connect().await else { return };
     let room = Room::new(pool.clone()).await;
     let h = Harness::new(Store::from_pool(pool));
@@ -65,8 +79,7 @@ async fn a_task_delegated_out_of_a_room_cannot_spawn() {
     let check = room.unchained_task(&room.agents[0]).await;
     let unchained = delegated_task(&check, &room.agents[1], None, DELEGATED_DEPTH).await;
     for task in [&chained, &unchained] {
-        let out = spawn(&h, task).await;
-        assert_eq!(verdict(&out), (Outcome::Block, NOT_IN_ROOMS));
+        assert_room_spawns(&h, task).await;
     }
     room.cleanup(&lead).await;
 }

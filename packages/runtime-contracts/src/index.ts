@@ -25,6 +25,7 @@ export * from './room-events.js';
 export * from './run-context.js';
 export * from './step-state.js';
 export * from './sub-agent.js';
+export * from './sub-agent-defaults.js';
 export * from './sub-agent-workspace.js';
 export * from './task-events.js';
 export * from './task-feedback.js';

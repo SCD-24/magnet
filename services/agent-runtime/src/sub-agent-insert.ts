@@ -8,6 +8,7 @@ import { effectiveIsolation, originField } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { frameAgentMessage } from './agent-message-frame.js';
 import { createDelegatedTask } from './agent-wake.js';
+import { inheritedTaintOf } from './run-id.js';
 import type { ReviewFacts } from './sub-agent-review.js';
 import { DEFAULT_SUB_AGENT_WAVE_WIDTH } from './sub-agent-limits.js';
 import { SUB_AGENT_DEFAULTS, canonicalTools, rejected } from './sub-agent-types.js';
@@ -96,6 +97,7 @@ function childInputOf(
   input: PrepareSubAgentInput,
   childTaskId: string,
   userText: string,
+  taint: readonly string[],
 ): TaskWorkflowInput {
   return {
     ...{ taskId: childTaskId, userId: input.userId, ownerAgentId: input.parentAgentId },
@@ -103,7 +105,7 @@ function childInputOf(
     ...{ sourceEventId: input.requestId, mode: 'normal', userText },
     // Nobody answers approvals in a run with no user present, for the child as for its parent.
     ...(input.unattended === true ? { unattended: true } : {}),
-    ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: [...input.taint] }),
+    ...(taint.length === 0 ? {} : { taint: [...taint] }),
     ...originField(input.origin),
   };
 }
@@ -140,6 +142,7 @@ async function existingResult(
   c: pg.PoolClient,
   input: PrepareSubAgentInput,
   parent: Parent,
+  taint: readonly string[],
 ): Promise<PrepareSubAgentResult | undefined> {
   const existing = await c.query<{
     id: string;
@@ -154,7 +157,7 @@ async function existingResult(
   // The stored row decides, never the input: a reviewer's brief is the runtime's own header.
   const reviewer = typeof found.review_id === 'string';
   const userText = reviewer ? found.brief : framedBrief(input, parent.task, found.brief);
-  const childInput = childInputOf(input, found.child_task_id, userText);
+  const childInput = childInputOf(input, found.child_task_id, userText, taint);
   const { id: subAgentId, child_task_id: childTaskId, name } = found;
   return withFolderState(
     { status: 'started', subAgentId, childTaskId, name, childInput },
@@ -162,14 +165,22 @@ async function existingResult(
   );
 }
 
+/**
+ * The child's taint: the request's taint united with the stored inherited_taint of the parent
+ * task, so a spawn never launders what the parent task already carries (the parent first).
+ */
+function childTaintOf(c: pg.PoolClient, input: PrepareSubAgentInput): Promise<string[]> {
+  return inheritedTaintOf(c, { parentTaskId: input.taskId }, input.taint ?? []);
+}
+
 function createChild(
   c: pg.PoolClient,
   deps: SubAgentDeps,
   ctx: InsertCtx,
+  own: readonly string[],
 ): Promise<string | undefined> {
   const { input, parent, version } = ctx;
   const threadId = childThreadOf(input);
-  const own = input.taint ?? [];
   // A header built from tainted rows makes the reviewer tainted.
   const taint = ctx.review?.tainted === true ? [...new Set([...own, TAINTED_ROWS_LABEL])] : own;
   return createDelegatedTask(c, deps, {
@@ -227,14 +238,15 @@ async function startChild(
   deps: SubAgentDeps,
   ctx: InsertCtx,
   rootTaskId: string,
+  taint: readonly string[],
 ): Promise<PrepareSubAgentResult> {
   const { input, call } = ctx;
-  const childTaskId = await createChild(c, deps, ctx);
+  const childTaskId = await createChild(c, deps, ctx, taint);
   if (childTaskId === undefined) return rejected('sub-agent could not be started');
   const subAgentId = deps.newId();
   await insertRow(c, ctx, { subAgentId, rootTaskId, childTaskId });
   if (ctx.review !== undefined) await c.query(REVIEW_STARTED, [childTaskId]);
-  const childInput = childInputOf(input, childTaskId, firstText(ctx));
+  const childInput = childInputOf(input, childTaskId, firstText(ctx), taint);
   const pending = effectiveIsolation(call) === 'workspace' ? { workspace: PENDING } : {};
   return { status: 'started', subAgentId, childTaskId, name: call.name, childInput, ...pending };
 }
@@ -279,7 +291,8 @@ export async function insertSubAgent(
   const limits = deps.limits ?? SUB_AGENT_DEFAULTS;
   const rootTaskId = parent.sub?.rootTaskId ?? input.taskId;
   await c.query(LOCK_ROOT, [rootTaskId]);
-  const existing = await existingResult(c, input, parent);
+  const taint = await childTaintOf(c, input);
+  const existing = await existingResult(c, input, parent, taint);
   if (existing !== undefined) return existing;
   if (await sharedRepoBusy(c, ctx.call, rootTaskId)) return rejected(SHARED_REPO_BUSY);
   const refusal = await limitRefusal(c, rootTaskId, limits);
@@ -288,5 +301,5 @@ export async function insertSubAgent(
   const waveFull =
     ctx.review === undefined ? await waveRefusal(c, ctx.call, width, parent) : undefined;
   if (waveFull !== undefined) return rejected(waveFull);
-  return startChild(c, deps, ctx, rootTaskId);
+  return startChild(c, deps, ctx, rootTaskId, taint);
 }

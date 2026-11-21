@@ -6,7 +6,7 @@ use super::{
     apply_taint, mode_check, rules, Decision, EvalCtx, Grant, GrantMode, STAGE_GRANT, STAGE_HARD,
     STAGE_USER_RULES,
 };
-use crate::config::NEVER_GRANTABLE_TO_SUB_AGENTS;
+use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF, NEVER_GRANTABLE_TO_SUB_AGENTS};
 
 /// Computer actions that drive the one mouse and keyboard: one sub-agent per tree holds them.
 pub const DESKTOP_HELD_ACTIONS: &[&str] = &["move", "click", "type", "key", "scroll", "set_value"];
@@ -19,6 +19,14 @@ pub const REASON_NEVER_GRANTABLE: &str = "sub_agent_never_grantable";
 pub const REASON_DESKTOP_HELD: &str = "desktop_held_by_other_sub_agent";
 /// Reason: the root task already created as many sub-agents as it may ever create.
 pub const REASON_TOTAL_REACHED: &str = "sub_agent_total_reached";
+/// Reason: room work requested a tool a room sub-agent may never hold.
+pub const REASON_ROOM_GRANT_REFUSED: &str = "spawn_room_grant_refused";
+/// Tool ids a sub-agent started by room work may never hold, whatever the action. A room
+/// sub-agent sees only its brief, never the room, so the whole `rooms` tool is refused (read
+/// included); it never delegates nor messages, so the delegation and agent-message refs are too.
+/// Each entry matches the whole requested tool id, its `@version` part dropped as by
+/// [`split_tool_ref`] (the rule the parent's grant lookup uses).
+pub const ROOM_SPAWN_REFUSED_TOOLS: &[&str] = &["rooms", DELEGATE_TOOL_REF, AGENT_MESSAGE_TOOL_REF];
 
 /// Limits of a tree of sub-agents.
 #[derive(Debug, Clone, Copy)]
@@ -118,7 +126,8 @@ pub fn check_call(tool_ref: &str, grant: Option<&Grant>, ceiling: &Ceiling) -> O
 /// What a spawn is checked against.
 pub struct SpawnFacts<'a> {
     /// The proposing task is room work: it runs in a room, or its parent task is a room task
-    /// (it was delegated out of a room). Room work does not fan out below the room's delegation.
+    /// (it was delegated out of a room). Room work may spawn, but never grants a tool of
+    /// [`ROOM_SPAWN_REFUSED_TOOLS`]; every other rule applies to it as to any task.
     pub in_room: bool,
     /// Depth of the proposing task (0 for a user's task).
     pub parent_depth: i32,
@@ -144,19 +153,49 @@ fn parse_request(args: &Value) -> Option<(ToolEntries, Vec<String>)> {
     ))
 }
 
+/// Whether a requested entry names a tool of [`ROOM_SPAWN_REFUSED_TOOLS`], whatever its actions.
+fn room_grant_refused(tools: &ToolEntries) -> bool {
+    tools
+        .iter()
+        .any(|(t, _)| ROOM_SPAWN_REFUSED_TOOLS.contains(&split_tool_ref(t).0))
+}
+
+/// Whether a requested tool id and action is never grantable. The id is read as a tool ref by
+/// [`split_tool_ref`]: its `@version` part is dropped, as the parent's grant lookup drops it, and
+/// an action the id itself carries (`rooms@1:post`) is checked too.
+fn entry_never_grantable(tool_id: &str, action: &str) -> bool {
+    let (tool, own_action) = split_tool_ref(tool_id);
+    never_grantable(tool, action) || (!own_action.is_empty() && never_grantable(tool, own_action))
+}
+
+/// The reason a requested tool and action is refused: never-grantable, or outside the parent's
+/// grants or ceiling.
+fn tool_refusal(tools: &ToolEntries, f: &SpawnFacts<'_>) -> Option<&'static str> {
+    for (tool, actions) in tools {
+        for action in actions {
+            if entry_never_grantable(tool, action) {
+                return Some(REASON_NEVER_GRANTABLE);
+            }
+            let in_ceiling = f.parent_ceiling.is_none_or(|c| c.permits(tool, action));
+            if !(f.holds)(tool) || !in_ceiling {
+                return Some(REASON_NOT_GRANTED);
+            }
+        }
+    }
+    None
+}
+
 /// Hard rules of a spawn; `Some` is terminal.
 ///
-/// In order: room work, depth, total, running count, unparsable arguments, a `repo` that breaks
-/// the one repo rule ([`super::workspace::spawn_repo_ok`], the same `spawn_arguments_invalid`), a
-/// review spawn (arguments with a `review_id`) outside the reviewer's limits
+/// In order: depth, total, running count, unparsable arguments, for room work only a requested
+/// tool of [`ROOM_SPAWN_REFUSED_TOOLS`] (`spawn_room_grant_refused`), a `repo` that breaks the one
+/// repo rule ([`super::workspace::spawn_repo_ok`], the same `spawn_arguments_invalid`), a review
+/// spawn (arguments with a `review_id`) outside the reviewer's limits
 /// ([`super::reviewer::review_spawn_check`]), never-grantable or ungranted tools, then skills
-/// outside the parent's ceiling.
+/// outside the parent's ceiling. Every rule but the room grant rule applies to room work too.
 #[must_use]
 pub fn check_spawn(args: &Value, f: &SpawnFacts<'_>) -> Option<Decision> {
     let block = |r: &str| Some(Decision::block(STAGE_HARD, r));
-    if f.in_room {
-        return block("spawn_not_in_rooms");
-    }
     if f.parent_depth.saturating_add(1) > f.limits.max_depth {
         return block("sub_agent_depth_exceeded");
     }
@@ -171,22 +210,17 @@ pub fn check_spawn(args: &Value, f: &SpawnFacts<'_>) -> Option<Decision> {
     let Some((tools, skills)) = parse_request(args) else {
         return block("spawn_arguments_invalid");
     };
+    if f.in_room && room_grant_refused(&tools) {
+        return block(REASON_ROOM_GRANT_REFUSED);
+    }
     if !super::workspace::spawn_repo_ok(args) {
         return block("spawn_arguments_invalid");
     }
     if let Some(d) = super::reviewer::review_spawn_check(args, f.parent_depth > 0) {
         return Some(d);
     }
-    for (tool, actions) in &tools {
-        for action in actions {
-            if never_grantable(tool, action) {
-                return block(REASON_NEVER_GRANTABLE);
-            }
-            let in_ceiling = f.parent_ceiling.is_none_or(|c| c.permits(tool, action));
-            if !(f.holds)(tool) || !in_ceiling {
-                return block(REASON_NOT_GRANTED);
-            }
-        }
+    if let Some(r) = tool_refusal(&tools, f) {
+        return block(r);
     }
     if let Some(c) = f.parent_ceiling {
         if skills.iter().any(|s| !c.skills.contains(s)) {
@@ -226,6 +260,10 @@ pub fn evaluate_spawn(ctx: &EvalCtx<'_>, hard: Option<Decision>) -> Decision {
 #[cfg(test)]
 #[path = "spawn_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "spawn_room_tests.rs"]
+mod room_tests;
 
 #[cfg(test)]
 #[path = "spawn_catalogue_tests.rs"]

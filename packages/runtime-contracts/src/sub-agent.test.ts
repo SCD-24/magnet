@@ -15,6 +15,7 @@ import {
   SUB_AGENT_NAME_RULE,
   spawnToolInputSchema,
 } from './sub-agent.js';
+import { DESKTOP_INPUT_ACTIONS } from './sub-agent-defaults.js';
 
 const ok = {
   name: 'a',
@@ -27,6 +28,19 @@ describe('spawnToolInputSchema', () => {
   it('accepts valid input and strips unknown keys', () => {
     const r = spawnToolInputSchema.parse({ ...ok, extra: 1 });
     expect(r).toEqual(ok);
+  });
+  it('accepts a call with only a name and a brief', () => {
+    expect(spawnToolInputSchema.parse({ name: 'a', brief: 'do it' })).toEqual({
+      name: 'a',
+      brief: 'do it',
+    });
+  });
+  it('requires only name and brief in the model-facing schema and says tools and skills are optional', () => {
+    expect(SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA.required).toEqual(['name', 'brief']);
+    const { tools, skills } = SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA.properties;
+    expect(tools.description).toMatch(/^Optional\./);
+    expect(skills.description).toMatch(/^Optional\./);
+    expect(tools.description).not.toMatch(/\d/);
   });
   it('rejects empty and duplicate tool entries', () => {
     expect(
@@ -280,5 +294,19 @@ describe('REVIEWER_TOOL_ACTIONS', () => {
     expect(guard).toHaveLength(8);
     const ours = REVIEWER_TOOL_ACTIONS.flatMap((t) => t.actions.map((a) => `${t.tool_id}@1:${a}`));
     expect([...ours].sort()).toEqual([...guard].sort());
+  });
+});
+
+describe('DESKTOP_INPUT_ACTIONS', () => {
+  it('equals the Guard DESKTOP_HELD_ACTIONS', () => {
+    // Source of truth: services/policy-guard/src/eval/spawn.rs:12
+    expect([...DESKTOP_INPUT_ACTIONS]).toEqual([
+      'move',
+      'click',
+      'type',
+      'key',
+      'scroll',
+      'set_value',
+    ]);
   });
 });

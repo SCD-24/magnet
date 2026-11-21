@@ -10,6 +10,7 @@ import type { RoutineJson } from '@magnet/db';
 import {
   AGENT_MESSAGE_TOOL_REF,
   DELEGATE_TOOL_REF,
+  DESKTOP_INPUT_ACTIONS,
   neverGrantableToSubAgents,
   SPAWN_SUBAGENT_TOOL_REF,
 } from '@magnet/runtime-contracts';
@@ -25,6 +26,7 @@ import {
   SECRET_RULES,
   SKILL_PROPOSE_GUIDANCE,
   SPAWN_GUIDANCE,
+  SPAWN_ROOM_RULE,
   UNATTENDED_CLOSING,
   UNATTENDED_HOSTS,
   UNATTENDED_OPENING,
@@ -80,10 +82,10 @@ const INSTALL_GUIDANCE_KEY = 'installing_software';
 const NO_INSTALL_LINE =
   'You do not have install_packages: you cannot install system packages; tell the user if something needs one.';
 /** Choosing clause for spawn_subagent; said only in the choosing line. */
-export const CHOICE_SUBAGENT = 'a sub-agent for a piece of this task, using your own tools';
+export const CHOICE_SUBAGENT = 'spawn_subagent for a part of this task, done with your own tools';
 /** Choosing clause for delegate_task; said only in the choosing line. */
 export const CHOICE_DELEGATE =
-  'delegate_task to hand a task to a teammate that is better suited, and wait for its answer';
+  'delegate_task to hand a task to another agent that is better suited, and wait for its answer';
 /** Choosing clause for send_agent_message; said only in the choosing line. */
 export const CHOICE_MESSAGE =
   'send_agent_message to tell or ask a teammate something without waiting';
@@ -212,30 +214,63 @@ function proposeLines(tools: readonly AgentTool[]): string[] {
  * what the Guard never lets a sub-agent hold (a spawn naming one of those is always blocked).
  */
 function grantableLines(tools: readonly AgentTool[], context: RunContext): string[] {
+  const grantable = tools.filter(
+    (t) => t.toolId !== BUILTIN_TOOL && !neverGrantableToSubAgents(t.toolId, t.action),
+  );
   const groups = new Map<string, string[]>();
-  for (const t of tools) {
-    if (t.toolId === BUILTIN_TOOL || neverGrantableToSubAgents(t.toolId, t.action)) continue;
+  for (const t of grantable) {
     groups.set(t.toolId, [...(groups.get(t.toolId) ?? []), escapeField(t.action)]);
   }
   const rows = [...groups].map(([id, a]) => `- ${escapeField(id)}: ${a.join(', ')}`);
+  const desktop = grantable.some(
+    (t) => t.toolId === COMPUTER_TOOL && DESKTOP_INPUT_ACTIONS.includes(t.action),
+  );
   const skills = (context.skills ?? []).map((s) => escapeField(s.key));
   return [
     rows.length === 0 ? 'You may grant a sub-agent no tools.' : 'You may grant a sub-agent:',
     ...rows,
+    rows.length === 0 ? '' : leaveOutLine(desktop, (context.roomMembers?.length ?? 0) > 0),
     skills.length === 0 ? '' : `Skills you may grant: ${skills.join(', ')}.`,
   ];
 }
 
-/** The spawn_subagent guidance and grant lists; only when the spawn tool is offered. */
-function spawnLines(tools: readonly AgentTool[], context: RunContext): string[] {
-  if (!tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF)) return [];
-  return [SPAWN_GUIDANCE, COMPLEXITY_GUIDANCE, ...grantableLines(tools, context)];
+/**
+ * What leaving the grant lists out gives: everything, except what the default grant never holds
+ * (the rooms tool in a room turn, the mouse and keyboard actions when a desktop input action is
+ * among the rows), and skills whose tools are not granted.
+ */
+function leaveOutLine(desktop: boolean, inRoom: boolean): string {
+  const left = [
+    ...(inRoom ? ['the rooms tool'] : []),
+    ...(desktop ? ['the mouse and keyboard actions'] : []),
+  ];
+  const except = left.length === 0 ? '' : ` except ${left.join(' and ')}`;
+  return `Leave out tools and skills to give it all of these${except}; skills need their tools.`;
 }
 
-/** How to choose between the offered agent tools; only when at least two of them are offered. */
+/**
+ * The spawn_subagent guidance, the room line in a room turn, the complexity hint and grant lists;
+ * only when the spawn tool is offered.
+ */
+function spawnLines(tools: readonly AgentTool[], context: RunContext): string[] {
+  if (!tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF)) return [];
+  const inRoom = (context.roomMembers?.length ?? 0) > 0;
+  return [
+    SPAWN_GUIDANCE,
+    ...(inRoom ? [SPAWN_ROOM_RULE] : []),
+    COMPLEXITY_GUIDANCE,
+    ...grantableLines(tools, context),
+  ];
+}
+
+/**
+ * How to choose between the offered agent tools; said whenever spawn_subagent is offered, otherwise
+ * only when at least two of them are offered.
+ */
 function choosingLines(tools: readonly AgentTool[]): string[] {
   const clauses = CHOICES.filter(([ref]) => tools.some((t) => t.toolRef === ref)).map(([, c]) => c);
-  if (clauses.length < MIN_TOOLS_TO_CHOOSE) return [];
+  const spawn = tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF);
+  if (!spawn && clauses.length < MIN_TOOLS_TO_CHOOSE) return [];
   return [`To choose: use ${clauses.join('; ')}.`];
 }
 

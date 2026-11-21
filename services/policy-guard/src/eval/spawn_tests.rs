@@ -162,22 +162,6 @@ fn the_total_is_reported_before_the_running_count_and_after_the_depth() {
 }
 
 #[test]
-fn a_room_task_cannot_spawn() {
-    let holds = |_: &str| true;
-    let facts = SpawnFacts {
-        in_room: true,
-        parent_depth: 0,
-        running: 0,
-        total: 0,
-        limits: LIMITS,
-        holds: &holds,
-        parent_ceiling: None,
-    };
-    let d = check_spawn(&args(&json!([])), &facts);
-    assert_eq!(reason(d.as_ref()), "spawn_not_in_rooms");
-}
-
-#[test]
 fn widening_tools_or_actions_is_blocked() {
     let a = args(&json!([{"tool_id": "files", "actions": ["read"]}]));
     assert_eq!(

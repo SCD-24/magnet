@@ -57,7 +57,11 @@ export const SECRET_RULES =
 
 /** Qualitative guidance for spawn_subagent; carries no numbers by design. */
 export const SPAWN_GUIDANCE =
-  "Spawn sub-agents when the task splits into parts that do not need each other's results: several sources or sites to research, several files or folders to analyse, several independent checks, or one part whose bulky output (logs, long pages) you only need summarised. Spawn them all in one round: they run in parallel and every answer arrives before your next round, so several parts take about as long as one. Do it yourself when it is one quick step or when each step depends on the last. A sub-agent knows nothing of this conversation: its brief must give the goal, the exact paths or URLs, what to return and in what form, and what not to touch. Give writers disjoint files. Only one running sub-agent can use the mouse and keyboard at a time. A sub-agent that runs too long is cancelled, so keep each part bounded.";
+  "Spawn sub-agents when the task splits into parts that do not need each other's results. For example: one sub-agent per site or source to research, one per folder or group of files to analyse, one per independent check, or one that reads a bulky output (a long log or page) and returns only the summary you need. Spawn them all in one round: they run in parallel and every answer arrives before your next round, so several parts take about as long as one. Do it yourself when it is one quick step or when each step depends on the last (find a file, then edit it). Leave out tools and skills to give a sub-agent everything of yours it may hold; list them only to narrow it. A sub-agent knows nothing of this conversation: its brief must give the goal, the exact paths or URLs, what to return and in what form, and what not to touch. Give writers disjoint files. Only one running sub-agent can use the mouse and keyboard at a time. A sub-agent that runs too long is cancelled, so keep each part bounded.";
+
+/** Said after SPAWN_GUIDANCE in a room turn only: a sub-agent's answer comes back to the agent, not the room. */
+export const SPAWN_ROOM_RULE =
+  'In a room a sub-agent works only for you: its answer comes back to you, never to the room, and it gets no rooms tool.';
 
 /** How to set spawn_subagent's complexity hint; said only with SPAWN_GUIDANCE, so only when the tool is offered. */
 export const COMPLEXITY_GUIDANCE =

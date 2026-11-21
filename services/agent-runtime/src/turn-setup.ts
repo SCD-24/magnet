@@ -151,7 +151,7 @@ type TurnGates = {
 /**
  * The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms,
  * `solo` (not a room) gates the rooms tool, `delegateTo` lists the agents delegate_task may
- * name (see delegationTargets), and `spawn` is off in rooms and for a task delegated out of one.
+ * name (see delegationTargets), and `spawn` is the gate for spawn_subagent (on in rooms too).
  * A reviewer sub-agent is never offered spawn_subagent, and only a reviewer is offered the plan
  * tool's record_review. The memory tool is offered only when `retrieval` is set.
  */

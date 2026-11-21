@@ -38,6 +38,7 @@ mod resignal;
 mod resume;
 mod route;
 mod set_switches;
+mod spawn_facts;
 
 use std::sync::Arc;
 

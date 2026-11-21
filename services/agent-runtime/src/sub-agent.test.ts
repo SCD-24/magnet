@@ -57,6 +57,8 @@ interface Opts {
   maxConcurrent?: number;
   maxDepth?: number;
   noParent?: boolean;
+  /** The parent task's stored inherited_taint. */
+  parentTaint?: string[];
 }
 
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
@@ -80,7 +82,9 @@ function setup(opts: Opts = {}) {
   const query = vi.fn((text: string, params: unknown[] = []) => {
     queries.push([text, params]);
     let r: unknown[] = [];
-    if (text.includes('t.delegation_depth')) {
+    if (text.includes('SELECT inherited_taint')) {
+      r = [{ inherited_taint: opts.parentTaint ?? [] }];
+    } else if (text.includes('t.delegation_depth')) {
       r =
         opts.noParent === true
           ? []
@@ -182,6 +186,17 @@ describe('prepareSubAgent', () => {
   });
 
   it.each([
+    ['stored taint alone', ['web'], [], ['web']],
+    ['stored taint kept beside a request label', ['web'], ['mail'], ['web', 'mail']],
+    ['no taint on either side', [], [], []],
+  ])('starts the child with %s', async (_w, parentTaint, requested, expected) => {
+    const s = setup({ parentTaint });
+    const res = await s.prepare(request('r1', good, requested));
+    expect(mocks.created.mock.calls[0]?.[2]).toMatchObject({ taint: expected });
+    expect(childInput(res).taint).toEqual(expected.length === 0 ? undefined : expected);
+  });
+
+  it.each([
     ['an action the parent lacks', { ...good, tools: [{ tool_id: 'web', actions: ['write'] }] }],
     ['a tool the parent lacks', { ...good, tools: [{ tool_id: 'mail', actions: ['read'] }] }],
     ['a skill the parent lacks', { ...good, skills: ['nope'] }],
@@ -214,15 +229,13 @@ describe('prepareSubAgent', () => {
     expect(s.proposals).toEqual([]);
   });
 
-  it('refuses isolation, rooms, invalid input and an unknown task', async () => {
+  it('refuses isolation, invalid input and an unknown task', async () => {
     const s = setup();
     expect(await s.prepare(request('r1', { ...good, isolation: 'workspace' }))).toMatchObject({
       status: 'rejected',
       error: expect.stringContaining('isolation') as unknown,
     });
     expect(await s.prepare(request('r2', {}))).toMatchObject({ status: 'rejected' });
-    mocks.room.mockResolvedValue({ id: THREAD });
-    expect(await s.prepare(request('r3'))).toMatchObject({ status: 'rejected' });
     expect(await setup({ noParent: true }).prepare(request('r4'))).toEqual({
       status: 'rejected',
       error: 'unknown task',
@@ -309,12 +322,13 @@ describe('prepareSubAgent child input', () => {
     expect(mocks.room).toHaveBeenCalledWith(expect.anything(), USER, REQUEST);
   });
 
-  it('still refuses a root task whose own thread is a room', async () => {
+  it("starts a room task's child on its own thread, with the parent stored taint", async () => {
     mocks.room.mockResolvedValue({ id: THREAD });
-    expect(await setup().prepare(request(REQUEST))).toEqual({
-      status: 'rejected',
-      error: 'spawn_subagent is not available in rooms',
-    });
+    const s = setup({ parentTaint: ['web'] });
+    const started = childInput(await s.prepare(request(REQUEST)));
+    expect(started.threadId).toBe(REQUEST);
+    expect(started.threadId).not.toBe(THREAD);
+    expect(started.taint).toEqual(['web']);
     expect(mocks.room).toHaveBeenCalledWith(expect.anything(), USER, THREAD);
   });
 

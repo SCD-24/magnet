@@ -24,7 +24,6 @@ const REQUEST = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
 /** The room task that delegated TASK, and its room. */
 const ROOM_PARENT = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FB7';
-const NOT_IN_ROOMS = 'spawn_subagent is not available in rooms';
 const MAX_ECHO_CHARS = 80;
 const MAX_KEY_CHARS = 200;
 
@@ -102,9 +101,12 @@ beforeEach(() => {
 });
 
 describe('spawn placement', () => {
-  it('refuses a task delegated out of a room with the rooms refusal', async () => {
+  it('allows a task delegated out of a room', async () => {
     const s = setup({ parentTask: ROOM_PARENT, roomTasks: [ROOM_PARENT] });
-    expect(await checks(s.deps, request())).toEqual({ status: 'rejected', error: NOT_IN_ROOMS });
+    expect(await checks(s.deps, request())).toMatchObject({
+      call: granted,
+      parent: { task: { parentInRoom: true } },
+    });
   });
 
   it('allows a solo task and a task delegated by a task outside rooms', async () => {
@@ -116,11 +118,18 @@ describe('spawn placement', () => {
     });
   });
 
-  it('still refuses a task whose own thread is a room', async () => {
+  it('allows a task whose own thread is a room, reading the room once', async () => {
     mocks.room.mockResolvedValue({ id: THREAD });
-    expect(await checks(setup().deps, request())).toEqual({
+    expect(await checks(setup().deps, request())).toMatchObject({ call: granted });
+    expect(mocks.room).toHaveBeenCalledTimes(1);
+  });
+
+  it('still refuses a spawn past the depth limit', async () => {
+    const s = setup({ subParent: true, parentTask: ROOM_PARENT });
+    s.deps.limits = { maxConcurrent: 20, maxDepth: 1, maxTotal: 50 };
+    expect(await checks(s.deps, request())).toEqual({
       status: 'rejected',
-      error: NOT_IN_ROOMS,
+      error: 'sub-agent depth limit reached; do the work yourself instead of spawning',
     });
   });
 });
@@ -224,10 +233,10 @@ describe("the parent agent's skills read", () => {
     expect(grantedOf()).toEqual(new Set(['skills:read']));
   });
 
-  it('reads no skills for a spawn refused by its placement or the spawn switch', async () => {
-    mocks.room.mockResolvedValue({ id: THREAD });
-    await checks(setup().deps, request());
-    mocks.room.mockResolvedValue(undefined);
+  it('reads no skills for a spawn refused by its depth or the spawn switch', async () => {
+    const deep = setup({ subParent: true });
+    deep.deps.limits = { maxConcurrent: 20, maxDepth: 1, maxTotal: 50 };
+    await checks(deep.deps, request());
     await checks(setup({ spawnDisabled: true }).deps, request());
     expect(mocks.skills).not.toHaveBeenCalled();
   });

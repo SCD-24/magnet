@@ -108,9 +108,9 @@ describe('buildContext spawn offer', () => {
     expect(await offered(ROOM_PARENT)).toContain(SPAWN_SUBAGENT_TOOL_NAME);
   });
 
-  it('does not offer it to a task delegated out of a room, which still messages', async () => {
+  it('offers it to a task delegated out of a room, which still messages', async () => {
     const names = await offered(ROOM_PARENT, [ROOM_PARENT]);
-    expect(names).not.toContain(SPAWN_SUBAGENT_TOOL_NAME);
+    expect(names).toContain(SPAWN_SUBAGENT_TOOL_NAME);
     expect(names).toContain('send_agent_message');
   });
 });

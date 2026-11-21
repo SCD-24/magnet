@@ -283,8 +283,12 @@ describe('environmentBlock agent-tool guidance', () => {
     return CHOICES.filter((c) => text.includes(c));
   };
 
-  it.each([[[]], [[spawnTool]], [[delegateTool]], [[msgTool]]])('no choosing line: %#', (tools) => {
+  it.each([[[]], [[delegateTool]], [[msgTool]]])('no choosing line: %#', (tools) => {
     expect(shown(tools)).toEqual([]);
+  });
+
+  it('says the choosing line when spawn is the only agent tool', () => {
+    expect(shown([spawnTool])).toEqual([CHOICE_SUBAGENT]);
   });
 
   it('choosing line names only the offered tools when two or three are offered', () => {
