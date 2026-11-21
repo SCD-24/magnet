@@ -69,9 +69,24 @@ describe('PlanCheckHealth', () => {
     expect(screen.getByText('2 min 5 s')).toBeInTheDocument();
     expect(screen.getByText('1 min 30 s')).toBeInTheDocument();
     expect(screen.getByText('1 min 0 s')).toBeInTheDocument();
+    for (const text of ['2 min 5 s', '1 min 30 s', '1 min 0 s']) {
+      expect(screen.getByText(text).closest('td')).toHaveClass('plan-duration');
+    }
     expect(
       screen.getByText('Change what happens under Settings, Development.'),
     ).toBeInTheDocument();
+  });
+
+  it('puts each table in a focusable, named scroll area so wide tables are not cut', () => {
+    const { container } = shown({
+      over_budget: [{ check_id: 'e2e', last_ms: 225_000, median_ms: 90_000, budget_ms: 225_000 }],
+    });
+    const scroll = screen.getByRole('group', { name: 'Over their time budget table' });
+    expect(scroll).toHaveAttribute('tabindex', '0');
+    expect(scroll).toHaveClass('plan-table-scroll');
+    expect(scroll.querySelector('table')).not.toBeNull();
+    expect(container.querySelectorAll('td.plan-duration')).toHaveLength(3);
+    expect(screen.getAllByText('3 min 45 s')[0].closest('td')).toHaveClass('plan-duration');
   });
 
   it('formats times', () => {

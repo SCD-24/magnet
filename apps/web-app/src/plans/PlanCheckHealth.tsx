@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import type { PlanCheckHealth as Health } from '@magnet/api-contract/plan-view';
 
 /** Shown instead of the tables when the health of the checks could not be read. */
@@ -31,6 +31,16 @@ function TestName({ name }: { name: string }) {
   );
 }
 
+/** The scroll container of a table: named and keyboard focusable so it scrolls without a mouse. */
+function TableScroll(props: { label: string; children: ReactNode }) {
+  return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be keyboard focusable
+    <div className="plan-table-scroll" role="group" aria-label={props.label} tabIndex={0}>
+      {props.children}
+    </div>
+  );
+}
+
 /** One table of the health: a heading, the column names and a row per entry. */
 function HealthTable(props: { title: string; columns: string[]; note?: string; rows: ReactRows }) {
   if (props.rows.length === 0) return null;
@@ -38,18 +48,20 @@ function HealthTable(props: { title: string; columns: string[]; note?: string; r
     <section aria-label={props.title}>
       <h5>{props.title}</h5>
       {props.note && <p className="plan-text">{props.note}</p>}
-      <table className="plan-table">
-        <thead>
-          <tr>
-            {props.columns.map((column) => (
-              <th key={column} scope="col">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{props.rows}</tbody>
-      </table>
+      <TableScroll label={`${props.title} table`}>
+        <table className="plan-table">
+          <thead>
+            <tr>
+              {props.columns.map((column) => (
+                <th key={column} scope="col">
+                  {column}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>{props.rows}</tbody>
+        </table>
+      </TableScroll>
     </section>
   );
 }
@@ -66,7 +78,7 @@ function SlowestTests({ tests }: { tests: Ok['slowest_tests'] }) {
         <tr key={`${t.check_id}/${t.name}`}>
           <TestName name={t.name} />
           <td>{t.check_id}</td>
-          <td>{formatDuration(t.median_ms)}</td>
+          <td className="plan-duration">{formatDuration(t.median_ms)}</td>
           <td>{t.runs}</td>
         </tr>
       ))}
@@ -117,9 +129,9 @@ function OverBudget({ checks }: { checks: Ok['over_budget'] }) {
       rows={checks.map((c) => (
         <tr key={c.check_id}>
           <td>{c.check_id}</td>
-          <td>{formatDuration(c.last_ms)}</td>
-          <td>{formatDuration(c.median_ms)}</td>
-          <td>{formatDuration(c.budget_ms)}</td>
+          <td className="plan-duration">{formatDuration(c.last_ms)}</td>
+          <td className="plan-duration">{formatDuration(c.median_ms)}</td>
+          <td className="plan-duration">{formatDuration(c.budget_ms)}</td>
         </tr>
       ))}
     />

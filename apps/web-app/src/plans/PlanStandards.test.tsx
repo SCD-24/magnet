@@ -75,6 +75,19 @@ describe('PlanStandards', () => {
     expect(rows[3]).toHaveTextContent('Coding: Namingyours: not setthe file: snake');
   });
 
+  it('says one value in the singular when only one waits', () => {
+    setup(
+      repoOf('pending', [
+        { group: 'coding', key: 'naming', user_value: null, repo_value: 'snake' },
+      ]),
+    );
+    expect(
+      screen.getByText(
+        'The standards the agent read from the repository file hold 1 value that waits for you. Until you decide, the agent keeps your values and does not see it.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('renders a value as text, never as markup', () => {
     const { container } = render(
       <PlanStandards

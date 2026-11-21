@@ -45,7 +45,7 @@
 }
 
 .dev-standard-group {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-border-subtle);
   padding-top: var(--space-2);
 }
 
@@ -56,4 +56,25 @@
 
 .dev-standard-key .input {
   max-width: 32rem;
+}
+
+.dev-standard-key .dev-setting-number input[type='number'] {
+  min-width: 10ch;
+}
+
+.dev-standard-key .dev-setting-number input[type='text'] {
+  flex: 1 1 auto;
+}
+
+.dev-standard-group > div {
+  margin-top: var(--space-2);
+}
+
+.dev-setting-row {
+  padding-bottom: var(--space-2);
+}
+
+.dev-setting-row + .dev-setting-row {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--space-2);
 }

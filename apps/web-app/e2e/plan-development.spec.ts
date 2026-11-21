@@ -41,7 +41,7 @@ test('the standards card shows the pending repository file and approving applies
   await signIn(page);
   const plan = await openPlan(page);
   const card = plan.getByRole('region', { name: 'Repository standards' });
-  await expect(card.getByText('1 values that wait for you', { exact: false })).toBeVisible();
+  await expect(card.getByText('1 value that waits for you', { exact: false })).toBeVisible();
   const waiting = card.getByRole('list', { name: 'Values that wait' });
   await expect(waiting.getByText('Coding: Longest file')).toBeVisible();
   await expect(waiting.getByText('yours: 400')).toBeVisible();

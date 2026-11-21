@@ -98,13 +98,18 @@ function Row({ loosen }: { loosen: Loosen }) {
   );
 }
 
+/** The sentence that says how many values wait; exactly one value reads in the singular. */
+function waitingSentence(count: number): string {
+  if (count === 1)
+    return 'The standards the agent read from the repository file hold 1 value that waits for you. Until you decide, the agent keeps your values and does not see it.';
+  return `The standards the agent read from the repository file hold ${count} values that wait for you. Until you decide, the agent keeps your values and sees none of these.`;
+}
+
 /** The values that wait for the user, with the sentence that says so. */
 function Waiting({ repo }: { repo: Repo }) {
   return (
     <>
-      <p>
-        {`The standards the agent read from the repository file hold ${repo.loosens.length} values that wait for you. Until you decide, the agent keeps your values and sees none of these.`}
-      </p>
+      <p>{waitingSentence(repo.loosens.length)}</p>
       <ul className="plan-standards-list" aria-label="Values that wait">
         {repo.loosens.map((loosen) => (
           <Row key={`${loosen.group}/${loosen.key}`} loosen={loosen} />

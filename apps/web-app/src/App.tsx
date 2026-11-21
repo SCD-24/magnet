@@ -288,9 +288,9 @@ function Body(props: BodyProps) {
   return <Ready {...props} />;
 }
 
-/** Reads the development probe once and shares it with the body. */
+/** Reads the development probe whenever the session becomes ready and shares it with the body. */
 function DevelopedBody(props: Omit<BodyProps, 'developmentOn'>) {
-  const probe = useDevelopmentProbe(props.development);
+  const probe = useDevelopmentProbe(props.development, props.session.phase === 'ready');
   return (
     <DevelopmentProvider client={props.development} probe={probe}>
       <Body {...props} developmentOn={probe.on} />

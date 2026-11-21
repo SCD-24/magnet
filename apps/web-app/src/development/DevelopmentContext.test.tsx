@@ -22,8 +22,8 @@ function Show() {
   return <p>{`on ${String(on)}`}</p>;
 }
 
-function Probed({ api }: { api?: DevelopmentApi }) {
-  const probe = useDevelopmentProbe(api);
+function Probed({ api, ready = true }: { api?: DevelopmentApi; ready?: boolean }) {
+  const probe = useDevelopmentProbe(api, ready);
   return (
     <DevelopmentProvider client={api} probe={probe}>
       <Show />
@@ -32,10 +32,14 @@ function Probed({ api }: { api?: DevelopmentApi }) {
   );
 }
 
-async function shown(api?: DevelopmentApi): Promise<string[]> {
-  render(<Probed api={api} />);
+async function settle(): Promise<string[]> {
   await act(async () => undefined);
   return screen.getAllByText(/^(on|loaded) /).map((el) => el.textContent ?? '');
+}
+
+async function shown(api?: DevelopmentApi): Promise<string[]> {
+  render(<Probed api={api} />);
+  return settle();
 }
 
 describe('the development feature the web app knows', () => {
@@ -61,6 +65,28 @@ describe('the development feature the web app knows', () => {
 
   it('is off without a client', async () => {
     expect(await shown()).toEqual(['on false', 'loaded false']);
+  });
+
+  it('does not call the client while the session is not ready', async () => {
+    const get = jest.fn().mockResolvedValue(VIEW);
+    render(<Probed api={client(get)} ready={false} />);
+    expect(await settle()).toEqual(['on false', 'loaded false']);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('reads once when the session becomes ready and again on each later ready', async () => {
+    const get = jest.fn().mockResolvedValue(VIEW);
+    const api = client(get);
+    const { rerender } = render(<Probed api={api} ready={false} />);
+    rerender(<Probed api={api} ready />);
+    expect(await settle()).toEqual(['on true', 'loaded true']);
+    expect(get).toHaveBeenCalledTimes(1);
+    rerender(<Probed api={api} ready={false} />);
+    expect(await settle()).toEqual(['on true', 'loaded true']);
+    expect(get).toHaveBeenCalledTimes(1);
+    rerender(<Probed api={api} ready />);
+    await settle();
+    expect(get).toHaveBeenCalledTimes(2);
   });
 
   it('is off outside a provider', () => {

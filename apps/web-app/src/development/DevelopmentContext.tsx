@@ -50,17 +50,21 @@ async function readSettings(client: DevelopmentApi | undefined): Promise<Read> {
 }
 
 /**
- * Reads the user's development settings once on mount. No client, a null answer and a failed
- * read all mean off.
+ * Reads the user's development settings each time the session becomes ready. Until then the client
+ * is not called and the last read stays. No client, a null answer and a failed read all mean off.
  * @param client - the development client, if the app has one.
+ * @param ready - whether the session is ready, which is when the client has its token.
  * @returns whether the feature is on, whether the read finished, and the settings.
  */
-export function useDevelopmentProbe(client: DevelopmentApi | undefined): DevelopmentProbe {
+export function useDevelopmentProbe(
+  client: DevelopmentApi | undefined,
+  ready: boolean,
+): DevelopmentProbe {
   const [read, setRead] = useState<Read>(NOT_READ);
   const reload = useCallback(() => readSettings(client).then(setRead), [client]);
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (ready) void reload();
+  }, [reload, ready]);
   return useMemo(() => ({ ...read, reload }), [read, reload]);
 }
 

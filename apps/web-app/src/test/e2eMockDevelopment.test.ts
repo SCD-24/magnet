@@ -225,15 +225,47 @@ describe('standards', () => {
   it('answers 422 standards_invalid with the path of the first problem and stores nothing', async () => {
     const bad = await send('PUT', `${ME}/standards`, { doc: { coding: { max_file_lines: 10 } } });
     expect(bad.status).toBe(422);
-    expect(bad.body).toMatchObject({ code: 'standards_invalid', path: 'coding.max_file_lines' });
+    expect(bad.body).toMatchObject({
+      code: 'standards_invalid',
+      path: 'doc.coding.max_file_lines',
+    });
     expect((await send('GET', `${ME}/standards`)).body).toEqual({ doc: {} });
   });
 
-  it('clears the stored document with an empty one and refuses a body without doc', async () => {
+  it('clears the stored document with an empty one', async () => {
     await send('PUT', `${AGENT}/standards`, { doc: DOC });
     expect((await send('PUT', `${AGENT}/standards`, { doc: {} })).body).toEqual({ doc: {} });
     expect((await send('GET', `${AGENT}/standards`)).body).toEqual({ doc: {} });
-    expect((await send('PUT', `${ME}/standards`, {})).status).toBe(400);
+  });
+
+  it.each([
+    [{}, 'doc'],
+    [{ doc: DOC, extra: 1 }, 'extra'],
+  ])('answers 422 standards_invalid for the body %j, naming %s', async (body, path) => {
+    const sent = await send('PUT', `${ME}/standards`, body);
+    expect([sent.status, sent.body]).toEqual([
+      422,
+      { code: 'standards_invalid', message: `invalid at ${path}`, path },
+    ]);
+    expect((await send('GET', `${ME}/standards`)).body).toEqual({ doc: {} });
+  });
+});
+
+describe('agent ids', () => {
+  beforeEach(async () => {
+    await control({ on: true });
+  });
+
+  it.each([
+    ['GET', '/v1/agents/not-a-ulid/development'],
+    ['PUT', '/v1/agents/not-a-ulid/development'],
+    ['GET', '/v1/agents/not-a-ulid/development/standards'],
+    ['PUT', '/v1/agents/not-a-ulid/development/standards'],
+  ])('answers %s %s with 400 invalid_id', async (method, path) => {
+    expect(await send(method, path, {})).toEqual({
+      status: 400,
+      body: { code: 'invalid_id', message: 'invalid id' },
+    });
   });
 });
 

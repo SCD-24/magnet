@@ -27,6 +27,8 @@ const ME_PATH = /^\/v1\/me\/development(\/standards)?$/;
 const AGENT_PATH = /^\/v1\/agents\/([^/]+)\/development(\/standards)?$/;
 const STATUS_FORBIDDEN = 403;
 const STATUS_UNPROCESSABLE = 422;
+/** The ULID of platform-api (services/platform-api/src/paging.ts), an agent id's shape. */
+const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 /** Owner key of the user's own values; no agent id starts with an at sign. */
 const USER_OWNER = '@user';
 const ControlBody = z.object({ on: z.boolean(), stepUp: z.boolean().optional() });
@@ -99,13 +101,27 @@ export function developmentTarget(
 
 /**
  * Answers 404 not_found while the routes are off. Any agent id is served: the mock keeps no
- * registry of the caller's agents here.
+ * registry of the caller's agents here, since reading one would import the mock's api module
+ * back into this one.
  * @param res - the response.
  * @returns true when it answered.
  */
 export function refuseDevelopment(res: ServerResponse): boolean {
   if (state.on) return false;
   sendJson(res, STATUS_NOT_FOUND, { code: 'not_found' });
+  return true;
+}
+
+/**
+ * Answers 400 invalid_id for an agent path whose id is not a ULID, as platform-api does. Other
+ * agent ids pass: see refuseDevelopment.
+ * @param res - the response.
+ * @param target - the route's target.
+ * @returns true when it answered.
+ */
+export function refuseAgentId(res: ServerResponse, target: DevelopmentTarget): boolean {
+  if (target.scope === 'user' || ULID.test(target.agentId)) return false;
+  sendJson(res, STATUS_BAD_REQUEST, { code: 'invalid_id', message: 'invalid id' });
   return true;
 }
 
@@ -228,7 +244,8 @@ async function put(req: IncomingMessage, res: ServerResponse, target: Developmen
  * agent's value, else the user's, else the catalogue default, each with its source); PUT takes
  * PutDevSettingsBody and refuses with 422 setting_unknown, 400 invalid_body, 422 setting_scope,
  * 422 setting_invalid, then 403 step_up_required for a loosening change while the control said
- * stepUp false; a refused PUT changes nothing. Every route answers 404 not_found while off.
+ * stepUp false; a refused PUT changes nothing. A non-ULID agent id is 400 invalid_id. Every route
+ * answers 404 not_found while off.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.
@@ -237,7 +254,7 @@ async function put(req: IncomingMessage, res: ServerResponse, target: Developmen
 export const handleDevelopment: Handler = (req, res, url) => {
   const target = developmentTarget(url.pathname, false);
   if (!target || (req.method !== 'GET' && req.method !== 'PUT')) return false;
-  if (refuseDevelopment(res)) return true;
+  if (refuseDevelopment(res) || refuseAgentId(res, target)) return true;
   if (req.method === 'GET') sendJson(res, STATUS_OK, view(target));
   else void put(req, res, target);
   return true;

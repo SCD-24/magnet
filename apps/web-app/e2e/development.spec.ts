@@ -48,9 +48,8 @@ function worded(value: DevSettingValue): string {
 const label = (key: keyof typeof DEV_SETTINGS): string => DEV_SETTINGS[key].label;
 
 /**
- * Leaves the Development page and opens it again, so the page reads its values again. A browser
- * reload would not do: the app probes the feature once on mount, before the token is restored,
- * and then hides every Development surface.
+ * Leaves the Development page and opens it again, so the page reads its values again. The app
+ * probes the feature each time the session becomes ready, so a browser reload keeps the surfaces.
  */
 async function reopen(page: Page): Promise<void> {
   await backToChat(page);
@@ -111,6 +110,18 @@ test('the page lists every key that is on with its catalogue label and default',
       await expect(item).toContainText(`Default: ${worded(spec.default)}`);
     }
   }
+  expect(errors).toEqual([]);
+});
+
+test('a browser reload on the Development page keeps its surfaces', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await signIn(page);
+  await openSettingsPage(page, 'Development', 'development');
+  await page.reload();
+  await expect(page).toHaveURL(/\/settings\/development$/);
+  await expect(page.getByRole('heading', { name: 'Development', level: 1 })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Standards' })).toBeVisible();
+  await expect(settingsLink(page, 'Development')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -233,7 +244,7 @@ test.describe('the standards editor', () => {
     expect(refused.status()).toBe(422);
     expect(await refused.json()).toMatchObject({
       code: 'standards_invalid',
-      path: 'coding.max_file_lines',
+      path: 'doc.coding.max_file_lines',
     });
     expect(errors).toEqual([]);
   });

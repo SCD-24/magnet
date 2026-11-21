@@ -277,8 +277,22 @@
   font-size: var(--font-size-sm);
 }
 
+.plan-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.plan-table-scroll:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
 .plan-table caption {
   text-align: left;
+}
+
+.plan-table .plan-duration {
+  white-space: nowrap;
 }
 
 .plan-table th,
@@ -287,6 +301,25 @@
   border-bottom: 1px solid var(--color-border-subtle);
   text-align: left;
   vertical-align: top;
+}
+
+.plan-table-scroll .plan-table th,
+.plan-table-scroll .plan-table td {
+  padding: var(--space-1) var(--space-1) var(--space-1) 0;
+}
+
+.plan-table-scroll .plan-table th:last-child,
+.plan-table-scroll .plan-table td:last-child {
+  padding-right: 0;
+}
+
+.plan-table-scroll .plan-table td {
+  overflow-wrap: anywhere;
+}
+
+.plan-table-scroll .plan-table .plan-duration {
+  width: 1%;
+  overflow-wrap: normal;
 }
 
 .plan-buttons,

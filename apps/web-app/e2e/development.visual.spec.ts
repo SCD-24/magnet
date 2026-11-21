@@ -8,7 +8,6 @@ import {
   MOCK_URL,
   expectRegion,
   expectScreen,
-  isMobileProject,
   useFixedClock,
 } from './support/visual';
 
@@ -31,7 +30,8 @@ async function put(request: APIRequestContext, path: string, data: unknown): Pro
 
 /**
  * Resets the mock, switches the development routes on, seeds, then signs in. It does not use
- * `openApp`: the app probes the feature once on mount, so the routes must be on before it loads.
+ * `openApp`: the app reads the feature probe when the session is ready and again on each new
+ * ready, and the routes are still switched on before sign-in.
  */
 async function openDevelopmentApp(
   page: Page,
@@ -104,9 +104,6 @@ test('development-page', async ({ page, request }) => {
 });
 
 test('agent-development', async ({ page, request }) => {
-  // Defect: the "Use my default" button sits about 2px above the next row's checkbox and the
-  // .dev-setting-row rows are not separated; fixed in the follow-up UI fix set.
-  test.skip(true, 'baseline would show the .dev-setting-row layout defect');
   await openDevelopmentApp(page, request, async () => {
     await put(request, '/v1/me/development', { set: { verify_attempts: 5 } });
     await put(request, `/v1/agents/${AGENT_A_ID}/development`, { set: { require_gate: true } });
@@ -120,10 +117,6 @@ test('agent-development', async ({ page, request }) => {
 });
 
 test('standards-editor', async ({ page, request }) => {
-  // Defect: number inputs are so narrow the placeholder is clipped ("Not se"), the naming input
-  // shows about 28 characters and the "Coding" button is flush against "Longest file"; fixed in
-  // the follow-up UI fix set.
-  test.skip(true, 'baseline would show the standards editor input-width defect');
   await openDevelopmentApp(page, request, () =>
     put(request, '/v1/me/development/standards', { doc: STANDARDS }),
   );
@@ -137,9 +130,6 @@ test('standards-editor', async ({ page, request }) => {
 });
 
 test('plan-standards', async ({ page, request }) => {
-  // Defect: the card text reads "hold 1 values" in all four projects; fixed in the follow-up UI
-  // fix set.
-  test.skip(true, 'baseline would show the "1 values" copy defect');
   await openDevelopmentApp(page, request, async () => {
     const seeded = await request.post(`${MOCK_URL}/__mock/plans`, { data: PLAN_SEEDS });
     expect(seeded.ok()).toBe(true);
@@ -150,10 +140,7 @@ test('plan-standards', async ({ page, request }) => {
   await expectRegion(page, card, 'plan-standards');
 });
 
-test('plan-check-health', async ({ page, request }, info) => {
-  // Defect: on the mobile projects "4 min 30 s" wraps onto three lines in the over-budget table;
-  // fixed in the follow-up UI fix set.
-  test.skip(isMobileProject(info.project.name), 'mobile baseline would show the wrapped duration');
+test('plan-check-health', async ({ page, request }) => {
   await openDevelopmentApp(page, request, async () => {
     const seeded = await request.post(`${MOCK_URL}/__mock/plans`, { data: PLAN_SEEDS });
     expect(seeded.ok()).toBe(true);
