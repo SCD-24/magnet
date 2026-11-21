@@ -28,8 +28,6 @@ const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const PUSH_SQL = `INSERT INTO policy.observed_push (id, user_id, agent_id, repo_key, ref, old_sha, new_sha)
   VALUES ($1, $2, $3, $4, $5, $6, $7)`;
-const SETTING_SQL = `INSERT INTO runtime.dev_user_setting (user_id, follow_up, follow_up_days)
-  VALUES ($1, true, $2)`;
 const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, repo_label, request, goal,
   pr_state, ci_state, pr_head_sha, pr_summary, pr_checked_at)
   VALUES ($1, $2, $3, '${REPO}', 'app', 'r', 'g', $4, $5, $6, $7, now())`;
@@ -69,6 +67,10 @@ async function count(c: pg.Client, user: string, schema: string, table: string):
   return res.rows[0]?.n ?? -1;
 }
 
+/**
+ * 0203 also made runtime.dev_user_setting; 0218 dropped it (its values live in
+ * runtime.dev_setting), so these cases cover the other tables and columns of 0203.
+ */
 describe.skipIf(!dbUrl)('push and after-PR store 0203 (integration)', () => {
   it('hides observed_push from every role but its owner, and from other tenants', async () => {
     await planTx(async (c) => {
@@ -95,50 +97,6 @@ describe.skipIf(!dbUrl)('push and after-PR store 0203 (integration)', () => {
     await planTx(async (c) => {
       await asRole(c, 'policy_owner', A);
       await expectDenied(c, PUSH_SQL, push(over), PG_CHECK_VIOLATION);
-    });
-  });
-
-  it('isolates dev_user_setting by tenant and lets only platform_api_plans read it', async () => {
-    await planTx(async (c) => {
-      for (const u of [A, B]) {
-        await asRole(c, 'runtime_owner', u);
-        await c.query(SETTING_SQL, [u, 7]);
-      }
-      await asRole(c, 'runtime_owner', A);
-      await expectDenied(c, SETTING_SQL, [B, 7], PG_INSUFFICIENT_PRIVILEGE);
-      await asRole(c, 'platform_api_plans', A);
-      const rows = await c.query<{ user_id: string }>(
-        'SELECT user_id FROM runtime.dev_user_setting',
-      );
-      expect(rows.rows.map((r) => r.user_id)).toEqual([A]);
-      await expectDenied(c, SETTING_SQL, [A, 7], PG_INSUFFICIENT_PRIVILEGE);
-      for (const role of ['runtime_service', 'platform_api_reader', 'agent_worker_plan']) {
-        await asRole(c, role, A);
-        await expectDenied(
-          c,
-          'SELECT 1 FROM runtime.dev_user_setting',
-          [],
-          PG_INSUFFICIENT_PRIVILEGE,
-        );
-      }
-    });
-  });
-
-  it('defaults dev_user_setting to on and 7 days, and checks the days 1..30', async () => {
-    await planTx(async (c) => {
-      await asRole(c, 'runtime_owner', A);
-      await c.query('INSERT INTO runtime.dev_user_setting (user_id) VALUES ($1)', [A]);
-      const row = await c.query('SELECT follow_up, follow_up_days FROM runtime.dev_user_setting');
-      expect(row.rows).toEqual([{ follow_up: true, follow_up_days: 7 }]);
-      await c.query('DELETE FROM runtime.dev_user_setting');
-      for (const days of [0, 31]) {
-        await expectDenied(c, SETTING_SQL, [A, days], PG_CHECK_VIOLATION);
-      }
-      for (const days of [1, 30]) {
-        await c.query('SAVEPOINT ok');
-        await c.query(SETTING_SQL, [A, days]);
-        await c.query('ROLLBACK TO ok');
-      }
     });
   });
 
@@ -184,14 +142,12 @@ describe.skipIf(!dbUrl)('push and after-PR store 0203 (integration)', () => {
     });
   });
 
-  it('removes a deleted user’s observed_push and dev_user_setting rows only', async () => {
+  it('removes a deleted user’s observed_push rows only', async () => {
     await planTx(async (c) => {
       for (const u of [A, B]) {
         await addUser(c, u);
         await asRole(c, 'policy_owner', u);
         await c.query(PUSH_SQL, [randomUlid(), u, AGENT, REPO, 'refs/heads/x', SHA, SHA]);
-        await asRole(c, 'runtime_owner', u);
-        await c.query(SETTING_SQL, [u, 7]);
       }
       await c.query('RESET ROLE');
       await asTenant(c, A);
@@ -200,13 +156,8 @@ describe.skipIf(!dbUrl)('push and after-PR store 0203 (integration)', () => {
         "SELECT current_setting('app.user_id', true) AS s",
       );
       expect(scope.rows[0]?.s).toBe(A);
-      for (const [schema, table] of [
-        ['policy', 'observed_push'],
-        ['runtime', 'dev_user_setting'],
-      ] as const) {
-        expect(await count(c, A, schema, table)).toBe(0);
-        expect(await count(c, B, schema, table)).toBe(1);
-      }
+      expect(await count(c, A, 'policy', 'observed_push')).toBe(0);
+      expect(await count(c, B, 'policy', 'observed_push')).toBe(1);
     });
   });
 

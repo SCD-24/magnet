@@ -23,7 +23,8 @@ const AGENT = fixture('RC');
 const REPO = 'git.example.org/team/app';
 const SHA256 = 'a'.repeat(64);
 const COMMIT = 'b'.repeat(40);
-const TABLES = ['repo_check', 'repo_check_proposal', 'repo_setting', 'verify_run'].concat([
+/** 0192 also made runtime.repo_setting; 0218 dropped it (its values live in runtime.dev_setting). */
+const TABLES = ['repo_check', 'repo_check_proposal', 'verify_run'].concat([
   'verify_result',
   'verify_test',
 ]);
@@ -200,10 +201,6 @@ const bad: Bad[] = [
     ],
     async (_, x) => proposal(x),
   ),
-  ...tag('repo_setting', [['repo_key empty', { repo_key: '' }]], async (_, x) => ({
-    user_id: U,
-    ...x,
-  })),
   ...tag('verify_run', runCases, async (c, x) => run(randomUlid(), await seedPlan(c), x)),
   ...tag('verify_result', resultCases, async (c, x) =>
     result((await seedRun(c)).run, { check_id: 'other', ...x }),
@@ -231,7 +228,6 @@ describe.skipIf(!dbUrl)('repo checks store migration 0192 (integration)', () => 
       await seedRun(c);
       await insert(c, U, 'repo_check', check());
       await insert(c, U, 'repo_check_proposal', proposal());
-      await insert(c, U, 'repo_setting', { user_id: U, repo_key: REPO, no_checks: true });
       for (const t of TABLES) {
         expect(await count(c, t)).toBe(1);
         expect(
@@ -334,7 +330,7 @@ describe.skipIf(!dbUrl)('repo checks store migration 0192 (integration)', () => 
       );
     }));
 
-  it('gives agent_worker_plan no privilege on any of the six tables', () =>
+  it('gives agent_worker_plan no privilege on any of the five tables', () =>
     planTx(async (c) => {
       await asTenant(c, U);
       await c.query('RESET ROLE');
@@ -343,12 +339,6 @@ describe.skipIf(!dbUrl)('repo checks store migration 0192 (integration)', () => 
         await expectDenied(c, `SELECT 1 FROM runtime.${t}`, [], PG_INSUFFICIENT_PRIVILEGE);
         await expectDenied(c, `DELETE FROM runtime.${t}`, [], PG_INSUFFICIENT_PRIVILEGE);
       }
-      await expectDenied(
-        c,
-        'INSERT INTO runtime.repo_setting (user_id, repo_key) VALUES ($1, $2)',
-        [U, REPO],
-        PG_INSUFFICIENT_PRIVILEGE,
-      );
       await expectDenied(
         c,
         'SELECT runtime.repo_check_hash($1, $1, $1, $1, $1, 1)',

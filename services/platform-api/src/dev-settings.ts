@@ -28,7 +28,10 @@ const REFUSAL_STATE = 'P0001';
 const REFUSAL_INVALID = 'plan_invalid';
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_plans';
 const SET_SQL = 'SELECT runtime.dev_user_setting_set($1, $2) AS r';
-/** What a user without a row has: the column defaults of runtime.dev_user_setting. */
+/**
+ * What a user without a row has: the defaults of the catalogue,
+ * packages/api-contract/src/dev-settings.ts.
+ */
 const DEFAULT_SETTINGS: DevUserSettings = { follow_up: true, follow_up_days: 7 };
 
 /**

@@ -15,6 +15,7 @@ import {
   type Handler,
 } from './http.js';
 import { handleComputerControl } from './computer.js';
+import { handleDevelopmentControl } from './development.js';
 import { handleFaultControl } from './faults.js';
 import { handleControl } from './model.js';
 import { handleOidc } from './oidc.js';
@@ -64,6 +65,7 @@ const handlers: Handler[] = [
   handleComputerControl,
   handleOverviewControl,
   handleWebSearchControl,
+  handleDevelopmentControl,
   handleTaskCancel,
   handleSettingsPages,
   handleApi,

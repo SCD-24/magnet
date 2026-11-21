@@ -166,9 +166,7 @@ describe.skipIf(!dbUrl)('plan_record_checks: approved checks guard (0197, integr
       expect(out).toMatchObject({ passed: true, done: ['t1'] });
       expect(await checkRows(c, U, lead.planId)).toHaveLength(1);
       // Switched back to having checks, the approved check refuses the next self-run.
-      await asOwner(c, U, 'UPDATE runtime.repo_setting SET no_checks = false WHERE user_id = $1', [
-        U,
-      ]);
+      await seedRepoSetting(c, U, false);
       const call = { fn: 'record_checks' as const, taskId: lead.task, args: verifyArgs(lead) };
       await expectRefused(c, U, call, 'plan_checks_approved');
     });

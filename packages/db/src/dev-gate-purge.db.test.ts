@@ -30,16 +30,10 @@ const RUNTIME_TABLES: { table: string; seed: Seed }[] = [
   { table: 'repo_check', seed: owned(CHECK_SQL, (u) => [u, SHA256]) },
   { table: 'repo_check_proposal', seed: owned(PROPOSAL_SQL, (u) => [u, SHA256, AGENT]) },
   {
-    table: 'repo_setting',
+    table: 'dev_setting',
     seed: owned(
-      `INSERT INTO runtime.repo_setting (user_id, repo_key) VALUES ($1, '${REPO}')`,
-      (u) => [u],
-    ),
-  },
-  {
-    table: 'dev_agent_setting',
-    seed: owned(
-      'INSERT INTO runtime.dev_agent_setting (user_id, agent_id) VALUES ($1, $2)',
+      `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
+       VALUES ($1, 'agent', $2, 'require_gate', 'true')`,
       (u) => [u, AGENT],
     ),
   },

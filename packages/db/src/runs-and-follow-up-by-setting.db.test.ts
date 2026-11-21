@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { migrationsDir } from './migrate.js';
 import { asTenant, dbUrl, fixture, randomUlid, reapplyMigrationSql } from './__fixtures__/db.js';
 import {
-  asOwner,
   asRole,
   callPlan,
   createArgs,
@@ -29,8 +28,7 @@ import {
 
 /**
  * 0212: the verify request, the self-run record, the zero-check finish and the pull request
- * follow-up read runtime.dev_setting. Each test switches the store's mirror to the old tables off
- * first, so a function still reading an old table would see no setting and fail here.
+ * follow-up read runtime.dev_setting, the only settings store (0218 dropped the old tables).
  */
 const MIGRATION_FILE = '0212_runs_and_follow_up_by_setting.sql';
 const U = fixture('RFA');
@@ -38,29 +36,15 @@ const AGENT = fixture('RFB');
 const SHA = 'b'.repeat(40);
 const PR_URL = 'https://git.example.org/team/app/pull/7';
 const PUT_SQL = "SELECT runtime.dev_setting_put($1, $2, $3::jsonb, '[]'::jsonb)";
-const NO_MIRROR = 'ALTER TABLE runtime.dev_setting DISABLE TRIGGER dev_setting_mirror_out';
 const CRON_15 = '*/15 * * * *';
 const CRON_30 = '*/30 * * * *';
 const CRON_60 = '0 * * * *';
-/** The functions that may still name an old settings table for the one-release mirror window. */
-const OLD_TABLE_FUNCTIONS = [
-  'dev_setting_mirror_row',
-  'dev_setting_mirror_put',
-  'dev_setting_mirror_out',
-  'dev_agent_setting_mirror_in',
-  'repo_setting_mirror_in',
-  'dev_user_setting_mirror_in',
-  'purge_user_dev_settings',
-  'repo_setting_set',
-  'dev_agent_setting_set',
-  'dev_user_setting_set',
-];
+/** Every function of any schema whose body names one of the three dropped settings tables. */
 const OLD_TABLE_SQL = `SELECT n.nspname || '.' || p.proname AS fn
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-  WHERE n.nspname IN ('runtime', 'policy', 'scheduling')
-    AND p.prosrc ~ 'runtime\\.(dev_agent_setting|repo_setting|dev_user_setting)\\M'
-    AND NOT (n.nspname = 'runtime' AND p.proname = ANY ($1::text[]))
+  WHERE p.prosrc ~ $1
   ORDER BY 1`;
+const OLD_TABLE_WORDS = '\\m(dev_agent_setting|repo_setting|dev_user_setting)\\M';
 
 type Row = Record<string, unknown>;
 interface Lead {
@@ -68,9 +52,8 @@ interface Lead {
   id: string;
 }
 
-/** Writes settings of one scope through the Platform API's function, into the store only. */
+/** Writes settings of one scope through the Platform API's function. */
 async function put(c: pg.Client, scope: 'user' | 'repo', set: PlanArgs): Promise<void> {
-  await asOwner(c, U, NO_MIRROR);
   await asRole(c, 'platform_api_plans', U);
   await c.query(PUT_SQL, [scope, scope === 'repo' ? REPO_KEY : '', JSON.stringify(set)]);
 }
@@ -245,9 +228,9 @@ describe.skipIf(!dbUrl)('runs and follow-up by setting (0212, integration)', () 
       expect(rows).toMatchObject([{ enabled: true, cron: CRON_30, left_for: { days: 7 } }]);
     }));
 
-  it('leaves no SQL function but the mirror window reading an old settings table', () =>
+  it('leaves no SQL function of any schema naming an old settings table', () =>
     planTx(async (c) => {
-      const rows = (await c.query<{ fn: string }>(OLD_TABLE_SQL, [OLD_TABLE_FUNCTIONS])).rows;
+      const rows = (await c.query<{ fn: string }>(OLD_TABLE_SQL, [OLD_TABLE_WORDS])).rows;
       expect(rows.map((r) => r.fn)).toEqual([]);
     }));
 

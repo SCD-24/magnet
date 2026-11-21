@@ -75,8 +75,10 @@ describe.skipIf(!DATABASE_URL)('gate run against postgres', () => {
         [plan, user],
       );
       await c.query(
-        'INSERT INTO runtime.repo_setting (user_id, repo_key, no_checks) VALUES ($1, $2, true)',
-        [user, key],
+        `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
+         VALUES ($1, 'repo', $2, 'no_checks', $3)
+         ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value`,
+        [user, key, true],
       );
       await c.query(
         `INSERT INTO runtime.plan_review (id, plan_id, user_id, commit_sha, base_sha, verdict, status,
@@ -142,8 +144,10 @@ describe.skipIf(!DATABASE_URL)('gate run against postgres', () => {
     });
     await owner(async (c) => {
       await c.query(
-        'INSERT INTO runtime.dev_agent_setting (user_id, agent_id, require_gate) VALUES ($1, $2, true)',
-        [user, agent],
+        `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
+         VALUES ($1, 'agent', $2, 'require_gate', $3)
+         ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value`,
+        [user, agent, true],
       );
     });
   }, TIMEOUT_MS);
@@ -152,9 +156,13 @@ describe.skipIf(!DATABASE_URL)('gate run against postgres', () => {
     await owner(async (c) => {
       for (const p of plans) {
         await c.query('DELETE FROM runtime.plan WHERE id = $1', [p.id]);
-        await c.query('DELETE FROM runtime.repo_setting WHERE repo_key = $1', [p.key]);
+        await c.query(`DELETE FROM runtime.dev_setting WHERE scope = 'repo' AND scope_id = $1`, [
+          p.key,
+        ]);
       }
-      await c.query('DELETE FROM runtime.dev_agent_setting WHERE agent_id = $1', [agent]);
+      await c.query(`DELETE FROM runtime.dev_setting WHERE scope = 'agent' AND scope_id = $1`, [
+        agent,
+      ]);
     });
     await tx(async (c) => {
       await c.query('DELETE FROM registry.agent WHERE id = $1', [agent]);

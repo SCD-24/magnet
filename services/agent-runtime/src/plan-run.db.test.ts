@@ -5,6 +5,7 @@ import pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PlanRunClient, PlanRunResult, RepoFacts } from './plan-run-client.js';
+import { cleanupAfterAll } from './plan-run-cleanup.js';
 import { createRunPlanRun } from './plan-run.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -103,8 +104,10 @@ describe.skipIf(!DATABASE_URL)('runPlanRun against postgres', () => {
       }
       if (s.noChecks === true) {
         await c.query(
-          'INSERT INTO runtime.repo_setting (user_id, repo_key, no_checks) VALUES ($1, $2, true)',
-          [s.user, key],
+          `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
+           VALUES ($1, 'repo', $2, 'no_checks', $3)
+           ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value`,
+          [s.user, key, true],
         );
       }
       if (s.subHead !== undefined) await seedSub(c, s, plan, s.subHead);
@@ -216,31 +219,16 @@ describe.skipIf(!DATABASE_URL)('runPlanRun against postgres', () => {
   }, TIMEOUT_MS);
 
   afterAll(async () => {
-    for (const p of plans) {
-      await owner(p.user, async (c) => {
-        await c.query('DELETE FROM runtime.sub_agent WHERE plan_id = $1', [p.id]);
-        const keys = await c.query<{ repo_key: string }>(
-          'DELETE FROM runtime.plan WHERE id = $1 RETURNING repo_key',
-          [p.id],
-        );
-        for (const table of ['repo_check', 'repo_check_proposal', 'repo_setting']) {
-          await c.query(`DELETE FROM runtime.${table} WHERE repo_key = $1`, [
-            keys.rows[0]?.repo_key,
-          ]);
-        }
-      });
-    }
-    for (const [user, agents] of [
-      [userA, [agentA, agentA2]],
-      [userB, [agentB]],
-    ] as const) {
-      await tx(user, async (c) => {
-        await c.query('DELETE FROM registry.agent WHERE id = ANY ($1::text[])', [agents]);
-        await c.query('DELETE FROM registry."user" WHERE id = $1', [user]);
-      });
-    }
-    await runtime.end();
-    await admin.end();
+    await cleanupAfterAll({
+      owner,
+      tx,
+      plans,
+      accounts: [
+        { user: userA, agents: [agentA, agentA2] },
+        { user: userB, agents: [agentB] },
+      ],
+      pools: [runtime, admin],
+    });
   }, TIMEOUT_MS);
 
   it(

@@ -23,6 +23,7 @@ import {
   USER_ROLE,
 } from './__fixtures__/plan-gate.js';
 import { REPO_KEY, RUNTIME_ROLE } from './__fixtures__/repo-checks.js';
+import { restoreOldDevSettings } from './__fixtures__/old-dev-settings.js';
 
 const MIGRATION = readFileSync(resolve(migrationsDir, '0208_dev_setting_move.sql'), 'utf8');
 const U = fixture('EA');
@@ -41,6 +42,17 @@ const MAX_KEYS = 32;
 
 type Row = Record<string, unknown>;
 type Put = [scope: string, scopeId: string, set: Row, clear?: unknown[]];
+
+/**
+ * 0218 dropped the three old settings tables and the mirror; an installation upgrading from
+ * before 0207 still runs 0207 and 0208 with them. Each case runs on that state, rebuilt in its
+ * transaction.
+ */
+const oldTx = (fn: (c: pg.Client) => Promise<void>): Promise<void> =>
+  planTx(async (c) => {
+    await restoreOldDevSettings(c);
+    await fn(c);
+  });
 
 /** Runs `sql` as the owner with app.user_id empty and FORCE RLS lifted: no mirror fires. */
 async function bare(c: pg.Client, sql: string, params: unknown[] = []): Promise<void> {
@@ -106,14 +118,14 @@ const MOVED = [
 
 describe.skipIf(!dbUrl)('dev setting move (0208, integration)', () => {
   it('copies every old row, a FALSE gate row too, and only a TRUE force_with_lease', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       await seedOld(c);
       expect(await move(c)).toMatch(/[1-9]\d* agent rows, [1-9]\d* repo rows, [1-9]\d* user rows/);
       expect(await store(c)).toEqual(MOVED);
     }));
 
   it('keeps a moved agent off under a user-level require_gate true; an agent row wins', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       await seedOld(c);
       await move(c);
       await put(c, ['user', '', { require_gate: true }]);
@@ -125,7 +137,7 @@ describe.skipIf(!dbUrl)('dev setting move (0208, integration)', () => {
     }));
 
   it('changes nothing on a second run and keeps a store value changed after the move', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       await seedOld(c);
       await move(c);
       const flip = `UPDATE runtime.dev_setting SET value = 'false'
@@ -137,7 +149,7 @@ describe.skipIf(!dbUrl)('dev setting move (0208, integration)', () => {
     }));
 
   it('sets lock_timeout first, locks the four tables, carries the deploy note, restores FORCE', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       const code = MIGRATION.split('\n').filter((l) => !l.startsWith('--') && l.trim() !== '');
       expect(code[0]).toBe("SET LOCAL lock_timeout = '5s';");
       expect(MIGRATION.indexOf('SET LOCAL lock_timeout')).toBeLessThan(
@@ -164,7 +176,8 @@ describe.skipIf(!dbUrl)('set D writers on the store (0208, integration)', () => 
   const keys = (r: Row): string[] => Object.keys(r).sort();
 
   it('repo_setting_set writes the store and returns the old row', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
+      await move(c);
       const res = await call(c, 'runtime.repo_setting_set($1, $2)', [REPO_KEY, true]);
       expect(res).toMatchObject({ user_id: U, repo_key: REPO_KEY, no_checks: true });
       expect(keys(res)).toEqual(['no_checks', 'repo_key', 'updated_at', 'user_id']);
@@ -172,7 +185,8 @@ describe.skipIf(!dbUrl)('set D writers on the store (0208, integration)', () => 
     }));
 
   it('dev_agent_setting_set writes only the fields given and returns the old row', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
+      await move(c);
       const sql = 'runtime.dev_agent_setting_set($1, $2, $3)';
       const res = await call(c, sql, [AGENT, null, true]);
       expect(res).toMatchObject({ agent_id: AGENT, require_gate: false, force_with_lease: true });
@@ -198,7 +212,8 @@ describe.skipIf(!dbUrl)('set D writers on the store (0208, integration)', () => 
     }));
 
   it('dev_user_setting_set writes the store and returns the old row', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
+      await move(c);
       const sql = 'runtime.dev_user_setting_set($1, $2)';
       const res = await call(c, sql, [null, 3]);
       expect(res).toMatchObject({ user_id: U, follow_up: true, follow_up_days: 3 });
@@ -213,7 +228,7 @@ describe.skipIf(!dbUrl)('set D writers on the store (0208, integration)', () => 
 
 describe.skipIf(!dbUrl)('dev_setting_put (0208, integration)', () => {
   it('sets and clears in one call, answers the scope, and mirrors the old table', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       await put(c, ['agent', AGENT, { require_gate: true, verify_attempts: 5 }]);
       const res = await put(c, ['agent', AGENT, { force_with_lease: true }, ['require_gate']]);
       expect(res).toEqual({
@@ -226,7 +241,7 @@ describe.skipIf(!dbUrl)('dev_setting_put (0208, integration)', () => {
     }));
 
   it('refuses no user, a bad scope, bad lists and keys, and a key out of its scope', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       const ok = [JSON.stringify({ follow_up: true }), '[]'];
       await refusePut(c, ['user', '', ...ok], 'setting_invalid', NO_TENANT);
       const scopes = [
@@ -257,7 +272,7 @@ describe.skipIf(!dbUrl)('dev_setting_put (0208, integration)', () => {
     }));
 
   it('refuses more than 64 rows in a scope and keeps the rows it had', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       const keys = (from: number, n: number): Row =>
         Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${from + i}`, i]));
       await put(c, ['user', '', keys(0, MAX_KEYS)]);
@@ -268,7 +283,7 @@ describe.skipIf(!dbUrl)('dev_setting_put (0208, integration)', () => {
     }));
 
   it('lets only platform_api_plans execute it', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       for (const role of ['agent_worker_plan', RUNTIME_ROLE]) {
         await asRole(c, role, U);
         const args = ['user', '', '{"follow_up":true}', '[]'];
@@ -287,7 +302,7 @@ describe.skipIf(!dbUrl)('plan_gate_finish reads the store (0208, integration)', 
   const shipped = { ready: true, mode: 'push-only', gate: { state: 'passed' } };
 
   it('answers as before with no setting', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       const res = await finish(c);
       expect(res).toMatchObject({ ...shipped, required: false, force_with_lease: false });
       expect(Object.keys(res).sort()).toEqual([
@@ -301,14 +316,14 @@ describe.skipIf(!dbUrl)('plan_gate_finish reads the store (0208, integration)', 
     }));
 
   it('takes user-level require_gate and force_with_lease for an agent without a row', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       await put(c, ['user', '', { require_gate: true, force_with_lease: true }]);
       const res = await finish(c);
       expect(res).toMatchObject({ ...shipped, required: true, force_with_lease: true });
     }));
 
   it('lets an agent row false win over user-level true for both', () =>
-    planTx(async (c) => {
+    oldTx(async (c) => {
       await put(c, ['user', '', { require_gate: true, force_with_lease: true }]);
       await put(c, ['agent', AGENT, { require_gate: false, force_with_lease: false }]);
       const res = await finish(c);

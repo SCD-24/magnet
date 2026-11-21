@@ -11,6 +11,8 @@ import {
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { readDevSetting } from './__fixtures__/dev-settings.js';
+import { oldDevSettingsTx } from './__fixtures__/old-dev-settings.js';
 import { asOwner, asRole, callPlan, expectRefused, planTx, readPlan } from './__fixtures__/plan.js';
 import {
   callAs,
@@ -201,11 +203,8 @@ describe.skipIf(!dbUrl)('dev_agent_setting_set (0200, integration)', () => {
         force_with_lease: true,
       });
       expect(await setting(c, OTHER_AGENT, true, false)).toMatchObject({ agent_id: OTHER_AGENT });
-      const sql = 'SELECT user_id, agent_id, require_gate FROM runtime.dev_agent_setting';
-      expect(await asOwner(c, OTHER_USER, sql)).toEqual([]);
-      expect(await asOwner(c, U, `${sql} WHERE agent_id = $1`, [AGENT])).toEqual([
-        { user_id: U, agent_id: AGENT, require_gate: true },
-      ]);
+      expect(await readDevSetting(c, OTHER_USER, 'agent', AGENT, 'require_gate')).toBeUndefined();
+      expect(await readDevSetting(c, U, 'agent', AGENT, 'require_gate')).toBe(true);
     }));
 
   it('refuses no user and no agent', () =>
@@ -236,7 +235,7 @@ describe.skipIf(!dbUrl)('gate user functions: roles and re-apply (0200, integrat
     }));
 
   it('re-applies twice in one transaction and still guards the old ship path', () =>
-    planTx(async (c) => {
+    oldDevSettingsTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);

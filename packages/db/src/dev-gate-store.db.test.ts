@@ -22,7 +22,6 @@ const SHA = 'a'.repeat(40);
 const SHA256 = 'b'.repeat(64);
 const READ_ROLES = ['runtime_service', 'platform_api_plans'];
 
-const SETTING_SQL = `INSERT INTO runtime.dev_agent_setting (user_id, agent_id) VALUES ($1, $2)`;
 const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, repo_label, request, goal)
   VALUES ($1, $2, $3, 'git.example.org/team/app', 'app', 'r', 'g')`;
 const GATE_SQL = `INSERT INTO runtime.plan_gate (plan_id, user_id, commit_sha, state, clauses)
@@ -48,15 +47,18 @@ async function seedGate(c: pg.Client, user: string): Promise<string> {
   return plan;
 }
 
-/** Seeds one row of each of the four tables for `user`; returns the plan id. */
+/** Seeds one row of each of the three tables for `user`; returns the plan id. */
 async function seedAll(c: pg.Client, user: string): Promise<string> {
   const plan = await seedGate(c, user);
-  await c.query(SETTING_SQL, [user, AGENT]);
   await as(c, 'policy_owner', user, PR_SETTING_SQL, [user, 'ask', 'ask']);
   await c.query(NOTICE_SQL, [randomUlid(), user, AGENT, 'open_pr', 'gate_failed']);
   return plan;
 }
 
+/**
+ * 0198 also made runtime.dev_agent_setting; 0218 dropped it (its values live in
+ * runtime.dev_setting), so these cases cover the other tables of 0198.
+ */
 describe.skipIf(!dbUrl)('dev gate store (0198, integration)', () => {
   it('forces row-level security and owns each table as specified', async () => {
     await planTx(async (c) => {
@@ -64,20 +66,19 @@ describe.skipIf(!dbUrl)('dev gate store (0198, integration)', () => {
         `SELECT n.nspname || '.' || r.relname AS t, pg_get_userbyid(r.relowner) AS owner,
            r.relrowsecurity AS rls, r.relforcerowsecurity AS forced
          FROM pg_class r JOIN pg_namespace n ON n.oid = r.relnamespace
-         WHERE (n.nspname, r.relname) IN (('runtime', 'dev_agent_setting'), ('runtime', 'plan_gate'),
+         WHERE (n.nspname, r.relname) IN (('runtime', 'plan_gate'),
            ('policy', 'pr_approval_setting'), ('policy', 'pr_block_notice')) ORDER BY 1`,
       );
       expect(res.rows).toEqual([
         { t: 'policy.pr_approval_setting', owner: 'policy_owner', rls: true, forced: true },
         { t: 'policy.pr_block_notice', owner: 'policy_owner', rls: true, forced: true },
-        { t: 'runtime.dev_agent_setting', owner: 'runtime_owner', rls: true, forced: true },
         { t: 'runtime.plan_gate', owner: 'runtime_owner', rls: true, forced: true },
       ]);
       const pol = await c.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_policies WHERE policyname = 'tenant_isolation'
-           AND tablename IN ('dev_agent_setting', 'plan_gate', 'pr_approval_setting', 'pr_block_notice')`,
+           AND tablename IN ('plan_gate', 'pr_approval_setting', 'pr_block_notice')`,
       );
-      expect(pol.rows[0]?.n).toBe(4);
+      expect(pol.rows[0]?.n).toBe(3);
     });
   });
 
@@ -86,7 +87,6 @@ describe.skipIf(!dbUrl)('dev gate store (0198, integration)', () => {
       await seedAll(c, A);
       const planB = await seedAll(c, B);
       const reads: [string, string][] = [
-        ['runtime_owner', 'runtime.dev_agent_setting'],
         ['runtime_owner', 'runtime.plan_gate'],
         ['policy_owner', 'policy.pr_approval_setting'],
         ['policy_owner', 'policy.pr_block_notice'],
@@ -96,7 +96,6 @@ describe.skipIf(!dbUrl)('dev gate store (0198, integration)', () => {
         expect(rows).toEqual([{ user_id: A }]);
       }
       await asRole(c, 'runtime_owner', A);
-      await expectDenied(c, SETTING_SQL, [B, AGENT], PG_INSUFFICIENT_PRIVILEGE);
       await expectDenied(c, GATE_SQL, [planB, B, SHA], PG_INSUFFICIENT_PRIVILEGE);
       await asRole(c, 'policy_owner', A);
       await expectDenied(c, PR_SETTING_SQL, [B, 'ask', null], PG_INSUFFICIENT_PRIVILEGE);
@@ -134,35 +133,24 @@ describe.skipIf(!dbUrl)('dev gate store (0198, integration)', () => {
     });
   });
 
-  it('defaults dev_agent_setting to off and removes a gate with its plan', async () => {
+  it('removes a gate with its plan', async () => {
     await planTx(async (c) => {
       const plan = await seedGate(c, A);
-      const set = await c.query(`${SETTING_SQL} RETURNING require_gate, force_with_lease`, [
-        A,
-        AGENT,
-      ]);
-      expect(set.rows[0]).toEqual({ require_gate: false, force_with_lease: false });
       await c.query('DELETE FROM runtime.plan WHERE id = $1', [plan]);
       const left = await c.query('SELECT 1 FROM runtime.plan_gate');
       expect(left.rows).toEqual([]);
     });
   });
 
-  it.each(READ_ROLES)('lets %s read, and not write, the two runtime tables', async (role) => {
+  it.each(READ_ROLES)('lets %s read, and not write, runtime.plan_gate', async (role) => {
     await planTx(async (c) => {
       const plan = await seedGate(c, A);
-      await c.query(SETTING_SQL, [A, AGENT]);
       await asRole(c, role, A);
-      for (const table of ['dev_agent_setting', 'plan_gate']) {
-        const rows = await c.query(`SELECT user_id FROM runtime.${table}`);
-        expect(rows.rows).toEqual([{ user_id: A }]);
-      }
-      await expectDenied(c, SETTING_SQL, [A, randomUlid()], PG_INSUFFICIENT_PRIVILEGE);
+      const rows = await c.query('SELECT user_id FROM runtime.plan_gate');
+      expect(rows.rows).toEqual([{ user_id: A }]);
       await expectDenied(c, GATE_SQL, [plan, A, SHA], PG_INSUFFICIENT_PRIVILEGE);
       for (const sql of [
-        'UPDATE runtime.dev_agent_setting SET require_gate = true',
         'UPDATE runtime.plan_gate SET state = $1',
-        'DELETE FROM runtime.dev_agent_setting',
         'DELETE FROM runtime.plan_gate',
       ]) {
         await expectDenied(c, sql, sql.includes('$1') ? ['failed'] : [], PG_INSUFFICIENT_PRIVILEGE);
@@ -170,13 +158,11 @@ describe.skipIf(!dbUrl)('dev gate store (0198, integration)', () => {
     });
   });
 
-  it('gives the plan worker role no access to the new tables', async () => {
+  it('gives the plan worker role no access to runtime.plan_gate', async () => {
     await planTx(async (c) => {
       await seedAll(c, A);
       await asRole(c, PLAN_ROLE, A);
-      for (const t of ['runtime.dev_agent_setting', 'runtime.plan_gate']) {
-        await expectDenied(c, `SELECT 1 FROM ${t}`, [], PG_INSUFFICIENT_PRIVILEGE);
-      }
+      await expectDenied(c, 'SELECT 1 FROM runtime.plan_gate', [], PG_INSUFFICIENT_PRIVILEGE);
     });
   });
 

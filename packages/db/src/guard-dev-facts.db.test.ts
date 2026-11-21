@@ -13,7 +13,9 @@ import {
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { oldDevSettingsTx } from './__fixtures__/old-dev-settings.js';
 import { PLAN_OWNER_ROLE, PLAN_ROLE, asRole, planTx } from './__fixtures__/plan.js';
+import { seedDevSetting } from './__fixtures__/plan-gate.js';
 
 const FILE = '0201_guard_dev_facts.sql';
 const GUARD_ROLE = 'policy_owner';
@@ -31,8 +33,6 @@ const BASE = 'c'.repeat(40);
 const AGENT_SQL = 'SELECT * FROM policy.dev_agent_gate($1)';
 const BRANCH_SQL = 'SELECT * FROM policy.dev_branch_gate($1, $2, $3, $4)';
 const ANY_SQL = 'SELECT policy.dev_any_gate() AS any';
-const SETTING_SQL = `INSERT INTO runtime.dev_agent_setting
-  (user_id, agent_id, require_gate, force_with_lease) VALUES ($1, $2, $3, $4)`;
 const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, repo_label, request,
     goal, status, branch, base_ref, updated_at)
   VALUES ($1, $2, $3, $4, 'app', 'r', 'g', $5, $6, 'main', $7)`;
@@ -82,7 +82,7 @@ async function owner(c: pg.Client, user: string, sql: string, params: unknown[])
 
 /** Seeds a dev agent setting of `agent` for `user`. */
 function setting(c: pg.Client, user: string, agent: string, gate: boolean, lease = false) {
-  return owner(c, user, SETTING_SQL, [user, agent, gate, lease]);
+  return seedDevSetting(c, user, agent, { require_gate: gate, force_with_lease: lease });
 }
 
 /** Seeds a plan of `user` and returns its id. */
@@ -312,7 +312,7 @@ describe.skipIf(!dbUrl)('Guard dev gate facts (0201, integration)', () => {
   });
 
   it('re-applies cleanly twice on top of an already migrated database', async () => {
-    await planTx(async (c) => {
+    await oldDevSettingsTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, FILE), 'utf8');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);

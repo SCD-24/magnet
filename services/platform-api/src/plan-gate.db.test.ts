@@ -50,10 +50,16 @@ const GATE_SQL = `INSERT INTO runtime.plan_gate (plan_id, user_id, commit_sha, s
   VALUES ($1, $2, $3, $4, '[{"id":"check_files","ok":false,"detail":"package.json"}]')`;
 const GATE_ROW_SQL = `SELECT state, acked_commit, acked_at IS NOT NULL AS acked,
     clauses->0->>'ok' AS ok FROM runtime.plan_gate WHERE plan_id = $1`;
-const SETTING_SQL = `INSERT INTO runtime.dev_agent_setting (user_id, agent_id, require_gate)
-  VALUES ($1, $2, $3)`;
-const SETTING_ROW_SQL = `SELECT require_gate, force_with_lease FROM runtime.dev_agent_setting
-  WHERE agent_id = $1`;
+const SETTING_SQL = `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
+  VALUES ($1, 'agent', $2, 'require_gate', to_jsonb($3::boolean))
+  ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value`;
+const SETTING_ROW_SQL = `SELECT
+    coalesce(bool_or(value = 'true') FILTER (WHERE key = 'require_gate'), false) AS require_gate,
+    coalesce(bool_or(value = 'true') FILTER (WHERE key = 'force_with_lease'), false)
+      AS force_with_lease
+  FROM runtime.dev_setting WHERE scope = 'agent' AND scope_id = $1 HAVING count(*) > 0`;
+const REQUIRE_OFF_SQL = `UPDATE runtime.dev_setting SET value = 'false'
+  WHERE scope = 'agent' AND key = 'require_gate'`;
 const COMMIT = 'a'.repeat(40);
 const NEWER = 'b'.repeat(40);
 
@@ -239,7 +245,7 @@ describe.skipIf(databaseUrl === undefined)('gate routes (requires DATABASE_URL)'
       expect(await settingOf(c)).toBeUndefined();
       await defaultDevGate(deps, user, agent, DEVELOPER_SETUP_KEY);
       expect(await settingOf(c)).toEqual({ require_gate: true, force_with_lease: false });
-      await asOwner(c, user, 'UPDATE runtime.dev_agent_setting SET require_gate = false');
+      await asOwner(c, user, REQUIRE_OFF_SQL);
       await defaultDevGate(deps, user, agent, DEVELOPER_SETUP_KEY);
       expect(await settingOf(c)).toEqual({ require_gate: false, force_with_lease: false });
     }));
@@ -302,7 +308,6 @@ describe.skipIf(databaseUrl === undefined)('gate routes (requires DATABASE_URL)'
       await lock.query('BEGIN');
       await lock.query("SELECT set_config('app.user_id', $1, true)", [user]);
       await lock.query('DELETE FROM runtime.dev_setting WHERE user_id = $1', [user]);
-      await lock.query('DELETE FROM runtime.dev_agent_setting WHERE user_id = $1', [user]);
       await lock.query('COMMIT');
       await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
       lock.release();

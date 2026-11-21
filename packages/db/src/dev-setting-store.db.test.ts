@@ -14,6 +14,7 @@ import {
   fixture,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { oldDevSettingsTx } from './__fixtures__/old-dev-settings.js';
 import { PLAN_OWNER_ROLE, PLAN_ROLE, asRole, planTx } from './__fixtures__/plan.js';
 import { REPO_KEY } from './__fixtures__/repo-checks.js';
 
@@ -284,7 +285,7 @@ describe.skipIf(!dbUrl)('dev setting store (0207, integration)', () => {
   });
 
   it('re-applies cleanly, twice', async () => {
-    await planTx(async (c) => {
+    await oldDevSettingsTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, FILE), 'utf8');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);

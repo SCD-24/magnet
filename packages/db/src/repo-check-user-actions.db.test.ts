@@ -11,6 +11,8 @@ import {
   PG_INSUFFICIENT_PRIVILEGE,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { readDevSetting } from './__fixtures__/dev-settings.js';
+import { oldDevSettingsTx } from './__fixtures__/old-dev-settings.js';
 import { asOwner, asRole, PLAN_REFUSAL_STATE, PLAN_ROLE, planTx } from './__fixtures__/plan.js';
 import {
   checkHash,
@@ -34,7 +36,7 @@ const MAX_OTHER = 15;
 const TABLES = [
   'repo_check',
   'repo_check_proposal',
-  'repo_setting',
+  'dev_setting',
   'verify_run',
   'verify_result',
   'verify_test',
@@ -322,8 +324,7 @@ describe.skipIf(!dbUrl)('repo check user actions (0196, integration)', () => {
         no_checks: true,
       });
       expect(await api(c, SETTING_SQL, [REPO_KEY, false])).toMatchObject({ no_checks: false });
-      const sql = 'SELECT no_checks FROM runtime.repo_setting WHERE repo_key = $1';
-      expect(await asOwner(c, U, sql, [REPO_KEY])).toEqual([{ no_checks: false }]);
+      expect(await readDevSetting(c, U, 'repo', REPO_KEY, 'no_checks')).toBe(false);
       for (const key of ['', 'k'.repeat(601), null]) {
         await refused(c, { sql: SETTING_SQL, params: [key, true] }, 'check_invalid');
       }
@@ -388,7 +389,7 @@ describe.skipIf(!dbUrl)('repo check user actions (0196, integration)', () => {
     }));
 
   it('re-applies 0196 twice in one transaction', () =>
-    planTx(async (c) => {
+    oldDevSettingsTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);

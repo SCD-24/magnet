@@ -11,6 +11,7 @@ import {
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { oldDevSettingsTx } from './__fixtures__/old-dev-settings.js';
 import { asOwner, asRole, planTx, readPlan, setTaskStatus } from './__fixtures__/plan.js';
 import {
   clause,
@@ -29,7 +30,7 @@ import {
   seedGateRun,
 } from './__fixtures__/plan-gate.js';
 import { BASE_SHA } from './__fixtures__/plan-review.js';
-import { insertRow, REPO_KEY, RUNTIME_ROLE } from './__fixtures__/repo-checks.js';
+import { insertRow, RUNTIME_ROLE, seedRepoSetting } from './__fixtures__/repo-checks.js';
 
 const MIGRATION_FILE = '0199_plan_gate_functions.sql';
 const U = fixture('GA');
@@ -228,7 +229,7 @@ describe.skipIf(!dbUrl)('plan gate finish (0199, integration)', () => {
       await owner(c, "DELETE FROM runtime.verify_run WHERE plan_id = $1 AND kind = 'verify'", [
         p.planId,
       ]);
-      await insertRow(c, U, 'repo_setting', { user_id: U, repo_key: REPO_KEY, no_checks: true });
+      await seedRepoSetting(c, U, true);
       expect(clause(await finishGate(c, U, p.run, facts()), 'checks')).toMatchObject({ ok: true });
     }));
 
@@ -316,7 +317,7 @@ describe.skipIf(!dbUrl)('plan gate finish (0199, integration)', () => {
     }));
 
   it('re-applies twice in one transaction and still computes the gate', () =>
-    planTx(async (c) => {
+    oldDevSettingsTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);

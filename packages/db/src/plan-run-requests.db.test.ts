@@ -11,6 +11,7 @@ import {
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { oldDevSettingsTx } from './__fixtures__/old-dev-settings.js';
 import {
   asOwner,
   asRole,
@@ -371,7 +372,7 @@ describe.skipIf(!dbUrl)('plan run requests (0193, integration)', () => {
     }));
 
   it('re-applies twice in one transaction', () =>
-    planTx(async (c) => {
+    oldDevSettingsTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, MIGRATION_FILE), 'utf8');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);

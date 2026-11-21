@@ -34,7 +34,12 @@ const CREATE_ROLE_SQL = `DO $$ BEGIN
     END IF;
   END IF;
 END $$`;
-const ROWS_SQL = 'SELECT follow_up, follow_up_days FROM runtime.dev_user_setting';
+const ROWS_SQL = `SELECT
+    coalesce(bool_or(value = 'true') FILTER (WHERE key = 'follow_up'), true) AS follow_up,
+    coalesce(max((value #>> '{}')::int) FILTER (WHERE key = 'follow_up_days'), 7)
+      AS follow_up_days
+  FROM runtime.dev_setting WHERE scope = 'user' AND scope_id = ''
+  HAVING count(*) > 0`;
 const URL_PATH = '/v1/me/dev-settings';
 
 /** The routes' transaction statements, as savepoints of the test transaction. */

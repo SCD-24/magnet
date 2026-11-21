@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { expect } from 'vitest';
+import { putDevSetting } from './dev-settings.js';
 import { asOwner, asRole, PLAN_REFUSAL_STATE, PLAN_ROLE, type PlanArgs } from './plan.js';
 
 /**
@@ -98,14 +99,10 @@ export function seedProposal(
  * @param c the client holding the transaction
  * @param user the tenant
  * @param noChecks whether the user said the repository has no checks
- * @returns the inserted row
+ * @returns the written store row
  */
 export function seedRepoSetting(c: pg.Client, user: string, noChecks = true): Promise<Row> {
-  return insertRow(c, user, 'repo_setting', {
-    user_id: user,
-    repo_key: REPO_KEY,
-    no_checks: noChecks,
-  });
+  return putDevSetting(c, user, 'repo', REPO_KEY, 'no_checks', noChecks);
 }
 
 /**

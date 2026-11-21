@@ -1,9 +1,19 @@
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { A, B, NO_TENANT, asTenant, dbUrl, fixture } from './__fixtures__/db.js';
+import { restoreOldDevSettings } from './__fixtures__/old-dev-settings.js';
 import { PLAN_OWNER_ROLE, asOwner, asRole, planTx } from './__fixtures__/plan.js';
-import { seedDevSetting } from './__fixtures__/plan-gate.js';
-import { REPO_KEY, insertRow, seedRepoSetting } from './__fixtures__/repo-checks.js';
+import { REPO_KEY, insertRow } from './__fixtures__/repo-checks.js';
+
+/**
+ * 0218 dropped the three old settings tables and the mirror; an installation upgrading from
+ * before 0207 still runs 0207 with them. Each case runs on that state, rebuilt in its transaction.
+ */
+const oldTx = (fn: (c: pg.Client) => Promise<void>): Promise<void> =>
+  planTx(async (c) => {
+    await restoreOldDevSettings(c);
+    await fn(c);
+  });
 
 const AGENT = fixture('DM1');
 const PUT_SQL = `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
@@ -63,7 +73,7 @@ const REPO: [Scope, string] = ['repo', REPO_KEY];
 
 describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   it('copies require_gate and force_with_lease of an agent out, and resets them on delete', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       await put(c, A, AGENT_SCOPE, 'require_gate', true);
       expect(await read(c, A, AGENT_ROW_SQL)).toEqual([
         { require_gate: true, force_with_lease: false },
@@ -85,7 +95,7 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('copies no_checks of a repository out, and resets it on delete', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       await put(c, A, REPO, 'no_checks', true);
       expect(await read(c, A, REPO_ROW_SQL)).toEqual([{ repo_key: REPO_KEY, no_checks: true }]);
       await c.query(DEL_SQL, ['no_checks']);
@@ -94,7 +104,7 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('copies follow_up and follow_up_days out, 7 for days out of range, and resets them', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       await put(c, A, USER, 'follow_up', false);
       expect(await read(c, A, USER_ROW_SQL)).toEqual([{ follow_up: false, follow_up_days: 7 }]);
       await put(c, A, USER, 'follow_up_days', 12);
@@ -109,7 +119,7 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('writes no old row for another key or another scope', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       await put(c, A, AGENT_SCOPE, 'verify_attempts', 5);
       await put(c, A, USER, 'require_gate', true);
       await put(c, A, AGENT_SCOPE, 'follow_up', false);
@@ -119,8 +129,13 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('copies an agent row in: INSERT only TRUE columns, UPDATE only changed columns', async () => {
-    await planTx(async (c) => {
-      await seedDevSetting(c, A, AGENT, { require_gate: false, force_with_lease: false });
+    await oldTx(async (c) => {
+      await insertRow(c, A, 'dev_agent_setting', {
+        user_id: A,
+        agent_id: AGENT,
+        require_gate: false,
+        force_with_lease: false,
+      });
       expect(await store(c, A)).toEqual([]);
       await c.query('UPDATE runtime.dev_agent_setting SET require_gate = true');
       expect(await store(c, A)).toEqual([['agent', AGENT, 'require_gate', true]]);
@@ -133,16 +148,26 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
       ]);
       await c.query('DELETE FROM runtime.dev_agent_setting');
       expect(await store(c, A)).toEqual([]);
-      await seedDevSetting(c, A, AGENT, { require_gate: true, force_with_lease: false });
+      await insertRow(c, A, 'dev_agent_setting', {
+        user_id: A,
+        agent_id: AGENT,
+        require_gate: true,
+        force_with_lease: false,
+      });
       expect(await store(c, A)).toEqual([['agent', AGENT, 'require_gate', true]]);
     });
   });
 
   it('keeps a user-level require_gate for an agent whose old row was inserted off', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       const gate = "SELECT runtime.dev_setting_bool($1, $2, NULL, 'require_gate') AS r";
       await put(c, A, USER, 'require_gate', true);
-      await seedDevSetting(c, A, AGENT, { require_gate: false, force_with_lease: false });
+      await insertRow(c, A, 'dev_agent_setting', {
+        user_id: A,
+        agent_id: AGENT,
+        require_gate: false,
+        force_with_lease: false,
+      });
       expect((await asOwner(c, A, gate, [A, AGENT]))[0]).toEqual({ r: true });
       await c.query('UPDATE runtime.dev_agent_setting SET require_gate = true');
       await c.query('UPDATE runtime.dev_agent_setting SET require_gate = false');
@@ -151,8 +176,8 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('copies a repository row in on insert, update and delete', async () => {
-    await planTx(async (c) => {
-      await seedRepoSetting(c, A, false);
+    await oldTx(async (c) => {
+      await insertRow(c, A, 'repo_setting', { user_id: A, repo_key: REPO_KEY, no_checks: false });
       expect(await store(c, A)).toEqual([['repo', REPO_KEY, 'no_checks', false]]);
       await c.query('UPDATE runtime.repo_setting SET no_checks = true');
       expect(await store(c, A)).toEqual([['repo', REPO_KEY, 'no_checks', true]]);
@@ -162,7 +187,7 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('copies a user row in on insert, update and delete', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       await insertRow(c, A, 'dev_user_setting', {
         user_id: A,
         follow_up: false,
@@ -183,7 +208,7 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('makes one row on each side for one write, with no loop', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       await put(c, A, AGENT_SCOPE, 'require_gate', true);
       await put(c, A, REPO, 'no_checks', true);
       await put(c, A, USER, 'follow_up_days', 3);
@@ -193,7 +218,11 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
         ['repo', REPO_KEY, 'no_checks', true],
         ['user', '', 'follow_up_days', 3],
       ]);
-      await seedDevSetting(c, B, AGENT, { force_with_lease: true });
+      await insertRow(c, B, 'dev_agent_setting', {
+        user_id: B,
+        agent_id: AGENT,
+        force_with_lease: true,
+      });
       expect(await counts(c, B)).toEqual([1, 1, 0, 0]);
       expect(await read(c, B, AGENT_ROW_SQL)).toEqual([
         { require_gate: false, force_with_lease: true },
@@ -202,7 +231,7 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('mirrors nothing either way while app.user_id is empty', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       await asRole(c, PLAN_OWNER_ROLE, NO_TENANT);
       for (const t of ['dev_setting', ...OLD_TABLES]) {
         await c.query(`ALTER TABLE runtime.${t} NO FORCE ROW LEVEL SECURITY`);
@@ -225,7 +254,7 @@ describe.skipIf(!dbUrl)('dev setting mirror (0207, integration)', () => {
   });
 
   it('removes a deleted user’s store rows and their old rows, and keeps another user’s', async () => {
-    await planTx(async (c) => {
+    await oldTx(async (c) => {
       for (const u of [A, B]) {
         await asTenant(c, u);
         await c.query(USER_SQL, [u, `dm-${u}`]);

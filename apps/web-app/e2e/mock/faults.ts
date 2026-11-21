@@ -1,5 +1,6 @@
 import { STATUS_BAD_REQUEST, STATUS_NO_CONTENT, readBody, sendJson, type Handler } from './http.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { parsePlansBody, seedPlanDevelopment } from './planDevSeed.js';
 import { resetPlans, seedPlans } from './plans.js';
 
 /** Fault targets of the routines routes (any method). */
@@ -99,18 +100,22 @@ async function setFault(req: IncomingMessage, res: ServerResponse): Promise<void
 }
 
 async function setPlans(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  let plans: unknown;
+  let raw: unknown;
   try {
-    plans = (JSON.parse(await readBody(req)) as { plans?: unknown }).plans;
+    raw = JSON.parse(await readBody(req));
   } catch {
-    plans = undefined;
+    raw = undefined;
   }
-  if (plans !== 'seeded' && plans !== 'none') {
+  const body = parsePlansBody(raw);
+  if (!body) {
     sendJson(res, STATUS_BAD_REQUEST, { code: 'bad_request' });
     return;
   }
   resetPlans();
-  if (plans === 'seeded') seedPlans();
+  if (body.plans === 'seeded') {
+    seedPlans();
+    seedPlanDevelopment(body);
+  }
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
@@ -120,7 +125,9 @@ async function setPlans(req: IncomingMessage, res: ServerResponse): Promise<void
  * the matching route (mode 'conflict' answers one 409 on routine-patch, or one 409 member_limit on
  * room-member; 'unauthorized' a 401). 'room-member' covers PUT/DELETE /v1/rooms/:id/members/:agentId.
  * POST /__mock/plans with { plans: 'seeded' | 'none' } replaces the Plan view's plans with the two
- * seeded plans of agent A (see plans.ts) or with none; POST /__mock/reset also leaves none.
+ * seeded plans of agent A (see plans.ts) or with none; POST /__mock/reset also leaves none. Beside
+ * 'seeded' it takes standards: 'pending' (the open plan's repository standards file waits) and
+ * health: 'listed' (its checks carry test health), see planDevSeed.ts.
  * @param req - the request.
  * @param res - the response.
  * @param url - parsed request URL.

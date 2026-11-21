@@ -228,6 +228,9 @@ export function seedPlans(): void {
   for (const plan of [openPlan(), shippedPlan()]) plans.set(plan.id, plan);
 }
 
+/** The stored plan with this id, which a seed may change in place. */
+export const planOf = (id: string): PlanDetail | undefined => plans.get(id);
+
 /** What the plan waits on from the user, by the contract's order. */
 function needsOf(plan: PlanDetail): PlanNeeds | null {
   if (plan.status === 'needs_user') return 'answer';

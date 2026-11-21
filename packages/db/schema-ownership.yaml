@@ -299,7 +299,7 @@ schemas:
       'policy.dev_agent_gate(text)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
-        reason: "The Guard reads an agent's dev gate and force-with-lease setting; it has no read on runtime.dev_agent_setting (0201)."
+        reason: "The Guard reads an agent's dev gate and force-with-lease setting; it has no read on runtime.dev_setting (0201, 0209)."
       'policy.dev_branch_gate(text,text,text,boolean)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -307,7 +307,7 @@ schemas:
       'policy.dev_any_gate()':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
-        reason: 'The Guard asks whether any agent of the user requires the dev gate; it has no read on runtime.dev_agent_setting (0201).'
+        reason: 'The Guard asks whether any agent of the user requires the dev gate; it has no read on runtime.dev_setting (0201, 0209).'
       'policy.dev_push_plans(text,text)':
         owner: runtime_owner
         execute: [policy_owner, runtime_owner]
@@ -496,7 +496,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings, dev agent settings, dev user setting, repository standards and dev settings store, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards and dev settings store, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -612,7 +612,7 @@ schemas:
       'runtime.repo_setting_set(text,boolean)':
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
-        reason: 'Platform API only reads the checks store; the user says whether a repository has no checks only here, and no agent role executes it (0196).'
+        reason: 'Platform API only reads the checks store; the user says whether a repository has no checks only here, written to runtime.dev_setting and answered from it, and no agent role executes it (0196, 0208, 0218).'
       'runtime.plan_gate_request(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -628,7 +628,7 @@ schemas:
       'runtime.dev_agent_setting_set(ulid,boolean,boolean)':
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
-        reason: 'Platform API only reads the dev agent settings; the user switches the gate requirement and force-with-lease of an agent only here, and no agent role executes it (0200).'
+        reason: 'Platform API only reads runtime.dev_setting; the user switches the gate requirement and force-with-lease of an agent only here, written to the store and answered from it, and no agent role executes it (0200, 0208, 0218).'
       'runtime.plan_pr_report(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -648,7 +648,7 @@ schemas:
       'runtime.dev_user_setting_set(boolean,integer)':
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
-        reason: 'Platform API only reads the dev user setting; the user switches the pull request follow-up and its days only here, and no agent role executes it (0205).'
+        reason: 'Platform API only reads runtime.dev_setting; the user switches the pull request follow-up and its days only here, written to the store and answered from it, and no agent role executes it (0205, 0208, 0218).'
       'runtime.dev_settings_for(ulid,text)':
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner, runtime_service]
@@ -657,22 +657,6 @@ schemas:
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]
         reason: "Platform API only reads runtime.dev_setting; the user sets and clears development settings of one scope only here, under the scope's key lock and the 64-row cap, and no agent role executes it (0208)."
-      'runtime.dev_setting_mirror_out()':
-        owner: runtime_owner
-        execute: [runtime_owner]
-        reason: 'Trigger on runtime.dev_setting for one release: copies require_gate, force_with_lease, no_checks, follow_up and follow_up_days into the settings tables previous-release pods read (0207).'
-      'runtime.dev_agent_setting_mirror_in()':
-        owner: runtime_owner
-        execute: [runtime_owner]
-        reason: "Trigger on runtime.dev_agent_setting for one release: copies a previous-release pod's write of an agent's gate requirement and force-with-lease into runtime.dev_setting (0207)."
-      'runtime.repo_setting_mirror_in()':
-        owner: runtime_owner
-        execute: [runtime_owner]
-        reason: "Trigger on runtime.repo_setting for one release: copies a previous-release pod's write of a repository's no_checks into runtime.dev_setting (0207)."
-      'runtime.dev_user_setting_mirror_in()':
-        owner: runtime_owner
-        execute: [runtime_owner]
-        reason: "Trigger on runtime.dev_user_setting for one release: copies a previous-release pod's write of the follow-up switch and days into runtime.dev_setting (0207)."
       'runtime.retrieval_task_scope(ulid)':
         owner: runtime_owner
         execute: [memory_engine_reader, runtime_owner]

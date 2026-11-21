@@ -46,8 +46,9 @@ const PROPOSAL_SQL = `INSERT INTO runtime.repo_check_proposal (user_id, repo_key
   FROM (SELECT encode(sha256(''::bytea), 'hex') AS sha) h`;
 const GATE_SQL = `INSERT INTO runtime.plan_gate (plan_id, user_id, commit_sha, state, clauses)
   VALUES ($1, $2, $3, $4, '[]')`;
-const SETTING_SQL = `INSERT INTO runtime.dev_agent_setting (user_id, agent_id, require_gate)
-  VALUES ($1, $2, true)`;
+const SETTING_SQL = `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
+  VALUES ($1, 'agent', $2, 'require_gate', 'true')
+  ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value`;
 /** A block notice of `$3` for the repository `$4` (NULL: any), made `$5` days ago. */
 const NOTICE_SQL = `INSERT INTO policy.pr_block_notice (id, user_id, agent_id, role, reason, repo_key, at)
   VALUES ($1, $2, $3, 'open_pr', $6, $4, now() - make_interval(days => $5::int))`;

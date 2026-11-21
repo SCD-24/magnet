@@ -226,3 +226,7 @@ pub fn evaluate_spawn(ctx: &EvalCtx<'_>, hard: Option<Decision>) -> Decision {
 #[cfg(test)]
 #[path = "spawn_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "spawn_catalogue_tests.rs"]
+mod catalogue_tests;

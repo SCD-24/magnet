@@ -101,7 +101,9 @@ describe.skipIf(!DATABASE_URL)('stored gate settings against postgres', () => {
       await as(user, 'runtime_owner', async (c) => {
         await c.query('DELETE FROM runtime.plan WHERE agent_id = $1', [agent]);
         await c.query('DELETE FROM runtime.dev_setting WHERE user_id = $1', [user]);
-        await c.query('DELETE FROM runtime.dev_agent_setting WHERE agent_id = $1', [agent]);
+        await c.query(`DELETE FROM runtime.dev_setting WHERE scope = 'agent' AND scope_id = $1`, [
+          agent,
+        ]);
       });
       await tx(user, async (c) => {
         await c.query('DELETE FROM registry.agent WHERE id = $1', [agent]);

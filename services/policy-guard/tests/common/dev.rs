@@ -160,9 +160,9 @@ impl Seed {
     pub async fn require_gate(&self, required: bool) {
         let mut tx = self.tx().await;
         sqlx::query(
-            "INSERT INTO runtime.dev_agent_setting (user_id, agent_id, require_gate) \
-             VALUES ($1::text, $2::text, $3) ON CONFLICT (user_id, agent_id) \
-             DO UPDATE SET require_gate = EXCLUDED.require_gate",
+            "INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value) \
+             VALUES ($1::text, 'agent', $2::text, 'require_gate', to_jsonb($3::boolean)) \
+             ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value",
         )
         .bind(&self.user)
         .bind(&self.agent)
@@ -334,7 +334,7 @@ impl Seed {
             "policy.pr_block_notice",
             "policy.pr_approval_setting",
             "runtime.plan",
-            "runtime.dev_agent_setting",
+            "runtime.dev_setting",
         ] {
             let mut tx = self.tx().await;
             sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))

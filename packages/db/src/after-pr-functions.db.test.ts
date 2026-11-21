@@ -12,6 +12,7 @@ import {
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
+import { oldDevSettingsTx } from './__fixtures__/old-dev-settings.js';
 import {
   asRole,
   callPlan,
@@ -333,7 +334,7 @@ describe.skipIf(!dbUrl)('after-PR functions 0205 (integration)', () => {
   });
 
   it('applies 0204 and 0205 twice', async () => {
-    await planTx(async (c) => {
+    await oldDevSettingsTx(async (c) => {
       for (const file of ['0204_push_facts_branch_rules.sql', '0205_after_pr_functions.sql']) {
         const sql = readFileSync(resolve(migrationsDir, file), 'utf8');
         await reapplyMigrationSql(c, sql);

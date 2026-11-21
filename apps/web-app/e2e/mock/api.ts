@@ -31,6 +31,8 @@ import { handleRoutines } from './routines.js';
 import { handleSecrets } from './secrets.js';
 import { handleTools } from './tools.js';
 import { handleAgentTemplates } from './agentTemplates.js';
+import { handleDevelopment, resetDevelopment } from './development.js';
+import { handleDevelopmentStandards } from './developmentStandards.js';
 import { handlePlans, resetPlans } from './plans.js';
 import { handleKnowledge, handleKnowledgeControl, resetKnowledge } from './knowledge.js';
 import { handleSetups, resetSetups } from './setups.js';
@@ -66,6 +68,7 @@ export function resetDefaultAgent(): void {
   resetPlans();
   resetPrApproval();
   resetDevSettings();
+  resetDevelopment();
 }
 
 /** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
@@ -199,6 +202,12 @@ function handleRead(req: IncomingMessage, res: ServerResponse, url: URL): boolea
 /** The rooms routes, which lead a new 2+ agent room with the current default agent. */
 const handleRoomsOfMe: Handler = (req, res, url) => handleRooms(req, res, url, currentDefaultId());
 
+/** The follow-up settings routes and the development settings and standards routes. */
+const handleDev: Handler = (req, res, url) =>
+  handleDevSettings(req, res, url) ||
+  handleDevelopment(req, res, url) ||
+  handleDevelopmentStandards(req, res, url);
+
 /** The setups and the computer routes, which the dispatch chain tries as one step. */
 const handleSetupsAndComputer: Handler = (req, res, url) =>
   handleSetups(req, res, url) || handleComputer(req, res, url);
@@ -228,7 +237,7 @@ export const handleApi: Handler = (req, res, url) => {
   if (handleWebSearch(req, res, url) || handleAuthMode(req, res, url)) return true;
   if (handleSecrets(req, res, url) || handlePlans(req, res, url)) return true;
   if (handleMessages(req, res, url.pathname) || handleRoomsOfMe(req, res, url)) return true;
-  if (handleAgentWrite(req, res, url.pathname) || handleDevSettings(req, res, url)) return true;
+  if (handleAgentWrite(req, res, url.pathname) || handleDev(req, res, url)) return true;
   if (handleDefaultAgent(req, res, url.pathname)) return true;
   if (handleLifecycle(req, res, url, LIFECYCLE)) return true;
   if (handleAgentBootstrap(req, res, url.pathname) || handleAgentCreate(req, res, url.pathname)) {

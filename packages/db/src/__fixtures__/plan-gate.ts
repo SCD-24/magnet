@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { expect } from 'vitest';
 import { randomUlid } from './db.js';
+import { putDevSetting } from './dev-settings.js';
 import {
   asOwner,
   asRole,
@@ -13,14 +14,7 @@ import {
   taskItem,
 } from './plan.js';
 import { BASE_SHA, startReview } from './plan-review.js';
-import {
-  COMMIT,
-  insertRow,
-  RUNTIME_ROLE,
-  seedResult,
-  seedRun,
-  seedRunning,
-} from './repo-checks.js';
+import { COMMIT, RUNTIME_ROLE, seedResult, seedRun, seedRunning } from './repo-checks.js';
 
 /**
  * Shared helpers for the DB-gated tests of the ship gate (0199, 0200): a plan whose gate passes,
@@ -208,15 +202,19 @@ export async function expectGateRefused(
  * @param user the tenant
  * @param agent the agent
  * @param setting the gate requirement and force-with-lease
- * @returns the inserted row
+ * @returns the written store rows, one per key given
  */
-export function seedDevSetting(
+export async function seedDevSetting(
   c: pg.Client,
   user: string,
   agent: string,
   setting: { require_gate?: boolean; force_with_lease?: boolean } = { require_gate: true },
-): Promise<Row> {
-  return insertRow(c, user, 'dev_agent_setting', { user_id: user, agent_id: agent, ...setting });
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (const [key, value] of Object.entries(setting)) {
+    if (value !== undefined) rows.push(await putDevSetting(c, user, 'agent', agent, key, value));
+  }
+  return rows;
 }
 
 /**

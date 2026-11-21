@@ -95,6 +95,29 @@ Faults are injected with `POST /__mock/fault` and the targets `routines`, `routi
 (`{ external: { name, enabled } }`, bumping its version). `POST /__mock/reset` restores them.
 The visual screens `routines-list`, `routines-empty` (desktop) and `routines-mobile` capture the section.
 
+### Development
+
+The mock is a flag-off deployment: `GET /v1/me/development` answers 404 `not_found`, so the app hides
+the Development page, the agent panel's Development section and the Plan view's development
+surfaces. `POST /__mock/development` with `{ on: true, stepUp?: false }` (`e2e/mock/development.ts`)
+switches them on with a fresh in-memory state: `GET` and `PUT` of `/v1/me/development` and
+`/v1/agents/:id/development` (the catalogue's keys, defaults, scopes and loosening rules; with
+`stepUp: false` a loosening change answers 403 `step_up_required`) and the four standards routes
+(`e2e/mock/developmentStandards.ts`). `{ on: false }` and `POST /__mock/reset` switch them off. Switch
+them on before the app loads: it probes once on mount, and a browser reload hides the surfaces again,
+so `development.spec.ts` leaves the page and opens it again instead.
+`POST /__mock/plans` takes two more seeds beside `plans: 'seeded'` (`e2e/mock/planDevSeed.ts`):
+`standards: 'pending'` gives the open plan a repository standards file that waits and loosens one
+value (the decide route of `planStandards.ts` answers it), and `health: 'listed'` gives its checks a
+test health with a slowest test, a flaky test, a flaky check and a check over budget.
+`development.spec.ts` and `plan-development.spec.ts` (project `chromium`) cover the pages and the plan
+cards. `development.visual.spec.ts` captures five screens under the four visual projects:
+`development-page`, `agent-development`, `standards-editor`, `plan-standards` and
+`plan-check-health`; baselines are in `e2e/development.visual.spec.ts-snapshots/`. Only
+`development-page` and the desktop `plan-check-health` have baselines; `agent-development`,
+`standards-editor`, `plan-standards` and the mobile `plan-check-health` are skipped until the
+follow-up UI fix set removes the layout and copy defects they would show.
+
 ### Button and input states
 
 `button-input-states.visual.spec.ts` renders a fixture sheet of the shared `.button*`, `.field`

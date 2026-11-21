@@ -241,7 +241,6 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
       await lock.query('BEGIN');
       await lock.query("SELECT set_config('app.user_id', $1, true)", [user]);
       await lock.query('DELETE FROM runtime.dev_setting WHERE user_id = $1', [user]);
-      await lock.query('DELETE FROM runtime.dev_agent_setting WHERE user_id = $1', [user]);
       await lock.query('COMMIT');
       await lock.query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]);
       lock.release();
