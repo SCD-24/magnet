@@ -13,6 +13,7 @@ export const DEV_TEXT_KEYS = [
   'dev-debug',
   'dev-standards',
   'dev-test-health',
+  'dev-frontend-design',
 ] as const;
 
 /** One of the development-workflow skill keys, with or without a text. */

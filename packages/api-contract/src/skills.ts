@@ -48,6 +48,7 @@ export const DEV_SKILL_KEYS = [
   'dev-debug',
   'dev-standards',
   'dev-test-health',
+  'dev-frontend-design',
 ] as const;
 
 /**

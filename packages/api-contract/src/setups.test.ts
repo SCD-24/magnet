@@ -89,7 +89,7 @@ describe.each(GRANTING)('built-in setup $key', ({ grants, skills }) => {
 });
 
 describe('the skills of the dev setups', () => {
-  it('give Developer all eleven dev skills and QA the five that need no ship or plan update', () => {
+  it('give Developer all twelve dev skills and QA the five that need no ship or plan update', () => {
     expect([...(builtinSetup('developer')?.skills ?? [])].sort()).toEqual(
       [...DEV_SKILL_KEYS].sort(),
     );

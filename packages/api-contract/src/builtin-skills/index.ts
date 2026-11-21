@@ -1,5 +1,6 @@
 import { DEV_AFTER_PR } from './dev-after-pr.js';
 import { DEV_DEBUG } from './dev-debug.js';
+import { DEV_FRONTEND_DESIGN } from './dev-frontend-design.js';
 import { DEV_IMPLEMENT } from './dev-implement.js';
 import { DEV_MAP } from './dev-map.js';
 import { DEV_PLAN } from './dev-plan.js';
@@ -24,4 +25,5 @@ export const DEV_BUILTIN_SKILLS: readonly DevSkill[] = [
   DEV_DEBUG,
   DEV_STANDARDS_SKILL,
   DEV_TEST_HEALTH,
+  DEV_FRONTEND_DESIGN,
 ];

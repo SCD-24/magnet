@@ -12,7 +12,7 @@ import {
 } from './skills.js';
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
 
-const BUILTIN_COUNT = 16;
+const BUILTIN_COUNT = 17;
 const GENERAL_COUNT = 5;
 
 describe('BUILTIN_SKILLS', () => {
@@ -57,7 +57,7 @@ describe('BUILTIN_SKILLS', () => {
 });
 
 describe('RESERVED_SKILL_KEYS', () => {
-  it('equals the sixteen keys of the 0175 CHECK, in order', () => {
+  it('equals the seventeen reserved keys, in order', () => {
     expect([...RESERVED_SKILL_KEYS]).toEqual([
       'install-non-debian-app',
       'share-screenshot-or-file',
@@ -75,6 +75,7 @@ describe('RESERVED_SKILL_KEYS', () => {
       'dev-debug',
       'dev-standards',
       'dev-test-health',
+      'dev-frontend-design',
     ]);
   });
 

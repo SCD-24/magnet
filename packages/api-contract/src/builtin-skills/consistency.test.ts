@@ -56,9 +56,9 @@ describe('skillFacts', () => {
   it('keeps every DEV_TEXT_KEYS entry one of DEV_SKILL_KEYS', () => {
     for (const key of DEV_TEXT_KEYS) expect(DEV_SKILL_KEYS).toContain(key);
   });
-  it('knows all eleven skill keys and has no plan action off', () => {
+  it('knows all twelve skill keys and has no plan action off', () => {
     expect(facts.skillKeys).toEqual([...DEV_SKILL_KEYS]);
-    expect(facts.skillKeys).toHaveLength(11);
+    expect(facts.skillKeys).toHaveLength(12);
     expect(facts.planActionsOff).toEqual([]);
     expect(facts.outsideNameHashes).toBe(OUTSIDE_NAME_HASHES);
   });
@@ -114,7 +114,7 @@ describe('skillProblems', () => {
       "'devflow mapp' is not a devflow command.",
     ]);
   });
-  it('allows a text to name any of the eleven skill keys', () => {
+  it('allows a text to name any of the twelve skill keys', () => {
     for (const key of ['dev-tests', 'dev-after-pr', 'dev-plan']) {
       expect(problems({ instructions: `files__read, then ${key}.` })).toEqual([]);
     }

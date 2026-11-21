@@ -84,7 +84,7 @@ export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
       {
         tool_id: 'computer',
         version: 1,
-        actions: ['exec', 'run_job', 'list_programs', 'program_logs', 'wake_when'],
+        actions: ['exec', 'run_job', 'list_programs', 'program_logs', 'wake_when', 'screenshot'],
       },
       {
         tool_id: 'files',
@@ -106,6 +106,7 @@ export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
       'dev-debug',
       'dev-standards',
       'dev-test-health',
+      'dev-frontend-design',
     ],
     settings: { subAgents: true },
     listed: 'flag',
