@@ -11,6 +11,7 @@ import {
   makeResolveUser,
   sanitizeUsername,
 } from './users-accounts.js';
+import { makeListAccountDecisions } from './users-decisions.js';
 
 export { parseAdminEmails, isAdminActor, sanitizeUsername };
 
@@ -26,5 +27,6 @@ export function registerUsers(router: ConnectRouter, pool: pg.Pool): void {
     getAccountStatus: makeGetAccountStatus(pool),
     listPendingAccounts: makeListPendingAccounts(pool),
     decideAccount: makeDecideAccount(pool),
+    listAccountDecisions: makeListAccountDecisions(pool),
   });
 }

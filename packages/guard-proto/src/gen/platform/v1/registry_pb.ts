@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file platform/v1/registry.proto.
  */
 export const file_platform_v1_registry: GenFile = /*@__PURE__*/
-  fileDesc("ChpwbGF0Zm9ybS92MS9yZWdpc3RyeS5wcm90bxILcGxhdGZvcm0udjEihQEKEUVuc3VyZVVzZXJSZXF1ZXN0Eg4KBmlzc3VlchgBIAEoCRIPCgdzdWJqZWN0GAIgASgJEhoKEnByZWZlcnJlZF91c2VybmFtZRgDIAEoCRINCgVlbWFpbBgEIAEoCRIWCg5lbWFpbF92ZXJpZmllZBgFIAEoCBIMCgRuYW1lGAYgASgJIngKEkVuc3VyZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhgKEGRlZmF1bHRfYWdlbnRfaWQYAyABKAkSDwoHY3JlYXRlZBgEIAEoCBIOCgZzdGF0dXMYBSABKAlKBAgGEAciNQoSUmVzb2x2ZVVzZXJSZXF1ZXN0Eg4KBmlzc3VlchgBIAEoCRIPCgdzdWJqZWN0GAIgASgJIjYKE1Jlc29sdmVVc2VyUmVzcG9uc2USDwoHdXNlcl9pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkiogIKBUFnZW50EgoKAmlkGAEgASgJEg4KBmhhbmRsZRgCIAEoCRIOCgZzdGF0dXMYAyABKAkSGgoSZGVmaW5pdGlvbl92ZXJzaW9uGAQgASgJEhQKDGluc3RydWN0aW9ucxgFIAEoCRITCgttb2RlbF9jbGFzcxgGIAEoCRIoCgV0b29scxgHIAMoCzIZLnBsYXRmb3JtLnYxLkFnZW50VG9vbFJlZhIWCg5tb2RlbF9wcm92aWRlchgIIAEoCRIQCghtb2RlbF9pZBgJIAEoCRIMCgRuYW1lGAogASgJEhMKC2Rlc2NyaXB0aW9uGAsgASgJEhcKD2Nhbl9kZWxlZ2F0ZV90bxgMIAMoCRIWCg5zcGF3bl9kaXNhYmxlZBgNIAEoCCJBCgxBZ2VudFRvb2xSZWYSDwoHdG9vbF9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEg8KB2FjdGlvbnMYAyADKAkiZQoRTGlzdEFnZW50c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCglwYWdlX3NpemUYAiABKAUSEgoKcGFnZV90b2tlbhgDIAEoCRIYChBpbmNsdWRlX2FyY2hpdmVkGAQgASgIIlEKEkxpc3RBZ2VudHNSZXNwb25zZRIiCgZhZ2VudHMYASADKAsyEi5wbGF0Zm9ybS52MS5BZ2VudBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiagoPR2V0QWdlbnRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQaW5jbHVkZV9hcmNoaXZlZBgDIAEoCBIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAUiNwoUUmVzb2x2ZUhhbmRsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIOCgZoYW5kbGUYAiABKAkiKQoWR2V0RGVmYXVsdEFnZW50UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJInYKGkxpc3RQZW5kaW5nQWNjb3VudHNSZXF1ZXN0EhUKDWFjdG9yX3VzZXJfaWQYASABKAkSEwoLYWN0b3JfZW1haWwYAiABKAkSHAoUYWN0b3JfZW1haWxfdmVyaWZpZWQYAyABKAgSDgoGc3RhdHVzGAQgASgJIoYBCg5QZW5kaW5nQWNjb3VudBIPCgd1c2VyX2lkGAEgASgJEg0KBWVtYWlsGAIgASgJEhQKDHNpZ25lZF91cF9hdBgEIAEoCRIOCgZzdGF0dXMYBSABKAkSEAoIdXNlcm5hbWUYBiABKAkSFgoOZW1haWxfdmVyaWZpZWQYByABKAhKBAgDEAQiTAobTGlzdFBlbmRpbmdBY2NvdW50c1Jlc3BvbnNlEi0KCGFjY291bnRzGAEgAygLMhsucGxhdGZvcm0udjEuUGVuZGluZ0FjY291bnQiiQEKFERlY2lkZUFjY291bnRSZXF1ZXN0EhUKDWFjdG9yX3VzZXJfaWQYASABKAkSFgoOdGFyZ2V0X3VzZXJfaWQYAiABKAkSDwoHYXBwcm92ZRgDIAEoCBITCgthY3Rvcl9lbWFpbBgEIAEoCRIcChRhY3Rvcl9lbWFpbF92ZXJpZmllZBgFIAEoCCIXChVEZWNpZGVBY2NvdW50UmVzcG9uc2UiKgoXR2V0QWNjb3VudFN0YXR1c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSIqChhHZXRBY2NvdW50U3RhdHVzUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJMtMDCg1Vc2VyRGlyZWN0b3J5Ek0KCkVuc3VyZVVzZXISHi5wbGF0Zm9ybS52MS5FbnN1cmVVc2VyUmVxdWVzdBofLnBsYXRmb3JtLnYxLkVuc3VyZVVzZXJSZXNwb25zZRJQCgtSZXNvbHZlVXNlchIfLnBsYXRmb3JtLnYxLlJlc29sdmVVc2VyUmVxdWVzdBogLnBsYXRmb3JtLnYxLlJlc29sdmVVc2VyUmVzcG9uc2USaAoTTGlzdFBlbmRpbmdBY2NvdW50cxInLnBsYXRmb3JtLnYxLkxpc3RQZW5kaW5nQWNjb3VudHNSZXF1ZXN0GigucGxhdGZvcm0udjEuTGlzdFBlbmRpbmdBY2NvdW50c1Jlc3BvbnNlElYKDURlY2lkZUFjY291bnQSIS5wbGF0Zm9ybS52MS5EZWNpZGVBY2NvdW50UmVxdWVzdBoiLnBsYXRmb3JtLnYxLkRlY2lkZUFjY291bnRSZXNwb25zZRJfChBHZXRBY2NvdW50U3RhdHVzEiQucGxhdGZvcm0udjEuR2V0QWNjb3VudFN0YXR1c1JlcXVlc3QaJS5wbGF0Zm9ybS52MS5HZXRBY2NvdW50U3RhdHVzUmVzcG9uc2UyqQIKBkFnZW50cxJNCgpMaXN0QWdlbnRzEh4ucGxhdGZvcm0udjEuTGlzdEFnZW50c1JlcXVlc3QaHy5wbGF0Zm9ybS52MS5MaXN0QWdlbnRzUmVzcG9uc2USPAoIR2V0QWdlbnQSHC5wbGF0Zm9ybS52MS5HZXRBZ2VudFJlcXVlc3QaEi5wbGF0Zm9ybS52MS5BZ2VudBJGCg1SZXNvbHZlSGFuZGxlEiEucGxhdGZvcm0udjEuUmVzb2x2ZUhhbmRsZVJlcXVlc3QaEi5wbGF0Zm9ybS52MS5BZ2VudBJKCg9HZXREZWZhdWx0QWdlbnQSIy5wbGF0Zm9ybS52MS5HZXREZWZhdWx0QWdlbnRSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnRiBnByb3RvMw");
+  fileDesc("ChpwbGF0Zm9ybS92MS9yZWdpc3RyeS5wcm90bxILcGxhdGZvcm0udjEihQEKEUVuc3VyZVVzZXJSZXF1ZXN0Eg4KBmlzc3VlchgBIAEoCRIPCgdzdWJqZWN0GAIgASgJEhoKEnByZWZlcnJlZF91c2VybmFtZRgDIAEoCRINCgVlbWFpbBgEIAEoCRIWCg5lbWFpbF92ZXJpZmllZBgFIAEoCBIMCgRuYW1lGAYgASgJIngKEkVuc3VyZVVzZXJSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhgKEGRlZmF1bHRfYWdlbnRfaWQYAyABKAkSDwoHY3JlYXRlZBgEIAEoCBIOCgZzdGF0dXMYBSABKAlKBAgGEAciNQoSUmVzb2x2ZVVzZXJSZXF1ZXN0Eg4KBmlzc3VlchgBIAEoCRIPCgdzdWJqZWN0GAIgASgJIjYKE1Jlc29sdmVVc2VyUmVzcG9uc2USDwoHdXNlcl9pZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkiogIKBUFnZW50EgoKAmlkGAEgASgJEg4KBmhhbmRsZRgCIAEoCRIOCgZzdGF0dXMYAyABKAkSGgoSZGVmaW5pdGlvbl92ZXJzaW9uGAQgASgJEhQKDGluc3RydWN0aW9ucxgFIAEoCRITCgttb2RlbF9jbGFzcxgGIAEoCRIoCgV0b29scxgHIAMoCzIZLnBsYXRmb3JtLnYxLkFnZW50VG9vbFJlZhIWCg5tb2RlbF9wcm92aWRlchgIIAEoCRIQCghtb2RlbF9pZBgJIAEoCRIMCgRuYW1lGAogASgJEhMKC2Rlc2NyaXB0aW9uGAsgASgJEhcKD2Nhbl9kZWxlZ2F0ZV90bxgMIAMoCRIWCg5zcGF3bl9kaXNhYmxlZBgNIAEoCCJBCgxBZ2VudFRvb2xSZWYSDwoHdG9vbF9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEg8KB2FjdGlvbnMYAyADKAkiZQoRTGlzdEFnZW50c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIRCglwYWdlX3NpemUYAiABKAUSEgoKcGFnZV90b2tlbhgDIAEoCRIYChBpbmNsdWRlX2FyY2hpdmVkGAQgASgIIlEKEkxpc3RBZ2VudHNSZXNwb25zZRIiCgZhZ2VudHMYASADKAsyEi5wbGF0Zm9ybS52MS5BZ2VudBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiagoPR2V0QWdlbnRSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkSEAoIYWdlbnRfaWQYAiABKAkSGAoQaW5jbHVkZV9hcmNoaXZlZBgDIAEoCBIaChJkZWZpbml0aW9uX3ZlcnNpb24YBCABKAUiNwoUUmVzb2x2ZUhhbmRsZVJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIOCgZoYW5kbGUYAiABKAkiKQoWR2V0RGVmYXVsdEFnZW50UmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJInYKGkxpc3RQZW5kaW5nQWNjb3VudHNSZXF1ZXN0EhUKDWFjdG9yX3VzZXJfaWQYASABKAkSEwoLYWN0b3JfZW1haWwYAiABKAkSHAoUYWN0b3JfZW1haWxfdmVyaWZpZWQYAyABKAgSDgoGc3RhdHVzGAQgASgJIoYBCg5QZW5kaW5nQWNjb3VudBIPCgd1c2VyX2lkGAEgASgJEg0KBWVtYWlsGAIgASgJEhQKDHNpZ25lZF91cF9hdBgEIAEoCRIOCgZzdGF0dXMYBSABKAkSEAoIdXNlcm5hbWUYBiABKAkSFgoOZW1haWxfdmVyaWZpZWQYByABKAhKBAgDEAQiTAobTGlzdFBlbmRpbmdBY2NvdW50c1Jlc3BvbnNlEi0KCGFjY291bnRzGAEgAygLMhsucGxhdGZvcm0udjEuUGVuZGluZ0FjY291bnQiiQEKFERlY2lkZUFjY291bnRSZXF1ZXN0EhUKDWFjdG9yX3VzZXJfaWQYASABKAkSFgoOdGFyZ2V0X3VzZXJfaWQYAiABKAkSDwoHYXBwcm92ZRgDIAEoCBITCgthY3Rvcl9lbWFpbBgEIAEoCRIcChRhY3Rvcl9lbWFpbF92ZXJpZmllZBgFIAEoCCIXChVEZWNpZGVBY2NvdW50UmVzcG9uc2UiKgoXR2V0QWNjb3VudFN0YXR1c1JlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSIqChhHZXRBY2NvdW50U3RhdHVzUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJIoYBChtMaXN0QWNjb3VudERlY2lzaW9uc1JlcXVlc3QSFQoNYWN0b3JfdXNlcl9pZBgBIAEoCRITCgthY3Rvcl9lbWFpbBgCIAEoCRIcChRhY3Rvcl9lbWFpbF92ZXJpZmllZBgDIAEoCBINCgVsaW1pdBgEIAEoBRIOCgZjdXJzb3IYBSABKAkiowEKD0FjY291bnREZWNpc2lvbhIKCgJpZBgBIAEoCRISCgpkZWNpZGVkX2F0GAIgASgJEhAKCGRlY2lzaW9uGAMgASgJEhYKDmFkbWluX3VzZXJuYW1lGAQgASgJEhUKDWFkbWluX2RlbGV0ZWQYBSABKAgSFwoPcGVyc29uX3VzZXJuYW1lGAYgASgJEhYKDnBlcnNvbl9kZWxldGVkGAcgASgIImQKHExpc3RBY2NvdW50RGVjaXNpb25zUmVzcG9uc2USLwoJZGVjaXNpb25zGAEgAygLMhwucGxhdGZvcm0udjEuQWNjb3VudERlY2lzaW9uEhMKC25leHRfY3Vyc29yGAIgASgJMsAECg1Vc2VyRGlyZWN0b3J5Ek0KCkVuc3VyZVVzZXISHi5wbGF0Zm9ybS52MS5FbnN1cmVVc2VyUmVxdWVzdBofLnBsYXRmb3JtLnYxLkVuc3VyZVVzZXJSZXNwb25zZRJQCgtSZXNvbHZlVXNlchIfLnBsYXRmb3JtLnYxLlJlc29sdmVVc2VyUmVxdWVzdBogLnBsYXRmb3JtLnYxLlJlc29sdmVVc2VyUmVzcG9uc2USaAoTTGlzdFBlbmRpbmdBY2NvdW50cxInLnBsYXRmb3JtLnYxLkxpc3RQZW5kaW5nQWNjb3VudHNSZXF1ZXN0GigucGxhdGZvcm0udjEuTGlzdFBlbmRpbmdBY2NvdW50c1Jlc3BvbnNlElYKDURlY2lkZUFjY291bnQSIS5wbGF0Zm9ybS52MS5EZWNpZGVBY2NvdW50UmVxdWVzdBoiLnBsYXRmb3JtLnYxLkRlY2lkZUFjY291bnRSZXNwb25zZRJfChBHZXRBY2NvdW50U3RhdHVzEiQucGxhdGZvcm0udjEuR2V0QWNjb3VudFN0YXR1c1JlcXVlc3QaJS5wbGF0Zm9ybS52MS5HZXRBY2NvdW50U3RhdHVzUmVzcG9uc2USawoUTGlzdEFjY291bnREZWNpc2lvbnMSKC5wbGF0Zm9ybS52MS5MaXN0QWNjb3VudERlY2lzaW9uc1JlcXVlc3QaKS5wbGF0Zm9ybS52MS5MaXN0QWNjb3VudERlY2lzaW9uc1Jlc3BvbnNlMqkCCgZBZ2VudHMSTQoKTGlzdEFnZW50cxIeLnBsYXRmb3JtLnYxLkxpc3RBZ2VudHNSZXF1ZXN0Gh8ucGxhdGZvcm0udjEuTGlzdEFnZW50c1Jlc3BvbnNlEjwKCEdldEFnZW50EhwucGxhdGZvcm0udjEuR2V0QWdlbnRSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnQSRgoNUmVzb2x2ZUhhbmRsZRIhLnBsYXRmb3JtLnYxLlJlc29sdmVIYW5kbGVSZXF1ZXN0GhIucGxhdGZvcm0udjEuQWdlbnQSSgoPR2V0RGVmYXVsdEFnZW50EiMucGxhdGZvcm0udjEuR2V0RGVmYXVsdEFnZW50UmVxdWVzdBoSLnBsYXRmb3JtLnYxLkFnZW50YgZwcm90bzM");
 
 /**
  * EnsureUserRequest identifies the OIDC identity.
@@ -612,6 +612,130 @@ export const GetAccountStatusResponseSchema: GenMessage<GetAccountStatusResponse
   messageDesc(file_platform_v1_registry, 17);
 
 /**
+ * ListAccountDecisionsRequest identifies the admin actor (the registry checks its own admin list)
+ * and the page wanted.
+ *
+ * @generated from message platform.v1.ListAccountDecisionsRequest
+ */
+export type ListAccountDecisionsRequest = Message<"platform.v1.ListAccountDecisionsRequest"> & {
+  /**
+   * @generated from field: string actor_user_id = 1;
+   */
+  actorUserId: string;
+
+  /**
+   * @generated from field: string actor_email = 2;
+   */
+  actorEmail: string;
+
+  /**
+   * @generated from field: bool actor_email_verified = 3;
+   */
+  actorEmailVerified: boolean;
+
+  /**
+   * Page size, 1 to 100; 0 means the default of 50.
+   *
+   * @generated from field: int32 limit = 4;
+   */
+  limit: number;
+
+  /**
+   * Cursor from the previous page's next_cursor; empty for the first page.
+   *
+   * @generated from field: string cursor = 5;
+   */
+  cursor: string;
+};
+
+/**
+ * Describes the message platform.v1.ListAccountDecisionsRequest.
+ * Use `create(ListAccountDecisionsRequestSchema)` to create a new message.
+ */
+export const ListAccountDecisionsRequestSchema: GenMessage<ListAccountDecisionsRequest> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 18);
+
+/**
+ * AccountDecision is one admin decision. A user that no longer exists has the username
+ * "Deleted user" and the matching *_deleted flag. No email or display name is ever returned.
+ *
+ * @generated from message platform.v1.AccountDecision
+ */
+export type AccountDecision = Message<"platform.v1.AccountDecision"> & {
+  /**
+   * Event id; also the paging cursor.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * RFC 3339 UTC time of the decision.
+   *
+   * @generated from field: string decided_at = 2;
+   */
+  decidedAt: string;
+
+  /**
+   * approved or rejected.
+   *
+   * @generated from field: string decision = 3;
+   */
+  decision: string;
+
+  /**
+   * @generated from field: string admin_username = 4;
+   */
+  adminUsername: string;
+
+  /**
+   * @generated from field: bool admin_deleted = 5;
+   */
+  adminDeleted: boolean;
+
+  /**
+   * @generated from field: string person_username = 6;
+   */
+  personUsername: string;
+
+  /**
+   * @generated from field: bool person_deleted = 7;
+   */
+  personDeleted: boolean;
+};
+
+/**
+ * Describes the message platform.v1.AccountDecision.
+ * Use `create(AccountDecisionSchema)` to create a new message.
+ */
+export const AccountDecisionSchema: GenMessage<AccountDecision> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 19);
+
+/**
+ * ListAccountDecisionsResponse is one page, newest first. next_cursor is empty on the last page.
+ *
+ * @generated from message platform.v1.ListAccountDecisionsResponse
+ */
+export type ListAccountDecisionsResponse = Message<"platform.v1.ListAccountDecisionsResponse"> & {
+  /**
+   * @generated from field: repeated platform.v1.AccountDecision decisions = 1;
+   */
+  decisions: AccountDecision[];
+
+  /**
+   * @generated from field: string next_cursor = 2;
+   */
+  nextCursor: string;
+};
+
+/**
+ * Describes the message platform.v1.ListAccountDecisionsResponse.
+ * Use `create(ListAccountDecisionsResponseSchema)` to create a new message.
+ */
+export const ListAccountDecisionsResponseSchema: GenMessage<ListAccountDecisionsResponse> = /*@__PURE__*/
+  messageDesc(file_platform_v1_registry, 20);
+
+/**
  * UserDirectory is hosted by agent-registry; maps OIDC identities to users.
  *
  * @generated from service platform.v1.UserDirectory
@@ -666,6 +790,17 @@ export const UserDirectory: GenService<{
     methodKind: "unary";
     input: typeof GetAccountStatusRequestSchema;
     output: typeof GetAccountStatusResponseSchema;
+  },
+  /**
+   * ListAccountDecisions lists the admin approve/reject decisions, newest first, one page at a
+   * time (admin only: PermissionDenied otherwise; a malformed cursor or limit is InvalidArgument).
+   *
+   * @generated from rpc platform.v1.UserDirectory.ListAccountDecisions
+   */
+  listAccountDecisions: {
+    methodKind: "unary";
+    input: typeof ListAccountDecisionsRequestSchema;
+    output: typeof ListAccountDecisionsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_platform_v1_registry, 0);

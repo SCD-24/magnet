@@ -18,6 +18,7 @@ function makeAdmin(pending: unknown[] = [USER], rejected: unknown[] = []) {
     listUsers: jest
       .fn()
       .mockImplementation((s: string) => Promise.resolve(s === 'pending' ? pending : rejected)),
+    fetchDecisions: jest.fn().mockResolvedValue({ decisions: [], nextCursor: null }),
     approveUser: jest.fn().mockResolvedValue({ id: 'u1', status: 'approved' }),
     rejectUser: jest.fn().mockResolvedValue({ id: 'u1', status: 'rejected' }),
   };

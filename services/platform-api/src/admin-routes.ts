@@ -23,6 +23,9 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const LIST_PATH = '/v1/admin/users';
+const DECISIONS_PATH = '/v1/admin/decisions';
+const DECISIONS_LIMIT = 50;
+const CURSOR = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const DECIDE_PATH = /^\/v1\/admin\/users\/([^/]+)\/(approve|reject)$/;
 const BASE = 'http://localhost';
 /** Capture group of the approve/reject verb in {@link DECIDE_PATH}. */
@@ -38,7 +41,7 @@ export function isAdminCaller(c: AdminCaller): boolean {
 
 /** Whether the request targets an admin route. */
 export function isAdminRoute(method: string | undefined, path: string): boolean {
-  if (method === 'GET') return path === LIST_PATH;
+  if (method === 'GET') return path === LIST_PATH || path === DECISIONS_PATH;
   return method === 'POST' && DECIDE_PATH.test(path);
 }
 
@@ -96,6 +99,58 @@ async function listUsers(
   sendJson(res, HTTP_OK, { users: accounts.map(toUserView) });
 }
 
+type Decision = Awaited<
+  ReturnType<AdminDeps['userDirectory']['listAccountDecisions']>
+>['decisions'][number];
+
+function toDecisionView(d: Decision): object {
+  return {
+    id: d.id,
+    decidedAt: d.decidedAt,
+    decision: d.decision,
+    admin: { username: d.adminUsername, deleted: d.adminDeleted },
+    person: { username: d.personUsername, deleted: d.personDeleted },
+  };
+}
+
+/** The validated cursor of a decisions request: '' for the first page, null when malformed. */
+function readCursor(q: URLSearchParams): string | null {
+  const cursor = q.get('cursor') ?? '';
+  return cursor === '' || CURSOR.test(cursor) ? cursor : null;
+}
+
+async function fetchDecisions(deps: AdminDeps, c: AdminCaller, cursor: string) {
+  return deps.userDirectory.listAccountDecisions({
+    actorUserId: c.userId,
+    actorEmail: c.email ?? '',
+    actorEmailVerified: c.emailVerified,
+    limit: DECISIONS_LIMIT,
+    cursor,
+  });
+}
+
+async function listDecisions(
+  deps: AdminDeps,
+  c: AdminCaller,
+  q: URLSearchParams,
+  res: ServerResponse,
+): Promise<void> {
+  const cursor = readCursor(q);
+  if (cursor === null) return sendError(res, HTTP_BAD_REQUEST, 'invalid_cursor', 'invalid cursor');
+  let page;
+  try {
+    page = await fetchDecisions(deps, c, cursor);
+  } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.InvalidArgument) {
+      return sendError(res, HTTP_BAD_REQUEST, 'invalid_cursor', 'invalid cursor');
+    }
+    if (mapRegistryError(err, res)) return;
+    throw err;
+  }
+  const next = page.nextCursor === '' ? null : page.nextCursor;
+  sendJson(res, HTTP_OK, { decisions: page.decisions.map(toDecisionView), nextCursor: next });
+}
+
 async function decide(
   deps: AdminDeps,
   c: AdminCaller,
@@ -124,6 +179,7 @@ async function decide(
  * @param c - authenticated caller.
  * @param req - request.
  * @param path - request path.
+ * @param q - parsed query string.
  * @param res - response.
  */
 export async function handleAdmin(
@@ -131,12 +187,15 @@ export async function handleAdmin(
   c: AdminCaller,
   req: IncomingMessage,
   path: string,
+  q: URLSearchParams,
   res: ServerResponse,
 ): Promise<void> {
   if (!isAdminCaller(c)) {
     return sendError(res, HTTP_FORBIDDEN, 'forbidden', 'forbidden', { error: 'forbidden' });
   }
-  if (req.method === 'GET') return listUsers(deps, c, req, res);
+  if (req.method === 'GET') {
+    return path === DECISIONS_PATH ? listDecisions(deps, c, q, res) : listUsers(deps, c, req, res);
+  }
   const m = DECIDE_PATH.exec(path);
   const id = m?.[1] ?? '';
   if (!ULID.test(id)) return sendError(res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid id');

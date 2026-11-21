@@ -373,6 +373,10 @@ schemas:
         owner: registry_owner
         execute: [registry_owner, registry_service]
         reason: "Read-only account status for a user, 'pending' when there is no row; account_status has no tenant policy (0136)."
+      'registry.list_account_decisions(integer,text)':
+        owner: registry_owner
+        execute: [registry_owner, registry_service]
+        reason: 'Admin activity log: approve/reject decisions newest first with usernames joined at read time, no email or payload (0220).'
       'registry.list_rejected_accounts()':
         owner: registry_owner
         execute: [registry_owner, registry_service]

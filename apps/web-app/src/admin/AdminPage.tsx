@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { SettingsPage } from '../settings/SettingsPage';
 import type { AdminApi } from './adminApi';
+import { ActivityLog } from './ActivityLog';
 import { PendingSignups } from './PendingSignups';
 
 /** Props of AdminPage. */
@@ -40,6 +41,7 @@ export function AdminPage({ api, isAdmin, onUnauthorized }: AdminPageProps) {
       description="Approve or reject people who ask to sign up. Admins are set in the server configuration."
     >
       <PendingSignups api={api} onUnauthorized={onUnauthorized} onForbidden={onForbidden} />
+      <ActivityLog api={api} onUnauthorized={onUnauthorized} />
     </SettingsPage>
   );
 }

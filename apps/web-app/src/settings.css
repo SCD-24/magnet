@@ -469,3 +469,27 @@
 .package-row .button {
   margin-left: auto;
 }
+
+/* Admin activity log: the table scrolls in its own box. */
+.activity-scroll {
+  max-height: 24rem;
+  overflow: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+}
+.activity-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.activity-table th,
+.activity-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.activity-table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+}

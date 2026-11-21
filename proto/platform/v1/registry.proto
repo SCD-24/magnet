@@ -14,6 +14,9 @@ service UserDirectory {
   rpc DecideAccount(DecideAccountRequest) returns (DecideAccountResponse);
   // GetAccountStatus reads a user's approval status (read-only); no row or unknown user is pending.
   rpc GetAccountStatus(GetAccountStatusRequest) returns (GetAccountStatusResponse);
+  // ListAccountDecisions lists the admin approve/reject decisions, newest first, one page at a
+  // time (admin only: PermissionDenied otherwise; a malformed cursor or limit is InvalidArgument).
+  rpc ListAccountDecisions(ListAccountDecisionsRequest) returns (ListAccountDecisionsResponse);
 }
 
 // Agents is hosted by agent-registry.
@@ -180,4 +183,37 @@ message GetAccountStatusRequest {
 // GetAccountStatusResponse carries pending, approved or rejected.
 message GetAccountStatusResponse {
   string status = 1;
+}
+
+// ListAccountDecisionsRequest identifies the admin actor (the registry checks its own admin list)
+// and the page wanted.
+message ListAccountDecisionsRequest {
+  string actor_user_id = 1;
+  string actor_email = 2;
+  bool actor_email_verified = 3;
+  // Page size, 1 to 100; 0 means the default of 50.
+  int32 limit = 4;
+  // Cursor from the previous page's next_cursor; empty for the first page.
+  string cursor = 5;
+}
+
+// AccountDecision is one admin decision. A user that no longer exists has the username
+// "Deleted user" and the matching *_deleted flag. No email or display name is ever returned.
+message AccountDecision {
+  // Event id; also the paging cursor.
+  string id = 1;
+  // RFC 3339 UTC time of the decision.
+  string decided_at = 2;
+  // approved or rejected.
+  string decision = 3;
+  string admin_username = 4;
+  bool admin_deleted = 5;
+  string person_username = 6;
+  bool person_deleted = 7;
+}
+
+// ListAccountDecisionsResponse is one page, newest first. next_cursor is empty on the last page.
+message ListAccountDecisionsResponse {
+  repeated AccountDecision decisions = 1;
+  string next_cursor = 2;
 }

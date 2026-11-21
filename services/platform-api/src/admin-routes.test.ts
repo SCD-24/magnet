@@ -13,6 +13,7 @@ const T1 = '01HZ0000000000000000000001';
 const T2 = '01HZ0000000000000000000002';
 const listPendingAccounts = vi.fn();
 const decideAccount = vi.fn();
+const listAccountDecisions = vi.fn();
 let adminId = 'admin-id';
 const originalEnv = process.env.MAGNET_ADMIN_EMAILS;
 const directory = {
@@ -20,6 +21,7 @@ const directory = {
     Promise.resolve({ userId: adminId, username: 'a', defaultAgentId: '', status: 'approved' }),
   listPendingAccounts,
   decideAccount,
+  listAccountDecisions,
 } as unknown as Client<typeof UserDirectory>;
 
 const verifierFor = (email: string, emailVerified: boolean): Verifier => ({
@@ -70,6 +72,7 @@ describe('admin routes', () => {
     const call = await start(env, email, verified);
     for (const [p, m] of [
       ['/v1/admin/users', 'GET'],
+      ['/v1/admin/decisions', 'GET'],
       ['/v1/admin/users/x/approve', 'POST'],
       ['/v1/admin/users/x/reject', 'POST'],
     ] as const) {
@@ -212,5 +215,70 @@ describe('admin routes', () => {
   it('reports isAdmin on /v1/me', async () => {
     const call = await start('boss@example.com');
     expect(((await (await call('/v1/me')).json()) as { isAdmin: boolean }).isAdmin).toBe(true);
+  });
+});
+
+describe('GET /v1/admin/decisions', () => {
+  const CURSOR = '01HZ0000000000000000000009';
+  it('returns decisions and the next cursor, asking the registry for 50', async () => {
+    listAccountDecisions.mockResolvedValue({
+      decisions: [
+        {
+          id: T2,
+          decidedAt: '2025-05-14T15:42:00.000Z',
+          decision: 'approved',
+          adminUsername: 'alex',
+          adminDeleted: false,
+          personUsername: 'Deleted user',
+          personDeleted: true,
+        },
+      ],
+      nextCursor: T2,
+    });
+    const call = await start('boss@example.com');
+    const res = await call(`/v1/admin/decisions?cursor=${CURSOR}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      decisions: [
+        {
+          id: T2,
+          decidedAt: '2025-05-14T15:42:00.000Z',
+          decision: 'approved',
+          admin: { username: 'alex', deleted: false },
+          person: { username: 'Deleted user', deleted: true },
+        },
+      ],
+      nextCursor: T2,
+    });
+    expect(listAccountDecisions).toHaveBeenCalledWith({
+      actorUserId: 'admin-id',
+      actorEmail: 'Boss@Example.com',
+      actorEmailVerified: true,
+      limit: 50,
+      cursor: CURSOR,
+    });
+  });
+
+  it('nextCursor is null on the last page and the first page has no cursor', async () => {
+    listAccountDecisions.mockResolvedValue({ decisions: [], nextCursor: '' });
+    const call = await start('boss@example.com');
+    const res = await call('/v1/admin/decisions');
+    expect(await res.json()).toEqual({ decisions: [], nextCursor: null });
+    expect(listAccountDecisions.mock.calls[0]?.[0]).toMatchObject({ cursor: '' });
+  });
+
+  it('400 for a bad cursor without calling the registry', async () => {
+    const call = await start('boss@example.com');
+    const res = await call('/v1/admin/decisions?cursor=nope');
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe('invalid_cursor');
+    expect(listAccountDecisions).not.toHaveBeenCalled();
+  });
+
+  it('403 when the registry refuses, 405-free for other methods (POST is not a route)', async () => {
+    listAccountDecisions.mockRejectedValue(new ConnectError('admin only', Code.PermissionDenied));
+    const call = await start('boss@example.com');
+    expect((await call('/v1/admin/decisions')).status).toBe(403);
+    expect((await call('/v1/admin/decisions', 'POST')).status).not.toBe(200);
   });
 });

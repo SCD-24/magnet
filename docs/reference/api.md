@@ -141,6 +141,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/admin/users` | Admin only (403 otherwise): list pending sign-ups |
 | **POST** | `/v1/admin/users/:id/approve` | Admin only: approve a sign-up |
 | **POST** | `/v1/admin/users/:id/reject` | Admin only: reject a sign-up |
+| **GET** | `/v1/admin/decisions` | Admin only (403 otherwise): approve/reject history, newest first, 50 per page. Query `?cursor=` (the previous page's `nextCursor`; 400 `invalid_cursor` if malformed). Returns `{decisions: [{id, decidedAt, decision: approved\|rejected, admin: {username, deleted}, person: {username, deleted}}], nextCursor: string\|null}`; a removed account has username "Deleted user". No emails. Automatic sign-in approvals of configured admins write no row |
 | **GET** | `/v1/computer` |  |
 | **POST** | `/v1/computer/restart` |  |
 | **GET** | `/v1/computer/packages` |  |

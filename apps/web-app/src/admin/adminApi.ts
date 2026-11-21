@@ -16,11 +16,38 @@ export interface PendingUser {
   status: SignupStatus;
 }
 
+/** A person named in a decision row; `deleted` when the account is gone. */
+export interface DecisionParty {
+  username: string;
+  deleted: boolean;
+}
+
+/** One approve/reject decision of the activity log. */
+export interface AccountDecision {
+  id: string;
+  decidedAt: string;
+  decision: 'approved' | 'rejected';
+  admin: DecisionParty;
+  person: DecisionParty;
+}
+
+/** One page of decisions, newest first; `nextCursor` is null on the last page. */
+export interface DecisionsPage {
+  decisions: AccountDecision[];
+  nextCursor: string | null;
+}
+
 /** Calls of the admin API (`/v1/admin/users`). Failures reject with an ApiError (403 for non-admins). */
 export interface AdminApi {
   listUsers(status: ListStatus): Promise<PendingUser[]>;
+  fetchDecisions(cursor?: string): Promise<DecisionsPage>;
   approveUser(id: string): Promise<{ id: string; status: SignupStatus }>;
   rejectUser(id: string): Promise<{ id: string; status: SignupStatus }>;
+}
+
+function decisionsUrl(apiUrl: string, cursor: string | undefined): string {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  return `${apiUrl}/v1/admin/decisions${query}`;
 }
 
 /**
@@ -40,6 +67,7 @@ export function adminApi(config: ApiConfig): AdminApi {
   return {
     listUsers: async (status) =>
       (await send<{ users: PendingUser[] }>(config, `${base}?status=${status}`)).users,
+    fetchDecisions: (cursor) => send<DecisionsPage>(config, decisionsUrl(config.apiUrl, cursor)),
     approveUser: (id) => act(id, 'approve'),
     rejectUser: (id) => act(id, 'reject'),
   };

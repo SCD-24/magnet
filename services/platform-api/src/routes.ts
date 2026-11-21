@@ -290,7 +290,7 @@ async function dispatch(
     return handleSharedFiles(deps.sharedFiles, c.userId, req, path, q, res);
   }
   if (isChannelRoute(req.method, path)) return handleChannel(deps, c, req, path, res);
-  if (isAdminRoute(req.method, path)) return handleAdmin(deps, c, req, path, res);
+  if (isAdminRoute(req.method, path)) return handleAdmin(deps, c, req, path, q, res);
   const feature = dispatchRouted(deps, c, req, path, q, res);
   if (feature !== null) return feature;
   const spend = dispatchAgentSpend(deps, c.userId, req, path, q, res);
