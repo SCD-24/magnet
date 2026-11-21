@@ -15,6 +15,7 @@ import {
   PLAN_LIST_MAX,
   PLAN_URL_MAX,
   PlanDetail,
+  PlanChecksView,
   PlanList,
   PlanNeeds,
   PutDevUserSettingsBody,
@@ -351,5 +352,27 @@ describe('PlanDetail standards', () => {
     expect(PlanDetail.parse(withStandards)).toEqual(withStandards);
     expect(PlanDetail.parse({ ...DETAIL, standards: null }).standards).toBeNull();
     expect(PlanNeeds.parse('standards')).toBe('standards');
+  });
+});
+
+describe('PlanChecksView health', () => {
+  const OK = {
+    state: 'ok',
+    slowest_tests: [{ check_id: 'unit', name: 'a slow test', median_ms: 900, runs: 5 }],
+    flaky_tests: [{ check_id: 'unit', name: 'a flaky test', flaky_runs: 2, runs: 5 }],
+    flaky_checks: [{ check_id: 'unit', flaky_runs: 2, runs: 5 }],
+    over_budget: [{ check_id: 'unit', last_ms: 90, median_ms: 40, budget_ms: 60 }],
+  };
+
+  it('parses without the part, with ok and with unavailable', () => {
+    expect(PlanChecksView.parse(CHECK_SETUP).health).toBeUndefined();
+    expect(PlanChecksView.parse({ ...CHECK_SETUP, health: OK }).health).toEqual(OK);
+    const off = { state: 'unavailable' };
+    expect(PlanChecksView.parse({ ...CHECK_SETUP, health: off }).health).toEqual(off);
+  });
+
+  it('refuses unavailable that carries lists', () => {
+    const bad = { state: 'unavailable', slowest_tests: [] };
+    expect(PlanChecksView.safeParse({ ...CHECK_SETUP, health: bad }).success).toBe(false);
   });
 });

@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 
+import { VM_BASE_COMMANDS } from '../agent-environment.js';
+import { DEV_SETTINGS } from '../dev-settings.js';
+import { DEV_STANDARDS, STANDARD_GROUPS } from '../dev-standards.js';
 import { FIRST_PARTY_TOOL_SEEDS } from '../first-party-tools.js';
 import { PLAN_ACTIONS } from '../plan.js';
 import { DEV_SKILL_KEYS, SKILL_DESCRIPTION_MAX, skillRequirementKey } from '../skills.js';
-import { DEV_TEXT_KEYS, type DevSkill } from './dev-skill.js';
+import type { DevSkill } from './dev-skill.js';
 import { DEVFLOW_COMMANDS } from './devflow-commands.js';
 
 /** Longest instructions a development-workflow skill may have. */
@@ -36,10 +39,16 @@ export interface SkillFacts {
   /** Plan actions that are not on. */
   readonly planActionsOff: readonly string[];
   readonly devflowCommands: readonly string[];
-  /** Skill keys that have a text and may be named. */
-  readonly textKeys: readonly string[];
-  /** Skill keys reserved without a text yet; never named. */
-  readonly reservedKeys: readonly string[];
+  /** Every development-workflow skill key; a text may name any of them. */
+  readonly skillKeys: readonly string[];
+  /** Setting keys that are on. */
+  readonly settingsOn: readonly string[];
+  /** Standard keys per group. */
+  readonly standardKeys: Readonly<Record<string, readonly string[]>>;
+  /** Group ids that may carry a note. */
+  readonly standardGroups: readonly string[];
+  /** Commands present in the VM image, shell builtins included. */
+  readonly imageCommands: readonly string[];
   readonly outsideNameHashes: readonly string[];
 }
 
@@ -49,10 +58,8 @@ function seedActions(schema: Record<string, unknown>): string[] {
   return typeof actions === 'object' && actions !== null ? Object.keys(actions) : [];
 }
 
-/** The keys of {@link DEV_SKILL_KEYS} that are not in `allowed`. */
-function keysWithoutText(allowed: readonly string[]): string[] {
-  return DEV_SKILL_KEYS.filter((key) => !allowed.includes(key));
-}
+/** Shell builtins, which are in the image without being files of it. */
+const SHELL_BUILTINS: readonly string[] = ['printf', 'echo', 'cd', 'test', 'export'];
 
 /**
  * The facts a skill text is checked against, read from the contract.
@@ -67,8 +74,15 @@ export function skillFacts(): SkillFacts {
     })),
     planActionsOff: PLAN_ACTIONS.filter((action) => !action.on).map((action) => action.name),
     devflowCommands: DEVFLOW_COMMANDS,
-    textKeys: DEV_TEXT_KEYS,
-    reservedKeys: keysWithoutText(DEV_TEXT_KEYS),
+    skillKeys: DEV_SKILL_KEYS,
+    settingsOn: Object.values(DEV_SETTINGS)
+      .filter((spec) => spec.on)
+      .map((spec) => spec.key),
+    standardKeys: Object.fromEntries(
+      Object.entries(DEV_STANDARDS).map(([group, keys]) => [group, Object.keys(keys)]),
+    ),
+    standardGroups: STANDARD_GROUPS.map((group) => group.id),
+    imageCommands: [...VM_BASE_COMMANDS.map((entry) => entry.command), ...SHELL_BUILTINS],
     outsideNameHashes: OUTSIDE_NAME_HASHES,
   };
 }
@@ -166,16 +180,94 @@ export function devflowProblems(text: string, commands: readonly string[]): stri
 }
 
 /**
- * Development-workflow skill keys named in a text that are not allowed there.
+ * The development-workflow skill keys a text names as whole words.
  * @param text - a skill text.
- * @param allowed - the keys a text may name.
- * @returns one problem per key of {@link DEV_SKILL_KEYS} outside `allowed` found as a whole word.
+ * @param keys - the skill keys.
+ * @returns the keys found, in the order of `keys`.
  */
-export function skillKeyProblems(text: string, allowed: readonly string[]): string[] {
-  const found = keysWithoutText(allowed).filter((key) =>
-    new RegExp(`(?<![a-z0-9-])${key}(?![a-z0-9-])`).test(text),
+export function namedSkillKeys(text: string, keys: readonly string[]): string[] {
+  return keys.filter((key) => new RegExp(`(?<![a-z0-9-])${key}(?![a-z0-9-])`).test(text));
+}
+
+/**
+ * Skills a text names whose text file is missing.
+ * @param skill - the skill whose text is checked.
+ * @param textFiles - the file names of the skill text folder, such as `dev-plan.ts`.
+ * @returns one problem per named key of {@link DEV_SKILL_KEYS} without a `<key>.ts` file.
+ */
+export function missingSkillTexts(skill: DevSkill, textFiles: readonly string[]): string[] {
+  const text = `${skill.description}\n${skill.instructions}`;
+  return namedSkillKeys(text, DEV_SKILL_KEYS)
+    .filter((key) => !textFiles.includes(`${key}.ts`))
+    .map((key) => `Skill '${key}' has no text file ${key}.ts.`);
+}
+
+/**
+ * `settings.<key>` names that are not a setting that is on.
+ * @param text - a skill text.
+ * @param on - the setting keys that are on.
+ * @returns one problem per unknown key.
+ */
+export function settingProblems(text: string, on: readonly string[]): string[] {
+  const keys = [...text.matchAll(/(?<![\w./-])settings\.(\w+)/g)].map((m) => m[1] ?? '');
+  return [...new Set(keys.filter((key) => !on.includes(key)))].map((k) => `unknown setting ${k}`);
+}
+
+/** The standards names that stand alone. */
+const BARE_STANDARDS: readonly string[] = ['groups', 'notes', 'rules', 'repo'];
+
+/** Whether a dotted name after `standards.` exists. */
+function standardExists(parts: readonly string[], facts: SkillFacts): boolean {
+  const [head = '', group, key] = parts;
+  if (head === 'groups' && group !== undefined) {
+    const keys = facts.standardKeys[group];
+    return keys !== undefined && (key === undefined || keys.includes(key));
+  }
+  if (head === 'notes' && group !== undefined) return facts.standardGroups.includes(group);
+  return BARE_STANDARDS.includes(head);
+}
+
+/**
+ * `standards.<...>` names that are not in the standards catalogue.
+ * @param text - a skill text.
+ * @param facts - what the text is checked against.
+ * @returns one problem per unknown name, shown without the `standards.` prefix.
+ */
+export function standardProblems(text: string, facts: SkillFacts): string[] {
+  const names = [...text.matchAll(/(?<![\w./-])standards\.(\w+(?:\.\w+){0,2})/g)];
+  const unknown = names.map((m) => m[1] ?? '').filter((n) => !standardExists(n.split('.'), facts));
+  return [...new Set(unknown)].map((name) => `unknown standard ${name}`);
+}
+
+/** Characters a code span may not contain to be a command. */
+const NOT_COMMAND_CHARS = /[_:{.]/;
+
+/** The text of every code span, between a pair of backticks. */
+function codeSpans(text: string): string[] {
+  return [...text.matchAll(/`([^`]*)`/g)].map((m) => m[1] ?? '');
+}
+
+/**
+ * The code spans that are commands: a first word that starts with a lower-case letter and is
+ * followed by a space, and none of underscore, colon, opening brace or full stop in the span.
+ * @param text - a skill text.
+ * @returns the spans, in order.
+ */
+export function commandSpans(text: string): string[] {
+  return codeSpans(text).filter((span) => /^[a-z]\S* /.test(span) && !NOT_COMMAND_CHARS.test(span));
+}
+
+/**
+ * Commands a text tells the agent to run that are not in the VM image.
+ * @param text - a skill text.
+ * @param image - the commands of the image, shell builtins included.
+ * @returns one problem per unknown first word.
+ */
+export function imageProblems(text: string, image: readonly string[]): string[] {
+  const words = commandSpans(text).map((span) => span.split(' ')[0] ?? '');
+  return [...new Set(words.filter((word) => !image.includes(word)))].map(
+    (word) => `command not in the image: ${word}`,
   );
-  return found.map((key) => `Skill '${key}' has no text and may not be named.`);
 }
 
 /**
@@ -246,7 +338,9 @@ export function skillProblems(skill: DevSkill, facts: SkillFacts): string[] {
     ...requiresProblems(skill.requires, named),
     ...repeatedRequiresProblems(skill.requires),
     ...devflowProblems(text, facts.devflowCommands),
-    ...skillKeyProblems(text, facts.textKeys),
+    ...settingProblems(text, facts.settingsOn),
+    ...standardProblems(text, facts),
+    ...imageProblems(text, facts.imageCommands),
     ...nameProblems(skill),
     ...lengthProblems(skill),
     ...edgeLineProblems(skill.instructions),

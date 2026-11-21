@@ -122,6 +122,7 @@ export function checkFixture(): PlanChecksView {
         results: [attempt(1), attempt(SECOND_ATTEMPT)],
       },
     ],
+    health: { state: 'ok', slowest_tests: [], flaky_tests: [], flaky_checks: [], over_budget: [] },
   };
 }
 

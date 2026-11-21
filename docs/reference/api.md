@@ -190,6 +190,8 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/plans/:id/standards/decide` | Approve or reject the values of the plan's repository standards file that wait for the user, bound to the sha256 shown (409 standards_changed, 404 standards_none); answers the PlanDetail |
 <!-- generated:end comp:platform-api -->
 
+The plan view's `check_setup` and the answer of the checks routes carry `health`: the slowest tests, the flaky tests (a test name that failed in one run and passed in another run of the same commit), the flaky checks and the checks over their time budget, or `{state:'unavailable'}` when the lists could not be read.
+
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).
 
 ### Ship gate (`/v1/plans/:id/gate/acknowledge`, `/v1/agents/:id/dev-gate`)

@@ -165,8 +165,9 @@ const agentList = async () =>
 const addCustom = async (texts: object = TEXTS): Promise<Skill> =>
   Skill.parse(await (await call('POST', me(), texts)).json());
 
-beforeAll(async () => {
-  server = await startHttpServer({
+/** Starts the routes on a free port, with NATIVE_DEVELOPMENT on or off. */
+const start = (nativeDevelopment: boolean): Promise<HttpServer> =>
+  startHttpServer({
     service: 'platform-api',
     port: 0,
     host: '127.0.0.1',
@@ -178,8 +179,12 @@ beforeAll(async () => {
       agentAdmin: admin,
       pool: fakePool(db),
       webOrigin: 'https://app.example',
+      nativeDevelopment,
     }),
   });
+
+beforeAll(async () => {
+  server = await start(false);
   base = `http://127.0.0.1:${server.port}`;
 });
 afterAll(() => server.close());
@@ -340,5 +345,27 @@ describe('custom skill keys', () => {
     ['éé', undefined],
   ])('derives %j as %s', (name, key) => {
     expect(skillKeyFromName(name)).toBe(key);
+  });
+});
+
+describe('skill list while NATIVE_DEVELOPMENT is on', () => {
+  it('lists every built-in; the dev ones are opt-in, so off by default', async () => {
+    const flagOn = await start(true);
+    try {
+      const res = await fetch(`http://127.0.0.1:${flagOn.port}${me()}`, {
+        headers: { authorization: 'Bearer good-a' },
+      });
+      const skills = SkillList.parse(await res.json()).skills;
+      expect(skills.map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS]);
+      for (const skill of BUILTIN_SKILLS) {
+        expect(skills.find((s) => s.key === skill.key)?.defaultEnabled, skill.key).toBe(
+          !skill.optIn,
+        );
+      }
+      const dev: readonly string[] = DEV_SKILL_KEYS;
+      expect(skills.filter((s) => dev.includes(s.key))).toHaveLength(DEV_SKILL_KEYS.length);
+    } finally {
+      await flagOn.close();
+    }
   });
 });

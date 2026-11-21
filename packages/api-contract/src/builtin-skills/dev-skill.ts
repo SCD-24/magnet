@@ -1,4 +1,4 @@
-import type { BuiltinSkill } from '../skills.js';
+import type { BuiltinSkill, DEV_SKILL_KEYS } from '../skills.js';
 
 /** Keys of the development-workflow skills that have a text, in list order. */
 export const DEV_TEXT_KEYS = [
@@ -8,10 +8,15 @@ export const DEV_TEXT_KEYS = [
   'dev-plan',
   'dev-implement',
   'dev-review',
+  'dev-after-pr',
+  'dev-tests',
+  'dev-debug',
+  'dev-standards',
+  'dev-test-health',
 ] as const;
 
-/** One of {@link DEV_TEXT_KEYS}. */
-export type DevSkillKey = (typeof DEV_TEXT_KEYS)[number];
+/** One of the development-workflow skill keys, with or without a text. */
+export type DevSkillKey = (typeof DEV_SKILL_KEYS)[number];
 
-/** One development-workflow skill: a built-in skill whose key is one of {@link DEV_TEXT_KEYS}. */
+/** One development-workflow skill: a built-in skill whose key is one of {@link DEV_SKILL_KEYS}. */
 export type DevSkill = Omit<BuiltinSkill, 'key'> & { readonly key: DevSkillKey };

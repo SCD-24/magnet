@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+
 import {
   PRELOAD_SKILLS_MAX_CHARS,
   REVIEWER_TOOL_ACTIONS,
@@ -7,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PLAN_LEAD_ONLY_ACTIONS } from '../plan.js';
 import { skillRequirementKey } from '../skills.js';
-import { skillFacts, skillProblems } from './consistency.js';
+import { missingSkillTexts, skillFacts, skillProblems } from './consistency.js';
 import { DEV_IMPLEMENT } from './dev-implement.js';
 import { DEV_MAP } from './dev-map.js';
 import { DEV_PLAN } from './dev-plan.js';
@@ -35,6 +37,12 @@ describe('DEV_BUILTIN_SKILLS', () => {
   it('has no consistency problem in any entry', () => {
     const facts = skillFacts();
     for (const skill of DEV_BUILTIN_SKILLS) expect(skillProblems(skill, facts)).toEqual([]);
+  });
+
+  it('has a text file for every skill a text names', () => {
+    const folder = new URL('.', import.meta.url);
+    const files = readdirSync(folder).filter((name) => name.endsWith('.ts'));
+    for (const skill of DEV_BUILTIN_SKILLS) expect(missingSkillTexts(skill, files)).toEqual([]);
   });
 
   it('has unique keys', () => {

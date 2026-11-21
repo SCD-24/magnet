@@ -16,7 +16,7 @@ import {
   SaveSetupBody,
   builtinSetup,
 } from './setups.js';
-import { BUILTIN_SKILLS, builtinSkill, skillRequirementKey } from './skills.js';
+import { BUILTIN_SKILLS, DEV_SKILL_KEYS, builtinSkill, skillRequirementKey } from './skills.js';
 
 const ULID = '01HZY3V6Q8M2N4P5R7S9T0VWXY';
 const SAVE: SaveSetupBody = { title: 'Mine', description: '', fromAgent: ULID };
@@ -85,6 +85,21 @@ describe.each(GRANTING)('built-in setup $key', ({ grants, skills }) => {
       .map((r) => r.split(':')[0]);
     for (const id of SETUP_ONLY_TOOL_IDS.filter((t) => needed.includes(t)))
       expect(ids).toContain(id);
+  });
+});
+
+describe('the skills of the dev setups', () => {
+  it('give Developer all eleven dev skills and QA the five that need no ship or plan update', () => {
+    expect([...(builtinSetup('developer')?.skills ?? [])].sort()).toEqual(
+      [...DEV_SKILL_KEYS].sort(),
+    );
+    expect(builtinSetup('qa')?.skills).toEqual([
+      'dev-setup',
+      'dev-map',
+      'dev-tests',
+      'dev-debug',
+      'dev-test-health',
+    ]);
   });
 });
 

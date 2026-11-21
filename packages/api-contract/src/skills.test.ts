@@ -12,7 +12,7 @@ import {
 } from './skills.js';
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
 
-const BUILTIN_COUNT = 11;
+const BUILTIN_COUNT = 16;
 const GENERAL_COUNT = 5;
 
 describe('BUILTIN_SKILLS', () => {
@@ -83,17 +83,11 @@ describe('RESERVED_SKILL_KEYS', () => {
     for (const key of RESERVED_SKILL_KEYS) expect(key).toMatch(SKILL_KEY_PATTERN);
   });
 
-  it('makes exactly the dev keys with a text built-ins', () => {
+  it('makes every dev key a built-in', () => {
     const builtins: readonly string[] = BUILTIN_SKILL_KEYS;
     const withText: readonly string[] = DEV_TEXT_KEYS;
-    expect(DEV_SKILL_KEYS.filter((key) => builtins.includes(key))).toEqual([...withText]);
-    expect(DEV_SKILL_KEYS.filter((key) => !builtins.includes(key))).toEqual([
-      'dev-after-pr',
-      'dev-tests',
-      'dev-debug',
-      'dev-standards',
-      'dev-test-health',
-    ]);
+    expect(DEV_SKILL_KEYS.filter((key) => builtins.includes(key))).toEqual([...DEV_SKILL_KEYS]);
+    expect([...withText].sort()).toEqual([...DEV_SKILL_KEYS].sort());
   });
 
   it('tells reserved keys from custom ones', () => {

@@ -115,6 +115,12 @@ const planRow = {
   ...{ thread_ids: [], created_at: AT, updated_at: AT },
 };
 
+/** The health of a repository whose health queries found no run. */
+const EMPTY_HEALTH = {
+  ...{ state: 'ok', slowest_tests: [], flaky_tests: [] },
+  ...{ flaky_checks: [], over_budget: [] },
+};
+
 interface DetailRows {
   approved?: unknown[];
   pending?: unknown[];
@@ -128,6 +134,7 @@ function detailPool(rows: DetailRows) {
   return fakePool({
     handler: (sql) => {
       if (sql.includes('runtime.plan_version')) return [planRow];
+      if (sql.startsWith('WITH runs AS')) return [];
       if (sql.includes('FROM runtime.repo_check c')) return rows.approved ?? [];
       if (sql.includes('FROM runtime.repo_check_proposal r')) return rows.pending ?? [];
       if (sql.startsWith('SELECT runtime.dev_settings_for'))
@@ -353,6 +360,7 @@ describe('plan detail check_setup', () => {
     expect(results?.params).toEqual([[runRow.id], 4000]);
     const runs = p.calls.find((c) => c.sql.includes('FROM runtime.verify_run'));
     expect(runs?.params).toEqual([PLAN]);
+    expect(setup?.health).toEqual(EMPTY_HEALTH);
   });
 
   it('answers check_setup with empty lists for a repository with no check at all', async () => {
@@ -364,6 +372,7 @@ describe('plan detail check_setup', () => {
       approved: [],
       pending: [],
       runs: [],
+      health: { ...EMPTY_HEALTH },
     });
     expect(detail.needs).toBeNull();
     expect(p.calls.some((c) => c.sql.includes('FROM runtime.verify_result'))).toBe(false);

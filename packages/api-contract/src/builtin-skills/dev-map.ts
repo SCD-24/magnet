@@ -42,6 +42,10 @@ const MAP: readonly string[] = [
     'below before reading whole files.',
   '5. Store it with plan__map, op: write, and the whole map as map. A sub-agent can only read ' +
     'the map: it reports in its result what is stale and what it found, and the lead stores it.',
+  "   This skill does not write or copy the map file into the repository. When the lead's " +
+    'brief says the user wants the map in the repository, report the whole map in your ' +
+    'result as usual: the lead adds a task for an implementer to write `.magnet/map.json` ' +
+    'from it.',
 ];
 
 /** What a map holds, rule files, empty repositories and the questions to ask. */

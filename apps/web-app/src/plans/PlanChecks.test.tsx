@@ -179,3 +179,38 @@ describe('PlanChecks proposals', () => {
     );
   });
 });
+
+describe('PlanChecks test health', () => {
+  const run: PlanChecksView['runs'][number] = {
+    id: 'run-1',
+    kind: 'verify',
+    scope: 'wave',
+    wave: 1,
+    commit_sha: null,
+    state: 'passed',
+    error: null,
+    created_at: '2026-11-20T09:00:00Z',
+    finished_at: '2026-11-20T09:01:00Z',
+    results: [],
+  };
+
+  it('shows the health right under the recent runs', () => {
+    const health = {
+      state: 'ok' as const,
+      slowest_tests: [],
+      flaky_tests: [],
+      flaky_checks: [{ check_id: 'unit', flaky_runs: 1, runs: 4 }],
+      over_budget: [],
+    };
+    setup({ ...view([]), runs: [run], health });
+    const runs = screen.getByRole('region', { name: 'Recent runs' });
+    const disclosure = screen.getByText('Test health').closest('details');
+    expect(runs.compareDocumentPosition(disclosure as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(disclosure?.previousElementSibling).toBe(runs);
+  });
+
+  it('shows no health without it', () => {
+    setup({ ...view([]), runs: [run] });
+    expect(screen.queryByText('Test health')).toBeNull();
+  });
+});

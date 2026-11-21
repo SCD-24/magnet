@@ -1,4 +1,4 @@
-import { AgentSkillList, Skill, SkillList } from '@magnet/api-contract/skills';
+import { AgentSkillList, DEV_SKILL_KEYS, Skill, SkillList } from '@magnet/api-contract/skills';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -187,6 +187,15 @@ describe('development-workflow skills while NATIVE_DEVELOPMENT is off', () => {
     expect(isHiddenSkill({ nativeDevelopment: true }, 'dev-workflow')).toBe(false);
     expect(isHiddenSkill({}, 'web-research')).toBe(false);
   });
+
+  it.each([...DEV_SKILL_KEYS])(
+    'hides %s with the flag off and shows it with the flag on',
+    (key) => {
+      expect(isHiddenSkill({}, key)).toBe(true);
+      expect(isHiddenSkill({ nativeDevelopment: false }, key)).toBe(true);
+      expect(isHiddenSkill({ nativeDevelopment: true }, key)).toBe(false);
+    },
+  );
 });
 
 describe('reserved skill keys', () => {

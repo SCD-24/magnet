@@ -8,6 +8,7 @@ import {
   VERIFY_RUNS_KEPT,
   VERIFY_RUN_STALE_HOURS,
   CHECK_TIMEOUT_SUM_MAX_S,
+  checkBudget,
   isRepoPath,
 } from './plan-checks.js';
 
@@ -70,5 +71,42 @@ describe('isRepoPath', () => {
   it('agrees with every shared vector', () => {
     expect(vectors.length).toBeGreaterThan(0);
     for (const { repo, ok, why } of vectors) expect(isRepoPath(repo), why).toBe(ok);
+  });
+});
+
+describe('checkBudget', () => {
+  it('has no budget below three samples', () => {
+    expect(checkBudget([], 50)).toBeNull();
+    expect(checkBudget([60000, 60000], 50)).toBeNull();
+  });
+
+  it('takes the middle of three', () => {
+    expect(checkBudget([100000, 40000, 60000], 50)).toEqual({ medianMs: 60000, budgetMs: 90000 });
+  });
+
+  it('takes the mean of the middle two of four, rounded up', () => {
+    expect(checkBudget([10000, 15001, 15000, 90000], 100)).toEqual({
+      medianMs: 15001,
+      budgetMs: 30002,
+    });
+  });
+
+  it('counts only the newest ten of twelve', () => {
+    const newest = Array.from({ length: 10 }, () => 20000);
+    expect(checkBudget([...newest, 900000, 900000], 50)).toEqual({
+      medianMs: 20000,
+      budgetMs: 30000,
+    });
+  });
+
+  it('never gives less than the median plus five seconds', () => {
+    expect(checkBudget([1000, 1000, 1000], 10)).toEqual({ medianMs: 1000, budgetMs: 6000 });
+  });
+
+  it.each([9, 501, Number.NaN, -1])('treats percent %s as 50', (percent) => {
+    expect(checkBudget([60000, 60000, 60000], percent)).toEqual({
+      medianMs: 60000,
+      budgetMs: 90000,
+    });
   });
 });

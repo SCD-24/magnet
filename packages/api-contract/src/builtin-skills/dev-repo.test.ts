@@ -21,6 +21,26 @@ describe('dev-setup checks pointer', () => {
   });
 });
 
+describe('dev-setup refused hosts', () => {
+  it('names the setting and that added hosts are reached in attended runs only', () => {
+    const text = DEV_SETUP.instructions.replace(/\s+/g, ' ');
+    expect(text).toContain("Settings, Development, 'Extra package hosts'");
+    expect(text).toContain('attended runs only');
+    expect(text).toContain('no credentials');
+  });
+});
+
+describe('dev-map repository copy', () => {
+  it('does not write or copy the map into the repository and names no setting', () => {
+    const text = DEV_MAP.instructions.replace(/\s+/g, ' ');
+    expect(text).toContain('does not write or copy the map file into the repository');
+    expect(text).toContain('the lead adds a task for an implementer to write `.magnet/map.json`');
+    expect(text).not.toContain('also copy the map');
+    expect(text).not.toContain('copy the map file that');
+    expect(text).not.toContain('settings.');
+  });
+});
+
 describe.each(cases)('$skill.key', ({ skill, requires }) => {
   it('agrees with what exists', () => {
     expect(skillProblems(skill, facts)).toEqual([]);

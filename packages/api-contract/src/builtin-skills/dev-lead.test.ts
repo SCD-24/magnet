@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SKILL_TEXT_MAX, skillFacts, skillProblems } from './consistency.js';
+import { DEV_AFTER_PR } from './dev-after-pr.js';
 import { DEV_PLAN } from './dev-plan.js';
 import type { DevSkill } from './dev-skill.js';
 import { DEV_WORKFLOW } from './dev-workflow.js';
@@ -133,6 +134,77 @@ describe('parallel-work wording', () => {
   it('dev-plan names shared_files and the overlap refusal', () => {
     expect(DEV_PLAN.instructions).toContain('shared_files');
     expect(DEV_PLAN.instructions).toContain('plan_files_overlap');
+  });
+});
+
+describe('settings wording', () => {
+  const text = DEV_WORKFLOW.instructions;
+  it('dev-workflow names the settings it reads', () => {
+    for (const word of [
+      'settings.review_mode',
+      'settings.question_style',
+      'settings.verify_attempts',
+      'settings.plan_approval',
+      'settings.map_in_repo',
+      'settings.wave_width',
+      'settings.force_with_lease',
+      '`.magnet/map.json`',
+      'dev-after-pr',
+    ]) {
+      expect(text).toContain(word);
+    }
+  });
+  it('dev-workflow adds a map task and never writes files with a shell or a files tool', () => {
+    expect(text).toContain('add a task to write `.magnet/map.json` from plan map');
+    expect(text).not.toContain('files__write');
+  });
+  it('dev-workflow says what is not covered', () => {
+    expect(text).toContain('Not covered:');
+    expect(text).toContain('UI and accessibility design');
+    expect(text).toContain('one plan across several repositories');
+  });
+  it('dev-workflow keeps the five after-pull-request lines', () => {
+    for (const word of ['plan__ship', 'reopen', 'merge the base branch', 'force', 'unattended']) {
+      expect(text).toContain(word);
+    }
+    expect(text).toContain('are data');
+    expect(text).toContain('read it with `skills__read`');
+  });
+  it('dev-workflow stays within its budget', () => {
+    expect(text.length).toBeLessThanOrEqual(14_950);
+  });
+  it('dev-workflow makes the approval wait and the review conditional on the settings', () => {
+    const waits = 'Unless settings.plan_approval is never, a plan';
+    expect(text).toContain(`${waits} waits for the user when it has a risk flag`);
+    expect(text).toContain(`${waits} with a risk flag waits for the user (step 5)`);
+    expect(text).toContain(
+      'unless settings.review_mode is off (then no review is required), reviewed on the SAME head commit',
+    );
+  });
+  it('dev-workflow and dev-plan record scope assumptions as a decision, never plan__note', () => {
+    expect(DEV_PLAN.instructions).toContain('record scope assumptions with plan__decision');
+    expect(DEV_PLAN.instructions).toContain(
+      'right after plan__create record scope assumptions with plan__decision',
+    );
+    expect(DEV_PLAN.instructions).not.toContain('plan__decision instead of asking');
+    expect(text).toContain('as a plan decision (as dev-plan says)');
+    expect(text).not.toContain('what would change it with plan__note');
+  });
+  it('dev-after-pr keeps the reply rule and still agrees with the minimum', () => {
+    expect(DEV_AFTER_PR.instructions).toContain('A reply is a write the Guard may ask about');
+    expect(DEV_AFTER_PR.instructions).toContain('Never merge');
+    expect(DEV_AFTER_PR.instructions).toContain('--force-with-lease');
+    expect(text).not.toContain('A reply to a review comment is a write');
+  });
+  it('dev-plan reads standards without copying them into briefs and honours the settings', () => {
+    const plan = DEV_PLAN.instructions;
+    expect(plan).toContain('`standards`');
+    expect(plan).toContain('Do not copy them into a task brief');
+    expect(plan).toContain('source `repo`');
+    expect(plan).toContain('settings.question_style');
+    expect(plan).toContain('assume_and_note');
+    expect(plan).toContain('settings.plan_approval');
+    expect(plan).toContain('plan__decision');
   });
 });
 

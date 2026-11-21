@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CHECK_BINDING_HELP } from '@magnet/api-contract/plan';
 import type { CheckProposalView, PlanChecksView } from '@magnet/api-contract/plan-view';
 import type { PlansApi } from './plansApi';
+import { PlanCheckHealth } from './PlanCheckHealth';
 import { PlanChecksApproved, ScriptBlock } from './PlanChecksApproved';
 import { PlanChecksRuns } from './PlanChecksRuns';
 import { usePlanChecks } from './usePlans';
@@ -180,6 +181,7 @@ export function PlanChecks(props: PlanChecksProps) {
         actions={actions}
       />
       <PlanChecksRuns runs={checks.runs} />
+      <PlanCheckHealth health={checks.health} />
     </section>
   );
 }

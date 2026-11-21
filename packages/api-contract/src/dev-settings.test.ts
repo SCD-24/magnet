@@ -11,32 +11,14 @@ import {
   type DevSettingValue,
 } from './dev-settings.js';
 
-const ON_KEYS = [
-  'require_gate',
-  'force_with_lease',
-  'no_checks',
-  'follow_up',
-  'follow_up_days',
-  'follow_up_minutes',
-  'plan_approval',
-  'plan_approval_tasks',
-  'review_mode',
-  'verify_attempts',
-  'gate_clauses_off',
-  'wave_width',
-  'rerun_failed',
-  'job_minutes_max',
-  'registry_hosts',
-];
-
 describe('the catalogue', () => {
   it('lists the 21 keys in order', () => {
     expect(Object.keys(DEV_SETTINGS)).toEqual([...DEV_SETTING_KEYS]);
     expect(DEV_SETTING_KEYS).toHaveLength(21);
   });
 
-  it('is on for exactly the fifteen shipped keys', () => {
-    expect(onDevSettingKeys()).toEqual(ON_KEYS);
+  it('is on for every key', () => {
+    expect(onDevSettingKeys()).toEqual([...DEV_SETTING_KEYS]);
   });
 
   it('parses every default with its own schema and gives every spec a label and help', () => {

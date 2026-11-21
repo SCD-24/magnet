@@ -47,6 +47,8 @@ const SENTENCES: Readonly<Record<string, string>> = {
     "this repository uses SHA-256 object names; magnet's check runs do not support that yet",
   no_checks_in_scope:
     'no approved check is switched on for this scope; ask the user to approve or switch one on in the Plans tab',
+  plan_base_invalid:
+    "the plan's base is not a full commit id, so a check's affected command cannot run; fix the plan's base or switch affected tests off, then verify again",
   verify_refused: NOT_STARTED,
   caller_not_allowed: NOT_STARTED,
   agent_not_owned: NOT_STARTED,
@@ -205,6 +207,8 @@ export function cacheSeed(input: {
 export interface BoundRun {
   head: string;
   depsHash: string;
+  /** The `devflow changes` answer of the head, as the VM sent it. */
+  changesJson: string;
   unmerged: string[];
 }
 
@@ -240,7 +244,12 @@ export async function bindRun(
   const error = bindingError(run, facts);
   if (error !== '') throw new PlanRunStopped(error);
   const unmerged = unmergedTasks(run.taskIds, heads, shas, facts.ancestors);
-  return { head: facts.headSha, depsHash: depsHashOf(facts.changesJson), unmerged };
+  return {
+    head: facts.headSha,
+    depsHash: depsHashOf(facts.changesJson),
+    changesJson: facts.changesJson,
+    unmerged,
+  };
 }
 
 function factsRequest(userId: string, run: PlanRunRow, shas: string[]) {

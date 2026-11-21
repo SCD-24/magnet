@@ -81,10 +81,8 @@ describe('bindRun', () => {
       ['n3', 'a'.repeat(40)],
     ]);
     const depsHash = 'd'.repeat(64);
-    const answer = facts({
-      ancestors: [true, false],
-      changesJson: JSON.stringify({ data: { depsHash } }),
-    });
+    const changesJson = JSON.stringify({ data: { depsHash } });
+    const answer = facts({ ancestors: [true, false], changesJson });
     const { repoFacts, deps: d } = deps(heads, answer);
     const bound = await bindRun(d, run({ taskIds: ['n1', 'n2', 'n3', 'n4'] }), Date.now() + 60_000);
     expect(repoFacts).toHaveBeenCalledTimes(1);
@@ -93,7 +91,7 @@ describe('bindRun', () => {
       ...{ baseSha: '', baseRef: 'main', wantChanges: true, wantSecrets: false },
       ancestorShas: ['a'.repeat(40), 'b'.repeat(40)],
     });
-    expect(bound).toEqual({ head: HEAD, depsHash, unmerged: ['n2'] });
+    expect(bound).toEqual({ head: HEAD, depsHash, changesJson, unmerged: ['n2'] });
   });
 
   it('holds back a task whose newest sub-agent row has no head, whatever older rows proved', async () => {

@@ -2,7 +2,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { DEV_SETTING_KEYS, DEV_SETTINGS } from '@magnet/api-contract/dev-settings';
+import {
+  DEV_SETTING_KEYS,
+  DEV_SETTINGS,
+  onDevSettingKeys,
+} from '@magnet/api-contract/dev-settings';
 import { fakePool } from '@magnet/db/testing';
 import type { Agents } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -139,23 +143,8 @@ describe('development settings routes', () => {
     const me = await call(deps(p), 'GET', ME_URL);
     expect(me.status).toBe(200);
     const values = me.body?.values as Record<string, unknown>;
-    expect(Object.keys(values)).toEqual([
-      'require_gate',
-      'force_with_lease',
-      'no_checks',
-      'follow_up',
-      'follow_up_days',
-      'follow_up_minutes',
-      'plan_approval',
-      'plan_approval_tasks',
-      'review_mode',
-      'verify_attempts',
-      'gate_clauses_off',
-      'wave_width',
-      'rerun_failed',
-      'job_minutes_max',
-      'registry_hosts',
-    ]);
+    expect(Object.keys(values)).toEqual(onDevSettingKeys());
+
     expect(values['follow_up_days']).toEqual({ value: 3, source: 'user' });
     expect(values['require_gate']).toEqual({ value: true, source: 'user' });
     const agent = (await call(deps(p), 'GET', AGENT_URL)).body?.values as Record<string, unknown>;
@@ -209,7 +198,6 @@ describe('development settings routes', () => {
     ['setting_unknown', 422, ME_URL, { set: { standards: 'x' } }],
     ['setting_unknown', 422, ME_URL, { clear: ['standards'] }],
     ['setting_unknown', 422, ME_URL, { set: { nope: 1 } }],
-    ['setting_unknown', 422, ME_URL, { set: { test_first: true } }],
     ['setting_scope', 422, AGENT_URL, { set: { follow_up: false } }],
     ['setting_scope', 422, ME_URL, { set: { no_checks: true } }],
     ['setting_scope', 422, AGENT_URL, { clear: ['no_checks'] }],

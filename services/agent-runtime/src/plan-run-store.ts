@@ -44,6 +44,10 @@ export interface ApprovedCheck {
   approvalHash: string;
   reportPath: string | null;
   timeoutS: number;
+  /** The user's path filter of the check; absent: none. */
+  paths?: string[];
+  /** The command approved for a wave with `{base}` as written; absent: none. */
+  affectedCommand?: string;
 }
 
 /** One test of a result, as runtime.plan_verify_test_ok accepts it. */
@@ -168,7 +172,7 @@ const LOAD_RUN = `SELECT r.id, r.agent_id, r.kind, r.scope, r.wave, r.repo_path,
   WHERE r.id = $1 AND r.user_id = current_setting('app.user_id', true)`;
 
 const APPROVED_CHECKS = `SELECT id, tier, command, script_sha256, approval_hash, report_path,
-    timeout_s
+    timeout_s, paths, affected_command
   FROM runtime.repo_check
   WHERE repo_key = $1 AND enabled AND user_id = current_setting('app.user_id', true)
   ORDER BY id`;
@@ -278,12 +282,16 @@ interface CheckDbRow {
   approval_hash: string;
   report_path: string | null;
   timeout_s: number;
+  paths: string[];
+  affected_command: string | null;
 }
 
 function checkOf(r: CheckDbRow): ApprovedCheck {
   return {
     ...{ id: r.id, tier: r.tier, command: r.command, scriptSha256: r.script_sha256 },
     ...{ approvalHash: r.approval_hash, reportPath: r.report_path, timeoutS: r.timeout_s },
+    ...(r.paths.length > 0 ? { paths: r.paths } : {}),
+    ...(r.affected_command === null ? {} : { affectedCommand: r.affected_command }),
   };
 }
 

@@ -50,6 +50,18 @@ export const VERIFY_RUNS_KEPT = 20;
 /** Hours after which an unfinished verify run counts as stale. */
 export const VERIFY_RUN_STALE_HOURS = 8;
 
+/** How many of the newest runs of a check count toward its budget. */
+export const BUDGET_SAMPLES = 10;
+/** Fewest runs a check needs before it has a budget. */
+export const BUDGET_MIN_SAMPLES = 3;
+/** Least margin in milliseconds a budget gives above the median. */
+export const BUDGET_FLOOR_MS = 5000;
+const BUDGET_PERCENT_MIN = 10;
+const BUDGET_PERCENT_MAX = 500;
+const BUDGET_PERCENT_DEFAULT = 50;
+const PERCENT = 100;
+const HALF = 2;
+
 const REPO_PATH_PREFIX = '~/';
 // A backslash, any whitespace, a control character, ":" or ",".
 const REPO_PATH_FORBIDDEN = /[\\\s\p{Cc}:,]/u;
@@ -67,4 +79,28 @@ export function isRepoPath(value: unknown): value is string {
   if (REPO_PATH_FORBIDDEN.test(value)) return false;
   const segments = value.slice(REPO_PATH_PREFIX.length).split('/');
   return segments.every((s) => s !== '' && s !== '.' && s !== '..');
+}
+
+/**
+ * The time budget of a check from its recent run durations: the median of the newest ten, plus
+ * `percent` of it, and never less than the median plus 5000 ms.
+ * @param durationsMs - run durations in milliseconds, newest first; only the first 10 count.
+ * @param percent - the share added on top of the median; outside 10..500 it is taken as 50.
+ * @returns the median and the budget in milliseconds, or null when fewer than 3 runs count.
+ */
+export function checkBudget(
+  durationsMs: readonly number[],
+  percent: number,
+): { medianMs: number; budgetMs: number } | null {
+  const sorted = durationsMs.slice(0, BUDGET_SAMPLES).sort((a, b) => a - b);
+  if (sorted.length < BUDGET_MIN_SAMPLES) return null;
+  const mid = Math.floor(sorted.length / HALF);
+  const medianMs =
+    sorted.length % HALF === 1 ? sorted[mid]! : Math.ceil((sorted[mid - 1]! + sorted[mid]!) / HALF);
+  const share =
+    percent >= BUDGET_PERCENT_MIN && percent <= BUDGET_PERCENT_MAX
+      ? percent
+      : BUDGET_PERCENT_DEFAULT;
+  const budgetMs = Math.max(medianMs * (1 + share / PERCENT), medianMs + BUDGET_FLOOR_MS);
+  return { medianMs, budgetMs };
 }

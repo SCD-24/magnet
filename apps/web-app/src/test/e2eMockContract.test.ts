@@ -255,6 +255,7 @@ describe('e2e mock server matches the web app schemas', () => {
     const { check_setup } = PlanDetail.parse(get(handlePlans, `/v1/plans/${OPEN_PLAN_ID}`).body);
     const checks = PlanChecksView.parse(check_setup);
     expect(checks.approved).toHaveLength(1);
+    expect(checks.health).toMatchObject({ state: 'ok', flaky_checks: [] });
     expect(checks.runs[0]?.results.some((r) => r.flaky)).toBe(true);
     const [replacing, unbound] = checks.pending;
     expect(replacing).toMatchObject({ replaces: true, source: 'changed' });

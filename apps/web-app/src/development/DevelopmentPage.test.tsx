@@ -73,9 +73,15 @@ describe('DevelopmentPage content', () => {
     expect(
       screen.getByRole('checkbox', { name: DEV_SETTINGS.force_with_lease.label }),
     ).toBeVisible();
-    // Off: absent. Repo-scoped: absent even though it is on.
-    expect(screen.queryByText(DEV_SETTINGS.test_first.label)).not.toBeInTheDocument();
+    // Repo-scoped: absent even though it is on.
     expect(screen.queryByText(DEV_SETTINGS.no_checks.label)).not.toBeInTheDocument();
+  });
+
+  it('hides a key that is off', async () => {
+    const catalogue = { ...DEV_SETTINGS, test_first: { ...DEV_SETTINGS.test_first, on: false } };
+    await renderPage(fakeClient(), catalogue);
+    expect(screen.queryByText(DEV_SETTINGS.test_first.label)).not.toBeInTheDocument();
+    expect(screen.getByText(DEV_SETTINGS.question_style.label)).toBeVisible();
   });
 
   it('orders the groups with their plain headings when every key is on', async () => {
@@ -94,7 +100,12 @@ describe('DevelopmentPage content', () => {
 
   it('says a guidance key is not checked', async () => {
     await renderPage();
-    expect(screen.getAllByText('The agent is told this. Magnet cannot check it.')).toHaveLength(1);
+    const guidance = Object.values(DEV_SETTINGS).filter(
+      (spec) => spec.on && spec.enforced === 'guidance' && spec.scopes.includes('user'),
+    );
+    expect(screen.getAllByText('The agent is told this. Magnet cannot check it.')).toHaveLength(
+      guidance.length,
+    );
   });
 
   it('always shows the attended-runs line under the hosts control, and only there', async () => {

@@ -7,6 +7,7 @@
 import { PLAN_VIEW_MAX_RUNS, VERIFY_VIEW_OUTPUT_MAX } from '@magnet/api-contract/plan-view';
 import type {
   CheckProposalView,
+  PlanCheckHealth,
   PlanChecksView,
   RepoCheckView,
   VerifyResultView,
@@ -15,6 +16,7 @@ import type {
 import { CHECK_PROPOSALS_MAX } from '@magnet/api-contract/plan';
 import type pg from 'pg';
 import { readDevSettings } from './development-store.js';
+import { loadCheckHealth } from './plan-check-health.js';
 
 /** The plan fields {@link loadPlanChecks} reads. */
 export interface PlanChecksKey {
@@ -56,6 +58,9 @@ const RESULTS_SQL = `SELECT x.run_id, x.check_id, x.attempt, x.tier, x.command, 
 const PENDING_PLANS_SQL = `SELECT p.id FROM runtime.plan p WHERE p.id = ANY($1::text[])
   AND EXISTS (SELECT 1 FROM runtime.repo_check_proposal r
     WHERE r.repo_key = p.repo_key AND r.state = 'pending')`;
+
+/** The savepoint the health reads run in, so a failed one does not abort the caller's transaction. */
+const HEALTH_SAVEPOINT = 'plan_check_health';
 
 type Row = Record<string, unknown>;
 type When = Date | string;
@@ -106,10 +111,27 @@ function toRun(r: Row, results: Row[]): VerifyRunView {
 }
 
 /**
+ * The health lists inside a savepoint; a failed read rolls back to it and answers 'unavailable',
+ * never empty lists.
+ */
+async function readHealth(c: pg.ClientBase, plan: PlanChecksKey): Promise<PlanCheckHealth> {
+  await c.query(`SAVEPOINT ${HEALTH_SAVEPOINT}`);
+  try {
+    const health = await loadCheckHealth(c, plan);
+    await c.query(`RELEASE SAVEPOINT ${HEALTH_SAVEPOINT}`);
+    return health;
+  } catch {
+    await c.query(`ROLLBACK TO SAVEPOINT ${HEALTH_SAVEPOINT}`);
+    return { state: 'unavailable' };
+  }
+}
+
+/**
  * The checks of the plan's repository as the plan detail shows them: the approved checks (setup,
  * fast, then slow; by id), the pending proposals oldest first, the "no checks" setting and the
  * plan's last PLAN_VIEW_MAX_RUNS verify runs newest first with their results, each output cut to
- * its last VERIFY_VIEW_OUTPUT_MAX characters.
+ * its last VERIFY_VIEW_OUTPUT_MAX characters, and the `health` of the repository's checks
+ * (`unavailable` when its reads failed).
  * @param c - a client inside the caller's user context.
  * @param plan - the plan's id and repository key; the key is never taken from a request.
  */
@@ -131,6 +153,7 @@ export async function loadPlanChecks(
     approved,
     pending,
     runs: runs.map((r) => toRun(r, results)),
+    health: await readHealth(c, plan),
   };
 }
 

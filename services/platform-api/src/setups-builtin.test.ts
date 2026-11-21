@@ -3,6 +3,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { DEFAULT_AGENT_TOOLS, FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
 import { PLAN_ACTION_NAMES, PLAN_TOOL_ID } from '@magnet/api-contract/plan';
+import { DEV_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { AgentSetupState, SetupList, SetupPreview } from '@magnet/api-contract/setups';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
 import { createLogger, sendError, startHttpServer } from '@magnet/service-kit';
@@ -26,14 +27,7 @@ const SAVED = {
   skills: [],
   sub_agents: false,
 };
-const DEV_SKILLS = [
-  'dev-workflow',
-  'dev-setup',
-  'dev-map',
-  'dev-plan',
-  'dev-implement',
-  'dev-review',
-];
+const DEV_SKILLS = [...DEV_SKILL_KEYS];
 /** What Developer adds over the default tools: run_job and the whole plan tool. */
 const DEVELOPER_ADDS = [
   { tool_id: 'computer', actions: ['run_job'] },
@@ -207,7 +201,13 @@ describe('the built-in dev setups while NATIVE_DEVELOPMENT is on', () => {
       subAgents: true,
     });
     const qa = SetupPreview.parse((await preview('qa'))[1]);
-    expect(qa.skillsOn).toEqual(['dev-setup', 'dev-map']);
+    expect(qa.skillsOn).toEqual([
+      'dev-setup',
+      'dev-map',
+      'dev-tests',
+      'dev-debug',
+      'dev-test-health',
+    ]);
     expect(qa.adds).toEqual([
       { tool_id: 'computer', actions: ['run_job'] },
       { tool_id: PLAN_TOOL_ID, actions: ['show', 'note', 'decision', 'map'] },

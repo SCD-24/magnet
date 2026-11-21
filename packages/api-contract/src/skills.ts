@@ -34,8 +34,7 @@ export const BUILTIN_SKILL_KEYS = [...GENERAL_SKILL_KEYS, ...DEV_TEXT_KEYS] as c
 export type BuiltinSkillKey = (typeof BUILTIN_SKILL_KEYS)[number];
 
 /**
- * Every development-workflow key. Six have a text and are built-in skills; five are reserved for
- * texts that do not exist yet.
+ * Every development-workflow key. Each has a text and is a built-in skill.
  */
 export const DEV_SKILL_KEYS = [
   'dev-workflow',
@@ -82,7 +81,7 @@ export function skillRequirementKey(toolId: string, action: string): string {
  * off; an opt-in skill is off until switched on.
  */
 export interface BuiltinSkill {
-  readonly key: BuiltinSkillKey;
+  readonly key: ReservedSkillKey;
   readonly name: string;
   /** One line telling the agent when the skill applies. */
   readonly description: string;

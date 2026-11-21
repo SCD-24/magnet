@@ -4,10 +4,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { FIRST_PARTY_TOOL_SEEDS } from '../first-party-tools.js';
+import { DEV_STANDARDS, STANDARD_GROUPS } from '../dev-standards.js';
 import { DEV_SKILL_KEYS } from '../skills.js';
 import {
   OUTSIDE_NAME_HASHES,
   SKILL_TEXT_MAX,
+  commandSpans,
+  missingSkillTexts,
   namedActions,
   outsideNameProblems,
   skillFacts,
@@ -15,6 +18,7 @@ import {
 } from './consistency.js';
 import { DEV_TEXT_KEYS, type DevSkill } from './dev-skill.js';
 import { DEVFLOW_COMMANDS } from './devflow-commands.js';
+import { DEV_BUILTIN_SKILLS } from './index.js';
 
 const facts = skillFacts();
 
@@ -52,9 +56,9 @@ describe('skillFacts', () => {
   it('keeps every DEV_TEXT_KEYS entry one of DEV_SKILL_KEYS', () => {
     for (const key of DEV_TEXT_KEYS) expect(DEV_SKILL_KEYS).toContain(key);
   });
-  it('reserves the dev keys without a text and has no plan action off', () => {
-    expect(facts.reservedKeys).not.toContain('dev-plan');
-    expect(facts.reservedKeys).toContain('dev-tests');
+  it('knows all eleven skill keys and has no plan action off', () => {
+    expect(facts.skillKeys).toEqual([...DEV_SKILL_KEYS]);
+    expect(facts.skillKeys).toHaveLength(11);
     expect(facts.planActionsOff).toEqual([]);
     expect(facts.outsideNameHashes).toBe(OUTSIDE_NAME_HASHES);
   });
@@ -110,11 +114,10 @@ describe('skillProblems', () => {
       "'devflow mapp' is not a devflow command.",
     ]);
   });
-  it('reports a reserved key without text and allows a key with text', () => {
-    expect(problems({ instructions: 'files__read, then dev-tests.' })).toEqual([
-      "Skill 'dev-tests' has no text and may not be named.",
-    ]);
-    expect(problems({ instructions: 'files__read, then dev-plan.' })).toEqual([]);
+  it('allows a text to name any of the eleven skill keys', () => {
+    for (const key of ['dev-tests', 'dev-after-pr', 'dev-plan']) {
+      expect(problems({ instructions: `files__read, then ${key}.` })).toEqual([]);
+    }
   });
   it('reports a name that differs from the key', () => {
     expect(problems({ name: 'Dev plan' })).toEqual([
@@ -152,5 +155,88 @@ describe('outsideNameProblems', () => {
       "'zzqx' names an outside product.",
     ]);
     expect(outsideNameProblems('zzqxy', own.outsideNameHashes)).toEqual([]);
+  });
+});
+
+describe('missingSkillTexts', () => {
+  const naming = { ...ok, instructions: 'files__read, then dev-tests.' };
+  it('reports a named key whose file is not listed, and nothing when it is', () => {
+    expect(missingSkillTexts(naming, ['dev-plan.ts'])).toEqual([
+      "Skill 'dev-tests' has no text file dev-tests.ts.",
+    ]);
+    expect(missingSkillTexts(naming, ['dev-tests.ts'])).toEqual([]);
+  });
+  it('does not treat a made-up key as a skill key', () => {
+    const made = { ...ok, instructions: 'then dev-nope and dev-tests-extra.' };
+    expect(missingSkillTexts(made, [])).toEqual([]);
+  });
+});
+
+describe('settings and standards in a text', () => {
+  const standardKey = Object.keys(DEV_STANDARDS.coding)[0] ?? '';
+  const group = STANDARD_GROUPS[1].id;
+  it('accepts a setting that is on and reports one that is not a key', () => {
+    const on = facts.settingsOn[0] ?? '';
+    expect(
+      problems({ instructions: `Read settings.${on} and settings.nope.`, requires: [] }),
+    ).toEqual(['unknown setting nope']);
+  });
+  it('accepts catalogue names and reports the rest', () => {
+    const text = [
+      `standards.groups.coding.${standardKey}`,
+      'standards.rules',
+      `standards.notes.${group}`,
+      'standards.groups.nope',
+      'standards.groups.coding.nope',
+      'standards.notes.nope',
+      'standards.nope',
+      'the file .magnet/standards.json',
+    ].join('\n');
+    expect(problems({ instructions: text, requires: [] })).toEqual([
+      'unknown standard groups.nope',
+      'unknown standard groups.coding.nope',
+      'unknown standard notes.nope',
+      'unknown standard nope',
+    ]);
+  });
+});
+
+describe('code spans', () => {
+  const notCommands = [
+    '`plan__show`',
+    '`settings.follow_up`',
+    '`safe: true`',
+    '`preload_skills: true`',
+    '`{base}`',
+    '`.magnet/standards.json`',
+    '`git`',
+    "`devflow standards check <file>... --rules '<json>'`",
+    '`--limit <n>`',
+    '`--offset <n>`',
+    '`--scope <dir>`',
+    '`<runner> run <name>`',
+    '`<runner> test`',
+  ];
+  it('classifies the commands and the non-commands', () => {
+    for (const span of notCommands) expect(commandSpans(span)).toEqual([]);
+    expect(commandSpans('`git status` and `devflow map --check`')).toEqual([
+      'git status',
+      'devflow map --check',
+    ]);
+    expect(commandSpans("`printf '%s\\n' <path> <path> >`")).toHaveLength(1);
+  });
+  it('reports a first word that is not in the image and accepts builtins', () => {
+    const p = problems({
+      instructions: 'Run `frobnicate now`, `git status`, `cd src`, `echo hi`.',
+      requires: [],
+    });
+    expect(p).toEqual(['command not in the image: frobnicate']);
+    expect(problems({ instructions: "Run `printf '%s' x`.", requires: [] })).toEqual([]);
+  });
+});
+
+describe('the dev skill texts', () => {
+  it('pass the whole checker', () => {
+    for (const skill of DEV_BUILTIN_SKILLS) expect(skillProblems(skill, facts)).toEqual([]);
   });
 });

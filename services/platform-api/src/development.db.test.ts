@@ -17,7 +17,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import type { Client } from '@connectrpc/connect';
-import { DEV_SETTINGS, onDevSettingKeys } from '@magnet/api-contract/dev-settings';
+import {
+  DEV_SETTING_KEYS,
+  DEV_SETTINGS,
+  onDevSettingKeys,
+} from '@magnet/api-contract/dev-settings';
 import { createPool, migrate } from '@magnet/db';
 import type { Agents } from '@magnet/guard-proto';
 import pg from 'pg';
@@ -127,7 +131,7 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
           { value: DEV_SETTINGS[key].default, source: 'default' },
         ]),
       );
-      expect(Object.keys(expected)).toHaveLength(15);
+      expect(Object.keys(expected)).toHaveLength(DEV_SETTING_KEYS.length);
       expect(sent.body.values).toEqual(expected);
     }));
 

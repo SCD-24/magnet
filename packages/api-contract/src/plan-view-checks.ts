@@ -123,6 +123,54 @@ export const VerifyRunView = z.object({
 /** Inferred type of {@link VerifyRunView}. */
 export type VerifyRunView = z.infer<typeof VerifyRunView>;
 
+const HEALTH_NAME_MAX = 300;
+const HEALTH_TESTS_MAX = 10;
+const HEALTH_CHECKS_MAX = 16;
+const Count = z.number().int().min(0);
+
+/**
+ * How the checks of a repository have been running: the slowest and the flaky tests, the flaky
+ * checks and the checks over their budget. `unavailable` carries no lists.
+ */
+export const PlanCheckHealth = z.discriminatedUnion('state', [
+  z
+    .object({
+      state: z.literal('ok'),
+      slowest_tests: z
+        .array(
+          z.object({
+            check_id: z.string(),
+            name: z.string().max(HEALTH_NAME_MAX),
+            median_ms: Count,
+            runs: Count,
+          }),
+        )
+        .max(HEALTH_TESTS_MAX),
+      flaky_tests: z
+        .array(
+          z.object({
+            check_id: z.string(),
+            name: z.string().max(HEALTH_NAME_MAX),
+            flaky_runs: Count,
+            runs: Count,
+          }),
+        )
+        .max(HEALTH_TESTS_MAX),
+      flaky_checks: z
+        .array(z.object({ check_id: z.string(), flaky_runs: Count, runs: Count }))
+        .max(HEALTH_CHECKS_MAX),
+      over_budget: z
+        .array(
+          z.object({ check_id: z.string(), last_ms: Count, median_ms: Count, budget_ms: Count }),
+        )
+        .max(HEALTH_CHECKS_MAX),
+    })
+    .strict(),
+  z.object({ state: z.literal('unavailable') }).strict(),
+]);
+/** Inferred type of {@link PlanCheckHealth}. */
+export type PlanCheckHealth = z.infer<typeof PlanCheckHealth>;
+
 /** The checks of a plan's repository: approved, pending and the newest verify runs. */
 export const PlanChecksView = z.object({
   repo_key: z.string(),
@@ -130,6 +178,7 @@ export const PlanChecksView = z.object({
   approved: z.array(RepoCheckView).max(CHECKS_MAX_SETUP + CHECKS_MAX_OTHER),
   pending: z.array(CheckProposalView).max(CHECK_PROPOSALS_MAX),
   runs: z.array(VerifyRunView).max(PLAN_VIEW_MAX_RUNS),
+  health: PlanCheckHealth.optional(),
 });
 /** Inferred type of {@link PlanChecksView}. */
 export type PlanChecksView = z.infer<typeof PlanChecksView>;

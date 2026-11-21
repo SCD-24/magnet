@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto';
-import { PLAN_ATTEMPTS_BEFORE_ESCALATION } from '@magnet/api-contract/plan';
 import { withUserContext } from '@magnet/db';
-import { PLAN_RUN_FAILED_TEXT, PLAN_RUN_UNTRUSTED_TAINT } from '@magnet/runtime-contracts';
+import { PLAN_RUN_FAILED_TEXT } from '@magnet/runtime-contracts';
 import type { RunPlanRunResult } from '@magnet/runtime-contracts';
 import type pg from 'pg';
-import { frameAgentMessage } from './agent-message-frame.js';
 import { DEV_SETTING_FALLBACK, loadDevSettings } from './dev-settings.js';
-import type { PlanRunClient, PlanRunResult, PlanRunStatus } from './plan-run-client.js';
+import type { DevSettingValues } from './dev-settings.js';
+import { budgetTimeoutS, loadBudgets } from './plan-run-budget.js';
+import type { Budget } from './plan-run-budget.js';
+import type { PlanRunClient, PlanRunStatus } from './plan-run-client.js';
 import {
   bindRun,
   cacheSeed,
@@ -14,37 +14,28 @@ import {
   failureText,
   PlanRunStopped,
   scoped,
-  TIERS,
   withBusyRetry,
 } from './plan-run-facts.js';
 import type { Scope } from './plan-run-facts.js';
 import { FINISHED, LIVE, POLL_MS, pollRun, refuseRun } from './plan-run-poll.js';
-import { readTestReport } from './plan-report.js';
-import { cleanTail, cleanText } from './plan-run-text.js';
 import type { ApprovedCheck, PlanRunRow, PlanRunStore, VerifyAnswer } from './plan-run-store.js';
 import type { VerifyResultIn } from './plan-run-store.js';
+import {
+  approved,
+  attemptResults,
+  emptyResult,
+  needsRerun,
+  resultIn,
+  SHA256,
+} from './plan-run-verify-results.js';
+import { attemptOf, render } from './plan-run-verify-text.js';
+import type { BudgetNote, WaveLines } from './plan-run-verify-text.js';
+import { baseUnusable, fallbackOf, planWave, retryCommands } from './plan-run-verify-wave.js';
+import type { WavePlan } from './plan-run-verify-wave.js';
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const RERUN_ATTEMPT = 2;
-const OUTPUT_SHOWN = 1500;
-const OUTPUT_SENT = 65536;
-const SCRIPT_MAX = 16384;
-const INT_MAX = 999_999_999;
-const SHORT_COMMIT = 12;
-const SHA256 = /^[0-9a-f]{64}$/;
-
-const escalateNext = (limit: number) =>
-  `this task failed verification ${limit} times: stop retrying, set the plan to needs_user with what you tried`;
-const CHANGED = 'its script changed since the user approved it; a new approval card is waiting';
-const SETUP_CHANGED =
-  'the setup script changed since the user approved it; a new approval card is waiting';
-const UNRESOLVED =
-  'magnet could not read its script in this commit; fix the command or the script, then propose it again with plan checks';
-const ZERO_SET = 'no checks ran: the user set this repository to have none';
-const ZERO_OFF =
-  'no checks ran: the user switched "this repository has no checks" off; verify again';
-const UNMERGED = 'not marked done - its sub-agent branch is not in the verified commit: ';
 
 /** What runVerify needs. */
 export interface VerifyDeps {
@@ -54,7 +45,7 @@ export interface VerifyDeps {
   maxMinutes: number;
   signal?: AbortSignal;
   heartbeat?: () => void;
-  /** Reads the user's rerun_failed setting; unset, the setting's default applies. */
+  /** Reads the user's dev settings and check history; unset, the settings' defaults apply and no budget does. */
   pool?: pg.Pool;
   /** Receives a failed settings read; never a command, script, output or report. */
   logger?: { warn(obj: object, msg: string): void };
@@ -65,79 +56,10 @@ interface Session extends VerifyDeps {
   commit: string;
   deadline: number;
   seed: string;
-}
-
-/** One attempt as the text shows it. */
-interface Attempt {
-  checkId: string;
-  attempt: number;
-  tier: string;
-  ran: boolean;
-  timedOut: boolean;
-  exitCode: number | null;
-  durationMs: number | null;
-  scriptChanged: boolean;
-  outputTail: string;
-}
-
-function int(value: number, min: number): number | undefined {
-  const n = Math.round(value);
-  return Number.isFinite(n) && n >= min && n <= INT_MAX ? n : undefined;
-}
-
-/** The script fields the store accepts: a hash of the text sent, or both empty for unresolved. */
-function scriptFields(r: PlanRunResult): Pick<VerifyResultIn, 'script_text' | 'script_sha256'> {
-  const { scriptText: text, scriptSha256: sha } = r;
-  if (sha === '' && text === '' && r.scriptChanged && !r.ran) {
-    return { script_text: '', script_sha256: '' };
-  }
-  const hashed = createHash('sha256').update(text, 'utf8').digest('hex');
-  const ok =
-    SHA256.test(sha) && hashed === sha && text.length <= SCRIPT_MAX && cleanText(text) === text;
-  return ok ? { script_text: text, script_sha256: sha } : {};
-}
-
-function testsOf(r: PlanRunResult): Pick<VerifyResultIn, 'tests'> {
-  if (r.report.length === 0) return {};
-  const tests = readTestReport(r.report, r.reportTruncated).filter((t) => t.name !== '');
-  return {
-    tests: tests.map((t) => ({ name: t.name, outcome: t.outcome, duration_ms: t.durationMs })),
-  };
-}
-
-/** A result that ran a script other than the approved one did not run the approved check. */
-function approved(check: ApprovedCheck, r?: PlanRunResult): PlanRunResult | undefined {
-  const other =
-    r !== undefined && r.ran && !r.scriptChanged && r.scriptSha256 !== check.scriptSha256;
-  return other ? { ...r, ran: false, scriptChanged: true } : r;
-}
-
-/** One attempt in the store's shape; a check the VM did not report is one that did not run. */
-function resultIn(check: ApprovedCheck, attempt: number, reported?: PlanRunResult): VerifyResultIn {
-  const r = approved(check, reported);
-  const base = { check_id: check.id, attempt, tier: check.tier, command: check.command };
-  if (r === undefined) return { ...base, timed_out: false, ran: false, script_changed: false };
-  const exit = int(r.exitCode, -INT_MAX);
-  const duration = int(r.durationMs, 0);
-  return {
-    ...{ ...base, timed_out: r.timedOut, ran: r.ran, script_changed: r.scriptChanged },
-    ...(exit === undefined ? {} : { exit_code: exit }),
-    ...(duration === undefined ? {} : { duration_ms: duration }),
-    ...{ output_tail: cleanTail(r.outputTail, OUTPUT_SENT), ...scriptFields(r), ...testsOf(r) },
-  };
-}
-
-function attemptResults(scope: Scope, status: PlanRunStatus, attempt: number): VerifyResultIn[] {
-  const seen = new Map<string, PlanRunResult>();
-  for (const r of status.results) if (!seen.has(r.id)) seen.set(r.id, r);
-  const checks = scope.checks.map((c) => resultIn(c, attempt, seen.get(c.id)));
-  const { setup } = scope;
-  if (setup === undefined || status.setup === undefined) return checks;
-  return [resultIn(setup, attempt, status.setup), ...checks];
-}
-
-function needsRerun(r: PlanRunResult | undefined): boolean {
-  return r !== undefined && r.ran && !r.scriptChanged && (r.timedOut || r.exitCode !== 0);
+  /** Timeouts in seconds that replace a check's approved one (check_budget `fail`). */
+  limits?: ReadonlyMap<string, number>;
+  /** The commands sent instead of the approved ones, by check id (a wave's affected commands). */
+  commands?: ReadonlyMap<string, string>;
 }
 
 function startRequest(s: Session, runId: string, scope: Scope) {
@@ -155,7 +77,11 @@ function startRequest(s: Session, runId: string, scope: Scope) {
           },
         }),
     checks: scope.checks.map((c) => ({
-      ...{ id: c.id, command: c.command, timeoutS: c.timeoutS },
+      ...{
+        id: c.id,
+        command: s.commands?.get(c.id) ?? c.command,
+        timeoutS: s.limits?.get(c.id) ?? c.timeoutS,
+      },
       ...{ expectedScriptSha256: c.scriptSha256, reportPath: c.reportPath ?? '' },
     })),
     ...{ cacheSeed: s.seed, resolveOnly: false },
@@ -180,134 +106,158 @@ async function rerun(s: Session, scope: Scope): Promise<PlanRunStatus | undefine
   }
 }
 
-/** The user's rerun_failed for the run's agent; its default without a pool or when the read fails. */
-async function rerunEnabled(s: Session): Promise<boolean> {
-  if (s.pool === undefined) return DEV_SETTING_FALLBACK.rerunFailed;
-  const { agentId } = s.run;
+/** What the user's settings and check history decide for one run. */
+interface Policy {
+  rerun: boolean;
+  affected: boolean;
+  limits: ReadonlyMap<string, number>;
+  notes: ReadonlyMap<string, BudgetNote>;
+}
+
+function policyOf(set: DevSettingValues, budgets: Map<string, Budget>, scope: Scope): Policy {
+  const limits = new Map<string, number>();
+  const notes = new Map<string, BudgetNote>();
+  for (const [id, budget] of budgets) {
+    const approvedS = scope.checks.find((c) => c.id === id)?.timeoutS ?? 0;
+    const limitS =
+      set.checkBudget === 'fail' ? budgetTimeoutS(approvedS, budget.budgetMs) : approvedS;
+    if (limitS < approvedS) limits.set(id, limitS);
+    notes.set(id, limitS < approvedS ? { ...budget, limitS } : budget);
+  }
+  return { rerun: set.rerunFailed, affected: set.affectedTests, limits, notes };
+}
+
+function noBudget(s: Session): void {
+  s.logger?.warn({ event: 'plan_run.budget_unreadable' }, 'time budgets unreadable; none applies');
+}
+
+/** The budgets of the run's checks; none, with one warning, when the read fails. */
+async function readBudgets(
+  c: pg.PoolClient,
+  s: Session,
+  scope: Scope,
+  set: DevSettingValues,
+): Promise<Map<string, Budget>> {
+  if (set.checkBudget !== 'warn' && set.checkBudget !== 'fail') return new Map();
   try {
-    const set = await withUserContext(s.pool, s.userId, (c) => loadDevSettings(c, agentId, null));
-    return set.rerunFailed;
+    return await loadBudgets(c, s.run, scope.checks, set.checkBudgetPercent);
+  } catch {
+    noBudget(s);
+    return new Map();
+  }
+}
+
+/**
+ * The user's dev settings for the run's agent and the time budgets they ask for, read once; the
+ * settings' defaults and no budget without a pool or when the settings read fails.
+ */
+async function readPolicy(s: Session, scope: Scope): Promise<Policy> {
+  const { agentId } = s.run;
+  if (s.pool === undefined) {
+    noBudget(s);
+    return policyOf(DEV_SETTING_FALLBACK, new Map(), scope);
+  }
+  try {
+    return await withUserContext(s.pool, s.userId, async (c) => {
+      const set = await loadDevSettings(c, agentId, null);
+      return policyOf(set, await readBudgets(c, s, scope, set), scope);
+    });
   } catch {
     s.logger?.warn(
       { event: 'plan_run.rerun_setting_unreadable', agentId },
       'rerun setting unreadable; its default applies',
     );
-    return DEV_SETTING_FALLBACK.rerunFailed;
+    return policyOf(DEV_SETTING_FALLBACK, new Map(), scope);
   }
 }
 
-async function runChecks(s: Session, scope: Scope): Promise<VerifyResultIn[]> {
-  const rerunOn = await rerunEnabled(s);
-  const first = await daemonRun(s, s.run.id, scope);
-  if (first.error === 'setup_script_changed') {
-    if (scope.setup === undefined) throw new PlanRunStopped('verify_failed');
-    const changed = { ...(first.setup ?? emptyResult(scope.setup.id)), ran: false };
-    return [resultIn(scope.setup, 1, { ...changed, scriptChanged: true })];
+/** The affected_tests setting before the first daemon call; on when unread (readPolicy warns). */
+async function affectedOn(deps: VerifyDeps, run: PlanRunRow): Promise<boolean> {
+  if (deps.pool === undefined) return DEV_SETTING_FALLBACK.affectedTests;
+  try {
+    const set = await withUserContext(deps.pool, deps.userId, (c) =>
+      loadDevSettings(c, run.agentId, null),
+    );
+    return set.affectedTests;
+  } catch {
+    return true;
   }
-  const results = attemptResults(scope, first, 1);
+}
+
+const NOT_RUN: Ran = { results: [], fellBack: new Set() };
+
+/** What runChecks recorded, and the checks that ran their full command after their affected one. */
+interface Ran {
+  results: VerifyResultIn[];
+  fellBack: ReadonlySet<string>;
+}
+
+/** The results of the second run: the retried checks as attempt 2, the fall-back ones as 1. */
+function secondResults(
+  second: PlanRunStatus | undefined,
+  retried: Scope,
+  back: ApprovedCheck[],
+): VerifyResultIn[] {
+  const status = second ?? { state: 'done' as const, results: [], stopped: false, error: '' };
+  const again = second === undefined || retried.checks.length === 0 ? [] : [retried];
+  return [
+    ...again.flatMap((sc) => attemptResults(sc, status, RERUN_ATTEMPT)),
+    ...(back.length === 0 ? [] : attemptResults({ checks: back }, status, 1)),
+  ];
+}
+
+/** What the second daemon run of a verify is built from. */
+interface Again {
+  s: Session;
+  wave?: WavePlan;
+  sent: Scope;
+  rec: Scope;
+  results: VerifyResultIn[];
+}
+
+/** The second run: the failed checks again, and the fall-back checks with their full command. */
+async function secondRun(a: Again, failed: ApprovedCheck[], back: ApprovedCheck[]) {
+  const ids = new Set([...failed, ...back].map((c) => c.id));
+  const retried = new Set(failed.map((c) => c.id));
+  const scope = { ...a.sent, checks: a.sent.checks.filter((c) => ids.has(c.id)) };
+  const second = await rerun({ ...a.s, commands: retryCommands(a.wave, retried) }, scope);
+  const withSetup = a.results.some((r) => r.tier === 'setup') ? a.rec : { checks: a.rec.checks };
+  const retry = { ...withSetup, checks: a.rec.checks.filter((c) => retried.has(c.id)) };
+  return secondResults(second, retry, back);
+}
+
+/** The run that stopped at a changed setup script: only the setup is recorded. */
+function setupChanged(scope: Scope, first: PlanRunStatus): Ran {
+  if (scope.setup === undefined) throw new PlanRunStopped('verify_failed');
+  const changed = { ...(first.setup ?? emptyResult(scope.setup.id)), ran: false };
+  return {
+    results: [resultIn(scope.setup, 1, { ...changed, scriptChanged: true })],
+    fellBack: new Set(),
+  };
+}
+
+async function runChecks(
+  s: Session,
+  scope: Scope,
+  rerunOn: boolean,
+  wave?: WavePlan,
+): Promise<Ran> {
+  const sent = wave?.send ?? scope;
+  const rec = wave?.recorded ?? scope;
+  const first = await daemonRun({ ...s, commands: wave?.commands }, s.run.id, sent);
+  if (first.error === 'setup_script_changed') return setupChanged(scope, first);
   const found = (c: ApprovedCheck) =>
     approved(
       c,
       first.results.find((r) => r.id === c.id),
     );
-  const failed = rerunOn ? scope.checks.filter((c) => needsRerun(found(c))) : [];
-  if (failed.length === 0) return results;
-  const again = { ...scope, checks: failed };
-  const second = await rerun(s, again);
-  if (second === undefined) return results;
-  const withSetup = results.some((r) => r.tier === 'setup') ? again : { checks: failed };
-  return [...results, ...attemptResults(withSetup, second, RERUN_ATTEMPT)];
-}
-
-function emptyResult(id: string): PlanRunResult {
-  return {
-    ...{ id, exitCode: 0, durationMs: 0, outputTail: '', timedOut: false, ran: false },
-    ...{ scriptText: '', scriptSha256: '', scriptChanged: true, report: new Uint8Array() },
-    reportTruncated: false,
-  };
-}
-
-function ok(a: Attempt): boolean {
-  return a.ran && !a.timedOut && a.exitCode === 0 && !a.scriptChanged;
-}
-
-function lineOf(attempts: Attempt[], unresolved: boolean): string {
-  const last = attempts[attempts.length - 1]!;
-  const first = attempts[0]!;
-  const head = `${last.checkId} (${last.tier}): `;
-  if (last.scriptChanged) {
-    const changed = last.tier === 'setup' ? SETUP_CHANGED : CHANGED;
-    return `${head}not run: ${unresolved ? UNRESOLVED : changed}`;
-  }
-  if (!last.ran) return `${head}not run`;
-  if (last.timedOut) return `${head}timed out`;
-  if (attempts.length > 1 && ok(last) && !ok(first))
-    return `${head}passed on the second run (flaky)`;
-  if (last.exitCode === 0)
-    return `${head}passed in ${Math.round((last.durationMs ?? 0) / MS_PER_SECOND)} s`;
-  return `${head}failed (exit ${last.exitCode ?? 'none'})`;
-}
-
-function outputOf(attempts: Attempt[]): string[] {
-  const last = attempts[attempts.length - 1]!;
-  if (ok(last) || !last.ran || last.scriptChanged) return [];
-  return [
-    `output of ${last.checkId} (last ${OUTPUT_SHOWN} characters):`,
-    last.outputTail.slice(-OUTPUT_SHOWN),
-  ];
-}
-
-/** The per-check lines and the failed checks' output, in tier then id order. */
-function checkLines(attempts: Attempt[], unresolved: ReadonlySet<string>): string[] {
-  const byCheck = new Map<string, Attempt[]>();
-  for (const a of [...attempts].sort((x, y) => x.attempt - y.attempt)) {
-    byCheck.set(a.checkId, [...(byCheck.get(a.checkId) ?? []), a]);
-  }
-  const order = (a: Attempt[]) => TIERS.indexOf(a[0]!.tier as (typeof TIERS)[number]);
-  const groups = [...byCheck.values()].sort(
-    (a, b) => order(a) - order(b) || (a[0]!.checkId < b[0]!.checkId ? -1 : 1),
-  );
-  const lines = groups.map((g) => lineOf(g, unresolved.has(g[0]!.checkId)));
-  return [...lines, ...groups.flatMap(outputOf)];
-}
-
-interface Outcome {
-  passed: boolean;
-  attempts: Attempt[];
-  unresolved: ReadonlySet<string>;
-  done: string[];
-  unmerged: string[];
-  escalate: boolean;
-  attemptLimit?: number;
-}
-
-/** The result text: built from the store's answer and the results only, framed as untrusted. */
-function render(run: PlanRunRow, commit: string, o: Outcome): RunPlanRunResult {
-  const scope = run.scope === 'wave' ? `wave ${run.wave ?? ''}` : 'plan';
-  const lines = [
-    `verify ${scope} on ${commit.slice(0, SHORT_COMMIT)}: ${o.passed ? 'passed' : 'failed'}`,
-  ];
-  if (run.args['no_checks'] === true) lines.push(o.passed ? ZERO_SET : ZERO_OFF);
-  lines.push(...checkLines(o.attempts, o.unresolved));
-  if (o.done.length > 0) lines.push(`marked done: ${o.done.join(', ')}`);
-  if (o.passed && o.unmerged.length > 0) lines.push(`${UNMERGED}${o.unmerged.join(', ')}`);
-  if (o.escalate) lines.push(escalateNext(o.attemptLimit ?? PLAN_ATTEMPTS_BEFORE_ESCALATION));
-  const text = lines.join('\n');
-  const content = frameAgentMessage({
-    senderAgentId: run.agentId,
-    senderHandle: 'verify',
-    hop: 0,
-    text,
-  });
-  return { content, taint: [PLAN_RUN_UNTRUSTED_TAINT] };
-}
-
-function attemptOf(r: VerifyResultIn): Attempt {
-  return {
-    ...{ checkId: r.check_id, attempt: r.attempt, tier: r.tier, ran: r.ran, timedOut: r.timed_out },
-    ...{ exitCode: r.exit_code ?? null, durationMs: r.duration_ms ?? null },
-    ...{ scriptChanged: r.script_changed, outputTail: r.output_tail ?? '' },
-  };
+  const back = fallbackOf(wave, found);
+  const fellBack = new Set(back.map((c) => c.id));
+  const results = attemptResults(rec, first, 1).filter((r) => !fellBack.has(r.check_id));
+  const failed = rerunOn ? rec.checks.filter((c) => needsRerun(found(c))) : [];
+  if (failed.length + back.length === 0) return { results, fellBack };
+  const again = { s, wave, sent, rec, results };
+  return { results: [...results, ...(await secondRun(again, failed, back))], fellBack };
 }
 
 /** The user's attempt limit from the store's answer; undefined unless a positive integer. */
@@ -316,7 +266,12 @@ function attemptLimitOf(answer: VerifyAnswer): number | undefined {
   return Number.isInteger(n) && n! > 0 ? n : undefined;
 }
 
-async function finish(s: Session, results: VerifyResultIn[], unmerged: string[]) {
+async function finish(
+  s: Session,
+  results: VerifyResultIn[],
+  extra: { unmerged: string[]; notes: ReadonlyMap<string, BudgetNote>; wave?: WaveLines },
+) {
+  const { unmerged, notes, wave } = extra;
   const facts = { unmerged_task_ids: unmerged };
   const answer: VerifyAnswer = await s.store.finishVerify(s.run.id, results, facts);
   const unresolved = results.filter((r) => r.script_changed && !SHA256.test(r.script_sha256 ?? ''));
@@ -324,7 +279,7 @@ async function finish(s: Session, results: VerifyResultIn[], unmerged: string[])
     ...{ passed: answer.run_passed, attempts: results.map(attemptOf) },
     ...{ unresolved: new Set(unresolved.map((r) => r.check_id)), done: answer.done ?? [] },
     ...{ unmerged: answer.unmerged ?? [], escalate: answer.escalate === true },
-    attemptLimit: attemptLimitOf(answer),
+    ...{ attemptLimit: attemptLimitOf(answer), notes, wave },
   });
 }
 
@@ -364,7 +319,14 @@ async function verifyBound(deps: VerifyDeps, run: PlanRunRow, scope: Scope, zero
   };
   // A head read again on a retry proves nothing about the stored commit: no task is marked done.
   const unmerged = same ? bound.unmerged : run.taskIds;
-  return finish(s, zero ? [] : await runChecks(s, scope), unmerged);
+  const policy = zero ? undefined : await readPolicy(s, scope);
+  const live = policy === undefined ? s : { ...s, limits: policy.limits };
+  // The changes read belongs to the head just proven; a stored commit it differs from selects nothing.
+  const pick = policy?.affected === true && same;
+  const wave = pick ? planWave(run, scope, bound.changesJson) : undefined;
+  const ran = policy === undefined ? NOT_RUN : await runChecks(live, scope, policy.rerun, wave);
+  const lines = wave && { skipped: wave.skipped, fellBack: ran.fellBack };
+  return finish(s, ran.results, { unmerged, notes: policy?.notes ?? new Map(), wave: lines });
 }
 
 /**
@@ -384,6 +346,11 @@ export async function runVerify(deps: VerifyDeps, run: PlanRunRow): Promise<RunP
     ? { checks: [] }
     : scoped(await deps.store.approvedChecks(run.plan.repoKey), run.scope);
   if (!zero && scope.checks.length === 0) return refuseRun(deps.store, run, 'no_checks_in_scope');
+  // The base is checked from the stored rows before the daemon is asked anything. Slightly stricter
+  // than planWave: a check its paths would skip still counts when it has an affected command.
+  if (!zero && baseUnusable(run, scope) && (await affectedOn(deps, run))) {
+    return refuseRun(deps.store, run, 'plan_base_invalid');
+  }
   try {
     return await verifyBound(deps, run, scope, zero);
   } catch (error) {
