@@ -42,11 +42,25 @@ export const ROUTINES_WIRING_KEYS: readonly string[] = COMPUTER_WIRING_KEYS.map(
   key.replace('COMPUTER', 'ROUTINES_API'),
 );
 
+/**
+ * agent-worker's mTLS client trios for model-gateway and memory-engine (Compose serves both over
+ * https). The in-process listeners are plaintext and the harness env points at them over http://,
+ * where a TLS trio is invalid, so the trios are left out.
+ */
+export const WORKER_PEER_TLS_KEYS: readonly string[] = [
+  'MODEL_GATEWAY_TLS_CERT',
+  'MODEL_GATEWAY_TLS_KEY',
+  'MODEL_GATEWAY_TLS_CA',
+  'MEMORY_ENGINE_TLS_CERT',
+  'MEMORY_ENGINE_TLS_KEY',
+  'MEMORY_ENGINE_TLS_CA',
+];
+
 /** Whether the harness leaves `key` out of `service`'s env (it needs a service not run in-process). */
 export function isWiredOut(service: string, key: string): boolean {
   return (
     [...COMPUTER_WIRING_KEYS, ...S3_KEYS].includes(key) ||
     (service === 'agent-runtime' && GUARD_WIRING_KEYS.includes(key)) ||
-    (service === 'agent-worker' && ROUTINES_WIRING_KEYS.includes(key))
+    (service === 'agent-worker' && [...ROUTINES_WIRING_KEYS, ...WORKER_PEER_TLS_KEYS].includes(key))
   );
 }

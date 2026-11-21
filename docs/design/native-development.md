@@ -88,16 +88,22 @@ A pinned document is untrusted until the user marks it trusted, and untrusted ag
 
 ## 6. The deployment flag
 
-Six services read `NATIVE_DEVELOPMENT`. Each reads `true` or `1` (trimmed, any case) as on, and anything else or unset as off. The Policy Guard, computer-runtime and vm-daemon read no flag. The registry's flag and the proxy's flag are switched on together. With the registry's alone, the pull-request rule runs without the push rules.
+The shipped deploy files switch the feature on. Four services read `NATIVE_DEVELOPMENT`: platform-api, memory-engine, agent-runtime and agent-worker. Each reads `true` or `1` (trimmed, any case) as on, and anything else or unset as off. The Policy Guard, computer-runtime, vm-daemon, tool-mcp-registry and egress-proxy read no flag.
+
+Turning the flag off again hides the Developer and QA setups and the dev skills, and refuses a new grant of the plan tool. An agent that already holds the plan tool or a switched-on dev skill keeps working, and its plans stay readable and answerable.
 
 | Service | With the flag off |
 |---|---|
-| platform-api | The Developer and QA setups are not listed, and applying one answers 404 `unknown_setup`. The `dev-*` skills are hidden and their routes answer 404. A request cannot newly grant the `plan` or `memory` tool (422 `tool_not_available`); an agent that holds one keeps it. The routes for development settings, standards, plan checks and decisions, the gate, the dev gate, the follow-up setting, pull-request approval, retrieval and pins answer 404. The Plan view has no `check_setup`, `gate`, `dev_gate` or `pr_blocked`, and `needs` never says `checks`, `gate_ack` or `pr_blocked`. The Developer setup does not switch `require_gate` on. A pull-request answer on an approval card is ignored. |
-| memory-engine | No indexer loop runs and no embedding is requested. `Search` answers `unavailable`. The automatic context ranks memories by recency only and returns no pinned documents. The retrieval setting and pin calls answer `retrieval_off`, except the removal of an agent's pins. |
-| agent-runtime | No sub-agent working folder: a spawn that asks for `repo` or `isolation` is refused (`ISOLATION_UNAVAILABLE`). No plan-run client: a plan run fails `unavailable`. |
-| agent-worker | `verify` records the agent's own results and `checks` answers `unavailable`. A `ship` without `result` or `pr` calls `plan_ship` and does not ask for a gate run. `ship` with `result` and with `pr` work as with the flag on. |
-| tool-mcp-registry | No tool has a pull-request role. No probe, no code host is answered. The Guard has no host or role to match. |
-| egress-proxy | The development rules are off and the Guard is not asked about them. A package host that is not on the fixed list is refused. With the flag on, the proxy refuses to start without `GUARD_URL`. |
+| platform-api | The Developer and QA setups are not listed, and applying one answers 404 `unknown_setup`. The `dev-*` skills are hidden and their routes answer 404. A request cannot newly grant the `plan` tool (422 `tool_not_available`); an agent that holds it keeps it. The routes for development settings, standards, plan checks and decisions, the gate, the dev gate, the follow-up setting, pull-request approval, retrieval and pins answer 404. The Plan view has no `check_setup`, `gate`, `dev_gate` or `pr_blocked`, and `needs` never says `checks`, `gate_ack` or `pr_blocked`. The Developer setup does not switch `require_gate` on. A pull-request answer on an approval card is ignored. |
+| memory-engine | No indexer loop runs and no embedding is requested. `Search` answers `unavailable`, and agent-runtime withholds the memory tool. The automatic context ranks memories by recency only and returns no pinned documents. The retrieval setting and pin calls answer `retrieval_off`, except the removal of an agent's pins. |
+| agent-runtime | A sub-agent gets no folder of its own: a spawn that asks for `repo` or `isolation` is refused (`ISOLATION_UNAVAILABLE`). No plan-run client is wired: a plan run fails `unavailable`. |
+| agent-worker | `checks` answers `unavailable`, and `verify` records only the lead's own results, so a runtime-run verify fails closed and a gated plan cannot pass its gate. A `ship` without `result` or `pr` calls `plan_ship` and does not ask for a gate run. `ship` with `result` and with `pr` work as with the flag on. |
+
+Two safeguards have no flag: the pull-request roles in tool-mcp-registry and the dev rules in the egress proxy. The proxy's gate mode `off` is the one deployment setting that turns the dev rules off. Under `NODE_ENV=production` the proxy refuses to start with it beside a Guard URL. A proxy with no Guard client observes no push, so the Guard refuses every gated pull request (`gate_push_missing`), and direct pushes from such a deployment are not checked.
+
+Opening a pull request through a connector tool that carries a role asks by default for every agent. An unattended open with no stored choice is blocked (`pr_needs_user`) and the plan shows `pr_blocked`. Merging always asks in an attended run (there is no `auto`, and skip-all does not lift it), and an unattended merge is always blocked. A role is given only when the server's registered URL equals a catalogue endpoint (listed or hand-registered) and the tool name matches.
+
+Every existing agent holds the memory tool since migration 0219. The plan tool comes only from the Developer or QA setup or by hand. No migration re-applies a setup to an agent that already has it: the user re-applies it from the agent's page and sees the preview.
 
 ## 7. Stored data
 
@@ -132,7 +138,7 @@ The plan, check, run, gate, settings and memory tables carry a user id under for
 - The gate does not show that the tests are good. A reviewer is one reader, not proof.
 - "Shipped" is the agent's report: the plan records what the agent gives it.
 - A symlinked sub-folder inside a sub-agent's folder that points outside it passes the Guard's path rule. A command started in the folder can read and write anywhere its Linux user can.
-- A connector server the user registered on a URL that is not in the catalogue has no pull-request role and is not gated.
+- A connector server the user registered on a URL that is not a catalogue endpoint has no pull-request role and is not gated.
 - A plan covers one repository.
 - A wave verify can run few checks, or none of the filtered ones. The gate's verify runs every enabled check in full.
 - Removing a sub-agent's leftover branch or folder that was not merged is left to the agent: magnet lists them and deletes nothing unmerged.

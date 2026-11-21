@@ -102,7 +102,7 @@ Pinned knowledge (`src/retrieval/pins.ts`): a user pins up to 5 documents per ag
 
 `platform.v1.KnowledgeAdmin` (platform-api only) serves the pins (`ListPins`, `CreatePin`, `SetPinTrusted`, `RefreshPin`, `DeletePin`, `DeleteAgentPins`; `src/retrieval/pins-service.ts`) and the user's embedding setting with the index status (`GetRetrieval`, `PutEmbeddingSetting`; `src/retrieval/settings.ts`). While the flag is off every call answers `FailedPrecondition` `retrieval_off`, except `DeleteAgentPins`, so that removing an agent removes its pins. Without the object store, a pin from a path answers `pin_unreadable`; a typed-in pin still works.
 
-`NATIVE_DEVELOPMENT` is the flag: while it is off, `Search` answers `unavailable` and no indexer loop runs. While it is on, the loop (`src/retrieval/loop.ts`) runs every `RETRIEVAL_INDEX_INTERVAL_MS` after the gRPC server is up, never two runs at once, and stops first on shutdown; each run indexes every user with work and then runs the embed pass for that user.
+`NATIVE_DEVELOPMENT` is the flag (off when unset; the shipped deploy files switch it on): while it is off, `Search` answers `unavailable` and no indexer loop runs. While it is on, the loop (`src/retrieval/loop.ts`) runs every `RETRIEVAL_INDEX_INTERVAL_MS` after the gRPC server is up, never two runs at once, and stops first on shutdown; each run indexes every user with work and then runs the embed pass for that user.
 
 ## Config
 

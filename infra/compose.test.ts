@@ -47,6 +47,10 @@ const envEntries = (svc: Service): [string, string][] => {
   }
   return Object.entries(env).map(([k, v]) => [k, String(v)]);
 };
+const helmEnv = (name: string): Record<string, string> =>
+  (loadServices() as { name: string; helmEnv?: Record<string, string> }[]).find(
+    (s) => s.name === name,
+  )?.helmEnv ?? {};
 
 describe('docker-compose.yml', () => {
   it('defines the required services', () => {
@@ -142,7 +146,7 @@ describe('docker-compose.yml', () => {
     // needs the same gateway for the key check, else it drops web_search.
     const api = Object.fromEntries(envEntries(generated['platform-api'] as Service));
     const runtime = Object.fromEntries(envEntries(generated['agent-runtime'] as Service));
-    expect(runtime.MODEL_GATEWAY_URL).toBe('http://model-gateway:4102');
+    expect(runtime.MODEL_GATEWAY_URL).toBe(helmEnv('agent-runtime').MODEL_GATEWAY_URL);
     expect(api.MODEL_GATEWAY_URL).toBe(runtime.MODEL_GATEWAY_URL);
     const runner = generated['connector-runner'] as Service & {
       depends_on?: Record<string, { condition: string }>;
@@ -252,11 +256,14 @@ describe('docker-compose.yml', () => {
     ).toBe(true);
   });
 
-  it('points agent-worker at memory-engine in plaintext with no TLS settings', () => {
+  it('points agent-worker at memory-engine and model-gateway over mTLS, as its helmEnv does', () => {
     const worker = Object.fromEntries(envEntries(generated['agent-worker'] as Service));
-    expect(worker.MEMORY_ENGINE_URL).toBe('http://memory-engine:4103');
-    for (const key of ['MEMORY_ENGINE_TLS_CERT', 'MEMORY_ENGINE_TLS_KEY', 'MEMORY_ENGINE_TLS_CA']) {
-      expect(worker, key).not.toHaveProperty(key);
+    const helm = helmEnv('agent-worker');
+    for (const key of ['URL', 'TLS_CERT', 'TLS_KEY', 'TLS_CA'].flatMap((k) => [
+      `MEMORY_ENGINE_${k}`,
+      `MODEL_GATEWAY_${k}`,
+    ])) {
+      expect(worker[key], key).toBe(helm[key] ?? `${key} missing from helmEnv`);
     }
   });
 

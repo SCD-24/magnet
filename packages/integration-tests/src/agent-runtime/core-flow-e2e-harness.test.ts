@@ -1,7 +1,7 @@
 /*
  * Guards for the core-flow harness (#261): the environment each real service is started with is
  * the dev manifest's own (deploy/services.yaml via buildServiceList) with ONLY host:port values
- * rewritten, and the harness starts both services through their real `start()`.
+ * (and the scheme of in-process https:// endpoints) rewritten, and the harness starts both services through their real `start()`.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -23,7 +23,8 @@ const TARGETS: Targets = {
   memory: '127.0.0.1:41003',
   temporal: '127.0.0.1:41004',
 };
-const HOST_PORT = /(?:localhost|127\.0\.0\.1):\d+/g;
+// The in-process listeners are plaintext, so an https:// manifest endpoint is served as http://.
+const HOST_PORT = /(?:https?:\/\/)?(?:localhost|127\.0\.0\.1):\d+/g;
 
 const entries = (env: Record<string, string>): string[] =>
   Object.entries(env)

@@ -325,7 +325,7 @@ describe.skipIf(!hasDb)('egress gate off', () => {
 
 describe.skipIf(!hasDb)('egress gate in shadow', () => {
   it(
-    'never refuses a new host, logs what the Guard answers and raises no card',
+    'never refuses a new host, logs what the Guard answers, raises no card and fails the dev rules closed when the Guard is down',
     async () => {
       const w = theWorld();
       const guard = await startGuard(w, 'shadow');
@@ -351,9 +351,11 @@ describe.skipIf(!hasDb)('egress gate in shadow', () => {
       await pending.catch(() => undefined);
       expect(await cardsOf(w, seeded)).toHaveLength(0);
       await guard.process.kill();
-      const again = openTunnel(await attempt(proxy, await seedAgent(w)));
-      await again.echo('shadow-passes-with-the-guard-down');
-      again.close();
+      // Shadow never refuses for the destination gate, but the dev rules, which come with any Guard
+      // client, fail closed when the Guard cannot answer.
+      expect(await attempt(proxy, await seedAgent(w))).toMatchObject(
+        refusal('dev_gate_unavailable'),
+      );
       await proxy.process.kill();
     },
     CASE_TIMEOUT_MS,

@@ -58,10 +58,9 @@ export function devRoleFor(
   return connector === undefined || tool === undefined ? undefined : fieldsOf(tool, connector);
 }
 
-/** The catalogue and the NATIVE_DEVELOPMENT flag the registry answers roles from. */
+/** The catalogue the registry answers roles from. */
 export interface DevRoleContext {
   connectors: readonly ListedConnector[];
-  enabled: boolean;
 }
 
 const NO_ROLE: DevRoleFields = {
@@ -74,8 +73,8 @@ const NO_ROLE: DevRoleFields = {
 };
 
 /**
- * The ToolRiskInfo role fields of an MCP tool; empty fields while the flag is off or the tool has none.
- * @param ctx - catalogue and flag; undefined means no catalogue.
+ * The ToolRiskInfo role fields of an MCP tool; empty fields when the tool has none.
+ * @param ctx - the catalogue; undefined means no catalogue.
  * @param serverUrl - the registered URL of the tool's MCP server.
  * @param mcpTool - the tool's name on the remote server.
  */
@@ -84,20 +83,17 @@ export function devRoleFields(
   serverUrl: string,
   mcpTool: string,
 ): DevRoleFields {
-  if (ctx === undefined || !ctx.enabled) return NO_ROLE;
+  if (ctx === undefined) return NO_ROLE;
   return devRoleFor(ctx.connectors, serverUrl, mcpTool) ?? NO_ROLE;
 }
 
 /**
  * Build the ListCodeHosts answer: the code host of every catalogue connector.
  * @param connectors - the loaded catalogue.
- * @param enabled - the NATIVE_DEVELOPMENT flag; off answers an empty list.
  */
 export function buildCodeHosts(
   connectors: readonly ListedConnector[],
-  enabled: boolean,
 ): MessageInitShape<typeof ListCodeHostsResponseSchema> {
-  if (!enabled) return { hosts: [] };
   return {
     hosts: connectors.flatMap((c) =>
       c.codeHost === undefined

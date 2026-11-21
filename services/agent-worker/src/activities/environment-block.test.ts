@@ -60,7 +60,7 @@ describe('environmentBlock tools', () => {
     expect(text).toContain('You have no tools.');
     expect(text).toContain('You have no computer.');
     expect(text).toContain(
-      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms.',
+      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms, memory.',
     );
     expect(text).not.toContain('Installed commands');
     expect(text).not.toContain(guidanceDefault('computer_use'));
@@ -82,7 +82,7 @@ describe('environmentBlock tools', () => {
     );
     expect(text).toContain('- files: read, write');
     expect(text).toContain(
-      'Not available: web_fetch, web_search, routines, skills, secrets, rooms.',
+      'Not available: web_fetch, web_search, routines, skills, secrets, rooms, memory.',
     );
     expect(text).not.toContain('You have no computer.');
   });

@@ -36,9 +36,8 @@ export const CustomSetupKey = z.string().regex(/^custom-[0-7][0-9a-hjkmnp-tv-z]{
 /**
  * First-party tools an agent gets only from a setup or a hand-made grant: never a new-agent
  * default, never listed as 'Not available', and behind the NATIVE_DEVELOPMENT flag for new grants.
- * `memory` is in the list until set F's switch-on makes it a new-agent default.
  */
-export const SETUP_ONLY_TOOL_IDS = ['plan', 'memory'] as const;
+export const SETUP_ONLY_TOOL_IDS = ['plan'] as const;
 
 /**
  * Whether a tool id is a setup-only first-party tool.

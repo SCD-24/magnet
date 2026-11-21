@@ -90,24 +90,28 @@ impl DevGate for FakeDevGate {
     }
 }
 
-/// The interception rig with the development rules `on` (or off) and `gate` set.
+/// The interception rig with the fake gate attached as the binary attaches its
+/// Guard client: with `guard` the mode is `shadow` (no shadow checker, so the
+/// request path is as in `off`), without it the mode is `off` and the gate is dropped.
 pub(super) async fn dev_rig_with(
-    on: bool,
+    guard: bool,
     mode: Result<DevMode, ReasonCode>,
     tweak: impl FnOnce(&mut ProxyConfig),
 ) -> (Rig, Arc<FakeDevGate>) {
     let gate = FakeDevGate::new(mode);
     let dev: Arc<dyn DevGate> = gate.clone();
     let r = rig_cfg(move |c| {
-        c.vm.dev_rules = on;
-        c.vm.dev_gate = Some(dev);
+        if guard {
+            c.vm.gate_mode = GateMode::Shadow;
+        }
+        c.vm.attach_dev_gate(dev);
         tweak(c);
     })
     .await;
     (r, gate)
 }
 
-/// The rig with the rules on and every connection given `mode`.
+/// The rig with a Guard client and every connection given `mode`.
 pub(super) async fn dev_rig(mode: DevMode) -> (Rig, Arc<FakeDevGate>) {
     dev_rig_with(true, Ok(mode), |_| {}).await
 }
@@ -179,18 +183,18 @@ fn assert_injected(r: &Rig) {
 
 /// Today's behaviour: a host with a secret is intercepted with it, a host
 /// without one is an opaque tunnel. Returns how often the gate was asked.
-async fn assert_as_before(on: bool, mode: DevMode) -> usize {
-    let (r, gate) = dev_rig_with(on, Ok(mode), |_| {}).await;
+async fn assert_as_before(guard: bool, mode: DevMode) -> usize {
+    let (r, gate) = dev_rig_with(guard, Ok(mode), |_| {}).await;
     assert_status(&gated(&r, SPOOFY_GET).await, 200);
     assert_injected(&r);
-    let (bare, bare_gate) = dev_rig_with(on, Ok(mode), |_| {}).await;
+    let (bare, bare_gate) = dev_rig_with(guard, Ok(mode), |_| {}).await;
     bare.store.index.lock().unwrap().clear();
     assert_opaque(&bare, GATED).await;
     gate.modes() + bare_gate.modes()
 }
 
 #[tokio::test]
-async fn switch_off_tunnels_and_intercepts_as_before_and_never_asks() {
+async fn no_guard_client_tunnels_and_intercepts_as_before_and_never_asks() {
     assert_eq!(assert_as_before(false, DevMode::Refuse).await, 0);
 }
 
@@ -296,7 +300,7 @@ async fn gate_error_refuses_connect_and_plain_with_its_reason() {
 }
 
 #[tokio::test]
-async fn system_caller_gets_no_credential_with_the_rules_on_only() {
+async fn system_caller_gets_no_credential_with_a_guard_client_only() {
     let (r, _) = dev_rig(DevMode::None).await;
     assert_opaque(&r, SYSTEM).await;
     assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
@@ -338,8 +342,8 @@ async fn method_override_headers_are_refused_on_ruled_hosts_before_any_upstream_
 
 #[tokio::test]
 async fn method_override_headers_are_forwarded_unchanged_without_a_rule() {
-    for (on, mode) in [(false, DevMode::Refuse), (true, DevMode::None)] {
-        let (r, _) = dev_rig_with(on, Ok(mode), |_| {}).await;
+    for (guard, mode) in [(false, DevMode::Refuse), (true, DevMode::None)] {
+        let (r, _) = dev_rig_with(guard, Ok(mode), |_| {}).await;
         let header = "X-HTTP-Method-Override: POST\r\n";
         let get = request("GET", "/org/repo.git/info/refs", header, "");
         assert_status(&gated(&r, &get).await, 200);

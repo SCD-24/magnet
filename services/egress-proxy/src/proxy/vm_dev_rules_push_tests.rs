@@ -2,6 +2,7 @@
 //! fetches pass, a push passes only as a bare probe or with the gate's consent,
 //! and an allowed push reaches the upstream byte for byte.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -9,11 +10,16 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use super::vm_dev_rules_tests::{
     assert_refused, dev_rig, dev_rig_with, gated, request, upstream_count, FakeDevGate, GATED,
 };
-use super::vm_intercept_tests::{assert_has, assert_lacks, assert_status, connect, Rig, UP};
+use super::vm_intercept_tests::{
+    assert_has, assert_lacks, assert_status, connect, rig_cfg, Rig, UP,
+};
 use super::vm_tests::{capture_logs, captured};
-use crate::decision::{DEV_GATE_UNAVAILABLE, PUSH_NO_PLAN, PUSH_REF_NOT_ALLOWED};
+use crate::decision::{DEV_GATE_UNAVAILABLE, PUSH_BASE_BRANCH, PUSH_NO_PLAN, PUSH_REF_NOT_ALLOWED};
+use crate::test_util::raw;
 use crate::vm::ca_tests::guest_tls;
-use crate::vm::dev_gate::DevMode;
+use crate::vm::dev_gate::{DevGate, DevMode};
+use crate::vm::shadow::GUARD_URL_ENV;
+use crate::vm::{VmConfig, VM_GATE_MODE_ENV};
 
 const OLD: &str = "1111111111111111111111111111111111111111";
 const NEW: &str = "2222222222222222222222222222222222222222";
@@ -242,4 +248,55 @@ async fn refused_unreadable_push_ends_the_keep_alive_connection() {
     assert_refused(&text, "push_unreadable");
     assert_has(&text.to_ascii_lowercase(), "connection: close");
     assert_eq!(upstream_count(&r) + gate.push_count(), 0);
+}
+
+/// The rig with its gate mode read from an environment holding a Guard URL and
+/// `NATIVE_DEVELOPMENT=false`, and the fake gate attached as the binary does.
+async fn env_rig(mode: DevMode) -> (Rig, Arc<FakeDevGate>) {
+    let env = VmConfig::from_vars(|k| match k {
+        "NATIVE_DEVELOPMENT" => Some("false".to_owned()),
+        VM_GATE_MODE_ENV => Some("shadow".to_owned()),
+        GUARD_URL_ENV => Some("https://guard.example.org:4201".to_owned()),
+        _ => None,
+    })
+    .unwrap();
+    let gate = FakeDevGate::new(Ok(mode));
+    let dev: Arc<dyn DevGate> = gate.clone();
+    let r = rig_cfg(move |c| {
+        c.vm.gate_mode = env.gate_mode;
+        c.vm.attach_dev_gate(dev);
+    })
+    .await;
+    (r, gate)
+}
+
+#[tokio::test]
+async fn native_development_false_with_a_guard_client_still_rules() {
+    let (r, gate) = env_rig(DevMode::GitPushRule).await;
+    gate.answer_push(Err(PUSH_BASE_BRANCH));
+    let body = format!("{}{}", commands(""), pack(64));
+    assert_refused(&gated(&r, &push(&body)).await, "push_base_branch");
+    assert_eq!(gate.push_count(), 1);
+    let (api, _) = env_rig(DevMode::ApiReadOnly).await;
+    let post = request("POST", "/repos/x", "", "{}");
+    assert_refused(&gated(&api, &post).await, "use_connector");
+    let (lit, _) = env_rig(DevMode::Refuse).await;
+    let target = "93.184.216.34:443";
+    let req =
+        format!("{GATED}CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n\r\n");
+    assert_refused(&raw(lit.vm, &req).await.1, "dev_ip_literal");
+    assert_eq!(
+        upstream_count(&r) + upstream_count(&api) + upstream_count(&lit),
+        0
+    );
+}
+
+#[tokio::test]
+async fn no_guard_client_asks_nothing_and_observes_no_push() {
+    let (r, gate) = dev_rig_with(false, Ok(DevMode::GitPushRule), |_| {}).await;
+    gate.answer_push(Err(PUSH_NO_PLAN));
+    let body = format!("{}{}", commands(""), pack(64));
+    assert_status(&gated(&r, &push(&body)).await, 200);
+    assert_eq!(upstream_body(&r), body);
+    assert_eq!(gate.push_count(), 0, "no push is recorded as observed");
 }

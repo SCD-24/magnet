@@ -65,15 +65,16 @@ services:
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
       MAGNET_INSECURE_DEV_AUTH: '1'
-      MEMORY_ENGINE_URL: 'http://memory-engine:4103'
-      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
-      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+      MEMORY_ENGINE_URL: 'https://memory-engine:4103'
+      MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
       OAUTH_BROKER_URL: 'https://oauth-broker:4221'
       OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
       OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
       OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
       PORT: '4000'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_MTLS_URL: 'https://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       SHARED_FILES_S3_ACCESS_KEY: 'magnet-platform-api'
       SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
@@ -125,7 +126,7 @@ services:
       OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
       OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
       PORT: '4010'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
     ports:
       - '4010:4010'
@@ -167,7 +168,7 @@ services:
       LOG_LEVEL: 'info'
       MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4020'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
       SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
       WEB_APP_URL: 'http://localhost:5173'
@@ -218,12 +219,12 @@ services:
       DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
-      MEMORY_ENGINE_URL: 'http://memory-engine:4103'
-      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
-      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+      MEMORY_ENGINE_URL: 'https://memory-engine:4103'
+      MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
       PORT: '4030'
-      REGISTRY_MTLS_URL: 'http://agent-registry:4101'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_MTLS_URL: 'https://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       RUNTIME_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       RUNTIME_TLS_KEY: '/var/run/magnet/tls/tls.key'
@@ -281,9 +282,15 @@ services:
       GUARD_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
-      MEMORY_ENGINE_URL: 'http://memory-engine:4103'
-      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
-      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+      MEMORY_ENGINE_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      MEMORY_ENGINE_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      MEMORY_ENGINE_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      MEMORY_ENGINE_URL: 'https://memory-engine:4103'
+      MODEL_GATEWAY_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      MODEL_GATEWAY_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      MODEL_GATEWAY_TLS_KEY: '/var/run/magnet/tls/tls.key'
+      MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
       PORT: '4040'
       ROUTINES_API_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       ROUTINES_API_TLS_CERT: '/var/run/magnet/tls/tls.crt'
@@ -328,15 +335,22 @@ services:
         condition: 'service_healthy'
       temporal:
         condition: 'service_started'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
       DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       PORT: '4050'
-      REGISTRY_URL: 'http://agent-registry:4101'
+      REGISTRY_URL: 'https://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
     ports:
       - '4050:4050'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/task-scheduler:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -360,9 +374,14 @@ services:
         condition: 'service_completed_successfully'
       postgres:
         condition: 'service_healthy'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
       DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GRPC_PORT: '4101'
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
       MAGNET_INSECURE_DEV_AUTH: '1'
@@ -370,6 +389,8 @@ services:
     ports:
       - '4060:4060'
       - '4101:4101'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/agent-registry:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -404,7 +425,6 @@ services:
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       MCP_REFRESH_INTERVAL_MS: '3600000'
-      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
       PORT: '4070'
     ports:
       - '4070:4070'
@@ -436,14 +456,19 @@ services:
         condition: 'service_completed_successfully'
       postgres:
         condition: 'service_healthy'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
       BRAIN_JOB_INTERVAL_MS: '0'
       DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GRPC_PORT: '4103'
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       MAGNET_INSECURE_DEV_AUTH: '1'
-      MODEL_GATEWAY_URL: 'http://model-gateway:4102'
-      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+      MODEL_GATEWAY_URL: 'https://model-gateway:4102'
+      NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
       PORT: '4080'
       RETRIEVAL_EMBEDDING_MODEL: '${RETRIEVAL_EMBEDDING_MODEL:-}'
       RETRIEVAL_INDEX_INTERVAL_MS: '5000'
@@ -454,6 +479,8 @@ services:
     ports:
       - '4080:4080'
       - '4103:4103'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/memory-engine:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -473,6 +500,8 @@ services:
       args:
         SERVICE: 'model-gateway'
     depends_on:
+      tls-init:
+        condition: 'service_completed_successfully'
       vault-init:
         condition: 'service_completed_successfully'
     environment:
@@ -481,6 +510,9 @@ services:
       ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
       CLAUDE_SUBSCRIPTION_AVAILABLE: '${CLAUDE_SUBSCRIPTION_AVAILABLE:-false}'
       GRPC_PORT: '4102'
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       INTENT_JUDGE_MAX_CONCURRENCY: '8'
       LOG_LEVEL: 'info'
       MAGNET_INSECURE_DEV_AUTH: '1'
@@ -497,6 +529,8 @@ services:
     ports:
       - '4090:4090'
       - '4102:4102'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/model-gateway:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -518,16 +552,23 @@ services:
     depends_on:
       egress-proxy:
         condition: 'service_started'
+      tls-init:
+        condition: 'service_completed_successfully'
     environment:
       EGRESS_PROXY_URL: 'http://egress-proxy:4212'
       EGRESS_UPSTREAM_TIMEOUT_MS: '20000'
       GRPC_PORT: '4121'
+      GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
+      GRPC_TLS_CERT: '/var/run/magnet/tls/tls.crt'
+      GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       MAGNET_INSECURE_DEV_AUTH: '1'
       PORT: '4100'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
       - '4100:4100'
+    volumes:
+      - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/connector-runner:/var/run/magnet/tls:ro'
     healthcheck:
       test:
         - 'CMD'
@@ -562,7 +603,7 @@ services:
       DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       EGRESS_KEYS_URL: 'https://egress-proxy:4211'
       EGRESS_VM_GATE_MODE: 'enforce'
-      EXECUTOR_URL: 'http://connector-runner:4121'
+      EXECUTOR_URL: 'https://connector-runner:4121'
       GATE_MODE: 'enforce'
       GRPC_PORT: '4201'
       GUARD_KEYSET_ROOT_KEY_DIR: '/var/run/magnet/guard-root-key'
@@ -571,17 +612,17 @@ services:
       GUARD_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       GUARD_TLS_KEY: '/var/run/magnet/tls/tls.key'
       INTENT_JUDGE_TIMEOUT_MS: '5000'
-      INTENT_JUDGE_URL: 'http://model-gateway:4102'
+      INTENT_JUDGE_URL: 'https://model-gateway:4102'
       LOG_LEVEL: 'info'
       OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
       OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
       OIDC_JWKS_URL: '${OIDC_JWKS_URL:-http://keycloak:8080/realms/magnet/protocol/openid-connect/certs}'
       PORT: '4200'
-      PRINCIPALS_URL: 'http://agent-registry:4101'
+      PRINCIPALS_URL: 'https://agent-registry:4101'
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
       TOOL_RISK_URL: 'https://tool-mcp-registry:4111'
-      USER_DIRECTORY_URL: 'http://agent-registry:4101'
+      USER_DIRECTORY_URL: 'https://agent-registry:4101'
     ports:
       - '4200:4200'
       - '4201:4201'
@@ -624,7 +665,6 @@ services:
       GRPC_PORT: '4211'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
-      NATIVE_DEVELOPMENT: 'false'
       PORT: '4210'
       VAULT_ADDR: 'http://vault:8200'
       VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'

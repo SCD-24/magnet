@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { Code } from '@connectrpc/connect';
 import { AGENT_TOOLS_MAX_ACTIONS } from '@magnet/api-contract';
-import { spiffeId } from '@magnet/service-kit';
+import { loadConfig, spiffeId } from '@magnet/service-kit';
 import pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
+import { configSchema } from './config.js';
 import { listedConnectorSchema } from './listed-connectors.js';
 import { newUlid } from './admin-common.js';
 import { codeOf, ctxOf, logger, loose, runtime } from './test-support.js';
@@ -190,22 +191,24 @@ describe('DescribeTools dev role (stubbed query)', () => {
     ...{ kind, mcp_url: url, mcp_credential_handle: 'h' },
   });
   const refs = [{ toolId: 't1', version: 1, actions: ['call'] }];
-  const roleOf = async (r: object, enabled: boolean | undefined): Promise<string | undefined> => {
+  const dev = { connectors: catalogue };
+  const roleOf = async (r: object, ctx: typeof dev | undefined): Promise<string | undefined> => {
     catalogRows.splice(0, catalogRows.length, r);
-    const dev = enabled === undefined ? undefined : { connectors: catalogue, enabled };
-    const fn = loose(createDescribeTools(undefined as unknown as pg.Pool, logger, dev));
+    const fn = loose(createDescribeTools(undefined as unknown as pg.Pool, logger, ctx));
     return (await fn({ userId: user, refs }, runtime)).tools?.[0]?.devRole;
   };
 
   it('gives the role only to the catalogue tool on the catalogue endpoint', async () => {
-    expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), true)).toBe('open_pr');
-    expect(await roleOf(row('mcp', 'https://mcp.example.net/mcp/', 'open_change'), true)).toBe('');
-    expect(await roleOf(row('mcp', ENDPOINT, 'plain_write'), true)).toBe('');
-    expect(await roleOf(row('http', null, 'open_change'), true)).toBe('');
+    expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), dev)).toBe('open_pr');
+    expect(await roleOf(row('mcp', 'https://mcp.example.net/mcp/', 'open_change'), dev)).toBe('');
+    expect(await roleOf(row('mcp', ENDPOINT, 'plain_write'), dev)).toBe('');
+    expect(await roleOf(row('http', null, 'open_change'), dev)).toBe('');
   });
 
-  it('gives no role while the flag is off or without a catalogue', async () => {
-    expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), false)).toBe('');
+  it('ignores NATIVE_DEVELOPMENT=false: only a missing catalogue gives no role', async () => {
+    const config = loadConfig(configSchema, { NATIVE_DEVELOPMENT: 'false' });
+    expect(config).not.toHaveProperty('NATIVE_DEVELOPMENT');
+    expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), dev)).toBe('open_pr');
     expect(await roleOf(row('mcp', ENDPOINT, 'open_change'), undefined)).toBe('');
   });
 });

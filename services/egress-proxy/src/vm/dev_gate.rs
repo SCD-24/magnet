@@ -1,7 +1,7 @@
 //! Development rules: the Guard's per-connection `CheckDevEgress` and per-push
 //! `CheckPush`, behind [`DevGate`].
 //!
-//! Only built when `NATIVE_DEVELOPMENT` is on. A Guard error or timeout is
+//! Built wherever the proxy has a Guard client (`shadow` or `enforce`). A Guard error or timeout is
 //! `dev_gate_unavailable`, never "no rule": the rules cannot fail open. Nothing
 //! here logs a path, header or body.
 

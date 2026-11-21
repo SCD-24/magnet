@@ -268,8 +268,8 @@ function actionDef(row: CatalogRow, schema: Obj, action: string): Obj | undefine
  * Build the ToolCatalog.DescribeTools handler.
  * @param pool - pg pool; the query runs under RLS for the request's user_id.
  * @param logger - structured logger (counts only, never tool content).
- * @param dev - catalogue and NATIVE_DEVELOPMENT flag; with the flag on, a tool of a catalogue
- *   endpoint also answers its pull-request role (`devRole`); every other tool answers ''.
+ * @param dev - the catalogue; a tool of a catalogue endpoint also answers its pull-request role
+ *   (`devRole`); every other tool answers ''.
  * @returns handler returning one description per requested (tool, version, action) found.
  */
 export function createDescribeTools(pool: pg.Pool, logger: CatalogLogger, dev?: DevRoleContext) {

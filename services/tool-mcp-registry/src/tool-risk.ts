@@ -228,8 +228,7 @@ function destinationOf(
  * A tool whose connection is needs_reconnect fails with FAILED_PRECONDITION 'connection_needs_reconnect'.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
- * @param dev - catalogue and NATIVE_DEVELOPMENT flag; with the flag on, a tool of a catalogue endpoint
- *   also answers its role in shipping code.
+ * @param dev - the catalogue; a tool of a catalogue endpoint also answers its role in shipping code.
  */
 export function createGetToolRisk(
   pool: pg.Pool,
@@ -309,7 +308,7 @@ function lookupResult(
  * returns one result per ref, in request order; each ref succeeds or fails independently.
  * @param pool - pg pool; queries run under RLS for the request's user_id.
  * @param logger - structured logger.
- * @param dev - catalogue and NATIVE_DEVELOPMENT flag, as for createGetToolRisk.
+ * @param dev - the catalogue, as for createGetToolRisk.
  */
 export function createGetToolRisks(
   pool: pg.Pool,
@@ -337,8 +336,7 @@ export function createGetToolRisks(
  * @param router - router from startGrpcServer.
  * @param pool - pg pool.
  * @param logger - structured logger.
- * @param dev - catalogue and NATIVE_DEVELOPMENT flag; without them no tool has a role and
- *   ListCodeHosts is empty.
+ * @param dev - the catalogue; without it no tool has a role and ListCodeHosts is empty.
  */
 export function registerToolRisk(
   router: ConnectRouter,
@@ -349,6 +347,6 @@ export function registerToolRisk(
   router.service(ToolRisk, {
     getToolRisk: createGetToolRisk(pool, logger, dev),
     getToolRisks: createGetToolRisks(pool, logger, dev),
-    listCodeHosts: () => buildCodeHosts(dev?.connectors ?? [], dev?.enabled === true),
+    listCodeHosts: () => buildCodeHosts(dev?.connectors ?? []),
   });
 }

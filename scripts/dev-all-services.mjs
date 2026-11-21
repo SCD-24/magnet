@@ -125,19 +125,31 @@ function interpolateFor(value, dotenv, name) {
 }
 
 /**
- * Manifest env (non-empty, localized), ports, then same-name .env overrides (verbatim).
+ * Manifest env (non-empty, localized), then ports.
  * @param {any} svc - manifest service.
- * @param {Record<string, string>} dotenv - parsed .env.
  * @param {any} ctx - localization context.
  * @returns {Record<string, string>} env.
  */
-function manifestEnv(svc, dotenv, ctx) {
-  const entries = Object.entries(svc.env ?? {});
+function manifestEnv(svc, ctx) {
   const env = {};
-  for (const [key, value] of entries) if (value !== '') env[key] = localize(value, svc, ctx);
+  for (const [key, value] of Object.entries(svc.env ?? {})) {
+    if (value !== '') env[key] = localize(value, svc, ctx);
+  }
   if (svc.ports?.http !== undefined) env.PORT = String(svc.ports.http);
   if (svc.ports?.grpc !== undefined) env.GRPC_PORT = String(svc.ports.grpc);
-  for (const [key] of entries) if (dotenv[key]) env[key] = dotenv[key];
+  return env;
+}
+
+/**
+ * Non-empty .env values (verbatim) for the manifest env keys; applied last, so they win over
+ * compose.env too.
+ * @param {any} svc - manifest service.
+ * @param {Record<string, string>} dotenv - parsed .env.
+ * @returns {Record<string, string>} env.
+ */
+function dotenvOverrides(svc, dotenv) {
+  const env = {};
+  for (const key of Object.keys(svc.env ?? {})) if (dotenv[key]) env[key] = dotenv[key];
   return env;
 }
 
@@ -200,7 +212,11 @@ function buildSpec(svc, dotenv, ctx) {
   const env =
     svc.language === 'static'
       ? staticEnv(svc, dotenv)
-      : { ...manifestEnv(svc, dotenv, ctx), ...composeOverrides(svc, dotenv, ctx) };
+      : {
+          ...manifestEnv(svc, ctx),
+          ...composeOverrides(svc, dotenv, ctx),
+          ...dotenvOverrides(svc, dotenv),
+        };
   return { name: svc.name, ...commandFor(svc), env };
 }
 

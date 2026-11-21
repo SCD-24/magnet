@@ -257,7 +257,9 @@ describe('buildServiceList over the real manifest', () => {
   });
 
   it('localizes REGISTRY_URL, TEMPORAL_ADDRESS and VAULT_ADDR', () => {
-    expect(forService('platform-api').env.REGISTRY_URL).toBe('http://localhost:4101');
+    const api = manifest.services.find((s) => s.name === 'platform-api');
+    const url = api?.compose?.env?.REGISTRY_URL?.replace('agent-registry', 'localhost');
+    expect(forService('platform-api').env.REGISTRY_URL).toBe(url);
     expect(forService('agent-runtime').env.TEMPORAL_ADDRESS).toBe('localhost:7233');
     expect(forService('model-gateway').env.VAULT_ADDR).toBe('http://localhost:8200');
   });
@@ -316,9 +318,10 @@ describe('buildServiceList over the real manifest', () => {
   });
 
   it('drops manifest values that are empty', () => {
-    // agent-worker's MODEL_GATEWAY_TLS_* are '' in the manifest env (unset; not in .env.example
-    // or compose.env), so they are dropped rather than passed to the host process as ''.
-    expect(forService('agent-worker').env).not.toHaveProperty('MODEL_GATEWAY_TLS_CERT');
+    // oauth-broker's RUST_LOG is '' in the manifest env and set nowhere else: dropped, not ''.
+    const broker = manifest.services.find((s) => s.name === 'oauth-broker');
+    expect(broker?.env).toHaveProperty('RUST_LOG', '');
+    expect(forService('oauth-broker').env).not.toHaveProperty('RUST_LOG');
     const api = forService('platform-api').env;
     // Set (not empty) for the default stack, localized for the host process (#335): the
     // platform-api client cert (GUARD_TLS_*) is mapped to the dev:all TLS directory.
@@ -371,7 +374,7 @@ describe('buildServiceList precedence (fixture manifest)', () => {
           PEER: 'http://other:1',
           EMPTY: '',
         },
-        compose: { env: { C: '${C_SRC}', D: '${NOPE:-}' } },
+        compose: { env: { C: '${C_SRC}', D: '${NOPE:-}', F: '${C_SRC}' } },
       },
       { name: 'other', language: 'node', package: '@x/other', env: {} },
     ],
@@ -379,21 +382,18 @@ describe('buildServiceList precedence (fixture manifest)', () => {
   const run = (dotenv: Record<string, string>) =>
     buildServiceList(fixture, dotenv, { composeDir }).find((spec) => spec.name === 'fixture');
 
-  it('orders manifest env < derived ports < same-name .env < compose.env', () => {
-    const env = run({ B: 'dotenv', C: 'dotenv', C_SRC: 'compose', E: '', UNLISTED: 'u' })?.env;
-    expect(env).toEqual({
+  it('orders manifest env < derived ports < compose.env < same-name .env', () => {
+    const dotenv = { B: 'dotenv', C: 'dotenv', C_SRC: 'compose', E: '', PORT: '9', UNLISTED: 'u' };
+    expect(run(dotenv)?.env).toEqual({
       A: 'manifest',
       B: 'dotenv',
-      C: 'compose',
+      C: 'dotenv',
       D: 'manifest',
       E: 'manifest',
-      PORT: '1000',
+      F: 'compose',
+      PORT: '9',
       GRPC_PORT: '1001',
       PEER: 'http://localhost:1',
     });
-  });
-
-  it('lets a same-name .env value beat the derived port', () => {
-    expect(run({ PORT: '9999', C_SRC: 'c' })?.env.PORT).toBe('9999');
   });
 });

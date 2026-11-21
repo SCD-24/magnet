@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
@@ -44,6 +45,44 @@ describe('deploy config drift', () => {
     const result = spawnSync(process.execPath, [script, '--check'], { encoding: 'utf8' });
     expect(result.stderr, 'run `pnpm deploy:gen`').toBe('');
     expect(result.status).toBe(0);
+  });
+});
+
+describe('NATIVE_DEVELOPMENT in the generated deploy files', () => {
+  type Svc = {
+    name: string;
+    env?: Record<string, string>;
+    helmEnv?: Record<string, string>;
+    compose?: { env?: Record<string, string> };
+  };
+  const key = 'NATIVE_DEVELOPMENT';
+  const services = loadServices() as Svc[];
+  const readers = ['platform-api', 'memory-engine', 'agent-runtime', 'agent-worker'];
+  const others = ['tool-mcp-registry', 'egress-proxy'];
+  const root = new URL('../deploy/', import.meta.url);
+  const compose = parse(readFileSync(new URL('compose/services.generated.yml', root), 'utf8')) as {
+    services: Record<string, { environment?: Record<string, string> }>;
+  };
+  const helm = parse(readFileSync(new URL('helm/magnet/values.yaml', root), 'utf8')) as {
+    services: Record<string, { env?: Record<string, string> }>;
+  };
+
+  it('is on by default for the four services that read it and left out for the proxy and registry', () => {
+    const declared = services
+      .filter((s) => [s.env, s.helmEnv, s.compose?.env].some((e) => e && key in e))
+      .map((s) => s.name);
+    expect(declared.sort()).toEqual([...readers].sort());
+    for (const name of others) expect(services.map((s) => s.name)).toContain(name);
+    for (const name of readers) {
+      expect(compose.services[name]?.environment?.[key], `compose ${name}`).toBe(
+        '${NATIVE_DEVELOPMENT:-true}',
+      );
+      expect(helm.services[name]?.env?.[key], `helm ${name}`).toBe('true');
+    }
+    for (const name of others) {
+      expect(compose.services[name]?.environment ?? {}, `compose ${name}`).not.toHaveProperty(key);
+      expect(helm.services[name]?.env ?? {}, `helm ${name}`).not.toHaveProperty(key);
+    }
   });
 });
 

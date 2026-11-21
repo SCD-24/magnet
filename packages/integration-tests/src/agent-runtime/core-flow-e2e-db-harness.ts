@@ -4,7 +4,7 @@
  */
 import type pg from 'pg';
 
-const LOCALHOST_PORT = /localhost:(\d+)/g;
+const LOCALHOST_PORT = /(https:\/\/)?localhost:(\d+)/g;
 
 /**
  * Point a Postgres URL on this run's Postgres at this run's database. DATABASE_URL may name
@@ -22,7 +22,7 @@ export function toRunDatabase(value: string, db: URL): string {
 
 /**
  * One manifest env value for this run: localhost endpoints to the in-process listeners (by
- * port), then a DB URL on this run's Postgres to this run's database.
+ * port; the listeners are plaintext, so an https:// endpoint becomes http://), then a DB URL on this run's Postgres to this run's database.
  * @param value - the manifest value.
  * @param rewrites - manifest port to in-process `host:port`; absent ports stay as they are.
  * @param db - this run's DATABASE_URL.
@@ -32,7 +32,14 @@ export function rewriteValue(
   rewrites: Record<string, string | undefined>,
   db: URL,
 ): string {
-  const swapped = value.replace(LOCALHOST_PORT, (match, port: string) => rewrites[port] ?? match);
+  const swapped = value.replace(
+    LOCALHOST_PORT,
+    (match, https: string | undefined, port: string) => {
+      const target = rewrites[port];
+      if (target === undefined) return match;
+      return https === undefined ? target : `http://${target}`;
+    },
+  );
   return toRunDatabase(swapped, db);
 }
 

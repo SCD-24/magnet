@@ -145,6 +145,7 @@ services:
       INTERNAL_PORT: '4001'
       LOG_LEVEL: 'info'
       MAGNET_ADMIN_EMAILS: ''
+      NATIVE_DEVELOPMENT: 'true'
       OAUTH_BROKER_URL: 'https://oauth-broker:4221'
       OIDC_AUDIENCE: 'magnet-api'
       OIDC_ISSUER: 'http://keycloak:8080/realms/magnet'
@@ -254,7 +255,7 @@ services:
       LOG_LEVEL: 'info'
       MEMORY_ENGINE_URL: 'https://memory-engine:4103'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
-      NATIVE_DEVELOPMENT: 'false'
+      NATIVE_DEVELOPMENT: 'true'
       REGISTRY_MTLS_URL: 'https://agent-registry:4101'
       REGISTRY_URL: 'https://agent-registry:4101'
       RUNTIME_TLS_CA: '/var/run/magnet/tls/bundle.pem'
@@ -300,7 +301,7 @@ services:
       MODEL_GATEWAY_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       MODEL_GATEWAY_TLS_KEY: '/var/run/magnet/tls/tls.key'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
-      NATIVE_DEVELOPMENT: 'false'
+      NATIVE_DEVELOPMENT: 'true'
       ROUTINES_API_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       ROUTINES_API_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       ROUTINES_API_TLS_KEY: '/var/run/magnet/tls/tls.key'
@@ -398,7 +399,6 @@ services:
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
       MCP_REFRESH_INTERVAL_MS: '3600000'
-      NATIVE_DEVELOPMENT: 'false'
     secretEnv:
       DATABASE_URL:
         path: 'magnet/tool-mcp-registry/db'
@@ -427,7 +427,7 @@ services:
       GRPC_TLS_KEY: '/var/run/magnet/tls/tls.key'
       LOG_LEVEL: 'info'
       MODEL_GATEWAY_URL: 'https://model-gateway:4102'
-      NATIVE_DEVELOPMENT: 'false'
+      NATIVE_DEVELOPMENT: 'true'
       RETRIEVAL_EMBEDDING_MODEL: ''
       RETRIEVAL_INDEX_INTERVAL_MS: '5000'
       SHARED_FILES_S3_BUCKET: 'magnet-shared'
@@ -595,7 +595,6 @@ services:
       EGRESS_VM_SYSTEM_ALLOWLIST: 'deb.debian.org,deb.nodesource.com'
       GUARD_URL: 'https://policy-guard:4201'
       LOG_LEVEL: 'info'
-      NATIVE_DEVELOPMENT: 'false'
       VAULT_ADDR: 'http://vault:8200'
     secretEnv:
       VAULT_TOKEN:

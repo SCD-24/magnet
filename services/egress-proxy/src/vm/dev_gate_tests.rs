@@ -1,4 +1,4 @@
-//! Development gate against a fake Guard: mapping, caching, and the start switch.
+//! Development gate against a fake Guard: mapping and caching.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,8 +9,7 @@ use tonic::{Code, Status};
 
 use super::dev_gate::{DevBackend, DevGate, DevMode, GuardDevGate};
 use super::gate::Who;
-use super::shadow::{CHECK_TIMEOUT, GUARD_URL_ENV, MAX_CACHE_ENTRIES};
-use super::{VmConfig, NATIVE_DEVELOPMENT_ENV};
+use super::shadow::{CHECK_TIMEOUT, MAX_CACHE_ENTRIES};
 use crate::decision::{
     ReasonCode, DEV_GATE_UNAVAILABLE, DEV_IP_LITERAL, NO_AGENT_IDENTITY, PUSH_BASE_BRANCH,
     PUSH_NOT_GATE_COMMIT, PUSH_NO_PLAN, PUSH_REF_DELETE, PUSH_REF_NOT_ALLOWED, PUSH_UNREADABLE,
@@ -345,36 +344,6 @@ async fn registry_host_without_identity_is_not_allowed_without_a_call() {
         );
     }
     assert_eq!(fake.registry_asks(), 0);
-}
-
-#[test]
-fn the_switch_reads_true_and_1_in_any_case_and_nothing_else() {
-    for on in ["true", "1", " TRUE ", "True"] {
-        let cfg = VmConfig::from_vars(|k| match k {
-            NATIVE_DEVELOPMENT_ENV => Some(on.to_owned()),
-            GUARD_URL_ENV => Some("https://guard.example:4201".to_owned()),
-            _ => None,
-        });
-        assert!(cfg.unwrap().dev_rules, "{on:?}");
-    }
-    for off in ["false", "0", "", "yes", "2"] {
-        let cfg = VmConfig::from_vars(|k| (k == NATIVE_DEVELOPMENT_ENV).then(|| off.to_owned()));
-        assert!(!cfg.unwrap().dev_rules, "{off:?}");
-    }
-    assert!(!VmConfig::from_vars(|_| None).unwrap().dev_rules);
-}
-
-#[test]
-fn on_without_a_guard_url_refuses_to_start() {
-    for url in [None, Some("  ")] {
-        let err = VmConfig::from_vars(|k| match k {
-            NATIVE_DEVELOPMENT_ENV => Some("true".to_owned()),
-            GUARD_URL_ENV => url.map(str::to_owned),
-            _ => None,
-        })
-        .unwrap_err();
-        assert!(err.contains(GUARD_URL_ENV), "{err}");
-    }
 }
 
 #[test]

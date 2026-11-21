@@ -1,4 +1,6 @@
+import { loadConfig } from '@magnet/service-kit';
 import { describe, expect, it } from 'vitest';
+import { configSchema } from './config.js';
 import { buildCodeHosts, devRoleFields, devRoleFor } from './dev-role.js';
 import { listedConnectorSchema } from './listed-connectors.js';
 
@@ -68,28 +70,30 @@ describe('devRoleFor', () => {
 });
 
 describe('devRoleFields', () => {
-  it('is empty while the flag is off or there is no context', () => {
-    const url = connector.endpoint;
-    for (const ctx of [undefined, { connectors: all, enabled: false }]) {
-      expect(devRoleFields(ctx, url, 'merge_change')).toMatchObject({
-        devRole: '',
-        devArgs: {},
-        codeWebHost: '',
-        foldRepoCase: false,
-      });
-    }
+  it('is filled from the catalogue', () => {
+    const f = devRoleFields({ connectors: all }, connector.endpoint, 'merge_change');
+    expect(f.devRole).toBe('merge_pr');
   });
 
-  it('is filled with the flag on', () => {
-    const f = devRoleFields({ connectors: all, enabled: true }, connector.endpoint, 'merge_change');
-    expect(f.devRole).toBe('merge_pr');
+  it('ignores NATIVE_DEVELOPMENT=false: the catalogue alone decides', () => {
+    const config = loadConfig(configSchema, { NATIVE_DEVELOPMENT: 'false' });
+    expect(config).not.toHaveProperty('NATIVE_DEVELOPMENT');
+    const url = connector.endpoint;
+    expect(devRoleFields({ connectors: all }, url, 'merge_change').devRole).toBe('merge_pr');
+    expect(buildCodeHosts(all).hosts).toHaveLength(1);
+    expect(devRoleFields(undefined, url, 'merge_change')).toMatchObject({
+      devRole: '',
+      devArgs: {},
+      codeWebHost: '',
+      foldRepoCase: false,
+    });
   });
 });
 
 describe('buildCodeHosts', () => {
   it('lists the code host of every connector that has one', () => {
     const bare = { ...connector, id: 'bare', codeHost: undefined };
-    expect(buildCodeHosts([connector, bare], true)).toEqual({
+    expect(buildCodeHosts([connector, bare])).toEqual({
       hosts: [
         {
           webHost: 'git.example.org',
@@ -99,9 +103,5 @@ describe('buildCodeHosts', () => {
         },
       ],
     });
-  });
-
-  it('is empty while the flag is off', () => {
-    expect(buildCodeHosts(all, false)).toEqual({ hosts: [] });
   });
 });

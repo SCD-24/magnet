@@ -99,14 +99,21 @@ Docker Compose enforces the same way by default.
 Rollback is an overlay, not a chart default. Set `services.policy-guard.env.GATE_MODE` and
 `services.egress-proxy.env.EGRESS_VM_GATE_MODE` to the same mode (`shadow`, or `off`) and upgrade.
 Override both. Production (`NODE_ENV=production` on the proxy in the saas and self-host overlays)
-refuses to start when the VM gate is `off` unless `EGRESS_VM_GATE_ALLOW_OFF` is exactly `1`.
+refuses to start when the VM gate is `off` and `GUARD_URL` is set and non-empty, whatever
+`EGRESS_VM_GATE_ALLOW_OFF` says. The chart sets `GUARD_URL` for the proxy, so use `shadow` for a
+production rollback. `off` in production needs the Guard URL removed from the proxy as well; that
+proxy then has no dev rules and observes no pushes. Without a Guard URL, `off` also needs
+`EGRESS_VM_GATE_ALLOW_OFF` exactly `1`. `off` is the one setting that turns the dev rules off.
+
+`NATIVE_DEVELOPMENT` is `'true'` in `services.platform-api.env`, `services.agent-runtime.env`,
+`services.agent-worker.env` and `services.memory-engine.env`; no other service reads it, and an
+unset value is off.
 
 ## Private hosts and private CA
 
 Both settings are off by default. Do not set the `*_CA_CERTS` variables by hand: the chart sets them when a CA file is supplied.
 
 - `services.egress-proxy.env.EGRESS_VM_PRIVATE_HOST_ALLOWLIST`: comma-separated exact lowercase `host:port` entries that the guest-VM listener may reach when they resolve to a private address. Empty means none. Matching is exact: no wildcard, and another port or the IP literal is not opened.
-- `services.egress-proxy.env.NATIVE_DEVELOPMENT`: `'true'` or `'1'` turns the development rules on (default `'false'`). The proxy then asks the Policy Guard about development hosts and pushes whatever `EGRESS_VM_GATE_MODE` is, and refuses to start without `GUARD_URL`. Set it together with the other services' `NATIVE_DEVELOPMENT`.
 - CA file for `services.egress-proxy` and `services.computer-runtime`: create a ConfigMap holding a PEM file of CA certificates, then set `optionalCaFile.configMap` to its name and `optionalCaFile.key` to the key that holds the file. The chart mounts it read-only at `/var/run/magnet/extra-ca/ca.pem` and sets `EGRESS_EXTRA_CA_CERTS` or `COMPUTER_VM_EXTRA_CA_CERTS` to that path. An empty `configMap` means off. The ConfigMap holds certificates only, never a private key.
 
 ```yaml

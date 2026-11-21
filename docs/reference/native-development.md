@@ -59,8 +59,29 @@ Only a stricter number or switch applies at once. A style text applies at once o
 
 A value from the file is repository data. Agents see it as data, not as an instruction.
 
-## 3. Not covered, on purpose
+## 3. The deployment flag
 
+The shipped deploy files switch native development on. Four services read `NATIVE_DEVELOPMENT`: platform-api, memory-engine, agent-runtime and agent-worker. Each reads `true` or `1` as on, and an unset value is off.
+
+Turning the flag off again has these effects:
+
+- platform-api hides the Developer and QA setups and the dev skills. It refuses a new grant of the plan tool with 422 `tool_not_available`, and answers 404 on the development settings routes.
+- An agent that already holds the plan tool or a switched-on dev skill keeps working. Its plans stay readable and answerable.
+- memory-engine indexes nothing and answers every search `unavailable`. agent-runtime withholds the memory tool.
+- agent-runtime gives a sub-agent no folder of its own and wires no plan-run client.
+- agent-worker answers `checks` unavailable and records only the lead's own results for `verify`. A runtime-run verify fails closed, and a gated plan cannot pass its gate.
+
+Two safeguards have no flag: the pull-request roles in the tool registry and the dev rules in the egress proxy. The proxy's gate mode `off` is the one deployment setting that turns the dev rules off. Under `NODE_ENV=production` the proxy refuses to start with it beside a Guard URL. A proxy with no Guard client observes no push, so the Guard refuses every gated pull request (`gate_push_missing`). Direct pushes from such a deployment are not checked.
+
+Opening a pull request through a connector tool that carries a role asks by default for every agent. An unattended open with no stored choice is blocked (`pr_needs_user`), and the plan shows `pr_blocked`. Merging always asks in an attended run: there is no `auto`, and skip-all does not lift it. An unattended merge is always blocked. A role is given only when the server's registered URL equals a catalogue endpoint (listed or hand-registered) and the tool name matches.
+
+Every existing agent holds the memory tool since migration 0219. The plan tool comes only from the Developer or QA setup or by hand. No migration re-applies a setup to an agent that already has it: the user re-applies it from the agent's page and sees the preview.
+
+## 4. Not covered, on purpose
+
+- A credential held inside the VM (an SSH key, a token in a file) and traffic on other ports or protocols bypass the proxy and the gate.
+- A merge asked for through a bot comment is not seen as a merge call.
+- Install and build scripts run repository code.
 - UI and accessibility design guidance: magnet does not judge design or accessibility.
 - Release and deploy: outside what the gate checks.
 - Observability: outside what the gate checks.

@@ -175,7 +175,8 @@
     "44c7575d",
     "d8d06275",
     "9c3651bf",
-    "ed81ce66"
+    "ed81ce66",
+    "a3e2022c:325e6d6a"
   ],
   "dismissals": [],
   "decisions": [
@@ -2068,6 +2069,17 @@
         "actor": "human",
         "via": "ide",
         "at": "2026-11-20T15:47:37.122Z",
+        "verified": true
+      }
+    },
+    {
+      "id": "a3e2022c:325e6d6a",
+      "title": "Egress-proxy to Guard edge still says dev checks run only while NATIVE_DEVELOPMENT is on in the proxy",
+      "status": "accepted",
+      "decidedBy": {
+        "actor": "human",
+        "via": "ide",
+        "at": "2026-11-21T10:33:54.333Z",
         "verified": true
       }
     }
@@ -4148,6 +4160,23 @@
           "componentId": "platform-api",
           "method": "GET",
           "path": "/v1/me/dev-settings"
+        }
+      }
+    },
+    {
+      "id": "a3e2022c:325e6d6a",
+      "title": "Egress-proxy to Guard edge still says dev checks run only while NATIVE_DEVELOPMENT is on in the proxy",
+      "target": {
+        "type": "connection",
+        "from": "egress-proxy",
+        "to": "policy-engine"
+      },
+      "suggestion": {
+        "action": "set_connection",
+        "args": {
+          "from": "egress-proxy",
+          "to": "policy-engine",
+          "note": "CheckDevEgress, CheckPush and CheckRegistryHost are asked whenever the proxy has a Guard client (gate mode shadow or enforce); no flag"
         }
       }
     }

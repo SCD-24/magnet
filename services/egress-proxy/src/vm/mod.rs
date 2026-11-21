@@ -19,6 +19,9 @@ pub(crate) mod ca_tests;
 #[cfg(test)]
 pub(crate) mod dev_gate_tests;
 #[cfg(test)]
+#[path = "dev_rules_config_tests.rs"]
+mod dev_rules_config_tests;
+#[cfg(test)]
 pub(crate) mod gate_tests;
 #[cfg(test)]
 mod gate_watch_tests;
@@ -75,8 +78,6 @@ pub const VM_MAX_REQUEST_ENV: &str = "EGRESS_VM_MAX_REQUEST_BYTES";
 pub const VM_GATE_MODE_ENV: &str = "EGRESS_VM_GATE_MODE";
 /// Opt-out that lets `off` start when `NODE_ENV=production`.
 pub const VM_GATE_ALLOW_OFF_ENV: &str = "EGRESS_VM_GATE_ALLOW_OFF";
-/// Env var that turns the development rules on: `true` or `1` (any case, trimmed).
-pub const NATIVE_DEVELOPMENT_ENV: &str = "NATIVE_DEVELOPMENT";
 /// Production marker. An off gate refuses to start when this is `production`.
 const NODE_ENV: &str = "NODE_ENV";
 /// Env var with the only hosts root system traffic may reach while the gate enforces.
@@ -132,9 +133,26 @@ impl GateMode {
                 ));
             }
         };
+        refuse_off_with_guard_in_production(get, mode)?;
         refuse_off_in_production(get, mode)?;
         Ok(mode)
     }
+}
+
+/// A Guard URL with `off` in production means development rules nobody gets:
+/// refused whatever [`VM_GATE_ALLOW_OFF_ENV`] says.
+fn refuse_off_with_guard_in_production(
+    get: &dyn Fn(&str) -> Option<String>,
+    mode: GateMode,
+) -> Result<(), String> {
+    let production = get(NODE_ENV).as_deref() == Some("production");
+    let guard_url = get(GUARD_URL_ENV).is_some_and(|u| !u.trim().is_empty());
+    if mode == GateMode::Off && production && guard_url {
+        return Err(format!(
+            "{VM_GATE_MODE_ENV} is off while {NODE_ENV}=production and {GUARD_URL_ENV} is set, so the development rules are off; set {VM_GATE_MODE_ENV} to shadow or enforce, or remove {GUARD_URL_ENV} (this proxy then has no development rules)"
+        ));
+    }
+    Ok(())
 }
 
 /// Off is the dev default. Production must name shadow or enforce, or opt out explicitly.
@@ -189,10 +207,11 @@ pub struct VmConfig {
     pub ports: PortPolicy,
     /// The only hosts a `nocred` connection may reach; empty allows nothing.
     pub registry_allowlist: HostList,
-    /// Development rules (`NATIVE_DEVELOPMENT`). While on, a system caller is meant to
-    /// get no stored credential on an intercepted host; the route lookup reads this.
+    /// Development rules; set only by [`VmConfig::attach_dev_gate`]. While on, a system
+    /// caller is meant to get no stored credential on an intercepted host; the route
+    /// lookup reads this.
     pub dev_rules: bool,
-    /// The development gate; set by the binary only when `dev_rules` is on.
+    /// The development gate; set only by [`VmConfig::attach_dev_gate`].
     pub dev_gate: Option<Arc<dyn DevGate>>,
 }
 
@@ -234,18 +253,6 @@ fn parse_registry_list(get: &dyn Fn(&str) -> Option<String>) -> Result<HostList,
         .map_err(|e| format!("{VM_REGISTRY_ALLOWLIST_ENV}: {e}"))
 }
 
-/// The development switch. On needs a Guard URL: the rules cannot fail open.
-fn parse_dev_rules(get: &dyn Fn(&str) -> Option<String>) -> Result<bool, String> {
-    let raw = get(NATIVE_DEVELOPMENT_ENV).unwrap_or_default();
-    let on = matches!(raw.trim().to_ascii_lowercase().as_str(), "true" | "1");
-    if on && get(GUARD_URL_ENV).is_none_or(|u| u.trim().is_empty()) {
-        return Err(format!(
-            "{NATIVE_DEVELOPMENT_ENV} is on but {GUARD_URL_ENV} is not set; the development rules need the Policy Guard"
-        ));
-    }
-    Ok(on)
-}
-
 impl VmConfig {
     /// Reads the configuration through `lookup`.
     ///
@@ -283,9 +290,31 @@ impl VmConfig {
             gate: None,
             ports,
             registry_allowlist: parse_registry_list(get)?,
-            dev_rules: parse_dev_rules(get)?,
+            dev_rules: false,
             dev_gate: None,
         })
+    }
+
+    /// Hands the VM path its Policy Guard client for the development rules: the
+    /// one place `dev_rules` is set. On exactly when the gate mode is `shadow` or
+    /// `enforce`; mode `off` keeps no Guard client, so the gate is dropped.
+    pub fn attach_dev_gate(&mut self, gate: Arc<dyn DevGate>) {
+        let kept = (self.gate_mode != GateMode::Off).then_some(gate);
+        self.dev_rules = kept.is_some();
+        self.dev_gate = kept;
+    }
+
+    /// Why the development rules are off (`gate mode off` or `no guard`);
+    /// `None` while they are on.
+    #[must_use]
+    pub fn dev_rules_off_reason(&self) -> Option<&'static str> {
+        if self.dev_rules {
+            None
+        } else if self.gate_mode == GateMode::Off {
+            Some("gate mode off")
+        } else {
+            Some("no guard")
+        }
     }
 
     /// Applies the deny/allow lists to `host`.

@@ -1,5 +1,5 @@
 //! The registries path for hosts a user added: off the fixed list, reached only
-//! when the development rules are on and the Guard's `CheckRegistryHost`
+//! when the proxy has a Guard client (development rules on) and the Guard's `CheckRegistryHost`
 //! allows the calling agent. A fake Guard backend behind the real development
 //! gate, a local TLS upstream at [`UP`], which is not on the default list.
 
@@ -22,7 +22,7 @@ use crate::vm::gate::Who;
 use crate::vm::gate_tests::AGENT;
 use crate::vm::policy::HostList;
 use crate::vm::registry_hosts::{REGISTRY_ALLOW_TTL, REGISTRY_ASKS_PER_VM};
-use crate::vm::VmConfig;
+use crate::vm::{GateMode, VmConfig};
 
 /// An added host that is not routed anywhere; it is refused before any dial.
 const OTHER: &str = "added.example.org";
@@ -32,10 +32,11 @@ fn nocred() -> String {
     format!("{V2}MAGNET-AGENT {AGENT} nocred\r\n")
 }
 
-/// The rig with the development rules `on` and a real development gate over a
-/// fake Guard answering `answer` to `CheckRegistryHost`.
+/// The rig with a real development gate over a fake Guard answering `answer`
+/// to `CheckRegistryHost`, attached as the binary attaches it: with `guard` in
+/// mode `shadow` (no shadow checker), without it in mode `off`, which drops it.
 async fn added_rig(
-    on: bool,
+    guard: bool,
     answer: Result<bool, Code>,
     tweak: impl FnOnce(&mut ProxyConfig),
 ) -> (Rig, Arc<FakeDev>) {
@@ -43,8 +44,10 @@ async fn added_rig(
     fake.answer_registry(answer);
     let gate: Arc<dyn DevGate> = Arc::new(fake.gate());
     let r = rig_cfg(move |c| {
-        c.vm.dev_rules = on;
-        c.vm.dev_gate = Some(gate);
+        if guard {
+            c.vm.gate_mode = GateMode::Shadow;
+        }
+        c.vm.attach_dev_gate(gate);
         tweak(c);
     })
     .await;
@@ -159,7 +162,7 @@ async fn after_an_allow_a_refusal_applies_once_5_seconds_passed() {
 }
 
 #[tokio::test]
-async fn dev_rules_off_never_asks() {
+async fn no_guard_client_never_asks() {
     let (r, fake) = added_rig(false, Ok(true), |_| {}).await;
     assert_refused(&r, &nocred(), &format!("{UP}:443"), "registry_not_allowed").await;
     assert_eq!(fake.registry_asks(), 0);
@@ -174,17 +177,18 @@ async fn a_caller_without_a_user_is_never_asked() {
 }
 
 #[test]
-fn only_an_agent_caller_with_the_rules_on_gets_the_gate() {
+fn only_an_agent_caller_with_a_guard_client_gets_the_gate() {
     let fake = FakeDev::new(Ok(DevEgressMode::None));
     let mut config = VmConfig::from_vars(|_| None).unwrap();
-    config.dev_gate = Some(Arc::new(fake.gate()));
+    config.attach_dev_gate(Arc::new(fake.gate()));
     let agent = Who {
         user: Some("u1"),
         agent: Some(AGENT),
         system: false,
     };
-    assert!(added_host_gate(&config, &agent).is_none(), "rules off");
-    config.dev_rules = true;
+    assert!(added_host_gate(&config, &agent).is_none(), "mode off");
+    config.gate_mode = GateMode::Shadow;
+    config.attach_dev_gate(Arc::new(fake.gate()));
     assert!(added_host_gate(&config, &agent).is_some());
     let system = Who {
         system: true,

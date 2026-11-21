@@ -17,7 +17,7 @@
 #   helmMtls     Same shape as `mtls`, Helm only: the workload cert from Vault magnet/<svc>/tls.
 #                Compose, tls-init and dev:all ignore it. A service has `mtls` or `helmMtls`, not both.
 #   helmEnv      Helm-only env, merged over `env` in the Helm values (TLS paths, https:// peer
-#                URLs); Compose and dev:all ignore it, so they stay plaintext.
+#                URLs); Compose and dev:all ignore it (compose.env carries their own https:// URLs).
 #   ports        http, plus optional grpc, proxy and internal (an internal mTLS HTTPS listener).
 #   secretFiles  Vault secrets mounted as files: { env?, mountPath, path, keys }.
 #   compose.env  Compose-only overrides. DATABASE_URL is built from the password
@@ -133,6 +133,10 @@ services:
       GUARD_TLS_KEY: /var/run/magnet/tls/tls.key
       GUARD_TLS_CA: /var/run/magnet/tls/bundle.pem
       OAUTH_BROKER_URL: https://oauth-broker:4221
+      # Native development features: on by default; 'false' hides the Developer and QA setups and
+      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+      # runtime-run checks, and never switches a safeguard off.
+      NATIVE_DEVELOPMENT: 'true'
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
@@ -142,8 +146,12 @@ services:
         OIDC_DISCOVERY_URL: '${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/magnet}'
         OIDC_AUDIENCE: '${OIDC_AUDIENCE:-magnet-api}'
         WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
-        MODEL_GATEWAY_URL: http://model-gateway:4102
-        MEMORY_ENGINE_URL: http://memory-engine:4103
+        # agent-registry, model-gateway and memory-engine serve gRPC over mTLS only; platform-api
+        # presents its GUARD_TLS_* client certificate (SPIFFE id platform-api).
+        REGISTRY_URL: https://agent-registry:4101
+        REGISTRY_MTLS_URL: https://agent-registry:4101
+        MODEL_GATEWAY_URL: https://model-gateway:4102
+        MEMORY_ENGINE_URL: https://memory-engine:4103
         # 'brave' unless .env names another provider (an empty .env value also means brave).
         WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
         # Tool catalogue admin (tool-mcp-registry ToolAdmin over mTLS; caller SPIFFE id platform-api).
@@ -165,9 +173,10 @@ services:
         # view-ticket HMAC key (at least 32 characters). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
-        # Native development features - the Developer and QA setups, the dev skills, and new
-        # grants of the plan tool; off by default.
-        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+        # Native development features: on by default; 'false' hides the Developer and QA setups and
+        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+        # runtime-run checks, and never switches a safeguard off.
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         COMPUTER_TICKET_SECRET: '${COMPUTER_TICKET_SECRET:?set in .env}'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
         # Shared folder: platform-api's own MinIO user (not root); the minio-init one-shot creates
@@ -175,8 +184,8 @@ services:
         SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_PLATFORM_API_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
-        # Plaintext registry AgentAdmin/ChannelLinks fallback (REGISTRY_URL) needs the opt-in; remove
-        # once platform-api uses REGISTRY_MTLS_URL (#422).
+        # Enables the dev-only plaintext fallbacks (registry AgentAdmin/ChannelLinks on REGISTRY_URL,
+        # Computer Runtime); unused here now that REGISTRY_MTLS_URL is set (#422).
         MAGNET_INSECURE_DEV_AUTH: '1'
       tls:
         prefix: GUARD
@@ -237,6 +246,8 @@ services:
         CHANNEL_TLS_CERT: /var/run/magnet/tls/tls.crt
         CHANNEL_TLS_KEY: /var/run/magnet/tls/tls.key
         CHANNEL_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # agent-registry UserDirectory over mTLS with the CHANNEL_TLS_* identity.
+        REGISTRY_URL: https://agent-registry:4101
       tls:
         prefix: CHANNEL
         mountPath: /var/run/magnet/tls
@@ -290,8 +301,9 @@ services:
       env:
         SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
         SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
-        # Outbound calls (Policy Guard, event-ingestion's channel listener) use the GATEWAY_TLS_* identity.
+        # Outbound calls (Policy Guard, event-ingestion's channel listener, agent-registry) use the GATEWAY_TLS_* identity.
         INGESTION_URL: https://event-ingestion:4011
+        REGISTRY_URL: https://agent-registry:4101
         GUARD_URL: https://policy-guard:4201
         GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
         GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
@@ -350,15 +362,17 @@ services:
       # Channel notification delivery (optional; also needs the RUNTIME_TLS_* trio). The notify URL
       # is channel-gateway's mTLS listener (its ports.internal). Only tasks started from a channel
       # message deliver, and only channel-gateway (opt-in under Compose) starts those, so a stack
-      # without it never calls the URL. REGISTRY_MTLS_URL is plaintext here like REGISTRY_URL
-      # (Compose serves agent-registry plaintext); helmEnv sets https://.
+      # without it never calls the URL. REGISTRY_MTLS_URL is plaintext here like REGISTRY_URL;
+      # compose.env and helmEnv set https:// (agent-registry serves mTLS only there).
       CHANNEL_GATEWAY_NOTIFY_URL: https://channel-gateway:4021
       REGISTRY_MTLS_URL: http://agent-registry:4101
       WEB_APP_URL: http://localhost:5173
       # Agent-message hop limit (code default 3; direct messages, reply returns, room cap min(max(this, agents), 8)).
       AGENT_MESSAGE_MAX_HOPS: '6'
-      # Native development features; 'true' or '1' turns them on (off by default).
-      NATIVE_DEVELOPMENT: 'false'
+      # Native development features: on by default; 'false' hides the Developer and QA setups and
+      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+      # runtime-run checks, and never switches a safeguard off.
+      NATIVE_DEVELOPMENT: 'true'
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-runtime/db
@@ -388,6 +402,11 @@ services:
         RUNTIME_TLS_CERT: /var/run/magnet/tls/tls.crt
         RUNTIME_TLS_KEY: /var/run/magnet/tls/tls.key
         RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # agent-registry, model-gateway and memory-engine over mTLS with the RUNTIME_TLS_* identity.
+        REGISTRY_URL: https://agent-registry:4101
+        REGISTRY_MTLS_URL: https://agent-registry:4101
+        MODEL_GATEWAY_URL: https://model-gateway:4102
+        MEMORY_ENGINE_URL: https://memory-engine:4103
         # SPIRE Entry API (spire-server private api.sock): registers and removes the per-agent
         # SPIRE entries. Helm has a spire subchart, but this key is not wired into helmEnv (yet).
         SPIRE_SERVER_ADDRESS: unix:///tmp/spire-server/private/api.sock
@@ -396,8 +415,10 @@ services:
         # offered (no dependsOn: chat starts while computer-runtime is down).
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_VMS_AVAILABLE: '${COMPUTER_VMS_AVAILABLE:-true}'
-        # Native development features; off by default (same switch as platform-api's).
-        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+        # Native development features: on by default; 'false' hides the Developer and QA setups and
+        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+        # runtime-run checks, and never switches a safeguard off.
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
       tls:
         prefix: RUNTIME
@@ -432,8 +453,8 @@ services:
       TEMPORAL_NAMESPACE: default
       MODEL_GATEWAY_URL: http://model-gateway:4102
       # Client cert presented to model-gateway, which authorizes Generate callers by mTLS
-      # SPIFFE id. All three or none; set with an https:// MODEL_GATEWAY_URL (Helm, per
-      # environment). Empty = unset (plaintext, non-production only); dropped from compose.
+      # SPIFFE id. All three or none; set with an https:// MODEL_GATEWAY_URL (Helm and
+      # compose.env). Empty = unset (plaintext, non-production only); dropped from compose.
       MODEL_GATEWAY_TLS_CERT: ''
       MODEL_GATEWAY_TLS_KEY: ''
       MODEL_GATEWAY_TLS_CA: ''
@@ -444,7 +465,7 @@ services:
       COMPUTER_TLS_KEY: ''
       COMPUTER_TLS_CA: ''
       # memory-engine BrainLookup (brain lessons). Empty = unset (no brain lookup). An https:// URL
-      # needs the TLS trio (Helm); an http:// URL needs none (Compose). Dropped from compose when empty.
+      # needs the TLS trio (Helm and compose.env); an http:// URL needs none. Dropped from compose when empty.
       MEMORY_ENGINE_URL: ''
       MEMORY_ENGINE_TLS_CERT: ''
       MEMORY_ENGINE_TLS_KEY: ''
@@ -465,8 +486,10 @@ services:
       SHARED_FILES_S3_BUCKET: magnet-shared
       # Tool rounds per task step (4-100); reminders show as the limit nears, then a wrap-up answer.
       AGENT_MAX_TOOL_ROUNDS: '40'
-      # Native development features; 'true' or '1' turns them on (off by default).
-      NATIVE_DEVELOPMENT: 'false'
+      # Native development features: on by default; 'false' hides the Developer and QA setups and
+      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+      # runtime-run checks, and never switches a safeguard off.
+      NATIVE_DEVELOPMENT: 'true'
     secretEnv:
       DATABASE_URL:
         path: magnet/agent-worker/db
@@ -507,16 +530,26 @@ services:
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
         AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-40}'
-        # Native development features; off by default (same switch as platform-api's).
-        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+        # Native development features: on by default; 'false' hides the Developer and QA setups and
+        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+        # runtime-run checks, and never switches a safeguard off.
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         # ExecuteComputerAction on computer-runtime over mTLS; tls-init issues the client cert
         # (SPIFFE id spiffe://magnet.local/agent-worker). Connected lazily: no dependsOn.
         COMPUTER_URL: https://computer-runtime:4241
         COMPUTER_TLS_CERT: /var/run/magnet/tls/tls.crt
         COMPUTER_TLS_KEY: /var/run/magnet/tls/tls.key
         COMPUTER_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # memory-engine BrainLookup over plaintext in Compose (no TLS settings; config.ts).
-        MEMORY_ENGINE_URL: http://memory-engine:4103
+        # model-gateway Generate and memory-engine BrainLookup/Retrieval over mTLS with the same
+        # workload cert (both servers are mTLS-only in Compose).
+        MODEL_GATEWAY_URL: https://model-gateway:4102
+        MODEL_GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
+        MODEL_GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
+        MODEL_GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
+        MEMORY_ENGINE_URL: https://memory-engine:4103
+        MEMORY_ENGINE_TLS_CERT: /var/run/magnet/tls/tls.crt
+        MEMORY_ENGINE_TLS_KEY: /var/run/magnet/tls/tls.key
+        MEMORY_ENGINE_TLS_CA: /var/run/magnet/tls/bundle.pem
         # Routine mutations go to platform-api's mTLS listener with the same workload cert.
         ROUTINES_API_URL: https://platform-api:4001
         ROUTINES_API_TLS_CERT: /var/run/magnet/tls/tls.crt
@@ -575,6 +608,14 @@ services:
     compose:
       env:
         DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
+        # mTLS client to agent-registry (mTLS-only in Compose).
+        REGISTRY_URL: https://agent-registry:4101
+        GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+        GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+        GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
+      tls:
+        prefix: GRPC
+        mountPath: /var/run/magnet/tls
       dependsOn: [postgres, temporal, agent-registry]
     dependsOnMigrations: true
     deploy:
@@ -614,8 +655,15 @@ services:
       env:
         DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
-        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        # gRPC server over mTLS only (tls-init issues the cert); every Compose caller uses https://.
+        GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+        GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+        GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'
+      tls:
+        prefix: GRPC
+        mountPath: /var/run/magnet/tls
       dependsOn: [postgres]
     dependsOnMigrations: true
     deploy:
@@ -646,8 +694,6 @@ services:
       GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
       # Pause between sweeps that re-introspect due MCP servers in ms (default 1 h); '0' turns the loop off.
       MCP_REFRESH_INTERVAL_MS: '3600000'
-      # Native development features; 'true' or '1' turns them on (off by default).
-      NATIVE_DEVELOPMENT: 'false'
     secretEnv:
       DATABASE_URL:
         path: magnet/tool-mcp-registry/db
@@ -660,9 +706,6 @@ services:
         # Dev-only default so an existing .env without the variable still brings the stack up (#335);
         # `db-bootstrap` creates/updates the role with the same value. Helm and seed-vault.sh require it.
         DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}@postgres:5432/magnet'
-        # Native development features; off by default (same switch as platform-api's). Switch it on
-        # together with the egress proxy's NATIVE_DEVELOPMENT, never alone.
-        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
       dependsOn: [postgres]
     dependsOnMigrations: true
     deploy:
@@ -687,9 +730,11 @@ services:
       LOG_LEVEL: info
       # Brain job (shadow-only) pause between runs in ms; '0' keeps the loop off in deploy (opt-in).
       BRAIN_JOB_INTERVAL_MS: '0'
-      # Retrieval index: NATIVE_DEVELOPMENT turns it on (off by default); the indexer pauses
+      # Native development features: on by default; 'false' hides the Developer and QA setups and
+      # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+      # runtime-run checks, and never switches a safeguard off. The indexer pauses
       # RETRIEVAL_INDEX_INTERVAL_MS between runs ('0' keeps the loop off).
-      NATIVE_DEVELOPMENT: 'false'
+      NATIVE_DEVELOPMENT: 'true'
       RETRIEVAL_INDEX_INTERVAL_MS: '5000'
       # '<provider>:<model>' offered to users as the embedding model; empty means no deployment model.
       RETRIEVAL_EMBEDDING_MODEL: ''
@@ -719,18 +764,28 @@ services:
       MODEL_GATEWAY_URL: https://model-gateway:4102
     compose:
       env:
-        # Same form as platform-api's: off by default.
-        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-false}'
+        # Native development features: on by default; 'false' hides the Developer and QA setups and
+        # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
+        # runtime-run checks, and never switches a safeguard off.
+        NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         # Empty values are left out of the Compose file, so the .env value is passed through here.
         RETRIEVAL_EMBEDDING_MODEL: '${RETRIEVAL_EMBEDDING_MODEL:-}'
-        MODEL_GATEWAY_URL: http://model-gateway:4102
+        # Embed calls present the GRPC_TLS_* certificate (SPIFFE id memory-engine).
+        MODEL_GATEWAY_URL: https://model-gateway:4102
         DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
-        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        # gRPC server over mTLS only (tls-init issues the cert); every Compose caller uses https://.
+        GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+        GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+        GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'
         # memory-engine's own read-only user; the bucket bootstrap one-shot creates it with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-memory-engine
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_MEMORY_ENGINE_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
+      tls:
+        prefix: GRPC
+        mountPath: /var/run/magnet/tls
       dependsOn: [postgres, minio]
     dependsOnMigrations: true
     deploy:
@@ -789,8 +844,15 @@ services:
         ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
         OPENAI_OAUTH_CLIENT_ID: '${OPENAI_OAUTH_CLIENT_ID:-}'
         ANTHROPIC_CACHE_TTL_STABLE: '${ANTHROPIC_CACHE_TTL_STABLE:-1h}'
-        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        # gRPC server over mTLS only (tls-init issues the cert); every Compose caller uses https://.
+        GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+        GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+        GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'
+      tls:
+        prefix: GRPC
+        mountPath: /var/run/magnet/tls
       dependsOn: [vault]
     dependsOnMigrations: false
     deploy:
@@ -830,8 +892,15 @@ services:
     compose:
       env:
         WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
-        # Dev stack runs gRPC without mTLS: opt in to unauthenticated plaintext (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
+        # gRPC server over mTLS only (tls-init issues the cert); policy-guard calls it over https://.
+        GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
+        GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
+        GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
+        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
         MAGNET_INSECURE_DEV_AUTH: '1'
+      tls:
+        prefix: GRPC
+        mountPath: /var/run/magnet/tls
       dependsOn: [egress-proxy]
       unpublish: [grpc]
     dependsOnMigrations: false
@@ -864,9 +933,9 @@ services:
       PRINCIPALS_URL: http://agent-registry:4101
       TOOL_RISK_URL: https://tool-mcp-registry:4111
       EXECUTOR_URL: http://connector-runner:4121
-      # Hosted by model-gateway (guard.v1.IntentJudge). Plaintext is the non-production default
-      # (policy-guard warns at startup); set an https:// URL per environment (Helm) so
-      # model-gateway can authorize the caller by mTLS SPIFFE id.
+      # Hosted by model-gateway (guard.v1.IntentJudge). Compose and Helm set https:// so
+      # model-gateway authorizes the caller by mTLS SPIFFE id; this plaintext default makes
+      # policy-guard warn at startup (and refuse to start with NODE_ENV=production).
       INTENT_JUDGE_URL: http://model-gateway:4102
       # Per-request deadline for the judge; a miss answers ASK.
       INTENT_JUDGE_TIMEOUT_MS: '5000'
@@ -923,6 +992,12 @@ services:
         # Matches vmGateMode.compose. Off would still answer CheckEgress, and would
         # tell the worker the destination gate is off.
         GATE_MODE: enforce
+        # Every gRPC peer over mTLS with the GUARD_TLS_* certificate, as in Helm (no
+        # grpc_peer_plaintext warning at startup).
+        USER_DIRECTORY_URL: https://agent-registry:4101
+        PRINCIPALS_URL: https://agent-registry:4101
+        EXECUTOR_URL: https://connector-runner:4121
+        INTENT_JUDGE_URL: https://model-gateway:4102
       dependsOn: [postgres, temporal, keycloak]
     dependsOnMigrations: true
     deploy:
@@ -965,9 +1040,6 @@ services:
       # spiffe://magnet.local/egress-proxy, the only workload the Guard accepts). Read when
       # EGRESS_VM_GATE_MODE is shadow or enforce. That mode comes from vmGateMode.
       GUARD_URL: https://policy-guard:4201
-      # Native development rules; 'true' or '1' turns them on (off by default). On needs GUARD_URL:
-      # the proxy then asks the Guard about development hosts and pushes whatever the gate mode is.
-      NATIVE_DEVELOPMENT: 'false'
       # Package mirrors the agent VM's apt sources name (Debian trixie deb.debian.org, NodeSource
       # deb.nodesource.com); the only hosts system traffic reaches when the gate enforces. Does nothing
       # while the gate is off.

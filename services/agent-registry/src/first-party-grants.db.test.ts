@@ -255,7 +255,7 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       }
     };
 
-    it('is created with a default agent and ListGrants returns its eight allow grants', async () => {
+    it('is created with a default agent and ListGrants returns an allow grant per default tool', async () => {
       const id = await create(DEFAULT_AGENT_TOOLS.map((t) => ({ ...t, actions: [...t.actions] })));
       const found = await rules(id);
       expect(found).toHaveLength(3);
@@ -265,16 +265,9 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       expect(found.every((r) => r.mode === 'ask' && r.always_ask)).toBe(true);
       const list = await createPrincipalsHandlers(pool).listGrants({ userId: user, agentId: id });
       const granted = (list.grants ?? []).map((g) => `${g.toolId}:${g.mode}`).sort();
-      expect(granted).toEqual([
-        `computer:${GrantMode.ALLOW}`,
-        `files:${GrantMode.ALLOW}`,
-        `rooms:${GrantMode.ALLOW}`,
-        `routines:${GrantMode.ALLOW}`,
-        `secrets:${GrantMode.ALLOW}`,
-        `skills:${GrantMode.ALLOW}`,
-        `web_fetch:${GrantMode.ALLOW}`,
-        `web_search:${GrantMode.ALLOW}`,
-      ]);
+      expect(granted).toEqual(
+        DEFAULT_AGENT_TOOLS.map((t) => `${t.tool_id}:${GrantMode.ALLOW}`).sort(),
+      );
       await setTools(id, [WEB_FETCH, WEB_SEARCH], 1);
       const after = await createPrincipalsHandlers(pool).listGrants({ userId: user, agentId: id });
       expect((after.grants ?? []).map((g) => g.toolId).sort()).toEqual(['web_fetch', 'web_search']);

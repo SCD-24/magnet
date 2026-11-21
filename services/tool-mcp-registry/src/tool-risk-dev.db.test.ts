@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { withUserContext } from '@magnet/db';
+import { loadConfig } from '@magnet/service-kit';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
+import { configSchema } from './config.js';
 import { listedConnectorSchema } from './listed-connectors.js';
 import { logger, ulid } from './test-support.js';
 import { createGetToolRisk, createGetToolRisks, registerToolRisk } from './tool-risk.js';
@@ -58,8 +60,7 @@ const connector = listedConnectorSchema.parse({
     },
   ],
 });
-const on = { connectors: [connector], enabled: true };
-const off = { connectors: [connector], enabled: false };
+const dev = { connectors: [connector] };
 
 describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres', () => {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -117,7 +118,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
 
   it('gives a listed tool with a role its fields, probes and fold flag', async () => {
     const toolRef = await seed(ENDPOINT, 'example', 'open_change');
-    const info = await createGetToolRisk(pool, logger, on)({ userId: owner, toolRef });
+    const info = await createGetToolRisk(pool, logger, dev)({ userId: owner, toolRef });
     expect(info).toMatchObject({
       devRole: 'open_pr',
       devArgs: { owner: 'org', repo: 'project', head: 'from', base: 'into' },
@@ -137,7 +138,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
 
   it('gives a hand-registered server on the endpoint the same fields', async () => {
     const toolRef = await seed(ENDPOINT, null, 'open_change');
-    const info = await createGetToolRisk(pool, logger, on)({ userId: owner, toolRef });
+    const info = await createGetToolRisk(pool, logger, dev)({ userId: owner, toolRef });
     expect(info).toMatchObject({ devRole: 'open_pr', codeWebHost: 'git.example.org' });
   });
 
@@ -148,7 +149,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
       await seed(ENDPOINT, 'example', 'plain_write'),
       await seed(ENDPOINT, 'example', 'unlisted_tool'),
     ];
-    const res = await createGetToolRisks(pool, logger, on)({ userId: owner, toolRefs: refs });
+    const res = await createGetToolRisks(pool, logger, dev)({ userId: owner, toolRefs: refs });
     for (const r of res.results ?? []) {
       expect(r.result?.case).toBe('info');
       expect(r.result?.value).toMatchObject({ devRole: '', codeWebHost: '', foldRepoCase: false });
@@ -158,24 +159,25 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
 
   it('fills the batch answer too', async () => {
     const toolRef = await seed(ENDPOINT, 'example', 'open_change');
-    const res = await createGetToolRisks(pool, logger, on)({ userId: owner, toolRefs: [toolRef] });
+    const res = await createGetToolRisks(pool, logger, dev)({ userId: owner, toolRefs: [toolRef] });
     expect(res.results?.[0]?.result?.value).toMatchObject({
       devRole: 'open_pr',
       baseProbe: { mcpTool: 'list_refs' },
     });
   });
 
-  it('answers no role and an empty ListCodeHosts while the flag is off', async () => {
+  it('ignores NATIVE_DEVELOPMENT=false: the role and ListCodeHosts are still answered', async () => {
+    const config = loadConfig(configSchema, { NATIVE_DEVELOPMENT: 'false' });
+    expect(config).not.toHaveProperty('NATIVE_DEVELOPMENT');
     const toolRef = await seed(ENDPOINT, 'example', 'open_change');
-    const info = await createGetToolRisk(pool, logger, off)({ userId: owner, toolRef });
-    expect(info).toMatchObject({ devRole: '', devArgs: {}, codeWebHost: '' });
-    expect(info.headProbe).toBeUndefined();
-    expect(info.baseProbe).toBeUndefined();
-    expect(await listCodeHosts(off)).toEqual({ hosts: [] });
+    const info = await createGetToolRisk(pool, logger, dev)({ userId: owner, toolRef });
+    expect(info).toMatchObject({ devRole: 'open_pr', codeWebHost: 'git.example.org' });
+    expect(info.headProbe).toMatchObject({ mcpTool: 'list_refs' });
+    expect(await listCodeHosts(dev)).toMatchObject({ hosts: [{ webHost: 'git.example.org' }] });
   });
 
-  it('lists the code hosts of the catalogue while the flag is on', async () => {
-    expect(await listCodeHosts(on)).toEqual({
+  it('lists the code hosts of the catalogue', async () => {
+    expect(await listCodeHosts(dev)).toEqual({
       hosts: [
         {
           webHost: 'git.example.org',
@@ -188,7 +190,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
   });
 
   // Runs the handler registered for ListCodeHosts through registerToolRisk.
-  async function listCodeHosts(dev: typeof on): Promise<unknown> {
+  async function listCodeHosts(ctx: typeof dev): Promise<unknown> {
     let impl: { listCodeHosts: () => unknown } | undefined;
     const router = {
       service: (_s: unknown, i: { listCodeHosts: () => unknown }) => {
@@ -199,7 +201,7 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
       router as unknown as Parameters<typeof registerToolRisk>[0],
       pool,
       logger,
-      dev,
+      ctx,
     );
     return impl?.listCodeHosts();
   }

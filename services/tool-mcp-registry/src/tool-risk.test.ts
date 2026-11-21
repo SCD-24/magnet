@@ -1,6 +1,10 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { loadConfig } from '@magnet/service-kit';
 import pg from 'pg';
 import { describe, expect, it } from 'vitest';
+import { configSchema } from './config.js';
+import { listedConnectorSchema } from './listed-connectors.js';
+import type { ListedConnector } from './listed-connectors.js';
 import { codeOf, logger, ulid } from './test-support.js';
 import {
   createGetToolRisk,
@@ -49,7 +53,7 @@ describe('createGetToolRisks (no DB)', () => {
 });
 
 describe('registerToolRisk (no DB)', () => {
-  it('answers an empty ListCodeHosts without a catalogue', () => {
+  const listCodeHosts = (dev?: { connectors: ListedConnector[] }): unknown => {
     let impl: { listCodeHosts: () => unknown } | undefined;
     const router = {
       service: (_s: unknown, i: { listCodeHosts: () => unknown }) => {
@@ -60,7 +64,41 @@ describe('registerToolRisk (no DB)', () => {
       router as unknown as Parameters<typeof registerToolRisk>[0],
       undefined as unknown as pg.Pool,
       logger,
+      dev,
     );
-    expect(impl?.listCodeHosts()).toEqual({ hosts: [] });
+    return impl?.listCodeHosts();
+  };
+
+  it('answers an empty ListCodeHosts without a catalogue', () => {
+    expect(listCodeHosts()).toEqual({ hosts: [] });
+  });
+
+  it('ignores NATIVE_DEVELOPMENT=false: ListCodeHosts lists the catalogue code hosts', () => {
+    const config = loadConfig(configSchema, { NATIVE_DEVELOPMENT: 'false' });
+    expect(config).not.toHaveProperty('NATIVE_DEVELOPMENT');
+    const connector = listedConnectorSchema.parse({
+      ...{ id: 'example', name: 'Example', toolPrefix: 'example' },
+      endpoint: 'https://mcp.example.org/mcp/',
+      auth: {
+        type: 'oauth2',
+        authorizationUrl: 'https://git.example.org/login/authorize',
+        tokenUrl: 'https://git.example.org/login/token',
+        refresh: true,
+        readScopes: ['read'],
+        writeScopes: ['write'],
+      },
+      codeHost: { webHost: 'git.example.org', gitHosts: ['git.example.org'], apiHosts: [] },
+      tools: [{ name: 'list_refs', toolset: 'repos', riskClass: 'read', description: 'R' }],
+    });
+    expect(listCodeHosts({ connectors: [connector] })).toEqual({
+      hosts: [
+        {
+          webHost: 'git.example.org',
+          gitHosts: ['git.example.org'],
+          apiHosts: [],
+          foldCase: false,
+        },
+      ],
+    });
   });
 });

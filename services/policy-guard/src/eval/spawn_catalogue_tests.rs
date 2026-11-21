@@ -48,6 +48,7 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("rooms", "list", true),
     ("rooms", "read", true),
     ("rooms", "post", false),
+    ("memory", "search", true),
 ];
 
 /// `(tool, action)` pairs of `DEFAULT_AGENT_TOOLS` in the TypeScript catalogue.

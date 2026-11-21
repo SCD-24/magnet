@@ -61,7 +61,7 @@ const buildTimestamp = buildValue
  * at least 32 characters) are both needed for the /v1/agents/:id/computer routes and
  * /v1/computer/stream; when either is unset they answer 503. NATIVE_DEVELOPMENT (`true` or `1`)
  * turns on the native development features - the Developer and QA setups, the dev skills, and new
- * grants of the plan tool; off by default. WEB_SEARCH_PROVIDER (`brave` or empty) only tells
+ * grants of the plan tool; off when unset, and the shipped deploy files switch it on. WEB_SEARCH_PROVIDER (`brave` or empty) only tells
  * GET /v1/model-providers whether web search is available on this deployment.
  */
 export const configSchema = z
@@ -111,8 +111,8 @@ export const configSchema = z
       z.boolean().optional(),
     ),
     // NATIVE_DEVELOPMENT: 'true' or '1' turns on the native development features - the Developer
-    // and QA setups, the dev skills, and new grants of the plan tool; off by default (unset, empty
-    // or anything else is off).
+    // and QA setups, the dev skills, and new grants of the plan tool; off when unset (empty or
+    // anything else is off); the shipped deploy files switch it on.
     NATIVE_DEVELOPMENT: z.preprocess(
       (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),
       z.boolean().optional(),

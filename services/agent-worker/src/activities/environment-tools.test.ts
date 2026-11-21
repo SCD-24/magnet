@@ -13,13 +13,13 @@ describe('environment tool lines', () => {
   it('never lists a setup-only tool as not available', () => {
     expect(missingLines([])).toEqual([
       'You have no computer.',
-      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms.',
+      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms, memory.',
     ]);
   });
 
-  it('never tells an agent without the memory tool that memory is not available', () => {
+  it('tells an agent without the memory tool that memory is not available', () => {
     for (const tools of [[], [tool('files', 'read')], [tool('plan', 'show')]]) {
-      expect(missingLines(tools).join('\n')).not.toMatch(/\bmemory\b/);
+      expect(missingLines(tools).join('\n')).toMatch(/\bmemory\b/);
     }
   });
 

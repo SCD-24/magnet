@@ -48,9 +48,12 @@ Destination gate: this chart sets policy-guard GATE_MODE=enforce and egress-prox
 EGRESS_VM_GATE_MODE=enforce. GATE_MODE applies to every tool call, not only VM egress, so a
 connector or HTTP call to a host outside the user's allow list asks for approval. Seed that
 allow list (and EGRESS_VM_SYSTEM_ALLOWLIST for package mirrors) before relying on unattended
-runs. To roll back, upgrade with both services overridden together (GATE_MODE=shadow or off,
-and the same EGRESS_VM_GATE_MODE); production refuses an off VM gate unless
-EGRESS_VM_GATE_ALLOW_OFF=1. See the chart README.
+runs. To roll back, upgrade with both services overridden together (GATE_MODE=shadow and the
+same EGRESS_VM_GATE_MODE). Production refuses an off VM gate while the proxy has a Guard URL
+(the chart sets it), whatever EGRESS_VM_GATE_ALLOW_OFF says. To hide the feature, set the shared
+NATIVE_DEVELOPMENT flag off for the four services that read it; the registry and proxy keep their
+safeguards, as they have no flag. To run the gate in off, remove the Guard URL from the proxy too;
+that proxy then has no dev rules. See the chart README.
 
 NOTE: the hook ExternalSecrets {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "migrate-env") }} and {{ include "magnet.releaseScopedName" (dict "root" $ "suffix" "db-bootstrap-env") }} and
 their Secrets (admin and migrator database DSNs) are removed automatically once the pre-install/pre-upgrade

@@ -37,15 +37,10 @@ describe.skipIf(!hasDb)('seedAgent (requires DATABASE_URL)', () => {
       ).rows,
     }));
     expect(tools).toEqual(DEFAULT_AGENT_TOOLS);
-    expect(grants).toEqual([
-      { tool_id: 'computer', mode: 'allow' },
-      { tool_id: 'files', mode: 'allow' },
-      { tool_id: 'rooms', mode: 'allow' },
-      { tool_id: 'routines', mode: 'allow' },
-      { tool_id: 'secrets', mode: 'allow' },
-      { tool_id: 'skills', mode: 'allow' },
-      { tool_id: 'web_fetch', mode: 'allow' },
-      { tool_id: 'web_search', mode: 'allow' },
-    ]);
+    expect(grants).toEqual(
+      DEFAULT_AGENT_TOOLS.map((t) => ({ tool_id: t.tool_id, mode: 'allow' })).sort((x, y) =>
+        x.tool_id < y.tool_id ? -1 : 1,
+      ),
+    );
   });
 });

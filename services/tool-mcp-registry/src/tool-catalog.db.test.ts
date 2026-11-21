@@ -323,8 +323,7 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
         ],
       }),
     ];
-    const on = loose(createDescribeTools(pool, logger, { connectors: catalogue, enabled: true }));
-    const off = loose(createDescribeTools(pool, logger, { connectors: catalogue, enabled: false }));
+    const on = loose(createDescribeTools(pool, logger, { connectors: catalogue }));
     const run = randomBytes(4).toString('hex');
     const serverIds: string[] = [];
 
@@ -387,9 +386,8 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
       expect(await roleOf(on, await seedDev(ENDPOINT, 'example', 'unlisted_tool'))).toBe('');
     });
 
-    it('answers no role while the flag is off or without a catalogue', async () => {
+    it('answers no role without a catalogue', async () => {
       const toolId = await seedDev(ENDPOINT, 'example', 'open_change');
-      expect(await roleOf(off, toolId)).toBe('');
       expect(await roleOf(loose(createDescribeTools(pool, logger)), toolId)).toBe('');
     });
   });
