@@ -414,11 +414,11 @@ describe('docker-compose.yml', () => {
     expect(JSON.stringify(apiSvc.ports ?? [])).not.toContain('4001');
   });
 
-  it('gives tool-mcp-registry a dev default DB password so an existing .env keeps working (#335)', () => {
+  it('requires the tool-mcp-registry DB password with no default', () => {
     const registry = generated['tool-mcp-registry'] as Service;
     const env = Object.fromEntries(envEntries(registry));
-    expect(env.DATABASE_URL).toContain('${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}');
-    expect(env.DATABASE_URL).not.toContain('TOOL_REGISTRY_DB_PASSWORD:?');
+    expect(env.DATABASE_URL).toContain('${TOOL_REGISTRY_DB_PASSWORD:?set in .env}');
+    expect(env.DATABASE_URL).not.toContain('TOOL_REGISTRY_DB_PASSWORD:-');
   });
 
   it('gives every long-running service MAGNET_RESTART_POLICY; one-shots keep their fixed policy', () => {
@@ -746,7 +746,12 @@ describe('docker-compose.yml', () => {
   it('declares every referenced variable in .env.example', () => {
     const text = `${composeText}\n${generatedText}`.replace(/\$\$\{/g, '');
     const refs = [...text.matchAll(/\$\{([A-Z0-9_]+)/g)].map((m) => m[1]);
-    const declared = envLines().map((l) => l.split('=')[0]);
+    // Set by deploy/compose/production.env, documented as comment lines in .env.example.
+    const declared = [
+      ...envLines().map((l) => l.split('=')[0]),
+      'MAGNET_NODE_ENV',
+      'MAGNET_INSECURE_DEV_AUTH',
+    ];
     for (const ref of refs) expect(declared, ref).toContain(ref);
   });
 

@@ -110,8 +110,9 @@ describe('ship wording', () => {
   it('dev-workflow states what the gate shows and what it does not', () => {
     const text = DEV_WORKFLOW.instructions;
     expect(text).toContain(
-      'the gate shows that the approved check commands passed on this commit and that a ' +
-        'reviewer magnet started recorded its findings; it does not show that the tests are good',
+      'the gate shows that the approved check commands passed on this commit and, unless ' +
+        'settings.review_mode is off (then no review is required), that a reviewer magnet ' +
+        'started recorded its findings; it does not show that the tests are good',
     );
     expect(text).not.toContain('approved script');
   });
@@ -189,6 +190,14 @@ describe('settings wording', () => {
     expect(DEV_PLAN.instructions).not.toContain('plan__decision instead of asking');
     expect(text).toContain('as a plan decision (as dev-plan says)');
     expect(text).not.toContain('what would change it with plan__note');
+  });
+  it('dev-plan and dev-after-pr make the wait and the review conditional on the settings', () => {
+    expect(DEV_PLAN.instructions).toContain(
+      'Unless settings.plan_approval is never, tell the user the plan then waits for them',
+    );
+    expect(DEV_AFTER_PR.instructions).toContain(
+      'review again unless settings.review_mode is off (then no review is required)',
+    );
   });
   it('dev-after-pr keeps the reply rule and still agrees with the minimum', () => {
     expect(DEV_AFTER_PR.instructions).toContain('A reply is a write the Guard may ask about');

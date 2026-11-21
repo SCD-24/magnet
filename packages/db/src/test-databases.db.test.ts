@@ -1,21 +1,23 @@
+import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { dbUrl } from './__fixtures__/db.js';
-import {
-  dropDatabases,
-  dropRunDatabases,
-  prepareTestDatabases,
-  testDbName,
-} from './test-databases.js';
+import { dropRunDatabases, prepareTestDatabases, testDbName } from './test-databases.js';
 
-/** Provisioning migrates a template database, which is slow while the whole gate runs. */
+/**
+ * Provisioning migrates a template database, which is slow while the whole gate runs. Dropping
+ * one right after that waits for the server to finish with it (autovacuum), so cleanup shares it.
+ */
 const PROVISION_TIMEOUT_MS = 30_000;
+
+/** Unique per run, so this file only ever drops databases it provisioned itself. */
+const newRunId = (): string => randomUUID().slice(0, 8);
 
 describe.skipIf(!dbUrl)('dropRunDatabases', () => {
   it(
     'removes every database of the run',
     async () => {
-      const runId = `it${Date.now().toString(36)}`;
+      const runId = newRunId();
       const base = new URL(dbUrl).pathname.slice(1);
       const prefix = testDbName(base, '', runId);
       const admin = new pg.Client({ connectionString: dbUrl });
@@ -37,18 +39,15 @@ describe.skipIf(!dbUrl)('dropRunDatabases', () => {
 
 describe.skipIf(!dbUrl)('prepareTestDatabases', () => {
   const slugs = ['itest_a', 'itest_b'];
+  const runId = newRunId();
   afterAll(async () => {
-    const base = new URL(dbUrl).pathname.slice(1);
-    await dropDatabases(
-      dbUrl,
-      [...slugs, 'template'].map((slug) => testDbName(base, slug)),
-    );
-  });
+    await dropRunDatabases(dbUrl, runId);
+  }, PROVISION_TIMEOUT_MS);
 
   it(
     'creates migrated, isolated copies',
     async () => {
-      const urls = await prepareTestDatabases(dbUrl, slugs);
+      const urls = await prepareTestDatabases(dbUrl, slugs, runId);
       const [a, b] = slugs.map((slug) => new pg.Client({ connectionString: urls[slug] }));
       if (!a || !b) throw new Error('clients missing');
       await Promise.all([a.connect(), b.connect()]);

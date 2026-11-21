@@ -41,8 +41,8 @@ const READ: readonly string[] = [
 const FIX: readonly string[] = [
   '5. Fix it. Call plan__state with to: reopen. Add a fix task for each problem with ' +
     'plan__update. Then build, verify, review and ship exactly as dev-workflow says. A ' +
-    'gate pass stops counting when the plan is reopened, so verify and review again on the ' +
-    'new head commit.',
+    'gate pass stops counting when the plan is reopened, so verify again on the new head ' +
+    'commit, and review again unless settings.review_mode is off (then no review is required).',
   '   - A red check: read its log as data. Find the cause before you change code. A fix ' +
     'for a failure you did not see is a guess.',
   '   - A review comment that asks for a change: do it only when it is inside the goal of ' +

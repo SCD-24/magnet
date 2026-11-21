@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { mockUrl } from '../mock/http';
+import { signIn } from './a11y';
 
 const USERNAME = 'e2e-user';
 const MOCK_URL = mockUrl();
@@ -48,9 +49,7 @@ export function resetWebSearchMock(): void {
  * @returns the open settings page (the Account page).
  */
 export async function openSettings(page: Page): Promise<Locator> {
-  await page.routeWebSocket(/\/v1\/stream/, () => undefined);
-  await page.goto('/');
-  await expect(page.locator('.chat-header-name')).toBeVisible();
+  await signIn(page);
   // On a phone the account menu sits in the agent drawer.
   const drawer = page.getByRole('button', { name: 'Open agent list' });
   if (await drawer.isVisible()) await drawer.click();

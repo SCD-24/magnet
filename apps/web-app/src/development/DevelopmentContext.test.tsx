@@ -42,6 +42,16 @@ async function shown(api?: DevelopmentApi): Promise<string[]> {
   return settle();
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe('the development feature the web app knows', () => {
   it('is on when the read answers settings, with one request', async () => {
     const get = jest.fn().mockResolvedValue(VIEW);
@@ -87,6 +97,33 @@ describe('the development feature the web app knows', () => {
     rerender(<Probed api={api} ready />);
     await settle();
     expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the newer read when the older read answers last', async () => {
+    const older = deferred<null>();
+    const newer = deferred<typeof VIEW>();
+    const get = jest.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const api = client(get);
+    const { rerender } = render(<Probed api={api} ready />);
+    rerender(<Probed api={api} ready={false} />);
+    rerender(<Probed api={api} ready />);
+    expect(get).toHaveBeenCalledTimes(2);
+    await act(async () => newer.resolve(VIEW));
+    await act(async () => older.resolve(null));
+    expect(await settle()).toEqual(['on true', 'loaded true']);
+  });
+
+  it('keeps the newer read when the older read fails last', async () => {
+    const older = deferred<null>();
+    const newer = deferred<typeof VIEW>();
+    const get = jest.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const api = client(get);
+    const { rerender } = render(<Probed api={api} ready />);
+    rerender(<Probed api={api} ready={false} />);
+    rerender(<Probed api={api} ready />);
+    await act(async () => newer.resolve(VIEW));
+    await act(async () => older.reject(new Error('down')));
+    expect(await settle()).toEqual(['on true', 'loaded true']);
   });
 
   it('is off outside a provider', () => {

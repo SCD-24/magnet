@@ -10,6 +10,7 @@ import {
   fixture,
   inTx,
   randomUlid,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const WAKE_TYPE = 'agent_wake.event_abandoned';
@@ -86,8 +87,8 @@ describe.skipIf(!dbUrl)('agent_wake.event_abandoned event (0065, integration)', 
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, WAKE_FILE), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 });

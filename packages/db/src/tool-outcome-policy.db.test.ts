@@ -10,6 +10,7 @@ import {
   dbUrl,
   expectDenied,
   inTx,
+  lockMigrationDdl,
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
@@ -39,6 +40,7 @@ const OTHER_ROLES = [
  * that the migrator cannot SET to; the caller then checks the policy definition instead.
  */
 async function prepareGuardRole(c: pg.Client): Promise<boolean> {
+  await lockMigrationDdl(c);
   await c.query(
     `DO $$ BEGIN
        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${GUARD_ROLE}') THEN

@@ -75,9 +75,10 @@ const SIZE: readonly string[] = [
     'cut its brief.',
   '7. Set a risk flag when the change deletes data (deletes_data), changes a public contract ' +
     'such as an API, a command line or a format others read (changes_public_contract), or ' +
-    'changes how data is stored (changes_stored_format). Tell the user the plan then waits ' +
-    'for them: they approve it or clear the flag in the Plans tab of this agent. You can ' +
-    'never approve or clear it yourself. With settings.plan_approval always every plan ' +
+    'changes how data is stored (changes_stored_format). Unless settings.plan_approval is ' +
+    'never, tell the user the plan then waits for them: they approve it or clear the flag in ' +
+    'the Plans tab of this agent. You can never approve or clear it yourself. With ' +
+    'settings.plan_approval always every plan ' +
     "waits, also when the task count is above the user's limit; with never none does. Say " +
     'so when you present the plan.',
   '   Plan against `standards` from the plan__show summary when present: size and split the ' +

@@ -2,7 +2,12 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { MOCK_URL } from './support/visual';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID } from './mock/ids';
 import { ACCESS_TOKEN } from './mock/oidc';
-import { expectNoSeriousViolations, signInWithStream, type PushEvent } from './support/a11y';
+import {
+  expectNoSeriousViolations,
+  resubscribed,
+  signInWithStream,
+  type PushEvent,
+} from './support/a11y';
 
 const LAUNCH_ID = 'e2e-room-launch';
 const MEMBER_COUNT = 2;
@@ -27,8 +32,10 @@ function roomRow(page: Page, title: string) {
 
 async function openRoom(page: Page, title: string): Promise<PushEvent> {
   const push = await signInWithStream(page);
-  await roomRow(page, title).click();
-  await expect(page.getByRole('region', { name: `Room ${title}` })).toBeVisible();
+  await resubscribed(page, async () => {
+    await roomRow(page, title).click();
+    await expect(page.getByRole('region', { name: `Room ${title}` })).toBeVisible();
+  });
   return push;
 }
 

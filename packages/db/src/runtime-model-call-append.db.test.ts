@@ -10,6 +10,7 @@ import {
   fixture,
   inTx,
   randomUlid,
+  reapplyMigrationSql,
 } from './__fixtures__/db.js';
 
 const MODEL_CALL_FILE = '0167_runtime_model_call_append.sql';
@@ -66,8 +67,8 @@ describe.skipIf(!dbUrl)('runtime_service step.model_call append (0167, integrati
   it('re-applies cleanly on top of an already migrated database', async () => {
     await inTx(async (c) => {
       const sql = readFileSync(resolve(migrationsDir, MODEL_CALL_FILE), 'utf8');
-      await c.query(sql);
-      await c.query(sql);
+      await reapplyMigrationSql(c, sql);
+      await reapplyMigrationSql(c, sql);
     });
   });
 });

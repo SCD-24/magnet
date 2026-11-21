@@ -31,6 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-node-pnpm
+      # Playwright's spec loader resolves @magnet/* to each package's dist/ (no dev condition), so build first.
+      - run: pnpm --filter './packages/*' --if-present build
       # Behavioural specs run in parallel shards on isolated ports; the visual-* projects
       # then run alone and the blob reports are merged into one playwright-report.
       - run: pnpm --filter @magnet/web-app test:e2e:shards

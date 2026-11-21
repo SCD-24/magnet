@@ -185,8 +185,8 @@ describe('magnet umbrella chart (static checks)', () => {
 
   it('never sets MAGNET_INSECURE_DEV_AUTH in Helm values or overlays (Compose still may)', () => {
     const manifest = manifestServices();
-    const composeSet = manifest.filter((s) => s.compose?.env?.MAGNET_INSECURE_DEV_AUTH === '1');
-    expect(composeSet.length).toBeGreaterThan(0);
+    const set = manifest.filter((s) => s.compose?.env?.MAGNET_INSECURE_DEV_AUTH?.endsWith('-1}'));
+    expect(set.length).toBeGreaterThan(0);
     for (const s of manifest) {
       expect(s.env ?? {}, s.name).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');
       expect(s.helmEnv ?? {}, s.name).not.toHaveProperty('MAGNET_INSECURE_DEV_AUTH');

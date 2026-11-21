@@ -4,6 +4,7 @@
  */
 import path from 'node:path';
 import { interpolate } from './dev-all-env.mjs';
+import { bindMountHostPath, restUnder } from './dev-all-mounts.mjs';
 import { resolveTlsDir, secretFilesOf, tlsSpec } from './dev-all-tls.mjs';
 import { stampVmGate } from './gen-deploy.mjs';
 
@@ -27,18 +28,6 @@ const COUPLED_KEYS = { SPIRE_AGENT_ADMIN_SOCKET: ['GUARD_URL', 'GUARD_TLS_CA'] }
  */
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Remainder of `value` below `mountPath`, or undefined when it is not at or under it.
- * @param {string} value - candidate path.
- * @param {string} mountPath - container mount path.
- * @returns {string | undefined} the relative rest ('' when equal).
- */
-function restUnder(value, mountPath) {
-  if (value === mountPath) return '';
-  const prefix = mountPath.endsWith('/') ? mountPath : `${mountPath}/`;
-  return value.startsWith(prefix) ? value.slice(prefix.length) : undefined;
 }
 
 /**
@@ -94,14 +83,15 @@ function inNamedVolume(value, svc) {
 }
 
 /**
- * Rewrite a container-network value for a process running on the host.
+ * Rewrite a container-network value for a process running on the host: TLS and secret paths,
+ * bind-mounted folders, then hostnames.
  * @param {string} value - env value.
  * @param {any} svc - manifest service.
- * @param {{ hosts: string[], tlsBase: string, pgPort: string }} ctx - localization context.
+ * @param {{ hosts: string[], tlsBase: string, pgPort: string, composeDir: string, dotenv: Record<string, string> }} ctx - localization context.
  * @returns {string} localized value.
  */
 function localize(value, svc, ctx) {
-  const hostPath = localizePath(value, svc, ctx.tlsBase);
+  const hostPath = localizePath(value, svc, ctx.tlsBase) ?? bindMountHostPath(value, svc, ctx);
   if (hostPath !== undefined) return hostPath;
   const withPg = value.replace(COMPOSE_PG_ADDRESS, `${LOCALHOST}:${ctx.pgPort}`);
   return localizeHosts(withPg, ctx.hosts);
@@ -251,6 +241,8 @@ export function buildServiceList(manifest, rawDotenv, options) {
     hosts: [...manifest.services.map((svc) => svc.name), ...INFRA_HOSTS],
     tlsBase: options.tlsDir ?? resolveTlsDir(options.composeDir),
     pgPort: dotenv.POSTGRES_PORT || DEFAULT_PG_PORT,
+    composeDir: options.composeDir,
+    dotenv,
   };
   return stampVmGate(manifest).map((svc) => buildSpec(svc, dotenv, ctx));
 }

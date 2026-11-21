@@ -29,6 +29,9 @@ function focusInside(container: Locator): Promise<boolean> {
 async function openDrawer(page: Page): Promise<void> {
   await menuButton(page).click();
   await expect(drawer(page)).toBeVisible();
+  // The drawer's Escape and Tab handlers and its initial focus are set up in one effect pass after
+  // it renders, so focus inside the drawer means a key press now reaches them.
+  await expect.poll(() => focusInside(drawer(page))).toBe(true);
 }
 
 async function seedTwoAgents(page: Page): Promise<void> {

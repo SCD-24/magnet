@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -61,7 +62,13 @@ export function useDevelopmentProbe(
   ready: boolean,
 ): DevelopmentProbe {
   const [read, setRead] = useState<Read>(NOT_READ);
-  const reload = useCallback(() => readSettings(client).then(setRead), [client]);
+  const started = useRef(0);
+  const reload = useCallback(() => {
+    const id = ++started.current;
+    return readSettings(client).then((next) => {
+      if (id === started.current) setRead(next);
+    });
+  }, [client]);
   useEffect(() => {
     if (ready) void reload();
   }, [reload, ready]);

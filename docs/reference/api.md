@@ -178,8 +178,6 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PATCH** | `/v1/agents/:id/pins/:pinId` | Mark a pin trusted or untrusted |
 | **POST** | `/v1/agents/:id/pins/:pinId/refresh` | Take a new snapshot of a file pin; a changed text is untrusted again |
 | **DELETE** | `/v1/agents/:id/pins/:pinId` | Remove a pin |
-| **GET** | `/v1/me/dev-settings` | Read the user's development follow-up setting (runtime.dev_user_setting) |
-| **PUT** | `/v1/me/dev-settings` | Update the user's development follow-up setting (runtime.dev_user_setting) |
 | **GET** | `/v1/me/development` | The user's development settings at their own level: every setting that is on, with its value and source (404 while NATIVE_DEVELOPMENT is off) |
 | **PUT** | `/v1/me/development` | Set or clear the user's own development settings; a change that loosens a safeguard needs a step-up sign-in (403 step_up_required) |
 | **GET** | `/v1/agents/:id/development` | One agent's effective development settings, each with its source: this agent, the user's level or the default |
@@ -189,6 +187,8 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/agents/:id/development/standards` | One agent's override standards document ({} when none) |
 | **PUT** | `/v1/agents/:id/development/standards` | Store or clear one agent's override standards document (422 standards_invalid) |
 | **POST** | `/v1/plans/:id/standards/decide` | Approve or reject the values of the plan's repository standards file that wait for the user, bound to the sha256 shown (409 standards_changed, 404 standards_none); answers the PlanDetail |
+| **GET** | `/v1/me/dev-settings` | Read the user's development follow-up setting (runtime.dev_settings_for over runtime.dev_setting; the defaults while the user has no value) |
+| **PUT** | `/v1/me/dev-settings` | Update the user's development follow-up setting through runtime.dev_user_setting_set, which writes runtime.dev_setting |
 <!-- generated:end comp:platform-api -->
 
 The plan view's `check_setup` and the answer of the checks routes carry `health`: the slowest tests, the flaky tests (a test name that failed in one run and passed in another run of the same commit), the flaky checks and the checks over their time budget, or `{state:'unavailable'}` when the lists could not be read.

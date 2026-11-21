@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useSettingsRoute } from './useSettingsRoute';
 
 function go(url: string): void {
@@ -111,15 +111,9 @@ describe('show and hide', () => {
     act(() => result.current.show('skills'));
     act(() => result.current.show('tools'));
     expect(result.current.page).toBe('tools');
-    await act(async () => {
-      window.history.back();
-      await new Promise((r) => setTimeout(r, 50));
-    });
-    expect(result.current.page).toBe('skills');
-    await act(async () => {
-      window.history.forward();
-      await new Promise((r) => setTimeout(r, 50));
-    });
-    expect(result.current.page).toBe('tools');
+    window.history.back();
+    await waitFor(() => expect(result.current.page).toBe('skills'));
+    window.history.forward();
+    await waitFor(() => expect(result.current.page).toBe('tools'));
   });
 });

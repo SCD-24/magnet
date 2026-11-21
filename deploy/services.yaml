@@ -139,6 +139,9 @@ services:
       NATIVE_DEVELOPMENT: 'true'
     compose:
       env:
+        # Empty in dev and CI; deploy/compose/production.env sets MAGNET_NODE_ENV=production, which
+        # turns on each service's production checks. Same line on every Compose service that reads it.
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_platform_api:${PLATFORM_API_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # Tokens carry the browser-issued `iss` (localhost:8080); discovery goes over the
         # container-reachable URL.
@@ -184,9 +187,8 @@ services:
         SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_PLATFORM_API_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
-        # Enables the dev-only plaintext fallbacks (registry AgentAdmin/ChannelLinks on REGISTRY_URL,
-        # Computer Runtime); unused here now that REGISTRY_MTLS_URL is set (#422).
-        MAGNET_INSECURE_DEV_AUTH: '1'
+        # No MAGNET_INSECURE_DEV_AUTH: its dev-only plaintext fallbacks (registry AgentAdmin/ChannelLinks
+        # on REGISTRY_URL, Computer Runtime) are unused here, as REGISTRY_MTLS_URL and COMPUTER_URL are https (#422).
       tls:
         prefix: GUARD
         mountPath: /var/run/magnet/tls
@@ -235,6 +237,7 @@ services:
       CHANNEL_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_event_ingestion:${EVENT_INGESTION_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
@@ -299,6 +302,7 @@ services:
       GUARD_URL: https://policy-guard:4201
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
         SLACK_BOT_TOKEN: '${SLACK_BOT_TOKEN:-}'
         # Outbound calls (Policy Guard, event-ingestion's channel listener, agent-registry) use the GATEWAY_TLS_* identity.
@@ -308,8 +312,9 @@ services:
         GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
         GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
         GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Compose now serves the internal mTLS listener (GATEWAY_TLS_*); the flag stays as the dev opt-in to unauthenticated callers (#418). Helm sets it explicitly (see values.base.yaml).
-        MAGNET_INSECURE_DEV_AUTH: '1'
+        # Compose now serves the internal mTLS listener (GATEWAY_TLS_*); the flag stays as the dev opt-in to unauthenticated callers (#418).
+        # '1' when unset (dev, CI); deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
       tls:
         prefix: GATEWAY
         mountPath: /var/run/magnet/tls
@@ -393,6 +398,7 @@ services:
       RUNTIME_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_runtime:${RUNTIME_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # Agent messaging: policy-guard over mTLS as the agent-runtime workload (dev CA from
         # `tls-init`; its leaf cert carries SPIFFE id spiffe://magnet.local/agent-runtime).
@@ -523,6 +529,7 @@ services:
       ROUTINES_API_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_agent_worker:${AGENT_WORKER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # agent-worker's own MinIO user, limited to the step-checkpoints/ prefix (not root); the
         # minio-init one-shot creates the user with this password.
@@ -607,6 +614,7 @@ services:
       GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_task_scheduler:${TASK_SCHEDULER_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # mTLS client to agent-registry (mTLS-only in Compose).
         REGISTRY_URL: https://agent-registry:4101
@@ -653,14 +661,16 @@ services:
       GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_agent_registry:${AGENT_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         MAGNET_ADMIN_EMAILS: '${MAGNET_ADMIN_EMAILS:-}'
         # gRPC server over mTLS only (tls-init issues the cert); every Compose caller uses https://.
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
-        MAGNET_INSECURE_DEV_AUTH: '1'
+        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
+        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
       tls:
         prefix: GRPC
         mountPath: /var/run/magnet/tls
@@ -703,9 +713,8 @@ services:
       mountPath: /var/run/magnet/tls
     compose:
       env:
-        # Dev-only default so an existing .env without the variable still brings the stack up (#335);
-        # `db-bootstrap` creates/updates the role with the same value. Helm and seed-vault.sh require it.
-        DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:-magnet-dev-tool-registry}@postgres:5432/magnet'
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
+        DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       dependsOn: [postgres]
     dependsOnMigrations: true
     deploy:
@@ -764,6 +773,7 @@ services:
       MODEL_GATEWAY_URL: https://model-gateway:4102
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
         # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
         # runtime-run checks, and never switches a safeguard off.
@@ -777,8 +787,9 @@ services:
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
-        MAGNET_INSECURE_DEV_AUTH: '1'
+        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
+        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
         # memory-engine's own read-only user; the bucket bootstrap one-shot creates it with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-memory-engine
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_MEMORY_ENGINE_PASSWORD:?set in .env}'
@@ -839,6 +850,7 @@ services:
       GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
         CLAUDE_SUBSCRIPTION_AVAILABLE: '${CLAUDE_SUBSCRIPTION_AVAILABLE:-false}'
         ANTHROPIC_OAUTH_CLIENT_ID: '${ANTHROPIC_OAUTH_CLIENT_ID:-}'
@@ -848,8 +860,9 @@ services:
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
-        MAGNET_INSECURE_DEV_AUTH: '1'
+        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
+        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
       tls:
         prefix: GRPC
         mountPath: /var/run/magnet/tls
@@ -891,13 +904,15 @@ services:
     # In the default stack (with egress-proxy): platform-api reports web search available by default.
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
         # gRPC server over mTLS only (tls-init issues the cert); policy-guard calls it over https://.
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Kept although Compose serves mTLS now (#418). Helm sets it explicitly until mTLS is wired (see values.base.yaml).
-        MAGNET_INSECURE_DEV_AUTH: '1'
+        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
+        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
       tls:
         prefix: GRPC
         mountPath: /var/run/magnet/tls
@@ -984,6 +999,7 @@ services:
         keys: [root.pem]
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_policy_guard:${POLICY_GUARD_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
         # See platform-api (browser-issued iss vs container-reachable discovery URL).
         OIDC_ISSUER: '${OIDC_ISSUER:-http://localhost:8080/realms/magnet}'
@@ -1068,6 +1084,7 @@ services:
     # VM listener for the agent desktops. Compose only; 4213 is deliberately not in `ports`, so it is never published on the host.
     compose:
       env:
+        NODE_ENV: '${MAGNET_NODE_ENV:-}'
         VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
         EGRESS_VM_PROXY_PORT: '4213'
         # Per-VM fair-use limits: max concurrent connections and daily bytes per VM.

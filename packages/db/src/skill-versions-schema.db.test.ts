@@ -12,6 +12,7 @@ import {
   dbUrl,
   expectDenied,
   inTx,
+  lockMigrationDdl,
   randomUlid,
   reapplyMigrationSql,
 } from './__fixtures__/db.js';
@@ -95,6 +96,7 @@ describe.skipIf(!dbUrl)('runtime.skill_version (0126, integration)', () => {
 
   it('backfills one version-1 user row per existing skill, idempotently', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       await asTenant(c, A);
       await c.query(SKILL_SQL, [A, 'my-skill']);
       const sql = readFileSync(resolve(migrationsDir, FILE), 'utf8');
@@ -121,6 +123,7 @@ describe.skipIf(!dbUrl)('runtime.skill_version (0126, integration)', () => {
 
   it('re-applies as a no-op', async () => {
     await inTx(async (c) => {
+      await lockMigrationDdl(c);
       const sql = readFileSync(resolve(migrationsDir, FILE), 'utf8');
       const count = async (): Promise<number> =>
         (await c.query<{ n: number }>('SELECT count(*)::int AS n FROM runtime.skill_version'))

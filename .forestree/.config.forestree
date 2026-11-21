@@ -2776,16 +2776,6 @@
                   "path": "/v1/agents/:id/pins/:pinId"
                 },
                 {
-                  "desc": "Read the user's development follow-up setting (runtime.dev_user_setting)",
-                  "method": "GET",
-                  "path": "/v1/me/dev-settings"
-                },
-                {
-                  "desc": "Update the user's development follow-up setting (runtime.dev_user_setting)",
-                  "method": "PUT",
-                  "path": "/v1/me/dev-settings"
-                },
-                {
                   "desc": "The user's development settings at their own level: every setting that is on, with its value and source (404 while NATIVE_DEVELOPMENT is off)",
                   "method": "GET",
                   "path": "/v1/me/development"
@@ -2829,6 +2819,16 @@
                   "desc": "Approve or reject the values of the plan's repository standards file that wait for the user, bound to the sha256 shown (409 standards_changed, 404 standards_none); answers the PlanDetail",
                   "method": "POST",
                   "path": "/v1/plans/:id/standards/decide"
+                },
+                {
+                  "desc": "Read the user's development follow-up setting (runtime.dev_settings_for over runtime.dev_setting; the defaults while the user has no value)",
+                  "method": "GET",
+                  "path": "/v1/me/dev-settings"
+                },
+                {
+                  "desc": "Update the user's development follow-up setting through runtime.dev_user_setting_set, which writes runtime.dev_setting",
+                  "method": "PUT",
+                  "path": "/v1/me/dev-settings"
                 }
               ]
             },
@@ -2849,8 +2849,8 @@
                   "key": "OIDC_DISCOVERY_URL"
                 },
                 {
-                  "desc": "true or 1 turns on the native development features (Developer and QA setups, the dev skills, the plan tool's catalogue and grant routes); default off",
-                  "example": "false",
+                  "desc": "true or 1 turns on the native development features (Developer and QA setups, the dev skills, new grants of the plan tool, the development settings routes); off when unset, and the shipped deploy files switch it on; read by platform-api, memory-engine, agent-runtime and agent-worker (the tool registry and the egress proxy no longer read it); turning it off hides and pauses, and the flag switches no safeguard off",
+                  "example": "true",
                   "key": "NATIVE_DEVELOPMENT"
                 }
               ]

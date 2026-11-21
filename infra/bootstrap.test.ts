@@ -60,26 +60,22 @@ describe('db bootstrap script', () => {
     expect(script).toMatch(new RegExp(`ALTER ROLE ${role} ${attrs} PASSWORD`));
   });
 
-  it('gives TOOL_REGISTRY_DB_PASSWORD a documented dev default in Compose only (#335)', () => {
-    // An existing dev .env that predates the variable must still `docker compose up`.
-    const dev = 'magnet-dev-tool-registry';
+  it('requires TOOL_REGISTRY_DB_PASSWORD everywhere, with no default', () => {
     const compose = read('../docker-compose.yml');
-    const withDefault = `TOOL_REGISTRY_DB_PASSWORD: \${TOOL_REGISTRY_DB_PASSWORD:-${dev}}`;
+    const required = 'TOOL_REGISTRY_DB_PASSWORD: ${TOOL_REGISTRY_DB_PASSWORD:?set in .env}';
     // Both postgres (initdb on an empty volume) and db-bootstrap (existing volumes) get it.
-    expect(compose.split(withDefault)).toHaveLength(3);
-    expect(compose).not.toContain('TOOL_REGISTRY_DB_PASSWORD:?');
+    expect(compose.split(required)).toHaveLength(3);
+    expect(compose).not.toContain('TOOL_REGISTRY_DB_PASSWORD:-');
     const manifest = read('../deploy/services.yaml');
-    expect(manifest).toContain(`\${TOOL_REGISTRY_DB_PASSWORD:-${dev}}`);
-    expect(manifest).not.toContain('TOOL_REGISTRY_DB_PASSWORD:?');
-    expect(read('../README.md')).toContain(dev);
-    expect(envExample).toContain(dev);
-    // The script itself stays strict (Helm's db-bootstrap Job and CI run it directly), and Helm
-    // still requires the password from Vault: no plaintext secret or default in chart values.
+    expect(manifest).toContain('${TOOL_REGISTRY_DB_PASSWORD:?set in .env}');
+    expect(manifest).not.toContain('TOOL_REGISTRY_DB_PASSWORD:-');
+    expect(envExample).toMatch(/^TOOL_REGISTRY_DB_PASSWORD=$/m);
+    // The script is strict (Helm's db-bootstrap Job and CI run it directly), and Helm
+    // requires the password from Vault.
     expect(script).toContain('TOOL_REGISTRY_DB_PASSWORD:?');
     expect(read('../deploy/helm/magnet/templates/_helpers.tpl')).toMatch(
       /magnet\.dbPasswordEnvs[\s\S]*\bTOOL_REGISTRY_DB_PASSWORD\b/,
     );
-    expect(read('../deploy/helm/magnet/values.yaml')).not.toContain(dev);
   });
 
   it('wires POLICY_GUARD_DB_PASSWORD into the script, Compose, Helm, Vault seeding and .env.example', () => {
