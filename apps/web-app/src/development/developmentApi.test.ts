@@ -77,4 +77,32 @@ describe('developmentApi', () => {
     reply(HTTP_OK, {});
     await expect(api.putAgent('a', BODY)).rejects.toThrow();
   });
+
+  it('reads and stores the standards of the user and of an agent', async () => {
+    const doc = { coding: { max_nesting: 3 } };
+    reply(HTTP_OK, { doc });
+    await expect(api.getStandards()).resolves.toEqual(doc);
+    reply(HTTP_OK, { doc });
+    await expect(api.putStandards(doc)).resolves.toEqual(doc);
+    reply(HTTP_OK, { doc: {} });
+    await expect(api.getAgentStandards('a/1')).resolves.toEqual({});
+    reply(HTTP_OK, { doc });
+    await api.putAgentStandards('a/1', doc);
+    const calls = fetchMock.mock.calls.map(([url, init]) => [url, init.method]);
+    expect(calls).toEqual([
+      [`${BASE}/v1/me/development/standards`, 'GET'],
+      [`${BASE}/v1/me/development/standards`, 'PUT'],
+      [`${BASE}/v1/agents/a%2F1/development/standards`, 'GET'],
+      [`${BASE}/v1/agents/a%2F1/development/standards`, 'PUT'],
+    ]);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ doc });
+  });
+
+  it('refuses an unknown key before sending and rejects a malformed answer', async () => {
+    const bad = { coding: { nope: 1 } } as never;
+    await expect(api.putStandards(bad)).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    reply(HTTP_OK, { doc: { coding: { max_nesting: 99 } } });
+    await expect(api.getStandards()).rejects.toThrow();
+  });
 });

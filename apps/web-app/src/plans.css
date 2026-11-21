@@ -322,3 +322,21 @@
   align-items: flex-start;
   gap: var(--space-2);
 }
+
+.plan-standards-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-standards-row {
+  display: flex;
+  flex-direction: column;
+}
+
+.plan-standards-key {
+  font-weight: var(--weight-semibold);
+}

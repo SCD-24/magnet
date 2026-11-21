@@ -80,6 +80,7 @@ function renderTab(
     acknowledgeGate: jest.fn(),
     getDevGate: jest.fn(),
     setDevGate: jest.fn(),
+    decideStandards: jest.fn(),
   };
   render(
     <PlansTab

@@ -19,6 +19,7 @@ import {
 } from './http.js';
 import { checkFixture, handlePlanChecks } from './planChecks.js';
 import { gateFixture, handlePlanGate } from './planGate.js';
+import { handlePlanStandards } from './planStandards.js';
 
 const AGENT_PLANS_PATH = /^\/v1\/agents\/([^/]+)\/plans$/;
 const PLAN_PATH = /^\/v1\/plans\/([^/]+)$/;
@@ -196,6 +197,7 @@ function openPlan(): PlanDetail {
     ...records(),
     check_setup: checkFixture(),
     ...gateFixture(),
+    standards: null,
   };
 }
 
@@ -354,6 +356,7 @@ function handleAction(req: IncomingMessage, res: ServerResponse, pathname: strin
 }
 
 const checkRoutes = handlePlanChecks((planId) => plans.get(planId));
+const standardsRoutes = handlePlanStandards((id) => plans.get(id), detail);
 const gateRoutes = handlePlanGate(
   (planId) => plans.get(planId),
   (agentId) => [...plans.values()].filter((plan) => plan.agent_id === agentId),
@@ -373,6 +376,7 @@ const gateRoutes = handlePlanGate(
  */
 export const handlePlans: Handler = (req, res, url) => {
   const { pathname } = url;
+  if (standardsRoutes(req, res, url)) return true;
   if (checkRoutes(req, res, url) || gateRoutes(req, res, url)) return true;
   const agent = AGENT_PLANS_PATH.exec(pathname);
   if (agent && req.method === 'GET') {

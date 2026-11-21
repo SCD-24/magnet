@@ -10,6 +10,10 @@ export const BAD_REPO_TEXT = 'invalid: repo must be a remote URL or a path under
 /** Tool error of a repo_path that is not a `~/` path. */
 export const BAD_REPO_PATH_TEXT =
   'invalid: repo_path must be a `~/` path of a folder in your computer';
+/** Tool error of a repo_standards object over MAX_REPO_STANDARDS_BYTES. */
+export const BAD_REPO_STANDARDS_TEXT = 'invalid: repo_standards is over 16000 bytes';
+/** The most bytes of JSON the worker passes on as repo_standards; the store validates the rest. */
+const MAX_REPO_STANDARDS_BYTES = 16_000;
 /** The actions whose `repo_path`, when present, names a folder in the agent's computer. */
 const REPO_PATH_ACTIONS: ReadonlySet<string> = new Set(['verify', 'checks', 'ship']);
 /** The role of a connector tool that opens a pull request. */
@@ -80,6 +84,10 @@ export function planArgs(
 ): PlanArgs {
   if (REPO_PATH_ACTIONS.has(action) && Object.hasOwn(input, 'repo_path')) {
     if (!isRepoPath(input['repo_path'])) return { ok: false, text: BAD_REPO_PATH_TEXT };
+  }
+  if (action === 'update' && Object.hasOwn(input, 'repo_standards')) {
+    const size = Buffer.byteLength(JSON.stringify(input['repo_standards']) ?? '');
+    if (size > MAX_REPO_STANDARDS_BYTES) return { ok: false, text: BAD_REPO_STANDARDS_TEXT };
   }
   const keyed = withRepoKey(action, input, scope.agentId);
   if (!keyed.ok) return keyed;

@@ -11,6 +11,7 @@ import type { StepUpState } from '../auth';
 import { SettingsPage, SettingsSection } from '../settings/SettingsPage';
 import type { DevelopmentApi } from './developmentApi';
 import { SettingControl, formatSettingValue } from './SettingControl';
+import { StandardsEditor, withExpiry } from './StandardsEditor';
 import {
   useDevelopmentSettings,
   type DevelopmentSettings,
@@ -23,6 +24,7 @@ const SAVE_FAILED = 'That was not saved. Try again.';
 const STEP_UP_BUTTON = "Confirm it's you";
 const HOSTS_LINE =
   'Hosts you add are reached only while you attend the run. Unattended runs use the fixed list. Added hosts get no credentials.';
+const STANDARDS_HINT = 'Nothing set: agents carry no standards.';
 const POINTERS = [
   'Pull request approval is under Account.',
   'Sub-agents are switched on or off per agent, in its setup.',
@@ -202,9 +204,23 @@ function Pointers() {
   );
 }
 
+function Standards(props: { client: DevelopmentApi; onUnauthorized: () => void }) {
+  const { client, onUnauthorized } = props;
+  return (
+    <SettingsSection title="Standards">
+      <StandardsEditor
+        title="Standards"
+        emptyHint={STANDARDS_HINT}
+        load={withExpiry(() => client.getStandards(), onUnauthorized)}
+        save={withExpiry((doc) => client.putStandards(doc), onUnauthorized)}
+      />
+    </SettingsSection>
+  );
+}
+
 /**
  * The Development page: the settings that are on and belong to the user, by group, each built from
- * its catalogue entry.
+ * its catalogue entry, then the standards form.
  * @param props - the client, the step-up call, the expiry callback and the catalogue.
  * @returns the page.
  */
@@ -220,6 +236,7 @@ export function DevelopmentPage(props: DevelopmentPageProps) {
       <LoadState settings={settings} />
       <Groups {...{ groups, settings, stepUp, onOpenAccount }} />
       <Pointers />
+      <Standards client={client} onUnauthorized={onUnauthorized} />
     </SettingsPage>
   );
 }

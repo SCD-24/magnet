@@ -9,6 +9,7 @@ import { PlanFindings } from './PlanFindings';
 import { PlanGate } from './PlanGate';
 import { PlanPr } from './PlanPr';
 import { PlanRecord } from './PlanRecord';
+import { PlanStandards } from './PlanStandards';
 import { PlanTasks } from './PlanTasks';
 import { usePlan } from './usePlans';
 
@@ -185,6 +186,7 @@ function ShipCards({
       {gated && (
         <PlanGate {...{ api, plan, onUnauthorized }} onReload={view.reload} stepUp={stepUp} />
       )}
+      <PlanStandards {...{ api, plan, onUnauthorized }} onReload={view.reload} />
     </>
   );
 }

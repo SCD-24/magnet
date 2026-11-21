@@ -70,7 +70,7 @@ describe.skipIf(!dbUrl)('plan tool seed: allowed domain and risk classes (integr
 
   // Each reseed migration rewrites the whole row, so an earlier one re-applied alone regresses it to
   // its own schema. The row equals the seed only once the chain is replayed in order up to the last.
-  it('keeps the seeded row equal to the seed when the reseed migrations are replayed and 0206 is applied twice', () =>
+  it('keeps the seeded row equal to the seed when the reseed migrations are replayed and 0215 is applied twice', () =>
     planTx(async (c) => {
       const sql = (file: string): string => readFileSync(resolve(migrationsDir, file), 'utf8');
       const readPlan = async (): Promise<PlanVersionRow> => {
@@ -91,6 +91,11 @@ describe.skipIf(!dbUrl)('plan tool seed: allowed domain and risk classes (integr
 
       await reapplyMigrationSql(c, sql('0206_plan_tool_pr_report.sql'));
       await reapplyMigrationSql(c, sql('0206_plan_tool_pr_report.sql'));
+      const afterPrReport = await readPlan();
+      expect(afterPrReport.schema).not.toEqual(seed?.schema);
+
+      await reapplyMigrationSql(c, sql('0215_plan_tool_repo_standards.sql'));
+      await reapplyMigrationSql(c, sql('0215_plan_tool_repo_standards.sql'));
       const row = await readPlan();
       expect(row.schema).toEqual(seed?.schema);
       expect(row.risk_classes).toEqual(seed?.riskClasses);
@@ -100,5 +105,10 @@ describe.skipIf(!dbUrl)('plan tool seed: allowed domain and risk classes (integr
         input_schema: { properties: Record<string, unknown> };
       };
       expect(ship.input_schema.properties).toHaveProperty('pr');
+      const update = row.schema.actions?.['update'] as {
+        input_schema: { properties: Record<string, { additionalProperties?: boolean }> };
+      };
+      expect(update.input_schema.properties['repo_standards']?.additionalProperties).toBe(false);
+      expect(row.risk_classes).toEqual(afterPrReport.risk_classes);
     }));
 });

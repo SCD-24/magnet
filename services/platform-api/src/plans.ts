@@ -13,10 +13,13 @@ import { sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import type { ComputerWakesDeps } from './computer-wakes.js';
+import { dispatchStandardsDecide, isStandardsDecideRoute } from './development-standards.js';
 import { ULID } from './paging.js';
 import { dispatchPlanActions, isPlanActionRoute } from './plan-actions.js';
 import { dispatchPlanChecks, isPlanCheckRoute } from './plan-checks.js';
 import { isPlanGateRoute } from './plan-gate.js';
+import { loadPlanStandards } from './plan-standards-store.js';
+import type { PlanStandardsView } from './plan-standards-store.js';
 import { iso, listPlans, loadPlan } from './plans-store.js';
 import type { PlanListRow, StoredPlan } from './plans-store.js';
 
@@ -27,7 +30,8 @@ export const PLAN_PATH = /^\/v1\/plans\/([^/]+)$/;
 
 /**
  * Dependencies of the Plan view routes. `nativeDevelopment` is the deployment flag: only while it
- * is true do the check routes answer, the detail carry `check_setup` and `needs` answer 'checks'.
+ * is true do the check routes answer, the detail carry `check_setup` and `standards`, and `needs`
+ * answer 'checks'.
  */
 export type PlansDeps = {
   pool: pg.Pool;
@@ -63,19 +67,22 @@ export interface NeedsFields {
  * @param plan - the plan's status, approval fields, whether a check proposal waits, whether its
  *   gate waits for an ack, whether a pull-request step was held back and whether a finding waits
  *   for an ack.
+ * @param standardsPending - the plan's repo standards document waits for the user; only the detail
+ *   knows it, so the list leaves it false.
  * @returns 'answer' for a plan in needs_user, else 'approval' when it needs an approval it does
  *   not have, else 'checks' for an open or paused plan whose repository has a pending proposal,
  *   else 'gate_ack' when its gate waits for the user, else 'pr_blocked' when a pull-request step
- *   was held back, else 'acknowledgement' when a finding waits for one, else null.
+ *   was held back, else 'acknowledgement' when a finding waits for one, else 'standards' when the
+ *   repo standards document waits for the user, else null.
  */
-export function needsOf(plan: NeedsFields): PlanNeeds | null {
+export function needsOf(plan: NeedsFields, standardsPending = false): PlanNeeds | null {
   if (plan.status === 'needs_user') return 'answer';
   if (plan.approval_required && plan.approved_at === null) return 'approval';
   if (plan.checks_pending && CHECKS_STATUSES.includes(plan.status)) return 'checks';
   if (plan.gate_waiting) return 'gate_ack';
   if (plan.pr_held) return 'pr_blocked';
   if (plan.ack_pending) return 'acknowledgement';
-  return null;
+  return standardsPending ? 'standards' : null;
 }
 
 /**
@@ -184,7 +191,12 @@ function toRisk(risk: Record<string, unknown>): PlanDetail['risk'] {
 }
 
 /** The plan detail as the contract has it, before parsing (which drops the row's other fields). */
-function toDetail(s: StoredPlan, needs: PlanNeeds | null, stalled: boolean | null): unknown {
+function toDetail(
+  s: StoredPlan,
+  needs: PlanNeeds | null,
+  stalled: boolean | null,
+  standards: PlanStandardsView | null | undefined,
+): unknown {
   const { plan: p } = s;
   const { risk, approved_at, created_at, updated_at, ...fields } = p;
   return {
@@ -200,6 +212,7 @@ function toDetail(s: StoredPlan, needs: PlanNeeds | null, stalled: boolean | nul
     ...{ notes: s.notes, map: s.map, usage: s.usage },
     ...(s.check_setup === undefined ? {} : { check_setup: s.check_setup }),
     ...(s.gates === undefined ? {} : s.gates),
+    ...(standards === undefined ? {} : { standards }),
   };
 }
 
@@ -215,24 +228,29 @@ async function detailRoute(
   if (stored === undefined) {
     return sendError(res, HTTP_NOT_FOUND, 'plan_not_found', 'plan not found');
   }
-  const needs = needsOf(stored.plan);
+  const standards =
+    deps.nativeDevelopment === true
+      ? await loadPlanStandards(deps.pool, userId, planId)
+      : undefined;
+  const needs = needsOf(stored.plan, standards?.repo?.state === 'pending');
   const candidate = isStallCandidate(stored.plan.status, needs, stored.live_tasks);
   const pendingWake = await wakeLookup(deps, userId, stored.plan.agent_id, candidate);
-  const body = PlanDetail.parse(toDetail(stored, needs, stalledOf(candidate, pendingWake)));
+  const stalled = stalledOf(candidate, pendingWake);
+  const body = PlanDetail.parse(toDetail(stored, needs, stalled, standards));
   sendJson(res, HTTP_OK, body);
 }
 
 /**
  * Whether a request is one of the Plan view routes: GET on the two read paths, POST on one of
- * the three plan action paths, one of the four plan check routes, or one of the gate routes
- * (dispatched by dispatchPlanGate).
+ * the three plan action paths, one of the four plan check routes, the standards decide route or
+ * one of the gate routes (dispatched by dispatchPlanGate).
  * @param method - HTTP method.
  * @param path - request path.
  */
 export function isPlansRoute(method: string | undefined, path: string): boolean {
   const read = method === 'GET' && (PLANS_AGENT_PATH.test(path) || PLAN_PATH.test(path));
   const other = isPlanActionRoute(method, path) || isPlanCheckRoute(method, path);
-  return read || other || isPlanGateRoute(method, path);
+  return read || other || isPlanGateRoute(method, path) || isStandardsDecideRoute(method, path);
 }
 
 /**
@@ -254,6 +272,8 @@ export function dispatchPlans(
   if (!isPlansRoute(req.method, path)) return null;
   if (isPlanGateRoute(req.method, path)) return null;
   const sendDetail = (planId: string): Promise<void> => detailRoute(deps, userId, planId, res);
+  const decide = dispatchStandardsDecide(deps, userId, req, path, res, sendDetail);
+  if (decide !== null) return decide;
   const action = dispatchPlanActions(deps, userId, req, path, res, sendDetail);
   if (action !== null) return action;
   const checks = dispatchPlanChecks(deps, userId, req, path, res);

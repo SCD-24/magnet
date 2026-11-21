@@ -60,6 +60,14 @@ const RUNTIME_TABLES: { table: string; seed: Seed }[] = [
     ),
   },
   { table: 'plan', seed: owned(PLAN_SQL, (u) => [randomUlid(), u, AGENT]) },
+  {
+    table: 'repo_standard',
+    seed: owned(
+      `INSERT INTO runtime.repo_standard (user_id, repo_key, doc, doc_sha256, agent_id)
+       VALUES ($1, '${REPO}', '{}', $2, $3)`,
+      (u) => [u, SHA256, AGENT],
+    ),
+  },
 ];
 
 /** Creates user `id`. */

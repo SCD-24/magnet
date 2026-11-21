@@ -218,6 +218,19 @@ function leftEntry(entry: unknown): string {
     : `${String(branch)} in ${String(path)} (${String(state)}, task ${String(task)})`;
 }
 
+/** The advice of a plan update whose repo standards wait for the user; undefined otherwise. */
+function standardsNext(result: Record<string, unknown>): string | undefined {
+  const standards = result['standards'];
+  if (typeof standards !== 'object' || standards === null) return undefined;
+  const { state, loosens } = standards as Record<string, unknown>;
+  if (state !== 'pending') return undefined;
+  const n = typeof loosens === 'number' ? loosens : 0;
+  if (n === 1) {
+    return "1 value of the repository's standards file waits for the user's decision on the Plans tab; it is not applied; continue with the user's values";
+  }
+  return `${n} values of the repository's standards file wait for the user's decision on the Plans tab; they are not applied; continue with the user's values`;
+}
+
 /** The advice listing what is left; undefined when `left` is absent or empty. */
 function leftNext(result: Record<string, unknown>): string | undefined {
   const left = result['left'];
@@ -233,7 +246,8 @@ function leftNext(result: Record<string, unknown>): string | undefined {
  * @returns verify with escalate gets `next`; a create that found an open plan gets `note`; a ship
  *   without `result` that returned a mode gets `next` for that mode; a ship with `pr` and no
  *   `result` gets `next` by the reported state and checks, never the open-the-pull-request text; record_review gets `next`;
- *   a finding with op fix_task, or op resolve that lists a finding, gets `next`; a result with a
+ *   a finding with op fix_task, or op resolve that lists a finding, gets `next`; an update whose
+ *   `standards` state is pending gets `next` saying its values wait for the user; a result with a
  *   non-empty `left` gets `next` listing those sub-agent branches and folders; show is cut to
  *   the budget.
  */
@@ -258,7 +272,7 @@ export function renderResult(
   if (action === 'record_review') return { ...result, next: RECORD_REVIEW_NEXT };
   const next = action === 'finding' ? findingNext(input, result) : undefined;
   if (next !== undefined) return { ...result, next };
-  const left = leftNext(result);
+  const left = (action === 'update' ? standardsNext(result) : undefined) ?? leftNext(result);
   if (left !== undefined) return { ...result, next: left };
   return action === 'show' ? fitShow(result) : result;
 }

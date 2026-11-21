@@ -22,7 +22,7 @@ import {
   PR_REPORT_FUNCTION,
   RUN_FUNCTIONS,
 } from './queries.js';
-import type { PlanFunction } from './queries.js';
+import type { PlanContext, PlanFunction } from './queries.js';
 import { renderResult } from './render.js';
 import { requestReview, REVIEW_ACTION } from './review.js';
 import type { ReviewOutcome, ReviewStep } from './review.js';
@@ -101,10 +101,20 @@ function listsLeft(call: PlanCall): boolean {
 /** The views of a show that carry the user's settings: the ones of one plan's progress. */
 const SETTINGS_VIEWS: ReadonlySet<unknown> = new Set(['summary', 'next', 'brief']);
 
+/** The views of a show that also carry the merged development standards. */
+const STANDARDS_VIEWS: ReadonlySet<unknown> = new Set(['summary', 'brief']);
+
 /** The settings that are on in the catalogue, each as its value only; undefined when none. */
 function onSettings(settings: Record<string, unknown>): Record<string, unknown> {
   const on = Object.entries(settings).filter(([key]) => DEV_SETTINGS[key as DevSettingKey]?.on);
   return Object.fromEntries(on);
+}
+
+/** The `standards` and `tainted` a show result gains from the context; none for other views. */
+function standardsPart(result: Record<string, unknown>, ctx: PlanContext): Record<string, unknown> {
+  if (ctx.standards === undefined || !STANDARDS_VIEWS.has(result['view'])) return {};
+  const tainted = result['tainted'] === true || ctx.tainted;
+  return { standards: ctx.standards, ...(tainted ? { tainted: true } : {}) };
 }
 
 /**
@@ -119,7 +129,8 @@ async function withSettings(
 ): Promise<Record<string, unknown>> {
   if (call.action !== 'show' || !SETTINGS_VIEWS.has(result['view'])) return result;
   try {
-    return { ...result, settings: onSettings(await planContext(c, call.step.taskId, args)) };
+    const ctx = await planContext(c, call.step.taskId, args);
+    return { ...result, settings: onSettings(ctx.settings), ...standardsPart(result, ctx) };
   } catch (err) {
     const reason = err instanceof Error ? err.name : typeof err;
     const pgCode = (err as { code?: unknown } | null)?.code;
@@ -137,8 +148,9 @@ async function runInTransaction(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const { taskId, taint = [] } = call.step;
-  // A pull-request report repeats outside text, so it is always tainted.
-  const tainted = fn === PR_REPORT_FUNCTION || taint.length > 0;
+  // A pull-request report repeats outside text, so it is always tainted; so is repo_standards.
+  const tainted =
+    fn === PR_REPORT_FUNCTION || taint.length > 0 || Object.hasOwn(call.input, 'repo_standards');
   const result = await callPlan(c, fn, taskId, args, tainted);
   if (call.action === 'show') return withSettings(c, call, args, result);
   if (!listsLeft(call)) return result;

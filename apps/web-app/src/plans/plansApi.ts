@@ -14,6 +14,7 @@ import {
   SetRepoChecksBody,
 } from '@magnet/api-contract/plan-view';
 import type { PlanRiskFlag } from '@magnet/api-contract/plan';
+import { DecideRepoStandardsBody } from '@magnet/api-contract/dev-standards';
 import { send, withQuery, type ApiConfig } from '../api';
 
 /** The answer of an acknowledged gate. */
@@ -44,6 +45,11 @@ export interface PlansApi {
   acknowledgeFinding(planId: string, findingId: string): Promise<PlanDetail>;
   /** Approves and rejects pending check proposals by hash; answers the fresh checks. */
   decideChecks(planId: string, body: DecideChecksBody): Promise<PlanChecksView>;
+  /**
+   * Approves or keeps out the repository file's standards by the hash the user saw; 409
+   * `standards_changed` when the file changed since, 404 `standards_none`.
+   */
+  decideStandards(planId: string, body: DecideRepoStandardsBody): Promise<PlanDetail>;
   /** Changes `enabled` or `paths` of an approved check; 404 `check_unknown` for an unknown id. */
   setCheck(planId: string, checkId: string, body: SetCheckBody): Promise<PlanChecksView>;
   /** Removes an approved check; 404 `check_unknown` for an unknown id. */
@@ -122,6 +128,8 @@ export function plansApi(config: ApiConfig): PlansApi {
       detail(`${plan(planId)}/risk/clear`, ClearPlanRiskBody.parse({ flags, version })),
     acknowledgeFinding: (planId, findingId) =>
       detail(`${plan(planId)}/findings/${encodeURIComponent(findingId)}/acknowledge`, {}),
+    decideStandards: (planId, body) =>
+      detail(`${plan(planId)}/standards/decide`, DecideRepoStandardsBody.parse(body)),
     ...checksApi(config, plan),
     ...gateCalls(config, plan),
   };

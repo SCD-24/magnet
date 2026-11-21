@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BAD_REPO_PATH_TEXT, BAD_REPO_TEXT, planArgs } from './args.js';
+import { BAD_REPO_PATH_TEXT, BAD_REPO_STANDARDS_TEXT, BAD_REPO_TEXT, planArgs } from './args.js';
 
 const AGENT = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const scope = { agentId: AGENT };
@@ -86,5 +86,40 @@ describe('planArgs', () => {
 
   it('does not check a repo_path of another action', () => {
     expect(planArgs('note', { plan: 'p', repo_path: '/x' }, scope)).toMatchObject({ ok: true });
+  });
+
+  it('passes repo_standards of an update through unchanged', () => {
+    const repo_standards = { version: 1, groups: { testing: { coverage: 80 } }, x: [1] };
+    expect(planArgs('update', { plan: 'p', repo_standards }, scope)).toEqual({
+      ok: true,
+      args: { plan: 'p', repo_standards },
+    });
+  });
+
+  it('refuses repo_standards over 16000 bytes and takes exactly 16000', () => {
+    const wrap = (n: number) => ({ plan: 'p', repo_standards: { n: 'x'.repeat(n) } });
+    const overhead = JSON.stringify(wrap(0).repo_standards).length;
+    expect(planArgs('update', wrap(16_000 - overhead), scope).ok).toBe(true);
+    expect(planArgs('update', wrap(16_001 - overhead), scope)).toEqual({
+      ok: false,
+      text: BAD_REPO_STANDARDS_TEXT,
+    });
+  });
+
+  it('counts the bytes of repo_standards, not its characters', () => {
+    const wrap = (n: number) => ({ plan: 'p', repo_standards: { n: '\u20ac'.repeat(n) } });
+    const overhead = JSON.stringify(wrap(0).repo_standards).length;
+    const fits = Math.floor((16_000 - overhead) / 3);
+    const over = fits + 1;
+    expect(JSON.stringify(wrap(over).repo_standards).length).toBeLessThan(16_000);
+    expect(Buffer.byteLength(JSON.stringify(wrap(over).repo_standards))).toBeGreaterThan(16_000);
+    expect(planArgs('update', wrap(over), scope)).toEqual({
+      ok: false,
+      text: BAD_REPO_STANDARDS_TEXT,
+    });
+    expect(Buffer.byteLength(JSON.stringify(wrap(fits).repo_standards))).toBeLessThanOrEqual(
+      16_000,
+    );
+    expect(planArgs('update', wrap(fits), scope).ok).toBe(true);
   });
 });

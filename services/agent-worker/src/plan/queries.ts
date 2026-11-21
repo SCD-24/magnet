@@ -89,6 +89,20 @@ export async function callPlan(
 /** The savepoint the settings read runs under, so a failure of it leaves the transaction usable. */
 const CONTEXT_SAVEPOINT = 'plan_context';
 
+/** What runtime.plan_context answers. */
+interface PlanContextRow {
+  settings?: Record<string, unknown>;
+  standards?: Record<string, unknown>;
+  tainted?: boolean;
+}
+
+/** The context of a plan call: settings, the merged standards when there are any, the taint. */
+export interface PlanContext {
+  settings: Record<string, unknown>;
+  standards?: Record<string, unknown>;
+  tainted: boolean;
+}
+
 /**
  * Read the user's development settings for the calling task, in the transaction of the plan call
  * and under a savepoint that is rolled back on error: a failed statement would otherwise abort the
@@ -96,22 +110,29 @@ const CONTEXT_SAVEPOINT = 'plan_context';
  * @param c - the client of the user transaction, already in the plan role.
  * @param taskId - the calling runtime task.
  * @param args - the function's p_args.
- * @returns the `settings` object of plan_context; empty when it is absent.
+ * @returns the `settings` of plan_context (empty when absent), its merged `standards` when it has
+ *   any, and `tainted`, true when a standards value or note came from the repository.
  * @throws what the query threw, after the rollback to the savepoint.
  */
 export async function planContext(
   c: pg.PoolClient,
   taskId: string,
   args: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
+): Promise<PlanContext> {
   await c.query(`SAVEPOINT ${CONTEXT_SAVEPOINT}`);
   try {
-    const res = await c.query<{ result: { settings?: Record<string, unknown> } }>(
+    const res = await c.query<{ result: PlanContextRow }>(
       'SELECT runtime.plan_context($1, $2::jsonb) AS result',
       [taskId, JSON.stringify(args)],
     );
     await c.query(`RELEASE SAVEPOINT ${CONTEXT_SAVEPOINT}`);
-    return res.rows[0]?.result.settings ?? {};
+    const row = res.rows[0]?.result;
+    const standards = row?.standards;
+    return {
+      settings: row?.settings ?? {},
+      ...(standards === undefined ? {} : { standards }),
+      tainted: row?.tainted === true,
+    };
   } catch (err) {
     await c.query(`ROLLBACK TO SAVEPOINT ${CONTEXT_SAVEPOINT}`);
     throw err;

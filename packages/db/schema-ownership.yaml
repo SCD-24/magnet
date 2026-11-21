@@ -496,7 +496,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings, dev agent settings, dev user setting and dev settings store, which hold a user_id and do not cascade from the user (0198, 0203, 0207)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository settings, dev agent settings, dev user setting, repository standards and dev settings store, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216)."
       'runtime.plan_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
@@ -637,6 +637,14 @@ schemas:
         owner: runtime_owner
         execute: [agent_worker_plan, runtime_owner]
         reason: "The agent worker has no table access to the settings store; the settings the worker plans by, resolved for the calling task's user and agent, are read only here, and nothing is written (0213)."
+      'runtime.repo_standard_decide(ulid,text,boolean)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: "Platform API only reads the repository standards store; the user approves or rejects the repository standards of a plan's repository at the sha256 they saw only here, the repo key and agent taken from the plan, and no agent role executes it (0217)."
+      'runtime.plan_standards_view(ulid)':
+        owner: runtime_owner
+        execute: [platform_api_plans, runtime_owner]
+        reason: "The merged development standards of the user's own plan (user, agent and repository standards, with their sources and the repository decision state) are read for the Plan view only here, NULL for another user's plan, and nothing is written (0217)."
       'runtime.dev_user_setting_set(boolean,integer)':
         owner: runtime_owner
         execute: [platform_api_plans, runtime_owner]

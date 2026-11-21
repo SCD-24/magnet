@@ -30,6 +30,7 @@ import {
   readDevSettings,
   type DevSettingsCatalogue,
 } from './development-store.js';
+import { dispatchStandards, isStandardsRoute } from './development-standards.js';
 import { ULID } from './paging.js';
 import type { SetupDeps } from './setup-skill-rows.js';
 
@@ -72,13 +73,14 @@ const SQL_REFUSALS: Readonly<Record<string, number>> = {
 const NO_VIEW: DevSettingsView = { values: {} };
 
 /**
- * Whether a request is `GET` or `PUT` on one of the two development settings paths.
+ * Whether a request is `GET` or `PUT` on one of the two development settings paths or one of the
+ * two standards paths (development-standards.ts).
  * @param method - HTTP method.
  * @param path - request path.
  */
 export function isDevelopmentRoute(method: string | undefined, path: string): boolean {
   const known = path === ME_DEVELOPMENT_PATH || AGENT_DEVELOPMENT_PATH.test(path);
-  return known && (method === 'GET' || method === 'PUT');
+  return (known && (method === 'GET' || method === 'PUT')) || isStandardsRoute(method, path);
 }
 
 /** Answer `code` with `status` and the code as plain words. */
@@ -258,6 +260,8 @@ export function dispatchDevelopment(
     say(res, HTTP_NOT_FOUND, 'not_found');
     return Promise.resolve();
   }
+  const standards = dispatchStandards(deps, caller.userId, req, path, res);
+  if (standards !== null) return standards;
   const agentId = AGENT_DEVELOPMENT_PATH.exec(path)?.[1] ?? null;
   const target: Target =
     agentId === null ? { scope: 'user', agentId } : { scope: 'agent', agentId };

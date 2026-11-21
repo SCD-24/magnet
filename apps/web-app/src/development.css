@@ -38,3 +38,22 @@
 .dev-setting-step-up {
   margin: var(--space-2) 0 var(--space-4);
 }
+
+.dev-standards {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.dev-standard-group {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.dev-standard-key {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.dev-standard-key .input {
+  max-width: 32rem;
+}

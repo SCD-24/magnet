@@ -334,3 +334,22 @@ describe('check bodies', () => {
     ]);
   });
 });
+
+describe('PlanDetail standards', () => {
+  it('parses with and without the standards part', () => {
+    expect(PlanDetail.parse(DETAIL)).toEqual(DETAIL);
+    const view = {
+      merged: null,
+      repo: {
+        sha256: 'c'.repeat(64),
+        state: 'pending',
+        loosens: [{ group: 'coding', key: 'notes', user_value: null, repo_value: 'Be kind.' }],
+        updated_at: AT,
+      },
+    };
+    const withStandards = { ...DETAIL, standards: view };
+    expect(PlanDetail.parse(withStandards)).toEqual(withStandards);
+    expect(PlanDetail.parse({ ...DETAIL, standards: null }).standards).toBeNull();
+    expect(PlanNeeds.parse('standards')).toBe('standards');
+  });
+});

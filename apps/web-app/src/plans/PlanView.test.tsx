@@ -85,6 +85,7 @@ function plansApi(plan: PlanDetail = DETAIL) {
     clearPlanRisk: jest.fn().mockResolvedValue(DETAIL),
     acknowledgeFinding: jest.fn().mockResolvedValue(DETAIL),
     decideChecks: jest.fn(),
+    decideStandards: jest.fn(),
     setCheck: jest.fn(),
     removeCheck: jest.fn(),
     setRepoChecks: jest.fn(),
@@ -305,6 +306,41 @@ describe('PlanView', () => {
     it.each([undefined, null])('shows nothing when pr is %s', async (absent) => {
       await renderView(plansApi({ ...DETAIL, pr: absent }));
       expect(screen.queryByRole('region', { name: 'Pull request status' })).toBeNull();
+    });
+  });
+
+  describe('repository standards', () => {
+    const repo = {
+      sha256: 'b'.repeat(64),
+      state: 'pending' as const,
+      loosens: [{ group: 'coding' as const, key: 'max_nesting', user_value: 2, repo_value: 6 }],
+      updated_at: DETAIL.updated_at,
+    };
+
+    it('shows the card after the checks and the gate, before the tasks', async () => {
+      await renderView(
+        plansApi({
+          ...DETAIL,
+          dev_gate: { require_gate: true, force_with_lease: false },
+          standards: { merged: null, repo },
+          tasks: [task('t1', 1, 'First task')],
+        }),
+      );
+      const card = screen.getByRole('region', { name: 'Repository standards' });
+      const ship = screen.getByRole('region', { name: 'Ship gate' });
+      const tasks = screen.getByText('First task');
+      expect(ship.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(card.compareDocumentPosition(tasks)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it.each([
+      ['absent', undefined],
+      ['null', null],
+      ['without a file', { merged: null, repo: null }],
+    ])('shows nothing when standards are %s', async (_name, standards) => {
+      await renderView(plansApi({ ...DETAIL, standards }));
+      expect(screen.queryByRole('region', { name: 'Repository standards' })).toBeNull();
+      expect(screen.queryByText(/repository file/)).toBeNull();
     });
   });
 });

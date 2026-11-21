@@ -123,4 +123,65 @@ describe('plan show settings', () => {
     expect(sqls().join('\n')).not.toContain('plan_context');
     expect(sqls().join('\n')).not.toContain('SAVEPOINT');
   });
+
+  describe('standards', () => {
+    const STANDARDS = {
+      groups: { testing: { coverage: { value: 80, source: 'repo' } } },
+      rules: [],
+    };
+    const answerWith = (view: string, context: Record<string, unknown>) =>
+      mocks.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ result: { view, plan: { id: PLAN } } }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ result: { settings: ALL, ...context } }] })
+        .mockResolvedValueOnce({ rows: [] });
+
+    it.each(['summary', 'brief'])('the %s view carries them and is tainted', async (view) => {
+      answerWith(view, { standards: STANDARDS, tainted: true });
+      const out = await shown(view);
+      expect(out).toMatchObject({ standards: STANDARDS, tainted: true });
+    });
+
+    it('a context without repo values is not tainted', async () => {
+      answerWith('summary', { standards: STANDARDS, tainted: false });
+      const out = await shown('summary');
+      expect(out).toHaveProperty('standards');
+      expect(out).not.toHaveProperty('tainted');
+    });
+
+    it('the next view carries neither standards nor taint', async () => {
+      answerWith('next', { standards: STANDARDS, tainted: true });
+      const out = await shown('next');
+      expect(out).not.toHaveProperty('standards');
+      expect(out).not.toHaveProperty('tainted');
+    });
+
+    it('a failing context read gives no standards and no taint', async () => {
+      answerShow('brief', 'fails');
+      mocks.query.mockResolvedValueOnce({ rows: [] });
+      const out = await shown('brief');
+      expect(out).not.toHaveProperty('standards');
+      expect(out).not.toHaveProperty('tainted');
+    });
+
+    it('an update with repo_standards is called with p_tainted true', async () => {
+      mocks.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ result: { plan: { id: PLAN } } }] });
+      const input = { plan: PLAN, repo_standards: { version: 1 } };
+      await runPlanCall(step(), use('update', input));
+      const call = mocks.query.mock.calls.find((c) => String(c[0]).includes('plan_update'));
+      expect((call?.[1] as unknown[])[2]).toBe(true);
+    });
+
+    it('an update without repo_standards is called with p_tainted false', async () => {
+      mocks.query
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ result: { plan: { id: PLAN } } }] });
+      await runPlanCall(step(), use('update', { plan: PLAN, goal: 'g' }));
+      const call = mocks.query.mock.calls.find((c) => String(c[0]).includes('plan_update'));
+      expect((call?.[1] as unknown[])[2]).toBe(false);
+    });
+  });
 });

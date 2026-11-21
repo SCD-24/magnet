@@ -1,3 +1,4 @@
+import { TextEncoder } from 'node:util';
 import '@testing-library/jest-dom';
 import { configure } from '@testing-library/react';
 
@@ -9,3 +10,8 @@ configure({ asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS });
 afterEach(() => {
   if (typeof window !== 'undefined') window.history.replaceState(null, '', '/');
 });
+
+// jsdom has no TextEncoder; the contract's standards document size check needs one.
+if (typeof globalThis.TextEncoder === 'undefined') {
+  Object.assign(globalThis, { TextEncoder });
+}

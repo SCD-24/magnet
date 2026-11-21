@@ -115,6 +115,7 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     acknowledgeGate: jest.fn(),
     getDevGate: jest.fn(),
     setDevGate: jest.fn(),
+    decideStandards: jest.fn(),
     getRetrieval: jest.fn().mockResolvedValue(null),
     putRetrieval: jest.fn(),
     listPins: jest.fn().mockResolvedValue(null),

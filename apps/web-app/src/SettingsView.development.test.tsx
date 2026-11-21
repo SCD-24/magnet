@@ -10,6 +10,10 @@ function fakeClient(): DevelopmentApi {
     put: jest.fn(),
     getAgent: jest.fn(),
     putAgent: jest.fn(),
+    getStandards: jest.fn().mockResolvedValue({}),
+    putStandards: jest.fn(),
+    getAgentStandards: jest.fn().mockResolvedValue({}),
+    putAgentStandards: jest.fn(),
   };
 }
 

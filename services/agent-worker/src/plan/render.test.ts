@@ -216,4 +216,25 @@ describe('renderResult', () => {
     const show = { view: 'summary', plan: { id: PLAN, status: 'open' }, tainted: false };
     expect(renderResult('show', { plan: PLAN }, show)).toBe(show);
   });
+
+  it.each([
+    [
+      1,
+      "1 value of the repository's standards file waits for the user's decision on the Plans tab; it is not applied; continue with the user's values",
+    ],
+    [
+      2,
+      "2 values of the repository's standards file wait for the user's decision on the Plans tab; they are not applied; continue with the user's values",
+    ],
+  ])('an update with %i pending standards gets the next-step sentence', (loosens, sentence) => {
+    const standards = { state: 'pending', loosens, sha256: 'a'.repeat(64) };
+    const out = renderResult('update', {}, { plan: { id: PLAN }, standards });
+    expect(out['next']).toBe(sentence);
+    expect(out['standards']).toBe(standards);
+  });
+
+  it.each(['applied', 'none'])('an update with standards state %s gets no next', (state) => {
+    const out = renderResult('update', {}, { standards: { state, loosens: 0 } });
+    expect(out).not.toHaveProperty('next');
+  });
 });

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { DEV_SETTINGS, type DevSettingsView } from '@magnet/api-contract/dev-settings';
+import { DEV_STANDARDS, type DevStandardsDoc } from '@magnet/api-contract/dev-standards';
 import { ApiError } from '../api';
 import { AgentDevelopmentSection } from './AgentDevelopmentSection';
 import { DevelopmentProvider } from './DevelopmentContext';
@@ -21,6 +22,10 @@ function fakeClient(view: DevSettingsView = VIEW) {
     put: jest.fn(),
     getAgent: jest.fn().mockResolvedValue(view),
     putAgent: jest.fn().mockResolvedValue(view),
+    getStandards: jest.fn(),
+    putStandards: jest.fn(),
+    getAgentStandards: jest.fn().mockResolvedValue({}),
+    putAgentStandards: jest.fn(async (_id: string, doc: DevStandardsDoc) => doc),
   } satisfies Record<keyof DevelopmentApi, jest.Mock>;
 }
 
@@ -49,6 +54,7 @@ describe('AgentDevelopmentSection', () => {
     const none = await show(undefined);
     expect(none.container).toBeEmptyDOMElement();
     expect(client.getAgent).not.toHaveBeenCalled();
+    expect(client.getAgentStandards).not.toHaveBeenCalled();
   });
 
   it('is collapsed until opened, then shows each agent-scope key with its source', async () => {
@@ -126,5 +132,22 @@ describe('AgentDevelopmentSection', () => {
     );
     expect(screen.getByRole('button', { name: 'Development' })).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('holds a second, lazy disclosure with the editor bound to the agent override', async () => {
+    const client = fakeClient();
+    await show(client);
+    const toggle = screen.getByRole('button', { name: 'Standards for this agent' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(client.getAgentStandards).not.toHaveBeenCalled();
+    fireEvent.click(toggle);
+    await act(async () => undefined);
+    expect(client.getAgentStandards).toHaveBeenCalledWith(AGENT);
+    expect(screen.getByText('Nothing set: this agent uses your standards.')).toBeInTheDocument();
+    const nesting = DEV_STANDARDS.coding.max_nesting.label;
+    fireEvent.change(screen.getByLabelText(nesting), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save standards' }));
+    await act(async () => undefined);
+    expect(client.putAgentStandards).toHaveBeenCalledWith(AGENT, { coding: { max_nesting: 4 } });
   });
 });

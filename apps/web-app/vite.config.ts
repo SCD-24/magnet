@@ -32,6 +32,9 @@ const PLAN_ENTRY = fileURLToPath(
 const DEV_SETTINGS_ENTRY = fileURLToPath(
   new URL('../../packages/api-contract/src/dev-settings.ts', import.meta.url),
 );
+const DEV_STANDARDS_ENTRY = fileURLToPath(
+  new URL('../../packages/api-contract/src/dev-standards.ts', import.meta.url),
+);
 const PLAN_VIEW_ENTRY = fileURLToPath(
   new URL('../../packages/api-contract/src/plan-view.ts', import.meta.url),
 );
@@ -50,6 +53,7 @@ const aliases: Record<string, string> = {
   '@magnet/api-contract/skills': SKILLS_ENTRY,
   '@magnet/api-contract/setups': SETUPS_ENTRY,
   '@magnet/api-contract/dev-settings': DEV_SETTINGS_ENTRY,
+  '@magnet/api-contract/dev-standards': DEV_STANDARDS_ENTRY,
   '@magnet/api-contract/plan-view': PLAN_VIEW_ENTRY,
   '@magnet/api-contract/plan': PLAN_ENTRY,
   '@magnet/api-contract/retrieval': RETRIEVAL_ENTRY,

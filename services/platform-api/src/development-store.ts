@@ -9,11 +9,13 @@
 import {
   DEV_SETTING_KEYS,
   DEV_SETTINGS,
+  DEV_STANDARDS_KEY,
   DevSettingsView,
   type DevSettingKey,
   type DevSettingScope,
   type DevSettingSpec,
 } from '@magnet/api-contract/dev-settings';
+import { emptyStandards, type DevStandardsDoc } from '@magnet/api-contract/dev-standards';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 
@@ -33,6 +35,8 @@ export interface DevSettingsWrite {
 const READ_SQL = 'SELECT runtime.dev_settings_for($1, $2) AS r';
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_plans';
 const PUT_SQL = 'SELECT runtime.dev_setting_put($1, $2, $3::jsonb, $4::jsonb) AS r';
+const STANDARDS_READ_SQL = `SELECT value FROM runtime.dev_setting
+  WHERE scope = $1 AND scope_id = $2 AND key = '${DEV_STANDARDS_KEY}'`;
 /** The scope's advisory lock, the same key `runtime.dev_setting_put` (migration 0208) takes. */
 const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended(
   'dev_setting:' || current_setting('app.user_id', true) || ':' || $1::text || ':' || $2::text, 0))`;
@@ -118,4 +122,41 @@ export async function putDevSettings(c: pg.ClientBase, write: DevSettingsWrite):
     JSON.stringify(write.clear),
   ];
   await c.query(PUT_SQL, params);
+}
+
+/**
+ * The stored standards value of one scope, as stored (the caller checks it with `DevStandardsDoc`).
+ * Read under the caller's row-level security.
+ * @param c - a client inside the caller's user context.
+ * @param scope - 'user' or 'agent'.
+ * @param scopeId - '' for the user, or the agent id.
+ * @returns the value, or undefined when the scope has none.
+ */
+export async function readStandards(
+  c: pg.ClientBase,
+  scope: 'user' | 'agent',
+  scopeId: string,
+): Promise<unknown> {
+  return (await c.query<{ value: unknown }>(STANDARDS_READ_SQL, [scope, scopeId])).rows[0]?.value;
+}
+
+/**
+ * Store the standards document of one scope as the reserved setting `standards` through
+ * `runtime.dev_setting_put`, as platform_api_plans; a document that sets nothing clears the row.
+ * @param c - a client inside the caller's user context.
+ * @param scope - 'user' or 'agent'.
+ * @param scopeId - '' for the user, or the agent id (the caller checked it is theirs).
+ * @param doc - a document already checked with `DevStandardsDoc`.
+ */
+export async function putStandards(
+  c: pg.ClientBase,
+  scope: 'user' | 'agent',
+  scopeId: string,
+  doc: DevStandardsDoc,
+): Promise<void> {
+  const empty = emptyStandards(doc);
+  const set = empty ? {} : { [DEV_STANDARDS_KEY]: doc };
+  const clear = empty ? [DEV_STANDARDS_KEY] : [];
+  await c.query(ROLE_SQL);
+  await c.query(PUT_SQL, [scope, scopeId, JSON.stringify(set), JSON.stringify(clear)]);
 }

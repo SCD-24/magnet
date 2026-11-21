@@ -149,6 +149,23 @@ describe('plansApi', () => {
     await expect(api.approvePlan(PLAN, 'v1')).rejects.toBeInstanceOf(ApiError);
   });
 
+  it('sends the standards decision and returns the parsed plan', async () => {
+    const sha256 = 'c'.repeat(64);
+    reply(200, DETAIL);
+    await expect(api.decideStandards(PLAN, { sha256, approve: true })).resolves.toEqual(DETAIL);
+    expect(lastCall()).toEqual({
+      url: `${PLAN_URL}/standards/decide`,
+      method: 'POST',
+      body: JSON.stringify({ sha256, approve: true }),
+    });
+    expect(() => api.decideStandards(PLAN, { sha256: 'short', approve: true })).toThrow();
+    reply(409, { code: 'standards_changed' });
+    await expect(api.decideStandards(PLAN, { sha256, approve: false })).rejects.toMatchObject({
+      status: 409,
+      reason: 'standards_changed',
+    });
+  });
+
   it('sends the four check calls and returns the parsed checks', async () => {
     reply(200, CHECKS);
     await expect(api.decideChecks(PLAN, { approve: [HASH], reject: [] })).resolves.toEqual(CHECKS);

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { DEV_STANDARDS, type DevStandardsDoc } from '@magnet/api-contract/dev-standards';
 import {
   DEV_SETTINGS,
   type DevSettingSpec,
@@ -25,6 +26,10 @@ function fakeClient(view: DevSettingsView = EMPTY) {
     put: jest.fn().mockResolvedValue(view),
     getAgent: jest.fn(),
     putAgent: jest.fn(),
+    getStandards: jest.fn().mockResolvedValue({}),
+    putStandards: jest.fn(async (doc: DevStandardsDoc) => doc),
+    getAgentStandards: jest.fn(),
+    putAgentStandards: jest.fn(),
   } satisfies Record<keyof DevelopmentApi, jest.Mock>;
 }
 
@@ -62,6 +67,7 @@ describe('DevelopmentPage content', () => {
       'Sub-agents',
       'Jobs and network',
       'After the pull request',
+      'Standards',
     ]);
     expect(screen.getByRole('checkbox', { name: DEV_SETTINGS.require_gate.label })).toBeVisible();
     expect(
@@ -81,6 +87,7 @@ describe('DevelopmentPage content', () => {
       'Sub-agents',
       'Jobs and network',
       'After the pull request',
+      'Standards',
     ]);
     expect(screen.queryByText(ALL_ON.no_checks.label)).not.toBeInTheDocument();
   });
@@ -259,6 +266,23 @@ const LOOSENING_ACTIONS: Array<[string, string, () => void]> = [
     },
   ],
 ];
+
+describe('the Standards part', () => {
+  it('shows the editor bound to the user document with its hint and saves through putStandards', async () => {
+    const client = fakeClient();
+    client.getStandards.mockResolvedValue({ coding: { max_nesting: 3 } });
+    await renderPage(client);
+    const form = await screen.findByRole('form', { name: 'Standards' });
+    expect(within(form).getByLabelText(DEV_STANDARDS.coding.max_nesting.label)).toHaveValue(3);
+    fireEvent.change(within(form).getByLabelText(DEV_STANDARDS.coding.max_nesting.label), {
+      target: { value: '' },
+    });
+    expect(screen.getByText('Nothing set: agents carry no standards.')).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save standards' }));
+    await act(async () => undefined);
+    expect(client.putStandards).toHaveBeenCalledWith({});
+  });
+});
 
 describe('a loosening write without a step-up', () => {
   it.each(LOOSENING_ACTIONS)(

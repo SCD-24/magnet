@@ -24,6 +24,7 @@ import {
 } from './plan-view-items.js';
 import { PlanChecksView } from './plan-view-checks.js';
 import { PlanPrView } from './plan-view-pr.js';
+import { PlanStandardsView } from './plan-view-standards.js';
 import { DevGateView, PlanGateView, PrBlockedView } from './plan-view-gate.js';
 
 export * from './plan-view-checks.js';
@@ -62,7 +63,11 @@ export function httpsUrl(value: unknown): string | null {
   return value;
 }
 
-/** What a plan waits for from the user. */
+/**
+ * What a plan waits for from the user. 'standards' is a plan whose repo standards file waits for
+ * the user's decision; the Platform API computes it for plan detail only, never for a row of the
+ * plans list.
+ */
 export const PlanNeeds = z.enum([
   'answer',
   'approval',
@@ -70,6 +75,7 @@ export const PlanNeeds = z.enum([
   'checks',
   'gate_ack',
   'pr_blocked',
+  'standards',
 ]);
 /** Inferred type of {@link PlanNeeds}. */
 export type PlanNeeds = z.infer<typeof PlanNeeds>;
@@ -153,6 +159,7 @@ export const PlanDetail = z.object({
   dev_gate: DevGateView.optional(),
   pr_blocked: PrBlockedView.nullable().optional(),
   pr: PlanPrView.nullable().optional(),
+  standards: PlanStandardsView.nullable().optional(),
 });
 /** Inferred type of {@link PlanDetail}. */
 export type PlanDetail = z.infer<typeof PlanDetail>;

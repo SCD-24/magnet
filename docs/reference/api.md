@@ -183,6 +183,11 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **PUT** | `/v1/me/development` | Set or clear the user's own development settings; a change that loosens a safeguard needs a step-up sign-in (403 step_up_required) |
 | **GET** | `/v1/agents/:id/development` | One agent's effective development settings, each with its source: this agent, the user's level or the default |
 | **PUT** | `/v1/agents/:id/development` | Set or clear one agent's own development settings; a change that loosens a safeguard needs a step-up sign-in (403 step_up_required) |
+| **GET** | `/v1/me/development/standards` | The user's own standards document ({} when none); 404 while NATIVE_DEVELOPMENT is off |
+| **PUT** | `/v1/me/development/standards` | Store or clear the user's standards document, checked against the standards catalogue (422 standards_invalid) |
+| **GET** | `/v1/agents/:id/development/standards` | One agent's override standards document ({} when none) |
+| **PUT** | `/v1/agents/:id/development/standards` | Store or clear one agent's override standards document (422 standards_invalid) |
+| **POST** | `/v1/plans/:id/standards/decide` | Approve or reject the values of the plan's repository standards file that wait for the user, bound to the sha256 shown (409 standards_changed, 404 standards_none); answers the PlanDetail |
 <!-- generated:end comp:platform-api -->
 
 Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).

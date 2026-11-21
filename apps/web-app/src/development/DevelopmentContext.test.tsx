@@ -5,7 +5,16 @@ import { DevelopmentProvider, useDevelopment, useDevelopmentProbe } from './Deve
 const VIEW = { values: {} };
 
 function client(get: jest.Mock): DevelopmentApi {
-  return { get, put: jest.fn(), getAgent: jest.fn(), putAgent: jest.fn() };
+  return {
+    get,
+    put: jest.fn(),
+    getAgent: jest.fn(),
+    putAgent: jest.fn(),
+    getStandards: jest.fn().mockResolvedValue({}),
+    putStandards: jest.fn(),
+    getAgentStandards: jest.fn().mockResolvedValue({}),
+    putAgentStandards: jest.fn(),
+  };
 }
 
 function Show() {
