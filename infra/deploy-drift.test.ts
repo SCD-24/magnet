@@ -132,3 +132,18 @@ describe('compose-only long-running dependencies (generator)', () => {
     });
   });
 });
+
+describe('helm keycloak image', () => {
+  it('pins the same Keycloak tag as docker-compose, in the source and generated values', () => {
+    const read = (rel: string): string =>
+      readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
+    const composeTag = /image:\s*quay\.io\/keycloak\/keycloak:(\S+)/.exec(
+      read('../docker-compose.yml'),
+    )?.[1];
+    expect(composeTag).toBeDefined();
+    for (const rel of ['../deploy/helm/values.base.yaml', '../deploy/helm/magnet/values.yaml']) {
+      const values = parse(read(rel)) as { keycloak: { image?: { tag?: string } } };
+      expect(values.keycloak.image?.tag, rel).toBe(composeTag);
+    }
+  });
+});
