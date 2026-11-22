@@ -504,7 +504,7 @@ describe('docker-compose.yml', () => {
   });
 
   it('runs the pinned PGSTY Silo image (tag and digest) for minio and minio-init, not a build', () => {
-    const minio = services.minio;
+    const minio = services.minio as Service & { ports?: string[] };
     const init = services['minio-init'];
     expect(minio?.build).toBeUndefined();
     expect(init?.build).toBeUndefined();

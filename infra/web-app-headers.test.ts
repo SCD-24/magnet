@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
@@ -101,5 +103,47 @@ describe('web-app index.html', () => {
     sandbox.__zod_globalConfig = { error: 'kept' };
     runInNewContext(script, sandbox);
     expect(sandbox.__zod_globalConfig).toEqual({ error: 'kept', jitless: true });
+  });
+
+  // Guards the #796 residual risk: theme-init.js sets a global that zod reads by name. If a zod
+  // upgrade renames it, the preset silently does nothing and the CSP eval violation returns.
+  describe('against the installed zod', () => {
+    const themeInit = new URL('../apps/web-app/public/theme-init.js', import.meta.url);
+    const zodEntry = createRequire(
+      new URL('../packages/api-contract/package.json', import.meta.url),
+    ).resolve('zod');
+
+    /** Loads zod in a fresh node process, optionally after theme-init.js; counts `new Function('')` probes. */
+    const probes = (withThemeInit: boolean): number => {
+      const code = `
+        const { readFileSync } = require('node:fs');
+        globalThis.localStorage = { getItem: () => null };
+        globalThis.document = { documentElement: { dataset: {} } };
+        if (${withThemeInit}) (0, eval)(readFileSync(${JSON.stringify(fileURLToPath(themeInit))}, 'utf8'));
+        let probes = 0;
+        const RealFunction = globalThis.Function;
+        globalThis.Function = new Proxy(RealFunction, {
+          construct(target, args, newTarget) {
+            probes++;
+            return Reflect.construct(target, args, newTarget);
+          },
+        });
+        const { z } = require(${JSON.stringify(zodEntry)});
+        const schema = z.object({ a: z.string() });
+        if (schema.parse({ a: 'x' }).a !== 'x') throw new Error('parse result changed');
+        console.log(probes);
+      `;
+      return Number(execFileSync('node', ['-e', code], { encoding: 'utf8' }).trim());
+    };
+
+    it('zod still reads globalThis.__zod_globalConfig (the name theme-init.js sets)', () => {
+      const core = readFileSync(join(dirname(zodEntry), 'v4', 'core', 'core.js'), 'utf8');
+      expect(core).toContain('globalThis.__zod_globalConfig');
+    });
+
+    it('probes new Function without the preset (control) and not with it', () => {
+      expect(probes(false)).toBeGreaterThan(0);
+      expect(probes(true)).toBe(0);
+    });
   });
 });
