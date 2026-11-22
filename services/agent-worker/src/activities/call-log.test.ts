@@ -1,6 +1,5 @@
 import { stepStateSchema, stepUsageSchema, type StepCallLogEntry } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
-import { MAX_AGENT_MAX_TOOL_ROUNDS } from '../config.js';
 import {
   MAX_CALL_LOG_ENTRIES,
   appendCall,
@@ -50,12 +49,6 @@ describe('call log', () => {
     expect(log.callLog[0]?.round).toBe(0);
     expect(log.callLog.at(-1)?.round).toBe(MAX_CALL_LOG_ENTRIES - 1);
     expect(log.callLogDropped).toBe(3);
-  });
-
-  it('keeps every call of a step at the maximum round cap plus its wrap-up', () => {
-    const log = logOf(MAX_AGENT_MAX_TOOL_ROUNDS + 1);
-    expect(log.callLog).toHaveLength(MAX_AGENT_MAX_TOOL_ROUNDS + 1);
-    expect(log.callLogDropped).toBe(0);
   });
 
   it('merges without duplicates and keeps the cap', () => {

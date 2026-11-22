@@ -3,7 +3,6 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { RunAgentStepInput, StepResult, StepState } from '@magnet/runtime-contracts';
 import { stepStateSchema } from '@magnet/runtime-contracts';
 import { fakePool as sharedFakePool } from '@magnet/db/testing';
-import { MAX_AGENT_MAX_TOOL_ROUNDS } from '../config.js';
 import { MAX_CALL_LOG_ENTRIES, WRAP_UP_ROUND } from './call-log.js';
 import { memoryCheckpoint, memoryResultStore, unavailableResultStore } from './checkpoint.js';
 import type { ResultStore } from './checkpoint.js';
@@ -14,6 +13,8 @@ import { allow, ask, base, harness, ID, textRes, useRes } from './step-harness.j
 import type { HarnessExtra, OutcomeInit, Response } from './step-harness.js';
 
 const START_MS = 1_760_000_000_000;
+/** A round cap that, with its wrap-up call, fills the call log. */
+const CAP = MAX_CALL_LOG_ENTRIES - 1;
 
 /**
  * A fake gateway on a fake clock: the clock moves only inside a call, by that call's duration
@@ -138,14 +139,14 @@ describe('runAgentStep call log', () => {
     expect(logOf(payload)).toHaveLength(2);
   });
 
-  it('logs every call at the maximum round cap, the wrap-up with round -1', async () => {
+  it('logs every call of a capped step, the wrap-up with round -1', async () => {
     const gw = timedGateway([{ ...useRes('echo'), ...call(1) }]);
-    const h = timed(gw, [allow('ok')], { maxToolRounds: MAX_AGENT_MAX_TOOL_ROUNDS });
+    const h = timed(gw, [allow('ok')], { maxToolRounds: CAP });
     await h.acts.runAgentStep(base);
     const [payload] = recorded(h);
-    const rounds = Array.from({ length: MAX_AGENT_MAX_TOOL_ROUNDS }, (_, i) => i);
+    const rounds = Array.from({ length: CAP }, (_, i) => i);
     expect(logOf(payload).map((e) => e.round)).toEqual([...rounds, WRAP_UP_ROUND]);
-    expect(gw.calls()).toBe(MAX_AGENT_MAX_TOOL_ROUNDS + 1);
+    expect(gw.calls()).toBe(CAP + 1);
     expect(payload).not.toHaveProperty('callLogDropped');
   });
 
@@ -251,9 +252,9 @@ describe('runAgentStep call log limits and failures', () => {
     };
     const gw = timedGateway([realistic], Array<number>(MAX_CALL_LOG_ENTRIES).fill(12_345));
     const askLast = (n: number) => [...Array<OutcomeInit>(n).fill(allow('ok')), ask('ap')];
-    const maxCap = { maxToolRounds: MAX_AGENT_MAX_TOOL_ROUNDS };
+    const maxCap = { maxToolRounds: CAP };
     // Each run after a suspension has its own round budget, so the step's calls pass the log size.
-    const first = timed(gw, askLast(MAX_AGENT_MAX_TOOL_ROUNDS - 1), maxCap);
+    const first = timed(gw, askLast(CAP - 1), maxCap);
     const state = suspended(await first.acts.runAgentStep(base));
     const h = timed(gw, [allow('ok')], maxCap);
     await h.acts.runAgentStep({ ...base, resume: state });

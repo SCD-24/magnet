@@ -6,12 +6,13 @@ export const DEFAULT_PORT = 4040;
 /** Default of ROOM_POST_MAX_PER_TASK: room posts one task may make. */
 export const DEFAULT_ROOM_POST_MAX_PER_TASK = 3;
 
-/** Default of AGENT_MAX_TOOL_ROUNDS: tool-using model rounds per task step. */
-export const DEFAULT_AGENT_MAX_TOOL_ROUNDS = 40;
-/** Fewest tool rounds per step AGENT_MAX_TOOL_ROUNDS accepts. */
+/**
+ * Default of AGENT_MAX_TOOL_ROUNDS: a high safety cap on tool-using model rounds per task step. An
+ * agent with no budget row has no spend bound, so a cap of 200 bounds a looping agent; 0 opts out.
+ */
+export const DEFAULT_AGENT_MAX_TOOL_ROUNDS = 200;
+/** Fewest tool rounds per step AGENT_MAX_TOOL_ROUNDS accepts when it sets a cap (0 sets none). */
 export const MIN_AGENT_MAX_TOOL_ROUNDS = 4;
-/** Most tool rounds per step AGENT_MAX_TOOL_ROUNDS accepts; the call log is sized from it. */
-export const MAX_AGENT_MAX_TOOL_ROUNDS = 100;
 
 /** Environment keys for the Guard connection (URL plus mTLS material). */
 const GUARD_KEYS = [
@@ -102,13 +103,23 @@ export const configSchema = z
       .int()
       .positive()
       .default(DEFAULT_ROOM_POST_MAX_PER_TASK),
-    /** Tool-using model rounds per task step before the wrap-up answer. */
-    AGENT_MAX_TOOL_ROUNDS: z.coerce
-      .number()
-      .int()
-      .min(MIN_AGENT_MAX_TOOL_ROUNDS)
-      .max(MAX_AGENT_MAX_TOOL_ROUNDS)
-      .default(DEFAULT_AGENT_MAX_TOOL_ROUNDS),
+    /**
+     * Cap on tool-using model rounds per task step, before the wrap-up answer. Empty or unset =
+     * DEFAULT_AGENT_MAX_TOOL_ROUNDS (200); 0 = no cap (an explicit operator opt-out: a step then
+     * ends by its reply, its wall-time attempts, the agent's spend budget or a cancel); otherwise
+     * an integer of at least MIN_AGENT_MAX_TOOL_ROUNDS, with no upper bound.
+     */
+    AGENT_MAX_TOOL_ROUNDS: z.preprocess(
+      // Empty (as `.env` and Compose pass an unset value) means the default, not 0.
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.coerce
+        .number()
+        .int()
+        .refine((n) => n === 0 || n >= MIN_AGENT_MAX_TOOL_ROUNDS, {
+          message: `must be 0 (no cap) or at least ${MIN_AGENT_MAX_TOOL_ROUNDS}`,
+        })
+        .default(DEFAULT_AGENT_MAX_TOOL_ROUNDS),
+    ),
     /** 'true' or '1' turns the native development features on; off by default (unset, empty or anything else is off). */
     NATIVE_DEVELOPMENT: z.preprocess(
       (v) => (typeof v === 'string' ? ['true', '1'].includes(v.trim().toLowerCase()) : v),

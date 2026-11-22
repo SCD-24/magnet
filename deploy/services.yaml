@@ -490,8 +490,10 @@ services:
       # Shared-files bucket; platform-api, agent-worker, computer-runtime and minio-init read the
       # same SHARED_FILES_S3_BUCKET (Compose: from .env, default magnet-shared).
       SHARED_FILES_S3_BUCKET: magnet-shared
-      # Tool rounds per task step (4-100); reminders show as the limit nears, then a wrap-up answer.
-      AGENT_MAX_TOOL_ROUNDS: '40'
+      # Cap on tool rounds per task step: default 200, a safety bound for agents with no budget row;
+      # 0 = no cap (explicit opt-out, spend risk); otherwise 4 or more, no upper bound. Reminders
+      # show as the cap nears, then a wrap-up answer.
+      AGENT_MAX_TOOL_ROUNDS: '200'
       # Native development features: on by default; 'false' hides the Developer and QA setups and
       # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
       # runtime-run checks, and never switches a safeguard off.
@@ -536,7 +538,7 @@ services:
         SHARED_FILES_S3_ACCESS_KEY: magnet-agent-worker
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
-        AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-40}'
+        AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-200}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
         # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
         # runtime-run checks, and never switches a safeguard off.

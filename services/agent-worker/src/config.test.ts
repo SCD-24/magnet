@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configSchema } from './config.js';
+import { configSchema, DEFAULT_AGENT_MAX_TOOL_ROUNDS } from './config.js';
 
 describe('configSchema', () => {
   it('applies defaults outside production', () => {
@@ -8,14 +8,23 @@ describe('configSchema', () => {
     expect(cfg.TEMPORAL_NAMESPACE).toBe('default');
     expect(cfg.DATABASE_URL).toBeUndefined();
     expect(cfg.ROOM_POST_MAX_PER_TASK).toBe(3);
-    expect(cfg.AGENT_MAX_TOOL_ROUNDS).toBe(40);
+    expect(cfg.AGENT_MAX_TOOL_ROUNDS).toBe(200);
   });
 
-  it('reads AGENT_MAX_TOOL_ROUNDS within 4 to 100 and rejects anything else', () => {
+  it('reads AGENT_MAX_TOOL_ROUNDS: unset or empty is 200, 0 is no cap, else 4 or more with no upper bound', () => {
     const rounds = (v: string) => configSchema.safeParse({ AGENT_MAX_TOOL_ROUNDS: v });
+    for (const dflt of ['', '  ']) expect(rounds(dflt).data?.AGENT_MAX_TOOL_ROUNDS).toBe(200);
+    expect(DEFAULT_AGENT_MAX_TOOL_ROUNDS).toBe(200);
+    for (const none of ['0', ' 0 ']) expect(rounds(none).data?.AGENT_MAX_TOOL_ROUNDS).toBe(0);
     expect(rounds('4').data?.AGENT_MAX_TOOL_ROUNDS).toBe(4);
-    expect(rounds('100').data?.AGENT_MAX_TOOL_ROUNDS).toBe(100);
-    for (const bad of ['3', '101', '12.5', 'many']) expect(rounds(bad).success).toBe(false);
+    expect(rounds('500').data?.AGENT_MAX_TOOL_ROUNDS).toBe(500);
+    expect(rounds('100000').data?.AGENT_MAX_TOOL_ROUNDS).toBe(100000);
+    for (const bad of ['1', '3', '-1', '12.5', 'many']) expect(rounds(bad).success).toBe(false);
+  });
+
+  it('names the minimum in the AGENT_MAX_TOOL_ROUNDS error', () => {
+    const res = configSchema.safeParse({ AGENT_MAX_TOOL_ROUNDS: '3' });
+    expect(res.error?.issues[0]?.message).toBe('must be 0 (no cap) or at least 4');
   });
 
   it('reads NATIVE_DEVELOPMENT as on only for true or 1, trimmed, any case; off by default', () => {

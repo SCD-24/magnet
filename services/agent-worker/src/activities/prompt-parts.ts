@@ -76,10 +76,15 @@ function isLegacyResume(input: RunAgentStepInput): boolean {
  * task's own context first, then the stable context.
  * @param input - the step input.
  * @param routines - this agent's routines read at step start; set only with a routines tool.
+ * @param toolRoundCap - the step's finite tool-round cap, when one is set; it adds the budget notice.
  * @returns the context string; empty when there is nothing to say.
  */
-export function requestContext(input: RunAgentStepInput, routines?: RoutinesSnapshot): string {
-  const stable = stableContext(input.context, input);
+export function requestContext(
+  input: RunAgentStepInput,
+  routines?: RoutinesSnapshot,
+  toolRoundCap?: number,
+): string {
+  const stable = stableContext(input.context, { ...input, toolRoundCap });
   if (!isLegacyResume(input)) return stable;
   const volatile = volatileContext(input.context, { ...input, routines });
   return [volatile, stable].filter((s) => s !== '').join('\n\n');
@@ -120,17 +125,25 @@ function taskContextChars(messages: readonly Message[]): number {
   return 0;
 }
 
+/** Characters of the stable context: for a legacy resume `req.context` also holds the task's own. */
+function stableChars(req: GenerateRequest, input?: RunAgentStepInput, cap?: number): number {
+  if (input === undefined || !isLegacyResume(input)) return req.context.length;
+  return stableContext(input.context, { ...input, toolRoundCap: cap }).length;
+}
+
 /**
  * How big each part of a request is.
  * @param req - the request as sent to the gateway.
  * @param input - the step input; with a legacy resume, the task context in `context` is counted.
+ * @param cap - the step's finite tool-round cap, as given to `requestContext`.
  * @returns the character counts and the tool count.
  */
-export function promptSizeOf(req: GenerateRequest, input?: RunAgentStepInput): PromptSize {
-  const legacy = input !== undefined && isLegacyResume(input);
-  const stableContextChars = legacy
-    ? stableContext(input.context, input).length
-    : req.context.length;
+export function promptSizeOf(
+  req: GenerateRequest,
+  input?: RunAgentStepInput,
+  cap?: number,
+): PromptSize {
+  const stableContextChars = stableChars(req, input, cap);
   const historyContextChars = taskContextChars(req.messages);
   const volatileContextChars = historyContextChars + req.context.length - stableContextChars;
   const messageChars = req.messages.reduce(

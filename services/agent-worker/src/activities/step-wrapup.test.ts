@@ -1,15 +1,19 @@
 import { CancelledFailure } from '@temporalio/activity';
 import { describe, expect, it } from 'vitest';
-import { MAX_TOOL_ROUNDS } from './index.js';
 import { CUT_OFF_NOTICE } from './final-reply.js';
 import type { Response } from './step-harness.js';
 import { allow, base, cancelSwitch, harness, textRes, useRes } from './step-harness.js';
 import { TOO_MANY_ROUNDS_TEXT, WRAP_UP_INSTRUCTION } from './step-wrapup.js';
 
+/** The cap these tests set; steps have none unless AGENT_MAX_TOOL_ROUNDS sets one. */
+const MAX_TOOL_ROUNDS = 40;
+
 const capped = (wrapUp: Response) =>
   harness(
     [...Array.from({ length: MAX_TOOL_ROUNDS }, () => useRes('echo')), wrapUp],
     [allow('ok')],
+    undefined,
+    { maxToolRounds: MAX_TOOL_ROUNDS },
   );
 
 const replyOf = (h: ReturnType<typeof harness>) =>

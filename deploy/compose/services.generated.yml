@@ -276,7 +276,7 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
-      AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-40}'
+      AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-200}'
       COMPUTER_TLS_CA: '/var/run/magnet/tls/bundle.pem'
       COMPUTER_TLS_CERT: '/var/run/magnet/tls/tls.crt'
       COMPUTER_TLS_KEY: '/var/run/magnet/tls/tls.key'

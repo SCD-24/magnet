@@ -226,11 +226,13 @@ export interface PromptEnv {
   attachments?: readonly AttachmentRef[] | undefined;
   /** The members the waking message also named. */
   alsoNamed?: readonly string[] | undefined;
+  /** The finite tool-round cap of a step (AGENT_MAX_TOOL_ROUNDS); absent, 0 or Infinity = none. */
+  toolRoundCap?: number | undefined;
 }
 
 /**
- * How the agent is told of its tool-round budget. Stable: it names no count, which changes per
- * round; the per-round reminders follow the tool results as the limit nears (round-budget.ts).
+ * How the agent is told of its tool-round cap. Stable: it names no count, which changes per
+ * round; the per-round reminders follow the tool results as the cap nears (round-budget.ts).
  */
 export const TOOL_ROUND_BUDGET_NOTICE = [
   'Each task step has a limited number of tool rounds.',
@@ -239,9 +241,11 @@ export const TOOL_ROUND_BUDGET_NOTICE = [
   'When few remain, finish the most important part, then say what is done, what is left, and the exact next step.',
 ].join(' ');
 
-/** The budget notice, for turns that offer tools (only a tool round counts against the budget). */
+/** The budget notice, for turns that offer tools while a finite cap is set (0 = no cap, no notice). */
 function toolRoundBudgetBlock(env: PromptEnv | undefined): string {
-  return (env?.tools.length ?? 0) > 0 ? TOOL_ROUND_BUDGET_NOTICE : '';
+  const cap = env?.toolRoundCap;
+  const capped = cap !== undefined && Number.isFinite(cap) && cap > 0;
+  return capped && (env?.tools.length ?? 0) > 0 ? TOOL_ROUND_BUDGET_NOTICE : '';
 }
 
 function joinBlocks(blocks: string[]): string {
@@ -253,10 +257,12 @@ function joinBlocks(blocks: string[]): string {
  * definition, grants or the deployment change. The computer notice when this deployment has no
  * agent computers, then the <your_environment> block when the offered tools are given, then the
  * web search notice when the user has no key, then the tool-round budget notice when tools are
- * offered, then, last, the agent's pinned documents (prompt-knowledge.ts). Nothing here depends on the task, thread, room, memory, time or round, so a provider can
- * reuse it from cache across tasks.
+ * offered and a finite cap is set (the default; none with AGENT_MAX_TOOL_ROUNDS=0), then, last, the
+ * agent's pinned documents (prompt-knowledge.ts). Nothing here depends on the task, thread, room,
+ * memory, time or round, so a provider can reuse it from cache across tasks.
  * @param context - the run context built by agent-runtime.
- * @param env - the tools offered this turn; absent = no environment block and no budget notice.
+ * @param env - the tools offered this turn and the round cap; absent = no environment block and no
+ *   budget notice.
  * @returns the context string; empty when there is nothing to say.
  */
 export function stableContext(context: RunContext, env?: PromptEnv): string {

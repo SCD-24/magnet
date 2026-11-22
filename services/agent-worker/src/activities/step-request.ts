@@ -37,14 +37,15 @@ function toChatMessage(m: ModelMessage): GenerateRequest['messages'][number] {
  * @param input - the step input.
  * @param messages - conversation so far; defaults to the resume state or the fresh context.
  * @param routines - this agent's routines read at step start; used only by a legacy resume.
+ * @param toolRoundCap - the step's finite tool-round cap, when one is set; the prompt then says so.
  * @returns the gateway request.
  */
 export function buildGenerateRequest(
   input: RunAgentStepInput,
   messages: ModelMessage[] = input.resume?.messages ?? taskMessages(input),
   routines?: RoutinesSnapshot,
+  toolRoundCap?: number,
 ): GenerateRequest {
-  const context = requestContext(input, routines);
   const identity = selfIdentityLine(input.context);
   return {
     userId: input.userId,
@@ -54,7 +55,7 @@ export function buildGenerateRequest(
     system: identity === '' ? input.instructions : `${identity}\n\n${input.instructions}`,
     provider: input.model?.provider ?? '',
     model: input.model?.id ?? '',
-    context,
+    context: requestContext(input, routines, toolRoundCap),
     messages: messages.map(toChatMessage),
     maxTokens: MAX_TOKENS,
     tools: input.tools.map((t) => ({

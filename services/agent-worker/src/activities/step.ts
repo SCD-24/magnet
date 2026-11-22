@@ -49,7 +49,6 @@ import type { StepOutcome } from './usage.js';
 
 export { MAX_TOKENS, buildGenerateRequest } from './step-request.js';
 export type { GenerateRequest } from './step-request.js';
-export { MAX_TOOL_ROUNDS } from './round-budget.js';
 /** Newest screenshots left attached when older ones are detached (in batches; see below). */
 export const KEEP_RECENT_SCREENSHOTS = 2;
 /** Screenshots that may arrive before older ones are detached together, keeping the prefix cached. */
@@ -118,7 +117,7 @@ export interface ActivityDeps {
   nativeDevelopment?: boolean;
   /** Room posts one task may make (ROOM_POST_MAX_PER_TASK); absent = the default. */
   roomPostMaxPerTask?: number;
-  /** Tool rounds per step (AGENT_MAX_TOOL_ROUNDS); absent = MAX_TOOL_ROUNDS. */
+  /** Tool rounds per step (AGENT_MAX_TOOL_ROUNDS); 0 = no cap; absent (tests) = no cap too. */
   maxToolRounds?: number;
   /** Clock (epoch ms) that times each model call for the call log and the step; absent = Date.now. */
   now?: () => number;
@@ -272,8 +271,9 @@ async function budgetedCall(
   await state.budget.check(spentMicros(state.total));
   const keep = [KEEP_RECENT_SCREENSHOTS, SCREENSHOT_DETACH_BATCH] as const;
   const messages = keepRecentImagesInBatches(state.messages, ...keep);
-  const request = buildGenerateRequest(input, messages, routines);
-  sized.promptSize ??= promptSizeOf(request, input);
+  const cap = toolRoundCap(deps);
+  const request = buildGenerateRequest(input, messages, routines, cap);
+  sized.promptSize ??= promptSizeOf(request, input, cap);
   const gateway = (signal?: AbortSignal) => generateOrFail(deps, request, signal);
   const { reply, failure } = await loggedCall(deps, state, round, gateway);
   if (failure !== undefined) throw failure;

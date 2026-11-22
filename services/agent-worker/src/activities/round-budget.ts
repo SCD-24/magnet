@@ -1,12 +1,13 @@
-/** The tool-round budget of a step: its cap, and the reminders the agent sees as it nears it. */
+/**
+ * The tool-round cap of a step, and the reminders the agent sees as it nears it. The default cap is
+ * 200 (config.ts). With AGENT_MAX_TOOL_ROUNDS=0, an explicit operator opt-out, the cap is Infinity:
+ * no reminder is due and no wrap-up call is made, so a step runs until it replies, runs out of wall
+ * time (it then continues in a fresh attempt), exhausts the agent's spend budget or is cancelled.
+ */
 import { PLATFORM_MARK } from '@magnet/runtime-contracts';
 import type { ModelMessage } from '@magnet/runtime-contracts';
-import { DEFAULT_AGENT_MAX_TOOL_ROUNDS } from '../config.js';
 import type { CheckpointRound, CheckpointState, StepCheckpoint } from './checkpoint.js';
 import { restore, roundRecord } from './step-checkpoint.js';
-
-/** Default max tool-using model rounds per step; one extra wrap-up call may follow (see step-wrapup.ts). */
-export const MAX_TOOL_ROUNDS = DEFAULT_AGENT_MAX_TOOL_ROUNDS;
 
 /** Rounds left at the first reminder. */
 const FIRST_REMINDER_LEFT = 10;
@@ -29,10 +30,11 @@ export { PLATFORM_MARK };
 /**
  * The tool-round cap of a step.
  * @param deps - the activity deps; `maxToolRounds` is AGENT_MAX_TOOL_ROUNDS when set.
- * @returns the configured cap, else MAX_TOOL_ROUNDS.
+ * @returns the configured cap; Infinity (no cap) when it is 0 or absent (the config default is 200).
  */
 export function toolRoundCap(deps: { maxToolRounds?: number | undefined }): number {
-  return deps.maxToolRounds ?? MAX_TOOL_ROUNDS;
+  const cap = deps.maxToolRounds;
+  return cap === undefined || cap <= 0 ? Infinity : cap;
 }
 
 /**
