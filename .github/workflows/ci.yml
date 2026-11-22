@@ -145,7 +145,7 @@ jobs:
     if: needs.changes.outputs.integration == 'true'
     runs-on: ubuntu-latest
     # Capped at 11 min by infra/ci-integration.test.ts: ~1.5x the ~7 min the Vitest half took inside the
-    # 11m20s combined green run 42008115475 (setup ~55s, Vitest ~344s); the MinIO image build is layer-cached.
+    # 11m20s combined green run 42008115475 (setup ~55s, Vitest ~344s).
     timeout-minutes: 11
     services:
       postgres:
@@ -179,7 +179,8 @@ jobs:
       MINIO_AGENT_WORKER_PASSWORD: ci-only-password-worker
       MINIO_COMPUTER_RUNTIME_PASSWORD: ci-only-password-runtime
       MINIO_MEMORY_ENGINE_PASSWORD: ci-only-password-memory
-      MINIO_MC_IMAGE: magnet/minio-dev:ci
+      # PGSTY Silo, pinned like docker-compose.yml (infra/compose.test.ts checks they agree).
+      MINIO_MC_IMAGE: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
       SHARED_FILES_S3_ENDPOINT: http://127.0.0.1:9000
       SHARED_FILES_S3_ACCESS_KEY: magnet-platform-api
       SHARED_FILES_S3_SECRET_KEY: ci-only-password-api
@@ -217,26 +218,17 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Build MinIO
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: ./infra/minio
-          load: true
-          tags: magnet/minio-dev:ci
-          cache-from: type=gha,scope=minio
-          cache-to: type=gha,mode=max,scope=minio
-
-      - name: Start MinIO and create the magnet-shared bucket and service users
+      - name: Start Silo (MinIO-compatible store) and create the magnet-shared bucket and service users
         run: |
           docker run -d --name minio --network host \
             -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
-            magnet/minio-dev:ci server /data
+            "$MINIO_MC_IMAGE" server /data
           docker run --rm --network host \
             -e MINIO_ENDPOINT=http://127.0.0.1:9000 -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
             -e MINIO_PLATFORM_API_PASSWORD -e MINIO_AGENT_WORKER_PASSWORD \
             -e MINIO_COMPUTER_RUNTIME_PASSWORD -e MINIO_MEMORY_ENGINE_PASSWORD \
             -v "$PWD/infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro" \
-            --entrypoint /bin/sh magnet/minio-dev:ci /bootstrap-buckets.sh magnet-shared
+            --entrypoint /bin/sh "$MINIO_MC_IMAGE" /bootstrap-buckets.sh magnet-shared
 
       - name: Prepare Temporal test server cache dir
         run: mkdir -p "$TEMPORAL_TEST_SERVER_DIR"

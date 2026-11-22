@@ -503,11 +503,22 @@ describe('docker-compose.yml', () => {
     );
   });
 
-  it('builds minio from source with the image tag matching MINIO_RELEASE', () => {
+  it('runs the pinned PGSTY Silo image (tag and digest) for minio and minio-init, not a build', () => {
     const minio = services.minio;
-    expect(minio?.build?.context).toBe('./infra/minio');
-    const image = minio?.image ?? '';
-    expect(image.slice(image.lastIndexOf(':') + 1)).toBe(minio?.build?.args?.MINIO_RELEASE);
+    const init = services['minio-init'];
+    expect(minio?.build).toBeUndefined();
+    expect(init?.build).toBeUndefined();
+    expect(minio?.image).toMatch(
+      /^docker\.io\/pgsty\/silo:RELEASE\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z@sha256:[0-9a-f]{64}$/,
+    );
+    expect(init?.image).toBe(minio?.image);
+    // CI runs the same image for its scoped-user and bootstrap steps.
+    expect(read('../.github/workflows/ci.yml')).toContain(`MINIO_MC_IMAGE: ${minio?.image}`);
+    expect(minio?.healthcheck?.test).toEqual(['CMD', 'silo', 'healthcheck', 'ready']);
+    expect(minio?.ports).toEqual([
+      '${MAGNET_BIND_ADDR:-127.0.0.1}:9000:9000',
+      '${MAGNET_BIND_ADDR:-127.0.0.1}:9001:9001',
+    ]);
   });
 
   it('bootstraps the private magnet-shared bucket with a one-shot minio-init service', () => {
@@ -525,15 +536,11 @@ describe('docker-compose.yml', () => {
       expect(env.SHARED_FILES_S3_BUCKET).toBe(environment?.SHARED_FILES_S3_BUCKET);
       expect(helm.services[name]?.env.SHARED_FILES_S3_BUCKET).toBe('magnet-shared');
     }
-    expect(init?.build?.context).toBe('./infra/minio');
-    const image = init?.image ?? '';
-    expect(image.slice(image.lastIndexOf(':') + 1)).toBe(init?.build?.args?.MINIO_RELEASE);
     expect(init?.entrypoint).toEqual(['/bin/sh', '/bootstrap-buckets.sh']);
     expect(init?.volumes).toContain('./infra/minio/bootstrap-buckets.sh:/bootstrap-buckets.sh:ro');
     const script = read('../infra/minio/bootstrap-buckets.sh');
     expect(script).toContain('mc mb --ignore-existing');
     expect(script).toContain('mc anonymous set none');
-    expect(read('../infra/minio/Dockerfile')).toContain('COPY --from=mc-build /out/mc /usr/bin/mc');
   });
 
   it('gives minio-init one required password per service and runs no service as MinIO root', () => {
@@ -566,7 +573,8 @@ describe('docker-compose.yml', () => {
     expect(script).toContain('mc admin user add local "$user" "$password"');
     expect(script).toContain('mc admin policy create local "$user"');
     // attach is skipped only when the user already carries the policy; other failures stop the script
-    expect(script).toContain('mc admin user info local "$user" | grep -q "PolicyName: $user');
+    expect(script).toContain('info="$(mc admin user info local "$user")"');
+    expect(script).toContain('*"PolicyName: $user") return 0 ;;');
     expect(script).toContain('mc admin policy attach local "$user" --user "$user"');
     expect(script).not.toMatch(/attach[^\n]*\|\|/);
     expect(script).not.toMatch(/mc (rb|rm)\b/);

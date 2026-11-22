@@ -80,7 +80,7 @@ export const REQUIRED_ENV = [
   ],
   [
     'MINIO_MC_IMAGE',
-    'image holding mc that re-runs infra/minio/bootstrap-buckets.sh, e.g. the magnet/minio-dev build',
+    'image holding mc that re-runs infra/minio/bootstrap-buckets.sh, e.g. the pinned docker.io/pgsty/silo image of docker-compose.yml',
   ],
   [
     'TEMPORAL_TEST_SERVER',

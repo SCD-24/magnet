@@ -100,7 +100,7 @@ services:
       # Same value as agent-runtime's and connector-runner's: 'brave' (the default; web search
       # stays off for each user until they add their own key). Empty hides the Settings key row.
       WEB_SEARCH_PROVIDER: brave
-      # Shared-folder object store (MinIO/S3) behind /v1/shared-files: all of ENDPOINT / ACCESS_KEY /
+      # Shared-folder object store (Silo or any S3) behind /v1/shared-files: all of ENDPOINT / ACCESS_KEY /
       # SECRET_KEY or none (config.ts); unset => the routes answer 503. The keys come from Vault
       # (secretEnv). Override the endpoint per environment (Helm) with the real S3 URL.
       SHARED_FILES_S3_ENDPOINT: http://minio:9000
@@ -482,7 +482,7 @@ services:
       ROUTINES_API_TLS_CERT: ''
       ROUTINES_API_TLS_KEY: ''
       ROUTINES_API_TLS_CA: ''
-      # Shared-files object store (MinIO/S3) holding checkpointed tool results over 16 KiB (#270).
+      # Shared-files object store (Silo or any S3) holding checkpointed tool results over 16 KiB (#270).
       # All of ENDPOINT / ACCESS_KEY / SECRET_KEY or none (config.ts); without them such a round is
       # not checkpointed. Override the endpoint per environment (Helm) with the real S3 URL; the
       # keys come from Vault (secretEnv).

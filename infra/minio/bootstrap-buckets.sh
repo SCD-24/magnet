@@ -1,5 +1,6 @@
 #!/bin/sh
-# DEV-ONLY: idempotently create the given private buckets on the dev MinIO, then one MinIO user
+# DEV-ONLY: idempotently create the given private buckets on the dev store (PGSTY Silo, a MinIO
+# fork that keeps the MINIO_* variables and the `mc admin` API), then one MinIO-style user
 # and policy per service that reaches the shared-files bucket (so no service needs root).
 # Usage: bootstrap-buckets.sh <bucket>...   (the compose `minio-init` service passes magnet-shared)
 # The service policies name SHARED_FILES_S3_BUCKET (default magnet-shared), as the services do.
@@ -110,9 +111,12 @@ provision_user() {
   "${policy}_policy" >"$policy_dir/$user.json"
   mc admin user add local "$user" "$password" >/dev/null
   mc admin policy create local "$user" "$policy_dir/$user.json" >/dev/null
-  if mc admin user info local "$user" | grep -q "PolicyName: $user\$"; then
-    return 0
-  fi
+  # The Silo image has no grep (ubi-micro): match the `PolicyName: <user>` line with a shell pattern.
+  info="$(mc admin user info local "$user")"
+  case "$info" in
+    *"PolicyName: $user") return 0 ;;
+    *"PolicyName: $user"[[:space:]]*) return 0 ;;
+  esac
   mc admin policy attach local "$user" --user "$user" >/dev/null
 }
 
