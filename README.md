@@ -29,6 +29,12 @@
 
 _Screenshots come from the web app running against its fixture mock API, so the agents and messages are sample data._
 
+> **Source-available, not open source.** Magnet is licensed under the
+> [PolyForm Noncommercial License 1.0.0](LICENSE). Personal, research, educational, charitable and
+> public-sector use is free. Use by or for a for-profit company needs a commercial license, with a
+> free 30-day evaluation and a free license on request for small companies. See
+> [COMMERCIAL.md](COMMERCIAL.md).
+
 ## About
 
 Magnet is a multi-agent platform: users run agents that act through sandboxed VMs, governed by a separate policy service and backed by durable workflows, memory and an event log. Users connect outside apps through a connector catalogue or their own MCP servers, and an optional brain learns lessons from tool outcomes. See [docs/architecture/overview.md](docs/architecture/overview.md) for the full architecture.
@@ -229,3 +235,11 @@ The Cargo workspace (`Cargo.toml`) holds seven crates under `crates/` (`action-h
 ## Documentation
 
 See [docs/](docs/).
+
+## License
+
+Magnet is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). It is free
+for noncommercial use. Commercial use needs a paid license: see [COMMERCIAL.md](COMMERCIAL.md) for
+who needs one, the free evaluation and the free license for small companies. The [NOTICE](NOTICE)
+file carries the required copyright line. Third-party components keep their own licenses. To report
+a vulnerability, see [SECURITY.md](SECURITY.md).

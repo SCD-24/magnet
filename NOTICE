@@ -1,0 +1,8 @@
+Required Notice: Copyright (c) 2026 Glenn Chon (https://github.com/SCD-24/magnet)
+
+Magnet is source-available software under the PolyForm Noncommercial License 1.0.0 (see LICENSE).
+Use by or for a for-profit company needs a commercial license (see COMMERCIAL.md).
+
+Third-party software that Magnet builds on or runs next to (Postgres, Temporal, Keycloak, Vault,
+SPIRE, MinIO and others, plus every npm and crate dependency) keeps its own license. The
+PolyForm license above covers only the code in this repository.
