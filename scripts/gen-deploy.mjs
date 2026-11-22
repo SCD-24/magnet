@@ -29,6 +29,9 @@ const HEALTH_RETRIES = 5;
 // Host directory with per-service TLS material (relative to deploy/compose/); the one-shot
 // `tls-init` service creates anything missing there (infra/tls/ is git-ignored).
 const TLS_DIR = `\${MAGNET_TLS_DIR:-../../infra/tls/dev}`;
+// Host interface every published port binds to: loopback unless MAGNET_BIND_ADDR overrides it.
+// Docker bypasses host firewalls (ufw), so a bare `HOST:CONTAINER` would expose the port to the internet.
+const BIND_ADDR = `\${MAGNET_BIND_ADDR:-127.0.0.1}`;
 const YAML_OPTIONS = {
   lineWidth: 0,
   singleQuote: true,
@@ -383,6 +386,10 @@ function tlsInitBlock() {
 function composeBlock(svc, byName) {
   const dependsOn = composeDependsOn(svc, byName);
   const volumes = composeVolumes(svc);
+  // `internal` is a Helm-only mTLS listener (it does not run under Compose): not published.
+  const published = Object.entries(svc.ports)
+    .filter(([kind]) => kind !== 'internal' && !svc.compose?.unpublish?.includes(kind))
+    .map(([, p]) => BIND_ADDR + ':' + p + ':' + p);
   const block = {
     image: `${svc.image.repository}:\${MAGNET_IMAGE_TAG:-dev}`,
     build: {
@@ -394,10 +401,7 @@ function composeBlock(svc, byName) {
     ...(svc.compose?.optIn ? { profiles: ['apps'] } : {}),
     ...(Object.keys(dependsOn).length > 0 ? { depends_on: dependsOn } : {}),
     environment: composeEnv(svc),
-    // `internal` is a Helm-only mTLS listener (it does not run under Compose): not published.
-    ports: Object.entries(svc.ports)
-      .filter(([kind]) => kind !== 'internal' && !svc.compose?.unpublish?.includes(kind))
-      .map(([, p]) => `${p}:${p}`),
+    ...(published.length > 0 ? { ports: published } : {}),
     ...(volumes.length > 0 ? { volumes } : {}),
     ...(svc.compose?.privileged ? { privileged: true } : {}),
     ...(svc.compose?.devices?.length ? { devices: svc.compose.devices } : {}),

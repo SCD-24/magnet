@@ -53,7 +53,7 @@ services:
       TOOL_REGISTRY_DB_PASSWORD: ${TOOL_REGISTRY_DB_PASSWORD:?set in .env}
       POLICY_GUARD_DB_PASSWORD: ${POLICY_GUARD_DB_PASSWORD:?set in .env}
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432'
     volumes:
       # PG18 images keep PGDATA at /var/lib/postgresql/18/docker, so the volume mounts the parent.
       # A PG16 data directory cannot start on 18, so the stack no longer uses the old `postgres-data`
@@ -156,7 +156,7 @@ services:
     volumes:
       - ./infra/temporal/dynamicconfig.yaml:/etc/temporal/config/dynamicconfig/docker.yaml:ro
     ports:
-      - '7233:7233'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:7233:7233'
     healthcheck:
       # The frontend binds to the container IP (not localhost); nc is busybox's, the only probe in the image.
       test: ['CMD-SHELL', 'nc -z "$$(hostname)" 7233']
@@ -188,7 +188,7 @@ services:
     environment:
       TEMPORAL_ADDRESS: temporal:7233
     ports:
-      - '8233:8080'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:8233:8080'
     restart: '${MAGNET_RESTART_POLICY:-no}'
 
   keycloak:
@@ -207,7 +207,7 @@ services:
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in .env}
     ports:
-      - '8080:8080'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:8080:8080'
     restart: '${MAGNET_RESTART_POLICY:-no}'
 
   # Persistent (file-storage) Vault, not dev mode: secrets such as users' provider API keys survive
@@ -223,7 +223,7 @@ services:
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
     ports:
-      - '8200:8200'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:8200:8200'
     volumes:
       - ./infra/vault/config.hcl:/vault/config/config.hcl:ro
       - ./infra/vault/entrypoint.sh:/vault/entrypoint.sh:ro
@@ -279,8 +279,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set in .env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set in .env}
     ports:
-      - '9000:9000'
-      - '9001:9001'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:9000:9000'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:9001:9001'
     volumes:
       - minio-data:/data
     restart: '${MAGNET_RESTART_POLICY:-no}'
@@ -380,8 +380,7 @@ services:
       - '/bin/sh /preflight.sh server || echo "spire-preflight (server): warning: check exited $$?; starting spire-server anyway"; exec /opt/spire/bin/spire-server run "$$@"'
       - spire-server
     command: ['-config', '/opt/spire/conf/server/server.conf']
-    ports:
-      - '8081:8081'
+    # No `ports:`: only spire-agent and spire-bootstrap reach 8081, over the Compose network.
     depends_on:
       tls-init:
         condition: service_completed_successfully

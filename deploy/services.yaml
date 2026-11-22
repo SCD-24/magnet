@@ -716,6 +716,7 @@ services:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
         DATABASE_URL: 'postgres://magnet_tool_registry:${TOOL_REGISTRY_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       dependsOn: [postgres]
+      unpublish: [grpc]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -1015,6 +1016,7 @@ services:
         EXECUTOR_URL: https://connector-runner:4121
         INTENT_JUDGE_URL: https://model-gateway:4102
       dependsOn: [postgres, temporal, keycloak]
+      unpublish: [grpc]
     dependsOnMigrations: true
     deploy:
       kubernetes: true
@@ -1095,7 +1097,7 @@ services:
         EGRESS_VM_ALLOW_NON_WEB_PORTS: '1'
         EGRESS_VM_PRIVATE_HOST_ALLOWLIST: '${EGRESS_VM_PRIVATE_HOST_ALLOWLIST:-}'
       dependsOn: [vault]
-      unpublish: [proxy]
+      unpublish: [grpc, proxy]
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -1155,6 +1157,7 @@ services:
       volumes:
         - '../../services/tool-mcp-registry/connectors:/var/run/magnet/connectors:ro'
       dependsOn: [vault]
+      unpublish: [grpc]
     dependsOnMigrations: false
     deploy:
       kubernetes: true
@@ -1247,6 +1250,7 @@ services:
         - 'computer-runtime-state:/var/lib/magnet/firecracker'
         - 'computer-runtime-cold-tier:/var/lib/magnet/cold-tier'
       dependsOn: [postgres, minio, computer-cold-tier-init]
+      unpublish: [grpc]
     dependsOnMigrations: true
     deploy:
       kubernetes: true

@@ -83,7 +83,7 @@ services:
       WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
-      - '4000:4000'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4000:4000'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/platform-api:/var/run/magnet/tls:ro'
     healthcheck:
@@ -130,7 +130,7 @@ services:
       REGISTRY_URL: 'https://agent-registry:4101'
       WEB_ORIGIN: '${WEB_ORIGIN:-http://localhost:5173}'
     ports:
-      - '4010:4010'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4010:4010'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/event-ingestion:/var/run/magnet/tls:ro'
     healthcheck:
@@ -175,7 +175,7 @@ services:
       SLACK_SIGNING_SECRET: '${SLACK_SIGNING_SECRET:-}'
       WEB_APP_URL: 'http://localhost:5173'
     ports:
-      - '4020:4020'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4020:4020'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/channel-gateway:/var/run/magnet/tls:ro'
     healthcheck:
@@ -238,7 +238,7 @@ services:
       WEB_APP_URL: 'http://localhost:5173'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
-      - '4030:4030'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4030:4030'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/agent-runtime:/var/run/magnet/tls:ro'
       - 'spire-server-socket:/tmp/spire-server/private'
@@ -308,7 +308,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
     ports:
-      - '4040:4040'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4040:4040'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/agent-worker:/var/run/magnet/tls:ro'
       - 'spire-agent-admin:/run/spire/agent/admin'
@@ -353,7 +353,7 @@ services:
       TEMPORAL_ADDRESS: 'temporal:7233'
       TEMPORAL_NAMESPACE: 'default'
     ports:
-      - '4050:4050'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4050:4050'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/task-scheduler:/var/run/magnet/tls:ro'
     healthcheck:
@@ -393,8 +393,8 @@ services:
       NODE_ENV: '${MAGNET_NODE_ENV:-}'
       PORT: '4060'
     ports:
-      - '4060:4060'
-      - '4101:4101'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4060:4060'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4101:4101'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/agent-registry:/var/run/magnet/tls:ro'
     healthcheck:
@@ -434,8 +434,7 @@ services:
       NODE_ENV: '${MAGNET_NODE_ENV:-}'
       PORT: '4070'
     ports:
-      - '4070:4070'
-      - '4111:4111'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4070:4070'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/tool-mcp-registry:/var/run/magnet/tls:ro'
     healthcheck:
@@ -485,8 +484,8 @@ services:
       SHARED_FILES_S3_ENDPOINT: 'http://minio:9000'
       SHARED_FILES_S3_SECRET_KEY: '${MINIO_MEMORY_ENGINE_PASSWORD:?set in .env}'
     ports:
-      - '4080:4080'
-      - '4103:4103'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4080:4080'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4103:4103'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/memory-engine:/var/run/magnet/tls:ro'
     healthcheck:
@@ -536,8 +535,8 @@ services:
       VAULT_ADDR: 'http://vault:8200'
       VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
     ports:
-      - '4090:4090'
-      - '4102:4102'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4090:4090'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4102:4102'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/model-gateway:/var/run/magnet/tls:ro'
     healthcheck:
@@ -576,7 +575,7 @@ services:
       PORT: '4100'
       WEB_SEARCH_PROVIDER: '${WEB_SEARCH_PROVIDER:-brave}'
     ports:
-      - '4100:4100'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4100:4100'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/connector-runner:/var/run/magnet/tls:ro'
     healthcheck:
@@ -635,8 +634,7 @@ services:
       TOOL_RISK_URL: 'https://tool-mcp-registry:4111'
       USER_DIRECTORY_URL: 'https://agent-registry:4101'
     ports:
-      - '4200:4200'
-      - '4201:4201'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4200:4200'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/policy-guard/guard-keys:/var/run/magnet/guard-keys:ro'
@@ -681,8 +679,7 @@ services:
       VAULT_ADDR: 'http://vault:8200'
       VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
     ports:
-      - '4210:4210'
-      - '4211:4211'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4210:4210'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/egress-proxy/vm-ca:/var/run/magnet/vm-ca:ro'
@@ -715,8 +712,7 @@ services:
       VAULT_ADDR: 'http://vault:8200'
       VAULT_TOKEN: '${VAULT_DEV_ROOT_TOKEN:?set in .env}'
     ports:
-      - '4220:4220'
-      - '4221:4221'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4220:4220'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/oauth-broker:/var/run/magnet/tls:ro'
       - '../../services/tool-mcp-registry/connectors:/var/run/magnet/connectors:ro'
@@ -770,8 +766,7 @@ services:
       VM_ISSUER_CA_CERT: '/var/run/magnet/vm-issuer/vm-issuer.crt'
       VM_ISSUER_CA_KEY: '/var/run/magnet/vm-issuer/vm-issuer.key'
     ports:
-      - '4240:4240'
-      - '4241:4241'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:4240:4240'
     volumes:
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/computer-runtime:/var/run/magnet/tls:ro'
       - '${MAGNET_TLS_DIR:-../../infra/tls/dev}/computer-runtime/vm-ca:/var/run/magnet/vm-ca:ro'
@@ -800,7 +795,7 @@ services:
     environment:
       PORT: '5173'
     ports:
-      - '5173:5173'
+      - '${MAGNET_BIND_ADDR:-127.0.0.1}:5173:5173'
     healthcheck:
       test:
         - 'CMD'

@@ -183,8 +183,8 @@ describe('docker-compose.yml', () => {
 
   it('keeps the egress-proxy VM listener (4213) off the host and points computer-runtime at it', () => {
     const egress = generated['egress-proxy'] as Service & { ports?: string[] };
-    // 4212 (the HTTP proxy) is unpublished (compose.unpublish: [proxy]); in-network clients reach it.
-    expect(egress.ports).toEqual(['4210:4210', '4211:4211']);
+    // 4211 (gRPC) and 4212 (HTTP proxy) are unpublished (compose.unpublish); in-network clients reach them.
+    expect(egress.ports).toEqual(['${MAGNET_BIND_ADDR:-127.0.0.1}:4210:4210']);
     expect(Object.fromEntries(envEntries(egress)).EGRESS_VM_PROXY_PORT).toBe('4213');
     const runtime = Object.fromEntries(envEntries(generated['computer-runtime'] as Service));
     expect(runtime.FIRECRACKER_EGRESS_PROXY_ADDR).toBe('egress-proxy:4213');
@@ -210,6 +210,34 @@ describe('docker-compose.yml', () => {
         expect(svc.ports, `${svc.name}.${kind}`).toHaveProperty(kind);
       }
     }
+  });
+
+  it('binds every published port to MAGNET_BIND_ADDR (loopback by default)', () => {
+    const prefix = '${MAGNET_BIND_ADDR:-127.0.0.1}:';
+    let count = 0;
+    for (const [file, svcs] of [
+      ['docker-compose.yml', services],
+      ['services.generated.yml', generated],
+    ] as const) {
+      for (const [name, svc] of Object.entries(svcs)) {
+        for (const port of (svc as Service & { ports?: string[] }).ports ?? []) {
+          expect(String(port).startsWith(prefix), `${file} ${name}: ${String(port)}`).toBe(true);
+          count += 1;
+        }
+      }
+    }
+    expect(count).toBeGreaterThan(0);
+  });
+
+  it('keeps the dev:all gRPC ports 4101-4103 published, loopback-bound', () => {
+    const bound = (name: string, port: number): string[] =>
+      ((generated[name] as Service & { ports?: string[] }).ports ?? []).filter((p) =>
+        p.endsWith(`:${port}:${port}`),
+      );
+    const prefix = '${MAGNET_BIND_ADDR:-127.0.0.1}:';
+    expect(bound('agent-registry', 4101)).toEqual([`${prefix}4101:4101`]);
+    expect(bound('model-gateway', 4102)).toEqual([`${prefix}4102:4102`]);
+    expect(bound('memory-engine', 4103)).toEqual([`${prefix}4103:4103`]);
   });
 
   it('runs computer-runtime privileged with the Firecracker driver by default', () => {
