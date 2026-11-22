@@ -199,7 +199,7 @@ describe('stream alive forwarding', () => {
     const a = await connect('a');
     const b = await connect('b');
     const [child, root] = [ulid(), ulid()];
-    vi.mocked(fetchWaitingTasks).mockResolvedValueOnce([root]);
+    vi.mocked(fetchWaitingTasks).mockResolvedValueOnce([{ taskId: root, kind: 'sub_agent' }]);
     notify('task_alive', alivePayload(USER_A, child));
     await vi.waitFor(() => expect(a.filter((f) => f.type === 'alive')).toHaveLength(2));
     await barrier([USER_A, a], [USER_B, b]);

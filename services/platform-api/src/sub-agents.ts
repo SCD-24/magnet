@@ -33,28 +33,60 @@ const LIST_SQL = `SELECT id, name, status, depth, parent_sub_agent_id, tools_cei
   WHERE parent_task_id = $1 OR root_task_id = $1
   ORDER BY created_at, id LIMIT $2`;
 
-const WAITING_SQL = `SELECT parent_task_id, root_task_id FROM runtime.sub_agent
-  WHERE child_task_id = $1`;
+/** Most delegation hops {@link WAITING_SQL} follows up from a task; stops a malformed cycle. */
+const WAITING_MAX_HOPS = 20;
+
+// A sub-agent's child names its root and spawner (runtime.sub_agent). A task made by delegate_task
+// has no sub_agent row: its parent is only runtime.task.parent_task_id, followed up the chain.
+const WAITING_SQL = `WITH RECURSIVE chain(task_id, hop) AS (
+    SELECT parent_task_id, 1 FROM runtime.task WHERE id = $1 AND parent_task_id IS NOT NULL
+    UNION ALL
+    SELECT t.parent_task_id, c.hop + 1 FROM chain c JOIN runtime.task t ON t.id = c.task_id
+      WHERE t.parent_task_id IS NOT NULL AND c.hop < ${String(WAITING_MAX_HOPS)})
+  SELECT root_task_id AS task_id, 0 AS ord, 'sub_agent' AS kind FROM runtime.sub_agent
+    WHERE child_task_id = $1
+  UNION ALL SELECT parent_task_id, 1, 'sub_agent' FROM runtime.sub_agent WHERE child_task_id = $1
+  UNION ALL SELECT task_id, 1 + hop, 'delegation' FROM chain
+  ORDER BY ord`;
+
+/** Why a task waits on a child: it has sub-agents of its own, or it only delegated a task. */
+export type WaitingKind = 'sub_agent' | 'delegation';
+
+/** A task that waits on another one, and why. */
+export interface WaitingTask {
+  taskId: string;
+  kind: WaitingKind;
+}
 
 /**
- * The tasks that wait on a sub-agent's child task: the task that spawned it and the root task of
- * its tree (the one whose chat the user is in). A waiting task runs no step, so it sends no
- * liveness of its own; the stream reports the child's liveness for these too. Read under the
- * user's row-level security, so another user's task id finds nothing.
+ * The tasks that wait on a child task: for a sub-agent, the task that spawned it and the root task
+ * of its tree (the one whose chat the user is in); for a task made by delegate_task, its parent
+ * and that parent's own parents. A waiting task runs no step, so it sends no liveness of its own;
+ * the stream reports the child's liveness for these too. Read under the user's row-level
+ * security, so another user's task id finds nothing.
  * @param pool - connection pool.
  * @param userId - tenant ULID.
  * @param childTaskId - the task that reported it is alive.
- * @returns the waiting task ids, root first; empty when the task is not a sub-agent's.
+ * @returns the waiting tasks, each once (its sub_agent kind wins over delegation): for a
+ *   sub-agent the root first, then the spawner, then any delegation ancestors; for delegation
+ *   alone the parent first, then its parents, nearest first. Empty when nothing waits on it.
  */
 export async function fetchWaitingTasks(
   pool: pg.Pool,
   userId: string,
   childTaskId: string,
-): Promise<string[]> {
+): Promise<WaitingTask[]> {
   const res = await withUserContext(pool, userId, (c) =>
-    c.query<{ parent_task_id: string; root_task_id: string }>(WAITING_SQL, [childTaskId]),
+    c.query<{ task_id: string; kind: WaitingKind }>(WAITING_SQL, [childTaskId]),
   );
-  return [...new Set(res.rows.flatMap((r) => [r.root_task_id, r.parent_task_id]))];
+  const seen = new Set<string>([childTaskId]); // a malformed cycle must not name the task itself
+  const waiting: WaitingTask[] = [];
+  for (const { task_id: taskId, kind } of res.rows) {
+    if (seen.has(taskId)) continue;
+    seen.add(taskId);
+    waiting.push({ taskId, kind });
+  }
+  return waiting;
 }
 
 interface SubAgentRow {

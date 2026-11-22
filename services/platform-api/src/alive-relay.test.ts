@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALIVE_RELAY_CACHE_MAX, AliveRelay } from './alive-relay.js';
 import { fetchWaitingTasks } from './sub-agents.js';
+import type { WaitingTask } from './sub-agents.js';
 
 vi.mock('./sub-agents.js', () => ({ fetchWaitingTasks: vi.fn() }));
 
@@ -10,8 +11,11 @@ const USER_B = '01XXXXXXXXXXXXXXXXXXXXXX08';
 const CHILD = '01HZX3Q8V0K6M2N4P5R7S9T1WC';
 const PARENT = '01HZX3Q8V0K6M2N4P5R7S9T1WD';
 const ROOT = '01HZX3Q8V0K6M2N4P5R7S9T1WE';
+const GRAND = '01HZX3Q8V0K6M2N4P5R7S9T1WF';
 const pool = {} as pg.Pool;
 const lookup = vi.mocked(fetchWaitingTasks);
+const subAgent = (taskId: string): WaitingTask => ({ taskId, kind: 'sub_agent' });
+const delegation = (taskId: string): WaitingTask => ({ taskId, kind: 'delegation' });
 
 function setup() {
   const send = vi.fn();
@@ -27,7 +31,7 @@ describe('AliveRelay', () => {
   beforeEach(() => lookup.mockReset());
 
   it("repeats a sub-agent's alive frame for the root and parent tasks waiting on it", async () => {
-    lookup.mockResolvedValue([ROOT, PARENT]);
+    lookup.mockResolvedValue([subAgent(ROOT), subAgent(PARENT)]);
     const { send, forward } = setup();
     await forward(USER_A, CHILD, ['ws1', 'ws2']);
     const frame = (taskId: string) => ({ type: 'alive', taskId });
@@ -44,6 +48,18 @@ describe('AliveRelay', () => {
     expect(lookup).toHaveBeenCalledWith(pool, USER_A, CHILD);
   });
 
+  it('marks only the sub-agent paths subAgents, not a delegation ancestor', async () => {
+    lookup.mockResolvedValue([subAgent(ROOT), subAgent(PARENT), delegation(GRAND)]);
+    const { send, forward } = setup();
+    await forward(USER_A, CHILD);
+    expect(send.mock.calls.map(([, frame]) => frame)).toEqual([
+      { type: 'alive', taskId: CHILD },
+      { type: 'alive', taskId: ROOT, subAgents: true },
+      { type: 'alive', taskId: PARENT, subAgents: true },
+      { type: 'alive', taskId: GRAND },
+    ]);
+  });
+
   it('sends only the own frame of a task nobody waits on', async () => {
     lookup.mockResolvedValue([]);
     const { forward, sentTasks } = setup();
@@ -52,7 +68,7 @@ describe('AliveRelay', () => {
   });
 
   it('looks a task up once however often it pings, also when nobody waits on it', async () => {
-    lookup.mockResolvedValueOnce([ROOT]).mockResolvedValueOnce([]);
+    lookup.mockResolvedValueOnce([subAgent(ROOT)]).mockResolvedValueOnce([]);
     const { forward, sentTasks } = setup();
     for (const taskId of [CHILD, CHILD, CHILD, ROOT, ROOT]) await forward(USER_A, taskId);
     expect(lookup).toHaveBeenCalledTimes(2);
@@ -60,7 +76,7 @@ describe('AliveRelay', () => {
   });
 
   it("never serves one user's remembered answer to another user", async () => {
-    lookup.mockResolvedValueOnce([ROOT]).mockResolvedValueOnce([]);
+    lookup.mockResolvedValueOnce([subAgent(ROOT)]).mockResolvedValueOnce([]);
     const { forward, sentTasks } = setup();
     await forward(USER_A, CHILD);
     await forward(USER_B, CHILD);
@@ -76,7 +92,7 @@ describe('AliveRelay', () => {
   });
 
   it('still sends the own frame when the lookup fails, logs it and asks again next time', async () => {
-    lookup.mockRejectedValueOnce(new Error('db down')).mockResolvedValueOnce([ROOT]);
+    lookup.mockRejectedValueOnce(new Error('db down')).mockResolvedValueOnce([subAgent(ROOT)]);
     const { logger, forward, sentTasks } = setup();
     await expect(forward(USER_A, CHILD)).resolves.toBeUndefined();
     expect(sentTasks()).toEqual([CHILD]);
