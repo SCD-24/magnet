@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { DEFAULT_MODEL } from '@magnet/api-contract/agent-defaults';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { DEFAULT_MODEL_CHEAP, DEFAULT_MODEL_FRONTIER, parseModelRef } from './config.js';
 import {
   PRICES_AS_OF,
@@ -114,5 +117,35 @@ describe('staticPricing', () => {
 
   it('exposes an ISO as-of date', () => {
     expect(PRICES_AS_OF).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  describe('every model the product offers is priced', () => {
+    const SERVICES_YAML = new URL('../../../deploy/services.yaml', import.meta.url);
+    const refsOf = (list: unknown): ReturnType<typeof parseModelRef>[] =>
+      String(list ?? '')
+        .split(',')
+        .map((raw) => raw.trim())
+        .filter((raw) => raw !== '')
+        .map(parseModelRef);
+    const firstParty = (refs: ReturnType<typeof parseModelRef>[]) =>
+      refs.filter((ref) => ref.provider !== 'openrouter');
+
+    it('prices the model new agents are created with', () => {
+      expect(staticPricing('anthropic', DEFAULT_MODEL.id)).toBeDefined();
+    });
+
+    it('prices every first-party model in the deployed model-gateway env', () => {
+      const manifest = parse(readFileSync(SERVICES_YAML, 'utf8')) as {
+        services: { name: string; env?: Record<string, unknown> }[];
+      };
+      const env = manifest.services.find((s) => s.name === 'model-gateway')?.env ?? {};
+      const refs = firstParty(
+        ['MODEL_FRONTIER', 'MODEL_CHEAP', 'MODEL_ALLOWLIST'].flatMap((key) => refsOf(env[key])),
+      );
+      expect(refs.length).toBeGreaterThan(0);
+      for (const ref of refs) {
+        expect(staticPricing(ref.provider, ref.model), `${ref.provider}:${ref.model}`).toBeDefined();
+      }
+    });
   });
 });
