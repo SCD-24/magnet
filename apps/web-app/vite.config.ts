@@ -70,7 +70,12 @@ const CACHE_DIR = process.env.E2E_VITE_CACHE_DIR;
 
 export default defineConfig({
   ...(CACHE_DIR ? { cacheDir: CACHE_DIR } : {}),
-  server: { port: DEV_PORT },
+  // Anti-framing only: a full CSP would break HMR. Production headers come from nginx
+  // (deploy/docker/web-app.Dockerfile).
+  server: {
+    port: DEV_PORT,
+    headers: { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" },
+  },
   build: { target: BUILD_TARGETS },
   // Dev pre-bundling uses Rolldown's default target, which may reject noVNC's top-level await.
   optimizeDeps: { rolldownOptions: { transform: { target: BUILD_TARGETS } } },
