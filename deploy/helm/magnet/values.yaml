@@ -97,6 +97,9 @@ keycloak:
   enabled: true
   externalUrl: ''
   fullnameOverride: 'keycloak'
+  # The keycloakx 7.0.1 chart defaults to Keycloak 26.0.7 (out of support); match docker-compose.yml.
+  image:
+    tag: '26.8.2'
   command:
     - '/opt/keycloak/bin/kc.sh'
     - 'start'
