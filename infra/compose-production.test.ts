@@ -146,7 +146,10 @@ const modeServices = (): string[] =>
     .filter((s) => s.language === 'node' || ['egress-proxy', 'policy-guard'].includes(s.name))
     .map((s) => s.name);
 
-/** Services that keep the dev opt-in (`${MAGNET_INSECURE_DEV_AUTH-1}`); platform-api does not. */
+/**
+ * Services that still wire the flag (`${MAGNET_INSECURE_DEV_AUTH:-}`): the four gRPC servers and
+ * channel-gateway's internal listener. All serve mTLS in Compose, so the flag is off unless set.
+ */
 const DEV_AUTH_SERVICES = [
   'agent-registry',
   'channel-gateway',
@@ -189,8 +192,19 @@ describe('production mode via deploy/compose/production.env', () => {
     expect(resolved(name, 'NODE_ENV', {})).toBe('');
   });
 
-  it('without production.env exactly the dev-auth services get MAGNET_INSECURE_DEV_AUTH=1', () => {
+  it('without production.env no service gets MAGNET_INSECURE_DEV_AUTH=1 (off by default, #788)', () => {
     const on = modeServices().filter((n) => resolved(n, 'MAGNET_INSECURE_DEV_AUTH', {}) === '1');
+    expect(on).toEqual([]);
+  });
+
+  it('the dev-auth services resolve to empty by default and only an explicit =1 turns them on', () => {
+    for (const n of DEV_AUTH_SERVICES) {
+      expect(resolved(n, 'MAGNET_INSECURE_DEV_AUTH', {}), n).toBe('');
+      expect(resolved(n, 'MAGNET_INSECURE_DEV_AUTH', { MAGNET_INSECURE_DEV_AUTH: '1' }), n).toBe('1');
+    }
+    const on = modeServices().filter(
+      (n) => resolved(n, 'MAGNET_INSECURE_DEV_AUTH', { MAGNET_INSECURE_DEV_AUTH: '1' }) === '1',
+    );
     expect(on.sort()).toEqual(DEV_AUTH_SERVICES);
   });
 

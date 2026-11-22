@@ -312,9 +312,9 @@ services:
         GATEWAY_TLS_CERT: /var/run/magnet/tls/tls.crt
         GATEWAY_TLS_KEY: /var/run/magnet/tls/tls.key
         GATEWAY_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Compose now serves the internal mTLS listener (GATEWAY_TLS_*); the flag stays as the dev opt-in to unauthenticated callers (#418).
-        # '1' when unset (dev, CI); deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
-        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
+        # Compose serves the internal mTLS listener (GATEWAY_TLS_*) and every caller presents a SPIFFE certificate (#418).
+        # Off by default (#788). Opt in with MAGNET_INSECURE_DEV_AUTH=1 only for one service run by hand without TLS. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH:-}'
       tls:
         prefix: GATEWAY
         mountPath: /var/run/magnet/tls
@@ -668,9 +668,9 @@ services:
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
-        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
-        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
+        # Off by default (#788): Compose serves mTLS and every caller presents a SPIFFE certificate.
+        # Opt in with MAGNET_INSECURE_DEV_AUTH=1 only for one service run by hand without TLS. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH:-}'
       tls:
         prefix: GRPC
         mountPath: /var/run/magnet/tls
@@ -788,9 +788,9 @@ services:
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
-        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
-        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
+        # Off by default (#788): Compose serves mTLS and every caller presents a SPIFFE certificate.
+        # Opt in with MAGNET_INSECURE_DEV_AUTH=1 only for one service run by hand without TLS. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH:-}'
         # memory-engine's own read-only user; the bucket bootstrap one-shot creates it with this password.
         SHARED_FILES_S3_ACCESS_KEY: magnet-memory-engine
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_MEMORY_ENGINE_PASSWORD:?set in .env}'
@@ -861,9 +861,9 @@ services:
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
-        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
-        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
+        # Off by default (#788): Compose serves mTLS and every caller presents a SPIFFE certificate.
+        # Opt in with MAGNET_INSECURE_DEV_AUTH=1 only for one service run by hand without TLS. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH:-}'
       tls:
         prefix: GRPC
         mountPath: /var/run/magnet/tls
@@ -911,9 +911,9 @@ services:
         GRPC_TLS_CERT: /var/run/magnet/tls/tls.crt
         GRPC_TLS_KEY: /var/run/magnet/tls/tls.key
         GRPC_TLS_CA: /var/run/magnet/tls/bundle.pem
-        # Dev default, kept although Compose serves mTLS now (#418): '1' when unset (dev, CI);
-        # deploy/compose/production.env sets it empty, which turns it off. Helm never sets it.
-        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH-1}'
+        # Off by default (#788): Compose serves mTLS and every caller presents a SPIFFE certificate.
+        # Opt in with MAGNET_INSECURE_DEV_AUTH=1 only for one service run by hand without TLS. Helm never sets it.
+        MAGNET_INSECURE_DEV_AUTH: '${MAGNET_INSECURE_DEV_AUTH:-}'
       tls:
         prefix: GRPC
         mountPath: /var/run/magnet/tls
