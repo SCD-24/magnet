@@ -72,7 +72,7 @@ function setup(
   const agents = {
     // The registry answers NotFound for an archived agent, exactly as for an unknown one.
     getAgent: vi.fn(() =>
-      archived.agentId === true ? notFound() : Promise.resolve({ id: 'byTarget' }),
+      archived.agentId === true ? notFound() : Promise.resolve({ id: 'byTarget', definitionVersion: '1' }),
     ),
     resolveHandle: vi.fn((r: { handle: string }) =>
       r.handle === 'ghost' || archived.handles?.includes(r.handle) === true

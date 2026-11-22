@@ -6,7 +6,7 @@ import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { createBackoff } from './backoff.js';
-import { DEFAULT_WAKE_RETRY_MAX_AGE_MS, DEFAULT_WAKE_RETRY_MAX_ATTEMPTS } from './config.js';
+import { effectiveWakeRetry } from './config.js';
 import type { WakeRetryLimits } from './config.js';
 import { EVENT_ABANDONED_ALERT, alertsOf, guardErrorCode, isGuardFailure } from './guard-error.js';
 import type { AlertRecorder } from './guard-error.js';
@@ -16,6 +16,7 @@ import { createListener } from './listener.js';
 import type { ListenClient } from './listener.js';
 import { loadRoom, resolveRoomTargets } from './room-routing.js';
 import type { HandleLookup, RoomTargets, RoomWakeContext } from './room-routing.js';
+import { MissingActiveVersionError } from './routing-version.js';
 import { createTask, trackMisses } from './routing.js';
 import type { AgentsClient, EventRow, RoutingDeps, WorkflowStarter } from './routing.js';
 
@@ -85,6 +86,8 @@ export interface EventSubscriberSpec {
    * (or for a failure that is not a Guard failure) an event is retried until it succeeds.
    */
   abandon?(deps: RoutingDeps, row: EventRow, error: unknown): Promise<void>;
+  /** Also give up (same caps, then an alert) on an agent with no active version (#678). */
+  abandonMissingVersion?: boolean;
 }
 
 /** Failed attempts at one event, kept across drain passes until it is handled or abandoned. */
@@ -188,10 +191,8 @@ async function handleMessage(deps: RoutingDeps, row: EventRow): Promise<boolean>
 }
 
 /**
- * Whether to give up on an event whose handler just failed with `error`: only for a subscriber
- * with an abandon hook and a failed Guard call, once the event has failed the configured number
- * of attempts or for the configured time. Records the attempt, and on giving up abandons the event
- * (which throws if it cannot record the drop, so the event stays pending) and raises the alert.
+ * Whether to give up on an event whose handler just failed with `error`: a Guard failure (with an
+ * abandon hook) or a missing active version (abandonMissingVersion), once attempts or time run out.
  */
 async function abandoned(
   ctx: { deps: RoutingDeps; name: string; spec: EventSubscriberSpec; tried: Map<string, Attempts> },
@@ -199,21 +200,20 @@ async function abandoned(
   error: unknown,
 ): Promise<boolean> {
   const { deps, name, spec, tried } = ctx;
-  if (spec.abandon === undefined || !isGuardFailure(error)) return false;
+  const noVersion = spec.abandonMissingVersion === true && error instanceof MissingActiveVersionError;
+  if (!noVersion && (spec.abandon === undefined || !isGuardFailure(error))) return false;
   const now = (deps.now ?? Date.now)();
   const attempts = tried.get(row.id) ?? { count: 0, firstAt: now };
   attempts.count += 1;
   tried.set(row.id, attempts);
-  const limits = {
-    maxAttempts: deps.wakeRetry?.maxAttempts ?? DEFAULT_WAKE_RETRY_MAX_ATTEMPTS,
-    maxAgeMs: deps.wakeRetry?.maxAgeMs ?? DEFAULT_WAKE_RETRY_MAX_AGE_MS,
-  };
+  const limits = effectiveWakeRetry(deps.wakeRetry);
   if (attempts.count < limits.maxAttempts && now - attempts.firstAt < limits.maxAgeMs) {
     return false;
   }
-  await spec.abandon(deps, row, error);
+  if (!noVersion) await spec.abandon?.(deps, row, error);
+  const code = noVersion ? 'missing_active_version' : guardErrorCode(error);
   alertsOf(deps).record(EVENT_ABANDONED_ALERT, {
-    ...{ subscriber: name, code: guardErrorCode(error), eventId: row.id, userId: row.user_id },
+    ...{ subscriber: name, code, eventId: row.id, userId: row.user_id },
     ...{ attempts: attempts.count, ageMs: now - attempts.firstAt },
   });
   return true;
@@ -395,5 +395,6 @@ export function createSubscriber(deps: SubscriberDeps): Subscriber {
     types: [MESSAGE_TYPE],
     handle: handleMessage,
     skipHandledReplays: true,
+    abandonMissingVersion: true,
   });
 }

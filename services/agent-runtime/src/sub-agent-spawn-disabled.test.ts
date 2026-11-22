@@ -13,7 +13,10 @@ vi.mock('@magnet/db', async (original) => ({
   skillsForAgent: () => Promise.resolve([]),
 }));
 vi.mock('./agent-wake.js', () => ({ createDelegatedTask: () => Promise.resolve('child-1') }));
-vi.mock('./routing.js', () => ({ activeVersionOf: () => Promise.resolve(3) }));
+vi.mock('./routing-version.js', async (original) => ({
+  ...(await original<object>()),
+  pinnableVersionOf: () => Promise.resolve(3),
+}));
 vi.mock('./room-routing.js', async (original) => ({
   ...(await original<object>()),
   loadRoom: () => Promise.resolve(undefined),

@@ -261,7 +261,7 @@ export interface DelegatedTask {
   correlationId: string;
   /** The child task's thread: the delegation message id. */
   threadId: string;
-  /** The delegate's active definition version (see activeVersionOf); null when unset. */
+  /** The delegate's active definition version (see pinnableVersionOf); null when unset. */
   definitionVersion: number | null;
   /** The delegating turn's taint; the child also inherits the parent task's stored taint. */
   taint?: readonly string[];

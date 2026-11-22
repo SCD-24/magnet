@@ -30,9 +30,9 @@ vi.mock('./agent-wake.js', async (original) => ({
   ...(await original<object>()),
   createDelegatedTask: mocks.created,
 }));
-vi.mock('./routing.js', async (original) => ({
+vi.mock('./routing-version.js', async (original) => ({
   ...(await original<object>()),
-  activeVersionOf: () => Promise.resolve(3),
+  pinnableVersionOf: () => Promise.resolve(3),
 }));
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';

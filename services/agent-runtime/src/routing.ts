@@ -22,6 +22,7 @@ import type { ChannelTaskInput } from './delivery-types.js';
 import type { AlertRecorder } from './guard-error.js';
 import { lineageOf } from './run-id.js';
 import type { RunOrigin } from './run-id.js';
+import { pinnableVersionOf } from './routing-version.js';
 
 /** A message.received row as read by the subscriber. */
 export interface EventRow {
@@ -197,29 +198,6 @@ async function wakeCapped(c: pg.PoolClient, seed: TaskSeed): Promise<boolean> {
   return (count.rows[0]?.n ?? 0) >= wakeCap.limit;
 }
 
-/**
- * The owner agent's active definition version, to pin on the task: the Guard blocks every
- * proposal of a task whose version is unset (definition_version_unset), and compares the
- * version the worker sends against it. Null when the registry reports none (or no agent).
- * @param deps - the registry lookup.
- * @param userId - tenant id.
- * @param agentId - the task's owner agent.
- */
-export async function activeVersionOf(
-  deps: { agents: VersionLookup },
-  userId: string,
-  agentId: string,
-): Promise<number | null> {
-  try {
-    const agent = await deps.agents.getAgent({ userId, agentId });
-    const version = Number.parseInt(agent.definitionVersion ?? '', 10);
-    return Number.isSafeInteger(version) ? version : null;
-  } catch (error) {
-    if (ConnectError.from(error).code === Code.NotFound) return null;
-    throw error;
-  }
-}
-
 /** Record the task.created event for a freshly inserted task, on the caller's transaction. */
 async function recordTaskCreated(
   c: pg.PoolClient,
@@ -236,11 +214,11 @@ async function recordTaskCreated(
 async function insertOrFind(
   deps: RoutingDeps,
   seed: TaskSeed,
+  version: number,
 ): Promise<{ taskId: string; inserted: boolean } | undefined> {
   const { row, agentId } = seed;
   const newTaskId = deps.newId();
   const params: (string | number | null | readonly string[])[] = [newTaskId, agentId, seed.goal];
-  const version = await activeVersionOf(deps, row.user_id, agentId);
   params.push(workflowIdFor(newTaskId), row.user_id, row.id, seed.requestedBy, seed.hop);
   params.push(seed.correlationId, version);
   return withUserContext(deps.pool, row.user_id, async (c) => {
@@ -272,7 +250,7 @@ export interface DelegatedTaskSeed {
   correlationId: string;
   parentTaskId: string;
   delegationDepth: number;
-  /** The delegate's active definition version (see {@link activeVersionOf}); null when unset. */
+  /** The delegate's active definition version (see pinnableVersionOf); null when unset. */
   definitionVersion: number | null;
   /** The child task's thread (for the task.created event) and the delegating turn's taint. */
   input: { threadId: string; taint?: readonly string[] };
@@ -339,7 +317,9 @@ async function startWorkflow(deps: RoutingDeps, input: ChannelTaskInput): Promis
  * @param seed - what the task is created from.
  */
 export async function createTaskFromSeed(deps: RoutingDeps, seed: TaskSeed): Promise<void> {
-  const found = await insertOrFind(deps, seed);
+  const version = await pinnableVersionOf(deps, seed.row.user_id, seed.agentId);
+  if (version === undefined) return void deps.logger.warn({ event: 'task.no_agent' }, 'no agent');
+  const found = await insertOrFind(deps, seed, version);
   if (found === undefined) {
     const { wakeCap } = seed;
     if (wakeCap !== undefined) logCapped(deps.logger, wakeCap.dropped);

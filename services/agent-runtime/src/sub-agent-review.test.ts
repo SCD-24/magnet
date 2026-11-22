@@ -35,7 +35,10 @@ vi.mock('@magnet/api-contract/skills', async (original) => {
 });
 vi.mock('./room-routing.js', () => ({ loadRoom: mocks.room }));
 vi.mock('./agent-wake.js', () => ({ createDelegatedTask: mocks.created }));
-vi.mock('./routing.js', () => ({ activeVersionOf: () => Promise.resolve(3) }));
+vi.mock('./routing-version.js', async (original) => ({
+  ...(await original<object>()),
+  pinnableVersionOf: () => Promise.resolve(3),
+}));
 
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAW';

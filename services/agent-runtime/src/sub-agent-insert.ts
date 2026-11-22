@@ -72,7 +72,7 @@ export interface InsertCtx {
   input: PrepareSubAgentInput;
   call: SpawnToolInput;
   parent: Parent;
-  version: number | null;
+  version: number;
   model: SubAgentModel;
   review?: ReviewFacts;
   /** The wave width, read before the transaction for a call that names a plan task. */

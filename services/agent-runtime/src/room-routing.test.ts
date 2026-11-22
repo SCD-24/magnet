@@ -73,7 +73,7 @@ function routingPool(payload: object, fx: Fixture) {
 
 function agentsStub(): RoutingDeps['agents'] {
   return {
-    getAgent: vi.fn().mockResolvedValue({ id: 'byTarget' }),
+    getAgent: vi.fn().mockResolvedValue({ id: 'byTarget', definitionVersion: '1' }),
     resolveHandle: vi.fn((r: { handle: string }) => {
       const id = HANDLES[r.handle];
       return id === undefined

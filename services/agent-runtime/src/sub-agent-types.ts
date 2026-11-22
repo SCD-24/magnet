@@ -9,6 +9,7 @@ import {
   DEFAULT_SUB_AGENT_MAX_DEPTH,
   DEFAULT_SUB_AGENT_MAX_TOTAL,
 } from './sub-agent-limits.js';
+import { MissingActiveVersionError, pinnableVersionOf } from './routing-version.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 import type { ToolRef } from './tool-describe.js';
 
@@ -169,8 +170,27 @@ export const SKILLS_TOOL_ID = 'skills';
 /** The skills tool action that returns a skill's instructions. */
 export const SKILLS_READ_ACTION = 'read';
 
+const NO_PARENT_VERSION = 'parent agent has no active version; sub-agent not started';
+
 /** A refused prepare result with its reason. */
 export const rejected = (error: string): PrepareSubAgentResult => ({ status: 'rejected', error });
+
+/**
+ * The version to pin on the sub-agent's child task (never null: the Guard refuses every call of
+ * a task with no version), or the refusal when the parent has none or is gone.
+ */
+export async function parentVersionOf(
+  deps: Pick<SubAgentDeps, 'agents'>,
+  input: { userId: string; parentAgentId: string },
+): Promise<number | PrepareSubAgentResult> {
+  try {
+    const version = await pinnableVersionOf(deps, input.userId, input.parentAgentId);
+    return version ?? rejected('unknown parent agent');
+  } catch (error) {
+    if (error instanceof MissingActiveVersionError) return rejected(NO_PARENT_VERSION);
+    throw error;
+  }
+}
 
 /** Hex SHA-256 of a string. */
 export const sha256 = (text: string): string =>

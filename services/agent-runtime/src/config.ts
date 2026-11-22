@@ -299,3 +299,14 @@ export function wakeRetryLimits(config: Config): WakeRetryLimits {
 
 /** Parsed agent-runtime configuration. */
 export type Config = z.output<typeof configSchema>;
+
+/**
+ * The retry caps in force: the injected limits, else the defaults.
+ * @param limits - the injected limits, if any.
+ */
+export function effectiveWakeRetry(limits?: WakeRetryLimits): WakeRetryLimits {
+  return {
+    maxAttempts: limits?.maxAttempts ?? DEFAULT_WAKE_RETRY_MAX_ATTEMPTS,
+    maxAgeMs: limits?.maxAgeMs ?? DEFAULT_WAKE_RETRY_MAX_AGE_MS,
+  };
+}

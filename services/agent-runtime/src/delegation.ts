@@ -37,7 +37,8 @@ import {
 } from './room-delegation.js';
 import type { RoomDelegationFacts } from './room-delegation.js';
 import type { RoomInfo } from './room-routing.js';
-import { activeVersionOf } from './routing.js';
+import { pinnableVersionOf } from './routing-version.js';
+import { MissingActiveVersionError } from './routing-version.js';
 
 /** Registry surface of the delegation activities (owner-scoped). */
 export interface DelegationAgents extends HandleResolver {
@@ -90,6 +91,7 @@ interface Written {
 
 const PRIORITY = 'normal';
 const NOT_STARTED = 'delegation could not be started';
+const NO_VERSION = 'recipient agent has no active version; delegation not started';
 
 /** Rolls the delegation transaction back: the task holding its key is not this parent's child. */
 class ForeignTaskError extends Error {}
@@ -293,7 +295,7 @@ async function createChild(
   deps: DelegationDeps,
   plan: Plan,
   w: Written,
-  definitionVersion: number | null,
+  definitionVersion: number,
 ): Promise<string> {
   const { input, recipientId } = plan;
   const childTaskId = await createDelegatedTask(c, deps, {
@@ -314,7 +316,7 @@ async function writeDelegation(
   c: pg.PoolClient,
   deps: DelegationDeps,
   plan: Plan,
-  definitionVersion: number | null,
+  definitionVersion: number,
 ): Promise<PrepareDelegationResult> {
   const args = writeArgsOf(deps, plan);
   const lineage = delegationLineage(plan, args.ids.messageId);
@@ -339,10 +341,12 @@ async function writeDelegation(
  */
 async function delegate(deps: DelegationDeps, plan: Plan): Promise<PrepareDelegationResult> {
   const { userId } = plan.input;
-  const version = await activeVersionOf(deps, userId, plan.recipientId);
   try {
+    const version = await pinnableVersionOf(deps, userId, plan.recipientId);
+    if (version === undefined) return rejected('unknown recipient agent');
     return await withUserContext(deps.pool, userId, (c) => writeDelegation(c, deps, plan, version));
   } catch (error) {
+    if (error instanceof MissingActiveVersionError) return rejected(NO_VERSION);
     if (error instanceof ForeignTaskError) return rejected(NOT_STARTED);
     throw error;
   }

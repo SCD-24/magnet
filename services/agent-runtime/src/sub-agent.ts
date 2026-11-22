@@ -13,12 +13,11 @@ import type {
   SpawnToolInput,
 } from '@magnet/runtime-contracts';
 import { noteGuardFailure } from './guard-error.js';
-import { activeVersionOf } from './routing.js';
 import { checks } from './sub-agent-checks.js';
 import type pg from 'pg';
 import { insertSubAgent, subAgentExists } from './sub-agent-insert.js';
 import { reviewStartRefusal } from './sub-agent-review.js';
-import { canonicalTools, rejected, sha256 } from './sub-agent-types.js';
+import { canonicalTools, parentVersionOf, rejected, sha256 } from './sub-agent-types.js';
 import { insertWaveWidth } from './sub-agent-wave.js';
 import type {
   ModelRouter,
@@ -358,7 +357,8 @@ async function prepared(
   if ('status' in checked) return checked;
   const refused = await askGuard(deps, input, checked.call);
   if (refused !== undefined) return refused;
-  const version = await activeVersionOf(deps, input.userId, input.parentAgentId);
+  const version = await parentVersionOf(deps, input);
+  if (typeof version !== 'number') return version;
   const model = await chooseModel(deps, input, checked);
   const wave = await insertWaveWidth(deps, input, checked);
   const inserted = withUserContext(deps.pool, input.userId, (c) =>
