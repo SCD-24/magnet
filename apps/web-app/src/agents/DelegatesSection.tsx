@@ -1,8 +1,10 @@
 import { AGENT_DELEGATES_MAX_TARGETS, type AgentDelegatesResponse } from '@magnet/api-contract';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { isUnauthorized, type Agent, type Api } from '../api';
 import { formatHandle } from '../chat/handle';
 import { ProfileConflictError } from '../agentsApi';
+import { SectionDisclosure, useDisclosure } from './SectionDisclosure';
+import { SearchField } from './SearchField';
 import { useLoad } from './useLoad';
 
 /** One agent that can be picked as a delegation target. */
@@ -59,6 +61,9 @@ function toggled(selected: readonly string[], id: string): string[] {
   return selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id];
 }
 
+/** Agents above this count get a search field; fewer fit on screen without one. */
+const SEARCH_FROM = 6;
+
 function Option(props: {
   option: DelegateOption;
   checked: boolean;
@@ -66,38 +71,107 @@ function Option(props: {
   toggle: () => void;
 }) {
   const { option, checked, locked, toggle } = props;
+  const handle = formatHandle(option.handle);
   return (
-    <label className="delegates-option">
-      <input type="checkbox" checked={checked} disabled={locked && !checked} onChange={toggle} />{' '}
-      {formatHandle(option.handle)}
+    <label className="delegates-option" title={handle}>
+      <input type="checkbox" checked={checked} disabled={locked && !checked} onChange={toggle} />
+      <span className="delegates-option-name">{handle}</span>
     </label>
   );
 }
 
+/** Options with the ones selected when the list was first shown moved to the top. */
+function selectedFirst(options: readonly DelegateOption[], selected: readonly string[]) {
+  const first = options.filter((o) => selected.includes(o.id));
+  return [...first, ...options.filter((o) => !selected.includes(o.id))];
+}
+
+function PickerStatus({ noMatch, full }: { noMatch: string | null; full: boolean }) {
+  const max = String(AGENT_DELEGATES_MAX_TARGETS);
+  return (
+    <>
+      {noMatch !== null && (
+        <p className="settings-help" role="status">
+          {'No agents match "' + noMatch + '".'}
+        </p>
+      )}
+      {full && (
+        <p className="settings-help" role="status">
+          {'Limit of ' + max + ' reached. Untick one to add another.'}
+        </p>
+      )}
+    </>
+  );
+}
+
+function PickerHelp(p: { id: string; count: number; selected: number }) {
+  const max = String(AGENT_DELEGATES_MAX_TARGETS);
+  return (
+    <p id={p.id} className="settings-help delegates-help">
+      <span>{p.count === 0 ? 'You have no other active agents to delegate to.' : HELP}</span>
+      {p.count > 0 && <span className="delegates-count">{String(p.selected) + ' of ' + max}</span>}
+    </p>
+  );
+}
+
+function PickerList(p: {
+  shown: DelegateOption[];
+  selected: readonly string[];
+  full: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  return (
+    <div className="delegates-list">
+      {p.shown.map((option) => (
+        <Option
+          key={option.id}
+          option={option}
+          checked={p.selected.includes(option.id)}
+          locked={p.full}
+          toggle={() => p.onChange(toggled(p.selected, option.id))}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The rows to show: selected ones first as the list opened, narrowed by the search text. */
+function usePickerRows(options: readonly DelegateOption[], selected: readonly string[]) {
+  const [ordered] = useState(() => selectedFirst(options, selected));
+  const [query, setQuery] = useState('');
+  const known = new Set(ordered.map((o) => o.id));
+  const rows = [...ordered, ...options.filter((o) => !known.has(o.id))];
+  const needle = query.trim().toLowerCase();
+  const shown = needle ? rows.filter((o) => o.handle.toLowerCase().includes(needle)) : rows;
+  return { query, setQuery, needle, shown };
+}
+
 /**
- * Labelled checkbox group to choose delegation targets; at most 8 can be checked.
+ * Labelled checkbox group to choose delegation targets; at most 8 can be checked. One agent per
+ * row, the selected ones first as the list opens, a search field above 6 agents.
  * @param props - the options, the checked ids and the change handler.
  * @returns the fieldset.
  */
 export function DelegatePicker(props: DelegatePickerProps) {
   const { idPrefix, options, selected, disabled = false, onChange } = props;
   const full = selected.length >= AGENT_DELEGATES_MAX_TARGETS;
-  const helpId = `${idPrefix}-help`;
+  const helpId = idPrefix + '-help';
+  const { query, setQuery, needle, shown } = usePickerRows(options, selected);
   return (
     <fieldset className="delegates-picker" aria-describedby={helpId} disabled={disabled}>
       <legend>Can delegate to</legend>
-      <p id={helpId} className="settings-help">
-        {options.length === 0 ? 'You have no other active agents to delegate to.' : HELP}
-      </p>
-      {options.map((option) => (
-        <Option
-          key={option.id}
-          option={option}
-          checked={selected.includes(option.id)}
-          locked={full}
-          toggle={() => onChange(toggled(selected, option.id))}
+      <PickerHelp id={helpId} count={options.length} selected={selected.length} />
+      {options.length > SEARCH_FROM && (
+        <SearchField
+          id={idPrefix + '-search'}
+          className="delegates-search"
+          noun="agents"
+          value={query}
+          onChange={setQuery}
         />
-      ))}
+      )}
+      <PickerList shown={shown} selected={selected} full={full} onChange={onChange} />
+      <PickerStatus noMatch={needle && shown.length === 0 ? query.trim() : null} full={full} />
     </fieldset>
   );
 }
@@ -119,6 +193,7 @@ interface Editor extends SaveState {
   draft: string[];
   dirty: boolean;
   setDraft: (ids: string[]) => void;
+  reset: () => void;
   save: () => void;
 }
 
@@ -151,7 +226,8 @@ function useEditor(props: DelegatesSectionProps, loaded: AgentDelegatesResponse)
     setDraft(next);
     setState(IDLE);
   };
-  return { draft: ids, dirty: !sameSet(ids, savedIds), setDraft: edit, save, ...state };
+  const reset = (): void => edit(savedIds);
+  return { draft: ids, dirty: !sameSet(ids, savedIds), setDraft: edit, reset, save, ...state };
 }
 
 interface FormProps {
@@ -177,32 +253,58 @@ function Notices({ editor, reload }: { editor: Editor; reload: () => void }) {
   );
 }
 
-function SaveRow({ editor }: { editor: Editor }) {
+function SaveButtons({ editor, reset }: { editor: Editor; reset: () => void }) {
   return (
     <>
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={!editor.dirty || editor.saving}
-      >
+      <span className="delegates-unsaved">Unsaved changes</span>
+      <button type="button" className="button button-sm" onClick={reset} disabled={editor.saving}>
+        Reset
+      </button>
+      <button type="submit" className="button button-sm button-primary" disabled={editor.saving}>
         Save delegation targets
       </button>
-      <p role="status" className="settings-status">
-        {editor.status}
-      </p>
     </>
   );
 }
 
-function Form({ section, loaded, reload }: FormProps) {
-  const editor = useEditor(section, loaded);
-  const options = delegateOptions(section.agents, section.agent.id, loaded.can_delegate_to);
-  const submit = (event: { preventDefault: () => void }): void => {
-    event.preventDefault();
-    editor.save();
-  };
+function SaveRow({ editor, reset }: { editor: Editor; reset: () => void }) {
   return (
-    <form onSubmit={submit} aria-busy={editor.saving}>
+    <div className="delegates-footer" data-dirty={editor.dirty || editor.saving}>
+      {(editor.dirty || editor.saving) && <SaveButtons editor={editor} reset={reset} />}
+      <p role="status" className="settings-status">
+        {editor.status}
+      </p>
+    </div>
+  );
+}
+
+/** Names shown next to the count while the section is closed. */
+const SUMMARY_NAMES = 2;
+
+/** The state in a few words: how many targets, and which. */
+function summaryOf(options: readonly DelegateOption[], ids: readonly string[]) {
+  const max = String(AGENT_DELEGATES_MAX_TARGETS);
+  if (options.length === 0) return { summary: 'No other agents', detail: '' };
+  if (ids.length === 0) return { summary: 'None of ' + max + ' chosen', detail: '' };
+  const names = options.filter((o) => ids.includes(o.id)).map((o) => formatHandle(o.handle));
+  const more = names.length > SUMMARY_NAMES ? ' +' + String(names.length - SUMMARY_NAMES) : '';
+  return {
+    summary: String(ids.length) + ' of ' + max + ' agents',
+    detail: names.slice(0, SUMMARY_NAMES).join(', ') + more,
+  };
+}
+
+function FormBody({
+  editor,
+  options,
+  reload,
+}: {
+  editor: Editor;
+  options: DelegateOption[];
+  reload: () => void;
+}) {
+  return (
+    <>
       <DelegatePicker
         idPrefix="delegates"
         options={options}
@@ -211,7 +313,31 @@ function Form({ section, loaded, reload }: FormProps) {
         onChange={editor.setDraft}
       />
       <Notices editor={editor} reload={reload} />
-      <SaveRow editor={editor} />
+      <SaveRow editor={editor} reset={editor.reset} />
+    </>
+  );
+}
+
+function Form({ section, loaded, reload }: FormProps) {
+  const editor = useEditor(section, loaded);
+  const disclosure = useDisclosure('delegation');
+  const panelId = useId();
+  const options = delegateOptions(section.agents, section.agent.id, loaded.can_delegate_to);
+  const submit = (event: { preventDefault: () => void }): void => {
+    event.preventDefault();
+    editor.save();
+  };
+  return (
+    <form onSubmit={submit} aria-busy={editor.saving}>
+      <SectionDisclosure
+        panelId={panelId}
+        label="Delegation"
+        {...summaryOf(options, editor.draft)}
+        open={disclosure.open}
+        onToggle={disclosure.toggle}
+      >
+        <FormBody editor={editor} options={options} reload={reload} />
+      </SectionDisclosure>
     </form>
   );
 }

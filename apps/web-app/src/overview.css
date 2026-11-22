@@ -81,3 +81,277 @@
   color: var(--color-text-2);
   font-weight: var(--weight-medium);
 }
+
+/* Collapsible panel sections (Delegation, Skills): a row that shows the state, a body that opens. */
+.disclosure-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast);
+}
+
+.disclosure-toggle:hover {
+  background: var(--color-surface-2);
+}
+
+.disclosure-toggle:focus-visible,
+.skill-row-toggle:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-width);
+}
+
+.disclosure-summary {
+  flex: none;
+}
+
+.disclosure-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--weight-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disclosure-chevron {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  margin-left: auto;
+  border-right: 1.5px solid var(--color-text-2);
+  border-bottom: 1.5px solid var(--color-text-2);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform var(--motion-fast);
+}
+
+[aria-expanded='true'] > .disclosure-chevron {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.disclosure-body {
+  padding-top: var(--space-3);
+}
+
+.disclosure-body[hidden] {
+  display: none;
+}
+
+/* Delegation: one agent per row, whole row is the target. */
+.delegates-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.delegates-picker legend {
+  padding: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+}
+
+.delegates-help {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.delegates-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.delegates-search,
+.skills-search {
+  margin: 0 0 var(--space-2);
+}
+
+.delegates-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.delegates-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-label);
+  cursor: pointer;
+}
+
+.delegates-option:hover {
+  background: var(--color-surface-2);
+}
+
+.delegates-option:has(input:disabled) {
+  color: var(--color-text-2);
+  cursor: not-allowed;
+}
+
+.delegates-option input {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.delegates-option:has(input:focus-visible) {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.delegates-option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.delegates-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.delegates-footer .settings-status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.delegates-footer .settings-status:empty {
+  display: none;
+}
+
+.delegates-unsaved {
+  margin-right: auto;
+  color: var(--color-text-2);
+  font-size: var(--font-size-sm);
+}
+
+/* Skills: permission apart from the list, one line per skill, details on demand. */
+.skills-permission {
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.skill-list {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--space-3);
+}
+
+.skill-row {
+  padding: var(--space-1) 0;
+}
+
+.skill-row-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+}
+
+.skill-row-toggle {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skill-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-row-line,
+.skill-row-detail .settings-help {
+  margin: 0;
+}
+
+/* One line of description under the name while closed; the full text sits in the detail. */
+.skill-row-line {
+  overflow: hidden;
+  padding-left: calc(var(--space-6) + var(--space-3));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-row[data-open='true'] .skill-row-line {
+  display: none;
+}
+
+.skill-row-detail {
+  padding: var(--space-1) 0 var(--space-2) calc(var(--space-6) + var(--space-3));
+}
+
+.skill-row-detail[hidden] {
+  display: none;
+}
+
+.skill-row-detail .settings-help + .settings-help {
+  margin-top: var(--space-2);
+}
+
+/* Warning by word and outline, not by colour alone. */
+.skill-limited {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-medium);
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .disclosure-toggle,
+  .delegates-option,
+  .skill-row-head,
+  .skill-row-toggle {
+    min-height: var(--control-height-touch);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure-chevron,
+  .disclosure-toggle {
+    transition: none;
+  }
+}

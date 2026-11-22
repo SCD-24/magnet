@@ -39,6 +39,13 @@ function renderSection(skills: AgentSkillItem[] = [RESEARCH, NOTES], loadError?:
 const section = (): HTMLElement => screen.getByRole('region', { name: 'Skills for @atlas' });
 
 describe('AgentSkillsSection', () => {
+  beforeEach(() => {
+    window.localStorage.setItem('magnet.panel.open.skills', '1');
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
   it('lists every skill with a labelled switch showing whether it is on', async () => {
     const { api } = renderSection();
     const research = await screen.findByRole('switch', { name: 'Use web-research' });
@@ -48,7 +55,7 @@ describe('AgentSkillsSection', () => {
       'aria-checked',
       'false',
     );
-    expect(within(section()).getByText(RESEARCH.description)).toBeVisible();
+    expect(within(section()).getAllByText(RESEARCH.description)[0]).toBeVisible();
   });
 
   it('renders the propose switch above the skill list and saves it for the agent', async () => {
@@ -118,6 +125,7 @@ describe('AgentSkillsSection', () => {
     const notes = await screen.findByRole('switch', { name: 'Use Release notes' });
     expect(notes).toBeDisabled();
     expect(screen.getByRole('switch', { name: 'Use web-research' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /details of Release notes/ }));
     expect(
       within(section()).getByText(
         'Needs tool actions this agent is not granted: files:write, web_fetch:fetch',
@@ -143,5 +151,64 @@ describe('AgentSkillsSection', () => {
     api.listAgentSkills.mockResolvedValue([RESEARCH]);
     fireEvent.click(within(section()).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('switch', { name: 'Use web-research' })).toBeVisible();
+  });
+
+  const many = (n: number): AgentSkillItem[] =>
+    Array.from({ length: n }, (_, i) => ({
+      key: 'skill-' + String(i),
+      name: 'skill-' + String(i),
+      description: 'Does thing ' + String(i) + '.',
+      enabled: i % 2 === 0,
+      ...(i === 3 ? { missing: ['files:write'] } : {}),
+    }));
+
+  it('starts closed with counts of skills on, off and limited', async () => {
+    window.localStorage.clear();
+    renderSection(many(8));
+    const toggle = await screen.findByRole('button', { name: 'Skills: 4 on, 4 off, 1 limited' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('switch', { name: 'Use skill-0' })).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('switch', { name: 'Use skill-0' })).toBeVisible();
+  });
+
+  it('shows the first 6 skills, then all of them with Show all', async () => {
+    renderSection(many(8));
+    await screen.findByRole('switch', { name: 'Use skill-0' });
+    expect(screen.queryByRole('switch', { name: 'Use skill-6' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 8' }));
+    expect(screen.getByRole('switch', { name: 'Use skill-7' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  it('searches every skill, not only the shown ones, and clears with Escape', async () => {
+    renderSection(many(8));
+    await screen.findByRole('switch', { name: 'Use skill-0' });
+    const search = screen.getByRole('searchbox', { name: 'Search skills' });
+    fireEvent.change(search, { target: { value: 'thing 7' } });
+    expect(screen.getAllByRole('switch', { name: /^Use skill/ })).toHaveLength(1);
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(screen.getByText('No skills match "zzz".')).toBeVisible();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.getAllByRole('switch', { name: /^Use skill/ })).toHaveLength(6);
+  });
+
+  it('marks a limited skill and opens one detail row at a time', async () => {
+    renderSection(many(4));
+    await screen.findByRole('switch', { name: 'Use skill-0' });
+    expect(screen.getByText('Limited')).toBeVisible();
+    const one = screen.getByRole('button', { name: /details of skill-1/ });
+    const three = screen.getByRole('button', { name: /details of skill-3/ });
+    fireEvent.click(three);
+    expect(three).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/files:write/)).toBeVisible();
+    fireEvent.click(one);
+    expect(three).toHaveAttribute('aria-expanded', 'false');
+    expect(one).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('says so when there are no skills', async () => {
+    renderSection([]);
+    expect(await screen.findByText(/No skills yet/)).toBeVisible();
   });
 });
