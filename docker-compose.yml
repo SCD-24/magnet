@@ -57,9 +57,7 @@ services:
     volumes:
       # PG18 images keep PGDATA at /var/lib/postgresql/18/docker, so the volume mounts the parent.
       # A PG16 data directory cannot start on 18, so the stack no longer uses the old `postgres-data`
-      # volume. That does NOT protect it: `down -v` from a pre-upgrade checkout, or `-p <project> down -v`
-      # without this file, still deletes it (it carries the project label).
-      # README "Upgrading from Postgres 16" backs it up to an unlabelled volume and moves the data.
+      # volume.
       - postgres18-data:/var/lib/postgresql
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:

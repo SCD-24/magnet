@@ -1,4 +1,35 @@
+<div align="center">
+
+<img src="apps/web-app/public/brand/logo-mark.svg" alt="Magnet logo" width="96" height="96">
+
 # Magnet
+
+**A workspace for AI teammates.** Run agents on sandboxed VMs, each on the model you choose, with a policy service that asks you before anything sensitive happens.
+
+[Quick start](#run-it-locally) · [Self-host](#self-host-from-a-clean-checkout) · [Architecture](docs/architecture/overview.md) · [Docs](docs/)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png">
+  <img src="docs/images/chat-light.png" alt="Magnet chat: an agent runs checks, then asks for approval before it emails ops" width="900">
+</picture>
+
+</div>
+
+## At a glance
+
+| Agents act, you approve                                                                                                                                                                         | Agents work together in rooms                                                                                                                                                                |
+| :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every sensitive action stops at an approval card. A separate policy service decides what each agent may do.                                                                                     | Put two or more agents in a room. One leads, the others pick up handoffs, and loops pause for you.                                                                                           |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-dark.png"><img src="docs/images/chat-light.png" alt="A chat thread with an approval card" width="440"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/room-dark.png"><img src="docs/images/room-light.png" alt="A room with its lead and members" width="440"></picture> |
+
+| Connect your tools                                                                                                                                                                    | Works on a phone                                                                                                                                                                                           |
+| :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add apps from the connector catalogue or bring your own MCP servers. Turn tools on per agent.                                                                                         | The web app is a PWA. The agent list becomes a drawer on small screens.                                                                                                                                    |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/tools-dark.png"><img src="docs/images/tools-light.png" alt="The Tools settings page" width="440"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/chat-phone-dark.png"><img src="docs/images/chat-phone-light.png" alt="The chat on a 390 pixel wide phone" width="200"></picture> |
+
+_Screenshots come from the web app running against its fixture mock API, so the agents and messages are sample data._
+
+## About
 
 Magnet is a multi-agent platform: users run agents that act through sandboxed VMs, governed by a separate policy service and backed by durable workflows, memory and an event log. Users connect outside apps through a connector catalogue or their own MCP servers, and an optional brain learns lessons from tool outcomes. See [docs/architecture/overview.md](docs/architecture/overview.md) for the full architecture.
 
@@ -121,107 +152,7 @@ Copy `services/platform-api` to `services/<name>`, rename the package in `packag
 
 4. Optional: `docker compose --profile apps up -d --build` adds the opt-in channel-gateway service. connector-runner and egress-proxy are in the default stack, with `WEB_SEARCH_PROVIDER` defaulting to `brave` on platform-api, agent-runtime and connector-runner: web search stays off for each user until they add their own Brave Search key in Settings > Account > Web search, and Remove there turns it off again. Helm defaults to `brave` on the same three services; in Compose an empty `WEB_SEARCH_PROVIDER` also falls back to `brave`, and a deployment with no provider at all hides the Settings row and does not offer agents `web_search`. tool-mcp-registry is in the default stack (own `magnet_tool_registry` role; agent-runtime and platform-api both get `TOOL_REGISTRY_URL` over mTLS, so agents have the tool catalogue and `/v1/agents/:id/tools` works; platform-api's client certificate comes from `tls-init` through its `GUARD_TLS_*` variables, and it still starts if the registry is down). `TOOL_REGISTRY_DB_PASSWORD` is required like the other `*_DB_PASSWORD` values: Compose refuses to run without it (there is no dev default), and Helm and `deploy/ci/seed-vault.sh` require it too. Changing it needs no manual `ALTER ROLE`: `db-bootstrap` re-applies the role password on every `up` (`infra/postgres/init/01-databases.sh`), and tool-mcp-registry waits for `migrate`, which waits for `db-bootstrap`. policy-guard starts without its gRPC peers (they connect lazily), but calls that need them fail until they are up. Agent-to-agent messaging (`send_agent_message`) is only offered when agent-runtime has `GUARD_URL` plus `RUNTIME_TLS_*` pointing at a reachable policy-guard; Compose sets them. Helm leaves them unset unless you configure them.
 
-#### Upgrading from Postgres 16
-
-Postgres runs 18 (`pgvector/pgvector:0.8.7-pg18-trixie`) on the `postgres18-data` volume, mounted at `/var/lib/postgresql` because the 18 image keeps its data in `/var/lib/postgresql/18/docker`. A Postgres 16 data directory cannot start on 18. A stack from before the upgrade keeps its 16 data in the `<project>_postgres-data` volume (`magnet_postgres-data` with the default project name `magnet`), which the stack no longer mounts or declares. That does not protect it: `docker compose down -v` deletes `<project>_postgres-data` when run from a checkout from before the upgrade (where the volume is still declared), and `docker compose -p <project> down -v` run without this compose file (for example from another directory) removes every volume labelled with the project, this one included. The steps below first copy the 16 data into `<project>-pg16-backup`, a volume without compose labels that `down -v` does not touch, then move the data to 18 with a dump and restore. Without them the new volume starts empty.
-
-**Warning: do not start the stack on 18 (`docker compose up` without a service name) before the restore below is done and checked.** On an empty `postgres18-data` volume the first start must be `postgres` alone. If Keycloak, Temporal or any other client is connected during the restore, their databases cannot be dropped, the restore prints hundreds of errors but still exits 0, and you end up with a mix of 16 data and fresh data. If you already started the stack on 18, run `docker compose down` and `docker volume rm "${PROJECT}_postgres18-data"` (it holds no 16 data) after step 1, and go on from step 2.
-
-Run every step in the repository directory, in one shell, with `.env` filled in. The blocks contain no `#` comments, so they paste into an interactive zsh without `interactivecomments` as well as into bash.
-
-1. Stop the stack and set the names the other steps use. `PROJECT` is the compose project name: `magnet` by default. If you use another name, set `COMPOSE_PROJECT_NAME` in `.env` (not `-p`), so every `docker compose` command below uses it without a flag. `pg_summary` prints `<database> <owner> <table count>` for each database, through the psql command it is given. The last command must list `<project>_postgres-data` and must not list `<project>_postgres18-data`.
-
-   ```sh
-   docker compose down
-   PROJECT=$(docker compose config --no-interpolate | sed -n 's/^name: //p')
-   POSTGRES_USER=$(sed -n 's/^POSTGRES_USER=//p' .env)
-   pg_summary() {
-     for db in $("$@" -d postgres -tAc "select datname from pg_database where not datistemplate order by 1"); do
-       "$@" -d "$db" -tA -F ' ' -c "select datname, pg_get_userbyid(datdba), (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r', 'p') and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg_toast%') from pg_database where datname = current_database()"
-     done
-   }
-   docker volume ls -q -f name="^${PROJECT}_postgres"
-   ```
-
-2. Check the 16 volume and the backup name before you touch anything. The first command must print `16`: the volume exists and holds a Postgres 16 data directory. If it prints anything else, or an error, stop: `docker run -v` would create a missing volume empty, and there is nothing to move. The second command must print nothing; if the backup volume already exists, find out what it holds before you go on.
-
-   ```sh
-   docker volume inspect "${PROJECT}_postgres-data" > /dev/null && docker run --rm -v "${PROJECT}_postgres-data":/from:ro pgvector/pgvector:pg16 cat /from/PG_VERSION
-   docker volume ls -q -f name="^${PROJECT}-pg16-backup\$"
-   ```
-
-3. Copy the 16 volume into the unlabelled backup volume, then start a Postgres 16 container on it. The wait gives up after 60 seconds, and the last command must print `127.0.0.1:5432 - accepting connections`. If it prints `no response` or an error, stop and read `docker logs "${PROJECT}-pg16-dump"`.
-
-   ```sh
-   docker volume create "${PROJECT}-pg16-backup"
-   docker run --rm -v "${PROJECT}_postgres-data":/from:ro -v "${PROJECT}-pg16-backup":/to pgvector/pgvector:pg16 sh -c 'cp -a /from/. /to/'
-   docker run -d --name "${PROJECT}-pg16-dump" -v "${PROJECT}_postgres-data":/var/lib/postgresql/data pgvector/pgvector:pg16
-   for i in $(seq 60); do docker exec "${PROJECT}-pg16-dump" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -q && break; sleep 1; done
-   docker exec "${PROJECT}-pg16-dump" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER"
-   ```
-
-4. Dump the 16 data and record what it holds, then remove the 16 container.
-
-   ```sh
-   docker exec "${PROJECT}-pg16-dump" pg_dumpall -U "$POSTGRES_USER" --clean --if-exists > "${PROJECT}-pg16.sql"
-   pg_summary docker exec "${PROJECT}-pg16-dump" psql -U "$POSTGRES_USER" > "${PROJECT}-pg16-summary.txt"
-   docker stop "${PROJECT}-pg16-dump" && docker rm "${PROJECT}-pg16-dump"
-   ```
-
-5. Start Postgres 18 alone and check that no other client is connected. `--wait` returns once Postgres accepts TCP connections, which on an empty volume is only after its first-time setup has finished. The second command must print `0`. Anything else means another client is connected: stop here, find it with `docker compose ps` and `select datname, usename, application_name, client_addr from pg_stat_activity where backend_type = 'client backend'`, and do not restore until the count is `0`.
-
-   ```sh
-   docker compose up -d --wait postgres
-   docker compose exec -T postgres psql -U "$POSTGRES_USER" -d postgres -tAc "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid()"
-   ```
-
-6. Restore the dump with its output in a log file, then check it. All four must hold:
-   - the first line printed is `psql exit status: 0`. Any other status means psql lost its connection or could not start, and the restore stopped part way;
-   - `grep -c` prints `2`. The only expected errors are `role "<POSTGRES_USER>" already exists` and `current user cannot be dropped` (the `NOTICE`s for roles that do not exist yet are expected too);
-   - the third command prints nothing: no other `ERROR` line;
-   - the last command prints nothing: no `FATAL` line and no `connection to server` line, which mean the server ended the session.
-
-   If any of them fails, the restore is incomplete. Stop: do not start the stack. Run `docker compose down` and `docker volume rm "${PROJECT}_postgres18-data"`, fix the cause, and repeat from step 5.
-
-   ```sh
-   docker compose exec -T postgres psql -U "$POSTGRES_USER" -d postgres -q < "${PROJECT}-pg16.sql" > "${PROJECT}-pg16-restore.log" 2>&1
-   echo "psql exit status: $?"
-   grep -c ERROR "${PROJECT}-pg16-restore.log"
-   grep ERROR "${PROJECT}-pg16-restore.log" | grep -v -e "role \"$POSTGRES_USER\" already exists" -e 'current user cannot be dropped'
-   grep -e FATAL -e 'connection to server' "${PROJECT}-pg16-restore.log"
-   ```
-
-7. Check the restored databases against the 16 ones. `diff` must print nothing: every database is there with the same owner and the same number of tables. If it prints anything, handle it as a failed restore (step 6).
-
-   ```sh
-   pg_summary docker compose exec -T postgres psql -U "$POSTGRES_USER" | diff "${PROJECT}-pg16-summary.txt" -
-   ```
-
-8. Start the stack. `migrate` applies only the migrations the 16 database did not have yet.
-
-   ```sh
-   docker compose up -d --build
-   ```
-
-Keep `<project>-pg16-backup` and `<project>-pg16.sql` until you no longer need to roll back. The dump holds password hashes, so do not commit it. To clean up afterwards: `rm "${PROJECT}"-pg16.sql "${PROJECT}"-pg16-summary.txt "${PROJECT}"-pg16-restore.log` and `docker volume rm "${PROJECT}-pg16-backup" "${PROJECT}_postgres-data"`.
-
-To roll back to 16: run `docker compose down` and check out the commit before the upgrade (the 16 `docker-compose.yml`). Rollback goes back to the 16 data as it was at step 2: anything written to Postgres 18 after the switch is lost. In the repository directory, set `PROJECT` (this works in a new shell too) and list the 16 volume:
-
-```sh
-PROJECT=$(docker compose config --no-interpolate | sed -n 's/^name: //p')
-docker volume ls -q -f name="^${PROJECT}_postgres-data\$"
-```
-
-If that prints nothing (for example after `docker compose down -v`), restore the volume from the backup:
-
-```sh
-docker volume create --label com.docker.compose.project="$PROJECT" --label com.docker.compose.volume=postgres-data "${PROJECT}_postgres-data"
-docker run --rm -v "${PROJECT}-pg16-backup":/from:ro -v "${PROJECT}_postgres-data":/to pgvector/pgvector:pg16 sh -c 'cp -a /from/. /to/'
-```
-
-Then run `docker compose up -d --build`.
-
-Only Docker Compose moves to 18. The cloud deployment paths in `infra/tofu` (CloudNativePG, AWS RDS and GCP Cloud SQL) stay on Postgres 16 for now, so SQL in `db/migrations` must stay 16-compatible until they move.
+Postgres runs 18 (`pgvector/pgvector:0.8.7-pg18-trixie`) on the `postgres18-data` volume. The cloud deployment paths in `infra/tofu` (CloudNativePG, AWS RDS and GCP Cloud SQL) stay on Postgres 16 for now, so SQL in `db/migrations` must stay 16-compatible until they move.
 
 ### B. Kubernetes (providers/none)
 
