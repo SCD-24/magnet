@@ -10,21 +10,19 @@ use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
     EnsureDesktopRequest, EnsureDesktopResponse, FinishWorkspaceRequest, FinishWorkspaceResponse,
-    FlushSharedRequest, FlushSharedResponse, GetVerifyRequest, GetVerifyResponse,
-    ListAgentProgramsRequest, ListAgentProgramsResponse, MergeWorkspacesRequest,
-    MergeWorkspacesResponse, PrepareWorkspaceRequest, PrepareWorkspaceResponse, ProgramStartResult,
-    ReinstallLocalDebsRequest, ReinstallPackagesRequest, ReinstallPackagesResponse,
-    SetClockRequest, SetClockResponse, SetControlRequest, SetControlResponse,
-    StartAgentProgramsRequest, StartAgentProgramsResponse, StartVerifyRequest, StartVerifyResponse,
-    StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest, StopDesktopResponse,
-    StopVerifyRequest, StopVerifyResponse, StreamDesktopRequest, SyncFilesystemsRequest,
-    SyncFilesystemsResponse,
+    GetVerifyRequest, GetVerifyResponse, ListAgentProgramsRequest, ListAgentProgramsResponse,
+    MergeWorkspacesRequest, MergeWorkspacesResponse, PrepareWorkspaceRequest,
+    PrepareWorkspaceResponse, ProgramStartResult, ReinstallLocalDebsRequest,
+    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
+    SetControlRequest, SetControlResponse, StartAgentProgramsRequest, StartAgentProgramsResponse,
+    StartVerifyRequest, StartVerifyResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
+    StopDesktopRequest, StopDesktopResponse, StopVerifyRequest, StopVerifyResponse,
+    StreamDesktopRequest, SyncFilesystemsRequest, SyncFilesystemsResponse,
 };
 use guard_proto::vmdaemon::v1::{RepoFactsRequest, RepoFactsResponse};
 use tokio_stream::StreamExt;
 use tonic::{Request, Response, Status, Streaming};
 
-use crate::api_flush;
 use crate::api_repo_facts;
 use crate::api_util::{authorize, exited_of, status_of, sync_all, vm_kind};
 use crate::api_verify;
@@ -37,7 +35,6 @@ use crate::keys::{unix_now, TrustedKeys};
 use crate::local_deb;
 use crate::reinstall;
 use crate::stream;
-use crate::sync::FlushHandle;
 use crate::token::{self, Ledger};
 
 pub use crate::api_util::check_caller;
@@ -54,8 +51,6 @@ pub struct DesktopService {
     manager: Arc<DesktopManager>,
     keys: Arc<TrustedKeys>,
     ledger: Arc<Ledger>,
-    /// The `/shared` sync `FlushShared` flushes; `None` while the sync is off.
-    sync: Option<FlushHandle>,
     /// The host whose clock `SetClock` sets and whose filesystems `SyncFilesystems` syncs, and the
     /// sync wake `SetClock` sends after a forward step.
     clock: (Arc<dyn Host>, WakeHandle),
@@ -70,7 +65,6 @@ impl DesktopService {
             manager,
             keys,
             ledger,
-            sync: None,
             clock: (Arc::new(SystemHost), clock::wake_handle()),
         }
     }
@@ -80,13 +74,6 @@ impl DesktopService {
     #[must_use]
     pub fn with_clock(mut self, host: Arc<dyn Host>, wakes: WakeHandle) -> Self {
         self.clock = (host, wakes);
-        self
-    }
-
-    /// The service flushing `sync` on `FlushShared`; `None` answers that the sync is off.
-    #[must_use]
-    pub fn with_sync(mut self, sync: Option<FlushHandle>) -> Self {
-        self.sync = sync;
         self
     }
 
@@ -234,15 +221,7 @@ impl Desktop for DesktopService {
         }))
     }
 
-    // Takes no Guard token, like ListAgentPrograms: the runtime asks before a planned replacement.
-    async fn flush_shared(
-        &self,
-        request: Request<FlushSharedRequest>,
-    ) -> Result<Response<FlushSharedResponse>, Status> {
-        api_flush::flush_shared(&request, self.sync.as_ref()).await
-    }
-
-    // Takes no Guard token, like FlushShared: the runtime sets the clock on every wake.
+    // Takes no Guard token, like ListAgentPrograms: the runtime sets the clock on every wake.
     async fn set_clock(
         &self,
         request: Request<SetClockRequest>,

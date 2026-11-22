@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Before the sync and any desktop: fails closed (sync off) when the disk is not verified.
     let disk = vm_daemon::shared_disk::start(&SystemHost).await;
     if let Ok(tls) = MtlsConfig::from_env(TLS_ENV_PREFIX) {
-        let sync = transport::start_sync(&tls, transport, &disk, service_kit::shutdown_signal);
+        transport::start_sync(&tls, transport, &disk, service_kit::shutdown_signal);
         let manager = Arc::new(DesktopManager::new(
             Arc::new(SystemHost),
             vm_daemon::desktop::scale_to_guest(DesktopConfig {
@@ -81,8 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Before anything is served: a verify unit that still runs is of a run this daemon lost.
         manager.stop_leftover_verify_units().await;
         let keys = Arc::new(TrustedKeys::new(trusted_root()));
-        let desktop =
-            DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new())).with_sync(sync);
+        let desktop = DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new()));
         let grpc = tonic::transport::Server::builder()
             .tls_config(tls.server_tls())?
             .add_service(desktop.into_server())

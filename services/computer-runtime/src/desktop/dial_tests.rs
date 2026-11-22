@@ -220,12 +220,6 @@ impl Desktop for StubDesktop {
     ) -> Result<Response<pb::ListAgentProgramsResponse>, Status> {
         Err(Status::unimplemented("stub"))
     }
-    async fn flush_shared(
-        &self,
-        _: Request<pb::FlushSharedRequest>,
-    ) -> Result<Response<pb::FlushSharedResponse>, Status> {
-        Err(Status::unimplemented("stub"))
-    }
     async fn set_clock(
         &self,
         _: Request<pb::SetClockRequest>,

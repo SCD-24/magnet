@@ -26,12 +26,12 @@ use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublicKey, PublishKeysRespon
 use guard_proto::vmdaemon::v1::desktop_server::{Desktop, DesktopServer};
 use guard_proto::vmdaemon::v1::{
     AgentInputRequest, AgentInputResponse, CheckPackagesRequest, CheckPackagesResponse,
-    EnsureDesktopRequest, EnsureDesktopResponse, FlushSharedRequest, FlushSharedResponse,
-    ListAgentProgramsRequest, ListAgentProgramsResponse, ReinstallLocalDebsRequest,
-    ReinstallPackagesRequest, ReinstallPackagesResponse, SetClockRequest, SetClockResponse,
-    SetControlRequest, SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse,
-    StopDesktopRequest, StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse,
-    SyncFilesystemsRequest, SyncFilesystemsResponse,
+    EnsureDesktopRequest, EnsureDesktopResponse, ListAgentProgramsRequest,
+    ListAgentProgramsResponse, ReinstallLocalDebsRequest, ReinstallPackagesRequest,
+    ReinstallPackagesResponse, SetClockRequest, SetClockResponse, SetControlRequest,
+    SetControlResponse, StopAgentProgramsRequest, StopAgentProgramsResponse, StopDesktopRequest,
+    StopDesktopResponse, StreamDesktopRequest, StreamDesktopResponse, SyncFilesystemsRequest,
+    SyncFilesystemsResponse,
 };
 use service_kit::mtls::MtlsConfig;
 use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
@@ -225,13 +225,6 @@ impl Desktop for StubDaemon {
             running_names: Vec::new(),
             exited: Vec::new(),
         }))
-    }
-
-    async fn flush_shared(
-        &self,
-        _: Request<FlushSharedRequest>,
-    ) -> Result<Response<FlushSharedResponse>, Status> {
-        Err(Status::unimplemented("stub"))
     }
 
     async fn set_clock(

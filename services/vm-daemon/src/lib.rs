@@ -5,7 +5,6 @@
 //! Firecracker VM every path in or out is a vsock port (see [`vsock`] and [`transport`]).
 
 pub mod api;
-mod api_flush;
 mod api_repo_facts;
 mod api_util;
 mod api_verify;
@@ -41,8 +40,6 @@ pub mod trust;
 mod ui_tree;
 pub mod vsock;
 
-#[cfg(test)]
-mod api_flush_tests;
 #[cfg(test)]
 mod api_stream_tests;
 #[cfg(test)]

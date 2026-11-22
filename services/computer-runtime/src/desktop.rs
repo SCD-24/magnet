@@ -6,7 +6,6 @@ mod deadline;
 mod dial;
 mod fake;
 mod fake_programs;
-mod flush;
 mod grpc;
 mod packages;
 mod programs;
@@ -39,7 +38,6 @@ pub use fake_programs::{
     FAKE_PROGRAM_LIST_RESULT, FAKE_PROGRAM_LOGS_RESULT, FAKE_PROGRAM_RESULT,
     FAKE_PROGRAM_STOP_RESULT,
 };
-pub use flush::{FlushDriver, FlushOutcome, FlushReport, FLUSH_SHARED_DEADLINE_S};
 pub use grpc::GrpcDesktopDriver;
 pub use packages::{
     PackageCheck, PackageDriver, Reinstall, ReinstallError, CHECK_DEADLINE_S,
@@ -228,14 +226,7 @@ pub struct DesktopHandle {
 /// Starts and stops agent desktops inside a VM. Operations must be idempotent.
 #[async_trait]
 pub trait DesktopDriver:
-    PackageDriver
-    + ProgramDriver
-    + FlushDriver
-    + WorkspaceDriver
-    + VerifyDriver
-    + RepoFactsDriver
-    + Send
-    + Sync
+    PackageDriver + ProgramDriver + WorkspaceDriver + VerifyDriver + RepoFactsDriver + Send + Sync
 {
     /// Makes the agent's desktop exist and run.
     async fn ensure(

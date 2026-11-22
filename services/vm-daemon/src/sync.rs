@@ -60,7 +60,6 @@
 mod api;
 mod attribution;
 mod events;
-pub mod flush;
 mod local_only;
 mod objects;
 mod pull;
@@ -68,6 +67,7 @@ mod push;
 mod rescan;
 mod resolver;
 pub(crate) mod safe_fs;
+mod serve;
 mod state;
 pub mod watch;
 
@@ -87,12 +87,12 @@ pub use api::{endpoint, GrpcShared, SharedApi, SyncError};
 pub use events::{
     is_ignored, is_ignored_name, normalize, Debouncer, Due, EventSource, FsChange, FsEvent,
 };
-pub use flush::{serve, FlushHandle, FlushReport};
 pub use local_only::{list_local_only, KeptLocal, LocalOnlyFile, LocalOnlyReason};
 pub use objects::{HttpObjectStore, ObjectStore};
 pub use pull::{conflict_name, handle_of};
 pub use rescan::Rescanned;
 pub use resolver::{gid_of_group, AgentResolver, PasswdResolver};
+pub use serve::serve;
 pub use state::Known;
 
 /// Default location of the persisted pull cursor.
@@ -202,8 +202,6 @@ pub struct Syncer {
     kept_local: BTreeMap<String, KeptLocal>,
     /// The path whose local content the event being handled carries (a write or a move target).
     in_flight: Option<String>,
-    /// Flush requests, answered by the run loop.
-    flushes: flush::FlushInbox,
     /// Wake pulls asked for from outside (a clock step); see [`WakeHandle`].
     wakes: WakeHandle,
 }
@@ -230,7 +228,6 @@ impl Syncer {
             debouncer,
             kept_local: BTreeMap::new(),
             in_flight: None,
-            flushes: flush::FlushInbox::default(),
             wakes: wake_handle(),
         }
     }
@@ -363,7 +360,6 @@ impl Syncer {
                     Some(ev) => self.ingest(ev, Instant::now()),
                     None => break,
                 },
-                request = self.flushes.recv() => self.answer_flush(request).await,
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
                     self.flush_due(Instant::now()).await;
                 }

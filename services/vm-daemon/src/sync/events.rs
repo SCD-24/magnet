@@ -287,14 +287,6 @@ impl Debouncer {
             })
     }
 
-    /// Makes every waiting event due by `now`, ignoring debounce windows and retry backoff. Tries
-    /// are untouched: each failure still counts once toward the event's drop.
-    pub fn expedite(&mut self, now: Instant) {
-        for p in &mut self.pending {
-            p.at = p.at.min(now);
-        }
-    }
-
     /// Whether a rescan is waiting.
     #[must_use]
     pub fn rescan_pending(&self) -> bool {

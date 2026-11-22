@@ -234,11 +234,11 @@ The Firecracker driver (`driver/firecracker/`):
     view, and `KeyDistribution`; mTLS as before) on guest port 4231 by connecting to
     `run/vsock.sock` and asking Firecracker for the port (`CONNECT 4231`). With
     `VM_DRIVER=firecracker` this is the only path to the daemon: `VM_DAEMON_URL_TEMPLATE` is
-    ignored, with a warning. `FlushShared` is one of these calls; the runtime has a client for it but no lifecycle path calls it (see System disk).
+    ignored, with a warning.
   - _Daemon connections._ `EnsureDesktop`, `SetControl`, the key push and `AgentInput` share one
     kept connection per VM, so consecutive actions on a running VM dial once (at most 256 kept,
     each dropped after 10 minutes unused). Every other call (`StopDesktop`, the live view, the
-    readiness probe, package, program and flush calls) dials its own. Each dial checks the vsock
+    readiness probe, package and program calls) dials its own. Each dial checks the vsock
     socket first. A kept connection never reconnects by itself: once lost, every call on it fails,
     and the runtime drops it and dials anew. The lifecycle drops a VM's kept connection whenever
     its guest is replaced or stops running: at every start, reset, resume, restore and restore

@@ -55,18 +55,10 @@ service Desktop {
   // token: the runtime asks about an agent with no action in hand. INVALID_ARGUMENT for a malformed
   // agent_id.
   rpc ListAgentPrograms(ListAgentProgramsRequest) returns (ListAgentProgramsResponse);
-  // Pushes the VM's /shared files that have not reached the server yet, for a system-disk
-  // replacement the Computer Runtime has planned (reset, restart with a fresh system disk, image
-  // change, destroy): /shared and the sync state live on that disk and are lost with it. Drives
-  // every pending and retry-queued write at once, ignoring debounce and backoff, until nothing is
-  // pending or deadline_ms has passed, then reports counts only: never a path or a file name. Like
-  // ListAgentPrograms takes no Guard token. A VM with sync off answers sync_enabled=false and zero
-  // counts.
-  rpc FlushShared(FlushSharedRequest) returns (FlushSharedResponse);
   // Sets the guest's CLOCK_REALTIME to the host's, which the Computer Runtime sends on every wake:
   // a guest restored from a snapshot resumes at the snapshot's time. The host is authoritative, so
   // the clock may step back. A difference of at most 1 s leaves the clock alone (applied=false).
-  // INVALID_ARGUMENT for unix_nanos 0 or before the daemon's sanity floor. Like FlushShared
+  // INVALID_ARGUMENT for unix_nanos 0 or before the daemon's sanity floor. Like ListAgentPrograms
   // takes no Guard token. Idempotent.
   rpc SetClock(SetClockRequest) returns (SetClockResponse);
   // Flushes every guest filesystem to its disk (`sync`), which the Computer Runtime asks before it
@@ -389,28 +381,6 @@ message ExitedProgram {
   int32 exit_status = 2;
   // systemd's Result: "success", or why the unit failed ("exit-code", "signal", "timeout", ...).
   string result = 3;
-}
-
-message FlushSharedRequest {
-  // How long the flush may run, in milliseconds. It stops at this point and reports what is left.
-  uint64 deadline_ms = 1;
-}
-
-// Counts of /shared files by what happened to them. A file counted in a local-only field is still
-// only on the VM system disk.
-message FlushSharedResponse {
-  // False when the daemon runs no /shared sync; every count is then zero.
-  bool sync_enabled = 1;
-  // Files the flush uploaded to the server.
-  uint32 uploaded = 2;
-  // Local-only files whose write is still queued (debounce, retry or deadline reached).
-  uint32 pending = 3;
-  // Local-only files the server refused.
-  uint32 refused = 4;
-  // Local-only files with no agent to attribute them to.
-  uint32 unattributable = 5;
-  // Local-only files whose change event was dropped before it was queued.
-  uint32 dropped = 6;
 }
 
 message CheckPackagesRequest {

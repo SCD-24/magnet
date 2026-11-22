@@ -16,7 +16,6 @@ use super::{
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::FailedPackage;
 mod controls;
-mod flush;
 mod repo_facts;
 mod seams;
 mod verify;
@@ -86,7 +85,6 @@ pub struct FakeDesktopDriver {
     debs: Mutex<seams::debs::FakeDebs>,
     programs: Mutex<super::fake_programs::RunningPrograms>,
     replayed: Mutex<super::fake_programs::ReplayedPrograms>,
-    flush: Mutex<flush::FakeFlush>,
     workspaces: Mutex<workspace::FakeWorkspaces>,
     verify: Mutex<verify::FakeVerify>,
     repo_facts: Mutex<repo_facts::FakeRepoFacts>,

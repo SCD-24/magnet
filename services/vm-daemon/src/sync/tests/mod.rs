@@ -140,7 +140,6 @@ mod attribution;
 mod conflict;
 mod events;
 mod fake;
-mod flush;
 mod local_only;
 mod pull;
 mod push;
