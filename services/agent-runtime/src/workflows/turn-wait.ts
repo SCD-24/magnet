@@ -23,7 +23,8 @@ const turn = proxyActivities<ThreadTurnActivities>({
 
 /**
  * Wait until no earlier unfinished user task of the same agent is open in the thread, asking
- * every TURN_CHECK_INTERVAL_MS (each ask also keeps the task's pending row alive). Writes no
+ * every TURN_CHECK_INTERVAL_MS. Each ask sends a task_alive ping marked `queued` while the task
+ * must wait (see mustWaitForTurn), so the chat shows the message as queued, not working. Writes no
  * status, so the task stays queued; after TURN_WAIT_CAP_MS it logs and proceeds.
  * @param ids - the task and its owner user.
  */

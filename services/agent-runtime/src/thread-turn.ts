@@ -56,9 +56,11 @@ export interface ThreadTurnActivities {
 async function pingTaskAlive(
   deps: ThreadTurnDeps,
   { userId, taskId }: { userId: string; taskId: string },
+  queued: boolean,
 ): Promise<void> {
   try {
-    const payload = JSON.stringify({ user_id: userId, task_id: taskId });
+    const notice = { user_id: userId, task_id: taskId };
+    const payload = JSON.stringify(queued ? { ...notice, queued: true } : notice);
     await deps.pool.query(SEND_TASK_ALIVE, [payload]);
   } catch (err) {
     deps.logger?.warn(
@@ -74,19 +76,24 @@ async function pingTaskAlive(
 
 /**
  * Create the activity that answers whether a task must still wait its turn. Every call sends one
- * task_alive ping first; a failed ping is logged and ignored, a failed read throws so Temporal
- * retries the activity.
+ * task_alive ping; while the task must wait the ping carries `queued: true`, which is how the chat
+ * tells a queued message from a working one. A failed ping is logged and ignored, a failed read
+ * (after a plain ping, so the task stays live) throws so Temporal retries the activity.
  * @param deps - pool and optional logger.
  * @returns the thread-turn activity implementations.
  */
 export function threadTurnActivities(deps: ThreadTurnDeps): ThreadTurnActivities {
   return {
     async mustWaitForTurn(input) {
-      await pingTaskAlive(deps, input);
       const res = await withUserContext(deps.pool, input.userId, (c) =>
         c.query<{ must_wait: boolean }>(SELECT_MUST_WAIT, [input.taskId]),
-      );
-      return res.rows[0]?.must_wait === true;
+      ).catch(async (err: unknown) => {
+        await pingTaskAlive(deps, input, false);
+        throw err;
+      });
+      const mustWait = res.rows[0]?.must_wait === true;
+      await pingTaskAlive(deps, input, mustWait);
+      return mustWait;
     },
   };
 }

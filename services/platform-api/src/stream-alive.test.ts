@@ -112,3 +112,28 @@ describe('parseAfter', () => {
     expect(parseAfter({})).toBe('');
   });
 });
+
+describe('queued alive notices', () => {
+  it('parses queued: true and drops any other queued value', () => {
+    const base = { user_id: USER_ID, task_id: TASK_ID };
+    expect(parseAlive(payload({ ...base, queued: true }))).toEqual({
+      userId: USER_ID,
+      taskId: TASK_ID,
+      queued: true,
+    });
+    expect(parseAlive(payload({ ...base, queued: 'yes' }))).toEqual({
+      userId: USER_ID,
+      taskId: TASK_ID,
+    });
+  });
+
+  it('sends a queued frame only when asked', () => {
+    const send = vi.fn();
+    sendAlive(['ws'], TASK_ID, send, false, true);
+    sendAlive(['ws'], TASK_ID, send);
+    expect(send.mock.calls).toEqual([
+      ['ws', { type: 'alive', taskId: TASK_ID, queued: true }],
+      ['ws', { type: 'alive', taskId: TASK_ID }],
+    ]);
+  });
+});

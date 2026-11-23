@@ -143,8 +143,8 @@ export const STALLED_ID = 'stalled';
 /** Reason of the 'note' turn shown after the user cancels a pending turn. */
 export const CANCELLED_REASON = 'cancelled';
 
-/** How far a pending turn has got without news: thinking, then still working, then stalled. */
-export type PendingPhase = 'thinking' | 'still' | 'stalled';
+/** How far a pending turn has got without news: thinking, then still working, then stalled; 'queued' while the server says the task waits behind an earlier task of its agent. */
+export type PendingPhase = 'thinking' | 'still' | 'stalled' | 'queued';
 
 /** What the thread shows in place of an endless typing indicator while a turn is pending. */
 export interface PendingView {
@@ -346,7 +346,7 @@ export type ChatAction =
   | { type: 'retryFailed'; turn?: Turn; quiet?: boolean; message: string }
   | { type: 'event'; event: ThreadItem; threadId: string }
   /** The server says this task is still running: restarts its clock, adds nothing else. */
-  | { type: 'alive'; taskId: string }
+  | { type: 'alive'; taskId: string; queued?: boolean }
   | StopAction;
 
 /** Empty conversation. */

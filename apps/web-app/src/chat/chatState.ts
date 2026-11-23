@@ -1,7 +1,6 @@
 import type { ApiEvent, ThreadItem } from '../api';
 import { isAgentMessageItem } from '../threadItem';
-import type { AgentMessageItem } from '@magnet/api-contract';
-import { messageKind } from './actionVerb';
+import { applyAgentMessage } from './agentMessages';
 import { belongsToThread } from './messageThread';
 import {
   CANCELLED_REASON,
@@ -21,7 +20,14 @@ import {
 } from './roomNotes';
 import { PAUSE_EVENTS } from './droppedNotes';
 import { LESSON_EVENTS, finish, replyTurn } from './lessonEvents';
-import { alive, forgetClock, openClock, setTaskPhase, taskStalled, touchTask } from './taskClocks';
+import {
+  aliveFor,
+  forgetClock,
+  openClock,
+  setTaskPhase,
+  taskStalled,
+  touchTask,
+} from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
 import { TOOL_EVENTS as TOOLS, pendingTools, toolsCleared, onApproval } from './toolProgress';
@@ -299,32 +305,6 @@ function applyEvent(state: ChatState, event: ApiEvent, threadId: string): ChatSt
   }
 }
 
-/** Inserts an agent message before the first later one, so messages sort by id (a ULID). */
-function insertByMessageId(turns: Turn[], turn: Turn): Turn[] {
-  const later = turns.findIndex((other) => other.role === 'agent-message' && other.id > turn.id);
-  if (later === -1) return [...turns, turn];
-  return [...turns.slice(0, later), turn, ...turns.slice(later)];
-}
-
-function applyAgentMessage(state: ChatState, item: AgentMessageItem, threadId: string): ChatState {
-  if (!belongsToThread(item, threadId) || state.seen.includes(item.id)) return state;
-  const turn: Turn = {
-    id: item.id,
-    role: 'agent-message',
-    text: item.text,
-    senderAgentId: item.sender_agent_id,
-    recipientAgentId: item.recipient_agent_id,
-    hop: item.hop,
-    correlationId: item.correlation_id,
-    threadId: item.thread_id,
-    senderThreadId: item.sender_thread_id,
-    kind: messageKind(item),
-    ...(item.in_reply_to ? { inReplyTo: item.in_reply_to } : {}),
-    at: item.created_at,
-  };
-  return { ...state, seen: [...state.seen, item.id], turns: insertByMessageId(state.turns, turn) };
-}
-
 function applyOnce(state: ChatState, event: ThreadItem, threadId: string): ChatState {
   if (isAgentMessageItem(event))
     return applyAgentMessage(touch(state, event, threadId), event, threadId);
@@ -373,7 +353,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return applyStop(state, action);
     case 'touch':
     case 'alive':
-      return alive(state, action.type === 'alive' ? action.taskId : undefined);
+      return aliveFor(state, action);
     case 'retried':
       return retry(state, action.id, action.quiet === true);
     case 'retryFailed':

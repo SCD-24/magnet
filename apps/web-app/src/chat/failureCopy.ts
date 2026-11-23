@@ -24,6 +24,9 @@ export const CANCELLED_TEXT = 'Stopped.';
 /** Muted text while the agent has been working for a while. */
 export const STILL_WORKING_TEXT = 'Still working…';
 
+/** Muted text while the message waits behind an earlier task of the same agent. */
+export const QUEUED_TEXT = 'Queued: waiting for the current task to finish.';
+
 /** Muted text while the turn waits for the user's approval. */
 export const WAITING_TEXT = 'Waiting for your approval.';
 

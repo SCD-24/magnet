@@ -176,7 +176,8 @@ function streamHandlers(
   feed: StreamHandlers['onEvent'],
   catchUp: () => void,
 ): StreamHandlers {
-  const onAlive = (taskId: string): void => args.dispatch({ type: 'alive', taskId });
+  const onAlive = (taskId: string, queued?: boolean): void =>
+    args.dispatch({ type: 'alive', taskId, ...(queued === true ? { queued } : {}) });
   const onSubAgents = (taskId: string): void => args.dispatch({ type: 'subAgents', taskId });
   const live = { onAlive, onSubAgents };
   return { onEvent: feed, onAuthError: args.onUnauthorized, onReconnect: catchUp, ...live };

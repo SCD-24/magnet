@@ -40,7 +40,7 @@ export class AliveRelay<S> {
     sockets: Iterable<S> | undefined,
   ): Promise<void> {
     if (sockets === undefined) return;
-    sendAlive(sockets, notice.taskId, this.send);
+    sendAlive(sockets, notice.taskId, this.send, false, notice.queued === true);
     for (const waiting of await this.waitingOn(deps, notice)) {
       sendAlive(sockets, waiting.taskId, this.send, waiting.kind === 'sub_agent');
     }

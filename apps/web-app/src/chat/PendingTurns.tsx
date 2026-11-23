@@ -6,6 +6,7 @@ import type { PendingView } from './chatState';
 import {
   STILL_FAILING_AFTER,
   STILL_FAILING_TEXT,
+  QUEUED_TEXT,
   STILL_WORKING_TEXT,
   WAITING_TEXT,
   failureCopy,
@@ -236,8 +237,21 @@ function Stopping({ stop }: { stop: StopPhase }) {
   );
 }
 
+/** A message queued behind the agent's current task: no typing dots, since nothing runs for it yet. */
+function Queued(props: { handle: string; onCancel?: () => void }) {
+  return (
+    <p className="pending-text" role="status">
+      <span>{QUEUED_TEXT}</span>
+      {props.onCancel && <StopControl handle={props.handle} onCancel={props.onCancel} />}
+    </p>
+  );
+}
+
 function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
   const phase = pending?.phase ?? 'thinking';
+  if (phase === 'queued' && !pending?.stop) {
+    return <Queued handle={formatHandle(agent.handle)} onCancel={onCancel} />;
+  }
   if (phase === 'waiting' && !pending?.stop) return <p className="pending-text">{WAITING_TEXT}</p>;
   if (phase === 'paused' && pending?.pausedSince !== undefined && !pending.stop) {
     return <p className="pending-text">{pausedText(pending.pausedSince)}</p>;

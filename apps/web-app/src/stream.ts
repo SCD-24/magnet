@@ -15,8 +15,9 @@ export interface StreamHandlers {
    * Subscribers should reload what they show.
    */
   onReconnect: () => void;
-  /** A task of the account is still being worked on. Carries no event: only restarts clocks. */
-  onAlive?: (taskId: string) => void;
+  /** A task of the account is still being worked on. Carries no event: only restarts clocks.
+   * `queued` is true (and only then passed) when the task waits behind an earlier task. */
+  onAlive?: (taskId: string, queued?: boolean) => void;
   /**
    * The alive frame was repeated for this task because one of its sub-agents is running: the
    * task has sub-agents to list. Follows onAlive for the same frame.
@@ -67,12 +68,14 @@ function handleReady(opts: StreamOptions, state: StreamState, replayedCount: unk
 interface AliveFields {
   taskId?: unknown;
   subAgents?: unknown;
+  queued?: unknown;
 }
 
 /** An alive frame; one repeated for a task waiting on a sub-agent also carries that notice. */
 function handleAlive(opts: StreamOptions, frame: AliveFields): void {
   if (typeof frame.taskId !== 'string') return;
-  opts.onAlive?.(frame.taskId);
+  if (frame.queued === true) opts.onAlive?.(frame.taskId, true);
+  else opts.onAlive?.(frame.taskId);
   if (frame.subAgents === true) opts.onSubAgents?.(frame.taskId);
 }
 

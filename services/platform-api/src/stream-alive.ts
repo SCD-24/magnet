@@ -7,6 +7,8 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 export interface AliveNotice {
   userId: string;
   taskId: string;
+  /** True when the task is queued behind an earlier task of its agent (it runs no step yet). */
+  queued?: true;
 }
 
 /**
@@ -16,10 +18,15 @@ export interface AliveNotice {
  */
 export function parseAlive(payload: string | undefined): AliveNotice | undefined {
   try {
-    const n = JSON.parse(payload ?? '') as { user_id?: unknown; task_id?: unknown } | null;
+    const n = JSON.parse(payload ?? '') as {
+      user_id?: unknown;
+      task_id?: unknown;
+      queued?: unknown;
+    } | null;
     if (typeof n !== 'object' || n === null || Array.isArray(n)) return undefined;
     if (!isUlid(n.user_id) || !isUlid(n.task_id)) return undefined;
-    return { userId: n.user_id, taskId: n.task_id };
+    const notice = { userId: n.user_id, taskId: n.task_id };
+    return n.queued === true ? { ...notice, queued: true } : notice;
   } catch {
     return undefined;
   }
@@ -33,14 +40,22 @@ export function parseAlive(payload: string | undefined): AliveNotice | undefined
  * @param send - delivers one frame to one socket.
  * @param subAgents - true when the frame repeats a sub-agent's liveness for a task waiting on
  *   it; the frame then says so, which is how a chat learns that the task has sub-agents to list.
+ * @param queued - true when the task is queued behind an earlier task; the frame then says so, which
+ *   is how a chat shows it as queued instead of working.
  */
 export function sendAlive<S>(
   sockets: Iterable<S> | undefined,
   taskId: string,
   send: (ws: S, frame: unknown) => unknown,
   subAgents = false,
+  queued = false,
 ): void {
-  const frame = subAgents ? { type: 'alive', taskId, subAgents } : { type: 'alive', taskId };
+  const frame = {
+    type: 'alive',
+    taskId,
+    ...(subAgents ? { subAgents } : {}),
+    ...(queued ? { queued } : {}),
+  };
   for (const ws of sockets ?? []) send(ws, frame);
 }
 

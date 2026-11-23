@@ -115,3 +115,19 @@ describe('AliveRelay', () => {
     expect(lookup).toHaveBeenCalledTimes(ALIVE_RELAY_CACHE_MAX + 2);
   });
 });
+
+describe('AliveRelay queued notice', () => {
+  it("forwards the queued flag on the task's own frame only", async () => {
+    lookup.mockResolvedValue([subAgent(ROOT)]);
+    const { send, relay } = setup();
+    await relay.forward(
+      { pool, logger: { warn: vi.fn() } },
+      { userId: USER_A, taskId: CHILD, queued: true },
+      ['ws'],
+    );
+    expect(send.mock.calls.map(([, frame]) => frame)).toEqual([
+      { type: 'alive', taskId: CHILD, queued: true },
+      { type: 'alive', taskId: ROOT, subAgents: true },
+    ]);
+  });
+});

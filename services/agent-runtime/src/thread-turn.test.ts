@@ -60,3 +60,17 @@ describe('mustWaitForTurn', () => {
     expect(await acts.mustWaitForTurn({ userId: USER, taskId: TASK })).toBe(false);
   });
 });
+
+describe('mustWaitForTurn queued ping', () => {
+  it('marks the ping queued while the task must wait', async () => {
+    const t = setup({ mustWait: true });
+    await t.acts.mustWaitForTurn({ userId: USER, taskId: TASK });
+    expect(t.pings()[0]?.params).toEqual([PING_PAYLOAD.replace('}', ',"queued":true}')]);
+  });
+
+  it('keeps the plain ping when the read fails', async () => {
+    const t = setup({ readError: new Error('read down') });
+    await expect(t.acts.mustWaitForTurn({ userId: USER, taskId: TASK })).rejects.toThrow();
+    expect(t.pings()[0]?.params).toEqual([PING_PAYLOAD]);
+  });
+});

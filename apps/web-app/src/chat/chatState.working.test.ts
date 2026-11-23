@@ -75,3 +75,26 @@ describe('routine delivery', () => {
     expect(workingAgentIds(after)).toEqual(['A']);
   });
 });
+
+describe('queued alive frames', () => {
+  const created: ThreadItem = {
+    id: 'C-T1',
+    type: 'task.created',
+    payload: { taskId: 'T1', threadId: THREAD, ownerAgentId: 'A' },
+  };
+
+  it('moves a pending task to queued, and a plain frame back to thinking', () => {
+    const state = apply(created);
+    const queued = chatReducer(state, { type: 'alive', taskId: 'T1', queued: true });
+    expect(queued.taskPhase['T1']).toBe('queued');
+    expect(queued.phase).toBe('queued');
+    const plain = chatReducer(queued, { type: 'alive', taskId: 'T1' });
+    expect(plain.taskPhase['T1']).toBe('thinking');
+    expect(plain.phase).toBe('thinking');
+  });
+
+  it('ignores a queued frame of a task that is not pending', () => {
+    const state = chatReducer(initialChatState, { type: 'alive', taskId: 'T9', queued: true });
+    expect(state).toBe(initialChatState);
+  });
+});

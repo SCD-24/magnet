@@ -190,3 +190,19 @@ describe('Thread pending states', () => {
     expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
   });
 });
+
+describe('queued turn', () => {
+  it('says the message is queued, as a status, without typing dots', () => {
+    const { container } = renderThread(pending('queued'));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Queued: waiting for the current task to finish.',
+    );
+    expect(container.querySelector('.turn-dots')).toBeNull();
+  });
+
+  it('still offers Stop', () => {
+    const { onCancel } = renderThread(pending('queued'));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop @atlas' }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+});

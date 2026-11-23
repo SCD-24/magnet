@@ -3,6 +3,7 @@ import {
   CANCELLED_TEXT,
   failureCopy,
   pausedText,
+  QUEUED_TEXT,
   STILL_WORKING_TEXT,
   thinkingLabel,
   WAITING_TEXT,
@@ -47,6 +48,7 @@ function roomStatus(items: AgentPlaceholder[]): string {
   const still = agents.find((group) => group.phases.every((phase) => phase === 'still'));
   if (still) return `${formatHandle(still.agent.handle)}: ${STILL_WORKING_TEXT}`;
   if (items.some((item) => item.phase === 'waiting')) return WAITING_TEXT;
+  if (items.length > 0 && items.every((item) => item.phase === 'queued')) return QUEUED_TEXT;
   const names = agents.map((group) => formatHandle(group.agent.handle));
   if (names.length === 1) return thinkingLabel(names[0]);
   return names.length > 1 ? `${names.join(', ')} are thinking…` : '';
@@ -110,6 +112,7 @@ export function threadAnnouncement(view: AnnouncementView): string {
     if (pending.phase === 'paused' && pending.pausedSince !== undefined) {
       return pausedText(pending.pausedSince);
     }
+    if (pending.phase === 'queued') return QUEUED_TEXT;
     if (pending.phase === 'still') return STILL_WORKING_TEXT;
     if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
     return thinkingLabel(name);

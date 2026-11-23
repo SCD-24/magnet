@@ -361,11 +361,13 @@ describe('alive frames', () => {
     expect(onSubAgents).not.toHaveBeenCalled();
   });
 
-  it("also reports a frame repeated for a waiting task as that task's sub-agents notice", () => {
+  it("also reports a frame repeated for a waiting task as that task's sub-agents notice, and a queued one", () => {
     const socket = opened();
     socket.onmessage?.({ data: JSON.stringify({ type: 'alive', taskId: 'T1', subAgents: true }) });
     socket.onmessage?.({ data: JSON.stringify({ type: 'alive', taskId: 'T2', subAgents: 'yes' }) });
-    expect(onAlive.mock.calls).toEqual([['T1'], ['T2']]);
+    socket.onmessage?.({ data: JSON.stringify({ type: 'alive', taskId: 'T3', queued: true }) });
+    socket.onmessage?.({ data: JSON.stringify({ type: 'alive', taskId: 'T4', queued: 'yes' }) });
+    expect(onAlive.mock.calls).toEqual([['T1'], ['T2'], ['T3', true], ['T4']]);
     expect(onSubAgents.mock.calls).toEqual([['T1']]);
   });
 
