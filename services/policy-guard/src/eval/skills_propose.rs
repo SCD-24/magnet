@@ -135,6 +135,7 @@ mod tests {
         let g = Grant {
             mode: GrantMode::Allow,
             limits: serde_json::Value::Null,
+            actions: None,
         };
         let domains = vec![INTERNAL_SKILLS_DESTINATION.to_string()];
         let taint = vec!["web".to_string()];

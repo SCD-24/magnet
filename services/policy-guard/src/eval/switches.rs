@@ -176,7 +176,11 @@ mod tests {
     }
 
     fn grant(mode: GrantMode, limits: Value) -> Grant {
-        Grant { mode, limits }
+        Grant {
+            mode,
+            limits,
+            actions: None,
+        }
     }
 
     fn ctx<'a>(args: &'a Value, grant: &'a Grant, domains: &'a [String]) -> EvalCtx<'a> {

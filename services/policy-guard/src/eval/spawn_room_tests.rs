@@ -17,7 +17,7 @@ fn args(tools: &Value) -> Value {
 
 /// The reason of `check_spawn` of `tools` by a parent holding every tool; `allow` for `None`.
 fn reason_of(tools: &Value, in_room: bool, depth: i32, total: i32) -> String {
-    let holds = |_: &str| true;
+    let holds = |_: &str, _: &str| true;
     let facts = SpawnFacts {
         in_room,
         parent_depth: depth,
@@ -77,7 +77,7 @@ fn depth_and_total_limits_still_refuse_room_work() {
 
 /// The reason of `check_spawn` of `a` by a parent holding every tool.
 fn reason_of_args(a: &Value, in_room: bool) -> String {
-    let holds = |_: &str| true;
+    let holds = |_: &str, _: &str| true;
     let facts = SpawnFacts {
         in_room,
         parent_depth: 0,

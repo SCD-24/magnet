@@ -133,8 +133,8 @@ impl Principals for DbPrincipals {
             .execute(&mut *tx)
             .await
             .map_err(down)?;
-        let rows: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT tool_id::text, mode::text, COALESCE(limits::text, 'null') \
+        let rows: Vec<(String, String, String, Option<Vec<String>>)> = sqlx::query_as(
+            "SELECT tool_id::text, mode::text, COALESCE(limits::text, 'null'), actions \
              FROM policy.\"grant\" WHERE agent_id = $1::text AND user_id = $2::text \
              ORDER BY tool_id",
         )
@@ -147,7 +147,7 @@ impl Principals for DbPrincipals {
         Ok(ListGrantsResponse {
             grants: rows
                 .into_iter()
-                .map(|(tool_id, mode, limits)| Grant {
+                .map(|(tool_id, mode, limits, actions)| Grant {
                     tool_id,
                     mode: match mode.as_str() {
                         "allow" => GrantMode::Allow,
@@ -155,7 +155,9 @@ impl Principals for DbPrincipals {
                         _ => GrantMode::Deny,
                     } as i32,
                     limits_json: limits.into_bytes(),
-                    ..Default::default()
+                    // As the registry answers: the list and a presence flag, NULL = legacy.
+                    has_actions: actions.is_some(),
+                    actions: actions.unwrap_or_default(),
                 })
                 .collect(),
         })
@@ -804,6 +806,23 @@ impl Seed {
         .bind(&self.agent)
         .bind(tool_id)
         .bind(&self.user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Sets the `actions` list of this agent's grant of `tool_id` (NULL when `None`: legacy).
+    pub async fn set_grant_actions(&self, tool_id: &str, actions: Option<&[&str]>) {
+        let list: Option<Vec<String>> =
+            actions.map(|a| a.iter().map(|s| (*s).to_string()).collect());
+        let mut tx = self.tx().await;
+        sqlx::query(
+            "UPDATE policy.\"grant\" SET actions = $3 WHERE agent_id = $1::text AND tool_id = $2",
+        )
+        .bind(&self.agent)
+        .bind(tool_id)
+        .bind(list)
         .execute(&mut *tx)
         .await
         .unwrap();

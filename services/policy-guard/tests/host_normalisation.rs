@@ -33,6 +33,7 @@ impl Case {
         let grant = Grant {
             mode: GrantMode::Allow,
             limits: Value::Null,
+            actions: None,
         };
         let ctx = ctx(url, host.as_deref(), &self.rules, &self.domains, &grant);
         evaluate(&ctx, JudgeResult::Allow)
@@ -161,6 +162,7 @@ fn token_gate_and_taint_see_the_dotless_host() {
     let grant = Grant {
         mode: GrantMode::Allow,
         limits: Value::Null,
+        actions: None,
     };
     for url in BOTH {
         let host = parse_destination(url, "POST").map(|d| d.host);

@@ -19,6 +19,7 @@ const AGENT_SKIP_ALL: GateSwitches = GateSwitches {
 static APPROVE_GRANT: Grant = Grant {
     mode: GrantMode::Approve,
     limits: Value::Null,
+    actions: None,
 };
 
 /// The decision the Guard's switch path reaches (the gate stage aside), after `edit` changes the

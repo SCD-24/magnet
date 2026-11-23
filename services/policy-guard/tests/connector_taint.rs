@@ -58,6 +58,7 @@ fn allow_grant() -> Grant {
     Grant {
         mode: GrantMode::Allow,
         limits: Value::Null,
+        actions: None,
     }
 }
 

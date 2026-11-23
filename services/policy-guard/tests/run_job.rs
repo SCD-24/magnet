@@ -39,6 +39,7 @@ fn allow_grant() -> Grant {
     Grant {
         mode: GrantMode::Allow,
         limits: json!({}),
+        actions: None,
     }
 }
 

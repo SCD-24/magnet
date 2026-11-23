@@ -41,6 +41,7 @@ impl MemoryCase {
         let g = Grant {
             mode: GrantMode::Allow,
             limits: Value::Null,
+            actions: None,
         };
         let ctx = EvalCtx {
             agent_id: "AGENT",

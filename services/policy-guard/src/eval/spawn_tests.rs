@@ -31,7 +31,7 @@ fn spawn_check(
     running: i32,
     parent: Option<&Ceiling>,
 ) -> Option<Decision> {
-    let holds = |t: &str| held.contains(&t);
+    let holds = |t: &str, _: &str| held.contains(&t);
     let facts = SpawnFacts {
         in_room: false,
         parent_depth: depth,
@@ -47,7 +47,7 @@ fn spawn_check(
 /// `check_spawn` of an empty request by a user's task whose tree has `running` sub-agents running
 /// out of `total` ever created.
 fn count_check(running: i32, total: i32) -> Option<Decision> {
-    let holds = |_: &str| true;
+    let holds = |_: &str, _: &str| true;
     let facts = SpawnFacts {
         in_room: false,
         parent_depth: 0,
@@ -68,6 +68,7 @@ fn grant(mode: GrantMode) -> Grant {
     Grant {
         mode,
         limits: Value::Null,
+        actions: None,
     }
 }
 
@@ -145,7 +146,7 @@ fn the_total_is_reported_before_the_running_count_and_after_the_depth() {
     );
     // At both limits the total wins: waiting for sub-agents to end never lifts it.
     assert_eq!(reason(count_check(20, 50).as_ref()), REASON_TOTAL_REACHED);
-    let holds = |_: &str| true;
+    let holds = |_: &str, _: &str| true;
     let too_deep = SpawnFacts {
         in_room: false,
         parent_depth: 2,
@@ -290,4 +291,30 @@ fn user_rules_and_taint_apply_to_a_spawn_as_to_a_delegation() {
     assert_eq!(asked.outcome, Outcome::Ask);
     let blocked = eval(Some(Decision::block(STAGE_HARD, "x")), &[], &[]);
     assert_eq!(blocked.reason, "x");
+}
+
+#[test]
+fn a_spawn_asking_an_action_the_parents_grant_lacks_is_refused() {
+    // The parent holds `files` but only its `read` action (a grant with an action list, #804).
+    let g = Grant {
+        actions: Some(vec!["read".to_string()]),
+        ..grant(GrantMode::Allow)
+    };
+    let holds = |_: &str, action: &str| g.covers_action(action);
+    let facts = SpawnFacts {
+        in_room: false,
+        parent_depth: 0,
+        running: 0,
+        total: 0,
+        limits: LIMITS,
+        holds: &holds,
+        parent_ceiling: None,
+    };
+    let ok = args(&json!([{"tool_id": "files", "actions": ["read"]}]));
+    assert_eq!(reason(check_spawn(&ok, &facts).as_ref()), "allow");
+    let more = args(&json!([{"tool_id": "files", "actions": ["read", "delete"]}]));
+    assert_eq!(
+        reason(check_spawn(&more, &facts).as_ref()),
+        REASON_NOT_GRANTED
+    );
 }

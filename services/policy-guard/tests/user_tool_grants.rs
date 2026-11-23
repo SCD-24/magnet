@@ -131,3 +131,47 @@ async fn an_mcp_tool_without_a_registered_name_is_blocked_before_it_dispatches()
     seed.cleanup().await;
     seed.cleanup_grants().await;
 }
+
+/// #804 acceptance: an agent granted one action of an MCP tool is refused another action of the
+/// same tool, with the real `actions` column read back through the guard's grant lookup.
+#[tokio::test]
+async fn an_agent_granted_one_action_of_an_mcp_tool_is_refused_another_action_of_it() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let tool = format!("mcp_{}_notion", new_id());
+    seed.add_grant(&tool).await;
+    seed.set_grant_actions(&tool, Some(&[READ])).await;
+    let h = harness(pool);
+    set_read(&h, true);
+
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, READ))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    assert_eq!(h.dispatches(), 1, "the granted action dispatches once");
+
+    for action in [DELETE, WRITE] {
+        let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, action))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{action}");
+        assert_eq!(out.reason, "action_not_granted", "{action}");
+    }
+    assert_eq!(h.dispatches(), 1, "a refused action dispatches nothing");
+
+    // A tool ref without an action is refused too.
+    let mut req = seed.request();
+    req.tool_ref = format!("{tool}@1");
+    let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
+    assert_eq!(out.reason, "action_not_granted");
+
+    // A legacy grant (NULL actions) still covers every action, for the length of the rollout.
+    seed.set_grant_actions(&tool, None).await;
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, DELETE))
+        .await
+        .unwrap();
+    assert_ne!(out.reason, "action_not_granted");
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}

@@ -230,6 +230,9 @@ pub(super) fn message(sender: &str, recipient: &Recipient<'_>) -> Option<Decisio
     }
 }
 
+/// Reason: the grant lists actions and the proposed one is not among them (or has none).
+pub const REASON_ACTION_NOT_GRANTED: &str = "action_not_granted";
+
 /// Evaluates the hard rules; `Some` is terminal.
 pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
     // Only the hold is skipped: grant, destination, spend and approval below still apply.
@@ -244,6 +247,9 @@ pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
     };
     if grant.mode == GrantMode::Deny {
         return Some(Decision::block(STAGE_HARD, "grant_denied"));
+    }
+    if !grant.covers_action(super::spawn::split_tool_ref(ctx.tool_ref).1) {
+        return Some(Decision::block(STAGE_HARD, REASON_ACTION_NOT_GRANTED));
     }
     match ctx.host {
         Some(_) if has_wildcard(ctx.allowed_domains) && !ctx.credential_handle.is_empty() => {

@@ -137,8 +137,9 @@ pub struct SpawnFacts<'a> {
     pub total: i32,
     /// Limits.
     pub limits: Limits,
-    /// Whether the proposing agent currently holds a (non-deny) grant for the tool id.
-    pub holds: &'a (dyn Fn(&str) -> bool + Sync),
+    /// Whether the proposing agent currently holds a (non-deny) grant covering the tool id's
+    /// action (#804: a grant with an action list covers only those actions).
+    pub holds: &'a (dyn Fn(&str, &str) -> bool + Sync),
     /// The proposing task's own ceiling when it is a sub-agent's.
     pub parent_ceiling: Option<&'a Ceiling>,
 }
@@ -177,7 +178,7 @@ fn tool_refusal(tools: &ToolEntries, f: &SpawnFacts<'_>) -> Option<&'static str>
                 return Some(REASON_NEVER_GRANTABLE);
             }
             let in_ceiling = f.parent_ceiling.is_none_or(|c| c.permits(tool, action));
-            if !(f.holds)(tool) || !in_ceiling {
+            if !(f.holds)(tool, action) || !in_ceiling {
                 return Some(REASON_NOT_GRANTED);
             }
         }

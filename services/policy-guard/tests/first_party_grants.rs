@@ -105,6 +105,41 @@ async fn first_party_tools_with_real_grants_are_allowed_and_a_removed_grant_is_b
     seed.cleanup_grants().await;
 }
 
+/// #804: a first-party tool granted only `read` refuses `files@1:write`, and the removed list
+/// (legacy NULL) covers every action again.
+#[tokio::test]
+async fn files_granted_only_read_refuses_write_with_action_not_granted() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    seed_default_agent(&seed).await;
+    seed.set_grant_actions("files", Some(&["read"])).await;
+    let h = harness(pool);
+    set_risk(&h, true, false);
+
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:read"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Allow, "{}", out.reason);
+    // internal tools are executed by the runtime itself, so the guard dispatches nothing
+    assert_eq!(h.dispatches(), 0);
+
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:write"))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block, "{}", out.reason);
+    assert_eq!(out.reason, "action_not_granted");
+    assert_eq!(h.dispatches(), 0, "the refused write dispatches nothing");
+
+    seed.set_grant_actions("files", None).await;
+    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:write"))
+        .await
+        .unwrap();
+    assert_ne!(out.reason, "action_not_granted");
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}
+
 /// The guard never looks up a web-search credential: a missing key is enforced upstream
 /// (agent-runtime hides `web_search`) and at egress (`credential_not_owned`), not here. So with
 /// a grant the proposal is ALLOW for a user with no stored credential, and without it `no_grant`.

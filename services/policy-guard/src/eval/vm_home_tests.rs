@@ -70,6 +70,7 @@ impl<'a> Call<'a> {
         let grant = Grant {
             mode: GrantMode::Allow,
             limits: Value::Null,
+            actions: None,
         };
         f(&EvalCtx {
             agent_id: "AGENT",

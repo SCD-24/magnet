@@ -23,8 +23,10 @@ pub(super) struct SpawnInputs {
 impl SpawnInputs {
     /// The hard rules of the spawn `args` proposed by an agent holding `grants`; `Some` is a BLOCK.
     pub(super) fn check(&self, args: &Value, grants: &[PbGrant]) -> Option<Decision> {
-        let holds =
-            |tool: &str| pick_grant(grants, tool).is_some_and(|g| g.mode != GrantMode::Deny);
+        let holds = |tool: &str, action: &str| {
+            pick_grant(grants, tool)
+                .is_some_and(|g| g.mode != GrantMode::Deny && g.covers_action(action))
+        };
         let facts = SpawnFacts {
             in_room: self.in_room,
             parent_depth: self.parent_depth,

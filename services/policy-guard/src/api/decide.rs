@@ -128,9 +128,16 @@ fn grant_of(g: &PbGrant) -> Grant {
     Grant {
         mode,
         limits: serde_json::from_slice(&g.limits_json).unwrap_or(Value::Null),
+        // A proto3 repeated field cannot tell an absent list (legacy) from an empty one.
+        actions: g.has_actions.then(|| g.actions.clone()),
     }
 }
 
+/// The grant covering `tool_ref`: the one of its tool id, else a wildcard grant (empty `tool_id`).
+///
+/// The wildcard is kept on purpose: the registry never writes one (0064) and the migration leaves
+/// its `actions` NULL, so it stays a legacy all-actions grant and removing it here would change
+/// behaviour beyond #804. Whether to drop it is a decision for the fail-closed follow-up slice.
 pub(super) fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
     let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
     let exact = grants.iter().find(|g| g.tool_id == tool_id);

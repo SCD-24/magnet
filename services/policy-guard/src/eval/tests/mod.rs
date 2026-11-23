@@ -74,6 +74,7 @@ fn grant(mode: GrantMode) -> Grant {
     Grant {
         mode,
         limits: Value::Null,
+        actions: None,
     }
 }
 
@@ -195,6 +196,51 @@ fn grant_rules() {
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
 }
 
+fn grant_with_actions(actions: Option<&[&str]>) -> Grant {
+    Grant {
+        actions: actions.map(|a| a.iter().map(|s| (*s).to_string()).collect()),
+        ..grant(GrantMode::Allow)
+    }
+}
+
+#[test]
+fn a_grant_with_actions_blocks_another_action_of_the_same_tool() {
+    let mut c = Case::new(); // proposes mail@1:send
+    c.grant = Some(grant_with_actions(Some(&["list"])));
+    // Not approvable and not a judge input: an approval, an allow rule and an allowing judge
+    // change nothing.
+    c.approved = true;
+    c.rules = vec![rule(RuleMode::Allow, Scope::User, None)];
+    let d = c.eval(JudgeResult::Allow);
+    assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
+    assert_eq!(d.reason, "action_not_granted");
+    c.grant = Some(grant_with_actions(Some(&["list", "send"])));
+    assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
+}
+
+#[test]
+fn an_empty_action_list_covers_no_action_and_a_legacy_grant_covers_all() {
+    let mut c = Case::new();
+    c.grant = Some(grant_with_actions(Some(&[])));
+    assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
+    c.grant = Some(grant_with_actions(None));
+    assert_eq!(
+        stage_of(&c.eval(JudgeResult::Allow)),
+        (Outcome::Allow, "grant")
+    );
+}
+
+#[test]
+fn a_tool_ref_without_an_action_is_blocked_by_a_grant_with_actions() {
+    let g = grant_with_actions(Some(&["send"]));
+    assert!(g.covers_action("send"));
+    assert!(!g.covers_action(""));
+    assert!(!g.covers_action("delete"));
+    // The action is what follows the last colon, as in `split_tool_ref`.
+    assert_eq!(crate::eval::spawn::split_tool_ref("mail@1").1, "");
+    assert!(grant_with_actions(None).covers_action(""));
+}
+
 #[test]
 fn domain_allowlist() {
     let mut c = Case::new();
@@ -243,6 +289,7 @@ fn spend_cap() {
     c.grant = Some(Grant {
         mode: GrantMode::Allow,
         limits: json!({"per_action_spend_cap": 10.0}),
+        actions: None,
     });
     c.args = json!({"amount": 5});
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
