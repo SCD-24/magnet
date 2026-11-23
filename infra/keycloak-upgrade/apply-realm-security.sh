@@ -29,10 +29,18 @@ if [ -z "$USER_NAME" ] || [ -z "$USER_PASS" ]; then
   exit 2
 fi
 
+# mktemp creates the file 0600; kcadm stores its access and refresh tokens in it.
 CONFIG="$(mktemp)"
 trap 'rm -f "$CONFIG"' EXIT
-"$KCADM" config credentials --config "$CONFIG" --server "$URL" --realm master \
-  --user "$USER_NAME" --password "$USER_PASS"
+# POSIX sh (dash) does not run the EXIT trap on a fatal signal; turn the signals into an exit so the token file goes.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# The password goes in through KC_CLI_PASSWORD (kcadm reads it when --user is set and no password option is given),
+# not as a command-line argument: an argument is world-readable in /proc/<pid>/cmdline and `ps`, an environment
+# variable is only readable by the same user and root. It is set for this one command only.
+KC_CLI_PASSWORD="$USER_PASS" "$KCADM" config credentials --config "$CONFIG" --server "$URL" --realm master \
+  --user "$USER_NAME"
 
 "$KCADM" update "realms/$REALM" --config "$CONFIG" \
   -s bruteForceProtected=true \

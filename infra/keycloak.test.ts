@@ -69,6 +69,17 @@ describe('magnet realm import', () => {
     expect(Object.keys(set).sort()).toEqual([...security].sort());
     for (const key of security) expect(set[key]).toBe(String(file[key]));
     expect(script).toContain('update "realms/$REALM"');
+    // #823: the admin password must not be a kcadm argument (visible in /proc/<pid>/cmdline and `ps`).
+    expect(script).not.toMatch(/--password|--secret/);
+    expect(script).toMatch(/^KC_CLI_PASSWORD="\$USER_PASS" "\$KCADM" config credentials /m);
+    // dash skips the EXIT trap on a fatal signal, which would leave the 0600 token file behind.
+    for (const [sig, code] of [
+      ['HUP', 129],
+      ['INT', 130],
+      ['TERM', 143],
+    ] as const) {
+      expect(script).toContain(`trap 'exit ${code}' ${sig}`);
+    }
   });
 
   it('declares magnet-web with PKCE S256 and the api audience', () => {
