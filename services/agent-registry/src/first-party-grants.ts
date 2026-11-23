@@ -1,4 +1,5 @@
-import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { FIRST_PARTY_TOOL_IDS, FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
 import type pg from 'pg';
 import { newId } from './common.js';
 import { mergeEntries, setGrantActions, syncToolGrants } from './tool-grants.js';
@@ -51,6 +52,36 @@ async function allowlistedFirstParty(
 }
 
 /**
+ * Fails loudly when a first-party allowlist entry names an action the tool does not have. The
+ * Guard matches a grant's actions against the action of the tool_ref the runtime sends, and a
+ * grant whose list lacks that action covers nothing (a NULL or unmatched list, #830), so a
+ * misspelt or renamed action would be written as a grant that silently blocks the legitimate
+ * call. The known actions of a tool are the keys of its seed's riskClasses (the same names the
+ * runtime sends; a test in api-contract keeps them equal to the schema's actions).
+ * @param entries - first-party allowlist entries, one per tool id.
+ * @throws ConnectError FailedPrecondition `first_party_action_mismatch` naming every unknown action.
+ */
+export function assertFirstPartyActionsKnown(entries: readonly AllowlistedTool[]): void {
+  const bad: string[] = [];
+  for (const entry of entries) {
+    const known = Object.keys(
+      FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === entry.toolId)?.riskClasses ?? {},
+    );
+    for (const action of entry.actions) {
+      if (!known.includes(action)) bad.push(entry.toolId + ':' + action);
+    }
+  }
+  if (bad.length > 0) {
+    throw new ConnectError(
+      'first_party_action_mismatch: the allowlist names actions the first-party tool does not have (' +
+        bad.join(', ') +
+        '); a grant for them would block the legitimate calls',
+      Code.FailedPrecondition,
+    );
+  }
+}
+
+/**
  * Keep an agent's policy grants for the first-party tools (web_fetch, web_search, files) equal
  * to the first-party entries of the allowlist of the definition `version`. The policy guard
  * allows a tool only when the agent has a grant for it, so an allowlist entry alone does not
@@ -68,6 +99,9 @@ async function allowlistedFirstParty(
  * is why this is the single entry point of the three call sites.
  * Each grant also carries the entry's actions in policy."grant".actions (#804), written by
  * setGrantActions, so a definition change that adds or removes an action updates the grant too.
+ * A first-party entry naming an action the tool does not have fails the sync before any write
+ * (assertFirstPartyActionsKnown), so the transaction rolls back instead of writing a grant that
+ * blocks legitimate calls.
  * Concurrent syncs are safe: the partial unique index grant_first_party_key (migration 0056)
  * makes the second insert of a (user, agent, tool) a no-op instead of a duplicate.
  * @param client - client scoped to the owner.
@@ -85,6 +119,7 @@ export async function syncFirstPartyGrants(
   previous: number | null,
 ): Promise<void> {
   const entries = await allowlistedFirstParty(client, agentId, version);
+  assertFirstPartyActionsKnown(entries);
   const wanted = entries.map((t) => t.toolId);
   const removed = await removeGrants(client, agentId, ownerId, wanted);
   for (const toolId of removed) await deleteDefaultAskRule(client, agentId, ownerId, toolId);
