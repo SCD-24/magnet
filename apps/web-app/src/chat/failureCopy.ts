@@ -1,5 +1,12 @@
 /** Reason codes a task.failed event may carry in payload.code. */
-export const FAILURE_CODES = ['no_worker', 'provider', 'auth', 'unknown', 'output_limit'] as const;
+export const FAILURE_CODES = [
+  'no_worker',
+  'provider',
+  'auth',
+  'unknown',
+  'output_limit',
+  'no_active_version',
+] as const;
 
 /** Why a task failed, as the Platform reports it. */
 export type FailureCode = (typeof FAILURE_CODES)[number];
@@ -14,6 +21,8 @@ export type FailureAction = 'retry' | 'settings';
 export interface FailureCopy {
   /** The one sentence of the card. */
   message: string;
+  /** Optional second line under the message, in muted text. */
+  hint?: string;
   /** 'settings' replaces Retry with a link to Settings (the fix is not a resend). */
   action: FailureAction;
 }
@@ -67,6 +76,9 @@ export function thinkingLabel(handle: string): string {
   return `${handle} is thinking…`;
 }
 
+/** Handles the callers pass when they do not know the agent. */
+const UNKNOWN_HANDLES: readonly string[] = ['The agent', 'Agent'];
+
 const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
   no_worker: (handle) => ({
     message: `${handle} couldn't start. The agent service may be down.`,
@@ -79,6 +91,11 @@ const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
   }),
   output_limit: (handle) => ({
     message: `${handle} ran out of room before replying.`,
+    action: 'retry',
+  }),
+  no_active_version: (handle) => ({
+    message: `${UNKNOWN_HANDLES.includes(handle) ? 'This agent' : handle} has no active version, so it did not get your message.`,
+    hint: 'Nothing was sent to it. Fix the agent, then send your message again.',
     action: 'retry',
   }),
   stalled: (handle) => ({ message: `No response from ${handle}.`, action: 'retry' }),
@@ -96,4 +113,15 @@ const COPY: Record<OutcomeKind, (handle: string) => FailureCopy> = {
  */
 export function failureCopy(kind: OutcomeKind, handle: string): FailureCopy {
   return COPY[kind](handle);
+}
+
+/**
+ * What a screen reader hears for a failure: the message, then its hint when it has one.
+ * @param kind - reported failure code or 'stalled'.
+ * @param handle - formatted handle, e.g. '@atlas'.
+ * @returns one string, announced once.
+ */
+export function failureAnnouncement(kind: OutcomeKind, handle: string): string {
+  const { message, hint } = failureCopy(kind, handle);
+  return hint ? message + ' ' + hint : message;
 }

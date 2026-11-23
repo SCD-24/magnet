@@ -42,6 +42,15 @@
   color: var(--color-text);
 }
 
+/* The cause is the agent's setup, not a platform fault: warning edge, text stays text colour. */
+.failure-card-config {
+  border-left-color: var(--color-warning);
+}
+
+.failure-card-config .failure-icon {
+  color: var(--color-warning);
+}
+
 .failure-title {
   display: flex;
   align-items: center;

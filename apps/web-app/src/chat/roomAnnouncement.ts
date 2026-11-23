@@ -1,6 +1,7 @@
 import type { Agent } from '../api';
 import {
   CANCELLED_TEXT,
+  failureAnnouncement,
   failureCopy,
   pausedText,
   QUEUED_TEXT,
@@ -64,7 +65,7 @@ function roomLast(turns: Turn[], agents: Agent[]): string {
   if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, agents);
   if (last?.role === 'agent') return `${nameOfAgent(last.agentId, agents)} replied.`;
   if (last?.role === 'failure') {
-    return failureCopy(last.code ?? 'unknown', nameOfAgent(last.agentId, agents)).message;
+    return failureAnnouncement(last.code ?? 'unknown', nameOfAgent(last.agentId, agents));
   }
   if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
   if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
@@ -117,7 +118,7 @@ export function threadAnnouncement(view: AnnouncementView): string {
     if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
     return thinkingLabel(name);
   }
-  if (last?.role === 'failure') return failureCopy(last.code ?? 'unknown', name).message;
+  if (last?.role === 'failure') return failureAnnouncement(last.code ?? 'unknown', name);
   if (last?.role === 'note' && last.text === CANCELLED_TEXT) return CANCELLED_TEXT;
   if (last?.roomEvent === 'room.no_target') return NO_TARGET_TEXT;
   return '';

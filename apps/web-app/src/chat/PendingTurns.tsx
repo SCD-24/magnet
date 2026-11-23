@@ -26,12 +26,14 @@ const PROVIDERS_HREF = settingsHref('account', 'model-providers');
 
 /** What a failure card shows under Details. */
 export interface FailureDetails {
-  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit' or 'stalled'). */
+  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version' or 'stalled'). */
   reason: OutcomeKind;
   /** ISO time of the failure. */
   at?: string;
   /** Task id of the failed turn, when known. */
   taskId?: string;
+  /** Event id, for a failure that never became a task. */
+  eventId?: string;
 }
 
 /** Props of FailureCard. */
@@ -43,6 +45,8 @@ export interface FailureCardProps {
   retryCount: number;
   /** Disables Retry while a send is in flight. */
   retryDisabled?: boolean;
+  /** Accessible name of Retry when several cards stack (a room); the visible text stays Retry. */
+  retryLabel?: string;
   /** Resends the message; without it the card offers no Retry. */
   onRetry?: () => void;
   /** Stops waiting (stalled card only). */
@@ -53,7 +57,8 @@ function detailLines(details: FailureDetails): { label: string; value: string }[
   const time = timeOf(details.at);
   const lines: { label: string; value: string }[] = [{ label: 'Reason', value: details.reason }];
   if (time) lines.push({ label: 'Time', value: time.label });
-  if (details.taskId) lines.push({ label: 'ID', value: details.taskId });
+  const id = details.taskId ?? details.eventId;
+  if (id) lines.push({ label: 'ID', value: id });
   return lines;
 }
 
@@ -92,12 +97,10 @@ function DetailsPanel({ id, details }: { id: string; details: FailureDetails }) 
   );
 }
 
-function RetryAction(props: {
-  action: 'retry' | 'settings';
-  disabled?: boolean;
-  onRetry?: () => void;
-}) {
-  const { action, disabled, onRetry } = props;
+type RetryProps = Pick<FailureCardProps, 'onRetry' | 'retryDisabled' | 'retryLabel'>;
+
+function RetryAction(props: RetryProps & { action: 'retry' | 'settings' }) {
+  const { action, retryDisabled, onRetry, retryLabel } = props;
   if (action === 'settings') {
     return (
       <a className="failure-retry" href={PROVIDERS_HREF}>
@@ -107,7 +110,13 @@ function RetryAction(props: {
   }
   if (!onRetry) return null;
   return (
-    <button type="button" className="failure-retry" disabled={disabled} onClick={onRetry}>
+    <button
+      type="button"
+      className="failure-retry"
+      aria-label={retryLabel}
+      disabled={retryDisabled}
+      onClick={onRetry}
+    >
       Retry
     </button>
   );
@@ -122,12 +131,12 @@ function StopButton({ onStop }: { onStop: () => void }) {
 }
 
 function CardActions(props: FailureCardProps & { action: 'retry' | 'settings'; panelId: string }) {
-  const { action, onRetry, onStop, retryDisabled, panelId } = props;
+  const { action, onStop, panelId } = props;
   const [open, setOpen] = useState(false);
   return (
     <>
       <div className="failure-actions">
-        <RetryAction action={action} disabled={retryDisabled} onRetry={onRetry} />
+        <RetryAction {...props} action={action} />
         <button
           type="button"
           className="pending-link"
@@ -153,6 +162,11 @@ function FailureIcon() {
   );
 }
 
+/** The card's class: a failure caused by the agent's setup, not the platform, gets the warning edge. */
+function cardClass(kind: OutcomeKind): string {
+  return kind === 'no_active_version' ? 'failure-card failure-card-config' : 'failure-card';
+}
+
 /**
  * A task that ended without a reply, in the agent's reply slot: what happened, what to do next,
  * and the reason code, time and id under Details. Never shows the backend's raw error text.
@@ -167,11 +181,12 @@ export function FailureCard(props: FailureCardProps) {
     <li className="turn turn-agent turn-failure">
       {agent && <AgentAvatar agent={agent} />}
       <div className="turn-main">
-        <div className="failure-card" role="group" aria-labelledby={titleId}>
+        <div className={cardClass(kind)} role="group" aria-labelledby={titleId}>
           <p id={titleId} className="failure-title">
             <FailureIcon />
             {copy.message}
           </p>
+          {copy.hint && <p className="failure-body">{copy.hint}</p>}
           {retryCount >= STILL_FAILING_AFTER && (
             <p className="failure-body">{STILL_FAILING_TEXT}</p>
           )}

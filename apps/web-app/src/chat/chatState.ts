@@ -19,6 +19,7 @@ import {
   applyRoomNote,
 } from './roomNotes';
 import { PAUSE_EVENTS } from './droppedNotes';
+import { WAKE_ABANDONED_EVENTS } from './abandonedWake';
 import { LESSON_EVENTS, finish, replyTurn } from './lessonEvents';
 import {
   aliveFor,
@@ -43,7 +44,14 @@ const TYPE_AGENT_MESSAGE = 'agent_message';
 const CANCELLED_PREFIX = 'cancelled-';
 const SEND_ERROR_PREFIX = 'send-error-';
 const TASK_ERROR_PREFIX = 'task-error-';
-const EXTRA_EVENTS = new Map([...PAUSE_EVENTS, ...LESSON_EVENTS, ...NOTES, ...TOOLS, ...CTRL]);
+const EXTRA_EVENTS = new Map([
+  ...PAUSE_EVENTS,
+  ...WAKE_ABANDONED_EVENTS,
+  ...LESSON_EVENTS,
+  ...NOTES,
+  ...TOOLS,
+  ...CTRL,
+]);
 
 export * from './chatTypes';
 export { agentPendings, type AgentPending } from './taskClocks';

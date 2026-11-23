@@ -27,6 +27,7 @@ describe('failureCopy', () => {
     unknown: 'Something went wrong and @atlas stopped.',
     stalled: 'No response from @atlas.',
     output_limit: '@atlas ran out of room before replying.',
+    no_active_version: '@atlas has no active version, so it did not get your message.',
   };
 
   it.each(kinds)('uses the exact final spec sentence for %s', (kind) => {

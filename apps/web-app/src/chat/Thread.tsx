@@ -18,6 +18,7 @@ import {
 } from './chatState';
 import { isContinuablePause } from './droppedNotes';
 import { STOP_ERROR_REASON } from './stopState';
+import { FailureTurn } from './FailureTurn';
 import { FailureCard, PendingRow } from './PendingTurns';
 import {
   PauseContinue,
@@ -225,21 +226,6 @@ function ErrorTurn({ turn, resend, disabled }: ErrorTurnProps) {
         )}
       </div>
     </li>
-  );
-}
-
-function FailureTurn({ turn, ...props }: { turn: Turn } & ThreadProps) {
-  const { agents, replyAgent, onRetryTurn, resendDisabled } = props;
-  const known = agents.find((candidate) => candidate.id === turn.agentId);
-  return (
-    <FailureCard
-      kind={turn.code ?? 'unknown'}
-      details={{ reason: turn.code ?? 'unknown', at: turn.at, taskId: turn.taskId }}
-      agent={known ?? replyAgent}
-      retryCount={turn.retryCount ?? 0}
-      retryDisabled={resendDisabled}
-      onRetry={onRetryTurn ? () => onRetryTurn(turn.id) : undefined}
-    />
   );
 }
 

@@ -216,6 +216,8 @@ export interface Turn {
   taskId?: string;
   /** 'failure' turns: the user turn whose message failed. */
   userTurnId?: string;
+  /** 'failure' turns: id of the event the card was made from, when it has no task (shown under Details). */
+  eventId?: string;
   /** 'failure' turns: how often that message was already retried. */
   retryCount?: number;
   text: string;

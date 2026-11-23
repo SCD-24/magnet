@@ -147,6 +147,27 @@ describe('Thread pending states', () => {
     expect(screen.queryByText(/Error:/)).not.toBeInTheDocument();
   });
 
+  it('shows the no-active-version card with its hint, Retry and the event id under Details', () => {
+    const card: Turn = {
+      ...failure('no_active_version'),
+      id: 'abandoned-M1-a1',
+      taskId: undefined,
+    };
+    const { onRetryTurn } = renderThread({ turns: [USER, { ...card, eventId: 'AB1' }] });
+    expect(screen.getByRole('group')).toHaveAccessibleName(
+      '@atlas has no active version, so it did not get your message.',
+    );
+    expect(
+      screen.getByText('Nothing was sent to it. Fix the agent, then send your message again.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/publish/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryTurn).toHaveBeenCalledWith('abandoned-M1-a1');
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('no_active_version')).toBeInTheDocument();
+    expect(screen.getByText('AB1')).toBeInTheDocument();
+  });
+
   it('offers Settings instead of Retry for auth failures', () => {
     renderThread({ turns: [USER, failure('auth')] });
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
