@@ -8,16 +8,38 @@
 #
 # Keep the values below equal to the realm file (infra/keycloak.test.ts checks that).
 #
+# It never weakens a stricter realm (#823): it reads the current values first and, if applying a
+# value would lower the lockout or drop/lower a password-policy rule, it changes nothing and exits 3.
+# Pass --force (or KC_ALLOW_WEAKER=1 or KC_ALLOW_WEAKER=true; any other value does not force) to apply
+# the values anyway. If the current realm cannot be read (kcadm output that is empty, one line, or an
+# error text, so `bruteForceProtected` is neither true nor false), it changes nothing and exits 4.
+#
 # Compose (from the repo root):
 #   docker compose exec -T keycloak sh -s < infra/keycloak-upgrade/apply-realm-security.sh
 # Helm (admin credentials come from the magnet-keycloak-admin secret, already in the pod env):
 #   kubectl -n <ns> exec -i <keycloak-pod> -- env KC_URL=http://localhost:8080/auth sh -s \
 #     < infra/keycloak-upgrade/apply-realm-security.sh
+# Add `-- --force` after `sh -s` (or `KC_ALLOW_WEAKER=1` to env/-e) to override the check.
 #
 # Environment: KC_URL (default http://localhost:8080), KC_REALM (default magnet),
 # KC_ADMIN_USER / KC_ADMIN_PASSWORD (default KC_BOOTSTRAP_ADMIN_USERNAME / _PASSWORD, then the
 # legacy KEYCLOAK_ADMIN / KEYCLOAK_ADMIN_PASSWORD that the Helm secret provides).
 set -eu
+
+# Only 1 or true force; KC_ALLOW_WEAKER=0, false, no or anything else leaves the check on.
+FORCE=""
+case "${KC_ALLOW_WEAKER:-}" in
+  1 | true) FORCE=1 ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --force) FORCE=1 ;;
+    *)
+      echo "usage: apply-realm-security.sh [--force]" >&2
+      exit 2
+      ;;
+  esac
+done
 
 KCADM="${KCADM:-/opt/keycloak/bin/kcadm.sh}"
 URL="${KC_URL:-http://localhost:8080}"
@@ -28,6 +50,18 @@ if [ -z "$USER_NAME" ] || [ -z "$USER_PASS" ]; then
   echo "set KC_ADMIN_USER and KC_ADMIN_PASSWORD (no KC_BOOTSTRAP_ADMIN_* or KEYCLOAK_ADMIN* in this environment)" >&2
   exit 2
 fi
+
+# The values to apply. This is the single source: the weaker-than check and the update both read it.
+set -- \
+  -s bruteForceProtected=true \
+  -s permanentLockout=false \
+  -s failureFactor=5 \
+  -s waitIncrementSeconds=60 \
+  -s quickLoginCheckMilliSeconds=1000 \
+  -s minimumQuickLoginWaitSeconds=60 \
+  -s maxFailureWaitSeconds=900 \
+  -s maxDeltaTimeSeconds=43200 \
+  -s 'passwordPolicy=length(12) and notUsername and notEmail'
 
 # mktemp creates the file 0600; kcadm stores its access and refresh tokens in it.
 CONFIG="$(mktemp)"
@@ -42,16 +76,118 @@ trap 'exit 143' TERM
 KC_CLI_PASSWORD="$USER_PASS" "$KCADM" config credentials --config "$CONFIG" --server "$URL" --realm master \
   --user "$USER_NAME"
 
-"$KCADM" update "realms/$REALM" --config "$CONFIG" \
-  -s bruteForceProtected=true \
-  -s permanentLockout=false \
-  -s failureFactor=5 \
-  -s waitIncrementSeconds=60 \
-  -s quickLoginCheckMilliSeconds=1000 \
-  -s minimumQuickLoginWaitSeconds=60 \
-  -s maxFailureWaitSeconds=900 \
-  -s maxDeltaTimeSeconds=43200 \
-  -s 'passwordPolicy=length(12) and notUsername and notEmail'
+is_number() {
+  case "$1" in
+    '' | *[!0-9]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+# Value of one top-level field in the (pretty-printed) JSON that `kcadm get` prints; empty if absent.
+current_value() {
+  printf '%s\n' "$CURRENT" |
+    sed -n 's/^[[:space:]]*"'"$1"'"[[:space:]]*:[[:space:]]*//p' |
+    sed 's/,[[:space:]]*$//; s/^"//; s/"$//' |
+    head -n 1
+}
+
+# Argument of a password-policy term: "length(12)" -> "12", "notUsername" -> "".
+term_arg() {
+  case "$1" in
+    *"("*) _a="${1#*\(}" && printf '%s' "${_a%\)}" ;;
+  esac
+}
+
+# Is the new policy $1 weaker than the existing policy $2: does it drop a rule, or lower/change its argument?
+policy_weaker() {
+  _old="$2 and "
+  while [ -n "$_old" ]; do
+    _term="${_old%% and *}"
+    _old="${_old#* and }"
+    [ -n "$_term" ] || continue
+    _name="${_term%%(*}"
+    _found=0
+    _new="$1 and "
+    while [ -n "$_new" ]; do
+      _nterm="${_new%% and *}"
+      _new="${_new#* and }"
+      [ "${_nterm%%(*}" = "$_name" ] || continue
+      _found=1
+      _oa="$(term_arg "$_term")"
+      _na="$(term_arg "$_nterm")"
+      if is_number "$_oa" && is_number "$_na"; then
+        case "$_name" in
+          # A smaller number is the stricter setting for these.
+          maxLength | forceExpiredPasswordChange) [ "$_na" -le "$_oa" ] || return 0 ;;
+          *) [ "$_na" -ge "$_oa" ] || return 0 ;;
+        esac
+      else
+        [ "$_na" = "$_oa" ] || return 0
+      fi
+      break
+    done
+    [ "$_found" = 1 ] || return 0
+  done
+  return 1
+}
+
+# Would setting $1 to $2 weaken the realm, whose value for it is $3 (and the lockout is on if $4 = true)?
+# A missing realm value never counts: there is nothing stricter to keep.
+weakens() {
+  [ -n "$3" ] || return 1
+  case "$1" in
+    bruteForceProtected | permanentLockout) [ "$3" = true ] && [ "$2" != true ] ;;
+    passwordPolicy) policy_weaker "$2" "$3" ;;
+    # The timing values are not in effect while the lockout is off, so they cannot be lowered then.
+    failureFactor) [ "$4" = true ] && is_number "$3" && is_number "$2" && [ "$3" -lt "$2" ] ;;
+    waitIncrementSeconds | quickLoginCheckMilliSeconds | minimumQuickLoginWaitSeconds | \
+      maxFailureWaitSeconds | maxDeltaTimeSeconds)
+      [ "$4" = true ] && is_number "$3" && is_number "$2" && [ "$3" -gt "$2" ]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Read the current values before changing anything.
+FIELDS=""
+for arg in "$@"; do
+  [ "$arg" = "-s" ] && continue
+  FIELDS="${FIELDS:+$FIELDS,}${arg%%=*}"
+done
+CURRENT="$("$KCADM" get "realms/$REALM" --config "$CONFIG" --fields "$FIELDS")"
+LOCKOUT_ON="$(current_value bruteForceProtected)"
+# Fail closed: if the output is not the pretty JSON we parse (empty, one line, 'HTTP 403 Forbidden', ...),
+# we cannot tell whether the realm is stricter, so do not overwrite it.
+case "$LOCKOUT_ON" in
+  true | false) ;;
+  *)
+    echo "cannot read the current values of realm \"$REALM\" (bruteForceProtected is not true or false); nothing changed" >&2
+    exit 4
+    ;;
+esac
+
+WEAKER=""
+for arg in "$@"; do
+  [ "$arg" = "-s" ] && continue
+  key="${arg%%=*}"
+  want="${arg#*=}"
+  have="$(current_value "$key")"
+  if weakens "$key" "$want" "$have" "$LOCKOUT_ON"; then
+    WEAKER="${WEAKER}  $key: realm has '$have', this script sets '$want'
+"
+  fi
+done
+
+if [ -n "$WEAKER" ]; then
+  if [ -z "$FORCE" ]; then
+    printf 'refusing to weaken the realm "%s"; nothing changed:\n%s' "$REALM" "$WEAKER" >&2
+    echo "re-run with --force (or KC_ALLOW_WEAKER=1) to apply these values anyway" >&2
+    exit 3
+  fi
+  printf 'WARNING: weakening the realm "%s" (forced):\n%s' "$REALM" "$WEAKER" >&2
+fi
+
+"$KCADM" update "realms/$REALM" --config "$CONFIG" "$@"
 
 echo "applied; current values:"
 "$KCADM" get "realms/$REALM" --config "$CONFIG" \
