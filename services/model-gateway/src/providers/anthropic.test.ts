@@ -91,6 +91,17 @@ describe('buildAnthropicParams', () => {
     expect(blocks[1]).toHaveProperty('cache_control', five);
     expect(JSON.stringify(p).split('cache_control').length - 1).toBeLessThanOrEqual(4);
   });
+
+  it('marks every tool eager_input_streaming, with or without a cache breakpoint on it', () => {
+    const tools = [tool, { ...tool, name: 'u' }];
+    for (const r of [req({ tools }), req({ system: '', tools })]) {
+      const p = buildAnthropicParams(r, tiers);
+      expect(p.tools).toHaveLength(2);
+      for (const t of p.tools ?? []) {
+        expect(t).toHaveProperty('eager_input_streaming', true);
+      }
+    }
+  });
 });
 
 describe('Magnet identity block (oauth)', () => {

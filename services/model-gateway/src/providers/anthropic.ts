@@ -21,7 +21,7 @@ interface CacheControl {
   ttl?: '1h';
 }
 
-type CachedTool = NeutralTool & { cache_control?: CacheControl };
+type CachedTool = NeutralTool & { cache_control?: CacheControl; eager_input_streaming: true };
 type CachedBlock = ParamBlock & { cache_control?: CacheControl };
 type SystemBlock = { type: 'text'; text: string; cache_control?: CacheControl };
 
@@ -137,7 +137,7 @@ function systemBlocks(
 
 function toolsWithCache(req: ProviderRequest, ttl: CacheTtl): CachedTool[] | undefined {
   if (req.tools.length === 0) return undefined;
-  const tools: CachedTool[] = req.tools.map((t) => ({ ...t }));
+  const tools: CachedTool[] = req.tools.map((t) => ({ ...t, eager_input_streaming: true }));
   const last = tools[tools.length - 1];
   if (req.system === '' && last !== undefined) last.cache_control = control(ttl);
   return tools;
