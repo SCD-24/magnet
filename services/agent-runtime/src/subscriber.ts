@@ -16,7 +16,7 @@ import { createListener } from './listener.js';
 import type { ListenClient } from './listener.js';
 import { loadRoom, resolveRoomTargets } from './room-routing.js';
 import type { HandleLookup, RoomTargets, RoomWakeContext } from './room-routing.js';
-import { MissingActiveVersionError } from './routing-version.js';
+import { MissingActiveVersionError, abandonedWakeFields } from './routing-version.js';
 import { createTask, trackMisses } from './routing.js';
 import type { AgentsClient, EventRow, RoutingDeps, WorkflowStarter } from './routing.js';
 
@@ -211,10 +211,10 @@ async function abandoned(
     return false;
   }
   if (!noVersion) await spec.abandon?.(deps, row, error);
-  const code = noVersion ? 'missing_active_version' : guardErrorCode(error);
   alertsOf(deps).record(EVENT_ABANDONED_ALERT, {
-    ...{ subscriber: name, code, eventId: row.id, userId: row.user_id },
+    ...{ subscriber: name, code: guardErrorCode(error), eventId: row.id, userId: row.user_id },
     ...{ attempts: attempts.count, ageMs: now - attempts.firstAt },
+    ...abandonedWakeFields(error, row.payload),
   });
   return true;
 }

@@ -72,7 +72,10 @@ describe('subscriber: an agent with no active definition version (#678)', () => 
     expect(t.alerts.record).toHaveBeenCalledTimes(1);
     expect(t.alerts.record).toHaveBeenCalledWith(
       'agent_wake.event_abandoned',
-      expect.objectContaining({ eventId: BAD_EVENT, code: 'missing_active_version', userId: USER }),
+      expect.objectContaining({
+        ...{ eventId: BAD_EVENT, code: 'missing_active_version', userId: USER },
+        ...{ threadId: THREAD, agentId: BAD_AGENT },
+      }),
     );
     expect(t.start).toHaveBeenCalledTimes(1);
     expect(t.taskInserts()).toHaveLength(1);

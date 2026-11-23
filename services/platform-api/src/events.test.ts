@@ -64,6 +64,7 @@ describe('listThreadEvents', () => {
     expect(q?.text).toContain("e.type LIKE 'task.%'");
     expect(q?.text).toContain("'brain.lesson_served'");
     expect(q?.text).toContain("'agent.message.dropped'");
+    expect(q?.text).toContain("'agent_wake.event_abandoned'");
     expect(q?.text).toContain("e.type LIKE 'room.%'");
     expect(q?.text).toContain('m.thread_id = $1');
     expect(q?.text).toContain('ORDER BY e.id LIMIT $3');

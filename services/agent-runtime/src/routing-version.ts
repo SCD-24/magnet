@@ -10,6 +10,19 @@ export class MissingActiveVersionError extends Error {
 }
 
 /**
+ * The abandon-alert fields for a wake that failed with `error`: for a missing active version its
+ * code and the agent and thread of the abandoned message (so the note can be shown there), else none.
+ * @param error - the error the wake failed with.
+ * @param payload - the abandoned event's payload.
+ */
+export function abandonedWakeFields(error: unknown, payload: unknown): Record<string, string> {
+  if (!(error instanceof MissingActiveVersionError)) return {};
+  const threadId = (payload as { threadId?: unknown } | null)?.threadId;
+  const code = 'missing_active_version';
+  return { code, agentId: error.agentId, ...(typeof threadId === 'string' ? { threadId } : {}) };
+}
+
+/**
  * The version to pin on a new task. Never lets a task be created without one: ON CONFLICT DO
  * NOTHING would keep it null on every replay and the Guard refuses all of its tool calls
  * (definition_version_unset). Throwing leaves the event unhandled, so the subscriber retries it

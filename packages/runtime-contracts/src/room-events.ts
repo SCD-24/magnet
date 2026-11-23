@@ -50,4 +50,8 @@ export interface WakeAbandonedPayload {
   attempts: number;
   /** Age of the event in milliseconds when it was abandoned. */
   ageMs: number;
+  /** Thread of the abandoned message.received event; set for a missing active version, so it can be shown there. */
+  threadId?: string;
+  /** The agent that could not be woken (a missing active version); also stored as the event's agent_id. */
+  agentId?: string;
 }

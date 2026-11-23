@@ -24,7 +24,8 @@ function harness(insertFails = false) {
   const alerts = eventLogAlerts(pool, logger as never, () => 'EVID');
   const inserts = () => queries.filter((q) => q.sql.startsWith('INSERT INTO event_log.event'));
   const flush = () => new Promise((r) => setImmediate(r));
-  return { alerts, logger, inserts, flush };
+  const queriesOf = () => queries;
+  return { alerts, logger, inserts, flush, queries: queriesOf };
 }
 
 const FIELDS = {
@@ -72,5 +73,43 @@ describe('eventLogAlerts', () => {
       ...{ event: 'agent_wake.alert_record_failed', eventId: EVENT, userId: USER },
     });
     expect(JSON.stringify(h.logger.error.mock.calls)).not.toContain('secret text');
+  });
+
+  const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
+  const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
+  const NO_VERSION = {
+    ...FIELDS,
+    ...{ subscriber: 'message', code: 'missing_active_version', threadId: THREAD, agentId: AGENT },
+  };
+
+  it('stores threadId and agentId of a missing-version abandon, and the agent as agent_id', async () => {
+    const h = harness();
+    h.alerts.record(EVENT_ABANDONED_ALERT, NO_VERSION);
+    await h.flush();
+    const [row] = h.inserts();
+    expect(JSON.parse(row?.params[2] as string)).toEqual({
+      ...{ subscriber: 'message', code: 'missing_active_version', eventId: EVENT },
+      ...{ attempts: 3, ageMs: 42, threadId: THREAD, agentId: AGENT },
+    });
+    expect(row?.params[6]).toBe(AGENT);
+  });
+
+  it('leaves threadId, agentId and agent_id out when the alert has none', async () => {
+    const h = harness();
+    h.alerts.record(EVENT_ABANDONED_ALERT, FIELDS);
+    await h.flush();
+    const [row] = h.inserts();
+    expect(JSON.parse(row?.params[2] as string)).not.toHaveProperty('threadId');
+    expect(JSON.parse(row?.params[2] as string)).not.toHaveProperty('agentId');
+    expect(row?.params[6]).toBeNull();
+  });
+
+  it('inserts only when no row exists for the same event, subscriber and agent (one note)', async () => {
+    const h = harness();
+    h.alerts.record(EVENT_ABANDONED_ALERT, NO_VERSION);
+    await h.flush();
+    const sql = h.queries().find((q) => q.sql.startsWith('INSERT INTO event_log.event'))?.sql ?? '';
+    expect(sql).toContain('WHERE NOT EXISTS');
+    for (const key of ["'eventId'", "'subscriber'", "'agentId'"]) expect(sql).toContain(key);
   });
 });
