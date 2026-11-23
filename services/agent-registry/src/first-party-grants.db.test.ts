@@ -93,6 +93,39 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
     expect(mode.rows).toEqual([{ mode: 'allow' }]);
   });
 
+  it('writes the allowlist actions on each grant and keeps them in sync with the definition', async () => {
+    const actionsOf = async (agentId: string): Promise<Record<string, string[] | null>> =>
+      Object.fromEntries(
+        (
+          await run(user, (c) =>
+            c.query<{ tool_id: string; actions: string[] | null }>(
+              'SELECT tool_id, actions FROM policy."grant" WHERE agent_id = $1',
+              [agentId],
+            ),
+          )
+        ).rows.map((r) => [r.tool_id, r.actions?.slice().sort() ?? null]),
+      );
+    const id = await create([WEB_FETCH, FILES]);
+    expect(await actionsOf(id)).toEqual({
+      web_fetch: ['fetch'],
+      files: ['delete', 'list', 'read', 'write'],
+    });
+    await setTools(id, [WEB_FETCH, { ...FILES, actions: ['read'] }], 1);
+    expect(await actionsOf(id)).toEqual({ web_fetch: ['fetch'], files: ['read'] });
+    await setTools(id, [WEB_FETCH, { ...FILES, actions: ['read', 'list'] }], 2);
+    expect((await actionsOf(id)).files).toEqual(['list', 'read']);
+    const principals = createPrincipalsHandlers(pool);
+    const listed = ((await principals.listGrants({ userId: user, agentId: id })).grants ?? []) as {
+      toolId: string;
+      hasActions: boolean;
+      actions: string[];
+    }[];
+    expect(listed.map((g) => [g.toolId, g.hasActions, [...g.actions].sort()]).sort()).toEqual([
+      ['files', true, ['list', 'read']],
+      ['web_fetch', true, ['fetch']],
+    ]);
+  });
+
   it('creates no grant for an agent without first-party tools', async () => {
     expect(await grants(await create([OTHER]))).toEqual([]);
   });

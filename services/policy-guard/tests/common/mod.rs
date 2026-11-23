@@ -97,6 +97,7 @@ impl Principals for FakePrincipals {
                     tool_id,
                     mode: mode as i32,
                     limits_json: b"{}".to_vec(),
+                    ..Default::default()
                 })
                 .collect(),
         })
@@ -154,6 +155,7 @@ impl Principals for DbPrincipals {
                         _ => GrantMode::Deny,
                     } as i32,
                     limits_json: limits.into_bytes(),
+                    ..Default::default()
                 })
                 .collect(),
         })

@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { newId } from './common.js';
 
 /** One non-first-party allowlist entry of a definition version. */
-interface AllowlistedTool {
+export interface AllowlistedTool {
   toolId: string;
   version: number;
   actions: string[];
@@ -15,7 +15,7 @@ const READ_RISK = 'read';
 export const TOOL_REF_PART = /^[^@*:]+$/;
 
 /** Merges allowlist rows into one entry per tool id. */
-function mergeEntries(
+export function mergeEntries(
   rows: { tool_id: string; version: number | null; actions: unknown }[],
 ): AllowlistedTool[] {
   const byId = new Map<string, AllowlistedTool>();
@@ -93,6 +93,7 @@ export async function syncToolGrants(
   const removed = await removeToolGrants(client, agentId, ownerId, tools);
   await deleteToolRules(client, agentId, ownerId, removed);
   const added = await addToolGrants(client, agentId, ownerId, tools);
+  await setGrantActions(client, agentId, ownerId, tools);
   const visible = await visibleToolIds(client, ownerId, tools);
   for (const tool of tools.filter((t) => visible.includes(t.toolId))) {
     const prior = added.includes(tool.toolId)
@@ -102,6 +103,36 @@ export async function syncToolGrants(
       await insertAskRule(client, agentId, ownerId, ref);
     }
   }
+}
+
+/**
+ * Sets `policy."grant".actions` of the agent's grants of `tools` to the entry's actions,
+ * so the grant carries the allowlist of the definition it was synced from (#804). A grant that
+ * already has the same set is not written; one written by an older release (NULL) is filled in.
+ * Tools without a grant (not visible to the owner) match no row. registry_service may update
+ * only this column (migration 0222).
+ * @param client - client scoped to the owner.
+ * @param agentId - agent id.
+ * @param ownerId - agent owner; the grant rows belong to this user.
+ * @param tools - allowlist entries, first-party or not, one per tool id.
+ */
+export async function setGrantActions(
+  client: pg.PoolClient,
+  agentId: string,
+  ownerId: string,
+  tools: AllowlistedTool[],
+): Promise<void> {
+  if (tools.length === 0) return;
+  const wanted = tools.map((t) => ({ tool_id: t.toolId, actions: t.actions }));
+  await client.query(
+    `UPDATE policy."grant" g
+        SET actions = w.actions
+       FROM (SELECT x.tool_id, ARRAY(SELECT jsonb_array_elements_text(x.actions)) AS actions
+               FROM jsonb_to_recordset($3::jsonb) AS x(tool_id text, actions jsonb)) w
+      WHERE g.agent_id = $1 AND g.user_id = $2 AND g.tool_id = w.tool_id
+        AND (g.actions IS NULL OR NOT (g.actions @> w.actions AND g.actions <@ w.actions))`,
+    [agentId, ownerId, JSON.stringify(wanted)],
+  );
 }
 
 /** Deletes the visible non-first-party grants not on the allowlist; returns their tool ids. */

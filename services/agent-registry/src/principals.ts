@@ -28,6 +28,8 @@ interface GrantRow {
   tool_id: string | null;
   mode: string;
   limits: unknown;
+  /** NULL: legacy grant, every action (#804 rollout). */
+  actions: string[] | null;
 }
 
 function parseRequest(req: { userId: string; agentId: string }): z.infer<typeof requestSchema> {
@@ -67,6 +69,8 @@ function toGrant(row: GrantRow): Grant {
     toolId: row.tool_id ?? '',
     mode: MODES[row.mode] ?? GrantMode.UNSPECIFIED,
     limitsJson: limits,
+    actions: row.actions ?? [],
+    hasActions: row.actions !== null,
   };
 }
 
@@ -114,7 +118,7 @@ async function selectGrants(
 ): Promise<GrantRow[]> {
   await findAgent(client, agentId);
   const res = await client.query<GrantRow>(
-    'SELECT tool_id, mode, limits FROM policy."grant" WHERE agent_id = $1 AND user_id = $2',
+    'SELECT tool_id, mode, limits, actions FROM policy."grant" WHERE agent_id = $1 AND user_id = $2',
     [agentId, userId],
   );
   return res.rows;

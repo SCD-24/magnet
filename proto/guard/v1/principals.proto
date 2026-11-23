@@ -48,6 +48,12 @@ message Grant {
   GrantMode mode = 2;
   // JSON-encoded limits for the grant (opaque to the transport).
   bytes limits_json = 3;
+  // Actions of the tool the grant covers; meaningful only when has_actions is true.
+  repeated string actions = 4;
+  // has_actions tells a grant with an action list (true; an empty list means no action) from a
+  // legacy grant whose list is absent (false), which covers every action while the rollout of
+  // per-action grants (#804) lasts. A proto3 repeated field cannot carry that difference itself.
+  bool has_actions = 5;
 }
 
 // ListGrantsResponse returns all grants of the agent.

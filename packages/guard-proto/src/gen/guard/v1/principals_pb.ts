@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file guard/v1/principals.proto.
  */
 export const file_guard_v1_principals: GenFile = /*@__PURE__*/
-  fileDesc("ChlndWFyZC92MS9wcmluY2lwYWxzLnByb3RvEghndWFyZC52MSI9ChhHZXRBZ2VudFByaW5jaXBhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJ/Cg5BZ2VudFByaW5jaXBhbBIQCghhZ2VudF9pZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIhChlhY3RpdmVfZGVmaW5pdGlvbl92ZXJzaW9uGAQgASgJEhcKD2Nhbl9kZWxlZ2F0ZV90bxgFIAMoCSI2ChFMaXN0R3JhbnRzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJIlAKBUdyYW50Eg8KB3Rvb2xfaWQYASABKAkSIQoEbW9kZRgCIAEoDjITLmd1YXJkLnYxLkdyYW50TW9kZRITCgtsaW1pdHNfanNvbhgDIAEoDCI1ChJMaXN0R3JhbnRzUmVzcG9uc2USHwoGZ3JhbnRzGAEgAygLMg8uZ3VhcmQudjEuR3JhbnQqagoJR3JhbnRNb2RlEhoKFkdSQU5UX01PREVfVU5TUEVDSUZJRUQQABIUChBHUkFOVF9NT0RFX0FMTE9XEAESFgoSR1JBTlRfTU9ERV9BUFBST1ZFEAISEwoPR1JBTlRfTU9ERV9ERU5ZEAMyqAEKClByaW5jaXBhbHMSUQoRR2V0QWdlbnRQcmluY2lwYWwSIi5ndWFyZC52MS5HZXRBZ2VudFByaW5jaXBhbFJlcXVlc3QaGC5ndWFyZC52MS5BZ2VudFByaW5jaXBhbBJHCgpMaXN0R3JhbnRzEhsuZ3VhcmQudjEuTGlzdEdyYW50c1JlcXVlc3QaHC5ndWFyZC52MS5MaXN0R3JhbnRzUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChlndWFyZC92MS9wcmluY2lwYWxzLnByb3RvEghndWFyZC52MSI9ChhHZXRBZ2VudFByaW5jaXBhbFJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCRIQCghhZ2VudF9pZBgCIAEoCSJ/Cg5BZ2VudFByaW5jaXBhbBIQCghhZ2VudF9pZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIhChlhY3RpdmVfZGVmaW5pdGlvbl92ZXJzaW9uGAQgASgJEhcKD2Nhbl9kZWxlZ2F0ZV90bxgFIAMoCSI2ChFMaXN0R3JhbnRzUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEhAKCGFnZW50X2lkGAIgASgJInYKBUdyYW50Eg8KB3Rvb2xfaWQYASABKAkSIQoEbW9kZRgCIAEoDjITLmd1YXJkLnYxLkdyYW50TW9kZRITCgtsaW1pdHNfanNvbhgDIAEoDBIPCgdhY3Rpb25zGAQgAygJEhMKC2hhc19hY3Rpb25zGAUgASgIIjUKEkxpc3RHcmFudHNSZXNwb25zZRIfCgZncmFudHMYASADKAsyDy5ndWFyZC52MS5HcmFudCpqCglHcmFudE1vZGUSGgoWR1JBTlRfTU9ERV9VTlNQRUNJRklFRBAAEhQKEEdSQU5UX01PREVfQUxMT1cQARIWChJHUkFOVF9NT0RFX0FQUFJPVkUQAhITCg9HUkFOVF9NT0RFX0RFTlkQAzKoAQoKUHJpbmNpcGFscxJRChFHZXRBZ2VudFByaW5jaXBhbBIiLmd1YXJkLnYxLkdldEFnZW50UHJpbmNpcGFsUmVxdWVzdBoYLmd1YXJkLnYxLkFnZW50UHJpbmNpcGFsEkcKCkxpc3RHcmFudHMSGy5ndWFyZC52MS5MaXN0R3JhbnRzUmVxdWVzdBocLmd1YXJkLnYxLkxpc3RHcmFudHNSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * GetAgentPrincipalRequest identifies the agent.
@@ -127,6 +127,22 @@ export type Grant = Message<"guard.v1.Grant"> & {
    * @generated from field: bytes limits_json = 3;
    */
   limitsJson: Uint8Array;
+
+  /**
+   * Actions of the tool the grant covers; meaningful only when has_actions is true.
+   *
+   * @generated from field: repeated string actions = 4;
+   */
+  actions: string[];
+
+  /**
+   * has_actions tells a grant with an action list (true; an empty list means no action) from a
+   * legacy grant whose list is absent (false), which covers every action while the rollout of
+   * per-action grants (#804) lasts. A proto3 repeated field cannot carry that difference itself.
+   *
+   * @generated from field: bool has_actions = 5;
+   */
+  hasActions: boolean;
 };
 
 /**

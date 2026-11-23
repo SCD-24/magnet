@@ -1,7 +1,8 @@
 import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
 import type pg from 'pg';
 import { newId } from './common.js';
-import { syncToolGrants } from './tool-grants.js';
+import { mergeEntries, setGrantActions, syncToolGrants } from './tool-grants.js';
+import type { AllowlistedTool } from './tool-grants.js';
 
 /** The action a default always-ask rule covers, and the rule's conditions as jsonb text. */
 export interface DefaultAskRule {
@@ -22,19 +23,22 @@ export const DEFAULT_ASK_RULES: ReadonlyMap<string, DefaultAskRule> = new Map([
 ]);
 
 /**
- * The first-party tool ids on the allowlist of one definition version.
+ * The first-party entries on the allowlist of one definition version, one per tool id (actions
+ * are the union), in FIRST_PARTY_TOOL_IDS order.
  * @param client - client scoped to the owner.
  * @param agentId - agent id.
  * @param version - definition version.
- * @returns the allowlisted first-party tool ids.
+ * @returns the allowlisted first-party tools.
  */
 async function allowlistedFirstParty(
   client: pg.PoolClient,
   agentId: string,
   version: number,
-): Promise<string[]> {
-  const res = await client.query<{ tool_id: string }>(
-    `SELECT t->>'tool_id' AS tool_id
+): Promise<AllowlistedTool[]> {
+  const res = await client.query<{ tool_id: string; version: number | null; actions: unknown }>(
+    `SELECT t->>'tool_id' AS tool_id,
+            CASE WHEN t->>'version' ~ '^[0-9]{1,9}$' THEN (t->>'version')::int END AS version,
+            t->'actions' AS actions
        FROM registry.agent_definition d,
             jsonb_array_elements(
               CASE WHEN jsonb_typeof(d.spec->'tools') = 'array' THEN d.spec->'tools'
@@ -42,7 +46,8 @@ async function allowlistedFirstParty(
       WHERE d.agent_id = $1 AND d.version = $2`,
     [agentId, version],
   );
-  return FIRST_PARTY_TOOL_IDS.filter((id) => res.rows.some((r) => r.tool_id === id));
+  const merged = mergeEntries(res.rows.filter((r) => r.tool_id !== null));
+  return FIRST_PARTY_TOOL_IDS.flatMap((id) => merged.filter((t) => t.toolId === id));
 }
 
 /**
@@ -61,6 +66,8 @@ async function allowlistedFirstParty(
  * exactly those shapes (migrations 0056, 0070 and 0101).
  * Grants for user-registered and MCP tools are synced by the same call (syncToolGrants), which
  * is why this is the single entry point of the three call sites.
+ * Each grant also carries the entry's actions in policy."grant".actions (#804), written by
+ * setGrantActions, so a definition change that adds or removes an action updates the grant too.
  * Concurrent syncs are safe: the partial unique index grant_first_party_key (migration 0056)
  * makes the second insert of a (user, agent, tool) a no-op instead of a duplicate.
  * @param client - client scoped to the owner.
@@ -77,11 +84,13 @@ export async function syncFirstPartyGrants(
   version: number,
   previous: number | null,
 ): Promise<void> {
-  const wanted = await allowlistedFirstParty(client, agentId, version);
+  const entries = await allowlistedFirstParty(client, agentId, version);
+  const wanted = entries.map((t) => t.toolId);
   const removed = await removeGrants(client, agentId, ownerId, wanted);
   for (const toolId of removed) await deleteDefaultAskRule(client, agentId, ownerId, toolId);
   const added = await addGrants(client, agentId, ownerId, wanted);
   for (const toolId of added) await insertDefaultAskRule(client, agentId, ownerId, toolId);
+  await setGrantActions(client, agentId, ownerId, entries);
   await syncToolGrants(client, agentId, ownerId, version, previous);
 }
 

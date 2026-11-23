@@ -113,4 +113,30 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
     expect(grant?.mode).toBe(GrantMode.APPROVE);
     expect(JSON.parse(new TextDecoder().decode(grant?.limitsJson))).toEqual({ max: 2 });
   });
+
+  it('tells a legacy grant (no list) from one with a list, empty included', async () => {
+    const agent = unique();
+    await withUserContext(pool, userA, async (c) => {
+      await c.query(
+        "INSERT INTO registry.agent (id, owner_id, status, active_definition_version) VALUES ($1, $2, 'active', 1)",
+        [agent, userA],
+      );
+      for (const [tool, actions] of [
+        ['legacy', null],
+        ['none', []],
+        ['some', ['b', 'a']],
+      ] as const) {
+        await c.query(
+          `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id, actions)
+           VALUES ($1, $2, 'allow', $3, $4)`,
+          [agent, tool, userA, actions],
+        );
+      }
+    });
+    const res = await client.listGrants({ userId: userA, agentId: agent });
+    const byTool = Object.fromEntries(res.grants.map((g) => [g.toolId, g]));
+    expect([byTool.legacy?.hasActions, byTool.legacy?.actions]).toEqual([false, []]);
+    expect([byTool.none?.hasActions, byTool.none?.actions]).toEqual([true, []]);
+    expect([byTool.some?.hasActions, byTool.some?.actions]).toEqual([true, ['b', 'a']]);
+  });
 });
