@@ -1,5 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { FIRST_PARTY_TOOL_IDS, FIRST_PARTY_TOOL_SEEDS } from '@magnet/api-contract';
+import {
+  FIRST_PARTY_ACTION_RENAMES,
+  FIRST_PARTY_TOOL_IDS,
+  FIRST_PARTY_TOOL_SEEDS,
+  renameFirstPartyActions,
+} from '@magnet/api-contract';
+import type { FirstPartyActionRenames } from '@magnet/api-contract';
 import type pg from 'pg';
 import { newId } from './common.js';
 import { mergeEntries, setGrantActions, syncToolGrants } from './tool-grants.js';
@@ -25,16 +31,20 @@ export const DEFAULT_ASK_RULES: ReadonlyMap<string, DefaultAskRule> = new Map([
 
 /**
  * The first-party entries on the allowlist of one definition version, one per tool id (actions
- * are the union), in FIRST_PARTY_TOOL_IDS order.
+ * are the union), in FIRST_PARTY_TOOL_IDS order. Actions are mapped through
+ * FIRST_PARTY_ACTION_RENAMES (#835), so a stored spec that still names a renamed action syncs
+ * under its new name and one that names a removed action loses it; the stored spec is untouched.
  * @param client - client scoped to the owner.
  * @param agentId - agent id.
  * @param version - definition version.
+ * @param renames - renamed or removed actions; defaults to FIRST_PARTY_ACTION_RENAMES.
  * @returns the allowlisted first-party tools.
  */
-async function allowlistedFirstParty(
+export async function allowlistedFirstParty(
   client: pg.PoolClient,
   agentId: string,
   version: number,
+  renames: FirstPartyActionRenames = FIRST_PARTY_ACTION_RENAMES,
 ): Promise<AllowlistedTool[]> {
   const res = await client.query<{ tool_id: string; version: number | null; actions: unknown }>(
     `SELECT t->>'tool_id' AS tool_id,
@@ -48,7 +58,11 @@ async function allowlistedFirstParty(
     [agentId, version],
   );
   const merged = mergeEntries(res.rows.filter((r) => r.tool_id !== null));
-  return FIRST_PARTY_TOOL_IDS.flatMap((id) => merged.filter((t) => t.toolId === id));
+  return FIRST_PARTY_TOOL_IDS.flatMap((id) =>
+    merged
+      .filter((t) => t.toolId === id)
+      .map((t) => ({ ...t, actions: renameFirstPartyActions(id, t.actions, renames) })),
+  );
 }
 
 /**
@@ -110,6 +124,8 @@ export function assertFirstPartyActionsKnown(entries: readonly AllowlistedTool[]
  * @param version - the definition version that is, or is becoming, the active one.
  * @param previous - the version that was active before this sync, or null for a new agent;
  *   syncToolGrants compares the two allowlists to seed rules for new or escalated actions.
+ * @param renames - renamed or removed first-party actions (#835); defaults to
+ *   FIRST_PARTY_ACTION_RENAMES. Only tests pass another map.
  */
 export async function syncFirstPartyGrants(
   client: pg.PoolClient,
@@ -117,8 +133,9 @@ export async function syncFirstPartyGrants(
   ownerId: string,
   version: number,
   previous: number | null,
+  renames: FirstPartyActionRenames = FIRST_PARTY_ACTION_RENAMES,
 ): Promise<void> {
-  const entries = await allowlistedFirstParty(client, agentId, version);
+  const entries = await allowlistedFirstParty(client, agentId, version, renames);
   assertFirstPartyActionsKnown(entries);
   const wanted = entries.map((t) => t.toolId);
   const removed = await removeGrants(client, agentId, ownerId, wanted);

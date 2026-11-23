@@ -24,6 +24,7 @@ export * from './agent-connections.js';
 export * from './agent-tools.js';
 export * from './agent-tool-permissions.js';
 export * from './first-party-tools.js';
+export * from './first-party-action-renames.js';
 export * from './agent-messages.js';
 export * from './agent-environment.js';
 export * from './computer.js';

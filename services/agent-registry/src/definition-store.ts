@@ -2,6 +2,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { DefinitionSchema, DeploymentSchema } from '@magnet/guard-proto';
+import type { FirstPartyActionRenames } from '@magnet/api-contract';
 import type pg from 'pg';
 import { newId, notFound } from './common.js';
 import { syncFirstPartyGrants } from './first-party-grants.js';
@@ -138,6 +139,7 @@ export function requireActive(active: number | null, expected: number): number {
  * @param kind - deploy or rollback.
  * @param previous - the previously active version.
  * @param evalStatus - eval status of the deployment.
+ * @param renames - renamed first-party actions the sync applies (#835); tests only, the default is the shipped map.
  * @returns the Deployment init.
  */
 export async function activate(
@@ -146,6 +148,7 @@ export async function activate(
   kind: 'deploy' | 'rollback',
   previous: number | null,
   evalStatus: string,
+  renames?: FirstPartyActionRenames,
 ): Promise<DeploymentInit> {
   const res = await client.query<DeploymentRow>(
     `INSERT INTO registry.deployment
@@ -157,6 +160,6 @@ export async function activate(
     dep.agentId,
     dep.version,
   ]);
-  await syncFirstPartyGrants(client, dep.agentId, dep.ownerId, dep.version, previous);
+  await syncFirstPartyGrants(client, dep.agentId, dep.ownerId, dep.version, previous, renames);
   return toDeployment(res.rows[0] as DeploymentRow);
 }

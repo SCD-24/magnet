@@ -302,6 +302,7 @@ describe('main entry is browser-safe', () => {
       'RESERVED_HANDLES',
       'SECRET_MAX_PATH_PREFIXES',
       'FOLDED_HOSTS',
+      'FIRST_PARTY_ACTION_RENAMES',
     ]);
     // Pure, browser-safe helpers; every other function export stays forbidden.
     const pureFunctions = new Set([
@@ -311,6 +312,7 @@ describe('main entry is browser-safe', () => {
       'routingConflict',
       'pathSegments',
       'selectRoute',
+      'renameFirstPartyActions',
     ]);
     for (const [name, value] of Object.entries(main)) {
       if (pureFunctions.has(name)) {
