@@ -64,6 +64,9 @@ const WAKE_TIMEOUT_MINUTES_PLATFORM_MAX = 240;
 const RUN_JOB_MINUTES_MIN = 1;
 const RUN_JOB_MINUTES_DEFAULT = 30;
 const RUN_JOB_MINUTES_MAX = 120;
+/** Most characters one `read_page` call may return; the default matches web_fetch. */
+const READ_PAGE_MAX_CHARS = 8000;
+const READ_PAGE_DEFAULT_CHARS = 6000;
 /** Characters a `~/` home path may have. */
 const HOME_PATH_MAX_CHARS = 1026;
 /** The `timeout_s` argument shared by `exec` and `exec_root`. */
@@ -317,6 +320,29 @@ export const COMPUTER_SCHEMA: Record<string, unknown> = {
         net: NET_REGISTRIES_PROPERTY,
       },
       ['minutes', 'cwd', 'net'],
+    ),
+    read_page: computerAction(
+      'Open a web page in your desktop browser and return a window of its readable text. Use it for pages web_fetch cannot read. Set use_login to read with the signed-in browser profile; default false.',
+      {
+        url: { type: 'string', description: 'Absolute http or https URL to open.' },
+        offset: {
+          type: 'integer',
+          minimum: 0,
+          description: 'First character of the text to return. Default 0.',
+        },
+        max_chars: {
+          type: 'integer',
+          minimum: 1,
+          maximum: READ_PAGE_MAX_CHARS,
+          description: `Most characters to return. Default ${READ_PAGE_DEFAULT_CHARS}.`,
+        },
+        use_login: {
+          type: 'boolean',
+          default: false,
+          description: 'Read with the signed-in browser profile. Default false.',
+        },
+      },
+      ['offset', 'max_chars', 'use_login'],
     ),
   },
 };

@@ -31,6 +31,8 @@ const CONTROL_FREE_DISPLAY: i32 = 0;
 pub(super) const EXEC_KIND: &str = "exec";
 /// Kind of an action that runs a shell command as root; only when the agent's settings allow it.
 pub(super) const EXEC_ROOT_KIND: &str = "exec_root";
+/// Kind of an action that reads a web page in the VM; it boots the VM but needs no desktop.
+const READ_PAGE_KIND: &str = "read_page";
 /// Error of an `exec_root` while the agent's `root_enabled` is off; it consumes nothing.
 const ROOT_NOT_ENABLED: &str = "root_not_enabled";
 /// Error of a home input, a `run_job` or an `exec` with options while the VM is off the target
@@ -335,10 +337,10 @@ fn skips_hold(kind: &str) -> bool {
     is_control_free(kind) || is_home_read(kind)
 }
 
-/// Whether an input of `kind` needs neither the desktop nor a display: control-free or a home
-/// input.
+/// Whether an input of `kind` needs neither the desktop nor a display: control-free, a home
+/// input or a `read_page`.
 fn needs_no_desktop(kind: &str) -> bool {
-    is_control_free(kind) || is_home_file(kind)
+    is_control_free(kind) || is_home_file(kind) || kind == READ_PAGE_KIND
 }
 
 /// Refuses an `exec_root` unless `settings` enable root.
@@ -366,5 +368,12 @@ mod tests {
             ..Settings::DEFAULT
         };
         assert!(refuse_root_unless_enabled(&input(EXEC_ROOT_KIND), &on).is_ok());
+    }
+
+    #[test]
+    fn read_page_needs_no_desktop_but_a_desktop_action_does() {
+        assert!(needs_no_desktop(READ_PAGE_KIND));
+        assert!(!needs_no_desktop("click"));
+        assert!(!skips_hold(READ_PAGE_KIND));
     }
 }

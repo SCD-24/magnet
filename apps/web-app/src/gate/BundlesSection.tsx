@@ -4,6 +4,7 @@ import { useGateWrite } from './useGateWrite';
 
 const BUNDLES_HELP =
   'A name for a list of sites. Turn one on to allow all its sites for all your agents.';
+const WEB_REACH = 'web-reach';
 
 /** Props of BundlesSection. */
 export interface BundlesSectionProps {
@@ -169,6 +170,16 @@ function Bundles({ bundles, entries, gate, run }: BundlesProps) {
   );
 }
 
+function AddFromTemplate({ gate, run }: { gate: GateApi; run: Run }) {
+  const add = (): Promise<boolean> =>
+    run(() => gate.addBundleFromTemplate(WEB_REACH), `Added ${WEB_REACH}.`);
+  return (
+    <button type="button" className="button" onClick={() => void add()}>
+      Add from template
+    </button>
+  );
+}
+
 /**
  * The user's named lists of sites. A bundle allows nothing until it is turned on; turning it off or
  * removing it takes back only the entries it wrote. None is shipped.
@@ -193,6 +204,7 @@ export function BundlesSection(props: BundlesSectionProps) {
         submit="Add bundle"
         onSubmit={add}
       />
+      <AddFromTemplate gate={gate} run={run} />
       <p role="status" aria-live="polite" className="settings-status">
         {message}
       </p>

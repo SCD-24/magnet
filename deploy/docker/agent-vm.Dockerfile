@@ -11,7 +11,7 @@
 # The system user magnet-verify (uid and gid 19990, no home, no login) runs verify checks on a clean tree; it is never an agent.
 #
 # Base toolset: bash, coreutils, find, grep, tar, gzip, python3, apt, dpkg, chromium, curl, wget,
-# zip, unzip, nano, git, rg (ripgrep), ctags (universal-ctags) and devflow. Compilers, node, npm,
+# zip, unzip, nano, git, rg (ripgrep), ctags (universal-ctags), yt-dlp and devflow. Compilers, node, npm,
 # docker and the rest are installed only on approved request via the
 # computer@1:install_packages action. sudo, gcc, g++, clang, make, cmake, nodejs, npm, docker,
 # podman, playwright and selenium stay absent from the image.
@@ -71,7 +71,7 @@ RUN apt-get update \
       xvfb xauth x11vnc xdotool chromium openbox xterm \
       xfwm4 xfce4-panel xfdesktop4 thunar xfce4-terminal xfconf librsvg2-common \
       at-spi2-core python3-pyatspi python3-xlib imagemagick xfonts-base \
-      curl wget zip unzip nano git ripgrep universal-ctags iptables iproute2 libnss3-tools gpg \
+      curl wget zip unzip nano git ripgrep universal-ctags iptables iproute2 libnss3-tools gpg python3-venv \
  && update-alternatives --set iptables /usr/sbin/iptables-legacy \
  && update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy \
  && export GNUPGHOME="$(mktemp -d)" \
@@ -92,6 +92,12 @@ RUN apt-get update \
  && groupadd --system --gid 19990 magnet-verify \
  && useradd --system --uid 19990 --gid 19990 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin magnet-verify \
  && mkdir -p /usr/local/libexec/magnet /run/magnet
+
+# yt-dlp: one pinned pure-Python wheel in a root-owned venv (--only-binary forbids building from source),
+# so no compiler and no ffmpeg; the venv is root-owned and readable by every user, agents included.
+RUN python3 -m venv /usr/local/lib/yt-dlp \
+ && /usr/local/lib/yt-dlp/bin/pip install --no-cache-dir --only-binary :all: yt-dlp==2026.10.26 \
+ && ln -s /usr/local/lib/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp
 
 RUN install -d -m 0755 /usr/local/share/magnet \
  && if [ -n "$KEYSET_ROOT_PUBKEY" ]; then \

@@ -40,6 +40,8 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<FirstPartyToolId, string>> = {
   rooms: 'Rooms',
   plan: 'Plan',
   memory: 'Memory search',
+  resolve_link: 'Resolve link',
+  linkedin_jobs: 'LinkedIn jobs',
 };
 
 /**

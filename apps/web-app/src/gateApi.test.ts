@@ -40,6 +40,13 @@ describe('gateApi', () => {
     ['add allow', (g) => g.addAllow('h'), 'POST', '/allowlist', { host: 'h' }],
     ['remove allow', (g) => g.removeAllow('e'), 'DELETE', '/allowlist/e', undefined],
     [
+      'bundle from template',
+      (g) => g.addBundleFromTemplate('web-reach'),
+      'POST',
+      '/bundles/from-template',
+      { template: 'web-reach' },
+    ],
+    [
       'edit bundle',
       (g) => g.editBundle('b', 'n', ['h']),
       'PUT',

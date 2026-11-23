@@ -6,6 +6,7 @@ use super::exec::EXEC_COMMAND_MAX_BYTES;
 use super::exec_opts::{self, ExecRequest};
 use super::jobs::{self, RunJob};
 use super::programs::{self, StartProgram};
+use super::read_page::{self, ReadPage};
 use super::session::{DesktopManager, MAX_DISPLAY};
 use super::set_value::{self, SetValue};
 use super::wait::{self, WaitFor};
@@ -53,6 +54,8 @@ enum Action {
     StartProgram(StartProgram),
     /// Starts a background job.
     RunJob(RunJob),
+    /// Renders a web page headless and returns a window of its Markdown.
+    ReadPage(ReadPage),
 }
 
 pub(super) use super::xdotool::xdotool_args;
@@ -143,6 +146,7 @@ fn action_of(kind: &str, args: &[String]) -> Result<Action, DesktopError> {
         ("set_value", _) => set_value::parse(args).map(Action::SetValue),
         ("start_program", _) => programs::parse_start(args).map(Action::StartProgram),
         ("run_job", _) => jobs::parse(args).map(Action::RunJob),
+        ("read_page", _) => read_page::parse(args).map(Action::ReadPage),
         ("exec" | "exec_root" | "ui_tree" | "screenshot", _) => Err(malformed()),
         _ => xdotool_args(kind, args).map(Action::Xdotool),
     }
@@ -282,6 +286,7 @@ impl DesktopManager {
             Action::SetValue(v) => self.set_value(target, &v).await,
             Action::StartProgram(p) => self.start_program(id, &p).await,
             Action::RunJob(job) => self.run_job(id, &job).await,
+            Action::ReadPage(page) => self.read_page(id, &page).await,
         };
         out.map(|out| (out, Vec::new()))
     }

@@ -127,6 +127,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/tasks/:taskId/feedback` |  |
 | **GET** | `/v1/computer/stream` |  |
 | **GET** | `/v1/gate/status` |  |
+| **POST** | `/v1/gate/bundles/from-template` | body `{template}` (`web-reach`): adds the built-in destination bundle of that name for the caller, switched off; a repeat answers the caller's existing bundle `{id, name, hosts, allowed}` and adds none. `400 invalid_body`, `400 unknown_template` |
 | **GET** | `/v1/me/review/summary` |  |
 | **DELETE** | `/v1/secrets/:id/record` |  |
 | **GET** | `/v1/me/skills/:key/versions` |  |

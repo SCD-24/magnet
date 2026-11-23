@@ -215,7 +215,7 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     expect(text).toMatch(/apt-get purge -y --auto-remove sudo/);
     expect(text).toMatch(/find \/ -xdev -type f .*-perm -4000 -o -perm -2000.*chmod a-s/);
     const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
-    const dev = 'sudo gcc g++ clang make cmake nodejs npm docker podman playwright selenium';
+    const dev = 'sudo gcc g++ clang make cmake nodejs npm docker podman playwright selenium ffmpeg';
     expect(packages).toEqual(
       expect.arrayContaining([
         'curl',
@@ -374,6 +374,22 @@ describe('agent-vm.Dockerfile isolation properties', () => {
       expect(
         lines.some((line) => /^RUN chmod 0755 .*\/usr\/local\/bin\/devflow\b/.test(line)),
       ).toBe(true);
+    });
+  });
+
+  describe('yt-dlp', () => {
+    it('is a pinned pip install into a root-owned venv, linked onto PATH, with no ffmpeg', () => {
+      expect(text).toContain('python3 -m venv /usr/local/lib/yt-dlp');
+      expect(text).toMatch(
+        /pip install --no-cache-dir --only-binary :all: yt-dlp==\d{4}\.\d{1,2}\.\d{1,2}\b/,
+      );
+      expect(text).toContain('ln -s /usr/local/lib/yt-dlp/bin/yt-dlp /usr/local/bin/yt-dlp');
+      expect(text).not.toMatch(/\bffmpeg\b/);
+    });
+
+    it('gets python3-venv from apt', () => {
+      const packages = /apt-get install ([^&\n]*)/.exec(text)?.[1]?.split(/\s+/) ?? [];
+      expect(packages).toContain('python3-venv');
     });
   });
 

@@ -12,8 +12,8 @@ import {
 } from './skills.js';
 import { DEV_TEXT_KEYS } from './builtin-skills/dev-skill.js';
 
-const BUILTIN_COUNT = 17;
-const GENERAL_COUNT = 5;
+const BUILTIN_COUNT = 18;
+const GENERAL_COUNT = 6;
 
 describe('BUILTIN_SKILLS', () => {
   it('lists every built-in skill', () => {
@@ -38,7 +38,7 @@ describe('BUILTIN_SKILLS', () => {
     expect(BUILTIN_SKILLS.map((s) => s.key)).toEqual([...BUILTIN_SKILL_KEYS]);
   });
 
-  it('keeps the first five built-ins on by default with no requirements', () => {
+  it('keeps the first six built-ins on by default with no requirements', () => {
     for (const skill of BUILTIN_SKILLS.slice(0, GENERAL_COUNT)) {
       expect(skill.optIn).toBe(false);
       expect(skill.requires).toEqual([]);
@@ -57,13 +57,14 @@ describe('BUILTIN_SKILLS', () => {
 });
 
 describe('RESERVED_SKILL_KEYS', () => {
-  it('equals the seventeen reserved keys, in order', () => {
+  it('equals the eighteen reserved keys, in order', () => {
     expect([...RESERVED_SKILL_KEYS]).toEqual([
       'install-non-debian-app',
       'share-screenshot-or-file',
       'web-research',
       'report-from-files',
       'check-before-done',
+      'web-reach',
       'dev-workflow',
       'dev-after-pr',
       'dev-setup',

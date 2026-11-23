@@ -6,6 +6,7 @@ import type { PolicyGuard } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
+import { BUNDLE_TEMPLATES } from './gate-templates.js';
 import { listOutbound, type GateOutboundDeps } from './gate-outbound.js';
 import { dispatchPrApproval, isPrApprovalRoute } from './pr-approval.js';
 
@@ -45,6 +46,7 @@ const RUN_GRANTS_PATH = /^\/v1\/gate\/run-grants$/;
 const OVERRIDE_PATH = /^\/v1\/gate\/agents\/([^/]+)\/override$/;
 const AGENT_SKIP_ALL_PATH = /^\/v1\/gate\/agents\/([^/]+)\/skip-all$/;
 const ALLOW_ITEM_PATH = /^\/v1\/gate\/allowlist\/([^/]+)$/;
+const BUNDLE_TEMPLATE_PATH = /^\/v1\/gate\/bundles\/from-template$/;
 const BUNDLE_PATH = /^\/v1\/gate\/bundles\/([^/]+)$/;
 const BUNDLE_ALLOWED_PATH = /^\/v1\/gate\/bundles\/([^/]+)\/allowed$/;
 const TASK_RUN_PATH = /^\/v1\/gate\/tasks\/([^/]+)\/run$/;
@@ -58,6 +60,7 @@ const bundleBody = z.object({
   name: z.string().min(1).max(MAX_NAME_CHARS),
   hosts: z.array(host).min(1).max(MAX_BUNDLE_HOSTS),
 });
+const templateBody = z.object({ template: z.string().min(1).max(MAX_NAME_CHARS) });
 const grantsBody = z.object({
   taskId: z.string().regex(ULID),
   hosts: z.array(host).min(1).max(MAX_BUNDLE_HOSTS),
@@ -235,6 +238,22 @@ async function postBundle(c: Call): Promise<void> {
   return relay(c.res, async () => bundleJson(await guard.addDestinationBundle(req)));
 }
 
+/** Adds the template's bundle for the caller, off; a bundle of that name already there is returned. */
+async function postBundleFromTemplate(c: Call): Promise<void> {
+  const body = await bodyOf(c, templateBody);
+  if (body === undefined) return;
+  const hosts = BUNDLE_TEMPLATES.get(body.template);
+  if (hosts === undefined) return say(c.res, HTTP_BAD_REQUEST, 'unknown_template');
+  const { guard, userOidcToken } = c;
+  return relay(c.res, async () => {
+    const { bundles } = await guard.listDestinationBundles({ userOidcToken });
+    const existing = bundles.find((b) => b.name === body.template);
+    if (existing !== undefined) return bundleJson(existing);
+    const req = { userOidcToken, name: body.template, hosts: [...hosts] };
+    return bundleJson(await guard.addDestinationBundle(req));
+  });
+}
+
 async function putBundle(c: Call, match: RegExpExecArray): Promise<void> {
   const id = idOf(c, match, UUID);
   if (id === undefined) return;
@@ -303,6 +322,7 @@ const ROUTES: Route[] = [
   { method: 'DELETE', path: ALLOW_ITEM_PATH, handle: deleteAllow },
   { method: 'GET', path: BUNDLES_PATH, handle: getBundles },
   { method: 'POST', path: BUNDLES_PATH, handle: postBundle },
+  { method: 'POST', path: BUNDLE_TEMPLATE_PATH, handle: postBundleFromTemplate },
   { method: 'PUT', path: BUNDLE_PATH, handle: putBundle },
   { method: 'DELETE', path: BUNDLE_PATH, handle: deleteBundle },
   { method: 'PUT', path: BUNDLE_ALLOWED_PATH, handle: putBundleAllowed },

@@ -102,10 +102,10 @@ describe('memory tool seed', () => {
     expect(migrationSeed()).toEqual(seed);
   });
 
-  it('is the last first-party tool and the last new-agent default, not setup-only', () => {
-    expect(FIRST_PARTY_TOOL_IDS.at(-1)).toBe('memory');
-    expect(FIRST_PARTY_TOOL_SEEDS.at(-1)?.id).toBe('memory');
-    expect(DEFAULT_AGENT_TOOLS.at(-1)).toEqual({
+  it('is a first-party tool and a new-agent default, not setup-only', () => {
+    expect(FIRST_PARTY_TOOL_IDS.at(-3)).toBe('memory');
+    expect(FIRST_PARTY_TOOL_SEEDS.at(-3)?.id).toBe('memory');
+    expect(DEFAULT_AGENT_TOOLS.at(-3)).toEqual({
       tool_id: 'memory',
       version: 1,
       actions: ['search'],

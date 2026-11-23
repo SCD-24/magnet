@@ -153,8 +153,8 @@ describe('plan tool seed', () => {
 
   it('is a first-party tool but not a new-agent default', () => {
     expect(FIRST_PARTY_TOOL_IDS).toContain('plan');
-    expect(FIRST_PARTY_TOOL_IDS.at(-2)).toBe('plan');
-    expect(FIRST_PARTY_TOOL_SEEDS.at(-2)?.id).toBe('plan');
+    expect(FIRST_PARTY_TOOL_IDS.at(-4)).toBe('plan');
+    expect(FIRST_PARTY_TOOL_SEEDS.at(-4)?.id).toBe('plan');
     expect(DEFAULT_AGENT_TOOLS.map((t) => t.tool_id)).not.toContain('plan');
   });
 

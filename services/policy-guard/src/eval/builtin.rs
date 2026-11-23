@@ -5,7 +5,8 @@
 use super::hard;
 use super::mcp::is_mcp_tool;
 use super::{
-    AgentMode, Decision, EvalCtx, RiskClass, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_MODE,
+    AgentMode, Decision, EvalCtx, RiskClass, COMPUTER_TOOL_PREFIX, STAGE_ALWAYS_ASK, STAGE_HARD,
+    STAGE_MODE,
 };
 use serde_json::Value;
 
@@ -17,6 +18,12 @@ const INSTALL_PACKAGES_ACTION: &str = "install_packages";
 
 /// Action name of the computer tool's program start; matched for any tool version.
 const START_PROGRAM_ACTION: &str = "start_program";
+
+/// Action name of the computer tool's page read; matched for any tool version.
+const READ_PAGE_ACTION: &str = "read_page";
+
+/// Reason code of the block on a signed-in page read of an unattended task.
+const REASON_UNATTENDED_LOGIN_READ: &str = "unattended_login_read";
 
 /// Reason code of a built-in always-ask ASK.
 const REASON_ALWAYS_ASK_BUILTIN: &str = "always_ask_builtin";
@@ -45,6 +52,19 @@ pub(crate) fn is_desktop_start_program(tool_ref: &str, arguments: &Value) -> boo
     is_start && arguments.pointer("/desktop").and_then(Value::as_bool) == Some(true)
 }
 
+/// Whether the call is the computer tool's `read_page` that may use the signed-in browser profile:
+/// `use_login` is present and anything but boolean false, so a string or number never bypasses it.
+pub(crate) fn is_login_read_page(tool_ref: &str, arguments: &Value) -> bool {
+    let is_read = tool_ref
+        .strip_prefix(COMPUTER_TOOL_PREFIX)
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(_version, action)| action == READ_PAGE_ACTION);
+    is_read
+        && arguments
+            .pointer("/use_login")
+            .is_some_and(|v| v.as_bool() != Some(false))
+}
+
 /// The reason code of the built-in always-ask `ctx` hits, if any, besides a desktop program start.
 fn builtin_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
     if is_install_packages(ctx.tool_ref) {
@@ -61,11 +81,23 @@ pub(super) fn always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
     ask_unless_approved(ctx, builtin_reason(ctx)?)
 }
 
-/// Stage 1 for a desktop program start, run before the other always-asks. A restart continuation
-/// of the recorded desktop program skips it ([`super::hard::restart_desktop_lifted`]).
+/// Stage 1 for a desktop program start or a signed-in page read, run before the other always-asks.
+/// A restart continuation of the recorded desktop program skips the start's
+/// ([`super::hard::restart_desktop_lifted`]). A signed-in page read is blocked for an unattended
+/// or proactive task and asks otherwise.
 pub(super) fn desktop_always_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    if is_login_read_page(ctx.tool_ref, ctx.arguments) {
+        return login_read_ask(ctx);
+    }
     if !is_desktop_start_program(ctx.tool_ref, ctx.arguments) || hard::restart_desktop_lifted(ctx) {
         return None;
+    }
+    ask_unless_approved(ctx, REASON_ALWAYS_ASK_BUILTIN)
+}
+
+fn login_read_ask(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    if ctx.unattended {
+        return Some(Decision::block(STAGE_HARD, REASON_UNATTENDED_LOGIN_READ));
     }
     ask_unless_approved(ctx, REASON_ALWAYS_ASK_BUILTIN)
 }

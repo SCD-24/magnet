@@ -183,6 +183,25 @@ describe('bundles', () => {
     expect(screen.queryByText(/Removed from allowed sites/)).toBeNull();
   });
 
+  it('adds the web-reach template and reloads the list', async () => {
+    const gate = await open(fakeGate('shadow'));
+    const listed = gate.listBundles.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add from template' }));
+    await act(async () => undefined);
+    expect(gate.addBundleFromTemplate).toHaveBeenCalledWith('web-reach');
+    expect(gate.listBundles.mock.calls.length).toBe(listed + 1);
+    expect(screen.getByText('Added web-reach.')).toBeInTheDocument();
+  });
+
+  it('says when the template cannot be added', async () => {
+    const gate = fakeGate('shadow');
+    gate.addBundleFromTemplate.mockRejectedValue(new ApiError(500, 'unknown', 'internal'));
+    await open(gate);
+    fireEvent.click(screen.getByRole('button', { name: 'Add from template' }));
+    await act(async () => undefined);
+    expect(screen.getByText('Something went wrong. Try again.')).toBeInTheDocument();
+  });
+
   it('says when a name is taken', async () => {
     const gate = fakeGate('shadow');
     gate.addBundle.mockRejectedValue(new ApiError(409, 'conflict', 'bundle_name_taken'));

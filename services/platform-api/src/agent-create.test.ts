@@ -75,6 +75,7 @@ describe('POST /v1/agents', () => {
             'wake_when',
             'list_wakes',
             'cancel_wake',
+            'read_page',
           ],
         },
         {
@@ -86,6 +87,8 @@ describe('POST /v1/agents', () => {
         { tool_id: 'secrets', version: 1, actions: ['request', 'list'] },
         { tool_id: 'rooms', version: 1, actions: ['list', 'read', 'post'] },
         { tool_id: 'memory', version: 1, actions: ['search'] },
+        { tool_id: 'resolve_link', version: 1, actions: ['resolve'] },
+        { tool_id: 'linkedin_jobs', version: 1, actions: ['search', 'read'] },
       ]);
     }
   });

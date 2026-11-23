@@ -35,20 +35,22 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     await c.query(`SET LOCAL ROLE ${role}`);
   }
 
-  it('seeds the ten global tools with their approved version 1', async () => {
+  it('seeds the twelve global tools with their approved version 1', async () => {
     const tools = await c.query<{
       id: string;
       owner_id: string | null;
       kind: string;
       name: string;
     }>(
-      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory') ORDER BY id",
+      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory','resolve_link','linkedin_jobs') ORDER BY id",
     );
     expect(tools.rows.map((r) => r.id)).toEqual([
       'computer',
       'files',
+      'linkedin_jobs',
       'memory',
       'plan',
+      'resolve_link',
       'rooms',
       'routines',
       'secrets',
@@ -102,7 +104,7 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
   it('seeds exactly the ids in FIRST_PARTY_TOOL_SEEDS, computer, routines and skills included', () => {
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('computer');
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('routines');
-    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(10);
+    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(12);
   });
 
   it('applying migrations again changes nothing', async () => {
@@ -126,9 +128,9 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     try {
       await asRole('tool_registry_service', B);
       const r = await c.query(
-        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory')",
+        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory','resolve_link','linkedin_jobs')",
       );
-      expect(r.rows).toHaveLength(10);
+      expect(r.rows).toHaveLength(12);
     } finally {
       await c.query('ROLLBACK');
     }

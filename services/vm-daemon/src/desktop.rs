@@ -23,6 +23,8 @@ mod programs;
 mod programs_awake;
 mod programs_names;
 mod programs_unit;
+mod read_page;
+mod read_page_markdown;
 mod safe_mount;
 mod scratch;
 mod session;
@@ -56,6 +58,8 @@ mod programs_lifecycle_tests;
 mod programs_names_tests;
 #[cfg(test)]
 mod programs_tests;
+#[cfg(test)]
+mod read_page_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]

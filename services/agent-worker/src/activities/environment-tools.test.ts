@@ -13,7 +13,7 @@ describe('environment tool lines', () => {
   it('never lists a setup-only tool as not available', () => {
     expect(missingLines([])).toEqual([
       'You have no computer.',
-      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms, memory.',
+      'Not available: web_fetch, web_search, files, routines, skills, secrets, rooms, memory, resolve_link, linkedin_jobs.',
     ]);
   });
 

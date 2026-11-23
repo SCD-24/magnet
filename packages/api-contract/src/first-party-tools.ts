@@ -29,6 +29,8 @@ import {
   MEMORY_SCHEMA,
 } from './first-party-tools-memory.js';
 
+import { LINKEDIN_JOBS_SCHEMA, RESOLVE_LINK_SCHEMA } from './first-party-tools-web-reach.js';
+
 export { FILES_DESTINATION } from './first-party-files.js';
 export { COMPUTER_DESTINATION } from './first-party-tools-computer.js';
 export { ROUTINES_DESTINATION } from './first-party-tools-routines.js';
@@ -53,6 +55,8 @@ export const FIRST_PARTY_TOOL_IDS = [
   'rooms',
   'plan',
   'memory',
+  'resolve_link',
+  'linkedin_jobs',
 ] as const;
 
 /** Id of one first-party tool. */
@@ -91,6 +95,7 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
       'wake_when',
       'list_wakes',
       'cancel_wake',
+      'read_page',
     ],
   },
   {
@@ -102,6 +107,8 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
   { tool_id: 'secrets', version: 1, actions: ['request', 'list'] },
   { tool_id: 'rooms', version: 1, actions: ['list', 'read', 'post'] },
   { tool_id: 'memory', version: 1, actions: ['search'] },
+  { tool_id: 'resolve_link', version: 1, actions: ['resolve'] },
+  { tool_id: 'linkedin_jobs', version: 1, actions: ['search', 'read'] },
 ];
 
 /** One seeded catalogue row (tools.tool plus its version 1 in tools.tool_version). */
@@ -266,6 +273,7 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       cancel_wake: 'write-reversible',
       // Reversible: bounded, no secrets, and allowed in unattended runs.
       run_job: 'write-reversible',
+      read_page: 'read',
     },
   },
   {
@@ -315,5 +323,21 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: MEMORY_DESCRIPTION,
     schema: MEMORY_SCHEMA,
     riskClasses: MEMORY_RISK_CLASSES,
+  },
+  {
+    id: 'resolve_link',
+    name: 'resolve_link',
+    kind: 'builtin',
+    description: 'Resolve a URL to its final target without following cross-host redirects.',
+    schema: RESOLVE_LINK_SCHEMA,
+    riskClasses: { resolve: 'read' },
+  },
+  {
+    id: 'linkedin_jobs',
+    name: 'linkedin_jobs',
+    kind: 'builtin',
+    description: 'Search and read public LinkedIn job postings.',
+    schema: LINKEDIN_JOBS_SCHEMA,
+    riskClasses: { search: 'read', read: 'read' },
   },
 ];

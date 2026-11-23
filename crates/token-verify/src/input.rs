@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::input_exec::exec_args;
 use crate::input_home::home_input_of;
 use crate::input_job::run_job_args;
+use crate::input_page::read_page_args;
 use crate::input_program::{
     keep_program_awake_args, program_logs_args, start_program_args, stop_program_args,
 };
@@ -90,7 +91,7 @@ pub const CONTROL_FREE_KINDS: [&str; 7] = [
 pub struct Input {
     /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree`, `screenshot`,
     /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs`,
-    /// `stop_program`, `keep_program_awake`, `wake_when`, `list_wakes`, `cancel_wake` or `run_job`; or, for a
+    /// `stop_program`, `keep_program_awake`, `wake_when`, `list_wakes`, `cancel_wake`, `run_job` or `read_page`; or, for a
     /// `files@1` call on a `~/` path, one of [`HOME_FILE_KINDS`].
     pub kind: &'static str,
     /// The kind's arguments, as the daemon expects them.
@@ -238,6 +239,7 @@ fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
         "wake_when" => Some(("wake_when", wake_when_args)),
         "cancel_wake" => Some(("cancel_wake", cancel_wake_args)),
         "run_job" => Some(("run_job", run_job_args)),
+        "read_page" => Some(("read_page", read_page_args)),
         _ => None,
     }
 }

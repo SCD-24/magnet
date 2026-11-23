@@ -155,9 +155,22 @@ describe('WEB_SEARCH_PROVIDER registry', () => {
 
   it('always registers web_fetch; web_search only when the provider is set', () => {
     const off = defaultRegistry(configSchema.parse({}));
-    expect([...off.keys()].sort()).toEqual(['http', 'mcp', 'web_fetch']);
+    expect([...off.keys()].sort()).toEqual([
+      'http',
+      'linkedin_jobs',
+      'mcp',
+      'resolve_link',
+      'web_fetch',
+    ]);
     const on = defaultRegistry(configSchema.parse({ WEB_SEARCH_PROVIDER: 'brave' }));
-    expect([...on.keys()].sort()).toEqual(['http', 'mcp', 'web_fetch', 'web_search']);
+    expect([...on.keys()].sort()).toEqual([
+      'http',
+      'linkedin_jobs',
+      'mcp',
+      'resolve_link',
+      'web_fetch',
+      'web_search',
+    ]);
   });
 
   it('answers web_search@1:search with FailedPrecondition no_connector when unset', async () => {

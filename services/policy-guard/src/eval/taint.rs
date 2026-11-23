@@ -24,6 +24,8 @@ use serde_json::Value;
 pub const TAINT_LABEL_WEB: &str = "web";
 const WEB_FETCH_PREFIX: &str = "web_fetch@";
 const WEB_SEARCH_PREFIX: &str = "web_search@";
+const RESOLVE_LINK_PREFIX: &str = "resolve_link@";
+const LINKEDIN_JOBS_PREFIX: &str = "linkedin_jobs@";
 const FILES_VIEW_TOOL_REF: &str = "files@1:view";
 
 /// Reason of a tainted hand-off allowed because the destination gate enforces.
@@ -156,7 +158,13 @@ fn brings_outside_content(tool_ref: &str, risk: RiskClass, arguments: &Value) ->
     if is_mcp_tool(tool_ref) {
         return true;
     }
-    if tool_ref.starts_with(WEB_FETCH_PREFIX) || tool_ref.starts_with(WEB_SEARCH_PREFIX) {
+    let web_prefixes = [
+        WEB_FETCH_PREFIX,
+        WEB_SEARCH_PREFIX,
+        RESOLVE_LINK_PREFIX,
+        LINKEDIN_JOBS_PREFIX,
+    ];
+    if web_prefixes.iter().any(|p| tool_ref.starts_with(p)) {
         return true;
     }
     if is_computer_tool(tool_ref) {

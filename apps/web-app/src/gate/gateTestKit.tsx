@@ -46,6 +46,11 @@ function prApprovalFakes() {
   };
 }
 
+const allowFakes = () => ({
+  addAllow: jest.fn().mockResolvedValue({}),
+  removeAllow: jest.fn().mockResolvedValue(undefined),
+});
+
 /** A GateApi fake in `mode`, every call a jest mock. */
 export function fakeGate(
   mode: GateMode,
@@ -60,10 +65,10 @@ export function fakeGate(
     setAgentSkipAll: jest.fn().mockResolvedValue({ enabled: true }),
     setOverride: jest.fn().mockResolvedValue({ enabled: true }),
     listAllow: jest.fn().mockResolvedValue({ entries: [] }),
-    addAllow: jest.fn().mockResolvedValue({}),
-    removeAllow: jest.fn().mockResolvedValue(undefined),
+    ...allowFakes(),
     listBundles: jest.fn().mockResolvedValue({ bundles: [] }),
     addBundle: jest.fn().mockResolvedValue(BUNDLE),
+    addBundleFromTemplate: jest.fn().mockResolvedValue(BUNDLE),
     editBundle: jest.fn().mockResolvedValue(BUNDLE),
     removeBundle: jest.fn().mockResolvedValue(undefined),
     setBundleAllowed: jest.fn().mockResolvedValue(BUNDLE),

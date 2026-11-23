@@ -75,6 +75,7 @@ describe('seeded first-party tool input schemas', () => {
     'computer.list_wakes': {},
     'computer.cancel_wake': { wake_id: 'w1' },
     'computer.run_job': { name: 'build', command: 'make test' },
+    'computer.read_page': { url: 'https://example.com' },
     'routines.list': {},
     'routines.create': { name: 'n', cron: '0 9 * * *', timezone: 'UTC', prompt: 'p' },
     'routines.update': { routine_id: 'r', name: 'n' },
@@ -115,6 +116,9 @@ describe('seeded first-party tool input schemas', () => {
     'plan.note': { plan: PLAN_ID, text: 'n' },
     'plan.decision': { plan: PLAN_ID, kind: 'scope', text: 'd' },
     'memory.search': { query: 'trip notes', sources: ['memory', 'history'] },
+    'resolve_link.resolve': { url: 'https://lnkd.in/abc' },
+    'linkedin_jobs.search': { keywords: 'data engineer' },
+    'linkedin_jobs.read': { job_url: '3900000000' },
   };
 
   it('accepts a runtime-run and a self-run plan.verify, and rejects no scope', () => {

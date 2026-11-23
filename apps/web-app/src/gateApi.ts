@@ -74,6 +74,8 @@ export interface GateApi {
   removeAllow(id: string): Promise<void>;
   listBundles(): Promise<{ bundles: Bundle[] }>;
   addBundle(name: string, hosts: string[]): Promise<Bundle>;
+  /** Idempotent: a bundle of that template's name already there is returned. */
+  addBundleFromTemplate(template: string): Promise<Bundle>;
   editBundle(id: string, name: string, hosts: string[]): Promise<Bundle>;
   removeBundle(id: string): Promise<void>;
   setBundleAllowed(id: string, allowed: boolean): Promise<Bundle>;
@@ -93,13 +95,19 @@ const id = (value: string): string => encodeURIComponent(value);
 
 type BundleCalls = Pick<
   GateApi,
-  'listBundles' | 'addBundle' | 'editBundle' | 'removeBundle' | 'setBundleAllowed'
+  | 'listBundles'
+  | 'addBundle'
+  | 'addBundleFromTemplate'
+  | 'editBundle'
+  | 'removeBundle'
+  | 'setBundleAllowed'
 >;
 
 function bundleCalls(config: ApiConfig, url: string): BundleCalls {
   return {
     listBundles: () => send(config, url),
     addBundle: (name, hosts) => send(config, url, { name, hosts }),
+    addBundleFromTemplate: (template) => send(config, `${url}/from-template`, { template }),
     editBundle: (bundle, name, hosts) =>
       send(config, `${url}/${id(bundle)}`, { name, hosts }, 'PUT'),
     removeBundle: (bundle) => send(config, `${url}/${id(bundle)}`, undefined, 'DELETE'),

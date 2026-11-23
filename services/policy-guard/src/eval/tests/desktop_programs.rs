@@ -203,3 +203,66 @@ fn a_lifted_desktop_start_satisfies_always_ask_rules_and_grant_approve_but_meets
         assert_eq!((d.outcome, d.reason.as_str()), (Outcome::Allow, reason));
     }
 }
+
+const READ_PAGE: &str = "computer@1:read_page";
+
+fn login_read(args: &Value, edit: impl FnOnce(&mut EvalCtx<'_>)) -> Decision {
+    let edit = |c: &mut EvalCtx<'_>| {
+        c.tool_ref = READ_PAGE;
+        c.risk = RiskClass::Read;
+        edit(c);
+    };
+    desktop_with(args, &[], edit, GateSwitches::default())
+}
+
+#[test]
+fn a_login_read_page_is_blocked_unattended_and_proactive_and_asks_attended() {
+    let args = json!({"url": "https://example.com", "use_login": true});
+    let d = login_read(&args, |c| c.unattended = true);
+    assert_eq!(d, Decision::block("hard_rules", "unattended_login_read"));
+    for approved in [false, true] {
+        let d = login_read(&args, |c| {
+            c.mode = AgentMode::Proactive;
+            c.approved = approved;
+        });
+        assert_eq!(d, Decision::block("mode", "proactive_write_blocked"));
+    }
+    let d = login_read(&args, |_| {});
+    assert_eq!(d, Decision::ask("always_ask", "always_ask_builtin"));
+    let d = login_read(&args, |c| c.approved = true);
+    assert_eq!(d.outcome, Outcome::Allow);
+}
+
+#[test]
+fn a_page_read_without_login_is_an_ordinary_read() {
+    for args in [
+        json!({"url": "https://example.com", "use_login": false}),
+        json!({"url": "https://example.com"}),
+    ] {
+        for unattended in [false, true] {
+            let d = login_read(&args, |c| c.unattended = unattended);
+            assert_eq!(d, Decision::allow("grant", "computer_read"), "{args}");
+        }
+    }
+}
+
+#[test]
+fn a_non_boolean_use_login_is_treated_as_login() {
+    for value in [
+        json!("true"),
+        json!("false"),
+        json!(1),
+        json!(0),
+        Value::Null,
+    ] {
+        let args = json!({"url": "https://example.com", "use_login": value});
+        let d = login_read(&args, |c| c.unattended = true);
+        assert_eq!(d.reason, "unattended_login_read", "{args}");
+        let d = login_read(&args, |_| {});
+        assert_eq!(
+            d,
+            Decision::ask("always_ask", "always_ask_builtin"),
+            "{args}"
+        );
+    }
+}

@@ -88,7 +88,7 @@ describe('migration SQL (static)', () => {
 
   it('has no passwords or login roles', () => {
     expect(all).not.toMatch(/PASSWORD/i);
-    expect(all.replace(/NOLOGIN/g, '')).not.toMatch(/LOGIN/i);
+    expect(all.replace(/NOLOGIN/g, '')).not.toMatch(/\bLOGIN\b/i);
   });
 
   it('defines interaction_turn and all schemas', () => {

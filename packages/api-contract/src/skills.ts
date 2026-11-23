@@ -27,6 +27,7 @@ const GENERAL_SKILL_KEYS = [
   'web-research',
   'report-from-files',
   'check-before-done',
+  'web-reach',
 ] as const;
 
 /** Keys of the built-in skills, in list order. */
@@ -181,6 +182,26 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         '(what you could not verify).',
       '4. If a step failed, say so and show the output; never report success you did not see.',
       'A report of how it will be done is not done.',
+    ].join('\n'),
+    optIn: false,
+    requires: [],
+  },
+  {
+    key: 'web-reach',
+    name: 'web-reach',
+    description:
+      'Read a web page, a LinkedIn job, a YouTube video or a public GitHub file with the right tool.',
+    instructions: [
+      'Use this when a task needs one specific web page or a public item on a known site.',
+      '1. Static page (article, docs, plain HTML): use web_fetch.',
+      '2. JavaScript-heavy page: use computer read_page. Use use_login only in an attended run, ' +
+        'for a logged-in LinkedIn page.',
+      '3. Shortlink (such as lnkd.in): use resolve_link to get the real URL first.',
+      '4. Public LinkedIn job search or job read: use linkedin_jobs.',
+      '5. YouTube metadata and subtitles or transcripts: use exec with yt-dlp. Do not download ' +
+        'the video.',
+      '6. Public GitHub reads: use web_fetch on api.github.com or raw.githubusercontent.com.',
+      'Routines need the web-reach host bundle switched on in gate settings.',
     ].join('\n'),
     optIn: false,
     requires: [],

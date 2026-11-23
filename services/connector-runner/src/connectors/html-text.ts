@@ -42,7 +42,8 @@ function codePoint(n: number, raw: string): string {
 }
 
 // Intentional: like a browser, a literal `&copy;` in a URL attribute is decoded to `©`.
-function decodeEntities(s: string): string {
+/** Decode numeric and named HTML entities in a string. */
+export function decodeEntities(s: string): string {
   return s.replace(
     /&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi,
     (raw: string, dec?: string, hex?: string, name?: string) => {

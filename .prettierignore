@@ -13,3 +13,5 @@ CLAUDE.md
 # Helm templates are Go templates, not plain YAML
 **/charts/*/templates
 deploy/helm/**/templates
+# Recorded upstream responses: kept byte-for-byte as captured
+services/connector-runner/src/connectors/fixtures/linkedin-jobs
