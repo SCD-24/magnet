@@ -179,7 +179,7 @@ mod tests {
         Grant {
             mode,
             limits,
-            actions: None,
+            actions: Some(crate::eval::every_test_actions()),
         }
     }
 

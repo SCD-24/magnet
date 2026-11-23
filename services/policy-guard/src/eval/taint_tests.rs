@@ -187,7 +187,7 @@ fn run_stages_asks_a_tainted_computer_exec_unless_both_gates_enforce() {
     let grant = Grant {
         mode: GrantMode::Allow,
         limits: Value::Null,
-        actions: None,
+        actions: Some(crate::eval::every_test_actions()),
     };
     let domains = vec![INTERNAL_COMPUTER_DESTINATION.to_string()];
     let taint = vec!["page".to_string()];

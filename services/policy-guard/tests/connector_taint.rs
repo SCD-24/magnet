@@ -58,7 +58,7 @@ fn allow_grant() -> Grant {
     Grant {
         mode: GrantMode::Allow,
         limits: Value::Null,
-        actions: None,
+        actions: Some(every_test_actions()),
     }
 }
 
@@ -158,4 +158,18 @@ fn a_read_mcp_call_does_not_hit_the_connector_always_ask() {
         assert_ne!(d.reason, "always_ask_connector", "{mode:?}");
         assert_eq!(d.outcome, Outcome::Allow, "{mode:?}");
     }
+}
+
+/// Every action name these tests propose: a grant without an action list covers none (#830).
+fn every_test_actions() -> Vec<String> {
+    [
+        "fetch",
+        "create_issue",
+        "lookup",
+        "run_job",
+        "exec",
+        "start_program",
+    ]
+    .map(String::from)
+    .to_vec()
 }

@@ -93,19 +93,72 @@ pub struct Grant {
     pub mode: GrantMode,
     /// Limits JSON (`per_action_spend_cap`, `amount_path`).
     pub limits: Value,
-    /// Actions of the tool the grant covers (#804). `None` is a legacy grant that covers every
-    /// action, for the length of the rollout only; `Some(vec![])` covers none.
+    /// Actions of the tool the grant covers (#804, #830). `None` (a NULL list, a legacy grant) is
+    /// fail-closed: it covers no action, like `Some(vec![])`.
     pub actions: Option<Vec<String>>,
 }
 
+/// Every action name the unit tests propose, for a grant that must cover them all (#830: a grant
+/// without an action list covers none).
+#[cfg(test)]
+pub(crate) fn every_test_actions() -> Vec<String> {
+    [
+        "cancel_wake",
+        "click",
+        "create",
+        "create_issue",
+        "delete",
+        "edit",
+        "exec",
+        "fetch",
+        "glob",
+        "grep",
+        "install_packages",
+        "keep_program_awake",
+        "key",
+        "list",
+        "list_programs",
+        "list_wakes",
+        "lookup",
+        "map",
+        "move",
+        "post",
+        "program_logs",
+        "propose",
+        "read",
+        "read_page",
+        "record_review",
+        "request",
+        "resolve",
+        "run_job",
+        "screenshot",
+        "scroll",
+        "search",
+        "send",
+        "set_value",
+        "show",
+        "start_program",
+        "stop_program",
+        "type",
+        "ui_tree",
+        "update",
+        "view",
+        "wait_for",
+        "wake_when",
+        "write",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
 impl Grant {
-    /// Whether the grant covers `action`: a legacy grant (no list) covers every action, a grant
-    /// with a list only those in it, and an empty `action` (a tool ref without one) none.
+    /// Whether the grant covers `action`: only an action in its list. A grant without a list
+    /// (NULL, legacy) covers none, and an empty `action` (a tool ref without one) is never covered.
     #[must_use]
     pub fn covers_action(&self, action: &str) -> bool {
         self.actions
             .as_ref()
-            .is_none_or(|list| !action.is_empty() && list.iter().any(|a| a == action))
+            .is_some_and(|list| !action.is_empty() && list.iter().any(|a| a == action))
     }
 }
 

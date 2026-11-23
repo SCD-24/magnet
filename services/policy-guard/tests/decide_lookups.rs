@@ -95,7 +95,8 @@ impl Principals for Lookups {
                 tool_id: "mail".into(),
                 mode: self.grant as i32,
                 limits_json: b"{}".to_vec(),
-                ..Default::default()
+                has_actions: true,
+                actions: common::every_test_actions(),
             }],
         })
     }

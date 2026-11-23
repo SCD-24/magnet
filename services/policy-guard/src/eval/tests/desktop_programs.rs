@@ -16,11 +16,11 @@ const AGENT_SKIP_ALL: GateSwitches = GateSwitches {
     agent_override: false,
 };
 
-static APPROVE_GRANT: Grant = Grant {
+static APPROVE_GRANT: std::sync::LazyLock<Grant> = std::sync::LazyLock::new(|| Grant {
     mode: GrantMode::Approve,
     limits: Value::Null,
-    actions: None,
-};
+    actions: Some(crate::eval::every_test_actions()),
+});
 
 /// The decision the Guard's switch path reaches (the gate stage aside), after `edit` changes the
 /// attended, allowed, irreversible base call.
@@ -188,7 +188,7 @@ fn a_lifted_desktop_start_satisfies_always_ask_rules_and_grant_approve_but_meets
     always.always_ask = true;
     let (always, deny) = ([always], [rule(RuleMode::Deny, Scope::User, None)]);
     let held = |c: &mut EvalCtx<'_>| c.control_held_by_user = true;
-    let approve = |c: &mut EvalCtx<'_>| c.grant = Some(&APPROVE_GRANT);
+    let approve = |c: &mut EvalCtx<'_>| c.grant = Some(&*APPROVE_GRANT);
     for (switches, reason) in [
         (SKIP_ALL, REASON_SKIP_ALL_LIFTED),
         (AGENT_SKIP_ALL, REASON_AGENT_SKIP_ALL_LIFTED),

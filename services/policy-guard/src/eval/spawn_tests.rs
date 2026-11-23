@@ -68,7 +68,7 @@ fn grant(mode: GrantMode) -> Grant {
     Grant {
         mode,
         limits: Value::Null,
-        actions: None,
+        actions: Some(crate::eval::every_test_actions()),
     }
 }
 

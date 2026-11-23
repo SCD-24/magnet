@@ -49,7 +49,7 @@ impl SecretsCase {
         let g = Grant {
             mode: GrantMode::Allow,
             limits: serde_json::Value::Null,
-            actions: None,
+            actions: Some(crate::eval::every_test_actions()),
         };
         let ctx = EvalCtx {
             agent_id: "AGENT",

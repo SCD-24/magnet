@@ -135,7 +135,12 @@ fn held_eval(
 
 /// `tool_ref` during a hold under an allow grant, as an approved call when `approved`.
 fn held_allowed(tool_ref: &str, approved: bool) -> Decision {
-    let g = grant(GrantMode::Allow);
+    // The grant lists the proposed action: a grant without a list covers none (#830).
+    let action = super::super::spawn::split_tool_ref(tool_ref).1;
+    let g = Grant {
+        actions: Some(vec![action.to_string()]),
+        ..grant(GrantMode::Allow)
+    };
     let dest = INTERNAL_COMPUTER_DESTINATION;
     held_eval(tool_ref, Some(&g), dest, RiskClass::Read, approved)
 }
@@ -190,7 +195,13 @@ fn everything_else_on_the_computer_tool_stays_blocked_during_a_hold() {
     ] {
         let d = held_allowed(tool, false);
         assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{tool}");
-        assert_eq!(d.reason, "control_held_by_user", "{tool}");
+        // A tool ref without an action is covered by no grant, so the grant gate answers first.
+        let want = if super::super::spawn::split_tool_ref(tool).1.is_empty() {
+            "action_not_granted"
+        } else {
+            "control_held_by_user"
+        };
+        assert_eq!(d.reason, want, "{tool}");
     }
 }
 

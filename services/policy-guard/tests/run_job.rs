@@ -39,7 +39,7 @@ fn allow_grant() -> Grant {
     Grant {
         mode: GrantMode::Allow,
         limits: json!({}),
-        actions: None,
+        actions: Some(every_test_actions()),
     }
 }
 
@@ -195,4 +195,18 @@ async fn a_stored_unattended_task_proposing_run_job_is_not_blocked() {
     assert_ne!(out.outcome, ProtoOutcome::Block as i32, "{out:?}");
     assert_ne!(out.reason, UNATTENDED_HIGH_RISK, "{out:?}");
     f.seed.cleanup().await;
+}
+
+/// Every action name these tests propose: a grant without an action list covers none (#830).
+fn every_test_actions() -> Vec<String> {
+    [
+        "fetch",
+        "create_issue",
+        "lookup",
+        "run_job",
+        "exec",
+        "start_program",
+    ]
+    .map(String::from)
+    .to_vec()
 }

@@ -53,6 +53,8 @@ const WORKLOADS = [...SERVERS, 'tool-mcp-registry', 'platform-api'];
 
 /** Tool id of the registered MCP server; its tools are `<id>@1:<name>`. */
 export const MCP_TOOL_ID = 'mcp_e2e';
+/** Actions the seeded grant covers: a grant without an action list covers none (#830). */
+export const MCP_GRANT_ACTIONS = ['echo', 'write'];
 /** Handle of the user's MCP credential: never a secret. */
 export const CREDENTIAL_HANDLE = 'user.mcp-e2e';
 /** Definition version of the seeded agent and of every task. */
@@ -286,8 +288,9 @@ async function seedUser(pools: Pools, agentId: string): Promise<string> {
   );
   await withUserContext(pools.pool, userId, (client) =>
     client.query(
-      `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id) VALUES ($1, $2, 'allow', $3)`,
-      [agentId, MCP_TOOL_ID, userId],
+      `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id, actions)
+       VALUES ($1, $2, 'allow', $3, $4::text[])`,
+      [agentId, MCP_TOOL_ID, userId, MCP_GRANT_ACTIONS],
     ),
   );
   return userId;

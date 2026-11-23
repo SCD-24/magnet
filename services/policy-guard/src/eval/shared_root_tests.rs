@@ -45,7 +45,7 @@ fn decide(gate: GateMode, tool_ref: &str, path: &str, taint: &[String]) -> Decis
     let g = Grant {
         mode: GrantMode::Allow,
         limits: Value::Null,
-        actions: None,
+        actions: Some(crate::eval::every_test_actions()),
     };
     let ctx = EvalCtx {
         agent_id: "AGENT",

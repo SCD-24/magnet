@@ -33,7 +33,7 @@ impl Case {
         let grant = Grant {
             mode: GrantMode::Allow,
             limits: Value::Null,
-            actions: None,
+            actions: Some(every_test_actions()),
         };
         let ctx = ctx(url, host.as_deref(), &self.rules, &self.domains, &grant);
         evaluate(&ctx, JudgeResult::Allow)
@@ -162,7 +162,7 @@ fn token_gate_and_taint_see_the_dotless_host() {
     let grant = Grant {
         mode: GrantMode::Allow,
         limits: Value::Null,
-        actions: None,
+        actions: Some(every_test_actions()),
     };
     for url in BOTH {
         let host = parse_destination(url, "POST").map(|d| d.host);
@@ -226,4 +226,18 @@ fn an_empty_trailing_label_is_not_a_host() {
         let host = parse_destination(url, "GET").map(|d| d.host);
         assert_eq!(host.as_deref(), Some("evil.com"), "{url}");
     }
+}
+
+/// Every action name these tests propose: a grant without an action list covers none (#830).
+fn every_test_actions() -> Vec<String> {
+    [
+        "fetch",
+        "create_issue",
+        "lookup",
+        "run_job",
+        "exec",
+        "start_program",
+    ]
+    .map(String::from)
+    .to_vec()
 }

@@ -165,12 +165,15 @@ async fn an_agent_granted_one_action_of_an_mcp_tool_is_refused_another_action_of
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(out.reason, "action_not_granted");
 
-    // A legacy grant (NULL actions) still covers every action, for the length of the rollout.
+    // A legacy grant (NULL actions) fails closed (#830): it covers no action, not even a listed one.
     seed.set_grant_actions(&tool, None).await;
-    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, DELETE))
-        .await
-        .unwrap();
-    assert_ne!(out.reason, "action_not_granted");
+    for action in [READ, DELETE] {
+        let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, action))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{action}");
+        assert_eq!(out.reason, "action_not_granted", "{action}");
+    }
 
     seed.cleanup().await;
     seed.cleanup_grants().await;

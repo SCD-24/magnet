@@ -48,6 +48,41 @@ pub const MESSAGE_TEXT_SHA256: &str =
 /// Definition version pinned on seeded tasks.
 pub const DEF_VERSION: i32 = 3;
 
+/// The actions a fake grant lists: a grant without an action list covers none (#830), so the fakes
+/// list every action the integration tests propose.
+pub fn every_test_actions() -> Vec<String> {
+    [
+        "click",
+        "create",
+        "create_issue",
+        "delete",
+        "exec",
+        "exec_root",
+        "fetch",
+        "install_packages",
+        "list",
+        "lookup",
+        "map",
+        "note",
+        "post",
+        "propose",
+        "read",
+        "record_review",
+        "run_job",
+        "screenshot",
+        "search",
+        "send",
+        "show",
+        "start_program",
+        "task",
+        "ui_tree",
+        "update",
+        "write",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
 /// Fake Agent Registry.
 pub struct FakePrincipals {
     pub grant_mode: Mutex<GrantMode>,
@@ -97,7 +132,8 @@ impl Principals for FakePrincipals {
                     tool_id,
                     mode: mode as i32,
                     limits_json: b"{}".to_vec(),
-                    ..Default::default()
+                    has_actions: true,
+                    actions: every_test_actions(),
                 })
                 .collect(),
         })
@@ -796,16 +832,18 @@ impl Seed {
         }
     }
 
-    /// An `allow` grant of `tool_id` for this agent, as the Agent Registry's sync writes it.
+    /// An `allow` grant of `tool_id` for this agent, as the Agent Registry's sync writes it, listing
+    /// every action the tests propose (a NULL list covers no action since #830).
     pub async fn add_grant(&self, tool_id: &str) {
         let mut tx = self.tx().await;
         sqlx::query(
-            "INSERT INTO policy.\"grant\" (agent_id, tool_id, mode, user_id) \
-             VALUES ($1::text, $2, 'allow', $3::text)",
+            "INSERT INTO policy.\"grant\" (agent_id, tool_id, mode, user_id, actions) \
+             VALUES ($1::text, $2, 'allow', $3::text, $4)",
         )
         .bind(&self.agent)
         .bind(tool_id)
         .bind(&self.user)
+        .bind(every_test_actions())
         .execute(&mut *tx)
         .await
         .unwrap();

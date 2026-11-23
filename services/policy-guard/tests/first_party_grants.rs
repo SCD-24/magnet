@@ -106,7 +106,7 @@ async fn first_party_tools_with_real_grants_are_allowed_and_a_removed_grant_is_b
 }
 
 /// #804: a first-party tool granted only `read` refuses `files@1:write`, and the removed list
-/// (legacy NULL) covers every action again.
+/// (legacy NULL) covers no action (#830).
 #[tokio::test]
 async fn files_granted_only_read_refuses_write_with_action_not_granted() {
     let Some(pool) = connect().await else { return };
@@ -131,10 +131,13 @@ async fn files_granted_only_read_refuses_write_with_action_not_granted() {
     assert_eq!(h.dispatches(), 0, "the refused write dispatches nothing");
 
     seed.set_grant_actions("files", None).await;
-    let out = propose_action(&h.deps, &seed.agent, files_request(&seed, "files@1:write"))
-        .await
-        .unwrap();
-    assert_ne!(out.reason, "action_not_granted");
+    for tool_ref in ["files@1:write", "files@1:read"] {
+        let out = propose_action(&h.deps, &seed.agent, files_request(&seed, tool_ref))
+            .await
+            .unwrap();
+        assert_eq!(out.outcome(), Outcome::Block, "{tool_ref}");
+        assert_eq!(out.reason, "action_not_granted", "{tool_ref}");
+    }
 
     seed.cleanup().await;
     seed.cleanup_grants().await;

@@ -52,6 +52,8 @@ mod taint;
 #[cfg(test)]
 mod tests;
 mod types;
+#[cfg(test)]
+pub(crate) use types::every_test_actions;
 mod vm_home;
 #[cfg(test)]
 mod vm_home_tests;

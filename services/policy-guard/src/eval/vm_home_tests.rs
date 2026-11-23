@@ -70,7 +70,7 @@ impl<'a> Call<'a> {
         let grant = Grant {
             mode: GrantMode::Allow,
             limits: Value::Null,
-            actions: None,
+            actions: Some(crate::eval::every_test_actions()),
         };
         f(&EvalCtx {
             agent_id: "AGENT",

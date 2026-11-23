@@ -74,7 +74,7 @@ fn grant(mode: GrantMode) -> Grant {
     Grant {
         mode,
         limits: Value::Null,
-        actions: None,
+        actions: Some(crate::eval::every_test_actions()),
     }
 }
 
@@ -291,15 +291,54 @@ fn an_ungranted_builtin_always_ask_action_is_blocked_not_asked() {
 }
 
 #[test]
-fn an_empty_action_list_covers_no_action_and_a_legacy_grant_covers_all() {
+fn a_null_action_list_fails_closed_and_a_listed_action_is_still_allowed() {
+    // #830: a non-deny grant without an action list (NULL, legacy) covers no action.
+    for mode in [GrantMode::Allow, GrantMode::Approve] {
+        let mut c = Case::new(); // proposes mail@1:send
+        c.grant = Some(Grant {
+            actions: None,
+            ..grant(mode)
+        });
+        let d = c.eval(JudgeResult::Allow);
+        assert_eq!(
+            (stage_of(&d), d.reason.as_str()),
+            ((Outcome::Block, "hard_rules"), "action_not_granted"),
+            "{mode:?}"
+        );
+        // An approval does not lift it.
+        c.approved = true;
+        assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
+    }
+    // The action in the list is allowed, another action of the same tool is not.
     let mut c = Case::new();
-    c.grant = Some(grant_with_actions(Some(&[])));
-    assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
-    c.grant = Some(grant_with_actions(None));
+    c.grant = Some(grant_with_actions(Some(&["send"])));
     assert_eq!(
         stage_of(&c.eval(JudgeResult::Allow)),
         (Outcome::Allow, "grant")
     );
+    c.grant = Some(grant_with_actions(Some(&["list"])));
+    assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
+    // An empty list covers no action either.
+    c.grant = Some(grant_with_actions(Some(&[])));
+    assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
+}
+
+#[test]
+fn a_deny_grant_denies_whatever_its_action_list_holds() {
+    // A deny grant with an empty or NULL list must not read as "denies nothing" (#830).
+    for actions in [None, Some(&[][..]), Some(&["send"][..])] {
+        let mut c = Case::new();
+        c.grant = Some(Grant {
+            mode: GrantMode::Deny,
+            ..grant_with_actions(actions)
+        });
+        let d = c.eval(JudgeResult::Allow);
+        assert_eq!(
+            (stage_of(&d), d.reason.as_str()),
+            ((Outcome::Block, "hard_rules"), "grant_denied"),
+            "{actions:?}"
+        );
+    }
 }
 
 #[test]
@@ -310,7 +349,9 @@ fn a_tool_ref_without_an_action_is_blocked_by_a_grant_with_actions() {
     assert!(!g.covers_action("delete"));
     // The action is what follows the last colon, as in `split_tool_ref`.
     assert_eq!(crate::eval::spawn::split_tool_ref("mail@1").1, "");
-    assert!(grant_with_actions(None).covers_action(""));
+    // NULL covers nothing, not even an empty action.
+    assert!(!grant_with_actions(None).covers_action(""));
+    assert!(!grant_with_actions(None).covers_action("send"));
 }
 
 #[test]
@@ -361,7 +402,7 @@ fn spend_cap() {
     c.grant = Some(Grant {
         mode: GrantMode::Allow,
         limits: json!({"per_action_spend_cap": 10.0}),
-        actions: None,
+        actions: Some(crate::eval::every_test_actions()),
     });
     c.args = json!({"amount": 5});
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);

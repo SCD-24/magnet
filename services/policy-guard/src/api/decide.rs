@@ -135,9 +135,8 @@ fn grant_of(g: &PbGrant) -> Grant {
 
 /// The grant covering `tool_ref`: the one of its tool id, else a wildcard grant (empty `tool_id`).
 ///
-/// The wildcard is kept on purpose: the registry never writes one (0064) and the migration leaves
-/// its `actions` NULL, so it stays a legacy all-actions grant and removing it here would change
-/// behaviour beyond #804. Whether to drop it is a decision for the fail-closed follow-up slice.
+/// The wildcard is kept: the registry never writes one (0064) and its `actions` is NULL, so since
+/// #830 (NULL covers no action) it matches a tool but allows nothing of it.
 pub(super) fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
     let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
     let exact = grants.iter().find(|g| g.tool_id == tool_id);
@@ -572,9 +571,10 @@ mod tests {
                 !g.covers_action("write"),
                 "the wildcard must not widen the exact grant"
             );
-            // Another tool has no exact grant: the wildcard (legacy) covers it.
+            // Another tool has no exact grant: the wildcard matches, but its NULL list (legacy)
+            // covers no action since #830.
             let other = pick_grant(&grants, "web_fetch@1:fetch").expect("wildcard");
-            assert!(other.covers_action("fetch"));
+            assert!(!other.covers_action("fetch"));
         }
         // An exact grant with an empty list covers nothing, wildcard or not.
         let none = pb_grant("files", Some(&[]));
