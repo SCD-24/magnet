@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Agent } from '../api';
 import type { PendingView } from './chatState';
-import type { ToolProgressItem } from './chatTypes';
+import type { TaskFacts, ToolProgressItem } from './chatTypes';
 import { FailureCard, PendingRow } from './PendingTurns';
 import type { StopPhase } from './stopState';
 
@@ -16,6 +16,8 @@ export interface AgentPlaceholder {
   stop?: StopPhase;
   /** This agent's own tool lines, in start order; absent until a tool starts. */
   tools?: ToolProgressItem[];
+  /** This agent's task facts, for its 'Ask for status' snapshot. */
+  facts?: TaskFacts;
 }
 
 /** Props of AgentPlaceholderRow. */
@@ -23,6 +25,19 @@ interface PlaceholderRowProps {
   item: AgentPlaceholder;
   /** Stops waiting for this agent's task. */
   onCancelTask?: (taskId: string) => void;
+}
+
+function StalledRow({ item, onStop }: { item: AgentPlaceholder; onStop?: () => void }) {
+  const [at] = useState(() => new Date().toISOString());
+  return (
+    <FailureCard
+      kind="stalled"
+      details={{ reason: 'stalled', at, taskId: item.taskId }}
+      agent={item.agent}
+      retryCount={0}
+      onStop={onStop}
+    />
+  );
 }
 
 /**
@@ -33,24 +48,13 @@ interface PlaceholderRowProps {
  * @returns the row.
  */
 export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps) {
-  const [at] = useState(() => new Date().toISOString());
   const stop = onCancelTask ? () => onCancelTask(item.taskId) : undefined;
-  const { phase, pausedSince } = item;
-  if (item.phase === 'stalled' && !item.stop) {
-    return (
-      <FailureCard
-        kind="stalled"
-        details={{ reason: 'stalled', at, taskId: item.taskId }}
-        agent={item.agent}
-        retryCount={0}
-        onStop={stop}
-      />
-    );
-  }
+  if (item.phase === 'stalled' && !item.stop) return <StalledRow item={item} onStop={stop} />;
+  const { phase, pausedSince, facts } = item;
   return (
     <PendingRow
       agent={item.agent}
-      pending={{ phase, retryCount: 0, stop: item.stop, pausedSince, tools: item.tools }}
+      pending={{ phase, retryCount: 0, stop: item.stop, pausedSince, tools: item.tools, facts }}
       onCancel={stop}
       taskId={item.taskId}
     />

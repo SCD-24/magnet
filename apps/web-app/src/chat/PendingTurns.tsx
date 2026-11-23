@@ -16,6 +16,7 @@ import {
 } from './failureCopy';
 import { formatHandle } from './handle';
 import { STILL_STOPPING_TEXT, STOPPING_TEXT, type StopPhase } from './stopState';
+import { AskStatus } from './StatusSnapshot';
 import { TaskSubAgents } from './TaskSubAgents';
 import { ToolProgressList } from './ToolProgressList';
 import { timeOf } from './turnTime';
@@ -291,17 +292,19 @@ function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
 /**
  * The row shown while a turn is pending: typing indicator with Stop under it whenever the running task is known,
  * plus 'Still working…' after 15s without events or alive frames, or 'Waiting for your approval.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
- * until the server cancels the task. The stalled phase is a FailureCard instead.
+ * until the server cancels the task. The stalled phase is a FailureCard instead. While thinking or still working it offers 'Ask for status' (a client-side snapshot).
  * @param props - agent, phase and Stop handler.
  * @returns the row.
  */
 export function PendingRow(props: PendingRowProps) {
   const { agent, pending } = props;
+  const askable = (pending?.phase === 'thinking' || pending?.phase === 'still') && !pending.stop;
   return (
     <li className="turn turn-agent turn-streaming">
       <AgentAvatar agent={agent} />
       <div className="turn-main">
         <PendingStatus {...props} />
+        {askable && <AskStatus facts={pending.facts} handle={formatHandle(agent.handle)} />}
         <ToolProgressList tools={pending?.tools} />
         <TaskSubAgents taskId={props.taskId} pending />
       </div>

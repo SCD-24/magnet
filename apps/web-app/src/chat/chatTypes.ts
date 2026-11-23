@@ -158,6 +158,17 @@ export interface PendingView {
   tools?: ToolProgressItem[];
   /** Set while the user's Stop waits for the server to cancel a pending task. */
   stop?: StopPhase;
+  /** What the client knows of the task being run, for the 'Ask for status' snapshot. */
+  facts?: TaskFacts;
+}
+
+/** Event times and tool lines of one pending task: all a status snapshot is built from. */
+export interface TaskFacts {
+  /** ISO time of the task's task.created event. */
+  startedAt?: string;
+  /** ISO time of the task's latest event. */
+  lastAt?: string;
+  tools: ToolProgressItem[];
 }
 
 /**
@@ -175,6 +186,8 @@ export interface ToolProgressItem {
   /** Human-readable noun label, e.g. 'Command'. */
   label: string;
   state: ToolState;
+  /** ISO time of the tool.started event, while the line is running or waiting. */
+  startedAt?: string;
 }
 
 /** A thumbs verdict on a finished task. */
@@ -314,6 +327,8 @@ export interface ChatState {
   taskPhase: Record<string, PendingPhase>;
   /** Bumped by every event of a pending task; that task's timer restarts when it changes. */
   taskActivity: Record<string, number>;
+  /** Event times of each pending task, by task id (for the status snapshot); dropped with its clock. */
+  taskTimes?: Record<string, { startedAt?: string; lastAt?: string }>;
   /** Lessons and verdict of each task, by task id; they may arrive before the reply turn. */
   extras?: Record<string, TaskExtras>;
   /** Live tool lines of each pending task, by task id; never persisted, dropped when it ends. */

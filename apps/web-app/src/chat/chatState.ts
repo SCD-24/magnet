@@ -31,6 +31,7 @@ import {
 } from './taskClocks';
 import { TYPE_MESSAGE_RECEIVED, applyUserMessage } from './userTurns';
 import { CANCELLED_TEXT, parseFailureCode, type FailureCode } from './failureCopy';
+import { pendingFacts } from './statusSnapshot';
 import { TOOL_EVENTS as TOOLS, pendingTools, toolsCleared, onApproval } from './toolProgress';
 import { applyStop, pendingStop, stopCleared } from './stopState';
 import { CONTROL_EVENTS as CTRL, viewPhase } from './controlPause';
@@ -180,6 +181,7 @@ function abandon(state: ChatState): ChatState {
     pending: [],
     taskPhase: {},
     taskActivity: {},
+    taskTimes: {},
     awaiting: 0,
     abandoned,
     closed,
@@ -258,7 +260,7 @@ function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): 
       : state.turns;
   const awaiting = Math.max(0, state.awaiting - 1);
   const tasks = state.tasks.includes(taskId) ? state.tasks : [...state.tasks, taskId];
-  const clocks = opens ? openClock(state, taskId) : state;
+  const clocks = opens ? openClock(state, taskId, event.occurred_at) : state;
   const ids = taskIds(state, event.payload, taskId);
   return settle({ ...state, ...clocks, awaiting, pending, turns, tasks, ...ids });
 }
@@ -381,6 +383,6 @@ export function pendingView(state: ChatState, waiting: boolean): PendingView | u
   if (!state.working) return undefined;
   const userId = lastUserTurnId(state.turns);
   const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
-  const extra = { ...pendingTools(state), ...pendingStop(state) };
+  const extra = { ...pendingTools(state), ...pendingStop(state), ...pendingFacts(state) };
   return { ...viewPhase(state, waiting), retryCount, ...extra };
 }

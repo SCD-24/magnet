@@ -3,7 +3,7 @@ import { isAgentMessageItem } from '../threadItem';
 import type { ChatAction, ChatState, PendingPhase } from './chatTypes';
 
 /** The clocks of a conversation's pending tasks: a room runs one per woken agent. */
-type Clocks = Pick<ChatState, 'taskPhase' | 'taskActivity'>;
+type Clocks = Pick<ChatState, 'taskPhase' | 'taskActivity' | 'taskTimes'>;
 
 /** True once this pending task's own clock ran out. */
 export function taskStalled(state: ChatState, taskId: string): boolean {
@@ -35,11 +35,13 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
 }
 
-/** Starts a task's clock at 'thinking'. */
-export function openClock(state: ChatState, taskId: string): Clocks {
+/** Starts a task's clock at 'thinking'; `at` is the ISO time of its task.created. */
+export function openClock(state: ChatState, taskId: string, at?: string): Clocks {
+  const times = at ? { startedAt: at, lastAt: at } : {};
   return {
     taskPhase: { ...state.taskPhase, [taskId]: 'thinking' },
     taskActivity: { ...state.taskActivity, [taskId]: 0 },
+    taskTimes: { ...state.taskTimes, [taskId]: times },
   };
 }
 
@@ -48,6 +50,7 @@ export function forgetClock(state: ChatState, taskId: string): Clocks {
   return {
     taskPhase: omit(state.taskPhase, taskId),
     taskActivity: omit(state.taskActivity, taskId),
+    taskTimes: omit(state.taskTimes ?? {}, taskId),
   };
 }
 
@@ -66,7 +69,11 @@ function restartTask(
 export function touchTask(state: ChatState, event: ThreadItem): ChatState {
   if (isAgentMessageItem(event)) return state;
   const raw = event.payload['taskId'];
-  return restartTask(state, (typeof raw === 'string' ? raw : '') || (event.task_id ?? ''));
+  const taskId = (typeof raw === 'string' ? raw : '') || (event.task_id ?? '');
+  const next = restartTask(state, taskId);
+  if (next === state || !event.occurred_at) return next;
+  const times = { ...next.taskTimes?.[taskId], lastAt: event.occurred_at };
+  return { ...next, taskTimes: { ...next.taskTimes, [taskId]: times } };
 }
 
 /**

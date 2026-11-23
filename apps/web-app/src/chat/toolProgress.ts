@@ -68,12 +68,13 @@ function putLine(state: ChatState, taskId: string, item: ToolProgressItem): Chat
 }
 
 /** A start adds a running line (waiting when its approval came first); a repeat start (retry, replay) leaves its line as it is. */
-function applyStarted(state: ChatState, taskId: string, payload: Payload): ChatState {
+function applyStarted(state: ChatState, taskId: string, payload: Payload, at?: string): ChatState {
   const requestId = str(payload, 'requestId');
   if (!requestId || findLine(state, taskId, requestId)) return state;
   const asked = state.toolApprovals?.[taskId]?.[requestId] === 'asked';
   const lineState = asked ? 'waiting' : 'running';
-  return putLine(state, taskId, { requestId, label: labelOf(payload), state: lineState });
+  const line: ToolProgressItem = { requestId, label: labelOf(payload), state: lineState };
+  return putLine(state, taskId, at ? { ...line, startedAt: at } : line);
 }
 
 /** Ended state of an outcome: paused when the user held the desktop, else by its status. */
@@ -100,7 +101,7 @@ function applyToolEvent(state: ChatState, event: ApiEvent): ChatState {
   const taskId = str(event.payload, 'taskId');
   if (!state.pending.includes(taskId)) return state;
   return event.type === TYPE_TOOL_STARTED
-    ? applyStarted(state, taskId, event.payload)
+    ? applyStarted(state, taskId, event.payload, event.occurred_at)
     : applyOutcome(state, taskId, event.payload);
 }
 

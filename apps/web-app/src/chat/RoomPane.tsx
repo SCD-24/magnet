@@ -24,6 +24,7 @@ import { PickLeadPrompt } from './PickLeadPrompt';
 import { needsLead } from './roomMembersModel';
 import { useRoomMembership, type RoomMembership } from './useRoomMembership';
 import { useRoomMembers } from './useRooms';
+import { taskFacts } from './statusSnapshot';
 
 /** Hint shown while a draft would wake nobody. */
 const EVERYONE_HANDLE = 'everyone';
@@ -83,10 +84,9 @@ function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
     if (waiting.has(item.taskId)) phase = 'waiting';
     const pausedSince = phase === 'paused' ? since : undefined;
     const stop = chat.state.stopping?.[item.taskId];
-    const tools = chat.state.toolProgress?.[item.taskId];
-    return [
-      { taskId: item.taskId, agent, phase, stop, pausedSince, ...(tools?.length ? { tools } : {}) },
-    ];
+    const facts = taskFacts(chat.state, item.taskId);
+    const tools = facts.tools.length > 0 ? { tools: facts.tools } : {};
+    return [{ taskId: item.taskId, agent, phase, stop, pausedSince, facts, ...tools }];
   });
 }
 
