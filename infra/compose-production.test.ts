@@ -172,6 +172,28 @@ describe('production mode via deploy/compose/production.env', () => {
     });
   });
 
+  it('production.env never sets MAGNET_BIND_ADDR to a non-loopback address (#787)', () => {
+    // Temporal (no auth), its UI and Vault (plain HTTP) are published on MAGNET_BIND_ADDR.
+    const bind = parseEnv(readProductionEnv()).MAGNET_BIND_ADDR;
+    if (bind !== undefined && bind !== '') {
+      expect(['127.0.0.1', 'localhost', '::1', '[::1]']).toContain(bind);
+    }
+    const uncommented = readProductionEnv()
+      .split('\n')
+      .filter((l) => !l.trimStart().startsWith('#'))
+      .join('\n');
+    expect(uncommented).not.toMatch(/MAGNET_BIND_ADDR\s*=\s*(0\.0\.0\.0|\[?::\]?)/);
+  });
+
+  it('production.env header says Compose production mode is not for internet-facing or multi-user use (#787)', () => {
+    const header = readProductionEnv()
+      .split('\n')
+      .filter((l) => l.startsWith('#'))
+      .join('\n');
+    expect(header).toMatch(/not supported for internet-facing or multi-user/i);
+    expect(header).toMatch(/Helm/);
+  });
+
   it('production.env holds no secret-looking assignment', () => {
     const assignments = readProductionEnv()
       .split('\n')
@@ -200,7 +222,9 @@ describe('production mode via deploy/compose/production.env', () => {
   it('the dev-auth services resolve to empty by default and only an explicit =1 turns them on', () => {
     for (const n of DEV_AUTH_SERVICES) {
       expect(resolved(n, 'MAGNET_INSECURE_DEV_AUTH', {}), n).toBe('');
-      expect(resolved(n, 'MAGNET_INSECURE_DEV_AUTH', { MAGNET_INSECURE_DEV_AUTH: '1' }), n).toBe('1');
+      expect(resolved(n, 'MAGNET_INSECURE_DEV_AUTH', { MAGNET_INSECURE_DEV_AUTH: '1' }), n).toBe(
+        '1',
+      );
     }
     const on = modeServices().filter(
       (n) => resolved(n, 'MAGNET_INSECURE_DEV_AUTH', { MAGNET_INSECURE_DEV_AUTH: '1' }) === '1',
