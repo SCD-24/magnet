@@ -218,6 +218,78 @@ fn a_grant_with_actions_blocks_another_action_of_the_same_tool() {
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
 }
 
+/// #804 L1 regression: a call the grant blocks is blocked before any always-ask, so no approval
+/// card opens for it, and an approval changes nothing.
+#[test]
+fn an_ungranted_action_is_blocked_without_an_approval_card_even_when_always_ask_matches() {
+    let mut always = rule(RuleMode::Allow, Scope::User, None);
+    always.always_ask = true;
+    let mut c = Case::new(); // proposes mail@1:send
+    c.grant = Some(grant_with_actions(Some(&["list"])));
+    c.rules = vec![always];
+    for approved in [false, true] {
+        c.approved = approved;
+        let d = c.eval(JudgeResult::Allow);
+        assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{approved}");
+        assert_eq!(d.reason, "action_not_granted");
+    }
+    // Granted again: the always-ask is what asks.
+    c.approved = false;
+    c.grant = Some(grant_with_actions(Some(&["send"])));
+    assert_eq!(
+        stage_of(&c.eval(JudgeResult::Allow)),
+        (Outcome::Ask, "always_ask")
+    );
+}
+
+/// The built-in always-asks (install, desktop start, signed-in page read, connector) and a
+/// denied grant come after the grant checks too.
+#[test]
+fn an_ungranted_builtin_always_ask_action_is_blocked_not_asked() {
+    let desktop = json!({"desktop": true});
+    let only_click = grant_with_actions(Some(&["click"]));
+    for (tool_ref, args) in [
+        ("computer@1:install_packages", json!({})),
+        ("computer@1:start_program", desktop.clone()),
+    ] {
+        fn ctx_of<'a>(tool_ref: &'a str, args: &'a Value, grant: &'a Grant) -> EvalCtx<'a> {
+            EvalCtx {
+                agent_id: "AGENT",
+                tool_ref,
+                destination: "internal:computer",
+                host: None,
+                arguments: args,
+                taint: &[],
+                justification: "",
+                mode: AgentMode::Normal,
+                risk: RiskClass::WriteReversible,
+                allowed_domains: &[],
+                credential_handle: "",
+                destination_arg: "",
+                grant: Some(grant),
+                rules: &[],
+                approved: false,
+                control_held_by_user: false,
+                unattended: false,
+                restart: None,
+            }
+        }
+        let d = evaluate(&ctx_of(tool_ref, &args, &only_click), JudgeResult::Allow);
+        assert_eq!(
+            (d.outcome, d.reason.as_str()),
+            (Outcome::Block, "action_not_granted"),
+            "{tool_ref}"
+        );
+        let denied = grant(GrantMode::Deny);
+        let d = evaluate(&ctx_of(tool_ref, &args, &denied), JudgeResult::Allow);
+        assert_eq!(d.reason, "grant_denied", "{tool_ref}");
+        // Granted: the built-in always-ask asks, as before.
+        let listed = grant_with_actions(Some(&[tool_ref.rsplit(':').next().unwrap()]));
+        let d = evaluate(&ctx_of(tool_ref, &args, &listed), JudgeResult::Allow);
+        assert_eq!(d.outcome, Outcome::Ask, "{tool_ref}");
+    }
+}
+
 #[test]
 fn an_empty_action_list_covers_no_action_and_a_legacy_grant_covers_all() {
     let mut c = Case::new();

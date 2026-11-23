@@ -175,3 +175,34 @@ async fn an_agent_granted_one_action_of_an_mcp_tool_is_refused_another_action_of
     seed.cleanup().await;
     seed.cleanup_grants().await;
 }
+
+/// #804 L1: an action the grant does not list is blocked even when an always-ask rule matches it:
+/// the user is never shown an approval card for it.
+#[tokio::test]
+async fn an_ungranted_action_with_an_always_ask_rule_is_blocked_not_asked() {
+    let Some(pool) = connect().await else { return };
+    let seed = Seed::new(pool.clone()).await;
+    let tool = format!("mcp_{}_notion", new_id());
+    seed.add_grant(&tool).await;
+    seed.set_grant_actions(&tool, Some(&[READ])).await;
+    add_action_rule(&seed, &tool, WRITE, "ask", true).await;
+    let h = harness(pool);
+    set_read(&h, false);
+
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, WRITE))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Block, "{}", out.reason);
+    assert_eq!(out.reason, "action_not_granted");
+    assert_eq!(h.dispatches(), 0);
+
+    // Listed, the same rule asks, as before.
+    seed.set_grant_actions(&tool, Some(&[READ, WRITE])).await;
+    let out = propose_action(&h.deps, &seed.agent, action_request(&seed, &tool, WRITE))
+        .await
+        .unwrap();
+    assert_eq!(out.outcome(), Outcome::Ask, "{}", out.reason);
+
+    seed.cleanup().await;
+    seed.cleanup_grants().await;
+}

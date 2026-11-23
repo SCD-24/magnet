@@ -233,15 +233,11 @@ pub(super) fn message(sender: &str, recipient: &Recipient<'_>) -> Option<Decisio
 /// Reason: the grant lists actions and the proposed one is not among them (or has none).
 pub const REASON_ACTION_NOT_GRANTED: &str = "action_not_granted";
 
-/// Evaluates the hard rules; `Some` is terminal.
-pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
-    // Only the hold is skipped: grant, destination, spend and approval below still apply.
-    if ctx.control_held_by_user
-        && is_computer_tool(ctx.tool_ref)
-        && !is_control_free_action(ctx.tool_ref)
-    {
-        return Some(Decision::block(STAGE_HARD, "control_held_by_user"));
-    }
+/// The grant checks of the hard rules: no grant, a denied grant, an action the grant does not
+/// list. `Some` is a terminal BLOCK. They run before the always-asks (#804 L1), so the user is
+/// never shown an approval card for an action the grant blocks anyway: no approval lifts any of
+/// them.
+pub(super) fn grant_gate(ctx: &EvalCtx<'_>) -> Option<Decision> {
     let Some(grant) = ctx.grant else {
         return Some(Decision::block(STAGE_HARD, "no_grant"));
     };
@@ -251,6 +247,23 @@ pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
     if !grant.covers_action(super::spawn::split_tool_ref(ctx.tool_ref).1) {
         return Some(Decision::block(STAGE_HARD, REASON_ACTION_NOT_GRANTED));
     }
+    None
+}
+
+/// Evaluates the hard rules; `Some` is terminal.
+pub(super) fn check(ctx: &EvalCtx<'_>) -> Option<Decision> {
+    // Only the hold is skipped: grant, destination, spend and approval below still apply.
+    if ctx.control_held_by_user
+        && is_computer_tool(ctx.tool_ref)
+        && !is_control_free_action(ctx.tool_ref)
+    {
+        return Some(Decision::block(STAGE_HARD, "control_held_by_user"));
+    }
+    // Also run before every always-ask ([`grant_gate`]); repeated here so `check` stands alone.
+    if let Some(d) = grant_gate(ctx) {
+        return Some(d);
+    }
+    let grant = ctx.grant?;
     match ctx.host {
         Some(_) if has_wildcard(ctx.allowed_domains) && !ctx.credential_handle.is_empty() => {
             return Some(Decision::block(STAGE_HARD, "wildcard_with_credential"));

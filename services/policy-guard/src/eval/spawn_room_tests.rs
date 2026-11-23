@@ -91,13 +91,8 @@ fn reason_of_args(a: &Value, in_room: bool) -> String {
 }
 
 #[test]
-fn room_work_refuses_a_versioned_rooms_delegation_or_message_tool() {
-    let ids = [
-        "rooms@1",
-        "rooms@1:post",
-        "magnet.delegate@2",
-        "magnet.send_agent_message@1",
-    ];
+fn room_work_refuses_the_rooms_delegation_or_message_tool() {
+    let ids = ["rooms", "magnet.delegate", "magnet.send_agent_message"];
     for id in ids {
         for action in ["read", "post", ""] {
             let tools = json!([{"tool_id": id, "actions": [action]}]);
@@ -106,17 +101,40 @@ fn room_work_refuses_a_versioned_rooms_delegation_or_message_tool() {
     }
 }
 
+/// #804 I2: a versioned or action-carrying tool id is no tool id; the request is malformed, in
+/// a room or out of it, and the never-grantable check never has to read it as a ref.
 #[test]
-fn a_versioned_never_grantable_tool_is_refused_in_and_out_of_rooms() {
+fn a_tool_id_that_is_a_tool_ref_is_refused_as_malformed_in_and_out_of_rooms() {
+    let ids = [
+        "rooms@1",
+        "rooms@1:post",
+        "magnet.delegate@2",
+        "magnet.send_agent_message@1",
+        "secrets@1",
+        "computer@1",
+    ];
+    for id in ids {
+        let tools = json!([{"tool_id": id, "actions": ["post"]}]);
+        assert_eq!(in_room(&tools), "spawn_arguments_invalid", "{id} in room");
+        assert_eq!(
+            reason_of(&tools, false, 0, 0),
+            "spawn_arguments_invalid",
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn a_never_grantable_tool_is_refused_in_and_out_of_rooms() {
     let entries = [
-        ("rooms@1", "post"),
-        ("secrets@1", "get"),
-        ("routines@2", "create"),
-        ("computer@1", "exec_root"),
-        ("computer@1", "install_packages"),
-        ("plan@1", "update"),
-        ("magnet.delegate@2", ""),
-        ("magnet.send_agent_message@1", ""),
+        ("rooms", "post"),
+        ("secrets", "get"),
+        ("routines", "create"),
+        ("computer", "exec_root"),
+        ("computer", "install_packages"),
+        ("plan", "update"),
+        ("magnet.delegate", ""),
+        ("magnet.send_agent_message", ""),
     ];
     for (id, action) in entries {
         let tools = json!([{"tool_id": id, "actions": [action]}]);
@@ -131,8 +149,6 @@ fn a_versioned_never_grantable_tool_is_refused_in_and_out_of_rooms() {
     }
     let unversioned = json!([{"tool_id": "computer", "actions": ["click"]}]);
     assert_eq!(reason_of(&unversioned, false, 0, 0), "allow");
-    let versioned_ok = json!([{"tool_id": "computer@1", "actions": ["click"]}]);
-    assert_eq!(reason_of(&versioned_ok, false, 0, 0), "allow");
 }
 
 #[test]

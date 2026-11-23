@@ -1,6 +1,6 @@
 //! Pure policy evaluation: no I/O, no clock.
 //!
-//! Stage order: always-ask, hard rules, user rules, mode, destination gate, judge, then taint.
+//! Stage order: the grant checks (no grant, deny, unlisted action), always-ask, the other hard rules, user rules, mode, destination gate, judge, then taint.
 
 pub mod builtin;
 mod delegate;
@@ -158,7 +158,11 @@ pub const INTERNAL_COMPUTER_DESTINATION: &str = "internal:computer";
 /// Stages before the judge. A tainted computer write stays allowed only when both gates enforce.
 #[must_use]
 pub fn run_stages(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {
-    let early = hard::unattended(ctx).or_else(|| builtin::desktop_always_ask(ctx));
+    // The grant checks come before every always-ask: a call the grant blocks must not open an
+    // approval card (#804 L1).
+    let early = hard::unattended(ctx)
+        .or_else(|| hard::grant_gate(ctx))
+        .or_else(|| builtin::desktop_always_ask(ctx));
     let stage = early.map_or_else(|| after_desktop(gate_mode, vm_gate, ctx), Stage::Done);
     hard::mark_restart(ctx, stage)
 }

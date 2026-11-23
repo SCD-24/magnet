@@ -2,7 +2,7 @@
 mod common;
 
 use common::{connect, new_id, set_control_lock, Harness, Seed, MESSAGE_TOOL_REF};
-use guard_proto::guard::v1::Outcome;
+use guard_proto::guard::v1::{GrantMode, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::clients::ClientError;
 use policy_guard::store::Store;
@@ -111,6 +111,13 @@ async fn control_held_block_appends_not_run_control_held_outcome() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
     let h = Harness::new(Store::from_pool(pool));
+    // The grant gate runs before the control-lock check (#804 L1): without a grant the call is
+    // blocked as `no_grant`, so grant the tool to reach the control-held block.
+    h.principals
+        .extra_grants
+        .lock()
+        .unwrap()
+        .push(("computer".into(), GrantMode::Allow));
     set_control_lock(&seed, "user").await;
     let out = propose_action(&h.deps, &seed.agent, seed.computer_request())
         .await

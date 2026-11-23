@@ -22,10 +22,16 @@ pub(super) struct SpawnInputs {
 
 impl SpawnInputs {
     /// The hard rules of the spawn `args` proposed by an agent holding `grants`; `Some` is a BLOCK.
-    pub(super) fn check(&self, args: &Value, grants: &[PbGrant]) -> Option<Decision> {
+    pub(super) fn check(
+        &self,
+        args: &Value,
+        grants: &[PbGrant],
+        agent_id: &str,
+    ) -> Option<Decision> {
         let holds = |tool: &str, action: &str| {
-            pick_grant(grants, tool)
-                .is_some_and(|g| g.mode != GrantMode::Deny && g.covers_action(action))
+            let grant = pick_grant(grants, tool);
+            super::legacy_grant::note(grant.as_ref(), agent_id, tool);
+            grant.is_some_and(|g| g.mode != GrantMode::Deny && g.covers_action(action))
         };
         let facts = SpawnFacts {
             in_room: self.in_room,

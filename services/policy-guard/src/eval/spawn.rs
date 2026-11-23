@@ -147,11 +147,21 @@ pub struct SpawnFacts<'a> {
 /// The requested tools (tool id and its actions) of a spawn.
 type ToolEntries = Vec<(String, Vec<String>)>;
 
+/// Whether a requested `tool_id` is a bare tool id: not empty, and without `:` or `@`. Those
+/// belong to a tool ref (`tool@version:action`), never to an id: one that carries them would be
+/// read as a ref by [`split_tool_ref`] and could name another tool than the grant lookup finds
+/// (#804 I2).
+fn plain_tool_id(tool_id: &str) -> bool {
+    !tool_id.is_empty() && !tool_id.contains([':', '@'])
+}
+
 fn parse_request(args: &Value) -> Option<(ToolEntries, Vec<String>)> {
-    Some((
-        tool_entries(args.get("tools")?)?,
-        strings(args.get("skills")?),
-    ))
+    let tools = tool_entries(args.get("tools")?)?;
+    let skills = strings(args.get("skills")?);
+    tools
+        .iter()
+        .all(|(id, _)| plain_tool_id(id))
+        .then_some((tools, skills))
 }
 
 /// Whether a requested entry names a tool of [`ROOM_SPAWN_REFUSED_TOOLS`], whatever its actions.

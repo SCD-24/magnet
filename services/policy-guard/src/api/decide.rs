@@ -212,7 +212,7 @@ impl Call<'_> {
     async fn spawn_decision(&self, approved: bool) -> Result<Evaluated, Early> {
         let grants = self.principal_and_grants().await?;
         let inputs = self.spawn_inputs().await.map_err(Early::Fail)?;
-        let hard = inputs.check(&self.args, &grants);
+        let hard = inputs.check(&self.args, &grants, &self.req.agent_id);
         let rules = self.load_rules().await?;
         let switches = self.hand_off_switches(approved).await;
         let ctx = self.agent_ctx(SPAWN_SUBAGENT_TOOL_REF, &rules, approved);
@@ -481,6 +481,7 @@ impl Call<'_> {
                 now: i64::try_from(unix_now()).unwrap_or(i64::MAX),
             }),
         };
+        super::legacy_grant::note(ctx.grant, &self.req.agent_id, &self.req.tool_ref);
         let (decision, pr) = self.staged_decision(&ctx, facts.dev.as_ref()).await?;
         let decision = eval::lift_room_post(self.d.gate_mode, &ctx, decision);
         let wildcard = eval::has_wildcard(&facts.domains);
@@ -544,6 +545,42 @@ impl Call<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pb_grant(tool_id: &str, actions: Option<&[&str]>) -> PbGrant {
+        PbGrant {
+            tool_id: tool_id.to_string(),
+            mode: PbGrantMode::Allow as i32,
+            limits_json: b"null".to_vec(),
+            actions: actions.map_or_default(|a| a.iter().map(|s| (*s).to_string()).collect()),
+            has_actions: actions.is_some(),
+        }
+    }
+
+    /// #804: an exact grant of a tool and a wildcard grant (empty tool id, a legacy all-actions
+    /// grant) for the same tool: the exact one decides, whichever order they come in.
+    #[test]
+    fn an_exact_grant_wins_over_a_wildcard_grant_for_the_same_tool() {
+        let exact = pb_grant("files", Some(&["read"]));
+        let wildcard = pb_grant("", None);
+        for grants in [
+            vec![exact.clone(), wildcard.clone()],
+            vec![wildcard.clone(), exact.clone()],
+        ] {
+            let g = pick_grant(&grants, "files@1:write").expect("a grant");
+            assert!(g.covers_action("read"));
+            assert!(
+                !g.covers_action("write"),
+                "the wildcard must not widen the exact grant"
+            );
+            // Another tool has no exact grant: the wildcard (legacy) covers it.
+            let other = pick_grant(&grants, "web_fetch@1:fetch").expect("wildcard");
+            assert!(other.covers_action("fetch"));
+        }
+        // An exact grant with an empty list covers nothing, wildcard or not.
+        let none = pb_grant("files", Some(&[]));
+        let g = pick_grant(&[wildcard, none], "files@1:read").expect("a grant");
+        assert!(!g.covers_action("read"));
+    }
 
     #[test]
     fn goal_is_empty_when_missing_and_untouched_when_short() {

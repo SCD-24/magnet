@@ -318,3 +318,26 @@ fn a_spawn_asking_an_action_the_parents_grant_lacks_is_refused() {
         REASON_NOT_GRANTED
     );
 }
+
+/// #804 I2: a requested `tool_id` is a bare id; `:` and `@` make it a tool ref and the request is
+/// refused as malformed, before any grant lookup.
+#[test]
+fn a_spawn_tool_id_with_a_colon_or_an_at_sign_is_refused() {
+    for id in [
+        "files@1",
+        "files@1:read",
+        "files:read",
+        "@files",
+        "fi:les",
+        "files@",
+        "",
+    ] {
+        let a = args(&json!([{"tool_id": id, "actions": ["read"]}]));
+        let d = spawn_check(&a, &["files", id], 0, 0, None).expect(id);
+        assert_eq!(d.reason, "spawn_arguments_invalid", "{id}");
+    }
+    let ok = args(&json!([{"tool_id": "files", "actions": ["read"]}]));
+    assert!(spawn_check(&ok, &["files"], 0, 0, None).is_none());
+    let mcp = args(&json!([{"tool_id": "mcp_01HZX_github", "actions": ["create_issue"]}]));
+    assert!(spawn_check(&mcp, &["mcp_01HZX_github"], 0, 0, None).is_none());
+}

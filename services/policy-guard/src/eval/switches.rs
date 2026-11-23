@@ -321,6 +321,51 @@ mod tests {
         }
     }
 
+    /// #804: a grant that lists other actions blocks under either skip-all, whatever would have
+    /// asked first (an always-ask rule, a built-in always-ask); the block is not an ask to lift.
+    #[test]
+    fn skip_all_does_not_lift_an_action_the_grant_does_not_list() {
+        let (args, domains) = (json!({}), domains());
+        let listing = Grant {
+            actions: Some(vec!["list".to_string()]),
+            ..grant(GrantMode::Allow, Value::Null)
+        };
+        let always = [user_rule(RuleMode::Allow, true)];
+        let base = ctx(&args, &listing, &domains);
+        let with_rule = edit(base, |c| c.rules = &always);
+        let install = edit(base, |c| c.tool_ref = INSTALL);
+        for (name, c) in [
+            ("plain", base),
+            ("always_ask rule", with_rule),
+            ("install", install),
+        ] {
+            for approved in [false, true] {
+                let c = edit(c, |c| c.approved = approved);
+                let d = unswitched(&c, J::Allow);
+                assert_eq!(d.reason, "action_not_granted", "{name} approved={approved}");
+                for (switches, _) in SKIP_ALLS {
+                    let d = skip_all_decision(MODES, &c, Some(J::Allow), true, switches);
+                    assert_eq!(
+                        (d.outcome, d.reason.as_str()),
+                        (Outcome::Block, "action_not_granted"),
+                        "{name} approved={approved}"
+                    );
+                }
+            }
+        }
+        // The same call with the action listed is what a skip-all does lift.
+        let listed = Grant {
+            actions: Some(vec!["send".to_string()]),
+            ..listing.clone()
+        };
+        let c = edit(with_rule, |c| c.grant = Some(&listed));
+        let d = skip_all_decision(MODES, &c, Some(J::Allow), false, SKIP_ALL);
+        assert_eq!(
+            (d.outcome, d.reason.as_str()),
+            (Outcome::Allow, REASON_SKIP_ALL_LIFTED)
+        );
+    }
+
     #[test]
     fn either_skip_all_allows_a_message_or_delegation_an_ask_rule_holds_and_keeps_a_deny() {
         let (args, allow) = (json!({}), grant(GrantMode::Allow, Value::Null));
