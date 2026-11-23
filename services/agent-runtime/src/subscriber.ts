@@ -200,7 +200,8 @@ async function abandoned(
   error: unknown,
 ): Promise<boolean> {
   const { deps, name, spec, tried } = ctx;
-  const noVersion = spec.abandonMissingVersion === true && error instanceof MissingActiveVersionError;
+  const noVersion =
+    spec.abandonMissingVersion === true && error instanceof MissingActiveVersionError;
   if (!noVersion && (spec.abandon === undefined || !isGuardFailure(error))) return false;
   const now = (deps.now ?? Date.now)();
   const attempts = tried.get(row.id) ?? { count: 0, firstAt: now };

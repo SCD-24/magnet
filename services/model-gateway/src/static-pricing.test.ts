@@ -144,7 +144,10 @@ describe('staticPricing', () => {
       );
       expect(refs.length).toBeGreaterThan(0);
       for (const ref of refs) {
-        expect(staticPricing(ref.provider, ref.model), `${ref.provider}:${ref.model}`).toBeDefined();
+        expect(
+          staticPricing(ref.provider, ref.model),
+          `${ref.provider}:${ref.model}`,
+        ).toBeDefined();
       }
     });
   });

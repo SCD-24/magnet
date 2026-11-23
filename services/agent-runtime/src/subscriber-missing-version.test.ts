@@ -14,8 +14,16 @@ const SAVE_CURSOR_SQL = 'INSERT INTO runtime.subscription_cursor';
 
 function setup(maxAttempts: number) {
   const rows = [
-    { id: BAD_EVENT, user_id: USER, payload: { threadId: THREAD, text: 'a', targetAgentId: BAD_AGENT } },
-    { id: GOOD_EVENT, user_id: USER, payload: { threadId: THREAD, text: 'b', targetAgentId: GOOD_AGENT } },
+    {
+      id: BAD_EVENT,
+      user_id: USER,
+      payload: { threadId: THREAD, text: 'a', targetAgentId: BAD_AGENT },
+    },
+    {
+      id: GOOD_EVENT,
+      user_id: USER,
+      payload: { threadId: THREAD, text: 'b', targetAgentId: GOOD_AGENT },
+    },
   ];
   let cursor: unknown;
   const { pool, calls } = fakePool({
@@ -33,7 +41,10 @@ function setup(maxAttempts: number) {
   const alerts = { record: vi.fn() };
   const agents = {
     getAgent: vi.fn(({ agentId }: { agentId: string }) =>
-      Promise.resolve({ id: agentId, ...(agentId === GOOD_AGENT ? { definitionVersion: '3' } : {}) }),
+      Promise.resolve({
+        id: agentId,
+        ...(agentId === GOOD_AGENT ? { definitionVersion: '3' } : {}),
+      }),
     ),
     resolveHandle: vi.fn(),
     getDefaultAgent: vi.fn(),
