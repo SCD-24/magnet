@@ -316,7 +316,8 @@ describe('ChatView agent panel (narrow)', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Save notification settings' })).toBeEnabled(),
     );
-    const last = await screen.findByRole('button', { name: 'Save as setup' });
+    await screen.findByRole('button', { name: 'Save as setup' });
+    const last = await screen.findByRole('button', { name: /^Skills:/ }); // last Overview control (#792)
     fireEvent.keyDown(back, { key: 'Tab', shiftKey: true });
     expect(last).toHaveFocus();
     fireEvent.keyDown(last, { key: 'Tab' });
