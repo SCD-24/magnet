@@ -46,6 +46,8 @@ import { isSystemGuidanceRoute } from './system-guidance.js';
 import { dispatchDevSettings, isDevSettingsRoute } from './dev-settings.js';
 import { dispatchTaskFeedback, isTaskFeedbackRoute } from './task-feedback.js';
 import type { TaskFeedbackDeps } from './task-feedback.js';
+import { dispatchTaskStatus, isTaskStatusRoute } from './task-status.js';
+import type { TaskStatusDeps } from './task-status.js';
 import { dispatchModelRouting, isModelRoutingRoute } from './model-routing.js';
 import type { ModelRoutingDeps } from './model-routing.js';
 import { dispatchRetrieval, isRetrievalRoute } from './retrieval-settings.js';
@@ -111,6 +113,7 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
     isConnectorsListedRoute(method, path) ||
     isBrainRoute(method, path) ||
     isTaskFeedbackRoute(method, path) ||
+    isTaskStatusRoute(method, path) ||
     isUserPreferencesRoute(method, path) ||
     isModelRoutingRoute(method, path) ||
     isRetrievalRoute(method, path) ||
@@ -130,6 +133,7 @@ type UserSettingsDeps = SkillsDeps &
   AgentConnectionsDeps &
   BrainDeps &
   TaskFeedbackDeps &
+  TaskStatusDeps &
   UserPreferencesDeps &
   ModelRoutingDeps &
   RetrievalDeps &
@@ -147,7 +151,8 @@ function dispatchSkillsAndSetups(
     dispatchSkillSettings(deps, userId, req, path, res) ??
     dispatchSkillVersions(deps, userId, req, path, res) ??
     dispatchSkillProposals(deps, userId, req, path, res) ??
-    dispatchSetups(deps, userId, req, path, res)
+    dispatchSetups(deps, userId, req, path, res) ??
+    dispatchTaskStatus(deps, userId, req, path, res)
   );
 }
 

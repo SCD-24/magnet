@@ -14,6 +14,7 @@ import { RoomMembersControl } from './RoomMembersControl';
 import { MembersSkeleton } from './RoomMembersTrigger';
 import { SecretRequests } from './SecretRequestCard';
 import { Thread, type ThreadProps } from './Thread';
+import { readsOf } from './threadReads';
 import type { AgentPlaceholder } from './RoomPlaceholders';
 import { ThreadSkeleton } from './ThreadSkeleton';
 import { historyProps } from './historyProps';
@@ -115,7 +116,7 @@ function RoomThread(
       agentPending={placeholders(chat, agents)}
       onCancelTask={chat.cancelTask}
       onResumePause={active ? (c) => api.resumeRoomPause(room.id, c) : undefined}
-      onVote={api.taskFeedback}
+      {...readsOf(api)}
       onOpenAgentChat={props.onOpenAgentChat}
       empty={<p className="room-empty">No messages yet. Name a member by handle to start.</p>}
     />

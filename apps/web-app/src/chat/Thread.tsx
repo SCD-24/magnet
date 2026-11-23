@@ -1,3 +1,4 @@
+import type { TaskStatusResponse } from '@magnet/api-contract';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
@@ -86,6 +87,8 @@ export interface ThreadProps {
   onResumePause?: ResumePause;
   /** The pre-flight cards of this thread, as list items. */
   preflight?: ReactNode;
+  /** Reads a task's status from the server, for 'Ask for status' (needed while a message is queued). */
+  onAskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
   /** Casts a thumbs verdict on a finished task and resolves the stored one; thumbs show only with it. */
   onVote?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
 }
@@ -249,13 +252,25 @@ function PendingEntry(props: ThreadProps) {
   const { streaming, pending, onCancel, agentPending } = props;
   if (agentPending) {
     const rows = agentPending.map((item) => (
-      <AgentPlaceholderRow key={item.taskId} item={item} onCancelTask={props.onCancelTask} />
+      <AgentPlaceholderRow
+        key={item.taskId}
+        item={item}
+        onCancelTask={props.onCancelTask}
+        onAskStatus={props.onAskStatus}
+      />
     ));
     return <>{rows}</>;
   }
   if (!streaming) return null;
   if (pending?.phase === 'stalled' && !pending.stop) return <StalledCard {...props} />;
-  return <PendingRow agent={streaming} pending={pending} onCancel={onCancel} />;
+  return (
+    <PendingRow
+      agent={streaming}
+      pending={pending}
+      onCancel={onCancel}
+      onAskStatus={props.onAskStatus}
+    />
+  );
 }
 
 /**

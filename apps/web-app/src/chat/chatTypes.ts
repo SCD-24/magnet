@@ -160,6 +160,8 @@ export interface PendingView {
   stop?: StopPhase;
   /** What the client knows of the task being run, for the 'Ask for status' snapshot. */
   facts?: TaskFacts;
+  /** The task 'Ask for status' reads from the server: the oldest pending one, or the newest while queued. */
+  askTaskId?: string;
 }
 
 /** Event times and tool lines of one pending task: all a status snapshot is built from. */

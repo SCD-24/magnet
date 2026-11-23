@@ -384,5 +384,7 @@ export function pendingView(state: ChatState, waiting: boolean): PendingView | u
   const userId = lastUserTurnId(state.turns);
   const retryCount = userId === undefined ? 0 : (state.retries[userId] ?? 0);
   const extra = { ...pendingTools(state), ...pendingStop(state), ...pendingFacts(state) };
-  return { ...viewPhase(state, waiting), retryCount, ...extra };
+  const view = { ...viewPhase(state, waiting), retryCount, ...extra };
+  const askTaskId = view.phase === 'queued' ? state.pending.at(-1) : state.pending[0];
+  return askTaskId === undefined ? view : { ...view, askTaskId };
 }

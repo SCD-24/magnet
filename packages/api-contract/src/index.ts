@@ -41,6 +41,7 @@ export * from './skill-versions.js';
 export * from './sub-agents.js';
 export * from './task-cancel.js';
 export * from './task-feedback.js';
+export * from './task-status.js';
 export * from './threads.js';
 export * from './user-preferences.js';
 export * from './web-search.js';

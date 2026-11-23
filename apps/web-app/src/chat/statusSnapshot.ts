@@ -1,4 +1,6 @@
-import type { ChatState, TaskFacts, ToolProgressItem } from './chatTypes';
+import type { TaskStatusResponse } from '@magnet/api-contract';
+import type { ChatState, TaskFacts } from './chatTypes';
+import { toolLabel } from './toolProgress';
 
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -41,12 +43,14 @@ function since(iso: string | undefined, now: number): string | undefined {
   return at === undefined ? undefined : formatDuration(now - at);
 }
 
-function stepsText(tools: ToolProgressItem[]): string {
-  const done = tools.filter((tool) => tool.state === 'done').length;
-  const failed = tools.filter((tool) => tool.state === 'failed').length;
+function stepsText(done: number, failed: number): string {
   if (done === 0 && failed === 0) return '';
   const steps = `${String(done)} ${done === 1 ? 'step' : 'steps'} done`;
   return failed > 0 ? ` ${steps}, ${String(failed)} failed.` : ` ${steps}.`;
+}
+
+function countOf(facts: TaskFacts, state: 'done' | 'failed'): number {
+  return facts.tools.filter((tool) => tool.state === state).length;
 }
 
 function runningText(facts: TaskFacts, now: number): string {
@@ -60,7 +64,7 @@ function runningText(facts: TaskFacts, now: number): string {
   else now_ = age === undefined ? ` Now: ${current.label}.` : ` Now: ${current.label}, for ${age}.`;
   const last = since(facts.lastAt, now);
   const tail = current && last !== undefined ? ` Last activity ${last} ago.` : '';
-  return `${head}${now_}${stepsText(facts.tools)}${tail}`;
+  return `${head}${now_}${stepsText(countOf(facts, 'done'), countOf(facts, 'failed'))}${tail}`;
 }
 
 /**
@@ -123,4 +127,54 @@ export function pendingFacts(state: ChatState): { facts?: TaskFacts } {
       tools: each.flatMap((f) => f.tools),
     },
   };
+}
+
+/** Text shown when the server says the task ended between the click and the answer. */
+export const FINISHED_TEXT = "That task just finished. The agent's reply is below.";
+/** Text shown when the status could not be read. */
+export const STATUS_FAILED_TEXT = "Couldn't get the status. Try again.";
+
+function nowPart(res: TaskStatusResponse, asOf: number): string {
+  const { current } = res;
+  if (!current) return '';
+  const label = toolLabel(current.toolRef, current.action);
+  const age = since(current.startedAt, asOf);
+  return age === undefined ? ` Now: ${label}.` : ` Now: ${label}, for ${age}.`;
+}
+
+function serverRunning(res: TaskStatusResponse, asOf: number): string {
+  const started = since(res.subject?.startedAt, asOf);
+  const head = started === undefined ? 'Running.' : `Running for ${started}.`;
+  const doing = res.current ? nowPart(res, asOf) : ' Thinking, no tool running.';
+  const last = since(res.subject?.lastEventAt ?? undefined, asOf);
+  const tail = res.current && last !== undefined ? ` Last activity ${last} ago.` : '';
+  return `${head}${doing}${stepsText(res.stepsDone, res.stepsFailed)}${tail}`;
+}
+
+function serverQueued(res: TaskStatusResponse, asOf: number): string {
+  const started = since(res.subject?.startedAt, asOf);
+  if (!res.subject?.visible) {
+    const ago = started === undefined ? '' : ` that started ${started} ago`;
+    return `The agent is busy with another task${ago}. Your message starts when it finishes.`;
+  }
+  const ran = started === undefined ? '' : ` has run for ${started}`;
+  return `Your message is queued. The task ahead${ran}.${nowPart(res, asOf)} Yours starts when it finishes.`;
+}
+
+/**
+ * Builds the status snapshot from the server's answer (`GET /v1/tasks/:id/status`). Durations are
+ * measured against the server's `asOf`, so a wrong client clock does not skew them.
+ * @param res - the validated answer.
+ * @returns the snapshot, dated with the server's `asOf`.
+ */
+export function snapshotFromServer(res: TaskStatusResponse): StatusSnapshot {
+  const asOf = ms(res.asOf) ?? Date.now();
+  const stamp = new Date(asOf).toISOString();
+  if (res.state === 'finished') return { asOf: stamp, body: FINISHED_TEXT };
+  if (res.state === 'queued') return { asOf: stamp, body: serverQueued(res, asOf) };
+  if (res.approval) {
+    const label = toolLabel(res.approval.toolRef, res.approval.action);
+    return { asOf: stamp, body: `Waiting for your approval: ${label}.` };
+  }
+  return { asOf: stamp, body: serverRunning(res, asOf) };
 }

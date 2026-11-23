@@ -1,3 +1,4 @@
+import type { TaskStatusResponse } from '@magnet/api-contract';
 import { useState } from 'react';
 import type { Agent } from '../api';
 import type { PendingView } from './chatState';
@@ -25,6 +26,8 @@ interface PlaceholderRowProps {
   item: AgentPlaceholder;
   /** Stops waiting for this agent's task. */
   onCancelTask?: (taskId: string) => void;
+  /** Reads this agent's task status from the server. */
+  onAskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
 }
 
 function StalledRow({ item, onStop }: { item: AgentPlaceholder; onStop?: () => void }) {
@@ -47,7 +50,7 @@ function StalledRow({ item, onStop }: { item: AgentPlaceholder; onStop?: () => v
  * @param props - the agent's placeholder and the cancel handler.
  * @returns the row.
  */
-export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps) {
+export function AgentPlaceholderRow({ item, onCancelTask, onAskStatus }: PlaceholderRowProps) {
   const stop = onCancelTask ? () => onCancelTask(item.taskId) : undefined;
   if (item.phase === 'stalled' && !item.stop) return <StalledRow item={item} onStop={stop} />;
   const { phase, pausedSince, facts } = item;
@@ -57,6 +60,7 @@ export function AgentPlaceholderRow({ item, onCancelTask }: PlaceholderRowProps)
       pending={{ phase, retryCount: 0, stop: item.stop, pausedSince, tools: item.tools, facts }}
       onCancel={stop}
       taskId={item.taskId}
+      onAskStatus={onAskStatus}
     />
   );
 }

@@ -16,6 +16,7 @@ import {
 } from './failureCopy';
 import { formatHandle } from './handle';
 import { STILL_STOPPING_TEXT, STOPPING_TEXT, type StopPhase } from './stopState';
+import type { TaskStatusResponse } from '@magnet/api-contract';
 import { AskStatus } from './StatusSnapshot';
 import { TaskSubAgents } from './TaskSubAgents';
 import { ToolProgressList } from './ToolProgressList';
@@ -217,6 +218,8 @@ export interface PendingRowProps {
   onCancel?: () => void;
   /** The task the row waits for (a room's agent); a 1:1 chat's row stands for every pending task. */
   taskId?: string;
+  /** Reads a task's status from the server; without it 'Ask for status' uses the client's facts only. */
+  onAskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
 }
 
 function StopControl({ handle, onCancel }: { handle: string; onCancel: () => void }) {
@@ -289,22 +292,38 @@ function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
   );
 }
 
+/** 'Ask for status' under the row while the task thinks, still works or (with a server reader) is queued. */
+function PendingAsk({ agent, pending, taskId, onAskStatus }: PendingRowProps) {
+  const askId = taskId ?? pending?.askTaskId;
+  const queued = pending?.phase === 'queued' && askId !== undefined && onAskStatus !== undefined;
+  const working = pending?.phase === 'thinking' || pending?.phase === 'still';
+  if (!pending || pending.stop || !(working || queued)) return null;
+  return (
+    <AskStatus
+      facts={pending.facts}
+      taskId={askId}
+      fetchStatus={onAskStatus}
+      queued={queued}
+      handle={formatHandle(agent.handle)}
+    />
+  );
+}
+
 /**
  * The row shown while a turn is pending: typing indicator with Stop under it whenever the running task is known,
  * plus 'Still working…' after 15s without events or alive frames, or 'Waiting for your approval.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
- * until the server cancels the task. The stalled phase is a FailureCard instead. While thinking or still working it offers 'Ask for status' (a client-side snapshot).
+ * until the server cancels the task. The stalled phase is a FailureCard instead. While thinking, still working or queued it offers 'Ask for status' (a snapshot; the server's when `onAskStatus` is set).
  * @param props - agent, phase and Stop handler.
  * @returns the row.
  */
 export function PendingRow(props: PendingRowProps) {
   const { agent, pending } = props;
-  const askable = (pending?.phase === 'thinking' || pending?.phase === 'still') && !pending.stop;
   return (
     <li className="turn turn-agent turn-streaming">
       <AgentAvatar agent={agent} />
       <div className="turn-main">
         <PendingStatus {...props} />
-        {askable && <AskStatus facts={pending.facts} handle={formatHandle(agent.handle)} />}
+        <PendingAsk {...props} />
         <ToolProgressList tools={pending?.tools} />
         <TaskSubAgents taskId={props.taskId} pending />
       </div>

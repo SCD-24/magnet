@@ -15,7 +15,8 @@ import { PendingWakes } from './PendingWakes';
 import { PlanThreadStrip } from './PlanThreadStrip';
 import { SecretRequests } from './SecretRequestCard';
 import { SubAgentSignals } from './TaskSubAgents';
-import { Thread } from './Thread';
+import { Thread, type ThreadProps } from './Thread';
+import { readsOf } from './threadReads';
 import { historyProps } from './historyProps';
 import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat';
 
@@ -63,7 +64,7 @@ interface ConversationThreadProps {
   onOpenAgentChat: (link: AgentChatLink) => void;
   onPick: (text: string) => void;
   greeting?: boolean;
-  onVote?: Api['taskFeedback'];
+  reads: Pick<ThreadProps, 'onVote' | 'onAskStatus'>;
 }
 
 function ConversationThread(props: ConversationThreadProps) {
@@ -84,7 +85,7 @@ function ConversationThread(props: ConversationThreadProps) {
       replyAgent={agent}
       onRetryTurn={chat.retry}
       onCancel={stoppable(state) ? chat.cancel : undefined}
-      onVote={props.onVote}
+      {...props.reads}
       {...sendProps(chat)}
       preflight={<PreflightCards state={state} />}
       empty={<EmptyChat agent={agent} onPick={onPick} greeting={props.greeting} />}
@@ -254,7 +255,7 @@ export function Conversation(props: ConversationProps) {
           focusMessageId={reopen?.messageId}
           onOpenAgentChat={props.onOpenAgentChat}
           onPick={pick}
-          onVote={props.api.taskFeedback}
+          reads={readsOf(props.api)}
           greeting={agent.id === props.greetAgentId}
         />
       </SubAgentSignals>

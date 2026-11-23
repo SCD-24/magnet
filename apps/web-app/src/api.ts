@@ -1,4 +1,9 @@
-import type { AgentThreadList, CancelTasksResponse, SubAgentsResponse } from '@magnet/api-contract';
+import type {
+  AgentThreadList,
+  CancelTasksResponse,
+  SubAgentsResponse,
+  TaskStatusResponse,
+} from '@magnet/api-contract';
 import { agentsApi, type AgentsApi } from './agentsApi';
 import { isUnsupportedNow, UNSUPPORTED_TEXT } from './apiErrors';
 import type { PostMessageInput } from './messageInput';
@@ -19,6 +24,7 @@ import { plansApi, type PlansApi } from './plans/plansApi';
 import { knowledgeApi, type KnowledgeApi } from './knowledge/knowledgeApi';
 import type { AgentsPage, EventsPage, Me } from './apiTypes';
 import { sendTaskFeedback, type TaskVerdict } from './brain/taskFeedbackApi';
+import { getTaskStatus } from './chat/taskStatusApi';
 import { cancelTasks } from './taskCancelApi';
 
 const HTTP_BAD_REQUEST = 400;
@@ -159,6 +165,8 @@ export interface Api
   decideApproval(id: string, input: DecisionInput): Promise<DecisionResult>;
   /** Casts a thumbs verdict on a finished task; resolves the stored one. Optional for partial fakes. */
   taskFeedback?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
+  /** Reads the progress summary of a task (the 'Ask for status' of a queued message). Optional for partial fakes. */
+  taskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
   /** Asks to stop the caller's tasks; each ends with task.cancelled. Optional for partial fakes. */
   cancelTasks?: (taskIds: string[]) => Promise<CancelTasksResponse>;
   /** The sub-agents of a task, running or ended. Optional for partial fakes. */
@@ -273,6 +281,15 @@ function listAgentsPage(config: ApiConfig, opts: AgentsQuery = {}): Promise<Agen
   return send<AgentsPage>(config, withQuery(`${config.apiUrl}/v1/agents`, query));
 }
 
+/** The per-task calls: the thumbs verdict and the status read. */
+function taskApi(config: ApiConfig): Pick<Api, 'taskFeedback' | 'taskStatus'> {
+  return {
+    taskFeedback: (taskId, verdict) =>
+      sendTaskFeedback(config, taskId, verdict).then((response) => response.verdict),
+    taskStatus: (taskId) => getTaskStatus(config, taskId),
+  };
+}
+
 function coreApi(config: ApiConfig): Omit<Api, keyof Split> {
   const { apiUrl, ingestionUrl } = config;
   return {
@@ -294,8 +311,7 @@ function coreApi(config: ApiConfig): Omit<Api, keyof Split> {
       const path = `/v1/approvals/${encodeURIComponent(id)}/decision`;
       return send<DecisionResult>(config, `${apiUrl}${path}`, input);
     },
-    taskFeedback: (taskId, verdict) =>
-      sendTaskFeedback(config, taskId, verdict).then((response) => response.verdict),
+    ...taskApi(config),
   };
 }
 

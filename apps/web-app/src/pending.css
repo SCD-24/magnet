@@ -20,6 +20,11 @@
   cursor: pointer;
 }
 
+.pending-link[aria-disabled='true'] {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
 .pending-cancel {
   display: inline-flex;
   align-items: center;
