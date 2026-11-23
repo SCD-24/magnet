@@ -1,16 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const html = readFileSync(join(__dirname, '..', '..', 'index.html'), 'utf8');
-const match = /<script>([\s\S]*?)<\/script>/.exec(html);
-if (!match) throw new Error('inline theme script not found in index.html');
-const script = match[1];
+const webRoot = join(__dirname, '..', '..');
+const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+// The theme hint lives in a static file (CSP: script-src 'self', no inline script), see #796.
+const script = readFileSync(join(webRoot, 'public', 'theme-init.js'), 'utf8');
 
 const runHint = (): void => {
   new Function(script)();
 };
 
-describe('index.html theme hint script', () => {
+describe('theme-init.js theme hint script', () => {
+  it('is loaded by index.html as a blocking external script, with no inline script', () => {
+    expect(html).toMatch(/<script src="\/theme-init\.js"><\/script>/);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
     localStorage.clear();
