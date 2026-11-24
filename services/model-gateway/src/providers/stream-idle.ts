@@ -1,7 +1,7 @@
 /** Default idle limit (ms) for a streamed provider call: 2 minutes without any event. */
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 120_000;
 
-/** Raised when a provider stream sends no event for the idle limit. Carries no status, so it maps to Unavailable without retry. */
+/** Raised when a provider stream sends no event for the idle limit. Carries no status: the gateway retries it MAX_STALL_RETRIES times, then maps it to Unavailable. */
 export class StreamStalledError extends Error {
   constructor() {
     super('model provider stream stalled');

@@ -9,6 +9,7 @@ import {
 } from './connected.js';
 import { adapterFor } from './deps.js';
 import type { GenerateDeps } from './deps.js';
+import { StreamStalledError } from './providers/stream-idle.js';
 import type {
   ProviderAdapter,
   ProviderAuth,
@@ -24,6 +25,12 @@ import type { Credential } from './vault.js';
  * overload (529) before the user sees a failure.
  */
 export const MAX_RETRIES = 4;
+/**
+ * Retries of a stream that went quiet for the idle limit (#844). Generate replies only after the
+ * whole stream, so nothing reached the caller yet. Kept at one: each stall already cost the idle
+ * limit (2 min by default); after it the call fails over to the next model as before.
+ */
+export const MAX_STALL_RETRIES = 1;
 /** First backoff delay; doubles per retry. */
 export const BACKOFF_BASE_MS = 500;
 export { REFRESH_SKEW_MS } from './connected.js';
@@ -193,6 +200,7 @@ async function markRevoked(
 
 interface AttemptState {
   retries: number;
+  stallRetries: number;
   reauthed: boolean;
 }
 
@@ -204,10 +212,24 @@ interface FailureCtx {
   state: AttemptState;
 }
 
-/** Recover (401 once), back off (429/5xx) or throw; returning means "try again". */
+/** Back off and report true when `err` is a stalled stream with stall retries left. */
+async function retryStall(ctx: FailureCtx, err: unknown): Promise<boolean> {
+  const { deps, ref, state } = ctx;
+  if (!(err instanceof StreamStalledError) || state.stallRetries >= MAX_STALL_RETRIES) return false;
+  state.stallRetries += 1;
+  deps.logger.warn(
+    { ...ref, attempt: state.stallRetries },
+    'model provider stream stalled; retrying',
+  );
+  await deps.sleep(BACKOFF_BASE_MS);
+  return true;
+}
+
+/** Recover (401 once), retry a stall once, back off (429/5xx) or throw; returning means "try again". */
 async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
   const { deps, userId, ref, cred, state } = ctx;
   if (err instanceof ConnectError) throw err;
+  if (await retryStall(ctx, err)) return;
   const status = statusOf(err);
   if (status === HTTP_UNAUTHORIZED && !state.reauthed && cred !== undefined) {
     state.reauthed = true;
@@ -245,7 +267,7 @@ export async function withProviderCredential<T>(
   invoke: (adapter: ProviderAdapter, auth: ProviderAuth) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const state: AttemptState = { retries: 0, reauthed: false };
+  const state: AttemptState = { retries: 0, stallRetries: 0, reauthed: false };
   for (;;) {
     signal?.throwIfAborted();
     let cred: Credential | undefined;
