@@ -79,6 +79,29 @@ describe('runAgentStep cancellation at safe points', () => {
     expect(replies(h)).toHaveLength(0);
   });
 
+  it('cancelled while a model call hangs: the call is aborted, not run to completion', async () => {
+    const c = cancelSwitch();
+    let completed = false;
+    let started = () => undefined as void;
+    const callStarted = new Promise<void>((resolve) => (started = resolve));
+    // Settles only through its signal (as a gateway stream does), never by itself.
+    const generate = (_req: GenerateRequest, options?: { signal?: AbortSignal }) =>
+      new Promise<never>((_resolve, reject) => {
+        started();
+        options?.signal?.addEventListener('abort', () => {
+          reject(new ConnectError('aborted', Code.Canceled));
+        });
+      }).finally(() => void (completed = true));
+    const h = harness([], [], undefined, { ...c.deps, model: { generate } });
+    const run = h.acts.runAgentStep(base);
+    const outcome = expect(run).rejects.toBeInstanceOf(CancelledFailure);
+    await callStarted;
+    expect(completed).toBe(false);
+    c.cancel();
+    await outcome;
+    expect(replies(h)).toHaveLength(0);
+  });
+
   it('cancelled during a model call that still answers: its output is discarded, no reply', async () => {
     const c = cancelSwitch();
     const generate = () => {
