@@ -11,6 +11,17 @@ Seeded scaffold; the workflow below is agent/team-owned.
 3. Update agent-owned doc sections you invalidated (never edit inside generated markers).
 4. Consult the doc-change matrix when it exists (tooling-owned; may be absent).
 
+## Handoffs between agents
+
+Agent VMs share no workspace: each agent has its own home and checkout, and another agent's home or `/shared/agents/*` is not readable. Work that only exists in one agent's checkout cannot be handed over. (Why: #791.)
+
+1. **The pushed branch is the handoff.** Before you hand work to another agent, or before your rounds or time run out, commit the work as a WIP commit and push the branch to `origin`. Do not hand over a patch file, a bundle or a path in your home as the primary channel.
+2. **The handoff message names:** repo, branch, head SHA, what is done, what is not done, and the exact next step. Keep it short and put the same note in the PR body (or a PR comment) once a PR exists, so it survives a lost message.
+3. **The receiver starts from the branch:** `git fetch origin <branch>` and check out the SHA named in the message. If the head differs from the SHA, ask the sender before building on it.
+4. **Shared files are for notes and artifacts, not code.** Use one canonical location: `/shared/<name>` as seen from the VM (never `/shared/shared/...` in a report). Write the file so it is group-readable (`chmod g+r`; folders `g+rx`) and name the exact path in the message. If the receiver reports "permission denied", re-publish the content through a pushed branch, a PR comment or an issue comment instead of waiting.
+5. **Say what was run.** A PR body lists the checks that actually ran, with counts, and the checks that did not run (for example no Docker or Postgres on the VM, `pnpm audit` blocked) under a "Not verified" heading. Do not write "reviewed" or "tested" for something that was only partly covered (for example one theme of two).
+6. **Check-ins stay quiet.** Answer a keep-awake check-in silently unless something changed; do not send the user a status message for "nothing new".
+
 ## Merge rules
 
 GitHub Actions is off, so the local gate is the only gate; see [merge gate](merge-gate.md).
