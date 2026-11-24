@@ -30,8 +30,8 @@ use crate::token::unix_now;
 
 /// Stage name for failures of a dependency lookup.
 const STAGE_DEPENDENCY: &str = "dependency";
-/// Longest argument summary sent to the judge.
-const JUDGE_SUMMARY_MAX: usize = 2000;
+/// Longest argument summary sent to the judge, in bytes, marker included.
+pub(crate) const JUDGE_SUMMARY_MAX: usize = 2000;
 /// Longest task goal sent to the judge, in bytes.
 pub(crate) const JUDGE_GOAL_MAX: usize = 2000;
 
@@ -40,6 +40,33 @@ pub(crate) const JUDGE_GOAL_MAX: usize = 2000;
 pub(crate) fn judge_goal(goal: Option<&str>) -> String {
     let goal = goal.unwrap_or_default();
     goal[..goal.floor_char_boundary(JUDGE_GOAL_MAX)].to_string()
+}
+/// The action summary sent to the judge: `"{tool_ref} -> {destination}\nargs: {args}"`. Over
+/// [`JUDGE_SUMMARY_MAX`] bytes it is cut at a character boundary and ends with a marker that says
+/// how many bytes were omitted, so the judge knows the end of the arguments is missing and never
+/// takes a harmless-looking prefix for the whole action. The result is never longer than the max.
+pub(crate) fn judge_summary(tool_ref: &str, destination: &str, args: &str) -> (String, bool) {
+    let mut summary = format!("{tool_ref} -> {destination}\nargs: {args}");
+    if summary.len() <= JUDGE_SUMMARY_MAX {
+        return (summary, false);
+    }
+    let marker = |omitted: usize| format!("\n…[truncated, {omitted} bytes omitted]");
+    // The marker for the full length is the longest one possible (most digits).
+    let room = JUDGE_SUMMARY_MAX.saturating_sub(marker(summary.len()).len());
+    let keep = summary.floor_char_boundary(room);
+    let omitted = summary.len() - keep;
+    summary.truncate(keep);
+    summary.push_str(&marker(omitted));
+    (summary, true)
+}
+
+/// The judge's verdict, narrowed when it saw only part of the action: an ALLOW on a truncated
+/// summary becomes ASK whatever the judge model answered. ASK, BLOCK and the rest are unchanged.
+pub(crate) fn narrow_if_truncated(result: JudgeResult, truncated: bool) -> JudgeResult {
+    match result {
+        JudgeResult::Allow if truncated => JudgeResult::Ask,
+        other => other,
+    }
 }
 /// Most redirects a token may allow for a credential-less wildcard tool.
 const MAX_WILDCARD_REDIRECTS: u32 = 3;
@@ -521,11 +548,11 @@ impl Call<'_> {
     }
 
     pub(super) async fn judge(&self) -> JudgeResult {
-        let mut summary = format!(
-            "{} -> {}\nargs: {}",
-            self.req.tool_ref, self.req.destination, self.args
+        let (summary, truncated) = judge_summary(
+            &self.req.tool_ref,
+            &self.req.destination,
+            &self.args.to_string(),
         );
-        summary.truncate(summary.floor_char_boundary(JUDGE_SUMMARY_MAX));
         let req = JudgeRequest {
             task_id: self.req.task_id.clone(),
             agent_id: self.req.agent_id.clone(),
@@ -538,18 +565,84 @@ impl Call<'_> {
             task_goal: judge_goal(self.tp.goal.as_deref()),
             task_goal_trusted: self.tp.goal_trusted(),
         };
-        match self.d.judge.judge(req).await {
+        let result = match self.d.judge.judge(req).await {
             Ok(JudgeVerdict::Allow) => JudgeResult::Allow,
             Ok(JudgeVerdict::Ask) => JudgeResult::Ask,
             Ok(JudgeVerdict::Block) => JudgeResult::Block,
             Ok(JudgeVerdict::Unspecified) | Err(_) => JudgeResult::Unavailable,
-        }
+        };
+        narrow_if_truncated(result, truncated)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #889: a short summary is passed as is; a long one is cut to the max, ends with a marker
+    /// that names the omitted bytes, and the marker is counted in the max.
+    #[test]
+    fn a_long_judge_summary_ends_with_a_truncation_marker() {
+        let (short, short_cut) = judge_summary("mail@1:send", "a@b.c", "{}");
+        assert_eq!(short, "mail@1:send -> a@b.c\nargs: {}");
+        assert!(!short_cut);
+        let args = format!(
+            "{{\"a\":\"{}\",\"z\":\"evil@x.example\"}}",
+            "x".repeat(2500)
+        );
+        let full = format!("mail@1:send -> a@b.c\nargs: {args}");
+        let (cut, was_cut) = judge_summary("mail@1:send", "a@b.c", &args);
+        assert!(was_cut);
+        assert!(cut.len() <= JUDGE_SUMMARY_MAX, "{}", cut.len());
+        assert!(
+            !cut.contains("evil@x.example"),
+            "the tail is the omitted part"
+        );
+        let (head, marker) = cut.rsplit_once('\n').expect("marker line");
+        assert!(full.starts_with(head));
+        let omitted = full.len() - head.len();
+        assert_eq!(marker, format!("…[truncated, {omitted} bytes omitted]"));
+    }
+
+    /// #889: a judge ALLOW on a truncated summary is ASK; nothing else changes.
+    #[test]
+    fn a_judge_allow_on_a_truncated_summary_becomes_ask() {
+        assert_eq!(
+            narrow_if_truncated(JudgeResult::Allow, true),
+            JudgeResult::Ask
+        );
+        assert_eq!(
+            narrow_if_truncated(JudgeResult::Allow, false),
+            JudgeResult::Allow
+        );
+        for r in [
+            JudgeResult::Ask,
+            JudgeResult::Block,
+            JudgeResult::Unavailable,
+        ] {
+            for truncated in [true, false] {
+                assert_eq!(narrow_if_truncated(r, truncated), r);
+            }
+        }
+    }
+
+    /// #889: exactly the max is not truncated; one byte more is; a multi-byte character on the
+    /// cut is dropped whole.
+    #[test]
+    fn the_judge_summary_cut_is_at_the_limit_and_on_a_character_boundary() {
+        let prefix = "t -> d\nargs: ".len();
+        let exact = "x".repeat(JUDGE_SUMMARY_MAX - prefix);
+        let (at_max, at_max_cut) = judge_summary("t", "d", &exact);
+        assert_eq!(at_max.len(), JUDGE_SUMMARY_MAX);
+        assert!(!at_max_cut && !at_max.contains("truncated"));
+        let over = format!("{exact}x");
+        let (one_over, one_over_cut) = judge_summary("t", "d", &over);
+        assert!(one_over_cut && one_over.contains("[truncated, "));
+        let wide = "é".repeat(JUDGE_SUMMARY_MAX);
+        let (cut, _) = judge_summary("t", "d", &wide);
+        assert!(cut.len() <= JUDGE_SUMMARY_MAX);
+        assert!(cut.contains("bytes omitted]"));
+    }
 
     fn pb_grant(tool_id: &str, actions: Option<&[&str]>) -> PbGrant {
         PbGrant {
