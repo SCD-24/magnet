@@ -27,6 +27,7 @@ import { logGateModeUnread } from './guard/gate-mode.js';
 import { createSpireSvidSource, spireAdminTransport } from './guard/spire-svids.js';
 import { sharedFilesResultStore } from './activities/checkpoint.js';
 import type { ResultStore } from './activities/checkpoint.js';
+import type { DefaultBudget } from './activities/budget.js';
 import { createActivities } from './activities/index.js';
 import { configSchema } from './config.js';
 import type { Config } from './config.js';
@@ -75,17 +76,23 @@ function nativeDevelopment(config: Config): { nativeDevelopment?: boolean } {
 }
 
 /**
- * Per-task and per-step settings from ROOM_POST_MAX_PER_TASK, AGENT_MAX_TOOL_ROUNDS and
+ * Per-task and per-step settings from ROOM_POST_MAX_PER_TASK, AGENT_MAX_TOOL_ROUNDS,
+ * AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS, AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS and
  * NATIVE_DEVELOPMENT.
  */
 function stepLimits(config: Config): {
   roomPostMaxPerTask: number;
   maxToolRounds: number;
+  defaultBudget: DefaultBudget;
   nativeDevelopment?: boolean;
 } {
   return {
     roomPostMaxPerTask: config.ROOM_POST_MAX_PER_TASK,
     maxToolRounds: config.AGENT_MAX_TOOL_ROUNDS,
+    defaultBudget: {
+      dailyUsdMicros: config.AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS,
+      monthlyUsdMicros: config.AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS,
+    },
     ...nativeDevelopment(config),
   };
 }

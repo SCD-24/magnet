@@ -494,6 +494,11 @@ services:
       # 0 = no cap (explicit opt-out, spend risk); otherwise 4 or more, no upper bound. Reminders
       # show as the cap nears, then a wrap-up answer.
       AGENT_MAX_TOOL_ROUNDS: '200'
+      # Fail-safe spend limits (micro-dollars, UTC day / month) of an agent with no saved budget
+      # row: a conservative, configurable safety cap (10 / 100 USD), not a pricing decision. 0 = no
+      # default for that period (both 0 = unlimited, as before #809); a saved budget always wins.
+      AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
+      AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '100000000'
       # Native development features: on by default; 'false' hides the Developer and QA setups and
       # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
       # runtime-run checks, and never switches a safeguard off.
@@ -539,6 +544,8 @@ services:
         SHARED_FILES_S3_SECRET_KEY: '${MINIO_AGENT_WORKER_PASSWORD:?set in .env}'
         SHARED_FILES_S3_BUCKET: '${SHARED_FILES_S3_BUCKET:-magnet-shared}'
         AGENT_MAX_TOOL_ROUNDS: '${AGENT_MAX_TOOL_ROUNDS:-200}'
+        AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS:-10000000}'
+        AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '${AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS:-100000000}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
         # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
         # runtime-run checks, and never switches a safeguard off.

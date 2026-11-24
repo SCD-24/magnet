@@ -15,7 +15,7 @@ import type { BrainClient } from '../brain/client.js';
 import type { RetrievalClient } from '../memory/client.js';
 import type { GuardClient } from '../guard/client.js';
 import { createGateModeCache } from '../guard/gate-mode.js';
-import { createStepBudget, type StepBudget } from './budget.js';
+import { createStepBudget, type DefaultBudget, type StepBudget } from './budget.js';
 import { checkSpawnBudget } from './step-spawn-budget.js';
 import { buildGenerateRequest, type GenerateRequest } from './step-request.js';
 import type { CatalogueModel } from './budget.js';
@@ -119,6 +119,11 @@ export interface ActivityDeps {
   roomPostMaxPerTask?: number;
   /** Tool rounds per step (AGENT_MAX_TOOL_ROUNDS); 0 = no cap; absent (tests) = no cap too. */
   maxToolRounds?: number;
+  /**
+   * Fail-safe budget of an agent with no budget row (AGENT_DEFAULT_*_BUDGET_USD_MICROS, #809);
+   * absent (tests) = none, such an agent is unlimited.
+   */
+  defaultBudget?: DefaultBudget;
   /** Clock (epoch ms) that times each model call for the call log and the step; absent = Date.now. */
   now?: () => number;
   /**

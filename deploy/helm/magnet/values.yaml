@@ -275,6 +275,8 @@ services:
       http: 4040
     healthPath: '/healthz'
     env:
+      AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000'
+      AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '100000000'
       AGENT_MAX_TOOL_ROUNDS: '200'
       COMPUTER_TLS_CA: ''
       COMPUTER_TLS_CERT: ''

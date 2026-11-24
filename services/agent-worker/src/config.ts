@@ -8,11 +8,34 @@ export const DEFAULT_ROOM_POST_MAX_PER_TASK = 3;
 
 /**
  * Default of AGENT_MAX_TOOL_ROUNDS: a high safety cap on tool-using model rounds per task step. An
- * agent with no budget row has no spend bound, so a cap of 200 bounds a looping agent; 0 opts out.
+ * agent with no budget row has only the deployment default budget as a spend bound (none when that
+ * is off), so a cap of 200 bounds a looping agent; 0 opts out.
  */
 export const DEFAULT_AGENT_MAX_TOOL_ROUNDS = 200;
 /** Fewest tool rounds per step AGENT_MAX_TOOL_ROUNDS accepts when it sets a cap (0 sets none). */
 export const MIN_AGENT_MAX_TOOL_ROUNDS = 4;
+
+/**
+ * Default of AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: the fail-safe daily spend limit, in
+ * micro-dollars (USD x 1e6, the unit of `runtime.agent_budget`), of an agent with no budget row.
+ * A conservative safety cap against a runaway agent, not a pricing decision: operators tune it,
+ * 0 turns it off, and a saved budget row always wins.
+ */
+export const DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS = 10_000_000;
+/** Default of AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: the monthly counterpart (micro-dollars). */
+export const DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS = 100_000_000;
+
+/**
+ * A default budget limit in micro-dollars: empty or unset = `fallback`, 0 = none (opt-out),
+ * otherwise a positive safe integer.
+ */
+function defaultBudgetLimit(fallback: number) {
+  return z.preprocess(
+    // Empty (as `.env` and Compose pass an unset value) means the default, not 0.
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(fallback),
+  );
+}
 
 /** Environment keys for the Guard connection (URL plus mTLS material). */
 const GUARD_KEYS = [
@@ -119,6 +142,19 @@ export const configSchema = z
           message: `must be 0 (no cap) or at least ${MIN_AGENT_MAX_TOOL_ROUNDS}`,
         })
         .default(DEFAULT_AGENT_MAX_TOOL_ROUNDS),
+    ),
+    /**
+     * Fail-safe spend limits of an agent with no `runtime.agent_budget` row, in micro-dollars,
+     * over the UTC day and month. Empty or unset = DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS
+     * (10 USD) and DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS (100 USD); 0 = no default for
+     * that period (an explicit operator opt-out; both 0 = such an agent is unlimited, as before
+     * #809). An agent's saved budget row, even one with null limits, always wins.
+     */
+    AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: defaultBudgetLimit(
+      DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS,
+    ),
+    AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: defaultBudgetLimit(
+      DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS,
     ),
     /** 'true' or '1' turns the native development features on; off by default (unset, empty or anything else is off). */
     NATIVE_DEVELOPMENT: z.preprocess(

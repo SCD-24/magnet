@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AGENT_BUDGET_EXCEEDED, createActivities } from './index.js';
 import type { GenerateRequest, GenerateResult } from './index.js';
 import { base, textRes, useRes } from './step-harness.js';
-import type { CatalogueModel } from './budget.js';
+import type { CatalogueModel, DefaultBudget } from './budget.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const TEST_ROLE = 'agent_worker_budget_test';
@@ -60,8 +60,9 @@ describe.skipIf(databaseUrl === undefined)(
     let catalogue: CatalogueModel[] = [];
     let listCalls = 0;
 
-    const acts = () =>
+    const acts = (defaultBudget?: DefaultBudget) =>
       createActivities({
+        ...(defaultBudget !== undefined && { defaultBudget }),
         model: {
           generate: (req) => {
             gatewayCalls.push(req);
@@ -232,6 +233,36 @@ describe.skipIf(databaseUrl === undefined)(
       await spend(nulls, new Date(), priced(100 * ONE_DOLLAR));
       expect((await acts().runAgentStep(nulls)).kind).toBe('replied');
       expect(gatewayCalls).toHaveLength(1);
+    });
+
+    it('holds an agent with no budget row to the deployment default, a saved row wins', async () => {
+      const limits: DefaultBudget = {
+        dailyUsdMicros: ONE_DOLLAR,
+        monthlyUsdMicros: 5 * ONE_DOLLAR,
+      };
+      const none = await fixture();
+      expect((await acts(limits).runAgentStep(none)).kind).toBe('replied');
+      await spend(none, new Date(), priced(2 * ONE_DOLLAR));
+      const stop = await acts(limits)
+        .runAgentStep({ ...none, taskId: ulid() })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      expect(stop).toBeInstanceOf(ApplicationFailure);
+      const failure = stop as ApplicationFailure;
+      expect(failure.type).toBe(AGENT_BUDGET_EXCEEDED);
+      expect(failure.details).toEqual([
+        { period: 'daily', limit: ONE_DOLLAR, spent: 2 * ONE_DOLLAR, defaultBudget: true },
+      ]);
+      expect(gatewayCalls).toHaveLength(1);
+      // Both periods off = the earlier unlimited behaviour.
+      const off = { dailyUsdMicros: 0, monthlyUsdMicros: 0 };
+      expect((await acts(off).runAgentStep({ ...none, taskId: ulid() })).kind).toBe('replied');
+      // A saved row, even with null limits, wins over the default.
+      const saved = await fixture({ daily: null, monthly: null, timezone: 'UTC' });
+      await spend(saved, new Date(), priced(100 * ONE_DOLLAR));
+      expect((await acts(limits).runAgentStep(saved)).kind).toBe('replied');
     });
 
     it('stops a multi-call step mid-loop once its own calls reach the limit', async () => {

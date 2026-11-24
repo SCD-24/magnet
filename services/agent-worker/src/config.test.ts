@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { configSchema, DEFAULT_AGENT_MAX_TOOL_ROUNDS } from './config.js';
+import {
+  configSchema,
+  DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS,
+  DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS,
+  DEFAULT_AGENT_MAX_TOOL_ROUNDS,
+} from './config.js';
 
 describe('configSchema', () => {
   it('applies defaults outside production', () => {
@@ -25,6 +30,24 @@ describe('configSchema', () => {
   it('names the minimum in the AGENT_MAX_TOOL_ROUNDS error', () => {
     const res = configSchema.safeParse({ AGENT_MAX_TOOL_ROUNDS: '3' });
     expect(res.error?.issues[0]?.message).toBe('must be 0 (no cap) or at least 4');
+  });
+
+  it('reads the default budget limits: unset or empty is 10 / 100 USD in micro-dollars, 0 is none', () => {
+    const keys = [
+      ['AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS', 10_000_000],
+      ['AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS', 100_000_000],
+    ] as const;
+    expect(DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS).toBe(10_000_000);
+    expect(DEFAULT_AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS).toBe(100_000_000);
+    for (const [key, dflt] of keys) {
+      const read = (v: string) => configSchema.safeParse({ [key]: v });
+      expect(configSchema.parse({})[key]).toBe(dflt);
+      for (const empty of ['', '  ']) expect(read(empty).data?.[key]).toBe(dflt);
+      for (const none of ['0', ' 0 ']) expect(read(none).data?.[key]).toBe(0);
+      expect(read('1').data?.[key]).toBe(1);
+      expect(read('2500000').data?.[key]).toBe(2_500_000);
+      for (const bad of ['-1', '1.5', 'off', '1e30']) expect(read(bad).success).toBe(false);
+    }
   });
 
   it('reads NATIVE_DEVELOPMENT as on only for true or 1, trimmed, any case; off by default', () => {

@@ -45,6 +45,8 @@ const FIXED_VALUES = Object.freeze({
   SHARED_SYNC_WRITE_SCOPE: 'off',
   AGENT_MESSAGE_MAX_HOPS: '6',
   AGENT_MAX_TOOL_ROUNDS: '200',
+  AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS: '10000000',
+  AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '100000000',
   OIDC_ISSUER: KEYCLOAK_ISSUER,
   OIDC_AUDIENCE: 'magnet-api',
   // agent-registry, model-gateway and memory-engine serve gRPC over mTLS only.
