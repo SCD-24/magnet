@@ -10,8 +10,10 @@
 #      that policy exists, so services configured with that .env value keep working across
 #      restarts. A token with that id that has any other policy (an install from before #819 has a
 #      root-policy one) is revoked and recreated, so the fix also reaches existing installs.
+#   Also hands the unseal key file to $VAULT_UNSEAL_FILE_OWNER (compose: the non-root `vault` user
+#   that runs the server and must read it) with mode 0400. The root token file stays root-only.
 # Safe to re-run: every step checks before it acts and existing secrets are never touched.
-# Overrides (tests): VAULT_ADDR, VAULT_INIT_DIR, VAULT_POLICY_FILE, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
+# Overrides (tests): VAULT_UNSEAL_FILE_OWNER, VAULT_ADDR, VAULT_INIT_DIR, VAULT_POLICY_FILE, VAULT_INIT_TRIES, VAULT_INIT_SLEEP.
 set -eu
 
 : "${VAULT_DEV_ROOT_TOKEN:?VAULT_DEV_ROOT_TOKEN is required}"
@@ -61,6 +63,16 @@ else
   printf '%s\n' "$root_token" >"$token_file.tmp"
   mv "$key_file.tmp" "$key_file"
   mv "$token_file.tmp" "$token_file"
+fi
+
+# The server runs as a non-root user and reads the unseal key to auto-unseal; an install from before
+# that change has a root-only key file, so this also runs on every re-run. The root token is not
+# handed over: the server never needs it.
+if [ -n "${VAULT_UNSEAL_FILE_OWNER:-}" ]; then
+  chown "$VAULT_UNSEAL_FILE_OWNER" "$key_file"
+  chmod 0400 "$key_file"
+  # The server must be able to traverse the directory; the root token inside stays 0600 root.
+  chmod 0711 "$dir"
 fi
 
 if [ "$(status_code)" -eq 2 ]; then

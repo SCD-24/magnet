@@ -20,7 +20,9 @@ unseal_loop() {
     code=0
     vault status >/dev/null 2>&1 || code=$?
     # vault status exits 2 when sealed (or not yet initialised), 0 when unsealed, 1 when unreachable.
-    if [ "$code" -eq 2 ] && [ -s "$key_file" ]; then
+    # -r: running non-root, an install from before that change still has a root-only key file until
+    # vault-init hands it over; skip quietly meanwhile instead of unsealing with an empty key.
+    if [ "$code" -eq 2 ] && [ -s "$key_file" ] && [ -r "$key_file" ]; then
       vault operator unseal "$(cat "$key_file")" >/dev/null 2>&1 || echo "vault: unseal with $key_file failed" >&2
     fi
     sleep "$interval"

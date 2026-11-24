@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the stand-in vault CLI and every vault script test share one fixture */
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -6,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +20,7 @@ const read = (rel: string): string => readFileSync(path(rel), 'utf8');
 const INIT = path('./vault/init.sh');
 const POLICY = path('./vault/magnet-services.hcl');
 const ENTRYPOINT = path('./vault/entrypoint.sh');
+const VOLUME_INIT = path('./vault/volume-init.sh');
 
 const ROOT = 'hvs.fake-root';
 const KEY = 'fake-unseal-key';
@@ -111,6 +114,12 @@ beforeEach(() => {
   mkdirSync(join(work, 'bin'));
   writeFileSync(join(work, 'bin', 'vault'), FAKE_VAULT);
   chmodSync(join(work, 'bin', 'vault'), 0o755);
+  // chown needs root for another owner: record the call instead (the scripts are what is under test).
+  writeFileSync(
+    join(work, 'bin', 'chown'),
+    '#!/bin/sh\necho "chown $*" >> "$FAKE_VAULT_DIR/calls.log"\n',
+  );
+  chmodSync(join(work, 'bin', 'chown'), 0o755);
   env = {
     PATH: `${join(work, 'bin')}:${process.env.PATH ?? ''}`,
     FAKE_VAULT_DIR: state,
@@ -323,9 +332,60 @@ describe('infra/vault/entrypoint.sh', () => {
   });
 });
 
+describe('infra/vault/volume-init.sh and the non-root Vault (#819)', () => {
+  it('chowns the storage volume to the vault user recursively and makes it 0700', () => {
+    const data = join(work, 'data');
+    mkdirSync(data);
+    const res = run(VOLUME_INIT, { VAULT_DATA_DIR: data });
+    expect(res.status, res.stderr).toBe(0);
+    expect(calls()).toEqual(['chown -R vault:vault ' + data]);
+    expect(statSync(data).mode & 0o777).toBe(0o700);
+  });
+
+  it('is idempotent: a second run does the same and succeeds', () => {
+    const data = join(work, 'data');
+    mkdirSync(data);
+    expect(run(VOLUME_INIT, { VAULT_DATA_DIR: data }).status).toBe(0);
+    expect(run(VOLUME_INIT, { VAULT_DATA_DIR: data }).status).toBe(0);
+    expect(calls()).toHaveLength(2);
+  });
+
+  it('fails when the data directory is missing, without touching anything', () => {
+    const res = run(VOLUME_INIT, { VAULT_DATA_DIR: join(work, 'missing') });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('not a directory');
+    expect(calls()).toEqual([]);
+  });
+
+  it('vault-init hands only the unseal key to the vault user (0400), never the root token, on every run', () => {
+    const owner = { VAULT_UNSEAL_FILE_OWNER: 'vault:vault' };
+    expect(run(INIT, owner).status).toBe(0);
+    const keyFile = join(initDir, 'unseal-key');
+    expect(calls()).toContain('chown vault:vault ' + keyFile);
+    expect(calls().filter((c) => c.startsWith('chown'))).toHaveLength(1);
+    expect(statSync(keyFile).mode & 0o777).toBe(0o400);
+    expect(statSync(initDir).mode & 0o777).toBe(0o711);
+    expect(statSync(join(initDir, 'root-token')).mode & 0o077).toBe(0);
+    // An existing install (key file written by an older root-only run) is fixed on the next up.
+    chmodSync(keyFile, 0o600);
+    expect(run(INIT, owner).status).toBe(0);
+    expect(statSync(keyFile).mode & 0o777).toBe(0o400);
+    expect(calls().filter((c) => c.startsWith('chown'))).toHaveLength(2);
+  });
+
+  it('vault-init does not chown anything when no owner is configured', () => {
+    expect(run(INIT).status).toBe(0);
+    expect(calls().some((c) => c.startsWith('chown'))).toBe(false);
+  });
+
+  it('the entrypoint does not try to unseal with a key file it cannot read', () => {
+    expect(read('./vault/entrypoint.sh')).toContain('[ -r "$key_file" ]');
+  });
+});
+
 describe('vault scripts and config', () => {
   it('are valid POSIX sh', () => {
-    for (const script of [INIT, ENTRYPOINT]) {
+    for (const script of [INIT, ENTRYPOINT, VOLUME_INIT]) {
       const res = spawnSync('sh', ['-n', script], { encoding: 'utf8' });
       expect(res.status, `${script}: ${res.stderr}`).toBe(0);
     }

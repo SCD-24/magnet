@@ -2,6 +2,8 @@
 #
 # File storage on the `vault-data` volume keeps secrets (e.g. users' provider API keys) across
 # `docker compose down`/`up` and host restarts. Only `down -v` wipes them.
+# The server runs as the non-root `vault` user; /vault/file is chowned to it by `vault-volume-init`.
+# The listener below is still plain HTTP (TLS is open in #819).
 ui = true
 disable_mlock = true
 api_addr = "http://vault:8200"

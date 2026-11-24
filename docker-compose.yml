@@ -268,13 +268,15 @@ services:
   # stored on the vault-init-data volume. Only `down -v` wipes the data.
   vault:
     image: hashicorp/vault:2.2.2
-    # Vault 2.x images run as the non-root `vault` user; the file-storage volume is root-owned
-    # (1.x ran as root), so run as root to read it. Hardening to the vault user + a volume chown
-    # is a separate follow-up.
-    user: '0:0'
+    # Runs as the image's non-root `vault` user (#819). The file-storage volume of an install from
+    # before that is root-owned, so the one-shot vault-volume-init chowns it first; vault-init hands
+    # the unseal key file to this user. TLS on the listener is still open in #819.
+    user: 'vault:vault'
     entrypoint: ['/bin/sh', '/vault/entrypoint.sh']
     depends_on:
       bind-guard:
+        condition: service_completed_successfully
+      vault-volume-init:
         condition: service_completed_successfully
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
@@ -294,18 +296,31 @@ services:
       start_period: 5s
     restart: '${MAGNET_RESTART_POLICY:-no}'
 
+  # One-shot, root: gives the vault-data volume to the non-root `vault` user (migrates a volume that
+  # a root-run Vault created). Idempotent; runs before `vault` on every `up`.
+  vault-volume-init:
+    image: hashicorp/vault:2.2.2
+    user: '0:0'
+    entrypoint: ['/bin/sh', '/vault/volume-init.sh']
+    volumes:
+      - ./infra/vault/volume-init.sh:/vault/volume-init.sh:ro
+      - vault-data:/vault/file
+    restart: 'no'
+
   # One-shot: initialises Vault on first boot, makes sure it is unsealed, enables KV v2 at secret/
   # and creates the VAULT_DEV_ROOT_TOKEN services token with the scoped magnet-services policy (not
   # root; an older root-policy token is revoked and recreated). Safe on every `up`; services that use Vault wait
   # for it to complete (see compose.dependsOn in deploy/services.yaml).
   vault-init:
     image: hashicorp/vault:2.2.2
-    # As the vault service: 2.x runs non-root, but init writes to root-owned vault-init-data.
+    # Root: it writes the root-owned vault-init-data volume (unseal key and initial root token).
     user: '0:0'
     entrypoint: ['/bin/sh', '/vault/init.sh']
     environment:
       VAULT_ADDR: http://vault:8200
       VAULT_DEV_ROOT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?set in .env}
+      # The key file goes to the non-root vault user so entrypoint.sh can auto-unseal.
+      VAULT_UNSEAL_FILE_OWNER: vault:vault
     volumes:
       - ./infra/vault/init.sh:/vault/init.sh:ro
       - ./infra/vault/magnet-services.hcl:/vault/magnet-services.hcl:ro

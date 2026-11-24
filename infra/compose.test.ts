@@ -458,6 +458,7 @@ describe('docker-compose.yml', () => {
       'db-bootstrap': 'no',
       'keycloak-realm-security': 'no',
       'vault-init': 'no',
+      'vault-volume-init': 'no',
       'seed-agent': 'no',
       'minio-init': 'no',
       'computer-cold-tier-init': 'no',
@@ -669,6 +670,33 @@ describe('docker-compose.yml', () => {
     );
     // The storage path in the config is the mounted data volume.
     expect(read('../infra/vault/config.hcl')).toContain('path = "/vault/file"');
+  });
+
+  it('runs Vault as the non-root vault user after a one-shot root chown of its volume (#819)', () => {
+    const vault = services.vault as Service & { user?: string };
+    expect(vault.user).toBe('vault:vault');
+    expect(vault.depends_on?.['vault-volume-init']).toEqual({
+      condition: 'service_completed_successfully',
+    });
+    const migrate = services['vault-volume-init'] as Service & {
+      user?: string;
+      entrypoint?: string[];
+    };
+    expect(migrate.user).toBe('0:0');
+    expect(migrate.image).toBe(vault.image);
+    expect(migrate.entrypoint).toEqual(['/bin/sh', '/vault/volume-init.sh']);
+    expect(migrate.volumes).toEqual([
+      './infra/vault/volume-init.sh:/vault/volume-init.sh:ro',
+      'vault-data:/vault/file',
+    ]);
+    // Only the volume-init and vault-init one-shots keep root; the server itself must not.
+    const roots = Object.entries(services)
+      .filter(([, s]) => (s as { user?: string }).user === '0:0')
+      .map(([n]) => n)
+      .filter((n) => n.startsWith('vault'));
+    expect(roots.sort()).toEqual(['vault-init', 'vault-volume-init']);
+    const init = services['vault-init'] as Service;
+    expect(Object.fromEntries(envEntries(init)).VAULT_UNSEAL_FILE_OWNER).toBe('vault:vault');
   });
 
   it('initialises and unseals Vault with a one-shot vault-init service', () => {
