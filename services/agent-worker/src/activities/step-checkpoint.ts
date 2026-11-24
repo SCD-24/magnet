@@ -86,11 +86,18 @@ export interface RoundState {
   lastCall?: StepCallLogEntry;
 }
 
+/** Gateway codes a retry cannot fix: a rejected credential, or a request the provider refused. */
+const NON_RETRYABLE_GATEWAY_CODES: ReadonlySet<Code> = new Set([
+  Code.Unauthenticated,
+  Code.InvalidArgument,
+]);
+
 /**
  * Call the gateway. A FailedPrecondition (no usable provider) is non-retryable; any other
  * gateway error carries its Connect code name in the failure details, since Temporal would
  * otherwise keep only the message of a plain ConnectError. It stays retryable except
- * Unauthenticated (the provider rejected the credential), which a retry cannot fix.
+ * Unauthenticated (the provider rejected the credential) and InvalidArgument (the provider
+ * refused the request itself, e.g. a prompt past its context window), which a retry cannot fix.
  * @param deps - holds the model gateway client.
  * @param req - the gateway request.
  * @param signal - aborts the call when the step is cancelled.
@@ -114,7 +121,7 @@ export async function generateOrFail(
     throw ApplicationFailure.create({
       message: err.message,
       type: WORKER_FAILURE_TYPES.modelGateway,
-      nonRetryable: err.code === Code.Unauthenticated,
+      nonRetryable: NON_RETRYABLE_GATEWAY_CODES.has(err.code),
       details: [{ [MODEL_GATEWAY_CODE_DETAIL]: Code[err.code] }],
       cause: err,
     });

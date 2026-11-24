@@ -281,6 +281,7 @@ describe('runAgentStep provider errors', () => {
     [Code.ResourceExhausted, 'ResourceExhausted', false],
     [Code.PermissionDenied, 'PermissionDenied', false],
     [Code.Unauthenticated, 'Unauthenticated', true],
+    [Code.InvalidArgument, 'InvalidArgument', true],
   ])('maps a gateway %s with its code name in the details', async (code, name, nonRetryable) => {
     const e = new ConnectError('down', code);
     const err: unknown = await rejecting(e)

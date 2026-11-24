@@ -207,7 +207,7 @@ describe('IntentJudge.Judge', () => {
   });
 
   it('maps provider failures to Unavailable / ResourceExhausted', async () => {
-    const down = setup(async () => Promise.reject(Object.assign(new Error('x'), { status: 400 })));
+    const down = setup(async () => Promise.reject(Object.assign(new Error('x'), { status: 404 })));
     expect(await codeOf(down.handler(judgeReq()))).toBe(Code.Unavailable);
     const limited = setup(async () =>
       Promise.reject(Object.assign(new Error('x'), { status: 429 })),
@@ -244,7 +244,7 @@ describe('IntentJudge.Judge', () => {
     const { handler } = setup(
       async () => {
         n += 1;
-        if (n === 1) throw Object.assign(new Error('x'), { status: 400 });
+        if (n === 1) throw Object.assign(new Error('x'), { status: 404 });
         return allow;
       },
       { intentJudgeMaxConcurrency: 1 },

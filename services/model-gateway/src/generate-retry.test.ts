@@ -1,0 +1,86 @@
+import { Code } from '@connectrpc/connect';
+import { describe, expect, it, vi } from 'vitest';
+import { BACKOFF_BASE_MS, MAX_RETRIES } from './generate.js';
+import { codeOf, errOf, httpErr, okReply, req, setup } from './generate.test.helpers.js';
+
+/** Transient provider failures (#provider-didnt-respond): retried inside the gateway call. */
+describe('Generate retries of transient provider failures', () => {
+  it('retries a dropped connection (no HTTP status) with backoff, then succeeds', async () => {
+    const dropped = Object.assign(new Error('Connection error.'), { name: 'APIConnectionError' });
+    const generate = vi.fn().mockRejectedValueOnce(dropped).mockResolvedValue(okReply);
+    const { handler, sleep, adapters } = setup(generate);
+    await handler(req());
+    expect(adapters.anthropic.generate).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledWith(BACKOFF_BASE_MS);
+  });
+
+  it('retries a provider timeout with backoff', async () => {
+    const slow = Object.assign(new Error('Request timed out.'), {
+      name: 'APIConnectionTimeoutError',
+    });
+    const { handler, sleep } = setup(vi.fn().mockRejectedValue(slow));
+    expect(await codeOf(handler(req({ provider: 'anthropic', model: 'big' })))).toBe(
+      Code.Unavailable,
+    );
+    expect(sleep.mock.calls.map((c) => c as unknown[])).toEqual(
+      Array.from({ length: MAX_RETRIES }, (_, i) => [BACKOFF_BASE_MS * 2 ** i]),
+    );
+  });
+
+  it('waits for the provider Retry-After when it is longer than the backoff', async () => {
+    const limited = Object.assign(new Error('x'), {
+      status: 429,
+      headers: new Headers({ 'retry-after': '12' }),
+    });
+    const generate = vi.fn().mockRejectedValueOnce(limited).mockResolvedValue(okReply);
+    const { handler, sleep } = setup(generate);
+    await handler(req());
+    expect(sleep).toHaveBeenCalledWith(12_000);
+  });
+
+  it('caps an absurd Retry-After', async () => {
+    const limited = Object.assign(new Error('x'), {
+      status: 429,
+      headers: new Headers({ 'retry-after': '3600' }),
+    });
+    const generate = vi.fn().mockRejectedValueOnce(limited).mockResolvedValue(okReply);
+    const { handler, sleep } = setup(generate);
+    await handler(req());
+    expect(sleep).toHaveBeenCalledWith(20_000);
+  });
+
+  it('waits at least seven seconds in total before giving up on an overloaded provider', async () => {
+    const { handler, sleep } = setup(vi.fn().mockRejectedValue(httpErr(529)));
+    expect(await codeOf(handler(req({ provider: 'anthropic', model: 'big' })))).toBe(
+      Code.Unavailable,
+    );
+    const waited = sleep.mock.calls.reduce((sum, c) => sum + Number((c as unknown[])[0]), 0);
+    expect(waited).toBeGreaterThanOrEqual(7000);
+  });
+
+  it('names the upstream status in the Unavailable and ResourceExhausted messages', async () => {
+    const explicit = req({ provider: 'anthropic', model: 'big' });
+    const down = await errOf(setup(vi.fn().mockRejectedValue(httpErr(529))).handler(explicit));
+    expect(down.rawMessage).toBe('model provider unavailable (HTTP 529)');
+    const limited = await errOf(setup(vi.fn().mockRejectedValue(httpErr(429))).handler(explicit));
+    expect(limited.rawMessage).toBe('model provider rate limited (HTTP 429)');
+    const dropped = Object.assign(new Error('x'), { name: 'APIConnectionError' });
+    const noStatus = await errOf(setup(vi.fn().mockRejectedValue(dropped)).handler(explicit));
+    expect(noStatus.rawMessage).toBe('model provider unavailable (no HTTP status)');
+  });
+
+  it.each([400, 413, 422])(
+    'reports a provider %i as a rejected request (InvalidArgument), not an outage',
+    async (status) => {
+      const explicit = req({ provider: 'anthropic', model: 'big' });
+      const { handler, sleep, adapters } = setup(vi.fn().mockRejectedValue(httpErr(status)));
+      const err = await errOf(handler(explicit));
+      expect(err.code).toBe(Code.InvalidArgument);
+      expect(err.rawMessage).toBe(
+        'model provider rejected the request (HTTP ' + String(status) + ')',
+      );
+      expect(sleep).not.toHaveBeenCalled();
+      expect(adapters.anthropic.generate).toHaveBeenCalledTimes(1);
+    },
+  );
+});

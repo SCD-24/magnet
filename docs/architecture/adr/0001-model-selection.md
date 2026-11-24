@@ -22,7 +22,7 @@ Glenn's vision is that every agent can run on a different model. Most of the mac
 | Agent isolation of model settings | `services/platform-api/src/agent-model-isolation.test.ts` |
 | agent-worker passes `spec.model` and the task class to the gateway | `buildGenerateRequest` in `services/agent-worker/src/activities/step.ts` |
 | Token usage per call, recorded in `step.model_call` (provider, model, input, output and cache tokens) | `services/agent-worker/src/activities/step.ts`, `packages/runtime-contracts/src/task-events.ts` |
-| Retries: 429/5xx with exponential backoff and one recovery from a 401, then `Unavailable` | `services/model-gateway/src/call-provider.ts` |
+| Retries: 429/5xx and dropped connections with exponential backoff (4 retries, honours Retry-After) and one recovery from a 401, then `Unavailable` | `services/model-gateway/src/call-provider.ts` |
 
 ## Decisions
 

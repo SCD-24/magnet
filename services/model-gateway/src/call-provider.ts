@@ -17,8 +17,12 @@ import type {
 import { markNeedsReauth } from './subscription-oauth.js';
 import type { Credential } from './vault.js';
 
-/** Retries after the first attempt on 429/5xx. */
-export const MAX_RETRIES = 2;
+/**
+ * Retries after the first attempt on 429/5xx or a dropped connection. With the doubling backoff
+ * below this waits 0.5 + 1 + 2 + 4 = 7.5 s in total, long enough to ride out a short provider
+ * overload (529) before the user sees a failure.
+ */
+export const MAX_RETRIES = 4;
 /** First backoff delay; doubles per retry. */
 export const BACKOFF_BASE_MS = 500;
 export { REFRESH_SKEW_MS } from './connected.js';
@@ -27,6 +31,15 @@ const BACKOFF_FACTOR = 2;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_RATE_LIMITED = 429;
+/** Statuses with which a provider refuses this very request (e.g. a prompt past the context window). */
+const HTTP_BAD_REQUEST = 400;
+const HTTP_PAYLOAD_TOO_LARGE = 413;
+const HTTP_UNPROCESSABLE = 422;
+const REJECTED_REQUEST_STATUSES: ReadonlySet<number> = new Set([
+  HTTP_BAD_REQUEST,
+  HTTP_PAYLOAD_TOO_LARGE,
+  HTTP_UNPROCESSABLE,
+]);
 const HTTP_SERVER_ERROR_MIN = 500;
 
 function statusOf(err: unknown): number | undefined {
@@ -34,22 +47,61 @@ function statusOf(err: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined;
 }
 
-function isRetryable(status: number | undefined): boolean {
-  if (status === undefined) return false;
+/** SDK error names for a request that never got an HTTP answer (reset, DNS, timeout). */
+const TRANSIENT_ERROR_NAMES: ReadonlySet<string> = new Set([
+  'APIConnectionError',
+  'APIConnectionTimeoutError',
+]);
+
+/** Whether `err` is a connection that dropped or timed out before the provider answered. */
+function isDroppedConnection(err: unknown): boolean {
+  return err instanceof Error && TRANSIENT_ERROR_NAMES.has(err.name);
+}
+
+/** Longest wait a provider's Retry-After may impose on one retry. */
+const MAX_RETRY_AFTER_MS = 20_000;
+const MS_PER_SECOND = 1000;
+
+/** The provider's Retry-After (whole seconds) in ms, capped; undefined when absent or unusable. */
+function retryAfterMs(err: unknown): number | undefined {
+  const headers = (err as { headers?: { get?: (name: string) => unknown } } | null)?.headers;
+  const raw = typeof headers?.get === 'function' ? headers.get('retry-after') : undefined;
+  const seconds = typeof raw === 'string' ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(seconds) || seconds < 0) return undefined;
+  return Math.min(seconds * MS_PER_SECOND, MAX_RETRY_AFTER_MS);
+}
+
+function isRetryable(status: number | undefined, err: unknown): boolean {
+  if (status === undefined) return isDroppedConnection(err);
   return status === HTTP_RATE_LIMITED || status >= HTTP_SERVER_ERROR_MIN;
 }
 
 /** Fixed message for a rejected credential: never carries key material or provider detail. */
 const UNAUTHENTICATED_MESSAGE = 'model provider rejected the credential';
 
+/** Names the upstream status (a number, never provider text) so the failure record shows it. */
+function statusSuffix(status: number | undefined): string {
+  return status === undefined ? '(no HTTP status)' : '(HTTP ' + String(status) + ')';
+}
+
 function toConnectError(status: number | undefined): ConnectError {
   if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) {
     return new ConnectError(UNAUTHENTICATED_MESSAGE, Code.Unauthenticated);
   }
   if (status === HTTP_RATE_LIMITED) {
-    return new ConnectError('model provider rate limited', Code.ResourceExhausted);
+    return new ConnectError(
+      'model provider rate limited ' + statusSuffix(status),
+      Code.ResourceExhausted,
+    );
   }
-  return new ConnectError('model provider unavailable', Code.Unavailable);
+  if (status !== undefined && REJECTED_REQUEST_STATUSES.has(status)) {
+    // Not an outage, and a retry sends the same request: never "the provider didn't respond".
+    return new ConnectError(
+      'model provider rejected the request ' + statusSuffix(status),
+      Code.InvalidArgument,
+    );
+  }
+  return new ConnectError('model provider unavailable ' + statusSuffix(status), Code.Unavailable);
 }
 
 /**
@@ -145,8 +197,9 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
   if (status === HTTP_UNAUTHORIZED && !state.reauthed && cred !== undefined) {
     state.reauthed = true;
     await recoverUnauthorized(deps, userId, ref, cred);
-  } else if (isRetryable(status) && state.retries < MAX_RETRIES) {
-    await deps.sleep(BACKOFF_BASE_MS * BACKOFF_FACTOR ** state.retries);
+  } else if (isRetryable(status, err) && state.retries < MAX_RETRIES) {
+    const backoff = BACKOFF_BASE_MS * BACKOFF_FACTOR ** state.retries;
+    await deps.sleep(Math.max(backoff, retryAfterMs(err) ?? 0));
     state.retries += 1;
   } else {
     // A 401 here follows a successful refresh: the token was revoked, so ask for a new sign-in.
@@ -159,8 +212,8 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
 
 /**
  * Run `invoke` against the provider with the requesting user's own credential: refresh expired
- * subscription tokens first, recover once from a 401, then retry 429/5xx with exponential
- * backoff, mapping a terminal failure to a ConnectError. A ConnectError thrown by `invoke` is
+ * subscription tokens first, recover once from a 401, then retry 429/5xx and dropped connections with exponential
+ * backoff (never shorter than the provider's Retry-After), mapping a terminal failure to a ConnectError. A ConnectError thrown by `invoke` is
  * rethrown as it is, never retried or remapped. Once `signal` has fired no further attempt
  * starts and its abort reason is thrown.
  * @param deps - gateway dependencies.
