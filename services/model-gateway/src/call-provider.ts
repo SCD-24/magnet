@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { UPSTREAM_STATUS_HEADER } from '@magnet/runtime-contracts';
 import type { ModelRef } from './config.js';
 import {
   freshCredential,
@@ -84,14 +85,23 @@ function statusSuffix(status: number | undefined): string {
   return status === undefined ? '(no HTTP status)' : '(HTTP ' + String(status) + ')';
 }
 
+/** Metadata that gives callers the provider's HTTP status as a number (none without a status). */
+function statusMetadata(status: number | undefined): Headers {
+  const headers = new Headers();
+  if (status !== undefined) headers.set(UPSTREAM_STATUS_HEADER, String(status));
+  return headers;
+}
+
 function toConnectError(status: number | undefined): ConnectError {
+  const metadata = statusMetadata(status);
   if (status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN) {
-    return new ConnectError(UNAUTHENTICATED_MESSAGE, Code.Unauthenticated);
+    return new ConnectError(UNAUTHENTICATED_MESSAGE, Code.Unauthenticated, metadata);
   }
   if (status === HTTP_RATE_LIMITED) {
     return new ConnectError(
       'model provider rate limited ' + statusSuffix(status),
       Code.ResourceExhausted,
+      metadata,
     );
   }
   if (status !== undefined && REJECTED_REQUEST_STATUSES.has(status)) {
@@ -99,9 +109,14 @@ function toConnectError(status: number | undefined): ConnectError {
     return new ConnectError(
       'model provider rejected the request ' + statusSuffix(status),
       Code.InvalidArgument,
+      metadata,
     );
   }
-  return new ConnectError('model provider unavailable ' + statusSuffix(status), Code.Unavailable);
+  return new ConnectError(
+    'model provider unavailable ' + statusSuffix(status),
+    Code.Unavailable,
+    metadata,
+  );
 }
 
 /**

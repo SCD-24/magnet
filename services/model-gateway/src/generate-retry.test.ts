@@ -1,4 +1,5 @@
 import { Code } from '@connectrpc/connect';
+import { UPSTREAM_STATUS_HEADER } from '@magnet/runtime-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { BACKOFF_BASE_MS, MAX_RETRIES } from './generate.js';
 import { codeOf, errOf, httpErr, okReply, req, setup } from './generate.test.helpers.js';
@@ -67,6 +68,27 @@ describe('Generate retries of transient provider failures', () => {
     const dropped = Object.assign(new Error('x'), { name: 'APIConnectionError' });
     const noStatus = await errOf(setup(vi.fn().mockRejectedValue(dropped)).handler(explicit));
     expect(noStatus.rawMessage).toBe('model provider unavailable (no HTTP status)');
+  });
+
+  it.each([
+    [529, Code.Unavailable],
+    [500, Code.Unavailable],
+    [429, Code.ResourceExhausted],
+    [401, Code.Unauthenticated],
+    [403, Code.Unauthenticated],
+    [400, Code.InvalidArgument],
+  ])('puts the provider status %i in the error metadata as a number', async (status, code) => {
+    const explicit = req({ provider: 'anthropic', model: 'big' });
+    const err = await errOf(setup(vi.fn().mockRejectedValue(httpErr(status))).handler(explicit));
+    expect(err.code).toBe(code);
+    expect(err.metadata.get(UPSTREAM_STATUS_HEADER)).toBe(String(status));
+  });
+
+  it('sets no status metadata when the provider never answered', async () => {
+    const dropped = Object.assign(new Error('x'), { name: 'APIConnectionError' });
+    const explicit = req({ provider: 'anthropic', model: 'big' });
+    const err = await errOf(setup(vi.fn().mockRejectedValue(dropped)).handler(explicit));
+    expect(err.metadata.has(UPSTREAM_STATUS_HEADER)).toBe(false);
   });
 
   it.each([400, 413, 422])(

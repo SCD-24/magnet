@@ -1,11 +1,7 @@
 import type { ModelMessage, RunAgentStepInput, StepResult } from '@magnet/runtime-contracts';
 import { monotonicFactory, ulid } from 'ulid';
 import type { ModelBlock, StepCallLogEntry, StepUsage } from '@magnet/runtime-contracts';
-import {
-  MODEL_GATEWAY_CODE_DETAIL,
-  stepUsageSchema,
-  WORKER_FAILURE_TYPES,
-} from '@magnet/runtime-contracts';
+import { stepUsageSchema, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ApplicationFailure } from '@temporalio/activity';
 import { z } from 'zod';
@@ -22,6 +18,7 @@ import type { CostedReply, StepBudget } from './budget.js';
 import { isSilentReply, persist, persistSilent, recordFailedUsage } from './step-events.js';
 import type { ActivityDeps, GenerateRequest, GenerateResult, Loop } from './step.js';
 import { finalText } from './final-reply.js';
+import { gatewayFailure } from './gateway-failure.js';
 import { toModelBlocks } from './tools.js';
 import type { ToolContext, ToolResultBlock, ToolUseBlock } from './tools.js';
 import { addStepUsage, addUsage, emptyUsage, fromStepUsage, toStepUsage } from './usage.js';
@@ -86,12 +83,6 @@ export interface RoundState {
   lastCall?: StepCallLogEntry;
 }
 
-/** Gateway codes a retry cannot fix: a rejected credential, or a request the provider refused. */
-const NON_RETRYABLE_GATEWAY_CODES: ReadonlySet<Code> = new Set([
-  Code.Unauthenticated,
-  Code.InvalidArgument,
-]);
-
 /**
  * Call the gateway. A FailedPrecondition (no usable provider) is non-retryable; any other
  * gateway error carries its Connect code name in the failure details, since Temporal would
@@ -118,13 +109,7 @@ export async function generateOrFail(
         WORKER_FAILURE_TYPES.modelProviderNotConnected,
       );
     }
-    throw ApplicationFailure.create({
-      message: err.message,
-      type: WORKER_FAILURE_TYPES.modelGateway,
-      nonRetryable: NON_RETRYABLE_GATEWAY_CODES.has(err.code),
-      details: [{ [MODEL_GATEWAY_CODE_DETAIL]: Code[err.code] }],
-      cause: err,
-    });
+    throw gatewayFailure(err);
   }
 }
 

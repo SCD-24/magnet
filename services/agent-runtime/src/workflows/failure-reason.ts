@@ -1,5 +1,10 @@
 import { ActivityFailure, ApplicationFailure, TimeoutFailure } from '@temporalio/workflow';
-import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
+import {
+  MODEL_GATEWAY_CODE_DETAIL,
+  parseUpstreamStatus,
+  UPSTREAM_STATUS_DETAIL,
+  WORKER_FAILURE_TYPES,
+} from '@magnet/runtime-contracts';
 import type { TaskFailureCode } from '@magnet/runtime-contracts';
 
 /**
@@ -18,6 +23,8 @@ export const NO_WORKER_ERROR = `No agent worker picked up this message within ${
 export interface TaskFailure {
   code: TaskFailureCode;
   message: string;
+  /** HTTP status (100-599) of the model provider's answer, when the gateway reported one. */
+  upstreamStatus?: number;
 }
 
 /** Model gateway Connect codes that mean the provider (or gateway) did not serve the call. */
@@ -51,6 +58,23 @@ function gatewayCode(failure: ApplicationFailure): string | undefined {
     if (typeof detail !== 'object' || detail === null) continue;
     const code = (detail as Record<string, unknown>)[MODEL_GATEWAY_CODE_DETAIL];
     if (typeof code === 'string') return code;
+  }
+  return undefined;
+}
+
+/**
+ * The provider's HTTP status agent-worker put in the failure details, if any. Only a gateway
+ * failure carries one, and only a valid number (100-599) is taken: never text.
+ */
+function upstreamStatus(error: unknown): number | undefined {
+  const failure = applicationFailure(error);
+  if (failure === undefined || gatewayCode(failure) === undefined) return undefined;
+  for (const detail of failure.details ?? []) {
+    if (typeof detail !== 'object' || detail === null) continue;
+    const raw = (detail as Record<string, unknown>)[UPSTREAM_STATUS_DETAIL];
+    // agent-worker writes a number; a string here is not ours, so it is not read.
+    const status = typeof raw === 'number' ? parseUpstreamStatus(raw) : undefined;
+    if (status !== undefined) return status;
   }
   return undefined;
 }
@@ -98,11 +122,14 @@ export function capMessage(message: string): string {
  * The failure a task records (task.failed `code` and `error`) for what ended its workflow.
  * A step nobody picked up gets a plain-words message; anything else keeps its own message.
  * @param error - what the workflow caught.
- * @returns the reason code and the message shown to the user.
+ * @returns the reason code, the message shown to the user and, for a provider failure that had
+ * an HTTP status, that number as `upstreamStatus`.
  */
 export function failureReason(error: unknown): TaskFailure {
   const code = failureCode(error);
   if (code === 'no_worker') return { code, message: NO_WORKER_ERROR };
   const fallback = error instanceof Error ? error.message : String(error);
-  return { code, message: capMessage(causeMessage(error) ?? fallback) };
+  const message = capMessage(causeMessage(error) ?? fallback);
+  const status = upstreamStatus(error);
+  return status === undefined ? { code, message } : { code, message, upstreamStatus: status };
 }

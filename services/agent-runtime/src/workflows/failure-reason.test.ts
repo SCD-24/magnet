@@ -1,5 +1,9 @@
 import { ActivityFailure, ApplicationFailure, TimeoutFailure } from '@temporalio/workflow';
-import { MODEL_GATEWAY_CODE_DETAIL, WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
+import {
+  MODEL_GATEWAY_CODE_DETAIL,
+  UPSTREAM_STATUS_DETAIL,
+  WORKER_FAILURE_TYPES,
+} from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import {
   failureReason,
@@ -106,6 +110,57 @@ describe('failureReason', () => {
   it('still classifies a gateway failure rewrapped after a tool ran', () => {
     const rewrapped = gatewayFailure('Unavailable', 'ToolStepFailedAfterExecution');
     expect(failureReason(rewrapped).code).toBe('provider');
+  });
+
+  describe('upstreamStatus', () => {
+    /** A gateway failure whose details carry `extra` next to the gateway code. */
+    function withDetails(extra: Record<string, unknown>, type: string = 'ModelGatewayError') {
+      return activityFailure(
+        ApplicationFailure.create({
+          message: '[unavailable] model provider unavailable (HTTP 529)',
+          type,
+          details: [{ [MODEL_GATEWAY_CODE_DETAIL]: 'Unavailable', ...extra }],
+        }),
+      );
+    }
+
+    it('records the numeric status from the gateway failure details', () => {
+      expect(failureReason(withDetails({ [UPSTREAM_STATUS_DETAIL]: 529 }))).toEqual({
+        code: 'provider',
+        message: '[unavailable] model provider unavailable (HTTP 529)',
+        upstreamStatus: 529,
+      });
+    });
+
+    it('records it for a gateway failure rewrapped after a tool ran', () => {
+      const rewrapped = withDetails(
+        { [UPSTREAM_STATUS_DETAIL]: 429 },
+        'ToolStepFailedAfterExecution',
+      );
+      expect(failureReason(rewrapped).upstreamStatus).toBe(429);
+    });
+
+    it('leaves it out when the details carry no status (the message is never parsed)', () => {
+      const reason = failureReason(withDetails({}));
+      expect(reason).not.toHaveProperty('upstreamStatus');
+    });
+
+    it.each([['529'], [99], [600], [429.5], [null], [{}], [true]])(
+      'ignores an invalid status %j',
+      (bad) => {
+        expect(failureReason(withDetails({ [UPSTREAM_STATUS_DETAIL]: bad }))).not.toHaveProperty(
+          'upstreamStatus',
+        );
+      },
+    );
+
+    it('ignores a status in details that carry no gateway code', () => {
+      const odd = ApplicationFailure.create({
+        message: 'x',
+        details: [{ [UPSTREAM_STATUS_DETAIL]: 503 }],
+      });
+      expect(failureReason(activityFailure(odd))).not.toHaveProperty('upstreamStatus');
+    });
   });
 
   it('ignores details that carry no gateway code', () => {

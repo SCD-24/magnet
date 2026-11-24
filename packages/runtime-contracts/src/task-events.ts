@@ -64,6 +64,32 @@ export const WORKER_FAILURE_TYPES = {
 /** Details key holding the model gateway's Connect code name (e.g. `Unavailable`). */
 export const MODEL_GATEWAY_CODE_DETAIL = 'modelGatewayCode';
 
+/**
+ * Key of the numeric HTTP status the model provider answered with. The model gateway sets it as
+ * the metadata header of its ConnectError (see UPSTREAM_STATUS_HEADER), agent-worker copies it
+ * into the `modelGateway` failure details under this key, and the task workflow records it as
+ * task.failed `upstreamStatus`. Only the number travels, never any provider text.
+ */
+export const UPSTREAM_STATUS_DETAIL = 'upstreamStatus';
+
+/** Metadata header of a model gateway ConnectError that carries the provider's HTTP status. */
+export const UPSTREAM_STATUS_HEADER = 'x-magnet-upstream-status';
+
+/** Lowest and highest HTTP status an `upstreamStatus` may hold. */
+export const UPSTREAM_STATUS_MIN = 100;
+export const UPSTREAM_STATUS_MAX = 599;
+
+/**
+ * Read a provider HTTP status from an untrusted value (a header string or a details entry).
+ * @param value - a number, or a string of digits only.
+ * @returns the status when it is an integer from 100 to 599, else undefined.
+ */
+export function parseUpstreamStatus(value: unknown): number | undefined {
+  const n = typeof value === 'string' && /^\d{3}$/.test(value) ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isInteger(n)) return undefined;
+  return n >= UPSTREAM_STATUS_MIN && n <= UPSTREAM_STATUS_MAX ? n : undefined;
+}
+
 /** Payload of task.failed as producers write it: `code` is always set. */
 export interface TaskFailedPayload {
   taskId: string;
@@ -73,12 +99,14 @@ export interface TaskFailedPayload {
   /** Human-readable reason (unchanged; shown when no copy exists for the code). */
   error: string;
   code: TaskFailureCode;
+  /** HTTP status (100-599) the model provider answered with, when the failure came from one. */
+  upstreamStatus?: number;
 }
 
 /**
  * Zod schema of a task.failed payload. `code` is optional so events written before it existed
  * still parse; treat a missing code as `unknown`. `agentId` is optional because older events
- * lack it.
+ * lack it. `upstreamStatus` is optional: only a provider failure with an HTTP status has one.
  */
 export const taskFailedPayloadSchema = z.object({
   taskId: z.string(),
@@ -86,6 +114,7 @@ export const taskFailedPayloadSchema = z.object({
   agentId: z.string().optional(),
   error: z.string(),
   code: taskFailureCodeSchema.optional(),
+  upstreamStatus: z.number().int().min(UPSTREAM_STATUS_MIN).max(UPSTREAM_STATUS_MAX).optional(),
 });
 
 /** A parsed task.failed payload (code may be absent on older events). */

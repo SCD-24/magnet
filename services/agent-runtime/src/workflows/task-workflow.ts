@@ -323,6 +323,7 @@ async function recordFailure(input: TaskWorkflowInput, failure: TaskFailure): Pr
     agentId: ownerAgentId,
     error,
     code: failure.code,
+    ...(failure.upstreamStatus === undefined ? {} : { upstreamStatus: failure.upstreamStatus }),
   };
   await runtime.appendTaskEvent({ taskId, userId, type: EVENT_TYPES.taskFailed, payload });
 }
