@@ -235,6 +235,21 @@ describe('BrainStats', () => {
       false,
     );
   });
+
+  it('accepts the job fields present as true, present as false, or absent', () => {
+    for (const extra of [
+      { job_enabled: true, job_interval_ms: 60_000 },
+      { job_enabled: false, job_interval_ms: 0 },
+      {},
+    ]) {
+      expect(BrainStats.safeParse({ ...stats, ...extra }).success).toBe(true);
+    }
+  });
+
+  it('rejects a non-boolean job_enabled and a negative job_interval_ms', () => {
+    expect(BrainStats.safeParse({ ...stats, job_enabled: 'true' }).success).toBe(false);
+    expect(BrainStats.safeParse({ ...stats, job_interval_ms: -1 }).success).toBe(false);
+  });
 });
 
 describe('TaskFeedbackRequest and TaskFeedbackResponse', () => {

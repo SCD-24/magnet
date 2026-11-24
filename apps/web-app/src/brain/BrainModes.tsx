@@ -77,6 +77,16 @@ function useModeChange({ api, brain, page }: Context) {
 const isOn = (data: BrainData): boolean =>
   data.defaultMode === 'on' || Object.values(data.modes).includes('on');
 
+/** @returns the notice shown when the server has the lesson job turned off. */
+function JobOffNotice() {
+  return (
+    <p className="settings-help" role="status">
+      Lessons are turned off on this server, so no lessons are learned yet. Your settings are saved
+      and take effect when the server turns lessons on.
+    </p>
+  );
+}
+
 /**
  * The brain mode of the user's default and of each agent; an agent with none follows the default.
  * @param props - the loaded data, the agents and the page context.
@@ -86,6 +96,7 @@ export function Modes({ data, agents, ctx }: { data: BrainData; agents: Agent[];
   const change = useModeChange(ctx);
   return (
     <SettingsSection title="Brain mode" headingId="brain-modes">
+      {data.stats.job_enabled === false && <JobOffNotice />}
       <ModeSelect
         label="Default brain mode"
         value={data.defaultMode}

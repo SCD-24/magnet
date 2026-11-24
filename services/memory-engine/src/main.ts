@@ -60,19 +60,23 @@ function registerKnowledgeAdmin(router: ConnectRouter, pool: pg.Pool, deps: Retr
  * @param pool - pg pool of the service.
  * @param logger - service logger.
  * @param deps - the retrieval settings, the embedding client and the shared-files store.
+ * @param brainJobIntervalMs - the brain job interval Stats reports; unset leaves it out.
  * @returns the routes callback of the gRPC server.
  */
 export function registerRoutes(
   pool: pg.Pool,
   logger: Logger,
   deps: RetrievalDeps,
+  brainJobIntervalMs?: number,
 ): (router: ConnectRouter) => void {
   return (router) => {
     registerContext(router, pool, { ...deps, logger });
     registerRetrieval(router, pool, deps);
     registerKnowledgeAdmin(router, pool, deps);
     registerAdmin(router, pool);
-    registerBrainAdmin(router, pool, logger);
+    registerBrainAdmin(router, pool, logger, {
+      ...(brainJobIntervalMs === undefined ? {} : { jobIntervalMs: brainJobIntervalMs }),
+    });
     router.service(BrainLookup, {
       ...createBrainLookupHandlers(pool),
       ...createBeforeCallHandlers(pool),
@@ -144,7 +148,7 @@ async function startRpc(
     service: SERVICE_NAME,
     port: config.GRPC_PORT,
     logger,
-    routes: registerRoutes(pool, logger, deps),
+    routes: registerRoutes(pool, logger, deps, config.BRAIN_JOB_INTERVAL_MS),
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   const loops = startLoops(config, logger, pool, deps);

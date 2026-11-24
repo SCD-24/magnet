@@ -7,8 +7,8 @@ export const DEFAULT_PORT = 4080;
 /** Default gRPC port for memory-engine. */
 export const DEFAULT_GRPC_PORT = 4103;
 
-/** Default pause between brain job runs: 0, the loop is off unless set (as in deploy). */
-export const DEFAULT_BRAIN_JOB_INTERVAL_MS = 0;
+/** Default pause between brain job runs: one hour; `0` switches the loop off. */
+export const DEFAULT_BRAIN_JOB_INTERVAL_MS = 3_600_000;
 
 /** Default pause between retrieval indexer runs in ms; `0` switches the loop off. */
 export const DEFAULT_RETRIEVAL_INDEX_INTERVAL_MS = 5000;
@@ -58,7 +58,11 @@ export const configSchema = z
     GRPC_TLS_KEY: z.string().min(1).optional(),
     GRPC_TLS_CA: z.string().min(1).optional(),
     LOG_LEVEL: z.string().default('info'),
-    BRAIN_JOB_INTERVAL_MS: z.coerce.number().int().min(0).default(DEFAULT_BRAIN_JOB_INTERVAL_MS),
+    // An empty or whitespace-only value counts as unset (zod would coerce it to 0, switching the job off).
+    BRAIN_JOB_INTERVAL_MS: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.coerce.number().int().min(0).default(DEFAULT_BRAIN_JOB_INTERVAL_MS),
+    ),
     // NATIVE_DEVELOPMENT: 'true' or '1' turns the retrieval index on (the same parsing as
     // platform-api); off by default (unset, empty or anything else is off).
     NATIVE_DEVELOPMENT: z.preprocess(

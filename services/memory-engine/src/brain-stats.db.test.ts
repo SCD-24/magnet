@@ -128,6 +128,23 @@ describe.skipIf(databaseUrl === undefined)('BrainAdmin stats (requires DATABASE_
     expect(res.health).toBeUndefined();
   });
 
+  it('reports the job switch and interval only when the interval is given', async () => {
+    const user = newUser();
+    const unset = await h.stats({ userId: user }, platform);
+    expect(unset.jobEnabled).toBeUndefined();
+    expect(unset.jobIntervalMs).toBeUndefined();
+    const off = await createBrainAdminHandlers(pool, logger, { jobIntervalMs: 0 }).stats(
+      { userId: user },
+      platform,
+    );
+    expect([off.jobEnabled, off.jobIntervalMs]).toEqual([false, 0n]);
+    const on = await createBrainAdminHandlers(pool, logger, { jobIntervalMs: HOUR_MS }).stats(
+      { userId: user },
+      platform,
+    );
+    expect([on.jobEnabled, on.jobIntervalMs]).toEqual([true, BigInt(HOUR_MS)]);
+  });
+
   it('counts failures avoided, time saved, lesson tasks and bad tasks with and without a lesson', async () => {
     const user = newUser();
     const [timed, untimed] = [await seedLesson(user, true), await seedLesson(user, false)];

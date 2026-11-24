@@ -104,7 +104,12 @@ interface LessonRow {
 interface Deps {
   readonly pool: pg.Pool;
   readonly logger: Logger;
+  readonly jobIntervalMs?: number;
 }
+type StatsOut = Awaited<ReturnType<typeof readStats>> & {
+  jobEnabled?: boolean;
+  jobIntervalMs?: bigint;
+};
 interface UserReq {
   userId: string;
 }
@@ -305,19 +310,26 @@ async function startOver({ pool, logger }: Deps, req: StartOverReq) {
   return {};
 }
 
-function stats({ pool }: Deps, req: UserReq) {
+async function stats({ pool, jobIntervalMs }: Deps, req: UserReq): Promise<StatsOut> {
   checkId('user_id', req.userId);
-  return readStats(pool, req.userId);
+  const res = await readStats(pool, req.userId);
+  if (jobIntervalMs === undefined) return res;
+  return { ...res, jobEnabled: jobIntervalMs > 0, jobIntervalMs: BigInt(jobIntervalMs) };
 }
 
 /**
  * Build the BrainAdmin RPC handlers (RLS-scoped per user as brain_writer, platform-api only).
  * @param pool - pg pool whose login can SET ROLE brain_writer.
  * @param logger - structured logger for destructive actions (ids and counts only).
+ * @param options - `jobIntervalMs`: the brain job interval, reported by Stats (unset when absent).
  * @returns handler implementations for the BrainAdmin service.
  */
-export function createBrainAdminHandlers(pool: pg.Pool, logger: Logger) {
-  const deps: Deps = { pool, logger };
+export function createBrainAdminHandlers(
+  pool: pg.Pool,
+  logger: Logger,
+  options: { readonly jobIntervalMs?: number } = {},
+) {
+  const deps: Deps = { pool, logger, ...options };
   const guard =
     <Req, Res>(run: (d: Deps, req: Req) => Promise<Res>) =>
     async (req: Req, ctx: HandlerContext): Promise<Res> => {
@@ -341,7 +353,13 @@ export function createBrainAdminHandlers(pool: pg.Pool, logger: Logger) {
  * @param router - router to register on.
  * @param pool - pg pool backing the handlers.
  * @param logger - structured logger for the handlers.
+ * @param options - `jobIntervalMs`: the brain job interval, reported by Stats.
  */
-export function registerBrainAdmin(router: ConnectRouter, pool: pg.Pool, logger: Logger): void {
-  router.service(BrainAdmin, createBrainAdminHandlers(pool, logger));
+export function registerBrainAdmin(
+  router: ConnectRouter,
+  pool: pg.Pool,
+  logger: Logger,
+  options: { readonly jobIntervalMs?: number } = {},
+): void {
+  router.service(BrainAdmin, createBrainAdminHandlers(pool, logger, options));
 }

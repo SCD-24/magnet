@@ -86,6 +86,24 @@ describe('NATIVE_DEVELOPMENT in the generated deploy files', () => {
   });
 });
 
+describe('BRAIN_JOB_INTERVAL_MS in the generated deploy files', () => {
+  const key = 'BRAIN_JOB_INTERVAL_MS';
+  const root = new URL('../deploy/', import.meta.url);
+  const compose = parse(readFileSync(new URL('compose/services.generated.yml', root), 'utf8')) as {
+    services: Record<string, { environment?: Record<string, string> }>;
+  };
+  const helm = parse(readFileSync(new URL('helm/magnet/values.yaml', root), 'utf8')) as {
+    services: Record<string, { env?: Record<string, string> }>;
+  };
+
+  it('runs hourly by default in Compose and Helm, overridable by env', () => {
+    expect(compose.services['memory-engine']?.environment?.[key]).toBe(
+      '${BRAIN_JOB_INTERVAL_MS:-3600000}',
+    );
+    expect(helm.services['memory-engine']?.env?.[key]).toBe('3600000');
+  });
+});
+
 describe('compose-only long-running dependencies (generator)', () => {
   type Svc = { name: string; compose?: Record<string, unknown> };
   type Out = { services: Record<string, { depends_on?: Record<string, unknown> }> };

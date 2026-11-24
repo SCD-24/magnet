@@ -129,7 +129,7 @@ The CI workflow `Dev-all smoke` runs the stack with a generated `.env` and requi
 
 GitHub sign-in needs an OAuth app. Set `OAUTH_CLIENT_ID_GITHUB` and `OAUTH_CLIENT_SECRET_GITHUB` in `.env`; leave `OAUTH_CLIENT_ID_GITHUB` empty to disable it. The redirect is `OAUTH_REDIRECT_URI`, default `http://localhost:5173/oauth/callback`. The listed connectors are the JSON files in `services/tool-mcp-registry/connectors/`; Helm keeps a copy in `deploy/helm/magnet/files/listed-connectors/`, which must match. Users manage their connections on the Connections page.
 
-The brain is an optional learner in memory-engine. Each user sets it to off, shadow or on per agent on the Lessons page. The learning job is off in the shipped Compose and Helm setups (`BRAIN_JOB_INTERVAL_MS=0` in `deploy/services.yaml`); set it above 0 to run it. See [services/memory-engine/README.md](services/memory-engine/README.md).
+The brain is an optional learner in memory-engine. Each user sets it to off, shadow or on per agent on the Lessons page. The learning job runs hourly by default in the shipped Compose and Helm setups (`BRAIN_JOB_INTERVAL_MS`, default `3600000`, set in `deploy/services.yaml`); set it to `0` to turn it off. The job is DB-only and processes only users who opted in (a non-off brain setting); new users stay off. See [services/memory-engine/README.md](services/memory-engine/README.md).
 
 ## Adding a service
 

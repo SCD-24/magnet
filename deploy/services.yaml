@@ -753,8 +753,9 @@ services:
     healthPath: /healthz
     env:
       LOG_LEVEL: info
-      # Brain job (shadow-only) pause between runs in ms; '0' keeps the loop off in deploy (opt-in).
-      BRAIN_JOB_INTERVAL_MS: '0'
+      # Brain job pause between runs in ms (hourly by default); '0' turns the loop off. The job is DB-only
+      # and visits only users who opted in (a non-off brain.setting); new users stay 'off'.
+      BRAIN_JOB_INTERVAL_MS: '3600000'
       # Native development features: on by default; 'false' hides the Developer and QA setups and
       # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
       # runtime-run checks, and never switches a safeguard off. The indexer pauses
@@ -790,6 +791,9 @@ services:
     compose:
       env:
         NODE_ENV: '${MAGNET_NODE_ENV:-}'
+        # Brain job pause between runs in ms (hourly by default); '0' turns the loop off. The job is DB-only
+        # and visits only users who opted in (a non-off brain.setting); new users stay 'off'.
+        BRAIN_JOB_INTERVAL_MS: '${BRAIN_JOB_INTERVAL_MS:-3600000}'
         # Native development features: on by default; 'false' hides the Developer and QA setups and
         # the dev skills, stops new grants of the plan tool, pauses retrieval, sub-agent folders and
         # runtime-run checks, and never switches a safeguard off.

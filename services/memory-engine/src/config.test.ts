@@ -2,11 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { configSchema, filesSettings, retrievalSettings } from './config.js';
 
 describe('configSchema', () => {
-  it('keeps the brain job off by default, as deploy does', () => {
-    expect(configSchema.parse({}).BRAIN_JOB_INTERVAL_MS).toBe(0);
+  it('runs the brain job hourly by default and switches it off at 0', () => {
+    expect(configSchema.parse({}).BRAIN_JOB_INTERVAL_MS).toBe(3_600_000);
+    expect(configSchema.parse({ BRAIN_JOB_INTERVAL_MS: '0' }).BRAIN_JOB_INTERVAL_MS).toBe(0);
     expect(configSchema.parse({ BRAIN_JOB_INTERVAL_MS: '60000' }).BRAIN_JOB_INTERVAL_MS).toBe(
       60_000,
     );
+  });
+
+  it('treats an empty or blank BRAIN_JOB_INTERVAL_MS as unset and refuses garbage', () => {
+    for (const blank of ['', '   ']) {
+      expect(configSchema.parse({ BRAIN_JOB_INTERVAL_MS: blank }).BRAIN_JOB_INTERVAL_MS).toBe(
+        3_600_000,
+      );
+    }
+    expect(configSchema.parse({ BRAIN_JOB_INTERVAL_MS: '0' }).BRAIN_JOB_INTERVAL_MS).toBe(0);
+    expect(configSchema.parse({ BRAIN_JOB_INTERVAL_MS: '5000' }).BRAIN_JOB_INTERVAL_MS).toBe(5000);
+    for (const bad of ['abc', '-1', '1.5']) {
+      expect(configSchema.safeParse({ BRAIN_JOB_INTERVAL_MS: bad }).success).toBe(false);
+    }
   });
 
   it('defaults the retrieval settings: flag off, 5000 ms, no model, no gateway', () => {

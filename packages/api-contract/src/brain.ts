@@ -163,6 +163,10 @@ export const BrainStats = z.object({
   /** Tasks that were served at least one lesson. */
   lesson_tasks: counter.optional(),
   health: BrainHealthComparison.optional(),
+  /** Whether the learning job is enabled; absent when the server did not report it. */
+  job_enabled: z.boolean().optional(),
+  /** Interval of the learning job in milliseconds; absent when the server did not report it. */
+  job_interval_ms: counter.optional(),
 });
 /** Inferred type of {@link BrainStats}. */
 export type BrainStats = z.infer<typeof BrainStats>;

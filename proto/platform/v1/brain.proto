@@ -265,6 +265,10 @@ message StatsResponse {
   optional uint64 lesson_tasks = 8;
   // health compares tasks with a served lesson against tasks without one.
   optional HealthComparison health = 9;
+  // job_enabled is true when the brain job runs for the user. Absent from an older memory-engine.
+  optional bool job_enabled = 10;
+  // job_interval_ms is the brain job's run interval in milliseconds. Absent from an older memory-engine.
+  optional uint64 job_interval_ms = 11;
 }
 
 // HealthComparison compares task health with and without a served lesson. A task is bad when it

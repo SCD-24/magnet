@@ -89,6 +89,31 @@ describe('Brain modes', () => {
     expect(screen.getByText('Time saved: 1 h 5 m')).toBeVisible();
   });
 
+  it('shows a notice above the selects only when lessons are off on the server', async () => {
+    const brain = makeBrain();
+    brain.stats.mockResolvedValue({ ...STATS, job_enabled: false });
+    const { unmount } = render(<BrainPage api={brain} agents={[]} onUnauthorized={jest.fn()} />);
+    await openTab('Agents');
+    const notice = await screen.findByText(/^Lessons are turned off on this server/);
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent(
+      'Lessons are turned off on this server, so no lessons are learned yet. Your settings are saved and take effect when the server turns lessons on.',
+    );
+    expect(notice.compareDocumentPosition(screen.getByLabelText('Default brain mode'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(screen.getByLabelText('Default brain mode')).toBeEnabled();
+    unmount();
+    for (const job_enabled of [true, undefined]) {
+      brain.stats.mockResolvedValue({ ...STATS, job_enabled });
+      const view = render(<BrainPage api={brain} agents={[]} onUnauthorized={jest.fn()} />);
+      await openTab('Agents');
+      await screen.findByLabelText('Default brain mode');
+      expect(screen.queryByText(/Lessons are turned off on this server/)).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('shows the totals when only one agent is on', async () => {
     render(<BrainPage api={makeBrain()} agents={[ATLAS]} onUnauthorized={jest.fn()} />);
     await openTab('Agents');

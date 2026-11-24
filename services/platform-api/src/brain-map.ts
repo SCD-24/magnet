@@ -92,6 +92,8 @@ export function toStatsJson(s: StatsResponse): BrainStats {
       ? {}
       : { matched_own_recovery_rate: s.matchedOwnRecoveryRate }),
     ...impactJson(s),
+    ...(s.jobEnabled === undefined ? {} : { job_enabled: s.jobEnabled }),
+    ...(s.jobIntervalMs === undefined ? {} : { job_interval_ms: Number(s.jobIntervalMs) }),
   };
 }
 

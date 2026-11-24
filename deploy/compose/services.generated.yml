@@ -469,7 +469,7 @@ services:
       tls-init:
         condition: 'service_completed_successfully'
     environment:
-      BRAIN_JOB_INTERVAL_MS: '0'
+      BRAIN_JOB_INTERVAL_MS: '${BRAIN_JOB_INTERVAL_MS:-3600000}'
       DATABASE_URL: 'postgres://magnet_memory_engine:${MEMORY_ENGINE_DB_PASSWORD:?set in .env}@postgres:5432/magnet'
       GRPC_PORT: '4103'
       GRPC_TLS_CA: '/var/run/magnet/tls/bundle.pem'
