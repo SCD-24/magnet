@@ -35,5 +35,5 @@ variable "acme_server" {
 variable "ingress_class" {
   description = "Ingress class used for HTTP-01 solving."
   type        = string
-  default     = "nginx"
+  default     = "traefik"
 }

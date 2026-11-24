@@ -177,8 +177,8 @@ module "dns_tls" {
 
 data "kubernetes_service_v1" "ingress" {
   metadata {
-    name      = "ingress-nginx-controller"
-    namespace = "ingress-nginx"
+    name      = "traefik"
+    namespace = "traefik"
   }
 
   depends_on = [module.cluster]

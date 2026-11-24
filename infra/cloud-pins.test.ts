@@ -126,7 +126,7 @@ describe('cloud path pins match docker-compose.yml (#786)', () => {
   it('pins the cluster add-on charts and serves the ClusterSecretStore on external-secrets.io/v1', () => {
     const vars = './tofu/modules/cluster/variables.tf';
     const pins = {
-      ingress_nginx_chart_version: '4.15.1',
+      traefik_chart_version: '42.4.3',
       cert_manager_chart_version: 'v1.21.3',
       external_secrets_chart_version: '2.15.0',
     };
@@ -142,6 +142,38 @@ describe('cloud path pins match docker-compose.yml (#786)', () => {
     expect(read('./tofu/modules/cluster/charts/cluster-secret-store/templates/store.yaml')).toMatch(
       /^apiVersion: external-secrets\.io\/v1\n/,
     );
+  });
+
+  it('runs Traefik, not the retired ingress-nginx, under one class and Service name (#851)', () => {
+    const cluster = read('./tofu/modules/cluster/main.tf');
+    expect(cluster).toMatch(/resource "helm_release" "traefik" \{/);
+    expect(cluster).toContain('repository       = "https://traefik.github.io/charts"');
+    expect(cluster).not.toMatch(/ingress[-_]nginx/);
+    for (const provider of ['aws', 'gcp']) {
+      const main = read(`./tofu/providers/${provider}/main.tf`);
+      expect(main, `${provider} reads the Traefik Service`).toMatch(
+        /name\s*=\s*"traefik"\s+namespace\s*=\s*"traefik"/,
+      );
+      expect(main, provider).not.toContain('ingress-nginx');
+    }
+    // Plain HTTP must redirect to HTTPS (ingress-nginx did by default; Traefik does not), with the ACME
+    // http01 path bypassed so cert-manager still validates. The chart key is ports.web.http.redirections.
+    const traefik = /resource "helm_release" "traefik" \{[\s\S]*?\n\}\n/.exec(cluster)?.[0] ?? '';
+    const traefikSet = (name: string) =>
+      new RegExp(
+        `set \\{\\s*name\\s*=\\s*"${name.replace(/\./g, '\\.')}"\\s*value\\s*=\\s*"([^"]*)"`,
+      ).exec(traefik)?.[1];
+    const redirect = 'ports.web.http.redirections.entryPoint';
+    expect(traefikSet(`${redirect}.to`)).toBe('websecure');
+    expect(traefikSet(`${redirect}.scheme`)).toBe('https');
+    expect(traefikSet(`${redirect}.permanent`)).toBe('true');
+    expect(traefikSet('ports.web.allowACMEByPass')).toBe('true');
+    // The ACME http01 solver and the chart's Ingress both select the "traefik" class.
+    expect(tofuDefault('./tofu/modules/dns-tls/variables.tf', 'ingress_class')).toBe('traefik');
+    expect(read('./tofu/modules/dns-tls/charts/cluster-issuer/values.yaml')).toMatch(
+      /^ingressClass: traefik$/m,
+    );
+    expect(read('../deploy/helm/magnet/values-saas.yaml')).toMatch(/^ {2}className: traefik$/m);
   });
 
   it('uses the Postgres major version of Compose on every cloud provider', () => {

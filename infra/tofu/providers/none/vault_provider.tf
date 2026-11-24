@@ -5,7 +5,7 @@ variable "vault_provider_addr" {
 }
 
 variable "ingress_service_type" {
-  description = "Service type of ingress-nginx (NodePort suits kind)."
+  description = "Service type of the Traefik ingress controller (NodePort suits kind)."
   type        = string
   default     = "NodePort"
 }

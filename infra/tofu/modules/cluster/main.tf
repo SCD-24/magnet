@@ -1,17 +1,51 @@
-resource "helm_release" "ingress_nginx" {
-  name             = "ingress-nginx"
-  repository       = "https://kubernetes.github.io/ingress-nginx"
-  chart            = "ingress-nginx"
-  version          = var.ingress_nginx_chart_version
-  namespace        = "ingress-nginx"
+# Traefik replaces the retired upstream ingress controller (#851). It serves the Kubernetes Ingress API
+# through the "traefik" IngressClass; the Service is traefik/traefik (the provider modules read its
+# load balancer address).
+resource "helm_release" "traefik" {
+  name             = "traefik"
+  repository       = "https://traefik.github.io/charts"
+  chart            = "traefik"
+  version          = var.traefik_chart_version
+  namespace        = "traefik"
   create_namespace = true
   # NodePort/ClusterIP services have no external address to wait for, so this never hangs on kind.
   wait    = true
   timeout = 600
 
   set {
-    name  = "controller.service.type"
+    name  = "service.spec.type"
     value = var.ingress_service_type
+  }
+
+  # Ingresses name the class explicitly (ingress.className).
+  set {
+    name  = "ingressClass.isDefaultClass"
+    value = "false"
+  }
+
+  # Unlike the retired controller (its default ssl-redirect), Traefik serves every router on :80 in cleartext
+  # unless the entrypoint redirects. Send all plain HTTP to HTTPS, permanently, so /auth, api. and events. are never
+  # served unencrypted. The chart key is ports.web.http.redirections (the schema rejects ports.web.redirections).
+  set {
+    name  = "ports.web.http.redirections.entryPoint.to"
+    value = "websecure"
+  }
+
+  set {
+    name  = "ports.web.http.redirections.entryPoint.scheme"
+    value = "https"
+  }
+
+  set {
+    name  = "ports.web.http.redirections.entryPoint.permanent"
+    value = "true"
+  }
+
+  # Keep the cert-manager http01 solver (/.well-known/acme-challenge on :80) out of the redirect so the
+  # self-check and Let's Encrypt validation still succeed.
+  set {
+    name  = "ports.web.allowACMEByPass"
+    value = "true"
   }
 }
 

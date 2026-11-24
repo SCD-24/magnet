@@ -159,7 +159,7 @@ keycloak:
     - --import-realm
   http:
     relativePath: /auth
-  # ingress-nginx sends X-Forwarded-* (not RFC 7239 Forwarded); without this Keycloak issues
+  # Traefik (the ingress controller of the Cloud path) sends X-Forwarded-* (not RFC 7239 Forwarded); without this Keycloak issues
   # http:// issuers behind a TLS ingress and token validation fails.
   proxy:
     mode: xforwarded

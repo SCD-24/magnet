@@ -7,7 +7,7 @@ global:
 ingress:
   enabled: true
   host: app.magnet.example
-  className: nginx
+  className: traefik
   tls:
     enabled: true
     secretName: magnet-tls

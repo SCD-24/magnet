@@ -34,7 +34,7 @@ variable "install_external_secrets" {
 }
 
 variable "ingress_service_type" {
-  description = "Service type of the ingress-nginx controller (LoadBalancer on clouds, NodePort on kind)."
+  description = "Service type of the Traefik ingress controller (LoadBalancer on clouds, NodePort on kind)."
   type        = string
   default     = "LoadBalancer"
 
@@ -44,9 +44,9 @@ variable "ingress_service_type" {
   }
 }
 
-variable "ingress_nginx_chart_version" {
+variable "traefik_chart_version" {
   type    = string
-  default = "4.15.1"
+  default = "42.4.3"
 }
 
 variable "cert_manager_chart_version" {
