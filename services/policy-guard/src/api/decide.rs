@@ -561,7 +561,7 @@ impl Call<'_> {
             action_summary: summary,
             destination: self.req.destination.clone(),
             justification: self.req.justification.clone(),
-            taint: eval::judge_taint(self.d.gate_mode, &self.taint),
+            taint: self.taint.clone(),
             task_goal: judge_goal(self.tp.goal.as_deref()),
             task_goal_trusted: self.tp.goal_trusted(),
         };

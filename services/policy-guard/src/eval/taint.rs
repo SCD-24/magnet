@@ -1,6 +1,7 @@
 //! What taint does to a decision: the ASK on non-READ actions, and, once the destination gate
 //! enforces, the lift of that ASK on agent hand-offs and on reversible writes to a host the gate
-//! already decided, and taint's exit from the judge's input. Off and shadow never lift. An
+//! already decided. The judge always sees the taint labels, in every gate mode (#804): they can
+//! only make its answer stricter. Off and shadow never lift. An
 //! approval, or a skip-all counting the call approved, satisfies the ASK ([`super::switches`]).
 //! Taint itself stays on the action for provenance.
 
@@ -202,15 +203,6 @@ pub fn labels_to_write(
         return vec![TAINT_LABEL_WEB.to_string()];
     }
     Vec::new()
-}
-
-/// The taint labels the judge sees: none when the gate enforces, otherwise all of them.
-#[must_use]
-pub fn judge_taint(gate_mode: GateMode, taint: &[String]) -> Vec<String> {
-    if gate_mode == GateMode::Enforce {
-        return Vec::new();
-    }
-    taint.to_vec()
 }
 
 #[cfg(test)]

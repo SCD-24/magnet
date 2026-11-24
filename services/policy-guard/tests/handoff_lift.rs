@@ -178,7 +178,7 @@ async fn every_other_taint_ask_stays_in_every_mode() {
 }
 
 #[tokio::test]
-async fn taint_leaves_the_judge_input_only_in_enforce() {
+async fn the_judge_input_carries_the_taint_labels_in_every_gate_mode() {
     let Some(mut f) = Fixture::new(GateMode::Off).await else {
         return;
     };
@@ -196,9 +196,10 @@ async fn taint_leaves_the_judge_input_only_in_enforce() {
         seen[1], seen[0],
         "shadow's judge input is off's, field for field"
     );
-    assert_eq!(seen[2].taint, Vec::<String>::new());
-    seen[2].taint = seen[0].taint.clone();
-    assert_eq!(seen[2], seen[0], "enforce changes nothing else");
+    assert_eq!(
+        seen[2], seen[0],
+        "enforce sends the same judge input as off, taint included"
+    );
     f.seed.cleanup().await;
 }
 

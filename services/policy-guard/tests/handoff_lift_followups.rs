@@ -53,7 +53,7 @@ async fn enforce_decides_a_tainted_files_write_the_same_for_every_path() {
         assert_eq!(out.outcome(), Outcome::Allow, "{path}: {out:?}");
         assert_eq!(out.approval_id, "", "{path}");
         let seen = f.h.judge.last.lock().unwrap().clone().unwrap();
-        assert_eq!(seen.taint, Vec::<String>::new(), "{path}: judge input");
+        assert_eq!(seen.taint, ["web"], "{path}: judge input carries the taint");
     }
     assert_eq!(f.judge_calls(), PATHS.len());
     f.seed.cleanup().await;

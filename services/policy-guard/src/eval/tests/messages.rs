@@ -332,11 +332,3 @@ fn enforce_keeps_rules_mode_and_hard_rules_on_a_tainted_message() {
     let d = tainted_msg_in(gate, &c, &sender, AgentMode::Normal, None);
     assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
 }
-
-#[test]
-fn the_judge_sees_taint_except_when_the_gate_enforces() {
-    let taint = vec!["web".to_string(), "email".to_string()];
-    assert_eq!(judge_taint(GateMode::Off, &taint), taint);
-    assert_eq!(judge_taint(GateMode::Shadow, &taint), taint);
-    assert_eq!(judge_taint(GateMode::Enforce, &taint), Vec::<String>::new());
-}
