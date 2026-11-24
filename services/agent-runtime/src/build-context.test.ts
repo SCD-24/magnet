@@ -1,21 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import type pg from 'pg';
 import { createRuntimeActivities } from './activities.js';
 import type { DescribedTool, RuntimeActivityDeps, ToolRef } from './activities.js';
 import { allInOrder } from './build-context.js';
-import { stopNote } from './cancelled-context.js';
-
-const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
-const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
-const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
-const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
-const MATE = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
-
-/** SQL fragments of the reads (room-routing, room-delegation, room-context, context-rooms). */
-const ROOM_SQL = 'FROM runtime.room WHERE';
-const MEMBERS_SQL = 'FROM runtime.room_member WHERE room_id';
-const TASK_ROOM_SQL = "e.type = 'task.created'";
-const REPLIES_SQL = "type = 'agent.reply'";
+import {
+  USER,
+  THREAD,
+  AGENT,
+  TASK,
+  TASK_ROOM_SQL,
+  REPLIES_SQL,
+  nextTurn,
+  countingPool,
+  roomRows,
+  baseDeps,
+} from './build-context-fixtures.js';
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
@@ -27,41 +25,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-/**
- * A pg pool whose every query yields one macrotask, so transactions started together overlap;
- * `peak` is the most clients checked out at once, `sql` every statement in issue order.
- */
-function countingPool(
-  rowsFor: (sql: string, params?: unknown[]) => unknown[] | Error = () => [],
-  onQuery: (sql: string) => void = () => undefined,
-) {
-  const state = { open: 0, peak: 0, sql: [] as string[] };
-  const query = async (sql: string, params?: unknown[]) => {
-    state.sql.push(sql);
-    onQuery(sql);
-    await nextTurn();
-    const rows = rowsFor(sql, params);
-    if (rows instanceof Error) throw rows;
-    return { rows, rowCount: rows.length };
-  };
-  const connect = () => {
-    state.open += 1;
-    state.peak = Math.max(state.peak, state.open);
-    return Promise.resolve({ query, release: () => void (state.open -= 1) });
-  };
-  return { pool: { connect } as unknown as pg.Pool, state };
-}
-
-/** A room thread with this agent as lead and one other member. */
-const roomRows = (sql: string): unknown[] => {
-  if (sql.includes(ROOM_SQL)) return [{ lead_agent_id: AGENT, archived_at: null }];
-  if (sql.includes(MEMBERS_SQL))
-    return [AGENT, MATE].map((agent_id) => ({ agent_id, wake: 'all' }));
-  return [];
-};
-
 const tool = (toolId: string, action: string, toolRef: string): DescribedTool => ({
   ...{ modelName: `${toolId}_${action}`, toolId, version: 1, action, toolRef },
   ...{ description: action, inputSchemaJson: '{"type":"object"}', destination: '' },
@@ -72,27 +35,6 @@ const ref = (toolId: string, action: string): ToolRef => ({
   version: 1,
   actions: [action],
 });
-
-function baseDeps(pool: pg.Pool, refs: ToolRef[] = []): RuntimeActivityDeps {
-  return {
-    pool,
-    memory: { buildContext: vi.fn().mockResolvedValue({ turns: [], memoryItems: [] }) },
-    agents: {
-      getAgent: vi.fn((r: { agentId: string }) =>
-        Promise.resolve({
-          instructions: 'i',
-          modelClass: 'triage',
-          handle: `@${r.agentId}`,
-          tools: refs,
-        }),
-      ),
-      listAgents: vi.fn().mockResolvedValue({ agents: [] }),
-      resolveHandle: vi.fn(),
-    },
-    guard: {} as unknown as NonNullable<RuntimeActivityDeps['guard']>,
-    tools: { describeTools: vi.fn().mockResolvedValue({ tools: [] }) },
-  };
-}
 
 describe('allInOrder', () => {
   /** Whether `promise` has settled after one macrotask. */
@@ -303,71 +245,6 @@ describe('buildContext computer settings', () => {
     expect(events).toEqual(
       expect.arrayContaining(['computer.root_disabled', 'computer.settings_unreadable']),
     );
-  });
-});
-
-describe('buildContext cancelled tasks', () => {
-  const EARLIER_SQL = 'AS by_user';
-  const TOOLS_SQL = "type = 'tool.outcome'";
-  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
-  const turn = (role: string, text: string, minute: number) => ({
-    role,
-    text,
-    createdAt: at(minute).toISOString(),
-  });
-  const task = (id: string, status: string, text: string, minute: number, byUser = false) => ({
-    ...{ id, status, text, occurred_at: at(minute), by_user: byUser },
-  });
-
-  const run = async (earlier: unknown[]) => {
-    const toolParams: unknown[] = [];
-    const { pool } = countingPool((sql, params) => {
-      if (sql.includes(EARLIER_SQL)) return earlier;
-      if (!sql.includes(TOOLS_SQL)) return [];
-      toolParams.push(params);
-      return [{ tool_ref: 'files@1:write' }, { tool_ref: 'files@1:write' }, { tool_ref: 'x@1:y' }];
-    });
-    const deps = baseDeps(pool);
-    const history = [turn('user', 'first', 1), turn('agent', 'reply', 2)];
-    deps.memory.buildContext = vi.fn().mockResolvedValue({ turns: history, memoryItems: [] });
-    const req = { userId: USER, agentId: AGENT, threadId: THREAD, taskId: TASK };
-    const out = await createRuntimeActivities(deps).buildContext(req);
-    return { turns: out.context.turns, toolParams };
-  };
-
-  it('tells the agent not to redo the stopped work when no action had completed', () => {
-    expect(stopNote([])).toBe(
-      'The user stopped your previous work here; no actions had completed.' +
-        ' Do not continue or redo the stopped work unless the user asks for it again.',
-    );
-  });
-
-  it('keeps the messages of cancelled tasks and notes that the user stopped the work', async () => {
-    const out = await run([
-      task('C3', 'cancelled', 'queued two', 5),
-      task('C2', 'cancelled', 'running one', 4, true),
-      task('D1', 'done', 'first', 1),
-      task('C0', 'cancelled', 'too old', 0),
-    ]);
-    expect(out.turns).toEqual([
-      turn('user', 'first', 1),
-      turn('agent', 'reply', 2),
-      turn('user', 'running one', 4),
-      turn('user', 'queued two', 5),
-      turn(
-        'system',
-        'The user stopped your previous work here; 3 actions had completed: files@1:write, x@1:y.' +
-          ' Do not continue or redo the stopped work unless the user asks for it again.',
-        5,
-      ),
-    ]);
-    expect(out.toolParams).toEqual([[['C3', 'C2']]]);
-  });
-
-  it('adds no note when the task before this one was not stopped by the user', async () => {
-    const out = await run([task('D3', 'done', 'later', 6), task('C2', 'cancelled', 'gone', 4)]);
-    expect(out.turns.map((t) => t.text)).toEqual(['first', 'reply', 'gone']);
-    expect(out.toolParams).toEqual([]);
   });
 });
 

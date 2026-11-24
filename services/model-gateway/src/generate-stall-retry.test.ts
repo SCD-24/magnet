@@ -2,12 +2,27 @@ import { Code } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
 import { BACKOFF_BASE_MS, MAX_RETRIES } from './generate.js';
 import { MAX_STALL_RETRIES } from './call-provider.js';
-import { codeOf, httpErr, okReply, req, setup } from './generate.test.helpers.js';
+import { ID, codeOf, httpErr, okReply, req, setup } from './generate.test.helpers.js';
 import { StreamStalledError } from './providers/stream-idle.js';
+import type { StallDetails } from './providers/stream-idle.js';
+
+/** The structured log object for the first line with message `msg` (the logger fake keeps JSON). */
+const logged = (lines: string[], msg: string): Record<string, unknown> => {
+  const hit = lines.map((l) => JSON.parse(l) as { o: Record<string, unknown>; m: string });
+  const entry = hit.find((l) => l.m === msg);
+  if (entry === undefined) throw new Error(`no log line: ${msg}`);
+  return entry.o;
+};
 
 /** A stalled provider stream (#844 item 4): retried a bounded number of times inside the call. */
 describe('Generate retries of a stalled provider stream', () => {
   const explicit = () => req({ provider: 'anthropic', model: 'big' });
+  const details: StallDetails = {
+    reason: 'no_content',
+    msSinceLastByte: 1_000,
+    msSinceLastContent: 600_000,
+    elapsedMs: 900_000,
+  };
 
   it('retries a stalled stream once, then succeeds', async () => {
     const generate = vi
@@ -50,4 +65,36 @@ describe('Generate retries of a stalled provider stream', () => {
       expect(adapters.anthropic.generate).toHaveBeenCalledTimes(expected);
     },
   );
+
+  it('logs the stall retry with task, model and timing, never prompt text', async () => {
+    const generate = vi
+      .fn()
+      .mockRejectedValueOnce(new StreamStalledError(details))
+      .mockResolvedValue(okReply);
+    const { handler, lines } = setup(generate);
+    await handler(req({ provider: 'anthropic', model: 'big', taskId: ID }));
+    expect(logged(lines, 'model provider stream stalled; retrying')).toEqual({
+      provider: 'anthropic',
+      model: 'big',
+      taskId: ID,
+      attempt: 1,
+      ...details,
+    });
+    expect(lines.join('\n')).not.toContain('secret prompt');
+  });
+
+  it('logs the terminal failure after stall retries with task, model and timing', async () => {
+    const { handler, lines } = setup(vi.fn().mockRejectedValue(new StreamStalledError(details)));
+    expect(await codeOf(handler(req({ provider: 'anthropic', model: 'big', taskId: ID })))).toBe(
+      Code.Unavailable,
+    );
+    expect(logged(lines, 'model provider call failed')).toEqual({
+      provider: 'anthropic',
+      model: 'big',
+      taskId: ID,
+      status: undefined,
+      ...details,
+    });
+    expect(lines.join('\n')).not.toContain('secret prompt');
+  });
 });

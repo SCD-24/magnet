@@ -15,7 +15,7 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
   const userId = ulid();
   const agentId = ulid();
-  const threadId = ulid();
+  let threadId = ulid();
 
   afterAll(async () => {
     await runtime.end();
@@ -68,6 +68,48 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
         'The user stopped your previous work here; 1 action had completed: files@1:write.' +
           ' Do not continue or redo the stopped work unless the user asks for it again.',
       );
+    },
+    TIMEOUT_MS,
+  );
+
+  const messagesOf = async (): Promise<string[]> => {
+    const taskId = await seedTask('queued', 'now');
+    const out = await readCancelledContext(runtime, { userId, agentId, threadId, taskId });
+    return out.messages.map((m) => m.text);
+  };
+  /** A thread of its own, so the cases do not see each other's tasks. */
+  const isolate = (): void => {
+    threadId = ulid();
+  };
+
+  it(
+    'includes failed tasks, skips recorded ones and keeps failed usage unrecorded',
+    async () => {
+      isolate();
+      await seedTask('failed', 'failed plain');
+      const replied = await seedTask('failed', 'failed replied');
+      await record(replied, 'agent.reply', {});
+      const silent = await seedTask('failed', 'failed silent');
+      await record(silent, 'step.model_call', { silent: true });
+      const usage = await seedTask('failed', 'failed usage');
+      await record(usage, 'step.model_call', {});
+      await seedTask('cancelled', 'cancelled one');
+      expect(await messagesOf()).toEqual(['failed plain', 'failed usage', 'cancelled one']);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'collapses identical text to the newest and leaves no stop note for a failed task',
+    async () => {
+      isolate();
+      await seedTask('cancelled', 'same');
+      await seedTask('failed', 'other');
+      await seedTask('failed', 'same');
+      const taskId = await seedTask('queued', 'now');
+      const out = await readCancelledContext(runtime, { userId, agentId, threadId, taskId });
+      expect(out.messages.map((m) => m.text)).toEqual(['other', 'same']);
+      expect(out.note).toBeUndefined();
     },
     TIMEOUT_MS,
   );

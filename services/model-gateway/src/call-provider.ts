@@ -136,9 +136,33 @@ export function isFailoverEligible(err: unknown): boolean {
   return err instanceof ConnectError && err.code === Code.Unavailable;
 }
 
+interface AttemptState {
+  retries: number;
+  stallRetries: number;
+  reauthed: boolean;
+}
+
+interface FailureCtx {
+  deps: GenerateDeps;
+  userId: string;
+  ref: ModelRef;
+  cred: Credential | undefined;
+  state: AttemptState;
+  taskId: string | undefined;
+}
+
+/**
+ * Log fields for a failed attempt: model, task and, for a stalled stream, the stall reason and
+ * timing. Never prompt or message content.
+ */
+function logFields(ctx: FailureCtx, err: unknown): Record<string, unknown> {
+  const stall = err instanceof StreamStalledError ? err.details : undefined;
+  return { ...ctx.ref, ...stall, taskId: ctx.taskId };
+}
+
 /** Log a terminal provider failure (metadata only) and map it to a ConnectError. */
-function failProvider(deps: GenerateDeps, ref: ModelRef, status: number | undefined): ConnectError {
-  deps.logger.warn({ ...ref, status }, 'model provider call failed');
+function failProvider(ctx: FailureCtx, err: unknown, status: number | undefined): ConnectError {
+  ctx.deps.logger.warn({ ...logFields(ctx, err), status }, 'model provider call failed');
   return toConnectError(status);
 }
 
@@ -198,27 +222,13 @@ async function markRevoked(
   }
 }
 
-interface AttemptState {
-  retries: number;
-  stallRetries: number;
-  reauthed: boolean;
-}
-
-interface FailureCtx {
-  deps: GenerateDeps;
-  userId: string;
-  ref: ModelRef;
-  cred: Credential | undefined;
-  state: AttemptState;
-}
-
 /** Back off and report true when `err` is a stalled stream with stall retries left. */
 async function retryStall(ctx: FailureCtx, err: unknown): Promise<boolean> {
-  const { deps, ref, state } = ctx;
+  const { deps, state } = ctx;
   if (!(err instanceof StreamStalledError) || state.stallRetries >= MAX_STALL_RETRIES) return false;
   state.stallRetries += 1;
   deps.logger.warn(
-    { ...ref, attempt: state.stallRetries },
+    { ...logFields(ctx, err), attempt: state.stallRetries },
     'model provider stream stalled; retrying',
   );
   await deps.sleep(BACKOFF_BASE_MS);
@@ -243,7 +253,7 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
     if (status === HTTP_UNAUTHORIZED && cred !== undefined) {
       await markRevoked(deps, userId, ref, cred);
     }
-    throw failProvider(deps, ref, status);
+    throw failProvider(ctx, err, status);
   }
 }
 
@@ -258,6 +268,7 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
  * @param ref - resolved model.
  * @param invoke - one attempt with the adapter for the selected credential and its auth.
  * @param signal - optional abort signal.
+ * @param taskId - task the call belongs to, for the failure logs.
  * @returns what `invoke` returned.
  */
 export async function withProviderCredential<T>(
@@ -266,6 +277,7 @@ export async function withProviderCredential<T>(
   ref: ModelRef,
   invoke: (adapter: ProviderAdapter, auth: ProviderAuth) => Promise<T>,
   signal?: AbortSignal,
+  taskId?: string,
 ): Promise<T> {
   const state: AttemptState = { retries: 0, stallRetries: 0, reauthed: false };
   for (;;) {
@@ -275,7 +287,7 @@ export async function withProviderCredential<T>(
       cred = await usableCredential(deps, userId, ref);
       return await invoke(adapterFor(deps.adapters, ref.provider, cred), toAuth(cred));
     } catch (err) {
-      await handleFailure({ deps, userId, ref, cred, state }, err);
+      await handleFailure({ deps, userId, ref, cred, state, taskId }, err);
     }
   }
 }
@@ -297,5 +309,5 @@ export async function callProvider(
   request: ProviderRequest,
 ): Promise<ProviderReply> {
   const invoke = (adapter: ProviderAdapter, auth: ProviderAuth) => adapter.generate(auth, request);
-  return withProviderCredential(deps, userId, ref, invoke, request.signal);
+  return withProviderCredential(deps, userId, ref, invoke, request.signal, request.taskId);
 }

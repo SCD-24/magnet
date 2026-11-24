@@ -93,8 +93,9 @@ function pinnedField(own: boolean, thread: { pinned: PinnedDocs }) {
 
 /**
  * The turns of the context: a room's attributed transcript and members, or the plain turns. A
- * task's plain turns also carry the user messages of the thread's cancelled tasks and, when the
- * user stopped the work just before it, a one-line note (see cancelled-context.ts).
+ * task's turns (in a room too) also carry the user messages of the thread's cancelled and failed
+ * tasks and, when the user stopped the work just before it, a one-line note (see
+ * cancelled-context.ts). They are merged after the room's attribution, so they stay user turns.
  */
 async function turnsView(
   deps: RuntimeActivityDeps,
@@ -102,12 +103,13 @@ async function turnsView(
   thread: Awaited<ReturnType<typeof readThread>>,
   ctx: { page: RosterRow[] | undefined; agent: { handle?: string } },
 ) {
-  if (thread.room !== undefined) {
-    return roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
-  }
-  if (req.taskId === undefined) return { turns: thread.turns };
+  const base =
+    thread.room === undefined
+      ? { turns: thread.turns }
+      : await roomView(deps, req, thread.room, { ...ctx, turns: thread.turns });
+  if (req.taskId === undefined) return base;
   const extra = await readCancelledContext(deps.pool, { ...req, taskId: req.taskId });
-  return { turns: withCancelled(thread.turns, extra) };
+  return { ...base, turns: withCancelled(base.turns, extra) };
 }
 
 /** The task's pinned definition version, its routine and its sub-agent row, read on one pool client. */

@@ -1,5 +1,12 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { withStreamStatus } from './stream-error.js';
-import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError, watchIdle } from './stream-idle.js';
+import type { IdleLimits } from './stream-idle.js';
+import {
+  DEFAULT_STREAM_CONTENT_TIMEOUT_MS,
+  DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  StreamStalledError,
+  watchIdle,
+} from './stream-idle.js';
 import type {
   CacheTtl,
   CacheTtls,
@@ -72,6 +79,37 @@ export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
  */
 export const ANTHROPIC_API_VERSION = '2023-06-01';
 
+/** Byte sink of the `generate` call whose request is being made (see {@link byteObservingFetch}). */
+const byteSink = new AsyncLocalStorage<() => void>();
+
+/**
+ * Fetch that reports every response chunk to the current call's watchdog. The SDK drops SSE `ping`
+ * events before they reach any stream event, so response bytes are the only signal that a stream
+ * which is only pinging is alive. Outside a `generate` call it is plain fetch.
+ */
+async function byteObservingFetch(
+  input: Parameters<typeof fetch>[0],
+  init?: RequestInit,
+): Promise<Response> {
+  const sink = byteSink.getStore();
+  const res = await fetch(input, init);
+  if (sink === undefined || res.body === null) return res;
+  sink();
+  const body = res.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        sink();
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+}
+
 /**
  * SDK constructor options for a credential (no retries; the gateway owns retry policy).
  * An api key goes in `X-Api-Key` only: the SDK's own `Authorization: Bearer` header is removed.
@@ -87,9 +125,11 @@ export function anthropicClientOptions(auth: ProviderAuth): Record<string, unkno
         'anthropic-version': ANTHROPIC_API_VERSION,
       },
       maxRetries: 0,
+      fetch: byteObservingFetch,
     };
   }
   return {
+    fetch: byteObservingFetch,
     apiKey: auth.apiKey,
     defaultHeaders: {
       'X-Api-Key': auth.apiKey,
@@ -106,7 +146,10 @@ export interface AnthropicOptions {
   cacheTtl?: CacheTtl;
   /** Lifetime of the stable-prefix and context breakpoints; defaults to `cacheTtl`. */
   cacheTtlStable?: CacheTtl;
+  /** Idle limit for response bytes of any kind (pings included); defaults to 2 minutes. */
   idleTimeoutMs?: number;
+  /** Ceiling for time without a content event, whatever the bytes; defaults to 10 minutes. */
+  contentTimeoutMs?: number;
 }
 
 function control(ttl: CacheTtl): CacheControl {
@@ -231,6 +274,32 @@ export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
   return { content: toReplyBlocks(reply.content), stopReason: reply.stop_reason ?? '', usage };
 }
 
+async function generateStreamed(
+  opts: AnthropicOptions,
+  limits: IdleLimits,
+  ttl: CacheTtls,
+  auth: ProviderAuth,
+  req: ProviderRequest,
+): Promise<ProviderReply> {
+  const client = opts.createClient(auth);
+  let touch = (): void => undefined;
+  const stream = byteSink.run(
+    () => touch(),
+    () => client.messages.stream(buildAnthropicParams(req, ttl, auth.kind)),
+  );
+  const watch = watchIdle(stream, ['connect', 'streamEvent'], limits);
+  touch = watch.touch;
+  try {
+    return fromAnthropicReply(await stream.finalMessage());
+  } catch (err) {
+    const stall = watch.details();
+    if (stall !== undefined) throw new StreamStalledError({ ...stall, taskId: req.taskId });
+    throw withStreamStatus(err);
+  } finally {
+    watch.stop();
+  }
+}
+
 /**
  * Create the Anthropic provider adapter.
  * @param opts - client factory and cache TTLs (conversation default 5m, stable default the same).
@@ -239,21 +308,12 @@ export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
 export function createAnthropicAdapter(opts: AnthropicOptions): ProviderAdapter {
   const conversation = opts.cacheTtl ?? '5m';
   const ttl: CacheTtls = { stable: opts.cacheTtlStable ?? conversation, conversation };
-  const idle = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+  const limits = {
+    idleMs: opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+    contentMs: opts.contentTimeoutMs ?? DEFAULT_STREAM_CONTENT_TIMEOUT_MS,
+  };
   return {
-    async generate(auth, req) {
-      const client = opts.createClient(auth);
-      const stream = client.messages.stream(buildAnthropicParams(req, ttl, auth.kind));
-      const watch = watchIdle(stream, ['connect', 'streamEvent'], idle);
-      try {
-        return fromAnthropicReply(await stream.finalMessage());
-      } catch (err) {
-        if (watch.stalled()) throw new StreamStalledError();
-        throw withStreamStatus(err);
-      } finally {
-        watch.stop();
-      }
-    },
+    generate: (auth, req) => generateStreamed(opts, limits, ttl, auth, req),
     async verify(auth) {
       await opts.createClient(auth).models.list();
     },

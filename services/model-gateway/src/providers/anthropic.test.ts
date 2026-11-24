@@ -359,12 +359,14 @@ describe('anthropicClientOptions', () => {
       authToken: 't',
       defaultHeaders: { 'anthropic-beta': 'oauth-2025-04-20', 'anthropic-version': '2023-06-01' },
       maxRetries: 0,
+      fetch: expect.any(Function),
     });
   });
 
   it('sends the api key as X-Api-Key, never as a bearer token', () => {
     expect(anthropicClientOptions(auth)).toEqual({
       apiKey: 'k',
+      fetch: expect.any(Function),
       defaultHeaders: { 'X-Api-Key': 'k', Authorization: null, 'anthropic-version': '2023-06-01' },
     });
   });
