@@ -5,6 +5,7 @@ import type {
   ModelMessage,
   PendingToolUse,
   RunAgentStepInput,
+  StepResult,
   WorkerActivities,
 } from '@magnet/runtime-contracts';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/activity';
@@ -41,6 +42,7 @@ import { wrapUpReply } from './step-wrapup.js';
 import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
 import { resumeSpawns, spawnSuspension, type ResumeSpawns } from './step-resume.js';
 import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.js';
+import { activityAttempt, capStepRetry } from './step-retry.js';
 import type { OutOfTime, Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
@@ -136,6 +138,8 @@ export interface ActivityDeps {
    * model call and each tool call). Absent = the running Temporal activity's (none outside one).
    */
   cancelSource?: () => CancelSource | undefined;
+  /** The running step attempt, from 1. Absent = the running activity's (none outside one: no cap). */
+  attempt?: () => number | undefined;
 }
 
 export type Loop = ({ kind: 'final'; result: StepOutcome & Sized } & Provenance) | Suspended;
@@ -245,7 +249,9 @@ async function loop(
   const stopAlive = startTaskAlive(deps, input);
   try {
     return parkedLoop(state) ?? (await rounds(ctx, deps, input, state, { routines, outOfTime }));
-  } catch (err) {
+  } catch (caught) {
+    // Past its retry cap (#844) a failure is made non-retryable here, so it ends the step below.
+    const err = capStepRetry(caught, (deps.attempt ?? activityAttempt)());
     // An abandoned attempt is retried from the checkpoint: it records its unsaved spend, nothing else.
     const terminal = !(err instanceof StepAbandoned) && endsStep(ctx, err);
     // A retry carries the checkpointed usage on; only the calls it does not cover are recorded.
@@ -344,6 +350,22 @@ async function rounds(
   return finalLoop(ctx, state, input, text, { ...sized, endedAtToolCap: true });
 }
 
+/** One step attempt: the committed result of an earlier run, else the step's rounds. */
+async function runStep(
+  deps: ActivityDeps,
+  gate: ReturnType<typeof createGateModeCache>,
+  input: RunAgentStepInput,
+): Promise<StepResult> {
+  const outOfTime = attemptClock(deps);
+  const prior = await withUserContext(deps.pool, input.userId, (c) => priorResult(c, input));
+  if (prior !== undefined) return prior;
+  const ctx = { ...toolContext(deps, input, gate), cancel: cancelSourceOf(deps) };
+  const checkpoint = checkpointFor(deps, input);
+  return guarded(ctx, async () =>
+    finish(deps, input, await loop(ctx, deps, input, { checkpoint, outOfTime }), checkpoint),
+  );
+}
+
 /**
  * Create the worker activities. The agent turn id equals the agent.reply event
  * id because the worker role may SELECT only step.model_call rows from
@@ -356,14 +378,12 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
   const gate = createGateModeCache(deps.logger);
   return {
     async runAgentStep(input) {
-      const outOfTime = attemptClock(deps);
-      const prior = await withUserContext(deps.pool, input.userId, (c) => priorResult(c, input));
-      if (prior !== undefined) return prior;
-      const ctx = { ...toolContext(deps, input, gate), cancel: cancelSourceOf(deps) };
-      const checkpoint = checkpointFor(deps, input);
-      return guarded(ctx, async () =>
-        finish(deps, input, await loop(ctx, deps, input, { checkpoint, outOfTime }), checkpoint),
-      );
+      try {
+        return await runStep(deps, gate, input);
+      } catch (err) {
+        // Failures outside the rounds (e.g. the prior-result read) get the same retry cap.
+        throw capStepRetry(err, (deps.attempt ?? activityAttempt)());
+      }
     },
   };
 }

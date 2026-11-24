@@ -5,6 +5,7 @@ import {
   APPROVAL_EXPIRED_ERROR,
   EVENT_TYPES,
   MAX_APPROVAL_WAITS,
+  STEP_RETRY_POLICY,
 } from '@magnet/runtime-contracts';
 import type {
   AgentMessageCall,
@@ -37,7 +38,6 @@ export type { ChannelTaskInput } from '../delivery-types.js';
 export { notificationDigestWorkflow } from './notification-digest.js';
 
 const RUNTIME_MAX_ATTEMPTS = 5;
-const WORKER_MAX_ATTEMPTS = 3;
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 /** Silence after which Temporal treats a running agent step as lost and retries it. */
@@ -80,7 +80,8 @@ const worker = proxyActivities<WorkerActivities>({
   // A step heartbeats its checkpoint while it runs (#270): a worker that goes silent is retried
   // within this time instead of waiting out the whole start-to-close timeout.
   heartbeatTimeout: WORKER_HEARTBEAT_SECONDS * MS_PER_SECOND,
-  retry: { maximumAttempts: WORKER_MAX_ATTEMPTS },
+  // Exponential backoff from the last checkpoint; only a transient provider failure gets all (#844).
+  retry: { ...STEP_RETRY_POLICY },
 });
 
 async function awaitApprovals(

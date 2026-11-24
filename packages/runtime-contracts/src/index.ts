@@ -23,6 +23,7 @@ export * from './plan-run.js';
 export * from './provenance.js';
 export * from './room-events.js';
 export * from './run-context.js';
+export * from './step-retry.js';
 export * from './step-state.js';
 export * from './sub-agent.js';
 export * from './sub-agent-defaults.js';
