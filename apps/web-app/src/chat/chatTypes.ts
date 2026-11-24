@@ -229,6 +229,8 @@ export interface Turn {
   code?: FailureCode;
   /** 'failure' and 'agent' turns: the task that failed, or that wrote the reply (feedback is about it). */
   taskId?: string;
+  /** 'failure' turns: HTTP status the model provider answered with (a number, shown under Details). */
+  upstreamStatus?: number | undefined;
   /** 'failure' turns: the user turn whose message failed. */
   userTurnId?: string;
   /** 'failure' turns: id of the event the card was made from, when it has no task (shown under Details). */

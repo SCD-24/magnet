@@ -168,6 +168,23 @@ describe('Thread pending states', () => {
     expect(screen.getByText('AB1')).toBeInTheDocument();
   });
 
+  it('shows the upstream status under Details and keeps Retry', () => {
+    const turn: Turn = { ...failure('provider'), upstreamStatus: 429 };
+    const { onRetryTurn } = renderThread({ turns: [USER, turn] });
+    expect(screen.queryByText('Upstream status')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('Upstream status')).toBeInTheDocument();
+    expect(screen.getByText('429')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetryTurn).toHaveBeenCalledWith('task-error-T1');
+  });
+
+  it('omits the upstream line when the failure has no status', () => {
+    renderThread({ turns: [USER, failure('provider')] });
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.queryByText('Upstream status')).not.toBeInTheDocument();
+  });
+
   it('offers Settings instead of Retry for auth failures', () => {
     renderThread({ turns: [USER, failure('auth')] });
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();

@@ -36,6 +36,8 @@ export interface FailureDetails {
   taskId?: string;
   /** Event id, for a failure that never became a task. */
   eventId?: string;
+  /** HTTP status the model provider answered with, when the failure carried one. */
+  upstreamStatus?: number;
 }
 
 /** Props of FailureCard. */
@@ -58,6 +60,9 @@ export interface FailureCardProps {
 function detailLines(details: FailureDetails): { label: string; value: string }[] {
   const time = timeOf(details.at);
   const lines: { label: string; value: string }[] = [{ label: 'Reason', value: details.reason }];
+  if (details.upstreamStatus !== undefined) {
+    lines.push({ label: 'Upstream status', value: String(details.upstreamStatus) });
+  }
   if (time) lines.push({ label: 'Time', value: time.label });
   const id = details.taskId ?? details.eventId;
   if (id) lines.push({ label: 'ID', value: id });

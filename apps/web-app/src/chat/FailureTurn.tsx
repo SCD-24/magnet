@@ -30,6 +30,7 @@ export function FailureTurn({ turn, ...props }: Props) {
         at: turn.at,
         taskId: turn.taskId,
         eventId: turn.eventId,
+        upstreamStatus: turn.upstreamStatus,
       }}
       agent={known ?? replyAgent}
       retryLabel={retryLabel(turn, known, props.agentPending !== undefined)}

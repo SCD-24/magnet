@@ -2,6 +2,7 @@ import {
   FAILURE_CODES,
   failureCopy,
   parseFailureCode,
+  parseUpstreamStatus,
   thinkingLabel,
   type OutcomeKind,
 } from './failureCopy';
@@ -15,6 +16,31 @@ describe('parseFailureCode', () => {
     for (const value of [undefined, null, '', 'boom', 42, {}]) {
       expect(parseFailureCode(value)).toBe('unknown');
     }
+  });
+});
+
+describe('parseUpstreamStatus', () => {
+  it('reads the status the gateway ends its message with', () => {
+    expect(parseUpstreamStatus({ error: 'model provider rate limited (HTTP 429)' })).toBe(429);
+    expect(parseUpstreamStatus({ error: 'model provider unavailable (HTTP 529) ' })).toBe(529);
+  });
+
+  it('prefers a numeric upstreamStatus field', () => {
+    expect(parseUpstreamStatus({ upstreamStatus: 503, error: 'x (HTTP 429)' })).toBe(503);
+  });
+
+  it('returns nothing for no status, a status mid-text, or an out-of-range number', () => {
+    const none = [
+      {},
+      { error: 'model provider unavailable (no HTTP status)' },
+      { error: '(HTTP 429) then more text' },
+      { error: 'boom (HTTP 999)' },
+      { error: 'boom (HTTP 99)' },
+      { error: 42 },
+      { upstreamStatus: '503' },
+      { upstreamStatus: 12.5 },
+    ];
+    for (const payload of none) expect(parseUpstreamStatus(payload)).toBeUndefined();
   });
 });
 
