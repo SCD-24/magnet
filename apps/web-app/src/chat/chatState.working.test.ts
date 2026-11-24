@@ -1,5 +1,6 @@
 import type { ThreadItem } from '../api';
-import { chatReducer, initialChatState, workingAgentIds } from './chatState';
+import type { AliveStatus } from '@magnet/runtime-contracts';
+import { chatReducer, initialChatState, pendingView, workingAgentIds } from './chatState';
 
 const THREAD = 'th';
 
@@ -96,5 +97,69 @@ describe('queued alive frames', () => {
   it('ignores a queued frame of a task that is not pending', () => {
     const state = chatReducer(initialChatState, { type: 'alive', taskId: 'T9', queued: true });
     expect(state).toBe(initialChatState);
+  });
+});
+
+describe('alive status', () => {
+  const created: ThreadItem = {
+    id: 'C-T1',
+    type: 'task.created',
+    payload: { taskId: 'T1', threadId: THREAD, ownerAgentId: 'A' },
+  };
+  const retrying: AliveStatus = {
+    kind: 'retrying',
+    attempt: 2,
+    maxAttempts: 6,
+    delayMs: 30_000,
+    reason: 'stalled',
+  };
+  const slow: AliveStatus = { kind: 'slow', waitingMs: 180_000 };
+  const withStatus = (status: AliveStatus) =>
+    chatReducer(apply(created), { type: 'alive', taskId: 'T1', status });
+
+  it('stores a retrying status of a pending task', () => {
+    const stored = withStatus(retrying).taskStatus?.['T1'];
+    expect(stored).toMatchObject({
+      kind: 'retrying',
+      attempt: 2,
+      maxAttempts: 6,
+      reason: 'stalled',
+    });
+  });
+
+  it('stores a slow status', () => {
+    expect(withStatus(slow).taskStatus?.['T1']).toEqual(slow);
+  });
+
+  it('clears on the next plain alive frame', () => {
+    const next = chatReducer(withStatus(retrying), { type: 'alive', taskId: 'T1' });
+    expect(next.taskStatus?.['T1']).toBeUndefined();
+  });
+
+  it('clears on an event of the task', () => {
+    const tool: ThreadItem = {
+      id: 'E2',
+      type: 'tool.started',
+      payload: { taskId: 'T1', threadId: THREAD, toolName: 'x' },
+    };
+    expect(apply(tool, withStatus(slow)).taskStatus?.['T1']).toBeUndefined();
+  });
+
+  it('ignores a status of a task that is not pending', () => {
+    const state = chatReducer(initialChatState, { type: 'alive', taskId: 'T9', status: slow });
+    expect(state).toBe(initialChatState);
+  });
+
+  it('leaves state equal for a plain alive frame without a status', () => {
+    const state = apply(created);
+    const next = chatReducer(state, { type: 'alive', taskId: 'T1' });
+    expect(next.taskStatus ?? {}).toEqual({});
+  });
+
+  it('puts the status on the pending view, and drops it once cleared', () => {
+    const state = withStatus(retrying);
+    expect(pendingView(state, false)?.status).toEqual(retrying);
+    const plain = chatReducer(state, { type: 'alive', taskId: 'T1' });
+    expect(pendingView(plain, false)?.status).toBeUndefined();
   });
 });

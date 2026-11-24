@@ -1,5 +1,6 @@
 import { useEffect, useRef, type Dispatch } from 'react';
 import type { Approvals } from './approvals';
+import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { ChatAction, ChatState } from './chatState';
 
 /** A pending turn with no news for this long shows 'Still working…'. */
@@ -13,6 +14,26 @@ export function waitingTaskIds(approvals: Approvals): ReadonlySet<string> {
   const { approvals: list, ui } = approvals.state;
   const open = list.filter((approval) => (ui[approval.id]?.phase ?? 'idle') !== 'resolved');
   return new Set(open.map((approval) => approval.taskId));
+}
+
+/**
+ * Milliseconds the stalled phase is pushed back by: the wait a retrying step announced before its
+ * next attempt (the task is not silent then), none for any other status.
+ * @param status - the task's live step status, if any.
+ */
+export function retryBackoffMs(status?: AliveStatus): number {
+  return status?.kind === 'retrying' ? (status.delayMs ?? 0) : 0;
+}
+
+/**
+ * How long a pending task waits in a phase before its timer moves it on; the move to 'stalled'
+ * waits out a retry backoff on top.
+ * @param phase - the task's current phase.
+ * @param status - the task's live step status, if any.
+ */
+export function phaseDelayMs(phase: string, status?: AliveStatus): number {
+  if (phase === 'thinking') return STILL_WORKING_AFTER_MS;
+  return STALLED_AFTER_MS - STILL_WORKING_AFTER_MS + retryBackoffMs(status);
 }
 
 interface TaskTimer {
@@ -38,9 +59,8 @@ function arm(
   if (current) clearTimeout(current.timer);
   timers.delete(taskId);
   if (stopped) return;
-  const thinking = phase === 'thinking';
-  const delay = thinking ? STILL_WORKING_AFTER_MS : STALLED_AFTER_MS - STILL_WORKING_AFTER_MS;
-  const next = thinking ? 'still' : 'stalled';
+  const delay = phaseDelayMs(phase, state.taskStatus?.[taskId]);
+  const next = phase === 'thinking' ? 'still' : 'stalled';
   const timer = setTimeout(() => dispatch({ type: 'taskPhase', taskId, phase: next }), delay);
   timers.set(taskId, { key, timer });
 }

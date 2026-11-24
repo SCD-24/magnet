@@ -30,7 +30,8 @@ import {
   modelTurn,
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
-import { priorResult, recordFailedUsage, startTaskAlive } from './step-events.js';
+import { priorResult, startTaskAlive, trackModelCalls } from './step-events.js';
+import type { AliveState } from './step-events.js';
 import { promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
@@ -42,7 +43,7 @@ import { wrapUpReply } from './step-wrapup.js';
 import { endRound, restoreWithReminders, toolRoundCap } from './round-budget.js';
 import { resumeSpawns, spawnSuspension, type ResumeSpawns } from './step-resume.js';
 import { attemptClock, continueIfOutOfTime, suspensionOf } from './step-suspend.js';
-import { activityAttempt, capStepRetry } from './step-retry.js';
+import { capStepRetry, failAttempt, retryingStatus, stepAttempt } from './step-retry.js';
 import type { OutOfTime, Suspended } from './step-suspend.js';
 import { resumePending, runToolUses } from './tools.js';
 import type { ResponseBlock, ToolContext, ToolUseBlock } from './tools.js';
@@ -228,12 +229,6 @@ async function startState(
   };
 }
 
-/** Whether a failed attempt ends the step: an action ran, it is not retryable, or it was cancelled. */
-function endsStep(ctx: ToolContext, err: unknown): boolean {
-  if (ctx.executed === true || err instanceof CancelledFailure) return true;
-  return err instanceof ApplicationFailure && err.nonRetryable === true;
-}
-
 /** Run the step's rounds. An attempt Temporal abandoned (StepAbandoned) records only its unsaved spend and keeps its checkpoint. */
 async function loop(
   ctx: ToolContext,
@@ -246,18 +241,15 @@ async function loop(
   const routines = await loadAgentRoutines({ pool, userId, agentId, tools, logger });
   const state = await startState(ctx, deps, input, checkpoint, routines);
   const stopKeepAlive = checkpoint?.keepAlive();
-  const stopAlive = startTaskAlive(deps, input);
+  const alive: AliveState = { retry: retryingStatus(stepAttempt(deps), checkpoint) };
+  const stopAlive = startTaskAlive(deps, input, alive);
+  const tracked = trackModelCalls(deps, alive);
   try {
-    return parkedLoop(state) ?? (await rounds(ctx, deps, input, state, { routines, outOfTime }));
+    return parkedLoop(state) ?? (await rounds(ctx, tracked, input, state, { routines, outOfTime }));
   } catch (caught) {
-    // Past its retry cap (#844) a failure is made non-retryable here, so it ends the step below.
-    const err = capStepRetry(caught, (deps.attempt ?? activityAttempt)());
-    // An abandoned attempt is retried from the checkpoint: it records its unsaved spend, nothing else.
-    const terminal = !(err instanceof StepAbandoned) && endsStep(ctx, err);
-    // A retry carries the checkpointed usage on; only the calls it does not cover are recorded.
-    await recordFailedUsage(deps, input, terminal ? state.total : state.unsaved);
-    if (terminal) await checkpoint?.discard();
-    throw err;
+    // Stopped first, so no keep-alive heartbeat overwrites the retry note failAttempt writes.
+    stopKeepAlive?.();
+    throw await failAttempt(deps, { ctx, input, state, checkpoint, alive }, caught);
   } finally {
     stopKeepAlive?.();
     stopAlive();
@@ -382,7 +374,7 @@ export function createActivities(deps: ActivityDeps): WorkerActivities {
         return await runStep(deps, gate, input);
       } catch (err) {
         // Failures outside the rounds (e.g. the prior-result read) get the same retry cap.
-        throw capStepRetry(err, (deps.attempt ?? activityAttempt)());
+        throw capStepRetry(err, stepAttempt(deps));
       }
     },
   };

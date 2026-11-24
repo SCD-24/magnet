@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { Agent } from '../api';
 import { SETTINGS_BASE } from '../settings/settingsRoutes';
 import { settingsHref } from '../settings/useSettingsRoute';
@@ -12,6 +13,7 @@ import {
   WAITING_TEXT,
   failureCopy,
   pausedText,
+  statusText,
   thinkingLabel,
   type FailureAction,
   type OutcomeKind,
@@ -282,12 +284,18 @@ function StopControl({ handle, onCancel }: { handle: string; onCancel: () => voi
 }
 
 /** The working status line: 'Still working…' after 15s of silence, and Stop whenever the task is known. */
-function WorkingStatus(props: { still: boolean; handle: string; onCancel?: () => void }) {
-  const { still, handle, onCancel } = props;
-  if (!still && !onCancel) return null;
+function WorkingStatus(props: {
+  still: boolean;
+  status?: AliveStatus;
+  handle: string;
+  onCancel?: () => void;
+}) {
+  const { still, status, handle, onCancel } = props;
+  const text = status ? statusText(status) : still ? STILL_WORKING_TEXT : undefined;
+  if (!text && !onCancel) return null;
   return (
     <p className="pending-text">
-      {still && <span>{STILL_WORKING_TEXT}</span>}
+      {text && <span>{text}</span>}
       {onCancel && <StopControl handle={handle} onCancel={onCancel} />}
     </p>
   );
@@ -321,6 +329,12 @@ function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
   if (phase === 'paused' && pending?.pausedSince !== undefined && !pending.stop) {
     return <p className="pending-text">{pausedText(pending.pausedSince)}</p>;
   }
+  return <ThinkingStatus agent={agent} pending={pending} onCancel={onCancel} />;
+}
+
+/** The typing indicator with its working line (status, 'Still working…', Stop) or 'Stopping…'. */
+function ThinkingStatus({ agent, pending, onCancel }: PendingRowProps) {
+  const phase = pending?.phase ?? 'thinking';
   return (
     <>
       <div className="turn-bubble">
@@ -330,6 +344,7 @@ function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
       {!pending?.stop && (
         <WorkingStatus
           still={phase === 'still'}
+          status={pending?.status}
           handle={formatHandle(agent.handle)}
           onCancel={onCancel}
         />

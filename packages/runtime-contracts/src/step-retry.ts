@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { UPSTREAM_STATUS_MAX, UPSTREAM_STATUS_MIN } from './task-events.js';
+
 /**
  * Retry of one agent step (the agent-worker `runAgentStep` activity, #844). Temporal retries a
  * failed attempt from its last checkpoint with exponential backoff. A transient model provider
@@ -44,3 +47,59 @@ export const TRANSIENT_MODEL_GATEWAY_CODES: ReadonlySet<string> = new Set([
   'ResourceExhausted',
   'DeadlineExceeded',
 ]);
+
+/**
+ * Why a step is being retried, from structured failure fields only (never provider text):
+ * `stalled` (the earlier attempt stopped without reporting, e.g. timed out), `unavailable` (the
+ * gateway answered Unavailable with no HTTP status), `rate_limited` (429 or ResourceExhausted),
+ * `server_error` (a 5xx) or `other` (any other transient failure, such as DeadlineExceeded).
+ */
+export const RETRY_REASONS = [
+  'stalled',
+  'unavailable',
+  'rate_limited',
+  'server_error',
+  'other',
+] as const;
+
+/** Why a step is being retried (see RETRY_REASONS). */
+export type RetryReason = (typeof RETRY_REASONS)[number];
+
+/**
+ * Live status of a step that is retrying or waiting on the model provider. The agent-worker
+ * `task_alive` ping carries it so chat can show the wait as it happens. `attempt` counts the
+ * attempt about to run or running (1-based), out of `maxAttempts` (STEP_MAX_ATTEMPTS for a
+ * transient provider failure). `nextRetryAt` (ISO 8601) or `delayMs` (wait left before the next
+ * attempt) are optional; a status may carry neither. `reason` says why the earlier attempt
+ * failed, and `upstreamStatus` the provider's HTTP status when it is known.
+ */
+const retryingAliveStatusSchema = z.object({
+  kind: z.literal('retrying'),
+  attempt: z.number().int().positive(),
+  maxAttempts: z.number().int().positive(),
+  nextRetryAt: z.iso.datetime().optional(),
+  delayMs: z.number().int().nonnegative().optional(),
+  reason: z.enum(RETRY_REASONS).optional(),
+  upstreamStatus: z.number().int().min(UPSTREAM_STATUS_MIN).max(UPSTREAM_STATUS_MAX).optional(),
+});
+
+/**
+ * Live status of a step that has waited on the model provider for `waitingMs` (milliseconds so
+ * far) without a retry in progress. Chat shows it as "Waiting on the model provider, N min".
+ */
+const slowAliveStatusSchema = z.object({
+  kind: z.literal('slow'),
+  waitingMs: z.number().int().nonnegative(),
+});
+
+/**
+ * Live step status carried by the agent-worker `task_alive` ping, discriminated on `kind`:
+ * `retrying` while a failed attempt is retried, `slow` while the provider is still answering.
+ */
+export const aliveStatusSchema = z.discriminatedUnion('kind', [
+  retryingAliveStatusSchema,
+  slowAliveStatusSchema,
+]);
+
+/** Live step status parsed from the `task_alive` ping (see aliveStatusSchema). */
+export type AliveStatus = z.infer<typeof aliveStatusSchema>;

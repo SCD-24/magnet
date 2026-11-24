@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ObjectStoreError, type SharedFilesStore } from '@magnet/db';
 import { originEntrySchema, originField, stepUsageSchema } from '@magnet/runtime-contracts';
+import { RETRY_REASONS, UPSTREAM_STATUS_MAX, UPSTREAM_STATUS_MIN } from '@magnet/runtime-contracts';
 import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
 import { Context } from '@temporalio/activity';
 import { z } from 'zod';
@@ -66,7 +67,21 @@ export interface StepCheckpoint {
   keepAlive(intervalMs?: number): () => void;
   /** Drop what the checkpoint stored outside the heartbeat; call once the step is over. */
   discard(): Promise<void>;
+  /** Record how an attempt that will be retried ended (after keepAlive stopped), for the next one. */
+  noteRetry(note: RetryNote): void;
+  /** The last attempt end recorded with noteRetry, or undefined when there is none for this step. */
+  lastRetry(): RetryNote | undefined;
 }
+
+/** A retried attempt's number, with a provider failure's reason and HTTP status (no text). */
+const retryNoteSchema = z.object({
+  attempt: z.number().int().positive(),
+  reason: z.enum(RETRY_REASONS).optional(),
+  upstreamStatus: z.number().int().min(UPSTREAM_STATUS_MIN).max(UPSTREAM_STATUS_MAX).optional(),
+});
+
+/** How a retried step attempt ended; no `reason` means a failure that is not a provider one. */
+export type RetryNote = z.infer<typeof retryNoteSchema>;
 
 const storedResultSchema = z.object({
   toolUseId: z.string(),
@@ -222,6 +237,12 @@ function stopAfterFailure(
   };
 }
 
+/** The retry note in heartbeat details saved under `key`, whatever else they hold. */
+function readRetry(details: unknown, key: string): RetryNote | undefined {
+  const parsed = z.object({ key: z.string(), retry: retryNoteSchema }).safeParse(details);
+  return parsed.success && parsed.data.key === key ? parsed.data.retry : undefined;
+}
+
 function createCheckpoint(backend: Backend, store: ResultStore, key: string): StepCheckpoint {
   let current: Stored | undefined;
   return {
@@ -242,6 +263,9 @@ function createCheckpoint(backend: Backend, store: ResultStore, key: string): St
       current = undefined;
       await Promise.all(refs.map((ref) => store.remove(ref).catch(() => undefined)));
     },
+    noteRetry: (retry) =>
+      backend.write({ ...(current ?? { version: FORMAT_VERSION, key }), retry }),
+    lastRetry: () => readRetry(backend.read(), key),
   };
 }
 

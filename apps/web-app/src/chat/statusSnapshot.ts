@@ -95,7 +95,8 @@ export function buildSnapshot(facts: TaskFacts, nowMs: number): StatusSnapshot {
  * @returns its start and last event times and its tool lines.
  */
 export function taskFacts(state: ChatState, taskId: string): TaskFacts {
-  return { ...state.taskTimes?.[taskId], tools: state.toolProgress?.[taskId] ?? [] };
+  const status = state.taskStatus?.[taskId];
+  return { ...state.taskTimes?.[taskId], tools: state.toolProgress?.[taskId] ?? [], status };
 }
 
 function earliest(values: (string | undefined)[], pick: 'min' | 'max'): string | undefined {

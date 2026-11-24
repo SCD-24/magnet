@@ -131,3 +131,21 @@ describe('AliveRelay queued notice', () => {
     ]);
   });
 });
+
+describe('AliveRelay status', () => {
+  it('carries the status on the own frame and delegation ancestors, not sub-agent parents', async () => {
+    lookup.mockResolvedValue([subAgent(ROOT), delegation(GRAND)]);
+    const { send, relay } = setup();
+    const status = { kind: 'retrying' as const, attempt: 2, maxAttempts: 6 };
+    await relay.forward(
+      { pool, logger: { warn: vi.fn() } },
+      { userId: USER_A, taskId: CHILD, status },
+      ['ws'],
+    );
+    expect(send.mock.calls.map(([, frame]) => frame)).toEqual([
+      { type: 'alive', taskId: CHILD, status },
+      { type: 'alive', taskId: ROOT, subAgents: true },
+      { type: 'alive', taskId: GRAND, status },
+    ]);
+  });
+});

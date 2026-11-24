@@ -1,9 +1,12 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { signInWithStream, type PushEvent } from './a11y';
+import type { AliveStatus } from '@magnet/runtime-contracts';
+import { pushAlive, signInWithStream, type PushEvent } from './a11y';
 
 /** The opened app: stream push, recorded sends and send-failure control. */
 export interface Harness {
   push: PushEvent;
+  /** Pushes an alive frame for a task; a status is a retrying or slow step. */
+  alive: (taskId: string, status?: AliveStatus) => void;
   /** Texts of every POST /v1/messages so far. */
   posts: string[];
   threadId: () => string;
@@ -26,6 +29,9 @@ export async function open(page: Page): Promise<Harness> {
   const push = await signInWithStream(page);
   return {
     push,
+    alive: (taskId, status) => {
+      pushAlive(page, taskId, status);
+    },
     posts,
     threadId: () => threadId,
     failSends: (value) => {

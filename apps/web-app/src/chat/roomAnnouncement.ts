@@ -5,6 +5,7 @@ import {
   failureCopy,
   pausedText,
   QUEUED_TEXT,
+  statusAnnouncement,
   STILL_WORKING_TEXT,
   thinkingLabel,
   WAITING_TEXT,
@@ -100,6 +101,19 @@ export interface AnnouncementView {
   agentPending?: AgentPlaceholder[];
 }
 
+/** What a screen reader hears for a pending 1:1 turn, by phase and live step status. */
+function pendingLine(pending: PendingView, name: string): string {
+  if (pending.phase === 'waiting') return WAITING_TEXT;
+  if (pending.phase === 'paused' && pending.pausedSince !== undefined) {
+    return pausedText(pending.pausedSince);
+  }
+  if (pending.phase === 'queued') return QUEUED_TEXT;
+  if (pending.status) return statusAnnouncement(pending.status);
+  if (pending.phase === 'still') return STILL_WORKING_TEXT;
+  if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
+  return thinkingLabel(name);
+}
+
 /**
  * The sentence a screen reader hears for the thread's latest transition, or ''.
  * @param view - the thread's turns, agents and pending state.
@@ -111,16 +125,7 @@ export function threadAnnouncement(view: AnnouncementView): string {
   const name = handle ? formatHandle(handle) : 'The agent';
   const last = turns[turns.length - 1];
   if (last?.role === 'note' && isPauseReason(last.reason)) return pauseLine(last, view.agents);
-  if (streaming && pending) {
-    if (pending.phase === 'waiting') return WAITING_TEXT;
-    if (pending.phase === 'paused' && pending.pausedSince !== undefined) {
-      return pausedText(pending.pausedSince);
-    }
-    if (pending.phase === 'queued') return QUEUED_TEXT;
-    if (pending.phase === 'still') return STILL_WORKING_TEXT;
-    if (pending.phase === 'stalled') return failureCopy('stalled', name).message;
-    return thinkingLabel(name);
-  }
+  if (streaming && pending) return pendingLine(pending, name);
   if (last?.role === 'failure') {
     const facts = { message: last.failureMessage, upstreamStatus: last.upstreamStatus };
     return failureAnnouncement(last.code ?? 'unknown', name, facts);

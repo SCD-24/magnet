@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { RetryReason } from '@magnet/runtime-contracts';
 import type { PendingView, Turn } from './chatState';
 import { pausedText } from './failureCopy';
 import { Thread, type ThreadProps } from './Thread';
@@ -297,5 +298,75 @@ describe('queued turn', () => {
     const { onCancel } = renderThread(pending('queued'));
     fireEvent.click(screen.getByRole('button', { name: 'Stop @atlas' }));
     expect(onCancel).toHaveBeenCalled();
+  });
+});
+
+describe('live step status', () => {
+  const retrying = (attempt: number, reason?: RetryReason): Partial<ThreadProps> => ({
+    streaming: AGENT,
+    pending: {
+      phase: 'thinking',
+      retryCount: 0,
+      status: { kind: 'retrying', attempt, maxAttempts: 6, reason },
+    },
+  });
+  const live = () => document.querySelector('[aria-live="polite"]');
+
+  it.each([
+    ['rate_limited', 'The model provider is rate limiting requests. Retrying, attempt 2 of 6…'],
+    ['server_error', 'The model provider returned an error. Retrying, attempt 2 of 6…'],
+    ['unavailable', 'The model provider is unavailable. Retrying, attempt 2 of 6…'],
+    ['stalled', "The model provider isn't responding. Retrying, attempt 2 of 6…"],
+    ['other', 'The model call failed. Retrying, attempt 2 of 6…'],
+    [undefined, 'The model call failed. Retrying, attempt 2 of 6…'],
+  ] as const)('shows the retry text for reason %s', (reason, text) => {
+    renderThread(retrying(2, reason));
+    expect(screen.getAllByText(text)).toHaveLength(2);
+    expect(live()).toHaveTextContent(text);
+    expect(screen.getByRole('button', { name: 'Stop @atlas' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [90_000, 'Waiting on the model provider, 1 min'],
+    [3 * 60_000 + 59_000, 'Waiting on the model provider, 3 min'],
+    [5_000, 'Waiting on the model provider, 1 min'],
+  ])('shows the waiting text for %i ms', (waitingMs, text) => {
+    renderThread({
+      streaming: AGENT,
+      pending: { phase: 'thinking', retryCount: 0, status: { kind: 'slow', waitingMs } },
+    });
+    expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+  });
+
+  it('announces the waiting status once, whatever the minute count', () => {
+    const slow = (waitingMs: number): Partial<ThreadProps> => ({
+      streaming: AGENT,
+      pending: { phase: 'thinking', retryCount: 0, status: { kind: 'slow', waitingMs } },
+    });
+    const view = renderThread(slow(60_000));
+    const first = live()?.textContent;
+    view.rerender(<Thread turns={[USER]} agents={[]} replyAgent={AGENT} {...slow(240_000)} />);
+    expect(first).toBe('Waiting on the model provider.');
+    expect(live()).toHaveTextContent(first ?? '');
+  });
+
+  it('keeps the announcement unchanged across pings of one attempt and changes it per attempt', () => {
+    const view = renderThread(retrying(2, 'stalled'));
+    const second = live()?.textContent;
+    view.rerender(
+      <Thread turns={[USER]} agents={[]} replyAgent={AGENT} {...retrying(2, 'stalled')} />,
+    );
+    expect(live()?.textContent).toBe(second);
+    view.rerender(
+      <Thread turns={[USER]} agents={[]} replyAgent={AGENT} {...retrying(3, 'stalled')} />,
+    );
+    expect(live()?.textContent).toBe(
+      "The model provider isn't responding. Retrying, attempt 3 of 6…",
+    );
+  });
+
+  it('renders as before when there is no status', () => {
+    renderThread(pending('thinking'));
+    expect(screen.queryByText(/Retrying|Waiting on the model/)).not.toBeInTheDocument();
   });
 });

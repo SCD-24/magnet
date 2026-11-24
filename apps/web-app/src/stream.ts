@@ -1,3 +1,4 @@
+import { aliveStatusSchema, type AliveStatus } from '@magnet/runtime-contracts';
 import type { ThreadItem } from './api';
 
 const AUTH_CLOSE_CODE = 4401;
@@ -16,8 +17,9 @@ export interface StreamHandlers {
    */
   onReconnect: () => void;
   /** A task of the account is still being worked on. Carries no event: only restarts clocks.
-   * `queued` is true (and only then passed) when the task waits behind an earlier task. */
-  onAlive?: (taskId: string, queued?: boolean) => void;
+   * `queued` is true (and only then passed) when the task waits behind an earlier task.
+   * `status` (only passed when the frame carries a valid one) says the step is retrying or slow. */
+  onAlive?: (taskId: string, queued?: boolean, status?: AliveStatus) => void;
   /**
    * The alive frame was repeated for this task because one of its sub-agents is running: the
    * task has sub-agents to list. Follows onAlive for the same frame.
@@ -69,12 +71,24 @@ interface AliveFields {
   taskId?: unknown;
   subAgents?: unknown;
   queued?: unknown;
+  status?: unknown;
+}
+
+/**
+ * The live step status of an alive frame, or undefined when it has none or an invalid one.
+ * @param raw - the frame's `status` field, untrusted.
+ */
+export function parseAliveStatus(raw: unknown): AliveStatus | undefined {
+  const parsed = aliveStatusSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /** An alive frame; one repeated for a task waiting on a sub-agent also carries that notice. */
 function handleAlive(opts: StreamOptions, frame: AliveFields): void {
   if (typeof frame.taskId !== 'string') return;
-  if (frame.queued === true) opts.onAlive?.(frame.taskId, true);
+  const status = parseAliveStatus(frame.status);
+  if (status) opts.onAlive?.(frame.taskId, frame.queued === true, status);
+  else if (frame.queued === true) opts.onAlive?.(frame.taskId, true);
   else opts.onAlive?.(frame.taskId);
   if (frame.subAgents === true) opts.onSubAgents?.(frame.taskId);
 }

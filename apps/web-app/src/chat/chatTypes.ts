@@ -1,3 +1,4 @@
+import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { AttachmentRef, ThreadItem } from '../api';
 import type { MessageKind } from './actionVerb';
 import type { FailureCode } from './failureCopy';
@@ -162,6 +163,8 @@ export interface PendingView {
   facts?: TaskFacts;
   /** The task 'Ask for status' reads from the server: the oldest pending one, or the newest while queued. */
   askTaskId?: string;
+  /** Live step status (retrying or slow model call) of the task shown; absent when it has none. */
+  status?: AliveStatus;
 }
 
 /** Event times and tool lines of one pending task: all a status snapshot is built from. */
@@ -170,6 +173,8 @@ export interface TaskFacts {
   startedAt?: string;
   /** ISO time of the task's latest event. */
   lastAt?: string;
+  /** Live step status (retrying or slow model call) of the task, when its last alive frame had one. */
+  status?: AliveStatus;
   tools: ToolProgressItem[];
 }
 
@@ -335,6 +340,8 @@ export interface ChatState {
   taskActivity: Record<string, number>;
   /** Event times of each pending task, by task id (for the status snapshot); dropped with its clock. */
   taskTimes?: Record<string, { startedAt?: string; lastAt?: string }>;
+  /** Live step status of each pending task, by task id: set by an alive frame that carries one, dropped by the next plain frame, event or the task's end. */
+  taskStatus?: Record<string, AliveStatus>;
   /** Lessons and verdict of each task, by task id; they may arrive before the reply turn. */
   extras?: Record<string, TaskExtras>;
   /** Live tool lines of each pending task, by task id; never persisted, dropped when it ends. */
@@ -369,7 +376,7 @@ export type ChatAction =
   | { type: 'retryFailed'; turn?: Turn; quiet?: boolean; message: string }
   | { type: 'event'; event: ThreadItem; threadId: string }
   /** The server says this task is still running: restarts its clock, adds nothing else. */
-  | { type: 'alive'; taskId: string; queued?: boolean }
+  | { type: 'alive'; taskId: string; queued?: boolean; status?: AliveStatus }
   | StopAction;
 
 /** Empty conversation. */

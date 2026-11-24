@@ -1,5 +1,6 @@
 import type { TaskStatusResponse } from '@magnet/api-contract';
 import { useState } from 'react';
+import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { Agent } from '../api';
 import type { PendingView } from './chatState';
 import type { TaskFacts, ToolProgressItem } from './chatTypes';
@@ -19,6 +20,8 @@ export interface AgentPlaceholder {
   tools?: ToolProgressItem[];
   /** This agent's task facts, for its 'Ask for status' snapshot. */
   facts?: TaskFacts;
+  /** This agent's live step status; when absent the row falls back to `facts.status`. */
+  status?: AliveStatus;
 }
 
 /** Props of AgentPlaceholderRow. */
@@ -54,10 +57,19 @@ export function AgentPlaceholderRow({ item, onCancelTask, onAskStatus }: Placeho
   const stop = onCancelTask ? () => onCancelTask(item.taskId) : undefined;
   if (item.phase === 'stalled' && !item.stop) return <StalledRow item={item} onStop={stop} />;
   const { phase, pausedSince, facts } = item;
+  const status = item.status ?? facts?.status;
   return (
     <PendingRow
       agent={item.agent}
-      pending={{ phase, retryCount: 0, stop: item.stop, pausedSince, tools: item.tools, facts }}
+      pending={{
+        phase,
+        retryCount: 0,
+        stop: item.stop,
+        pausedSince,
+        tools: item.tools,
+        facts,
+        status,
+      }}
       onCancel={stop}
       taskId={item.taskId}
       onAskStatus={onAskStatus}

@@ -137,3 +137,56 @@ describe('queued alive notices', () => {
     ]);
   });
 });
+
+describe('alive status', () => {
+  const base = { user_id: USER_ID, task_id: TASK_ID };
+  const retrying = {
+    kind: 'retrying',
+    attempt: 2,
+    maxAttempts: 6,
+    delayMs: 4000,
+    reason: 'rate_limited',
+    upstreamStatus: 429,
+  };
+
+  it.each([
+    ['retrying', retrying],
+    ['slow', { kind: 'slow', waitingMs: 180_000 }],
+  ])('parses a valid %s status', (_label, status) => {
+    expect(parseAlive(payload({ ...base, status }))).toEqual({
+      userId: USER_ID,
+      taskId: TASK_ID,
+      status,
+    });
+  });
+
+  it.each([
+    ['unknown kind', { kind: 'bogus' }],
+    ['non-object', 'retrying'],
+    ['null', null],
+    ['zero attempt', { ...retrying, attempt: 0 }],
+    ['unknown reason', { ...retrying, reason: 'nope' }],
+    ['negative waitingMs', { kind: 'slow', waitingMs: -1 }],
+  ])('drops an invalid status (%s) and keeps the notice', (_label, status) => {
+    expect(parseAlive(payload({ ...base, queued: true, status }))).toEqual({
+      userId: USER_ID,
+      taskId: TASK_ID,
+      queued: true,
+    });
+  });
+
+  it('leaves a notice without status exactly as before', () => {
+    expect(Object.keys(parseAlive(payload(base)) ?? {})).toEqual(['userId', 'taskId']);
+  });
+
+  it('sends the status on the frame only when given', () => {
+    const send = vi.fn();
+    const status = { kind: 'slow' as const, waitingMs: 1000 };
+    sendAlive(['ws'], TASK_ID, send, false, false, status);
+    sendAlive(['ws'], TASK_ID, send);
+    expect(send.mock.calls).toEqual([
+      ['ws', { type: 'alive', taskId: TASK_ID, status }],
+      ['ws', { type: 'alive', taskId: TASK_ID }],
+    ]);
+  });
+});

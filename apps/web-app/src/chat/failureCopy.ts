@@ -1,3 +1,5 @@
+import type { AliveStatus, RetryReason } from '@magnet/runtime-contracts';
+
 /** Reason codes a task.failed event may carry in payload.code. */
 export const FAILURE_CODES = [
   'no_worker',
@@ -122,6 +124,41 @@ export function parseFailureFacts(payload: Record<string, unknown>): FailureFact
  */
 export function thinkingLabel(handle: string): string {
   return `${handle} is thinking…`;
+}
+
+/** Cause clause of the retry line, by the reason the earlier attempt failed. */
+const RETRY_CAUSE: Record<RetryReason, string> = {
+  rate_limited: 'The model provider is rate limiting requests.',
+  server_error: 'The model provider returned an error.',
+  unavailable: 'The model provider is unavailable.',
+  stalled: "The model provider isn't responding.",
+  other: 'The model call failed.',
+};
+
+const MS_PER_MINUTE = 60_000;
+
+/**
+ * Muted line while a model call is retried or slow.
+ * @param status - the task's live step status.
+ * @returns e.g. 'The model provider isn't responding. Retrying, attempt 2 of 6…' or
+ *   'Waiting on the model provider, 3 min' (minutes floored, at least 1).
+ */
+export function statusText(status: AliveStatus): string {
+  if (status.kind === 'slow') {
+    const minutes = Math.max(1, Math.floor(status.waitingMs / MS_PER_MINUTE));
+    return `Waiting on the model provider, ${minutes} min`;
+  }
+  const cause = RETRY_CAUSE[status.reason ?? 'other'];
+  return `${cause} Retrying, attempt ${status.attempt} of ${status.maxAttempts}…`;
+}
+
+/**
+ * What a screen reader hears for a live step status. A retry is announced once per attempt (the
+ * text holds the attempt number and no clock); the wait is announced once, without its minutes.
+ * @param status - the task's live step status.
+ */
+export function statusAnnouncement(status: AliveStatus): string {
+  return status.kind === 'slow' ? 'Waiting on the model provider.' : statusText(status);
 }
 
 /** Handles the callers pass when they do not know the agent. */

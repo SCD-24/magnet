@@ -216,6 +216,8 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
         save: (round) => Promise.resolve(void results.push(...round.results)),
         keepAlive: () => () => undefined,
         discard: () => Promise.resolve(),
+        noteRetry: () => undefined,
+        lastRetry: () => undefined,
       }),
     });
     const input: RunAgentStepInput = {

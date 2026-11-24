@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, type Dispatch } from 'react';
+import type { AliveStatus } from '@magnet/runtime-contracts';
 import { describeApiError, isUnauthorized, type Agent, type Api, type ThreadItem } from '../api';
 import type { StepUpState } from '../auth';
 import type { StreamFactory, StreamHandlers } from '../stream';
@@ -6,9 +7,11 @@ import { APPROVAL_EVENT_PREFIX, useApprovals, type Approvals } from './approvals
 import {
   STALLED_AFTER_MS,
   STILL_WORKING_AFTER_MS,
+  phaseDelayMs,
   useTaskTimers,
   waitingTaskIds,
 } from './useTaskTimers';
+import { pendingStatus } from './taskClocks';
 import { gateByLookup, streamMode, useThreadChoice, type StreamMode } from './useThreadChoice';
 import {
   initialChatState,
@@ -176,8 +179,13 @@ function streamHandlers(
   feed: StreamHandlers['onEvent'],
   catchUp: () => void,
 ): StreamHandlers {
-  const onAlive = (taskId: string, queued?: boolean): void =>
-    args.dispatch({ type: 'alive', taskId, ...(queued === true ? { queued } : {}) });
+  const onAlive = (taskId: string, queued?: boolean, status?: AliveStatus): void =>
+    args.dispatch({
+      type: 'alive',
+      taskId,
+      ...(queued === true ? { queued } : {}),
+      ...(status ? { status } : {}),
+    });
   const onSubAgents = (taskId: string): void => args.dispatch({ type: 'subAgents', taskId });
   const live = { onAlive, onSubAgents };
   return { onEvent: feed, onAuthError: args.onUnauthorized, onReconnect: catchUp, ...live };
@@ -298,16 +306,17 @@ function isWaiting(approvals: Approvals, working: boolean): boolean {
  */
 function usePendingTimers(state: ChatState, paused: boolean, dispatch: Dispatch<ChatAction>): void {
   const { working, phase, activity } = state;
+  const status = pendingStatus(state);
   useEffect(() => {
     if (!working || paused || phase === 'stalled') return undefined;
     const thinking = phase === 'thinking';
-    const delay = thinking ? STILL_WORKING_AFTER_MS : STALLED_AFTER_MS - STILL_WORKING_AFTER_MS;
+    const delay = phaseDelayMs(phase, status);
     const timer = setTimeout(
       () => dispatch({ type: 'phase', phase: thinking ? 'still' : 'stalled' }),
       delay,
     );
     return () => clearTimeout(timer);
-  }, [working, paused, phase, activity, dispatch]);
+  }, [working, paused, phase, activity, status, dispatch]);
   useEffect(() => {
     if (!paused) dispatch({ type: 'touch' });
   }, [paused, dispatch]);

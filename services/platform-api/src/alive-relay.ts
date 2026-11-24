@@ -18,7 +18,8 @@ export interface AliveRelayDeps {
  * that task when it is a sub-agent's or a delegate_task child's: a parent waiting on it runs no
  * step and would show as stalled in the chat while the child is still working. The frame repeated
  * for a sub-agent's waiting task is marked `subAgents`, so the chat also learns that it has
- * sub-agents to list; a delegation ancestor gets a plain frame, as it has none. A task pings
+ * sub-agents to list; a delegation ancestor gets a plain frame, as it has none, plus the child's live
+ * `status` so its chat shows the child's retry or slow-provider wait. A task pings
  * every few seconds, so the lookup is remembered per user and task (the link never changes); the
  * key includes the user so one tenant's answer is never served to another.
  */
@@ -40,9 +41,11 @@ export class AliveRelay<S> {
     sockets: Iterable<S> | undefined,
   ): Promise<void> {
     if (sockets === undefined) return;
-    sendAlive(sockets, notice.taskId, this.send, false, notice.queued === true);
+    sendAlive(sockets, notice.taskId, this.send, false, notice.queued === true, notice.status);
     for (const waiting of await this.waitingOn(deps, notice)) {
-      sendAlive(sockets, waiting.taskId, this.send, waiting.kind === 'sub_agent');
+      const isSubAgent = waiting.kind === 'sub_agent';
+      const status = isSubAgent ? undefined : notice.status;
+      sendAlive(sockets, waiting.taskId, this.send, isSubAgent, false, status);
     }
   }
 

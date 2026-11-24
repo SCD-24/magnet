@@ -1,3 +1,6 @@
+import { aliveStatusSchema } from '@magnet/runtime-contracts';
+import type { AliveStatus } from '@magnet/runtime-contracts';
+
 /** Postgres channel on which the worker announces that a task step is still running. */
 export const ALIVE_CHANNEL = 'task_alive';
 /** Shape of a ULID as the repo validates it (first char 0-7, Crockford base32). */
@@ -9,6 +12,8 @@ export interface AliveNotice {
   taskId: string;
   /** True when the task is queued behind an earlier task of its agent (it runs no step yet). */
   queued?: true;
+  /** Live retry / slow-provider status of the task's step; absent when the ping carries none or it is invalid. */
+  status?: AliveStatus;
 }
 
 /**
@@ -22,11 +27,17 @@ export function parseAlive(payload: string | undefined): AliveNotice | undefined
       user_id?: unknown;
       task_id?: unknown;
       queued?: unknown;
+      status?: unknown;
     } | null;
     if (typeof n !== 'object' || n === null || Array.isArray(n)) return undefined;
     if (!isUlid(n.user_id) || !isUlid(n.task_id)) return undefined;
-    const notice = { userId: n.user_id, taskId: n.task_id };
-    return n.queued === true ? { ...notice, queued: true } : notice;
+    const status = aliveStatusSchema.safeParse(n.status);
+    return {
+      userId: n.user_id,
+      taskId: n.task_id,
+      ...(n.queued === true ? { queued: true as const } : {}),
+      ...(status.success ? { status: status.data } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -49,12 +60,14 @@ export function sendAlive<S>(
   send: (ws: S, frame: unknown) => unknown,
   subAgents = false,
   queued = false,
+  status?: AliveStatus,
 ): void {
   const frame = {
     type: 'alive',
     taskId,
     ...(subAgents ? { subAgents } : {}),
     ...(queued ? { queued } : {}),
+    ...(status === undefined ? {} : { status }),
   };
   for (const ws of sockets ?? []) send(ws, frame);
 }

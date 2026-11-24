@@ -43,6 +43,16 @@ A retry of a task that already has its reply returns the existing reply before t
 
 A running step heartbeats a checkpoint after every completed tool round (#270): the assistant message, the tool results and the usage so far, behind the `StepCheckpoint` interface (`src/activities/checkpoint.ts`). A retried attempt reads it back from the activity's heartbeat details and continues at the next round, so finished rounds are neither paid nor executed again. A tool result over 16 KiB travels by reference: its bytes go to the shared-files object store (the `magnet-shared` bucket, through the same S3 client platform-api uses, `createS3Store` from `@magnet/db`) under `step-checkpoints/<sha256>`, and are removed when the step ends. Every worker reaches that bucket, so a retry that lands on another worker resolves the reference. Without `SHARED_FILES_S3_*` such a round is not checkpointed (a retry redoes it), and nothing is ever written to local disk. A reference that no longer resolves makes the retry start the step over.
 
+## Liveness ping
+
+While a step attempt runs, the worker sends `NOTIFY task_alive` with the JSON `{user_id, task_id, status?}` at once and every 20 s (`TASK_ALIVE_INTERVAL_MS`, `src/activities/step-events.ts`); no event-log row is written. `status` is the `AliveStatus` of `@magnet/runtime-contracts` (`aliveStatusSchema`) and is absent when there is nothing to report:
+
+- `{kind: 'retrying', attempt, maxAttempts, reason?, upstreamStatus?}` on every ping of a retried attempt (attempt 2 and later) until its first model call answers. `maxAttempts` is `STEP_MAX_ATTEMPTS` (6), and `reason` and `upstreamStatus` describe how the attempt before it ended.
+- `{kind: 'retrying', attempt, maxAttempts, delayMs, reason, upstreamStatus?}` once, as the last ping of an attempt that ends in a transient model provider failure Temporal will retry. `attempt` is the next attempt, and `delayMs` is the wait before it under `STEP_RETRY_POLICY` (5, 10, 20, 40, then 60 s). No such ping is sent on the capped last attempt or for a failure that is final.
+- `{kind: 'slow', waitingMs}` while a model call has been in flight for more than 60 s (`SLOW_MODEL_CALL_MS`) and no retry status applies.
+
+`reason` comes from structured failure fields only (`retryReasonOf`, `src/activities/step-retry.ts`), never from provider text. `rate_limited` means a 429 or `ResourceExhausted`, `server_error` a 5xx, `unavailable` an `Unavailable` with no HTTP status, and `other` any other transient code (`DeadlineExceeded`). `upstreamStatus` is set when the provider's HTTP status is known. An attempt that ends retryably records `{attempt, reason?, upstreamStatus?}` in its heartbeat details (`noteRetry`, `src/activities/checkpoint.ts`), and Temporal keeps them for the next attempt. If the next attempt finds no note from the attempt just before it (that attempt timed out or its worker was lost), it reports `stalled`. A retried failure that is not a provider one leaves a note without a reason, and the next attempt then sends no status.
+
 ## Idempotency
 
 `interaction_turn` is unique on `(task_id, role)`. A retry after a committed run inserts nothing and returns the existing agent turn id. The agent turn id equals the `agent.reply` event id (the worker role cannot SELECT from `event_log.event`).

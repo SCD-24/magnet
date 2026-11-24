@@ -1,4 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
+import type { AliveStatus } from '@magnet/runtime-contracts';
 import { expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
 
 /** Axe impact levels that fail a scan. */
@@ -114,6 +115,20 @@ export async function signInWithStream(page: Page): Promise<PushEvent> {
   return (event) => {
     for (const socket of sockets) socket.send(JSON.stringify({ type: 'event', event }));
   };
+}
+
+/**
+ * Pushes one alive frame to every open stream socket of the page, as the live stream sends while a
+ * task's step is running.
+ * @param page - a page signed in with signInWithStream.
+ * @param taskId - the task the frame is for.
+ * @param status - the step's live status, if any; omitted for a plain heartbeat.
+ */
+export function pushAlive(page: Page, taskId: string, status?: AliveStatus): void {
+  const tap = taps.get(page);
+  if (!tap) throw new Error('pushAlive needs a page signed in with signInWithStream');
+  const frame = JSON.stringify({ type: 'alive', taskId, ...(status ? { status } : {}) });
+  for (const socket of tap.sockets) socket.send(frame);
 }
 
 /**

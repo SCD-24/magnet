@@ -227,7 +227,7 @@ test.describe('failure cards', () => {
     await expectNoSeriousViolations(page, THREAD_ROOT);
   });
 
-  test('Details expands inline with reason, time and id, and no raw error text', async ({
+  test('Details expands inline with reason, time, id and the recorded message as plain text', async ({
     page,
   }) => {
     const app = await open(page);
@@ -242,7 +242,12 @@ test.describe('failure cards', () => {
     await expect(panel).toContainText('provider');
     await expect(panel).toContainText('task-9');
     await expect(panel).toContainText('Time');
-    await expect(panel).not.toContainText('temporal');
+    const message = panel
+      .locator('.failure-details-row')
+      .filter({ hasText: 'Message' })
+      .locator('dd');
+    await expect(message).toHaveText('temporal: activity StartToClose timeout (raw)');
+    await expect(message.locator('*')).toHaveCount(0);
     await expect(panel.getByRole('button', { name: 'Copy' })).toBeVisible();
     await expectNoSeriousViolations(page, THREAD_ROOT);
     await details.click();
