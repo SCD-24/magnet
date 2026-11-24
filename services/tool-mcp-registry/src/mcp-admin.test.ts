@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
 import pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import { newUlid } from './admin-common.js';
@@ -20,6 +21,19 @@ describe('schema hash and ids (no DB)', () => {
 
   it('builds tool ids without @, : or whitespace', () => {
     expect(mcpToolId('SRV', 'post:msg @x y')).toBe('mcp_SRV_post_msg__x_y');
+  });
+
+  it('never gives a user or MCP tool a first-party id (#861)', () => {
+    // A user tool id is a newUlid(), an MCP tool id starts with mcp_. api-contract checks the
+    // first-party ids against these same two shapes; a change here must change that test too.
+    const userToolId = newUlid();
+    expect(userToolId).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
+    for (const name of ['files', 'web_fetch', ...FIRST_PARTY_TOOL_IDS]) {
+      const id = mcpToolId(newUlid(), name);
+      expect(id.startsWith('mcp_')).toBe(true);
+      expect(FIRST_PARTY_TOOL_IDS as readonly string[]).not.toContain(id);
+    }
+    expect(FIRST_PARTY_TOOL_IDS as readonly string[]).not.toContain(userToolId);
   });
 
   it('groups risk classes by tool; bare tool key means action call', () => {

@@ -12,7 +12,8 @@
 -- A row is not a leak: an unknown name fails closed, as a refused deploy. A name that
 -- FIRST_PARTY_ACTION_RENAMES maps is still listed, because the stored spec keeps the old name.
 -- Only first-party tools are covered (tools.tool_version rows with user_id IS NULL, version 1).
--- MCP and user tools take their action names from user tool versions and are out of scope.
+-- MCP and user tools take their action names from user tool versions: stored-tool-actions.sql
+-- checks them (#861).
 SELECT d.agent_id,
        d.version,
        d.version = a.active_definition_version AS active,

@@ -78,6 +78,43 @@ describe('FIRST_PARTY_ACTIONS_EVER (#841)', () => {
   });
 });
 
+/**
+ * The shapes tool-mcp-registry gives non-first-party tool ids: a user tool id is a ULID
+ * (`newUlid`, admin-common.ts), an MCP tool id is `mcp_<server ULID>_<name>` (`mcpToolId`,
+ * mcp-introspector.ts). Its tests pin both shapes to the same patterns.
+ */
+const USER_TOOL_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const MCP_TOOL_ID_PREFIX = 'mcp_';
+
+describe('first-party ids against user and MCP tool ids (#861)', () => {
+  // The rename map and the audit of #841 key on the tool id, and a grant and a tool_ref scope an
+  // action by its tool id, so a user or MCP action can share a first-party action's name. What
+  // must never meet is the tool id itself: a first-party id that a user or MCP tool could also
+  // get would let the rename map, the first-party sync or the first-party audit act on it.
+  const ids = new Set([
+    ...FIRST_PARTY_TOOL_SEEDS.map((s) => s.id),
+    ...Object.keys(FIRST_PARTY_ACTIONS_EVER),
+    ...Object.keys(FIRST_PARTY_ACTION_RENAMES),
+  ]);
+
+  it('no first-party id, current, ever or in the rename map, has a user or MCP tool id shape', () => {
+    expect(ids.size).toBeGreaterThan(0);
+    for (const id of ids) {
+      expect(USER_TOOL_ID.test(id), `${id} has the shape of a user tool id`).toBe(false);
+      expect(
+        id.toLowerCase().startsWith(MCP_TOOL_ID_PREFIX),
+        `${id} has the prefix of an MCP tool id`,
+      ).toBe(false);
+    }
+  });
+
+  it('the shape check catches the ids it is meant to', () => {
+    expect(USER_TOOL_ID.test('01ARZ3NDEKTSV4RRFFQ69G5FAV')).toBe(true);
+    expect(`mcp_01ARZ3NDEKTSV4RRFFQ69G5FAV_search`.startsWith(MCP_TOOL_ID_PREFIX)).toBe(true);
+    expect(USER_TOOL_ID.test('files')).toBe(false);
+  });
+});
+
 describe('FIRST_PARTY_ACTION_RENAMES (#835, #841)', () => {
   it('has no problem: old names existed and are gone, targets are current and not riskier', () => {
     expect(problems(FIRST_PARTY_ACTION_RENAMES, FIRST_PARTY_ACTIONS_EVER)).toEqual([]);
