@@ -37,6 +37,7 @@ import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, type Provenance } from './taint.js';
 import { detachMessages, keepRecentImagesInBatches } from './detach-images.js';
+import { HISTORY_MAX_CHARS, trimHistory } from './history-trim.js';
 import { cancelSourceOf, StepAbandoned, type CancelSource } from './cancellation.js';
 import { toolContext } from './step-context.js';
 import { wrapUpReply } from './step-wrapup.js';
@@ -273,7 +274,10 @@ async function budgetedCall(
 ): Promise<GenerateResult> {
   await state.budget.check(spentMicros(state.total));
   const keep = [KEEP_RECENT_SCREENSHOTS, SCREENSHOT_DETACH_BATCH] as const;
-  const messages = keepRecentImagesInBatches(state.messages, ...keep);
+  const messages = trimHistory(
+    keepRecentImagesInBatches(state.messages, ...keep),
+    HISTORY_MAX_CHARS,
+  );
   const cap = toolRoundCap(deps);
   const request = buildGenerateRequest(input, messages, routines, cap);
   sized.promptSize ??= promptSizeOf(request, input, cap);
