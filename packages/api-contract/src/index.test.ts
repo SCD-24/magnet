@@ -303,6 +303,7 @@ describe('main entry is browser-safe', () => {
       'SECRET_MAX_PATH_PREFIXES',
       'FOLDED_HOSTS',
       'FIRST_PARTY_ACTION_RENAMES',
+      'FIRST_PARTY_ACTIONS_EVER',
     ]);
     // Pure, browser-safe helpers; every other function export stays forbidden.
     const pureFunctions = new Set([
