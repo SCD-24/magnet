@@ -244,7 +244,9 @@ pub(super) fn grant_gate(ctx: &EvalCtx<'_>) -> Option<Decision> {
     if grant.mode == GrantMode::Deny {
         return Some(Decision::block(STAGE_HARD, "grant_denied"));
     }
-    if !grant.covers_action(super::spawn::split_tool_ref(ctx.tool_ref).1) {
+    // A ref that does not parse has no action, which no grant covers.
+    let action = super::parse_tool_ref(ctx.tool_ref).map_or("", |(_, _, action)| action);
+    if !grant.covers_action(action) {
         return Some(Decision::block(STAGE_HARD, REASON_ACTION_NOT_GRANTED));
     }
     None

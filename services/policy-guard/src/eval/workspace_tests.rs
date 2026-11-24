@@ -337,3 +337,23 @@ fn a_spawn_repo_follows_the_one_repo_rule() {
         assert!(!spawn_repo_ok(&json!({"repo": repo})), "{repo}");
     }
 }
+
+/// #804: a confined sub-agent's call whose ref does not parse could name `files` or `computer`
+/// as far as any reader can tell, so it is refused.
+#[test]
+fn a_confined_call_with_an_unparsable_ref_is_refused() {
+    for bad in [
+        "",
+        "files",
+        "files@0:read",
+        "files@1:",
+        "files@1:read:x",
+        "@1:read",
+    ] {
+        assert_eq!(
+            call(bad, &json!({})),
+            Some(refused("workspace_refused")),
+            "{bad:?}"
+        );
+    }
+}

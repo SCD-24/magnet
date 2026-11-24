@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 
+use super::tool_ref::parse_tool_ref;
 use super::{
     apply_taint, mode_check, rules, Decision, EvalCtx, Grant, GrantMode, STAGE_GRANT, STAGE_HARD,
     STAGE_USER_RULES,
@@ -24,8 +25,8 @@ pub const REASON_ROOM_GRANT_REFUSED: &str = "spawn_room_grant_refused";
 /// Tool ids a sub-agent started by room work may never hold, whatever the action. A room
 /// sub-agent sees only its brief, never the room, so the whole `rooms` tool is refused (read
 /// included); it never delegates nor messages, so the delegation and agent-message refs are too.
-/// Each entry matches the whole requested tool id, its `@version` part dropped as by
-/// [`split_tool_ref`] (the rule the parent's grant lookup uses).
+/// Each entry matches the whole requested tool id, which [`parse_request`] has already limited
+/// to a bare id (no `@version`, no action).
 pub const ROOM_SPAWN_REFUSED_TOOLS: &[&str] = &["rooms", DELEGATE_TOOL_REF, AGENT_MESSAGE_TOOL_REF];
 
 /// Limits of a tree of sub-agents.
@@ -85,14 +86,6 @@ impl Ceiling {
     }
 }
 
-/// `(tool_id, action)` of a tool ref such as `computer@1:click`.
-#[must_use]
-pub fn split_tool_ref(tool_ref: &str) -> (&str, &str) {
-    let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
-    let action = tool_ref.rsplit_once(':').map_or("", |(_, a)| a);
-    (tool_id, action)
-}
-
 /// Whether the constant forbids `tool_id`'s `action` (or the bare tool ref `tool_id`).
 #[must_use]
 pub fn never_grantable(tool_id: &str, action: &str) -> bool {
@@ -106,15 +99,25 @@ pub fn never_grantable(tool_id: &str, action: &str) -> bool {
 /// Whether `tool_ref` is a computer action the single desktop hold covers.
 #[must_use]
 pub fn is_desktop_held(tool_ref: &str) -> bool {
-    let (tool, action) = split_tool_ref(tool_ref);
-    tool == "computer" && DESKTOP_HELD_ACTIONS.contains(&action)
+    parse_tool_ref(tool_ref).is_some_and(|(tool, _, action)| {
+        tool == "computer" && DESKTOP_HELD_ACTIONS.contains(&action)
+    })
 }
 
 /// A sub-agent's call: within the ceiling, never-grantable excluded, and the parent's current
-/// grant for the tool still there. `Some` is a BLOCK.
+/// grant for the tool still there. `Some` is a BLOCK, and so is a ref that does not parse.
 #[must_use]
 pub fn check_call(tool_ref: &str, grant: Option<&Grant>, ceiling: &Ceiling) -> Option<Decision> {
-    let (tool, action) = split_tool_ref(tool_ref);
+    let Some((tool, _, action)) = parse_tool_ref(tool_ref) else {
+        // Not a ref: blocked. The bare ids of the Magnet actions (`magnet.delegate`) keep their
+        // own reason.
+        let reason = if never_grantable(tool_ref, "") {
+            REASON_NEVER_GRANTABLE
+        } else {
+            REASON_NOT_GRANTED
+        };
+        return Some(Decision::block(STAGE_HARD, reason));
+    };
     if never_grantable(tool, action) {
         return Some(Decision::block(STAGE_HARD, REASON_NEVER_GRANTABLE));
     }
@@ -149,7 +152,7 @@ type ToolEntries = Vec<(String, Vec<String>)>;
 
 /// Whether a requested `tool_id` is a bare tool id: not empty, and without `:` or `@`. Those
 /// belong to a tool ref (`tool@version:action`), never to an id: one that carries them would be
-/// read as a ref by [`split_tool_ref`] and could name another tool than the grant lookup finds
+/// read as a ref by [`parse_tool_ref`] and could name another tool than the grant lookup finds
 /// (#804 I2).
 fn plain_tool_id(tool_id: &str) -> bool {
     !tool_id.is_empty() && !tool_id.contains([':', '@'])
@@ -168,15 +171,7 @@ fn parse_request(args: &Value) -> Option<(ToolEntries, Vec<String>)> {
 fn room_grant_refused(tools: &ToolEntries) -> bool {
     tools
         .iter()
-        .any(|(t, _)| ROOM_SPAWN_REFUSED_TOOLS.contains(&split_tool_ref(t).0))
-}
-
-/// Whether a requested tool id and action is never grantable. The id is read as a tool ref by
-/// [`split_tool_ref`]: its `@version` part is dropped, as the parent's grant lookup drops it, and
-/// an action the id itself carries (`rooms@1:post`) is checked too.
-fn entry_never_grantable(tool_id: &str, action: &str) -> bool {
-    let (tool, own_action) = split_tool_ref(tool_id);
-    never_grantable(tool, action) || (!own_action.is_empty() && never_grantable(tool, own_action))
+        .any(|(t, _)| ROOM_SPAWN_REFUSED_TOOLS.contains(&t.as_str()))
 }
 
 /// The reason a requested tool and action is refused: never-grantable, or outside the parent's
@@ -184,7 +179,7 @@ fn entry_never_grantable(tool_id: &str, action: &str) -> bool {
 fn tool_refusal(tools: &ToolEntries, f: &SpawnFacts<'_>) -> Option<&'static str> {
     for (tool, actions) in tools {
         for action in actions {
-            if entry_never_grantable(tool, action) {
+            if never_grantable(tool, action) {
                 return Some(REASON_NEVER_GRANTABLE);
             }
             let in_ceiling = f.parent_ceiling.is_none_or(|c| c.permits(tool, action));

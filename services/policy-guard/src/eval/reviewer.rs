@@ -6,7 +6,7 @@
 
 use serde_json::Value;
 
-use super::spawn::split_tool_ref;
+use super::tool_ref::parse_tool_ref;
 use super::{Decision, STAGE_HARD};
 
 /// The only tool refs a reviewer may call, version pinned.
@@ -105,8 +105,12 @@ fn tools_within_reviewer_refs(args: &Value) -> bool {
             return false;
         };
         actions.iter().all(|a| {
-            a.as_str()
-                .is_some_and(|a| REVIEWER_REFS.iter().any(|r| split_tool_ref(r) == (tool, a)))
+            a.as_str().is_some_and(|a| {
+                REVIEWER_REFS
+                    .iter()
+                    .filter_map(|r| parse_tool_ref(r))
+                    .any(|(t, _, ra)| (t, ra) == (tool, a))
+            })
         })
     })
 }

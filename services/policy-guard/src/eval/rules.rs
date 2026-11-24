@@ -2,6 +2,7 @@
 
 use super::builtin;
 use super::matcher::{conditions_match, glob_match, Target};
+use super::tool_ref::parse_tool_ref;
 use super::{Decision, EvalCtx, Rule, RuleMode, Scope, STAGE_ALWAYS_ASK, STAGE_USER_RULES};
 
 /// Result of resolving user rules.
@@ -17,8 +18,11 @@ pub enum Resolved {
     NoMatch,
 }
 
+/// The tool id a tool-scoped rule is matched against. The built-in refs of the Magnet actions
+/// (`magnet.delegate`, ...) are bare ids and stand for themselves; any other ref that does not
+/// parse names no tool here, and no grant lets it through: the grant gate blocks it.
 fn tool_id(tool_ref: &str) -> &str {
-    tool_ref.split('@').next().unwrap_or(tool_ref)
+    parse_tool_ref(tool_ref).map_or(tool_ref, |(tool_id, _, _)| tool_id)
 }
 
 fn scope_applies(ctx: &EvalCtx<'_>, rule: &Rule) -> bool {

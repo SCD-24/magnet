@@ -347,8 +347,8 @@ fn a_tool_ref_without_an_action_is_blocked_by_a_grant_with_actions() {
     assert!(g.covers_action("send"));
     assert!(!g.covers_action(""));
     assert!(!g.covers_action("delete"));
-    // The action is what follows the last colon, as in `split_tool_ref`.
-    assert_eq!(crate::eval::spawn::split_tool_ref("mail@1").1, "");
+    // A ref without an action is not a ref, so it has no action at all.
+    assert_eq!(crate::eval::parse_tool_ref("mail@1"), None);
     // NULL covers nothing, not even an empty action.
     assert!(!grant_with_actions(None).covers_action(""));
     assert!(!grant_with_actions(None).covers_action("send"));

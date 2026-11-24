@@ -51,6 +51,7 @@ pub mod switches;
 mod taint;
 #[cfg(test)]
 mod tests;
+pub mod tool_ref;
 mod types;
 #[cfg(test)]
 pub(crate) use types::every_test_actions;
@@ -92,6 +93,7 @@ pub use taint::{
     apply_taint, judge_taint, labels_to_write, lift_approved_host, lift_handoff, lift_room_post,
     taint_lift_host, REASON_HANDOFF_LIFTED, REASON_TAINT_LIFTED_APPROVED_HOST,
 };
+pub use tool_ref::parse_tool_ref;
 pub use types::{
     AgentMode, Decision, EvalCtx, Grant, GrantMode, JudgeResult, Outcome, RiskClass, Rule,
     RuleMode, Scope, Stage,

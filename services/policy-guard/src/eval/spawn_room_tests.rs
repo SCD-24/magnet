@@ -143,7 +143,7 @@ fn a_never_grantable_tool_is_refused_in_and_out_of_rooms() {
             REASON_NEVER_GRANTABLE,
             "{id}"
         );
-        if !ROOM_SPAWN_REFUSED_TOOLS.contains(&split_tool_ref(id).0) {
+        if !ROOM_SPAWN_REFUSED_TOOLS.contains(&id) {
             assert_eq!(in_room(&tools), REASON_NEVER_GRANTABLE, "{id} in room");
         }
     }

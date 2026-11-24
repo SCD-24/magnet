@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 
-use super::spawn::split_tool_ref;
+use super::tool_ref::parse_tool_ref;
 use super::{Decision, STAGE_HARD};
 
 /// The only `files` and `computer` tool refs a confined sub-agent may call, version pinned.
@@ -106,7 +106,10 @@ fn spawn_refusal(arguments: &Value) -> Option<&'static str> {
 /// Why a confined sub-agent with `folder` may not make this tool call; `None` when it may, and for
 /// every tool other than `files` and `computer`.
 fn call_refusal(folder: Option<&str>, tool_ref: &str, arguments: &Value) -> Option<&'static str> {
-    let (tool, _) = split_tool_ref(tool_ref);
+    // A ref that does not parse could name any tool: a confined sub-agent may not make the call.
+    let Some((tool, _, _)) = parse_tool_ref(tool_ref) else {
+        return Some(REASON_REFUSED);
+    };
     if !CONFINED_TOOLS.contains(&tool) {
         return None;
     }

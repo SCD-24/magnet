@@ -133,13 +133,22 @@ fn grant_of(g: &PbGrant) -> Grant {
     }
 }
 
-/// The grant of `tool_ref`'s tool id. Only an exact match counts: a grant with an empty `tool_id`
+/// The grant of the tool `tool_id`. Only an exact match counts: a grant with an empty `tool_id`
 /// (a NULL in `policy."grant"`, which the registry never writes) matches no tool, so it can never
 /// authorise a tool it does not name, whatever its `actions` say. A tool without a grant is
 /// blocked as `no_grant`.
+pub(super) fn grant_for_tool(grants: &[PbGrant], tool_id: &str) -> Option<Grant> {
+    grants
+        .iter()
+        .find(|g| !g.tool_id.is_empty() && g.tool_id == tool_id)
+        .map(grant_of)
+}
+
+/// The grant of `tool_ref`'s tool. A ref that does not parse ([`eval::parse_tool_ref`]) names no
+/// tool and matches no grant, so the call is blocked as `no_grant`.
 pub(super) fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
-    let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
-    grants.iter().find(|g| g.tool_id == tool_id).map(grant_of)
+    let (tool_id, _, _) = eval::parse_tool_ref(tool_ref)?;
+    grant_for_tool(grants, tool_id)
 }
 
 impl Call<'_> {
@@ -584,6 +593,38 @@ mod tests {
         let grants = [pb_grant("", Some(&["read"]))];
         assert!(pick_grant(&grants, "files@1:read").is_none());
         assert!(pick_grant(&grants, "web_fetch@1:read").is_none());
+    }
+
+    /// #804: a ref that is not `tool@version:action` names no tool and finds no grant, even with a
+    /// row with an empty tool id present (the one that used to match the empty id of `@1:read`).
+    #[test]
+    fn an_unparsable_ref_finds_no_grant_and_a_valid_one_still_picks_the_exact_grant() {
+        let exact = pb_grant("x", Some(&["read"]));
+        let empty = pb_grant("", Some(&["read"]));
+        let grants = [empty.clone(), exact.clone()];
+        for bad in [
+            "",
+            "@1:read",
+            "x@0:read",
+            "x@1:",
+            "x@1:a:b",
+            "x",
+            "x@1",
+            "x@01:read",
+            " x@1:read",
+        ] {
+            assert!(pick_grant(&grants, bad).is_none(), "{bad:?}");
+            assert!(
+                pick_grant(std::slice::from_ref(&empty), bad).is_none(),
+                "{bad:?}"
+            );
+        }
+        let g = pick_grant(&grants, "x@1:read").expect("the exact grant");
+        assert!(g.covers_action("read"));
+        assert!(pick_grant(&grants, "y@1:read").is_none());
+        // By tool id (a spawn's request): the empty id still matches nothing.
+        assert!(grant_for_tool(&grants, "").is_none());
+        assert!(grant_for_tool(&grants, "x").is_some());
     }
 
     #[test]

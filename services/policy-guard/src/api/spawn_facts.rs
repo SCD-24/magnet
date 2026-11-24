@@ -5,7 +5,7 @@ use serde_json::Value;
 use tonic::Status;
 
 use super::convert::store_err;
-use super::decide::pick_grant;
+use super::decide::grant_for_tool;
 use super::propose::Call;
 use crate::eval::spawn::{self, Ceiling, Limits, SpawnFacts};
 use crate::eval::{Decision, GrantMode};
@@ -29,7 +29,7 @@ impl SpawnInputs {
         agent_id: &str,
     ) -> Option<Decision> {
         let holds = |tool: &str, action: &str| {
-            let grant = pick_grant(grants, tool);
+            let grant = grant_for_tool(grants, tool);
             super::legacy_grant::note(grant.as_ref(), agent_id, tool);
             grant.is_some_and(|g| g.mode != GrantMode::Deny && g.covers_action(action))
         };

@@ -251,7 +251,12 @@ fn every_never_grantable_entry_is_refused_at_spawn_and_as_a_call() {
             "{entry}"
         );
         let c = ceiling(&json!([{"tool_id": tool, "actions": [action]}]), &json!([]));
-        let tool_ref = format!("{tool}@1:{action}");
+        // A bare id (no action) is its own tool ref, as `magnet.delegate` is.
+        let tool_ref = if action.is_empty() {
+            tool.clone()
+        } else {
+            format!("{tool}@1:{action}")
+        };
         let d = check_call(&tool_ref, Some(&grant(GrantMode::Allow)), &c).unwrap();
         assert_eq!(d.reason, "sub_agent_never_grantable", "{entry}");
     }
@@ -340,4 +345,28 @@ fn a_spawn_tool_id_with_a_colon_or_an_at_sign_is_refused() {
     assert!(spawn_check(&ok, &["files"], 0, 0, None).is_none());
     let mcp = args(&json!([{"tool_id": "mcp_01HZX_github", "actions": ["create_issue"]}]));
     assert!(spawn_check(&mcp, &["mcp_01HZX_github"], 0, 0, None).is_none());
+}
+
+/// #804: a ref that does not parse is no call a sub-agent may make, whatever its ceiling lists,
+/// and holds no desktop.
+#[test]
+fn a_sub_agent_call_with_an_unparsable_ref_is_blocked() {
+    let c = ceiling(
+        &json!([{"tool_id": "", "actions": [""]}, {"tool_id": "files", "actions": ["read"]}]),
+        &json!([]),
+    );
+    let allow = grant(GrantMode::Allow);
+    for bad in [
+        "",
+        "@1:",
+        "files@0:read",
+        "files@1:",
+        "files@1:read:x",
+        "files",
+    ] {
+        let d = check_call(bad, Some(&allow), &c).expect(bad);
+        assert_eq!(d.reason, "sub_agent_tool_not_granted", "{bad:?}");
+        assert!(!is_desktop_held(bad), "{bad:?}");
+    }
+    assert!(check_call("files@1:read", Some(&allow), &c).is_none());
 }
