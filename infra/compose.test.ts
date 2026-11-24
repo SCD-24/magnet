@@ -806,6 +806,7 @@ describe('docker-compose.yml', () => {
       ...envLines().map((l) => l.split('=')[0]),
       'MAGNET_NODE_ENV',
       'MAGNET_INSECURE_DEV_AUTH',
+      'MAGNET_KEYCLOAK_COMMAND',
       'KC_ALLOW_WEAKER',
     ];
     for (const ref of refs) expect(declared, ref).toContain(ref);

@@ -137,6 +137,19 @@ interface ManifestService {
 }
 
 const PRODUCTION_ENV = '../deploy/compose/production.env';
+const KEYCLOAK_PRODUCTION_COMMAND =
+  'start --import-realm --http-enabled=true --hostname-backchannel-dynamic=true';
+
+interface KeycloakService {
+  command?: string;
+  environment?: Record<string, unknown>;
+}
+const keycloak = (
+  parse(read('../docker-compose.yml')) as { services: Record<string, KeycloakService> }
+).services.keycloak as KeycloakService;
+/** The Keycloak argv Compose resolves with the given `--env-file` variables. */
+const keycloakArgs = (vars: Record<string, string>): string[] =>
+  interpolate(keycloak.command ?? '', vars).split(/\s+/);
 const readProductionEnv = (): string => read(PRODUCTION_ENV);
 
 /** Node services Compose runs, plus the two Rust services that read NODE_ENV. */
@@ -165,10 +178,11 @@ const resolved = (name: string, key: string, vars: Record<string, string>): stri
 };
 
 describe('production mode via deploy/compose/production.env', () => {
-  it('production.env sets only MAGNET_NODE_ENV=production and an empty MAGNET_INSECURE_DEV_AUTH', () => {
+  it('production.env sets only MAGNET_NODE_ENV=production, an empty MAGNET_INSECURE_DEV_AUTH and the Keycloak command', () => {
     expect(parseEnv(readProductionEnv())).toEqual({
       MAGNET_NODE_ENV: 'production',
       MAGNET_INSECURE_DEV_AUTH: '',
+      MAGNET_KEYCLOAK_COMMAND: KEYCLOAK_PRODUCTION_COMMAND,
     });
   });
 
@@ -239,5 +253,40 @@ describe('production mode via deploy/compose/production.env', () => {
     expect(() => interpolate(url, parseEnv(readProductionEnv()))).toThrow(
       'TOOL_REGISTRY_DB_PASSWORD',
     );
+  });
+});
+
+describe('Keycloak start mode (#819)', () => {
+  it('runs start-dev by default (the dev stack)', () => {
+    expect(keycloakArgs({})).toEqual(['start-dev', '--import-realm']);
+  });
+
+  it('runs `start` under production.env, never start-dev', () => {
+    const args = keycloakArgs(parseEnv(readProductionEnv()));
+    expect(args[0]).toBe('start');
+    expect(args).not.toContain('start-dev');
+    expect(args).toContain('--import-realm');
+  });
+
+  it('production mode serves HTTP only on purpose and never turns off the hostname check', () => {
+    const args = keycloakArgs(parseEnv(readProductionEnv()));
+    expect(args).toContain('--http-enabled=true');
+    expect(args.join(' ')).not.toMatch(/hostname-strict|--hostname-strict=false|--hostname-url/);
+  });
+
+  it('passes KC_HOSTNAME through from the host .env without a default', () => {
+    // A `KC_HOSTNAME:` pass-through leaves the variable unset when .env has none, so `start`
+    // fails closed (hostname is mandatory) and start-dev is unaffected.
+    expect(Object.keys(keycloak.environment ?? {})).toContain('KC_HOSTNAME');
+    expect(keycloak.environment?.KC_HOSTNAME ?? null).toBeNull();
+  });
+
+  it('.env.example documents KC_HOSTNAME as optional, commented out (not in the validated set)', () => {
+    expect(envExample).toMatch(/^# KC_HOSTNAME=http/m);
+    expect(parseEnv(envExample)).not.toHaveProperty('KC_HOSTNAME');
+  });
+
+  it('production.env header no longer says Keycloak runs start-dev', () => {
+    expect(readProductionEnv()).not.toMatch(/Keycloak runs `start-dev`/);
   });
 });
