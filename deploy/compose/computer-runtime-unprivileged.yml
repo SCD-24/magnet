@@ -1,0 +1,44 @@
+# EXPERIMENTAL, opt-in, NOT TESTED on a KVM host (#819): runs computer-runtime without
+# `privileged: true`. The default stack is unchanged and stays privileged.
+#
+#   docker compose -f docker-compose.yml -f deploy/compose/computer-runtime-unprivileged.yml up -d
+#
+# Instead of every capability and every host device it gets /dev/kvm and a short capability list,
+# derived from what the driver and Firecracker's jailer do (jailer: src/jailer/src/env.rs). The
+# Docker default capability set (CHOWN, DAC_OVERRIDE, FOWNER, KILL, MKNOD, SETGID, SETUID,
+# SYS_CHROOT, ...) is dropped and only these are added back:
+#   CHOWN, DAC_OVERRIDE, FOWNER  the driver and the jailer chown the VM's directories to the jailer
+#                                uid/gid (driver/firecracker/files.rs, jailer setup_jailed_folder)
+#   MKNOD                        the jailer mknods /dev/kvm, /dev/net/tun, /dev/urandom in its chroot
+#   SYS_CHROOT                   the jailer chroots the VMM
+#   SETUID, SETGID               the jailer drops to FIRECRACKER_JAILER_UID/GID
+#   KILL                         the driver signals VMMs that run under another uid
+#   SYS_ADMIN                    `ip netns add` (a bind mount under /var/run/netns) and the jailer's
+#                                setns into mgn-<vm_id>. This is the weak spot: SYS_ADMIN is broad.
+#   SYS_PTRACE                   reading /proc/<pid>/root of a jailed VMM to adopt it
+#                                (services/computer-runtime/README.md)
+#
+# Likely gaps nobody has checked: Docker's default AppArmor profile blocks mount(2), so the
+# netns step may need `apparmor=unconfined`; /sys/fs/cgroup is read-only without `privileged`
+# (only matters if the jailer is given --cgroup, which the driver does not do today);
+# `ip netns add` needs the mount propagation Docker gives the container's /var/run. If
+# computer-runtime fails at VM start with EPERM/EACCES, those are the first suspects. Nothing here
+# has been run: report the real failure instead of widening this list blindly.
+services:
+  computer-runtime:
+    privileged: false
+    devices:
+      - /dev/kvm:/dev/kvm
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - MKNOD
+      - SETGID
+      - SETUID
+      - SYS_ADMIN
+      - SYS_CHROOT
+      - SYS_PTRACE
