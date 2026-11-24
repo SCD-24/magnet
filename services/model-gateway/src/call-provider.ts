@@ -222,6 +222,19 @@ async function markRevoked(
   }
 }
 
+/** Fixed message of a call the caller cancelled. */
+const CANCELLED_MESSAGE = 'model call cancelled by the caller';
+
+/**
+ * Throw `Canceled` once `signal` has fired: the caller cancelled (or went away), so no further
+ * attempt starts and a failure caused by the abort is neither retried, failed over nor logged as
+ * a provider failure.
+ * @param signal - the request's abort signal; undefined never throws.
+ */
+function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw new ConnectError(CANCELLED_MESSAGE, Code.Canceled);
+}
+
 /** Back off and report true when `err` is a stalled stream with stall retries left. */
 async function retryStall(ctx: FailureCtx, err: unknown): Promise<boolean> {
   const { deps, state } = ctx;
@@ -262,7 +275,7 @@ async function handleFailure(ctx: FailureCtx, err: unknown): Promise<void> {
  * subscription tokens first, recover once from a 401, then retry 429/5xx and dropped connections with exponential
  * backoff (never shorter than the provider's Retry-After), mapping a terminal failure to a ConnectError. A ConnectError thrown by `invoke` is
  * rethrown as it is, never retried or remapped. Once `signal` has fired no further attempt
- * starts and its abort reason is thrown.
+ * starts, and the call (also one that failed because the signal aborted it) ends as `Canceled`.
  * @param deps - gateway dependencies.
  * @param userId - owner of the credential (validated ULID).
  * @param ref - resolved model.
@@ -281,12 +294,16 @@ export async function withProviderCredential<T>(
 ): Promise<T> {
   const state: AttemptState = { retries: 0, stallRetries: 0, reauthed: false };
   for (;;) {
-    signal?.throwIfAborted();
+    throwIfCancelled(signal);
     let cred: Credential | undefined;
     try {
       cred = await usableCredential(deps, userId, ref);
       return await invoke(adapterFor(deps.adapters, ref.provider, cred), toAuth(cred));
     } catch (err) {
+      if (signal?.aborted === true) {
+        deps.logger.info({ ...ref, taskId }, 'model provider call cancelled');
+        throwIfCancelled(signal);
+      }
       await handleFailure({ deps, userId, ref, cred, state, taskId }, err);
     }
   }
@@ -294,8 +311,8 @@ export async function withProviderCredential<T>(
 
 /**
  * Call the provider with the requesting user's own credential: refresh expired subscription
- * tokens first, recover once from a 401, then retry 429/5xx with exponential backoff. Once
- * `request.signal` has fired no further attempt starts and its abort reason is thrown.
+ * tokens first, recover once from a 401, then retry 429/5xx with exponential backoff. The
+ * adapter aborts the upstream call when `request.signal` fires; the call then ends as `Canceled`.
  * @param deps - gateway dependencies.
  * @param userId - owner of the credential (validated ULID).
  * @param ref - resolved model.

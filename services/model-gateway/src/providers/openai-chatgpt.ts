@@ -264,8 +264,11 @@ export function createChatgptAdapter(opts: ChatgptOptions): ProviderAdapter {
   const base = opts.baseUrl.replace(/\/+$/, '');
   return {
     async generate(auth, req) {
+      // A cancelled request makes no request; a later cancel aborts the fetch and its body.
+      req.signal?.throwIfAborted();
       const res = await doFetch(`${base}/codex/responses`, {
         method: 'POST',
+        ...(req.signal === undefined ? {} : { signal: req.signal }),
         headers: {
           ...headersFor(auth),
           'Content-Type': 'application/json',

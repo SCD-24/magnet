@@ -104,7 +104,10 @@ export interface ProviderRequest {
   taskId: string;
   /** True only when the model accepts image input; unset means text-only (images become a placeholder). */
   supportsImages?: boolean;
-  /** Aborts the call: callProvider makes no further attempt once it has fired. */
+  /**
+   * Aborts the call: the adapter aborts the upstream stream or fetch (also mid-stream) and opens
+   * none when it has already fired; callProvider then makes no further attempt.
+   */
   signal?: AbortSignal;
 }
 

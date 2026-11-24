@@ -1,3 +1,4 @@
+import { abortOnSignal } from './abort.js';
 import { withStreamStatus } from './stream-error.js';
 import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, StreamStalledError, watchIdle } from './stream-idle.js';
 import type {
@@ -328,6 +329,30 @@ export function apiKeyOf(auth: ProviderAuth): string {
   return auth.apiKey;
 }
 
+/** One streamed Chat Completions call; a cancelled request opens no stream, a cancel aborts it. */
+async function generateStreamed(
+  opts: OpenAICompatOptions,
+  auth: ProviderAuth,
+  req: ProviderRequest,
+): Promise<ProviderReply> {
+  req.signal?.throwIfAborted();
+  const client = opts.createClient(apiKeyOf(auth));
+  const stream = client.chat.completions.stream(buildOaiParams(opts.flavour, req, opts.cacheTtls));
+  const idle = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+  const watch = watchIdle(stream, ['connect', 'chunk'], idle);
+  const release = abortOnSignal(req.signal, () => stream.abort());
+  try {
+    const reply = fromOaiReply(await stream.finalChatCompletion(), opts.logger);
+    return withWriteTier(reply, opts, req.model);
+  } catch (err) {
+    if (watch.stalled()) throw new StreamStalledError();
+    throw withStreamStatus(err);
+  } finally {
+    release();
+    watch.stop();
+  }
+}
+
 /**
  * Create an OpenAI / OpenRouter Chat Completions adapter.
  * @param opts - flavour, client factory and logger.
@@ -335,23 +360,7 @@ export function apiKeyOf(auth: ProviderAuth): string {
  */
 export function createOpenAICompatAdapter(opts: OpenAICompatOptions): ProviderAdapter {
   return {
-    async generate(auth, req) {
-      const client = opts.createClient(apiKeyOf(auth));
-      const stream = client.chat.completions.stream(
-        buildOaiParams(opts.flavour, req, opts.cacheTtls),
-      );
-      const idle = opts.idleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
-      const watch = watchIdle(stream, ['connect', 'chunk'], idle);
-      try {
-        const reply = fromOaiReply(await stream.finalChatCompletion(), opts.logger);
-        return withWriteTier(reply, opts, req.model);
-      } catch (err) {
-        if (watch.stalled()) throw new StreamStalledError();
-        throw withStreamStatus(err);
-      } finally {
-        watch.stop();
-      }
-    },
+    generate: (auth, req) => generateStreamed(opts, auth, req),
     async verify(auth) {
       await opts.createClient(apiKeyOf(auth)).models.list();
     },

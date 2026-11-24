@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { abortOnSignal } from './abort.js';
 import { withStreamStatus } from './stream-error.js';
 import type { IdleLimits } from './stream-idle.js';
 import {
@@ -274,6 +275,19 @@ export function fromAnthropicReply(reply: AnthropicReply): ProviderReply {
   return { content: toReplyBlocks(reply.content), stopReason: reply.stop_reason ?? '', usage };
 }
 
+/** Open the Messages stream, reporting response bytes to `sink`; a cancelled request opens none. */
+function openStream(
+  client: AnthropicClient,
+  ttl: CacheTtls,
+  auth: ProviderAuth,
+  req: ProviderRequest,
+  sink: () => void,
+): ReturnType<AnthropicClient['messages']['stream']> {
+  req.signal?.throwIfAborted();
+  const params = buildAnthropicParams(req, ttl, auth.kind);
+  return byteSink.run(sink, () => client.messages.stream(params));
+}
+
 async function generateStreamed(
   opts: AnthropicOptions,
   limits: IdleLimits,
@@ -281,14 +295,11 @@ async function generateStreamed(
   auth: ProviderAuth,
   req: ProviderRequest,
 ): Promise<ProviderReply> {
-  const client = opts.createClient(auth);
   let touch = (): void => undefined;
-  const stream = byteSink.run(
-    () => touch(),
-    () => client.messages.stream(buildAnthropicParams(req, ttl, auth.kind)),
-  );
+  const stream = openStream(opts.createClient(auth), ttl, auth, req, () => touch());
   const watch = watchIdle(stream, ['connect', 'streamEvent'], limits);
   touch = watch.touch;
+  const release = abortOnSignal(req.signal, () => stream.abort());
   try {
     return fromAnthropicReply(await stream.finalMessage());
   } catch (err) {
@@ -296,6 +307,7 @@ async function generateStreamed(
     if (stall !== undefined) throw new StreamStalledError({ ...stall, taskId: req.taskId });
     throw withStreamStatus(err);
   } finally {
+    release();
     watch.stop();
   }
 }

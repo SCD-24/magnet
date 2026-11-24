@@ -141,7 +141,12 @@ function modelMaxOf(deps: GenerateDeps, connected: Connected, ref: ModelRef): nu
   return cred === undefined ? undefined : deps.catalog?.maxOutputOf(ref.provider, cred, ref.model);
 }
 
-function buildRequest(req: GenerateRequest, ref: ModelRef, maxTokens: number): ProviderRequest {
+function buildRequest(
+  req: GenerateRequest,
+  ref: ModelRef,
+  maxTokens: number,
+  signal: AbortSignal | undefined,
+): ProviderRequest {
   if (!isUlid(req.agentId)) throw invalidArgument('agent_id must be a ULID');
   if (req.messages.length === 0) throw invalidArgument('messages must not be empty');
   const messages = req.messages.map(toMessage);
@@ -156,6 +161,7 @@ function buildRequest(req: GenerateRequest, ref: ModelRef, maxTokens: number): P
     prefixHash: prefixHash(ref.provider, ref.model, req.system, tools),
     taskId: req.taskId,
     supportsImages: supportsImageInput(ref.provider, ref.model),
+    ...(signal === undefined ? {} : { signal }),
   };
 }
 
@@ -214,27 +220,37 @@ function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
 
 /**
  * Build the Generate RPC implementation. The user id is validated before any Vault access
- * and only that user's credentials are ever used.
+ * and only that user's credentials are ever used. The RPC's `ctx.signal` (the caller cancelled
+ * or went away) aborts the provider call, also mid-stream, and ends it as `Canceled`.
  * @param deps - store, adapters, oauth, defaults, allowlist, sleep and logger.
- * @returns an async handler from request to response.
+ * @returns an async handler from request (and the RPC context) to response.
  */
 export function createGenerate(deps: GenerateDeps) {
-  return async (req: GenerateRequest) => {
+  return async (req: GenerateRequest, ctx?: Pick<HandlerContext, 'signal'>) => {
+    const signal = ctx?.signal;
     if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
     const connected = await loadConnections(deps, req.userId, providersFor(req), CACHED_MISS);
     const candidates = await resolveCandidates(req, connected, deps);
     const attempt = await callWithFailover(deps, req.userId, connected, candidates, (ref) =>
-      buildRequest(req, ref, resolveMaxTokens(req.maxTokens, modelMaxOf(deps, connected, ref))),
+      buildRequest(
+        req,
+        ref,
+        resolveMaxTokens(req.maxTokens, modelMaxOf(deps, connected, ref)),
+        signal,
+      ),
     );
     return toResponse(deps, req, attempt);
   };
 }
 
 /** Wrap a handler so the caller allowlist is checked before validation or any Vault access. */
-function callerGuarded<R, T>(allowed: readonly string[], run: (req: R) => Promise<T>) {
+function callerGuarded<R, T>(
+  allowed: readonly string[],
+  run: (req: R, ctx: HandlerContext) => Promise<T>,
+) {
   return async (req: R, ctx: HandlerContext): Promise<T> => {
     requireCaller(ctx, allowed);
-    return run(req);
+    return run(req, ctx);
   };
 }
 
