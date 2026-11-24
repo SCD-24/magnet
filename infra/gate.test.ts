@@ -372,6 +372,16 @@ describe('process docs', () => {
     expect(template).toContain('pnpm gate --pr <n>');
   });
 
+  it('asks for a "Not verified" section and an Agent line in the PR template', () => {
+    const template = read('../.github/pull_request_template.md');
+    expect(template).toContain('\n## Not verified\n');
+    expect(template).toContain('Agent: ');
+    // The section sits after the gate block so the gate rewrite never touches it.
+    expect(template.indexOf('## Not verified')).toBeGreaterThan(
+      template.indexOf('magnet-gate:end'),
+    );
+  });
+
   it('documents the merge rules and links them from the README', () => {
     expect(read('../docs/conventions/merge-gate.md')).toContain('pnpm gate:verify <n>');
     expect(read('../docs/conventions/agent-workflow.md')).toContain('pnpm gate:verify <n>');

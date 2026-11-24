@@ -11,6 +11,10 @@ GitHub Actions is off, so the local gate is the only gate. After your last push 
 <!-- magnet-gate:start -->
 <!-- magnet-gate:end -->
 
+## Not verified
+
+<!-- Checks that did NOT run, e.g. no Docker/Postgres on the VM, `pnpm audit` blocked, one theme of two. One line each with the reason, or "none". Do not write "tested" or "reviewed" for partly covered work. See docs/conventions/agent-workflow.md. -->
+
 ## Notes
 
 - Architecture drift: <!-- docs/architecture or .forestree changes, or "none" -->
