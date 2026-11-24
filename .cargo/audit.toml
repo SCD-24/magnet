@@ -1,0 +1,12 @@
+# cargo-audit configuration. Each ignore is a reviewed, non-exploitable finding
+# (infosec-mag review on #804, item E part 1). Remove an entry when the
+# upstream fix lands.
+[advisories]
+ignore = [
+    # RSA Marvin timing attack needs a private-key operation; policy-guard only verifies RS256 with public JWKs (via jsonwebtoken).
+    "RUSTSEC-2023-0071",
+    # Timing leak concerns secret integers; policy-guard only does ES256 verification, where every operand is public.
+    "RUSTSEC-2026-0387",
+    # libsqlite3-sys is only an optional sqlx dependency in Cargo.lock; the workspace uses sqlx with postgres only, so it is never compiled.
+    "RUSTSEC-2026-0459",
+]
