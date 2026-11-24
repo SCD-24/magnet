@@ -13,12 +13,13 @@ temporal:
     replicaCount: 1
     config:
       persistence:
-        default:
-          sql:
-            host: magnet-pg-rw.magnet-data.svc
-        visibility:
-          sql:
-            host: magnet-pg-rw.magnet-data.svc
+        datastores:
+          default:
+            sql:
+              connectAddr: magnet-pg-rw.magnet-data.svc:5432
+          visibility:
+            sql:
+              connectAddr: magnet-pg-rw.magnet-data.svc:5432
 
 keycloak:
   enabled: true

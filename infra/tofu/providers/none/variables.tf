@@ -48,7 +48,13 @@ variable "vault_dev" {
 variable "vault_chart_version" {
   description = "Pinned hashicorp/vault chart version."
   type        = string
-  default     = "0.29.1"
+  default     = "0.34.1"
+}
+
+variable "vault_image_tag" {
+  description = "Pinned hashicorp/vault server image tag; must match the Vault version in docker-compose.yml (infra/cloud-pins.test.ts)."
+  type        = string
+  default     = "2.2.2"
 }
 
 variable "install_external_secrets" {

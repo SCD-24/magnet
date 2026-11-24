@@ -15,6 +15,16 @@ dependencies gated by `temporal.enabled`, `keycloak.enabled` and `spire.enabled`
 
 Helm sets no `MAGNET_INSECURE_DEV_AUTH`, and the chart refuses to render if a service env sets it. Every service that calls or serves another service runs inter-service mTLS (all but the static web-app): its certificate comes from Vault at `magnet/<svc>/tls` through the existing ExternalSecret path (`tls.crt`, `tls.key`, `bundle.pem`, mounted read-only), and its peer identity is `spiffe://magnet.local/<service-name>`. The SaaS and self-host overlays run the Node services with `NODE_ENV=production`.
 
+## Dependency upgrades
+
+The Temporal subchart jumped from 0.62.0 to 1.8.0 (server 1.32.2) and its values keys changed
+(`persistence.datastores.*`). This is verified for fresh installs only. Do not upgrade an existing
+release across that jump in one step; upgrade through intermediate Temporal versions, or reinstall
+a non-production environment.
+
+The OpenTofu Vault module pins only the server image (`vault_image_tag`). The agent injector image
+follows the chart default for `vault_chart_version`; set `injector.image.tag` if you need it pinned.
+
 ## Admin emails
 
 `services.platform-api.env.MAGNET_ADMIN_EMAILS` and `services.agent-registry.env.MAGNET_ADMIN_EMAILS` take a

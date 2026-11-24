@@ -52,45 +52,31 @@ temporal:
     replicaCount: 1
     config:
       persistence:
-        default:
-          driver: 'sql'
-          sql:
-            driver: 'postgres12'
-            host: 'magnet-pg-rw.magnet-data.svc'
-            port: 5432
-            database: 'temporal'
-            user: 'temporal'
-            existingSecret: 'magnet-temporal-db'
-            secretKey: 'password'
-        visibility:
-          driver: 'sql'
-          sql:
-            driver: 'postgres12'
-            host: 'magnet-pg-rw.magnet-data.svc'
-            port: 5432
-            database: 'temporal_visibility'
-            user: 'temporal'
-            existingSecret: 'magnet-temporal-db'
-            secretKey: 'password'
+        datastores:
+          default:
+            sql:
+              pluginName: 'postgres12'
+              databaseName: 'temporal'
+              connectAddr: 'magnet-pg-rw.magnet-data.svc:5432'
+              connectProtocol: 'tcp'
+              user: 'temporal'
+              existingSecret: 'magnet-temporal-db'
+              secretKey: 'password'
+              createDatabase: false
+              manageSchema: true
+          visibility:
+            sql:
+              pluginName: 'postgres12'
+              databaseName: 'temporal_visibility'
+              connectAddr: 'magnet-pg-rw.magnet-data.svc:5432'
+              connectProtocol: 'tcp'
+              user: 'temporal'
+              existingSecret: 'magnet-temporal-db'
+              secretKey: 'password'
+              createDatabase: false
+              manageSchema: true
   schema:
-    createDatabase:
-      enabled: false
-    setup:
-      enabled: true
-    update:
-      enabled: true
-  cassandra:
-    enabled: false
-  elasticsearch:
-    enabled: false
-  prometheus:
-    enabled: false
-  grafana:
-    enabled: false
-  mysql:
-    enabled: false
-  postgresql:
-    enabled: false
+    useHelmHooks: false
   web:
     enabled: false
 keycloak:

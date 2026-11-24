@@ -45,6 +45,11 @@ resource "helm_release" "vault" {
     value = tostring(var.vault_dev)
   }
 
+  set {
+    name  = "server.image.tag"
+    value = var.vault_image_tag
+  }
+
   depends_on = [terraform_data.guard]
 }
 
