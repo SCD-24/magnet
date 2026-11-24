@@ -454,6 +454,7 @@ describe('docker-compose.yml', () => {
     const fixed: Record<string, string> = {
       migrate: 'no',
       'tls-init': 'no',
+      'bind-guard': 'no',
       'db-bootstrap': 'no',
       'keycloak-realm-security': 'no',
       'vault-init': 'no',

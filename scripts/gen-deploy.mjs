@@ -32,6 +32,9 @@ const TLS_DIR = `\${MAGNET_TLS_DIR:-../../infra/tls/dev}`;
 // Host interface every published port binds to: loopback unless MAGNET_BIND_ADDR overrides it.
 // Docker bypasses host firewalls (ufw), so a bare `HOST:CONTAINER` would expose the port to the internet.
 const BIND_ADDR = `\${MAGNET_BIND_ADDR:-127.0.0.1}`;
+// One-shot in docker-compose.yml (infra/bind-guard/check.sh) that refuses a non-loopback
+// MAGNET_BIND_ADDR in production mode (#819). Every service that publishes a port waits for it.
+const BIND_GUARD = 'bind-guard';
 const YAML_OPTIONS = {
   lineWidth: 0,
   singleQuote: true,
@@ -335,6 +338,18 @@ function oneShotFor(dep) {
 }
 
 /**
+ * Host port mappings a service publishes under Compose, bound to BIND_ADDR.
+ * `internal` is a Helm-only mTLS listener (it does not run under Compose): not published.
+ * @param {any} svc - manifest service.
+ * @returns {string[]} `${BIND_ADDR}:port:port` entries.
+ */
+function publishedPorts(svc) {
+  return Object.entries(svc.ports)
+    .filter(([kind]) => kind !== 'internal' && !svc.compose?.unpublish?.includes(kind))
+    .map(([, p]) => BIND_ADDR + ':' + p + ':' + p);
+}
+
+/**
  * Compose depends_on block.
  * @param {any} svc - manifest service.
  * @param {Map<string, any>} byName - compose-enabled services by name.
@@ -342,6 +357,9 @@ function oneShotFor(dep) {
  */
 function composeDependsOn(svc, byName) {
   const deps = {};
+  if (publishedPorts(svc).length > 0) {
+    deps[BIND_GUARD] = { condition: 'service_completed_successfully' };
+  }
   for (const dep of svc.compose?.dependsOn ?? []) {
     const oneShot = oneShotFor(dep);
     if (oneShot) {
@@ -386,10 +404,7 @@ function tlsInitBlock() {
 function composeBlock(svc, byName) {
   const dependsOn = composeDependsOn(svc, byName);
   const volumes = composeVolumes(svc);
-  // `internal` is a Helm-only mTLS listener (it does not run under Compose): not published.
-  const published = Object.entries(svc.ports)
-    .filter(([kind]) => kind !== 'internal' && !svc.compose?.unpublish?.includes(kind))
-    .map(([, p]) => BIND_ADDR + ':' + p + ':' + p);
+  const published = publishedPorts(svc);
   const block = {
     image: `${svc.image.repository}:\${MAGNET_IMAGE_TAG:-dev}`,
     build: {

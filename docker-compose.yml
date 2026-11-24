@@ -32,8 +32,26 @@ include:
   - deploy/compose/services.generated.yml
 
 services:
+  # One-shot (#819): refuses a non-loopback MAGNET_BIND_ADDR in production mode
+  # (MAGNET_NODE_ENV=production, deploy/compose/production.env) by exiting 1
+  # (infra/bind-guard/check.sh). Every service that publishes a port waits for it to complete
+  # successfully, so nothing is published on a refused address. Any value passes outside production
+  # mode. No opt-out: Compose production mode is not for internet-facing use (use the Helm chart).
+  bind-guard:
+    image: alpine:3.24
+    entrypoint: ['/bin/sh', '/bind-guard/check.sh']
+    environment:
+      MAGNET_NODE_ENV: '${MAGNET_NODE_ENV:-}'
+      MAGNET_BIND_ADDR: '${MAGNET_BIND_ADDR:-}'
+    volumes:
+      - ./infra/bind-guard/check.sh:/bind-guard/check.sh:ro
+    restart: 'no'
+
   postgres:
     image: pgvector/pgvector:0.8.7-pg18-trixie@sha256:5895949dfcdf308eb0cd31c950c93c14895c77f33fbedfecf1fa511ab1d4bcd2
+    depends_on:
+      bind-guard:
+        condition: service_completed_successfully
     # Temporal alone holds ~75 idle connections; the default 100 leaves too few for the DB test suites.
     command: postgres -c max_connections=200
     environment:
@@ -139,6 +157,8 @@ services:
   temporal:
     image: temporalio/server:1.32.2
     depends_on:
+      bind-guard:
+        condition: service_completed_successfully
       temporal-schema:
         condition: service_completed_successfully
     environment:
@@ -184,7 +204,10 @@ services:
   temporal-ui:
     image: temporalio/ui:v2.38.3
     depends_on:
-      - temporal
+      bind-guard:
+        condition: service_completed_successfully
+      temporal:
+        condition: service_started
     environment:
       TEMPORAL_ADDRESS: temporal:7233
     ports:
@@ -197,6 +220,8 @@ services:
     volumes:
       - ./infra/keycloak:/opt/keycloak/data/import:ro
     depends_on:
+      bind-guard:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     environment:
@@ -242,6 +267,9 @@ services:
     # is a separate follow-up.
     user: '0:0'
     entrypoint: ['/bin/sh', '/vault/entrypoint.sh']
+    depends_on:
+      bind-guard:
+        condition: service_completed_successfully
     environment:
       VAULT_ADDR: http://127.0.0.1:8200
     ports:
@@ -298,6 +326,9 @@ services:
     # with the copies in .github/workflows/ci.yml (infra/compose.test.ts checks they agree).
     image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server /data --console-address :9001
+    depends_on:
+      bind-guard:
+        condition: service_completed_successfully
     healthcheck:
       # `silo healthcheck` probes /minio/health/ready on the loopback; the image has no shell tools.
       test: ['CMD', 'silo', 'healthcheck', 'ready']
