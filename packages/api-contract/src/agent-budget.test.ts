@@ -72,6 +72,15 @@ describe('AgentBudget', () => {
       estimated_month_usd_micros: 0,
     };
     expect(AgentBudget.safeParse(fresh).success).toBe(true);
+    // A never-saved budget under a default: own limits null, the default's limits in `effective`.
+    const underDefault = {
+      ...fresh,
+      source: 'deployment_default',
+      effective: { daily_usd_micros: 10_000_000, monthly_usd_micros: 100_000_000 },
+    };
+    const parsed = AgentBudget.parse(underDefault);
+    expect(parsed.daily_usd_micros).toBeNull();
+    expect(parsed.effective.daily_usd_micros).toBe(10_000_000);
   });
 
   it('rejects negative spend and a missing cost_complete', () => {

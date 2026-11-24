@@ -197,7 +197,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 
 ### Agent spend budget
 
-`GET /v1/agents/:id/budget` returns the agent's budget with the limits in force. `source` says where those limits come from: `agent` (the agent's own saved budget), `user_default` (the caller's default), `deployment_default` (the deployment's `AGENT_DEFAULT_*_BUDGET_USD_MICROS` fail-safe) or `none` (no limit). `effective` = `{daily_usd_micros, monthly_usd_micros}` holds the limits in force (`null` = no limit for that period). `spent_today_usd_micros` and `spent_month_usd_micros` are the spend in `timezone`.
+`GET /v1/agents/:id/budget` returns the agent's budget with the limits in force. The top-level `daily_usd_micros` / `monthly_usd_micros` are only the agent's own saved limits (`null` for a never-saved budget, which does not mean unlimited); `effective` is what is enforced. `source` says where those limits come from: `agent` (the agent's own saved budget), `user_default` (the caller's default), `deployment_default` (the deployment's `AGENT_DEFAULT_*_BUDGET_USD_MICROS` fail-safe) or `none` (no limit). `effective` = `{daily_usd_micros, monthly_usd_micros}` holds the limits in force (`null` = no limit for that period). `spent_today_usd_micros` and `spent_month_usd_micros` are the spend in `timezone`.
 
 `DELETE /v1/agents/:id/budget` removes the agent's own budget (204), so the user default or the deployment default applies from then on.
 

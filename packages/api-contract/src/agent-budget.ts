@@ -59,15 +59,18 @@ const effectiveLimits = z.object({
 });
 
 /**
- * An agent's spend budget as `GET /v1/agents/{id}/budget` returns it. A null limit means
- * unlimited; an agent that never saved a budget reads as both limits null, `UTC` and version 0.
- * The spent amounts sum the agent's `step.model_call` costs since the start of today and of this
+ * An agent's spend budget as `GET /v1/agents/{id}/budget` returns it. The top-level
+ * `daily_usd_micros` / `monthly_usd_micros` are the agent's OWN saved limits (null = that period
+ * has no own limit, or none was saved); they do NOT say what is enforced. Read `effective` and
+ * `source` for that: an agent that never saved a budget reads own limits null, `UTC` and
+ * version 0, with `source` `user_default` or `deployment_default` and the default limits in
+ * `effective`. Only `effective` null (source `agent` or `none`) means unlimited. The spent amounts sum the agent's `step.model_call` costs since the start of today and of this
  * month in `timezone`.
  */
 export const AgentBudget = z.object({
-  /** Daily limit in micro-dollars; null = unlimited. */
+  /** The agent's own daily limit in micro-dollars; null = none saved (see `effective` for what applies). */
   daily_usd_micros: limit,
-  /** Monthly limit in micro-dollars; null = unlimited. */
+  /** The agent's own monthly limit in micro-dollars; null = none saved (see `effective` for what applies). */
   monthly_usd_micros: limit,
   /** Where the limits in force come from: the agent's own row, a default, or none. */
   source: z.enum(['agent', 'user_default', 'deployment_default', 'none']),
