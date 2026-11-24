@@ -13,6 +13,7 @@ import {
   unavailableResultStore,
 } from './checkpoint.js';
 import type { CheckpointRound, ResultStore } from './checkpoint.js';
+import { HEARTBEAT_DETAILS_LIMIT_BYTES } from './heartbeat-fit.js';
 import { withIntents } from './step-checkpoint.js';
 import type { RoundIntent } from './step-checkpoint.js';
 
@@ -158,6 +159,71 @@ describe('results over the inline limit', () => {
     await cp.save(round(0, big), usage);
     await cp.discard();
     expect(store.size()).toBe(0);
+  });
+});
+
+describe('heartbeat details size', () => {
+  const medium = 'm'.repeat(CHECKPOINT_INLINE_LIMIT_BYTES - 1);
+  const detailBytes = (cp: { details: { value: unknown } }) =>
+    Buffer.byteLength(JSON.stringify(cp.details.value));
+
+  it('stay within the limit over many rounds by moving the oldest results to the store', async () => {
+    const store = memoryResultStore();
+    const cp = memoryCheckpoint('k', { store });
+    const rounds = 80;
+    for (let i = 0; i < rounds; i += 1) {
+      await cp.save(round(i, medium), usage);
+      expect(detailBytes(cp)).toBeLessThanOrEqual(HEARTBEAT_DETAILS_LIMIT_BYTES);
+    }
+    expect(store.size()).toBeGreaterThan(0);
+    const loaded = await memoryCheckpoint('k', { store, details: cp.details }).load();
+    expect(loaded?.rounds).toHaveLength(rounds);
+    expect(
+      loaded?.rounds.every((r, i) => r.results[0]?.content === medium && r.roundIndex === i),
+    ).toBe(true);
+    await cp.discard();
+    expect(store.size()).toBe(0);
+  });
+
+  it('keep every result inline while the details are within the limit', async () => {
+    const store = memoryResultStore();
+    const cp = memoryCheckpoint('k', { store });
+    for (let i = 0; i < 5; i += 1) await cp.save(round(i, medium), usage);
+    expect(store.size()).toBe(0);
+  });
+
+  it('fail the save, and keep the earlier details, when there is no store to move results to', async () => {
+    const cp = memoryCheckpoint('k', { store: unavailableResultStore() });
+    let saved = 0;
+    let failure: unknown;
+    for (let i = 0; i < 80 && failure === undefined; i += 1) {
+      try {
+        await cp.save(round(i, medium), usage);
+        saved += 1;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    expect(String(failure)).toContain('no shared-files store');
+    expect(saved).toBeGreaterThan(0);
+    expect(detailBytes(cp)).toBeLessThanOrEqual(HEARTBEAT_DETAILS_LIMIT_BYTES);
+    const loaded = await memoryCheckpoint('k', { details: cp.details }).load();
+    expect(loaded?.rounds).toHaveLength(saved);
+  });
+
+  it('fail the save and remove what it moved when the messages alone are over the limit', async () => {
+    const store = memoryResultStore();
+    const cp = memoryCheckpoint('k', { store });
+    await cp.save(round(0, medium), usage);
+    const huge: CheckpointRound = {
+      roundIndex: 1,
+      assistant: [{ type: 'text', text: 't'.repeat(HEARTBEAT_DETAILS_LIMIT_BYTES) }],
+      results: [],
+    };
+    await expect(cp.save(huge, usage)).rejects.toThrow('would exceed');
+    expect(store.size()).toBe(0);
+    const loaded = await memoryCheckpoint('k', { store, details: cp.details }).load();
+    expect(loaded?.rounds).toHaveLength(1);
   });
 });
 

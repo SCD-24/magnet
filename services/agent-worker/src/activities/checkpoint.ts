@@ -6,6 +6,7 @@ import type { ModelBlock, StepUsage } from '@magnet/runtime-contracts';
 import { Context } from '@temporalio/activity';
 import { z } from 'zod';
 import { detachImages } from './detach-images.js';
+import { fitHeartbeat } from './heartbeat-fit.js';
 import type { ToolResultBlock } from './tools.js';
 
 const BYTES_PER_KIB = 1024;
@@ -102,8 +103,8 @@ const storedSchema = z.object({
   rounds: z.array(storedRoundSchema),
   usage: stepUsageSchema,
 });
-type Stored = z.infer<typeof storedSchema>;
-type StoredRound = z.infer<typeof storedRoundSchema>;
+export type Stored = z.infer<typeof storedSchema>;
+export type StoredRound = z.infer<typeof storedRoundSchema>;
 
 /** Where checkpoint details live between attempts. */
 interface Backend {
@@ -253,7 +254,7 @@ function createCheckpoint(backend: Backend, store: ResultStore, key: string): St
     },
     save: stopAfterFailure(async (round, usage) => {
       const stored = await toStoredRound(round, key, store);
-      current = withRound(current, { key, stored, usage });
+      current = await fitHeartbeat(withRound(current, { key, stored, usage }), key, store);
       backend.write(current);
     }),
     keepAlive: (intervalMs = KEEP_ALIVE_INTERVAL_MS) =>
