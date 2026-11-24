@@ -29,9 +29,12 @@ pub struct GateInput<'a> {
     pub grants: Option<&'a [PbGrant]>,
 }
 
-/// The tool ids a grant list gives access to; a denied tool gives none.
+/// The tool ids a grant list gives access to; a denied tool gives none, and neither does a row
+/// with an empty tool id (it matches no tool, see `pick_grant`).
 fn usable_tools(grants: &[PbGrant]) -> Vec<String> {
-    let usable = grants.iter().filter(|g| g.mode() != PbGrantMode::Deny);
+    let usable = grants
+        .iter()
+        .filter(|g| g.mode() != PbGrantMode::Deny && !g.tool_id.is_empty());
     usable.map(|g| g.tool_id.clone()).collect()
 }
 
@@ -217,5 +220,31 @@ impl Call<'_> {
     /// [`apply_gate`] for this proposal.
     pub(super) async fn gated(&self, ctx: &EvalCtx<'_>, stage: Stage) -> Result<Stage, Status> {
         apply_gate(self.d, &self.gate_input(), ctx, stage).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grant(tool_id: &str, mode: PbGrantMode) -> PbGrant {
+        PbGrant {
+            tool_id: tool_id.to_string(),
+            mode: mode as i32,
+            limits_json: b"null".to_vec(),
+            actions: vec!["read".to_string()],
+            has_actions: true,
+        }
+    }
+
+    #[test]
+    fn usable_tools_skips_empty_tool_ids_and_denied_tools() {
+        let grants = [
+            grant("", PbGrantMode::Allow),
+            grant("files", PbGrantMode::Allow),
+            grant("mail", PbGrantMode::Deny),
+            grant("calendar", PbGrantMode::Approve),
+        ];
+        assert_eq!(usable_tools(&grants), vec!["files", "calendar"]);
     }
 }

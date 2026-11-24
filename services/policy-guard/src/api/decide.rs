@@ -133,16 +133,13 @@ fn grant_of(g: &PbGrant) -> Grant {
     }
 }
 
-/// The grant covering `tool_ref`: the one of its tool id, else a wildcard grant (empty `tool_id`).
-///
-/// The wildcard is kept: the registry never writes one (0064) and its `actions` is NULL, so since
-/// #830 (NULL covers no action) it matches a tool but allows nothing of it.
+/// The grant of `tool_ref`'s tool id. Only an exact match counts: a grant with an empty `tool_id`
+/// (a NULL in `policy."grant"`, which the registry never writes) matches no tool, so it can never
+/// authorise a tool it does not name, whatever its `actions` say. A tool without a grant is
+/// blocked as `no_grant`.
 pub(super) fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
     let tool_id = tool_ref.split('@').next().unwrap_or(tool_ref);
-    let exact = grants.iter().find(|g| g.tool_id == tool_id);
-    exact
-        .or_else(|| grants.iter().find(|g| g.tool_id.is_empty()))
-        .map(grant_of)
+    grants.iter().find(|g| g.tool_id == tool_id).map(grant_of)
 }
 
 impl Call<'_> {
@@ -555,8 +552,8 @@ mod tests {
         }
     }
 
-    /// #804: an exact grant of a tool and a wildcard grant (empty tool id, a legacy all-actions
-    /// grant) for the same tool: the exact one decides, whichever order they come in.
+    /// #804: an exact grant of a tool and a row with an empty tool id for the same tool: the exact
+    /// one decides, whichever order they come in, and the empty row matches no other tool.
     #[test]
     fn an_exact_grant_wins_over_a_wildcard_grant_for_the_same_tool() {
         let exact = pb_grant("files", Some(&["read"]));
@@ -571,15 +568,22 @@ mod tests {
                 !g.covers_action("write"),
                 "the wildcard must not widen the exact grant"
             );
-            // Another tool has no exact grant: the wildcard matches, but its NULL list (legacy)
-            // covers no action since #830.
-            let other = pick_grant(&grants, "web_fetch@1:fetch").expect("wildcard");
-            assert!(!other.covers_action("fetch"));
+            // Another tool has no exact grant, and the empty row matches no tool.
+            assert!(pick_grant(&grants, "web_fetch@1:fetch").is_none());
         }
         // An exact grant with an empty list covers nothing, wildcard or not.
         let none = pb_grant("files", Some(&[]));
         let g = pick_grant(&[wildcard, none], "files@1:read").expect("a grant");
         assert!(!g.covers_action("read"));
+    }
+
+    /// #804: a row with an empty tool id and a non-empty action list (a privileged write the
+    /// registry never makes) must not authorise any tool.
+    #[test]
+    fn a_wildcard_row_with_actions_grants_no_tool() {
+        let grants = [pb_grant("", Some(&["read"]))];
+        assert!(pick_grant(&grants, "files@1:read").is_none());
+        assert!(pick_grant(&grants, "web_fetch@1:read").is_none());
     }
 
     #[test]
