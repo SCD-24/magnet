@@ -46,8 +46,8 @@ on by default (`cleanup.enabled=true`) and runs a `kubectl` image, configured wi
 | Key                        | Default                                                                   |
 | -------------------------- | ------------------------------------------------------------------------- |
 | `cleanup.image.repository` | `registry.k8s.io/kubectl`                                                 |
-| `cleanup.image.tag`        | `v1.33.4`                                                                 |
-| `cleanup.image.digest`     | `sha256:261a9ed843eb68e3d50da132245e2221d75ca19504130e47bd32788c0ff339a0` |
+| `cleanup.image.tag`        | `v1.35.10`                                                                |
+| `cleanup.image.digest`     | `sha256:4e1d541a3d62f74637974e4c71f3cea91b9a36ffd059ab45e355648898783837` |
 | `cleanup.image.pullPolicy` | `IfNotPresent`                                                            |
 
 `global.imageRegistry`, when set, is put in front of the repository. Air-gapped clusters that

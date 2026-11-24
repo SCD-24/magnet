@@ -100,6 +100,50 @@ describe('cloud path pins match docker-compose.yml (#786)', () => {
     );
   });
 
+  it('runs one Kubernetes minor on every provider and in the kubectl hook image', () => {
+    const eks = /cluster_version\s*=\s*"(\d+\.\d+)"/.exec(
+      read('./tofu/providers/aws/main.tf'),
+    )?.[1];
+    const k3s = /^v(\d+\.\d+)\.\d+\+k3s\d+$/.exec(
+      tofuDefault('./tofu/providers/hetzner/variables.tf', 'k3s_version'),
+    )?.[1];
+    expect(eks, 'aws cluster_version').toBe('1.35');
+    expect(k3s, 'hetzner k3s_version').toBe(eks);
+    // EKS has no Amazon Linux 2 AMIs from 1.33 on.
+    expect(read('./tofu/providers/aws/main.tf')).toContain(
+      'ami_type       = "AL2023_x86_64_STANDARD"',
+    );
+
+    const base = parse(read('../deploy/helm/values.base.yaml')) as {
+      cleanup: { image: { tag: string; digest: string } };
+    };
+    const generated = parse(read('../deploy/helm/magnet/values.yaml')) as typeof base;
+    expect(/^v(\d+\.\d+)\./.exec(base.cleanup.image.tag)?.[1], 'cleanup kubectl tag').toBe(eks);
+    expect(generated.cleanup.image).toMatchObject(base.cleanup.image);
+    expect(read('../deploy/helm/magnet/README.md')).toContain(`\`${base.cleanup.image.tag}\``);
+  });
+
+  it('pins the cluster add-on charts and serves the ClusterSecretStore on external-secrets.io/v1', () => {
+    const vars = './tofu/modules/cluster/variables.tf';
+    const pins = {
+      ingress_nginx_chart_version: '4.15.1',
+      cert_manager_chart_version: 'v1.21.3',
+      external_secrets_chart_version: '2.15.0',
+    };
+    const readme = read('./tofu/modules/cluster/README.md');
+    for (const [name, version] of Object.entries(pins)) {
+      expect(tofuDefault(vars, name), name).toBe(version);
+      expect(readme, `cluster README lists ${version}`).toContain(`\`${version}\``);
+    }
+    expect(tofuDefault('./tofu/modules/postgres/variables.tf', 'cnpg_chart_version')).toBe(
+      '0.29.2',
+    );
+    // ESO 2.x no longer serves v1beta1.
+    expect(read('./tofu/modules/cluster/charts/cluster-secret-store/templates/store.yaml')).toMatch(
+      /^apiVersion: external-secrets\.io\/v1\n/,
+    );
+  });
+
   it('uses the Postgres major version of Compose on every cloud provider', () => {
     const major = /^(\d+)/.exec(composeTag('pgvector/pgvector').replace(/^.*-pg/, ''))?.[1] ?? '';
     expect(major).toBe('18');

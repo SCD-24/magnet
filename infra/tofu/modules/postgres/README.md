@@ -11,7 +11,7 @@ Outputs only `pg_dsn_secret_ref`. Roles/databases are not created by OpenTofu.
 New clusters start on PostgreSQL 18.
 
 The next `tofu apply` takes an existing PG16 cluster fully down, primary and replicas, for the in-place
-`pg_upgrade`. Applying the PG18 `pg_image` makes the CNPG operator (chart 0.29.1, operator 1.30.1) run an
+`pg_upgrade`. Applying the PG18 `pg_image` makes the CNPG operator (chart 0.29.2, operator 1.30.2) run an
 offline major upgrade: every pod stops until the upgrade job finishes, and replicas are re-cloned afterwards.
 Take a backup first (pre-upgrade backups and WAL cannot be used for PITR on 18) and run `ANALYZE` afterwards. If the
 job fails, set `pg_image` back to the PG16 image and the operator restarts the cluster on 16. Both images

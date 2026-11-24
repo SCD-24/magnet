@@ -46,15 +46,15 @@ variable "ingress_service_type" {
 
 variable "ingress_nginx_chart_version" {
   type    = string
-  default = "4.11.8"
+  default = "4.15.1"
 }
 
 variable "cert_manager_chart_version" {
   type    = string
-  default = "v1.16.2"
+  default = "v1.21.3"
 }
 
 variable "external_secrets_chart_version" {
   type    = string
-  default = "0.10.7"
+  default = "2.15.0"
 }

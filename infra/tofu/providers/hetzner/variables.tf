@@ -26,7 +26,7 @@ variable "server_type" {
 variable "k3s_version" {
   description = "Pinned k3s release."
   type        = string
-  default     = "v1.31.4+k3s1"
+  default     = "v1.35.10+k3s1"
 }
 
 variable "domain" {

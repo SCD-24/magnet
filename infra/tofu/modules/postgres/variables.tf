@@ -24,7 +24,7 @@ variable "namespace" {
 variable "cnpg_chart_version" {
   description = "Pinned CloudNativePG helm chart version."
   type        = string
-  default     = "0.29.1"
+  default     = "0.29.2"
 }
 
 variable "pg_image" {

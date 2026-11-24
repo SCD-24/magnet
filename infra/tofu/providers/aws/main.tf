@@ -39,7 +39,7 @@ module "eks" {
   version = "20.31.0"
 
   cluster_name                             = var.name
-  cluster_version                          = "1.31"
+  cluster_version                          = "1.35"
   vpc_id                                   = module.network.network_id
   subnet_ids                               = module.network.subnet_ids
   cluster_endpoint_public_access           = true
@@ -47,6 +47,8 @@ module "eks" {
 
   eks_managed_node_groups = {
     default = {
+      # EKS ships no Amazon Linux 2 AMIs from Kubernetes 1.33 on, so pin AL2023 explicitly.
+      ami_type       = "AL2023_x86_64_STANDARD"
       instance_types = [var.node_instance_type]
       min_size       = 1
       max_size       = 3
