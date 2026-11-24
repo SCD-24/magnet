@@ -11,18 +11,19 @@ const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
 
 /**
- * Idempotent: one row per (abandoned event, subscriber, agent). A restart or cursor replay re-abandons
- * the same event after another round of attempts and must not record (and so show) a second one.
+ * Idempotent: one row per (abandoned event, subscriber, tenant, agent). A restart or cursor replay
+ * re-abandons the same event after another round of attempts and must not record (and so show) a
+ * second one, and two runtimes racing on it cannot both insert: the partial unique index
+ * agent_wake_abandoned_uq (db/migrations/0224) decides. The conflict target below repeats the
+ * index key and predicate (the type is a literal there so Postgres can infer the partial index).
  */
 const INSERT_ABANDONED = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
-  SELECT $1::text, $7::text, NULL, $2::text, $3::jsonb, now(), $4::text, $5::text, $6::text
-  WHERE NOT EXISTS (
-    SELECT 1 FROM event_log.event p
-    WHERE p.type = $2::text AND p.user_id = $4::text
-      AND p.payload->>'eventId' = $3::jsonb->>'eventId'
-      AND p.payload->>'subscriber' = $3::jsonb->>'subscriber'
-      AND coalesce(p.payload->>'agentId', '') = coalesce($3::jsonb->>'agentId', ''))`;
+  VALUES ($1::text, $7::text, NULL, $2::text, $3::jsonb, now(), $4::text, $5::text, $6::text)
+  ON CONFLICT ((payload->>'eventId'), (payload->>'subscriber'), user_id,
+               (coalesce(agent_id::text, '')))
+  WHERE type = 'agent_wake.event_abandoned'
+  DO NOTHING`;
 
 /**
  * Pick the text-free payload fields explicitly; nothing else in `fields` is recorded. `threadId` and

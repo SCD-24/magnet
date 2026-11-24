@@ -54,6 +54,18 @@ describe('eventLogAlerts', () => {
     expect(logged).not.toHaveProperty('userId');
   });
 
+  it('inserts with ON CONFLICT DO NOTHING on the agent_wake_abandoned_uq key, not NOT EXISTS', async () => {
+    const h = harness();
+    h.alerts.record(EVENT_ABANDONED_ALERT, FIELDS);
+    await h.flush();
+    const sql = h.inserts()[0]?.sql ?? '';
+    expect(sql).toContain("ON CONFLICT ((payload->>'eventId'), (payload->>'subscriber'), user_id,");
+    expect(sql).toContain("(coalesce(agent_id::text, ''))");
+    expect(sql).toContain("WHERE type = 'agent_wake.event_abandoned'");
+    expect(sql).toContain('DO NOTHING');
+    expect(sql).not.toContain('NOT EXISTS');
+  });
+
   it('only logs other alerts', async () => {
     const h = harness();
     h.alerts.record(GUARD_UNAUTHENTICATED_ALERT, { ...FIELDS, code: 'Unauthenticated' });
@@ -102,14 +114,5 @@ describe('eventLogAlerts', () => {
     expect(JSON.parse(row?.params[2] as string)).not.toHaveProperty('threadId');
     expect(JSON.parse(row?.params[2] as string)).not.toHaveProperty('agentId');
     expect(row?.params[6]).toBeNull();
-  });
-
-  it('inserts only when no row exists for the same event, subscriber and agent (one note)', async () => {
-    const h = harness();
-    h.alerts.record(EVENT_ABANDONED_ALERT, NO_VERSION);
-    await h.flush();
-    const sql = h.queries().find((q) => q.sql.startsWith('INSERT INTO event_log.event'))?.sql ?? '';
-    expect(sql).toContain('WHERE NOT EXISTS');
-    for (const key of ["'eventId'", "'subscriber'", "'agentId'"]) expect(sql).toContain(key);
   });
 });
