@@ -483,6 +483,16 @@ services:
   # Runs as root with the host PID namespace and the Docker socket so the docker workload
   # attestor can map a caller's PID to its container labels. label=disable lets it use the
   # Docker socket under SELinux (relabelling the host socket with :z would break Docker).
+  #
+  # ACCEPTED RISK (#819), dev-grade, not for internet-facing or multi-user use: this container can
+  # control the Docker daemon, which is root on the host. It is kept because a workload attestor
+  # needs `pid: host` for ANY selector (the agent resolves the caller's PID from the admin socket,
+  # and another container's PID is invisible without it), and the replacement is not equivalent:
+  # the unix attestor selects on uid/gid/path/sha256, and agent-worker and agent-runtime run as the
+  # same uid 10001 with the same node binary, so a unix selector cannot tell the delegate from its
+  # sibling. The docker selector (compose service label) can. Dropping the socket needs a design
+  # (distinct uid per service, or a read-only Docker API proxy) and a live stack to test it.
+  # infra/compose.test.ts pins that spire-agent is the only service with the socket or `pid: host`.
   spire-agent:
     image: ghcr.io/spiffe/spire-agent:1.16.0
     command: ['-config', '/opt/spire/conf/agent/agent.conf']

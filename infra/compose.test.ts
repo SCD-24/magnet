@@ -764,6 +764,20 @@ describe('docker-compose.yml', () => {
     }
   });
 
+  it('keeps the Docker socket and the host PID namespace on spire-agent alone, and says why (#819)', () => {
+    type Hardened = Service & { pid?: string; security_opt?: string[] };
+    const all = allServices as Record<string, Hardened>;
+    const withSocket = Object.keys(all).filter((n) =>
+      (all[n]?.volumes ?? []).some((v) => v.includes('docker.sock')),
+    );
+    const withHostPid = Object.keys(all).filter((n) => all[n]?.pid === 'host');
+    expect(withSocket).toEqual(['spire-agent']);
+    expect(withHostPid).toEqual(['spire-agent']);
+    // The accepted-risk note sits directly above the service, so the next edit sees it.
+    expect(composeText).toMatch(/ACCEPTED RISK \(#819\)[^]*?\n {2}spire-agent:\n/);
+    expect(read('../infra/spire/agent.conf')).toContain('docker_socket_path');
+  });
+
   it('gives spire-server an exec-form healthcheck', () => {
     const test = services['spire-server']?.healthcheck?.test ?? [];
     expect(test[0]).toBe('CMD');
